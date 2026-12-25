@@ -175,7 +175,7 @@ class MainActivity : FragmentActivity() {
             clockOffsetS = { outbox.clockOffsetS },
             loadDrawn = { Safe(this).get(ServerWalk.DRAWN) },
             saveDrawn = { text ->
-                if (text == null) true.also { Safe(this).remove(ServerWalk.DRAWN) } else Safe(this).put(ServerWalk.DRAWN, text)
+                if (text == null) true.also { Safe(this).remove(ServerWalk.DRAWN) } else account.whileIn { Safe(this).put(ServerWalk.DRAWN, text) }
             },
             drawnStored = { Safe(this).sealed(ServerWalk.DRAWN) != null },
             sessionOpen = { Session.isOpen },

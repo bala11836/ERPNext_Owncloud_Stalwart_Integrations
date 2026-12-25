@@ -831,7 +831,7 @@ class Account(
 
     /**
      * P370 (the owner's C3 of 23 Dec 2026): the outbox, the team's waiting marks before it ([OutboxStore.forget]), then
-     * the kept site walk and the leave request sealed as a draft. How many went, as [OutboxStore.forget]; null while
+     * the kept site walk, the leave request sealed as a draft and the signed fences drawn on the map (the owner, 25 Dec 2026). How many went, as [OutboxStore.forget]; null while
      * locked: nothing goes. Stopped half way: whoever asked asks again (the server refuses again, or the erase is
      * still due, [eraseDue]), and it goes on with what is left. Under the leave request's own lock, so the draft is never moved into the
      * outbox behind this erase. Null too when the phone could not write the removal (storage full), so it is not said to
@@ -841,19 +841,21 @@ class Account(
      */
     private fun forgetUnsent(now: Int, withOutbox: Int): Int? = synchronized(ServerHr.InFlight) {
         fun locked(): Int? = null.also { unsaid = sum(unsaid, now) }
-        // The outbox alone answers also while locked when nothing waits in it; these two are read first, so they do not.
-        val own = listOf(ServerWalk.KEPT, ServerHr.DRAFT).filter { safe.sealed(it) != null }.associateWith { safe.read(it) ?: return locked() }
+        // The outbox alone answers also while locked when nothing waits in it; these are read first, so they do not.
+        val apart = listOf(ServerWalk.KEPT, ServerHr.DRAFT, ServerWalk.DRAWN)
+        val own = apart.filter { safe.sealed(it) != null }.associateWith { safe.read(it) ?: return locked() }
         val before = erasesDone() ?: return locked()
         val waiting = outbox.waiting
         val words = listOfNotNull(ServerWalk.keptWords(own[ServerWalk.KEPT]), ServerHr.draftWords(own[ServerHr.DRAFT]) { id -> waiting.any { it.id == id } })
         val gone = outbox.forget() ?: return locked()
-        val erased = sum(gone, words.size, withOutbox, now)
-        // Both names, always: this write holds the whole file, so its answer is also about a removal that failed before.
+        val erased = sum(gone, words.size, ServerWalk.drawnUnsent(own[ServerWalk.DRAWN]), withOutbox, now)
+        // Every name, always: this write holds the whole file, so its answer is also about a removal that failed before.
         // The due erases' numbers with it: from this write on they are done, and what is kept later is never taken for them.
         val done = dueErases().ifEmpty { null }?.let { mapOf(ERASE_DONE to (before + it).joinToString(" ")) }.orEmpty()
-        val written = safe.put(done, removed = listOf(ServerWalk.KEPT, ServerHr.DRAFT))
+        val written = safe.put(done, removed = apart)
+        if (safe.sealed(ServerWalk.DRAWN) == null) DrawnWaiting.count = 0 // the open app's waiting line
         when {
-            // Locked just before that write: the walk and the draft are still there and are counted when they go.
+            // Locked just before that write: the walk, the draft and the fences are still there and are counted when they go.
             !written -> null.also { unsaid = if (own.keys.any { safe.sealed(it) != null }) sum(unsaid, gone, withOutbox, now) else sum(unsaid, erased) }
             // A new sign-in the server has not named yet may be another person's: they never read the earlier number.
             fresh != null && freshOwner == null -> erased
@@ -891,7 +893,7 @@ class Account(
     }
 
     /**
-     * P370: a page's write of its unsent work (the site walk, the leave request): only for a person who is in, and under
+     * P370: a page's write of its unsent work (the site walk, the leave request, a drawn fence): only for a person who is in, and under
      * the lock [forgetUnsent] runs in: a page still open when the account was switched off puts nothing back.
      */
     @Synchronized

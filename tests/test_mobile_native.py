@@ -983,9 +983,9 @@ class MobileNativeTests(unittest.TestCase):
         self.assertNotIn('now.asContextElement', within)
         self.assertEqual(hr.count('OfflineReads.read('), 1)
 
-    def test_the_pages_put_a_walk_or_a_leave_draft_in_the_safe_only_for_a_person_who_is_in(self):
+    def test_the_pages_put_a_walk_a_leave_draft_or_a_drawn_fence_in_the_safe_only_for_a_person_who_is_in(self):
         # P370: every write goes through the account's door and lock, so an open page puts nothing back after the erase.
-        for name in ('ServerHr.DRAFT', 'ServerWalk.KEPT'):
+        for name in ('ServerHr.DRAFT', 'ServerWalk.KEPT', 'ServerWalk.DRAWN'):
             puts = [line.strip() for p in KOTLIN.rglob('*.kt') for line in p.read_text(encoding='utf-8').splitlines() if f'put({name}' in line]
             self.assertEqual(len(puts), 1, name)
             self.assertIn('else account.whileIn { Safe(this).put(' + name + ', text) }', puts[0])

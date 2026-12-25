@@ -15616,6 +15616,11 @@ check themselves in keep their existing workflows.
     closed while the phone is full (a person with signal could not work, and it needs a new sentence), or refusing new
     work until then (the same). A page still open puts nothing back. Every other ending keeps both for the next sign-in, as
     before.
+  - **A signed fence drawn on the map and not sent yet** (P298; agreed: owner, 25 December 2026 (#225, 8054966366)) goes the
+    same way after these two answers, in the same write as the kept site walk and the leave draft, and is counted in the same
+    sentence. One the company system had already refused goes too and is not counted, because it is not unsent work (the
+    sign-out question names those apart). When one cannot be read, no number is said. A sending under way at that moment puts
+    nothing back and sends no further fence. Every other answer keeps the fences, as before.
   - **What that sentence counts** (review of the pull request, 23 December 2026): also the site entry and exit times and the
     unsent chat messages, which go at the same moment. When one part is not known (chat's number is missing, a list is damaged as
     a whole), no number is said, only the sentence agreed for work that could not be read. The unsent phone reports go too
@@ -15647,16 +15652,14 @@ check themselves in keep their existing workflows.
   erase too, and the app then ends: after the restart nothing is due until the server refuses again (as before). Site entry
   and exit times stand in a file of their own: when a full phone refuses only the file of the other work, the person let in
   again gets new times kept, and the app ends before that file is written, those times go with the old work. When only the safe's file refuses the write and the app
-  then ends, the old work is back until the next unlock erases it: the sentence can then name each thing twice, too many and never too few. That the chat library hands over what an earlier run left in its queue is tested only on a stand-in; a phone round shows it. A drawn fence (P298) still
-  stays after "account disabled" and after "no access": it was not among the four points, and the question is with the owner
-  (#225, 7995174572). The same person let in again: it is sent by itself, and the server checks it anew.
+  then ends, the old work is back until the next unlock erases it: the sentence can then name each thing twice, too many and never too few. That the chat library hands over what an earlier run left in its queue is tested only on a stand-in; a phone round shows it.
 - **Texts:** the owner agreed the first eleven new sentences on 23 December 2026 ("go as recommended"); the ones of the
   second part (drawn fences and the four points) on 24 December 2026 (#225, 8016488260, point 7).
 - **Where:** `mobile-native` `Safe.kt` and `SendSafe.kt` (`read`), `OutboxStore.kt` (`unsentWords`, `otherUnsent`, `tellErased`, `OutboxLines`, `forget`),
-  `Parts.kt` (`SignOutDialog`, `unsentParts`), `WalkScreen.kt`, `ServerHr.kt`, `ReceiverInbox.kt`, `ReceiverScreen.kt`, `Account.kt`,
+  `Parts.kt` (`SignOutDialog`, `unsentParts`), `WalkScreen.kt`, `MainActivity.kt`, `ServerHr.kt`, `ReceiverInbox.kt`, `ReceiverScreen.kt`, `Account.kt` (`forgetUnsent`),
   `FenceWatch.kt` (`unsentCount`), `TeamMarks.kt` (`storedRows`), `ChatLink.kt` (`ChatStore.unsentCount`, `note`), `MatrixChat.kt` (`queued`, `note`),
   `core` `TeamOffline.rows`, `Outbox`, `NumberReceiver`; guide `docs/guides/phone-app.md`; tests named `p370_...` (the row
-  numbers are those of the agreed table of sentences, `c3` the four points) in `OutboxStoreTest`, `AccountTest`,
+  numbers are those of the agreed table of sentences, `c3` the four points, `fence` the drawn fences) in `OutboxStoreTest`, `AccountTest`,
   `PhoneFacesTest`, `WalkScreenTest`, `ReceiverInboxTest`, `ReceiverScreenTest`, `ServerHrTest`, `FenceWatchTest`,
   `MatrixChatTest`.
   AI-assisted by Claude Code.

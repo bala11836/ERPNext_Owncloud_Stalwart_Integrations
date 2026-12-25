@@ -3675,6 +3675,235 @@ class AccountTest {
         assertFalse(eraseDue())
     }
 
+    private fun fence(name: String, more: String = "") = """{"site":"SITE-A","name":"$name","reason":"","args":{"request_id":"draw-request-$name","label":"$name"},"corners":[]$more}"""
+    private val twoFences = """{"draw-request-Yard":${fence("Yard")},"draw-request-Gate":${fence("Gate")}}"""
+
+    private fun drawn() = Safe(app).sealed(ServerWalk.DRAWN)
+
+    /** The drawn fences' page and sending pass, wired as MainActivity wires them. */
+    private fun fences(account: Account) = ServerWalk(
+        account.reader, account.transport, Tracer(), user = { account.user }, grants = { emptyList() }, load = { null }, save = { true }, sign = { _, _, _ -> },
+        loadDrawn = { Safe(app).get(ServerWalk.DRAWN) },
+        saveDrawn = { text -> if (text == null) true.also { Safe(app).remove(ServerWalk.DRAWN) } else kept(account, ServerWalk.DRAWN, text) },
+        drawnStored = { drawn() != null }, sessionOpen = { Session.isOpen },
+        drawnWriter = { account.signedInAs()?.let { (made, _) -> account.transportFor(made) } }, drawnLock = account,
+    )
+
+    /** The server says [code]: `account_disabled` to a call, `no_access` to a start. */
+    private fun refuse(server: Pretend, account: Account, code: String) {
+        if (code == "no_access") {
+            server.bootstrapStatus = 403
+            server.bootstrapCode = code
+            account.start()
+        } else {
+            server.valid.clear()
+            server.tokenCode = code
+            account.reader.call(ping, emptyMap(), callId)
+        }
+    }
+
+    private fun refusedDoor(code: String, says: String) = if (code == "no_access") Door.Stuck(says, retry = false) else Door.Out(says)
+
+    /** The owner, 25 December 2026 (#225): a signed fence not sent yet goes with the kept walk, counted in the same sentence; a page still open puts nothing back and sends nothing. */
+    @Test
+    fun p370_fence_bothAnswersTakeTheSignedFencesAndCountThem() {
+        for (code in listOf("account_disabled", "no_access")) Pretend().use { server ->
+            OutboxStoreTest.newStore()
+            val account = signedInAndOpen(server)
+            until("the start answer is used") { account.door is Door.In }
+            assertTrue(OutboxStore.of(app).keep(waitingCheckIn()))
+            keepWalkAndLeave(account)
+            assertTrue(kept(account, ServerWalk.DRAWN, twoFences))
+            val page = fences(account)
+            assertTrue(page.drawnKept() is DrawnStore.Kept)
+            assertEquals(2, DrawnWaiting.count)
+            refuse(server, account, code)
+            assertNull("$code: the fences go", drawn())
+            assertEquals(listOf(false, false), walkAndLeave())
+            assertEquals("$code: nothing is said to wait", 0, DrawnWaiting.count)
+            assertEquals(refusedDoor(code, erased(5)), account.door)
+            assertFalse(eraseDue())
+            server.requests.clear()
+            assertFalse("a page still open", page.keepDrawn("draw-request-Shed", org.json.JSONObject(fence("Shed"))))
+            page.proposeDrawn(mapOf("request_id" to "draw-request-Yard", "label" to "Yard"))
+            page.sendDrawn()
+            assertFalse("$code: nothing is sent afterwards", com.example.erp.core.DrawnFence.PROPOSE in server.asked)
+            assertNull(drawn())
+        }
+    }
+
+    /** What is counted: never one the company system refused (it is no unsent work, as in the sign-out question); one that cannot be read: no number is claimed. All of them go. */
+    @Test
+    fun p370_fence_refusedOnesAreNotCountedAndUnreadableOnesClaimNoNumber() {
+        val refused = """"b":${fence("Gate", ""","refused":"No."""")}"""
+        val unknown = com.example.erp.core.Outbox.UNCOUNTED
+        val cases = listOf(
+            """{"a":${fence("Yard")},$refused}""" to 1, "{$refused}" to 0,
+            "not the fences" to unknown, """{"a":${fence("Yard")},"c":{"name":"Pit","args":"x"}}""" to unknown, null to unknown,
+        )
+        for (code in listOf("account_disabled", "no_access")) for ((text, says) in cases) Pretend().use { server ->
+            OutboxStoreTest.newStore()
+            val account = signedInAndOpen(server)
+            until("the start answer is used") { account.door is Door.In }
+            // Null: sealed with another key, so it does not open with the open one.
+            if (text != null) assertTrue(Safe(app).put(ServerWalk.DRAWN, text))
+            else app.getSharedPreferences(Safe.FILE, Context.MODE_PRIVATE).edit().putString(ServerWalk.DRAWN, "AAAA").commit()
+            refuse(server, account, code)
+            assertNull("$code $text", drawn())
+            assertEquals("$code $text", refusedDoor(code, if (says == 0) SignInFailure.NOT_ALLOWED.sentence else erased(says)), account.door)
+        }
+    }
+
+    /** Refused while locked and the app ends: the fence stays sealed, is not sent, and goes at the next start's unlock, counted. */
+    @Test
+    fun p370_fence_whileLockedItWaitsForTheUnlockOfTheNextStart() = Pretend().use { server ->
+        OutboxStoreTest.newStore()
+        val account = signedInAndOpen(server)
+        until("the start answer is used") { account.door is Door.In }
+        assertTrue(kept(account, ServerWalk.DRAWN, twoFences))
+        keepWalkAndLeave(account)
+        refusedWhileLocked(server, account)
+        assertNotNull("locked: nothing goes", drawn())
+        val next = appEndsAndStarts(server)
+        assertNotNull(drawn())
+        open(next)
+        assertNull(drawn())
+        assertFalse(eraseDue())
+        assertEquals(Door.Out(erased(4)), next.door)
+        assertFalse(com.example.erp.core.DrawnFence.PROPOSE in server.asked)
+    }
+
+    /** A full phone: the erase is not said to be done and stays due; what the storage brings back goes before the door opens and is never sent; a fence kept after that stays. */
+    @Test
+    fun p370_fence_aFullPhoneNeverKeepsNorSendsTheOldOneNorTakesANewOne() = Pretend().use { server ->
+        OutboxStoreTest.newStore()
+        val account = signedInAndOpen(server)
+        until("the start answer is used") { account.door is Door.In }
+        assertTrue(kept(account, ServerWalk.DRAWN, twoFences))
+        fullPhone(account) {
+            refuse(server, account, "account_disabled")
+            assertTrue("still due", eraseDue())
+            assertEquals("not said to be done", Door.Out(SignInFailure.NOT_ALLOWED.sentence), account.door)
+            assertEquals(2, unsaid())
+        }
+        account.opened()
+        assertFalse(eraseDue())
+        assertEquals(Door.Out(erased(2)), account.door)
+        // Once more, and the app ends before the storage took it.
+        server.tokenCode = null
+        signIn(account, server)
+        until("let in again", 30_000) { account.door is Door.In }
+        assertTrue(kept(account, ServerWalk.DRAWN, twoFences))
+        val room = storageFull(Safe.FILE)
+        refuse(server, account, "account_disabled")
+        assertNull(drawn())
+        room()
+        val next = appEndsAndStarts(server)
+        assertNotNull("on the phone again", drawn())
+        server.tokenCode = null
+        open(next)
+        signIn(next, server)
+        until("let in once more", 30_000) { next.door is Door.In }
+        assertNull("gone before the door opened", drawn())
+        assertFalse(fences(next).sendDrawn())
+        assertFalse(com.example.erp.core.DrawnFence.PROPOSE in server.asked)
+        assertTrue(fences(next).keepDrawn("draw-request-Shed", org.json.JSONObject(fence("Shed"))))
+        Session.lock()
+        assertTrue(open(next))
+        next.start()
+        assertNotNull("the new one stays", drawn())
+    }
+
+    /** One fence is on its way when the refusal comes: its answer (taken, or refused in words) writes nothing back, and the next fence is not sent. */
+    @Test
+    fun p370_fence_aSendingUnderWayPutsNothingBackAndSendsNoMore() {
+        val propose = com.example.erp.core.DrawnFence.PROPOSE
+        for (code in listOf("account_disabled", "no_access")) for (taken in listOf(true, false)) Pretend().use { server ->
+            OutboxStoreTest.newStore()
+            val account = signedInAndOpen(server)
+            until("the start answer is used") { account.door is Door.In }
+            assertTrue(kept(account, ServerWalk.DRAWN, twoFences))
+            if (!taken) server.scripted[propose] = ArrayDeque(listOf(417 to """{"exc_type":"ValidationError","code":"area_too_small"}"""))
+            server.gateS = 60
+            server.gate = propose to java.util.concurrent.CountDownLatch(1)
+            val pass = thread { fences(account).sendDrawn() }
+            until("one is on its way", 30_000) { server.gateWaits.get() == 1 }
+            refuse(server, account, code)
+            server.gate!!.second.countDown()
+            pass.join(30_000)
+            assertFalse(pass.isAlive)
+            assertNull("$code $taken", drawn())
+            assertEquals("$code $taken: only the one on its way", 1, server.asked.count { it == propose })
+            assertEquals(0, DrawnWaiting.count)
+            assertEquals(refusedDoor(code, erased(2)), account.door)
+        }
+    }
+
+    /** How many fences went is the earlier person's: B never reads it, let in or refused before the server named them. */
+    @Test
+    fun p370_fence_theNextPersonNeverReadsTheNumber() {
+        for (letIn in listOf(true, false)) Pretend().use { server ->
+            OutboxStoreTest.newStore()
+            val account = signedInAndOpen(server)
+            until("the start answer is used") { account.door is Door.In }
+            assertTrue(kept(account, ServerWalk.DRAWN, twoFences))
+            fullPhone(account) { refuse(server, account, "account_disabled") }
+            assertEquals("not said yet", 2, unsaid())
+            server.tokenCode = null
+            server.user = "b@example.com"
+            if (!letIn) {
+                server.bootstrapStatus = 403
+                server.bootstrapCode = "no_access"
+            }
+            signIn(account, server)
+            assertNull(drawn())
+            assertEquals(emptyList<Any>(), OutboxStore.of(app).told)
+            if (letIn) {
+                assertEquals("b@example.com", person(account.door))
+                assertEquals(0, unsaid())
+            } else {
+                assertEquals(Door.Stuck(SignInFailure.NOT_ALLOWED.sentence, retry = false), account.door)
+                assertEquals("kept for the person it belongs to", 2, unsaid())
+            }
+            account.signOut(null)() // the next round starts with an empty phone
+        }
+    }
+
+    /** Only these two answers erase: a pause, a plain 401, a 403 of anything else and every other ending keep the fences. */
+    @Test
+    fun p370_fence_everyOtherAnswerKeepsTheFences() {
+        fun start(status: Int, code: String?): (Pretend, Account) -> Unit = { server, account ->
+            server.bootstrapStatus = status
+            server.bootstrapCode = code
+            account.start()
+        }
+        fun renewal(status: Int, code: String?): (Pretend, Account) -> Unit = { server, account ->
+            server.valid.clear()
+            server.renewStatus = status
+            server.renewCode = code
+            account.reader.call(ping, emptyMap(), callId)
+        }
+        val answers = mapOf(
+            "a start's 503" to start(503, null), "a start's paused 503" to start(503, SignIn.CLIENT_REVOKED),
+            "a 403 without a code" to start(403, null), "a 403 with another code" to start(403, "not_allowed"), "a 429" to start(429, null),
+            "client_revoked" to renewal(401, SignIn.CLIENT_REVOKED), "a 503 to the renewal" to renewal(503, null),
+            "a plain 401" to { server, account -> serverEndsIt(server, account) }, "an ending code" to renewal(401, "sign_in_ended"),
+        )
+        val lost = answers.filter { (_, answer) ->
+            Pretend().use { server ->
+                OutboxStoreTest.newStore()
+                val account = signedInAndOpen(server)
+                until("the start answer is used") { account.door is Door.In }
+                assertTrue(kept(account, ServerWalk.DRAWN, twoFences))
+                answer(server, account)
+                val gone = Safe(app).get(ServerWalk.DRAWN) != twoFences || eraseDue() || unsaid() != 0
+                account.signOut(null)() // the next round starts with an empty phone
+                gone
+            }
+        }
+        assertEquals("these took the fences", emptySet<String>(), lost.keys)
+    }
+
     /** Opus S-2: switched off while locked: the unsent work is erased at the next opening, counted and told; sign-out clears the mark. */
     @Test
     fun sb_switchedOffWhileLockedErasesTheUnsentWorkAtTheNextOpening() = Pretend().use { server ->

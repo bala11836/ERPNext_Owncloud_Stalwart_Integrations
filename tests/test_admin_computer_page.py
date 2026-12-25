@@ -346,6 +346,8 @@ class TheScript(unittest.TestCase):
         for steps, listed, more, says in (
                 ([('wait', 1)], ['down'], {}, NO_ANSWER),
                 ([('wait', 1)], ['down'], {'opened': 'reload'}, MAY_BE_SAVED),
+                ([('wait', 1)], ['down'], {'opened': 'back_forward'}, MAY_BE_SAVED),
+                ([('wait', 1)], ['down'], {'opened': ''}, MAY_BE_SAVED),   # the browser does not say how it was opened
                 ([('tab', 'people'), ('send',)], [LISTED, PEOPLE, 'down'], {}, NO_ANSWER),
                 (end, [LISTED], {'change_status': [{'code': 'limit_reached'}]}, MAY_BE_SAVED),
                 (end + again('Read again'), [LISTED, 'down'], {'change_status': [{'code': 'limit_reached', 'says': 'Wait.'}]},
@@ -355,7 +357,7 @@ class TheScript(unittest.TestCase):
                     'change_status': [state('done', 'saved')], 'change_start': [STARTED, 'down']}, NO_ANSWER),
                 (end + again('Back'), [LISTED, 'down'], {'change_status': [state('cancelled', 'not_me')]}, NO_ANSWER),
                 (end + again('Show a new code'), [LISTED], {
-                    'change_status': [state('expired')], 'change_start': [STARTED, 'down']}, NO_ANSWER)):
+                    'change_status': [state('expired')], 'change_start': [STARTED, 'down']}, MAY_BE_SAVED)):   # the phone's last second
             self.assertEqual(self.last(steps, listed=listed, **more)['say'], says, (steps[-1], more))
 
     def test_two_presses_start_one_change(self):

@@ -61,7 +61,9 @@ discussion that led to a decision is not repeated here.
 - **Without an answer:** "No answer. Nothing was changed. Try again.", and without JavaScript "This page needs JavaScript.
   Switch it on in the browser."; agreed: owner, 25 December 2026 (#225, 8058750629). The first is shown only where it is
   true: reading and starting save nothing. Once a code was shown the phone may have saved the change, so until the server
-  has said how it ended, the page says as before "The company system could not answer just now. Try again later."
+  has said how it ended, the page says as before "The company system could not answer just now. Try again later." The same for a minute after a code ran out, and for ten
+  minutes on a page that was loaded again. A page opened anew does not know of a change left waiting elsewhere: there the
+  sentence speaks only of the reading or the start just tried.
 - **Security settings carry both agreed sentences:** "Only the owner can change this security setting." at each one, and once
   above the list "Security settings cannot be changed from a computer. Change it on your key phone.", which is also the
   server's answer.

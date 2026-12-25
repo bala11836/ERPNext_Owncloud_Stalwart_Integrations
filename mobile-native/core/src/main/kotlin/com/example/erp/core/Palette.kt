@@ -86,6 +86,37 @@ object Palettes {
 }
 
 /**
+ * The fence map's own colours for the drawn view (the site's buildings as blocks on a plain ground; the designer's spec 13,
+ * section 1): [block] is drawn over the ground at [blockAlpha], [blockEdge] is the line around each block's foot. A road
+ * is the card colour between two edges; water and green areas (our own colours, the designer gave none) have an edge too.
+ * [here] is the phone's own place, a blue dot in a ring (ours too). Tilted, the blocks take one of three close [shades]
+ * each ([block] is the middle one), so that two buildings wall to wall do not look like one.
+ */
+data class MapLook(
+    val ground: Long, val shades: List<Long>, val blockAlpha: Double, val blockEdge: Long,
+    val road: Long, val roadEdge: Long, val water: Long, val waterEdge: Long, val green: Long, val greenEdge: Long, val here: Long,
+) {
+    val block: Long get() = shades[1]
+
+    companion object {
+        fun of(look: Palette): MapLook = when (look) {
+            Palettes.DARK -> MapLook(
+                look.ground, shades = listOf(0x2A3140, 0x394252, 0x4A566A), blockAlpha = 0.80, blockEdge = look.muted, road = look.surface, roadEdge = look.line,
+                water = 0x12293B, waterEdge = 0x5C8FB5, green = 0x18261A, greenEdge = 0x6E9468, here = 0x8AB4F8,
+            )
+            Palettes.OUTDOOR -> MapLook(
+                look.ground, shades = listOf(0x545A64, 0x69707B, 0x838B98), blockAlpha = 0.75, blockEdge = look.line, road = look.surface, roadEdge = 0x69707B,
+                water = 0xD3E8F7, waterEdge = 0x00497A, green = 0xE0EED2, greenEdge = 0x2F5A14, here = 0x003C9E,
+            )
+            else -> MapLook(
+                look.ground, shades = listOf(0x7B828C, 0x8D949E, 0xA3AAB4), blockAlpha = 0.75, blockEdge = look.muted, road = look.surface, roadEdge = look.line,
+                water = 0xCFE3F2, waterEdge = 0x3F6F96, green = 0xDCE8CF, greenEdge = 0x4F6E32, here = 0x0846AA,
+            )
+        }
+    }
+}
+
+/**
  * The face capture screen's own colours. They follow the camera, not the look: the rear camera gets a dark, calm ground,
  * the front camera a light one that also lights the face, and in the dark the screen itself is the lamp (white). So the
  * same pairs show in the day, night and Outdoor looks, and each is held to Outdoor's 10:1 in LookTest.

@@ -89,10 +89,43 @@ discussion that led to a decision is not repeated here.
 - **Where:** `tools/build_code_atlas.py`, `tests/test_atlas_parity.py`, `tests/endpoint_classes.txt`; `mobile-native` core
   `Outbox.kt`; guide `docs/guides/operations-build-and-deploy.md`, section 5. AI-assisted by Claude Code.
 
+### Admin console: one page for the admin's work at a desk — P393 (24 December 2026)
+
+- **What:** `/admin-console`, read only: what waits for the admin, all admin jobs in eight groups with where each is done, the
+  settings with what a new value would touch, the people, the history of changes, and support. A change is started on
+  `/admin-computer` and saved only by the same person's key phone (P364): this page has no call that saves.
+- **Decided:** agreed: owner, 25 December 2026 (#225, 8058750629): the start page with the waiting counts, the change history and
+  the support page, beyond "settings and people" of 22 December, with the texts of the pull request and the pictures.
+- **Basis:** the design of 22 December 2026 for the admin's work, with the words settled then. The MD, 24 December 2026, asked for
+  it.
+- **Who:** the start page is for the people of the Admin board (`admin_board.api.allowed`). Values, names and history need what
+  `/admin-computer` needs (`computer_changes.require_admin_computer`), checked on every call. Until that page knows the mark
+  of a computer sign-in with the passkey (see [admin work on a computer](sop/admin-on-a-computer.md), "To be read once on the
+  test site"), those views answer with its refusal; the start page works.
+- **Never a made-up number:** a queue that could not be read says so and is not 0. Which phones have the newest settings is not
+  known to the server and is left out. How many people a setting touches is not counted, and the page says that at each one: a
+  missing number must not read as "touches nobody".
+- **When a new value counts** is said at every setting, from what the code that uses it does (`setting_facts.APPLIES`, held by
+  tests); a new setting without an answer says that the page does not know. Wish of the owner's agent, 25 December 2026 (#225,
+  8058714046), like the next one.
+- **No inner codes in the settings' descriptions** (refusal codes, function names, register numbers), on the console and on the two
+  settings pages in the Desk. Only the values one types for two settings stay as they are (`to_confirm`, `check_out`).
+- **Security settings** are shown with a lock and the sentence "Only the owner can change this security setting.", before a click.
+- **"Change back"** starts a new change with the earlier value, only for a setting that still has the value of that change and is
+  no security setting. It is confirmed on the key phone like any other.
+- **History that does not exist is named:** the page lists our records that keep no change history (`track_changes` 0), among them
+  Response Rule, which has none at all. Switching histories on is a decision of its own and not part of this.
+- **Not built:** handing over approvals during leave (on hold, 22 December 2026) and Screen help; both stand in the list as not ready.
+- **Page:** own files only (`Content-Security-Policy` with `default-src 'none'`), what the server sends is written as text,
+  hidden after 5 minutes without use, light, dark and outdoor looks, from 360 px on.
+- **Where:** `admin_board/console.py`, `jobs.py`, `console_settings.py`, `console_history.py`, `setting_facts.py`,
+  `www/admin-console.html`, `www/admin_console.py`, `public/admin_console/`; tests `tests/test_admin_console_*.py`; guide
+  [admin board](guides/admin-board.md). AI-assisted by Claude Code.
+
 ### Admin work on a computer: the computer's page — P364, part 2 (24 December 2026)
 
 - **What:** `/admin-computer`, on which the admin reads the settings and the people and starts the change of one setting that
-  only the same person's key phone can confirm. **Nothing can be saved from this page until the phone's part is in.**
+  only the same person's key phone can confirm. It is saved only there: the phone's part is part 3.
 - **Basis:** the design accepted on #225 (22 December 2026), section 7 "On the computer", and the owner's answers of the same
   day (comments 7946785891, points 12 and 13, and 7950051848, point 2): settings and people first, security settings only
   read, closed while phone-key signatures are off, the texts as written.
@@ -113,7 +146,7 @@ discussion that led to a decision is not repeated here.
   sends a signed-in person straight back. It ends on the Desk, not on this page.
 - **Names of people without a name** are "Name not known", as on the phone: the sign-in name (a mail address) is not shown.
 - **Left out:** a menu entry. Today only a computer signed in by the key phone counts (`COMPUTER_DEVICES`), and that sign-in
-  is off outside a test build, so the entry would lead every admin to a refusal. It comes with the phone's part.
+  is off outside a test build, so the entry would lead every admin to a refusal. The phone's part does not change that, so there is still none.
 - **Where:** `www/admin-computer.html`, `www/admin_computer.py`, `public/custom_hr/admin-computer.js` and `.css`; tests
   `tests/test_admin_computer_page.py`; guide [device and presence](guides/device-and-presence.md); SOP
   [admin work on a computer](sop/admin-on-a-computer.md). AI-assisted by Claude Code.
@@ -949,6 +982,41 @@ discussion that led to a decision is not repeated here.
   phone"); tests `PhoneReportsTest`, `ScreenCaptureTest`, `AccountTest`, `tests/test_mobile_native.py`. AI-assisted by
   Claude Code.
 
+### Admin work on a computer: the phone's part — P364, part 3 (agreed, owner, 22 December 2026)
+
+- **Agreed by the owner on 22 December 2026 (#225, comments 7940393148, 7946785891, 7950051848 and 7950514077):** the
+  admin scans the computer's one-time QR code with the app on the key phone, reads the setting, the value now and after,
+  the reason and when it was started, and confirms with the fingerprint or taps "Not me".
+- **What:** a row "Confirm a change from the computer" under More, Admin, only for the admin, on the phone that holds
+  their key, on a server that has the calls. Nothing else opens it: no link, no alert, no other app. No screenshot by the
+  phone.
+- **What is signed is what is shown:** page, setting, value, value before, reason and the change's ID go as the server
+  sent them, in the settings call the phone already uses, with one fingerprint and one request ID. A value of several
+  lines is shown line by line. The key, the signature format, the fingerprint question and the sign-in are unchanged.
+- **Never kept to be sent later:** without signal nothing is signed. After a lost answer the open page sends the same
+  request again by itself, with the same request ID and signature; the outbox never holds it.
+- **"Not me"** needs no fingerprint, is sent again by itself until it is answered, and leads to "End all other sign-ins".
+- **One reader for two codes:** the app's QR reader takes the kind of code its caller names; a computer's sign-in code
+  is refused here and a change's code at the sign-in.
+- **Chosen while building (not part of what was agreed):**
+  - The change is read once more just before the fingerprint, so a change that is gone or different is never signed.
+  - The row also stands under Settings of the admin's start page.
+  - The reader stays in the sign-in's folder, whose words and tests it shares; the note there on removing that route now
+    says that the reader stays.
+  - Once the page is left nothing is sent any more, and the same code scanned again is a new request with a new
+    fingerprint. When the code's time is over the page stops asking by itself and shows "Try again", which sends the same
+    request: the server still gives the first answer if it was saved.
+- **Words agreed after the build** (agreed: owner, 25 December 2026, #225, 8058750629): "Scan a new code", "Scan the
+  computer's code, then your fingerprint." and, once the code's time is over, "No answer yet. Look on the computer if it was
+  saved, or tap Try again."
+- **Alternatives:** the outbox, as for the phone's own settings changes (a change that lives a few minutes would be sent
+  long after the admin left the computer); a second reader (two cameras' code to keep right).
+- **Where:** `mobile-native/core/src/main/kotlin/com/example/erp/core/ComputerChange.kt`, `SignedDecision.kt` (SD24), and in
+  `mobile-native/app/src/main/kotlin/com/example/erp/app/` `ComputerChangeScreen.kt`, `AdminPhoneScreens.kt`,
+  `hybrid/QrReader.kt`; tests `ComputerChangeTest`, `ComputerChangeScreenTest`, `QrReaderTest`, `AccountTest`,
+  `tests/test_mobile_native.py`; guide [device and presence](guides/device-and-presence.md); SOP
+  [admin work on a computer](sop/admin-on-a-computer.md). AI-assisted by Claude Code.
+
 ### Admin work on a computer, confirmed on the key phone: the server part — P364 (owner's agent, 22 December 2026)
 
 - **Decision (design accepted on #225, 22 December 2026):** the admin's own signed-in computer may read the admin lists and
@@ -1151,6 +1219,21 @@ discussion that led to a decision is not repeated here.
   endpoint, the phone's sign-up, the vendor check, file links, the chat webhook) have no such exclusion, and a `cmd`
   in a form or JSON body is not visible to the gateway at all. There the server's own checks guard: the map upload
   answers only at its own `/api/method/` path (`site_map._from_private_side`, 22 December 2026), as P331's calls do.
+- **The credit on the map (agreed: owner, 24 December 2026 (#225, 8029228636)):** always on the map stands exactly "Contains
+  modified Copernicus Sentinel data <year>", the year read from the file's credit; the whole credit, word for word, is under
+  "Map data". On a map too low for that (small screens with large text) at least its first whole line stands there,
+  underlined, and a tap opens all of it (agreed: owner, 25 December 2026 (#225, 8062644230)). A credit without that sentence is shown whole. Until then API.md asked for the whole credit on the map at all
+  times: 464 characters on a real file, two thirds of the map on a phone.
+- **The full-screen drawing page and its texts (agreed: owner, 24 December 2026 (#225, 8030625296)):** on a phone the map fills
+  the page; what is said and done stands in a dock under it. A thin cross in the middle marks where "Add corner" puts a corner;
+  a tap on a corner only picks it, for "Delete corner N", "Move" or "Cancel". Corners change on the flat map only.
+  Above "Save with your fingerprint" stands "A line drawn on this picture can be 10 to 20 m off." (agreed: owner,
+  24 December 2026 (#225, 8032500598)).
+- **The map can be turned (agreed: owner, 24 December 2026 (#225, 8032846936)):** two fingers turn it; while it is turned a
+  button, "Turn the map back to north", shows where north is and turns it back. Two fingers never change a corner.
+- **Screenshots in test builds (agreed: owner, 24 December 2026 (#225, 8029228636)):** the fence drawing, the site zones, the
+  first page of site setup and the admin's start page can be pictured in a test build, to check them on a phone. A real build
+  keeps every page off screenshots as before; so does a test build for all other such pages.
 - **Added (agreed: owner, 24 December 2026 (#225, 8029228636), with the MD's yes of 8028431577; after the first phone test):**
   (1) the map file also carries roads, water and green areas from OpenStreetMap (ODbL), so the phone can draw a sharp map; they
   are read from our own regional copy of the Protomaps file (`--basemap`, made with `pmtiles extract`), never from Protomaps'
@@ -1169,8 +1252,9 @@ discussion that led to a decision is not repeated here.
   part of the owner's answer).
 - **Set aside for the roads:** the Overpass service (one shared public server, and it lacks the sea), Overture's roads
   (GeoParquet needs PyArrow or DuckDB), tippecanoe (a program to build; the parts fit in the metadata).
-- **Why:** walking a large site's edge is slow; a drawn line is quick but a 10 m picture can put it 20-40 m off, so
-  it must not decide attendance (and pay) before someone stood there. Google's map is sharper but its terms forbid
+- **Why:** walking a large site's edge is slow; a drawn line is quick but a 10 m picture can put it 10 to 20 m off
+  (here stood 20-40 m until 24 December 2026; replaced by the owner's agreed sentence above, #225, 8032500598), so it must
+  not decide attendance (and pay) before someone stood there. Google's map is sharper but its terms forbid
   tracing on it and mixing it with our own map, and it sees every site; the open data is free, also for business,
   works offline and stays ours. No AI sharpening: it invents detail. Alternative on record: Overture buildings (ODbL,
   needs DuckDB or PyArrow); later, the company's own drone photo as the map layer for tight fences.

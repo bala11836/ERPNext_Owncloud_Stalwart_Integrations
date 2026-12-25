@@ -1,11 +1,6 @@
 package com.example.erp.core
 
 import com.example.erp.core.platform.*
-import java.security.GeneralSecurityException
-import javax.crypto.Cipher
-import javax.crypto.Mac
-import javax.crypto.spec.GCMParameterSpec
-import javax.crypto.spec.SecretKeySpec
 
 /*
  * The phone's own part of on-phone face attendance (P135; API.md "On-phone (offline) face attendance"): the phone is
@@ -435,24 +430,7 @@ object FacePhone {
     fun aad(phone: String, version: Long, after: String?): ByteArray = "$FORMAT|$phone|$version|${after.orEmpty()}".encodeToByteArray()
 
     /** HKDF-SHA256 (RFC 5869) to [length] bytes; an empty [salt] is 32 zero bytes. */
-    fun hkdf(secret: ByteArray, salt: ByteArray, info: ByteArray, length: Int): ByteArray {
-        val mac = Mac.getInstance("HmacSHA256")
-        mac.init(SecretKeySpec(if (salt.isEmpty()) ByteArray(32) else salt, "HmacSHA256"))
-        val prk = mac.doFinal(secret)
-        mac.init(SecretKeySpec(prk, "HmacSHA256"))
-        val out = ByteArrayOutputStream()
-        var t = ByteArray(0)
-        var i = 1
-        while (out.size() < length) {
-            mac.update(t)
-            mac.update(info)
-            mac.update(i.toByte())
-            t = mac.doFinal()
-            out.write(t)
-            i++
-        }
-        return out.toByteArray().copyOf(length)
-    }
+    fun hkdf(secret: ByteArray, salt: ByteArray, info: ByteArray, length: Int): ByteArray = hkdfSha256(secret, salt, info, length)
 
     /**
      * P11, P12: the content of [envelope] for this phone's page ([aad] as [FacePhone.aad] says), opened with the phone's
@@ -468,10 +446,7 @@ object FacePhone {
                 else -> return null
             }
             if (key.size != 32) return null
-            val cipher = Cipher.getInstance("AES/GCM/NoPadding")
-            cipher.init(Cipher.DECRYPT_MODE, SecretKeySpec(key, "AES"), GCMParameterSpec(128, envelope.nonce))
-            cipher.updateAAD(envelope.aad)
-            cipher.doFinal(envelope.ciphertext)
+            openAesGcm(key, envelope.nonce, envelope.aad, envelope.ciphertext)
         } catch (e: GeneralSecurityException) {
             null
         }

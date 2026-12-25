@@ -153,4 +153,22 @@ class PlatformTest {
         assertEquals(listOf(0, 0, 1, 2, 255, 255, 255, 255, 255, 255, 255, 254, 1, 0, 4, 97, 0xe0, 0xa4, 0x95), out.toByteArray().map { it.toInt() and 0xff })
         assertThrows(IOException::class.java) { DataInputStream(ByteArrayInputStream(ByteArray(3))).readInt() }
     }
+
+    @Test
+    fun theDigestsAndCiphersGiveThePublishedAnswers() {
+        fun hex(text: String) = ByteArray(text.length / 2) { text.substring(it * 2, it * 2 + 2).toInt(16).toByte() }
+        assertEquals("ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad", sha256Hex("abc".encodeToByteArray())) // FIPS 180-2
+        assertEquals("e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855", sha256Hex(ByteArray(0)))
+        // RFC 5869, test case 3 (no salt) and its 42 bytes.
+        assertEquals(
+            hex("8da4e775a563c18f715f802a063c5a31b8a11f5c5ee1879ec3454e5f3c738d2d9d201395faa4b61a96c8").toList(),
+            hkdfSha256(ByteArray(22) { 0x0b }, ByteArray(0), ByteArray(0), 42).toList(),
+        )
+        // AES-256-GCM, the GCM specification's test case 14: a zero key, a zero nonce, 16 zero bytes, nothing bound in.
+        val sealed = hex("cea7403d4d606b6e074ec5d3baf39d18d0d1c8a799996bf0265b98b5d48ab919")
+        assertEquals(ByteArray(16).toList(), openAesGcm(ByteArray(32), ByteArray(12), ByteArray(0), sealed).toList())
+        assertThrows(GeneralSecurityException::class.java) { openAesGcm(ByteArray(32), ByteArray(12), byteArrayOf(1), sealed) }
+        assertThrows(GeneralSecurityException::class.java) { openAesGcm(ByteArray(32), ByteArray(12), ByteArray(0), sealed.also { it[0] = 0 }) }
+        assertEquals(listOf(true, false, false), listOf(sameBytes(byteArrayOf(1), byteArrayOf(1)), sameBytes(byteArrayOf(1), byteArrayOf(2)), sameBytes(byteArrayOf(1), byteArrayOf(1, 1))))
+    }
 }

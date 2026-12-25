@@ -127,7 +127,7 @@ object SignedDecision {
 
     /** SD2: SHA-256 hex of the body's UTF-8 bytes, as the server hashes the raw body. */
     fun digest(body: String): String =
-        java.security.MessageDigest.getInstance("SHA-256").digest(body.encodeToByteArray()).joinToString("") { "%02x".format(it) }
+        sha256Hex(body.encodeToByteArray())
 
     /** SD2: the phone's clock at [atMs], ISO 8601 with [zone]'s offset, to the second. */
     fun signedAt(atMs: Long, zone: ZoneId): String = isoWithOffset(atMs, zone)

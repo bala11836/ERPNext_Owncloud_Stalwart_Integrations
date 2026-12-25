@@ -80,8 +80,7 @@ object PrivateNetwork {
      */
     fun pinned(pins: List<String>, chain: List<ByteArray>): Boolean {
         if (pins.isEmpty()) return false
-        val sha = java.security.MessageDigest.getInstance("SHA-256")
-        return chain.any { base64(sha.digest(it)) in pins }
+        return chain.any { base64(sha256(it)) in pins }
     }
 
     /**

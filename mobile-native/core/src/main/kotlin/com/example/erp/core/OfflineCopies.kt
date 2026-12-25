@@ -1,7 +1,6 @@
 package com.example.erp.core
 
 import com.example.erp.core.platform.*
-import java.security.MessageDigest
 
 /*
  * Offline copies for reading (b34; MD, 6 Dec 2026: "on the Samsung without internet every screen says No connection and
@@ -106,7 +105,7 @@ object OfflineCopies {
             append(user.trim().lowercase()).append('\n').append(method)
             for ((key, value) in args.toSortedMap()) append('\n').append(key).append('=').append(value ?: "\u0000")
         }
-        return "copy-" + MessageDigest.getInstance("SHA-256").digest(text.encodeToByteArray()).joinToString("") { "%02x".format(it) }
+        return "copy-" + sha256Hex(text.encodeToByteArray())
     }
 
     /** OC1, OC2, OC10: the fields to keep from [reply]: a 2xx answer without a secret-like field; else null. */

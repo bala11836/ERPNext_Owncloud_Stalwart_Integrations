@@ -1901,7 +1901,9 @@ class MobileNativeTests(unittest.TestCase):
         self.assertIn('if (pending != null && checked is Returned.Refused && checked.why == SignInFailure.WRONG_LINK) return', account)
         check = rules.split('fun checkReturn(')[1].split('\n    }\n')[0]
         self.assertIn('if (expectedState == null) return Returned.Refused(SignInFailure.NOT_EXPECTED)', check)
-        self.assertIn('MessageDigest.isEqual(', rules)
+        self.assertIn('private fun same(a: String, b: String): Boolean = sameBytes(a.encodeToByteArray(), b.encodeToByteArray())\n', rules)
+        crypto = (NATIVE / 'core/src/main/kotlin/com/example/erp/core/platform/Crypto.kt').read_text(encoding='utf-8')
+        self.assertIn('fun sameBytes(a: ByteArray, b: ByteArray): Boolean = MessageDigest.isEqual(a, b)\n', crypto)
         self.assertLess(check.index('if (!same(values["state"].orEmpty(), expectedState)) return wrong'), check.index('values["error"]'))
         self.assertLess(check.index('values["error"]'), check.index('Returned.Code(code)'))
         self.assertIn('"code_challenge" to challenge(verifier), "code_challenge_method" to "S256"', rules)

@@ -1,7 +1,6 @@
 package com.example.erp.core
 
 import com.example.erp.core.platform.*
-import java.security.MessageDigest
 
 /*
  * Sign-in: the rules, free of Android. The person signs in with their passkey in the phone's own browser; the
@@ -538,7 +537,7 @@ object SignIn {
     }
 
     /** The S256 challenge of a verifier (RFC 7636): the server refuses any other method. */
-    fun challenge(verifier: String): String = base64Url(MessageDigest.getInstance("SHA-256").digest(verifier.asciiBytes()))
+    fun challenge(verifier: String): String = base64Url(sha256(verifier.asciiBytes()))
 
     private fun enc(value: String) = formEncoded(value)
 
@@ -557,7 +556,7 @@ object SignIn {
     }
 
     /** Compared in full whatever the first difference, so the time taken says nothing about the expected text. */
-    private fun same(a: String, b: String): Boolean = MessageDigest.isEqual(a.encodeToByteArray(), b.encodeToByteArray())
+    private fun same(a: String, b: String): Boolean = sameBytes(a.encodeToByteArray(), b.encodeToByteArray())
 
     /**
      * Whether a link that opened the app is the return of the sign-in this phone started.

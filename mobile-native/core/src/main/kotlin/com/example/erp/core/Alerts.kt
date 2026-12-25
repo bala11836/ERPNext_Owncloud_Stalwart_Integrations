@@ -1,7 +1,6 @@
 package com.example.erp.core
 
 import com.example.erp.core.platform.*
-import java.security.MessageDigest
 
 /**
  * Alerts: what the phone shows for a signal (plans of 27 and 28 November 2026, finalised by the owner).
@@ -131,7 +130,7 @@ object Alerts {
 
     /** A fingerprint of a chat's number, so the number itself is not kept. */
     private fun fingerprint(room: String): String =
-        MessageDigest.getInstance("SHA-256").digest("room\n$room".encodeToByteArray()).take(8).joinToString("") { "%02x".format(it) }
+        sha256Hex("room\n$room".encodeToByteArray()).take(16)
 
     /**
      * The order of a message for its mark (the owner's S5, 2 Dec 2026): digits, the moment its waiting record was made in

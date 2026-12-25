@@ -1,7 +1,6 @@
 package com.example.erp.core
 
 import com.example.erp.core.platform.*
-import java.security.MessageDigest
 
 /*
  * The real chat's connection, free of Android and of the chat library (plan of 6 Dec 2026): whom the chat connection
@@ -74,7 +73,7 @@ object ChatTrust {
     /** The library's `HttpSettings.disable_built_in_root_certificates`: always on for chat. */
     const val BUILT_IN_ROOTS_OFF = true
 
-    fun sha256(bytes: ByteArray): String = MessageDigest.getInstance("SHA-256").digest(bytes).joinToString("") { "%02x".format(it) }
+    fun sha256(bytes: ByteArray): String = sha256Hex(bytes)
 
     /** True only for exactly the four roots, each exactly as published: one missing, changed or added is false. */
     fun holds(files: Map<String, ByteArray>): Boolean = files.keys == ROOTS.keys && files.all { (name, bytes) -> sha256(bytes) == ROOTS[name] }
@@ -277,7 +276,7 @@ object ChatConnect {
         return if (fits) state else null
     }
 
-    private fun same(a: String, b: String): Boolean = MessageDigest.isEqual(a.encodeToByteArray(), b.encodeToByteArray())
+    private fun same(a: String, b: String): Boolean = sameBytes(a.encodeToByteArray(), b.encodeToByteArray())
 
     /**
      * C13-C15: whether a link that opened the app is the return of the chat sign-in this phone started.

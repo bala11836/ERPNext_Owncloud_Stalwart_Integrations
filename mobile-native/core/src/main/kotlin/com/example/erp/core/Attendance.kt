@@ -1330,7 +1330,7 @@ object Attendance {
         } catch (e: IllegalArgumentException) {
             return null
         }
-        return java.security.MessageDigest.getInstance("SHA-256").digest(bytes).joinToString("") { "%02x".format(it) }
+        return sha256Hex(bytes)
     }
 
     /**

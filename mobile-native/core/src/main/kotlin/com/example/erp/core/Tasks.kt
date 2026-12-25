@@ -680,7 +680,7 @@ object Tasks {
 
     /** A photo's fingerprint, standing for it wherever the photo itself must not be written (R90). */
     fun fingerprint(photo: String): String =
-        java.security.MessageDigest.getInstance("SHA-256").digest(photo.encodeToByteArray()).joinToString("") { "%02x".format(it) }
+        sha256Hex(photo.encodeToByteArray())
 
     /** One action is one request: the same task, version, action and input is the same request (and keeps its ID). */
     fun actKey(name: String, revision: Int, action: TaskAction, input: TaskInput): String = listOf(name, revision, action.wire, input).joinToString("|")

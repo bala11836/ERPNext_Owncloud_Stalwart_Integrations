@@ -6,8 +6,9 @@ discussion that led to a decision is not repeated here.
 
 ### The contract fingerprint covers everything the phone app calls — P390, the wider contract (24 December 2026)
 
-- **Decided:** ordered by the MD in writing, 24 December 2026 (#225, comment 8037162105); registered as P390 by the owner the
-  same day ("go", comment 8037114588). It came after #541 and #542, as agreed (8036833157), so the value is renewed once.
+- **Decided:** ordered by the MD in writing, 24 December 2026; registered as P390 by the owner the same day (#225, "go",
+  comment 8037114588). A small change of its own, after #541, #542, #564, #569 and #565, so the value is renewed once
+  (agreed on #225, 25 December 2026, comment 8061413649).
 - **Before:** the fingerprint covered the calls of 12 modules, the shape of a phone alert and the fields of three records.
 - **Now also:** the app's calls in `file_links/api.py` and `custom_hr/pay_privacy.py`; what the admin's calls answer and take
   (`admin_phone.py`); the settings part of the start answer (`app_settings.py`); the lists of checks that run before the app's

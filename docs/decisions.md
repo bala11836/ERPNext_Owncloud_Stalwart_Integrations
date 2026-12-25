@@ -15760,6 +15760,24 @@ check themselves in keep their existing workflows.
   mail; no role was widened. An app that does not know the kind `Approved day cancelled` could not read the **Done** list with one in
   it (the lists of open problems never have one): `attendance_exceptions` now sends the kind only to an app that asks (`cancelled_days`), and
   gives closed problems newest first. A failing notice no longer undoes the cancel. *Alternative not taken:* a read role for workers.
+- **In the app (23 December 2026):** "Approved days" under People in HR: the site (asked only with more than one), the date, the
+  days a page at a time, the day with the Employee number, then "Cancel this day" on the signed page HR's other writes use (`ChangePage`,
+  outbox row C70). A cancel whose answer is lost is kept with its one signature and sent again by itself, as every signed decision; nothing else is
+  kept on the phone, and the pages stay off screenshots. The worker's notice has "Open the day" by its reason word, and counts as read once the day was
+  on screen. The app knows the entry state `Cancelled` (neither approved nor rejected in a month's count) and the kind `Approved day
+  cancelled` (read-only, its photo on request). When HR's record of a rejected day is refused because the day was cancelled meanwhile,
+  the server's sentence shows and the problem is read again. An older app
+  keeps working: it is never sent the new kind, shows the day's state as "Unknown" and has no "Open the day".
+- **In the app, from the security review (23 December 2026):** a kept cancel is called "Cancel a day" in the outbox's lines, no
+  longer "Approval", and its late, stale and lost answers have their own words: they never say the day is still approved, because
+  after a lost answer the phone cannot know; they send HR back to the list, where a cancelled day is gone. The app asks for the new
+  kind (`cancelled_days`) and offers its chip only under Done. The opened day shows the notice's own sentence, so half a day
+  is told as half a day.
+- **In the app, after the owner's change (23 December 2026):** the row, the opened day and the fingerprint question say "Shift: ..." with the
+  recorded name, or "No shift recorded" when the entry has none. What is signed and sent stays the entry's name and revision. From a server
+  that does not send the shift nothing is said of it, and an older app shows none; the cancel works in both. My attendance (today, My days and by month
+  in HR) and My team (the worker's row and the entry) say "not counted" or "a Half Day"; where the server does not say, the agreed
+  general sentence stays, never a guess.
 - **From the review (22 December 2026):** `hr_writes.not_paid` now reads the salary slips with a locking read, after the Employee
   row is locked where the write locks it: a write that waited for a lock read an old snapshot and could miss a slip submitted
   meanwhile. It is asked by this cancel; by applying for and cancelling leave, marking and correcting a day (HR on the phone);

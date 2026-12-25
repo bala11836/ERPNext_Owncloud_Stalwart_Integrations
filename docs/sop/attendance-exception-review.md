@@ -103,12 +103,13 @@ another cause starts at step 3, with the cause set; change it in step 5 if you f
      key phone; it is linked at once and the project manager still reviews and closes.
    - **If an approved day was wrong** (the worker was not there, or worked only half a day; owner, 1 and 22 December 2026,
      P24): the HR Exec of the site or the HR Head cancels it, before payroll for that day. Not one who marked or checked that
-     worker that day (a rejected face capture of the worker counts as a mark): another HR person does it. Check the shift first: a worker may have two approved days on one date. On the
-     approved day: **Cancel this day**, say what is right (**The worker
+     worker that day (a rejected face capture of the worker counts as a mark): another HR person does it. In the app: **People in HR**,
+     **Approved days**, the site, the date and the worker's day, then **Cancel this day**. Check the shift first: a worker may have two approved days on one date. Say what is right (**The worker
      was not there**, or **The worker worked half a day**), say why it happened, write the reason, and confirm with the
      fingerprint on the key phone. The approval and the photo stay, the day is not counted (or is now a Half Day), and it is
      kept as an exception of kind **Approved day cancelled**, already closed: the project manager has nothing to do. The
-     worker with the app is told; tell a worker without it yourself. **Until the app shows "Cancel this day"**, write to
+     worker with the app is told; tell a worker without it yourself. The photo opens after the cancel, in
+     **Attendance problems** under **Done**. **If your app does not show "Approved days"**, update it. If it still does not, write to
      the admin with the worker, the date and what was wrong, before payroll. A project manager never cancels or edits attendance.
      After payroll nobody cancels it; the pay is put right in the next payroll. A day of work from home: cancel its leave.
      **Never cancel or correct a day while payroll is being submitted.** Ask whoever runs payroll first. The act may wait and then have to

@@ -16051,7 +16051,8 @@ check themselves in keep their existing workflows.
     chat's own folder: a number only, in the clear, never a word, a room or a person. A message can start to wait only while
     Chat is open (no reply from an alert, no share into chat), so the number is written before a message enters the queue and
     again when one was sent or removed. An app stopped in between leaves it too high, never too low, and chat's next opening
-    puts it right. With 0 nothing is said. The question says "could not be counted" only when the number is missing (Chat not
+    puts it right. A chat that closes (the app locks) while a message is handed over counts that message too: the library may
+    have stored it. Only a message the library refused is taken off the number. With 0 nothing is said. The question says "could not be counted" only when the number is missing (Chat not
     opened since this update or since its sign-in) or cannot be read or written. The number goes with the folder, so with
     every wipe and every ending that erases chat; no step of the wipe was added. Not taken: asking the library at the question.
     It needs its whole client opened on the store, starts the sending of what waits, and may not run past the offline hours.

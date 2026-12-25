@@ -399,6 +399,35 @@ class MatrixChatTest {
         }
     }
 
+    /**
+     * P370, point 4: chat closes (the app locks) while a message is handed over: the library may have stored it without a
+     * word, so it stays counted, also closed so again; the next opening counts what the library really has.
+     */
+    @Test
+    fun p370_c3_aMessageHandedOverWhileChatClosesStaysCounted() {
+        dir = java.nio.file.Files.createTempDirectory("chat").toFile()
+        val file = File(dir, "unsent")
+        try {
+            for (round in 1..2) {
+                val server = Server()
+                server.queue += "txn-1"
+                val chat = chat(server)
+                waitFor("rooms") { rooms(chat).size == 2 && server.rooms.size == 2 && server.rooms.values.all { it.timelines.isNotEmpty() } }
+                waitFor("round $round: counted anew") { file.exists() && file.readText() == "1" }
+                val a = timeline(server, "a-eng")
+                a.hold = CompletableDeferred()
+                actions(chat).send("a-eng", null, "One", "c$round")
+                runBlocking { withTimeout(5_000) { a.sending.await() } }
+                runBlocking { withTimeout(5_000) { chat.close().join() } }
+                assertEquals("round $round: never too low", "2", file.readText())
+                ChatStore.locked() // the typed text goes with the lock, so nothing else names it
+                assertTrue(ChatStore.unsent.isEmpty())
+            }
+        } finally {
+            dir.deleteRecursively()
+        }
+    }
+
     /** The library cannot tell its queue: an earlier run's number stands until something is sent; then the number is not known. */
     @Test
     fun p370_c3_anUncountedQueueIsNeverKeptAsANumber() {

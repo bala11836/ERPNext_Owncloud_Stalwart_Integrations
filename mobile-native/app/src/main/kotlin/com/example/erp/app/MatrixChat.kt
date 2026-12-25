@@ -40,6 +40,7 @@ import kotlinx.coroutines.withTimeoutOrNull
 import org.matrix.rustcomponents.sdk.Client
 import org.matrix.rustcomponents.sdk.ClientBuilder
 import org.matrix.rustcomponents.sdk.ClientDelegate
+import org.matrix.rustcomponents.sdk.ClientException
 import org.matrix.rustcomponents.sdk.ClientSessionDelegate
 import org.matrix.rustcomponents.sdk.DateDividerMode
 import org.matrix.rustcomponents.sdk.EmbeddedEventDetails
@@ -333,8 +334,8 @@ class MatrixChat internal constructor(
 
     /**
      * P370: the number of unsent messages kept on the phone ([ChatStore.note]), written before a message enters the
-     * library's queue and again when one leaves. An app stopped in between leaves it too high, never too low; chat's next
-     * opening counts anew. Nothing known and nothing sent: an earlier run's number stands. Writes a small file: never on
+     * library's queue and again when one leaves. An app stopped in between, or chat closed while a message is handed over,
+     * leaves it too high, never too low; chat's next opening counts anew. Nothing known and nothing sent: an earlier run's number stands. Writes a small file: never on
      * the main thread.
      */
     private fun note(last: Boolean = false): Unit = synchronized(entering) {
@@ -660,15 +661,15 @@ class MatrixChat internal constructor(
                 val target = if (kept.threadId == null) rooms[kept.roomId] else threads[kept.threadId]
                 val queued = !down && target != null && tried(::failed) {
                     val made = content(kept.text)
-                    var there = false
                     entering.incrementAndGet()
                     note() // P370: before the library has it; not written: the message goes all the same
                     try {
                         held(target.timeline, made) { target.timeline.send(made) }.close()
-                        there = true
+                    } catch (e: ClientException) {
+                        entered() // refused: it stays in [ChatStore.unsent]. Any other end (chat closes now): the library may have stored it, so it stays counted
+                        throw e
                     } finally {
                         made.close()
-                        if (!there) entered() // it stays in [ChatStore.unsent]
                     }
                 } != null
                 if (queued) ChatStore.unsent.remove(clientId) else kept.failed = true

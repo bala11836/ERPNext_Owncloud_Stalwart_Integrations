@@ -2579,6 +2579,23 @@ class ScreensTest {
         heading("More")
     }
 
+    /** P298: while a fence is drawn on the map the bottom bar is away, and it is back when the page is left. */
+    @Test
+    fun theBottomBarGoesWhileAFenceIsDrawn() {
+        show(Palettes.LIGHT)
+        place(Place.MORE).assertIsDisplayed()
+        try {
+            compose.runOnIdle { MapRoom.pages++ }
+            compose.waitForIdle()
+            place(Place.MORE).assertDoesNotExist()
+            heading("Cockpit")
+        } finally {
+            compose.runOnIdle { MapRoom.pages-- }
+        }
+        compose.waitForIdle()
+        place(Place.MORE).assertIsDisplayed()
+    }
+
     /** Walk R12: with the keyboard open on a phone the bottom bar goes, so the screen keeps its room; a rail stays. */
     @Test
     fun theBottomBarGoesWhileTypingOnAPhoneOnly() {

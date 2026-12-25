@@ -212,6 +212,89 @@ class PaletteTest {
         }
     }
 
+    /**
+     * The fence map's drawn view: the fence, the problem line and the corners' accent stand off the plain ground and the
+     * blocks without help from their casing; a block's edge off both. The engine's light makes a roof up to 1.5 times
+     * lighter than its colour, so both ends are held.
+     */
+    @Test
+    fun theFenceStandsOffTheDrawnMap() {
+        fun mixed(top: Long, alpha: Double, under: Long, light: Double) = listOf(16, 8, 0).fold(0L) { all, shift ->
+            val lit = minOf(255.0, (top shr shift and 0xFF) * light)
+            all or ((lit * alpha + (under shr shift and 0xFF) * (1 - alpha)).toLong() shl shift)
+        }
+        for (look in Palettes.all) {
+            val map = MapLook.of(look)
+            for ((where, under) in listOf(
+                "the ground" to map.ground,
+                "a road" to map.road,
+                "water" to map.water,
+                "a green area" to map.green,
+            ) + map.shades.flatMap { listOf("block $it" to mixed(it, map.blockAlpha, map.ground, 1.0), "the lit roof of $it" to mixed(it, map.blockAlpha, map.ground, 1.5)) }) for ((what, ink) in listOf("the fence" to look.accent, "the problem line" to look.bad, "a block's edge" to map.blockEdge)) {
+                assertTrue("${look.name}: $what on $where", Contrast.ratio(ink, under) >= 3.0)
+            }
+            // A block's wall in the tilted view: the engine shades it down to 0.42 of the colour. There the line's casing carries
+            // it: at every shade either the line itself stands off the wall, or its casing does (and the line off its casing).
+            val casing = if (look == Palettes.DARK) look.ground else 0xFFFFFF
+            for (block in map.shades) for (shade in 42..100 step 2) for ((what, ink) in listOf("the fence" to look.accent, "the problem line" to look.bad)) {
+                val wall = mixed(block, map.blockAlpha, map.ground, shade / 100.0)
+                assertTrue(
+                    "${look.name}: $what on a wall at $shade%",
+                    Contrast.ratio(ink, wall) >= 3.0 || (Contrast.ratio(casing, wall) >= 3.0 && Contrast.ratio(ink, casing) >= 3.0),
+                )
+            }
+            // Two buildings wall to wall: three close shades, each step seen in the mix on the ground.
+            val steps = map.shades.map { mixed(it, map.blockAlpha, map.ground, 1.0) }
+            for ((one, next) in steps.zipWithNext()) assertTrue("${look.name}: the shades differ", Contrast.ratio(one, next) in 1.1..1.6)
+            // The phone's place: a dot and its ring, each on the same casing as the fence's line.
+            assertTrue("${look.name}: the phone's place on its casing", Contrast.ratio(map.here, casing) >= 3.0)
+            // The site's saved point: a pin in a round card, and dots on the casing.
+            assertTrue("${look.name}: the saved point's dots on their casing", Contrast.ratio(look.text, casing) >= 3.0)
+            assertTrue("${look.name}: the pin on its card", Contrast.ratio(look.text, look.surface) >= 7.0)
+            for ((where, under) in listOf(
+                "the ground" to map.ground, "a road" to map.road, "water" to map.water, "a green area" to map.green,
+            ) + map.shades.map { "block $it" to mixed(it, map.blockAlpha, map.ground, 1.0) }) assertTrue("${look.name}: the phone's place on $where", maxOf(Contrast.ratio(map.here, under), Contrast.ratio(casing, under)) >= 3.0)
+            for ((what, edge, inside) in listOf(
+                Triple("a road's edge", map.roadEdge, map.road), Triple("the water's edge", map.waterEdge, map.water), Triple("a green area's edge", map.greenEdge, map.green),
+            )) for ((where, under) in listOf("the ground" to map.ground, "its inside" to inside)) assertTrue("${look.name}: $what on $where", Contrast.ratio(edge, under) >= 3.0)
+        }
+    }
+
+    /** The full-screen drawing page: the panels, buttons, dock and sheet over the map, and the cross in its middle. No new colour. */
+    @Test
+    fun theDrawingPagesPairsAreReadable() {
+        for (look in Palettes.all) {
+            val strong = if (look == Palettes.OUTDOOR) 10.0 else 7.0
+            for ((what, ink, ground) in listOf(
+                Triple("a map button's icon or words", look.text, look.surface),
+                Triple("the hints in the dock", look.muted, look.surface),
+                Triple("a problem in the dock", look.bad, look.surface),
+                Triple("Delete corner", look.bad, look.surface),
+                Triple("the closed shape's line", look.ok, look.surface),
+                Triple("Undo, Move and Cancel", look.accent, look.surface),
+                Triple("a notice in the dock", look.text, look.warnSoft),
+            )) assertTrue("${look.name}: $what", Contrast.ratio(ink, ground) >= strong)
+            // While they wait (the app's one MainButton, never faded): the text's colour on the pale ground, with an edge.
+            assertTrue("${look.name}: Add corner and Done, waiting", Contrast.ratio(look.text, look.soft) >= strong)
+            for ((where, under) in listOf("the dock" to look.surface, "a page" to look.ground)) assertTrue("${look.name}: a waiting button's edge on $where", Contrast.ratio(look.line, under) >= 3.0)
+            assertTrue("${look.name}: Add corner and Done", Contrast.ratio(look.onAccent, look.accent) >= strong)
+            for ((what, edge) in listOf("a panel's edge and the dock's line" to look.line, "Add corner and Done" to look.accent, "Undo with nothing to undo" to look.muted)) {
+                assertTrue("${look.name}: $what on a panel", Contrast.ratio(edge, look.surface) >= 3.0)
+            }
+            // The cross: the text's colour on a casing of the card's. On whatever lies under it, one of the two stands off.
+            assertTrue("${look.name}: the cross on its casing", Contrast.ratio(look.text, look.surface) >= 3.0)
+            val map = MapLook.of(look)
+            for ((where, under) in listOf("the ground" to map.ground, "a road" to map.road, "water" to map.water, "a green area" to map.green) + map.shades.map { "block $it" to it }) {
+                assertTrue("${look.name}: the cross on $where", maxOf(Contrast.ratio(look.text, under), Contrast.ratio(look.surface, under)) >= 3.0)
+            }
+            // The photo can be any grey.
+            for (grey in 0L..255L) {
+                val under = grey shl 16 or (grey shl 8) or grey
+                assertTrue("${look.name}: the cross on a photo's grey $grey", maxOf(Contrast.ratio(look.text, under), Contrast.ratio(look.surface, under)) >= 3.0)
+            }
+        }
+    }
+
     /** Ok and failed must differ in lightness too, so they are told apart without seeing red and green. */
     @Test
     fun okAndFailedDifferWithoutColour() {

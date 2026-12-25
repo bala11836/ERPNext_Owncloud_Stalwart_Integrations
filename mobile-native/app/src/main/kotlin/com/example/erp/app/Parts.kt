@@ -69,6 +69,7 @@ import kotlinx.coroutines.withTimeoutOrNull
 import android.os.Build
 import android.view.HapticFeedbackConstants
 import android.view.View
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontWeight
@@ -349,10 +350,17 @@ fun Panel(modifier: Modifier = Modifier, content: @Composable () -> Unit) {
     }
 }
 
-/** The one main button of a screen. [forward] adds the arrow of a step that leads on. */
+/**
+ * The one main button of a screen. [forward] adds the arrow of a step that leads on. While it waits its words stay readable
+ * (never faded), on a pale ground with an edge. [inside]: the room around the words, less where buttons share a row.
+ */
 @Composable
-fun MainButton(label: String, onClick: () -> Unit, modifier: Modifier = Modifier, forward: Boolean = false, enabled: Boolean = true, icon: Int? = null) {
-    Button(onClick, modifier.fillMaxWidth().heightIn(min = Look.Touch), enabled = enabled, shape = RoundedCornerShape(Look.Touch / 2)) {
+fun MainButton(label: String, onClick: () -> Unit, modifier: Modifier = Modifier, forward: Boolean = false, enabled: Boolean = true, icon: Int? = null, inside: PaddingValues = ButtonDefaults.ContentPadding) {
+    Button(
+        onClick, modifier.fillMaxWidth().heightIn(min = Look.Touch), enabled = enabled, shape = RoundedCornerShape(Look.Touch / 2),
+        colors = ButtonDefaults.buttonColors(disabledContainerColor = Look.Soft, disabledContentColor = Look.Ink), border = if (enabled) null else BorderStroke(Look.LineWidth, Look.Line),
+        contentPadding = inside,
+    ) {
         // b132: the designer's icon before the words (the fingerprint on a decision), as large as the words.
         if (icon != null) Icon(painterResource(icon), contentDescription = null, modifier = Modifier.padding(end = 8.dp).size(with(LocalDensity.current) { 20.sp.toDp() }))
         Text(label, style = MaterialTheme.typography.labelLarge)
@@ -366,14 +374,16 @@ fun MainButton(label: String, onClick: () -> Unit, modifier: Modifier = Modifier
  * "Remind me later"), 48 dp high.
  */
 @Composable
-fun OutlineButton(label: String, onClick: () -> Unit, modifier: Modifier = Modifier, danger: Boolean = false, icon: Int? = null, quiet: Boolean = false) {
-    val ink = if (danger) Look.Bad else if (quiet) Look.Ink else Look.Accent
+fun OutlineButton(label: String, onClick: () -> Unit, modifier: Modifier = Modifier, danger: Boolean = false, icon: Int? = null, quiet: Boolean = false, enabled: Boolean = true, inside: PaddingValues = ButtonDefaults.ContentPadding) {
+    val ink = if (!enabled) Look.Muted else if (danger) Look.Bad else if (quiet) Look.Ink else Look.Accent
     OutlinedButton(
         onClick,
         modifier.fillMaxWidth().heightIn(min = if (quiet) Look.Tap else Look.Touch),
+        enabled = enabled,
         shape = RoundedCornerShape(Look.Touch / 2),
-        border = BorderStroke(if (quiet) Look.LineWidth else 2.dp, if (quiet) Look.Line else ink),
-        colors = ButtonDefaults.outlinedButtonColors(contentColor = ink),
+        border = BorderStroke(if (quiet || !enabled) Look.LineWidth else 2.dp, if (quiet) Look.Line else ink),
+        colors = ButtonDefaults.outlinedButtonColors(contentColor = ink, disabledContentColor = ink),
+        contentPadding = inside,
     ) {
         if (icon != null) Icon(painterResource(icon), contentDescription = null, modifier = Modifier.padding(end = 8.dp).size(with(LocalDensity.current) { 18.sp.toDp() }))
         Text(label, style = MaterialTheme.typography.labelLarge)

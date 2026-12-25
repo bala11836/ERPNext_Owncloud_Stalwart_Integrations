@@ -968,8 +968,9 @@ class HttpTransportTest {
 
         private val got = StringBuffer()
 
-        /** Whether a request came with its body, or the beginning of it. */
-        val heard: Boolean get() = got.toString().substringAfter("\r\n\r\n", "").isNotEmpty()
+        /** When the beginning of a request's body came (`System.nanoTime`), or null. */
+        @Volatile var heardAt: Long? = null
+            private set
 
         init {
             thread(isDaemon = true) {
@@ -978,7 +979,7 @@ class HttpTransportTest {
                     clients += client
                     thread(isDaemon = true) {
                         runCatching {
-                            if (read) thread(isDaemon = true) { runCatching { val input = client.getInputStream(); val buffer = ByteArray(8192); while (true) { val n = input.read(buffer); if (n < 0) break; got.append(String(buffer, 0, n)) } } }
+                            if (read) thread(isDaemon = true) { runCatching { val input = client.getInputStream(); val buffer = ByteArray(8192); while (true) { val n = input.read(buffer); if (n < 0) break; got.append(String(buffer, 0, n)); if (heardAt == null && got.toString().substringAfter("\r\n\r\n", "").isNotEmpty()) heardAt = System.nanoTime() } } }
                             if (trickle) {
                                 val out = client.getOutputStream()
                                 out.write("HTTP/1.1 200 Answer\r\nContent-Length: 1000000\r\n$head\r\n{".toByteArray())
@@ -1521,28 +1522,34 @@ class HttpTransportTest {
     @Test
     fun p336_aCallWithoutAnAnswerSaysHowItEnded() {
         /**
-         * The record of one call past its limit, and that limit. A machine too slow to get so far within the limit that the body
-         * reached the server, or with [trickle] the answer's first line the phone, proves nothing: the same call again, with twice the time.
+         * The record of one call past its limit. Every try must end past its limit and in its time. But a machine too
+         * slow to get far enough (the body at the server within half the limit, or with [trickle] the answer's first line at the phone)
+         * proves nothing about the rest: the same call again, with twice the time. The longest limit stays under the read's own 30 seconds.
          */
-        fun late(trickle: Boolean, call: HttpTransport.() -> Unit): Pair<org.json.JSONObject, Long> {
+        fun late(trickle: Boolean, call: HttpTransport.() -> Unit): org.json.JSONObject {
             var limit = roomy
+            val tries = mutableListOf<String>()
             repeat(4) {
                 SpeedCatcher(org.robolectric.RuntimeEnvironment.getApplication()).use { speed ->
                     Hang(trickle).use { server ->
+                        val began = System.nanoTime()
                         HttpTransport(server.base, limit = short(limit)).call()
                         val row = speed.rows().single()
-                        if (if (trickle) row.has("status") else server.heard) return row to limit
+                        assertEquals("$row", "past_limit", row.opt("end"))
+                        assertTrue("$row", row.getLong("ms") in limit - 50..limit + 4_600)
+                        val heard = server.heardAt?.let { (it - began) / 1_000_000 }
+                        if (if (trickle) row.has("status") else heard != null && heard <= limit / 2) return row
+                        tries += "limit $limit ms, body at the server after $heard ms: $row"
                     }
                 }
                 limit *= 2
             }
-            throw AssertionError("the call did not get far enough within ${limit / 2} ms")
+            throw AssertionError("no call got far enough within its limit:\n" + tries.joinToString("\n"))
         }
         // Its body went out and nothing came: past the limit, and the late thread changes nothing any more.
-        val (silent, limit) = late(trickle = false) { call("frappe.ping", mapOf("a" to "b"), uuid()) }
+        val silent = late(trickle = false) { call("frappe.ping", mapOf("a" to "b"), uuid()) }
         assertEquals("$silent", listOf("past_limit", 1, null), listOf(silent.opt("end"), silent.opt("sent"), silent.opt("status")))
-        assertTrue("$silent", silent.getLong("ms") in limit - 50..limit + 4_600)
-        val (trickled, _) = late(trickle = true) { callAs("t", "frappe.ping", emptyMap(), uuid(), read = true) }
+        val trickled = late(trickle = true) { callAs("t", "frappe.ping", emptyMap(), uuid(), read = true) }
         assertEquals("$trickled", listOf("past_limit", 1, 200), listOf(trickled.opt("end"), trickled.opt("sent"), trickled.opt("status")))
         SpeedCatcher(org.robolectric.RuntimeEnvironment.getApplication()).use { speed ->
             // Nobody listens there.

@@ -11,7 +11,6 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.TextAutoSize
 import androidx.compose.material3.Icon
-import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.layout.Layout
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.window.DialogProperties
@@ -205,8 +204,8 @@ const val COMPUTER_TITLE = "Computer sign-in"
 fun unbrokenDate(day: java.time.LocalDate): String = Format.date(day).replace(' ', '\u00A0').replace('-', '\u2011')
 
 /**
- * Cockpit's first row, as the owner's picture has it: at the left a small muted line (the site and the date, on one
- * line: the site is cut with an ellipsis, the date never breaks) over the bold title "Cockpit" (24 sp); at the right,
+ * Cockpit's first row, as the owner's picture has it: at the left a small muted line (the site and the date, both
+ * always whole: [SiteAndDate]) over the bold title "Cockpit" (24 sp); at the right,
  * centred on the two lines, the round buttons, 8 dp apart: signing in on a computer (a 48 dp card-coloured circle with
  * a line, the code glyph; it opens the computer sign-in screen ([onComputer]) where the route is offered, and
  * elsewhere shows only the notice [ComputerNotice] with why not ([note]: a tablet, no Bluetooth advertising, or
@@ -256,16 +255,15 @@ private fun CockpitHeader(
 }
 
 /**
- * Cockpit's first line: the site, " · " and the date on one line, read out as one. The date is never broken or cut: the
- * site gives way with an ellipsis; when the site would be left with less than 64 dp (a large font size on a narrow
- * phone), the date goes on its own line under the site instead.
+ * Cockpit's first line: the site, " · " and the date on one line, read out as one. Neither is ever cut: where the two do
+ * not fit side by side, the site takes the lines it needs and the date goes on its own line under it.
  */
 @Composable
 private fun SiteAndDate(who: String?, date: String) {
     val small = MaterialTheme.typography.labelMedium
     Layout(
         content = {
-            Text(who.orEmpty(), style = small, color = Look.Muted, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            Text(who.orEmpty(), style = small, color = Look.Muted)
             Text(" · ", style = small, color = Look.Muted, maxLines = 1, softWrap = false)
             Text(date, style = small, color = Look.Muted, maxLines = 1, softWrap = false)
         },
@@ -274,9 +272,8 @@ private fun SiteAndDate(who: String?, date: String) {
         val loose = constraints.copy(minWidth = 0, minHeight = 0)
         val day = measurables[2].measure(loose)
         val dot = measurables[1].measure(loose)
-        val room = constraints.maxWidth - day.width - dot.width
-        val inRow = room >= 64.dp.roundToPx()
-        val site = measurables[0].measure(loose.copy(maxWidth = if (inRow) room else constraints.maxWidth))
+        val inRow = measurables[0].maxIntrinsicWidth(constraints.maxHeight) <= constraints.maxWidth - day.width - dot.width
+        val site = measurables[0].measure(loose)
         when {
             who == null -> layout(day.width, day.height) { day.place(0, 0) }
             inRow -> layout(site.width + dot.width + day.width, maxOf(site.height, day.height)) {

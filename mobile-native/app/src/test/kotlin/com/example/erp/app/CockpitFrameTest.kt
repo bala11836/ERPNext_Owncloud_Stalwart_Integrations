@@ -563,6 +563,44 @@ class CockpitFrameTest {
 
     @Test @Config(qualifiers = "w320dp-h640dp") fun theDateIsWholeAtNormalFontSizeOn320() = theDateIsWholeAndTheSiteIsThere(1f)
 
+    /** The first line's words are whole (no dots, nothing outside the page), with the date in [inOneLine] beside them or under them. */
+    private fun theSiteIsReadInFull(scale: Float, inOneLine: Boolean, who: String = "Site supervisor \u00B7 Site A") {
+        compose.setContent {
+            ErpTheme(Palettes.LIGHT) {
+                androidx.compose.runtime.CompositionLocalProvider(androidx.compose.ui.platform.LocalDensity provides androidx.compose.ui.unit.Density(androidx.compose.ui.platform.LocalDensity.current.density, scale)) {
+                    TodayScreen(who, TodayFacts(), LocalDateTime.of(2026, 12, 25, 9, 0), onOpen = {}, onRefresh = {}, person = "Vasu Dev", onAccount = {})
+                }
+            }
+        }
+        val laid = layoutOf(who)
+        val last = laid.lineCount - 1
+        assertTrue("$who is cut: ${laid.size}, ${last + 1} lines to ${laid.getLineBottom(last)}, last letter ${laid.getLineEnd(last)}, overflow ${laid.hasVisualOverflow}",
+            (0..last).none { laid.isLineEllipsized(it) || laid.getLineRight(it) > laid.size.width + 1 } && laid.size.height >= laid.getLineBottom(last) - 1 && laid.getLineEnd(last) == who.length)
+        fun box(text: String) = compose.onNodeWithText(text, useUnmergedTree = true).fetchSemanticsNode().boundsInRoot
+        val root = compose.onAllNodes(androidx.compose.ui.test.isRoot()).fetchSemanticsNodes().first().boundsInRoot
+        val site = box(who)
+        val date = box(unbrokenDate(java.time.LocalDate.of(2026, 12, 25)))
+        val title = compose.onNode(hasText("Cockpit")).fetchSemanticsNode().boundsInRoot
+        val qr = compose.onNodeWithContentDescription(COMPUTER_TITLE).fetchSemanticsNode().boundsInRoot
+        assertTrue("$site $date $root", site.left >= 0 && site.right <= root.right && date.right <= root.right)
+        if (inOneLine) assertTrue("$site $date", laid.lineCount == 1 && date.left >= site.right && date.top < site.bottom)
+        else assertTrue("$site $date", date.top >= site.bottom - 1)
+        assertTrue("nothing over the title or the buttons: $site $date $title $qr", maxOf(site.bottom, date.bottom) <= title.top + 1 && (site.right <= qr.left || site.bottom <= qr.top + 1))
+    }
+
+    @Test @Config(qualifiers = "w360dp-h640dp") fun theSiteIsReadInFullOn360() = theSiteIsReadInFull(1f, inOneLine = false)
+
+    @Test @Config(qualifiers = "w360dp-h640dp") fun theSiteIsReadInFullAtDoubleFontSizeOn360() = theSiteIsReadInFull(2f, inOneLine = false)
+
+    @Test @Config(qualifiers = "w411dp-h914dp") fun theSiteIsReadInFullAtDoubleFontSizeOnALargerPhone() = theSiteIsReadInFull(2f, inOneLine = false)
+
+    @Test @Config(qualifiers = "w360dp-h640dp") fun severalSitesWrapOn360() = theSiteIsReadInFull(1f, inOneLine = false, who = "A long site name, Another site, A third site")
+
+    /** On a tablet, and for a short site name on a phone, the line stays one line. */
+    @Test @Config(qualifiers = "w840dp-h1200dp") fun theFirstLineStaysOneLineOnATablet() = theSiteIsReadInFull(1f, inOneLine = true)
+
+    @Test @Config(qualifiers = "w360dp-h640dp") fun aShortSiteNameStaysBesideTheDateOn360() = theSiteIsReadInFull(1f, inOneLine = true, who = "Site A")
+
     /** At double font size the round buttons stay 48 dp and nothing lies over anything; without a name: a person glyph, no letters. */
     @Test
     fun theFirstRowAtDoubleFontSizeKeepsItsButtonsAndNothingOverlaps() {

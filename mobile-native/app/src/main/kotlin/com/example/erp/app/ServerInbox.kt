@@ -868,12 +868,14 @@ internal fun PlainRows(rows: List<@Composable () -> Unit>) {
 
 /**
  * P320: the size of a text with an amount, from [most] down to [least] sp: the largest at which it stands on one line;
- * where none does, the largest at which its lines part only between words, so a number is never broken.
+ * where none does, the largest at which its lines part only between words, so a number is never broken. [oneLine] false
+ * (P364, a setting's name and its values): the letters stay large and only a word wider than the line makes them smaller.
+ * A word wider still (a mail address) goes on in the next line; nothing is cut.
  */
-internal data class WholeWords(val most: Int, val least: Int) : TextAutoSize {
+internal data class WholeWords(val most: Int, val least: Int, val oneLine: Boolean = true) : TextAutoSize {
     override fun TextAutoSizeLayoutScope.getFontSize(constraints: Constraints, text: AnnotatedString): TextUnit {
         fun largest(fits: (TextLayoutResult) -> Boolean) = (most downTo least).firstOrNull { fits(performLayout(constraints, text, it.sp)) }
-        return (largest { it.lineCount == 1 } ?: largest { laid -> (0 until laid.lineCount - 1).all { text[laid.getLineEnd(it) - 1].isWhitespace() } } ?: least).sp
+        return (largest { oneLine && it.lineCount == 1 } ?: largest { laid -> (0 until laid.lineCount - 1).all { text[laid.getLineEnd(it) - 1].isWhitespace() } } ?: least).sp
     }
 }
 

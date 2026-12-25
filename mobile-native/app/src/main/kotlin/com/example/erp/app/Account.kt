@@ -481,7 +481,7 @@ class Account(
         if (save) OPEN_WORK.begin()
         try {
             val reply = if (read) signedOnce(method, args, trackingId, read = true, expect = expect) else noted(method, args, trackingId, expect)
-            if (read || !SignedDecision.resends(method)) return reply
+            if (read || !SignedDecision.resends(method, args)) return reply
             return decided(method, args, trackingId, reply, begun)
         } finally {
             if (save) OPEN_WORK.end()

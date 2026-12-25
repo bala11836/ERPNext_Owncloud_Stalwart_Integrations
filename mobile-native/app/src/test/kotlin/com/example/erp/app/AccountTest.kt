@@ -449,6 +449,32 @@ class AccountTest {
         Unit
     }
 
+    /**
+     * SD24 (P364) over the wire: a computer's change with a lost answer is not kept, not even said to be; sent again under
+     * the same request ID it is the same body with the same signature, over exactly the fields shown.
+     */
+    @Test
+    fun sd20_aComputersChangeIsNeverKeptAndGoesAgainWithItsOneSignature() = Pretend().use { server ->
+        OutboxStoreTest.newStore()
+        val account = signedInAndOpen(server)
+        armedNow()
+        val method = com.example.erp.core.AdminPhone.SETTING_SET
+        val args = mapOf("page" to "app", "key" to "late_after", "value" to "20", "before" to "15", "reason" to "Traffic in the rains", "computer_request" to "abcDEF0123456789_-abcd", "request_id" to callId)
+        server.scripted[method] = ArrayDeque(listOf(503 to "{}", 417 to """{"code": "signature_used"}"""))
+        for (time in 1..2) {
+            val lost = Saver(Tracer(), account.transport).save(callId, "Change a setting", method, args)
+            assertFalse("never kept", lost.kept)
+            assertTrue("nothing waits in the outbox", OutboxStore.of(app).waiting.isEmpty())
+        }
+        assertFalse(OutboxStore.of(app).keepDecision(method, args, callId, "eyJ1Ijoi.MEUCIQ"))
+        val sent = server.requests.filter { it.path.endsWith(method) }
+        assertEquals("no second try of the outbox's kind", 2, sent.size)
+        assertEquals("the same body", 1, sent.map { it.body }.toSet().size)
+        assertEquals("one signature", 1, sent.map { signedHeader(it)!! }.toSet().size)
+        assertEquals(args.keys, org.json.JSONObject(sent[0].body).keys().asSequence().toSet())
+        for ((name, value) in args) assertEquals(name, value, org.json.JSONObject(sent[0].body).getString(name))
+    }
+
     /** SD17 with P311 (SD15): a payment (0 hours) answered `busy` is sent again online, but never kept, not even before the waits. */
     @Test
     fun sd17_aBusyPaymentIsTriedAgainButNeverKept() = Pretend().use { server ->

@@ -1201,6 +1201,21 @@ discussion that led to a decision is not repeated here.
   endpoint, the phone's sign-up, the vendor check, file links, the chat webhook) have no such exclusion, and a `cmd`
   in a form or JSON body is not visible to the gateway at all. There the server's own checks guard: the map upload
   answers only at its own `/api/method/` path (`site_map._from_private_side`, 22 December 2026), as P331's calls do.
+- **The credit on the map (agreed: owner, 24 December 2026 (#225, 8029228636)):** always on the map stands exactly "Contains
+  modified Copernicus Sentinel data <year>", the year read from the file's credit; the whole credit, word for word, is under
+  "Map data". On a map too low for that (small screens with large text) at least its first whole line stands there,
+  underlined, and a tap opens all of it (agreed: owner, 25 December 2026 (#225, 8062644230)). A credit without that sentence is shown whole. Until then API.md asked for the whole credit on the map at all
+  times: 464 characters on a real file, two thirds of the map on a phone.
+- **The full-screen drawing page and its texts (agreed: owner, 24 December 2026 (#225, 8030625296)):** on a phone the map fills
+  the page; what is said and done stands in a dock under it. A thin cross in the middle marks where "Add corner" puts a corner;
+  a tap on a corner only picks it, for "Delete corner N", "Move" or "Cancel". Corners change on the flat map only.
+  Above "Save with your fingerprint" stands "A line drawn on this picture can be 10 to 20 m off." (agreed: owner,
+  24 December 2026 (#225, 8032500598)).
+- **The map can be turned (agreed: owner, 24 December 2026 (#225, 8032846936)):** two fingers turn it; while it is turned a
+  button, "Turn the map back to north", shows where north is and turns it back. Two fingers never change a corner.
+- **Screenshots in test builds (agreed: owner, 24 December 2026 (#225, 8029228636)):** the fence drawing, the site zones, the
+  first page of site setup and the admin's start page can be pictured in a test build, to check them on a phone. A real build
+  keeps every page off screenshots as before; so does a test build for all other such pages.
 - **Added (agreed: owner, 24 December 2026 (#225, 8029228636), with the MD's yes of 8028431577; after the first phone test):**
   (1) the map file also carries roads, water and green areas from OpenStreetMap (ODbL), so the phone can draw a sharp map; they
   are read from our own regional copy of the Protomaps file (`--basemap`, made with `pmtiles extract`), never from Protomaps'
@@ -1219,8 +1234,9 @@ discussion that led to a decision is not repeated here.
   part of the owner's answer).
 - **Set aside for the roads:** the Overpass service (one shared public server, and it lacks the sea), Overture's roads
   (GeoParquet needs PyArrow or DuckDB), tippecanoe (a program to build; the parts fit in the metadata).
-- **Why:** walking a large site's edge is slow; a drawn line is quick but a 10 m picture can put it 20-40 m off, so
-  it must not decide attendance (and pay) before someone stood there. Google's map is sharper but its terms forbid
+- **Why:** walking a large site's edge is slow; a drawn line is quick but a 10 m picture can put it 10 to 20 m off
+  (here stood 20-40 m until 24 December 2026; replaced by the owner's agreed sentence above, #225, 8032500598), so it must
+  not decide attendance (and pay) before someone stood there. Google's map is sharper but its terms forbid
   tracing on it and mixing it with our own map, and it sees every site; the open data is free, also for business,
   works offline and stays ours. No AI sharpening: it invents detail. Alternative on record: Overture buildings (ODbL,
   needs DuckDB or PyArrow); later, the company's own drone photo as the map layer for tight fences.

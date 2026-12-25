@@ -42,6 +42,9 @@ The same for everyone. The phone's own check is not the last one: the server che
 ## Rules that must not be broken
 
 - One request ID per save, kept through every retry; the server carries it out once and repeats its first answer (P103, P157).
+- Not so the five calls in `NOT_RESENT` (`SignedDecision.kt`): a zone's circle, its decision, its end and the zone settings, and
+  joining the private network. The server keeps no first answer for them, so the app never sends them again; the person looks and
+  does it anew, with a new fingerprint.
 - A person is never asked to send again what the phone can send itself (P216).
 - An answer that is lost is not a refusal: the item stays until the server says what became of it (P319).
 - The exception to both: a change or decision that names no document is refused by the server after its first minutes. The app then

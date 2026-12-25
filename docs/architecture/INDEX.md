@@ -46,7 +46,8 @@ flowchart LR
    ([roles and access](../guides/roles-and-access.md)).
 2. **The business system is the only source.** The phone keeps sealed copies for reading and unsent work, nothing else
    ([phone app](../guides/phone-app.md)).
-3. **Every save carries a request ID and happens once** (P103, P157): [work kept offline](offline-work.md).
+3. **Every save carries a request ID and happens once** (P103, P157): [work kept offline](offline-work.md). The exception: the
+   five calls in `NOT_RESENT` (`SignedDecision.kt`), which the app never sends again.
 4. **Decisions are made on the key phone** (P172, P217): [approvals and alerts](approvals-and-alerts.md). A change or
    decision that names no document counts only within its first minutes; the app then asks what became of it and never sends it again.
 5. **Files live in Drive; chat, mail and records keep links** (P181): [files and links](../guides/files-and-links.md).
@@ -91,7 +92,7 @@ These run on the servers or in the office and have only their guide:
 | `test-refresh` | [the test site](../guides/operations-test-site.md) |
 | `backup` | [backups and recovery](../guides/operations-backups-and-recovery.md) |
 | `monitoring` | [monitoring and alerts](../guides/operations-monitoring-and-alerts.md); the watch over the phone alerts belongs to [`mobile-push`](modules/mobile-push.md) |
-| `admin-board` | [the Admin board](../guides/admin-board.md) |
+| `admin-board` | [the Admin board](../guides/admin-board.md) and the admin console `/admin-console`, which only reads: what waits, all admin jobs, settings, people and their history (`admin_board/console.py`, `admin_board/console_settings.py`, `admin_board/console_history.py`) |
 | `scanner` | [virus scanning](../guides/virus-scanning.md) |
 | `dms`, `document-worker` | [documents](../guides/documents-dms.md) |
 | `onlyoffice-editor` | [office editor](../guides/office-editor.md) |

@@ -48,7 +48,8 @@ discussion that led to a decision is not repeated here.
   a line. A new server function gets its line there, or its call in the app; otherwise the test fails. So nobody adds, renames
   or removes one by accident.
 - **Corrected on the way:** the outbox table named the heartbeat call in the wrong module (row C49). Nothing changes for a person.
-- **Our proposal, the second part (24 December 2026; not yet agreed by the owner): the borders between the modules.** No new package.
+- **The second part (our proposal of 24 December 2026; agreed: owner, 25 December 2026, #568, 8063622025): the borders between
+  the modules.** No new package.
   - `tests/test_module_manifest.py` reads every import and every dotted name in a string, a hook or a job for example. What
     one module uses of another must be covered by `depends_on` in `modules.json`, directly or through a declared dependency:
     whoever takes a module over takes those with it. The crossings stand in one list in the test (`CROSSED`), each with its
@@ -58,7 +59,8 @@ discussion that led to a decision is not repeated here.
     library, so the compiler keeps refusing Android there.
   - `tests/test_mobile_contract.py`: the server's contract fingerprint stands in every contract list of the app. A list
     that lacks it hides its feature without a word once the app knows the contract. So a change that renews the fingerprint adds it to the app's lists too.
-- **Our proposal, the third part (24 December 2026; not yet agreed by the owner): pages that say where things are.** `docs/architecture`:
+- **The third part (our proposal of 24 December 2026; agreed: owner, 25 December 2026, #568, 8063622025): pages that say where
+  things are.** `docs/architecture`:
   an index with one overview, one page each for sign-in and keys, attendance and face, approvals and alerts, work kept
   offline, and sites, zones and maps, short pages for the other modules of the app and its server side (`modules/`), one
   line with the guide for the rest, a checklist for a new module, and a list that says for every set of documents whether it

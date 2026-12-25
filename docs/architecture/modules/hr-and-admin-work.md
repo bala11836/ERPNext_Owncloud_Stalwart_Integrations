@@ -54,8 +54,9 @@ Everyone for themselves; HR Manager and HR User for others; the approver on reco
 
 - Whoever makes a request for someone never approves it (P282, P283).
 - Pay records are seen by the person, the HR Head and the few the decision names (1 December 2026, decisions 13 and 26).
-- An admin's change needs the key phone, also when it is started on a computer (P364). It counts only within its first minutes,
-  and the app never says that it will send itself (22 December 2026).
+- An admin's change in the app needs the key phone, also when it is started on `/admin-computer` (P364). It counts only within its
+  first minutes, and the app never says that it will send itself (22 December 2026). The ordinary settings pages of the Desk do not
+  ask for the phone until the last part of P364 ([admin on a computer](../../sop/admin-on-a-computer.md), Rules).
 - HR changes nothing in days that a submitted salary slip covers. That is asked again once the worker's record is locked (P24).
 - Every setting has a default and limits, checked when it is saved (P141). An update fills an empty box that has a default, and it
   writes what applies, not always the default (23 December 2026).

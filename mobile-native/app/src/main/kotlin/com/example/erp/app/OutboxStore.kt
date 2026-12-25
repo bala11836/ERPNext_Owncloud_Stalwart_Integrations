@@ -270,7 +270,7 @@ class OutboxStore private constructor(private val app: Context) {
         /** SD22: surely no send of it left the phone whole. */
         unsent: Boolean = DECISIONS.neverLeft(id),
     ): Boolean {
-        if (!SignedDecision.resends(method)) return false
+        if (!SignedDecision.resends(method, args)) return false
         // P311 (SD15): a kind with 0 hours (payments by default), or no table read: never kept.
         val limitMs = SignedDecision.resendMs(SettingsInUse.windows, method, args)
         if (limitMs <= 0) return false

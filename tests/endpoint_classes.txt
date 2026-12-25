@@ -13,11 +13,9 @@ cameras.api.day
 custom_hr.api.admin_blocked_tablets
 custom_hr.api.admin_request_trace
 custom_hr.api.approval_settings
-custom_hr.api.computer_change
 custom_hr.api.computer_change_cancel
 custom_hr.api.computer_change_start
 custom_hr.api.computer_change_status
-custom_hr.api.computer_change_stop
 custom_hr.api.computer_list
 custom_hr.api.enroll
 custom_hr.api.face_capture

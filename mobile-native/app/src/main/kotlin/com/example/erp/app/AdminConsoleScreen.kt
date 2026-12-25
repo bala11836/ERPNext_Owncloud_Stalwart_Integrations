@@ -130,6 +130,7 @@ private val AdminJob.tool: Tool?
         AdminJob.FACES -> Tool.FACES
         AdminJob.FACE_CHECKS -> Tool.FACE_CHECKS
         AdminJob.SETTINGS -> Tool.ADMIN_SETTINGS
+        AdminJob.COMPUTER_CHANGE -> Tool.COMPUTER_CHANGE
         AdminJob.ALERTS -> Tool.ALERTS
         AdminJob.TRACE -> Tool.TRACE
         AdminJob.APPROVAL_RULES, AdminJob.FACE_SETTINGS, AdminJob.DELEGATION -> null

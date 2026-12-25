@@ -29,6 +29,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.example.erp.app.CaptureRun
+import com.example.erp.app.Look
 import com.example.erp.app.FaceShot
 import com.example.erp.app.FaceVerdict
 import com.example.erp.app.FaceWho
@@ -79,12 +80,12 @@ fun FaceCheck(selfie: Boolean, who: FaceWho?, candidates: List<FaceWho>, face: B
     val broken = FaceKit.store.broken.collectAsState().value
     BackHandler { onDone(null) }
     if (!FaceKit.ready(state) || broken != null) {
-        Column(Modifier.fillMaxSize().background(Color.White).padding(24.dp), verticalArrangement = Arrangement.spacedBy(14.dp)) {
+        Column(Modifier.fillMaxSize().background(Look.Ground).padding(24.dp), verticalArrangement = Arrangement.spacedBy(14.dp)) {
             val starting = state == "Loading the face models"
-            Text(if (starting) "Getting the face check ready" else "The face check cannot run on this phone", fontSize = 26.sp, fontWeight = FontWeight.Bold, color = Color.Black)
-            if (!starting) Text("Nobody can be marked by face on this phone now. Tell the person who looks after the app.", fontSize = 17.sp, color = Color.Black)
+            Text(if (starting) "Getting the face check ready" else "The face check cannot run on this phone", fontSize = 26.sp, fontWeight = FontWeight.Bold, color = Look.Ink)
+            if (!starting) Text("Nobody can be marked by face on this phone now. Tell the person who looks after the app.", fontSize = 17.sp, color = Look.Ink)
             // A damaged face store in a real build: the way out is a fresh sign-in, which deletes the face data.
-            Text(if (broken != null && !com.example.erp.app.BuildConfig.DEBUG) "Sign out and sign in again; this deletes the face data on this phone." else broken ?: state, fontSize = 15.sp, color = if (starting) Color.Black else RED)
+            Text(if (broken != null && !com.example.erp.app.BuildConfig.DEBUG) "Sign out and sign in again; this deletes the face data on this phone." else broken ?: state, fontSize = 15.sp, color = if (starting) Look.Ink else Look.Bad)
             OutlinedButton(onClick = { onDone(null) }, modifier = Modifier.fillMaxWidth().height(56.dp)) { Text("Back", fontSize = 18.sp) }
         }
         return
@@ -489,25 +490,25 @@ internal fun FaceCard(check: Check, people: List<FaceWho>, face: Boolean, run: C
     // b136: the red cross only for a real refusal of a live face; while checking, and for a capture to take again, none.
     // P318 (owner and MD 20 Dec): self check-in only ([calm]); team marking and registration keep the cross as before.
     val refused = check.good == false && (check.live || !calm)
-    if (good || refused || !calm) Text(if (good) "✓" else "✗", fontSize = 64.sp, color = if (good) GREEN else RED)
-    Text(check.headline ?: "Checking", fontSize = 28.sp, fontWeight = FontWeight.Bold, color = if (good) GREEN else if (refused) RED else Color.Black)
+    if (good || refused || !calm) Text(if (good) "✓" else "✗", fontSize = 64.sp, color = if (good) Look.Ok else Look.Bad)
+    Text(check.headline ?: "Checking", fontSize = 28.sp, fontWeight = FontWeight.Bold, color = if (good) Look.Ok else if (refused) Look.Bad else Look.Ink)
     when {
-        !check.live -> Text("No good live face was seen. Take it again.", fontSize = 17.sp, color = Color.Black)
-        !face -> Text("The photo goes with the save.", fontSize = 17.sp, color = Color.Black)
-        check.asking || d == null -> Text("Checking the face.", fontSize = 17.sp, color = Color.Black)
+        !check.live -> Text("No good live face was seen. Take it again.", fontSize = 17.sp, color = Look.Ink)
+        !face -> Text("The photo goes with the save.", fontSize = 17.sp, color = Look.Ink)
+        check.asking || d == null -> Text("Checking the face.", fontSize = 17.sp, color = Look.Ink)
         namesOpen(check, run) -> {
             // After the failed checks of this session (P155 (b)): the supervisor picks the name, the server checks the
             // photo against that worker, and an accepted pick is a hand mark that waits for the project manager.
-            Text("Pick the worker's name. The photo is checked against that worker. A pick is a mark by hand and waits for the project manager.", fontSize = 17.sp, color = Color.Black)
+            Text("Pick the worker's name. The photo is checked against that worker. A pick is a mark by hand and waits for the project manager.", fontSize = 17.sp, color = Look.Ink)
             FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 for (p in people) OutlinedButton(onClick = { check.picked = p.employee }, modifier = Modifier.height(56.dp)) { Text(p.name ?: p.employee, fontSize = 16.sp) }
             }
         }
         // P349: with the person's own copy kept, the phone does hold their face: not "not registered on this phone".
-        else -> Text(if (check.own && check.ownCopy && d.outcome == FaceOutcome.NOT_REGISTERED) com.example.erp.core.OwnFace.SENT_FOR_CHECK else d.words, fontSize = 17.sp, color = Color.Black)
+        else -> Text(if (check.own && check.ownCopy && d.outcome == FaceOutcome.NOT_REGISTERED) com.example.erp.core.OwnFace.SENT_FOR_CHECK else d.words, fontSize = 17.sp, color = Look.Ink)
     }
-    check.note?.let { Text("⚠ $it", fontSize = 15.sp, color = RED) }
-    if (check.own && check.hint) Text("✓ " + com.example.erp.core.OwnFace.LOOKS_LIKE_YOU, fontSize = 17.sp, color = GREEN)
+    check.note?.let { Text("⚠ $it", fontSize = 15.sp, color = Look.Bad) }
+    if (check.own && check.hint) Text("✓ " + com.example.erp.core.OwnFace.LOOKS_LIKE_YOU, fontSize = 17.sp, color = Look.Ok)
     val answer = shotOf(check, face, cue)
     // b136: an accepted online check-in went on by itself; no "Use this" to tap.
     if (answer != null && !(stepped && good) && (good || d?.outcome == FaceOutcome.TO_PM || d?.outcome == FaceOutcome.TO_PM_AND_HR)) {

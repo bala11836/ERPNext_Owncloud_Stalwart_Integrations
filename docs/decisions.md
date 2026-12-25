@@ -4,6 +4,26 @@ What we decided and why, for anyone building a similar setup from scratch.
 Newest first. Each entry: **decision**, **why**, and where it lives. The
 discussion that led to a decision is not repeated here.
 
+### The load test plays a morning of 200 phones on ten made-up sites, from another computer (P144, 24 December 2026)
+
+- **Decided:** the owner's side, 24 December 2026, on #225 (comment 8039322051): up to 200 made-up accounts on ten made-up
+  sites instead of one, and nothing made-up stays open afterwards; run from another computer over the private network, on
+  the test server itself only as the second choice; a report that lists what was not measured; made-up face picture and
+  map; a stop rule; no alert or mail to a real person; a small run with 10 accounts first. The owner names the day.
+- **Why:** with every account at one site the start answer is heavier than in life, and a script on the measured server
+  takes processor time from it.
+- **Loopback only:** the script takes no public address. The test site's public address passes production's gateway, which
+  would then carry the load. An operator's SSH port forward reaches the test ERP's own web port, and nothing is opened.
+- **No real person is told:** the accounts are refused while mail is not muted, while a real person is at the QA site, or
+  while a Notification or Assignment Rule of the site watches a kind of record the load test makes. Frappe sends such a
+  rule's notices after the commit, so counting before the commit does not see them. The clean-up counts every notice to
+  a real person since the accounts were made; it cannot tell ours from others', so a number above 0 is looked at by hand.
+- **Clean-up:** the keys die first, by their own commit; then workers, teams, sites, map, alerts addresses, notices and the
+  contacts that are certainly ours. The disabled accounts, workers and sites stay as records for the next run.
+- **Not decided:** which times count as good.
+- **Where:** `tools/load_test_morning.py`, `custom_hr/load_test.py`, `custom_hr/load_test_map.py`; tests
+  `test_load_accounts`, `test_load_test_morning`; SOP `docs/sop/load-test.md`. AI-assisted by Claude Code.
+
 ### A map of the code, and a test that holds the app's calls and the server's together — P390 (24 December 2026)
 
 - **Decided:** ordered by the MD, 24 December 2026; registered as P390 by the owner the same day ("go").
@@ -14487,7 +14507,8 @@ check themselves in keep their existing workflows.
   people the exception itself names stay refused; since that entry the one who marked it gets `own_record` too, the
   others `not_allowed`. An HR Head, or another HR Exec of the site, who marked and verified nothing for that worker
   that day records it. Not covered: closing an exception (it creates no
-  attendance), and a face capture that was rejected before it became an entry. Who submits a draft that someone else
+  attendance). A face capture that was rejected before it became an entry counts since the entry "A rejected face
+  capture counts as a mark" below. Who submits a draft that someone else
   saved is covered since the entry below.
 - **Why:** after such a close HR may still record the day until payroll; without a notice nobody would know to check.
 - **Where:** SOP `docs/sop/attendance-exception-review.md`, guide `docs/guides/field-attendance.md`;
@@ -14680,6 +14701,41 @@ check themselves in keep their existing workflows.
   `docs/sop/attendance-exception-review.md`, register HRMS-3; tests in `tests/test_custom_hr_exception.py`
   (`HandCancel`, `DeskDrafts`), `tests/test_custom_hr_hr_requests.py` and `tests/test_app_approvals.py`. No call's
   arguments or answers changed. AI-assisted by Claude Code.
+
+### A rejected face capture counts as a mark; the HR Heads are told when no HR Exec may record (P325, 22 December 2026)
+
+- **Decided (owner, 22 December 2026, on #225):** "A rejected face capture counts as having marked that worker for the
+  own-mark rule", and "The HR Heads are told when no HR Exec of that site may record the day".
+- **Agreed (owner, 22 December 2026, "go", on #225):** the notice's words, "A day was rejected, and no HR Exec of the
+  site may record it. If the worker worked that day, record it before payroll."; and a face capture that still waits for
+  the project manager does not count as a mark until it is rejected or becomes attendance.
+- **Rejected face capture:** `_own_mark` also asks for a Field Face Capture of that attendance date in the state
+  `Rejected`, taken by the person, whose worker is the one the phone named (`claimed_employee`) or the one the server
+  recognised (`suggested_employee`); either is enough, also when they differ. Only a project manager's `reject` sets
+  that state: a check that finds no face or another person's face only sends the capture to them. A capture that names
+  nobody counts for nobody, and one that still waits does not count. There is no other limit back in time: only the day
+  itself is asked for, and the record stays when its photo is deleted.
+- **HR Heads:** when a rejection's exception opens (Open or Under review) and no HR Exec of the site may record the day
+  (there is none, or each marked or verified that worker), the HR Heads who may record it get one silent notice: bell,
+  Inbox "For my information", the 4-hour mail when unread. `tell_hr` (before, `tell_hr_closed`) does this and the notice
+  of a day closed at the rejection. It asks the site's HR Execs first and stops at the first who may; the HR Heads only
+  when none may. It is asked once, when the exception opens; nothing after that day's payroll. Accounts are compared,
+  not people: someone with two accounts is two.
+- **Also for a rejected face capture:** the HR Heads are told, as built (agreed: owner, 24 December 2026, #225,
+  8016835840).
+- **Many rejections at once:** each opens its own exception and sends its own notice for now. One row per site and day:
+  agreed (the same answer), a follow-up; its text goes to the owner first.
+- **Two paths for one day:** after a rejected face capture the supervisor is told to mark the worker again, and HR may
+  record the same day (always when `face_approve_on_phone` is no, because such a capture can only be rejected). Not
+  changed here: the day gets one HR attendance, whoever is first.
+- **The index on a site migrated before:** Frappe makes a DocType's indexes only when it imports the DocType again, and
+  a migrate skips one whose definition did not change (`modules/import_file.py`, 16.60.2). The patch
+  `custom_hr.patches.face_capture_day_index` makes it there, and the promotion plan checks it with `SHOW INDEX`.
+- **Why information and not a decision:** an HR Head does not review a rejection, so a decision would wait for them,
+  with reminders, until the project manager closes it. The daily reminder is unchanged and does not go to them.
+- **Where:** guide `docs/guides/field-attendance.md`, SOP `docs/sop/attendance-exception-review.md`;
+  `custom_hr/attendance_exception.py`, `custom_hr/exception_rules.py` (`HR_HEADS_TEXT`), an index on Field Face Capture;
+  tests in `tests/test_custom_hr_exception.py`. No contract change. AI-assisted by Claude Code.
 
 ### Thin-client tickets are refused after 24 hours — P350 (MD and owner, 21 December 2026)
 
@@ -15578,6 +15634,38 @@ check themselves in keep their existing workflows.
   `OutboxStoreTest`, `AccountTest`, `PhoneFacesTest`, `WalkScreenTest`, `ReceiverInboxTest`, `ReceiverScreenTest`.
   AI-assisted by Claude Code.
 
+### The phone test gets a release build of its own, and no numbered test build goes out without chat and mail (P387, 24 December 2026)
+
+- **Decided:** the owner, 24 December 2026, on #225 (8034123876, 8034256006, 8034338645), with the MD's yes: the next app for
+  the phone test is built like the real one: R8, not debuggable, its own name and icon, a number of its own that rises.
+- **Before:** the test phones had a debug build. It was larger, held made-up practice mails, and had been built without the
+  chat and mail settings: neither page could open, and nothing had stopped it.
+- **Now:** `-PerpVersionCode` also counts for a release that is not a production release; the app is then called "... TEST",
+  its icon says TEST, its version `1.0.0-test.<number>`. Every test build with a number stops without a server, when
+  that server is not the test site's, and when `erpTestServer`, `erpTestHosts`, the app's ID or a sign-in, chat, mail or
+  alert setting is empty.
+- **Every other address must be the test site's too** (the owner's agent, 24 December 2026, #225, 8041561218): the sign-in,
+  the return link, chat, its sign-in, its alerts and mail. A host that is neither the test site's own nor in the private
+  list `erpTestHosts` stops the build, which names the setting and never the value. One production address left in the
+  private values would else have opened production's chat or mail in an app called TEST.
+- **Chat and Mail are shown in it** (found on 24 December 2026, before any such app was made): both were places of debug
+  builds only, so this release would have asked for their settings and then shown neither. Now it shows the real Chat and
+  the real Mail while someone is signed in, each with its own sign-in, and never made-up ones: it has none. A production
+  release and a release without a number show neither, as before. The check of the finished file fails when one of the two
+  pages is missing from the phone test's release or is inside another release.
+- **Signing:** the build still signs no release. The phone test's file gets the test certificate afterwards; a production
+  release has another key, held by the owner's side alone, and the check of a signed production file now refuses "-test"
+  anywhere in the version, not only at its end.
+- **Known limit:** a release build refuses invitation links (they are for test sign-ups in debug builds), so a phone signs up
+  first and gets this build as an update. It has no "Sign in in the browser" either: each phone must have its own sign-in key
+  before the update. An approval that rings offers "Open" and "Stop", not "Remind me later", as in every release build. A
+  person without a chat name reads "Your chat name is not set yet. Ask the admin."; a debug build lets them go on.
+- **For its release:** once the phones have the app without the SMS permission (P377), the admin switches every number-check
+  receiver off at the server; else it still gives out a receiver's number (the owner's side, #225, 8034594315).
+- **Where:** `mobile-native/app/build.gradle.kts` (`testRelease`, `testBuildProblem`, `CHAT_AND_MAIL`, `checkReleaseContents`,
+  `checkSignedApk`), `MainActivity.kt` and `AppFrame.kt` (`shownIn`), `mobile-native/app/src/testRelease/res`; guide `docs/guides/phone-app.md`; `mobile-native/README.md`
+  "Release build"; `tests/test_mobile_native.py`. AI-assisted by Claude Code.
+
 ### Chat and Mail look at the offline limit again when the app comes back to the front (24 December 2026)
 
 - **Decided:** the owner, 24 December 2026, on #225, asked whether Chat and Mail should look at the offline limit again
@@ -15660,3 +15748,133 @@ check themselves in keep their existing workflows.
 - **Where:** `mobile-native` `DatePick.kt`, `core/DayWords.kt` and the pages that use them; tests `DatePickTest`,
   `DayWordsTest`, `LookTest` (`calendarPairs`), `HrWritesScreenTest`; guides `docs/guides/phone-app.md`,
   `hr-writes-texts.md`, `hr-requests-texts.md`. AI-assisted by Claude Code.
+
+### The app asks for alerts by itself, and Cockpit says while approvals cannot ring (P382, 24 December 2026)
+
+- **Decided:** agreed: owner, 24 December 2026 (#225, 8032500598); the MD, 24 December 2026 (#225, 8033235366). Every
+  sentence and situation is the table 8031806256 on #225; the proposal is 8030833986.
+- **Why:** on Android 13 and newer an app shows nothing until the person allows its alerts, and ours asked only when
+  somebody tapped the button on its own Alerts page. In a test on 17 December an approval's alert reached the phone and
+  nothing was shown.
+- **The page:** on the first open after sign-in, where the phone does not allow the app's alerts, "Alerts on this phone"
+  says what they are for. "Allow alerts" opens the phone's own question; "Not now" or Back does not use it up. By itself
+  it comes once per install, also for a phone already signed in when the update arrives; closed without an answer, it
+  comes again. Android 12 and older has no such question, so no page.
+- **Cockpit's line:** while approvals cannot ring on this phone (alerts off, the kind "Approvals: ringing" off or set to
+  silent), one line with the button that repairs it. The button may open the phone's question one more time; after that it
+  opens the phone's settings, on Cockpit and under Alerts. The line goes by itself once repaired.
+- **Everybody sees the line** (the owner's choice A): everyone has Inbox, and the server does not name a line manager who
+  only approves leave.
+- **Order:** alerts first, then the battery question of P334, never both at once. The line and P334's battery card share
+  one place; the line wins and the card comes after the repair.
+- **The phone's own test** ("Test my alerts") has its own place in the list and its own "Stop": it never replaces or
+  silences a real approval's alert. While a real approval rings, a test does not ring: only its entry shows.
+- **Not on Cockpit, on purpose:** the battery setting (P334 asks for it), the full page over a locked screen (approvals
+  still ring, as a banner) and a missing alert address from Google; Alerts says all three. The phone on silent or on Do
+  not disturb is the person's own choice.
+- **Known limits:** with the cockpit module switched off there is no line. If alerts were switched off by hand in the
+  phone's settings, the phone may show nothing when "Allow alerts" is tapped; the button then becomes the setting. A person
+  who already refused twice under an earlier version may meet two taps that show nothing (our page's and Cockpit's button);
+  then the button opens the phone's setting.
+- **Unchanged:** the server, what an alert says, the sign-in, the lock, the limits without signal and what a sign-out
+  erases. What was asked is kept with the phone's display settings and says nothing about a person.
+- **Where:** guide `docs/guides/phone-app.md`; `mobile-native` `app/AlertAsk.kt`, `AlertCenter.kt`, `AlertsScreen.kt`,
+  `AppFrame.kt`, `MainActivity.kt`, `RingActivity.kt`; tests `AlertAskTest` and those named `p382_...`.
+  AI-assisted by Claude Code.
+
+### HR cancels a wrong approved day, in one act that always leaves a record (P24, 22 December 2026)
+
+- **Decided (owner, 22 December 2026, #225 comment 7952638169):** "go" to the plan and its 23 texts (comment 7952351105), with
+  his three answers: half a day is recorded in the same step; after payroll the cancel is refused and the pay is put right in
+  the next payroll; the exception opens already closed. It carries out his rule of 1 December 2026: HR cancels, with a
+  reason and through an attendance exception; the project manager never edits attendance.
+- **What (server):** `attendance_day_cancel`, a signed decision on the key phone, once per request ID. The site's HR Exec or
+  the HR Head; never a project manager of any site, the worker, or who marked or checked the worker that day. In one
+  transaction: the HR Attendance is cancelled, never deleted; for half a day a new Half Day is recorded as the signed-in person;
+  the entry gets the new state `Cancelled`, its approval, photo and times kept; an exception of the new kind `Approved day
+  cancelled` keeps the cause and the reason, closed; an Activity Log line; the notices. A refusal at any point undoes all.
+- **What does not change:** Frappe HR's own Cancel, bulk cancel and Cancel All stay refused for such a day (new sentence). The
+  worker still cannot be marked again from the site for that shift, also by a phone that was offline, and a late check-out changes
+  nothing.
+- **Who opens what (owner, 23 December 2026, #225 comment 7978439811):** the site's HR Exec and the HR Head may open the approved days
+  of their sites from a list by date, to reach the cancel. The list shows worker, site, date and state only (the shift too since
+  his answer in the next point); photo and place
+  open only after the cancel, as after a rejection. The worker's notice opens that one cancelled day, without photo and place.
+  Built as two reads: `attendance_days_approved` (paged; never a project manager or the admin, as the cancel) and
+  `attendance_day_cancelled` (the worker's own day, only while Cancelled; every other request gets the same refusal).
+  The app knows that notice by the reason `day_cancelled` of its `inform` record (as P325's notice), so an unread one is also in the
+  4-hour notice mail. `entry_access` is not widened. The answers also carry the entry's name and revision, which the cancel needs, and the
+  Employee number, which tells two workers of one name apart. The list leaves out days the cancel refuses (approved as Absent, work from
+  home, changed since by a leave or request) and HR's own day.
+- **Changed by the owner the same day (23 December 2026, #225 comment 7982893996, "go as recommended"):** (1) the list also shows
+  the **shift**, and so do the day HR opens and the question the fingerprint answers: a worker may have two approved days on one date,
+  one for each shift, and the wrong one could be cancelled. Before: worker, site, date and state only. (2) The server says
+  whether a cancelled day is now a Half Day, so My attendance and My team can say it; the same people read it as before.
+  (3) The Employee number on the opened day: yes, as built. He also agreed the 19 new sentences.
+  Built so: `shift` is the Shift Type's own name (its ID), because no two shifts share it; the site's words "Day" and "Night" would name two
+  shifts alike after a site changed its shifts. It also shows when that Shift Type is gone. The cancel is still judged by the entry's name and
+  revision, never by the shift. `half_day` is on the rows of `my_attendance` and `team` and in `entry`: `null` unless Cancelled, then
+  `true` for a submitted Half Day of that date and shift, `false` when no Attendance counts the day (the approved day of the worker's other shift names its own
+  entry and changes nothing), and `null` for anything else (from the review: HR's marking by hand has no shift or another one, a Half Day may be corrected, a leave
+  approved later; "It is not counted" would be untrue); `null` in `team` where the person may not open the entry. The worker's
+  `attendance_day_cancelled` has no `half_day`: the notice's own sentence already says which of the two it is.
+- **Agreed by the owner on 24 December 2026** (#225 comment 8016488260, "yes to the texts in ... P24 (a and b)", on our post 7994459353):
+  (1) the worker sees the **shift** on their own cancelled day, opened from the notice, because HR may have cancelled only one of two days
+  of that date. `attendance_day_cancelled` answers it as HR's list does; nothing else is added, no photo and no place. Before: without the
+  shift. (2) The app no longer shows "Only the site's HR Exec or the HR Head records the worked day, never the people it is about." when the
+  server refuses the worked day; the server's own sentence shows. Who may record the day has not changed. (3) The five sentences 20 to 24
+  ("No shift recorded", and "It is not counted" or "a Half Day" in My attendance and My team).
+- **From the security review (23 December 2026):** a worker has no right to read an attendance entry, so the Inbox dropped this notice while
+  the home counted it. It now lets through this one notice, only for the worker's own cancelled day, with no Desk link there or in the
+  mail; no role was widened. An app that does not know the kind `Approved day cancelled` could not read the **Done** list with one in
+  it (the lists of open problems never have one): `attendance_exceptions` now sends the kind only to an app that asks (`cancelled_days`), and
+  gives closed problems newest first. A failing notice no longer undoes the cancel. *Alternative not taken:* a read role for workers.
+- **In the app (23 December 2026):** "Approved days" under People in HR: the site (asked only with more than one), the date, the
+  days a page at a time, the day with the Employee number, then "Cancel this day" on the signed page HR's other writes use (`ChangePage`,
+  outbox row C70). A cancel whose answer is lost is kept with its one signature and sent again by itself, as every signed decision; nothing else is
+  kept on the phone, and the pages stay off screenshots. The worker's notice has "Open the day" by its reason word, and counts as read once the day was
+  on screen. The app knows the entry state `Cancelled` (neither approved nor rejected in a month's count) and the kind `Approved day
+  cancelled` (read-only, its photo on request). When HR's record of a rejected day is refused because the day was cancelled meanwhile,
+  the server's sentence shows and the problem is read again. An older app
+  keeps working: it is never sent the new kind, shows the day's state as "Unknown" and has no "Open the day".
+- **In the app, from the security review (23 December 2026):** a kept cancel is called "Cancel a day" in the outbox's lines, no
+  longer "Approval", and its late, stale and lost answers have their own words: they never say the day is still approved, because
+  after a lost answer the phone cannot know; they send HR back to the list, where a cancelled day is gone. The app asks for the new
+  kind (`cancelled_days`) and offers its chip only under Done. The opened day shows the notice's own sentence, so half a day
+  is told as half a day.
+- **In the app, after the owner's change (23 December 2026):** the row, the opened day and the fingerprint question say "Shift: ..." with the
+  recorded name, or "No shift recorded" when the entry has none. What is signed and sent stays the entry's name and revision. From a server
+  that does not send the shift nothing is said of it, and an older app shows none; the cancel works in both. My attendance (today, My days and by month
+  in HR) and My team (the worker's row and the entry) say "not counted" or "a Half Day"; where the server does not say, the agreed
+  general sentence stays, never a guess.
+- **From the review (22 December 2026):** `hr_writes.not_paid` now reads the salary slips with a locking read, after the Employee
+  row is locked where the write locks it: a write that waited for a lock read an old snapshot and could miss a slip submitted
+  meanwhile. It is asked by this cancel; by applying for and cancelling leave, marking and correcting a day (HR on the phone);
+  by the HR requests, but not a compensatory leave; by HR's record of a rejected day on the phone; and at the submit of an Attendance Request and of a field-managed worker's
+  Attendance without an entry. Giving leave (`leave_allocate`) does not ask it. Such a write may now wait for a payroll run, or be
+  told to try again. Payroll and this cancel are not run at the same time (the SOP). An older open problem of the
+  cancelled entry (HR refused its check-out) no longer lets HR record that day.
+- **Joined with the P325 follow-ups (24 December 2026; the owner's decisions of 22 December 2026 on #225):** who marked or checked the
+  worker that day is one rule for recording and for cancelling a day. So who verified an earlier version of an entry of that day, or
+  took a face capture of the worker that the project manager rejected, does not cancel it either. The closed exception of a cancel
+  starts no notice to HR, and an older problem of the cancelled entry is no day to record, so it starts no new notice to HR. The
+  reminder of that problem, while it is open, stays until the project manager closes it. The worker's notice read in Frappe's
+  own bell is read in the Inbox too.
+- **Known and left so:** cancelling somebody's own check-in of today stops their approvals for the rest of the day, because the
+  presence rule sees no check-in. The SOP says to do it after the shift.
+- **Known and left so:** a face capture of the same worker and day that the project manager rejects after the cancel opens its own
+  problem. It names no entry, so nothing ties it to the cancelled day: HR is told "If the worker worked that day, record it before
+  payroll", and could record in the Desk a day that HR has just cancelled. A rule for it would be the owner's to decide.
+- **Chosen while building:** only a day approved as Present, and only while its Attendance is as the approval left it. A leave
+  or request approved later may have changed it, and cancelling it here would take that leave's day away. When the entry
+  already has an exception (a check-out HR refused), the new one leaves its `entry` empty, because the link is unique in the
+  database; worker, date and site are on it and the Activity Log names both.
+- **Payroll:** a cancelled day has no attendance, like a rejected one. Frappe HR leaves it out of the pay only while Payroll
+  Settings bases payroll on Attendance and counts unmarked attendance as Absent; its defaults are Leave and Present.
+- **Alternatives not taken:** changing the Attendance to Absent (it hides that a day was approved and cancelled); letting HR use
+  Frappe HR's own Cancel (no reason, no record, and the entry would stay Approved); an exception for a person to
+  review (HR has already answered it).
+- **Where:** `custom_hr/attendance_exception.py` (`cancel_day`), `exception_rules.py` (`day_cancel`, the texts), `guards.py`
+  (`before_cancel_attendance`), `service.py`, `presence.py`, `presence_rules.py`, `api.py`, `API.md`, the two doctypes, `contract.py`;
+  register HRMS-3; guide `docs/guides/field-attendance.md`; SOP `docs/sop/attendance-exception-review.md`; tests in
+  `tests/test_custom_hr_exception.py` (`CancelDay`). AI-assisted by Claude Code.

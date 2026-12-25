@@ -21,7 +21,10 @@ colleague signs the app and we exchange the keys after the development", 1 Decem
 2. **The release key** ([app signing](../sop/app-signing.md), P228): the owner makes it once and keeps it in their
    password manager; its SHA-256 goes, before the pilot, into production's attestation setting and `assetlinks.json`
    in the same deploy. Release builds come from the private repository's build from `main`; the owner signs them on
-   their own computer with `tools/sign_app_release.sh`. Developers' computers make test builds only.
+   their own computer with `tools/sign_app_release.sh`. Developers' computers make test builds only; one of them is the phone
+   test's release build (P387): built like the real app, with TEST in its name and on its icon and the test certificate, and with
+   Chat and Mail, which a production release does not show yet. It is made with `gradle :app:checkReleaseContents
+   -PerpVersionCode=<number>` and the private values; `assembleRelease` alone skips the checks of the finished file.
 3. **The minimum version** (`mobile_minimum_app_version`), raised when a release needs it.
 4. **Phones that mark attendance:** [field phones](../sop/field-phones.md).
 5. **The test site:** the test client, made-up accounts per role and the debug key's fingerprint (private
@@ -126,7 +129,7 @@ colleague signs the app and we exchange the keys after the development", 1 Decem
 - **A late removal never takes a newer alert away** (2 December 2026, S5 on #225): every alert and removal for a
   mark carries `seq`, the order of its waiting record; the phone ignores a removal lower than the alert it shows.
   Why: a removal goes at normal priority and an alert at high, so a removal can arrive after the thing waited again.
-- **Chat alerts** (P73; Chat is still a place of test builds only): the phone registers with the chat server when the
+- **Chat alerts** (P73; Chat is still a place of test builds and the phone test's release only): the phone registers with the chat server when the
   person opens Chat, and a message then shows "New message" or "New messages in 2 chats" with the normal sound, never a
   name, a room or a text, also on the locked screen; nothing is shown while Chat itself is on the screen. A tap opens the
   app (the fingerprint is asked if it is locked), then the room, if there is only one. The alert goes when Chat is opened
@@ -135,6 +138,9 @@ colleague signs the app and we exchange the keys after the development", 1 Decem
   running, chat alerts stop until the person opens Chat again. The build needs two private values, the alert
   gateway's address as the chat server calls it (`erpChatAlertsUrl`) and the app's ID there (`erpChatAlertsApp`, the
   stack's `ALERTS_APP_ID`); without them there are no chat alerts and nothing else changes.
+- **The app asks for alerts by itself, once per install** (owner and MD, 24 December 2026; P382): on the first open after
+  sign-in its own page says why and "Allow alerts" opens the phone's question; while approvals cannot ring on the phone,
+  Cockpit shows everybody a line with the button that repairs it. Alerts come before the battery question.
 - **The battery setting is asked for once** (owner and MD, December 2026; P334): on the first open after sign-in the app
   says one line and "OK" opens Android's own "Allow" pop-up; the phone's settings page only where that does not open. On
   Xiaomi, Redmi, POCO, Oppo, Realme, OnePlus, Vivo and iQOO a card on Cockpit then shows the maker's own steps, also
@@ -357,4 +363,4 @@ app records its own speed and sends it once a day (the owner and the MD, 22 Dece
   the system" (the developer's, being rewritten on #212).
 - Guides: [field attendance](field-attendance.md); sign-in and notifications on the documentation branch (#230);
   [reports from phones](test-phone-reports.md) (P331).
-- Work items: P50, P82, P100, P103, P104, P110, P134, P135, P141, P142, P143, P150, P157, P158, P334.
+- Work items: P50, P82, P100, P103, P104, P110, P134, P135, P141, P142, P143, P150, P157, P158, P334, P382.

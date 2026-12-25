@@ -106,7 +106,8 @@ import java.util.Locale
  * | O42 | the answer's `work_from_home` true       | the result line says "Work from home."                                |
  * | O43 | `my_attendance`'s `auto_checkout_at`     | My days says "Checks out by itself at 20:00." while open, "Checked    |
  * |     | (S3, AT-1; absent on older servers)      | out by itself at 20:00." once it did; nothing when absent or when the |
- * |     |                                          | person checked out themselves (another day: date and time)            |
+ * |     |                                          | person checked out themselves (another day: date and time), or on a   |
+ * |     |                                          | cancelled, rejected or older returned day                             |
  * | O44 | an online signed check-in (S7, OUT-2)    | `device_captured_at` (the selfie's phone time) and `clock_offset_s`,  |
  * |     |                                          | signed; a resend after a lost answer sends the same, so it keeps the  |
  * |     |                                          | first time (the server holds it inside the cue's window)              |
@@ -561,6 +562,8 @@ data class OwnEntry(
     val reviewRemarks: String? = null,
     /** S3, AT-1: when the automatic check-out is due (fixed at check-in); null from servers without it. */
     val autoCheckOutAt: LocalDateTime? = null,
+    /** P24: a cancelled day is now a Half Day (true) or not counted (false); null: any other state, not sent, or another attendance of that date decides. */
+    val halfDay: Boolean? = null,
 )
 
 /** One worker of `team`. The `can` fields are the server's; the app offers nothing they do not allow. */
@@ -585,6 +588,8 @@ data class TeamWorker(
     val supervisor: String? = null,
     /** S3 (3da0443): the server's own word on whether this person may ask to re-register this worker; null: not sent. */
     val mayAskReregistration: Boolean? = null,
+    /** P24: as [OwnEntry.halfDay]; also null where the person may not open the entry. */
+    val halfDay: Boolean? = null,
 )
 
 /** The answer of `team` for one site and shift. [nextOffset] (T33): where the next page starts; null: none, or an older server (T34). */
@@ -641,6 +646,8 @@ data class EntryPage(
     val checkoutOutsideFence: Boolean = false,
     /** P215 (S8): outside every zone of the site, kept for the approver (`outside_zones`); approved only on its own. */
     val outsideZones: Boolean = false,
+    /** P24: as [OwnEntry.halfDay]. */
+    val halfDay: Boolean? = null,
 )
 
 /** Why the phone has no place. */
@@ -678,6 +685,8 @@ enum class EntryState(val server: String?, val word: String, val tone: Tone) {
     // No return for correction (P155): an older returned entry reads as rejected.
     RETURNED("Returned", "Rejected", Tone.WRONG),
     REJECTED("Rejected", "Rejected", Tone.WRONG),
+    /** P24: HR cancelled the approved day. Neither approved nor rejected: a month counts it as another state. */
+    CANCELLED("Cancelled", "Cancelled", Tone.PLAIN),
     UNKNOWN(null, "Unknown", Tone.CARE);
 
     companion object {
@@ -827,6 +836,9 @@ object Attendance {
         else -> false
     }
 
+    /** P24: `half_day`, never "no" when the server sent nothing (or nothing readable): then the app says only that HR changed the day. */
+    private fun Map<String, Any?>.halfDay(): Boolean? = this["half_day"]?.let(::yesNo)
+
     private fun rows(value: Any?): List<Map<String, Any?>>? {
         val list = value as? List<*> ?: return null
         val out = ArrayList<Map<String, Any?>>(list.size)
@@ -889,12 +901,13 @@ object Attendance {
         OwnEntry(
             it.text("name") ?: return null, it.text("site") ?: return null, it.text("shift"), day(it.text("attendance_date")) ?: return null, it.text("state") ?: return null,
             time(it.text("check_in_time")), time(it.text("check_out_time")), it.text("checkout_method"), it.yes("captured_offline"), it.yes("location_missing"),
-            it.whole("revision"), it.text("review_remarks"), time(it.text("auto_checkout_at")),
+            it.whole("revision"), it.text("review_remarks"), time(it.text("auto_checkout_at")), it.halfDay(),
         )
     }
 
-    /** O43: the automatic check-out of an own day, in words; null when the server gave none or the person checked out. */
+    /** O43: the automatic check-out of an own day, in words; null when the server gave none, the person checked out, or the day was rejected or cancelled. */
     fun autoCheckOut(entry: OwnEntry): String? {
+        if (EntryState.of(entry.state) in setOf(EntryState.CANCELLED, EntryState.REJECTED, EntryState.RETURNED)) return null
         val due = entry.autoCheckOutAt ?: return null
         val at = if (due.toLocalDate() == entry.attendanceDate) clock(due) else Format.dayTime(due)
         return when (entry.checkOutTime) {
@@ -911,7 +924,7 @@ object Attendance {
                 it.text("employee") ?: return null, it.text("employee_name") ?: return null, it.text("designation"), it.yes("machine_required"),
                 it.text("entry"), it.text("state") ?: return null, it.whole("revision"), it.yes("can_capture"), it.yes("can_edit"),
                 it.text("department"), it.yes("other_team"), it.yes("team_request_pending"), it.text("supervisor"),
-                mayAskReregistration = if ("may_ask_reregistration" in it) it.yes("may_ask_reregistration") else null,
+                mayAskReregistration = if ("may_ask_reregistration" in it) it.yes("may_ask_reregistration") else null, halfDay = it.halfDay(),
             )
         } ?: return null
         // T33, T34: a page past this one only where the server says where it starts (null or absent: none).
@@ -995,7 +1008,7 @@ object Attendance {
             chosenBy = answer.text("face_chosen_by"), photoCheck = answer.text("hand_photo_check"),
             capturedBy = answer.text("captured_by"), capturedByName = Format.person(answer, "captured_by") { return null }, capturedByRemoved = answer.yes("captured_by_removed"),
             otherTeamMark = answer.yes("other_team_mark"), responsibleSupervisor = answer.text("responsible_supervisor"), outsideFence = answer.yes("outside_fence"), checkoutOutsideFence = answer.yes("checkout_outside_fence"),
-            outsideZones = answer.yes("outside_zones"),
+            outsideZones = answer.yes("outside_zones"), halfDay = answer.halfDay(),
         )
     }
 
@@ -1081,6 +1094,7 @@ object Attendance {
                 if (out != null) OwnNow(null, entry, "Checked in$checkedIn, checked out at ${clock(out)}${method(entry.checkoutMethod)}. $word.", Tone.PLAIN)
                 else OwnNow(OwnAction.CHECK_OUT, entry, "Checked in$checkedIn. $word.", tone)
             }
+            EntryState.CANCELLED -> OwnNow(null, entry, ApprovedDays.workerLine(entry.halfDay), Tone.PLAIN)
             EntryState.UNKNOWN -> OwnNow(null, entry, "The answer has a state this app does not know. Nothing can be done with it here.", Tone.CARE)
             // The server's own check-in makes none of these; shown as they are, with nothing to do.
             else -> OwnNow(null, entry, "Checked in$checkedIn. ${state.word}.", Tone.WAITING)
@@ -1414,6 +1428,7 @@ object Attendance {
         EntryState.SUBMITTED, EntryState.VERIFIED -> if (unapprovedWaiting) "Waiting for approval." else "Present."
         EntryState.WITH_ENGINEER -> "With the engineer."
         EntryState.RETURNED, EntryState.REJECTED -> Approvals.REJECTED
+        EntryState.CANCELLED -> ApprovedDays.WORKER_LINE
         else -> "The answer has a state this app does not know."
     }
 
@@ -1470,6 +1485,7 @@ object Attendance {
             me != null && worker.employee == me -> null to "This is you. Use your own check-in."
             state == EntryState.UNKNOWN -> null to "The answer has a state this app does not know."
             state == EntryState.REJECTED || state == EntryState.RETURNED -> (if (worker.entry != null) WorkerAction.OPEN else null) to "Rejected: final. The day is not counted. The project manager reviews it."
+            state == EntryState.CANCELLED -> (if (worker.entry != null) WorkerAction.OPEN else null) to ApprovedDays.teamLine(worker.halfDay)
             state == EntryState.NOT_RECORDED -> if (worker.canCapture) WorkerAction.MARK to OTHER_TEAM_ROW.takeIf { worker.otherTeam } else null to "Not on your team: another supervisor marks this worker."
             worker.entry != null && worker.canEdit -> WorkerAction.CHANGE to null
             worker.entry != null -> WorkerAction.OPEN to null

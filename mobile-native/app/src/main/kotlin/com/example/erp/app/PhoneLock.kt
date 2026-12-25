@@ -160,6 +160,20 @@ class PhoneLock(context: Context) {
         KeyGenerator.getInstance(KeyProperties.KEY_ALGORITHM_AES, STORE).apply { init(spec.build()) }.generateKey()
     }
 
+    /**
+     * Whether the chip keeps this phone's lock key as asked: the check of its making ([ChipKey.asAsked]) on the key that
+     * is here, for This phone's line. Null: no key here (none is made to find out). Reads only; throws when the key
+     * store does not answer.
+     */
+    fun keptAsAsked(): Boolean? {
+        val key = try {
+            store().getKey(ALIAS, null) as? SecretKey
+        } catch (e: UnrecoverableKeyException) {
+            null // some phones report a destroyed key this way
+        } ?: return null
+        return ChipKey.asAsked(SecretKeyFactory.getInstance(key.algorithm, STORE).getKeySpec(key, KeyInfo::class.java) as KeyInfo)
+    }
+
     /** Makes the chip's key, then reads back what the phone really did. Anything weaker than asked is deleted. */
     private fun makeChipKey(): SecretKey {
         ChipKey.preferStrongBox(hasStrongBox, ::generate)
@@ -167,7 +181,7 @@ class PhoneLock(context: Context) {
         val info = SecretKeyFactory.getInstance(key.algorithm, STORE).getKeySpec(key, KeyInfo::class.java) as KeyInfo
         if (!ChipKey.asAsked(info)) {
             store().deleteEntry(ALIAS)
-            throw GeneralSecurityException("the phone did not lock the key as asked")
+            throw ChipKey.NotAsAsked()
         }
         return key
     }
@@ -178,7 +192,7 @@ class PhoneLock(context: Context) {
             Cipher.getInstance(AES_GCM).apply { init(Cipher.ENCRYPT_MODE, makeChipKey()) }
         } catch (e: Exception) { // the phone's own key store throws more kinds than it documents
             runCatching { store().deleteEntry(ALIAS) }
-            done(LockResult.Trouble("This phone could not lock a key to your fingerprint, so no key was made. Check that your fingerprint is saved in the phone's Settings."))
+            done(LockResult.Trouble(if (e is ChipKey.NotAsAsked) ChipKey.NOT_SAFE else "This phone could not lock a key to your fingerprint, so no key was made. Check that your fingerprint is saved in the phone's Settings."))
             return
         }
         ask(activity, "Make your key", cipher, countMisses = false, done = { result ->
@@ -424,6 +438,12 @@ class PhoneLock(context: Context) {
  * StrongBox where the phone has one, and read back after making, so a key the phone made weaker is refused.
  */
 internal object ChipKey {
+    /** The phone made a key, but not as asked ([asAsked]): the phone is the cause, never a fingerprint that is not saved. */
+    class NotAsAsked : GeneralSecurityException("the phone did not lock the key as asked")
+
+    /** What the person reads after [NotAsAsked], for the lock's key and for the sign-in key. */
+    const val NOT_SAFE = "This phone cannot keep the app's key safely, so the app cannot be used on it. Tell your admin."
+
     fun everyUseStrongFingerprint(spec: KeyGenParameterSpec.Builder, strongBox: Boolean) {
         spec
             .setUserAuthenticationRequired(true)

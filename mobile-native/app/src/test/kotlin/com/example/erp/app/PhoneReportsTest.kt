@@ -992,11 +992,14 @@ class PhoneReportsTest {
     }
 }
 
-/** An "AndroidKeyStore" in memory for one test: AES keys only, by their alias. */
+/** An "AndroidKeyStore" in memory for one test, keys by their alias: AES, and EC pairs that it only makes and describes. */
 internal class PlayedKeyStore : java.security.Provider("AndroidKeyStore", 1.0, "a test's own") {
     init {
         put("KeyStore.AndroidKeyStore", Store::class.java.name)
         put("KeyGenerator.AES", Maker::class.java.name)
+        put("SecretKeyFactory.AES", Reader::class.java.name)
+        put("KeyPairGenerator.EC", PairMaker::class.java.name)
+        put("KeyFactory.EC", PairReader::class.java.name)
     }
 
     class Store : java.security.KeyStoreSpi() {
@@ -1023,13 +1026,42 @@ internal class PlayedKeyStore : java.security.Provider("AndroidKeyStore", 1.0, "
         override fun engineInit(random: java.security.SecureRandom?) = Unit
         override fun engineInit(keysize: Int, random: java.security.SecureRandom?) = Unit
         override fun engineInit(params: java.security.spec.AlgorithmParameterSpec?, random: java.security.SecureRandom?) {
+            refuses?.let { throw it }
             alias = (params as android.security.keystore.KeyGenParameterSpec).keystoreAlias
         }
         override fun engineGenerateKey(): javax.crypto.SecretKey =
             javax.crypto.spec.SecretKeySpec(ByteArray(32) { 9 }, "AES").also { keys[alias] = it }
     }
 
+    /** What the phone says it did with a key ([info]). */
+    class Reader : javax.crypto.SecretKeyFactorySpi() {
+        override fun engineGetKeySpec(key: javax.crypto.SecretKey, keySpec: Class<*>): java.security.spec.KeySpec = info!!
+        override fun engineGenerateSecret(keySpec: java.security.spec.KeySpec) = throw UnsupportedOperationException()
+        override fun engineTranslateKey(key: javax.crypto.SecretKey) = throw UnsupportedOperationException()
+    }
+
+    class PairMaker : java.security.KeyPairGeneratorSpi() {
+        override fun initialize(keysize: Int, random: java.security.SecureRandom?) = Unit
+        override fun initialize(params: java.security.spec.AlgorithmParameterSpec?, random: java.security.SecureRandom?) {
+            refuses?.let { throw it }
+        }
+        override fun generateKeyPair(): java.security.KeyPair =
+            java.security.KeyPairGenerator.getInstance("EC").apply { initialize(java.security.spec.ECGenParameterSpec("secp256r1")) }.generateKeyPair()
+    }
+
+    class PairReader : java.security.KeyFactorySpi() {
+        @Suppress("UNCHECKED_CAST") // only ever asked for KeyInfo
+        override fun <T : java.security.spec.KeySpec> engineGetKeySpec(key: java.security.Key, keySpec: Class<T>): T = info as T
+        override fun engineGeneratePublic(keySpec: java.security.spec.KeySpec) = throw UnsupportedOperationException()
+        override fun engineGeneratePrivate(keySpec: java.security.spec.KeySpec) = throw UnsupportedOperationException()
+        override fun engineTranslateKey(key: java.security.Key) = throw UnsupportedOperationException()
+    }
+
     companion object {
+        /** What the played phone says of its keys, and why it makes none (null: it makes them). */
+        @Volatile var info: android.security.keystore.KeyInfo? = null
+        @Volatile var refuses: java.security.InvalidAlgorithmParameterException? = null
+
         /** In place of the one every test starts with ([PlayedKeys]), which holds no key; a second of the name would not be taken. */
         fun install() {
             java.security.Security.removeProvider("AndroidKeyStore")

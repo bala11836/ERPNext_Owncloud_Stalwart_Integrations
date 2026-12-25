@@ -439,7 +439,7 @@ class AppKey internal constructor(
         } catch (e: Exception) { // the phone's key store throws more kinds than it documents (as in PhoneLock)
             Log.e(TAG, "the sign-in key could not be made", e)
             deleteKey(alias)
-            done(KeyOutcome.Trouble(NOT_MADE))
+            done(KeyOutcome.Trouble(if (e is ChipKey.NotAsAsked) ChipKey.NOT_SAFE else NOT_MADE))
             return
         }
         var made: Created? = null
@@ -737,9 +737,10 @@ internal class KeystoreChip(context: Context) : KeyChip {
         val info = KeyFactory.getInstance(pair.private.algorithm, PhoneLock.STORE).getKeySpec(pair.private, KeyInfo::class.java)
         val chain = store.getCertificateChain(alias)
         // Anything weaker than asked, or a chain that does not belong to this key, is deleted at once.
-        if (!ChipKey.asAsked(info) || chain.isNullOrEmpty() || !chain[0].publicKey.encoded.contentEquals(pair.public.encoded)) {
+        val weaker = !ChipKey.asAsked(info)
+        if (weaker || chain.isNullOrEmpty() || !chain[0].publicKey.encoded.contentEquals(pair.public.encoded)) {
             store.deleteEntry(alias)
-            throw GeneralSecurityException("the phone did not make the key as asked")
+            throw if (weaker) ChipKey.NotAsAsked() else GeneralSecurityException("the phone did not make the key as asked")
         }
         return pair.public as ECPublicKey to chain.map { it.encoded }
     }

@@ -139,7 +139,7 @@ tap leads to a finished screen. This folder currently holds the foundation every
   delegations. Display keeps its own sentence for the look in use ("Light: follows your phone's day mode"); there is no chooser of looks (the
   design's four choices): the look follows the phone, and Outdoor has its two switches. A mail alert opens More, Mail. Behind More three
   finished screens: **Data trace** (list and detail; side by side on a tablet), **This phone** (fingerprint sensor,
-  secure chip, Android version, checked for real) and **Display** (the look in use and the two Outdoor switches).
+  secure chip (what the check of the key's making says of the key this phone holds; without a key "Not known yet"), Android version, checked for real) and **Display** (the look in use and the two Outdoor switches).
 - **Building blocks with rules built in** (`Parts.kt`): a plain status line cannot be tapped and must not name an
   action; a message that needs the person to act cannot be created without its action. The look of every screen
   comes from these (colours, corners and type weights follow the design handoff of 5 Dec 2026; where one of its
@@ -220,7 +220,7 @@ tap leads to a finished screen. This folder currently holds the foundation every
 - **The fingerprint lock** (`core` `Lock`, `app` `PhoneLock.kt`): the app opens only after a strong fingerprint
   match. A key is made inside the phone's secure chip (StrongBox where the phone has one) that can be used only
   for the moment of one match: no PIN, no pattern, no weak face unlock. After making it the app reads back what
-  the phone really did and deletes a key that is protected less than asked. That key locks a random data key, and
+  the phone really did and deletes a key that is protected less than asked (and says then that the phone is the cause, not the fingerprint). That key locks a random data key, and
   holding the data key (in memory only, overwritten when dropped) is what "open" means, and the safe (below) is
   locked with it. Rules (the numbers are settings with these defaults, see Settings): 5 misses in a row erase the key (each miss is written at once, so closing the app does
   not give tries back; the miss that makes the phone lock its own sensor counts too); a fingerprint added to the phone destroys it (the chip does this); away from the app for

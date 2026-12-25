@@ -3,6 +3,7 @@ package com.example.erp.app
 import android.content.Context
 import android.content.pm.PackageManager
 import android.os.Build
+import android.util.Log
 import androidx.biometric.BiometricManager
 import androidx.biometric.BiometricManager.Authenticators.BIOMETRIC_STRONG
 import androidx.compose.foundation.layout.Arrangement
@@ -26,7 +27,11 @@ import com.example.erp.core.PrivateNetwork
 /** What the app needs from this phone, checked for real. The same check opens onboarding later (screen A2). */
 class PhoneLine(val kind: StatusKind, val icon: Int, val title: String, val text: String)
 
-class PhoneCheck(val lines: List<PhoneLine>, val usable: Boolean)
+/**
+ * [usable]: the fingerprint sensor is ready. [keepsKey]: whether this phone keeps the app's key as asked
+ * ([PhoneLock.keptAsAsked]); null: not known (no key yet, or the key store did not answer).
+ */
+class PhoneCheck(val lines: List<PhoneLine>, val usable: Boolean, val keepsKey: Boolean? = null)
 
 fun checkPhone(context: Context): PhoneCheck {
     val strong = BiometricManager.from(context).canAuthenticate(BIOMETRIC_STRONG)
@@ -37,13 +42,25 @@ fun checkPhone(context: Context): PhoneCheck {
         else -> StatusKind.BAD to "Not usable right now (code $strong)."
     }
     val strongBox = context.packageManager.hasSystemFeature(PackageManager.FEATURE_STRONGBOX_KEYSTORE)
+    var keepsKey: Boolean? = null
+    val (chipKind, chipText) = try {
+        keepsKey = PhoneLock(context).keptAsAsked()
+        when (keepsKey) {
+            true -> StatusKind.OK to if (strongBox) "A separate chip (StrongBox)." else "Built into the processor."
+            false -> StatusKind.BAD to "This phone does not keep your key safely. Tell your admin."
+            null -> StatusKind.INFO to "Not known yet. The app finds out when it makes your key."
+        }
+    } catch (e: Exception) { // the phone's own key store throws more kinds than it documents
+        Log.w("PhoneScreen", "the key store did not answer", e)
+        StatusKind.WARN to AppKey.CHIP
+    }
     val lines = listOf(
         PhoneLine(kind, R.drawable.ic_fingerprint, "Fingerprint sensor", text),
-        PhoneLine(StatusKind.OK, R.drawable.ic_chip, "Secure chip", if (strongBox) "A separate chip (StrongBox)." else "Built into the processor."),
+        PhoneLine(chipKind, R.drawable.ic_chip, "Secure chip", chipText),
         // The app cannot be installed below Android 9, so a running app is always on a supported version.
         PhoneLine(StatusKind.OK, R.drawable.ic_phone, "Android ${Build.VERSION.RELEASE}", "Supported."),
     )
-    return PhoneCheck(lines, usable = strong == BiometricManager.BIOMETRIC_SUCCESS)
+    return PhoneCheck(lines, usable = strong == BiometricManager.BIOMETRIC_SUCCESS, keepsKey)
 }
 
 const val HOLDS_KEY = "This phone holds your sign-in key."
@@ -88,10 +105,12 @@ fun PhoneScreen(
             RowCard(R.drawable.ic_shield, "Company network", networkLine, pill = kind to network.words)
             if (join != null) OutlineButton("Join", join)
             for (line in check.lines) RowCard(line.icon, line.title, line.text, pill = line.kind to line.kind.word)
-            Notice(
-                if (check.usable) StatusKind.OK else StatusKind.WARN,
-                if (check.usable) "This phone can keep a fingerprint-locked key." else "This phone cannot keep a fingerprint-locked key yet.",
-            )
+            when {
+                check.keepsKey == false -> Notice(StatusKind.WARN, "This phone cannot keep a fingerprint-locked key safely.")
+                !check.usable -> Notice(StatusKind.WARN, "This phone cannot keep a fingerprint-locked key yet.")
+                check.keepsKey == null -> Notice(StatusKind.INFO, "The app does not know yet whether this phone can keep a fingerprint-locked key.")
+                else -> Notice(StatusKind.OK, "This phone can keep a fingerprint-locked key.")
+            }
             faceWork?.invoke()
             fence?.invoke()
             background?.invoke()

@@ -32,6 +32,7 @@ package com.example.erp.core
  * | U12 | a redirect; 404; 429; any other refusal                    | REDIRECTED; GONE (part deleted); TOO_MANY; SERVER           |
  * | U13 | another range than asked, or more bytes than said          | DAMAGED; the part deleted                                   |
  * | U14 | the certificate of the server refused (the app's TLS rules)| UNSAFE, or CLOCK when only its dates are wrong; part kept   |
+ * |     |                                                            | (UNSAFE in the update's own words, not the app's [UNSAFE])  |
  * | U15 | the file's SHA-256 is not the one the owner entered        | NOT_THE_RELEASE; deleted                                    |
  * | U16 | Android cannot read the file as an app                     | UNREADABLE; deleted                                         |
  * | U17 | another package name                                       | OTHER_APP; deleted                                          |
@@ -40,7 +41,7 @@ package com.example.erp.core
  * | U19 | a versionCode not higher than the installed one            | NOT_NEWER; deleted                                          |
  * | U20 | work on this phone not sent yet                            | sending starts and is waited for ([SEND_WAIT_MS]); what     |
  * |     |                                                            | still waits is said (UNSENT) and the person decides; a      |
- * |     |                                                            | locked app sends nothing: said at once                      |
+ * |     |                                                            | locked app sends nothing: said at once. Never said of none  |
  * | U21 | the bytes given to Android are not the checked ones        | the session is abandoned; NOT_THE_RELEASE; deleted          |
  * | U22 | Android asks the person                                    | ASKED, with Android's own window                            |
  * | U23 | the person says no, or Play Protect stops it (Android uses | CANCELLED or BLOCKED; the checked file kept                 |
@@ -209,7 +210,7 @@ data class UpdateSaid(val lines: List<String>, val taps: List<UpdateTap> = empty
     constructor(line: String, vararg taps: UpdateTap) : this(listOf(line), taps.toList())
 }
 
-/** The owner's agreed table (#225, 24 December 2026), word for word: a sentence changes only with a new yes. */
+/** The owner's agreed table (#225, 24 December 2026; changed on #572, 25 December 2026), word for word: a sentence changes only with a new yes. */
 object UpdateWords {
     const val NOT_READY = "This version of the app is too old, and the new one is not ready yet. Please ask your admin."
     const val UPDATED = "The app is updated. Your sign-in and your work are still here."
@@ -251,13 +252,13 @@ object UpdateWords {
         UpdateStep.TOO_MANY -> UpdateSaid("Many phones are updating now. The app tries again later by itself.")
         UpdateStep.SERVER, UpdateStep.REDIRECTED, UpdateStep.TOO_BIG -> UpdateSaid("The new version cannot be downloaded right now. The app tries again later by itself.")
         UpdateStep.GONE -> UpdateSaid("This new version is not offered any more. Nothing was changed.", UpdateTap.OK)
-        UpdateStep.UNSAFE -> UpdateSaid(UNSAFE, UpdateTap.AGAIN)
+        UpdateStep.UNSAFE -> UpdateSaid("The new version was not downloaded, because the connection is not safe. Try again later, or tell your admin.", UpdateTap.AGAIN)
         UpdateStep.CLOCK -> UpdateSaid(CLOCK_WRONG, UpdateTap.AGAIN)
         UpdateStep.CHECKING, UpdateStep.HANDED -> UpdateSaid("Checking the new version.")
         UpdateStep.SENDING -> UpdateSaid("First sending your saved work: $waiting left.")
         UpdateStep.UNSENT -> UpdateSaid(
-            if (waiting == 1) "1 entry is not sent yet. It stays on this phone and is sent after the update."
-            else "$waiting entries are not sent yet. They stay on this phone and are sent after the update.",
+            if (waiting == 1) "At least 1 thing on this phone is not sent yet. It stays on this phone after the update."
+            else "At least $waiting things on this phone are not sent yet. They stay on this phone after the update.",
             UpdateTap.NOW, UpdateTap.WAIT,
         )
         UpdateStep.ASKED -> UpdateSaid("Android asks you now. Tap Update (or Install). The app closes for a moment: open it again and use your fingerprint.", UpdateTap.ANDROID)

@@ -136,7 +136,7 @@ class SelfUpdateTest {
         assertEquals(UpdateNews(null, null, null), SelfUpdate.news(emptyMap(), "1.0.1", server))
     }
 
-    /** The owner's agreed table (#225, 24 December 2026), row by row, word for word. */
+    /** The owner's agreed table (#225, 24 December 2026; changed on #572, 25 December 2026), row by row, word for word. */
     @Test
     fun theSentencesAreTheAgreedOnes() {
         val mb = 1_000_000L
@@ -152,11 +152,11 @@ class SelfUpdateTest {
             UpdateStep.TOO_MANY to ("Many phones are updating now. The app tries again later by itself." to emptyList()),
             UpdateStep.SERVER to ("The new version cannot be downloaded right now. The app tries again later by itself." to emptyList()),
             UpdateStep.GONE to ("This new version is not offered any more. Nothing was changed." to listOf("OK")),
-            UpdateStep.UNSAFE to (UNSAFE to listOf("Try again")),
+            UpdateStep.UNSAFE to ("The new version was not downloaded, because the connection is not safe. Try again later, or tell your admin." to listOf("Try again")),
             UpdateStep.CLOCK to (CLOCK_WRONG to listOf("Try again")),
             UpdateStep.CHECKING to ("Checking the new version." to emptyList()),
             UpdateStep.SENDING to ("First sending your saved work: 2 left." to emptyList()),
-            UpdateStep.UNSENT to ("2 entries are not sent yet. They stay on this phone and are sent after the update." to listOf("Update now", "Wait")),
+            UpdateStep.UNSENT to ("At least 2 things on this phone are not sent yet. They stay on this phone after the update." to listOf("Update now", "Wait")),
             UpdateStep.ASKED to ("Android asks you now. Tap Update (or Install). The app closes for a moment: open it again and use your fingerprint." to listOf("Go on")),
             UpdateStep.CANCELLED to ("The update was not installed. The app works as before." to listOf("Try again", "Later")),
             UpdateStep.BLOCKED to ("This phone does not allow the update. Please tell your admin. The app works as before." to listOf("Try again")),
@@ -186,12 +186,28 @@ class SelfUpdateTest {
         assertEquals("This phone does not allow the update. Please tell your admin.", row(UpdateStep.BLOCKED, required = true).first)
         assertEquals("This version of the app is too old, and the new one is not ready yet. Please ask your admin.", UpdateWords.NOT_READY)
         assertEquals("The app is updated. Your sign-in and your work are still here.", UpdateWords.UPDATED)
-        // The phone's switch still off; one entry; a second failure; nothing known of the file yet.
+        // The phone's switch still off; a second failure; nothing known of the file yet.
         assertEquals("If you cannot switch it on, ask your admin.", UpdateWords.said(UpdateStep.ALLOW, settingOpened = true).lines.last())
-        assertEquals("1 entry is not sent yet. It stays on this phone and is sent after the update.", UpdateWords.said(UpdateStep.UNSENT, waiting = 1).lines.single())
         assertEquals(listOf("Android could not install the update. Nothing was changed.", "Or download it in your phone's browser:", "page"), UpdateWords.said(UpdateStep.FAILED, again = true, address = "page").lines)
         assertEquals(1, UpdateWords.said(UpdateStep.FAILED, again = true).lines.size)
         assertEquals(waiting, row(UpdateWords.said(UpdateStep.LOST)))
+    }
+
+    /** One thing has its own form, more have the number. (None is never asked about: `app` AppUpdateTest, U20.) */
+    @Test
+    fun u20_oneThingAndMoreThingsNotSentYet() {
+        fun said(waiting: Int) = UpdateWords.said(UpdateStep.UNSENT, waiting = waiting).lines.single()
+        assertEquals("At least 1 thing on this phone is not sent yet. It stays on this phone after the update.", said(1))
+        for (n in listOf(2, 3, 21)) assertEquals("At least $n things on this phone are not sent yet. They stay on this phone after the update.", said(n))
+    }
+
+    /** The update has its own words for a connection that is not safe; everywhere else the agreed sentence stays. */
+    @Test
+    fun u14_onlyTheUpdateHasItsOwnWordsForAConnectionThatIsNotSafe() {
+        val old = "This app cannot connect safely. Update the app."
+        for (required in listOf(false, true)) assertFalse(old in UpdateWords.said(UpdateStep.UNSAFE, required = required).lines)
+        val elsewhere = listOf(UNSAFE, Reply.Unsafe("SSLHandshakeException").sentence, Why.UNSAFE.sentence, SignInFailure.UNSAFE.sentence, MailTrouble.NOT_SAFE.sentence)
+        assertEquals(List(elsewhere.size) { old }, elsewhere)
     }
 
     @Test

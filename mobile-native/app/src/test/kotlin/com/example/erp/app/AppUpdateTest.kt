@@ -539,6 +539,18 @@ class AppUpdateTest {
         assertEquals(1, sent)
     }
 
+    /** Nothing unsent, no question; and the last of it sent while the app looks never makes it "At least 0 things". */
+    @Test
+    fun u20_noneIsNeverAskedAbout() {
+        part(apk.size)
+        val phone = Phone()
+        assertNull(run(null, phone, UnsentWork({ 0 }, {}, { false }, open = { false })))
+        assertTrue(phone.installed)
+        var left = 1
+        val asked = run(null, Phone(), UnsentWork({ left.also { left = 0 } }, {}, { false }, open = { false }))
+        assertEquals(UpdateNow(UpdateStep.UNSENT, waiting = 1), asked)
+    }
+
     @Test
     fun u21_onlyTheCheckedBytesAreInstalled() {
         part(apk.size)

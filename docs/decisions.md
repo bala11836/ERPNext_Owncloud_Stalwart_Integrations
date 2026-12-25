@@ -221,7 +221,8 @@ discussion that led to a decision is not repeated here.
 ### Phone app: the app updates itself (P384, 24 December 2026)
 
 - **Decided:** agreed: owner, 24 December 2026 (#225, 8032500598 and 8033295542). The first is the yes to the piece and its
-  order; the second is the table of every situation and its sentence (comment 8032969484): "Yes, as written".
+  order; the second is the table of every situation and its sentence (comment 8032969484): "Yes, as written". The texts
+  changed since then are agreed: owner, 25 December 2026 (#572).
 - **What it does:** when the server names a newer release and its SHA-256, the app offers it on a card. After "Update now" it
   downloads the file from our own download page, checks it and hands it to Android, which asks the person. An app below
   `mobile_minimum_app_version` offers the same on the page "Update the app".
@@ -231,8 +232,22 @@ discussion that led to a decision is not repeated here.
 - **One new permission:** `REQUEST_INSTALL_PACKAGES`, which lets the app hand a file to Android's installer. The person must
   also switch it on once in the phone's settings. `UPDATE_PACKAGES_WITHOUT_USER_ACTION` is not used (the owner's answer to
   question 2: A), so Android asks at every update.
-- **Nothing is erased:** the sign-in, the key and unsent work stay. Unsent work is sent first, or the person is told how many
-  entries wait and decides. A locked app sends nothing, so there the question comes at once.
+- **Nothing is erased:** the sign-in, the key and unsent work stay. Unsent work is sent first, or the person is told how much
+  waits and decides. A locked app sends nothing, so there the question comes at once.
+- **What counts as unsent:** what waits in the outbox, each by itself, and what is kept outside it, as in the sign-out
+  question (P370): a kept site walk (signed or not finished), a leave request kept as a draft, site entry and exit times,
+  number-check messages and chat messages, each kind once, and each signed fence drawn on the map by itself. What of this
+  cannot be read counts too. One of them may stand for several, so the question says "at least". Not counted: what the company
+  system refused, chat messages whose number is not known, an outbox that cannot be read, and a page's own save that is still
+  on its way. While the app is locked most of it cannot be read: then the last count seen is used, or what is known without
+  the key if that is more.
+- **Two sentences changed** (agreed: owner, 25 December 2026, #572):
+  - *Unsent work:* "At least 3 things on this phone are not sent yet. They stay on this phone after the update."; for one, "At
+    least 1 thing on this phone is not sent yet. It stays on this phone after the update." The older sentence said that all of
+    it is sent after the update; a kept site walk goes on only when the person opens the walk page.
+  - *The connection is not safe:* "The new version was not downloaded, because the connection is not safe. Try again later, or
+    tell your admin.", with "Try again". Only the update says this; everywhere else "This app cannot connect safely. Update the
+    app." stays.
 - **Three points from the review by the owner's agent** (#225, 25 December 2026, 8066173693):
   - *The release was replaced on the server:* when a file was not the one the owner entered, "Try again" asks for the start
     answer first and loads the release it names; without an answer nothing is loaded.
@@ -240,7 +255,8 @@ discussion that led to a decision is not repeated here.
     phone) is remembered by its SHA-256, with the reason and the phone's Android version. It is not loaded again; its
     sentence stays on "This phone" and on "Update the app". A release with another SHA-256 is offered as ever. A *required*
     release that was unreadable or did not work on the phone is offered again after OK, and loaded only after a tap: a passing
-    problem of the phone may be behind it, and "Update the app" has no other way on (security review, 25 December 2026).
+    problem of the phone may be behind it, and "Update the app" has no other way on (security review, 25 December 2026). Once
+    the release passes every check after all, the refusal is forgotten.
   - *"Later"* is not offered for a required update.
 - **Sign-out and every other wipe** delete the update folder and the few entries about it, and stop a download. One more step
   of the wipe; agreed: the MD, 25 December 2026. The other steps are unchanged.

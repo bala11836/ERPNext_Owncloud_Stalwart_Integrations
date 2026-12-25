@@ -647,10 +647,10 @@ tap leads to a finished screen. This folder currently holds the foundation every
     after a lost signal or a closed app. On mobile data only after a yes.
   - **Before Android gets it:** the owner's SHA-256, the same package, the same signing certificates, a higher versionCode; a
     file that fails one is deleted. The bytes given to Android's installer are hashed once more while they are given.
-  - **Work not sent yet** goes first; after a minute the person is told how many wait, and decides (`unsentForUpdate`: the
-    outbox's items and each kind of `otherUnsent`, P370). While the app is locked most of it cannot be read: then the last
-    count seen, or the send copies with what is known without the key if that is more; nothing can be sent either, so the
-    question comes at once.
+  - **Work not sent yet** goes first; after a minute the person is told that at least so many things wait, and decides
+    (`unsentForUpdate`: the outbox's items and each kind of `otherUnsent`, P370, so one of them may stand for several).
+    While the app is locked most of it cannot be read: then the last count seen, or the send copies with what is known
+    without the key if that is more; nothing can be sent either, so the question comes at once.
   - **A release refused for good** (`SelfUpdate.FOR_GOOD`) is remembered by its SHA-256 (with the reason and the Android version,
     beside the display settings, gone with a wipe) and not loaded again; its sentence stays, without a button. A required
     release that was unreadable or did not work on the phone is offered again after OK (`SelfUpdate.forGood`): that may have
@@ -1682,7 +1682,7 @@ check it, a signed step means the phone asked for the fingerprint, nothing more.
   ours moves to another certificate authority, the app cannot reach it until it is updated.
   A refused certificate (or one for another name) is its own reply, `Reply.Unsafe`: "This app cannot connect
   safely. Update the app.", never "no signal", so the offline copies and offline rules never see it (sign-in steps:
-  cleanup 2.84).
+  cleanup 2.84). Only the app's own update says it in words of its own (P384, `UpdateWords`).
 
 ## Requirements
 

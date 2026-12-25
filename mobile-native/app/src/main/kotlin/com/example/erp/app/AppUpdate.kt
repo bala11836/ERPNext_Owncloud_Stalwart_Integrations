@@ -337,9 +337,10 @@ internal object AppUpdate {
 
     /** U20: null when nothing waits any more. */
     private fun unsent(work: UnsentWork, pause: (Long) -> Unit): UpdateNow? {
-        if (work.count() == 0) return null
-        if (!work.open()) return UpdateNow(UpdateStep.UNSENT, waiting = work.count())
-        now.value = UpdateNow(UpdateStep.SENDING, waiting = work.count())
+        val count = work.count() // once: the last of it may be sent while the app looks, and none is never said to wait
+        if (count == 0) return null
+        if (!work.open()) return UpdateNow(UpdateStep.UNSENT, waiting = count)
+        now.value = UpdateNow(UpdateStep.SENDING, waiting = count)
         work.send()
         wait(SelfUpdate.SEND_WAIT_MS, pause) { !stopped && work.open() && work.count() > 0 }
         return work.count().takeIf { it > 0 && !stopped }?.let { UpdateNow(UpdateStep.UNSENT, waiting = it) }

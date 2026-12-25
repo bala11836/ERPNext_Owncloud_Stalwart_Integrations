@@ -101,11 +101,20 @@ another cause starts at step 3, with the cause set; change it in step 5 if you f
      setting `exception_record_day_on_phone` is yes; no by default): the HR Exec or HR Head may instead record the
      day (Present or Half Day) or link one already recorded on the exception page in the app, with the reason, on the
      key phone; it is linked at once and the project manager still reviews and closes.
-   - **If an approved day was wrong** (the worker was not there, or the hours were wrong; owner, 1 December 2026,
-     "as recommended"; to be in place before the pilot, P24): the owner's rule is that HR cancels it with a reason and a
-     record. **The system does not allow this yet:** a day made by an approved field entry cannot be cancelled ("This
-     attendance is linked to approved field evidence."), by nobody. Until it can, write to the admin with the worker, the date and
-     what was wrong, before payroll. A project manager never cancels or edits attendance.
+   - **If an approved day was wrong** (the worker was not there, or worked only half a day; owner, 1 and 22 December 2026,
+     P24): the HR Exec of the site or the HR Head cancels it, before payroll for that day. Not one who marked or checked that
+     worker that day (a rejected face capture of the worker counts as a mark): another HR person does it. Check the shift first: a worker may have two approved days on one date. On the
+     approved day: **Cancel this day**, say what is right (**The worker
+     was not there**, or **The worker worked half a day**), say why it happened, write the reason, and confirm with the
+     fingerprint on the key phone. The approval and the photo stay, the day is not counted (or is now a Half Day), and it is
+     kept as an exception of kind **Approved day cancelled**, already closed: the project manager has nothing to do. The
+     worker with the app is told; tell a worker without it yourself. **Until the app shows "Cancel this day"**, write to
+     the admin with the worker, the date and what was wrong, before payroll. A project manager never cancels or edits attendance.
+     After payroll nobody cancels it; the pay is put right in the next payroll. A day of work from home: cancel its leave.
+     **Never cancel or correct a day while payroll is being submitted.** Ask whoever runs payroll first. The act may wait and then have to
+     be sent again, and a salary slip submitted at that moment could still pay the cancelled day.
+     **Today's own check-in** of somebody who approves (a project manager or an engineer): cancel it only after their shift. Without
+     it they count as not checked in, and cannot submit, verify, approve or pay for the rest of the day.
    - **If a day HR recorded by hand was wrong:** HR cancels it in the **Attendance** screen. Not the person who marked
      or verified that worker that day ("You marked or checked this worker on that day ..."): another HR person does it. After payroll for that day nobody cancels it; the pay is
      put right in the next payroll. A leave day is cancelled by cancelling the leave.

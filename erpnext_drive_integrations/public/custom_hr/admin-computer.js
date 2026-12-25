@@ -7,7 +7,7 @@
   const SIGN_IN = '/api/method/erpnext_drive_integrations.portal.sso.start_signin'; // asks for the passkey again
   const HIDE_MS = 5 * 60 * 1000, ASK_MS = 4000, ANSWER_MS = 15000;
   const CLOSED = ['computer_only', 'not_allowed', 'sign_in_again']; // refusals every call would get
-  // The agreed sentences (owner, 22 December 2026). The refusals' own sentences come from the server.
+  // The agreed sentences (owner, 22 and 25 December 2026). The refusals' own sentences come from the server.
   const SAY = {
     ownerOnly: 'Only the owner can change this security setting.',
     notHere: 'Security settings cannot be changed from a computer. Change it on your key phone.',
@@ -21,7 +21,8 @@
     not_me: 'This change was stopped on your phone. Nothing was changed.',
     offline: 'No connection. Look on your phone to see if it was saved. This page looks again by itself.',
     hidden: 'Hidden, because nobody used this page for 5 minutes.',
-    noAnswer: 'The company system could not answer just now. Try again later.',
+    noAnswer: 'No answer. Nothing was changed. Try again.',
+    mayBeSaved: 'The company system could not answer just now. Try again later.',
   };
   // The settings pages by the names the phone app gives them.
   const TITLES = {app: 'Phone app', face: 'Face check', signup: 'Phone sign-up', approvals: 'Who approves what',
@@ -34,6 +35,10 @@
   let tab = 'settings', page = '', pages = [];
   let change = null;             // the one started change: its ID, its code and what was typed
   let sending = false, asking = false, askAt = 0, used = Date.now();
+  // Not 0: a change whose code was shown may be saved by the phone until this time, or was saved. Without an answer the page
+  // must not say "Nothing was changed" then. Reading and starting save nothing: a start whose answer is lost has a code nobody
+  // saw. A reload forgets the change it left, so it counts for the longest time a code can work (10 minutes).
+  let unsure = performance.getEntriesByType('navigation')[0]?.type === 'reload' ? Date.now() + 10 * 60 * 1000 : 0;
 
   // ---------- small helpers ----------
   function el(tag, props, ...children) {
@@ -77,7 +82,7 @@
       data = await answer.json();
     } catch (e) { /* no connection, no answer in time, or not our server's answer */ }
     if (ok && data && data.message) return data.message;
-    const refused = new Error(SAY.noAnswer);
+    const refused = new Error(unsure ? SAY.mayBeSaved : SAY.noAnswer);
     refused.code = data && data.code;
     try { refused.message = JSON.parse(JSON.parse(data._server_messages)[0]).message || refused.message; } catch (e) { /* keep */ }
     throw refused;
@@ -114,6 +119,7 @@
     try {
       const found = await call('list', {list_name: tab});
       if (now !== turn) return;
+      if (Date.now() >= unsure) unsure = 0; // over, and its end is in what was just read
       say('');
       if (tab === 'settings') settings(found.pages);
       else people(found);
@@ -205,6 +211,7 @@
       }
       change = Object.assign({}, wanted, {id: made.change, qr: made.qr, shownReason: made.reason, after: made.value,
         until: Date.now() + made.expires_in_s * 1000});
+      unsure = change.until;
       code();
     } catch (error) {
       if (now !== turn) return;
@@ -267,6 +274,7 @@
 
   function ended(why, old) {
     change = null;
+    unsure = why === 'done' ? Date.now() : 0; // every other end is the server's word that nothing was saved
     const back = button(why === 'stale' ? 'Read again' : 'Back', load, why === 'expired' ? '' : 'ac-main');
     draw('ended', old.item.label, el('div', {className: 'ac-row'},
       why === 'expired' ? button('Show a new code', () => start(old), 'ac-main') : null, back));

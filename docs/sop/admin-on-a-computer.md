@@ -38,6 +38,10 @@ another person's phone: Activity Log, subject `computer-change: ...` (the same p
 written once an hour).
 
 ## When it goes wrong
+- **"No answer. Nothing was changed. Try again.":** the list was not read or the change was not started. Press the button again.
+- **"The company system could not answer just now. Try again later.":** a change was waiting or just saved. Look on your phone,
+  or read the setting again, before you start it once more.
+- **"This page needs JavaScript. Switch it on in the browser.":** switch it on in the browser's settings and open the page again.
 - **"This code does not work any more":** it was used, cancelled or too old. Show a new code on the computer.
 - **"The computer was signed out":** sign in there again and start again.
 - **"It was changed by someone else since you opened it":** nothing was saved. Look at the new value first.

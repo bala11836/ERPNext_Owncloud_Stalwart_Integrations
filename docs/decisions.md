@@ -58,6 +58,10 @@ discussion that led to a decision is not repeated here.
 - **Basis:** the design accepted on #225 (22 December 2026), section 7 "On the computer", and the owner's answers of the same
   day (comments 7946785891, points 12 and 13, and 7950051848, point 2): settings and people first, security settings only
   read, closed while phone-key signatures are off, the texts as written.
+- **Without an answer:** "No answer. Nothing was changed. Try again.", and without JavaScript "This page needs JavaScript.
+  Switch it on in the browser."; agreed: owner, 25 December 2026 (#225, 8058750629). The first is shown only where it is
+  true: reading and starting save nothing. Once a code was shown the phone may have saved the change, so until the server
+  has said how it ended, the page says as before "The company system could not answer just now. Try again later."
 - **Security settings carry both agreed sentences:** "Only the owner can change this security setting." at each one, and once
   above the list "Security settings cannot be changed from a computer. Change it on your key phone.", which is also the
   server's answer.

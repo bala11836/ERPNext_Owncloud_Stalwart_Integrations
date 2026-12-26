@@ -12,6 +12,19 @@ discussion that led to a decision is not repeated here.
 - **How it was checked:** each part by a reader who had not built it, then the places where two parts meet. The second look found what no part's own tests could, for example an address for the help picture that one side made and the other refused.
 - **Tests:** one check is red on purpose until the owner has answered whether approving a website also needs the phone.
 
+### The fourth build's final security review: what changed (design, 27 December 2026, P198, P397, P398)
+
+A review of our own code by AI agents, not an outside audit. Found and changed before anything was released:
+
+- **Commands from the business system to the sign-in service** (end sessions, block, pass) are heard only from its own service account with its token, never from a browser, an administrator's included: a prepared link could have given them.
+- **The owner's 24 hours and the browser pass count in real time.** They followed the site's time zone, which an administrator can change.
+- **A browser is spared by the phone's sign-out only while it holds a live app token,** and never when it was used as a computer.
+- **A received file's address stands only in the mail that carries it.** Our records keep a fingerprint, our logs nothing. An administrator sees names, no contents.
+- **A sign-out asked for by another website does nothing.** Typed text is escaped in the owner's notices.
+- **Left open, known:** a mail that waits or could not be sent still shows its link to a System Manager (30 days at most); a PC's browser signed in at the phone app's own address counts as the app while that token lives.
+- **Rolling back** past this change only while no recovery, naming, lock or code is open in the owner's record.
+- **Where:** [sign-in](guides/sign-in.md), [the owner](guides/owner-and-administrators.md), [file requests](guides/file-requests.md).
+
 ### The Windows client runs on Electron; thin clients stay on Chromium (owner, 26 December 2026, P198)
 
 - **Decided (owner):** Electron for the whole client, the Desk and outside websites. **Replaces** CEF (24 December 2026).

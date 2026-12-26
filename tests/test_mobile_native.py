@@ -2145,6 +2145,10 @@ class MobileNativeTests(unittest.TestCase):
         core = (RULES / 'src/main/kotlin/com/example/erp/core/WebAuthn.kt').read_text(encoding='utf-8')
         self.assertIn('const val AAGUID = "3afe8bda-553a-4a9d-bf07-f7a98be90bd6"', core)
         sources = ''.join(p.read_text(encoding='utf-8') for root in (NATIVE, RULES) for p in root.rglob('src/main/**/*.kt'))
+        # PK27: nor in any other form, in the rules or in the app (the rules' own Kotlin test does not read the app's folder).
+        kept = [p for root in (NATIVE / 'app', RULES) for p in root.rglob('src/*/**/*.kt') if not re.search(r'/src/\w*[tT]est\w*/', p.as_posix())]
+        self.assertTrue({'AppKey.kt', 'WebAuthn.kt'} <= {p.name for p in kept}, 'the search reads both folders')
+        self.assertEqual([p.name for p in kept if '3afe8bda' in p.read_text(encoding='utf-8').lower()], ['WebAuthn.kt'])
         # The own QR route's two standard numbers are not AAGUIDs: Bluetooth's FIDO service and RFC 6455's WebSocket GUID.
         standard = {'0000fff9-0000-1000-8000-00805f9b34fb', '258EAFA5-E914-47DA-95CA-C5AB0DC85B11'}
         self.assertEqual(len([u for u in re.findall(r'[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}', sources) if u not in standard]), 1)

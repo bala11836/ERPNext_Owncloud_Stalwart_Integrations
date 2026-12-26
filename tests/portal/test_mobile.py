@@ -891,6 +891,8 @@ class AgeFromThePasskey(unittest.TestCase):
                                        '/api/v2/method/frappe.integrations.oauth2.get_token',
                                        TOKEN_PATH + '/')):
             access, refresh = f'at-v{number}', f'rt-v{number}'
+            with sso.registry() as db:      # signed in anew: the end of the app's sign-in ended this browser's too
+                db.execute('UPDATE browsers SET revoked=0')
             self.authorize(HOV, code=f'code-{number}')
             self.exchange(HOV, code=f'code-{number}', access=access, refresh=refresh)
             with sso.registry() as db:

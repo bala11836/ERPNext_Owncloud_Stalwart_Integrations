@@ -363,14 +363,19 @@ class OutboxStoreTest {
         val online = checkIn().copy(online = true, limitMs = Outbox.onlineLimitMs(10), header = null, mark = com.example.erp.core.ClockMark(T0, 50_000L, 3))
         assertTrue(store().keep(online))
         store().slowDown = com.example.erp.core.SlowDown { 0L }.also { it.note(Attendance.CHECK_IN, 429, "1800", T0) }
+        val next = mutableListOf<Long>()
+        store().sendIn = { next += it }
         try {
             val server = Server(Attendance.CHECK_IN to Reply.Answer(429))
             flush(store(), server)
             assertEquals("sent whatever the hold said", 1, server.count(Attendance.CHECK_IN))
             assertEquals(ID, store().waiting.single().id)
             assertTrue(store().told.isEmpty())
+            // An item already in its last minute plans no last-call run of its own: else a run every second against a busy server.
+            assertTrue("no run within the last minute: $next", next.none { it < 60_000L })
         } finally {
             store().slowDown = APP_HOLDS
+            store().sendIn = {}
         }
     }
 

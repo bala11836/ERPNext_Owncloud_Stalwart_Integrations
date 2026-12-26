@@ -6,11 +6,11 @@ import java.util.Locale
 import org.junit.Assert.assertEquals
 import org.junit.Test
 
-/** The rows of [CoreTest] about Java's language data, so they run on the JVM only (the iPhone's half never asks for a language). */
+/** The date rows of `CoreTest.kt` about Java's language data, so they run on the JVM only (the iPhone's half never asks for a language). */
 class CoreJvmTest {
     /** P363: "22-Dec-26" is the default, with fixed English three-letter months whatever the phone's language. */
     @Test
-    fun p363_theDefaultDateIs22Dec26OnEveryPhone(): Unit = with(CoreTest()) {
+    fun p363_theDefaultDateIs22Dec26OnEveryPhone() {
         assertEquals("dd-MMM-yy", AppSettings.DEFAULTS.dateFormat)
         val before = Locale.getDefault()
         try {
@@ -33,7 +33,7 @@ class CoreJvmTest {
 
     /** P363: the month names are the app's own list: British data says "Sept", German "Dez.". Fails without the list. */
     @Test
-    fun p363_theMonthNamesNeverComeFromLanguageData(): Unit = with(CoreTest()) {
+    fun p363_theMonthNamesNeverComeFromLanguageData() {
         val sept = LocalDate.of(2026, 9, 1)
         val dec = LocalDate.of(2026, 12, 22)
         for (locale in listOf(Locale.UK, Locale.GERMANY)) {

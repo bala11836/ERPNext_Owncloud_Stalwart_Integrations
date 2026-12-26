@@ -28,7 +28,7 @@ class BackgroundSendJvmTest {
         }
         val item = checkOut().copy(args = Attendance.payload(fields + BackgroundSend.lateFields(document, signature)))
         assertTrue(BackgroundSend.may(item, me))
-        val server = Server(Attendance.CHECK_OUT to ok("name" to "FAE-1"))
+        val server = BackgroundSendTest.Server(Attendance.CHECK_OUT to ok("name" to "FAE-1"))
         val r = run(listOf(item), server)
         assertEquals(Outcome.SAVED, r.answers.single().outcome)
         val payload = server.calls.single { it.first == Attendance.CHECK_OUT }.second.getValue("payload")!!

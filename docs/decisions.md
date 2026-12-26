@@ -264,10 +264,11 @@ discussion that led to a decision is not repeated here.
 - **The private network** (`private_network` on with `private_network_fallback` "no"): the app holds the calls of a signed-in
   phone that has not joined. **Exempt from the hold: exactly GET `/app-download/app.apk`** (agreed: owner, 25 December 2026,
   8073148533; the MD, 26 December 2026, 8085244528; both on #225). The address is compared as it is sent: no other method, no
-  query, nothing below or beside it. No sign-in token goes with it, every check of the file is unchanged, and a test proves
-  that every other path stays held. So an optional update loads as well, and the proposed sentence for a phone that has not
-  joined is not needed. A *required* update was never held: on the page "Update the app" nobody counts as signed in. Once a
-  phone has joined, the file comes through the private network like every call. No server or gateway change: the gateway
+  query, nothing below or beside it. No sign-in token goes with it, every check of the file is unchanged, and a test checks
+  the near misses (other methods, and addresses beside, below or spelled another way), which all stay held. So an optional update loads as well, and the proposed sentence for a phone that has not
+  joined is not needed. A *required* update was never held: on the page "Update the app" nobody counts as signed in. While a
+  phone is joined, the file comes through the private network like every call; after the app's lock, or before the join
+  is done, it comes over the public address like on a phone that has not joined, with the same checks of the file. No server or gateway change: the gateway
   already let exactly this file pass without a sign-in (P143).
 - **Why not a store or a library:** the release is on our own page already (P143) and Android's own installer does the rest.
 - **Where:** `mobile-native` `core` `SelfUpdate.kt` and `PrivateNetwork.kt` (`publicFile`), `app` `AppUpdate.kt`,

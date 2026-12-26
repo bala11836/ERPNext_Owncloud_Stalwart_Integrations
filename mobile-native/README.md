@@ -663,7 +663,7 @@ tap leads to a finished screen. This folder currently holds the foundation every
     on from there; while it waits itself, its row and "Stop" stay. A sign-out or another wipe ends it and deletes its folder.
   - **The private network:** a phone that has not joined it loads the file all the same: exactly GET `/app-download/app.apk` is
     exempt from the hold (`PrivateNetwork.publicFile`, core row PN25; decision P384), with no sign-in token and every check of
-    the file unchanged. Every other address and method stays held. A joined phone loads it through the node.
+    the file unchanged. Every other address and method stays held. A joined phone loads it through the node; after the app's lock, or before the join is done, over the public address.
   - **Limits:** a locked app cannot ask for the start answer again; with the Cockpit module off the card is only on This phone; a locked app on the page "Update the app" with no
     release to offer asks the server again only after it was closed and unlocked.
   - **Never tried on a phone:** the install itself, Android 9 to 12 reading the file's certificates, the makers' own

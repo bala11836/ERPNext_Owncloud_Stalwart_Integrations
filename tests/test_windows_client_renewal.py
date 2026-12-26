@@ -211,6 +211,13 @@ class Renewal(Site):
         self.assertEqual(self.renew(), {'ok': True})
         self.assertEqual(len(self.asked), 2)
 
+    def test_a_new_time_zone_does_not_shorten_the_day(self):
+        self.approve()
+        self.renew()
+        sys.modules['frappe.utils'].now_datetime = lambda: self.now + datetime.timedelta(hours=26)
+        self.assertEqual(self.renew(), {'ok': True, 'code': 'renewed_recently'})
+        self.assertEqual(len(self.asked), 1)
+
     def test_how_old_the_sign_in_may_be(self):
         """The reviewer's case: an ERP session still open, its passkey sign-in 200 days old."""
         day, second = datetime.timedelta(days=1), datetime.timedelta(seconds=1)

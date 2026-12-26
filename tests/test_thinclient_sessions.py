@@ -958,7 +958,8 @@ class OnlyAThinClient(CallsBase):
                 mock.patch.dict(sys.modules, {app.__name__: app, 'frappe': FRAPPE, 'frappe.utils': FRAPPE.utils}),
                 mock.patch.object(custom_hr, 'app_settings', app, create=True),
                 mock.patch.object(ticket_proof, 'frappe', FRAPPE), mock.patch.object(once, 'frappe', FRAPPE),
-                mock.patch.object(client_renewal, 'frappe', FRAPPE), mock.patch.object(thinclient_keys, 'frappe', FRAPPE)):
+                mock.patch.object(client_renewal, 'frappe', FRAPPE), mock.patch.object(thinclient_keys, 'frappe', FRAPPE),
+                mock.patch.object(thinclient_keys, '_now', lambda: self.now_)):
             patch.start()
             self.addCleanup(patch.stop)
 

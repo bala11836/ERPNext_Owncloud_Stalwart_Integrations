@@ -182,7 +182,7 @@ def _recent(days=SIGN_IN_DAYS):
 
 
 def _within():
-    key = frappe.cache.make_key(f'{COUNTS}{frappe.session.user}:{_now():%Y%m%d%H}')
+    key = frappe.cache.make_key(f'{COUNTS}{frappe.session.user}:{_utc():%Y%m%d%H}')
     count = frappe.cache.incr(key)
     if count == 1:
         frappe.cache.expire(key, 3700)
@@ -270,8 +270,8 @@ def _renew(challenge_, machine_key, name, signature):
         return _no('other_person')
     if not _recent(int(doc.period_days or 0)):
         return _no('sign_in_too_old')
-    now = _now()
-    if doc.person and doc.asked_on and now - _time(doc.asked_on) < datetime.timedelta(hours=AGAIN_HOURS):
+    now, asked = _now(), _utc().replace(tzinfo=None)   # asked_on is in UTC: another time zone of the site shortens no day
+    if doc.person and doc.asked_on and asked - _time(doc.asked_on) < datetime.timedelta(hours=AGAIN_HOURS):
         return {'ok': True, 'code': 'renewed_recently'}
     until = None
     try:
@@ -282,7 +282,7 @@ def _renew(challenge_, machine_key, name, signature):
         if error.code != 'renewed_recently':
             return _no(error.code)
     first = not doc.person
-    values = {'person': user, 'asked_on': now}
+    values = {'person': user, 'asked_on': asked}
     if until:
         values.update(until=until, renewed_on=now, period_days=_period(until))
     doc.db_set(values)

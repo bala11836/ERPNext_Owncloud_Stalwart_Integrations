@@ -25,8 +25,8 @@ FAILED = 'thinclient-key-failed:'     # + a session key whose TPM proof was refu
 
 
 def _now():
-    from frappe.utils import now_datetime
-    return now_datetime()
+    """UTC, as the service gives the end of an approval: another time zone of the site lets no key live longer."""
+    return datetime.datetime.now(datetime.timezone.utc).replace(tzinfo=None)
 
 
 def well_formed(key):
@@ -36,6 +36,7 @@ def well_formed(key):
 def remember(node_name, machine_key, key, proof, until, after_failure=0):
     """This thin client's key from now on; an older one of the same private-network identity goes. Never stops what it
     follows: without a key the thin client only has no proof."""
+    from frappe.utils import now_datetime
     try:
         if not well_formed(key):
             return
@@ -44,7 +45,7 @@ def remember(node_name, machine_key, key, proof, until, after_failure=0):
         if frappe.db.exists(RECORD, key):       # another thin client's: a copied stick; the first one keeps it
             return
         frappe.get_doc({'doctype': RECORD, 'public_key': key, 'node_name': node_name, 'machine_key': machine_key, 'proof': proof,
-                        'after_failure': after_failure, 'valid_until': until, 'kept_on': _now()}).insert(ignore_permissions=True)
+                        'after_failure': after_failure, 'valid_until': until, 'kept_on': now_datetime()}).insert(ignore_permissions=True)
     except Exception:  # noqa: BLE001
         frappe.log_error(title='Thin client key: it was not kept')
 

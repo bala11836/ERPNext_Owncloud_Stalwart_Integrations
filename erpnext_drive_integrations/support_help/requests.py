@@ -12,7 +12,9 @@ Written with AI assistance (Claude).
 """
 import datetime
 import hashlib
+import json
 import secrets
+import time
 
 import frappe
 
@@ -24,7 +26,10 @@ OPEN = (WAITING, TAKEN, ALLOWED)
 REASONS = ('cancelled', 'declined', 'no_answer', 'ended_person', 'ended_helper', 'lost', 'time_limit', 'not_allowed', 'cover_failed',
            'signed_out')
 FIELDS = ['name', 'kind', 'person', 'state', 'reason', 'helper', 'helper_session', 'device', 'machine_key', 'session', 'asked_at',
-          'waiting_since', 'taken_at', 'attempt', 'allowed_at', 'until', 'ended_at', 'device_seen', 'secret_sha256', 'redeemed']
+          'waiting_since', 'taken_at', 'attempt', 'allowed_at', 'until', 'ended_at', 'device_seen', 'secret_sha256', 'redeemed', 'moments']
+# These times are read by people, in the site's time. What ends by them is counted by `moments`, the same in seconds of the real
+# time: an administrator can change the site's time zone, and that must make no view longer.
+TIMES = ('asked_at', 'waiting_since', 'taken_at', 'allowed_at', 'until', 'ended_at', 'device_seen')
 SECRETS = 'support-help:secret:'
 SECRET_SECONDS = 900          # longer than any question may stay open
 SILENT_SECONDS = 75           # a device in a view asks every 20 seconds and gives up by itself after 50
@@ -47,9 +52,21 @@ def _time(value):
     return value if value is None or isinstance(value, datetime.datetime) else datetime.datetime.fromisoformat(str(value))
 
 
-def older(value, **span):
-    at = _time(value)
-    return at is None or now() - at > datetime.timedelta(**span)
+def moment(row, field):
+    """This time of the request in seconds of the real time; None without one (also a row from before `moments`: it ends)."""
+    return json.loads(row.get('moments') or '{}').get(field)
+
+
+def _with_moments(row, values):
+    kept, changed = json.loads(row.get('moments') or '{}'), [field for field in TIMES if field in values]
+    for field in changed:
+        kept[field] = time.time() + (_time(values[field]) - now()).total_seconds() if values[field] else None
+    return dict(values, moments=json.dumps(kept)) if changed else values
+
+
+def older(row, field, **span):
+    at = moment(row, field)
+    return at is None or time.time() - at > datetime.timedelta(**span).total_seconds()
 
 
 def ended(reason, at=None):
@@ -62,8 +79,10 @@ def back(why, at=None):
             'why': why, 'at': at or now()}
 
 
-def _plus(value, **span):
-    return _time(value) + datetime.timedelta(**span)
+def _plus(row, field, seconds=0):
+    """That long after this time of the request, in the site's time as it is now."""
+    at = moment(row, field)
+    return now() + datetime.timedelta(seconds=at - time.time() + seconds) if at is not None else now()
 
 
 def _changes(row):
@@ -74,28 +93,29 @@ def _changes(row):
     if not sso.computer_session_live(row['session'], row['person']) or not people.account(row['person']):
         return ended('signed_out')
     if row['state'] == WAITING:
-        return ended('no_answer') if older(row['waiting_since'], hours=WAIT_HOURS) else {}
+        return ended('no_answer') if older(row, 'waiting_since', hours=WAIT_HOURS) else {}
     helps = people.may_help(row['helper'], row['person'], row['kind']) and sso.computer_session_live(row['helper_session'], row['helper'])
     if row['state'] == TAKEN:
         if not helps:
             return back('not_allowed')
         wait = setting('support_help_answer_seconds') + GRACE_SECONDS
-        if older(row['taken_at'], minutes=AGAIN_MINUTES):
-            return back('no_answer', _plus(row['taken_at'], seconds=wait))
-        if row['reason'] != 'no_answer' and older(row['taken_at'], seconds=wait):
-            return {'reason': 'no_answer', 'secret_sha256': None, 'at': _plus(row['taken_at'], seconds=wait)}
+        if older(row, 'taken_at', minutes=AGAIN_MINUTES):
+            return back('no_answer', _plus(row, 'taken_at', seconds=wait))
+        if row['reason'] != 'no_answer' and older(row, 'taken_at', seconds=wait):
+            return {'reason': 'no_answer', 'secret_sha256': None, 'at': _plus(row, 'taken_at', seconds=wait)}
         return {}
     if not helps:
         return ended('not_allowed')
-    if _time(row['until']) is None or now() >= _time(row['until']):
-        return ended('time_limit', _time(row['until']))
+    until = moment(row, 'until')
+    if until is None or time.time() >= until:
+        return ended('time_limit', _plus(row, 'until'))
     # The device ends the view by itself before this moment, whenever somebody looks here.
-    return ended('lost', _plus(row['device_seen'] or row['allowed_at'], seconds=SILENT_SECONDS)) if older(row['device_seen'], seconds=SILENT_SECONDS) else {}
+    return ended('lost', _plus(row, 'device_seen', seconds=SILENT_SECONDS)) if older(row, 'device_seen', seconds=SILENT_SECONDS) else {}
 
 
 def now_of(row):
     """The request as it is at this moment; nothing is written (a GET must not)."""
-    return dict(row, **_changes(row)) if row else None
+    return dict(row, **_with_moments(row, _changes(row))) if row else None
 
 
 def _line(row, values, why, at):
@@ -114,6 +134,7 @@ def _line(row, values, why, at):
 def write(row, values):
     values = dict(values)
     _line(row, values, values.pop('why', None), values.pop('at', None))
+    values = _with_moments(row, values)
     frappe.db.set_value(DOCTYPE, row['name'], values, update_modified=False)
     if values.get('state') in (WAITING, ENDED):
         frappe.cache.delete_value(SECRETS + row['name'])
@@ -151,7 +172,7 @@ def create(kind, person, session, device):
     at = now()
     frappe.get_doc({'doctype': DOCTYPE, 'name': name, 'kind': kind, 'person': person, 'person_name': people.full_name(person)[:140],
                     'state': WAITING, 'device': device['device'], 'machine_key': device['machine_key'], 'session': session,
-                    'asked_at': at, 'waiting_since': at, 'attempt': 0, 'redeemed': 0}).insert(ignore_permissions=True)
+                    'attempt': 0, 'redeemed': 0, **_with_moments({}, {'asked_at': at, 'waiting_since': at})}).insert(ignore_permissions=True)
     return name
 
 
@@ -187,7 +208,7 @@ def secret_of(row):
 
 
 def seconds_left(row):
-    return max(0, int((_time(row['until']) - now()).total_seconds())) if row['state'] == ALLOWED else 0
+    return max(0, int((moment(row, 'until') or 0) - time.time())) if row['state'] == ALLOWED else 0
 
 
 def sweep():

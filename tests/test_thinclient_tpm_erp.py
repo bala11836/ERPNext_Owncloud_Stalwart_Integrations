@@ -142,6 +142,10 @@ class Erp(unittest.TestCase):
                 self.addCleanup(setattr, module, name, module.__dict__.pop(name))
         self.tpm = importlib.import_module('erpnext_drive_integrations.private_network.tpm')
         self.waiting = importlib.import_module('erpnext_drive_integrations.private_network.waiting')
+        keys = importlib.import_module('erpnext_drive_integrations.private_network.thinclient_keys')
+        # a real zone change moves Frappe's clock only: kept in UTC, a key lives no day longer
+        self.assertLess(abs(keys._now() - datetime.datetime.now(datetime.timezone.utc).replace(tzinfo=None)), datetime.timedelta(minutes=1))
+        mock.patch.object(keys, '_now', lambda: datetime.datetime(2026, 12, 24, 10, 0)).start()
         from erpnext_drive_integrations.custom_hr import app_settings
         self.settings = {'thinclient_waiting_minutes': 30, 'thinclient_tpm_self_approve': 'yes',
                          'thinclient_tpm_renew': 'yes', 'thinclient_key_days': 7}

@@ -102,7 +102,7 @@
     {
       "fieldname": "asked_on",
       "fieldtype": "Datetime",
-      "label": "Last asked on",
+      "label": "Last asked on (UTC)",
       "read_only": 1,
       "hidden": 1
     },

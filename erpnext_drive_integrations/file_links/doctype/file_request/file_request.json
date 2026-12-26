@@ -34,6 +34,7 @@
   "asked_by",
   "asked_at",
   "expires_at",
+  "ends_utc",
   "named",
   "section_mail",
   "mail_id",
@@ -141,7 +142,14 @@
    "fieldname": "expires_at",
    "fieldtype": "Datetime",
    "label": "The upload link works until",
+   "read_only": 1
+  },
+  {
+   "fieldname": "ends_utc",
+   "fieldtype": "Datetime",
+   "label": "The upload link works until (UTC)",
    "read_only": 1,
+   "hidden": 1,
    "search_index": 1
   },
   {
@@ -232,7 +240,7 @@
   {
    "fieldname": "code_sent_at",
    "fieldtype": "Datetime",
-   "label": "Code sent",
+   "label": "Code sent (UTC)",
    "read_only": 1,
    "hidden": 1,
    "no_copy": 1
@@ -240,7 +248,7 @@
   {
    "fieldname": "code_expires_at",
    "fieldtype": "Datetime",
-   "label": "Code works until",
+   "label": "Code works until (UTC)",
    "read_only": 1,
    "hidden": 1,
    "no_copy": 1
@@ -262,7 +270,7 @@
   {
    "fieldname": "ticket_expires_at",
    "fieldtype": "Datetime",
-   "label": "Upload open until",
+   "label": "Upload open until (UTC)",
    "read_only": 1,
    "hidden": 1,
    "no_copy": 1

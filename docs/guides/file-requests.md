@@ -216,6 +216,8 @@ link opens as any outside link does. The sites a computer may open are the busin
 | `cloud_file_requests` (site config): `jmap_url`, `mailbox_file`, `slip_key_file` | none | | admin, on the server |
 | `keep_days` in `cloud_file_requests` | 2557 (seven years) | from 365; a smaller number counts as 2557 | admin, on the server; equal to the mail archive's |
 
+What ends (the link, the code, the upload) is counted in UTC (`ends_utc` and the hidden fields), so another time zone in System
+Settings lets nothing live longer; people read `expires_at`, the site's time.
 Fixed in the code: the upload may take 120 minutes after the code; one person asks at most 50 senders a day; no second
 code within 60 seconds; a copy waits 15 minutes for its slip; ten files from one answer; a mail nobody was asked for is
 forgotten after 30 days; the mailbox holds 2 GB; an alert after 30 minutes without emptying it.

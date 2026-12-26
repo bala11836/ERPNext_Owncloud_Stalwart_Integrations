@@ -30,7 +30,8 @@
   "ended_at",
   "device_seen",
   "secret_sha256",
-  "redeemed"
+  "redeemed",
+  "moments"
  ],
  "fields": [
   {
@@ -170,6 +171,13 @@
    "fieldname": "redeemed",
    "fieldtype": "Check",
    "label": "Secret given out",
+   "read_only": 1,
+   "hidden": 1
+  },
+  {
+   "fieldname": "moments",
+   "fieldtype": "Small Text",
+   "label": "The times above in real time",
    "read_only": 1,
    "hidden": 1
   }

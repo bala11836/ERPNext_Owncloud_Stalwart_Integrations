@@ -105,12 +105,12 @@ def mine():
     user = _user()
     row = next(iter(requests.rows({'person': user}, limit=1)), None) if user else None
     row = requests.now_of(row)
-    if not row or (row['state'] == requests.ENDED and requests.older(row['ended_at'], minutes=ENDED_MINUTES)):
+    if not row or (row['state'] == requests.ENDED and requests.older(row, 'ended_at', minutes=ENDED_MINUTES)):
         return {'request': None}
     return {'request': {
         'id': row['name'], 'kind': row['kind'], 'state': row['state'], 'helper': people.full_name(row['helper']),
-        'asked_at': int(time.time() - (requests.now() - row['asked_at']).total_seconds()), 'reason': row['reason'] or '', 'attempt': int(row['attempt'] or 0),
-        'remind': row['state'] == requests.WAITING and requests.older(row['waiting_since'],
+        'asked_at': int(requests.moment(row, 'asked_at') or time.time()), 'reason': row['reason'] or '', 'attempt': int(row['attempt'] or 0),
+        'remind': row['state'] == requests.WAITING and requests.older(row, 'waiting_since',
                                                                       minutes=requests.setting('support_help_wait_minutes')),
         'remind_minutes': requests.setting('support_help_wait_minutes')}}
 
@@ -133,7 +133,7 @@ def list():  # noqa: A001 - the contract's name
             if state == requests.ENDED or not people.may_help(user, row['person'], row['kind']):
                 continue
             if state != requests.WAITING:
-                if requests.older(row['taken_at'], seconds=SHOWN_SECONDS):
+                if requests.older(row, 'taken_at', seconds=SHOWN_SECONDS):
                     continue
                 state = 'taken_by_other'
         out.append({'id': row['name'], 'name': people.full_name(row['person']), 'kind': row['kind'], 'state': state, 'mine': own,
@@ -153,7 +153,7 @@ def take(id=None):  # noqa: A002
     if state in (requests.TAKEN, requests.ALLOWED) and not own:
         return _no('taken_by_other')
     again = own and (state == requests.TAKEN and row['reason'] == 'no_answer' or (
-        state == requests.ENDED and row['reason'] == 'lost' and not requests.older(row['ended_at'], minutes=requests.AGAIN_MINUTES)
+        state == requests.ENDED and row['reason'] == 'lost' and not requests.older(row, 'ended_at', minutes=requests.AGAIN_MINUTES)
         and not requests.current({'person': row['person'], 'state': ['in', [*requests.OPEN]]})
         and _still_there(row)))
     if state != requests.WAITING and not again:

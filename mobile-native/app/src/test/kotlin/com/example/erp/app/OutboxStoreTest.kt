@@ -491,6 +491,43 @@ class OutboxStoreTest {
         assertTrue(store().waiting.isEmpty())
     }
 
+    /** OB4: a server failure at the question is asked again in the same run, as `in_progress` is. */
+    @Test
+    fun ob4_aServerFailureAtTheQuestionIsAskedAgainSoon() {
+        store().keep(checkIn(tried = true))
+        val server = Server(
+            Requests.STATUS to Reply.Answer(503),
+            Requests.STATUS to Reply.Answer(200, fields = mapOf("received" to "true", "state" to "done")),
+        )
+        flush(store(), server)
+        assertEquals("asked again, nothing sent again", listOf(Requests.STATUS, Requests.STATUS), server.calls.map { it.first })
+        assertTrue(store().waiting.isEmpty())
+        assertTrue(store().told.single().ok)
+    }
+
+    /** OB4: a server that stays busy is asked three times a run, about 5 s apart, never at once and never without an end. */
+    @Test
+    fun ob4_aServerThatStaysBusyIsAskedAtMostThreeTimesARunWithAWaitBetween() {
+        store().keep(checkIn(tried = true))
+        val server = Server(Requests.STATUS to Reply.Answer(503))
+        val pauses = mutableListOf<Long>()
+        store().flush(server, server, Tracer(), now = { wall }, pause = { pauses += it }, spread = com.example.erp.core.Spread { 0.0 })
+        assertEquals(List(3) { Requests.STATUS }, server.calls.map { it.first })
+        assertEquals(listOf(3_500L, 3_500L), pauses)
+        assertEquals("kept", ID, store().waiting.single().id)
+    }
+
+    /** OB11: a 429 at the question is not asked again in the same run. */
+    @Test
+    fun ob11_a429AtTheQuestionIsNotAskedAgainInTheSameRun() {
+        store().keep(checkIn(tried = true))
+        val server = Server(Requests.STATUS to Reply.Answer(429))
+        flush(store(), server)
+        assertEquals(listOf(Requests.STATUS), server.calls.map { it.first })
+        assertEquals(ID, store().waiting.single().id)
+        assertTrue(store().told.isEmpty())
+    }
+
     @Test
     fun i7_aDocumentsLaterItemWaitsForTheOneBefore() {
         store().keep(checkIn())
@@ -556,6 +593,28 @@ class OutboxStoreTest {
         assertTrue("never sent", server.calls.isEmpty())
         assertEquals(Outbox.tooOldWords(checkIn()), store().told.single().sentence)
         assertTrue(store().waiting.isEmpty())
+    }
+
+    /**
+     * I8: a check-in the busy server never answered about is not dropped at the end of its day: it waits. Once the server says it
+     * never came, its line with what to do stays on the screen, over a new start of the app, until the person taps OK.
+     */
+    @Test
+    fun i8_pastItsDayTheLineStaysOnTheScreenUntilThePersonReadIt() {
+        store().keep(checkIn(tried = true))
+        wall = T0 + Outbox.ONE_DAY_MS
+        flush(store(), Server(Requests.STATUS to Reply.Answer(503)))
+        assertEquals("not known yet: still waiting", ID, store().waiting.single().id)
+        assertTrue(store().told.isEmpty())
+        val server = Server(Requests.STATUS to notReceived)
+        flush(store(), server)
+        assertEquals("never sent past its day", listOf(Requests.STATUS), server.calls.map { it.first })
+        assertTrue(store().waiting.isEmpty())
+        newProcess()
+        compose.setContent { ErpTheme(Palettes.LIGHT) { OutboxLines(store()) } }
+        compose.onNodeWithText("Check in at Site A, without signal: saved on this phone too long ago, so it was not sent. Ask your approver to record the day.").assertIsDisplayed()
+        compose.onNodeWithText("OK").performClick()
+        compose.runOnIdle { assertTrue("only the person's OK takes it away", store().told.isEmpty()) }
     }
 
     @Test

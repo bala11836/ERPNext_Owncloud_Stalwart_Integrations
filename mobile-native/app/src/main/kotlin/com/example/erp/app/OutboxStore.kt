@@ -601,9 +601,11 @@ class OutboxStore private constructor(private val app: Context) {
                 if (reply is Reply.NoConnection || reply is Reply.Unsafe || (reply is Reply.Answer && (reply.status == 401 || reply.status in 300..399))) return again
                 // Q14: nothing is decided from an answer that cannot be read.
                 val status = Requests.status(reply)
-                // Unreadable (a server failure, busy): kept and asked again, so a late "done" still says sent.
+                // Unreadable (a server failure, busy): kept and asked again, so a late "done" still says sent. In this run
+                // only after a server failure (OB4); a 429 waits for a later run (OB11).
                 if (status == null) {
                     held += item.doc
+                    if (reply is Reply.Answer && reply.status >= 500) again = true
                     continue
                 }
                 keepDays = status.keepDays

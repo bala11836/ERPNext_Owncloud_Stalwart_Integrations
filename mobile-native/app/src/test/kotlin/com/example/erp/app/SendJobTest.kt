@@ -282,6 +282,38 @@ class SendJobTest {
     }
 
     /**
+     * J10: at the end of its day the job stops asking about a check-in nobody answered for; only its copy goes. The open app
+     * still holds the check-in, and what became of it is told there.
+     */
+    @Test
+    fun j10_pastItsDayTheJobStopsAndTheOpenAppStillHoldsTheCheckIn() {
+        Session.open(ByteArray(32) { 7 })
+        val box = outbox()
+        try {
+            assertTrue(box.keep(item()))
+            reply = { method -> Reply.Answer(if (method == com.example.erp.core.Requests.STATUS) 503 else 502) }
+            Session.lock()
+            assertEquals("the save met a bad gateway", PassEnd.AGAIN, SendJob.runOnce(app))
+            assertEquals("the question met a busy server", PassEnd.AGAIN, SendJob.runOnce(app))
+            assertEquals("one call a run", listOf(Attendance.CHECK_IN, com.example.erp.core.Requests.STATUS), calls.map { it.second })
+            val day = com.example.erp.core.Outbox.ONE_DAY_MS
+            SendJob.clock = { steady.copy(wallMs = steady.wallMs + day, sinceBootMs = steady.sinceBootMs + day) }
+            assertEquals("no more tries", PassEnd.DONE, SendJob.runOnce(app))
+            assertEquals("nothing asked or sent past the day", 2, calls.size)
+            assertTrue(SendBox.ids(app)!!.isEmpty())
+            assertTrue("the job is over", pending().isEmpty())
+            Session.open(ByteArray(32) { 7 })
+            assertEquals("the check-in itself is still kept", item().id, box.waiting.single().id)
+            val server = Transport { _, _, _ -> Reply.Answer(200, fields = mapOf("received" to "false", "state" to "not_received", "keep_days" to "90")) }
+            box.flush(server, server, com.example.erp.core.Tracer(), now = { steady.wallMs + day }, pause = {})
+            assertEquals(com.example.erp.core.Outbox.tooOldWords(item()), box.told.single().sentence)
+        } finally {
+            box.forget()
+            Session.lock()
+        }
+    }
+
+    /**
      * I4 (third check of 04e0ff7d): what the job sent without an answer stays "tried" when its copy goes, dropped after
      * a restart or with the token's end: the open app asks `request_status` first, never sends it as new.
      */

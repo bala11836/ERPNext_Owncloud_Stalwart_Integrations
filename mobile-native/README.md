@@ -444,7 +444,8 @@ tap leads to a finished screen. This folder currently holds the foundation every
   answer per capture). An offline check-out, `self_correct` and one's own task add / start / wait / done go once they
   carry their late signature; an online check-in or check-out and `save_capture` are not taken by the token, so they
   are never copied. Each goes with the token in `X-Unformat-Send-Token` alone (never `Authorization`, a
-  cookie or the waiting check-in's header), asks `request_status` first after a lost answer, follows Retry-After and
+  cookie or the waiting check-in's header), asks `request_status` first after a lost answer (an answer to that question
+  that cannot be read, from a busy server, a gateway or a hotspot's page, plans the job again, J8), follows Retry-After and
   the busy hold, and runs one at a time with the open app's sending. The token and the copies are sealed with a second
   key in the chip that needs no fingerprint (StrongBox where the phone has it; deleted when the chip did not make it in
   hardware, AES-256 and without a fingerprint; usable only after the first unlock since a restart). Every wipe takes that

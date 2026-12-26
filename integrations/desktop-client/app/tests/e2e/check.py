@@ -1962,6 +1962,8 @@ def paused_fix():
         until(lambda: len(node.said("config")) > configs, 20)
         node.up()
         check("a day's work: the Desk is there", until(lambda: "desk" in sites.jobs, 40))
+        # Nobody was known here, so the Desk comes a second time, after the wipe: the work begins in that one.
+        until(lambda: main.run("!!it.who.sid && !it.due && !it.wiping") is True, 20)
         desk("desktopClient.unsaved(['Drive']); 0")
         pause(True)
         offer()

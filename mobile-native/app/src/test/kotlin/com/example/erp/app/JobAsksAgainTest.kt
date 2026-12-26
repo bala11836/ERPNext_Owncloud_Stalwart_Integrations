@@ -125,14 +125,13 @@ class JobAsksAgainTest {
     }
 
     /** The system's side: told to run it again, with its growing wait, and only ever one job. */
-    @Test
-    fun theSystemIsToldToRunTheOneJobAgain() {
+    private fun theSystemRunsTheOneJobAgainAfter(ask: String) {
         // The job first waits 0 to 60 s at random (S3b); not in this test.
         val random = Spread::class.java.getDeclaredField("random").apply { isAccessible = true }
         val before = random.get(Spread.SHARED)
         random.set(Spread.SHARED, null)
         try {
-            CountingServer(answer(503, "<html>Busy</html>")).use { server ->
+            CountingServer(ask).use { server ->
                 connect(server)
                 SendJob.plan(app)
                 assertTrue("the save met a bad gateway", jobAsksToRunAgain())
@@ -152,6 +151,12 @@ class JobAsksAgainTest {
             random.set(Spread.SHARED, before)
         }
     }
+
+    @Test
+    fun a503PlansTheOneJobAgainAndNotAtOnce() = theSystemRunsTheOneJobAgainAfter(answer(503, "<html>Busy</html>"))
+
+    @Test
+    fun a429PlansTheOneJobAgainAndNotAtOnce() = theSystemRunsTheOneJobAgainAfter(answer(429, "{}"))
 
     private fun jobAsksToRunAgain(): Boolean {
         val job = Robolectric.buildService(SendJob::class.java).create().get()

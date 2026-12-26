@@ -517,6 +517,38 @@ class OutboxStoreTest {
         assertEquals("kept", ID, store().waiting.single().id)
     }
 
+    /** While the app is open the outbox times its own next question to a busy server: never at once, 5 minutes apart at most, or when the wait it named is over. */
+    private fun nextQuestionAfter(status: Int) {
+        store().keep(checkIn(tried = true))
+        val asked = mutableListOf<Long>()
+        store().sendIn = { asked += it }
+        val hold = com.example.erp.core.SlowDown { 0L }
+        store().slowDown = hold
+        try {
+            for ((waited, next) in listOf(0L to 5_000L, 60_000L to 60_000L, 3_600_000L to 300_000L)) {
+                wall = T0 + waited
+                asked.clear()
+                val server = Server(Requests.STATUS to Reply.Answer(status))
+                store().flush(server, server, Tracer(), now = { wall }, pause = {}, spread = com.example.erp.core.Spread.NONE)
+                assertEquals("$status after $waited ms", listOf(next), asked)
+            }
+            hold.note(Requests.STATUS, status, "600", T0)
+            asked.clear()
+            flush(store(), Server(Requests.STATUS to Reply.Answer(status)))
+            assertEquals("the wait the server named", listOf(600_000L), asked)
+            assertEquals("kept", ID, store().waiting.single().id)
+        } finally {
+            store().slowDown = APP_HOLDS
+            store().sendIn = {}
+        }
+    }
+
+    @Test
+    fun ob11_a429AtTheQuestionPlansALaterRunByItself() = nextQuestionAfter(429)
+
+    @Test
+    fun ob4_a503AtTheQuestionPlansALaterRunByItself() = nextQuestionAfter(503)
+
     /** OB11: a 429 at the question is not asked again in the same run. */
     @Test
     fun ob11_a429AtTheQuestionIsNotAskedAgainInTheSameRun() {

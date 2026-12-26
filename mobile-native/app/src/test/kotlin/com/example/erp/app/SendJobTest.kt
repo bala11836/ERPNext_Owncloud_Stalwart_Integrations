@@ -281,6 +281,41 @@ class SendJobTest {
         }
     }
 
+    /** The open app's question met a busy server, then the app was closed: the job planned at the save is still planned, waits as the system does, asks and settles it. */
+    private fun theJobTakesOverAfter(status: Int) {
+        Session.open(ByteArray(32) { 7 })
+        val box = outbox()
+        try {
+            assertTrue(box.keep(item()))
+            reply = { Reply.NoConnection("lost", sent = true) }
+            assertEquals(PassEnd.AGAIN, SendJob.runOnce(app))
+            val busy = Transport { _, _, _ -> Reply.Answer(status) }
+            box.flush(busy, busy, com.example.erp.core.Tracer(), pause = {})
+            assertEquals(item().id, box.waiting.single().id)
+            Session.lock()
+            val job = pending().single()
+            assertEquals(SendJob.ID, job.id)
+            assertEquals("never at once: 30 s, then twice as long each time", 30_000L to android.app.job.JobInfo.BACKOFF_POLICY_EXPONENTIAL, job.initialBackoffMillis to job.backoffPolicy)
+            calls.clear()
+            reply = { Reply.Answer(status) }
+            assertEquals("still busy: planned again", PassEnd.AGAIN, SendJob.runOnce(app))
+            reply = { Reply.Answer(200, fields = mapOf("received" to "true", "state" to "done", "keep_days" to "90")) }
+            assertEquals(PassEnd.DONE, SendJob.runOnce(app))
+            assertEquals("asked, never sent again", List(2) { com.example.erp.core.Requests.STATUS }, calls.map { it.second })
+            assertEquals(JobAnswer.Kind.HAD_IT, SendBox.answers(app)!!.single().kind)
+        } finally {
+            Session.open(ByteArray(32) { 7 })
+            box.forget()
+            Session.lock()
+        }
+    }
+
+    @Test
+    fun j8_a429InTheOpenAppThenClosedTheJobAsksLater() = theJobTakesOverAfter(429)
+
+    @Test
+    fun j8_a503InTheOpenAppThenClosedTheJobAsksLater() = theJobTakesOverAfter(503)
+
     /**
      * J10: at the end of its day the job stops asking about a check-in nobody answered for; only its copy goes. The open app
      * still holds the check-in, and what became of it is told there.

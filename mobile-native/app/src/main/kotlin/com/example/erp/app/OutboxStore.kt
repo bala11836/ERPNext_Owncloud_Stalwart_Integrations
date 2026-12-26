@@ -602,10 +602,14 @@ class OutboxStore private constructor(private val app: Context) {
                 // Q14: nothing is decided from an answer that cannot be read.
                 val status = Requests.status(reply)
                 // Unreadable (a server failure, busy): kept and asked again, so a late "done" still says sent. In this run
-                // only after a server failure (OB4); a 429 waits for a later run (OB11).
+                // only after a server failure (OB4), a 429 ends its asking (OB11); after both a later run comes by itself
+                // while the app is open ([lateOnes] asks for its own). With the app closed the job asks (J8).
                 if (status == null) {
                     held += item.doc
-                    if (reply is Reply.Answer && reply.status >= 500) again = true
+                    if (reply is Reply.Answer && (reply.status == 429 || reply.status >= 500)) {
+                        if (reply.status >= 500) again = true
+                        if (!late) nextSend = minOf(nextSend, askAgainMs(now() - item.madeAt, spread))
+                    }
                     continue
                 }
                 keepDays = status.keepDays
@@ -704,11 +708,14 @@ class OutboxStore private constructor(private val app: Context) {
                 changes++
                 val now = phoneClock()
                 val pastMs = item.mark?.takeIf { it.boot == now.boot }?.let { now.sinceBootMs - it.sinceBootMs - (item.limitMs ?: 0L) } ?: Long.MAX_VALUE
-                val askMs = slowDown.leftMs(Requests.STATUS).takeIf { it > 0 } ?: spread.wait(pastMs.coerceIn(Recovery.WAITS_MS.first(), Recovery.WAITS_MS.last()))
-                nextSend = minOf(nextSend, askMs)
+                nextSend = minOf(nextSend, askAgainMs(pastMs, spread))
             }
         }
     }
+
+    /** The question a busy server did not answer comes again when the wait it named is over, else after as long as it waited already ([waitedMs]), 5 s to 5 min. */
+    private fun askAgainMs(waitedMs: Long, spread: Spread): Long =
+        slowDown.leftMs(Requests.STATUS).takeIf { it > 0 } ?: spread.wait(waitedMs.coerceIn(Recovery.WAITS_MS.first(), Recovery.WAITS_MS.last()))
 
     companion object {
         /** SD22: this long after a change's time is over its run comes. */

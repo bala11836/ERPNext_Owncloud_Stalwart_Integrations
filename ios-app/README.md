@@ -5,8 +5,8 @@
 The iPhone app, a module of its own beside the Android app (`mobile-native`). A fault here never holds up an Android release:
 it has its own build, and the Android build reads nothing of this folder.
 
-Today it is empty on purpose: one screen with one fixed sentence, no feature, no network, no permission, no signing. It shows
-that an iPhone build works on GitHub's Mac computers. It will use the shared rules (`shared-rules`) and never Android code;
+Today it is empty on purpose: one screen with one fixed sentence, no feature, no network, no permission, no signing. It is
+there to show that an iPhone build works on GitHub's Mac computers; that build has not run yet. It will use the shared rules (`shared-rules`) and never Android code;
 it does not link them yet, because it has no screen that needs one.
 
 ## Contents

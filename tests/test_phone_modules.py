@@ -1,4 +1,4 @@
-"""Neither phone app uses anything of the other; the shared rules use neither (owner, 26 December 2026)."""
+"""Neither phone app uses anything of the other; the shared rules use neither (proposed, docs/decisions.md)."""
 import json
 import re
 import subprocess

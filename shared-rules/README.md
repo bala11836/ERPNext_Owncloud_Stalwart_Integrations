@@ -7,6 +7,10 @@ again, what a server's answer means. Android and the iPhone read the same files,
 
 This module uses no other module. Neither phone app uses anything of the other one (`tests/test_phone_modules.py`).
 
+That test also refuses the names `java.` and `javax.` in the rules outside Android's own part (`platform`, `hybrid`, `Seal.kt`),
+and Android's names everywhere: a change that adds `java.time` to a rule, for example, fails the check and goes through
+`platform` instead. This is part of the proposal in `docs/decisions.md`, for the owner to decide.
+
 ## Contents
 
 | Path | What |

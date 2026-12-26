@@ -11,13 +11,18 @@ discussion that led to a decision is not repeated here.
 - **Proposed, 1: the folder `shared-rules`.** The phone app's rules (money, days, attendance, approvals, the outbox, sign-in's
   texts) move there from `mobile-native/core`. The Android build still reads them as `:core`. What the rules asked of Java goes
   through one small package, `platform`. A second build, `shared-rules/iphone`, compiles the same files for the iPhone with the
-  iPhone's half of that package, and runs the same tests there.
-- **Proposed, 2: the module `ios-app`,** empty on purpose: one screen with one fixed sentence. It shows that an iPhone build works.
+  iPhone's half of that package. The same tests run with it on a Linux computer; on Apple's simulator they have not run yet.
+- **Proposed, 2: the module `ios-app`,** empty on purpose: one screen with one fixed sentence. It is there to
+  show that an iPhone build works; it has not been built yet.
 - **Proposed, 3: the two phone apps know nothing of each other,** and the shared rules know neither. `tests/test_phone_modules.py`
   holds it, and holds the list of what the rules' two builds may bring in.
+- **Proposed, 4, and a new limit for everyone who changes a rule:** that test refuses the names `java.` and `javax.` in the shared
+  rules outside Android's own part (`platform`, `hybrid`, `Seal.kt`), and Android's names everywhere in them. So a later change that
+  adds `java.time` to a rule, for example, fails the check and has to go through `platform`. The owner decides this with the rest.
 - **Why:** both phones then decide alike, from one text with one set of tests, and a fault in one app does not stop the other.
-- **Checked on GitHub's Mac computers** by `.github/workflows/ios.yml`: no secret, no signing, nothing uploaded; it starts only on
-  the one branch it names, or by hand.
+- **Not run on Apple yet.** `.github/workflows/ios.yml` will build and test both on GitHub's Mac computers; it has never run, and
+  nothing has been linked or run on an Apple computer or phone. It has no secret, signs nothing and uploads nothing; it starts only
+  on a push of the one branch it names, or by hand.
 - **For the security review:** sign-in, digests and Base64 now go through `platform`; on Android the same Java calls stand behind it.
   The table in `shared-rules/docs/iphone-map.md` names every rule touched, and one that now refuses where Java stopped the app.
 - **Not decided, and not in this change:** anything of the iPhone app itself: its screens, its sign-in, its key and safe, its app id,

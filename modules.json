@@ -1466,7 +1466,7 @@
     {
       "id": "ios-app",
       "title": "iPhone app (empty)",
-      "summary": "The iPhone app's own module: one empty SwiftUI screen that shows an iPhone build works. Uses the shared rules only, never Android code.",
+      "summary": "The iPhone app's own module: one empty SwiftUI screen, there to show that an iPhone build works (not built yet). Uses the shared rules only, never Android code.",
       "readme": "ios-app/README.md",
       "paths": [
         "ios-app/**"

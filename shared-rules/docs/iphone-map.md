@@ -12,7 +12,7 @@ own half in. A name that is missing or takes something else is a compile error t
 
 | Family | The iPhone's half | What holds it equal to Java |
 |:--|:--|:--|
-| Dates and times | our own reader, writer and calendar; the clock changes of a zone come from the phone | `JavaBesideTest`, over damaged texts, 8 zones and all their clock changes from 2010 on |
+| Dates and times | our own reader, writer and calendar; the clock changes of a zone come from the phone | `JavaBesideTest`, over damaged texts, 8 zones and their clock changes from 2010 on. A server's date in a sloppy form (a year `026`) is refused, where Java takes it |
 | Exact decimals | whole numbers of any length with a scale; never floating point | `JavaBesideTest`, digit for digit |
 | Texts, Base64 | Kotlin's own, refusing the same damaged texts | `JavaBesideTest` |
 | Web addresses | a small strict reader; an address with an IPv6 host in brackets is refused, and so is `%+a` in a form's text, where Java takes both | `JavaBesideTest` |

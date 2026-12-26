@@ -44,7 +44,7 @@ class FacePhoneJvmTest {
     private val noRsa = { _: ByteArray -> error("not an RSA phone") }
 
     /** A page's answer as the connection hands it on, with its opened content as JSON text keyed "CONTENT". */
-    private fun FacePhoneTest.pageFields(c: Map<String, Any?>, after: String? = null, aad: ByteArray = FacePhone.aad(phone, (c["version"] as Number).toLong(), after)): Pair<Map<String, String?>, Json> {
+    private fun FacePhoneTest.pageFields(c: Map<String, Any?>, after: String? = null, aad: ByteArray = FacePhone.aad(phone, (c["version"] as Number).toLong(), after)): Pair<Map<String, String?>, FacePhoneTest.Json> {
         val plain = "CONTENT".toByteArray()
         val env = sealEc(plain, ecPhone.public.encoded, aad)
         val fields = phoneFields + mapOf(

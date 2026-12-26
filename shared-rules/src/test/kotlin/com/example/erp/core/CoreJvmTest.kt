@@ -1,5 +1,6 @@
 package com.example.erp.core
 
+import java.time.LocalDateTime
 import org.junit.Assert.assertEquals
 import org.junit.Test
 
@@ -38,6 +39,6 @@ class CoreJvmTest {
             assertEquals("$locale", "22-Dec-26", Format.pattern("dd-MMM-yy", locale).format(dec))
         }
         // Another year is written whole in a time too ("30 Dec 2025" kind of line).
-        assertEquals("22-Dec-1926, 08:57", Format.dateTime(java.time.LocalDateTime.of(1926, 12, 22, 8, 57), java.time.LocalDateTime.of(2026, 12, 22, 9, 0)))
+        assertEquals("22-Dec-1926, 08:57", Format.dateTime(LocalDateTime.of(1926, 12, 22, 8, 57), LocalDateTime.of(2026, 12, 22, 9, 0)))
     }
 }

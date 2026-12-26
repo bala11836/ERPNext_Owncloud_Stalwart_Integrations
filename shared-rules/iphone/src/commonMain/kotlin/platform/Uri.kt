@@ -121,10 +121,10 @@ class URI private constructor(
 
         fun isNumbers(host: String) = host.split('.').let { all -> all.size == 4 && all.all { n -> n.isNotEmpty() && n.all { it in '0'..'9' } && (n.toIntOrNull() ?: 256) < 256 } }
 
-        /** Labels of letters, digits and inner hyphens; the last one starts with a letter; one dot may follow it. */
+        /** Labels of letters, digits and inner hyphens; the last of several starts with a letter; one dot may follow it. */
         fun isName(host: String): Boolean {
             val labels = host.removeSuffix(".").split('.')
-            return labels.all { it.isNotEmpty() && it.first().isPlain() && it.last().isPlain() && it.all { c -> c.isPlain() || c == '-' } } && labels.last()[0].let { it in 'a'..'z' || it in 'A'..'Z' }
+            return labels.all { it.isNotEmpty() && it.first().isPlain() && it.last().isPlain() && it.all { c -> c.isPlain() || c == '-' } } && (labels.size == 1 || labels.last()[0].let { it in 'a'..'z' || it in 'A'..'Z' })
         }
 
         /** `/a/./b/../c` is `/a/c`; steps above the top fall away. A path without dots and double slashes stays as it is. */

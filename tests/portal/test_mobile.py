@@ -21,6 +21,7 @@ class Bag(dict):
 
 # ---- fake frappe ---------------------------------------------------------------------------
 frappe = types.ModuleType('frappe')
+frappe.enqueue = lambda *args, **kwargs: None   # the job at the sign-in service (portal.phone_signout)
 frappe.whitelist = lambda **kwargs: (lambda f: f)
 frappe.AuthenticationError = type('AuthenticationError', (Exception,), {})
 utils = types.ModuleType('frappe.utils')

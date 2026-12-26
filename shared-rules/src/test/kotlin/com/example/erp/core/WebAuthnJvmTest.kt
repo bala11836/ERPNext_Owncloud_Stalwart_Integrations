@@ -1,5 +1,6 @@
 package com.example.erp.core
 
+import java.io.File
 import java.math.BigInteger
 import java.security.KeyFactory
 import java.security.KeyPair
@@ -18,7 +19,7 @@ class WebAuthnJvmTest {
     /** The shared case list, also run against the build's check of erpSignInHost by tests/test_mobile_native.py. */
     @Test
     fun pk1TheSharedHostCasesAgreeWithTheRule(): Unit = with(WebAuthnTest()) {
-        val cases = java.io.File("src/test/resources/sign-in-hosts.txt").readLines(Charsets.UTF_8).filter { it.isNotBlank() && !it.startsWith("#") }
+        val cases = File("src/test/resources/sign-in-hosts.txt").readLines(Charsets.UTF_8).filter { it.isNotBlank() && !it.startsWith("#") }
         assertTrue(cases.size > 20)
         for (case in cases) {
             val (verdict, host) = case.split(' ', limit = 2)
@@ -74,7 +75,7 @@ class WebAuthnJvmTest {
     /** PK27: written nowhere else in the rules; tests/test_mobile_native.py reads the Android app's code for it too. */
     @Test
     fun pk27SirsAaguidIsWrittenNowhereElse() {
-        val sources = java.io.File("src/main/kotlin").walk().filter { it.extension == "kt" }
+        val sources = File("src/main/kotlin").walk().filter { it.extension == "kt" }
         assertEquals(listOf("WebAuthn.kt"), sources.filter { "3afe8bda" in it.readText() }.map { it.name }.toList())
     }
 

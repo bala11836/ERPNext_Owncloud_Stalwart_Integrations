@@ -1,5 +1,10 @@
 package com.example.erp.core
 
+import java.security.KeyPairGenerator
+import java.security.Signature
+import java.security.spec.ECGenParameterSpec
+import java.time.LocalDateTime
+import java.util.Base64
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -13,10 +18,10 @@ class BackgroundSendJvmTest {
      */
     @Test
     fun b97_theJobSendsALateSignedCheckOut(): Unit = with(BackgroundSendTest()) {
-        val pair = java.security.KeyPairGenerator.getInstance("EC").apply { initialize(java.security.spec.ECGenParameterSpec("secp256r1")) }.generateKeyPair()
-        val fields = Attendance.offlineCheckOutFields("FAE-1", PlaceRead.Fix(17.0, 78.0, 8.0, java.time.LocalDateTime.of(2026, 12, 6, 17, 55)), "req-0000000000000002", -3, java.time.LocalDateTime.of(2026, 12, 6, 18, 0))
+        val pair = KeyPairGenerator.getInstance("EC").apply { initialize(ECGenParameterSpec("secp256r1")) }.generateKeyPair()
+        val fields = Attendance.offlineCheckOutFields("FAE-1", PlaceRead.Fix(17.0, 78.0, 8.0, LocalDateTime.of(2026, 12, 6, 17, 55)), "req-0000000000000002", -3, LocalDateTime.of(2026, 12, 6, 18, 0))
         val document = BackgroundSend.lateSigned(LateSave.SELF_CHECK_OUT, fields, me)!!
-        val signature = java.security.Signature.getInstance("SHA256withECDSA").run {
+        val signature = Signature.getInstance("SHA256withECDSA").run {
             initSign(pair.private)
             update(Attendance.signatureInput(document, LateSave.SELF_CHECK_OUT.prefix)!!)
             sign()
@@ -29,9 +34,9 @@ class BackgroundSendJvmTest {
         val payload = server.calls.single { it.first == Attendance.CHECK_OUT }.second.getValue("payload")!!
         fun field(name: String) = Regex("\"$name\":\"([A-Za-z0-9_-]+)\"").find(payload)!!.groupValues[1]
         assertEquals(document, field(BackgroundSend.LATE_SIGNED))
-        val raw = java.util.Base64.getUrlDecoder().decode(field(BackgroundSend.LATE_SIGNED))
-        val verifier = java.security.Signature.getInstance("SHA256withECDSA").apply { initVerify(pair.public); update("unformat-late-self-check-out-v1\n".toByteArray() + raw) }
-        assertTrue("prefix, newline, the exact bytes of late_signed", verifier.verify(java.util.Base64.getUrlDecoder().decode(field(BackgroundSend.LATE_SIGNATURE))))
+        val raw = Base64.getUrlDecoder().decode(field(BackgroundSend.LATE_SIGNED))
+        val verifier = Signature.getInstance("SHA256withECDSA").apply { initVerify(pair.public); update("unformat-late-self-check-out-v1\n".toByteArray() + raw) }
+        assertTrue("prefix, newline, the exact bytes of late_signed", verifier.verify(Base64.getUrlDecoder().decode(field(BackgroundSend.LATE_SIGNATURE))))
         val json = String(raw, Charsets.UTF_8)
         for (needed in listOf("\"request_id\":\"req-0000000000000002\"", "\"offline\":true", "\"device_captured_at\":\"", "\"user\":\"$me\"", "\"photo_sha256\":null")) assertTrue(needed, needed in json)
     }

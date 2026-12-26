@@ -15,7 +15,7 @@ own half in. A name that is missing or takes something else is a compile error t
 | Dates and times | our own reader, writer and calendar; the clock changes of a zone come from the phone | `JavaBesideTest`, over damaged texts, 8 zones and all their clock changes from 2010 on |
 | Exact decimals | whole numbers of any length with a scale; never floating point | `JavaBesideTest`, digit for digit |
 | Texts, Base64 | Kotlin's own, refusing the same damaged texts | `JavaBesideTest` |
-| Web addresses | a small strict reader; an address with an IPv6 host in brackets is refused, where Java takes it | `JavaBesideTest` |
+| Web addresses | a small strict reader; an address with an IPv6 host in brackets is refused, and so is `%+a` in a form's text, where Java takes both | `JavaBesideTest` |
 | Bytes, locks, random numbers | Kotlin byte arrays; one lock per object; the phone's own random source | the rules' tests |
 | SHA-256, HMAC | Apple's CommonCrypto | the rules' tests with their fixed answers |
 | Opening a face file (AES-GCM), a phone's certificate and its signature | **not built.** The call stops with an error, so nothing is taken for checked or opened | needs Apple's CryptoKit or Security, and a security review |

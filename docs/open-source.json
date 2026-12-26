@@ -1077,6 +1077,28 @@
       "note": "mobile-native (in progress, not shipped): 2.2.10 with the Android Gradle plugin 9.2.1; the two old standard-library advisories in OSV were fixed before 1.6"
     },
     {
+      "name": "Kotlin Multiplatform Gradle plugin",
+      "repo": "https://github.com/JetBrains/kotlin",
+      "licence": "Apache-2.0",
+      "used_in": [
+        "shared-rules (iPhone build)"
+      ],
+      "status": "adopted",
+      "note": "shared-rules/iphone, build only, never in an app: 2.2.10 (org.jetbrains.kotlin.multiplatform, which brings kotlin-gradle-plugin 2.2.10), the Kotlin version of the Android build; compiles the rules both phones share for the iPhone. Licence read in the published package's POM, 26 December 2026. OSV asked on 26 December 2026: one open advisory for kotlin-gradle-plugin 2.2.10, GHSA-r937-wjx7-w2jp (CVE-2026-53914, moderate): harmful build cache files could run code; fixed in 2.4.20-Beta1. It needs access to the build cache; the iPhone build uses only the local one. The other packages the plugin brings were not asked. Proposed with the shared rules, for the owner's word",
+      "not_watched": "pinned by version and checksum in shared-rules/iphone/gradle/verification-metadata.xml; a new version only through a pull request"
+    },
+    {
+      "name": "Kotlin/Native compiler",
+      "repo": "https://github.com/JetBrains/kotlin",
+      "licence": "Apache-2.0",
+      "used_in": [
+        "shared-rules (iPhone build)"
+      ],
+      "status": "adopted",
+      "note": "shared-rules/iphone, build only: 2.2.10 (org.jetbrains.kotlin:kotlin-native-prebuilt), makes the iPhone's machine code. The compiler itself is never in an app; an iPhone app that links the rules will carry its small runtime, whose licence texts (folder licenses of the compiler) must then go with the app; no app links it today. Licence read in the published package's POM, 26 December 2026. OSV asked on 26 December 2026: none for kotlin-native-prebuilt 2.2.10. Not checked: the tools it fetches from JetBrains' server by itself (LLVM among them). Proposed with the shared rules, for the owner's word",
+      "not_watched": "pinned by version and checksum in shared-rules/iphone/gradle/verification-metadata.xml; a new version only through a pull request; the tools it fetches by itself have no checksum here"
+    },
+    {
       "name": "Robolectric",
       "repo": "https://github.com/robolectric/robolectric",
       "licence": "MIT",

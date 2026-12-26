@@ -4,6 +4,29 @@ What we decided and why, for anyone building a similar setup from scratch.
 Newest first. Each entry: **decision**, **why**, and where it lives. The
 discussion that led to a decision is not repeated here.
 
+### Proposal: the rules both phones share get a folder of their own, and the iPhone app an empty module (26 December 2026)
+
+- **Not decided yet.** This is our proposal on a branch of a fork. It waits for the owner's word: whether the rules' files move on
+  main is his decision, made with the Android app's test results in hand. Nothing here claims his yes.
+- **Proposed, 1: the folder `shared-rules`.** The phone app's rules (money, days, attendance, approvals, the outbox, sign-in's
+  texts) move there from `mobile-native/core`. The Android build still reads them as `:core`. What the rules asked of Java goes
+  through one small package, `platform`. A second build, `shared-rules/iphone`, compiles the same files for the iPhone with the
+  iPhone's half of that package, and runs the same tests there.
+- **Proposed, 2: the module `ios-app`,** empty on purpose: one screen with one fixed sentence. It shows that an iPhone build works.
+- **Proposed, 3: the two phone apps know nothing of each other,** and the shared rules know neither. `tests/test_phone_modules.py`
+  holds it, and holds the list of what the rules' two builds may bring in.
+- **Why:** both phones then decide alike, from one text with one set of tests, and a fault in one app does not stop the other.
+- **Checked on GitHub's Mac computers** by `.github/workflows/ios.yml`: no secret, no signing, nothing uploaded; it starts only on
+  the one branch it names, or by hand.
+- **For the security review:** sign-in, digests and Base64 now go through `platform`; on Android the same Java calls stand behind it.
+  The table in `shared-rules/docs/iphone-map.md` names every rule touched, and one that now refuses where Java stopped the app.
+- **Not decided, and not in this change:** anything of the iPhone app itself: its screens, its sign-in, its key and safe, its app id,
+  its oldest iOS version, an Apple account, TestFlight or the App Store. What the iPhone cannot check yet stops with an error.
+- **Known limit:** Kotlin 2.2.10 with Gradle 9.9.2 and a newer Xcode is outside what JetBrains tests (`iphone-map.md`, "Versions").
+- **Where:** `shared-rules`, `ios-app`, `modules.json`, `mobile-native/settings.gradle.kts`, `.github/workflows/ios.yml`,
+  `tests/test_phone_modules.py`, `docs/open-source.json`. No manual step: every build finds the folder by itself. AI-assisted by
+  Claude Code.
+
 ### The sign-up survives a second tap and a late answer — P395 (25 December 2026)
 
 - **Decided:** agreed: owner, 25 December 2026 (#225, comment 8062644230: "Yes: P395"), points 1 to 4 of comment 8023865377,

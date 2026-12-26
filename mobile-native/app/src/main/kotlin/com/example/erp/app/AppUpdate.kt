@@ -324,7 +324,6 @@ internal object AppUpdate {
                 is Fetched.Refused -> return UpdateNow(SelfUpdate.refused(got.status))
                 is Fetched.Unsafe -> return UpdateNow(if (got.clock) UpdateStep.CLOCK else UpdateStep.UNSAFE)
                 is Fetched.Lost -> {
-                    if (got.reason == Fetched.Lost.HELD) return UpdateNow(UpdateStep.SERVER) // U39
                     if (file.length() - from >= SelfUpdate.PROGRESS) tries = 0
                     if (tries == SelfUpdate.RETRY_MS.size) return UpdateNow(UpdateStep.LOST, file.length(), size)
                     now.value = UpdateNow(UpdateStep.WAITING, file.length(), size)

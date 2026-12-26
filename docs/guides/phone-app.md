@@ -135,7 +135,8 @@ colleague signs the app and we exchange the keys after the development", 1 Decem
   this source" for the app. Mobile data only after a yes. Nothing on the phone is erased. Without a SHA-256 the app only
   shows the page's address. A release this phone refused for good is not loaded again. The page counts each resumed
   download (300 an hour from one internet address): with many phones on one connection some try again later by themselves.
-  An older release never goes over a newer one.
+  An older release never goes over a newer one. A phone that has not joined the private network may load this one file too
+  (exactly GET `/app-download/app.apk`, no sign-in token); its other calls stay held.
 - **Every save once** (owner and management, 1 December 2026: "like how Razorpay works"; P103, P157): a request ID on
   every write, a resend gets the first answer, the same ID with other content is refused.
 - **First-release server points** (owner, 1 December 2026; P158): codes on every refusal, the app version on every

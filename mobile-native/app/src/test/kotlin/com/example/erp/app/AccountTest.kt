@@ -2680,11 +2680,11 @@ class AccountTest {
     }
 
     /**
-     * U39: the private network's hold (PN20) and the update. A signed-in phone that has not joined: held, so nothing is
-     * sent, and it is not called a lost signal. On the page "Update the app" nobody counts as signed in: not held.
+     * U39: the private network's hold (PN20) and the update. A signed-in phone that has not joined: its calls are held, and
+     * only the update's file is asked for, with no token (PN25). On the page "Update the app" nobody counts as signed in.
      */
     @Test
-    fun updateTheHoldOfThePrivateNetworkIsForASignedInPhoneOnly() = Pretend().use { server ->
+    fun updateTheHoldOfThePrivateNetworkLetsOnlyTheFilePass() = Pretend().use { server ->
         val phone = object : UpdatePhone by RealPhone {
             override fun mayInstall(app: Context) = true
             override fun abandon(app: Context) = Unit
@@ -2702,14 +2702,19 @@ class AccountTest {
         try {
             account.start()
             assertTrue("${account.door}", account.door is Door.In)
-            assertEquals(UpdateNow(com.example.erp.core.UpdateStep.SERVER), load())
-            assertEquals("held: nothing was sent", 0, loads())
+            val before = server.requests.size
+            val http = HttpTransport(server.base, route = { null }) { "token-abc" }
+            assertTrue("a call is held", http.call(ping, emptyMap(), callId) is com.example.erp.core.Reply.NoConnection)
+            assertEquals("held: nothing was sent", before, server.requests.size)
+            load()
+            assertEquals("only the file is asked for", listOf(com.example.erp.core.SelfUpdate.PATH), server.requests.drop(before).map { it.path })
+            assertEquals("without a token", null, server.requests.last().bearer)
             assertTrue("and no waiting for a signal: $waits", waits.isEmpty())
             server.minimum = "0.2.0"
             account.start()
             assertTrue("${account.door}", account.door is Door.Update)
             load()
-            assertEquals("a required update is asked for", 1, loads())
+            assertEquals("a required update is asked for", 2, loads())
         } finally {
             PrivateLink.server = null
             PrivateLink.signedIn = { true }

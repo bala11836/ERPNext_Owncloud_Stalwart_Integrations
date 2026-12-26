@@ -7,6 +7,7 @@ import com.example.erp.core.FaceAddon
 import com.example.erp.core.FilePiece
 import com.example.erp.core.MailReply
 import com.example.erp.core.Page
+import com.example.erp.core.PrivateNetwork
 import com.example.erp.core.Reply
 import com.example.erp.core.SelfUpdate
 import com.example.erp.core.SignedDecision
@@ -112,13 +113,14 @@ open class HttpTransport(
      * b94: every connection is opened here. Through the private network's proxy only for the one host it carries; the
      * address keeps the server's own name, so TLS and the certificate rules check that name inside the tunnel.
      * P336: [times] (null: not recorded) is told here that the call goes through it, by the one answer it is opened with.
+     * [verb]: the request's method, named only by [release], whose one address the hold lets pass (PN25).
      */
     @androidx.annotation.VisibleForTesting
-    internal open fun open(uri: URI, signIn: Boolean = false, times: CallTimes? = null): HttpURLConnection {
+    internal open fun open(uri: URI, signIn: Boolean = false, times: CallTimes? = null, verb: String? = null): HttpURLConnection {
         val proxy = route(uri.host)
         // b108 (PN19-PN21): not joined and no fallback: held as "no connection", never a silent switch to the normal route.
         // [signIn]: a step of the sign-in itself ([hop], [form]), which keeps the public address (#225 3f).
-        if (proxy == null && !signIn && held(uri)) throw PrivateLink.NotJoined()
+        if (proxy == null && !signIn && !PrivateNetwork.publicFile(verb, uri) && held(uri)) throw PrivateLink.NotJoined()
         if (proxy == null) return uri.toURL().openConnection() as HttpURLConnection
         times?.tunnelled()
         // b108 (PN17, PN18): through the node, the certificate must also match one of the company system's pins.
@@ -480,15 +482,14 @@ open class HttpTransport(
     /**
      * P384 (core [SelfUpdate] U5, U10 to U14): the new release's file into [part], going on where it stopped (HTTP Range).
      * Always the one server's fixed [SelfUpdate.PATH], never an address from an answer. The page is public: no token, no
-     * tracking number, no app version goes with it. The same rules as every call: encrypted, the same certificates, no
-     * redirect, a total limit (the longest a file has). [more] is asked before the first byte and after each
-     * [PROGRESS_STEP], with what is here and the whole size; false ends it, the part kept. The caller checks the file.
+     * tracking number, no app version goes with it, and a phone that has not joined the private network may load it (PN25).
+     * The same rules as every call: encrypted, the same certificates, no redirect, a total limit (the longest a file has).
+     * [more] is asked before the first byte and after each [PROGRESS_STEP], with what is here and the whole size; false
+     * ends it, the part kept. The caller checks the file.
      */
     open fun release(part: File, more: (done: Long, total: Long) -> Boolean): Fetched {
         val connection = try {
-            open(root.resolve(SelfUpdate.PATH))
-        } catch (e: PrivateLink.NotJoined) {
-            return Fetched.Lost(Fetched.Lost.HELD)
+            open(root.resolve(SelfUpdate.PATH), verb = "GET")
         } catch (e: IOException) {
             return Fetched.Lost(e.javaClass.simpleName)
         }
@@ -499,6 +500,7 @@ open class HttpTransport(
     private fun releaseOn(connection: HttpURLConnection, gate: Gate, part: File, more: (Long, Long) -> Boolean): Fetched {
         try {
             val from = part.length()
+            connection.requestMethod = "GET" // what [open] was told
             connection.instanceFollowRedirects = false
             connection.connectTimeout = CONNECT_MS
             connection.readTimeout = READ_MS
@@ -1118,12 +1120,7 @@ sealed interface Fetched {
     data object Whole : Fetched
 
     /** The connection was lost or the file was cut short: what arrived is kept, the next try asks for the rest. */
-    data class Lost(val reason: String) : Fetched {
-        companion object {
-            /** P384: nothing was sent, as the private network is not joined; no lost signal. */
-            const val HELD = "held for the company network"
-        }
-    }
+    data class Lost(val reason: String) : Fetched
 
     /** Not the asked bytes (another range, more than the size): the part file is deleted. */
     data object Damaged : Fetched

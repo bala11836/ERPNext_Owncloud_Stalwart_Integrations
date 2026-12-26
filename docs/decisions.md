@@ -261,14 +261,17 @@ discussion that led to a decision is not repeated here.
 - **Sign-out and every other wipe** delete the update folder and the few entries about it, and stop a download. One more step
   of the wipe; agreed: the MD, 25 December 2026. The other steps are unchanged.
 - **A test build and a release** never offer each other, and no phone goes back to an older release.
-- **The private network** (`private_network` on with `private_network_fallback` "no"): the hold counts for a signed-in phone
-  that has not joined. There the *optional* update is not loaded until the phone has joined, and the app says that it cannot be
-  downloaded right now and tries again by itself. A *required* update is not held: on the page "Update the app" nobody counts
-  as signed in, so nobody is locked out (corrected on 25 December 2026; the first text said the opposite).
-  **Open, for the owner:** exempt exactly GET `/app-download/app.apk` from the hold. The file is public and the request
-  carries no sign-in token. Not built before a yes.
+- **The private network** (`private_network` on with `private_network_fallback` "no"): the app holds the calls of a signed-in
+  phone that has not joined. **Exempt from the hold: exactly GET `/app-download/app.apk`** (agreed: owner, 25 December 2026,
+  8073148533; the MD, 26 December 2026, 8085244528; both on #225). The address is compared as it is sent: no other method, no
+  query, nothing below or beside it. No sign-in token goes with it, every check of the file is unchanged, and a test proves
+  that every other path stays held. So an optional update loads as well, and the proposed sentence for a phone that has not
+  joined is not needed. A *required* update was never held: on the page "Update the app" nobody counts as signed in. Once a
+  phone has joined, the file comes through the private network like every call. No server or gateway change: the gateway
+  already let exactly this file pass without a sign-in (P143).
 - **Why not a store or a library:** the release is on our own page already (P143) and Android's own installer does the rest.
-- **Where:** `mobile-native` `core` `SelfUpdate.kt`, `app` `AppUpdate.kt` and `UpdateCard.kt`; no server change;
+- **Where:** `mobile-native` `core` `SelfUpdate.kt` and `PrivateNetwork.kt` (`publicFile`), `app` `AppUpdate.kt`,
+  `UpdateCard.kt` and `HttpTransport.kt`; no server change;
   guide `docs/guides/phone-app.md`; SOPs `docs/sop/app-release.md` and `docs/sop/field-phones.md`.
 
 ### Phone app: Chat and Mail open again by themselves when the signal is back (24 December 2026)

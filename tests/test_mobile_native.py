@@ -3180,7 +3180,12 @@ class MobileNativeTests(unittest.TestCase):
         # P384: the fixed path on the one server, no token, no redirect; every check before the installer's session.
         transport = (KOTLIN / 'HttpTransport.kt').read_text(encoding='utf-8')
         release = transport[transport.index('open fun release('):transport.index('One picture the server answers as an image')]
-        self.assertIn('open(root.resolve(SelfUpdate.PATH))', release)
+        self.assertIn('open(root.resolve(SelfUpdate.PATH), verb = "GET")', release)
+        self.assertIn('connection.requestMethod = "GET"', release)
+        # PN25: no other call of the app names a method to the private network's hold, so none but this one can pass it.
+        named = [path.name for path in KOTLIN.parent.rglob('*.kt') for _ in re.findall(r'\bverb = "', path.read_text(encoding='utf-8'))]
+        self.assertEqual(named, ['HttpTransport.kt'])
+        self.assertEqual(transport.count('PrivateNetwork.publicFile('), 1)
         self.assertIn('connection.instanceFollowRedirects = false', release)
         for never in ('Authorization', 'X-App-Version', 'X-Request-ID', 'token('):
             self.assertNotIn(never, release)

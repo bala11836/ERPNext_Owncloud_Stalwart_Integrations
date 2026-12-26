@@ -65,9 +65,9 @@ package com.example.erp.core
  * | U36 | sign-out, another person, every other wipe                 | the download stops; the folder and what is kept of it go    |
  * | U37 | a start answer that offers nothing, no run on its way      | a left-over folder is deleted                               |
  * | U38 | a test build named to a release, or the other way round    | nothing offered                                             |
- * | U39 | the private network holds the app's calls until the phone  | SERVER, asked once and nothing sent; tried again later by   |
- * |     | has joined (PrivateNetwork PN20; signed in only, so never  | itself. Never "Waiting for signal"                          |
- * |     | on the page "Update the app")                              |                                                             |
+ * | U39 | the private network holds the app's calls until the phone  | the file is loaded all the same, over the public address:   |
+ * |     | has joined (PrivateNetwork PN20)                           | exactly GET [PATH] is exempt (PN25), no token with it, every |
+ * |     |                                                            | check of the file as always; every other call stays held    |
  * | U40 | "Try again" after NOT_THE_RELEASE (the release may have    | the start answer is asked for first, then the release it    |
  * |     | been replaced since the last start answer)                 | names is loaded; no answer: nothing is loaded. A locked app |
  * |     |                                                            | cannot ask: loaded as before (UpdateCardTest)               |

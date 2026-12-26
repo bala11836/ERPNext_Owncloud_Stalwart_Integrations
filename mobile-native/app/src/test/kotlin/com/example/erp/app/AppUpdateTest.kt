@@ -67,7 +67,8 @@ class AppUpdateTest {
                 }
             }
         }
-        val http by lazy { HttpTransport(URI("http", null, "127.0.0.1", socket.localPort, null, null, null).toString()) { "token-abc" } }
+        val base = URI("http", null, "127.0.0.1", socket.localPort, null, null, null).toString()
+        val http by lazy { HttpTransport(base) { "token-abc" } }
 
         override fun close() {
             socket.close()
@@ -140,6 +141,31 @@ class AppUpdateTest {
         assertArrayEquals(apk, phone.given)
         assertEquals(listOf("abandon", "stage", "commit 7"), phone.did)
         assertEquals(UpdateStep.HANDED, AppUpdate.now.value.step)
+    }
+
+    /** U39: on a phone that has not joined the private network: the file comes, without a token, and every check of it counts as always. */
+    @Test
+    fun u39_aPhoneThatHasNotJoinedLoadsTheFileAndEveryCheckStays() {
+        fun held(s: Pretend) = HttpTransport(s.base, route = { null }, held = { true }) { "token-abc" }
+        val phone = Phone()
+        Pretend(whole()).use { s ->
+            val http = held(s)
+            assertTrue("every call is held", http.call("frappe.ping", emptyMap(), java.util.UUID.randomUUID().toString()) is com.example.erp.core.Reply.NoConnection)
+            assertEquals(0, s.requests.size)
+            assertNull(AppUpdate.run(app, http, offer, none, phone = phone, pause = { waits += it }))
+            val asked = s.requests.single()
+            assertTrue(asked, asked.startsWith("GET /app-download/app.apk HTTP/1.1"))
+            for (never in listOf("Authorization", "token-abc", "Cookie", "X-App-Version", "X-Request-ID")) assertFalse(never, asked.contains(never, ignoreCase = true))
+        }
+        assertArrayEquals(apk, phone.given)
+        assertTrue(phone.installed)
+        // Not the owner's file: refused and deleted, as on every phone.
+        AppUpdate.forget(app)
+        val other = Phone()
+        val end = Pretend(whole(apk.copyOf().also { it[0]++ })).use { s -> AppUpdate.run(app, held(s), offer, none, phone = other, pause = {}) }
+        assertEquals(UpdateNow(UpdateStep.NOT_THE_RELEASE), end)
+        assertFalse(other.installed)
+        assertFalse(file.exists())
     }
 
     @Test

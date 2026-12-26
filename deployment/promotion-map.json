@@ -215,7 +215,7 @@
     },
     {
       "name": "Mobile app",
-      "paths": ["mobile/**", "mobile-native/**"],
+      "paths": ["mobile/**", "mobile-native/**", "shared-rules/**", "ios-app/**"],
       "stacks": ["mobile"],
       "steps": ["build and distribute the app (no server stack)"]
     },

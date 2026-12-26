@@ -11,6 +11,7 @@ import unittest
 
 ROOT = Path(__file__).resolve().parents[1]
 NATIVE = ROOT / 'mobile-native'
+RULES = ROOT / 'shared-rules'  # the rules both phones share
 APP = NATIVE / 'app/src/main'
 KOTLIN = APP / 'kotlin/com/example/erp/app'
 # The test material (stand-ins, made-up data, the face trial page) lives in the test build's own folder only.
@@ -48,9 +49,9 @@ class MobileNativeTests(unittest.TestCase):
         for xml in (NATIVE / 'app/src').rglob('*.xml'):
             self.assertNotIn('name="app_name"', xml.read_text(encoding='utf-8'), xml)
         self.assertIn('android:label="@string/app_name"', (APP / 'AndroidManifest.xml').read_text(encoding='utf-8'))
-        self.assertIn('const val DEFAULT = "ERP"', (NATIVE / 'core/src/main/kotlin/com/example/erp/core/Welcome.kt').read_text(encoding='utf-8'))
+        self.assertIn('const val DEFAULT = "ERP"', (RULES / 'src/main/kotlin/com/example/erp/core/Welcome.kt').read_text(encoding='utf-8'))
         self.assertIn('Title(facts.appName, centre = true)', (KOTLIN / 'WelcomeScreen.kt').read_text(encoding='utf-8'))
-        self.assertIn('"Approve $appName for ${item.personName}', (NATIVE / 'core/src/main/kotlin/com/example/erp/core/SignupCheck.kt').read_text(encoding='utf-8'))
+        self.assertIn('"Approve $appName for ${item.personName}', (RULES / 'src/main/kotlin/com/example/erp/core/SignupCheck.kt').read_text(encoding='utf-8'))
 
     def test_the_sign_in_returns_to_signed_in_and_the_app_link_follows_the_setting(self):
         # Contract 64089e43b406 (#218 1dd261c8): the return path is /signed-in; /app/signed-in is refused there.
@@ -72,7 +73,7 @@ class MobileNativeTests(unittest.TestCase):
         self.assertEqual(set(re.findall(r'android:scheme="([^"]+)"', manifest)), {'https'})
         activity = (KOTLIN / 'MainActivity.kt').read_text(encoding='utf-8')
         self.assertLess(activity.index('ChatAttempt.isChatReturn(link) -> chatLink.returned('), activity.index('work { account.returned(link) }'))
-        core = (NATIVE / 'core/src/main/kotlin/com/example/erp/core/ChatConnect.kt').read_text(encoding='utf-8')
+        core = (RULES / 'src/main/kotlin/com/example/erp/core/ChatConnect.kt').read_text(encoding='utf-8')
         self.assertIn('fun returnAllowed(link: String): Boolean = httpsLink(link)', core)
 
     def test_the_apps_own_client_alone_sends_its_version_and_every_write_its_id(self):
@@ -93,7 +94,7 @@ class MobileNativeTests(unittest.TestCase):
         for layer in ('<background android:drawable="@color/icon_ground"', '<foreground ', '<monochrome '):
             self.assertIn(layer, icon)
         themes = (APP / 'res/values/themes.xml').read_text(encoding='utf-8')
-        palette = (NATIVE / 'core/src/main/kotlin/com/example/erp/core/Palette.kt').read_text(encoding='utf-8')
+        palette = (RULES / 'src/main/kotlin/com/example/erp/core/Palette.kt').read_text(encoding='utf-8')
         self.assertIn('<color name="icon_ground">#0D3B2E</color>', themes)
         self.assertIn('0x0D3B2E', palette, 'the icon ground is the accent of the day look')
         # Vector drawings only: no picture files that could carry a brand.
@@ -239,7 +240,7 @@ class MobileNativeTests(unittest.TestCase):
         self.assertIn('pixels / (sample.toLong() * sample) > DriveOpen.MAX_PIXELS', opener)
         self.assertIn('DriveOpen.MAX_PIXELS / width', opener)
         # DF22: an app to install never goes to another app.
-        self.assertIn('installable(file) -> DriveView.NOT_SHOWN', (NATIVE / 'core/src/main/kotlin/com/example/erp/core/DriveFiles.kt').read_text(encoding='utf-8'))
+        self.assertIn('installable(file) -> DriveView.NOT_SHOWN', (RULES / 'src/main/kotlin/com/example/erp/core/DriveFiles.kt').read_text(encoding='utf-8'))
         # A fetch keeps its folder only when the file came whole with the app still open (DF14); else it deletes it itself.
         for fetch in (files, (KOTLIN / 'ApprovalDocumentPage.kt').read_text(encoding='utf-8')):
             self.assertIn('return DriveOpen.keptOnlyOpen(folder) {', fetch)
@@ -249,7 +250,7 @@ class MobileNativeTests(unittest.TestCase):
         self.assertIn('DriveView.NOT_SHOWN', files)
         # DF21: a refused certificate or a wrong phone date is said as everywhere else, never "no signal".
         self.assertIn('is Fetched.Unsafe -> DriveGot.No(got.sentence)', files)
-        self.assertIn('is Reply.Unsafe -> DriveGot.No(reply.sentence)', (NATIVE / 'core/src/main/kotlin/com/example/erp/core/DriveFiles.kt').read_text(encoding='utf-8'))
+        self.assertIn('is Reply.Unsafe -> DriveGot.No(reply.sentence)', (RULES / 'src/main/kotlin/com/example/erp/core/DriveFiles.kt').read_text(encoding='utf-8'))
         # Share sends text, never the file.
         self.assertIn('Intent(Intent.ACTION_SEND).setType("text/plain").putExtra(Intent.EXTRA_TEXT, text)', files)
         # Deleted at lock and at start (the activity), in every wipe (Account), and when Files is left.
@@ -275,8 +276,8 @@ class MobileNativeTests(unittest.TestCase):
             self.assertNotIn('onClick', body, block)
 
     def test_status_tints_are_part_of_the_tested_palette(self):
-        palette = (NATIVE / 'core/src/main/kotlin/com/example/erp/core/Palette.kt').read_text(encoding='utf-8')
-        look = (NATIVE / 'core/src/test/kotlin/com/example/erp/core/LookTest.kt').read_text(encoding='utf-8')
+        palette = (RULES / 'src/main/kotlin/com/example/erp/core/Palette.kt').read_text(encoding='utf-8')
+        look = (RULES / 'src/test/kotlin/com/example/erp/core/LookTest.kt').read_text(encoding='utf-8')
         for tint in ('okSoft', 'warnSoft', 'badSoft'):
             self.assertIn(f'val {tint}: Long', palette)
             self.assertIn(f'look.{tint}', look, f'the contrast test covers {tint}')
@@ -401,7 +402,7 @@ class MobileNativeTests(unittest.TestCase):
         # Teams' own reads are never kept copies (the plain reader); team_requests is one call and one reader (TeamDecisions).
         self.assertIn('ServerTeams(account.reader, ', (KOTLIN / 'MainActivity.kt').read_text(encoding='utf-8'))
         self.assertIn('TeamDecisions.rows(', teams_screen)
-        self.assertNotIn('"team_requests"', (NATIVE / 'core/src/main/kotlin/com/example/erp/core/TeamRequests.kt').read_text(encoding='utf-8'))
+        self.assertNotIn('"team_requests"', (RULES / 'src/main/kotlin/com/example/erp/core/TeamRequests.kt').read_text(encoding='utf-8'))
         self.assertIn('TeamRequestIds.clear()', (KOTLIN / 'ServerAttendance.kt').read_text(encoding='utf-8'))
         self.assertIn('ExceptionIds.clear()', (KOTLIN / 'ServerAttendance.kt').read_text(encoding='utf-8'))
         activity = (KOTLIN / 'MainActivity.kt').read_text(encoding='utf-8')
@@ -415,7 +416,7 @@ class MobileNativeTests(unittest.TestCase):
                 self.assertRegex(frame, rf'Tool\.{tool} -> (MadeUp\(madeUp\) \{{ )?(\w+Screen|TestParts\.\w+)\(')
         # A module the server switches off only hides; every module name is one the settings know, and More has none,
         # so it always stays.
-        settings = (NATIVE / 'core/src/main/kotlin/com/example/erp/core/AppSettings.kt').read_text(encoding='utf-8')
+        settings = (RULES / 'src/main/kotlin/com/example/erp/core/AppSettings.kt').read_text(encoding='utf-8')
         known = re.findall(r'"(\w+)"', settings.split('val MODULE_NAMES = listOf(')[1].split(')')[0])
         modules = dict(re.findall(r'^    ([A-Z]+)\([^\n]*module = "(\w+)"', block + tool_block, re.M))
         self.assertEqual(modules, {'COCKPIT': 'cockpit', 'TASKS': 'tasks', 'INBOX': 'inbox', 'CHAT': 'chat', 'ATTENDANCE': 'hr', 'TEAM': 'hr', 'FACES': 'hr', 'MAIL': 'mail', 'HR': 'hr', 'FILES': 'drive', 'PRESENCE': 'hr', 'TEAMS': 'hr', 'EXCEPTIONS': 'hr'})
@@ -573,7 +574,7 @@ class MobileNativeTests(unittest.TestCase):
         self.assertNotRegex(hr, r'Safe|SharedPreferences|HttpTransport|File\(')
         self.assertEqual(re.findall(r'\bSaver\(([^\n]*)\) \}', hr), ['Tracer(), standInServer(signal)'])
         # A changed setting is one the rules allow (within its limits), and only the test-only preview changes any.
-        settings = (NATIVE / 'core/src/main/kotlin/com/example/erp/core/AppSettings.kt').read_text(encoding='utf-8')
+        settings = (RULES / 'src/main/kotlin/com/example/erp/core/AppSettings.kt').read_text(encoding='utf-8')
         self.assertIn('setting.read(value)?.let { AppSettings(values + (setting.key to it), sources + (setting.key to SettingSource.THIS_PHONE)) }', settings)
         self.assertIn('class AppSettings private constructor(', settings)
         self.assertEqual(frame.count('onSettings = changeSettings'), 1)
@@ -646,7 +647,7 @@ class MobileNativeTests(unittest.TestCase):
 
     def test_approvals_stay_signed_whatever_the_settings_say(self):
         # Two settings may switch the fingerprint off: for a person's own request (B33) and for small task steps (B50).
-        settings = (NATIVE / 'core/src/main/kotlin/com/example/erp/core/AppSettings.kt').read_text(encoding='utf-8')
+        settings = (RULES / 'src/main/kotlin/com/example/erp/core/AppSettings.kt').read_text(encoding='utf-8')
         self.assertEqual(sorted(set(re.findall(r'YesNo\("(\w*fingerprint\w*)"', settings))), ['own_request_fingerprint', 'tasks_small_step_fingerprint'])
         kotlin = {p.name: p.read_text(encoding='utf-8') for p in KOTLIN.glob('*.kt')}
         readers = sorted(name for name, text in kotlin.items() if re.search(r'ownRequestFingerprint|tasksSmallStepFingerprint|OWN_REQUEST_FINGERPRINT|TASKS_SMALL_STEP_FINGERPRINT', text))
@@ -708,7 +709,7 @@ class MobileNativeTests(unittest.TestCase):
 
     def test_the_rules_are_checked_against_the_phones_java(self):
         # The rules module is tested on the PC's Java but runs on the phone's; this test keeps out what Android lacks.
-        test = (NATIVE / 'core/src/test/kotlin/com/example/erp/core/AndroidJavaTest.kt').read_text(encoding='utf-8')
+        test = (RULES / 'src/test/kotlin/com/example/erp/core/AndroidJavaTest.kt').read_text(encoding='utf-8')
         self.assertIn('class AndroidJavaTest {', test)
         self.assertIn('@Test\n    fun theRulesUseOnlyPartsOfJavaThatAndroidHas()', test)
         self.assertIn('File("src/main/kotlin").walk()', test)
@@ -719,13 +720,13 @@ class MobileNativeTests(unittest.TestCase):
 
     def test_the_rules_module_stays_free_of_android(self):
         # P390: a pure Kotlin/JVM module has no Android on its classpath, so the compiler refuses it; this keeps it one.
-        code = re.sub(r'//[^\n]*|/\*.*?\*/', '', (NATIVE / 'core/build.gradle.kts').read_text(encoding='utf-8'), flags=re.S)
+        code = re.sub(r'//[^\n]*|/\*.*?\*/', '', (RULES / 'build.gradle.kts').read_text(encoding='utf-8'), flags=re.S)
         self.assertEqual(re.findall(r'\bid\(([^)]*)\)', code), ['"org.jetbrains.kotlin.jvm"'], 'the only plugin')
         self.assertEqual(re.findall(r'(\w+)\("([^":]+):', code), [('testImplementation', 'junit')], 'the only library')
         self.assertNotRegex(code, r'(?i)android|\bapply\b|\bproject\(|\bfiles\(|\bfileTree\(|\blibs\.')
 
     def test_delegation_is_signed_and_keeps_to_its_rules(self):
-        rules = (NATIVE / 'core/src/main/kotlin/com/example/erp/core/Delegation.kt').read_text(encoding='utf-8')
+        rules = (RULES / 'src/main/kotlin/com/example/erp/core/Delegation.kt').read_text(encoding='utf-8')
         # Everything: never the higher official, nobody on leave, only with approved leave, never past its end.
         self.assertIn('all.filter { it.relation != Relation.HIGHER && !it.onLeave }', rules)
         self.assertIn('leaveNow(facts.leave, now) == null -> NO_LEAVE', rules)
@@ -755,7 +756,7 @@ class MobileNativeTests(unittest.TestCase):
         self.assertNotRegex(more, r'Safe|SharedPreferences|HttpTransport|Saver|File\(')
 
     def test_an_attendance_sheet_is_signed_once_and_a_rejection_needs_no_reason(self):
-        rules = (NATIVE / 'core/src/main/kotlin/com/example/erp/core/Review.kt').read_text(encoding='utf-8')
+        rules = (RULES / 'src/main/kotlin/com/example/erp/core/Review.kt').read_text(encoding='utf-8')
         # No return for correction and no reason on an attendance rejection (P155, P156).
         self.assertIn('ItemKind.ATTENDANCE_VERIFY, ItemKind.ATTENDANCE_APPROVE -> emptyList()', rules)
         self.assertIn('fun ready(item: Item, rejected: Map<String, String?>): Boolean = mine(item).isNotEmpty()', rules)
@@ -796,7 +797,7 @@ class MobileNativeTests(unittest.TestCase):
         self.assertEqual(frame.count('.entries.filter {'), 2)
         # A signed-out phone's screen (P82 sign-up) is decided by one rule in the rules module, never by the person: an
         # invitation in memory makes the key first, an enrolled key signs in, and only then the request's own screens.
-        rules = (NATIVE / 'core/src/main/kotlin/com/example/erp/core/Welcome.kt').read_text(encoding='utf-8')
+        rules = (RULES / 'src/main/kotlin/com/example/erp/core/Welcome.kt').read_text(encoding='utf-8')
         decide = rules.split('fun signedOut(')[1].split('\n}\n')[0]
         self.assertLess(decide.index('enrolling -> Welcome.MakeAppKey'), decide.index('hasKey -> signIn'))
         self.assertLess(decide.index('hasKey -> signIn'), decide.index('form -> Welcome.SignUp'))
@@ -816,7 +817,7 @@ class MobileNativeTests(unittest.TestCase):
         invite = manifest.split('<data android:path="/erp-mobile-invite" />')[0].rsplit('<intent-filter', 1)[1]
         self.assertIn('android:autoVerify="true"', invite)
         self.assertIn('<data android:host="${appLinkHost}" />', invite)
-        rules = (NATIVE / 'core/src/main/kotlin/com/example/erp/core/Signup.kt').read_text(encoding='utf-8')
+        rules = (RULES / 'src/main/kotlin/com/example/erp/core/Signup.kt').read_text(encoding='utf-8')
         self.assertIn('uri.rawFragment', rules)
         self.assertIn('const val FLOW = "erp-mobile-enrollment"', rules)
         flow = (KOTLIN / 'KeyFlow.kt').read_text(encoding='utf-8')
@@ -856,7 +857,7 @@ class MobileNativeTests(unittest.TestCase):
         self.assertIn('            return "walk: host=$host step=$step status=${page.status} next=$next"\n', flow)
         self.assertEqual(flow.count('val host = if ('), 1)
         # b122: the key check's line (test builds only): three lengths and three true/false facts, nothing else.
-        core = (NATIVE / 'core/src/main/kotlin/com/example/erp/core/WebAuthn.kt').read_text(encoding='utf-8')
+        core = (RULES / 'src/main/kotlin/com/example/erp/core/WebAuthn.kt').read_text(encoding='utf-8')
         self.assertIn('    fun line(): String = "key check: authData=$authDataBytes clientData=$clientDataBytes attestation=$attestationBytes '
                       'verifies=$verifies sameKey=$sameKey strictDer=$strictDer"\n', core)
         self.assertIn('        if (keyChecks && enrolment) note(AttestationCheck.of(key).line())\n', flow)
@@ -915,7 +916,7 @@ class MobileNativeTests(unittest.TestCase):
         self.assertEqual(len(re.findall(r'\bstandIn\b', main)), 4)
         self.assertIn('                standIn = standIn,\n', main)
         self.assertNotIn('welcomeFor(', main)
-        screen = (NATIVE / 'core/src/main/kotlin/com/example/erp/core/SignIn.kt').read_text(encoding='utf-8').split('fun screen(')[1].split('\n    }\n')[0]
+        screen = (RULES / 'src/main/kotlin/com/example/erp/core/SignIn.kt').read_text(encoding='utf-8').split('fun screen(')[1].split('\n    }\n')[0]
         self.assertEqual(re.findall(r'^        (.+) -> (?:null|Welcome\.MakeKey)$', screen, re.M),
                          ['open && (standIn || door is Door.In)', '!open && (standIn || (waiting && door is Door.In))'])
         self.assertLess(screen.index('door is Door.Update ->'), screen.index('-> null'))
@@ -926,7 +927,7 @@ class MobileNativeTests(unittest.TestCase):
         # default, the owner's numbers of 27 November 2026. A setting
         # is used only within hard limits that are logic (3 to 10 misses, at most 30 minutes, at most 24 hours), so
         # no server and no test build can make the lock looser than them.
-        rules = (NATIVE / 'core/src/main/kotlin/com/example/erp/core/Lock.kt').read_text(encoding='utf-8')
+        rules = (RULES / 'src/main/kotlin/com/example/erp/core/Lock.kt').read_text(encoding='utf-8')
         for limit in ('const val FEWEST_MISSES = 3', 'const val MOST_MISSES = 10', 'const val FEWEST_AWAY_MINUTES = 1', 'const val MOST_AWAY_MINUTES = 30',
                       'const val FEWEST_OFFLINE_HOURS = 1', 'const val MOST_OFFLINE_HOURS = 24'):
             self.assertIn(limit, rules)
@@ -936,7 +937,7 @@ class MobileNativeTests(unittest.TestCase):
         self.assertIn('fun triesLeft(misses: Int, max: Int = AppSettings.DEFAULTS.lockMisses): Int = missLimit(max).let { (it - misses).coerceIn(0, it) }', rules)
         self.assertIn('fun awayMs(minutes: Int = AppSettings.DEFAULTS.lockAwayMinutes): Long = minutes.coerceIn(FEWEST_AWAY_MINUTES, MOST_AWAY_MINUTES) * 60_000L', rules)
         self.assertIn('leftAt != null && (now < leftAt || now - leftAt >= awayMs.coerceIn(FEWEST_AWAY_MINUTES * 60_000L, MOST_AWAY_MINUTES * 60_000L))', rules)
-        settings = (NATIVE / 'core/src/main/kotlin/com/example/erp/core/AppSettings.kt').read_text(encoding='utf-8')
+        settings = (RULES / 'src/main/kotlin/com/example/erp/core/AppSettings.kt').read_text(encoding='utf-8')
         self.assertIn('Whole("lock_misses", "B45", "Misses before the key is erased", 5, LockRules.FEWEST_MISSES, LockRules.MOST_MISSES, "misses", toNearestLimit = true)', settings)
         self.assertIn('Whole("lock_away_minutes", "B44", "Fingerprint asked again after away", 3, LockRules.FEWEST_AWAY_MINUTES, LockRules.MOST_AWAY_MINUTES, "minutes", toNearestLimit = true)', settings)
         self.assertIn('Whole("offline_lock_hours", "B46", "Without a connection the app locks after", 12, LockRules.FEWEST_OFFLINE_HOURS, LockRules.MOST_OFFLINE_HOURS, "hours", toNearestLimit = true)', settings)
@@ -986,7 +987,7 @@ class MobileNativeTests(unittest.TestCase):
         self.assertIn('KeptCopies.wipe(app)', account.split('private fun wipe()')[1].split('\n    }')[0])
         # Never payslips or pay, photos, faces, request states, sign-ups or number checks: a fixed list without them,
         # and a Salary Slip refused by name whatever the call.
-        rules = (NATIVE / 'core/src/main/kotlin/com/example/erp/core/OfflineCopies.kt').read_text(encoding='utf-8')
+        rules = (RULES / 'src/main/kotlin/com/example/erp/core/OfflineCopies.kt').read_text(encoding='utf-8')
         listed = rules.split('val KEPT: Set<String> = setOf(')[1].split('\n    )')[0]
         for never in ('HrRead.LIST', 'HrRead.PAY', 'Requests.', 'Face', 'Signup', 'NumberCheck', 'OtherApprovals', 'Presence'):
             self.assertNotIn(never, listed)
@@ -1157,7 +1158,7 @@ class MobileNativeTests(unittest.TestCase):
         # Fingerprints of what waits and of chats with something unread, and two plain counts: nothing readable.
         self.assertEqual(sorted(set(re.findall(r'put\w+\("(\w+)"', kotlin['AlertCenter.kt']))), ['chats', 'deciding', 'mails', 'notices', 'rejected', 'seqs', 'several', 'work'])  # several: the mark of the Several alert (P183), a server mark like the others
         self.assertEqual(re.findall(r'getSharedPreferences\("(\w+)"', kotlin['MainActivity.kt']), ['display'])
-        seal = (NATIVE / 'core/src/main/kotlin/com/example/erp/core/Seal.kt').read_text(encoding='utf-8')
+        seal = (RULES / 'src/main/kotlin/com/example/erp/core/Seal.kt').read_text(encoding='utf-8')
         self.assertIn('"AES/GCM/NoPadding"', seal)
         self.assertIn('SecureRandom().nextBytes(it)', seal)
         self.assertEqual(seal.count('cipher.updateAAD(name.toByteArray())'), 2)
@@ -1185,11 +1186,11 @@ class MobileNativeTests(unittest.TestCase):
         self.assertIn('val direct = actions.startDirect.takeIf { settings.chatOneToOne }', screen)
         self.assertIn('onDirect = if (direct != null) ({ taskNote = null; choosing = true }) else null,', screen)
         self.assertEqual(screen.count('actions.startDirect'), 1)
-        settings = (NATIVE / 'core/src/main/kotlin/com/example/erp/core/AppSettings.kt').read_text(encoding='utf-8')
+        settings = (RULES / 'src/main/kotlin/com/example/erp/core/AppSettings.kt').read_text(encoding='utf-8')
         self.assertIn('YesNo("chat_one_to_one", "B36", "One-to-one chats", false)', settings)
         # How long chat stays on the phone is a setting: 7 days by default, never more than 30; conversations are
         # archived after 72 hours by default (1 to 720).
-        rules = (NATIVE / 'core/src/main/kotlin/com/example/erp/core/Chat.kt').read_text(encoding='utf-8')
+        rules = (RULES / 'src/main/kotlin/com/example/erp/core/Chat.kt').read_text(encoding='utf-8')
         self.assertIn('Whole("chat_keep_days", "B39", "Chat kept on the phone", 7, 1, 30, "days")', settings)
         self.assertIn('Whole("chat_archive_hours", "B39", "Conversations archived after", 72, 1, 720, "hours")', settings)
         self.assertIn('fun kept(thread: ChatThread, now: LocalDateTime, days: Int = AppSettings.DEFAULTS.chatKeepDays): ChatThread? {', rules)
@@ -1212,7 +1213,7 @@ class MobileNativeTests(unittest.TestCase):
         self.assertNotRegex(screen, r'WebView|UriHandler|Intent\(')
         # "Save to the phone" is the owner's setting, and it is off: the one button exists only where the setting
         # allows it and an action was given; otherwise the person is told it is switched off.
-        settings = (NATIVE / 'core/src/main/kotlin/com/example/erp/core/AppSettings.kt').read_text(encoding='utf-8')
+        settings = (RULES / 'src/main/kotlin/com/example/erp/core/AppSettings.kt').read_text(encoding='utf-8')
         self.assertIn('YesNo("mail_save_attachments", "B41", "Save mail attachments to the phone", false)', settings)
         self.assertIn('saveAttachments: Boolean = AppSettings.DEFAULTS.mailSaveAttachments,', screen)
         self.assertIn('val save: ((file: String) -> Unit)? = null,', screen)
@@ -1229,7 +1230,7 @@ class MobileNativeTests(unittest.TestCase):
         # Whose mail is "outside" comes from the settings; with none set, every address is outside (the careful way).
         self.assertIn('Texts("mail_company_domains", "B42", "Company mail domains", emptyList(), lower = true, valid = ::domain, what = "domains")', settings)
         self.assertIn('This mail goes outside the company', screen)
-        rules = (NATIVE / 'core/src/main/kotlin/com/example/erp/core/Mail.kt').read_text(encoding='utf-8')
+        rules = (RULES / 'src/main/kotlin/com/example/erp/core/Mail.kt').read_text(encoding='utf-8')
         self.assertIn('RECEIVED("Received")', rules)
         self.assertNotIn('"Inbox"', rules.split('enum class Folder')[1].split('}')[0])
         self.assertIn('domain.isEmpty() || domain !in company', rules)
@@ -1277,7 +1278,7 @@ class MobileNativeTests(unittest.TestCase):
         self.assertIn('    KeepOffScreenshots()\n    val link = here.link', screen)
         self.assertIn('came?.parentFile?.deleteRecursively()', screen)
         self.assertIn('if (result !is MailResult.Got) folder.deleteRecursively()', mail)
-        jmap = (NATIVE / 'core/src/main/kotlin/com/example/erp/core/Jmap.kt').read_text(encoding='utf-8')
+        jmap = (RULES / 'src/main/kotlin/com/example/erp/core/Jmap.kt').read_text(encoding='utf-8')
         view = jmap.split('fun view(attachment: MailAttachment): DriveView {')[1].split('fun notFetched')[0]
         self.assertNotIn('OTHER_APP', view)
         # A mail alert, new or read elsewhere, makes the open Mail read again; the app's own "seen" does not.
@@ -1288,7 +1289,7 @@ class MobileNativeTests(unittest.TestCase):
         self.assertIn('mail = if (now is Door.In && BuildConfig.CHAT_AND_MAIL && mail.config.ready) {', activity)
 
     def test_mail_reads_only_and_always_names_what_it_asks_for(self):
-        jmap = (NATIVE / 'core/src/main/kotlin/com/example/erp/core/Jmap.kt').read_text(encoding='utf-8')
+        jmap = (RULES / 'src/main/kotlin/com/example/erp/core/Jmap.kt').read_text(encoding='utf-8')
         # Phase 1 (b61) reads only: no call that changes or sends a mail, never HTML parts or every body value.
         for word in ('/set"', 'EmailSubmission', 'fetchHTMLBodyValues', 'fetchAllBodyValues', '"htmlBody"'):
             self.assertNotIn(word, jmap)
@@ -1303,7 +1304,7 @@ class MobileNativeTests(unittest.TestCase):
         self.assertEqual(named, {'Mailbox/get', 'Email/query', 'Email/get', 'Email/changes'})
 
     def test_today_shows_counts_only_and_its_stand_in_asks_no_server(self):
-        rules = (NATIVE / 'core/src/main/kotlin/com/example/erp/core/Today.kt').read_text(encoding='utf-8')
+        rules = (RULES / 'src/main/kotlin/com/example/erp/core/Today.kt').read_text(encoding='utf-8')
         # What Today knows holds no amount and no other person's name: counts, states and times only.
         facts = rules.split('data class TodayFacts(')[1].split('\n)')[0]
         self.assertNotRegex(facts, r'(?i)amount|total:|rupee|BigDecimal|Money|names?:')
@@ -1361,7 +1362,7 @@ class MobileNativeTests(unittest.TestCase):
         self.assertNotRegex(notice, r'onOpen|goTo|openWeb|Lead\.')
         # The letters on the account button are the name the server gave at sign-in, never the user ID.
         self.assertIn('person = (now as? Door.In)?.person?.shownName,', (KOTLIN / 'MainActivity.kt').read_text(encoding='utf-8'))
-        self.assertIn("val shownName: String? get() = employeeName.takeIf { it != user && '@' !in it }", (NATIVE / 'core/src/main/kotlin/com/example/erp/core/SignIn.kt').read_text(encoding='utf-8'))
+        self.assertIn("val shownName: String? get() = employeeName.takeIf { it != user && '@' !in it }", (RULES / 'src/main/kotlin/com/example/erp/core/SignIn.kt').read_text(encoding='utf-8'))
         self.assertIn("name?.takeIf { '@' !in it }", rules)
         # Cockpit itself reads neither Inbox nor Tasks.
         self.assertNotRegex(screen, r'ServerInbox|ServerTasks|\.list\(\)|\.book\(\)|ReadOrder')
@@ -1426,16 +1427,16 @@ class MobileNativeTests(unittest.TestCase):
         self.assertNotRegex(screen, r'(typed|quick|until|trouble|result) by rememberSaveable')
         actions = screen.split('class InboxActions(')[1].split('\n)')[0]
         self.assertNotIn('= {', actions)
-        rules = (NATIVE / 'core/src/main/kotlin/com/example/erp/core/Inbox.kt').read_text(encoding='utf-8')
+        rules = (RULES / 'src/main/kotlin/com/example/erp/core/Inbox.kt').read_text(encoding='utf-8')
         # Two decisions and no final one. No "decide later": who does not decide delegates or is reminded.
         self.assertIn('enum class Decision(val done: String) { APPROVED("Approved"), REJECTED("Rejected") }', rules)
         self.assertNotRegex(rules + screen, r'Hold\b|Decide later|ON_HOLD')
         # The reminder's words are the rules' own; its hours are a setting (2 by default, 1 to 24), not a choice.
         self.assertIn('OutlineButton(Alerts.remindLabel(remindHours), onRemind)', screen)
-        alerts = (NATIVE / 'core/src/main/kotlin/com/example/erp/core/Alerts.kt').read_text(encoding='utf-8')
+        alerts = (RULES / 'src/main/kotlin/com/example/erp/core/Alerts.kt').read_text(encoding='utf-8')
         self.assertIn('fun remindLabel(hours: Int = AppSettings.DEFAULTS.remindHours): String = "Remind me in ${hours(hours)}"', alerts)
         self.assertIn('private fun hours(n: Int) = if (n == 1) "1 hour" else "$n hours"', alerts)
-        settings = (NATIVE / 'core/src/main/kotlin/com/example/erp/core/AppSettings.kt').read_text(encoding='utf-8')
+        settings = (RULES / 'src/main/kotlin/com/example/erp/core/AppSettings.kt').read_text(encoding='utf-8')
         self.assertIn('Whole("remind_hours", "B47", "\\"Remind me later\\" for approvals", 2, 1, 24, "hours")', settings)
         preview = (TEST_ONLY / 'InboxPreview.kt').read_text(encoding='utf-8')
         self.assertNotRegex(preview, r'Safe|SharedPreferences|HttpTransport|Saver|File\(')
@@ -1483,7 +1484,7 @@ class MobileNativeTests(unittest.TestCase):
         self.assertIn('forgetServerTasks()', (KOTLIN / 'Account.kt').read_text(encoding='utf-8').split('private fun wipe()')[1].split('\n    }\n')[0])
         # Nothing of the Inbox is written to the phone, and it reads no setting: approvals are always signed.
         self.assertNotRegex(screen, r'Safe|SharedPreferences|File\(|rememberSaveable|settings')
-        rules = (NATIVE / 'core/src/main/kotlin/com/example/erp/core/Inbox.kt').read_text(encoding='utf-8')
+        rules = (RULES / 'src/main/kotlin/com/example/erp/core/Inbox.kt').read_text(encoding='utf-8')
         # No Return; a remark goes only with a flag, or with a rejection's reason the server asked for (N26, 5 Dec):
         # a rejection asks none first (P155), and the page passes no remark unless one was asked; 409 is resent with the same ID.
         self.assertIn('enum class Verdict(val word: String, val server: String, val method: String) {', rules)
@@ -1560,7 +1561,7 @@ class MobileNativeTests(unittest.TestCase):
         self.assertIn('val id = InboxIds.of(key)', approve)
         self.assertIn('if (got.said?.keepId != true || got.said.kept) InboxIds.forget(key)', page)
         self.assertNotRegex(page, r'Safe|SharedPreferences|File\(|rememberSaveable|OfflineReads|Outbox')
-        rules = (NATIVE / 'core/src/main/kotlin/com/example/erp/core/SheetReview.kt').read_text(encoding='utf-8')
+        rules = (RULES / 'src/main/kotlin/com/example/erp/core/SheetReview.kt').read_text(encoding='utf-8')
         self.assertIn('"decision" to v.server', rules)  # P315: a decision per entry, none at the top
         self.assertIn('fun mine(rows: List<Row>): List<Row> = rows.filter { it.page.canReview && it.revision != null }', rules)
         # One warning list for both pages (Approvals.cautions); a field `approvals` lacks: the warnings are not known.
@@ -1574,7 +1575,7 @@ class MobileNativeTests(unittest.TestCase):
         self.assertIn('if (decided.isEmpty()) return', page)
         self.assertIn('enabled = waits == null,', page)
         self.assertNotIn('SheetReview.mine(', page)
-        outbox = (NATIVE / 'core/src/main/kotlin/com/example/erp/core/Outbox.kt').read_text(encoding='utf-8')
+        outbox = (RULES / 'src/main/kotlin/com/example/erp/core/Outbox.kt').read_text(encoding='utf-8')
         self.assertIn('Route("C15", SheetReview.METHOD, null, SendClass.NEVER, false,', outbox)
 
     def test_inbox_follows_every_change_while_the_app_is_open(self):
@@ -1650,7 +1651,7 @@ class MobileNativeTests(unittest.TestCase):
         self.assertNotRegex(screen, r'Safe|SharedPreferences|File\(|rememberSaveable|BigDecimal|toDouble')
         # No "Decide later" in the Inbox (MD, 28 Nov): Back goes back and sends nothing.
         self.assertNotIn('OutlineButton("Decide later"', screen)
-        rules = (NATIVE / 'core/src/main/kotlin/com/example/erp/core/OtherApprovals.kt').read_text(encoding='utf-8')
+        rules = (RULES / 'src/main/kotlin/com/example/erp/core/OtherApprovals.kt').read_text(encoding='utf-8')
         self.assertIn('map.text("amount")?.let(Money::parse)', rules)
         self.assertNotRegex(rules, r'toDouble|toFloat|runCatching|getOrDefault')
         # P173: the web decides nothing, so no sentence of a decision sends anyone there; R12: any other workflow
@@ -1660,7 +1661,7 @@ class MobileNativeTests(unittest.TestCase):
         self.assertNotRegex(rules, r'(?i)decide (it |this )?on the web|on the web for now')
 
     def test_an_alert_shows_only_the_apps_own_words_and_decides_nothing(self):
-        rules = (NATIVE / 'core/src/main/kotlin/com/example/erp/core/Alerts.kt').read_text(encoding='utf-8')
+        rules = (RULES / 'src/main/kotlin/com/example/erp/core/Alerts.kt').read_text(encoding='utf-8')
         # Every word comes from a fixed sentence in the rules; an unknown kind is dropped.
         self.assertIn('else -> return state to AlertAction.Ignore', rules)
         self.assertNotRegex(rules, r'data\["(title|body|message|text|site_label)"\]')
@@ -1691,7 +1692,7 @@ class MobileNativeTests(unittest.TestCase):
         # b132 (MD, 18 Dec 2026): reminders in real builds too, at most two per thing; a build without them says "Stop".
         self.assertIn('fun remindOffered(): Boolean = offerRemind', center)
         self.assertIn('internal var offerRemind = true', center)
-        rules_snooze = (NATIVE / 'core/src/main/kotlin/com/example/erp/core/Alerts.kt').read_text(encoding='utf-8')
+        rules_snooze = (RULES / 'src/main/kotlin/com/example/erp/core/Alerts.kt').read_text(encoding='utf-8')
         self.assertIn('const val MAX_TIMES = 2', rules_snooze)
         self.assertIn('val again = com.example.erp.core.Snoozes.rang(one, com.example.erp.core.Snoozes.inDay(now + remindMs()))', center)
         self.assertIn('remind -> builder.addAction(0, "Open"', center)
@@ -1702,7 +1703,7 @@ class MobileNativeTests(unittest.TestCase):
         # chooser, and asks for nothing exact.
         self.assertIn('fun remindMs(hours: Int = SettingsInUse.now.remindHours): Long = if (BuildConfig.DEBUG) hours * 60_000L else hours * 60 * 60_000L', center)
         self.assertIn('fun remindShort(hours: Int = SettingsInUse.now.remindHours): String = if (BuildConfig.DEBUG) "Remind in ${minutes(hours)} (test)" else Alerts.remindShort(hours)', center)
-        settings = (NATIVE / 'core/src/main/kotlin/com/example/erp/core/AppSettings.kt').read_text(encoding='utf-8')
+        settings = (RULES / 'src/main/kotlin/com/example/erp/core/AppSettings.kt').read_text(encoding='utf-8')
         self.assertIn('Whole("remind_hours", "B47", "\\"Remind me later\\" for approvals", 2, 1, 24, "hours")', settings)
         self.assertIn('override fun read(raw: Any): Int? = whole(raw)?.takeIf { it in min..max }?.toInt()', settings)
         # Every wait uses the set hours: the list's reminder twice, and b129's reminder of one thing (set, then set again).
@@ -1768,7 +1769,7 @@ class MobileNativeTests(unittest.TestCase):
         account = (KOTLIN / 'Account.kt').read_text(encoding='utf-8')
         center = (KOTLIN / 'AlertCenter.kt').read_text(encoding='utf-8')
         main = (KOTLIN / 'MainActivity.kt').read_text(encoding='utf-8')
-        sign_in = (NATIVE / 'core/src/main/kotlin/com/example/erp/core/SignIn.kt').read_text(encoding='utf-8')
+        sign_in = (RULES / 'src/main/kotlin/com/example/erp/core/SignIn.kt').read_text(encoding='utf-8')
         self.assertIn('const val REGISTER_PHONE = "erpnext_drive_integrations.mobile_push.api.register_device"', sign_in)
         # Through the one calling layer, signed, with its own request ID; only for a signed-in person.
         tell = account.split('private fun tellAlerts() {')[1].split('\n    }\n')[0]
@@ -1852,7 +1853,7 @@ class MobileNativeTests(unittest.TestCase):
                 self.assertNotRegex(path.read_text(encoding='utf-8'), r'Color\(0x|Color\.(White|Black|Red|Green|Gray)', path.name)
         night = (APP / 'res/values-night/themes.xml').read_text(encoding='utf-8')
         self.assertIn('#0E1117', night, 'no white flash at start in night mode')
-        palette = (NATIVE / 'core/src/main/kotlin/com/example/erp/core/Palette.kt').read_text(encoding='utf-8')
+        palette = (RULES / 'src/main/kotlin/com/example/erp/core/Palette.kt').read_text(encoding='utf-8')
         self.assertIn('0x0E1117', palette, 'the start colour is the page colour of the dark look')
 
     def test_text_sizes_scale_with_the_phone(self):
@@ -1872,7 +1873,7 @@ class MobileNativeTests(unittest.TestCase):
         small = re.compile(r'(?<![\w.])(1[0-4]|[0-9])(\.\d+)?f?\.sp\b')
         # The same sizes written another way: `TextUnit(14f, ...)` or `14.dp.toSp()`.
         other = re.compile(r'TextUnit\(\s*(1[0-4]|[0-9])(\.\d+)?f?\s*,|(?<![\w.])(1[0-4]|[0-9])(\.\d+)?f?\.dp\.toSp\(\)')
-        for root in (APP, NATIVE / 'core/src/main'):
+        for root in (APP, RULES / 'src/main'):
             for path in root.rglob('*.kt'):
                 for number, line in enumerate(path.read_text(encoding='utf-8').splitlines(), 1):
                     for found in small.finditer(line):
@@ -1898,7 +1899,7 @@ class MobileNativeTests(unittest.TestCase):
     def test_sign_in_is_in_the_browser_and_what_it_gives_lives_in_the_safe(self):
         kotlin = {p.name: p.read_text(encoding='utf-8') for p in KOTLIN.glob('*.kt')}
         main, account = kotlin['MainActivity.kt'], kotlin['Account.kt']
-        rules = (NATIVE / 'core/src/main/kotlin/com/example/erp/core/SignIn.kt').read_text(encoding='utf-8')
+        rules = (RULES / 'src/main/kotlin/com/example/erp/core/SignIn.kt').read_text(encoding='utf-8')
         # The phone's own browser, never a page inside the app.
         self.assertIn('startActivity(Intent(Intent.ACTION_VIEW, address.toUri()).addCategory(Intent.CATEGORY_BROWSABLE))', main)
         self.assertNotRegex(''.join(kotlin.values()), r'WebView|loadUrl|addJavascriptInterface')
@@ -1925,7 +1926,7 @@ class MobileNativeTests(unittest.TestCase):
         check = rules.split('fun checkReturn(')[1].split('\n    }\n')[0]
         self.assertIn('if (expectedState == null) return Returned.Refused(SignInFailure.NOT_EXPECTED)', check)
         self.assertIn('private fun same(a: String, b: String): Boolean = sameBytes(a.encodeToByteArray(), b.encodeToByteArray())\n', rules)
-        crypto = (NATIVE / 'core/src/main/kotlin/com/example/erp/core/platform/Crypto.kt').read_text(encoding='utf-8')
+        crypto = (RULES / 'src/main/kotlin/com/example/erp/core/platform/Crypto.kt').read_text(encoding='utf-8')
         self.assertIn('fun sameBytes(a: ByteArray, b: ByteArray): Boolean = MessageDigest.isEqual(a, b)\n', crypto)
         self.assertLess(check.index('if (!same(values["state"].orEmpty(), expectedState)) return wrong'), check.index('values["error"]'))
         self.assertLess(check.index('values["error"]'), check.index('Returned.Code(code)'))
@@ -2002,7 +2003,7 @@ class MobileNativeTests(unittest.TestCase):
         self.assertIn('SettingsInUse.start(account.doorSettings())', main)
 
     def test_every_save_goes_through_the_one_calling_layer(self):
-        saver = (NATIVE / 'core/src/main/kotlin/com/example/erp/core/Saver.kt').read_text(encoding='utf-8')
+        saver = (RULES / 'src/main/kotlin/com/example/erp/core/Saver.kt').read_text(encoding='utf-8')
         for point in ('Point.SCREEN', 'Point.NETWORK', 'Point.GATEWAY', 'Point.SERVER', 'Point.READ_BACK'):
             self.assertIn(point, saver)
         # A raw server error text is never the sentence a person reads.
@@ -2013,7 +2014,7 @@ class MobileNativeTests(unittest.TestCase):
 
     def test_every_call_has_a_total_time_limit_and_no_renewal_holds_the_others(self):
         # b59: a total limit per call (core CallLimits), name lookup and body write included; past it, "no answer".
-        limits = (NATIVE / 'core/src/main/kotlin/com/example/erp/core/CallLimits.kt').read_text(encoding='utf-8')
+        limits = (RULES / 'src/main/kotlin/com/example/erp/core/CallLimits.kt').read_text(encoding='utf-8')
         self.assertIn('const val READ_MS = 20_000L', limits)
         self.assertIn('const val SAVE_MS = 60_000L', limits)
         self.assertIn('method == FacePhone.DOWNLOAD -> null', limits)
@@ -2080,7 +2081,7 @@ class MobileNativeTests(unittest.TestCase):
         self.assertNotIn('erpServer', (NATIVE / 'gradle.properties').read_text(encoding='utf-8'))
 
     def test_reports_leave_values_out_by_default(self):
-        trace = (NATIVE / 'core/src/main/kotlin/com/example/erp/core/Trace.kt').read_text(encoding='utf-8')
+        trace = (RULES / 'src/main/kotlin/com/example/erp/core/Trace.kt').read_text(encoding='utf-8')
         self.assertIn('fun report(withValues: Boolean = false)', trace)
         self.assertIn('if (withValues && mark.detail != null)', trace)
 
@@ -2091,7 +2092,7 @@ class MobileNativeTests(unittest.TestCase):
         import json
         import sys
         import types
-        fixture = (NATIVE / 'core/src/test/kotlin/com/example/erp/core/FaceRegistrationTest.kt').read_text(encoding='utf-8')
+        fixture = (RULES / 'src/test/kotlin/com/example/erp/core/FaceRegistrationTest.kt').read_text(encoding='utf-8')
         block = fixture.split('// ENROL-FIXTURE-BEGIN')[1].split('// ENROL-FIXTURE-END')[0]
         values = dict(re.findall(r'private val (\w+) = """(.*?)"""', block))
         frappe = sys.modules.setdefault('frappe', types.ModuleType('frappe'))
@@ -2120,7 +2121,7 @@ class MobileNativeTests(unittest.TestCase):
         self.assertGreater(metadata.count('<sha256 '), 300)
 
     def test_source_names_no_host(self):
-        for path in list(NATIVE.rglob('*.kt')) + list(NATIVE.rglob('*.kts')):
+        for path in [p for root in (NATIVE, RULES) for kind in ('*.kt', '*.kts') for p in root.rglob(kind)]:
             if 'build' in path.parts:
                 continue
             for host in re.findall(r'https?://([A-Za-z0-9.-]+)', path.read_text(encoding='utf-8')):
@@ -2141,9 +2142,9 @@ class MobileNativeTests(unittest.TestCase):
         self.assertIn('ask(activity, title, BiometricPrompt.CryptoObject(signature), countMisses = true, done = done, what = what)', lock)
         self.assertEqual(lock.count('AppKey.forget(app)'), 2)
         # The owner's AAGUID is written once, in KeyScope; the relying party is a private setting; the key is never exported.
-        core = (NATIVE / 'core/src/main/kotlin/com/example/erp/core/WebAuthn.kt').read_text(encoding='utf-8')
+        core = (RULES / 'src/main/kotlin/com/example/erp/core/WebAuthn.kt').read_text(encoding='utf-8')
         self.assertIn('const val AAGUID = "3afe8bda-553a-4a9d-bf07-f7a98be90bd6"', core)
-        sources = ''.join(p.read_text(encoding='utf-8') for p in NATIVE.rglob('src/main/**/*.kt'))
+        sources = ''.join(p.read_text(encoding='utf-8') for root in (NATIVE, RULES) for p in root.rglob('src/main/**/*.kt'))
         # The own QR route's two standard numbers are not AAGUIDs: Bluetooth's FIDO service and RFC 6455's WebSocket GUID.
         standard = {'0000fff9-0000-1000-8000-00805f9b34fb', '258EAFA5-E914-47DA-95CA-C5AB0DC85B11'}
         self.assertEqual(len([u for u in re.findall(r'[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}', sources) if u not in standard]), 1)
@@ -2154,7 +2155,7 @@ class MobileNativeTests(unittest.TestCase):
         rule = re.compile(r'(([a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?\.)+(?=[a-z0-9-]*[a-z])[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?)?')
         self.assertTrue(rule.fullmatch(''), 'empty: no sign-in key')
         # The same case list as core WebAuthnTest (pk1TheSharedHostCasesAgreeWithTheRule), with the build's length limit.
-        cases = (NATIVE / 'core/src/test/resources/sign-in-hosts.txt').read_text(encoding='utf-8').splitlines()
+        cases = (RULES / 'src/test/resources/sign-in-hosts.txt').read_text(encoding='utf-8').splitlines()
         cases = [c for c in cases if c.strip() and not c.startswith('#')]
         self.assertGreater(len(cases), 20)
         for case in cases:
@@ -2199,7 +2200,7 @@ class MobileNativeTests(unittest.TestCase):
         # P82, owner 26 Nov 2026: a separate, removable part; Google's public relay number 0; Bluetooth nearness kept;
         # no hand-written crypto where the platform has it; nothing logged that holds a key, a site or a name.
         hybrid = KOTLIN / 'hybrid'
-        core = NATIVE / 'core/src/main/kotlin/com/example/erp/core/hybrid'
+        core = RULES / 'src/main/kotlin/com/example/erp/core/hybrid'
         app = {p.name: p.read_text(encoding='utf-8') for p in hybrid.glob('*.kt')}
         rules = {p.name: p.read_text(encoding='utf-8') for p in core.glob('*.kt')}
         self.assertEqual(sorted(app), ['ComputerSignInScreen.kt', 'HybridRun.kt', 'QrReader.kt', 'RelaySocket.kt'])
@@ -2306,7 +2307,7 @@ class MobileNativeTests(unittest.TestCase):
         self.assertEqual(console.count('Tool.COMPUTER_CHANGE'), 1)
         # The row is there on this repository's own server: its contract stands in ComputerChanges.CONTRACTS.
         contract = re.search(r"^FINGERPRINT = '(\w+)'", (ROOT / 'erpnext_drive_integrations/custom_hr/contract.py').read_text(encoding='utf-8'), re.M).group(1)
-        changes = (NATIVE / 'core/src/main/kotlin/com/example/erp/core/ComputerChange.kt').read_text(encoding='utf-8')
+        changes = (RULES / 'src/main/kotlin/com/example/erp/core/ComputerChange.kt').read_text(encoding='utf-8')
         self.assertIn(f'"{contract}"', re.search(r'val CONTRACTS = setOf\(([^)]*)\)', changes).group(1))
         self.assertNotIn('ERP-CHANGE', (NATIVE / 'app/src/main/AndroidManifest.xml').read_text(encoding='utf-8'))
         # Its reader takes a change's code only.
@@ -2396,7 +2397,7 @@ class MobileNativeTests(unittest.TestCase):
     def test_the_phones_face_model_is_the_servers(self):
         # P349: another `model_id` drops the hint without a word, so the two names move only together.
         pinned = json.loads((ROOT / 'deployment/face-models.json').read_text(encoding='utf-8'))['model_id']
-        phone = (NATIVE / 'core/src/main/kotlin/com/example/erp/core/OwnFace.kt').read_text(encoding='utf-8')
+        phone = (RULES / 'src/main/kotlin/com/example/erp/core/OwnFace.kt').read_text(encoding='utf-8')
         self.assertIn(f'const val MODEL_ID = "{pinned}"', phone)
 
     def test_the_check_in_photo_is_taken_only_for_the_step_just_seen(self):
@@ -2453,7 +2454,7 @@ class MobileNativeTests(unittest.TestCase):
         # The status is asked before a resend of anything that may have left the phone.
         self.assertLess(store.index('if (item.tried)'), store.index('Requests.STATUS'))
         self.assertLess(store.index('Requests.STATUS'), store.index('Saver(tracer, codes).save('))
-        rules = (NATIVE / 'core/src/main/kotlin/com/example/erp/core/Outbox.kt').read_text(encoding='utf-8')
+        rules = (RULES / 'src/main/kotlin/com/example/erp/core/Outbox.kt').read_text(encoding='utf-8')
         queued = re.findall(r'Route\("C\d+", ([\w.+" ]+?), ("?[\w-]*"?|null), SendClass\.QUEUE, true,', rules)
         # OUT-1 (owner, 6 Dec; contract cc5065183fe5): the own check-in and check-out, and the person's own task writes
         # (add; start, wait, done) as late saves. confirm and reopen stay online only (`online_only`).
@@ -2509,7 +2510,7 @@ class MobileNativeTests(unittest.TestCase):
         app = APP / 'kotlin/com/example/erp/app'
         phones = (app / 'PhonesScreen.kt').read_text(encoding='utf-8')
         receivers = (app / 'ReceiversScreen.kt').read_text(encoding='utf-8')
-        rules = (NATIVE / 'core/src/main/kotlin/com/example/erp/core/AdminLists.kt').read_text(encoding='utf-8')
+        rules = (RULES / 'src/main/kotlin/com/example/erp/core/AdminLists.kt').read_text(encoding='utf-8')
         self.assertIn('internal fun AdminPage(onBack: () -> Unit, title: String, foot: (@Composable () -> Unit)? = null, test: TestPage? = null, content: @Composable ColumnScope.() -> Unit) {\n    KeepOffScreenshots(test)', phones)
         # The admin's start page: no screenshot either, nothing kept, and never a way to the web.
         console = (app / 'AdminConsoleScreen.kt').read_text(encoding='utf-8')
@@ -2532,7 +2533,7 @@ class MobileNativeTests(unittest.TestCase):
         self.assertIn('phone.user != null && phone.user != server.user()', phones)
         # A connection refused as not safe offers no Try again of the same request (main's Reply.Unsafe).
         self.assertIn('Outcome.NO_CONNECTION, Outcome.SERVER_FAILED -> if (result.unsafe) {', phones)
-        outbox = (NATIVE / 'core/src/main/kotlin/com/example/erp/core/Outbox.kt').read_text(encoding='utf-8')
+        outbox = (RULES / 'src/main/kotlin/com/example/erp/core/Outbox.kt').read_text(encoding='utf-8')
         self.assertIn('Route("C35", AdminLists.BLOCK, null, SendClass.NEVER, false,', outbox)
         for step in ('face_phone_revoke', 'face_phone_lift'):
             self.assertRegex(outbox, r'Route\("C\d+", FACE \+ "' + step + r'", null, SendClass\.NEVER, false,')
@@ -2569,7 +2570,7 @@ class MobileNativeTests(unittest.TestCase):
         self.assertEqual(sorted(p.name for p in raw.glob('chat_root*')), sorted(roots))
         for name, digest in roots.items():
             self.assertEqual(hashlib.sha256((raw / name).read_bytes()).hexdigest(), digest, name)
-        core = (NATIVE / 'core/src/main/kotlin/com/example/erp/core/ChatConnect.kt').read_text(encoding='utf-8')
+        core = (RULES / 'src/main/kotlin/com/example/erp/core/ChatConnect.kt').read_text(encoding='utf-8')
         self.assertIn('const val BUILT_IN_ROOTS_OFF = true', core)
         for digest in roots.values():
             self.assertIn(digest, core)
@@ -2611,7 +2612,7 @@ class MobileNativeTests(unittest.TestCase):
         pair = camera.split('fun PairCamera(')[1].split('\n}\n')[0]
         self.assertIn('securePolicy = androidx.compose.ui.window.SecureFlagPolicy.SecureOn', pair)
         self.assertIn('FaceCamera(selfie = true, cue = cue, pair = true, onPair = onPair)', pair)
-        rules = (NATIVE / 'core/src/main/kotlin/com/example/erp/core/Signup.kt').read_text(encoding='utf-8')
+        rules = (RULES / 'src/main/kotlin/com/example/erp/core/Signup.kt').read_text(encoding='utf-8')
         self.assertIn('override fun toString(): String = "RekeyCue(${cue.server})"', rules)
         # Every wipe drops them at once.
         wiped = signup.split('private fun wiped()')[1].split('\n    }\n')[0]
@@ -2652,7 +2653,7 @@ class MobileNativeTests(unittest.TestCase):
         block = system[0].split('</domain-config>')[0]
         self.assertEqual(block.count('<domain'), 3)
         self.assertEqual(re.findall(r'<certificates src="([^"]+)"', block), ['system'])
-        core = (NATIVE / 'core/src/main/kotlin/com/example/erp/core/hybrid/Hybrid.kt').read_text(encoding='utf-8')
+        core = (RULES / 'src/main/kotlin/com/example/erp/core/hybrid/Hybrid.kt').read_text(encoding='utf-8')
         relay = re.findall(r'const val RELAY_HOST = "([^"]*)"', core)
         self.assertEqual(relay, ['cable.ua5v.com'])
         self.assertEqual(re.findall(r'<domain includeSubdomains="\w+">([^<]+)</domain>', block)[2], relay[0])
@@ -2897,7 +2898,7 @@ class MobileNativeTests(unittest.TestCase):
         self.assertIn('ConnectionWatch(this) { Session.isOpen }', (KOTLIN / 'MainActivity.kt').read_text(encoding='utf-8'))
         for word in ('save(', '.sign(', 'decide(', 'confirm(', 'Saver(', 'writer'):
             self.assertNotIn(word, auto)
-        rule = (NATIVE / 'core/src/main/kotlin/com/example/erp/core/Recovery.kt').read_text(encoding='utf-8')
+        rule = (RULES / 'src/main/kotlin/com/example/erp/core/Recovery.kt').read_text(encoding='utf-8')
         self.assertIn('if (!open || now < at) return false', rule)
         self.assertIn('RequestProgress.NOT_RECEIVED -> LostNext.PERSON', rule)
         self.assertIn('fun auto(why: Why): Boolean = why == Why.NO_CONNECTION || why == Why.SERVER_FAILED', rule)
@@ -2908,9 +2909,9 @@ class MobileNativeTests(unittest.TestCase):
     def test_automatic_tries_are_spread_and_follow_slow_down(self):
         # b56: the app's own waits are spread (SecureRandom), a tap never; a 429 or 503 with Retry-After holds that call
         # (read in HttpTransport after the answer, never sent while held); a "slow down" never drops unsent work.
-        spread = (NATIVE / 'core/src/main/kotlin/com/example/erp/core/Spread.kt').read_text(encoding='utf-8')
+        spread = (RULES / 'src/main/kotlin/com/example/erp/core/Spread.kt').read_text(encoding='utf-8')
         self.assertIn('class Spread(private val random: (() -> Double)? = secureDoubles()) {', spread)
-        threads = (NATIVE / 'core/src/main/kotlin/com/example/erp/core/platform/Threads.kt').read_text(encoding='utf-8')
+        threads = (RULES / 'src/main/kotlin/com/example/erp/core/platform/Threads.kt').read_text(encoding='utf-8')
         self.assertIn('fun secureDoubles(): () -> Double = SecureRandom()::nextDouble\n', threads)
         self.assertIn('const val CAP_MS = 30 * 60_000L', spread)
         self.assertIn('const val MIN_MS = 1_000L', spread)
@@ -2920,7 +2921,7 @@ class MobileNativeTests(unittest.TestCase):
         self.assertIn('if (wrapped) slowDown.note(method, status, connection.getHeaderField("Retry-After")', http)
         self.assertIn('Recovery(Spread.SHARED)', (KOTLIN / 'AutoRecover.kt').read_text(encoding='utf-8'))
         self.assertIn('later.postDelayed(sendLater, com.example.erp.core.Recovery.SETTLE_MS + Spread.SHARED.firstSend())', (KOTLIN / 'MainActivity.kt').read_text(encoding='utf-8'))
-        outbox = (NATIVE / 'core/src/main/kotlin/com/example/erp/core/Outbox.kt').read_text(encoding='utf-8')
+        outbox = (RULES / 'src/main/kotlin/com/example/erp/core/Outbox.kt').read_text(encoding='utf-8')
         self.assertIn('result.slowDown -> Settled.Keep(stop = true)', outbox)
         # opus B2: only a lasting code the server named clears an item; a codeless or unknown refusal keeps it.
         self.assertIn('!lasting(item.method, code, result.framed) -> Settled.Keep(stop = false, soon = false)', outbox)
@@ -2943,7 +2944,7 @@ class MobileNativeTests(unittest.TestCase):
         # ponytail: security files left out of a words-only piece (b63 report lists their sentences); empty this set when changed.
         # b77: AppKey and KeyFlow done (3.48 a).
         later = {'AuthFlow.kt', 'Session.kt', 'HttpTransport.kt'}
-        roots = [APP / 'kotlin', NATIVE / 'app/src/debug/kotlin', NATIVE / 'core/src/main/kotlin']
+        roots = [APP / 'kotlin', NATIVE / 'app/src/debug/kotlin', RULES / 'src/main/kotlin']
         found = []
         for path in sorted(p for r in roots for p in r.rglob('*.kt')):
             if path.name in later:
@@ -2958,16 +2959,16 @@ class MobileNativeTests(unittest.TestCase):
                         found.append(f'{path.name}:{number}: {m.group(1)}')
         self.assertEqual([], found)
         # The words that replace them.
-        self.assertIn('"The login service could not do it. Nothing was changed. Try again later."', (NATIVE / 'core/src/main/kotlin/com/example/erp/core/Presence.kt').read_text(encoding='utf-8'))
+        self.assertIn('"The login service could not do it. Nothing was changed. Try again later."', (RULES / 'src/main/kotlin/com/example/erp/core/Presence.kt').read_text(encoding='utf-8'))
         self.assertIn('It counts only when the company system answers.', (KOTLIN / 'AttendanceScreen.kt').read_text(encoding='utf-8'))
 
     def test_lanes_and_the_busy_hold(self):
         # b58: every path-table row of Lanes.kt has its test; the reads' lanes are decided in the one place they all pass
         # (KeptCopies.around); the busy hold goes with every wipe; attendance and the outbox never pass a lane.
-        lanes = (NATIVE / 'core/src/main/kotlin/com/example/erp/core/Lanes.kt').read_text(encoding='utf-8')
+        lanes = (RULES / 'src/main/kotlin/com/example/erp/core/Lanes.kt').read_text(encoding='utf-8')
         rows = sorted(set(re.findall(r'^ \* \| (L\d+) ', lanes, re.M)), key=lambda r: int(r[1:]))
         self.assertEqual(rows, [f'L{n}' for n in range(1, 12)])
-        tests = (NATIVE / 'core/src/test/kotlin/com/example/erp/core/LanesTest.kt').read_text(encoding='utf-8')
+        tests = (RULES / 'src/test/kotlin/com/example/erp/core/LanesTest.kt').read_text(encoding='utf-8')
         for row in rows:
             self.assertRegex(tests, r'fun ' + row.lower() + r'_\w+\(', row)
         self.assertIn('const val READS = 2', lanes)
@@ -2985,11 +2986,11 @@ class MobileNativeTests(unittest.TestCase):
             self.assertNotIn('Lanes', (KOTLIN / name).read_text(encoding='utf-8'), name)
 
     def test_team_marks_without_signal_are_sealed_wiped_and_every_x_row_has_a_test(self):
-        core = NATIVE / 'core' / 'src'
+        core = RULES / 'src'
         offline = (core / 'main' / 'kotlin' / 'com' / 'example' / 'erp' / 'core' / 'TeamOffline.kt').read_text(encoding='utf-8')
         rows = sorted(set(re.findall(r'^ \* \| (X\d+) ', offline, re.M)), key=lambda r: int(r[1:]))
         self.assertEqual(rows, [f'X{n}' for n in range(1, 33)])
-        tests = ''.join(p.read_text(encoding='utf-8') for p in (NATIVE / 'core' / 'src' / 'test').rglob('*.kt'))
+        tests = ''.join(p.read_text(encoding='utf-8') for p in (RULES / 'src' / 'test').rglob('*.kt'))
         tests += ''.join(p.read_text(encoding='utf-8') for p in (NATIVE / 'app' / 'src' / 'test').rglob('*.kt'))
         for row in rows:
             self.assertRegex(tests, r'fun ' + row.lower() + r'_\w+\(', row)
@@ -3037,10 +3038,10 @@ class MobileNativeTests(unittest.TestCase):
         self.assertIn('val gone = report.delete() || !report.exists() // P323: false when a kept report could not be deleted\n        val newest = if (Build.VERSION.SDK_INT >= 30) ends(context)?.maxOfOrNull { it.timestamp } else null\n        seen(context, maxOf(now, newest ?: now))', crashes)
         self.assertIn('head(it, CrashReport.TRACE_BYTES)', crashes)
         self.assertIn('context.noBackupFilesDir, SEEN', crashes)
-        rule = (NATIVE / 'core/src/main/kotlin/com/example/erp/core/CrashReport.kt').read_text(encoding='utf-8')
+        rule = (RULES / 'src/main/kotlin/com/example/erp/core/CrashReport.kt').read_text(encoding='utf-8')
         rows = sorted(set(re.findall(r'^ \* \| (C\d+) ', rule, re.M)), key=lambda r: int(r[1:]))
         self.assertEqual(rows, [f'C{n}' for n in range(1, 14)])
-        tests = (NATIVE / 'core/src/test/kotlin/com/example/erp/core/CrashReportTest.kt').read_text(encoding='utf-8')
+        tests = (RULES / 'src/test/kotlin/com/example/erp/core/CrashReportTest.kt').read_text(encoding='utf-8')
         tests += (NATIVE / 'app/src/test/kotlin/com/example/erp/app/CrashesTest.kt').read_text(encoding='utf-8')
         for row in ['C11', 'C12', 'C13', 'C14', 'C15', 'C16', 'C17']:
             self.assertRegex(tests, r'fun ' + row.lower() + r'_\w+\(', row)
@@ -3058,7 +3059,7 @@ class MobileNativeTests(unittest.TestCase):
         self.assertIn('var photo by remember(task.name, action)', screen)
         self.assertNotRegex(screen, r'photo by rememberSaveable')
         # The photo is never written out in full in a request's key or a log line: its fingerprint stands for it.
-        tasks = (NATIVE / 'core/src/main/kotlin/com/example/erp/core/Tasks.kt').read_text(encoding='utf-8')
+        tasks = (RULES / 'src/main/kotlin/com/example/erp/core/Tasks.kt').read_text(encoding='utf-8')
         self.assertIn('photo=${photo?.let(Tasks::fingerprint)}', tasks)
         # Second review of a2b1354a: a waiting photo is its own sealed file in the no-backup folder, never inside the
         # outbox's one value; it goes with every wipe of the safe and of the outbox.
@@ -3081,7 +3082,7 @@ class MobileNativeTests(unittest.TestCase):
         self.assertIn('AutoRecover(outbox.waiting.any { (it.online || SignedDecision.late(it)) && !Outbox.onlinePast(it, outbox.phoneClock()) }, send)', box)
         self.assertIn('NextStep.SEND_AGAIN_UNCHANGED -> Unit', box)
         # P149: mail sounds only for the server's `sound: normal`; a `read` is cleared only by its `what`, never by a guess.
-        alerts = (NATIVE / 'core/src/main/kotlin/com/example/erp/core/Alerts.kt').read_text(encoding='utf-8')
+        alerts = (RULES / 'src/main/kotlin/com/example/erp/core/Alerts.kt').read_text(encoding='utf-8')
         self.assertIn('if (data["sound"] == "normal" && count > state.mails) Strength.ALERT else Strength.QUIET', alerts)
         self.assertIn('"read", "read-chat" -> when (if (kind == "read-chat") "chat" else data["what"])', alerts)
         # 2.62a: the old clock-offset step is gone.
@@ -3091,7 +3092,7 @@ class MobileNativeTests(unittest.TestCase):
         # S3: no worker name, ID, token or server value is put into the phone's log. A log line never takes these
         # values, and a JSON error (its message holds the text it read) is logged by its kind only.
         face = NATIVE / 'app/src/main/kotlin/com/example/erp/face'
-        sources = list((NATIVE / 'app/src/main/kotlin').rglob('*.kt')) + list((NATIVE / 'core/src/main/kotlin').rglob('*.kt'))
+        sources = list((NATIVE / 'app/src/main/kotlin').rglob('*.kt')) + list((RULES / 'src/main/kotlin').rglob('*.kt'))
         for path in sources:
             for line in path.read_text(encoding='utf-8').splitlines():
                 if re.search(r'\bLog\.[vdiwe]\(|println\(', line):
@@ -3160,12 +3161,12 @@ class MobileNativeTests(unittest.TestCase):
         # B4: every ending, a sign-out for safety too, takes the whole second safe.
         # P319: `outboxStays` keeps only the reminder of the decisions the outbox keeps; the safe goes just the same.
         self.assertIn('SendSafe.wipe(app, outboxStays = true)', account[account.index('private fun ended('):account.index('private fun mark(')])
-        main = ''.join(f.read_text(encoding='utf-8') for f in NATIVE.glob('*/src/main/**/*.kt'))
+        main = ''.join(f.read_text(encoding='utf-8') for f in [*NATIVE.glob('*/src/main/**/*.kt'), *RULES.glob('src/main/**/*.kt')])
         self.assertEqual(main.count('outboxStays = true'), 2)
         safe = (KOTLIN / 'SendSafe.kt').read_text(encoding='utf-8')
         self.assertIn('if (!outboxStays) DecisionReminder.cancel(context)', safe)
         self.assertEqual(re.sub(r'(?s)/\*\*.*?\*/', '', safe).count('outboxStays'), 2)
-        rules = (NATIVE / 'core/src/main/kotlin/com/example/erp/core/BackgroundSend.kt').read_text(encoding='utf-8')
+        rules = (RULES / 'src/main/kotlin/com/example/erp/core/BackgroundSend.kt').read_text(encoding='utf-8')
         self.assertIn('private val OWN_STEPS = setOf("start", "wait", "done")', rules)
         # The open app asks for the token only on its own sign-in, and ends it at sign-out with its header alone.
         self.assertIn('if (door is Door.In && Session.isOpen) SendJob.issue(app, me, transport)', account)
@@ -3176,7 +3177,7 @@ class MobileNativeTests(unittest.TestCase):
         # P24: a known contract that the list leaves out hides "Approved days" without a word, so a renewal must add itself.
         server = (ROOT / 'erpnext_drive_integrations/custom_hr/contract.py').read_text(encoding='utf-8')
         now = re.search(r"^FINGERPRINT = '([0-9a-f]{12})'", server, re.M)[1]
-        days = (NATIVE / 'core/src/main/kotlin/com/example/erp/core/ApprovedDays.kt').read_text(encoding='utf-8')
+        days = (RULES / 'src/main/kotlin/com/example/erp/core/ApprovedDays.kt').read_text(encoding='utf-8')
         self.assertIn(f'"{now}"', re.search(r'val CONTRACTS = setOf\((.*?)\)', days, re.S)[1])
 
     def test_no_picture_looks_like_a_button_or_a_sensor(self):

@@ -118,7 +118,7 @@ class App(unittest.TestCase):
 
     def lists(self):
         found, elsewhere = {}, []
-        for path in sorted((ROOT / 'mobile-native').glob('*/src/main/**/*.kt')):
+        for path in sorted([*(ROOT / 'mobile-native').glob('*/src/main/**/*.kt'), *(ROOT / 'shared-rules').glob('src/main/**/*.kt')]):
             code = re.sub(r'/\*.*?\*/|//[^\n]*', '', path.read_text(encoding='utf-8'), flags=re.S)
             sets = re.compile(r'\bval (\w*CONTRACTS) = setOf\((.*?)\)', re.S)
             found.update({f'{path.stem}.{name}': set(re.findall(r'"([0-9a-f]{12})"', values)) for name, values in sets.findall(code)})

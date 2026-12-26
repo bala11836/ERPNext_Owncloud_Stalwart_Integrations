@@ -90,14 +90,14 @@ jobs:
           HEAD_SHA: ${{ github.event.pull_request.head.sha || github.sha }}
         run: |
           # A push to main always builds. A pull request compares its head with its base; a push to another branch
-          # compares with main. The app's build reads only mobile-native/ (settings.gradle.kts includes :core and :app).
+          # compares with main. The app's build reads only mobile-native/ (:app) and shared-rules/ (:core).
           if [ "$GITHUB_EVENT_NAME" = push ] && [ "$GITHUB_REF" = refs/heads/main ]; then
             echo "build=true" >> "$GITHUB_OUTPUT"; exit 0
           fi
           base="${BASE_SHA:-origin/main}"
           # If the comparison cannot be made, build: a skipped build must never hide a change.
           files=$(git diff --name-only "$base...$HEAD_SHA") || { echo "build=true" >> "$GITHUB_OUTPUT"; exit 0; }
-          if printf '%s\n' "$files" | grep -q -E '^(mobile-native/|\.github/workflows/check\.yml$)'; then
+          if printf '%s\n' "$files" | grep -q -E '^(mobile-native/|shared-rules/|\.github/workflows/check\.yml$)'; then
             echo "build=true" >> "$GITHUB_OUTPUT"
           else
             echo "no app file changed: app build skipped"
@@ -114,7 +114,7 @@ jobs:
         uses: actions/cache/restore@v6
         with:
           path: ~/.gradle/caches
-          key: gradle-${{ runner.os }}-${{ hashFiles('mobile-native/**/*.gradle.kts', 'mobile-native/gradle.properties', 'mobile-native/gradle/verification-metadata.xml') }}
+          key: gradle-${{ runner.os }}-${{ hashFiles('mobile-native/**/*.gradle.kts', 'shared-rules/build.gradle.kts', 'mobile-native/gradle.properties', 'mobile-native/gradle/verification-metadata.xml') }}
           restore-keys: gradle-${{ runner.os }}-
       - name: Gradle 9.9.2, checksum checked (9.9.2 fixes the Gradle advisories published up to 19 November 2026)
         if: steps.changed.outputs.build == 'true'

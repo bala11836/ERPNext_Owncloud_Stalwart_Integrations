@@ -209,7 +209,7 @@ Firebase Cloud Messaging (FCM) as data-only messages; the app writes every word 
 | Approvals in the app (P118, P238) | `notifications/approvals.py`; calls `approvals`, `approval`, `approval_document` (GET), `approval_decide`, `approval_amend` (POST); amounts `rules.AMOUNTS` and `rules.amounts`; refusal codes in `custom_hr/API.md` (`not_cancelled`, `already_amended`, `amend_off`, `reason_needed`, ...) |
 | Phone channel | `erpnext_drive_integrations/mobile_push/` (`api.register_device`, `api.unregister_device`, `sender.py`, `rules.message`, daily `events.clean_up`) |
 | Retries, sweep, watchdog (P299) | `mobile_push/sender.py` (`deliver`, `resend`, every-minute `sweep`, 5-minute `watchdog`, `queue`), `mobile_push/rules.py` (`outcome`, `next_try`, `retry_after`, `alert_id`, `TTL`), DocType `Mobile Push Send` (`token_hash`, P352), `mobile_push/api.py` (`_wake`, P353); `notifications/service.py` (`sweep`, `reached`, `not_reached`) |
-| App side | `mobile-native/core/.../Alerts.kt`, `mobile-native/app/.../AlertCenter.kt` |
+| App side | `shared-rules/.../Alerts.kt`, `mobile-native/app/.../AlertCenter.kt` |
 | Tests | `tests/test_notifications.py`, `test_notification_service.py`, `test_mobile_push.py`, `test_mobile_push_behaviour.py` |
 | Upstream register | FRAPPE-29 |
 

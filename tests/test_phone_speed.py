@@ -165,7 +165,7 @@ class OnlyListedWords(Base):
             self.assertFalse(speed_rules.row_ok(not_a_row))
 
     def test_the_phone_builds_its_rows_from_the_same_lists(self):
-        kotlin = (ROOT / 'mobile-native/core/src/main/kotlin/com/example/erp/core/SpeedRecord.kt').read_text(encoding='utf-8')
+        kotlin = (ROOT / 'shared-rules/src/main/kotlin/com/example/erp/core/SpeedRecord.kt').read_text(encoding='utf-8')
         words = dict(re.findall(r'const val (\w+) = "([^"]+)"', kotlin))
 
         def listed(name):

@@ -23,7 +23,7 @@ from erpnext_drive_integrations.notifications import mail_rules  # noqa: E402
 
 fake, gates, jobs = changes.fake, changes.gates, changes.jobs
 ADMIN, PERSON, REASON = changes.ADMIN, changes.PERSON, changes.REASON
-KOTLIN = gates.ROOT / 'mobile-native/core/src/main/kotlin/com/example/erp/core'
+KOTLIN = gates.ROOT / 'shared-rules/src/main/kotlin/com/example/erp/core'
 
 
 def keys():

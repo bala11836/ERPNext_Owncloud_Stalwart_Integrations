@@ -97,7 +97,7 @@ old addresses at once is the mitigation.
 | The rules | `custom_hr/hr_writes.py` (`may_read`, `other_employee`, `not_own`, `leave_apply`, `leave_allocate`, `allocation_decide`, ...) |
 | Settings | `custom_hr/app_settings.py`: `hr_attendance_on_phone`, `leave_allocation_second_approver_days` |
 | Hooks | `custom_hr/hooks.py` (section 6) |
-| The phone | `mobile-native/core/.../HrWrites.kt`, the HR screens in `mobile-native/app/.../DocListPage.kt` |
+| The phone | `shared-rules/.../HrWrites.kt`, the HR screens in `mobile-native/app/.../DocListPage.kt` |
 | Tests | `tests/test_custom_hr_hr_writes.py`, `tests/test_app_approvals.py`; phone: `HrWritesTest.kt`, `HrWritesScreenTest.kt` |
 | Upstream register | HRMS-9 in `docs/upstream-customizations.md` |
 

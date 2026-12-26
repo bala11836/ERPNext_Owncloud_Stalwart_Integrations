@@ -1701,7 +1701,7 @@ def other_callers(names, ends, dynamic):
     prefix = re.compile(APP + r'(?:\.\w+)+')
     read = 0
     for name in names:
-        if not name.endswith(TEXTS) or name.startswith('mobile-native/') or name.endswith('package-lock.json'):
+        if not name.endswith(TEXTS) or name.startswith(('mobile-native/', 'shared-rules/')) or name.endswith('package-lock.json'):
             continue
         text = text_of(name) if (ROOT / name).stat().st_size < 3_000_000 else ''
         read += 1
@@ -1755,7 +1755,7 @@ def build():
     modules = json.loads(text_of('modules.json'))['modules']
     py = Python([n for n in names if n.endswith('.py')])
     server = Server(py, dynamic)
-    phone = Phone([n for n in names if n.startswith('mobile-native/')], dynamic)
+    phone = Phone([n for n in names if n.startswith(('mobile-native/', 'shared-rules/src/'))], dynamic)
     ends, send, contract = endpoints(server, dynamic)
     assert tuple(contract) == tuple(contract_.MODULES)
     types_ = doctypes(set(names))
@@ -1857,7 +1857,8 @@ def build():
             return f'python -m pytest {path} -q'
         if t['kind'] == 'live':
             return f'(on a test site only) {path}'
-        part, _, rest = path.removeprefix('mobile-native/').partition('/src/test/')
+        # The shared rules stand in their own folder and are the Android build's `:core`.
+        part, _, rest = path.replace('shared-rules/', 'core/', 1).removeprefix('mobile-native/').partition('/src/test/')
         return f'gradle :{part}:{"test" if part == "core" else "testDebugUnitTest"} --tests "{phone.files[path].package}.{rest.rpartition("/")[2][:-3]}"'
 
     owner = {}

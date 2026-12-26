@@ -17,7 +17,7 @@ tasks.register("checkSkippedTests") {
     group = "verification"
     description = "Fails when a test was skipped that is not in allowed-skips.txt."
     dependsOn(":core:test", ":app:testDebugUnitTest")
-    val reports = listOf(file("core/build/test-results/test"), file("app/build/test-results/testDebugUnitTest"))
+    val reports = listOf(file("../shared-rules/build/test-results/test"), file("app/build/test-results/testDebugUnitTest"))
     val list = file("allowed-skips.txt")
     val warn = if (providers.environmentVariable("GITHUB_ACTIONS").isPresent) "::warning file=mobile-native/allowed-skips.txt::" else "Warning: "
     doLast {

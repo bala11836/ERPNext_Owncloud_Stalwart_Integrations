@@ -302,7 +302,7 @@ can cancel what they decide; every Cancel still asks `may_decide`.
 | Calls | `custom_hr/api.py`: `hr_request_make`, `hr_request_decide`, `hr_request_cancel`, `hr_request_outcome`; described in `custom_hr/API.md` "HR's requests for other people" |
 | The rules | `custom_hr/hr_requests.py`; the helpers it shares with #383 (reason, own and owner's record, payroll, field worker, save, Activity Log, read permission) are `custom_hr/hr_writes.py`'s |
 | Hooks | `custom_hr/hooks.py` (section 6) |
-| The phone | `mobile-native/core/.../HrRequests.kt`, `mobile-native/app/.../HrRequestsScreen.kt`, the people screen in `DocListPage.kt` |
+| The phone | `shared-rules/.../HrRequests.kt`, `mobile-native/app/.../HrRequestsScreen.kt`, the people screen in `DocListPage.kt` |
 | The approver's role (P291) | `custom_hr/approver_role.py` (`install`, `sync`, `changed`, `cancel_own_attendance`) |
 | Tests | `tests/test_custom_hr_hr_requests.py`, `tests/test_custom_hr_approver_role.py`; phone: `HrRequestsTest.kt` |
 | Upstream register | HRMS-10 in `docs/upstream-customizations.md` |

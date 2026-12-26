@@ -1073,7 +1073,7 @@ class Drawn(Faked):
 
     def test_the_phone_and_the_server_say_the_same_about_a_drawing_too_large(self):
         # Owner, 22 December 2026 (#476): the agreed sentences, word for word on both sides; the number by one list.
-        core = ROOT / 'mobile-native/core/src'
+        core = ROOT / 'shared-rules/src'
         fence = (core / 'main/kotlin/com/example/erp/core/DrawnFence.kt').read_text(encoding='utf-8')
         self.assertIn('"' + site_boundary.DRAWN_TOO_LARGE.replace('{limit}', '${hectares(limitM2)}') + '"', fence)
         zones = (core / 'main/kotlin/com/example/erp/core/Zones.kt').read_text(encoding='utf-8')

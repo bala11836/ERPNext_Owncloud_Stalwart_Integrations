@@ -352,13 +352,14 @@ class TheSettings(unittest.TestCase):
 
 
 NATIVE = ROOT / 'mobile-native'
+RULES = ROOT / 'shared-rules'  # the rules both phones share
 
 
 def kotlin_strings():
     """Every `const val` and `val ... = setOf(...)` of the app's Kotlin, resolved to its text (or set of texts), by
     `Object.NAME`: string literals joined with `+`, names of the same object, of the same file or `Object.NAME`."""
     raw, by_name = {}, {}
-    for path in NATIVE.rglob('src/main/kotlin/**/*.kt'):
+    for path in [p for root in (NATIVE, RULES) for p in root.rglob('src/main/kotlin/**/*.kt')]:
         scope = None
         for line in path.read_text(encoding='utf-8').splitlines():
             head = re.match(r'(?:internal |private )?(?:data )?(?:object|class) (\w+)', line)
@@ -404,7 +405,7 @@ def kotlin_strings():
 def phone_calls(head):
     """The full names of the calls in core SignedDecision's set that starts with `head`. A name that does not resolve to
     one of the server's calls is an error here, never left out."""
-    source = (NATIVE / 'core/src/main/kotlin/com/example/erp/core/SignedDecision.kt').read_text(encoding='utf-8')
+    source = (RULES / 'src/main/kotlin/com/example/erp/core/SignedDecision.kt').read_text(encoding='utf-8')
     body = source[source.index(head + 'setOf(') + len(head + 'setOf('):]
     body = body[:body.index('\n\n')]
     listed, extra = body.split(') + ', 1) if ') + ' in body else (body[:body.rindex(')')], '')
@@ -431,7 +432,7 @@ class ThePhoneKnowsTheSameCalls(unittest.TestCase):
         self.assertGreater(len(phone_calls('val METHODS: Set<String> = ')), 40)
 
     def test_a_name_that_does_not_resolve_is_an_error(self):
-        source = (NATIVE / 'core/src/main/kotlin/com/example/erp/core/SignedDecision.kt')
+        source = (RULES / 'src/main/kotlin/com/example/erp/core/SignedDecision.kt')
         text = source.read_text(encoding='utf-8')
         for wrong in ('AdminLists.NO_SUCH_CALL', 'AdminLists.BLOCK_WARNING'):  # unknown; a text that is no call
             changed = text.replace('AdminLists.LIFT, AdminLists.BLOCK,', f'AdminLists.LIFT, {wrong},', 1)

@@ -175,7 +175,7 @@ def app_calls():
     """Every call the app's own source names (sources of tests and of test builds left out): {name: file:line}, and the unclear
     places."""
     calls, unclear, files = {}, [], {}
-    for path in sorted((ROOT / 'mobile-native').glob('**/src/*/**/*.kt')):
+    for path in sorted([*(ROOT / 'mobile-native').glob('**/src/*/**/*.kt'), *(ROOT / 'shared-rules').glob('src/*/**/*.kt')]):
         place = path.relative_to(ROOT).as_posix()
         if '/build/' not in place and not re.search('test|debug', place.split('/src/')[1].split('/')[0].lower()):
             files[place] = Kotlin(path.read_text(encoding='utf-8'))

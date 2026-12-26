@@ -214,7 +214,7 @@ class Today(unittest.TestCase):
             practise(phones=1)
         named = {value for name, value in vars(tool).items() if isinstance(value, str) and value.startswith(tool.APP)}
         self.assertEqual(set(seen), named - {tool.APP})
-        app = ''.join(p.read_text(encoding='utf-8') for p in (ROOT / 'mobile-native').rglob('src/main/**/*.kt'))
+        app = ''.join(p.read_text(encoding='utf-8') for name in ('mobile-native', 'shared-rules') for p in (ROOT / name).rglob('src/main/**/*.kt'))
         for method, (verb, sent) in seen.items():
             module, name = method.rsplit('.', 1)
             tree = ast.parse((ROOT / (module.replace('.', '/') + '.py')).read_text(encoding='utf-8'))

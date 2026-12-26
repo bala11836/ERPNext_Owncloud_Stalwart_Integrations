@@ -17,7 +17,7 @@ import pathlib
 import re
 
 ROOT = pathlib.Path(__file__).resolve().parents[2]
-CORE = ROOT / 'mobile-native/core/src/main/kotlin/com/example/erp/core'
+CORE = ROOT / 'shared-rules/src/main/kotlin/com/example/erp/core'
 CAMERA = ROOT / 'mobile-native/app/src/main/kotlin/com/example/erp/app/FaceCamera.kt'
 RAW = ROOT / 'mobile-native/app/src/main/res/raw'
 FILES = ('kokoro_q8.onnx', 'af_heart.bin', 'us_gold.json', 'us_silver.json', 'kokoro_tokenizer.json')

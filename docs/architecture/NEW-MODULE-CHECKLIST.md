@@ -51,7 +51,7 @@ plan a week"); the way to production is in [releasing a change](../guides/operat
 
 ## 6. The app
 
-- [ ] Rules and their tests in `mobile-native/core`, without Android; then the client (`Server*.kt`); then the screen.
+- [ ] Rules and their tests in `shared-rules`, without Android; then the client (`Server*.kt`); then the screen.
 - [ ] The screen shows by the start answer (`Access.kt`), never by a role name guessed on the phone.
 - [ ] Every new save has its row in `Outbox.kt`: kept, never kept, or asked about.
 - [ ] A new signed call is in `SignedDecision.kt`, with a line in `ClockAheadPagesTest.kt` (a phone's clock that is ahead is said

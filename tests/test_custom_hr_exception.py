@@ -722,7 +722,7 @@ class DecisionCodes(Base):
         # P313: the app's WARNING_FIELDS (SheetReview.kt) are all in `approvals`, so its warnings are known.
         import pathlib, re
         root = pathlib.Path(__file__).parents[1]
-        app = (root / 'mobile-native/core/src/main/kotlin/com/example/erp/core/SheetReview.kt').read_text(encoding='utf-8')
+        app = (root / 'shared-rules/src/main/kotlin/com/example/erp/core/SheetReview.kt').read_text(encoding='utf-8')
         fields = re.findall(r'"(\w+)"', re.search(r'WARNING_FIELDS = listOf\((.*?)\)', app, re.S).group(1))
         api = (root / 'erpnext_drive_integrations/custom_hr/api.py').read_text(encoding='utf-8')
         source = re.sub(r'#.*', '', api[api.index('def approvals('):][:3000].split('\n@frappe')[0])
@@ -1141,11 +1141,11 @@ class BatchSafety(Base):
 
     def test_the_server_refuses_exactly_the_warnings_the_app_reads(self):
         # Drift guard: a new warning in the app (SheetReview.WARNING_FIELDS) needs its server rule here too.
-        app = (ROOT / 'mobile-native/core/src/main/kotlin/com/example/erp/core/SheetReview.kt').read_text(encoding='utf-8')
+        app = (ROOT / 'shared-rules/src/main/kotlin/com/example/erp/core/SheetReview.kt').read_text(encoding='utf-8')
         fields = re.findall(r'"(\w+)"', re.search(r'WARNING_FIELDS = listOf\((.*?)\)', app, re.S).group(1))
         self.assertEqual(sorted(self.m.service.BATCH_WARNINGS), sorted(fields))
         # The values too: the app's words for `face_chosen_by` and `hand_photo_check` (Approvals.cautions, Inbox.kt).
-        inbox = (ROOT / 'mobile-native/core/src/main/kotlin/com/example/erp/core/Inbox.kt').read_text(encoding='utf-8')
+        inbox = (ROOT / 'shared-rules/src/main/kotlin/com/example/erp/core/Inbox.kt').read_text(encoding='utf-8')
         cautions = inbox[inbox.index('fun cautions('):][:2000]
         chosen = re.findall(r'"(\w+)" ->', cautions[cautions.index('when (page.chosenBy)'):].split('else ->')[0])
         photo = re.findall(r'page\.photoCheck == "([^"]+)"', cautions)

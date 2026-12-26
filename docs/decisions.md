@@ -759,7 +759,7 @@ discussion that led to a decision is not repeated here.
   can stop passing `default_payload` on, since this app never sends one.
 - **Alternative (not taken):** the server's `unread` number in the words (it counts all rooms, also those the person
   saw on this phone); a full page or a ring as for approvals (a message is no decision).
-- **Where:** `mobile-native/core` `Alerts.chatPush`, `ChatConnect` (rows C21, C24 to C27); `app` `MatrixChat.pusher`,
+- **Where:** `shared-rules` `Alerts.chatPush`, `ChatConnect` (rows C21, C24 to C27); `app` `MatrixChat.pusher`,
   `ChatStore`, `AlertCenter`, `Account.wipe`; `mobile-native/README.md`, guide `docs/guides/phone-app.md`. AI-assisted by
   Claude Code.
 
@@ -876,7 +876,7 @@ discussion that led to a decision is not repeated here.
   now counts, per phone and day, the calls whose answer was lost, that never arrived, and that were slow outside the server.
 - **Alternatives:** a ready-made performance library (sends to another company's server); a separate upload call (a second
   sign-in path, limit and gateway route to keep); recording only slow calls (then nobody knows what is usual).
-- **Where:** `mobile-native/core/.../SpeedRecord.kt`, `mobile-native/app/.../Speed.kt`, `HttpTransport.kt`,
+- **Where:** `shared-rules/.../SpeedRecord.kt`, `mobile-native/app/.../Speed.kt`, `HttpTransport.kt`,
   `OutboxStore.kt`, `SendJob.kt`, `PhoneReports.kt`; `phone_app/speed_rules.py`, `phone_app/test_reports.py`,
   `custom_hr/app_settings.py`, Phone App Settings; the contract fingerprint is unchanged; guides
   [reports from phones](guides/test-phone-reports.md), [the phone app](guides/phone-app.md); tests
@@ -1078,7 +1078,7 @@ discussion that led to a decision is not repeated here.
   saved, or tap Try again."
 - **Alternatives:** the outbox, as for the phone's own settings changes (a change that lives a few minutes would be sent
   long after the admin left the computer); a second reader (two cameras' code to keep right).
-- **Where:** `mobile-native/core/src/main/kotlin/com/example/erp/core/ComputerChange.kt`, `SignedDecision.kt` (SD24), and in
+- **Where:** `shared-rules/src/main/kotlin/com/example/erp/core/ComputerChange.kt`, `SignedDecision.kt` (SD24), and in
   `mobile-native/app/src/main/kotlin/com/example/erp/app/` `ComputerChangeScreen.kt`, `AdminPhoneScreens.kt`,
   `hybrid/QrReader.kt`; tests `ComputerChangeTest`, `ComputerChangeScreenTest`, `QrReaderTest`, `AccountTest`,
   `tests/test_mobile_native.py`; guide [device and presence](guides/device-and-presence.md); SOP
@@ -10036,7 +10036,7 @@ check themselves in keep their existing workflows.
   library versions asked in OSV on 28 November 2026, none used by the app has an open
   advisory; every one has its checksum in `gradle/verification-metadata.xml`, recorded by Gradle at
   the first download and not compared with a second source.
-- **Where:** `mobile-native/core/.../Alerts.kt`, `mobile-native/app/.../AlertCenter.kt`,
+- **Where:** `shared-rules/.../Alerts.kt`, `mobile-native/app/.../AlertCenter.kt`,
   `AlertsScreen.kt`, `tests/test_mobile_native.py`. AI-assisted by Claude Code.
 - **Where (SOP, guide):** `docs/sop/phone-alert-key.md`, `docs/guides/notifications-and-phone-alerts.md` (P162).
 

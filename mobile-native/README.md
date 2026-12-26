@@ -26,8 +26,8 @@ against stand-ins.
 One app for phones and tablets that staff can read in sunlight, that works without signal, and in which every
 tap leads to a finished screen. This folder currently holds the foundation every later feature is built on:
 
-- **The rules module** (`core`): pure Kotlin with no Android in it, so it is tested on any computer and can later
-  be shared with an iPhone app.
+- **The rules module** (`core`): pure Kotlin with no Android in it, so it is tested on any computer; the
+  iPhone app shares it (`shared-rules/README.md`).
   - `Money`: exact decimals, shown the Indian way (1,50,000.00); refuses anything that is not a plain amount.
   - `Trace`: the data-flow tracker. Every action gets one tracking number (its request ID); each of eight points
     its data passes (screen, phone store, network, gateway, server function, read-back, follow-up, display) writes
@@ -1602,7 +1602,7 @@ check it, a signed step means the phone asked for the fingerprint, nothing more.
 
 ## Contents
 
-- `core/`: the rules module and its tests.
+- `core`: the rules module and its tests, in the top folder `shared-rules` (a module of its own, which the iPhone reads too).
 - `app/`: the Android app.
 - `pn/`: the private network's node (b94, stage 1, not in the app yet): a small Go package on `tailscale.com/tsnet`
   v1.106.4 (userspace, no VPN; Go 1.27.4; the build tags of `pn/tags.txt`, so no log upload), with a proxy on

@@ -789,7 +789,7 @@ class InTime(Computer):
         body = self.body(change)
         self.sign(body, RID(1))
         self.assertEqual(self.turned_away('stale_decision', api.admin_setting_set, **body), said)
-        app = gates.ROOT / 'mobile-native/core/src/main/kotlin/com/example/erp/core/AdminPhone.kt'
+        app = gates.ROOT / 'shared-rules/src/main/kotlin/com/example/erp/core/AdminPhone.kt'
         self.assertIn(f'"stale_decision", "changed" -> "{said}"', app.read_text(encoding='utf-8'), 'one sentence, not two')
         self.assertEqual((self.values[KEY], self.saves, self.row(change).state), ('4', 0, 'Waiting'))
 

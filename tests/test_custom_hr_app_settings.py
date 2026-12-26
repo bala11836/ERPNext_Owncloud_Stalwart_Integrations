@@ -54,7 +54,7 @@ class Ranges(unittest.TestCase):
 
     def test_p363_the_date_formats_are_the_apps_in_the_same_order(self):
         import re
-        kt = (ROOT / 'mobile-native/core/src/main/kotlin/com/example/erp/core/AppSettings.kt').read_text(encoding='utf-8')
+        kt = (ROOT / 'shared-rules/src/main/kotlin/com/example/erp/core/AppSettings.kt').read_text(encoding='utf-8')
         listed = re.search(r'val DATE_FORMATS = listOf\((.*)\)', kt).group(1)
         self.assertEqual(tuple(re.findall(r'"([^"]+)"', listed)), a.DATE_FORMATS)
         self.assertEqual(re.search(r'OneOf\("date_format", "B63", "[^"]+", "([^"]+)"', kt).group(1), a.DEFAULTS['date_format'])

@@ -63,7 +63,7 @@ class Pins(unittest.TestCase):
     def test_the_app_names_the_same_model_and_recogniser(self):
         # P349: the phone never compares faces of another model; a new model changes both, together with the app's files.
         app = ROOT / 'mobile-native'
-        own = (app / 'core/src/main/kotlin/com/example/erp/core/OwnFace.kt').read_text(encoding='utf-8')
+        own = (ROOT / 'shared-rules/src/main/kotlin/com/example/erp/core/OwnFace.kt').read_text(encoding='utf-8')
         self.assertIn(f'const val MODEL_ID = "{PINS["model_id"]}"', own)
         trial = (app / 'app/src/main/kotlin/com/example/erp/face/Trial.kt').read_text(encoding='utf-8')
         recogniser = next(f for s in PINS['sources'] for f in s['files'] if f['target'] == 'auraface_glintr100.onnx')

@@ -1,5 +1,6 @@
 package com.example.erp.app
 
+import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.material3.contentColorFor
 import androidx.compose.material3.BadgeDefaults
 import androidx.compose.foundation.shape.CircleShape
@@ -66,6 +67,7 @@ import androidx.compose.ui.unit.dp
 import com.example.erp.app.hybrid.ComputerScreen
 import com.example.erp.app.hybrid.HybridRoute
 import com.example.erp.app.hybrid.QrScanner
+import com.example.erp.core.AccessWatch
 import com.example.erp.core.AppSettings
 import com.example.erp.core.Approvals
 import com.example.erp.core.BatteryStep
@@ -196,10 +198,25 @@ class ReadOrder<T>(
 
 /**
  * Walk R12 (F2): while the keyboard is open on a phone, the bottom bar goes, so the screen above the keyboard keeps its
- * room (the bar sits under the keyboard and only took room from the messages). A side rail stays.
+ * room (the bar sits under the keyboard and only took room from the messages). A side rail stays. [MapRoom] uses it too.
  */
 internal fun barWhileTyping(typing: Boolean, usual: NavigationSuiteType): NavigationSuiteType =
     if (typing && usual in setOf(NavigationSuiteType.NavigationBar, NavigationSuiteType.ShortNavigationBarCompact, NavigationSuiteType.ShortNavigationBarMedium)) NavigationSuiteType.None else usual
+
+/**
+ * P298: while the fence is drawn on the map the bottom bar goes too, so the map gets its room (MD, 24 Dec 2026). The page
+ * says so with [RoomForTheMap]; however it is left (Back, saved, the walk instead, an alert, signed out), its part
+ * leaves the screen with it and the bar is back.
+ */
+internal object MapRoom {
+    var pages by mutableIntStateOf(0)
+}
+
+@Composable
+internal fun RoomForTheMap() = DisposableEffect(Unit) {
+    MapRoom.pages++
+    onDispose { MapRoom.pages-- }
+}
 
 /** The groups of More (owner, 29 Nov: "More in three groups"; the admin's group AD0, shown only with a row in it). */
 enum class Group(val title: String) { WORK("Work"), APP("This phone and the app"), ADMIN("Admin"), TEST("Test builds only") }
@@ -498,6 +515,9 @@ fun AppFrame(
     act: (what: String, done: (Boolean, String?) -> Unit) -> Unit = decide,
     /** b97: the app key's questions (the signed check-in, a save kept to send later); null: none here. */
     keys: KeyQuestions? = null,
+    /** P396: goes up when [state] follows a changed access (core `AccessWatch`), 0: nothing to say; [onAccessSaid] once it is said. */
+    accessChanged: Int = 0,
+    onAccessSaid: () -> Unit = {},
 ) {
     // The server's settings; in a test build the Settings preview may change them on this phone.
     var settings by remember(state.settings) { mutableStateOf(state.settings) }
@@ -576,6 +596,29 @@ fun AppFrame(
     val testState = TestParts.rememberState()
     // Someone is signed in to a real server: a stand-in beside the real screens says it is made up (walk R3).
     val madeUp = state.attendance != null || state.inbox != null
+    // P396: one line says that the pages follow the person's new access. The page on screen stays as it is, with all that is
+    // typed on it; one they may no longer use closes, and a second line says so until it is read. Cockpit reads its cards anew.
+    var accessLine by remember { mutableStateOf(false) }
+    var pageClosed by remember { mutableStateOf(false) }
+    var accessRound by remember { mutableIntStateOf(0) }
+    LaunchedEffect(accessChanged) {
+        if (accessChanged == 0) return@LaunchedEffect
+        val toolGone = chosenTool.let { it != null && it !in tools }
+        if (toolGone || chosen !in places) {
+            pageClosed = true
+            fromCockpit = false
+            if (chosen !in places) go(places.first())
+            open(null)
+        }
+        accessLine = true
+        accessRound = accessChanged
+        onAccessSaid()
+    }
+    LaunchedEffect(accessRound) {
+        if (accessRound == 0) return@LaunchedEffect
+        delay(LINE_MS)
+        accessLine = false
+    }
     // The numbers on the bar. Made up with the stand-ins, so only in test builds: a real build shows none until the
     // servers' own counts exist (never a count of alerts; cleanup list). Review, 30 Nov: More showed a made-up "2".
     val counts = remember {
@@ -798,7 +841,7 @@ fun AppFrame(
     if (state.battery == BatteryStep.ASK && onFirstPage) BatteryQuestion(alertActions)
     // Back from Inbox or Chat opened from a Cockpit card goes back to Cockpit; their own inner views come first.
     BackHandler(enabled = fromCockpit && place != Place.COCKPIT) { fromCockpit = false; go(Place.COCKPIT) }
-    val barType = barWhileTyping(WindowInsets.isImeVisible, NavigationSuiteScaffoldDefaults.calculateFromAdaptiveInfo(currentWindowAdaptiveInfo()))
+    val barType = barWhileTyping(WindowInsets.isImeVisible || MapRoom.pages > 0, NavigationSuiteScaffoldDefaults.calculateFromAdaptiveInfo(currentWindowAdaptiveInfo()))
     val barColors = barItemColors()
     NavigationSuiteScaffold(
         layoutType = barType,
@@ -823,8 +866,10 @@ fun AppFrame(
         val density = LocalDensity.current
         // What waits on this phone to be sent, and what the server answered to it (core `Outbox`, I6).
         val outbox = OutboxStore.of(LocalContext.current)
-        val lineShown = line != null || missing != null || outbox.waiting.isNotEmpty() || outbox.told.isNotEmpty() || outbox.unreadable || DrawnWaiting.count > 0
-        Box(Modifier.statusBarsPadding()) {
+        val unreadable = keptUnreadable(outbox)
+        val lineShown = line != null || missing != null || accessLine || pageClosed || outbox.waiting.isNotEmpty() || outbox.told.isNotEmpty() || unreadable || DrawnWaiting.count > 0
+        // Without the bar for the map, the phone's own buttons at the bottom keep their room.
+        Box(Modifier.statusBarsPadding().then(if (MapRoom.pages > 0 && barType == NavigationSuiteType.None) Modifier.navigationBarsPadding() else Modifier)) {
           Box(Modifier.padding(bottom = if (lineShown) lineHeight else 0.dp)) {
             val more = @Composable { androidx.compose.runtime.key(openTaps) {
                 MoreScreen(
@@ -873,7 +918,7 @@ fun AppFrame(
                     listed != null && state.cockpit != null -> CardListScreen(state.cockpit, listed, state.inbox?.other, decide, onBack = { cardList = null })
                     // Signed in: the attendance cards from the server, nothing made up (walk R3). The vault card and the
                     // tasks card only for a person who has Inbox and Tasks, from the frame's own readings (the bar's numbers).
-                    state.attendance != null -> ServerCockpitScreen(
+                    state.attendance != null -> androidx.compose.runtime.key(accessRound) { ServerCockpitScreen(
                         state.attendance, onOpen = onLead, open = leads, figures = state.cockpit,
                         inbox = inboxRead.takeIf { state.inbox != null && inboxShown }, tasks = tasksRead.takeIf { state.tasks != null && tasksShown }?.let { it to settings.tasksCount },
                         faces = (if (facesOffline) Reading<FaceWork>(true, null) else facesRead).takeIf { facesServer != null },
@@ -883,7 +928,7 @@ fun AppFrame(
                         // P382: one place for both; without alerts the battery card helps nobody, so it waits (it counts only once answered).
                         notice = if (cannotRing != null) ({ AlertLine(cannotRing, state.alerts, alertActions) })
                         else if (state.battery == BatteryStep.CARD) ({ BatteryCard(state.alerts, alertActions) }) else null,
-                    )
+                    ) }
                     else -> TestParts.Today(open = leads, onOpen = onLead, onAccount = toMore, onComputer = toComputer, computerNote = computerNote)
                 }
                 Place.TASKS -> {
@@ -919,8 +964,10 @@ fun AppFrame(
             // screen, so nothing under a finger at the top moves (walk F8), and no page over their work.
             Column(Modifier.align(Alignment.BottomCenter).onSizeChanged { lineHeight = with(density) { it.height.toDp() } }) {
                 if (line != null) LineBar(line, "Open", { onLine(true) }, Modifier.padding(horizontal = Look.Gap, vertical = 8.dp))
+                if (accessLine) LineBar(AccessWatch.UP_TO_DATE, "OK", { accessLine = false }, Modifier.padding(horizontal = Look.Gap, vertical = 8.dp))
+                if (pageClosed) LineBar(AccessWatch.PAGE_CLOSED, "OK", { pageClosed = false }, Modifier.padding(horizontal = Look.Gap, vertical = 8.dp))
                 missing?.let { words -> LineBar(words, "OK", { missing = null }, Modifier.padding(horizontal = Look.Gap, vertical = 8.dp)) }
-                OutboxLines(outbox, opens = { told ->
+                OutboxLines(outbox, unreadable = unreadable, opens = { told ->
                     if (told.method == com.example.erp.core.SheetReview.METHOD) ({ fromCockpit = false; go(Place.INBOX) }).takeIf { Place.INBOX in places }
                     else changeTool(told.method, tools)?.let { to -> { fromCockpit = false; go(Place.MORE); open(to, about = told.about); openTaps++ } }
                 })

@@ -55,13 +55,21 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.produceState
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.withFrameNanos
+import android.content.Context
 import android.media.AudioManager
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.async
+import kotlinx.coroutines.withContext
+import kotlinx.coroutines.withTimeoutOrNull
 import android.os.Build
 import android.view.HapticFeedbackConstants
 import android.view.View
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontWeight
@@ -186,17 +194,16 @@ const val SIGN_OUT_QUESTION_OWN_KEY = "$SIGN_OUT_QUESTION To use a new phone, sh
  * The one question before sign-out: "Sign out" or "Cancel". Cancel, Back or a tap beside it change nothing. The same
  * dialog wherever sign-out is offered. It says first what waits on the phone unsent (core `Outbox`, I2; P370: also what
  * waits outside it, [otherUnsent], and that something cannot be read), each by what
- * it is; with [list] false (past the offline hours, rule 7: nothing kept is shown) only how many.
+ * it is; with [list] false (past the offline hours, rule 7: nothing kept is shown) only how many. It is read off the main
+ * thread ([unsentParts]); until it is known "Sign out" cannot be tapped, "Cancel" can.
  */
 @Composable
 fun SignOutDialog(onSignOut: () -> Unit, onCancel: () -> Unit, list: Boolean = true) {
     val context = androidx.compose.ui.platform.LocalContext.current
-    val outbox = OutboxStore.of(context)
-    // P298 (M1): a fence drawn on the map and not sent yet is erased by signing out too.
-    val unsent = listOfNotNull(
-        unsentWords(outbox.waiting, list, otherUnsent(context, outbox.waiting), outbox.unreadable, com.example.erp.face.TeamMarks.finalCount(context)),
-        com.example.erp.core.DrawnFence.SIGN_OUT_WAITING.takeIf { DrawnWaiting.count > 0 },
-    ).joinToString(" ").takeIf { it.isNotEmpty() }
+    val unsent by produceState<List<String>?>(null, OutboxStore.of(context).changes, list) {
+        value = null
+        value = unsentParts(context, list)
+    }
     AppAlertDialog(
         onDismissRequest = onCancel,
         // A build where the app's own key is the only sign-in (no browser sign-in): sign-out is a one-way door for now.
@@ -204,12 +211,36 @@ fun SignOutDialog(onSignOut: () -> Unit, onCancel: () -> Unit, list: Boolean = t
             val question = if (TestParts.browserSignIn) SIGN_OUT_QUESTION else SIGN_OUT_QUESTION_OWN_KEY
             // The window scrolls ([AppAlertDialog]): a long list at a large text size never pushes the question out of reach.
             Column(verticalArrangement = Arrangement.spacedBy(16.dp)) {
-                for (part in listOfNotNull(unsent, question)) Text(part, style = MaterialTheme.typography.bodyLarge, color = Look.Ink)
+                if (unsent == null) Status(StatusKind.WAIT, "Loading…")
+                for (part in unsent.orEmpty() + question) Text(part, style = MaterialTheme.typography.bodyLarge, color = Look.Ink)
             }
         },
         // The erasing choice looks different from Cancel, as the erase buttons do everywhere.
-        confirmButton = { SmallAction("Sign out", onSignOut, danger = true) },
+        confirmButton = { SmallAction("Sign out", onSignOut, enabled = unsent != null, danger = true) },
         dismissButton = { SmallAction("Cancel", onCancel) },
+    )
+}
+
+/** How long the sign-out question waits for [unsentParts]: a phone that does not answer never keeps the person signed in. */
+private const val UNSENT_WAIT_MS = 5_000L
+
+/**
+ * P370: the sign-out question's part about what waits ([unsentWords]), read off the main thread, each store once. Empty:
+ * nothing waits. Not read in [UNSENT_WAIT_MS], or the read failed: that it cannot be read, so nothing is claimed.
+ */
+private suspend fun unsentParts(context: Context, list: Boolean): List<String> = withContext(Dispatchers.IO) {
+    // On its own: a read that hangs is left behind, a child would be waited for.
+    val reading = CoroutineScope(Dispatchers.IO).async { runCatching { listOfNotNull(unsentNow(context, list)) }.getOrNull() }
+    withTimeoutOrNull(UNSENT_WAIT_MS) { reading.await() } ?: listOfNotNull(unsentWords(emptyList(), list, unreadable = true, chatUnknown = true))
+}
+
+private fun unsentNow(context: Context, list: Boolean): String? {
+    val outbox = OutboxStore.of(context)
+    val waiting = outbox.waiting
+    val chat = ChatStore.unsentCount(context)
+    return unsentWords(
+        waiting, list, otherUnsent(context, waiting, chat), outbox.unreadable, com.example.erp.face.TeamMarks.finalCount(context),
+        ServerWalk.drawnWords(Safe(context).read(ServerWalk.DRAWN)).second, chatUnknown = chat == null,
     )
 }
 
@@ -319,10 +350,17 @@ fun Panel(modifier: Modifier = Modifier, content: @Composable () -> Unit) {
     }
 }
 
-/** The one main button of a screen. [forward] adds the arrow of a step that leads on. */
+/**
+ * The one main button of a screen. [forward] adds the arrow of a step that leads on. While it waits its words stay readable
+ * (never faded), on a pale ground with an edge. [inside]: the room around the words, less where buttons share a row.
+ */
 @Composable
-fun MainButton(label: String, onClick: () -> Unit, modifier: Modifier = Modifier, forward: Boolean = false, enabled: Boolean = true, icon: Int? = null) {
-    Button(onClick, modifier.fillMaxWidth().heightIn(min = Look.Touch), enabled = enabled, shape = RoundedCornerShape(Look.Touch / 2)) {
+fun MainButton(label: String, onClick: () -> Unit, modifier: Modifier = Modifier, forward: Boolean = false, enabled: Boolean = true, icon: Int? = null, inside: PaddingValues = ButtonDefaults.ContentPadding) {
+    Button(
+        onClick, modifier.fillMaxWidth().heightIn(min = Look.Touch), enabled = enabled, shape = RoundedCornerShape(Look.Touch / 2),
+        colors = ButtonDefaults.buttonColors(disabledContainerColor = Look.Soft, disabledContentColor = Look.Ink), border = if (enabled) null else BorderStroke(Look.LineWidth, Look.Line),
+        contentPadding = inside,
+    ) {
         // b132: the designer's icon before the words (the fingerprint on a decision), as large as the words.
         if (icon != null) Icon(painterResource(icon), contentDescription = null, modifier = Modifier.padding(end = 8.dp).size(with(LocalDensity.current) { 20.sp.toDp() }))
         Text(label, style = MaterialTheme.typography.labelLarge)
@@ -336,14 +374,16 @@ fun MainButton(label: String, onClick: () -> Unit, modifier: Modifier = Modifier
  * "Remind me later"), 48 dp high.
  */
 @Composable
-fun OutlineButton(label: String, onClick: () -> Unit, modifier: Modifier = Modifier, danger: Boolean = false, icon: Int? = null, quiet: Boolean = false) {
-    val ink = if (danger) Look.Bad else if (quiet) Look.Ink else Look.Accent
+fun OutlineButton(label: String, onClick: () -> Unit, modifier: Modifier = Modifier, danger: Boolean = false, icon: Int? = null, quiet: Boolean = false, enabled: Boolean = true, inside: PaddingValues = ButtonDefaults.ContentPadding) {
+    val ink = if (!enabled) Look.Muted else if (danger) Look.Bad else if (quiet) Look.Ink else Look.Accent
     OutlinedButton(
         onClick,
         modifier.fillMaxWidth().heightIn(min = if (quiet) Look.Tap else Look.Touch),
+        enabled = enabled,
         shape = RoundedCornerShape(Look.Touch / 2),
-        border = BorderStroke(if (quiet) Look.LineWidth else 2.dp, if (quiet) Look.Line else ink),
-        colors = ButtonDefaults.outlinedButtonColors(contentColor = ink),
+        border = BorderStroke(if (quiet || !enabled) Look.LineWidth else 2.dp, if (quiet) Look.Line else ink),
+        colors = ButtonDefaults.outlinedButtonColors(contentColor = ink, disabledContentColor = ink),
+        contentPadding = inside,
     ) {
         if (icon != null) Icon(painterResource(icon), contentDescription = null, modifier = Modifier.padding(end = 8.dp).size(with(LocalDensity.current) { 18.sp.toDp() }))
         Text(label, style = MaterialTheme.typography.labelLarge)

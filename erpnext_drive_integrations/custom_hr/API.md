@@ -295,6 +295,7 @@ System Manager without one is let in, with `employee` null and no `check_in_site
 | `app_download_url` | P143: the download page (`/app-download` on this site), open without signing in, with the QR code |
 | `has_mailbox`, `mailboxes`, `office_mailbox` | M3: mailboxes are shared in the present setup (owner, 26 November 2026; no personal mailbox). `mailboxes` lists the addresses of every mailbox the person reaches on the mail server: the account they sign in as (the private `cloud_mail_logins`, else their own address; it may be a shared account) and every group account it belongs to, read through the mail alerts' account-listing login and kept for ten minutes. `has_mailbox` is true when there is at least one; `office_mailbox` is the first, or null (kept for the shape asked for in M3). The app lists every mailbox its own JMAP session gives |
 | `chat_name` | CH-T2 (10 December 2026): the person's chat name (the User field `custom_chat_name` that the chat module adds), or null when they have none or the site has no chat. The app opens Chat only with one |
+| `access_number` | P396 (25 December 2026): one whole number for what the person may do now (their roles, their places in the teams of the switched-on sites, where they check a supervisor, the teams they lead, their Employee record). It names nothing and gives nothing; null when it could not be read. See "The access number" |
 
 Each of `sites[]`: `name`, `label`, `project`, `project_name`, `company`, `supervisor`, `approver`, `verifier`
 (true or false, what the person **really** is there: a team member in that role; since P158 also for a manager, who
@@ -3136,6 +3137,12 @@ app comes to the front, and on any alert). It gives no permission: every call ch
 | `{module: number_receiver, state: testing or confirmed}` | the admin has this person's phone on as a number-check receiver |
 | `{module: site_boundary, site, site_label, expires_at, expires_in_s}` | this person holds an open invitation to record that site's boundary once; `expires_at` is in the site's time, `expires_in_s` counts from the answer |
 
+**The access number (P396).** Any call signed in with the app's own sign-in may send the header `X-Unformat-Access: 1`; its
+answer then carries the same header with the person's number as it is now, digits only. The app asks with a call it makes anyway,
+when it comes to the front and at most every 5 minutes, and compares it with the `access_number` of its last start answer: another
+one means "read `bootstrap` again". Without the question no answer carries it; a call with the send-only token never gets it. An
+answer without the header (an older server, or the number could not be read) says nothing.
+
 For `site_boundary` the app calls "Site boundary"'s `start` with the `site` and **no token**: the server uses the
 person's own open invitation. The invited person also gets an Inbox item (`work`, reason `given`, record
 `Field Site Boundary Token`) while the invitation is open.
@@ -3182,6 +3189,13 @@ The messages are data only (no notification block), so there is no `android.noti
 notification id per mark keeps one banner per thing. An alert that asks for a decision (`approval`, `verify`,
 `approve_on_phone`) or says an entry was `returned` now lives a day at Google instead of an hour (a phone switched
 off for longer still gets it when it comes back); `remove` and `send_wake` a day too, every other kind an hour.
+
+### `access_changed`: the person's own access changed (P396, 25 December 2026)
+
+After a role, a place in a site's team or the account of a person changed, one message of kind `access_changed` goes to that
+person's phone, with nothing but `v`, `kind` and `alert_id`. The app shows its own fixed sentence, "Your access in the app has
+changed.", and takes nothing from the message: the open app reads `bootstrap` again (first finishing what is open), a closed one
+at its next opening. An app that does not know the kind drops it. It has no `mark`: its entry goes with the next start answer.
 
 ## Site boundary (P177)
 
@@ -3342,14 +3356,14 @@ owned by Administrator; the Field Site names it. A refusal answers HTTP 409 `{ok
 
 | Call | Who | Takes | Answers |
 |---|---|---|---|
-| `site_map` (GET) | admin, the site's people | `site` | `{ok, site, map}`: `map` null when the site has none yet (the app offers the walk), else `{version, made_at, url, bounds: [west, south, east, north], min_zoom, max_zoom, scene_date, credit, size_bytes, sha256}`; `url` is `site_map_file` for this site; show `credit` on the map at all times; `site_unknown`, `not_allowed` (403) |
+| `site_map` (GET) | admin, the site's people | `site` | `{ok, site, map}`: `map` null when the site has none yet (the app offers the walk), else `{version, made_at, url, bounds: [west, south, east, north], min_zoom, max_zoom, scene_date, credit, size_bytes, sha256}`; `url` is `site_map_file` for this site; show on the map at all times "Contains modified Copernicus Sentinel data <year>", with the year from `credit`, and the whole `credit`, word for word, one tap away under "Map data" (a `credit` without that sentence: the whole of it on the map; agreed: owner, 24 December 2026, #225, 8029228636); on a map too low for that (small screens with large text) at least its first whole line, underlined, and a tap opens all of it (agreed: owner, 25 December 2026, #225, 8062644230); `site_unknown`, `not_allowed` (403) |
 | `site_map_file` (GET) | as `site_map` | `site` | the file's bytes (`application/octet-stream`, a download named `site-map-<version>.pmtiles`, `Cache-Control: no-store, private`, `X-Content-Type-Options: nosniff`); check it against `sha256`; `map_missing`, `site_unknown`, `not_allowed` (403) |
 | `upload` (POST) | the map-maker only: header `X-Site-Map-Token` | `site` (query); the whole PMTiles file as the request body (`application/octet-stream`) | `{ok, site, version, sha256, size_bytes}`; the version goes up by one and the previous file is removed; `not_allowed` (403; also when no token hash is set), `map_too_large` (413), `site_unknown`, `map_invalid` (not PMTiles v3, tiles that are not JPEG, metadata that cannot be read or unpacks to more than 8 MB, bad bounds or zooms), `map_credit_missing` (the metadata's `attribution` must hold "Contains modified Copernicus Sentinel data"), `map_wrong_place` (the bounds do not hold the site's point) |
 
 - The file's metadata (gzip JSON) carries `attribution` (the full credit), `scene_id`, `scene_date`, `cloud_cover`,
   `buildings` (a GeoJSON FeatureCollection of outlines, `height_m` when known), `buildings_source`, `terrain_source`,
   and when the map-maker could add them (each may be missing): `roads` (a FeatureCollection of LineStrings, property
-  `class`: `major`, `minor` or `path`), `water` and `green` (FeatureCollections of Polygons), `streets_source`,
+  `class`: `major`, `minor` or `path`), `water` and `green` (FeatureCollections of Polygons; the app draws all three), `streets_source`,
   `heights_source` (whose model estimates the heights are),
   `made_by`, and `elevation_min_m` / `elevation_max_m` when the ground was read.
 - The upload token opens nothing but `upload`: it is not a Frappe sign-in. The site config `custom_hr_site_map`

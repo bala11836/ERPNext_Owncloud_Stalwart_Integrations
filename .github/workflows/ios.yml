@@ -1,59 +1,20 @@
-name: iPhone app shell
-# The empty iPhone app (mobile-native/ios/README.md) must build with the runner's own stable Xcode. No signing, no
-# certificate, no secret, no download. It starts only when the shell or this file changes, or by hand; the server and
-# Android checks (check.yml) are not touched by it.
+name: iPhone checks
+# The shared rules for the iPhone (shared-rules/README.md) and the empty iPhone app (ios-app/README.md). No secret, no
+# signing, no Apple account, nothing uploaded. It starts on a push of the one branch named here, or by hand; the server
+# and Android checks (check.yml) are not touched by it.
 on:
   push:
-    paths:
-      - 'mobile-native/ios/**'
-      - '.github/workflows/ios.yml'
-  pull_request:
-    paths:
-      - 'mobile-native/ios/**'
-      - '.github/workflows/ios.yml'
+    branches: ['ios/shared-rules']
   workflow_dispatch:
-    inputs:
-      shared_core:
-        description: 'Also build the shared Kotlin core for iPhone (fails until core has iPhone targets)'
-        type: boolean
-        default: false
 permissions:
   contents: read
 concurrency:
-  group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.ref }}
+  group: ${{ github.workflow }}-${{ github.ref }}
   cancel-in-progress: true
 jobs:
-  shell:
+  shared-rules:
     runs-on: macos-15
-    timeout-minutes: 20
-    steps:
-      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
-        with:
-          persist-credentials: false
-      - name: Which Xcode
-        run: xcodebuild -version && xcodebuild -showsdks
-      - name: Build the empty app for the iPhone Simulator, unsigned
-        # -target, not -scheme: no scheme file to keep, no simulator device to name.
-        run: >-
-          xcodebuild -project mobile-native/ios/ErpShell.xcodeproj -target ErpShell -configuration Debug
-          -sdk iphonesimulator ARCHS=arm64 CODE_SIGNING_ALLOWED=NO
-          SYMROOT="$RUNNER_TEMP/ios-build" OBJROOT="$RUNNER_TEMP/ios-obj" build
-      - name: The app is there, for the simulator's processor, without a signing profile
-        run: |
-          app="$RUNNER_TEMP/ios-build/Debug-iphonesimulator/ErpShell.app"
-          lipo "$app/ErpShell" -verify_arch arm64
-          plutil -lint "$app/Info.plist"
-          test ! -e "$app/embedded.mobileprovision"
-
-  # SWITCHED OFF. mobile-native/core is a plain JVM module today: it has no iosArm64 and no iosSimulatorArm64 target,
-  # so there is nothing to compile here and this job FAILS if it is switched on now ("task not found"). It never
-  # reports a pass for work that was not done: without the switch GitHub shows it as skipped.
-  # When core has both targets: 1. run it by hand with `shared_core` ticked until it is green; 2. delete the `if:` line
-  # and the `shared_core` input; 3. add 'mobile-native/core/**' and 'mobile-native/**/*.gradle.kts' to both lists of paths above.
-  shared-core:
-    if: ${{ inputs.shared_core == true }}
-    runs-on: macos-15
-    timeout-minutes: 45
+    timeout-minutes: 60
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
         with:
@@ -66,6 +27,39 @@ jobs:
           echo "971fcd7150ca4ba04852c0b2ca0d2d0ab9468e14b03473eab19528809914c76b  $RUNNER_TEMP/gradle.zip" | shasum -a 256 -c -
           unzip -q "$RUNNER_TEMP/gradle.zip" -d "$RUNNER_TEMP"
           echo "$RUNNER_TEMP/gradle-9.9.2/bin" >> "$GITHUB_PATH"
-      - name: Compile the shared core for iPhone and simulator, run its tests on the simulator
-        working-directory: mobile-native
-        run: gradle :core:compileKotlinIosArm64 :core:compileKotlinIosSimulatorArm64 :core:iosSimulatorArm64Test --no-daemon --stacktrace
+      - name: Compile the shared rules for the iPhone, run their tests on the simulator
+        run: gradle -p shared-rules/iphone compileKotlinIosArm64 jvmTest iosSimulatorArm64Test --no-daemon --stacktrace
+      - name: The tests really ran on the simulator
+        # A test task without a device can pass without a test, so the results themselves are counted.
+        run: |
+          python3 - <<'PY'
+          import glob, xml.etree.ElementTree as xml
+          ran = {}
+          for task in ('jvmTest', 'iosSimulatorArm64Test'):
+              suites = [xml.parse(f).getroot() for f in glob.glob(f'shared-rules/iphone/build/test-results/{task}/*.xml')]
+              ran[task] = {k: sum(int(s.get(k)) for s in suites) for k in ('tests', 'skipped', 'failures', 'errors')}
+              print(task, ran[task])
+          assert ran['iosSimulatorArm64Test']['tests'] >= 1000 and ran['jvmTest']['tests'] >= 10
+          PY
+
+  empty-app:
+    runs-on: macos-15
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          persist-credentials: false
+      - name: Which Xcode
+        run: xcodebuild -version && xcodebuild -showsdks
+      - name: Build the empty app for the iPhone Simulator, unsigned
+        # -target, not -scheme: no scheme file to keep, no simulator device to name.
+        run: >-
+          xcodebuild -project ios-app/ErpShell.xcodeproj -target ErpShell -configuration Debug
+          -sdk iphonesimulator ARCHS=arm64 CODE_SIGNING_ALLOWED=NO
+          SYMROOT="$RUNNER_TEMP/ios-build" OBJROOT="$RUNNER_TEMP/ios-obj" build
+      - name: The app is there, for the simulator's processor, without a signing profile
+        run: |
+          app="$RUNNER_TEMP/ios-build/Debug-iphonesimulator/ErpShell.app"
+          lipo "$app/ErpShell" -verify_arch arm64
+          plutil -lint "$app/Info.plist"
+          test ! -e "$app/embedded.mobileprovision"

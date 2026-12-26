@@ -1422,7 +1422,7 @@
         "tests/test_sign_app_release.py",
         "tests/test_notices.py"
       ],
-      "depends_on": [],
+      "depends_on": ["shared-rules"],
       "tests": [
         "tests/test_mobile_native.py",
         "tests/test_sign_app_release.py",
@@ -1440,6 +1440,42 @@
           "url": "https://github.com/JetBrains/kotlin"
         }
       ]
+    },
+    {
+      "id": "shared-rules",
+      "title": "Shared rules of the phone apps",
+      "summary": "What the phone apps decide, in plain Kotlin without a screen or a phone: money, days, attendance, approvals, the outbox, sign-in's texts. The Android app reads it as :core; its folder iphone builds the same files for the iPhone.",
+      "readme": "shared-rules/README.md",
+      "paths": [
+        "shared-rules/**",
+        "tests/test_phone_modules.py"
+      ],
+      "depends_on": [],
+      "tests": [
+        "tests/test_phone_modules.py",
+        "tests/test_mobile_native.py"
+      ],
+      "upstream": [
+        {
+          "name": "Kotlin",
+          "license": "Apache-2.0",
+          "url": "https://github.com/JetBrains/kotlin"
+        }
+      ]
+    },
+    {
+      "id": "ios-app",
+      "title": "iPhone app (empty)",
+      "summary": "The iPhone app's own module: one empty SwiftUI screen that shows an iPhone build works. Uses the shared rules only, never Android code.",
+      "readme": "ios-app/README.md",
+      "paths": [
+        "ios-app/**"
+      ],
+      "depends_on": ["shared-rules"],
+      "tests": [
+        "tests/test_phone_modules.py"
+      ],
+      "upstream": []
     },
     {
       "id": "headscale",

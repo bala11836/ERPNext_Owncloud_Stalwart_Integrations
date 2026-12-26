@@ -101,13 +101,14 @@ These run on the servers or in the office and have only their guide:
 | `headscale`, `private-network-devices` | [the private network](../guides/private-network.md) |
 | `thinclient`, `thinclient-sessions` | [thin clients](../guides/thin-clients.md) |
 | `pbx` | [office phone system (SOP)](../sop/office-phone-system.md) |
+| `shared-rules`, `ios-app` | what both phone apps decide, and the empty iPhone app: `shared-rules/README.md`, `ios-app/README.md` |
 | `mobile-app` | the app before the native one; [phone app](../guides/phone-app.md) |
 
 ## Where the code is
 
 | Folder | What |
 |:--|:--|
-| `mobile-native/core` | The app's rules in plain Kotlin, without Android; tested on any computer |
+| `shared-rules` | The app's rules in plain Kotlin, without Android; tested on any computer. The Android build reads them as `:core`; `shared-rules/iphone` builds them for the iPhone |
 | `mobile-native/app` | Screens, the phone's hardware, storage and the server's client (`Server*.kt`) |
 | `erpnext_drive_integrations/<module>` | Our server code, one folder per module; rules without Frappe are in files named `*rules.py` |
 | `integrations/<service>` | What we configure or patch in the other services |

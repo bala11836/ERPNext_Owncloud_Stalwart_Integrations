@@ -40,6 +40,7 @@ jobs:
               ran[task] = {k: sum(int(s.get(k)) for s in suites) for k in ('tests', 'skipped', 'failures', 'errors')}
               print(task, ran[task])
           assert ran['iosSimulatorArm64Test']['tests'] >= 1000 and ran['jvmTest']['tests'] >= 10
+          assert not any(n[k] for n in ran.values() for k in ('skipped', 'failures', 'errors')), 'a test was skipped or failed'
           PY
 
   empty-app:

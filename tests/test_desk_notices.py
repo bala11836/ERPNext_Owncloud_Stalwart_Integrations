@@ -1124,11 +1124,15 @@ parent.postMessage({source:'cloud-session',type:'ready'},'*');</script>""")
         """Its extension hands over only the Desk's own addresses, so the file's page goes there (session.js) and the Desk opens what the address names."""
         page = self.thin(['support'])
         page.evaluate("window.OKS=[];addEventListener('message',e=>{if(e.data&&e.data.source==='desk'&&e.data.type==='open-link')OKS.push(e.data.ok);})")
-        page.evaluate("path=>postMessage({source:'thinclient',type:'open-link',path},location.origin)", '/#open:' + self.FILE)
+        page.evaluate("path=>postMessage({source:'thinclient',type:'open-link',path},location.origin)", '/?file=1#open:' + self.FILE)
         self.assertTrue(self.file_shown(page))
         self.assertEqual(page.evaluate('OKS'), [True])
         page.close()
         page = self.thin(['support'], query='?thinclient=1&open=' + quote(self.FILE, safe=''))   # the Desk was loaded anew for it
+        self.assertTrue(self.file_shown(page))
+        page.close()
+        # No answer from the Desk: the extension adds its marker and loads the address; the query differs, so it does load.
+        page = self.thin(['support'], query='?file=1&thinclient=1#open:' + self.FILE)
         self.assertTrue(self.file_shown(page))
 
     def test_every_receiver_takes_both_ids_of_a_file_and_no_log_holds_them(self):
@@ -1150,7 +1154,7 @@ parent.postMessage({source:'cloud-session',type:'ready'},'*');</script>""")
 const window={location,matchMedia:()=>({matches:false})};window.self=window;window.top=framed?{}:window;const document={cookie:thin?'a=1; cloud_thinclient=1':'a=1'};
 try{new Function('window','location','document','localStorage','matchMedia','history',CODE)(window,location,document,{getItem:()=>null},window.matchMedia,{});}catch(_){}return went;};
 const at='https://erp.example.com/received-file?id='+'a'.repeat(43);console.log(JSON.stringify([run(at,true),run(at,false),run(at,true,true),run('https://erp.example.com/received-file?id=x',true),run('https://files.example.com/received-file?id='+'a'.repeat(43),true)]));""".replace('CODE', json.dumps(js)))
-        self.assertEqual(out[0], ['/#open:' + self.FILE], 'after a #, so no server log holds the id')
+        self.assertEqual(out[0], ['/?file=1#open:' + self.FILE], 'after a #, so no server log holds the id')
         self.assertEqual(out[1:], [[], [], [], []])
 
     def test_a_download_told_by_the_thin_client_is_recorded_once(self):

@@ -587,7 +587,9 @@ class GateFlow(unittest.TestCase):
         erp.allow_after.set()
         worker.join(5)
         thread.join(5)
-        self.assertEqual(out['entry']['answer'], 'refused: the allow was not taken')
+        # The relay is refused either way; which reason it logs depends on whether the view's own thread
+        # has already closed the view (state 'over') when the woken relay reads it.
+        self.assertIn(out['entry']['answer'], ('refused: the allow was not taken', 'refused: no view open'))
         self.assertNotIn('relay connected', self.answers())
 
     def test_a_held_relay_is_refused_when_the_time_runs_out(self):

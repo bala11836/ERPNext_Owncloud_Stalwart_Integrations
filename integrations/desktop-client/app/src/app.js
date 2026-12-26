@@ -83,7 +83,8 @@ class App {
     w.on('focus', () => { this.focus(); this.questionShown(); });
     w.on('blur', () => this.question.hidden());
     w.on('resize', () => this.layout());
-    w.on('query-session-end', () => { if (this.session) this.session.cookies.flushStore().catch(() => {}); });
+    // The engine is gone the moment 'session-end' is answered; what has to be on the disk is asked for here.
+    w.on('query-session-end', () => { if (!this.session) return; this.session.flushStorageData(); this.session.cookies.flushStore().catch(() => {}); });
     w.on('session-end', () => { this.log('window: Windows ends the session'); this.end(true); });
     screen.on('display-metrics-changed', () => this.fit());
     screen.on('display-removed', () => this.fit());
@@ -531,6 +532,8 @@ class App {
     if (due && due.told) return;
     if (due && !core.samePerson(this.who, who)) { due.told = true; this.loadDesk(); return; }
     this.who = who;
+    // The engine writes cookies every 30 seconds. When Windows ends, or the power goes, before that, the next start would not know this person.
+    this.session.cookies.flushStore().catch(() => {});
     this.due = null;
     clearTimeout(this.settling);
     this.holds = true;

@@ -788,7 +788,7 @@ def leaves_nothing(wc):
         check("the ERP's sign-in is known", main.run("!!it.who.sid") is True, main.run("it.session.cookies.get({}).then((l) => l.map((c) => [c.name, c.domain, c.session]))"))
         check(f"a start straight into the Desk of {user}: " + ("what this person kept is there" if what else "nothing of anybody else"), got[0] == what, got)
         desk(keep)
-        time.sleep(1)
+        time.sleep(7)      # a page's own things are written some seconds later; nothing here says beforehand that Windows ends
         once.session_ends()
         once.ended()
 

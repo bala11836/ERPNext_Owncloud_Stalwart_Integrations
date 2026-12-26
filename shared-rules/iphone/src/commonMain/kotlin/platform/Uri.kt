@@ -11,8 +11,10 @@ class URI private constructor(
     val scheme: String?, val rawAuthority: String?, val rawUserInfo: String?, val host: String?, val port: Int,
     /** Null for an address without a hierarchy (`mailto:x`). */
     val rawPath: String?, val rawQuery: String?, val rawFragment: String?, private val opaque: String?,
+    /** The text it was read from, which Java gives back as it was. */
+    private val written: String?,
 ) {
-    private constructor(other: URI) : this(other.scheme, other.rawAuthority, other.rawUserInfo, other.host, other.port, other.rawPath, other.rawQuery, other.rawFragment, other.opaque)
+    private constructor(other: URI) : this(other.scheme, other.rawAuthority, other.rawUserInfo, other.host, other.port, other.rawPath, other.rawQuery, other.rawFragment, other.opaque, other.written)
 
     constructor(text: String) : this(read(text))
 
@@ -37,11 +39,12 @@ class URI private constructor(
         return to.with(scheme, this, withoutDots(merged), to.rawQuery)
     }
 
-    private fun with(scheme: String?, home: URI, path: String?, query: String?) = URI(scheme, home.rawAuthority, home.rawUserInfo, home.host, home.port, path, query, rawFragment, null)
+    private fun with(scheme: String?, home: URI, path: String?, query: String?) = URI(scheme, home.rawAuthority, home.rawUserInfo, home.host, home.port, path, query, rawFragment, null, null)
 
-    override fun equals(other: Any?): Boolean = other is URI && toString() == other.toString()
-    override fun hashCode(): Int = toString().hashCode()
-    override fun toString(): String = (scheme?.let { "$it:" } ?: "") + (opaque ?: ((rawAuthority?.let { "//$it" } ?: "") + rawPath.orEmpty() + (rawQuery?.let { "?$it" } ?: ""))) + (rawFragment?.let { "#$it" } ?: "")
+    override fun equals(other: Any?): Boolean = other is URI && whole() == other.whole()
+    override fun hashCode(): Int = whole().hashCode()
+    override fun toString(): String = written ?: whole()
+    private fun whole(): String = (scheme?.let { "$it:" } ?: "") + (opaque ?: ((rawAuthority?.let { "//$it" } ?: "") + rawPath.orEmpty() + (rawQuery?.let { "?$it" } ?: ""))) + (rawFragment?.let { "#$it" } ?: "")
 
     private companion object {
         const val UNRESERVED = "-_.!~*'()"
@@ -87,7 +90,7 @@ class URI private constructor(
             if (scheme != null && !main.startsWith('/')) {
                 if (main.isEmpty()) bad("nothing after the scheme")
                 need(main, ANY, "the address")
-                return URI(scheme, null, null, null, -1, null, null, fragment, main)
+                return URI(scheme, null, null, null, -1, null, null, fragment, main, text)
             }
             val query = main.substringAfter('?', "").takeIf { '?' in main }
             query?.let { need(it, ANY, "the query") }
@@ -98,7 +101,7 @@ class URI private constructor(
             if (twice && authority!!.isEmpty() && path.isEmpty() && query == null && fragment == null) bad("no host")
             need(path, PATH, "the path")
             val server = authority?.takeIf { it.isNotEmpty() }?.let(::server)
-            return URI(scheme, authority?.ifEmpty { null }, server?.user, server?.host, server?.port ?: -1, path, query, fragment, null)
+            return URI(scheme, authority?.ifEmpty { null }, server?.user, server?.host, server?.port ?: -1, path, query, fragment, null, text)
         }
 
         class Server(val user: String?, val host: String, val port: Int)

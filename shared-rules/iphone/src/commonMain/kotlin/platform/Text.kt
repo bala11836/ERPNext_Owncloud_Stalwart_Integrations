@@ -132,10 +132,10 @@ fun oneDecimal(value: Double): String = rounded(value, 1)
 
 /** `1,234.50`: two decimals, a comma for each thousand. */
 fun twoDecimals(value: BigDecimal): String {
-    val plain = value.halfUp(2)
-    val whole = plain.removePrefix("-").substringBefore('.')
+    val plain = value.abs().halfUp(2)
+    val whole = plain.substringBefore('.')
     val grouped = whole.reversed().chunked(3).joinToString(",").reversed()
-    return (if (plain.startsWith("-")) "-" else "") + grouped + "." + plain.substringAfter('.')
+    return (if (value.signum() < 0) "-" else "") + grouped + "." + plain.substringAfter('.')
 }
 
 private fun BigDecimal.halfUp(places: Int): String = setScale(places, RoundingMode.HALF_UP).toPlainString()

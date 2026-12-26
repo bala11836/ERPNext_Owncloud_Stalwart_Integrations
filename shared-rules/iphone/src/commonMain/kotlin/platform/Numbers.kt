@@ -117,7 +117,7 @@ class BigDecimal private constructor(private val negative: Boolean, private val 
     private fun padded(to: Int): String = if (digits == "0") "0" else digits + "0".repeat(fits(to.toLong() - scale))
 
     companion object {
-        private val NUMBER = Regex("([+-]?)([0-9]*)(?:\\.([0-9]*))?(?:[eE]([+-]?[0-9]{1,10}))?")
+        private val NUMBER = Regex("([+-]?)([0-9]*)(?:\\.([0-9]*))?(?:[eE]([+-]?0*[0-9]{1,10}))?")
 
         private fun of(negative: Boolean, digits: String, scale: Int): BigDecimal {
             val clean = digits.trimStart('0').ifEmpty { "0" }

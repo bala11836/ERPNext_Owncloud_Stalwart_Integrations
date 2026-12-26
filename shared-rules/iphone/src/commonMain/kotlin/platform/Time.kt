@@ -312,7 +312,7 @@ private val DATE = Regex(DATE_PART)
 private val TIME = Regex(TIME_PART)
 private val DATE_TIME = Regex("$DATE_PART[Tt]$TIME_PART")
 private val INSTANT = Regex("$DATE_PART[Tt]([0-9]{2}):([0-9]{2}):([0-9]{2})(?:\\.([0-9]{0,9}))?[Zz]")
-private val OFFSET_TIME = Regex("$DATE_PART[Tt]$TIME_PART(?:[Zz]|([+-])([0-9]{2})(?::?([0-9]{2})(?::?([0-9]{2}))?)?)")
+private val OFFSET_TIME = Regex("$DATE_PART[Tt]$TIME_PART(?:[Zz]|([+-])([0-9]{2})(?::([0-9]{2})(?::([0-9]{2}))?)?)")
 private val HTTP_TIME = Regex("(?:([a-z]{3}), )?([0-9]{1,2}) ([a-z]{3}) ([0-9]{4}) ([0-9]{2}):([0-9]{2})(?::([0-9]{2}))? (?:gmt|([+-])([0-9]{2})([0-9]{2}))", RegexOption.IGNORE_CASE)
 
 private inline fun <T : Any> reading(text: String, read: () -> T?): T = try {

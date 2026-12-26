@@ -608,6 +608,50 @@ class OutboxStoreTest {
         assertEquals(listOf<String?>(other.id, ID), askedWithANamedWait(other))
     }
 
+    /**
+     * OB12: a busy server names a wait of 10 minutes for the question, so past an own online check-in's 10 minutes. The next run
+     * comes at the check-in's last call all the same, a minute before its minutes end, and sends it. [first]: a save made before
+     * it whose question gets that answer; null: the check-in's own question does.
+     */
+    private fun lastCallComesBefore(status: Int, first: Pending?) {
+        var since = 0L
+        store().phoneClock = { com.example.erp.core.ClockMark(T0 + since, 50_000L + since, 3) }
+        val slow = com.example.erp.core.SlowDown { since }
+        val next = mutableListOf<Long>()
+        store().slowDown = slow
+        store().sendIn = { next += it }
+        try {
+            first?.let { store().keep(it) }
+            store().keep(checkIn(tried = first == null).copy(online = true, limitMs = Outbox.onlineLimitMs(10), header = null))
+            var asked = 0
+            val busyNow = Transport { method, _, _ -> if (slow.held(method)) Reply.Answer(429) else Reply.Answer(status).also { asked++; slow.note(method, status, "600", T0) } }
+            store().flush(busyNow, busyNow, Tracer(), now = { wall }, pause = {})
+            assertEquals("each call once", if (first == null) 1 else 2, asked)
+            assertEquals("at the last call, not when the wait is over", listOf(9 * 60_000L), next)
+            since = 9 * 60_000L
+            val sent = mutableListOf<String>()
+            val back = Transport { method, _, _ ->
+                if (slow.held(method)) Reply.Answer(429)
+                else (if (method == Requests.STATUS) notReceived else Reply.Answer(200, fields = mapOf("name" to "FAE-1"))).also { sent += method }
+            }
+            store().flush(back, back, Tracer(), now = { wall }, pause = {})
+            assertEquals("asked first, then sent in time", listOf(Requests.STATUS, Attendance.CHECK_IN), sent)
+            assertEquals(listOfNotNull(first?.id), store().waiting.map { it.id })
+        } finally {
+            store().slowDown = APP_HOLDS
+            store().sendIn = {}
+        }
+    }
+
+    @Test
+    fun ob12_aNamedWaitForAnotherSavesQuestionNeverSkipsTheLastCall() =
+        lastCallComesBefore(503, checkIn(id = "req-0000000000000002", at = T0 - 1, tried = true).copy(doc = "own|SITE-B|2026-12-06", key = "in|SITE-B|2026-12-06"))
+
+    @Test
+    fun ob12_aNamedWaitForItsOwnQuestionNeverSkipsTheLastCall() {
+        for (status in listOf(429, 503)) lastCallComesBefore(status, null)
+    }
+
     /** OB11: a 429 at the question is not asked again in the same run. */
     @Test
     fun ob11_a429AtTheQuestionIsNotAskedAgainInTheSameRun() {

@@ -554,7 +554,10 @@ class OutboxStore private constructor(private val app: Context) {
             if (job) SendBox.sending.set(false)
             if (mine) {
                 running.set(false)
-                nextSend.takeIf { it != Long.MAX_VALUE }?.let { sendIn(maxOf(it, Spread.MIN_MS)) }
+                // OB12: however the run ended, an own online check-in or check-out that waits still gets its run at its last call
+                // (one at it already had this one).
+                val lastCall = waiting.mapNotNull { Outbox.lastCallInMs(it, phoneClock()) }.filter { it > 0 }.minOrNull() ?: Long.MAX_VALUE
+                minOf(nextSend, lastCall).takeIf { it != Long.MAX_VALUE }?.let { sendIn(maxOf(it, Spread.MIN_MS)) }
             }
         }
     }

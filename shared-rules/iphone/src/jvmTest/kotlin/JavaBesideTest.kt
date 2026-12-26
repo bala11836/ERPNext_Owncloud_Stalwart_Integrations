@@ -248,6 +248,28 @@ class JavaBesideTest {
         }
     }
 
+    /** Keys Java makes are on the curve, keys of two other curves and any two numbers are not (`PointTest` has the fixed cases). */
+    @Test
+    fun aKeyIsOnP256WhenJavasNumbersAre() {
+        fun onIt(x: java.math.BigInteger, y: java.math.BigInteger) = onP256(ECPublicKey(BigInteger(1, x.toByteArray()), BigInteger(1, y.toByteArray())))
+        fun point(curve: String) = java.security.KeyPairGenerator.getInstance("EC").run {
+            initialize(java.security.spec.ECGenParameterSpec(curve))
+            generateKeyPair().public as java.security.interfaces.ECPublicKey
+        }
+        val p = (point("secp256r1").params.curve.field as java.security.spec.ECFieldFp).p
+        repeat(100) {
+            val w = point("secp256r1").w
+            val what = "${w.affineX} ${w.affineY}"
+            assertEquals(what, true, onIt(w.affineX, w.affineY))
+            assertEquals(what, true, onIt(w.affineX, p - w.affineY))
+            assertEquals(what, false, onIt(w.affineX, w.affineY.flipBit(any.nextInt(256))))
+            assertEquals(what, false, onIt(w.affineX.flipBit(any.nextInt(256)), w.affineY))
+            assertEquals(what, false, onIt(w.affineX + p, w.affineY))
+            assertEquals(what, false, onIt(java.math.BigInteger(256, any), java.math.BigInteger(256, any)))
+        }
+        for (other in listOf("secp384r1", "secp521r1")) repeat(5) { point(other).w.let { assertEquals("$other $it", false, onIt(it.affineX, it.affineY)) } }
+    }
+
     /** Beyond U+FFFF: marks, invisible and private letters by Java's own number, everything else as one kind; newer letters than this Java knows are left out. */
     @Test
     fun theKindsOfRareLettersAreJavas() {

@@ -617,6 +617,19 @@ class TheTool(Authentik):
             bb.apply(PROFILE, self.receipt)
         self.assertFalse(Path(self.receipt).exists())
 
+    def test_a_group_without_an_account_that_may_call_stops_it_too(self):
+        """Every one of the ERP's calls would be refused, and nobody would notice."""
+        bb.apply(PROFILE, self.receipt)
+        self.assertEqual(bb.check(PROFILE), [])
+        for change in ({'is_active': False}, {'type': 'internal'}, {'type': 'internal_service_account'}, {'is_superuser': True}, {'all_groups': lambda: Rows()}):
+            with self.subTest(change), mock.patch.dict(self.erp.__dict__, change):
+                self.assertFalse(self.call(self.staff)[0], 'the call is refused, so the check must say it')
+                for said in (bb.check(PROFILE), bb.plan(PROFILE)['problems']):
+                    self.assertTrue(any("nobody in the group 'Issuers' may call" in line for line in said), said)
+                with self.assertRaises(RuntimeError):
+                    bb.apply(PROFILE, self.receipt)
+        self.assertEqual(bb.check(PROFILE), [])
+
     def test_the_rule_that_names_the_device_is_found_by_its_real_line(self):
         self.assertIn(bb.DEVICE_WRITE, self.p173.expression)
         file = ROOT / 'integrations/authentik/app-keys/app_keys.py'     # with P173's branch

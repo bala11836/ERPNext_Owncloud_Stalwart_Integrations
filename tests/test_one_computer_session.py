@@ -146,7 +146,7 @@ class ANewerComputerSignIn(Rule):
         self.app_token(out, 'out')
         with sso.registry() as db:
             db.execute('UPDATE mobile_tokens SET out_at=1')
-        self.app_token(old, 'code', created=int(time.time()) - 601, table='mobile_codes')
+        self.app_token(old, 'code', created=int(time.time()) - 61, table='mobile_codes')
         self.on('', None, sid='b')
         self.assertEqual((self.ended(out), self.ended(old)), (True, True))
 

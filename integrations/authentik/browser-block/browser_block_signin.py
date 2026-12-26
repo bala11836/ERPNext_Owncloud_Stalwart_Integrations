@@ -509,7 +509,7 @@ def _policies(profile):
 
 def _look(profile):
     """(problems, changes): what is not as the profile wants it. A problem stops apply."""
-    from authentik.core.models import Application, Group
+    from authentik.core.models import Application, Group, User
     from authentik.flows.models import FlowStageBinding
     from authentik.policies.models import PolicyBinding
     from authentik.stages.deny.models import DenyStage
@@ -518,6 +518,10 @@ def _look(profile):
         problems.append('this authentik is not the one the profile names (expect_base_url)')
     if not Group.objects.filter(name=profile['caller_group']).exists():
         problems.append(f'no group {profile["caller_group"]!r}: the ERP could mark nobody')
+    elif not any(not u.is_superuser and u.all_groups().filter(name=profile['caller_group']).exists()       # as `command` asks
+                 for u in User.objects.filter(is_active=True, type='service_account')):
+        problems.append(f'nobody in the group {profile["caller_group"]!r} may call: it needs an active service account (type '
+                        'service_account) that is no administrator; without one every call of the ERP is refused')
     policies = _policies(profile)
     for kind, policy in policies.items():
         if policy is not None and not policy.expression.startswith(HEAD):

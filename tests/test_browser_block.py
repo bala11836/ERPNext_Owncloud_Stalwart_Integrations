@@ -321,7 +321,8 @@ class AtTheSignIn(Case):
         self.assertEqual(next(r for r in results if r)['challenge'], got)
 
     def test_the_phone_apps_sign_in_can_be_finished_on_a_pc_but_opens_no_desk(self):
-        self.assertEqual(self.sign_in(to=APP_TARGET), 'app')
+        self.assertEqual(self.sign_in(to=APP_TARGET, agent=ANDROID), 'app')
+        self.assertEqual(self.sign_in(to=APP_TARGET), 'app-not-a-phone')
         self.open('/api/method/frappe.integrations.oauth2.authorize', 'GET')
         with self.assertRaises(fake.AuthenticationError):
             self.open('/api/method/x')
@@ -436,18 +437,18 @@ class OtherWaysToAMethod(Case):
             sso.before_request()
 
     def test_cmd_on_an_allowed_path(self):
-        self.assertEqual(self.sign_in(to=APP_TARGET), 'app')
+        self.assertEqual(self.sign_in(to=APP_TARGET), 'app-not-a-phone')
         for path in block.APP_PATHS:
             self.refused(path, {'cmd': 'frappe.client.get_list'})
         self.open('/api/method/frappe.integrations.oauth2.authorize', 'GET')
 
     def test_a_path_that_only_ends_like_an_open_one(self):
-        self.assertEqual(self.sign_in(to=APP_TARGET), 'app')
+        self.assertEqual(self.sign_in(to=APP_TARGET), 'app-not-a-phone')
         for path in self.HOLE:
             self.refused(path)
 
     def test_other_routes(self):
-        self.assertEqual(self.sign_in(to=APP_TARGET), 'app')
+        self.assertEqual(self.sign_in(to=APP_TARGET), 'app-not-a-phone')
         for path in ('/api/v2/method/run_doc_method', '/api/v2/method/frappe.client.get_list', '/api/v2/document/User', '/api/v2/mcp', '/api/resource/User',
                      '/api/method/run_doc_method', '/api/method/logout/x', '/login/x', '/app', '/printview', '/some-web-form', '/private/files/a.pdf', '/backups/a'):
             for method in ('GET', 'POST', 'PUT', 'QUERY', 'DELETE'):

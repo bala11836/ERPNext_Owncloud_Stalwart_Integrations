@@ -66,13 +66,13 @@ def claim(row):
 
 def newer_phone_sign_in(row, line, live):
     """Whether the person has a later app sign-in on a phone that still stands. A sign-in is as old as its first pair,
-    not as its last renewal."""
+    not as its last renewal. One made in a computer's browser is no phone's."""
     first = LINE + 'SELECT MIN(created) c, MIN(rowid) r FROM mobile_tokens WHERE hash IN (SELECT hash FROM line)'
     with sso.registry() as db:
         mine = tuple(db.execute(first, {'hash': row['hash']}).fetchone())
         rows = [r for r in db.execute('SELECT * FROM mobile_tokens WHERE site=? AND user=? AND out_at IS NULL',
                                       (row['site'], row['user'])).fetchall()
-                if r['hash'] in live - line and mobile.binding_device(r) not in NOT_THE_PHONE
+                if r['hash'] in live - line and mobile.binding_device(r) not in NOT_THE_PHONE and sso.phones_own(db, [r])
                 and tuple(db.execute(first, {'hash': r['hash']}).fetchone()) > mine]
     return any(mobile.active(r) for r in rows)
 

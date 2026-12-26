@@ -519,14 +519,14 @@ class OutboxStoreTest {
 
     /** While the app is open the outbox times its own next question to a busy server: never at once, 5 minutes apart at most, or when the wait it named is over. */
     private fun nextQuestionAfter(status: Int) {
-        store().keep(checkIn(tried = true))
+        store().keep(checkIn(tried = true).copy(mark = com.example.erp.core.ClockMark(T0, 50_000, 3)))
         val asked = mutableListOf<Long>()
         store().sendIn = { asked += it }
         val hold = com.example.erp.core.SlowDown { 0L }
         store().slowDown = hold
         try {
             for ((waited, next) in listOf(0L to 5_000L, 60_000L to 60_000L, 3_600_000L to 300_000L)) {
-                wall = T0 + waited
+                store().phoneClock = { com.example.erp.core.ClockMark(T0 + waited, 50_000 + waited, 3) }
                 asked.clear()
                 val server = Server(Requests.STATUS to Reply.Answer(status))
                 store().flush(server, server, Tracer(), now = { wall }, pause = {}, spread = com.example.erp.core.Spread.NONE)
@@ -548,6 +548,65 @@ class OutboxStoreTest {
 
     @Test
     fun ob4_a503AtTheQuestionPlansALaterRunByItself() = nextQuestionAfter(503)
+
+    /** The wait to the next question runs on the time since boot: a clock set back never makes it short, and a wait not known is the longest. */
+    @Test
+    fun ob4_aClockSetBackNeverShortensTheWaitToTheNextQuestion() {
+        val asked = mutableListOf<Long>()
+        store().sendIn = { asked += it }
+        try {
+            // Kept a minute ago on this boot; then before a restart; then without its clocks. The wall clock went back an hour.
+            wall = T0 - 3_600_000L
+            store().phoneClock = { com.example.erp.core.ClockMark(wall, 110_000, 3) }
+            for ((mark, next) in listOf(com.example.erp.core.ClockMark(T0, 50_000, 3) to 60_000L, com.example.erp.core.ClockMark(T0, 50_000, 2) to 300_000L, null to 300_000L)) {
+                store().keep(checkIn(tried = true).copy(mark = mark))
+                asked.clear()
+                val server = Server(Requests.STATUS to Reply.Answer(503))
+                store().flush(server, server, Tracer(), now = { wall }, pause = {}, spread = com.example.erp.core.Spread.NONE)
+                assertEquals("$mark", listOf(next), asked)
+                store().forget()
+            }
+        } finally {
+            store().sendIn = {}
+        }
+    }
+
+    /**
+     * S6, OB12: past its minutes an own check-in's question goes whatever the hold said, but once a run when the busy server
+     * ([ID]: 503, "600") names a wait; [others] are answered `in_progress`, which asks for a further round. The IDs asked about.
+     */
+    private fun askedWithANamedWait(vararg others: Pending): List<String?> {
+        store().keep(checkIn(tried = true).copy(limitMs = Outbox.onlineLimitMs(5), online = true))
+        for (other in others) store().keep(other)
+        store().phoneClock = { com.example.erp.core.ClockMark(T0, 50_000 + 6 * 60_000, 3) }
+        val slow = com.example.erp.core.SlowDown { 0L }
+        val next = mutableListOf<Long>()
+        store().slowDown = slow
+        store().sendIn = { next += it }
+        try {
+            val asked = mutableListOf<String?>()
+            val server = Transport { method, args, _ ->
+                asked += args["request_id"]
+                if (args["request_id"] == ID) Reply.Answer(503).also { slow.note(method, 503, "600", T0) } else busy
+            }
+            store().flush(server, server, Tracer(), now = { wall }, pause = {})
+            assertEquals("the next run comes when the wait is over", listOf(600_000L), next)
+            assertEquals("all kept", others.size + 1, store().waiting.size)
+            return asked
+        } finally {
+            store().slowDown = APP_HOLDS
+            store().sendIn = {}
+        }
+    }
+
+    @Test
+    fun ob12_aNamedWaitIsNotAskedThroughInTheSameRun() = assertEquals(listOf<String?>(ID), askedWithANamedWait())
+
+    @Test
+    fun ob12_aNamedWaitEndsTheRunAlsoWhenAnotherItemWaits() {
+        val other = checkIn(id = "req-0000000000000002", at = T0 - 1, tried = true).copy(doc = "own|SITE-B|2026-12-06", key = "in|SITE-B|2026-12-06")
+        assertEquals(listOf<String?>(other.id, ID), askedWithANamedWait(other))
+    }
 
     /** OB11: a 429 at the question is not asked again in the same run. */
     @Test

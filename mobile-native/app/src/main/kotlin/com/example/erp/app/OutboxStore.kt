@@ -538,6 +538,9 @@ class OutboxStore private constructor(private val app: Context) {
             tidyPhotos()
             for (round in 1..ROUNDS) {
                 if (!once(writer, reader, tracer, now, progress, boxTried, spread) || round == ROUNDS) return
+                // S6, S10: another round asks `request_status` first, so a wait the server named for it ends the run (also
+                // where OB12 releases the hold each round); the next run comes when it is over.
+                slowDown.leftMs(Requests.STATUS).takeIf { it > 0 }?.let { nextSend = minOf(nextSend, it); return }
                 // b56 S1: spread, so the phones of one site do not ask again in the same second.
                 pause(spread.wait(AGAIN_MS))
             }
@@ -608,7 +611,10 @@ class OutboxStore private constructor(private val app: Context) {
                     held += item.doc
                     if (reply is Reply.Answer && (reply.status == 429 || reply.status >= 500)) {
                         if (reply.status >= 500) again = true
-                        if (!late) nextSend = minOf(nextSend, askAgainMs(now() - item.madeAt, spread))
+                        // On the time since boot, as in [lateOnes]; not known (a restart, no clocks): the longest wait.
+                        val at = phoneClock()
+                        val waitedMs = item.mark?.takeIf { it.boot == at.boot }?.let { at.sinceBootMs - it.sinceBootMs }?.takeIf { it >= 0 } ?: Long.MAX_VALUE
+                        if (!late) nextSend = minOf(nextSend, askAgainMs(waitedMs, spread))
                     }
                     continue
                 }

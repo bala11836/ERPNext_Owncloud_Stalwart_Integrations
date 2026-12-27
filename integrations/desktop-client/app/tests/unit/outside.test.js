@@ -210,6 +210,7 @@ test('a link from a website: our question in its tab after a click, one for each
   assert.deepEqual(asksOf(told), [], 'nothing is sent before the person says so');
   o.ask('For work');
   assert.deepEqual({ ...asksOf(told)[0], id: '' }, { type: 'ask', id: '', url: 'https://other0.example.org/x?y=1', from_url: 'https://bank.example.net/list', reason: 'For work' });
+  assert.equal(o.state.page.back, true);
   o.askCancel();
   assert.equal(o.front, view, 'Cancel goes back to the website');
   goes(view, 'https://other.example.org/again');
@@ -229,7 +230,7 @@ test('nothing typed stays after the sign-out, and a late answer counts for nothi
   assert.deepEqual(o.state.tabs, []);
 });
 
-test('no answer in time: nothing is said that may be untrue, and a late answer still counts', async t => {
+test('no answer in time: that is said, the person may ask again, and a late answer still counts', async t => {
   const { o, told, opens } = await make(t);
   await opens();
   o.show();
@@ -240,10 +241,14 @@ test('no answer in time: nothing is said that may be untrue, and a late answer s
   t.mock.timers.tick(ANSWER_FOR - 1);
   assert.equal(o.state.page.state, 'sending');
   t.mock.timers.tick(1);
-  assert.equal(o.state.page.state, 'form');
+  assert.equal(o.state.page.state, 'unanswered');
+  o.ask('For work');
+  assert.equal(o.state.page.state, 'sending');
+  t.mock.timers.tick(ANSWER_FOR);
+  assert.equal(o.state.page.state, 'unanswered');
   const { id } = asksOf(told).pop();
   o.answered(id, 'sent');
-  assert.equal(o.state.page.state, 'sent');
+  assert.deepEqual([o.state.page.state, o.state.page.back], ['sent', false], 'typed in a new tab: nothing is behind it');
 });
 
 test('no Desk to tell: nothing was sent, and that is said at once', async t => {

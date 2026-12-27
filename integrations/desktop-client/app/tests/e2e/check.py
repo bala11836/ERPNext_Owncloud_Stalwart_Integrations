@@ -1812,7 +1812,7 @@ def typed_address(wc):
         win.press("ctrl+v")
         time.sleep(0.5)
     def plus():
-        found = until(lambda: [f for f in win.named(wc.window, hint) if f[0] == "Button"], 15)
+        found = until(lambda: [f for f in win.named(wc.window, "New tab") if f[0] == "Button"], 15)
         if check("the row of tabs ends with a +", found, win.names(wc.window)):
             win.click(*found[-1][1:])
             check("a click on it: the box, with the keyboard in it", until(lambda: page().get("kind") == "new" and main.run("it.slots.web.view.webContents.isFocused()") is True, 10), page())
@@ -1968,7 +1968,7 @@ def name_over(wc):
     check("put away: the name does not stay behind alone", until(lambda: wc.away() and not win.user32.IsWindowVisible(mark()), 5))
     back()
     check("and comes back with it", until(lambda: win.user32.IsWindowVisible(mark()) and same(), 10), where())
-    plus = [f for f in win.named(wc.window, "Type or paste a website address") if f[0] == "Button"]
+    plus = [f for f in win.named(wc.window, "New tab") if f[0] == "Button"]
     win.click(*plus[-1][1:])
     check("our own page in a tab: the name is over it too, and the + is reached through it", until(lambda: main.run("(it.outside.state.page || {}).kind") == "new", 5) and shows())
     desk("desktopClient.web.hide(); 0")

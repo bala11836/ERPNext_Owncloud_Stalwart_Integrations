@@ -220,6 +220,7 @@ test('a new tab and the question for a site that is not on the list', async () =
   const p = await open('web', {active: 'new.1', tabs: tab, sites: [], page: {n: 1, kind: 'new', address: '', wrong: 0}});
   if (process.env.PICTURES) await p.picture(join(process.env.PICTURES, 'web-new-tab.png'));
   assert.deepEqual(await p.run(`(()=>{const i=document.querySelector('#own input');return [i.placeholder,i.getAttribute('aria-label'),i.autocomplete,document.activeElement===i]})()`), [HINT, HINT, 'off', true]);
+  assert.deepEqual(await p.run(`(()=>{const t=document.querySelector('[data-site]'),n=document.getElementById('new');return [t.querySelector('.name').textContent,t.title,t.getAttribute('aria-label'),n.title,n.getAttribute('aria-label')]})()`), Array(5).fill('New tab'));
   await p.s('Input.insertText', {text: ' other.example.org/x '});
   await p.run(`tell({...wcPage.state(),tabs:[]})`);
   await p.key('Enter', 13);
@@ -239,7 +240,7 @@ test('a new tab and the question for a site that is not on the list', async () =
   assert.deepEqual(await under(), ['', 'typed'], 'the + with its box there already: the keyboard goes back into it');
   assert.deepEqual(await p.run('said.splice(0)'), ['new_tab']);
   const url = 'https://other.example.org/<b>x</b>?id=7';
-  const ask = async (state, n = 2) => { await p.run(`tell(${JSON.stringify({active: 'new.1', tabs: [{id: 'new.1', name: 'other.example.org', n}], sites: [], page: {n, kind: 'ask', url, state}})})`); await wait(50); };
+  const ask = async (state, n = 2, back = false) => { await p.run(`tell(${JSON.stringify({active: 'new.1', tabs: [{id: 'new.1', name: 'other.example.org', n}], sites: [], page: {n, kind: 'ask', url, state, back}})})`); await wait(50); };
   const own = () => p.run(`document.getElementById('own').innerText.replace(/\\s*\\n+\\s*/g,'\\n').trim()`);
   await ask('form');
   assert.equal(await own(), `This site is not on our list. Why do you need it?\n${url}\nAsk admin to allow\nCancel`);
@@ -257,10 +258,21 @@ test('a new tab and the question for a site that is not on the list', async () =
   await ask('failed');
   assert.match(await own(), /Could not send\. Nothing was sent\. Please try again\./);
   assert.equal(await p.run(`document.querySelector('#own .why').value`), 'For the tender', 'the reason is still there');
+  await ask('unanswered');
+  assert.match(await own(), /\nNo answer yet\. It may have been sent\. Ask again only if nobody answers\.\n/);
+  assert.deepEqual(await p.run(`[document.querySelector('#own .why').value,document.querySelector('#own .why').disabled,document.querySelector('#own .ask').disabled]`), ['For the tender', false, false]);
+  if (process.env.PICTURES) await p.picture(join(process.env.PICTURES, 'web-no-answer.png'));
   for (const [state, text] of [['sent', 'Sent to your administrator.'], ['never', 'This site is not allowed.'], ['too_many', 'You have asked for many sites today. Try again tomorrow, or talk to your administrator.']]) {
     await ask(state);
     assert.equal(await own(), `${text}\n${url}`);
     await ask('form', 3);
+    await ask(state, 3, true);
+    assert.equal(await own(), `${text}\n${url}\nBack`, 'a website is behind it');
+    await p.run('said.length=0');
+    await p.click('Back');
+    assert.deepEqual(await p.run('said'), ['ask_cancel']);
+    if (process.env.PICTURES && state === 'sent') await p.picture(join(process.env.PICTURES, 'web-sent-back.png'));
+    await ask('form', 4);
   }
   await p.run(`tell({active:'',tabs:[],sites:[]})`);
   assert.equal(await p.run(`document.documentElement.innerHTML.includes('example')`), false, 'nothing typed is left');

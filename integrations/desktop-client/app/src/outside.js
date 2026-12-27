@@ -17,7 +17,7 @@ const GIVEN_FOR = 10 * 60000;      // milliseconds a file picked from Drive wait
 
 // A tab: {key, site, views, questions, page}. key: the site's id, or "new.1" for one that began with an address typed by hand. page: our own page in it
 // (pages/web.html), null while a website is in front: {n, kind: 'new', address, wrong} the box (wrong: how often what was typed was no address), or {n, kind: 'ask', url, from, typed, state, ask} the
-// question for a website that is not on the list. Its state: form, sending, opening, sent, never, too_many, failed.
+// question for a website that is not on the list. Its state: form, sending, opening, sent, never, too_many, failed, unanswered.
 // app: {config, tell(event, bytes), log, layout(), front(view), onKey(wc, e, input), hasClick(wc)}
 class Outside {
   #tabs = []; #active = ''; #given = null; #wants = null; #used = false; #old = new Set(); #number = 0; #way = null;
@@ -237,7 +237,7 @@ class Outside {
   // The person's reason, from the page in front.
   ask(reason) {
     const tab = this.#asks, page = tab && tab.page, why = reason.trim().slice(0, 300);
-    if (!page || page.kind !== 'ask' || !['form', 'failed'].includes(page.state) || !why) return;
+    if (!page || page.kind !== 'ask' || !['form', 'failed', 'unanswered'].includes(page.state) || !why) return;
     page.state = 'sending';
     this.#say(tab, why);
     this.#changed();
@@ -246,8 +246,8 @@ class Outside {
     const page = tab.page, id = page.ask = crypto.randomUUID();
     page.reason = !!reason;
     this.#still(tab);
-    // Nobody knows then whether it was sent: the question stands there again, says nothing about it, and an answer that comes later still counts.
-    page.late = setTimeout(() => { if (tab.page === page && page.state === 'sending') { page.state = 'form'; this.#changed(); } }, ANSWER_FOR);
+    // Nobody knows then whether it was sent: the page says so, and an answer that comes later still counts.
+    page.late = setTimeout(() => { if (tab.page === page && page.state === 'sending') { page.state = 'unanswered'; this.#changed(); } }, ANSWER_FOR);
     if (this.app.tell({ type: 'ask', id, url: page.url, ...(page.from ? { from_url: page.from } : {}), ...(reason ? { reason } : {}) }) === false) this.answered(id, 'failed');
   }
   #still(tab) { if (tab.page) { clearTimeout(tab.page.late); tab.page.late = null; } }
@@ -356,9 +356,9 @@ class Outside {
   get front() { const t = this.#tabs.find(x => x.key === this.#active); return this.shown && t && !t.page && t.views.length ? t.views[t.views.length - 1] : null; }
   get views() { return this.#tabs.flatMap(t => t.views); }
   get state() {
-    const page = (this.#tabs.find(t => t.key === this.#active) || {}).page, name = t => (t.page && t.page.kind === 'ask' ? parseAddress(t.page.url).host : (this.sites.get(t.site) || {}).name || '');
+    const tab = this.#tabs.find(t => t.key === this.#active) || {}, page = tab.page, name = t => (t.page && t.page.kind === 'ask' ? parseAddress(t.page.url).host : (this.sites.get(t.site) || {}).name || '');
     return { active: this.#active, tabs: this.#tabs.map(t => ({ id: t.key, name: name(t), n: t.page ? t.page.n : 0 })), sites: this.sites.list.map(({ id, name }) => ({ id, name })),
-      page: page ? (page.kind === 'new' ? { n: page.n, kind: 'new', address: page.address, wrong: page.wrong } : { n: page.n, kind: 'ask', url: page.url, state: page.state }) : null };
+      page: page ? (page.kind === 'new' ? { n: page.n, kind: 'new', address: page.address, wrong: page.wrong } : { n: page.n, kind: 'ask', url: page.url, state: page.state, back: tab.views.length > 0 }) : null };
   }
 
   // The x on a tab: our question over a website first, then the page a site opened, then the site.

@@ -3,7 +3,7 @@
 'use strict';
 (() => {
   const wc = window.wcPage, strip = document.getElementById('tabs'), home = document.getElementById('home'), grid = document.querySelector('.grid'), own = document.getElementById('own');
-  const HINT = 'Type or paste a website address';
+  const HINT = 'Type or paste a website address', NEW = 'New tab';
   if (!wc) return;
   const make = (kind, name, text) => { const e = document.createElement(kind); e.className = name; if (text !== undefined) e.textContent = text; return e; };
   const letter = (site, name) => { const e = make('span', name, (site.name || '?').trim().charAt(0).toUpperCase()); e.setAttribute('aria-hidden', 'true'); return e; };
@@ -53,13 +53,16 @@
     if (SAID[page.state]) {
       const p = make('p', 'said', SAID[page.state]);
       p.setAttribute('role', 'status');
-      if (own.childElementCount !== 2) own.replaceChildren(p, make('p', 'url', page.url));
+      if (own.querySelector('.why')) {
+        own.replaceChildren(p, make('p', 'url', page.url));
+        if (page.back) { const row = make('div', 'buttons'); row.append(button('other', 'Back', () => wc.act('ask_cancel'))); own.append(row); }
+      }
       return;
     }
-    const why = own.querySelector('.why'), waits = page.state !== 'form' && page.state !== 'failed';
+    const why = own.querySelector('.why'), waits = !['form', 'failed', 'unanswered'].includes(page.state);
     why.disabled = waits;
     own.querySelector('.ask').disabled = waits || !why.value.trim();
-    own.querySelector('.said').textContent = page.state === 'failed' ? 'Could not send. Nothing was sent. Please try again.' : '';
+    own.querySelector('.said').textContent = {failed: 'Could not send. Nothing was sent. Please try again.', unanswered: 'No answer yet. It may have been sent. Ask again only if nobody answers.'}[page.state] || '';
   }
   function show(state) {
     const { tabs = [], sites = [], active = '', page = null, covered = false } = state || {};
@@ -70,14 +73,14 @@
       b.setAttribute('role', 'tab');
       b.setAttribute('aria-selected', String(t.id === active));
       b.tabIndex = 0;
-      const name = t.name || HINT;
+      const name = t.name || NEW;
       b.title = name;
       b.dataset.site = t.id;
       const x = make('button', 'close', '\u00d7');
       x.type = 'button';
       x.title = t.name ? 'Close ' + t.name : 'Close';
       x.setAttribute('aria-label', x.title);
-      b.append(t.name ? letter(t, 'icon') : make('span', 'icon', '+'), make('span', 'name', t.name), x);
+      b.append(t.name ? letter(t, 'icon') : make('span', 'icon', '+'), make('span', 'name', name), x);
       if (!t.name) b.setAttribute('aria-label', name);
       return b;
     }));

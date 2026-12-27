@@ -719,16 +719,12 @@ def _news(state, approved, kind, found, say):
     if kind not in state['began']:
         state['began'].append(kind)
         state['waits'] += [name(each) for each in found]
-        noted = list(found)
+        state['noticed'][kind] = {'told': list(found)}
     else:
-        noted = [each for each in state['noticed'].get(kind, []) if each in found]
-        for each in found:
-            if each not in noted and say(each):
-                noted.append(each)
-    state['noticed'][kind] = noted
+        ownership.tell_once(state['noticed'][kind], found, say)
     state['waits'] = [w for w in state['waits'] if not w.startswith(kind + ' ') or w[len(kind) + 1:] in found]
     mine = [each for each in found if name(each) in state['waits']]
-    if mine and not approved.get('held') and now - max(approved.get('held_at', 0), state['waits_at']) >= guard.DAY and say(mine[0]):
+    if mine and not approved.get('held') and now - max(approved.get('held_at', 0), state['waits_at']) >= guard.DAY and say(mine[0], True):
         state['waits'].remove(name(mine[0]))
         state['waits_at'] = now
 
@@ -799,7 +795,7 @@ def openings(accounts, members, gone=None):
             _line(state, 'line_mailbox_unknown', name=pair[0], mailbox=pair[1])
     state['noted'] = typed
     special = sorted(a for a, one in accounts.items() if one['kind'] == 'other' and (a in state['shared'] or any(pair[1] == a and pair[0] in logins for pair in members)))
-    guard.apart(None, _news, state, approved, 'special', special, lambda address: guard._say('notice_mailbox_special', mailbox=address))
+    guard.apart(None, _news, state, approved, 'special', special, lambda address, mail: guard._say('notice_mailbox_special', mail=mail, mailbox=address))
     from erpnext_drive_integrations.custom_hr import mailbox_left
     left = mailbox_left.sent_off(state, approved, people)
     if json.dumps(state, sort_keys=True) != before:
@@ -833,7 +829,7 @@ def tidy():
     from erpnext_drive_integrations.custom_hr import mailbox_left, mailbox_message
     mailbox_message.setting_seen(state)
     if people:
-        guard.apart(None, lambda: _news(state, approved, 'two_roles', sorted(heads(approved, people)[1]), lambda user: guard._say('notice_mailbox_two_roles', name=ownership.full_name(user))))
+        guard.apart(None, lambda: _news(state, approved, 'two_roles', sorted(heads(approved, people)[1]), lambda user, mail: guard._say('notice_mailbox_two_roles', mail=mail, name=ownership.full_name(user))))
         guard.apart(None, mailbox_message.tidy, state, approved, people)
         guard.apart(None, mailbox_left.remind, state, approved, people)
     _troubles(state)

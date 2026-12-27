@@ -475,8 +475,10 @@ def plain(value, most=60):
     """A name or value from the sign-in service, the mail server or an account, as it may stand in a sentence: on one line, without characters nobody
     sees (the two joiners of Indian scripts stay), without double quotes, and cut. So nobody writes a second sentence into a warning about themselves."""
     text = ''.join(c if c.isprintable() or c in '\u200c\u200d' else ' ' for c in str(value)).replace('"', "'").replace('\u201c', "'").replace('\u201d', "'")
+    if most == 60:
+        return ownership.short(text)
     text = ' '.join(text.split())
-    return text if len(text) <= most else text[:most].rstrip() + '...'
+    return text if len(text) <= most else text[:most - 1].rstrip() + '\u2026'
 
 
 def _plain(values):
@@ -497,11 +499,11 @@ def apart(otherwise, check, *args, **values):
         return otherwise
 
 
-def _say(code, **values):
+def _say(code, mail=True, **values):
     """How many were told: 0 counts as not told, and it is tried again. Only an agreed text reaches the owner. Until then the administrators' error log has it (None), never the bare
     code on a screen."""
     if code in rules.TEXTS:
-        return ownership.tell(ownership.users(), code, **_plain(values))
+        return ownership.tell(ownership.users(), code, mail=mail, **_plain(values))
     unsaid(code, values)
     return None
 

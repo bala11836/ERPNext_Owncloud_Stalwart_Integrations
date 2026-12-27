@@ -148,7 +148,7 @@ QUIET_IN_SETUP = frozenset({'notice_you_are_admin', 'notice_admin_added', 'notic
 NO_TEXT_YET = ('notice_content_username', 'notice_content_email', 'notice_content_mailbox', 'notice_content_chat', 'notice_content_secret',
                'notice_content_more', 'notice_mailbox_waits',
                'line_mailbox_title', 'line_mailbox_shared', 'line_mailbox_emergency', 'line_mailbox_ended', 'line_mailbox_closed',
-               'line_mailbox_own', 'line_mailbox_unknown', 'line_mailbox_listed', 'line_mailbox_again', 'line_mailbox_when')
+               'line_mailbox_own', 'line_mailbox_unknown', 'line_mailbox_listed', 'line_mailbox_again', 'line_mailbox_no_answer', 'line_mailbox_when')
 MAILBOX_CODES = tuple(code for codes in REFUSALS for code in codes if code.startswith('mailbox_'))   # what the phone app is refused with
 
 

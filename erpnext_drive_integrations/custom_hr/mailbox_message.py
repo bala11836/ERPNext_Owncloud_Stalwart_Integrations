@@ -5,7 +5,8 @@
   setting was at the start counts for that opening; a change of it is a line in Monday's report.
 * **Not** for a shared mailbox and not to somebody who has left (that is a line in the report).
 * **Only the owner holds it back,** for an investigation: the HR Head asks, the owner signs. While nobody answered it waits no longer than the
-  end of the opening. After `mailbox_hold_days` the owner is asked again, every day, and it is a line in the report.
+  end of the opening. After `mailbox_hold_days` the owner is asked again, every day, and it is a line in the report; without an answer the
+  person is told `no_answer_days` after that first question.
 * **Sent means sent:** the notice and the mail are looked for again, and made again when they are missing or the mail failed.
 
 It stands in the sealed state of mailbox_access.py, under `tell`. Guide: docs/guides/content-privacy.md. Written with AI assistance (Claude).
@@ -24,6 +25,13 @@ AGAIN_SECONDS = 3600                 # a mail that failed is tried again so ofte
 DAY = 86400
 GONE_WAIT = 3600                     # so long at most it waits for the mail server to say that nobody reads any more
 KEEP_LEFT = 400 * DAY                # somebody who has left and comes back is still told, so long
+
+
+def no_answer_days():
+    """Asked every day whether to hold back longer; after so many days without an answer the person is told. The one number stands in
+    personal_told.py, for personal records and mailboxes; the 7 here counts only on a branch that does not have it yet."""
+    from erpnext_drive_integrations.custom_hr import personal_told
+    return getattr(personal_told, 'NO_ANSWER_DAYS', 7)
 
 
 def _setting(key):
@@ -130,7 +138,7 @@ def mailbox_message_decide(id, hold, request_id=None):   # noqa: A002
         if yes and 'notice_mailbox_hold_again' not in rules.TEXTS:
             ownership.refuse('mailbox_not_ready')
         until = int(time.time()) + _setting(HOLD_DAYS) * DAY if yes else 0
-        one.update(hold='held' if yes else '', hold_until=until, asked_at=0, again=False)
+        one.update(hold='held' if yes else '', hold_until=until, asked_at=0, again=0)
         _line(state, 'line_mailbox_held' if yes else 'line_mailbox_released', one, **boxes.doer(user),
               **({'value': shown(until), 'reason': one['hold_reason']} if yes else {}))
         boxes._save(state)
@@ -154,10 +162,13 @@ def tidy(state, approved, people):
     for mark, one in list(state['tell'].items()):
         if one['hold'] == 'asked' and not one.get('asked_told', True):      # nobody got the question: again
             one['asked_told'] = bool(guard._say('notice_mailbox_hold_asked', by=one['hold_by'], whose=one['whose_name']))
+        if one['hold'] == 'held' and one.get('again') and now - one['again'] >= no_answer_days() * DAY:
+            one.update(hold='', hold_until=0, asked_at=0, again=0)      # nobody is left untold for ever
+            guard.unsaid('line_mailbox_no_answer', {})
         if one['hold'] == 'held':
             if now >= one['hold_until'] and now - one['asked_at'] >= DAY:
                 if not one.get('again'):
-                    one['again'] = True
+                    one['again'] = now
                     _line(state, 'line_mailbox_again', one)
                 if guard._say('notice_mailbox_hold_again', whose=one['whose_name']):
                     one['asked_at'] = now

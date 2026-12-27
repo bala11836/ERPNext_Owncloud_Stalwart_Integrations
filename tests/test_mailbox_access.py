@@ -319,7 +319,7 @@ class Shared(Site):
             self.assertEqual([c.args[1] for c in line.call_args_list], ['line_mailbox_asked', 'line_mailbox_again'], 'the line once')
 
     def test_the_first_day_brings_one_notice_and_the_rest_one_a_day(self):
-        said, tell = [], lambda each: said.append(each) or 1
+        said, tell = [], lambda each, mail: said.append(each) or 1
         state, approved, now = json.loads(json.dumps(access_.EMPTY)), {'began': 1, 'held': ['x'], 'held_at': 0}, access_.time.time()
         with mock.patch.object(access_, 'time', types.SimpleNamespace(time=lambda: self.at)):
             def look(kind, found, day):
@@ -1110,6 +1110,43 @@ class ThePersonIsTold(Site):
             self.assertEqual(self.said(), ([], []))
             self.pass_time(24 * 3600)
             self.assertRegex(self.said()[0][0], '^Your mailbox was opened')
+
+    def test_without_an_answer_the_person_is_told_after_seven_days(self):
+        with mock.patch.dict(owner_rules.TEXTS, self.HELD):
+            mark = self.emergency()['id']
+            hold = lambda number: self.done(OWNER, message.mailbox_message_decide, mark, 1, request_id=number)
+            hold('1234567890123457')
+            self.pass_time(14 * 86400 + 60)
+            for _ in range(5):
+                self.pass_time(86400)
+            hold('1234567890123458')                    # an answer: the days begin again after the next first question
+            self.world.notices.clear()
+            self.pass_time(14 * 86400 + 60)
+            for _ in range(message.no_answer_days() - 1):
+                self.pass_time(86400)
+            self.assertEqual((self.said(), self.world.notices), (([], []), [(OWNER, 'again Priya')] * message.no_answer_days()))
+            self.pass_time(86400)
+            self.assertRegex(self.said()[0][0], '^Your mailbox was opened')
+            self.world.notices.clear()
+            self.pass_time(3 * 86400)
+            self.assertNotIn((OWNER, 'again Priya'), self.world.notices, 'and the owner is asked no more')
+        self.assertNotIn('line_mailbox_released', self.lines(), 'nobody decided it')
+
+    def test_it_is_told_after_seven_days_also_when_no_question_reached_the_owner(self):
+        with mock.patch.dict(owner_rules.TEXTS, self.HELD):
+            mark = self.emergency()['id']
+            self.done(OWNER, message.mailbox_message_decide, mark, 1, request_id='1234567890123457')
+            with mock.patch.object(guard, '_say', return_value=0):
+                self.pass_time(14 * 86400 + 60)
+                self.assertEqual(self.said(), ([], []))
+                self.pass_time(message.no_answer_days() * 86400)
+            self.assertEqual(len(self.said()[0]), 1)
+
+    def test_the_days_are_those_of_a_personal_record(self):
+        from erpnext_drive_integrations.custom_hr import personal_told
+        self.assertEqual(message.no_answer_days(), 7)
+        with mock.patch.object(personal_told, 'NO_ANSWER_DAYS', 9, create=True):
+            self.assertEqual(message.no_answer_days(), 9)
 
     def test_nothing_is_held_back_while_the_owner_could_not_be_asked_again(self):
         mark = self.emergency()['id']

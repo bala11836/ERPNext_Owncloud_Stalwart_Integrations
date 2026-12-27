@@ -78,7 +78,7 @@ minute apart), also after the stop.
      **The person hears it,** in the Desk and by mail to their own mailbox: who, from when to when, and the reason. When, an administrator sets
      (`mailbox_opened_message`): at once, which it starts with (owner, 27 December 2026; replaces ~~when it is over~~ of the same day), and again only if it ended earlier than said; or when it is over. There is no "never".
    - **The owner alone holds that message back,** for an investigation. The HR Head asks, when opening (with "at once" later is too late for the first message) or later; the owner signs. Until the owner has
-     answered it waits, but no longer than the end of the opening. After 14 days (the owner's setting) the owner is asked again, every day.
+     answered it waits, but no longer than the end of the opening. After 14 days (the owner's setting) the owner is asked again, every day; without an answer the person is told 7 days after that first question (the same number as for a personal record, `NO_ANSWER_DAYS` in `personal_told.py`).
    - **An HR Head's own mailbox:** the owner decides, under the same rules; also about somebody who was an HR Head or the owner before, when the role is off and after they have left. An HR Head who should read something themselves asks another HR Head, or the owner.
 3. **One person follows another** (owner, 27 December 2026: "build"). Priya has left, Meena takes over:
    - The HR Head opens Priya's mailbox for Meena, once. It stands beside Meena's own as "Priya (left)", with the name the mail server has. Nothing is moved, copied or redirected.
@@ -269,6 +269,7 @@ alone), POST, signed, with `request_id`.
 | The reminder before that end | 7 days | fixed in code | - |
 | `mailbox_opened_message` (Phone App Settings) | at_once | at_once: when it opens; over: when it is over | administrator |
 | `mailbox_hold_days` (Phone App Settings) | 14 | 1 to 90 | owner |
+| Days without an answer to the question whether to hold back longer, until the person is told | 7 | fixed in code, one number for mailboxes and personal records | - |
 | `cloud_mailbox_access.token_sha256` (site config) | none: the program gets no answer, nothing opens | 64 hex digits | operator |
 | How often the program asks | every minute | the timer | operator |
 | Silence of the program | 15 minutes: no new decision; 1 hour: the owner is told, then daily | fixed in code | - |
@@ -390,6 +391,7 @@ with the sentences of `admin_record/rules.py`: their pattern is agreed, each sen
 | `line_mailbox_unknown` | {name} was given the mailbox {mailbox} on the mail server. The HR Head did not decide this. |
 | `line_mailbox_listed` | {by} put {mailbox} on the list of shared mailboxes. |
 | `line_mailbox_again` | {whose} still does not know that {name} opened the mailbox. The time is over, and the owner was asked again. |
+| `line_mailbox_no_answer` | {whose} is told now that {name} opened the mailbox: the owner did not answer for {value} days. (Proposal; until it is agreed there is no line, only the error log.) |
 | `line_mailbox_when` | {by} changed when people hear that their mailbox was opened in an emergency: {value}. |
 | `notice_content_groups`, on Monday | {by} changed the groups of {name}. They are now: {value}. |
 | `notice_content_account`, on Monday | {by} changed the account of {name}, or its password. |

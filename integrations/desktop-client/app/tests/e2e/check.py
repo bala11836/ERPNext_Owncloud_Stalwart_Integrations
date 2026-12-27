@@ -1774,6 +1774,18 @@ def outside(wc):
     print("measured: clearing the outside websites takes", took, "ms")
     check("the real clearing takes less than 3 seconds", isinstance(took, int) and took < 3000, took)
 
+    # What a download left, one of it held by something else (a program that works in that folder).
+    (folder / "0held").mkdir()
+    (folder / "1left.txt").write_text("x")
+    holds, at = subprocess.Popen([sys.executable, "-c", "input()"], cwd=folder / "0held", stdin=subprocess.PIPE), len(log())
+    time.sleep(1)
+    desk("desktopClient.signedOut(); 0")
+    check("what a download left goes at the sign-out, but for a folder that something holds", until(lambda: [f.name for f in folder.iterdir()] == ["0held"], 5), list(folder.iterdir()))
+    check("and the log says so, without a name", logged("download: 1 left behind and not deleted yet", at, 10) and "0held" not in log()[at:], log()[at:])
+    holds.communicate(b"\n", timeout=10)
+    main.run("(() => { it.emptyDrop() })()")
+    check("it goes when nothing holds it any more", until(lambda: not list(folder.iterdir()), 5), list(folder.iterdir()))
+
 
 def readable(path):
     try:

@@ -36,10 +36,8 @@ ANSWERED = 'personal_record_answers'   # site config, set on the server once the
 WAITS_DAYS = 7           # a question nobody answered ends
 REMIND_DAYS = 7          # nobody has confirmed as the owner yet
 NO_OWNER_ALERT = 'owner-not-confirmed'
-STEP_ALERT = 'personal-data-job'
-STEP_FAILED = 'A step of the ten-minute job for personal data failed'   # the line in the Error Log, and the operator's alert after an hour
 FAILS_MINUTES = 60       # one step of the job failed at every run for so long
-FAILING = 'personal_data_failing'   # cache: {step: since when}; frappe.local: the steps that failed in this run
+FAILING = 'personal_data_failing'   # cache: {step: [since when, the hour is written]}; frappe.local: the steps that failed in this run
 ROLES = {kind: f'Records Window {kind.title()}' for kind in rules.KINDS}
 ALLOWED = ('read', 'write', 'create', 'submit', 'import')
 NOT_SHOWN = {'Password', 'Attach', 'Attach Image', 'Signature', 'Barcode', 'HTML', 'Button', 'Image', 'Geolocation',
@@ -482,7 +480,7 @@ def over(user=None):
 
 def tick():
     """Every ten minutes: what is over ends. Also a window role that no open window explains, and a question nobody answered. Each case, account and
-    question is a step by itself (`_alone`): one that fails stops no other. The operator hears of one that fails for an hour."""
+    question is a step by itself (`_alone`): one that fails stops no other."""
     from erpnext_drive_integrations.custom_hr import personal_told
     setattr(frappe.local, FAILING, [])
     for case in list((ownership.readable() or {}).get('open') or {}):
@@ -497,16 +495,18 @@ def tick():
 
 
 def _tell_what_keeps_failing():
-    """One alert in the inbox of alerts for all steps, closed by the first run without a failure. The cache forgets after three runs that did not
-    come, and when it is emptied: then the hour starts again."""
-    from erpnext_drive_integrations.custom_hr import app_settings
+    """One line in the Error Log when a step has failed at every run for an hour; a run in which it works starts the hour anew. The cache forgets
+    after three runs that did not come, and when it is emptied: then the hour starts again too. The alert for the operator (`app_settings.alert`)
+    waits for its words: the owner has not seen them yet."""
     now, before = frappe.utils.now_datetime(), frappe.cache.get_value(FAILING) or {}
-    since = {what: before.get(what) or now.isoformat() for what in getattr(frappe.local, FAILING)}
-    frappe.cache.set_value(FAILING, since, expires_in_sec=1800)
-    if not since:
-        app_settings.alert(STEP_ALERT, STEP_FAILED, '', state='resolved')
-    elif now - frappe.utils.get_datetime(min(since.values())) >= datetime.timedelta(minutes=FAILS_MINUTES):
-        app_settings.alert(STEP_ALERT, STEP_FAILED, '')
+    failing = {}
+    for what in getattr(frappe.local, FAILING):
+        since, written = before.get(what) or (now.isoformat(), False)
+        if not written and now - frappe.utils.get_datetime(since) >= datetime.timedelta(minutes=FAILS_MINUTES):
+            written = True
+            frappe.log_error(title='A step of the ten-minute job for personal data has failed for an hour', message=f'{what}: at every run since {since}')
+        failing[what] = [since, written]
+    frappe.cache.set_value(FAILING, failing, expires_in_sec=1800)
 
 
 def _end_when_over(case):
@@ -559,7 +559,7 @@ def _alone(what, step):
             frappe.db.rollback()   # what was written since; a copy of the record that waits for the commit goes too
         ownership.forget()   # what the step read of its own changes
         getattr(frappe.local, FAILING, []).append(what)
-        frappe.log_error(title=STEP_FAILED, message=f'{what}: {type(error).__name__}')
+        frappe.log_error(title='A step of the ten-minute job for personal data failed', message=f'{what}: {type(error).__name__}')
         return None
 
 

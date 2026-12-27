@@ -1502,13 +1502,13 @@ class Windows(OwnerSite):
 
     def fails_for(self, name, broken, error=ValueError):
         """`window.<name>` fails for this account or case, inside the step and after what the step wrote before it."""
-        was, logged = getattr(window, name), []
+        was, logged, self.lines = getattr(window, name), [], []
 
         def call(*args, **more):
             if broken in (args[0], args[1] if len(args) > 1 else None, getattr(args[1] if len(args) > 1 else None, 'name', None)):
                 raise error('a name')
             return was(*args, **more)
-        patches = [mock.patch.object(window, name, call), mock.patch.object(fake, 'log_error', lambda title=None, message=None, **_: logged.append(message))]
+        patches = [mock.patch.object(window, name, call), mock.patch.object(fake, 'log_error', lambda title=None, message=None, **_: (logged.append(message), self.lines.append((title, message))))]
         for patch in patches:
             patch.start()
             self.addCleanup(patch.stop)
@@ -1545,35 +1545,31 @@ class Windows(OwnerSite):
         self.assertEqual((cases[first]['state'], cases[second]['state']), ('Waiting', 'Ended'), 'what the failed one wrote is undone')
         self.assertEqual(logged, [f'the question of case {first}: ValueError'])
 
-    def test_a_step_that_fails_for_an_hour_is_told_to_the_operator_until_it_works_again(self):
-        from erpnext_drive_integrations.custom_hr import app_settings
+    def hours(self):
+        return [message for title, message in self.lines if title.endswith('has failed for an hour')]
+
+    def test_a_step_that_fails_for_an_hour_is_one_more_line_and_no_alert_yet(self):
         self.world.committed['User'][A]['roles'].append('Records Window Pay')
         self.fails_for('_put_roles', A)
-        told = []
-        with mock.patch.object(app_settings, 'alert', lambda key, title, detail, state='open', severity='warning': told.append((key, title, detail, state))):
-            for _ in range(6):
-                self.ticks(minutes=10)
-            self.assertEqual(told, [], '50 minutes')
+        alerts = len(self.world.alerts)
+        for _ in range(6):
             self.ticks(minutes=10)
-            alert = ('personal-data-job', 'A step of the ten-minute job for personal data failed', '')
-            self.assertEqual(told, [(*alert, 'open')])
+        self.assertEqual(self.hours(), [], '50 minutes')
+        since = (gates.NOW[0] - datetime.timedelta(minutes=50)).isoformat()
+        for _ in range(3):
+            self.ticks(minutes=10)
+        self.assertEqual(self.hours(), [f'the window roles of one account: at every run since {since}'], 'once')
+        self.assertEqual(self.world.alerts[alerts:], [], 'its words are not agreed')
+
+    def test_a_run_that_worked_starts_the_hour_again(self):
+        for _ in range(3):
+            self.world.committed['User'][A]['roles'].append('Records Window Pay')
+            self.fails_for('_put_roles', A)
+            for _ in range(4):
+                self.ticks(minutes=10)
+            self.assertEqual(self.hours(), [])
             self.put_right()
             self.ticks(minutes=10)
-            self.assertEqual(told[1:], [(*alert, 'resolved')])
-
-    def test_an_hour_is_the_same_step_without_a_run_that_worked(self):
-        from erpnext_drive_integrations.custom_hr import app_settings
-        self.world.committed['User'][A]['roles'].append('Records Window Pay')
-        told = []
-        with mock.patch.object(app_settings, 'alert', lambda key, title, detail, state='open', severity='warning': told.append(state)):
-            for _ in range(3):
-                self.fails_for('_put_roles', A)
-                for _ in range(4):
-                    self.ticks(minutes=10)
-                self.put_right()
-                self.ticks(minutes=10)
-                self.world.committed['User'][A]['roles'].append('Records Window Pay')
-        self.assertNotIn('open', told)
 
     def commits_inside(self, then):
         """Saving A's account ends sessions, and Frappe commits there (`frappe.sessions.delete_session`): once, as the user type changes once."""

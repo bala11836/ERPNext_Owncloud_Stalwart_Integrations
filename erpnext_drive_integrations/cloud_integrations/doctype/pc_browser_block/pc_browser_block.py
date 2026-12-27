@@ -20,12 +20,8 @@ class PCBrowserBlock(Document):
         if not self.pass_until:
             self.pass_reason = None
         if self.pass_until and self.has_value_changed('pass_until'):
-            import frappe
             from frappe.utils import get_datetime, now_datetime
-
-            from erpnext_drive_integrations.custom_hr import owner_rules
-            if owner_rules.one_account(self.user, frappe.session.user):       # another administrator or the owner gives it, or the server (`let_in`)
-                browser_block.refuse_admin('pass_to_self', self.user)
+            browser_block.not_to_oneself(self.user)
             left = int((get_datetime(self.pass_until) - now_datetime()).total_seconds())
             if left > browser_block.PASS_HOURS * 3600:
                 browser_block.refuse_admin('pass_too_long', self.user)

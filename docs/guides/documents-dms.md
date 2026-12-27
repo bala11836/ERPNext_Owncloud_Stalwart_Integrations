@@ -92,6 +92,7 @@ Receipts, bills and scanned documents go to the DMS first. Site work photos neve
 | Setting | Default | Notes |
 |:--|:--|:--|
 | `files_url`, `paperless_url`, `paperless_public_url` | none | the addresses; private |
+| `files_api_url` | `files_url` | Drive's inner address (`http://drive-ocis:9200`), where the worker works: the public one refuses its app tokens (P198). Links in documents keep `files_url` |
 | `office_space_id` | none | the shared space processed as "Office" |
 | `office_processor` | the first enrolled user | whose enrolment processes the office space |
 | `max_bytes` | 41943040 (40 MiB) | larger files are skipped |

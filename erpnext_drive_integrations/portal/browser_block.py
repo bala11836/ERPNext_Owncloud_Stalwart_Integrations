@@ -644,6 +644,13 @@ def refuse_admin(code, user):
     frappe.throw(ADMIN_TEXTS[code].format(name=html.escape(ownership.full_name(user))))   # the Desk shows it as HTML
 
 
+def not_to_oneself(user):
+    """Another administrator or the owner gives a pass; with one administrator only the owner, or the server (`let_in`)."""
+    from erpnext_drive_integrations.custom_hr import owner_rules
+    if owner_rules.one_account(user, frappe.session.user):
+        refuse_admin('pass_to_self', user)
+
+
 def why_not_on(user):
     """Why the owner may not switch it on yet, as a code, or None: a computer of ours must have brought them here in the last
     days, through its own gate, or nobody could be sure of a way to switch it off again. And the sign-in service must say, by its own

@@ -91,7 +91,7 @@ def init_state():
         for column in ('sub TEXT', 'device TEXT', 'last_seen INTEGER', 'last_address TEXT', 'apple_group INTEGER',
                        'auth_time INTEGER', 'amr TEXT', 'login TEXT', 'login_at INTEGER', 'idp TEXT', 'way TEXT', 'gate INTEGER',
                        'client TEXT',      # P347: which of our Windows clients it proved to be (support_help.devices)
-                       'signin_name TEXT', 'acting INTEGER'):      # same_person.py
+                       'signin_name TEXT', 'acting INTEGER'):      # same_person.py; acting: 0, or empty when the claim did not come
             add_column(db, 'sessions', column)
         # P172 (one computer session per person): why a browser was ended (ENDED_BY_NEWER_SIGNIN), so the computer it
         # was on can say so on its sign-in page.
@@ -192,6 +192,8 @@ def callback(code, state):
     email = str(info.get("email", "")).lower()
     if not is_approved(claims) or not email or info.get("sub") != claims["sub"]:
         raise frappe.AuthenticationError("This identity is not approved")
+    from . import same_person
+    same_person.refuse_acting(email, claims)       # an administrator acting as this person: nothing of it is stored
     bid = browser_id()
     if bid:
         with registry() as db:
@@ -210,8 +212,6 @@ def callback(code, state):
                 frappe.flags.cloud_reset_local_browser = True
             elif old and (old["revoked"] or old["user"] != email):
                 redirect(FINISH)
-    from . import same_person
-    same_person.acting(email, claims)       # reported; in its mode `on` refused here, before anything is stored
     ensure_app_user(email, info, claims)
     # P198: a person who has our Windows client is let in on a computer only there, when that is switched on.
     from . import browser_block
@@ -346,6 +346,8 @@ def on_session_creation(login_manager):
     claims = frappe.flags.get("cloud_oidc_claims")
     if not enabled() or not claims or login_manager.user == "Guest":
         return
+    if claims.get(ACTING_CLAIM) is True:        # refused in `callback` already (same_person.refuse_acting)
+        raise frappe.AuthenticationError("This identity is not approved")
     ended = []
     raw = "" if frappe.flags.get("cloud_reset_local_browser") else frappe.request.cookies.get(BROWSER_COOKIE, "")
     if len(raw) != 64:
@@ -388,15 +390,13 @@ def on_session_creation(login_manager):
             if claims.get("unformat_desktop_gate") is True:   # browser_block.DESKTOP_GATE_CLAIM
                 db.execute("UPDATE sessions SET gate=1 WHERE site=? AND hash=?", row[:2])
             db.execute("UPDATE sessions SET signin_name=?, acting=? WHERE site=? AND hash=?",   # same_person
-                       (signin_username(claims), int(claims.get(ACTING_CLAIM) is True), *row[:2]))
+                       (signin_username(claims), None if claims.get(ACTING_CLAIM) is None else 0, *row[:2]))
         except sqlite3.OperationalError as error:
             if "no such column" not in str(error).lower():
                 raise
-        # P198: an administrator acting as this person (same_person.py) is not the person: nothing of theirs ends with it.
-        theirs = claims.get(ACTING_CLAIM) is not True
         # P172: one second device at a time: a new laptop, desktop, thin client or tablet ends the person's older
         # second-device browsers here (the sign-in service ends its own); the phone's sign-in is never pushed out.
-        if theirs and claim_device(claims) in SECOND_DEVICES:
+        if claim_device(claims) in SECOND_DEVICES:
             try:
                 found = db.execute("SELECT DISTINCT b.id FROM browsers b JOIN sessions s ON s.browser=b.id WHERE s.site=? AND"
                                    " s.user=? AND s.device IN ('tablet','qr') AND b.id!=? AND b.revoked=0",
@@ -409,7 +409,7 @@ def on_session_creation(login_manager):
                 if "no such column" not in str(error).lower():
                     raise
         # P172 (owner, 24 December 2026): one computer session per person; the phone app is not counted.
-        if theirs and computer_signin(claims):
+        if computer_signin(claims):
             ended += end_older_computers(db, login_manager.user, bid)
     if ended:       # P198: also what they opened (Drive, mail, chat), by a job: this sign-in does not wait for it
         from . import phone_signout
@@ -766,7 +766,7 @@ def claim_login(claims):
 
 
 SESSION_CLAIM = "unformat_session"
-ACTING_CLAIM = "unformat_acting"      # an administrator of the sign-in service acts as this person (portal/same_person.py)
+ACTING_CLAIM = "unformat_acting"      # an administrator of the sign-in service acts as this person: true or false (portal/same_person.py)
 
 
 def claim_session(claims):

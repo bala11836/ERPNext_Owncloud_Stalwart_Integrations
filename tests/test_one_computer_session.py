@@ -254,17 +254,15 @@ class WhatTheOlderOneOpened(Rule):
         self.assertEqual(self.asked, ['unlocks'])
 
 
-    def test_an_administrator_acting_as_the_person_ends_nothing_of_theirs(self):
-        def over(raw):
-            with sso.registry() as db:
-                return db.execute('SELECT revoked FROM browsers WHERE id=?', (sso.digest(raw),)).fetchone()['revoked']
-        for device in (None, 'qr'):
+    def test_an_administrator_acting_as_the_person_stores_and_ends_nothing(self):
+        """`callback` refuses it before this; whatever leads here, the sign-in stops before the registry is touched."""
+        for device in (None, 'qr', 'phone'):
             mine = self.on('', device, sid=f'mine{device}', idp=self.A)
             self.jobs.clear()
-            self.on('', device, sid=f'admin{device}', idp=self.B, more={'unformat_acting': True})
-            self.assertEqual((over(mine), self.jobs), (0, []), device)
-            self.on('', device, sid=f'again{device}', idp=self.C, more={'unformat_acting': 'yes'})
-            self.assertEqual(over(mine), 1, 'only a literal true')
+            before = self.live()
+            with self.assertRaises(fake.AuthenticationError):
+                self.on('', device, sid=f'admin{device}', idp=self.B, more={'unformat_acting': True})
+            self.assertEqual((self.live(), self.ended(mine), self.jobs), (before, False, []), device)
 
 
 class OnlyTheKeyProvesAPhone(Rule):

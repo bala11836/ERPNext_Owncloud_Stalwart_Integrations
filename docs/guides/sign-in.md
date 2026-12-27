@@ -344,9 +344,11 @@ sign-ins of 30 days, how many had no key, of how many people, how many are signe
 
 - **Compared is the account's own mark** (`X-authentik-uid` with the session's `sub`: one for each account number), never the e-mail address, which two accounts may share. A session that has no mark is
   compared by the sign-in name; one with neither is not compared. A missing name is no difference.
-- **An administrator acting as somebody else** at the sign-in service: the claim `unformat_acting` says it at the sign-in. It is reported in every mode, also `off`, to the administrators
-  and the owner (also when the owner was the one acted for), and in `on` refused before anything is stored. It never ends the person's own computer, Drive, mail or chat, and gets no token of the phone app.
-- **`watch`** (default): one line in the administrators' alert inbox, at most once a day for each person and code, with a code (`other_account`, `acting`, `old_session`) and no page. **`on`**: that session ends, also
+- **An administrator acting as somebody else** at the sign-in service is always refused, whatever this setting says (owner, 27 December 2026): before a session, a token of the phone app or anything
+  else is stored, so nobody's own sign-in ends. The administrator reads "You cannot open the Desk as Ravi. Sign in as yourself." The owner reads by mail and in the Desk's fixed place "MD tried to open the
+  Desk as Ravi on 27 December at 14:30. It was refused.", also when Ravi is the owner; the alert inbox has the same line. The same again within 10 minutes is told once. The claim `unformat_acting`
+  tells it; without it nobody is refused, so `same_person.check` counts the sign-ins that came without. **Not covered:** Drive, mail and chat opened as that person directly at the sign-in service.
+- **`watch`** (default): one line in the administrators' alert inbox, at most once a day for each person and code, with a code (`other_account`, `old_session`) and no page. **`on`**: that session ends, also
   at the sign-in gateway, and the person signs in again. At most 5 people an hour are signed out this way, each counted once; then the administrators read `limit_reached` and the rest is only reported. `old_session` (signed in before this release) is never ended.
   `not_comparable` (other mark, same sign-in name) means the two providers name accounts differently: one line for everybody, nobody is ended; correct `sub_mode` first.
 
@@ -366,6 +368,7 @@ sign-ins of 30 days, how many had no key, of how many people, how many are signe
 | A newer session ends the previous one fully, with its Drive, mail, chat and documents, whatever ended it. | Owner, 27 December 2026 (P198). It replaces "Not covered yet" of the day before. | "A new session ends the previous one fully (P198)" |
 | Only the phone app's own key proves a phone, behind a switch, off by default. | Owner, 27 December 2026 (P198): the app's name can be given by any program. | "Only the app's own key proves a phone (P198)" |
 | The business system compares its session with the person the sign-in service let in: off, watch (default), on; nobody is locked out by a missing name. | Owner, 27 December 2026 (P198). | "A second check of who is signed in (P198)" |
+| An administrator acting as somebody else never opens the Desk; the owner is told each time. | Owner, 27 December 2026 (P198): "yes, always refuse and tell me". An exception to the setting above. | "Nobody opens the Desk as somebody else (P198)" |
 | What a call may do without a session, or on a kept path, is decided by **the method the path runs** (`portal/sso.py`, `method_of`), never by how the path ends; a kept path carries no second call. | Design, security review, 25 December 2026 (P198); tests in `tests/test_browser_block.py`. | "Browser sign-ins on PCs can be blocked" |
 | A sign-out opened from another website's page (`Sec-Fetch-Site: cross-site`) ends nothing and leads to the start page. Our own apps, the sign-in service (also at a domain of its own, known by `Referer`), a typed address, a browser that does not say, and a sign-out already begun go on as before. | Security review, 27 December 2026 (P198): the sign-out is a GET, so a link could sign somebody out. A link in our own web mail counts as our own site. Tests in `tests/test_one_computer_session.py`. | "The browser block at the common sign-in service" |
 | Every sign-out ends on the company website. | Owner, 20 November 2026 (P56); on the test site too from 1 December 2026 (P133). | "Logout ends on the website…", "Sign-out ends on the landing page on the test site too (P133)" |
@@ -462,7 +465,8 @@ sign-ins of 30 days, how many had no key, of how many people, how many are signe
 | `gate_addresses` (the sign-in service's profile, `login-claim`) | none: thin clients are then not known as such | the addresses of the thin clients' sign-in gate | operator |
 | `unformat_session` (claim) | always there once `login-claim` is applied | the sign-in service's name for this session, not its key; the business system ends exactly this one | operator |
 | `unformat_gate` (claim) | absent | `true`: this sign-in came through the thin clients' gate | operator |
-| `unformat_acting` (claim) | absent | `true`: the session is an administrator's who acts as this person | operator |
+| `unformat_acting` (claim) | always there once `login-claim` is applied | `true`: the session is an administrator's who acts as this person; the sign-in is refused | operator |
+| `unformat_acting_by` (claim) | absent | with `true`: that administrator's name and user name | operator |
 | `unformat_desktop_gate` (claim) | absent | `true`: it came through the Windows clients' own gate | operator |
 
 **Code:** `portal/phone_signout.py` (also stands in front of Frappe's `revoke_token`), `portal/browser_block.py`, the way of each sign-in in the registry's `sessions.way`

@@ -164,9 +164,6 @@ def code_created(doc,method=None):
     record=sso.current_record()
     if not record or sso.revoked(record) or record['user']!=doc.user:
         raise frappe.AuthenticationError('Authorize the mobile app through a fresh Authentik passkey session')
-    if 'acting' in record.keys() and record['acting']:      # P198: an administrator acting as this person gets no token of theirs
-        frappe.local.response['code']='acting'
-        raise frappe.AuthenticationError('Authorize the mobile app through a fresh Authentik passkey session')
     # The age counts from the passkey sign-in of the browser session (sessions.created), not from this
     # authorization: with "Skip Authorization" a live browser session would otherwise give the app a fresh age
     # without a passkey. A browser session older than the maximum age gives no code (renew_stale_browser_sign_in

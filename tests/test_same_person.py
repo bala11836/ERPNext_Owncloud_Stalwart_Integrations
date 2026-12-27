@@ -7,7 +7,9 @@ difference; if an administrator acting as somebody else is not seen; if `watch` 
 day or names a page; if `on` ends more than a few sessions in an hour, or ends one where only the set-up differs; or if an error
 stops anybody. Written with AI assistance (Claude).
 """
+import datetime
 import sys
+import time
 import types
 import unittest
 from pathlib import Path
@@ -18,8 +20,8 @@ import yaml
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import test_presence_gates as gates  # noqa: E402
 
-from erpnext_drive_integrations.custom_hr import app_settings, ownership  # noqa: E402
-from erpnext_drive_integrations.portal import same_person, sso  # noqa: E402
+from erpnext_drive_integrations.custom_hr import access, app_settings, ownership  # noqa: E402
+from erpnext_drive_integrations.portal import browser_block, same_person, sso  # noqa: E402
 
 fake, Bag = gates.fake, gates.Bag
 ROOT = Path(__file__).resolve().parents[1]
@@ -27,6 +29,10 @@ MINE, THEIRS = 'a' * 64, 'b' * 64
 
 
 class Redirected(Exception):
+    pass
+
+
+class Page(Exception):
     pass
 
 
@@ -59,7 +65,8 @@ class Case(gates.Site):
         claims = {'sid': 'x', 'sub': MINE, 'cloud_approved': True, **claims}
         web = types.SimpleNamespace(access_token_response=types.SimpleNamespace(text='{"id_token": "x"}'), get=lambda *a, **k: types.SimpleNamespace(
             raise_for_status=lambda: None, json=lambda: {'email': user, 'sub': MINE}))
-        fake.local.request = fake.request = types.SimpleNamespace(path='/api/method/' + sso.__name__ + '.callback', method='GET', headers={}, cookies={})
+        cookies = {sso.BROWSER_COOKIE: self.raw} if getattr(self, 'raw', '') else {}
+        fake.local.request = fake.request = types.SimpleNamespace(path='/api/method/' + sso.__name__ + '.callback', method='GET', headers={}, cookies=cookies)
         fake.local.response, fake.local.headers = {}, {}
         with mock.patch.object(sso, 'is_callback', return_value=True), mock.patch.object(sso, 'consume_oauth_state', return_value='/x'), \
                 mock.patch.object(sso, 'decode_token', return_value=claims), mock.patch.object(sso, 'get_oauth2_flow', return_value=types.SimpleNamespace(get_auth_session=lambda **_: web)), \
@@ -111,13 +118,10 @@ class WhatDiffers(Case):
             self.assertEqual(self.codes(), code, (sub, kept, says))
 
     def test_an_administrator_acting_as_somebody_else(self):
-        self.signed_in(unformat_acting=True)
-        self.ask(None, None)
-        self.assertEqual(self.codes(), ['acting'], 'also where no name came')
-        self.signed_in(sid='2', unformat_acting='yes')
-        self.kept.clear()
-        self.ask()
-        self.assertEqual(self.codes(), [], 'only a literal true')
+        """At the gateway, in a browser whose session here is the administrator's own: another account."""
+        self.signed_in(user='admin@x', name='admin')
+        self.ask(THEIRS, 'pm')
+        self.assertEqual(self.codes(), ['other_account'])
 
     def test_where_nobody_asked_the_sign_in_service_nothing_is_compared(self):
         self.signed_in()
@@ -137,57 +141,115 @@ class WhatDiffers(Case):
 
 
 class Acting(Case):
-    def test_it_is_reported_at_the_sign_in_whatever_the_mode_and_refused_when_on(self):
+    BY = {'unformat_acting': True, 'unformat_acting_by': {'name': 'MD', 'username': 'md'}}
+    TEXT = 'MD tried to open the Desk as Ravi on 27 December at 14:30. It was refused.'
+
+    def setUp(self):
+        super().setUp()
+        self.pages, self.mails, self.owner = [], [], True
+        self.at = datetime.datetime(2026, 12, 27, 14, 30)
+
+        def answer(html, status):
+            self.pages.append((html, status))
+            raise Page(status)
+        for patch in (mock.patch.object(browser_block, 'answer', side_effect=answer), mock.patch.object(ownership, 'users', return_value=['owner@x']),
+                      mock.patch.object(ownership, 'full_name', side_effect=lambda user: {'pm@x': 'Ravi', 'owner@x': 'Ravi'}.get(user, user)),
+                      mock.patch.object(sys.modules['frappe.utils'], 'now_datetime', side_effect=lambda: self.at),
+                      mock.patch.object(fake, 'sendmail', create=True, side_effect=lambda **kw: self.mails.append(kw)),
+                      mock.patch.object(access, 'is_owner', side_effect=lambda *a: self.owner)):
+            patch.start()
+            self.addCleanup(patch.stop)
+
+    def refused(self, user='pm@x', **claims):
+        with self.assertRaises(Page):
+            self.callback(user, **{**self.BY, **claims})
+        self.assertEqual(self.stored, [], 'before anything is stored')
+        with sso.registry() as db:
+            self.assertEqual([db.execute(f'SELECT COUNT(*) c FROM {t}').fetchone()['c'] for t in ('sessions', 'browsers')], [0, 0])
+
+    def test_always_refused_whatever_the_setting(self):
         for how in ('off', 'watch', 'on'):
             self.how = how
-            self.kept.clear(), self.jobs.clear()
-            if how == 'on':
-                with self.assertRaises(fake.AuthenticationError):
-                    self.callback(unformat_acting=True)
-                self.assertEqual((self.stored, fake.local.response['code']), ([], 'acting'), 'before anything is stored')
-            else:
-                self.callback(unformat_acting=True)
-                self.assertEqual(self.stored, ['user', 'session'])
-            self.assertEqual(self.codes(), ['acting'], how)
-        self.jobs.clear()
-        self.callback()
-        self.assertEqual((self.jobs, self.stored), ([], ['user', 'session']))
+            self.refused()
+            html, status = self.pages[-1]
+            self.assertIn('You cannot open the Desk as Ravi. Sign in as yourself.', html)
+            self.assertEqual(status, 403)
+        for claims in ({}, {'unformat_acting': False}, {'unformat_acting': 'yes'}):
+            self.callback(**claims)
+            self.assertEqual(self.stored, ['user', 'session'], claims)
 
-    def test_neither_a_cache_nor_a_queue_that_is_down_hides_it(self):
-        self.how = 'on'
-        with mock.patch.object(same_person, '_once', side_effect=OSError), self.assertRaises(fake.AuthenticationError):
-            self.callback(unformat_acting=True)
-        self.assertEqual(self.codes(), ['acting'])
-        with mock.patch.object(fake, 'enqueue', side_effect=OSError), mock.patch.object(fake, 'log_error') as logged, self.assertRaises(fake.AuthenticationError):
-            self.callback('hr@x', unformat_acting=True)
-        self.assertIn('hr@x', logged.call_args.kwargs['message'])
+    def test_the_owner_is_told_once_by_mail_and_in_the_desk(self):
+        for user in ('pm@x', 'owner@x'):        # also when it was the owner
+            self.mails.clear()
+            self.refused(user), self.refused(user)
+            with mock.patch.object(app_settings, 'alert') as inbox:
+                same_person.tell(), same_person.tell()
+            self.assertEqual([(m['recipients'], m['subject'], m['message']) for m in self.mails], [(['owner@x'], self.TEXT, self.TEXT)])
+            self.assertEqual([c.args[1:] for c in inbox.call_args_list], [(self.TEXT, '')])
+            (note,), ok = same_person.news()['news'], same_person.news()['ok']
+            self.assertEqual((ok, note['event'], note['text']), (True, 'acting_refused', self.TEXT))
+            self.owner = False
+            same_person.seen(note['id'])
+            self.assertEqual(same_person.news(), {'ok': False, 'news': []}, 'nobody else reads or clears it')
+            self.owner = True
+            self.assertEqual(len(same_person.news()['news']), 1)
+            same_person.seen(note['id'])
+            self.assertEqual(same_person.news()['news'], [])
+        self.assertEqual([method for method, _ in self.jobs], [same_person.TELL_JOB] * 2)
 
-    def test_one_from_before_the_switch_ends_and_no_limit_spares_it(self):
-        for number in range(8):
-            self.how = 'watch'
-            self.signed_in(user=f'p{number}@x', sid=str(number), unformat_acting=True)
-            self.how = 'on'
-            self.assertEqual(self.ask(None, None), sso.FINISH)
+    def test_also_in_the_browser_where_the_administrator_is_signed_in(self):
+        """The usual case: their own Desk is open beside it. It stays, and nobody is sent to the sign-out."""
+        self.raw = 'c' * 64
+        with sso.registry() as db:
+            db.execute('INSERT INTO browsers(id,user,created) VALUES(?,?,1)', (sso.digest(self.raw), 'admin@x'))
+        with self.assertRaises(Page):
+            self.callback(**self.BY)
+        self.assertEqual((self.stored, len(same_person.news()['news'])), ([], 1))
+        with sso.registry() as db:
+            self.assertEqual(db.execute('SELECT revoked FROM browsers').fetchone()['revoked'], 0)
 
-    def test_the_owner_hears_it_also_when_it_was_the_owner(self):
-        for told, more in ((1, ''), (0, ', owner_not_told')):
-            with mock.patch.object(ownership, 'users', return_value=['owner@x']), mock.patch.object(ownership, 'tell', return_value=told) as tell, \
-                    mock.patch.object(app_settings, 'alert') as inbox:
-                same_person.report('owner@x', 'acting')
-                self.assertEqual((tell.call_args.args[0], tell.call_args.kwargs), (['owner@x'], {'said': 'signin_owner@x: acting'}))
-                self.assertEqual(inbox.call_args.args[2], 'owner@x: acting' + more)
-                same_person.report('owner@x', 'other_account')
-                self.assertEqual(tell.call_count, 1)
-                self.assertNotEqual(*[call.args[0] for call in inbox.call_args_list], 'one line does not overwrite the other')
+    def test_another_administrator_or_later_is_told_again(self):
+        self.refused()
+        self.refused(unformat_acting_by={'name': 'MD', 'username': 'md2'})
+        with mock.patch('time.time', return_value=time.time() + same_person.REPEAT + 5):
+            self.refused()
+        self.assertEqual(len(same_person.news()['news']), 3)
+
+    def test_what_is_down_changes_nothing_about_the_refusal(self):
+        with mock.patch.object(fake, 'enqueue', side_effect=OSError):
+            self.refused()
+        with mock.patch.object(fake, 'sendmail', side_effect=OSError), mock.patch.object(app_settings, 'alert'):
+            same_person.tell()
+        self.assertEqual(self.mails, [])
+        with mock.patch.object(app_settings, 'alert'):
+            same_person.tell()
+        self.assertEqual(len(self.mails), 1, 'the next minute')
+        with mock.patch.object(same_person, '_tries', side_effect=OSError), mock.patch.object(fake, 'log_error') as logged:
+            self.refused('hr@x')
+        self.assertEqual(logged.call_args.kwargs['message'], 'hr@x')
+
+    def test_a_name_from_the_sign_in_service_is_made_plain(self):
+        self.refused(unformat_acting_by={'name': '<b>M\nD</b>' + 'x' * 200, 'username': 7})
+        self.refused('hr@x', unformat_acting_by='no')
+        texts = [note['text'] for note in same_person.news()['news']]
+        self.assertTrue(any(t.startswith('<b>MD</b>x') and len(t) < 200 for t in texts))
+        with mock.patch.object(app_settings, 'alert'):
+            same_person.tell()
+        self.assertNotIn('<b>', ''.join(m['message'] for m in self.mails))
+
+    def test_a_missing_claim_is_seen_on_the_server(self):
+        self.signed_in(sid='without')
+        self.signed_in(sid='with', unformat_acting=False)
+        self.assertEqual(same_person.check(), {'sign_ins': 2, 'without_the_claim': 1})
 
 
 class TheModes(Case):
     def test_one_difference_does_not_hide_another(self):
         self.signed_in()
         self.ask(THEIRS, 'other')
-        self.signed_in(sid='2', unformat_acting=True)
-        self.ask()
-        self.assertEqual(self.codes(), ['acting'])
+        self.signed_in(sid='2', name='')
+        self.ask(THEIRS, 'other')
+        self.assertEqual(self.codes(), ['old_session'])
 
     def test_one_person_does_not_use_up_the_limit(self):
         self.how = 'on'

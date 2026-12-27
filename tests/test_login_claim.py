@@ -193,10 +193,10 @@ class WhichSession(Authentik):
     def got(self, address, gates=('10.0.1.250',), uuid=UUID, **over):
         found = event(**over)
         found.client_ip = address
-        return self.claim(found, session=types.SimpleNamespace(uuid=uuid), text=lc.expression([FLOW], gates))
+        return self.claim(found, session=types.SimpleNamespace(uuid=uuid, user=types.SimpleNamespace(pk=5)), text=lc.expression([FLOW], gates))
 
     def test_the_session_and_the_gate(self):
-        name, passkey = {'unformat_session': self.UUID}, {'unformat_login': 'passkey'}
+        name, passkey = {'unformat_session': self.UUID, 'unformat_acting': False}, {'unformat_login': 'passkey'}
         self.assertEqual(self.got(self.GATE), {**name, 'unformat_gate': True, **passkey})
         self.assertEqual(self.got(self.GATE, auth_method='password'), {**name, 'unformat_gate': True}, 'each on its own')
         for address, more in (('10.0.1.25', {}), ('203.0.113.7', {}), (None, {}), (self.GATE, {'gates': ()}), (self.GATE, {'user': 6}),
@@ -206,15 +206,15 @@ class WhichSession(Authentik):
 
     def test_an_administrator_who_acts_as_somebody_else_is_said(self):
         """authentik gives the token to the person, in the administrator's own session."""
-        for who, more in ((9, {'unformat_acting': True}), (5, {})):
-            session = types.SimpleNamespace(uuid=self.UUID, user=types.SimpleNamespace(pk=who))
+        for who, more in ((9, {'unformat_acting': True, 'unformat_acting_by': {'name': 'Ravi', 'username': 'ravi'}}), (5, {'unformat_acting': False})):
+            session = types.SimpleNamespace(uuid=self.UUID, user=types.SimpleNamespace(pk=who, name='Ravi', username='ravi'))
             self.assertEqual(self.claim(None, session=session, text=lc.expression([FLOW])), {'unformat_session': self.UUID, **more})
 
     def test_the_windows_clients_gate_is_another_one(self):
         found = event()
         for address, claim in ((self.GATE, 'unformat_gate'), ('10.0.1.251', 'unformat_desktop_gate'), ('10.0.1.252', None)):
             found.client_ip = address
-            got = self.claim(found, session=types.SimpleNamespace(uuid=self.UUID), text=lc.expression([FLOW], [self.GATE], ['10.0.1.251']))
+            got = self.claim(found, session=types.SimpleNamespace(uuid=self.UUID, user=types.SimpleNamespace(pk=5)), text=lc.expression([FLOW], [self.GATE], ['10.0.1.251']))
             self.assertEqual({k for k in got if 'gate' in k}, {claim} - {None})
         with self.assertRaises(ValueError):
             lc.checked(dict(PROFILE, gate_addresses=[self.GATE], desktop_gate_addresses=[self.GATE]))

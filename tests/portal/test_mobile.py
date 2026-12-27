@@ -153,14 +153,6 @@ class MobileBindingTests(unittest.TestCase):
         mobile.code_created(Bag(client=client, user='user-a', authorization_code=code,
                                 code_challenge='challenge', code_challenge_method=method))
 
-    def test_an_administrator_acting_as_the_person_gets_no_token(self):
-        with sso.registry() as db:
-            db.execute("UPDATE sessions SET acting=1 WHERE hash=?", (sso.digest('sid-a'),))
-        frappe.local.response = {}
-        with self.assertRaises(frappe.AuthenticationError):
-            self.authorize(HOV)
-        self.assertEqual(frappe.local.response['code'], 'acting')
-
     def exchange(self, client, code='code-1', access='at-1', refresh='rt-1'):
         """The app swaps the code for tokens; Frappe inserts the OAuth Bearer Token."""
         frappe.form_dict = Bag(grant_type='authorization_code', code=code)

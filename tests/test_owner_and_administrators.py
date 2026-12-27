@@ -115,6 +115,8 @@ class Rules(unittest.TestCase):
             'notice_browser_pass': '{by} gave {name} a pass for normal browsers until {until}. Reason: {reason}.',
             'notice_browser_off_list': '{by} took {name} off the list. {name} can use any browser now. Reason: {reason}.',
             'notice_pass_untold': "{name}'s pass works, but the owner could not be told. Please tell them.",
+            'acting_refused': 'You cannot open the Desk as {name}. Sign in as yourself.',
+            'notice_acting_refused': '{by} tried to open the Desk as {name} on {day} at {time}. It was refused.',
             'notice_time_zone': '{by} changed the time zone from {before} to {after}.'})
         self.assertEqual(owner_rules.TEXTS, agreed)
         self.assertEqual(owner_rules.NO_TEXT_YET, (), 'every situation has its agreed text, and stays so')

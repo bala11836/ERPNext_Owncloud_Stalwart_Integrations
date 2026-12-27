@@ -108,4 +108,6 @@ On the test site, in this order; every line must be seen, not assumed:
     is when an event could go missing. If a number is not 0, note the kind of sign-in before "end all other sessions" is relied on.
 16. A person signs in on a second PC: the new Desk opens at once; on the first one Drive, mail and chat end, chat within seconds; on the new one nothing ends. The same with a second device after its idle time.
 17. A thin client is locked and unlocked three times: the Desk, Drive, mail and chat go on, and no alert `signin_person_differs` appears. After the Desk's sign-out no session of that person from the thin gate is left.
-18. An administrator uses "impersonate" and opens the ERP: the alert inbox shows `acting`, the owner has a notice, and the person's own Desk, Drive, mail and chat go on. With `signin_person_check` on it is refused. Then a test person's session ends once, they sign in again, and no loop follows.
+18. An administrator uses "impersonate" and opens the ERP: they read "You cannot open the Desk as ...", the owner has the mail and the notice in the Desk, and
+    the person's own Desk, Drive, mail and chat go on. The same with their own Desk open in that browser, and on a phone in our app. If the Desk opens instead, `login-claim` was not applied anew (its README,
+    step 5). With `signin_person_check` on, a test person's session ends once, they sign in again, and no loop follows.

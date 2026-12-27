@@ -222,7 +222,7 @@ counts, the old list holds, so updates go on.
 **Open by design:**
 
 - **A hacked server can withhold a stop.** It can keep a new list, a replacement or its stop from a PC; the PC cannot know. If `admin` and `helper` act together against the owner *and* the stop is hidden, that PC takes
-  their phone after 24 hours, and only a visit takes it back. **This limit waits for the owner's word.** It cannot do it with one of the two, and it can invent nothing. The notices come from the same server.
+  their phone after 24 hours, and only a visit takes it back. **Known limit, accepted by the owner on 27 December 2026** and looked at again after the first release. It cannot do it with one of the two, and it can invent nothing. The notices come from the same server.
 - **One approved bad package controls a PC.** The package has no signature of its own. The phone signs its SHA-256, and nothing else says that it is ours. So one approving phone, the owner's or the administrator's, and
   a file on the update server are enough. Such a program can change anything in the client's folder, the list of phones too. What stands against it is the code, compared on GitHub's own page.
 - **A thief with the owner's old phone, and a hacked server,** can keep a PC that never read the replacement with the old phone: the server hides the new list, and the thief approves updates and new lists for it there. That PC

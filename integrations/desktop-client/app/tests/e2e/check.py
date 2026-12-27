@@ -2395,8 +2395,9 @@ def next_start():
     node.up()
     check("the Desk loads while put away", until(lambda: "desk" in sites.jobs, 40), log()[at:])
     check("the update is announced", until(lambda: ["update", {"version": "0.2.0"}] in desk("got"), 10), desk("got"))
-    pages = [win.rights(p) for p in win.tree(wc.process.pid) if win.kind(p) == "renderer"]
-    check("the pages are sandboxed", pages and all(r and r["integrity"] == "0x0" and r["restricting"] for r in pages), pages)
+    # The engine starts a page's process at a low level and takes the rest away before any page runs in it: one that has just begun gets a moment.
+    pages = lambda: [win.rights(p) for p in win.tree(wc.process.pid) if win.kind(p) == "renderer"]
+    check("the pages are sandboxed", until(lambda: (now := pages()) and all(r and r["integrity"] == "0x0" and r["restricting"] for r in now), 5), pages())
     check("no secret in the log", not any(m[k] in log() for m in node.said("config") for k in ("proxy_password", "helper_token", "call_password")))
     node.end()
     until(lambda: "page: offline" in log()[at:], 15)

@@ -1232,7 +1232,7 @@ Made against: v16.60.0 (`886ab6a`). See also FRAPPE-5, -7, -8, -18.
   box, list or panel drawn inside `.main-section` with a class or role that is not in `OVER` is shown to the helper; so is an old
   page if Frappe sets the objects above before it draws. Compare `router.js`, `views/container.js`, `views/formview.js`,
   `form/form.js`, `views/workspace/workspace.js`, `views/reports/query_report.js` and `ui/components/` with the version before.
-- **Tests:** `tests/test_desk_notices.py` (a stand-in for Frappe, not Frappe itself). On the test site, with a second person
+- **Tests:** `tests/test_desk_notices_help.py`, `tests/test_desk_notices_helper.py` (a stand-in for Frappe, not Frappe itself). On the test site, with a second person
   helping: open a form, a list, a report and a workspace (each is seen); go from one record to another on a slow line (the old one is
   never seen under the new address); open a dialog, a link field's list, a menu, the notifications and a mail (the page is
   covered while each is open).

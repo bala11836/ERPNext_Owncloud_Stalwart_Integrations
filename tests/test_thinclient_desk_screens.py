@@ -77,7 +77,7 @@ class Removed(unittest.TestCase):
                 for word in ('desk_keys', 'desks-sync', 'desks_sync', 'keys_from_host', 'DESK_KEYS', 'DESK_SYNC',
                              'thinclient_desks', 'key_ask', 'keys_round', 'tc_desk_keys', 'desk_join(', 'JOIN_WANTED'):
                     if word in text:
-                        found.append((str(path.relative_to(RFS)), word))
+                        found.append((path.relative_to(RFS).as_posix(), word))
         # the one name kept on purpose: tcsettings.RETIRED, so a file that still carries the setting passes
         self.assertEqual(found, [('usr/local/lib/thinclient/tcsettings.py', 'desk_keys')])
         unit = (RFS / 'etc/systemd/system/thinclient-tailnet.service').read_text(encoding='utf-8')

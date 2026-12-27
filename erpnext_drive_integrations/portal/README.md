@@ -277,7 +277,7 @@ Settings (Single doctype **Desk Web Settings**, System Manager; checked on save,
 |---|---|---|---|
 | `downloads_check_seconds` | 4 | 2 to 60 | How often the Desk looks for new downloads while the web window is open (also on every return to the front) |
 | `handover_max_mb` | 100 | 1 to 100 | The largest Drive file a person may add to the web browser |
-| `name_on_screen` | off | off, on | The name of the person signed in, the date and the time stand faintly over the whole Desk ([The Desk](../../docs/guides/desk-portal.md)) |
+| `name_on_screen` | on | off, on | The name of the person signed in, the date and the time stand faintly over the whole Desk ([The Desk](../../docs/guides/desk-portal.md)) |
 | `name_on_screen_strength` | 2 | 1 to 3 | 1 faint, 2 middle, 3 strong |
 | `locale` | India | India, United Kingdom (refusal `locale_not_offered`) | The site's locale (owner, 22 December 2026): System Settings' date format, number format (India `#,##,###.##`) and first day of the week while untouched, and the office editor's region (India en-IN); `site_locale.py`, `tests/test_site_locale.py`, guide `docs/guides/office-editor.md` |
 
@@ -392,7 +392,7 @@ programs: `integrations/desktop-client/CONTRACT.md`, sections 9 and 10.
   unsaved work the link waits and opens once the work is saved (looked at every 2 seconds; the newest link counts). A
   file for which there is no room waits until one is closed.
 
-`tests/test_desk_keys.py` (real key presses in a headless browser), `tests/test_desk_commands.py`.
+`tests/test_desk_keys.py`, `tests/test_desk_keys_links.py` (real key presses in a headless browser), `tests/test_desk_commands.py`.
 
 ### Isolated test identity
 

@@ -103,6 +103,10 @@ class Wc:
         return main.run("!!it.tray && !it.tray.isDestroyed()") is True
 
 
+# Somebody is in the Desk and taken for who they are: it does not load once more for them.
+SETTLED = "it.holds && !!it.who.sid && !it.first && !it.mixed && !it.due && !it.wiping"
+
+
 def desk(js, seconds=20):
     return sites.run("desk", js, seconds)
 
@@ -733,7 +737,7 @@ def leaves_nothing(wc):
     def finds(load):
         until(lambda: sites.loads.get("desk") != load, 40)
         time.sleep(5)
-        until(lambda: main.run("it.holds && !it.due && !it.wiping") is True, 20)
+        until(lambda: main.run(SETTLED) is True, 20)
         got = desk(has)
         return got[0] == got[1] == "" and "who=" not in got[2] and got[3:] == [0, 0], got
 
@@ -833,7 +837,7 @@ def leaves_nothing(wc):
         node.up()
         until(lambda: "desk" in sites.jobs, 40)
         time.sleep(6)
-        until(lambda: main.run("it.holds && !it.due && !it.wiping") is True, 20)
+        until(lambda: main.run(SETTLED) is True, 20)
         got = desk(has)
         check("the ERP's sign-in is known", main.run("!!it.who.sid") is True, main.run("it.session.cookies.get({}).then((l) => l.map((c) => [c.name, c.domain, c.session]))"))
         check(f"a start straight into the Desk of {user}: " + ("what this person kept is there" if what else "nothing of anybody else"), got[0] == what, got)
@@ -855,7 +859,7 @@ def leaves_nothing(wc):
             main.run("it.session.cookies.flushStore().then(() => 0)")
         else:
             time.sleep(3)
-            until(lambda: main.run("it.holds && !it.due && !it.wiping") is True, 20)
+            until(lambda: main.run(SETTLED) is True, 20)
             got = desk(has)
             check("Windows ends before the Desk of another person has finished: nothing of the first one at the next start", got[0] == "", got)
         once.session_ends()
@@ -926,7 +930,7 @@ def support_leaves(wc):
         until(lambda: not win.named(wc.window, "End now"), 10)
         main.run("it.loadDesk()")
         until(lambda: sites.loads.get("desk") != load, 20)
-        until(lambda: main.run("!it.due && it.state.deskReady && it.holds") is True, 20)
+        until(lambda: main.run(SETTLED + " && it.state.deskReady") is True, 20)
         node.heard[:] = [m for m in node.heard if m.get("t") != "signed_out"]
 
     name, since = begins()
@@ -1816,7 +1820,7 @@ def processes(wc):
         load = sites.loads.get("desk")
         sites.run(here, "setTimeout(() => { location.href = 'https://desk.example.com/app' }, 100); 0")
         there = until(lambda: sites.loads.get("desk") != load)
-        until(lambda: main.run("!it.due && it.state.deskReady && it.holds") is True, 20)      # after a sign-out it comes twice: what the last person left goes first
+        until(lambda: main.run(SETTLED + " && it.state.deskReady") is True, 20)      # after a sign-out it comes twice: what the last person left goes first
         time.sleep(1)
         if check(f"{part.__name__}: the Desk is there", there) and open_chat():
             time.sleep(1)
@@ -1943,7 +1947,7 @@ def real_node():
         load = sites.loads.get("desk")
         desk("setTimeout(() => { location.href = 'https://desk.example.com/app' }, 100); 0")
         there = until(lambda: sites.loads.get("desk") != load)
-        until(lambda: main.run("!it.due && it.state.deskReady && it.holds") is True, 20)      # it comes twice: what the last person left goes first
+        until(lambda: main.run(SETTLED + " && it.state.deskReady") is True, 20)      # it comes twice: what the last person left goes first
         time.sleep(1)
         if there and open_chat():
             win.click(300, strip(wc) + 40)
@@ -2032,7 +2036,7 @@ def paused_fix():
         node.up()
         check("a day's work: the Desk is there", until(lambda: "desk" in sites.jobs, 40))
         # Nobody was known here, so the Desk comes a second time, after the wipe: the work begins in that one.
-        until(lambda: main.run("!!it.who.sid && !it.due && !it.wiping") is True, 20)
+        until(lambda: main.run(SETTLED) is True, 20)
         desk("desktopClient.unsaved(['Drive']); 0")
         pause(True)
         offer()

@@ -54,6 +54,10 @@ class App {
     this.passkeys = 0;      // questions for a passkey that are open
     this.due = null;      // after a sign-out, until what the person left is wiped: {told: a page said so, since: when the Desk was left}
     this.navAt = 0;
+    // Which document the Desk's view shows; the one that was the first with a person in it since the last wipe, until it is accepted; and whether a page
+    // of somebody else, or of nobody knows whom, was there and never got that far.
+    this.page = this.first = 0;
+    this.mixed = this.deskCame = false;
     this.cookieAt = new Map();
   }
   log(text) { this.logger.write(text); }
@@ -397,7 +401,7 @@ class App {
     switch (call.what) {
       case 'hello':
         // The next one is in before the last one's things went: those first, then the Desk again.
-        if (this.due && this.due.told && core.isDeskPage(this.config, this.desk.webContents.getURL())) { this.loadDesk(); break; }
+        if ((this.wiping || (this.due && this.due.told)) && core.isDeskPage(this.config, this.desk.webContents.getURL())) { this.loadDesk(); break; }
         s.deskReady = true;
         this.tellDesk('helper', s.helper);
         if (s.ready) this.tellDesk('update', { version: s.ready });
@@ -506,11 +510,14 @@ class App {
   // it says that somebody signs out.
   leaves(told) {
     if (!this.due) {
-      if (!this.holds) return;
-      this.due = { told: false, since: null };
+      // While a wipe runs, a page that says so may have kept something since it began: one more.
+      if (!this.holds && !(told && this.wiping)) return;
+      this.due = { told: false, since: null, seen: false };
       if (!win.markOut(this.data)) this.log('sign-out: its mark could not be written');
     }
-    if (told) this.due.told = true;
+    // Somebody was in since the sign-out that waits: now that one leaves, and what came in between goes too.
+    if (this.due.seen) Object.assign(this.due, { since: null, seen: false });
+    if (told || this.mixed) this.due.told = true;
     if (!core.isDeskPage(this.config, this.desk.webContents.getURL())) this.due.since ??= this.navAt;
   }
   settle() {
@@ -521,20 +528,40 @@ class App {
     const of = async name => { const [c] = await this.session.cookies.get({ url: this.config.deskOrigin, name }).catch(() => []); return c ? c.value : ''; };
     return { sid: await of('sid'), user: await of('user_id') };
   }
+  // A page with a person in it is there. It can keep things from now on, long before it has finished loading, and a sign-out, a pause or the end of
+  // Windows can come before that. Who it is, is settled when it has finished (arrived).
+  committed(status, address) {
+    const page = ++this.page;
+    if (status !== 200 || !core.keepsThings(this.config, address)) return;
+    this.deskCame = true;
+    if (this.due) this.due.seen = true;
+    const first = !this.holds;
+    if (first) { this.holds = true; this.first = page; this.who = {}; }
+    this.person().then(who => {
+      if (first) { if (this.first === page) this.who = who; return; }
+      if (!this.holds || this.mixed || core.samePerson(this.who, who)) return;
+      this.mixed = true;
+      win.markOut(this.data);
+      if (this.due && this.page !== page) this.due.told = true;
+    });
+  }
   // Somebody is in the Desk. When no page said that the last one signed out, and the ERP names the same user, only a sign-in was renewed. Anybody
   // else gets the Desk again, after the wipe.
   async arrived() {
-    const before = this.wiping, who = await this.person(), wiping = before || this.wiping;
-    if (this.state.ending) return;
-    if (!this.due && !wiping && this.holds && !core.samePerson(this.who, who)) { win.markOut(this.data); this.due = { told: true, since: this.navAt }; this.loadDesk(); return; }      // by redirects alone
+    const page = this.page, before = this.wiping, who = await this.person(), wiping = before || this.wiping;
+    if (this.state.ending || this.page !== page) return;
+    const other = this.mixed || (this.first !== page && !core.samePerson(this.who, who));
+    if (!this.due && !wiping && this.holds && other) { win.markOut(this.data); this.due = { told: true, since: this.navAt, seen: false }; this.loadDesk(); return; }      // by redirects alone
     const due = this.due;
     if (wiping) { await wiping; if (!this.state.ending) this.loadDesk(); return; }
     if (due && due.told) return;
-    if (due && !core.samePerson(this.who, who)) { due.told = true; this.loadDesk(); return; }
+    if (due && other) { due.told = true; this.loadDesk(); return; }
     this.who = who;
     // The engine writes cookies every 30 seconds. When Windows ends, or the power goes, before that, the next start would not know this person.
     this.session.cookies.flushStore().catch(() => {});
     this.due = null;
+    this.first = 0;
+    this.mixed = false;
     clearTimeout(this.settling);
     this.holds = true;
     if (!this.incomplete) win.markIn(this.data);
@@ -547,7 +574,9 @@ class App {
     const due = this.due, s = this.session;
     clearTimeout(this.settling);
     if (!due) return;
-    this.holds = false;
+    this.due = null;      // a sign-out from here on is one of its own
+    this.holds = this.mixed = false;
+    this.first = 0;
     this.who = {};
     const since = due.since === null ? up() : due.since, at = lives(this.desk) ? this.desk.webContents.getURL() : '';
     const kept = async () => core.cookiesToGo((await s.cookies.get({})).map(c => ({ ...c, at: this.cookieAt.get(core.cookieKey(c)) || 0 })), since);
@@ -557,7 +586,6 @@ class App {
     if (lives(this.desk)) this.desk.webContents.navigationHistory.clear();
     const left = await kept().catch(() => [1]);
     this.incomplete = !!left.length || done.some(d => d.status !== 'fulfilled');
-    this.due = null;
     this.log('sign-out: what our sites kept is wiped' + (this.incomplete ? ', not all of it' : ''));
     // The sign-in page in front had begun with a cookie of before: it begins again, but never under somebody's hands.
     const here = lives(this.desk) ? this.desk.webContents.getURL() : '';
@@ -697,7 +725,7 @@ class App {
     const s = this.state;
     if (s.ending || this.stopped) return;      // whoever asks, also after waiting for something
     s.deskTrying = true;
-    if (this.due && this.due.told) { this.wipe().then(() => { if (!s.ending) this.loadDesk(); }); return; }
+    if (this.wiping || (this.due && this.due.told)) { this.wipe().then(() => { if (!s.ending) this.loadDesk(); }); return; }
     s.deskFailed = s.signInFailed = false;
     s.retryAt = 0;
     const fresh = !this.desk;
@@ -733,7 +761,7 @@ class App {
     const stays = () => { this.watch.stays(); this.coverAgain(); };
     wc.on('did-stop-loading', () => { this.settle(); if (!wc.isLoadingMainFrame()) stays(); });
     wc.on('input-event', (e, input) => { if (/^(?:rawKeyDown|keyDown|mouseDown|touchStart|pointerDown)$/.test(input.type)) this.touched = true; });
-    wc.on('did-navigate', (e, address, status) => { this.touched = false; this.passkeys = 0; s.deskReady = false; this.started(); this.moved(address); this.pageGone(); this.watch.stays(); this.status = status; });
+    wc.on('did-navigate', (e, address, status) => { this.touched = false; this.passkeys = 0; s.deskReady = false; this.started(); this.moved(address); this.committed(status, address); this.pageGone(); this.watch.stays(); this.status = status; });
     wc.on('did-frame-navigate', (e, address, code, text, main, process, frame) => {
       const f = !main && address === 'about:blank' && this.emptying.size ? webFrameMain.fromId(process, frame) : null;
       if (f) this.emptying.delete(f.frameTreeNodeId);
@@ -769,7 +797,7 @@ class App {
     s.leftDesk = left;
     s.signIn = signIn;
     // A session that ended elsewhere leaves the Desk without a word, or with one that comes too late.
-    if (leaves && s.deskEver) this.signedOut(false); else if (changed) this.refresh();
+    if (leaves && (s.deskEver || this.deskCame)) this.signedOut(false); else if (changed) this.refresh();
     if (a && !core.isDeskPage(this.config, address)) this.leaves(false);
   }
   loaded(status, address) {

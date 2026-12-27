@@ -1155,7 +1155,7 @@ class DrawFenceScreenTest {
         val sentence = "Contains modified Copernicus Sentinel data 2026"
         compose.waitUntil(WAIT_MS) { compose.onAllNodesWithText(sentence).fetchSemanticsNodes().isNotEmpty() }
         creditIsClear()
-        assertEquals("the whole sentence without scrolling", 0f, compose.onNodeWithTag("credit").fetchSemanticsNode().config[SemanticsProperties.VerticalScrollAxisRange].maxValue(), 0f)
+        assertEquals("the whole sentence without scrolling: the map is ${bounds("map").height}, the panel ${bounds("credit").height} px high", 0f, compose.onNodeWithTag("credit").fetchSemanticsNode().config[SemanticsProperties.VerticalScrollAxisRange].maxValue(), 0f)
         nothingCutOff()
         wholeCreditCanBeRead(realCredit)
         tap("Map data")
@@ -1255,7 +1255,7 @@ class DrawFenceScreenTest {
         val seen = node.boundsInRoot
         assertEquals("$where not at its start: $words", node.positionInRoot.y, seen.top, 1f)
         assertEquals("$where scrolled: $words", 0f, node.config.getOrNull(SemanticsProperties.VerticalScrollAxisRange)?.value?.invoke() ?: 0f, 0f)
-        assertTrue("$where only ${seen.height} px of a line of: $words", seen.height >= laidOut(node).getLineBottom(0) - 1)
+        assertTrue("$where only ${seen.height} of ${laidOut(node).getLineBottom(0)} px of a line, the map is ${bounds("map").height} px high: $words", seen.height >= laidOut(node).getLineBottom(0) - 1)
     }
 
     /** On the MD's phone (720x1600 at 300 dpi): the map's share of the page at the start and once drawing, with "Use this building" on a row of its own (P379), and what stands where. */
@@ -1295,11 +1295,11 @@ class DrawFenceScreenTest {
 
     @Test
     @Config(qualifiers = "w384dp-h853dp-300dpi")
-    fun theMapFillsAPhone() = fullScreen(atStart = 0.6, drawing = 0.67)
+    fun theMapFillsAPhone() = fullScreen(atStart = 0.6, drawing = 0.73)
 
     @Test
     @Config(qualifiers = "w384dp-h853dp-300dpi", fontScale = 2.0f)
-    fun theMapFillsAPhoneAtDoubleFontSize() = fullScreen(atStart = 0.42, drawing = 0.47)
+    fun theMapFillsAPhoneAtDoubleFontSize() = fullScreen(atStart = 0.5, drawing = 0.55)
 
     /** The cross marks the place that Add corner takes: a corner at the middle of the map, and Undo takes it away. */
     @Test

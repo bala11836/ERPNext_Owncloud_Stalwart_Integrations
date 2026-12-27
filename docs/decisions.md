@@ -1389,9 +1389,11 @@ discussion that led to a decision is not repeated here.
   corners already there only after a question, and one "Undo" brings them back. It is never simplified: a limit it breaks is said
   and nothing changes. No change on the server; it checks the sent fence as any other. Our own choices, to be tried on a phone:
   - "Equally near" is less than 1 m apart when the cross is beside both; on a building it is that one.
-  - The button stands fixed on its own row while the map keeps its least height (212 dp) and three lines of the words stay in
-    sight. Upright that is from about 430 dp of page at normal text, 515 dp at 1.3 and 560 dp at double size; lying down, or on a
-    tablet, from about 425, 465 and 560 dp. On a lower page, so on common phones lying down (up to about 410 dp), the button scrolls with the words.
+  - The button stands fixed on its own row while the map keeps 276 dp (its least height, 212 dp, and the row's own 64) and three lines
+    of the words stay in sight. The words give the row its room, not the map, so that at the start the credit's sentence stays as whole as without it;
+    the words that no longer fit scroll. Upright that is from about 495 dp of page at normal text, 580 dp at 1.3 and 625 dp at double
+    size, so on common phones at every text size; lying down, or on a tablet, from about 425, 465 and 560 dp. On a lower page, so on
+    common phones lying down (up to about 410 dp), the button scrolls with the words.
   - After the tap the map zooms so that the whole building is in view, its middle under the cross. In a U-shaped building that middle may lie
     outside the walls, and then the building is marked only when the cross is near one of them.
 - **Gaps and guessed heights in the tilted view (agreed: owner, 24 December 2026 (#225, 8030625296)):** a tilted block is drawn a little

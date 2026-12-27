@@ -294,6 +294,7 @@ addEventListener('message',e=>{const d=e.data;
  if(e.origin===DESK&&e.source===window.parent&&d?.source==='cloud-desk'){
   if(d.type==='file-tabs'){on=true;newTabs=false;hook();report(true);}
   else if(d.type==='keys'){keysOn=d.on===true;tellEditors();}
+  else if(d.type==='links'){linksOn=d.on===true;tellEditors();}
   else if(d.type==='new-tabs'&&!on){newTabs=true;hook();}
   else if(d.type==='open-here'&&typeof d.path==='string'&&d.path===asked){asked='';allow=d.path;if(router)Promise.resolve(router.push(d.path)).catch(()=>{});}
   else if(d.type==='open-elsewhere'&&d.path===asked)asked='';
@@ -301,9 +302,19 @@ addEventListener('message',e=>{const d=e.data;
   else if(d.type==='save-now'&&textUnsaved())document.getElementById('app-save-action')?.click();
   return;}
  if(e.origin===OFFICE&&d?.source==='cloud-editor-ui'&&fromEditor(e.source)){
-  if(d.type==='saving'){saving=d.value===true;savingAt=location.pathname;report();}
+  if(d.type==='outside-link'){if(linksOn&&typeof d.host==='string'&&/^[a-z0-9.-]{1,253}$/i.test(d.host))say('outside-link',{host:d.host});}
+  else if(d.type==='saving'){saving=d.value===true;savingAt=location.pathname;report();}
   /* a cell being typed in: no change yet for the editor, but lost at a sign-out; the tab still closes as before */
   else if(d.type==='typing')typingAt=d.value===true?location.pathname:'';}});
+/* DESK-LINKS-BEGIN */
+/* A link to another website, clicked in this page: on a thin client the browser refuses it without telling the Desk the address, so the
+   page tells the Desk which host it was. Only the host leaves, never the rest of the address. A click the page keeps for itself is not told. The same
+   text in Mail, Chat, Drive and the editor (tests/test_desk_outside_links.py); answers a function for addresses opened by a program. */
+function deskLinks(w,on,tell){const say=u=>{if(!on())return;try{const x=new URL(u,w.location.href);if(/^https?:$/.test(x.protocol)&&x.host!==w.location.host)tell(x.hostname);}catch(_){}};
+ for(const t of['click','auxclick'])w.addEventListener(t,e=>{const a=e.button<2?e.target.closest?.('a[href],area[href]'):null;if(a)setTimeout(()=>{if(!e.defaultPrevented)say(a.getAttribute('href')||'');},0);},true);return say;}
+/* DESK-LINKS-END */
+/* Clicked in Drive itself, or told by the editor in this page (above); the Desk asks for it on a thin client only. */
+let linksOn=false;const outsideLink=deskLinks(window,()=>linksOn,host=>say('outside-link',{host}));
 /* DESK-KEYS-BEGIN */
 function deskKey(e){const c=e.ctrlKey,a=e.altKey,s=e.shiftKey,k=e.key||'',code=e.code||'',l=k.length===1&&k<'\u0080'?k.toLowerCase():code.replace(/^Key/,'').toLowerCase();if(e.metaKey)return'';
 if(k==='F5'||k==='BrowserRefresh')return a?'':'none';
@@ -332,10 +343,10 @@ window.__ufOpenFile=p=>{if(!on||typeof p!=='string')return false;say('open-file'
 window.open=function(url){try{const u=new URL(String(url),location.href),p=u.pathname+u.search;
  if(u.origin===location.origin&&(EDIT.test(u.pathname)||/^\/f\/[^/?#]+$/.test(u.pathname))){if(window.__ufOpenFile(p))return null;
   let up=null;try{up=window.parent!==window?window.parent.__ufOpenFile:null;}catch(_){}if(typeof up==='function'&&up(p))return null;}}catch(_){}
- return open0.apply(window,arguments);};
+ outsideLink(String(url));return open0.apply(window,arguments);};
 /* The editor in this page takes the Desk's keys only once Drive says so (P198, 25 December 2026): each editor frame is
    told when the Desk told Drive, and again whenever it loads. */
-const toldFrames=new WeakSet();const tellEditors=()=>{if(!keysOn)return;for(const f of document.querySelectorAll('iframe')){const tell=()=>{try{f.contentWindow?.postMessage({source:'cloud-desk-tabs',keys:true},OFFICE);}catch(_){}};if(!toldFrames.has(f)){toldFrames.add(f);f.addEventListener?.('load',tell);}tell();}};
+const toldFrames=new WeakSet();const tellEditors=()=>{if(!keysOn)return;for(const f of document.querySelectorAll('iframe')){const tell=()=>{try{f.contentWindow?.postMessage({source:'cloud-desk-tabs',keys:true},OFFICE);if(linksOn)f.contentWindow?.postMessage({source:'cloud-desk-tabs',links:true},OFFICE);}catch(_){}};if(!toldFrames.has(f)){toldFrames.add(f);f.addEventListener?.('load',tell);}tell();}};
 let queued=false;new MutationObserver(()=>{if(!queued){queued=true;requestAnimationFrame(()=>{queued=false;report();tellEditors();});}}).observe(document.documentElement,{childList:true,subtree:true,attributes:true,attributeFilter:['disabled','class']});addEventListener('popstate',()=>report());report();
 })();
 /* P268 (owner, 20 December 2026: "we agreed on keeping recent files on left pane of the drive. i cant find it

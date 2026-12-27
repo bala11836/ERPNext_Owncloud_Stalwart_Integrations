@@ -362,7 +362,7 @@ const dark=()=>look.theme==='dark'||(look.theme==='auto'&&matchMedia('(prefers-c
 /* The site's locale (owner, 22 December 2026): its region goes with the look, so Drive can hand it to the office
    editor (en-IN: lakhs and crores, Indian dates, the rupee). */
 const REGION=(()=>{try{const r=JSON.parse(document.getElementById('ph-locale-data').textContent).region;return typeof r==='string'&&/^[a-z]{2}-[A-Z]{2}$/.test(r)?r:'';}catch(_){return '';}})();
-function sendLook(f){if(keyClient)tell(f,'keys',{on:true});tell(f,'look',Object.assign({font:look.font,theme:look.theme,dark:dark()},REGION?{region:REGION}:{}));}
+function sendLook(f){if(keyClient)tell(f,'keys',{on:true});if(thinClient&&!ownWindow)tell(f,'links',{on:true});tell(f,'look',Object.assign({font:look.font,theme:look.theme,dark:dark()},REGION?{region:REGION}:{}));}
 function applyLook(save){root.dataset.theme=look.theme;root.style.fontSize=(14*look.font)+'px';for(const b of document.querySelectorAll('[data-font]'))b.setAttribute('aria-pressed',String(Number(b.dataset.font)===look.font));for(const b of document.querySelectorAll('[data-theme-choice]'))b.setAttribute('aria-pressed',String(b.dataset.themeChoice===look.theme));for(const f of[...frames.values(),...openFileFrames()])sendLook(f);if(save)try{localStorage.setItem('cloud-desk-look',JSON.stringify(look));}catch(_){}}
 for(const b of document.querySelectorAll('[data-font]'))b.addEventListener('click',()=>{look.font=Number(b.dataset.font);applyLook(true);});for(const b of document.querySelectorAll('[data-theme-choice]'))b.addEventListener('click',()=>{look.theme=b.dataset.themeChoice;applyLook(true);});matchMedia('(prefers-color-scheme:dark)').addEventListener('change',()=>applyLook(false));applyLook(false);
 /* About: versions are read when it opens. Names and versions are written as text, never as markup. */
@@ -1133,8 +1133,13 @@ const gone=()=>{askedSeen.add(x.id);void webErp('seen',{id:x.id}).then(r=>{if(!r
 if(x.state==='approved')notices.put({key,stay:'seen',gone,text:'You can open '+host+' now.',actions:[{label:'Open',main:true,run:()=>void openHost(host)}]});
 else if(x.state==='refused')notices.put({key,stay:'seen',gone,text:'Your request for '+host+' was refused. Reason: '+String(x.reason||'').slice(0,300),actions:[{label:'OK',run(){}}]});}}
 const askedSeen=new Set();
+/* A link clicked in one of our applications on a thin client: its page tells the host at the click, the thin client a moment later that
+   a page was refused, without an address. Only the two together ask for the site; the host is used once, within 10 seconds. Only from
+   the applications' own frames, each at its own address. */
+let clickedOn='',clickedAt=0;const clickedHost=()=>{const h=Date.now()-clickedAt<10000?clickedOn:'';clickedOn='';return h;};
+if(thinClient)addEventListener('message',e=>{const d=e.data;if(d?.source!=='cloud-session'||d.type!=='outside-link')return;const f=[...frames.values(),...openFileFrames()].find(f=>f.contentWindow===e.source);if(!f||e.origin!==originOf(f)||!trusted.has(e.origin))return;clickedOn=webHost(d.host);clickedAt=Date.now();});
 function webEvent(d){if(!d||typeof d!=='object')return;
-if(d.type==='blocked'){/* the ERP first, for a host of a listed site too: it may be one that is never allowed */const host=webHost(d.host);if(host)void askSite(host,current);else notAllowed('');}
+if(d.type==='blocked'){/* the ERP first, for a host of a listed site too: it may be one that is never allowed */const told=webHost(d.host),host=told||clickedHost();if(host)void askSite(host,!!told&&current);else notAllowed('');}
 else if(d.type==='upload-off')sayIt(OFF_UP);else if(d.type==='download-off')sayIt(OFF_DOWN);
 else if(d.type==='tabs'&&wc){wcOpen=Array.isArray(d.tabs)&&d.tabs.length>0;if(!wcOpen){wcShown=false;openedAt=0;}void tick(true);}
 /* it only went into the page's file box: on record, and never told as received by the site */

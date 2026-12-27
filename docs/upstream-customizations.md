@@ -3726,6 +3726,17 @@ Made against: commit `c843a4a` (1.22.1, re-applied 2 December 2026, P163), `inte
 - **Retire when:** never by itself; it is our own workflow.
 - **Tests:** `tests/test_webmail_file_request.py`; the TypeScript was checked against the pinned source.
 
+### WEBMAIL-6 Links to other websites are told to the Desk (P198; made against 1.22.1)
+
+- **What and why:** on a thin client the Desk must know which host was clicked (`docs/guides/desk-portal.md`). `cloud-session-guard.tsx` hears
+  clicks on the page itself (`deskLinks`); a mail's own text stands in a sandboxed frame, where every link goes through upstream's plugin
+  hook `uiHooks.onBeforeExternalLink`. Our handler (order 200, after WEBMAIL-5's) reads `href`, sends the host and lets the link open.
+- **Upgrade:** **re-check** that hook, its `href` and the order of handlers: with a change nothing is told and the Desk says "This site is not allowed."
+  (**silent**).
+- **Same function elsewhere:** Chat's module (links in Element's page), Drive's script, and the editor's start page, which also wraps
+  `window.open` of ONLYOFFICE's frame `frameEditor`, because a link in a file is opened that way (`onHyperlinkClick`, 10.0.0). **Re-check** both there.
+- **Tests:** `tests/test_desk_outside_links.py` (the real overlays, stand-ins for the applications).
+
 ## Paperless-ngx (documents)
 
 Made against: 3.4.2.

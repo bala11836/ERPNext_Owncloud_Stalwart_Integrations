@@ -44,14 +44,14 @@
       "fieldtype": "Check",
       "label": "Show the name and the time over the Desk",
       "default": "1",
-      "description": "On by default. The name of the person signed in, the date and the time stand faintly over the whole Desk, never on a printout. Each Desk takes a change when it is loaded again."
+      "description": "On by default; only the owner changes it. The name of the person signed in, the date and the time stand faintly over the whole Desk, never on a printout. Each Desk takes a change when it is loaded again."
     },
     {
       "fieldname": "name_on_screen_strength",
       "fieldtype": "Int",
       "label": "Strength",
       "default": "2",
-      "description": "1 to 3: 1 faint, 2 middle, 3 strong."
+      "description": "1 to 3: 1 faint, 2 middle, 3 strong. Only the owner changes it."
     },
     {
       "fieldname": "locale_section",

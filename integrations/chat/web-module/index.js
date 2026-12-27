@@ -107,6 +107,16 @@ function deskField(w,on){let left=null,at=0,here=false;
  w.addEventListener('pointerdown',()=>{left=null;},true);
  w.addEventListener('focus',e=>{if(e.target!==w){left=null;return;}here=true;setTimeout(()=>{const a=w.document.activeElement,frame=!!a&&a.tagName==='IFRAME',t=frame?a:left;if(!here||!on()||!t||!t.isConnected||(a&&a!==w.document.body&&!frame))return;if(frame)t.blur();t.focus({preventScroll:true});},0);},true);}
 /* DESK-KEYS-END */
+/* DESK-LINKS-BEGIN */
+/* A link to another website, clicked in this page: on a thin client the browser refuses it without telling the Desk the address, so the
+   page tells the Desk which host it was. Only the host leaves, never the rest of the address. A click the page keeps for itself is not told. The same
+   text in Mail, Chat, Drive and the editor (tests/test_desk_outside_links.py); answers a function for addresses opened by a program. */
+function deskLinks(w,on,tell){const say=u=>{if(!on())return;try{const x=new URL(u,w.location.href);if(/^https?:$/.test(x.protocol)&&x.host!==w.location.host)tell(x.hostname);}catch(_){}};
+ for(const t of['click','auxclick'])w.addEventListener(t,e=>{const a=e.button<2?e.target.closest?.('a[href],area[href]'):null;if(a)setTimeout(()=>{if(!e.defaultPrevented)say(a.getAttribute('href')||'');},0);},true);return say;}
+/* DESK-LINKS-END */
+// Told only once the Desk says that it wants to hear of them (a thin client: onMessage, "links").
+let deskLinksOn = false;
+if (FRAMED) deskLinks(window, () => deskLinksOn, (host) => tell({ type: 'outside-link', host }));
 if (FRAMED) {
     const toDesk = (key) => { try { window.top.postMessage({ source: 'cloud-desk-keys', type: 'key', key }, DESK); } catch (_) { /* no Desk */ } };
     deskField(window, () => deskKeysOn);
@@ -322,6 +332,8 @@ function onMessage(event) {
     const data = event.data;
     if (data.type === 'keys') {
         deskKeysOn = data.on === true;
+    } else if (data.type === 'links') {
+        deskLinksOn = data.on === true;
     } else if (data.type === 'open' && typeof data.path === 'string' && /^\/(#\/[^\s\\]*)?$/.test(data.path)) {
         // P198: a link to a room, opened in the running Desk; Element's own address after the #.
         if (data.path.length > 1) window.location.hash = data.path.slice(1);

@@ -40,7 +40,8 @@ REFUSALS = {
     ('admin_paused',): 'This administrator is paused. Only the owner can lift it.',
     ('admin_not_confirmed',): 'The owner has not confirmed this administrator.',
     ('already_admin', 'not_admin', 'already_paused', 'not_paused', 'owner_exists'): 'This is already done.',
-    ('own_request',): 'Choose another person.',
+    # `two_roles` (27 December 2026): the nearest agreed text; its own is proposed.
+    ('own_request', 'two_roles'): 'Choose another person.',
     ('not_found', 'person_inactive'): 'This person was not found or cannot sign in.',
     ('role_profile',): "This person's roles come from a role profile. Change the profile first.",
     ('last_admin',): 'This is the last administrator who can sign in.',

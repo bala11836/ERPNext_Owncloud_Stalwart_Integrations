@@ -3478,7 +3478,7 @@ not away). The owner's own calls do not hang on them, so nobody can lock the own
 
 | Screen | Call | Takes | Answers |
 |---|---|---|---|
-| Profile: what am I | `owner_state` (GET) | | `owner`, `administrator`, `named` (asked to become the owner), `has_owner`, `owner_name`; for the owner also `to_confirm`, `master_password` (true once made), `recovery_mail`, `face_ready`; `named_user`, `named_name` for who may take a naming back |
+| Profile: what am I | `owner_state` (GET) | | `owner`, `administrator`, `named` (asked to become the owner), `has_owner`, `owner_name`; for the owner also `to_confirm`, `master_password` (true once made), `recovery_mail`, `face_ready`; `named_user`, `named_name` for who may take a naming back; `list_to_confirm` (27 December 2026) |
 | An administrator names the owner (only while there is none) | `owner_name` (approval) | `user` | `code`, `user`; ends by itself after 7 days |
 | Take the naming back (an administrator, the owner, or the person named) | `owner_name_withdraw` | | `code` |
 | "Make your master password" (text `make_password`), for the person named, and for the owner of the site config (`to_confirm`) | `owner_confirm` | `master_password` | `code` and the fields of `owner_state` |
@@ -3518,6 +3518,18 @@ not away). The owner's own calls do not hang on them, so nobody can lock the own
    administrator stops only a request with 24 hours; one the old phone accepted at once answers `nothing_to_stop` to everybody but the
    owner. No administrator, project manager or HR refuses or undoes the owner's re-key (`actions` is empty).
    Nothing here names the way, nor that there is a master password.
+
+### Who is installed: heads, HR Head, administrators (27 December 2026; the phone app has no screen for it yet)
+
+| What | Call | Sends | Answers |
+|:--|:--|:--|:--|
+| The list: for the owner, and before the handover for the first administrator | `installed_list` (GET) | | `items` (`role`: `administrator`, `hr_head`, `department_head`; `user`, `full_name`, `department`, `by`, `by_name`, `at`: null from before this rule or when the server did it; `enabled`, `owner`, `both_roles`: the account of the same person in the other role; `same_name`: only the name is the same; `was_hr_head`: the HR Head's role was taken at the handover), `to_confirm`, `mark`, `no_hr_head` |
+| Install one | `installed_give` | `user`, `role`, `department` (only for `department_head`) | `code`, `user`, `role` |
+| Take one off | `installed_take` | the same | the same; an administrator taken off by the owner as `administrator_remove` |
+| The owner confirms what they saw | `installed_confirm` | `mark` of the list | `code`; `request_too_old`: the list changed since, read it again |
+
+They stand in `custom_hr/installed.py`. `owner_state` answers `list_to_confirm` to the owner while the list waits; it blocks nothing. Refusals beside those of
+`administrator_add` and `administrator_remove`: `two_roles` (an administrator is never the HR Head, with a second account neither).
 
 ### Refusals
 
@@ -3610,6 +3622,7 @@ the phone's own list with it): `custom_hr.api.admin_role_set`, `custom_hr.api.ad
 `custom_hr.api.admin_user_enable`, `custom_hr.api.create_shifts`, `custom_hr.api.person_block`,
 `custom_hr.api.pn_join`, `custom_hr.api.review_many`, `custom_hr.api.save_site`, `custom_hr.api.tablet_allow`,
 `custom_hr.content_guard.content_change_decide`,
+`custom_hr.installed.installed_confirm`, `custom_hr.installed.installed_give`, `custom_hr.installed.installed_take`,
 `custom_hr.face_api.face_phone_lift`, `custom_hr.face_api.face_unblock`, `custom_hr.mailbox_access.mailbox_change_decide`,
 `custom_hr.mailbox_access.mailbox_close`, `custom_hr.mailbox_access.mailbox_open`, `custom_hr.pay_privacy.review_document`,
 `custom_hr.owner_api.administrator_add`, `custom_hr.owner_api.administrator_leave`,

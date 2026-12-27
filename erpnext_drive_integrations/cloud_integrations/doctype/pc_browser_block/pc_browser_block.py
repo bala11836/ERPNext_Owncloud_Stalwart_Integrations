@@ -1,5 +1,5 @@
 """A pass for normal browsers for one person, while the owner's switch `browser_signin_block` is on (P198). The rules are in
-portal/browser_block.py; here only that a pass is short, has a reason of its own, stands in the owner's list and is told to the
+portal/browser_block.py; here only that a pass is short, has a reason of its own, stands in the owner's list, and that a powerful account's is told to the
 owner. Deleting a row ends the pass. Written with AI assistance (Claude)."""
 from frappe.model.document import Document
 

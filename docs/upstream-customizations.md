@@ -1198,7 +1198,7 @@ Made against: v16.60.0 (`886ab6a`). See also FRAPPE-5, -7, -8, -18.
     refuses the tables of sessions, tokens and passwords; a driver it cannot watch is refused for this site's own database;
   - no DocType may be called `Sessions`;
   - an hourly check compares the administrators in the database with the record, for what was written past the document events.
-- **How:** hooks only, `custom_hr/owner_hooks.py`, always loaded and last; `custom_hr/administrators.py`, `owner_recovery.py`. Nothing of Frappe's is patched.
+- **How:** hooks only, `custom_hr/owner_hooks.py`, always loaded and last; `custom_hr/administrators.py`, `owner_recovery.py`, `installed.py` (User `before_save`, Department `after_rename`; 27 December 2026). Nothing of Frappe's is patched.
 - **Relies on:** those document types and their event names; the order in which Frappe runs `auth_hooks`; the console's and the wizard's method names and arguments; backups served under `/backups`; Insights' method and driver named above; the site's
   `encryption_key`; zxcvbn as Frappe ships it (common passwords); that Frappe's own permission check still runs.
 - **Upgrade:** **re-check** on every Frappe release: search its source for new writers of `Has Role` and for new ways to run code or sign in from the browser. **Silent** when a new way

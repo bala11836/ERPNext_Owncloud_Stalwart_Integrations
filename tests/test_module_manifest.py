@@ -84,7 +84,8 @@ CROSSED = {
         "an update is approved like a setting changed on a computer, and its signature may carry the mark of the phone's key; the updates build on custom-hr, so declaring it here would make a circle",
         'custom_hr/computer_changes.py custom_hr/presence.py'),
     ('custom-hr', 'team-tasks'): ("who heads a department before the owner installs the heads is read once with the levels of the team tasks, which build on custom-hr", 'custom_hr/installed.py'),
-    ('custom-hr', 'mobile-push'): ("the wake message of the send-only token is a phone alert", 'custom_hr/send_token.py'),
+    ('custom-hr', 'mobile-push'): ("the wake message of the send-only token is a phone alert; a head who was chosen or taken off hears of it through the "
+                                    "alert that their access changed", 'custom_hr/installed.py custom_hr/send_token.py'),
     ('custom-hr', 'notifications'): (
         "a decision about attendance, a site, a phone or one personal record is told to the people it concerns; the word the phone app knows the "
         "notice of a cancelled day by stands with the notices' rules",
@@ -98,7 +99,7 @@ CROSSED = {
     ('custom-hr', 'portal-sso'): (
         "who is signed in, on which device and by which session is the portal's knowledge",
         'custom_hr/access.py custom_hr/admin_tools.py custom_hr/api.py custom_hr/api_keys.py custom_hr/computer_changes.py custom_hr/content_guard.py '
-        'custom_hr/kill_switch.py custom_hr/mail_reach.py custom_hr/mailbox_access.py custom_hr/own_face.py custom_hr/ownership.py custom_hr/presence.py custom_hr/real_database_integration_tests.py '
+        'custom_hr/installed.py custom_hr/kill_switch.py custom_hr/mail_reach.py custom_hr/mailbox_access.py custom_hr/own_face.py custom_hr/ownership.py custom_hr/presence.py custom_hr/real_database_integration_tests.py '
         'custom_hr/send_token.py custom_hr/doctype/phone_app_settings/phone_app_settings.py'),
     ('custom-hr', 'private-network-devices'): (
         "the phone's call to join is offered here; a phone that is signed out leaves the private network too",
@@ -135,7 +136,8 @@ CROSSED = {
         'cloud_integrations/doctype/thin_client_web_request/thin_client_web_request.py '
         'cloud_integrations/doctype/thin_client_web_sites/thin_client_web_sites.py'),
     ('mobile-push', 'admin-alerts'): (ALERT, 'mobile_push/alert_watch.py mobile_push/sender.py'),
-    ('mobile-push', 'custom-hr'): ("the request log answers a repeated save once", 'mobile_push/api.py'),
+    ('mobile-push', 'custom-hr'): ("the request log answers a repeated save once; no alert of a changed role while the site is being set up",
+                                    'mobile_push/api.py mobile_push/events.py'),
     ('mobile-push', 'notifications'): ("the sender tells the notice it belongs to that no phone was reached", 'mobile_push/sender.py'),
     ('notifications', 'admin-alerts'): (ALERT, 'notifications/mail.py'),
     ('notifications', 'phone-app-server'): ("the app's home counts what waits, so its kept answer is dropped", 'notifications/service.py'),

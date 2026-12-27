@@ -94,6 +94,8 @@ full rights without an approval). Everything is written down as always (owner, 2
   list of before: who spoils it can keep a role, and the owner is told that the clean-up was not complete. The end names a digest of the
   list it used (`compared`), which the business system checks against its own from the opening; an end the sign-in service did not write
   itself has no valid mark (`seal`) and is told as well.
+- **The mark can be forged in theory:** somebody with full rights can run a rule text of their own inside the sign-in service and so use its
+  key. New and changed rules are listed for the owner. This is told, not prevented.
 - **While the business system is down** the sign-in service checks a window's times only against "now": somebody with the rights can write
   new ones and go on until the business system is back.
 - The business system looks every five minutes: a change that is made and undone between two looks is seen only in the event log.

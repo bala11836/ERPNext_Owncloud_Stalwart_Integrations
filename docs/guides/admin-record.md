@@ -74,11 +74,17 @@ the server does not know are counted together, so nobody fills the registry with
 
 **Far more than usual.** The owner is told: "MD did 2,140 things on Thursday, far more than usual. Please ask why.", and again on the
 same day each time the number has doubled. It takes `admin_record_many_times` (5) times the person's usual day, and at least
-`admin_record_many_least` (200) acts; from `admin_record_many_lines` (2000) on it is always told. The usual day is the middle one of the
-days with any act in the last 28, the busiest fifth left out. With fewer than 5 such days `admin_record_many_new` (500) counts instead.
-Data moving in a window the owner opened counts neither way; rights, approvals, passes and the console count there too. Each day's
-closing line keeps the number for each person, sealed like the rest, so no old lines are read again; its day is the day in UTC.
-**Limit:** somebody who does a little more every week raises the usual day with it, up to the upper limit.
+`admin_record_many_least` (200) acts; from `admin_record_many_lines` (2000) on it is always told. The same is asked of the
+records opened, exported or deleted, with limits of their own (`admin_record_rows_least` 1000, `admin_record_rows_new` 2000,
+`admin_record_rows_lines` 5000): one export of 9,000 rows is one act and 9,000 records, and the message says 9,000. When both are high, one
+message comes, with the higher number. The usual day is the middle one of the days with any act in the 28 days up to the last one, the
+busiest fifth left out. It needs 5 such days; after a pause the last usual day that was known counts, as long as the record keeps it. For
+somebody who never had one, `admin_record_many_new` (500) counts instead. The accounts of one person count together, as the rule on the
+two roles knows them (the same employee record, mobile number, private mail address, ID paper, or name and day of birth). Data moving in
+a window the owner opened counts neither way; refused tries, rights, approvals, passes and the console count there too. Each day's
+closing line keeps the numbers of each account, sealed like the rest, so no old lines are read again; its day is the day in UTC.
+**Limit:** somebody who does a little more every week raises the usual day with it, up to the upper limit. Lists of records that are neither
+personal nor records of what people did are not written down, so reading them is not counted; exporting or deleting them is.
 
 **What others decided.** The HR Head is no administrator, so this record does not watch them. The module that carries the decision out
 keeps it, and every ten minutes the job takes what is new by the hook `admin_record_told` and writes it as sealed lines of this record:

@@ -44,7 +44,7 @@ The system keeps each pass with who, when and why for two years, where only the 
 ## When it goes wrong
 
 - **"Ravi's pass works, but the owner could not be told. Please tell them.":** the pass counts, but the owner has not heard of it (no owner is named, or the notice failed). Tell the owner yourself.
-- **The owner or the alert inbox reads `browser_block_off`:** somebody on the server switched it off with `off`. Ask who and why; `on_again` when the clients work.
+- **"Normal browsers are open again for everybody. This was done on the server. Did you know about this?"** (to the owner and the alert inbox, at once)**:** somebody on the server switched it off with `off`. Ask who and why; `on_again` when the clients work.
 - **`browser_block_not_everywhere`, or `not_whole` in the report:** the sign-in service does not hold what the switch says for an hour: it was switched off there, it is still ending what was open, or
   chat does not answer. The operator looks at `check` there and at chat's sign-in service.
 - **"... has not used ERP Desktop yet" when the owner turns it on:** the owner signs in through ERP Desktop or a thin client first. Do not work round it.

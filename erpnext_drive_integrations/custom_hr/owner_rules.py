@@ -40,8 +40,8 @@ REFUSALS = {
     ('admin_paused',): 'This administrator is paused. Only the owner can lift it.',
     ('admin_not_confirmed',): 'The owner has not confirmed this administrator.',
     ('already_admin', 'not_admin', 'already_paused', 'not_paused', 'owner_exists'): 'This is already done.',
-    # `two_roles` (27 December 2026): the nearest agreed text; its own is proposed.
-    ('own_request', 'two_roles'): 'Choose another person.',
+    ('own_request',): 'Choose another person.',
+    ('two_roles',): 'One person cannot be administrator and HR Head. Choose another person.',   # agreed on 27 December 2026
     ('not_found', 'person_inactive'): 'This person was not found or cannot sign in.',
     ('role_profile',): "This person's roles come from a role profile. Change the profile first.",
     ('last_admin',): 'This is the last administrator who can sign in.',
@@ -73,6 +73,7 @@ TEXTS.update({
     'notice_admin_paused': '{name} was paused by {by}.',
     'notice_admin_lifted': '{name} is active again.',
     'notice_you_are_admin': 'You are now an administrator.',
+    'notice_no_hr_head': 'There is no HR Head. Choose one.',   # agreed on 27 December 2026
     'notice_owner_tries': 'Someone tried five times to become the owner again and failed. Call the owner.',
     'notice_tampering': 'Someone tried to change the owner or an administrator outside the allowed way.',
     # Only to the owner's old phone and recovery email: administrators never learn that a master password exists.
@@ -82,6 +83,7 @@ TEXTS.update({
     # A pass for normal browsers (portal/browser_block.py): the owner is told.
     'notice_browser_pass': '{by} gave {name} a pass for normal browsers until {until}. Reason: {reason}.',
     # Agreed on 27 December 2026, also for the administrators' alert inbox.
+    'browser_block_off': 'Normal browsers are open again for everybody. This was done on the server. Did you know about this?',
     'notice_pass_untold': "{name}'s pass works, but the owner could not be told. Please tell them.",
     # An administrator of the sign-in service who opens the Desk as somebody else (portal/same_person.py): to them, and to the owner.
     'acting_refused': 'You cannot open the Desk as {name}. Sign in as yourself.',
@@ -93,6 +95,8 @@ TEXTS.update({
     # To the HR Head, a week before the mailbox of somebody who has left closes (mailbox_left.py; owner, 27 December 2026).
     'notice_mailbox_left_ends': '{name} can read the mailbox of {whose}, who has left, until {until}. Extend it if {name} still needs it.',
 })
+# Not sent while the site is being set up (`installed.quiet`; owner, 27 December 2026: "otherwise everybody gets too many messages").
+QUIET_IN_SETUP = frozenset({'notice_you_are_admin', 'notice_admin_added', 'notice_admin_removed', 'notice_no_hr_head', 'notice_browser_pass'})
 # Codes shown without a sentence; tests/test_owner_and_administrators.py names each. Those of content_guard.py wait for the owner's texts
 # and those of mailbox_access.py too (proposals in docs/guides/content-privacy.md, section 8).
 NO_TEXT_YET = ('notice_content_username', 'notice_content_email', 'notice_content_mailbox', 'notice_content_chat', 'notice_content_groups',

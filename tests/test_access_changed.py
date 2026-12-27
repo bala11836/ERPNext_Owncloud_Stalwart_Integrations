@@ -23,7 +23,7 @@ utils.nowdate = lambda: '2026-12-25'
 fake.utils = utils
 sys.modules.update({'frappe': fake, 'frappe.utils': utils})
 
-from erpnext_drive_integrations.custom_hr import access_number, send_token, teams  # noqa: E402
+from erpnext_drive_integrations.custom_hr import access_number, installed, send_token, teams  # noqa: E402
 from erpnext_drive_integrations.mobile_push import events, rules, sender  # noqa: E402
 
 TOKEN = 'f' * 30 + ':APA91b' + 'x' * 120
@@ -230,9 +230,9 @@ class Number(unittest.TestCase):
         fake.logger = lambda name=None: types.SimpleNamespace(error=lambda *a, **k: self.logged.append(a[0]))
         fake.get_request_header = lambda name: self.header if name == 'X-Unformat-Access' else None
         fake.session.user = 'a@example.com'
-        patch = mock.patch.object(teams, 'led_sites', lambda who: self.leads)
-        patch.start()
-        self.addCleanup(patch.stop)
+        for patch in (mock.patch.object(teams, 'led_sites', lambda who: self.leads), mock.patch.object(installed, 'heads', lambda: None)):
+            patch.start()
+            self.addCleanup(patch.stop)
 
     def test_the_same_access_gives_the_same_number_in_any_order(self):
         self.roles, self.places = {'Employee', 'HR User'}, [('SITE-1', 'Staff', ''), ('SITE-2', 'HR Exec', '')]
@@ -251,6 +251,14 @@ class Number(unittest.TestCase):
                 setattr(self, name, value)
             seen.add(access_number.number('a@example.com'))
         self.assertEqual(len(seen), 9)
+
+    def test_the_departments_somebody_heads_change_the_number(self):
+        before = access_number.number('a@example.com')
+        with mock.patch.object(installed, 'heads', return_value={'A@example.com': {'Stores'}, 'b@example.com': {'Accounts'}}):
+            headed = access_number.number('a@example.com')
+        self.assertNotEqual(headed, before)
+        with mock.patch.object(installed, 'heads', return_value={'b@example.com': {'Accounts'}}):
+            self.assertEqual(access_number.number('a@example.com'), before)
 
     def test_a_chat_name_given_changed_or_taken_away_gives_another(self):
         numbers = []

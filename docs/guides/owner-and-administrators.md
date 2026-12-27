@@ -20,7 +20,7 @@ to another one, and how the owner comes back after losing their phone.
 1. **Clean up first.** List everyone who holds System Manager, service accounts too. Each one counts as an administrator and in the vote
    (section 3). Take the role from those who should not have it **before** the release: afterwards only the owner can, on the phone.
 2. **A new site, in this order:** (a) install the site and the apps; (b) run Frappe's setup wizard as the built-in Administrator: it makes the first administrator; (c) only then
-   `operations/bootstrap.py configure`, which turns single sign-on on and makes the administrator of the profile; (d) that person signs in with their key phone and names the owner. After (c) the wizard is
+   `operations/bootstrap.py configure`, which turns single sign-on on and makes the administrator of the profile; (d) that person signs in with their key phone and names the owner; (e) `bench migrate` once, which puts the rights on personal records in place; (f) once the owner has confirmed, and not before, the people come in: by the HR Head, or in a window. After (c) the wizard is
    refused in the browser (`server_only`).
 3. The first administrator exists and has a key phone ([first administrator](../sop/first-administrator-and-emergency-sign-in.md),
    [founding phone keys](../sop/first-admin-phone-key.md)).
@@ -150,6 +150,31 @@ larger number of administrators, of the start and of now, so removing people doe
 
 **What cannot be closed:** full access to the server. Whoever has it can name another owner. Keep that access with as few people as possible.
 
+### Personal data (owner, 27 December 2026)
+
+It replaces decisions 13 and 26 of 1 December 2026 ("the HR Head and the admin").
+
+- **No administrator sees personal data.** An administrator sees a person's name, department, designation, phone, work mail and account. The HR Head
+  (HR Manager) sees everybody's pay, bank details, papers, faces and personnel records; the person their own; the HR Exec what was decided before (no pay).
+  The owner sees what the owner saw before, while they are an administrator (the role Owner Records, given and taken by the system only).
+- **The roles that open personal data are the owner's to give,** on the phone: HR Manager and every role that reads a personal record type. An
+  administrator who holds one from before loses it at the first migrate and waits for the owner. An HR Head who is no administrator keeps the role.
+- **An administrator still registers and removes faces.** They see the picture just taken and who is registered, no other picture, score or place; a
+  look-alike needs HR; their own phone holds no faces.
+- **One record** (`personal_window.py`): an administrator asks with a reason; the owner says yes on the phone; one named record can be read for one hour.
+- **A window** for setting up or migration: the owner opens it for one administrator, the kinds chosen (employees, leave, pay), 7 days, 14 at most. It
+  allows read, write, create, submit and import; no export, print, share or mail. It ends by itself or when the owner or that administrator ends
+  it, and is never made longer. The role, the import files and a running import end with it; what came in stays, and the HR Head is asked to check it.
+- **The built-in Administrator account is closed** once the site has an owner ("yes, keep it locked for everyone"): no sign-in and no request over the web,
+  whatever it comes with. The owner is told at once. Commands and jobs on the server go on. Before an owner exists it runs the setup wizard.
+- **A new site:** until the owner has confirmed, no administrator brings personal records in; an HR Head can (`owner_needed`).
+- **Insights:** a query, chart or import that reads a personal table answers only to the HR Head, in their own request. It stops for charts of
+  such data shown to others, alerts by mail and copies in the data store, which are cleared at every migrate.
+- **How the owner answers until the app has a screen:** on their own computer the owner starts the question and gets a QR code; the app's "Confirm a change
+  from the computer" shows who, what and for how long, and signs it. The owner must be an administrator for this way.
+- **What cannot be closed:** the server, the database, backups and other services outside the business system; guessing a hidden value with a list
+  filter; a file somebody made public; what an administrator copied while a window was open.
+
 ## 5. In the code
 
 | Where | What |
@@ -159,8 +184,10 @@ larger number of administrators, of the start and of now, so removing people doe
 | `custom_hr/owner_recovery.py` | getting ownership back |
 | `custom_hr/owner_rules.py` | the numbers and the texts |
 | `custom_hr/owner_hooks.py` | every way round that is refused (below) |
+| `custom_hr/personal_rules.py`, `personal_data.py`, `personal_roles.py`, `personal_insights.py` | which records and fields are personal; who sees them and their copies; the roles; Insights |
+| `custom_hr/personal_window.py`, `personal_api.py`, Personal Data Case | one record, the window; the calls; the history (what is open stands in the sealed Owner Record) |
 | `custom_hr/owner_api.py` | the calls; [API.md](../../erpnext_drive_integrations/custom_hr/API.md), "The owner and the administrators" |
-| `tests/test_owner_and_administrators.py`, `tests/test_owner_recovery.py` | the tests |
+| `tests/test_personal_data.py`, `tests/test_owner_and_administrators.py`, `tests/test_owner_recovery.py` | the tests |
 
 **Ways round that are refused on the server:** saving a user, a role, a role profile, a user's permissions, the rights of a record type, a share, or the
 sign-in accounts of an administrator; the import of a package; server scripts, and the System Console except reading SQL; the sign-in and directory
@@ -178,6 +205,11 @@ and the alert inbox and the owner read "Ravi changed the time zone from Kolkata 
 
 **A record that cannot be read** is never taken as "no record yet". Administrators' calls answer `owner_record_unreadable`, nobody is the owner, everybody
 else works on, and only the server repairs it.
+
+**Settings (owner):** `personal_case_minutes` 60 (5 to 60), `personal_window_days` 7 (1 to 14), `personal_window_most_days` 14 (1 to 14).
+**Refusal codes of personal data:** `reason_needed`, `record_type_not_personal`, `record_not_found`, `case_unknown`, `case_waits_already`, `case_closed`,
+`administrator_unknown`, `kinds_needed`, `days_not_allowed`, `window_open_already`, `window_closed`, `owner_needed`, `export_not_allowed`,
+`role_not_allowed`. Their texts are not agreed yet: people see the code, and no screen shows them.
 
 **Refusal codes:** `owner_only`, `not_allowed`, `phone_only`, `signature_needed`, `phone_not_confirmed`, `owner_exists`, `owner_named_already`,
 `not_named`, `no_owner`, `several_owners`, `own_request`, `not_found`, `person_inactive`, `already_admin`, `not_admin`, `last_admin`, `role_profile`,

@@ -89,5 +89,6 @@ def owner_data_end(case, request_id=None):
 @frappe.whitelist(methods=['POST'])
 def owner_role_set(user, role, action, request_id=None):
     """The owner gives (`add`) or takes (`remove`) a role that opens personal data. Refusals: phone_only, signature_*, owner_only,
-    role_not_allowed, not_found, person_inactive, role_profile."""
+    role_not_allowed, not_found, person_inactive, role_profile, and those of every approval (no_check_in, away_today)."""
+    presence.guard('approve')
     return _once('owner_role_set', request_id, lambda: personal_roles.set_role(user, role, action), user=user, role=role, action=action)

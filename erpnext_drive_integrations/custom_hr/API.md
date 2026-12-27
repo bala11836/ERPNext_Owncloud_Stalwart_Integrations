@@ -3618,6 +3618,8 @@ the phone's own list with it): `custom_hr.api.admin_role_set`, `custom_hr.api.ad
 `custom_hr.owner_api.owner_name_withdraw`, `custom_hr.owner_api.owner_new_phone_accept`,
 `custom_hr.owner_api.owner_pass_on`, `custom_hr.owner_api.owner_password_set`,
 `custom_hr.owner_api.owner_recovery_stop`, `custom_hr.owner_api.owner_recovery_vote`,
+`custom_hr.personal_api.owner_data_decide`, `custom_hr.personal_api.owner_role_set`,
+`custom_hr.personal_api.owner_window_open`,
 `custom_hr.site_zones.decide_zone`, `custom_hr.site_zones.propose_circle`, `custom_hr.site_zones.retire_zone`,
 `custom_hr.site_zones.zone_settings`, `phone_app.api.number_check_in_person`,
 `phone_app.api.number_check_receiver_add`, `phone_app.api.number_check_receiver_remove`,

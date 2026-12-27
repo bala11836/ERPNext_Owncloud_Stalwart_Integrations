@@ -1348,7 +1348,17 @@ Made against: v16.60.0 (`1b2d7e0`). See also FRAPPE-5, -7, -8.
 - **How:** `custom_hr/web.py`, `public/custom_hr/launcher.js`.
 - **Upgrade:** none; a candidate for removal.
 
-### HRMS-6 Pay records only for the person, the HR Head and the admin (decisions 13 and 26)
+### HRMS-6 Personal and pay records: the person and the HR Head, no administrator
+
+- **Since 27 December 2026** (owner; it replaces "and the admin" of decisions 13 and 26 below): `custom_hr/personal_*.py`, registered by
+  `custom_hr/personal_hooks.py`. At every migrate Property Setters put the pay fields of Employee on permlevel 1 and the other personal ones on 2 (also
+  `User.birth_date`); the rows of System Manager on every personal type (`personal_rules.TYPES`, read in Frappe HR and ERPNext 16.60.0) become rows
+  of our role Owner Records; three roles Records Window ... get exactly read, write, create, submit and import. We wrap
+  `frappe.desk.form.load.get_versions` and `get_attachments` (the form carries every old value), `File.is_downloadable`, Insights' data source
+  (`Insights Data Source v3`, 3.50.3) and `data_import.download_template` (it can carry records and asks only for read).
+  **Upgrade: re-check** each of these, new personal types and fields, and the tests of the SOP [personal data](sop/personal-data.md), "Checks on the test site".
+  **Silent** if a wrapped function moves: old values or files show again.
+
 
 - **What:** Frappe HR gives the Employee role read (and on several, write, create, submit or delete) on its pay
   records, filtered by User Permissions. ERPNext's Employee is a tree on `reports_to`, and a User Permission on one's
@@ -1356,7 +1366,7 @@ Made against: v16.60.0 (`1b2d7e0`). See also FRAPPE-5, -7, -8.
   `permissions.has_user_permission` / `get_allowed_docs_for_doctype`). So a manager read the payslips of everyone
   reporting to them (found on the test site, 1 December 2026), and Frappe HR gives HR User every pay record. The owner
   decided (1 December 2026, decisions 13 and 26): pay records are seen only by the person, the HR Head (HR Manager) and
-  the admin (System Manager); nobody shares or assigns them to anyone else; a person still sees their own salary
+  the admin (System Manager; no more since 27 December 2026); nobody shares or assigns them to anyone else; a person still sees their own salary
   package and bank details.
 - **How:** our hooks and settings; nothing of Frappe HR is patched. All in `custom_hr/pay_privacy.py`, registered by
   `custom_hr/pay_hooks.py`, which the root `hooks.py` loads whatever `cloud_features` says:
@@ -1369,7 +1379,7 @@ Made against: v16.60.0 (`1b2d7e0`). See also FRAPPE-5, -7, -8.
     because Frappe 16's `has_controller_permissions` treats any falsy answer as a refusal. Left out: Employee Advance
     and Overtime Slip (their Expense or Leave Approver, often the manager, must read them), Gratuity, Full and Final
     Statement and Arrear (HR roles only), Payroll Entry (no `employee` link).
-  - DocShare and ToDo `validate`: a pay record is shared or assigned only to its person, the HR Head or the admin,
+  - DocShare and ToDo `validate`: a pay record is shared or assigned only to its person or the HR Head,
     never to everyone (Assign To and Assignment Rules make ToDos and share the record).
   - `override_whitelisted_methods`, each running the pay rule first and then the original function:
     - `hrms.payroll.doctype.salary_slip.salary_slip.make_salary_slip_from_timesheet` (it checks only read on the
@@ -1386,8 +1396,7 @@ Made against: v16.60.0 (`1b2d7e0`). See also FRAPPE-5, -7, -8.
     Head or the admin.
   - `after_migrate` (`pay_privacy.setup`, safe to run again):
     - Property Setters move the Employee fields `ctc`, `salary_mode`, `bank_name`, `bank_ac_no`, `iban` and
-      `ifsc_code` to permlevel 1, and Custom DocPerm rows give HR Manager and System Manager read and write at level 1;
-    - System Manager gets read on Employee and on every pay doctype, so "the admin" of decision 26 sees them;
+      `ifsc_code` to permlevel 1, and Custom DocPerm rows give HR Manager read and write at level 1;
     - shares of pay records made before the rule, to anyone it refuses, are deleted; open assignments to them are
       cancelled through Frappe's own assignment removal (so the record's list of assignees follows); assignment
       rules over pay doctypes that name them are disabled (counts logged, never names).
@@ -1420,7 +1429,7 @@ Made against: v16.60.0 (`1b2d7e0`). See also FRAPPE-5, -7, -8.
   **Silent** if a hook stops being called: managers or HR User see pay again. Test on the test site with two made-up
   people, their manager, an HR User and the HR Head: each person lists and opens only their own slip and sees their
   own pay details; the manager and the HR User list only their own and are refused the others' (403), also through a
-  share or an assignment; the HR Head and the admin list all; the Employee form hides the pay fields from everyone but
+  share or an assignment; the HR Head lists all and an administrator none; the Employee form hides the pay fields from everyone but
   the HR Head and the admin.
 - **Tests:** `tests/test_custom_hr_load_and_payslips.py` (offline; Frappe's side only on the test site).
 ### HRMS-7 Work from home on the Leave Application (P174)

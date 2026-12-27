@@ -621,10 +621,11 @@ November 2026 (P95).
   reports it ([load test](../../docs/sop/load-test.md)). `load_test.make_accounts` makes up to 200 accounts on ten
   made-up sites (owner, 24 December 2026), refuses while mail is not muted or a notice rule of the site watches
   what it makes, and `remove_keys` closes accounts, workers, teams and sites again.
+- **Personal data** (owner, 27 December 2026): no administrator sees any; `personal_rules.py` has the one list of types and fields, `personal_window.py`
+  the single record and the window ([guide](../../docs/guides/owner-and-administrators.md)).
 - **Pay records** (decisions 13 and 26): payslips and every other pay record (`pay_privacy.PAY_DOCTYPES`) are listed,
-  opened, shared and assigned only for the person they are for, the HR Head (HR Manager) and the admin, never by HR
-  User or a manager through "reports to". The Employee record's pay fields are at permission level 1 (HR Head and
-  admin); a person reads their own with `pay_privacy.my_pay_details`. The hooks are in `pay_hooks.py`, loaded
+  opened, shared and assigned only for the person they are for and the HR Head (HR Manager), never by HR
+  User or a manager through "reports to". The Employee record's pay fields are at permission level 1 (HR Head); a person reads their own with `pay_privacy.my_pay_details`. The hooks are in `pay_hooks.py`, loaded
   whatever features a site runs.
 - **Since 30 November 2026** (follow-ups to #185): a failed live-face reading (no number) at enrolment is refused like
   a print; the engine's failure in identification leaves its Error Log row (written after the rolled-back request; on a

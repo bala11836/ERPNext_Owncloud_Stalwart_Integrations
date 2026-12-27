@@ -31,7 +31,8 @@ A: once per system. B: when ownership changes hands. C: when an administrator jo
    in a safe place, not with the phone. Nobody else sees it, the administrator neither.
 5. The owner adds a recovery email **outside the company's own mail** and enters the code sent there. It must be a mailbox only the owner opens.
 6. The owner accepts their registered face.
-7. If the owner will also do administration, they add themselves as an administrator.
+7. The owner gives the HR Head their role on the phone. Only now do the people of the company come in ([personal data](personal-data.md)).
+8. If the owner will also do administration, they add themselves as an administrator.
 
 **A system that already names its owner on the server** starts at step 4 after the update. If several people are named there, the operator leaves
 one first.

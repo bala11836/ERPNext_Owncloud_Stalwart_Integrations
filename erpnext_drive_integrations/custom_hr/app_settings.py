@@ -410,6 +410,9 @@ SETTINGS = (
     # P198 (owner, 26 December 2026: the page /admin-updates): desktop_updates/service.py.
     Setting('update_approval_remind_days', 15, 'number', 'Days before the end of an update\'s approval the page asks for it again',
             'an approval counts for 60 days', 7, 30, phone=False),
+    # Owner, 27 December 2026: a numbered problem nobody took within an hour is told again, once (admin_alerts/problems.py).
+    Setting('problem_remind_minutes', 60, 'number', 'Minutes before a problem nobody took is told to the administrators again',
+            'once; a problem is a fault with a number of its own, such as HELP-4', 10, 1440, phone=False),
     Setting('windows_client_name', 'ERP Desktop', 'text', 'Name of the Windows client',
             'as `name` in its config.json; shown on the page for its updates', pattern=SHOWN_NAME, phone=False),
 )

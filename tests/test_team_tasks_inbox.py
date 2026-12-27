@@ -258,6 +258,14 @@ class Grouping(unittest.TestCase):
         self.assertIsNone(whole['team'])
         self.assertEqual(list(whole['headings']), list(inbox_rules.GROUPS))
 
+    def test_a_numbered_problem_says_who_has_it(self):   # owner, 27 December 2026
+        found = inbox_rules.alerts_first([
+            {'name': 'A1', 'title': 'Problem HELP-4: Meena could not help Ravi.', 'severity': 'warning', 'since': stamp(0),
+             'problem': {'number': 'HELP-4', 'state': 'other', 'text': 'MD is working on problem HELP-4.'}},
+            {'name': 'A2', 'title': 'Disk', 'severity': 'info', 'since': stamp(0)}])
+        self.assertEqual([(n['subject'], n.get('problem')) for n in found],
+                         [('MD is working on problem HELP-4.', {'number': 'HELP-4', 'state': 'other'}), ('Disk', None)])
+
     def test_the_approvals_card_counts_approvals_only_and_tells_alerts_apart(self):
         decide = inbox_rules.decisions(approvals=[{'doctype': 'X', 'name': '1'}], confirm=[{'name': 'T'}])
         inform = inbox_rules.notices(alerts=[{'name': 'A', 'severity': 'critical'}])

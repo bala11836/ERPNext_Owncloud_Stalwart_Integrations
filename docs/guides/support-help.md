@@ -28,6 +28,7 @@ Modules: `support-help` ([README](../../erpnext_drive_integrations/support_help/
 |:--|:--|:--|
 | Help with work goes to everyone above the person (`Employee.reports_to`, up the line), at the same time; the first gets it. Nobody above: the administrators | owner, 26 December 2026 | anyone higher up can help a junior person |
 | A problem with the computer goes to the administrators | owner, 26 December 2026 | |
+| A helper who was shown an open request and is refused all the same met a fault of ours: it is reported as a [numbered problem](admin-alerts.md#4-numbered-problems) and `take` names it (`problem`). A request that ended or was withdrawn, and one somebody else took, stay as they were | owner, 27 December 2026 | nobody should be told that they cannot help when the system is at fault |
 | There is no list of helpers. ~~"Who may view screens for support" (`support_viewers`), 25 December 2026~~ | owner, 26 December 2026 | the line and the role decide, read anew at every step |
 | The helper sees it inside the Desk. ~~UltraVNC's viewer on an administrator's computer, 21 December 2026~~ | owner, 26 December 2026 | no program to install; helpers' computers get no way to other computers |
 | A helper sees a page only if they could open it with their own sign-in. Not sure: covered. Mail, chat and private files always | owner, 26 December 2026 | help must not show more than the helper's rights do |

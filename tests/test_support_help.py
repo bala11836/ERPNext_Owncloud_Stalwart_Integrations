@@ -30,7 +30,7 @@ SITE = 'https://desk.example.com'
 MKEY, WC, TC = 'b' * 32, 'wc-0123abcd', 'thinclient-a1b2c3'
 ASKER, LEAD, HEAD, ADMIN, ADMIN2 = (f'{name}@example.com' for name in ('asker', 'lead', 'head', 'admin', 'second'))
 SESSION, RELAY_KEY = 'session-1', 'r' * 40
-MODULES = ('support_help.people', 'support_help.devices', 'support_help.requests', 'support_help.pages', 'support_help.device_api',
+MODULES = ('admin_alerts.api', 'admin_alerts.problems', 'support_help.people', 'support_help.devices', 'support_help.requests', 'support_help.pages', 'support_help.device_api',
            'support_help.relay_api', 'support_help.api', 'private_network.client_renewal', 'private_network.once',
            'private_network.thinclient_keys', 'custom_hr.access', 'custom_hr.pay_privacy', 'custom_hr.app_settings')
 
@@ -89,6 +89,7 @@ class Site(unittest.TestCase):
             set=lambda key, value, nx=False, ex=None: None if nx and key in self.cache else (self.cache.__setitem__(key, value) or True))
         utils = types.ModuleType('frappe.utils')
         utils.now_datetime = lambda: self.at
+        utils.add_days = utils.escape_html = utils.get_url = lambda *_: None
         f.utils = utils
         limiter = types.ModuleType('frappe.rate_limiter')
         limiter.rate_limit = lambda **_: lambda fn: fn
@@ -450,6 +451,51 @@ class Requests(Site):
             self.assertEqual(self.as_(user, self.api.take, id_)['code'], 'not_allowed', user)
         for bad in (None, '', 'x' * 32, [id_], {'name': id_}):
             self.assertEqual(self.as_(LEAD, self.api.take, bad)['code'], 'not_allowed')
+
+    def refused_after_the_list(self):
+        """The lead is shown the request; then the line in the staff records changes."""
+        id_ = self.ask()
+        self.assertEqual([r['id'] for r in self.as_(LEAD, self.api.list)['requests']], [id_])
+        self.db['Employee'][0]['reports_to'] = 'E3'
+        return id_
+
+    def numbered(self, number='HELP-4'):
+        raised = sys.modules[f'{APP}.admin_alerts.problems'].raise_problem = mock.Mock(return_value=number)
+        return raised
+
+    def test_a_refusal_after_the_list_showed_it_is_a_numbered_problem(self):   # owner, 27 December 2026
+        raised, id_ = self.numbered(), self.refused_after_the_list()
+        self.assertEqual(self.as_(LEAD, self.api.take, id_), {'ok': False, 'code': 'not_allowed', 'problem': 'HELP-4'})
+        raised.assert_called_once_with('HELP', 'take', 'not_allowed', LEAD, 'Lead could not help Asker.')
+        self.assertEqual(self.row(id_)['state'], 'waiting', 'the others may still take it')
+
+    def test_a_helper_whose_sign_in_the_erp_does_not_know_is_one_too(self):
+        raised, id_ = self.numbered(), self.ask()
+        self.as_(LEAD, self.api.list)
+        self.live.discard((self.session(LEAD), LEAD))
+        self.assertEqual(self.as_(LEAD, self.api.take, id_)['problem'], 'HELP-4')
+        self.assertEqual(raised.call_args.args[2], 'no_session')
+
+    def test_without_a_number_the_answer_is_as_before(self):
+        id_ = self.refused_after_the_list()
+        self.numbered(None)
+        self.assertEqual(self.as_(LEAD, self.api.take, id_), {'ok': False, 'code': 'not_allowed'})
+        self.numbered().side_effect = RuntimeError('private text')
+        self.assertEqual(self.as_(LEAD, self.api.take, id_), {'ok': False, 'code': 'not_allowed'})
+        self.assertNotIn('private', str(self.errors))
+
+    def test_ended_withdrawn_taken_and_never_shown_are_no_problem(self):
+        raised, id_ = self.numbered(), self.ask()
+        for user in (LEAD, HEAD):
+            self.as_(user, self.api.list)
+        self.assertEqual(self.as_(ADMIN, self.api.take, id_), {'ok': False, 'code': 'not_allowed'}, 'never shown to them')
+        self.as_(LEAD, self.api.take, id_)
+        self.assertEqual(self.as_(LEAD, self.api.take, id_), {'ok': False, 'code': 'not_allowed'}, 'pressed twice')
+        self.assertEqual(self.as_(HEAD, self.api.take, id_), {'ok': False, 'code': 'taken_by_other'})
+        self.as_(ASKER, self.api.cancel, id_)
+        for user in (LEAD, HEAD):
+            self.assertEqual(self.as_(user, self.api.take, id_), {'ok': False, 'code': 'not_allowed'})
+        raised.assert_not_called()
 
     def test_no_answer_ask_again_and_back_to_the_others(self):
         id_ = self.ask()

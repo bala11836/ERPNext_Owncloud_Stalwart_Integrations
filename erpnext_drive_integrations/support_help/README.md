@@ -43,6 +43,8 @@ guide [help inside the Desk](../../docs/guides/support-help.md); the interface b
 | `cloud_support_relay` (site configuration) `{"key": ...}` | none: no view | 32 characters or more, a secret | operator |
 | the same, `"host"`: the relay's own name | empty: the Desk's name | a name below the Desk's, or beside it under the same parent domain; anything else: `not_available` and an entry in the error log | operator |
 
+`take` answers `not_allowed` with `problem` (HELP-4) when the refusal is a fault of ours ([numbered problems](../../docs/guides/admin-alerts.md)).
+
 Codes: `bad_request`, `not_signed_in`, `already`, `device_unknown`, `nobody`, `too_many`, `not_allowed`, `taken_by_other`,
 `not_available` (the Desk's calls); `bad_request`, `not_known`, `bad_proof`, `too_many`, `not_available` (the device's);
 `not_allowed`, `not_available` (the relay's).

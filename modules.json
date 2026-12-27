@@ -691,6 +691,7 @@
       "tests": [
         "tests/admin_alerts/test_api.py",
         "tests/admin_alerts/test_desk_entry.py",
+        "tests/admin_alerts/test_problems.py",
         "tests/test_send_alert.py",
         "tests/test_alert_watch_host.py"
       ],

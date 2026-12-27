@@ -174,6 +174,9 @@ class MatrixChatTest {
         val children = java.util.concurrent.ConcurrentHashMap(mapOf("site-a" to listOf("a-eng"), "site-b" to listOf("b-eng")))
         val failing: MutableSet<String> = java.util.concurrent.ConcurrentHashMap.newKeySet()
         @Volatile var serviceFails = false
+
+        /** Rooms the space names and the library does not have yet. */
+        val unknown: MutableSet<String> = java.util.concurrent.ConcurrentHashMap.newKeySet()
         val rooms = java.util.concurrent.ConcurrentHashMap<String, FakeRoom>()
         @Volatile var started = 0
         @Volatile var stopped = 0
@@ -278,7 +281,8 @@ class MatrixChatTest {
             }
         }
 
-        override fun getRoom(roomId: String): LibraryRoom = server.rooms.getOrPut(roomId) { FakeRoom(roomId, failPage = roomId.startsWith("bad"), posts = !roomId.startsWith("notices")) }
+        override fun getRoom(roomId: String): LibraryRoom? =
+            if (roomId in server.unknown) null else server.rooms.getOrPut(roomId) { FakeRoom(roomId, failPage = roomId.startsWith("bad"), posts = !roomId.startsWith("notices")) }
 
         override fun close() {
             closed.incrementAndGet()
@@ -300,8 +304,8 @@ class MatrixChatTest {
         }
     }
 
-    private fun chat(server: Server, after: kotlinx.coroutines.Job? = null, front: Boolean = true, retryMs: Long = 10, alertsUrl: String = gateway, alertsApp: String = "com.example.app") =
-        MatrixChat(open(after), { _, _: ClientSessionDelegate -> FakeClient(server) }, retryMs = { retryMs }, content = { Content(it) }, alertsUrl = alertsUrl, alertsApp = alertsApp).also { if (front) it.front(true) }
+    private fun chat(server: Server, after: kotlinx.coroutines.Job? = null, front: Boolean = true, retryMs: Long = 10, alertsUrl: String = gateway, alertsApp: String = "com.example.app", pageMs: Long = 60_000) =
+        MatrixChat(open(after), { _, _: ClientSessionDelegate -> FakeClient(server) }, retryMs = { retryMs }, content = { Content(it) }, alertsUrl = alertsUrl, alertsApp = alertsApp, pageMs = pageMs).also { if (front) it.front(true) }
 
     /** A made-up alert gateway. */
     private val gatewayHost = "gateway.example.com"
@@ -736,7 +740,7 @@ class MatrixChatTest {
     private fun FakeTimeline.restart(diff: TimelineDiff = TimelineDiff.Clear) = listener!!.onUpdate(listOf(diff))
 
     /** Chat with both rooms read once, to their start. */
-    private fun readChat(server: Server, front: Boolean = true) = chat(server, front = front).also { chat ->
+    private fun readChat(server: Server, front: Boolean = true, retryMs: Long = 10, pageMs: Long = 60_000) = chat(server, front = front, retryMs = retryMs, pageMs = pageMs).also { chat ->
         waitFor("both rooms read") { chat.spaces().flatMap { it.rooms }.let { r -> r.size == 2 && r.none { it.reading } } }
     }
 
@@ -778,7 +782,15 @@ class MatrixChatTest {
         val server = Server()
         val chat = readChat(server)
         val line = timeline(server, "a-eng")
-        line.page = { kotlinx.coroutines.awaitCancellation() }
+        val timelineOpen = CompletableDeferred<Boolean>()
+        line.page = {
+            try {
+                kotlinx.coroutines.awaitCancellation()
+            } finally {
+                withContext(NonCancellable) { kotlinx.coroutines.delay(200) } // a take-down that does not wait closes the timeline meanwhile
+                timelineOpen.complete(line.closed.get() == 0)
+            }
+        }
         line.restart()
         waitFor("a read that hangs") { line.pages.get() == 2 }
         server.children["site-b"] = listOf("b-eng", "b-hr")
@@ -787,7 +799,75 @@ class MatrixChatTest {
         actions(chat).send("a-eng", null, "Concrete at 11:00", "c1")
         waitFor("sent all the same") { line.sent.size == 1 && ChatStore.unsent.isEmpty() }
         runBlocking { withTimeout(5_000) { chat.close().join() } }
+        assertTrue("the read ended before its timeline was closed", runBlocking { withTimeout(5_000) { timelineOpen.await() } })
         assertEquals("everything closed", emptyList<String>(), unclosed())
+    }
+
+    /** P406: a room whose read never answers gives way to the next room, and stays "being read". */
+    @Test
+    fun p406ARoomThatHangsDoesNotBlockTheOthersReadBack() {
+        val server = Server()
+        val chat = readChat(server, pageMs = 50)
+        val a = timeline(server, "a-eng")
+        val b = timeline(server, "b-eng")
+        a.page = { kotlinx.coroutines.awaitCancellation() }
+        a.restart()
+        waitFor("A hangs") { a.pages.get() >= 2 }
+        b.page = { chat.shownForTest("b-eng", said("old")); true }
+        b.restart()
+        waitFor("B is back") { conversations(chat, "b-eng") == setOf("old") && !room(chat, "b-eng").reading }
+        assertTrue(room(chat, "a-eng").reading)
+        waitFor("A is tried again") { a.pages.get() >= 4 }
+        runBlocking { withTimeout(5_000) { chat.close().join() } }
+    }
+
+    /** P406: beside an unsent message the library takes the older ones out one by one, without a Clear: read back too, once. */
+    @Test
+    fun p406OlderMessagesTakenOutOneByOneAreReadBack() {
+        val server = Server()
+        val chat = readChat(server)
+        val line = timeline(server, "a-eng")
+        chat.shownForTest("a-eng", said("old"))
+        chat.shownForTest("a-eng", Message("txn-1", "Me", true, "Mine", LocalDateTime.of(2026, 12, 27, 9, 5), waiting = true, clientId = "txn-1"))
+        line.page = { chat.shownForTest("a-eng", said("old")); true }
+        line.restart(TimelineDiff.Remove(0u))
+        waitFor("read back") { conversations(chat, "a-eng") == setOf("old", "txn-1") && !room(chat, "a-eng").reading && line.pages.get() == 2 }
+        // The person's own unsent message leaves (sent, or deleted): nothing of the server's is missing.
+        line.restart(TimelineDiff.Remove(0u))
+        waitFor("gone") { conversations(chat, "a-eng") == setOf("old") }
+        Thread.sleep(100)
+        assertEquals("no read for it, and no endless reading", 2, line.pages.get())
+        runBlocking { withTimeout(5_000) { chat.close().join() } }
+    }
+
+    /** P406: a room restarted during each of its reads is read again only after a pause, and out of sight not at all. */
+    @Test
+    fun p406ARoomRestartedDuringEachReadIsReadWithPauses() {
+        val server = Server()
+        val chat = readChat(server, front = false, retryMs = 300)
+        val line = timeline(server, "a-eng")
+        line.page = { line.restart(); true }
+        line.restart()
+        waitFor("the first read") { line.pages.get() >= 2 }
+        Thread.sleep(200)
+        assertEquals("out of sight: waits", 2, line.pages.get())
+        chat.front(true)
+        waitFor("read again") { line.pages.get() >= 4 }
+        Thread.sleep(400)
+        assertTrue("a pause each time, not ${line.pages.get()} pages", line.pages.get() <= 7)
+        runBlocking { withTimeout(5_000) { chat.close().join() } }
+    }
+
+    /** P406: a room the library does not have yet is a failed read: asked for again, so "Reading." ends. */
+    @Test
+    fun p406ARoomTheLibraryDoesNotHaveYetIsTriedAgain() {
+        val server = Server()
+        server.unknown += "a-eng"
+        val chat = chat(server)
+        waitFor("still being read") { rooms(chat).size == 2 && room(chat, "a-eng").reading }
+        server.unknown.clear()
+        waitFor("read without a word from the library") { !room(chat, "a-eng").reading }
+        runBlocking { withTimeout(5_000) { chat.close().join() } }
     }
 
     /** P406: a failed read is tried again only while Chat is in front, and the screen is not told each time. */
@@ -937,7 +1017,7 @@ class MatrixChatTest {
                 override suspend fun subscribeToSendQueueUpdates(listener: SendQueueRoomUpdateListener): TaskHandle = Handle()
                 override fun syncService(): SyncServiceBuilder = real.syncService()
                 override suspend fun spaceService(): SpaceService = if (refuse) throw ClientException.Generic("x", "InvalidCertificate(UnknownIssuer)") else real.spaceService()
-                override fun getRoom(roomId: String): LibraryRoom = real.getRoom(roomId)
+                override fun getRoom(roomId: String): LibraryRoom? = real.getRoom(roomId)
                 override fun close() = Unit
             }
         }, retryMs = { 10 }).also { it.front(true) }

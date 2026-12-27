@@ -13,11 +13,17 @@ discussion that led to a decision is not repeated here.
 - **How much:** pages of 50 until the start is reached or 50 messages show, at most 4 pages at a time, one room after the other.
   A page may hold only answers, which a room does not show, so one page is not always enough. Opening the room or the
   conversation again reads on from there. The first read of a room follows the same rule.
+- **Also without a `Clear`:** beside a message not sent yet the library may take the older messages out one by one. So a message
+  of the server that leaves the list counts as a restart too. A single deleted message costs at most one such read.
 - **Nothing is held up:** the reads have a job of their own; one without an answer stops neither a send, nor the other rooms'
-  new messages, nor the closing of chat. A failed read is tried again after 30 to 60 seconds, only while Chat is in front.
+  new messages, nor the closing of chat, and after 60 seconds the next room is read. A failed read, and a room restarted again
+  during its own read, is tried again after 30 to 60 seconds, only while Chat is in front. A room the library does not have yet
+  counts as a failed read.
 - **On the screen:** a room without a conversation that is still being read says "Reading.", not "No conversations yet.".
 - **Not changed:** text typed in a conversation that leaves the list during a restart is still lost; an opened conversation has
   no "Reading." line; a conversation that began further back than the limit stays out of sight until the room is opened again.
+- **Known limit:** the library may answer a page before its messages are in the app's list. The app may then ask for one page
+  more, or show "No conversations yet." for a moment. To be looked at on the phone run.
 - **Where:** `mobile-native` `MatrixChat.kt` (`readBack`, `page`, `readOn`), `ChatScreen.kt`, core `Chat.kt` (`Room.reading`);
   tests `p406*` in `MatrixChatTest` and `ChatScreensTest`. AI-assisted by Claude Code.
 

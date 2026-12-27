@@ -137,13 +137,25 @@ The Windows client's window, tabs and own pages follow it while the person is si
 - **Decided** (owner: "yes, build the + tab and ask admin button"): the outside window has a `+` for a new tab with one box for an address. A listed site opens there; for any other the tab shows "This site is not on our list. Why do you
   need it?" with "Ask admin to allow". Alt+Space stays for commands only.
 - **Replaces** "no address bar" of 10 December 2026, and the web address in the command box of 27 December 2026.
-- **Why:** a full address is long to type, and the administrator needs all of it to decide quickly. What opens is still only what is on the list.
+- **Why:** a full address is long to type, and the administrator needs all of it to decide quickly. What opens is still only what is on the list; ~~nothing goes to a search engine~~ (replaced the same day, below).
 - **Words in the box** (owner, later on 27 December 2026: "lets change. lets go with 'a' / when she type gst portal, load the duckduckgo results automatically with gst portal as the string"): they open DuckDuckGo's results (`html.duckduckgo.com`) in the
-  same tab, only while that website is on the list. **Replaces** "nothing goes to a search engine" of the same day. Not searched, because it would carry something of ours or a mistake outside: another kind of address, a mail address, a number address, a
+  same tab, only while that website is on the list. Not searched, because it would carry something of ours or a mistake outside: another kind of address, a mail address, a number address, a
   name of a private network, the short name of a site of ours; then the box says "This is not a website address. Check it and try again." A full address of our own sites opens in the Desk, as a link to it does. A clicked result is treated as any clicked address. The words stand in no log and never reach our server.
 - **The full address stands in the request only;** logs, alerts and errors hold the host. The part after `?` is deleted with the answer, the rest 30 days later.
 - **Alternative:** a separate "Ask for a website" button.
 - **Where:** guide [outside websites](guides/thin-client-web.md); SOP [approving a website](sop/website-approval.md).
+
+_AI-assisted by Claude Code._
+
+### Words typed in the outside window are searched with DuckDuckGo (owner, 27 December 2026, P374, P198)
+
+- **Decided** (owner: "lets change. lets go with 'a' / when she type gst portal, load the duckduckgo results automatically with gst portal as the string."): words that are no address open DuckDuckGo's results. DuckDuckGo is one site on the
+  administrators' list, on by default, upload and download off, removable like any site.
+- **Replaces** "nothing goes to a search engine" of the same day.
+- **What people search for is never logged:** the clients send neither the words nor the address of a search; should one arrive all the same, the Desk and the server cut it to its host.
+- **Put in once:** an administrator who removes it keeps it removed after every later update.
+- **What it does not change:** a result opens only when its site is on the list; for any other the person can ask. DuckDuckGo itself learns the words, as any search site does.
+- **Where:** guide [outside websites](guides/thin-client-web.md); `thinclient_sessions/web_sites.py`, `web_sites_api.py`.
 
 _AI-assisted by Claude Code._
 

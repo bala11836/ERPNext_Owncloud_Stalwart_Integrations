@@ -564,6 +564,10 @@ the lower / upper header) in documents.
 
 **Why:** a photo of the screen taken with a phone cannot be prevented. It then shows whose screen it was, and when: "Ravi Kumar · 27 Dec 2026 · 14:30".
 
+**Which name.** The one in the person's active Employee record, which only HR changes. A person without one can change their own name in the ERP (the
+sign-in writes it only when the account is made), so the sign-in name, which they cannot change, stands beside it: "Ravi Kumar (ravi)". 60 characters
+at most, and the sign-in name is never the part cut off.
+
 **What it does.** The line is repeated at a slant over the whole Desk: Home, every application, boxes, menus, the command box, a video or a file on
 the whole screen, and a file in its own window; on each screen where a Desk is open. It takes no click and no key, is not read out, not found by a
 search and not selected, and is never printed. Dark letters with a light edge, so it shows on light and on dark pages. It goes on every minute
@@ -630,7 +634,11 @@ client's side is built and was tried with a stand-in Desk; the thin client's sid
 - **A link to another website, clicked in Mail (also in a mail's own text), Chat, Drive or the editor on a thin client** (27 December 2026). The thin client
   refuses the page and tells the Desk so, without an address. So the application's page tells the Desk the host at the click, and only the host, never the
   path or anything else of the address. The Desk asks for the site ("This site is not on our list. ...") or opens it when it is on the list, by the one rule for blocked pages, and only when
-  the thin client's "refused" follows within 10 seconds; each host is used once. It listens only to the applications' own frames, each at its own address.
+  the thin client's "refused" follows within 10 seconds; each host is used once. It listens only to the applications' own frames, each at its own address,
+  and only while that application is on the screen, from the click to the refusal; the thin client does not say which page its "refused" came from.
+  Only a person's own click is told; an address that a program opens (the editor) only in the five seconds after a click or a key. **At most three
+  questions in a row** that nobody typed for, whatever the hosts, on every client: then "This site is not allowed." until a request is sent or ten
+  minutes have passed; an address typed into the command box still asks.
   The pages tell it only after the Desk asked them to (`links`), which it does on a thin client only: the Windows client's program knows the address itself.
   Not covered: links on the business system's own pages, in the documents app and in ONLYOFFICE's plug-ins: there it says "This site is not allowed.", as before.
   Code: `deskLinks`, the same text in the four pages; `clickedHost` in `place_holder.html`. Tests: `tests/test_desk_outside_links.py`.

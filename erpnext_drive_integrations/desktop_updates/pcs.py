@@ -32,9 +32,23 @@ OVER = 'Version {version} was not approved again by {day}. PCs no longer get upd
 PAUSED = "{person} is paused, but the PCs still accept updates from {person}'s phone. The owner can take it off the list."
 REPLACED = '{person} has a new phone. The PCs still accept updates from the old one. The owner can change that.'
 UNKNOWN = 'Nobody knows whose phone this is, but the PCs accept updates from it. The owner should take it off the list.'
-WHY = {'left': LEFT, 'paused': PAUSED, 'replaced': REPLACED, 'unknown': UNKNOWN}
+# Of the owner's phone: it cannot be taken off, only replaced, so these end otherwise (owner, 27 December 2026).
+CAN_HELP = "{admin} and {helper} can put in the owner's new phone on the updates page."
+CANNOT_HELP = 'The owner has to start again on the updates page. Every PC then needs a visit with a new setup file.'
+OWNER_LEFT = "{person}'s phone still approves updates, but {person} is no longer an administrator. "
+OWNER_PAUSED = "{person} is paused, but the PCs still accept updates from {person}'s phone. "
+OWNER_REPLACED = '{person} has a new phone. The PCs still accept updates from the old one. '
+OWNER_UNKNOWN = 'Nobody knows whose phone this is, but the PCs accept updates from it. '
+# Of the second administrator's phone, which approves no updates (owner, 27 December 2026).
+HELPER_LEFT = "{person} is no longer an administrator and can no longer help if {owner}'s phone is lost. The owner should choose somebody else."
+HELPER_PAUSED = "{person} is paused and cannot help if {owner}'s phone is lost. The owner can choose somebody else."
+HELPER_REPLACED = "{person} has a new phone and cannot help if {owner}'s phone is lost. The owner can add the new phone."
+HELPER_UNKNOWN = "Nobody knows whose phone the second administrator's is. The owner should take it off the list."
+WHY = {
+    rules.ADMIN: {'left': LEFT, 'paused': PAUSED, 'replaced': REPLACED, 'unknown': UNKNOWN},
+    rules.OWNER: {'left': OWNER_LEFT, 'paused': OWNER_PAUSED, 'replaced': OWNER_REPLACED, 'unknown': OWNER_UNKNOWN},
+    rules.HELPER: {'left': HELPER_LEFT, 'paused': HELPER_PAUSED, 'replaced': HELPER_REPLACED, 'unknown': HELPER_UNKNOWN}}
 CALLS = 'Calls with people on other Matrix servers was changed. It takes effect after the server has been updated.'
-NO_SENTENCE = '{person}: {role}_phone_{why}'     # codes: no sentence is agreed for the second administrator's phone, nor for the owner's
 MACHINE_KEY = re.compile(r'[0-9a-f]{32}')
 REASON = re.compile(r'[a-z0-9_]{1,60}')
 DAYS_IN_USE = 2     # at least so many days with the Desk open and no newer check
@@ -128,10 +142,11 @@ def phones_daily():
         return
     for product in products.ALL.values():
         late = {}
-        for _product, code, role, user, why in (each for each in left if each[0] == product.key):
-            person = ownership.full_name(user) if user else code
-            late[f'{PHONE_KEY}{product.key}-{code.lower()}'] = (WHY[why] if role == rules.ADMIN else NO_SENTENCE).format(
-                person=person, why=why, role=role)
+        for _product, code, role, user, why, others, can_help in (each for each in left if each[0] == product.key):
+            names = {place: ownership.full_name(who) if who else phone for place, (phone, who) in others.items()}
+            ending = (CAN_HELP if can_help else CANNOT_HELP) if role == rules.OWNER else ''
+            late[f'{PHONE_KEY}{product.key}-{code.lower()}'] = (WHY[role][why] + ending).format(
+                **names, person=ownership.full_name(user) if user else code)
         _tell(f'{PHONE_KEY}{product.key}-', product.label, late)
 
 

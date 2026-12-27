@@ -55,6 +55,9 @@ END = 'End the pause? Do this only if version 1.4 is safe after all.'
 ENDED = 'The pause has ended. PCs start again at their next check.'
 LOST = 'No phone on the list can approve any more. Start again with your phone? Every PC then needs a visit with a new setup file.'
 CHOOSE = 'Choose file'
+ADD_HELPER = 'Add Meena as second administrator?'
+REMOVE_ALONE = 'Remove Meena? Every PC needs a visit if your phone is lost.'
+PASSED_ON = "Ravi is the owner now. Put Ravi's phone in place of yours? Call Ravi first and compare the code on their phone."
 # Owner, 27 December 2026.
 HELPER = ("If Priya's phone is lost, Meena and Ravi can put in the new one together. Meena cannot approve updates. "
           'Call Meena first and compare the code on their phone.')
@@ -237,7 +240,7 @@ def view(out=None, releases=(V14,), others=(), phones=('P1',), **more):
     return {'product': 'windows', 'name': 'ERP Desktop', 'releases': list(releases), 'out': dict(NOW, **out) if out is not None else None,
             'you': {'owner': False, 'phone': 'P1'}, 'lost': False, 'owner_phone': 'counts', 'owner': {'name': 'Priya', 'code': None},
             'new_owner_phone': None, 'admin_needed': False, 'test_site': False,
-            'phones': [{'code': code, 'role': role, 'name': NAMES.get(code), 'user': code} for role, code in zip(ROLES, phones)], 'others': list(others), 'config': {'product': 'x'}, 'pcs': [], **more}
+            'phones': [{'code': code, 'role': role, 'name': NAMES.get(code), 'user': code} for role, code in zip(ROLES, phones) if code], 'others': list(others), 'config': {'product': 'x'}, 'pcs': [], **more}
 
 
 def state(name, because=None):
@@ -364,8 +367,8 @@ class TheScript(unittest.TestCase):
             self.is_failed(self.last(go, before, start_phones=[dict(STARTED, value='x\nChannel stable\n' + wrong)]))
 
     def test_only_the_owner_gets_the_buttons_of_the_list(self):
-        names = lambda **more: [b for b in self.last([], view({}, others=[RAVI], phones=('P1', 'P7'), **more))['buttons'] if 'phone' in b or 'helper' in b]
-        self.assertEqual(names(**OWNER), ["Add Ravi's phone?", 'helper_add: Ravi'])
+        names = lambda **more: [b for b in self.last([], view({}, others=[RAVI], phones=('P1', 'P7'), **more))['buttons'] if 'phone' in b or 'second' in b]
+        self.assertEqual(names(**OWNER), ["Add Ravi's phone?", 'Add Ravi as second administrator?'])
         self.assertEqual(names(), [])
         self.assertEqual(names(you={'owner': False, 'phone': 'P7'}), [], 'the administrator')
         self.assertEqual(names(you={'owner': True, 'phone': 'NEW'}), [], "the owner's new phone, which does not count yet")
@@ -431,7 +434,7 @@ class TheScript(unittest.TestCase):
     def test_the_ownership_was_passed_on(self):
         before = view({}, phones=('P1', 'P5'), owner={'name': 'Ravi', 'code': RAVI['code']})
         seen = self.run_page(GO + [('wait', 4)], before, view({}, phones=(RAVI['code'], 'P5')), computer_change_status=[state('done')])
-        self.assertEqual((seen[0]['texts'][:2], self.calls[1]['args']['owner']), (['owner_pass_on: Ravi', RAVI['code']], 1))
+        self.assertEqual((seen[0]['texts'][:2], self.calls[1]['args']['owner']), ([PASSED_ON, RAVI['code']], 1))
         self.assertEqual(seen[3]['texts'], [ADDED])
         # it goes to the present administrator: another one has to come first
         self.assertEqual(self.last(GO, before, start_phones=[{'code': 'admin_needed', 'says': 'x'}])['texts'], [TWO])
@@ -443,11 +446,22 @@ class TheScript(unittest.TestCase):
         self.assertNotIn(VISIT, self.last([('press', 'Cancel')], lost)['all'])
         self.assertNotIn(VISIT, self.last([], dict(lost, you={'owner': False, 'phone': RAVI['code']}))['all'])
 
+    def test_no_text_of_the_page_is_a_code(self):
+        texts = JS[JS.index('const SAY = {'):JS.index("const main = document.getElementById('ac-main')")]
+        said = [quoted for line in texts.split('\n') for quoted in re.findall(r"`[^`]*`|'(?:[^'\\\\]|\\\\.)*'", line.split(' // ')[0]) if not line.strip().startswith('//')]
+        self.assertGreater(len(said), 40)
+        self.assertEqual([each for each in said if re.search(r'[a-z]_[a-z]', re.sub(r'\$\{[^}]*\}', '', each))], [])
+
+    def test_the_second_administrator_alone_is_taken_off(self):
+        alone = view({}, phones=('P1', None, 'P7'), **OWNER)
+        seen = self.run_page([('press', 'Remove Meena?')], alone)
+        self.assertEqual(seen[1]['texts'], [REMOVE_ALONE, 'P7'])
+
     def test_the_second_administrator_comes_and_goes(self):
         meena = {'user': 'meena@example.com', 'name': 'Meena', 'code': 'P7'}
         two, three = view({}, others=[meena], phones=('P1', RAVI['code']), **OWNER), view({}, phones=('P1', RAVI['code'], 'P7'), **OWNER)
         done = dict(computer_change_status=[state('done')])
-        seen = self.run_page([('press', 'helper_add: Meena'), ('type', 'for the worst'), ('press', APPROVE), ('wait', 4)], two, three, **done)
+        seen = self.run_page([('press', ADD_HELPER), ('type', 'for the worst'), ('press', APPROVE), ('wait', 4)], two, three, **done)
         self.assertEqual((seen[1]['texts'], self.calls[1]['args']['helper'], seen[4]['texts']),
                          ([HELPER, 'P7'], 'meena@example.com', [HELPER_ADDED]))
         seen = self.run_page([('press', 'Remove Meena?'), ('type', 'she left'), ('press', APPROVE), ('wait', 4)], three, two, **done)
@@ -457,9 +471,9 @@ class TheScript(unittest.TestCase):
         priya2 = {'user': RAVI['code'], 'name': 'Ravi', 'code': 'NEW-1'}
         names = lambda page: [b for b in self.last([], page)['buttons'] if b not in ('Pause', CHOOSE)]
         self.assertEqual(names(dict(three, others=[priya2, {'user': 'P7', 'name': 'Meena', 'code': 'NEW-2'}, dict(meena, user='x', name='Asha')])),
-                         ["Add Ravi's phone?", "Add Asha's phone?", 'helper_add: Meena', 'Remove Meena?'])
+                         ["Add Ravi's phone?", "Add Asha's phone?", ADD_HELPER, 'Remove Meena?'])
         # the administrator is not on the list that would be signed any more
-        self.is_failed(self.last([('press', 'helper_add: Meena'), ('type', 'for the worst'), ('press', APPROVE)], two, start_phones=[
+        self.is_failed(self.last([('press', ADD_HELPER), ('type', 'for the worst'), ('press', APPROVE)], two, start_phones=[
             dict(STARTED, value='x\nOwner P1\nSecond administrator, signs no updates P7')]))
 
     def test_a_pause(self):

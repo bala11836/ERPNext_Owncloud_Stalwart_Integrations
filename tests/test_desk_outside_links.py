@@ -78,8 +78,9 @@ class Text(unittest.TestCase):
     @unittest.skipUnless(shutil.which('node'), 'needs node')
     def test_only_the_host_leaves(self):
         out = wc.node(block(TEXT['chat']) + r"""
-let on=false;const got=[],w={location:{href:'https://mail.example.com/a',host:'mail.example.com'},addEventListener(){}},say=deskLinks(w,()=>on,h=>got.push(h));
-say('https://off.example.org/');on=true;for(const u of%s)say(u);console.log(JSON.stringify(got));""" % json.dumps([
+let on=false;const got=[],w={navigator:{userActivation:{isActive:true}},location:{href:'https://mail.example.com/a',host:'mail.example.com'},addEventListener(){}},say=deskLinks(w,()=>on,h=>got.push(h));
+say('https://off.example.org/');on=true;for(const u of%s)say(u);
+for(const n of[{userActivation:{isActive:false}},{}]){w.navigator=n;say('https://program.example.org/');}console.log(JSON.stringify(got));""" % json.dumps([
             LONG, 'HTTP://Tax.Example.NET:8443/x', '//cdn.example.net/x', 'https://mail.example.com/own', '/own', '#x', '', 'mailto:a@b.example', 'javascript:alert(1)',
             'data:text/html,x', 'blob:https://mail.example.com/1', 'tel:12', 'https://', 'not an address', 'undefined']))
         self.assertEqual(out, ['tender.example.org', 'tax.example.net', 'cdn.example.net'])
@@ -91,6 +92,7 @@ class InABrowser(shared.Browser):
 
     def open(self, app, frame='', query='?thinclient=1', client=False):
         """The Desk with this application in front, its page the real overlay; answers the page and the frame."""
+        self.answer_later = []
         self.answers('web_sites_api.ask', lambda b: {'ok': False, 'error': 'no_reason'})
         page = self.base(client=client, query=query, first="if(window.top===window){%s}" % self.HEAR + ('' if client else shared.THIN_WEB))
         files = {'/guard.js': lambda: without_types(TEXT['mail']), '/module.js': lambda: TEXT['chat'], '/workspace.js': lambda: TEXT['drive']}
@@ -100,6 +102,8 @@ class InABrowser(shared.Browser):
 
         def serve(route):
             path, kind = '/' + route.request.url.split('/', 3)[3].split('?')[0], route.request.url.split('/')[2].split('.')[0]
+            if path == '/held':
+                return self.answer_later.append(route)
             if path in files:
                 return route.fulfill(status=200, content_type='text/javascript; charset=utf-8', body=files[path]())
             route.fulfill(status=200, content_type='text/html; charset=utf-8', body=FRAME_PAGE if path == '/frame' else pages[kind])
@@ -122,6 +126,15 @@ class InABrowser(shared.Browser):
         self.run_on(page, 1000)
         return page.evaluate('HEARD.splice(0)')
 
+    def by_itself(self, page, frame, code):
+        """A program of the page does this without the person: the browser forgets the last click after five seconds. It waits for an
+        answer from its server, as whatever a test calls in a page, its clock too, counts as a click."""
+        frame.evaluate("()=>{fetch('/held').then(()=>{window.ACTIVE=navigator.userActivation.isActive;%s;window.DONE=1;});}" % code)
+        page.wait_for_timeout(5500)
+        self.answer_later.pop().fulfill(status=200, body='')
+        page.wait_for_timeout(300)
+        self.assertEqual(frame.evaluate('[ACTIVE,DONE]'), [False, 1])
+
     def refused(self, page):
         """The thin client's words a moment after the click."""
         page.evaluate("postMessage({source:'thinclient',type:'blocked'},location.origin)")
@@ -137,8 +150,10 @@ class InABrowser(shared.Browser):
     def links(self, page, frame, origin):
         """Every kind of link on the application's own page."""
         for link in ('own', 'mailto', 'taken'):
-            frame.evaluate("id=>document.getElementById(id).click()", link)
+            frame.click('#' + link)
         self.assertEqual(self.heard(page), [])
+        self.by_itself(page, frame, "document.getElementById('out').click();document.getElementById('out').dispatchEvent(new MouseEvent('click',{bubbles:true}))")
+        self.assertEqual(self.heard(page), [], 'no person made this click')
         frame.click('#out')
         self.assertEqual(self.heard(page), [[origin, {'source': 'cloud-session', 'type': 'outside-link', 'host': 'tender.example.org'}]])
         frame.click('#out', button='middle')
@@ -169,8 +184,13 @@ class InABrowser(shared.Browser):
     def test_drive(self):
         page, frame = self.open('drive')
         self.links(page, frame, 'https://drive.example.com')
-        frame.evaluate('u=>{window.open(u);}', LONG)
+        frame.evaluate("u=>{document.body.addEventListener('keydown',()=>window.open(u));}", LONG)
+        frame.press('body', 'a')
         self.assertEqual([d['host'] for _, d in self.heard(page)], ['tender.example.org'])
+        self.by_itself(page, frame, 'window.open("https://program.example.org/")')
+        self.assertEqual(self.heard(page), [], 'a program without the person')
+        frame.click('#out')
+        self.heard(page)
         self.asks_for(page)
 
     def test_the_editor_in_drive(self):
@@ -178,13 +198,17 @@ class InABrowser(shared.Browser):
         frame.click('#link')
         self.assertEqual(self.heard(page), [['https://drive.example.com', {'source': 'cloud-session', 'type': 'outside-link', 'host': 'tender.example.org'}]])
         self.assertEqual(frame.evaluate('OPENED'), [True], 'it opens as before')
+        self.by_itself(page, frame, "document.getElementById('link').click()")
+        self.assertEqual((self.heard(page), len(frame.evaluate('OPENED'))), ([], 2), 'a document that opens a link by itself')
+        frame.click('#link')
+        self.heard(page)
         self.asks_for(page)
 
     def test_a_plain_browser_and_the_windows_client_are_told_nothing(self):
         for client in (False, True):             # the Windows client's program tells the address itself
             for app in ('chat', 'drive'):
                 page, frame = self.open(app, query='?thinclient=0', client=client)
-                frame.evaluate("()=>{document.getElementById('out').click();}")
+                frame.press('#out', 'Enter')     # a click by the keyboard: the Desk's loading cover may still be there
                 self.assertEqual(self.heard(page), [], (app, client))
 
     def test_the_host_is_used_once_and_not_for_long(self):
@@ -201,6 +225,45 @@ class InABrowser(shared.Browser):
         self.run_on(page, 1000)
         self.refused(page)
         self.assertEqual(len(self.called('ask')), 1)
+
+    def click_told(self, page, frame, host):
+        frame.evaluate("h=>{parent.postMessage({source:'cloud-session',type:'outside-link',host:h},'*');}", host)
+        self.heard(page)
+
+    def test_only_while_the_application_of_the_click_is_on_the_screen(self):
+        page, frame = self.open('chat')
+        frame.click('#out')
+        self.heard(page)
+        page.click('a[data-app-id=drive]')           # the person went on: this refusal is another page's
+        self.run_on(page, 500)
+        self.refused(page)
+        self.assertEqual((self.called('ask'), self.notice(page)), ([], 'This site is not allowed.'))
+        self.click_told(page, frame, 'behind.example.org')
+        page.evaluate("()=>{location.hash='#chat';}")
+        self.run_on(page, 500)
+        self.refused(page)
+        self.assertEqual(self.called('ask'), [], 'told by an application that is not on the screen')
+
+    def test_three_questions_in_a_row_whatever_the_hosts(self):
+        page, frame = self.open('chat')
+        hosts = ['a%d.example.org' % n for n in range(5)]
+        for n, host in enumerate(hosts):
+            self.click_told(page, frame, host)
+            self.refused(page)
+            self.assertEqual(page.locator('#ph-web-ask').is_visible(), n < 3, host)
+            if n < 3:
+                page.click('#ph-web-ask-cancel')
+                self.run_on(page, 1000)
+        self.assertEqual(self.notice(page), 'This site is not allowed.')
+        self.run_on(page, 601000)                    # ten minutes later
+        self.answers('web_sites_api.ask', lambda b: {'ok': True, 'state': 'sent'} if b['reason'] else {'ok': False, 'error': 'no_reason'})
+        for n in range(4):                           # a request that is sent begins a new row
+            self.click_told(page, frame, 'b%d.example.org' % n)
+            self.refused(page)
+            self.assertTrue(page.locator('#ph-web-ask').is_visible(), n)
+            page.fill('#ph-web-ask-why', 'For the tender')
+            page.click('#ph-web-ask-go')
+            self.run_on(page, 1000)
 
     def test_only_our_own_frames_at_their_own_address(self):
         page, frame = self.open('chat')

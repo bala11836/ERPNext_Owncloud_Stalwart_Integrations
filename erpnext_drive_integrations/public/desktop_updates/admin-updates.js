@@ -55,11 +55,11 @@
     stop: 'The old one stays on the list.',
     stopped: (owner) => `${owner}'s new phone for updates was stopped. The old one stays on the list.`,
     visit: (admin) => `${admin} and a second administrator cannot put in your new phone. Start again with your phone? Every PC then needs a visit with a new setup file.`,
-    // Not agreed yet, so codes: the button that chooses the second administrator, taking them off while no administrator is there, and
-    // the ownership that was passed on.
-    helperName: (name) => `helper_add: ${name}`,
-    helperAlone: (name) => `helper_remove: ${name}`,
-    passOn: (owner) => `owner_pass_on: ${owner}`,
+    // The button that chooses the second administrator, taking them off while no administrator is there, and the ownership that was
+    // passed on (owner, 27 December 2026).
+    helperName: (name) => `Add ${name} as second administrator?`,
+    helperAlone: (name) => `Remove ${name}? Every PC needs a visit if your phone is lost.`,
+    passOn: (owner) => `${owner} is the owner now. Put ${owner}'s phone in place of yours? Call ${owner} first and compare the code on their phone.`,
     // Agreed for other pages and used here where the table above has no word.
     scan: 'Nothing is saved yet. Open the app on your key phone, go to Admin, tap Confirm a change from the computer, and scan this code.', // /admin-computer
     offline: 'No connection. Look on your phone to see if it was saved. This page looks again by itself.', // /admin-computer

@@ -341,7 +341,7 @@ class MobileNativeTests(unittest.TestCase):
         # More's three groups and the admin's (AD0); the "Test builds only" group holds nothing a real build shows.
         self.assertIn('enum class Group(val title: String) { WORK("Work"), APP("This phone and the app"), ADMIN("Admin"), TEST("Test builds only") }', frame)
         groups = dict(re.findall(r'^    ([A-Z_]+)\([^\n]*Group\.([A-Z]+)', tool_block, re.M))
-        self.assertEqual(groups, {'ATTENDANCE': 'WORK', 'TEAM': 'WORK', 'FACES': 'WORK', 'MAIL': 'WORK', 'HR': 'WORK', 'FILES': 'WORK', 'PRESENCE': 'WORK', 'WALK': 'WORK', 'TEAMS': 'WORK', 'EXCEPTIONS': 'WORK', 'HR_PEOPLE': 'WORK', 'READ_RECORD': 'WORK', 'MAILBOXES': 'WORK', 'ALERTS': 'APP', 'SESSIONS': 'APP', 'DISPLAY': 'APP', 'PHONE': 'APP', 'NUMBER': 'APP', 'RECEIVER': 'APP', 'TRACE': 'APP', 'COMPUTER': 'APP', 'LICENCES': 'APP', 'ADMIN_HOME': 'ADMIN', 'ACCESS': 'ADMIN', 'INSTALLED': 'ADMIN', 'PHONES': 'ADMIN', 'RECEIVERS': 'ADMIN', 'PEOPLE': 'ADMIN', 'ADMIN_SETTINGS': 'ADMIN', 'COMPUTER_CHANGE': 'ADMIN', 'SITES': 'ADMIN', 'ZONES': 'ADMIN', 'FACE_CHECKS': 'WORK', 'FACE_TEST': 'TEST', 'FACE_PHONE': 'TEST',
+        self.assertEqual(groups, {'ATTENDANCE': 'WORK', 'TEAM': 'WORK', 'FACES': 'WORK', 'MAIL': 'WORK', 'HR': 'WORK', 'FILES': 'WORK', 'PRESENCE': 'WORK', 'WALK': 'WORK', 'TEAMS': 'WORK', 'EXCEPTIONS': 'WORK', 'HR_PEOPLE': 'WORK', 'READ_RECORD': 'WORK', 'MAILBOXES': 'WORK', 'AREAS': 'WORK', 'ALERTS': 'APP', 'SESSIONS': 'APP', 'DISPLAY': 'APP', 'PHONE': 'APP', 'NUMBER': 'APP', 'RECEIVER': 'APP', 'TRACE': 'APP', 'COMPUTER': 'APP', 'LICENCES': 'APP', 'ADMIN_HOME': 'ADMIN', 'ACCESS': 'ADMIN', 'INSTALLED': 'ADMIN', 'PHONES': 'ADMIN', 'RECEIVERS': 'ADMIN', 'PEOPLE': 'ADMIN', 'ADMIN_SETTINGS': 'ADMIN', 'COMPUTER_CHANGE': 'ADMIN', 'SITES': 'ADMIN', 'ZONES': 'ADMIN', 'FACE_CHECKS': 'WORK', 'FACE_TEST': 'TEST', 'FACE_PHONE': 'TEST',
                                   'DELEGATION': 'TEST', 'WELCOME': 'TEST', 'INVITE': 'TEST', 'SETTINGS': 'TEST'})
         for tool, group in groups.items():
             if group == 'TEST':
@@ -531,7 +531,7 @@ class MobileNativeTests(unittest.TestCase):
         # P388 (the owner's review of #562): where pay, bank details or a document's amounts show, or may show, a report the
         # app takes by itself has no picture. A new such page carries the mark too; none of these loses it.
         self.assertEqual({n: main[n].count('NoErrorPicture()') for n in sorted(main) if 'NoErrorPicture()' in main[n] and n != 'Parts.kt'},
-                         {'ApprovalDocumentPage.kt': 1, 'CockpitCards.kt': 1, 'DocListPage.kt': 1, 'FileOpen.kt': 1, 'HrScreen.kt': 1, 'InstalledScreen.kt': 1, 'MailboxesScreen.kt': 1,
+                         {'ApprovalDocumentPage.kt': 1, 'AreasScreen.kt': 1, 'CockpitCards.kt': 1, 'DocListPage.kt': 1, 'FileOpen.kt': 1, 'HrScreen.kt': 1, 'InstalledScreen.kt': 1, 'MailboxesScreen.kt': 1,
                           'PersonalRecordsScreen.kt': 2,
                           'ServerApprovals.kt': 1, 'ServerHr.kt': 2, 'ServerInbox.kt': 1})
         # The owner, 10:38Z: the parts that work as keys are blanked, always, no switch; marked by the screens themselves.
@@ -2426,6 +2426,48 @@ class MobileNativeTests(unittest.TestCase):
         self.assertEqual(len(codes), 21)
         for code in set(codes) - {'owner_phone_needed'}:
             self.assertIn(f"'{code}'", texts, code)
+
+    def test_who_can_see_an_area_opens_from_its_row_only(self):
+        # The owner and the MD, 27 Dec 2026. The row under More is the only way to the page: no alert, no link, no other app; no
+        # lock-screen text is added, so none can carry a name or an area.
+        frame = (KOTLIN / 'AppFrame.kt').read_text(encoding='utf-8')
+        self.assertIn('(it != Tool.AREAS || state.areas?.notThere == false)', frame)
+        self.assertIn('state.areas?.let { AreasScreen(it, act, onLeave = { onTool(null) }) }', frame)
+        self.assertNotIn('open(Tool.AREAS', frame)
+        for path in KOTLIN.rglob('*.kt'):
+            text = path.read_text(encoding='utf-8')
+            if path.name != 'AppFrame.kt':
+                self.assertNotIn('Tool.AREAS', text, path.name)
+            if path.name not in ('AppFrame.kt', 'AreasScreen.kt'):
+                self.assertNotRegex(text, r'\bAreas\.', path.name)
+        for path in (ROOT / 'erpnext_drive_integrations/mobile_push').rglob('*.py'):
+            self.assertNotRegex(path.read_text(encoding='utf-8'), r'areas_list|area_let_in|notice_area', path.name)
+        # Read live, not through the reader that keeps copies; the row only for the sign-in to whom the server named an area.
+        activity = (KOTLIN / 'MainActivity.kt').read_text(encoding='utf-8')
+        self.assertIn('ServerAreas(account.reader, serverAdminLists, account::siteZone, ', activity)
+        self.assertIn('areas = if (now is Door.In && serverAreas.yes == account.signInNumber) serverAreas else null,', activity)
+        screen = (KOTLIN / 'AreasScreen.kt').read_text(encoding='utf-8')
+        # One mark covers every page: each of them is drawn from the one function that carries it, after it.
+        page = screen[screen.index('internal fun AreasScreen('):screen.index('private fun AreaRows(')]
+        for each in ('LetInPages(', 'TakeOutPage(', 'FirstDayPage(', 'AdminPage('):
+            self.assertLess(page.index('NoErrorPicture()'), page.index(each))
+            self.assertLess(page.index('KeepOffScreenshots()'), page.index(each))
+        for other in ('SharedPreferences', 'OutboxStore', 'Log.', 'rememberSaveable', 'Notification', 'File('):
+            self.assertNotIn(other, screen, other)
+        # A refusal names the area: a red one is in no error report.
+        self.assertEqual(screen.count('Notice(StatusKind.BAD, it, report = false)'), 2)
+        self.assertEqual(screen.count('StatusKind.BAD'), 2)
+        # Held by the owner's side (new rule for placing people), or without agreed words: the app reads none of them and calls no step for them.
+        rules = (NATIVE / 'core/src/main/kotlin/com/example/erp/core/Areas.kt').read_text(encoding='utf-8')
+        code = re.sub(r'/\*.*?\*/|//[^\n]*', '', rules + screen, flags=re.S)
+        for other in ('area_room', '"placed"', '"rooms"', '"history"', '"manager"', '"level"', '"person_is"', '"of"'):
+            self.assertNotIn(other, code, other)
+        # Every code of this page whose sentence is taken from the server has an agreed one there.
+        said = re.findall(r'"(\w+)"', rules.split('SAID: Set<String> = setOf(')[1].split(')\n')[0])
+        texts = (ROOT / 'erpnext_drive_integrations/custom_hr/owner_rules.py').read_text(encoding='utf-8')
+        self.assertEqual(len(said), 7)
+        for each in said:
+            self.assertIn(f"'{each}'", texts, each)
 
     def test_calm_camera_only_for_the_self_check_in(self):
         # P318 (owner and MD 20 Dec): calm hints and the check-in voice only where the self check-in asks for the camera.

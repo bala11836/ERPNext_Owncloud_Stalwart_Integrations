@@ -505,4 +505,91 @@ class WholeWordsTest {
     @Test fun s9_headsAndAdministratorsAreNeverBroken() = headsAndAdministrators()
 
     @Test @Config(qualifiers = "w360dp-h640dp") fun s9_headsAndAdministratorsAreNeverBrokenAt360() = headsAndAdministrators()
+
+    /** "Who can see my areas": every page and every sentence it can say, with a long name, a long area and two people of one name. */
+    private fun areas() {
+        val area = """"kind": "department", "area": "Accounts and Purchasing - X", "label": "Accounts and Purchasing""""
+        val people = """[{"user": "p@example.com", "name": "Priya Raghunathan", "by": "Anita", "at": 1798362000}]"""
+        val fields = mapOf(
+            "code" to "done", "on" to "true",
+            "areas" to """[{$area, "people": $people, "waiting": [{"user": "r@example.com", "name": "Ravi Raghunathan"}]}, {"kind": "group", "area": "g", "label": "Management meeting", "people": [], "waiting": []}]""",
+            "people" to """[{"user": "a@example.com", "name": "Anil Raghunathan", "owner_decides": false}, {"user": "b@example.com", "name": "Anil Raghunathan", "owner_decides": false}]""",
+        )
+        val said = with(com.example.erp.core.Areas) {
+            val all = read("true", ServerAttendance.nested(fields["areas"]), ServerAttendance.nested(fields["people"]), null, false)!!
+            val who = all.people.first().who
+            val done = mapOf<String, String?>("code" to "done")
+            listOf(ROW, NOBODY, SAVED, READING, UNREAD_ROW, NO_PERSON, CHANGED, TOO_LATE, NOT_DONE, "Only the head of Accounts and Purchasing can do this. Nothing was changed.") +
+                all.areas.flatMap { listOfNotNull(title(all, it), firstDay(all, it), question(all, it, who), takeQuestion(all, it, who), ownPeople(all, it), letIn(all, it, who, done).second, takenOut(all, it, who, done).second) }
+        }
+        val lists = Transport { _, _, _ -> Reply.Answer(200, fields = fields) }
+        val sends = Transport { _, _, _ -> Reply.Answer(200, fields = mapOf("code" to "done")) }
+        val server = ServerAreas(lists, ServerAdminLists(lists, sends, Tracer(), openSms = { _, _ -> true }), zone = { java.time.ZoneId.of("Asia/Kolkata") }, owner = { false })
+        fun everyWord(look: Drawn) {
+            val texts = compose.onAllNodes(SemanticsMatcher.keyIsDefined(SemanticsActions.GetTextLayoutResult), useUnmergedTree = true).fetchSemanticsNodes()
+            assertTrue("$look: nothing is drawn", texts.size > 2)
+            for (text in texts) {
+                val laid = laid(text)
+                val words = laid.layoutInput.text.text
+                val lines = (0 until laid.lineCount).map { words.substring(laid.getLineStart(it), laid.getLineEnd(it)) }
+                assertFalse("$look: cut off: $lines", cutOff(laid))
+                assertTrue("$look: broken inside a word: $lines", lines.dropLast(1).all { it.isEmpty() || it.last().isWhitespace() || it.last() == '-' || it.last() == '\u200B' })
+            }
+        }
+        // The first one that can be tapped: "Take out" stands beside each name.
+        fun tap(label: String) {
+            waitFor(label)
+            compose.onAllNodes(hasText(label) and hasClickAction())[0].performScrollTo().performClick()
+            compose.waitForIdle()
+        }
+        var first = true
+        for (palette in listOf(Palettes.LIGHT, Palettes.OUTDOOR)) for (text in listOf(1.0f, 1.3f, 2.0f)) for (turn in 0..1) {
+            AdminListIds.clear()
+            look = Drawn(text, palette, turn)
+            if (first) compose.setContent {
+                key(look) {
+                    val context = LocalContext.current
+                    val phone = Density(context.createConfigurationContext(Configuration(LocalConfiguration.current).apply { fontScale = if (look.text == 1.3f) 1f else look.text }))
+                    CompositionLocalProvider(LocalDensity provides phone) {
+                        ErpTheme(look.palette, if (look.text == 1.3f) TextSize.LARGE else TextSize.PHONE) {
+                            if (look.turn == 0) AreasScreen(server, { _, done -> done(true, null) }, onLeave = {})
+                            else AdminPage({}, com.example.erp.core.Areas.TITLE) { for (words in said) Notice(StatusKind.WARN, words) }
+                        }
+                    }
+                }
+            }
+            first = false
+            compose.waitForIdle()
+            if (turn == 1) {
+                waitFor(said.last())
+                everyWord(look)
+                continue
+            }
+            waitFor("Who can see Management meeting")
+            everyWord(look)
+            tap("Who can see Accounts and Purchasing")
+            waitFor("Let in by Anita")
+            tap("Keep")
+            waitFor("Confirm with fingerprint")
+            everyWord(look)
+            tap("Let somebody in")
+            waitFor("Search a name")
+            everyWord(look)
+            tap("Anil Raghunathan")
+            waitFor("in every project.")
+            everyWord(look)
+            tap("Let in")
+            waitFor("can now see")
+            everyWord(look)
+            tap("Back")
+            waitFor("Let in by Anita")
+            compose.onAllNodes(hasText("Take out") and hasClickAction())[1].performScrollTo().performClick()
+            waitFor("out of Accounts and Purchasing?")
+            everyWord(look)
+        }
+    }
+
+    @Test fun s10_whoCanSeeAnAreaIsNeverBroken() = areas()
+
+    @Test @Config(qualifiers = "w360dp-h640dp") fun s10_whoCanSeeAnAreaIsNeverBrokenAt360() = areas()
 }

@@ -934,6 +934,19 @@ tap leads to a finished screen. This folder currently holds the foundation every
   knows, else one general sentence; a refusal also drops the older list. `setup_line` and `no_top_line` are shown as sent;
   `setup_uncounted` is not shown. No screenshot, no picture with an error report. On a server without the calls there is no row and
   no page.
+- **Who can see an area** (owner and MD, 27 December 2026; `core` `Areas` AR1 to AR11, `app` `AreasScreen.kt`): under More (group
+  Work), "Who can see my areas", only for the sign-in to whom `areas_list` named an area (`ServerAreas.yes`, R25): no field of the
+  start answer says it. The list is read live and never kept. One page for each area: whom somebody let in, by whom and on which day
+  at the site; "Let somebody in" (person, then the question); "Take out". While `waiting` holds names, the area's page asks "Who may
+  stay?"; only the tapped names go, as JSON text in `yes` and `no`, and `of` is not sent. The three steps are signed decisions (outbox
+  C80 to C82, never kept) through the same step as Mailboxes (`SignedStep.kt`): the list once more before the fingerprint, nothing
+  signed when this area, its people or the question changed. In a group the owner (`chooses_heads`) decides about HR Heads only,
+  and the HR Head about everybody else; nobody about themselves: others are not offered, since one refused name refuses the whole
+  answer. An account is shown only where two people have one name. Refusals: the server's sentence for its `area_...` codes, all
+  others as on "Heads and administrators"; the words may name the area, so they stand in no error report. Passed over
+  quietly, since the owner's new rule for placing people changes them: `placed`, `rooms`, the kinds `manager` and `level`, and groups
+  that are a site (`site:`); `history` too, for want of agreed words. No
+  screenshot, no picture with an error report. Without an area, with `on` false or without the call: no row and no page.
 - **HR's requests for other people** (Q6 on #383; `core` `HrRequests` HQ1 to HQ11, `app` `HrRequestsScreen.kt`): in
   People in HR, only on a server with `hr_request_make` (contract `fedeecfdd66f` or newer; `no_employee`, `link_untrusted` and "Link to this user again" (`hr_employee_relink`) from `ca564738c547`). A person's page lists their
   days off for holiday work (Compensatory Leave Request), on-duty or work-from-home days (Attendance Request) and

@@ -1245,6 +1245,28 @@ affected. The points are design, not the owner's words.
   `SignedStep.kt` (shared with Mailboxes); tests `InstalledTest`, `InstalledScreenTest`; guides `docs/guides/phone-app.md`,
   `docs/guides/owner-and-administrators.md`. No server change here. AI-assisted by Claude Code.
 
+### Phone app: "Who can see <area>" (27 December 2026)
+
+- **Decided:** the owner and the MD, 27 December 2026: the head of a department, the project manager of a project, and for the
+  high-level groups the HR Head, let people into their area on the phone and take them out. It opens reading the tasks and
+  being in the chat rooms, nothing else. On the first day each is asked once who of the earlier people may stay; until the
+  answer nobody of them gets in.
+- **What:** under More, only for whom the server's own list names an area. Each step is signed with the fingerprint, after the list
+  was read once more; what is signed is what the page says. On the first day only the tapped names are sent.
+- **Why online only:** as on "Heads and administrators": nothing is kept on the phone or sent later.
+- **Nobody lets in themselves**, and an HR Head's own place in a group is the owner's decision: the page offers neither.
+- **Two people of one name:** the account stands beside the name, only for those two. Agreed for "Mailboxes" and "Heads and administrators", taken over here.
+- **Left out on purpose:** people whom a record puts into an area (`placed`), rooms that a record would open (`rooms`), and the kinds
+  `manager` and `level`: the owner gave a new rule for placing people the same day (HR places and confirms, the head or the project
+  manager accepts), so their calls and words change. The app passes over them. `history` has no agreed words and is not shown.
+- **The row waits for the call at the app's start.** Nothing but the server's list says who has an area, and the first time the
+  owner's phone asks for it the owner can switch the rule on. Without the parts above that would be too early, so without the
+  call nobody sees the row, and the page asks nothing.
+- **Open:** lines that the owner and the MD have not agreed yet are marked in `Areas.kt` (`needs both words`). (P198, P398)
+- **Where:** `mobile-native` core `Areas.kt` (path table AR1 to AR11), `Access.kt` (R25), app `AreasScreen.kt`, `SignedStep.kt`
+  (shared with Mailboxes); tests `AreasTest`, `AreasScreenTest`; guides `docs/guides/phone-app.md`,
+  `docs/guides/team-tasks-and-inbox.md`. No server change here. AI-assisted by Claude Code.
+
 ### The load test plays a morning of 200 phones on ten made-up sites, from another computer (P144, 24 December 2026)
 
 - **Decided:** the owner's side, 24 December 2026, on #225 (comment 8039322051): up to 200 made-up accounts on ten made-up

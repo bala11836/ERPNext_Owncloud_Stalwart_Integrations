@@ -161,6 +161,7 @@ Projects and departments are two dimensions: the project manager is top in their
 | Records | `service.py` (`who`, `add`, `act`, `assignable`), `permissions.py` |
 | Calls | `api.py`: `mine`, `board`, `task`, `people`, `finished` (GET); `add`, `act` (POST). `inbox.py`: `home`, `items` (GET) |
 | Who was let in | `areas.py`: `areas_list` (GET), `area_let_in`, `area_take_back`, `area_answer` (signed); sealed in the sign-in registry, so no form, import, REST call or role reaches it |
+| Who was let in, on the phone | `mobile-native`: core `Areas.kt`, app `AreasScreen.kt` |
 | The Desk's home | `erpnext_drive_integrations/public/team_tasks/inbox.js`, `inbox.css` |
 | Tests | `tests/test_team_areas.py`, `tests/test_team_tasks.py`, `tests/test_team_tasks_inbox.py` |
 | Upstream register | ERPNEXT-4, FRAPPE-28, FRAPPE-31 |

@@ -96,6 +96,13 @@ colleague signs the app and we exchange the keys after the development", 1 Decem
   beside each name, so two people of one name are told apart. "Take off" stands beside each name. A new owner is asked once "Do
   you know them all?" and confirms exactly the list on the screen, or taps "Later"; nobody waits for it. Every step needs the
   fingerprint and signal. The rules are in [the owner and the administrators](owner-and-administrators.md), section 3a.
+- **Who can see an area** (owner and MD, 27 December 2026): the head of a department, a project manager, and for the high-level
+  groups the HR Head, see in the app under More, "Who can see my areas", whom they let in, by whom and since when. "Let
+  somebody in" asks who and says what that person will see: all tasks and chat rooms of the area, nothing else. "Take out" stands
+  beside each name. On the first day the page asks "Who may stay?": "Keep" or "Take out" beside each name; who is not tapped is
+  asked about again. Nobody lets in themselves. Every step needs the fingerprint and signal. Not in the app yet: people whom a
+  record puts into an area, a room a record would open, and new project managers. The rules are in
+  [tasks and the Inbox](team-tasks-and-inbox.md), section 3a.
 - **HR's requests for other people** (P283; Q6 on #383, 15 December 2026; decided by the owner, 16 December 2026): in "People in HR", HR asks for a day off for
   holiday work (compensatory leave), on-duty or work-from-home days (attendance request) or a shift for a person, each
   with the fingerprint and a reason; the person's approver on record who is HR (HR when none, and for a shift) approves or rejects it under "Requests waiting for a decision" on HR's home (an approver without an HR role cannot yet: open for the owner); a waiting request HR does not decide says why, without buttons;

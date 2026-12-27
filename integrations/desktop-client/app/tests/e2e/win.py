@@ -227,6 +227,28 @@ def click(x, y, button=2):
     _send(Input(0, Either(mouse=Mouse(0, 0, 0, button * 2, 0, None))))
 
 
+def wheel(x, y, by):
+    user32.SetCursorPos(int(x), int(y))
+    kernel32.Sleep(80)
+    _send(Input(0, Either(mouse=Mouse(0, 0, by & 0xFFFFFFFF, 0x800, 0, None))))
+
+
+def style(window):
+    """(its owner, its extended style)"""
+    user32.GetWindow.argtypes, user32.GetWindow.restype = [c_void_p, w.UINT], c_void_p
+    user32.GetWindowLongW.argtypes = [c_void_p, ctypes.c_int]
+    return user32.GetWindow(window, 4), user32.GetWindowLongW(window, -20) & 0xFFFFFFFF
+
+
+def under(x, y):
+    """What a screen reader finds at this place: (kind, name)."""
+    out = _powershell(f"""
+Add-Type -AssemblyName UIAutomationClient, UIAutomationTypes, WindowsBase
+$e = [Windows.Automation.AutomationElement]::FromPoint((New-Object Windows.Point {int(x)}, {int(y)}))
+"$($e.Current.ControlType.ProgrammaticName)|$($e.Current.Name)" """)
+    return tuple(out.strip().removeprefix("ControlType.").split("|", 1))
+
+
 def locked():
     """Whether Windows is locked: the desktop that has the keyboard is not ours then."""
     user32.OpenInputDesktop.restype = c_void_p

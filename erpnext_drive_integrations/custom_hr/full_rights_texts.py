@@ -9,7 +9,8 @@ TEXTS = {
     'notice_full_rights_unknown': 'Somebody opened full rights without your approval. They were ended. Call the person who runs the server.',
 }
 # Told at once also while nobody else is told anything (`personal_window.quiet`): somebody may keep rights they should not have.
-WARNINGS = frozenset({'notice_full_rights_found', 'notice_full_rights_unknown'})
+# The third has no agreed text yet.
+WARNINGS = frozenset({'notice_full_rights_found', 'notice_full_rights_unknown', 'notice_full_rights_not_checked'})
 # For the pages: `before` stands before the field for the reason. A lost passkey is no reason for full rights.
 SCREEN = {
     'before': 'Has somebody lost their passkey? They ask for a new key on their own phone.',

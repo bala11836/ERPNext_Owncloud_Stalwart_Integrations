@@ -435,20 +435,40 @@ def wipe(user):
     return {name: number for name, number in found.items() if number}
 
 
+def sealed(entry):
+    """An entry of the list of ended windows, with a mark only authentik's own key makes."""
+    entry = {key: value for key, value in entry.items() if key != "seal"}
+    return {**entry, "seal": fingerprint(entry)}
+
+
+def ended_before(state):
+    """The list of ended windows. Whoever has the rights could write there that theirs ended and nothing was found: an entry `finish` did
+    not write says so from now on, and the business system tells the owner."""
+    out = []
+    for entry in state.get("done") if isinstance(state.get("done"), list) else []:
+        if isinstance(entry, dict):
+            if sealed(entry)["seal"] != entry.get("seal"):
+                entry = sealed({**entry, "found": {**(entry["found"] if isinstance(entry.get("found"), dict) else {}), "snapshot": "not written by the end"}})
+            out.append(entry)
+    return out
+
+
 def finish(user, state, because, whole=False):
     """The end of a window, for a locked account. First the account is switched off, then the rest."""
+    import hashlib
     import json
+    # Of the list the clean-up compares with: the business system has the same from the opening, and tells the owner when they differ.
+    compared = hashlib.sha256(json.dumps(state.get("before"), sort_keys=True).encode()).hexdigest()
     own = wipe(user)
     found = {**take_back(user, state, whole), **own}
     ended = {k: state.get(k) for k in ("id", "person", "name", "minutes", "by", "reason", "opened", "used", "until")}
-    ended.update(ended=clock().isoformat(), because=because, found=found)
+    ended.update(ended=clock().isoformat(), because=because, found=found, compared=compared)
     seen = state.get("seen") if isinstance(state.get("seen"), dict) else {}
     seen = {**seen, **({str(state.get("by")): ended["ended"]} if state.get("used") else {})}
-    done = state.get("done") if isinstance(state.get("done"), list) else []
-    closed = {"state": "closed", "last_issued": state.get("last_issued", 0), "seen": seen, "done": [ended, *done][:KEPT]}
+    closed = {"state": "closed", "last_issued": state.get("last_issued", 0), "seen": seen, "done": [sealed(ended), *ended_before(state)][:KEPT]}
     if len(json.dumps(closed)) > 500_000:        # written by somebody, so that nobody can read the account any more
         found["snapshot"] = "too large"
-        closed.update(last_issued=0, seen={by: ended["ended"] for by in ("erp", "server") if state.get("by") == by and state.get("used")}, done=[{"id": number_of(state), "name": "", "ended": ended["ended"], "because": because, "found": found}])
+        closed.update(last_issued=0, seen={by: ended["ended"] for by in ("erp", "server") if state.get("by") == by and state.get("used")}, done=[sealed({"id": number_of(state), "name": "", "ended": ended["ended"], "because": because, "found": found, "compared": compared})])
     keep(user, closed)
     return ended
 
@@ -458,11 +478,12 @@ def after(user, state, whole):
     late = take_rights(user, None) if whole else {}
     if user is None:
         return late
-    done = state.get("done") if isinstance(state.get("done"), list) else []
-    if late and done and isinstance(done[0], dict):
-        state["done"] = [{**done[0], "found": {**(done[0]["found"] if isinstance(done[0].get("found"), dict) else {}), "late": late}}, *done[1:]]
+    done = ended_before(state)
+    if late and done:
+        done[0] = sealed({**done[0], "found": {**(done[0]["found"] if isinstance(done[0].get("found"), dict) else {}), "late": late}})
     wipe(user)
     if state:
+        state["done"] = done
         keep(user, state)
     return late
 

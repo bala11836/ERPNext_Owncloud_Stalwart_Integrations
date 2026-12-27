@@ -44,6 +44,7 @@ LINES = 200
 CHANGED = 'changed'
 MOVED = 'full_rights_moved'     # in the database: nobody but the account has full rights there; `forget_move` after the way back
 UNTIL = 'full_rights_until'     # in the database: full rights are open without a break, and by then they are ended
+LATE = 'full_rights_late'       # in the database: when the owner was last told of an end nobody saw, of a window without a record here
 TOLD = 'full_rights_others'     # in the database: whom the owner was told of last
 
 
@@ -387,7 +388,7 @@ def tick():
     opened = _rows({'state': OPEN})
     try:
         _go_round(opened)
-    except signin_service.Unavailable:
+    except signin_service.Unavailable as problem:
         until = _moment(frappe.db.get_global(UNTIL))
         if until is not None and ownership.now() >= until:
             # Perhaps only the account cannot be read, because somebody wrote too much on it. The end needs no reading.
@@ -398,6 +399,8 @@ def tick():
         for row in opened:
             if ownership.now() >= ownership.when(row.latest_end) + datetime.timedelta(minutes=15):
                 _not_checked(row)
+        if not opened and (isinstance(problem, (StillOpen, signin_service.Refused)) or until is not None and ownership.now() >= until + datetime.timedelta(minutes=15)):
+            _not_checked(None)
     except (AttributeError, KeyError, TypeError, ValueError):
         # Something there has a form nobody here thought of. Whatever is open ends; that somebody wrote it is reason enough.
         frappe.log_error(title='Full rights: what the sign-in service said could not be read; everything open was ended')
@@ -452,10 +455,17 @@ def _settle():
 
 
 def _not_checked(row):
-    if not row.told_late:
-        row.told_late = 1
-        _set(row.name, told_late=1)
-        _say(ownership.users(), 'notice_full_rights_not_checked', name=row.server_name if row.on_server else ownership.full_name(row.administrator))
+    """Full rights may still be open: said at once and again every day until an end was seen. Without a row: a window that has none here."""
+    last = _moment(row.told_late if row else frappe.db.get_global(LATE))
+    if last and ownership.now() < last + datetime.timedelta(days=1):
+        return
+    if row:
+        row.told_late = ownership.now().isoformat()
+        _set(row.name, told_late=row.told_late)
+    else:
+        frappe.db.set_global(LATE, ownership.now().isoformat())
+    name = '' if not row else row.server_name if row.on_server else ownership.full_name(row.administrator)
+    _say(ownership.users(), 'notice_full_rights_not_checked', name=name)
 
 
 def _close(kept):
@@ -563,7 +573,7 @@ def _write_end(row, kept, because):
     if not done:
         changed.append('record')          # the sign-in service no longer knows this window: its own record was altered
     found = dict(done['found']) if isinstance(done.get('found'), dict) else {}
-    if row.before_digest == CHANGED or found.get('snapshot') or found.get('failed') or done and _moved() and 'late' in found:
+    if row.before_digest == CHANGED or done and row.before_digest and done.get('compared') != row.before_digest or found.get('snapshot') or found.get('failed') or done and _moved() and 'late' in found:
         changed.append('before')          # what the clean-up compared with was altered
     links = [link for link in (found.pop('links', None) if isinstance(found.get('links'), list) else None) or () if isinstance(link, dict)]
     report = {'found': found, 'links': links, 'changed': changed, 'acts': acts[:LINES], 'more': max(0, len(acts) - LINES)}

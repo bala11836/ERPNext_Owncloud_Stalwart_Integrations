@@ -144,8 +144,8 @@
     },
     {
       "fieldname": "told_late",
-      "label": "Owner was told of the delay",
-      "fieldtype": "Check",
+      "label": "Owner was last told of the delay",
+      "fieldtype": "Data",
       "read_only": 1,
       "hidden": 1
     }

@@ -410,6 +410,31 @@ def everything():
     check(fresh(priya).is_superuser and fresh(ravi).is_superuser and module['check'](profile) == [], 'today\'s administrators keep their rights')
     check(call('close-all', number) and fresh(priya).is_superuser, 'before the move "close-all" is a "close": nobody loses anything')
 
+    # ---------- a list of before that was changed, and an end that somebody wrote ----------
+    digest = lambda value: hashlib.sha256(json.dumps(value, sort_keys=True).encode()).hexdigest()
+    check(call('open', 'c3b', priya, 10) and standing()['before'], 'a window')
+    opened_with = digest(standing()['before'])
+    check(call('close', 'c3b') and standing()['done'][0]['compared'] == opened_with and 'snapshot' not in standing()['done'][0]['found'], 'the end names the list it compared with')
+    check(call('close', 'c3b') and 'snapshot' not in standing()['done'][0]['found'], 'its own entry stays as it is')
+    check(call('open', 'c3c', priya, 10), 'a window')
+    opened_with, row = digest(standing()['before']), full_rights()
+    lasting = Role.objects.create(name='Lasting')
+    row.attributes['unformat_full_rights']['before']['roles']['roles'].append(str(lasting.pk))
+    row.save()
+    check(call('close', 'c3c') and Role.objects.filter(pk=lasting.pk).exists() and standing()['done'][0]['compared'] != opened_with, 'a role hidden in the list stays, and the digest tells')
+    for again in (False, True):                         # the account looks closed, or another window runs in its place
+        check(call('open', f'c3d{again}', priya, 10), 'a window')
+        row = full_rights()
+        state = row.attributes['unformat_full_rights']
+        forged = {'id': state['id'], 'ended': state['opened'], 'because': 'time', 'found': {}, 'compared': digest(state['before']), 'seal': state['done'][0]['seal']}
+        state['done'].insert(0, forged)
+        state.update(id='odd') if again else state.update(state='closed')
+        row.is_active = False
+        row.save()
+        check(call('close', 'any') and next(d for d in standing()['done'] if d['id'] == forged['id'])['found'].get('snapshot'), 'an end that somebody wrote is marked')
+        check(call('close', 'any') and next(d for d in standing()['done'] if d['id'] == forged['id'])['found'].get('snapshot'), 'and stays marked')
+    lasting.delete()
+
     # ---------- the server's command, and an approval nobody used ----------
     why = 'the business system is down'
     check('within 30 minutes' in module['open_on_server'](ravi.username, why, 10), 'the server opens a window')

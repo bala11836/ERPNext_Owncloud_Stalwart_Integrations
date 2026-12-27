@@ -54,7 +54,7 @@ Do it with a second person who keeps a server session open. The invitation servi
 | The owner cannot be reached, or the business system is down | [Emergency on the server](../sop/super-admin-dual-approval.md): `open_on_server(username, reason, minutes)`. The owner is told, with the reason |
 | A window nobody recorded, or the account is on without one | It is ended and the owner is told |
 | The record on the account shows times outside the limits | The sign-in service lets nobody in with it; the business system ends it |
-| The sign-in service says "ended" but the window still runs | The owner is told at once; it is tried again every five minutes |
+| The sign-in service says "ended" but the window still runs | The owner is told at once and again every day; it is tried again every five minutes |
 | Another window runs in the place of the one we know | Both are ended. After a real emergency the window is opened again on the server |
 | After the move somebody else has full rights while no window is open | The owner is told once of each change, with the names. No window opens until that is put right |
 | What stands on the account has a form nobody can read | Everything open is ended and the owner is told |
@@ -91,7 +91,9 @@ full rights without an approval). Everything is written down as always (owner, 2
 **Limits**
 
 - Whoever has the rights can change these very rules within their time. That is noticed and told, not prevented. The same holds for the
-  list of before: who spoils it can keep a role, and the owner is told that the clean-up was not complete.
+  list of before: who spoils it can keep a role, and the owner is told that the clean-up was not complete. The end names a digest of the
+  list it used (`compared`), which the business system checks against its own from the opening; an end the sign-in service did not write
+  itself has no valid mark (`seal`) and is told as well.
 - **While the business system is down** the sign-in service checks a window's times only against "now": somebody with the rights can write
   new ones and go on until the business system is back.
 - The business system looks every five minutes: a change that is made and undone between two looks is seen only in the event log.

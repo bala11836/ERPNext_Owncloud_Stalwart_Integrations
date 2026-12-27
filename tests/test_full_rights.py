@@ -87,7 +87,7 @@ class Service:
 
     def end(self, because, found=None):
         done = {key: self.state.get(key) for key in ('id', 'name', 'minutes', 'by', 'reason', 'opened', 'used', 'until')}
-        done.update(ended=ownership.now().isoformat(), because=because, found=found or {})
+        done.update(ended=ownership.now().isoformat(), because=because, found=found or {}, compared=full_rights._digest(self.state.get('before')))
         self.state = {'state': 'closed', 'done': [done, *self.state.get('done', [])]}
 
     def pages(self, path):
@@ -285,6 +285,42 @@ class Windows(OwnerSite):
             self.done(A, full_rights.finish, case)
             self.assertEqual(json.loads(self.row(case)['report'])['changed'], ['before'])
             self.assertEqual(self.told[-1][1], 'notice_full_rights_found')
+
+    def test_a_list_changed_and_ended_between_two_looks_is_told(self):
+        for spoil in (lambda s: s.state['before']['people'].append(99), None):
+            self.told.clear()
+            case = self.opened()
+            self.service.use()
+            self.tick()
+            if spoil:
+                spoil(self.service)
+            self.service.end('time')                     # there, by its own rule, before the next look here
+            if not spoil:
+                del self.service.state['done'][0]['compared']
+            self.later(minutes=5)
+            self.tick()
+            self.assertEqual(json.loads(self.row(case)['report'])['changed'], ['before'])
+            self.assertIn('notice_full_rights_found', self.codes())
+
+    def test_an_end_nobody_sees_is_told_every_day(self):
+        self.opened()
+        self.service.use()
+        self.service.deaf = True                         # its rules were changed: it says yes and does nothing
+        said = lambda: self.codes().count('notice_full_rights_not_checked')
+        self.later(minutes=61)
+        for hours, times in ((0, 1), (2, 1), (21, 1), (2, 2), (23, 2), (2, 3)):
+            self.later(hours=hours)
+            self.tick()
+            self.assertEqual(said(), times)
+        self.assertIn('notice_full_rights_not_checked', full_rights_texts.WARNINGS)
+
+    def test_a_window_without_a_record_that_does_not_end_is_told_too(self):
+        self.service.open('CASE-77', 30)
+        self.service.deaf = True
+        for hours, times in ((0, 1), (1, 1), (24, 2)):
+            self.later(hours=hours)
+            self.tick()
+            self.assertEqual(self.codes().count('notice_full_rights_not_checked'), times)
 
     def test_a_record_that_was_wiped_is_told(self):
         case = self.opened()

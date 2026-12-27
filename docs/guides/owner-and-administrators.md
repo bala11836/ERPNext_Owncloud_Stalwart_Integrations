@@ -289,7 +289,8 @@ It replaces decisions 13 and 26 of 1 December 2026 ("the HR Head and the admin")
     owner's Monday report then has a line: every week while an account is off or was taken away (`line_record_untold`), once for somebody who never had one
     (`line_record_no_account`) or has left since, and once when the person was told although their staff record had changed (`line_record_changed`). What was arranged before the yes shows as
     well: who approves sees that the person has left or counts as who asks (`person_is`), and the owner has a line when nobody was told because of that
-    (`line_record_had_left`, `line_record_is_reader`) or when the account told was linked to the person in the 7 days before the yes (`line_record_new_account`).
+    (`line_record_had_left`, `line_record_is_reader`) or when the account told was linked to the person in the 90 days before the yes (`line_record_new_account`).
+    The accounts that stood on the staff record in those days are told too, when they are on, not the reader's and on nobody else's record.
     Known limit: a link written past the ERP (SQL on the server) leaves no history. All lines are printed once their sentences are agreed. After the handover a single record that somebody approved is always told at once: an open window, whoever's it is, silences
     only what is done inside it.
   - **A record about several people** (a payroll run, a training list) tells nobody: one look would write to the whole company, and the message says "your

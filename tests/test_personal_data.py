@@ -1198,22 +1198,45 @@ class Windows(OwnerSite):
         self.act(HR)
         self.assertEqual([each['person_is'] for each in window.waiting()['waiting']], [None, None])
 
-    def test_an_account_linked_in_the_week_before_the_yes_is_a_line(self):
+    def test_an_account_linked_in_the_90_days_before_the_yes_is_a_line(self):
         staff = self.world.committed['Employee'][f'EMP-{PERSON}']
         second = {'second@x': {'enabled': 1, 'roles': [], 'full_name': 'Second'}}
         change = lambda **ago: {'V-1': {'ref_doctype': 'Employee', 'docname': f'EMP-{PERSON}', 'owner': A, 'creation': gates.NOW[0] - datetime.timedelta(**ago),
                                         'data': '{"changed": [["user_id", "pm@x", "second@x"]]}'}}
-        for ago, back, code in (({'days': 6}, False, ['line_record_new_account']), ({'days': 6}, True, ['line_record_changed']), ({'days': 8}, False, [])):
+        for ago, back, code in (({'days': 89}, False, ['line_record_new_account']), ({'days': 6}, True, ['line_record_changed']), ({'days': 91}, False, [])):
             with self.subTest(ago=ago, back=back), mock.patch.dict(self.world.committed, Version=change(**ago), User=dict(self.world.committed['User'], **second)):
                 staff['user_id'] = 'second@x'
                 case = self.slip()
                 if back:
                     staff['user_id'] = PERSON
-                self.assertEqual([n[0] for n in self.looks(case)], ['second@x'])
+                self.assertEqual(sorted(n[0] for n in self.looks(case)), [PERSON, 'second@x'] if code else ['second@x'], 'the one before too')
                 self.assertEqual(self.codes(minutes=5), code)
                 staff['user_id'] = PERSON
                 self.world.notices.clear()
                 self.ticks(days=1)
+
+    def test_which_of_the_accounts_before_are_told(self):
+        """Two hops too. Not one that is off, the reader's own, or on somebody else's staff record; and the person's own message still waits."""
+        staff = self.world.committed['Employee'][f'EMP-{PERSON}']
+        hop = lambda n, old, new: {f'V-{n}': {'ref_doctype': 'Employee', 'docname': f'EMP-{PERSON}', 'owner': A, 'creation': gates.NOW[0] - datetime.timedelta(days=n),
+                                              'data': json.dumps({'changed': [['user_id', old, new]]})}}
+        account = lambda on=1: {'enabled': on, 'roles': [], 'full_name': 'Some'}
+        hops = {**hop(9, PERSON, 'off@x'), **hop(8, 'off@x', A), **hop(7, A, B), **hop(6, B, 'third@x'), **hop(5, 'third@x', 'second@x')}
+        users = dict(self.world.committed['User'], **{'second@x': account(), 'third@x': account(), 'off@x': account(0)})
+        self.world.committed['Employee'][f'EMP-{B}']['user_id'] = B
+        with mock.patch.dict(self.world.committed, Version=hops, User=users):
+            staff['user_id'] = 'second@x'
+            self.assertEqual(sorted(n[0] for n in self.looks(self.slip())), [PERSON, 'second@x', 'third@x'])
+            users['second@x']['enabled'] = 0
+            case = self.slip()
+            self.world.committed['User']['second@x']['enabled'] = 0
+            self.assertEqual(sorted(n[0] for n in self.looks(case)), [PERSON, 'third@x'])
+            self.assertEqual(self.codes(minutes=5)[-1:], [personal_told.UNTOLD], 'their account now is off')
+            self.world.notices.clear()
+            self.assertEqual(self.ticks(minutes=10), [], 'the others only once')
+            self.world.committed['User']['second@x']['enabled'] = 1
+            self.assertEqual([n[0] for n in self.ticks(minutes=10)], ['second@x'])
+            self.assertEqual(self.state()['tell'], {})
 
     def test_a_staff_record_made_in_the_week_before_the_yes_is_a_line(self):
         self.world.committed['Employee'][f'EMP-{PERSON}']['creation'] = gates.NOW[0] - datetime.timedelta(days=2)

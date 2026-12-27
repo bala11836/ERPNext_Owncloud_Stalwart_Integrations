@@ -142,6 +142,10 @@ even a site's name (only "desk", "own site 2", "outside"), a password, a key, a 
 - **Last copy** (`OfflineCopy`). In memory only; gone after `offline_hours` (sleep counts), at sign-out and at the end.
 - **Notifications.** Only while put away and only the agreed texts, from the icon beside the clock. They name nobody.
 - **No Bluetooth** (`atSignIn`). The page comes only over `sign_in_site`; whether Bluetooth is on is asked of Windows every few seconds there. When Windows does not say, nothing is shown.
+- **Copies of the screen** (`CopyBlock`, `copies`). From before its first page the window is kept out of every copy: other programs get what is behind it, or black. That holds until the ERP says that copies are allowed
+  (`COPIES`, asked by the program itself after each sign-in and every 10 minutes, so no script of a page can say it; without an answer they stay blocked). It pauses for two things only: while the person shares a whole
+  screen that the window is on, and while a helper looks, because the node reads the window with `PrintWindow` and would get black. The page's part says each second that the share runs; when it says nothing for 3.5
+  seconds, or the page goes, the block is back. During a pause every other program can copy the window too. Windows' own boxes (print, the question before closing) are not our windows and are not covered.
 - **Calls.** In every frame whose real origin is `chat_site` `RTCPeerConnection` gets the node's relay and nothing else, also later and after the node started again. `chat_site` gets camera and microphone
   without a question; for the screen our own page comes each time, without our own window in it. Every other site of ours is refused. No sound of the PC is shared.
 - **A sign-out** ends the calls (the node takes a new password at once), empties Chat's frame (if it is still there after 2 seconds, the Desk loads again), drops files and outside websites. For 5 seconds, longer

@@ -13,6 +13,7 @@ const { Outside } = require('./outside.js');
 const win = require('./win.js');
 
 const CLEARS = 10000;      // the engine's time for all of a wipe
+const COPIES = '/api/method/erpnext_drive_integrations.thinclient_sessions.desktop_client_api.settings', COPIES_AGAIN = 10;      // minutes
 const LEAVES = 2000, UNLOADS = 800;      // a page's time to give way before a wipe; the engine ends what is left of it 500 ms after the next one is there
 const SETTLED = 3000;      // milliseconds a page of a sign-out or a sign-in has been there: nothing of the sign-out is on its way any more
 const STRIP = 22, BAR = 44, FIND = 340, NOTE_SECONDS = 20, MINUTE = 60000, CLICK = 5000;
@@ -48,6 +49,9 @@ class App {
     this.covers = { seq: 0, desk: null, place: '', waiting: new Map() };
     this.deskTop = 0;
     this.watch = new core.DeskWatch();
+    this.block = new core.CopyBlock();
+    this.blocked = true;      // no program may copy our window from the screen; see copies()
+    this.copiesAt = Infinity;
     this.opened = this.allowed = this.tooLate = '';      // the view that the Desk opened as a helper; the question that got a yes and has no view yet; one whose page left in between
     this.who = {};      // the ERP's sign-in and user when the Desk was there last: {sid, user}, only in memory
     this.wiping = null;
@@ -83,6 +87,8 @@ class App {
     this.emptyDrop();
     const at = screen.getDisplayNearestPoint(screen.getCursorScreenPoint()).bounds;
     const w = this.window = new BaseWindow({ ...at, show: false, frame: false, title: this.config.name, backgroundColor: '#ffffff', resizable: true, maximizable: false, fullscreenable: true, roundedCorners: false, thickFrame: false });
+    // Before anything is in it: a program that copies the screen gets no picture of this window.
+    w.setContentProtection(true);
     // Alt+F4 does nothing; Close in the taskbar's menu puts the window away.
     w.on('close', e => { if (!s.ending) { e.preventDefault(); if (up() - this.altF4 > 1000) this.putAway(); } });
     // Alt+Space comes here and not as a key. Held down it comes again and again, the command box once.
@@ -321,7 +327,7 @@ class App {
     });
     s.setPermissionCheckHandler((wc, permission, origin, d) => may(permission, (d && d.securityOrigin) || (d && d.requestingUrl) || origin || '', d && (d.mediaType === 'video' || d.mediaType === 'audio') ? [d.mediaType] : ['other']));
     s.setDisplayMediaRequestHandler((q, answer) => {
-      if (q.frame && core.mayCapture(config, q.frame.origin, ['screen']) === 'pick') this.pickScreen(answer);
+      if (q.frame && core.mayCapture(config, q.frame.origin, ['screen']) === 'pick') this.pickScreen(answer, q.frame.frameToken);
       else { this.log('permission: screen refused'); answer(null); }
     });
     s.on('will-download', (e, item, wc) => { e.preventDefault(); this.emptyDrop(); this.lateFile(item.getURLChain(), item.getFilename(), wc); });
@@ -395,6 +401,7 @@ class App {
       if (bytes) this.file({ name: core.fileName(name), bytes: Buffer.from(bytes), address: f.origin + '/' }); else this.fileFailed();
     });
     ipcMain.on('wc-file-link', e => { if (this.outside && e.senderFrame && this.outside.has(e.sender)) this.outside.fileLink(e.senderFrame); });
+    ipcMain.on('wc-share', (e, on) => { const f = deskFrame(e); if (f && f.origin === this.config.chat_site && this.block.runs(f.frameToken, on === true, up())) this.copies(); });
     ipcMain.on('wc-click', e => { if (deskFrame(e)) this.clicked(e.sender); });
     ipcMain.on('wc-key', (e, input) => { if (input && typeof input === 'object') this.engineKey(e.sender, e.senderFrame, core.keyOf(input)); });
     app.on('login', (e, wc, details, info, answer) => { e.preventDefault(); const a = this.passwordFor(info, wc); if (a) answer(a.user, a.password); else answer(); });
@@ -526,6 +533,10 @@ class App {
     this.closeFind();
     if (this.outside) this.outside.wipe();
     this.nameUs();
+    this.block.clear();
+    this.block.setting(true);
+    this.copiesAt = Infinity;
+    this.copies();
     this.refresh();
   }
 
@@ -603,6 +614,7 @@ class App {
     // The engine writes cookies every 30 seconds. When Windows ends, or the power goes, before that, the next start would not know this person.
     this.session.cookies.flushStore().catch(() => {});
     this.due = null;
+    this.askCopies();
     this.first = this.pasts = 0;
     this.mixed = false;
     clearTimeout(this.settling);
@@ -750,6 +762,7 @@ class App {
     this.webPage();
     this.layout();
     if (this.outside) this.outside.look();
+    this.copies();
   }
   webPage() { if (this.outside && (this.outside.shown || (this.slots.web && this.slots.web.page))) this.showPage('web', 'web', this.outside.state); }
 
@@ -901,7 +914,7 @@ class App {
     return dialog.showMessageBoxSync(this.window, { type: 'none', title: this.config.name, message: `You have unsaved work in ${names}. If you close now, it will be lost.`, buttons: ['Keep working', 'Close anyway'], defaultId: 0, cancelId: 0, noLink: true }) === 1;
   }
 
-  started() { this.state.unsaved = []; this.state.chatsGo = false; this.chats.clear(); this.requests.newPage(); if (this.outside) this.outside.hide(); this.closeFind(); }
+  started() { this.block.clear(); this.copies(); this.state.unsaved = []; this.state.chatsGo = false; this.chats.clear(); this.requests.newPage(); if (this.outside) this.outside.hide(); this.closeFind(); }
   moved(address) {
     const s = this.state, a = core.parseAddress(address);
     const left = !!a && (a.origin !== this.config.deskOrigin || a.path === '/login' || a.path.startsWith('/login/')), signIn = core.atSignIn(this.config, address);
@@ -1138,10 +1151,33 @@ class App {
     this.refresh();
   }
 
+  // Whether other programs may copy our window from the screen now.
+  copies() {
+    if (!this.window || this.window.isDestroyed()) return;
+    const why = this.block.open(screen.getDisplayMatching(this.window.getBounds()).id, up(), !!this.state.on), blocked = !why;
+    if (blocked === this.blocked) return;
+    this.blocked = blocked;
+    this.window.setContentProtection(blocked);
+    this.log('screen: copies of it are ' + (blocked ? 'blocked' : 'allowed, by the ' + why));
+  }
+  // The ERP has the setting. It is asked here and not by the Desk's page, so that no script in a page can say it. Without an answer it stays.
+  async askCopies() {
+    const { turn } = this.state;
+    this.copiesAt = up() + COPIES_AGAIN * MINUTE;
+    let said;
+    try {
+      const r = await this.session.fetch(this.config.deskOrigin + COPIES, { cache: 'no-store', redirect: 'error', signal: AbortSignal.timeout(10000) });
+      if (r.status === 200) said = ((await r.json()).message || {}).screen_copies_blocked;
+    } catch { /* the next time */ }
+    if (turn !== this.state.turn || this.state.ending || typeof said !== 'boolean') return;
+    this.block.setting(said);
+    this.copies();
+  }
+
   // What to share is the person's pick, each time. Our own window is not among them.
-  async pickScreen(answer) {
+  async pickScreen(answer, frame) {
     this.cancelPick();
-    const own = this.window.getMediaSourceId(), pick = this.state.picking = { answer, items: [], sources: [] };
+    const own = this.window.getMediaSourceId(), pick = this.state.picking = { answer, frame, items: [], sources: [] };
     let sources = [];
     try { sources = await desktopCapturer.getSources({ types: ['screen', 'window'], thumbnailSize: { width: 320, height: 180 } }); } catch { /* nothing to pick */ }
     if (this.state.picking !== pick) return;
@@ -1151,7 +1187,7 @@ class App {
     pick.items = pick.sources.map((x, i) => ({ id: String(i), title: x.name, picture: x.thumbnail.isEmpty() ? '' : x.thumbnail.toDataURL() }));
     this.refresh();
   }
-  picked(id) { const p = this.state.picking, source = p && p.sources[Number(id)]; if (!source) return; this.state.picking = null; p.answer({ video: source }); this.refresh(); }
+  picked(id) { const p = this.state.picking, source = p && p.sources[Number(id)]; if (!source) return; this.state.picking = null; if (p.frame) this.block.picked(p.frame, source, up()); p.answer({ video: source }); this.refresh(); }
   cancelPick() { const p = this.state.picking; if (!p) return; this.state.picking = null; try { p.answer(null); } catch { /* the page has gone */ } this.refresh(); }
 
   // ---- the node ------------------------------------------------------------------------------------------------------------
@@ -1229,6 +1265,8 @@ class App {
     if (this.away && !this.tray) this.trayShown(true);
     if (s.noteLeft && !this.away && !--s.noteLeft) this.refresh();      // it waits for a person who is away
     if (!this.configured) return;
+    this.copies();
+    if (now >= this.copiesAt && this.holds && !this.due) this.askCopies();
     this.offline.check(now, this.config.offline_hours);
     this.watchDesk();
     if (now >= s.filesAt || (s.pauseWaits && (!s.unsaved.length || this.pauseWait.over(now)))) { s.filesAt = now + 15 * MINUTE; this.readUpdateFiles(); }

@@ -315,12 +315,19 @@ $b = New-Object Drawing.Bitmap ($r.r - $r.l), ($r.b - $r.t); $g = [Drawing.Graph
 "window $(At $b ({x} - $r.l) ({y} - $r.t))"
 $f = New-Object Windows.Forms.Form; $f.FormBorderStyle = 'None'; $f.StartPosition = 'Manual'; $f.TopMost = $true; $f.ShowInTaskbar = $false; $f.BackColor = 'Red'; $f.SetBounds(0, 0, 320, 240); $f.Show()
 $id = [IntPtr]::Zero; $h = [W]::DwmRegisterThumbnail($f.Handle, $w, [ref]$id)
-$p = New-Object P; $p.flags = 9; $p.to.r = 320; $p.to.b = 240; $p.visible = 1; $h2 = [W]::DwmUpdateThumbnailProperties($id, [ref]$p)
+$p = New-Object P; $p.flags = 9; $to = New-Object R; $to.r = 320; $to.b = 240; $p.to = $to; $p.visible = 1; $h2 = [W]::DwmUpdateThumbnailProperties($id, [ref]$p)
 1..20 | ForEach-Object {{ [Windows.Forms.Application]::DoEvents(); Start-Sleep -Milliseconds 50 }}
 $b = New-Object Drawing.Bitmap 320, 240; $g = [Drawing.Graphics]::FromImage($b); $g.CopyFromScreen(0, 0, 0, 0, $b.Size)
 "thumbnail $(At $b ([int](({x} - $r.l) * 320 / ($r.r - $r.l))) ([int](({y} - $r.t) * 240 / ($r.b - $r.t))))"
 $f.Close(); "affinity $a"; "results $ok,$h,$h2" """)
     return dict(line.split(" ", 1) for line in out.splitlines() if " " in line)
+
+
+def affinity(window):
+    """0: anybody may copy it from the screen; 17: nobody gets a picture of it."""
+    value = ctypes.c_uint32(99)
+    user32.GetWindowDisplayAffinity(ctypes.c_void_p(window), ctypes.byref(value))
+    return value.value
 
 
 def picture(path):

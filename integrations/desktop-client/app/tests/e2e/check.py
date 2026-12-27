@@ -112,7 +112,10 @@ def desk(js, seconds=20):
 
 
 def picture(name):
+    # The window is kept out of pictures like these, so for a moment it is not.
+    main.run("(() => { it.window.setContentProtection(false) })()", 3)
     win.picture(work / "pictures" / (name + ".png"))
+    main.run("(() => { it.window.setContentProtection(it.blocked) })()", 3)
 
 
 def lay_out():
@@ -2395,28 +2398,110 @@ def too_long():
 
 
 def shield(wc):
-    """What each way to copy the screen gets, with the block off and on."""
-    top = strip(wc)
-    if not open_chat():
-        return
-    desk("{ const g = document.createElement('div'); g.style = 'position:fixed;left:20px;top:200px;width:400px;height:200px;background:rgb(0,200,0);z-index:9'; document.body.append(g) } 0")
-    x, y = 220, top + 300
-    engine = """electron.desktopCapturer.getSources({ types: ['screen', 'window'], thumbnailSize: { width: 4000, height: 4000 } }).then((l) => { const own = it.window.getMediaSourceId().split(':')[1], b = it.window.getBounds(), r = {};
-      for (const s of l) { const w = s.id.startsWith('window:'), k = w ? (s.id.split(':')[1] === own ? 'own' : '') : 'screen'; if (!k) continue; const z = s.thumbnail.getSize(), m = s.thumbnail.toBitmap(), q = z.width / (w ? b.width : electron.screen.getPrimaryDisplay().size.width);
-        const i = (Math.floor(%d * q) + Math.floor(%d * q) * z.width) * 4; r[k] = z.width ? [m[i + 2], m[i + 1], m[i]].join() : 'empty'; } return r })""" % (x, y)
+    """No other program gets a picture of the window, but for the time a whole screen is shared or a helper looks."""
+    top, x = strip(wc), 220
+    y = top + 300
+    GREEN = "0,200,0"
+
+    def lays_out():
+        ok = open_chat()
+        desk("{ const g = document.createElement('div'); g.style = 'position:fixed;left:20px;top:200px;width:400px;height:200px;background:rgb(0,200,0);z-index:9'; document.body.append(g) } 0")
+        sites.run("call", "document.getElementById('do').onclick = () => { window.shared = 'asked'; navigator.mediaDevices.getDisplayMedia({video: true}).then((s) => { window.stream = s; window.video = document.createElement('video'); video.muted = true; video.srcObject = s; video.play(); window.shared = 'given' }, (e) => { window.shared = 'no: ' + e.name }) }; 0")
+        return ok
+    green = lambda c: isinstance(c, str) and len(c.split(",")) == 3 and all(abs(int(a) - b) < 12 for a, b in zip(c.split(","), (0, 200, 0)))
+    theirs = lambda: win.seen(wc.window, x, y)
+    shared = lambda: sites.run("call", "(() => { const c = document.createElement('canvas'); c.width = video.videoWidth; c.height = video.videoHeight; const g = c.getContext('2d'); g.drawImage(video, 0, 0); const q = video.videoWidth / screen.width; return [...g.getImageData(Math.floor(%d * q), Math.floor(%d * q), 1, 1).data].slice(0, 3).join() })()" % (x, y))
     itself = "it.desk.webContents.capturePage().then((p) => { const z = p.getSize(), m = p.toBitmap(), i = (220 + 300 * z.width) * 4; return [m[i + 2], m[i + 1], m[i]].join() })"
-    sites.run("call", "document.getElementById('do').onclick = () => { window.shared = 'asked'; navigator.mediaDevices.getDisplayMedia({video: true}).then((s) => { window.stream = s; window.video = document.createElement('video'); video.muted = true; video.srcObject = s; video.play(); window.shared = 'given' }, (e) => { window.shared = 'no: ' + e.name }) }; 0")
-    win.click(510, top + 230)
-    items = until(lambda: main.run("it.state.picking && it.state.picking.items.map((i) => i.title)"), 15)
-    print("  offered:", items)
-    wc.press_button(items[0])
-    print("  shared:", until(lambda: sites.run("call", "window.shared") == "given", 15))
-    shared = "(() => { const c = document.createElement('canvas'); c.width = video.videoWidth; c.height = video.videoHeight; const g = c.getContext('2d'); g.drawImage(video, 0, 0); const q = video.videoWidth / screen.width; return [...g.getImageData(Math.floor(%d * q), Math.floor(%d * q), 1, 1).data].slice(0, 3).join() })()" % (x, y)
-    for on in ("false", "true", "false"):
-        main.run("(() => { it.window.setContentProtection(%s) })()" % on)
+    blocked = lambda: win.affinity(wc.window) == 17
+    opens, shuts = (lambda: until(lambda: not blocked(), 6)), (lambda: until(blocked, 6))
+
+    def shares(kind):
+        sites.run("call", "window.shared = ''")
+        win.click(510, top + 230)
+        items = until(lambda: main.run("it.state.picking && it.state.picking.items.map((i) => i.title)"), 15) or []
+        wanted = items[:1] if kind == "screen" else items[-1:] if len(items) > 1 else []
+        return bool(wanted) and wc.press_button(wanted[0]) and until(lambda: sites.run("call", "window.shared") == "given", 15)
+
+    if not lays_out():
+        return
+    time.sleep(1)
+    got = theirs()
+    print("  other programs:", got)
+    check("from the start the window is kept out of copies", blocked() and got.get("affinity") == "17", got)
+    check("a copy of the screen, of the window and of its small live picture has nothing of it", got.keys() >= {"screen", "window", "thumbnail"} and not any(green(got[k]) for k in ("screen", "window", "thumbnail")), got)
+    check("it is drawn all the same", green(main.run(itself)), main.run(itself))
+    if check("another window is shared", shares("window")):
         time.sleep(3)
-        print(f"  block {on}: other programs {win.seen(wc.window, x, y)}; the engine's list {main.run(engine)}; a shared screen {sites.run('call', shared)}; our own page {main.run(itself)}", flush=True)
-    check("looked", True)
+        check("another window is shared: no pause", blocked())
+        sites.run("call", "stream.getTracks().forEach((t) => t.stop()); 0")
+    check("a whole screen is shared", shares("screen"))
+    check("a whole screen is shared: the pause comes", opens())
+    time.sleep(3)
+    got = theirs()
+    check("and the Desk is seen in it", green(shared()), shared())
+    print("  other programs during the pause:", got)
+    check("the ways of looking work: now each sees it", all(green(got.get(k)) for k in ("screen", "window", "thumbnail")), got)
+    time.sleep(5)
+    check("the pause lasts as long as the share", not blocked())
+    sites.run("call", "stream.getTracks().forEach((t) => t.stop()); 0")
+    check("the share ends: blocked again", shuts())
+    sites.run("call", "window.stream = null; 0")
+    time.sleep(4)
+    check("and stays so", blocked())
+
+    ends = {"Chat goes": lambda: desk("document.querySelectorAll('iframe').forEach((f) => { if (f.src.includes('chat')) f.remove() }); 0"),
+            "the Desk loads again": lambda: desk("setTimeout(() => location.reload(), 50); 0"),
+            "the page crashes": lambda: main.run("(() => { it.desk.webContents.forcefullyCrashRenderer() })()"),
+            "the sign-out": lambda: desk("desktopClient.signedOut(); 0")}
+    for name, how in ends.items():
+        if name != "Chat goes":
+            until(lambda: main.run(SETTLED + " && it.state.deskReady") is True, 60)
+            time.sleep(1)
+            lays_out()
+        if check(f"shared once more, before: {name}", shares("screen") and opens()):
+            how()
+            check(f"blocked again: {name}", shuts())
+        if name == "Chat goes":
+            desk("setTimeout(() => location.reload(), 50); 0")
+            time.sleep(3)
+    main.run("(() => { it.loadDesk() })()")
+    time.sleep(3)
+    until(lambda: main.run(SETTLED + " && it.state.deskReady") is True, 60)
+    lays_out()
+
+    # Help: the node reads the window with PrintWindow.
+    node.say(t="support_ask", id="p1", name="Support person")
+    time.sleep(1)
+    check("a question alone is no pause", blocked())
+    node.say(t="support_started", id="p1", name="Support person")
+    check("a helper looks: the pause comes", opens())
+    time.sleep(1.5)
+    got = theirs()
+    check("and the node can read the window", got.get("window") not in (None, "0,0,0"), got)
+    node.say(t="support_ended", id="p1", reason="ended")
+    check("the view ends: blocked again", shuts())
+    node.say(t="support_started", id="p2", name="Support person")
+    if check("a second view", opens()):
+        node.end()
+        check("the node goes: blocked again", shuts())
+    until(lambda: main.run("!!it.node") is True, 20)
+    time.sleep(6)
+    node.up()
+
+    # The setting is the server's.
+    until(lambda: main.run(SETTLED + " && it.state.deskReady") is True, 60)
+    for value, name, is_blocked in ((False, "copies are allowed", False), (True, "copies are blocked", True), (False, "allowed once more", False), ("no", "nonsense changes nothing", False)):
+        sites.copies = value
+        main.run("it.askCopies().then(() => 0)")
+        time.sleep(1)
+        check(f"the server says: {name}", blocked() is is_blocked, win.affinity(wc.window))
+    desk("desktopClient.signedOut(); 0")
+    check("a sign-out: blocked until the next person's server says something else", shuts())
+    sites.copies = None
+    main.run("(() => { it.loadDesk() })()")
+    until(lambda: main.run(SETTLED) is True, 40)
+    main.run("it.askCopies().then(() => 0)")
+    check("a server that does not know the setting: blocked", blocked())
 
 
 PARTS = {"window": (bridge, keys, held_keys, find_and_zoom, sites_rule, elsewhere, sign_in_failed, print_closes, printing, away_and_back, update_ready, outside_link, quit_it),

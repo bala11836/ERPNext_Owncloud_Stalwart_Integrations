@@ -286,13 +286,77 @@ class ServerFaceRegisterTest {
     fun aRefusedTeamIsNotReadByItself() =
         assertEquals(1 to 1, teamReads(com.example.erp.core.Reply.Answer(403, fields = mapOf("code" to "not_allowed")), startAnswer))
 
-    /** P2 D5: sites that were not read are a list that failed (read again by itself), never an empty list. */
+    private val calls = java.util.concurrent.CopyOnWriteArrayList<String>()
+    private val written = java.util.concurrent.CopyOnWriteArrayList<String>()
+    private val start = java.util.concurrent.atomic.AtomicReference<com.example.erp.core.Reply>()
+
+    /** Faces of the team with the real reading of the team and the real page, only without the face files; `face_sites` and `face_people` always answer. */
+    private fun faces(test: () -> Unit) {
+        val clock = com.example.erp.app.Recover.clock
+        com.example.erp.app.Recover.reset()
+        val server = com.example.erp.app.ServerAttendance(com.example.erp.core.Transport { method, _, _ ->
+            calls += method
+            when (method) {
+                com.example.erp.app.ServerAttendance.BOOTSTRAP -> start.get()
+                FaceRegistration.SITES -> com.example.erp.core.Reply.Answer(200, fields = mapOf("sites" to """[{"name": "S1"}, {"name": "S2"}]"""))
+                FaceRegistration.PEOPLE -> com.example.erp.core.Reply.Answer(200, fields = mapOf("workers" to
+                    """[{"employee": "EMP-1", "employee_name": "Worker One", "face_state": "none", "may_enrol": true}, {"employee": "EMP-HR", "employee_name": "Own Row", "face_state": "none", "may_enrol": true}]"""))
+                else -> com.example.erp.core.Reply.NoConnection("test")
+            }
+        }, com.example.erp.core.Transport { method, _, _ -> written += method; com.example.erp.core.Reply.NoConnection("test") }, com.example.erp.core.Tracer())
+        try {
+            compose.setContent {
+                com.example.erp.app.FacesScreen(server, everywhere = true, onLeave = {}, page = { online, me, registrar ->
+                    ServerFaceRegister(online, {}, me, registrar, true, status = null, broken = null, unanswered = unanswered, capture = { employee, _ -> written += "capture $employee" })
+                })
+            }
+            test()
+        } finally {
+            com.example.erp.app.Recover.reset()
+            com.example.erp.app.Recover.clock = clock
+        }
+    }
+
+    private fun waitFor(text: String) = compose.waitUntil(30_000) { compose.onAllNodesWithText(text, substring = true).fetchSemanticsNodes().isNotEmpty() }
+    private fun gone(text: String) = assertEquals(text, 0, compose.onAllNodesWithText(text, substring = true).fetchSemanticsNodes().size)
+    private fun asked(method: String) = calls.count { it == method }
+    private val teamRead = com.example.erp.core.Reply.Answer(200, fields = mapOf("user" to "hr@example.com", "employee" to "EMP-HR",
+        "sites" to """[{"name": "S1", "label": "Site One", "may_register": true, "assets": [], "shifts": []}]"""))
+
+    /** P2 D5: a team that was not read is said as such, never as an empty list; no worker is asked for, taken, saved or sent. Read by itself later, each site is asked once. */
     @Test
-    fun sitesNotReadAreNeverAnEmptyList() {
-        val none = com.example.erp.core.Transport { _, _, _ -> com.example.erp.core.Reply.NoConnection("test") }
-        val got = com.example.erp.app.ServerAttendance(none, none, com.example.erp.core.Tracer()).facePeople(null, null)
-        assertEquals(null, got.list)
-        assertTrue(got.retry)
+    fun whileTheTeamIsUnreadNobodyIsListedAndNothingCanBeSent() {
+        start.set(com.example.erp.core.Reply.NoConnection("no signal"))
+        // A save without a final answer from before: "Send again" stands at its worker's row only.
+        unanswered[FaceRegistration.key(FaceRegistration.ENROL, "EMP-1")] = Unanswered(FaceRegistration.ENROL, "EMP-1", emptyMap())
+        faces {
+            waitFor("The workers could not be loaded.")
+            repeat(2) { com.example.erp.app.passNow(); compose.waitForIdle(); Thread.sleep(200); compose.waitForIdle() }
+            waitFor("The workers could not be loaded.")
+            for (text in listOf("Nobody is on the list", "Worker One", "Own Row", "Register ", "Take the face", "Send again", "Send the request")) gone(text)
+            assertEquals(listOf(0, 0), listOf(asked(FaceRegistration.SITES), asked(FaceRegistration.PEOPLE)))
+            assertTrue(written.isEmpty())
+            start.set(teamRead)
+            com.example.erp.app.passNow()
+            waitFor("Register Worker One")
+            waitFor("Send again")
+            gone("Own Row")
+            assertEquals("one site, asked once", listOf(0, 1), listOf(asked(FaceRegistration.SITES), asked(FaceRegistration.PEOPLE)))
+        }
+    }
+
+    /** P2 D5: a refused team is not read by itself; the page's "Try again" reads the team, not only the workers. */
+    @Test
+    fun tryAgainAfterARefusedTeamReadsTheTeam() {
+        start.set(com.example.erp.core.Reply.Answer(403, fields = mapOf("code" to "not_allowed")))
+        faces {
+            waitFor("The workers could not be loaded.")
+            repeat(2) { tap("Try again"); compose.waitForIdle(); waitFor("The workers could not be loaded.") }
+            assertEquals(3, asked(com.example.erp.app.ServerAttendance.BOOTSTRAP))
+            start.set(teamRead)
+            tap("Try again")
+            waitFor("Register Worker One")
+        }
     }
 
     /** Second review, blocking 2: `face_people`'s removed[] arrives as JSON text through the real connection's reading. */

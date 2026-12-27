@@ -519,13 +519,21 @@ fun rememberTeamFaces(allowed: Boolean): TeamFaces? {
  * signed in (a test build), so there is no list.
  */
 @Composable
-fun FacesScreen(server: ServerAttendance?, everywhere: Boolean, onLeave: () -> Unit) {
+fun FacesScreen(
+    server: ServerAttendance?, everywhere: Boolean, onLeave: () -> Unit,
+    /** The page itself; a test gives one that needs no face files. */
+    page: @Composable (online: Boolean, me: String?, registrar: FaceRegistrar) -> Unit = { online, me, registrar ->
+        FaceRegister(emptyList(), online, onBack = onLeave, me = me, registrar = registrar, hrOrAdmin = everywhere)
+    },
+) {
     var loaded by remember { mutableStateOf(false) }
     var online by remember { mutableStateOf(false) }
     var me by remember { mutableStateOf<String?>(null) }
     var sites by remember { mutableStateOf<List<String>?>(emptyList()) }
     var version by remember { mutableIntStateOf(0) }
     var retry by remember { mutableStateOf(false) }
+    // While the team is not read: the page's last ask for the workers, answered when the next reading of the team fails too.
+    var asked by remember { mutableStateOf<((People) -> Unit)?>(null) }
     LaunchedEffect(server, version) {
         retry = false
         val (facts, unread) = server?.let { withContext(Dispatchers.IO) { it.teamOrRetry() } } ?: (null to false)
@@ -533,14 +541,21 @@ fun FacesScreen(server: ServerAttendance?, everywhere: Boolean, onLeave: () -> U
         me = facts?.employee
         // P159: the sites where the person registers faces (`may_register`: every enabled site for the HR Head and
         // the admin, their project's for an HR Exec), so HR registers staff at the office too (R5).
-        // Not read: null, so the page says the workers could not be loaded, never that nobody is on the list.
-        sites = facts?.sites?.filter { it.mayRegister }?.map { it.name }
+        sites = facts?.sites.orEmpty().filter { it.mayRegister }.map { it.name }
         retry = unread
         loaded = true
+        if (!online) asked?.invoke(People(null, retry = unread))
     }
     // Read once without a connection: read again by itself once it is back, never beside a reading on its way.
     AutoRecover(retry) { version++ }
-    val registrar = server?.let { rememberRegistrar(it, sites, me) }
+    val whole = server?.let { rememberRegistrar(it, sites, me) }
+    // The workers are asked for only once the team was read (whose sites, and who is never on the list). Until then the page
+    // says they could not be loaded, and asking again (its "Try again", a pass) reads the team.
+    val registrar = if (online) whole else whole?.let { team ->
+        remember(team) {
+            FaceRegistrar(team.agreement, { done -> if (asked == null) done(People(null, retry = retry)) else version++; asked = done }, team.save)
+        }
+    }
     when {
         // Nobody signed in (a test build): there is no server to list the workers.
         registrar == null -> AttendancePage {
@@ -551,6 +566,6 @@ fun FacesScreen(server: ServerAttendance?, everywhere: Boolean, onLeave: () -> U
         !loaded -> Reading("the workers")
         // The workers come from `face_people` (R5); nobody removes a face (P159).
         // Another registrar (the team was read after all) starts the page anew: no late answer of the one before lands in it.
-        else -> key(registrar) { FaceRegister(emptyList(), online, onBack = onLeave, me = me, registrar = registrar, hrOrAdmin = everywhere) }
+        else -> key(registrar) { page(online, me, registrar) }
     }
 }

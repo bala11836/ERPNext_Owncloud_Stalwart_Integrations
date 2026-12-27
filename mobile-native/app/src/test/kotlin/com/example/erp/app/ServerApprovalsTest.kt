@@ -695,9 +695,13 @@ class ServerApprovalsTest {
         }
     }
 
-    /** P2 D5: nothing is read while the fingerprint is asked for or the corrected copy is on its way. */
+    /**
+     * P2 D5: a document that stands there is not read by a pass while its corrected copy is asked or sent. This does not
+     * prove the page's own `!asking && !sending`: a copy is only asked from a document that was read, and every reading anew
+     * comes after its final answer or the hold's end, so "not read" and "asked or sent" never stand together. It is a safety.
+     */
     @Test
-    fun theDocumentIsNotReadByItselfWhileACorrectedCopyIsAskedOrSent() {
+    fun aDocumentThatWasReadIsNotReadAgainWhileItsCorrectedCopyIsAskedOrSent() {
         docstatus = 2
         val finger = java.util.concurrent.atomic.AtomicReference<((Boolean, String?) -> Unit)?>()
         val sending = java.util.concurrent.CountDownLatch(1)

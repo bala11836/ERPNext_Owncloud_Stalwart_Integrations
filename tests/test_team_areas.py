@@ -470,15 +470,36 @@ class Areas(OwnerSite):
         server.rooms['old'] = {'name': 'Older', 'members': set()}
         server.rooms['space-north']['children'].add('!old')
         fewer = [LAYOUT[0], dict(LAYOUT[1], rooms=['Accounts'])]
-        self.assertEqual(run(fewer), ('Chat room not updated', ['North: Older', 'North: Site talk', 'North: Stores', 'a group'], 'open'), 'a closed room is not named')
+        self.assertEqual(run(fewer), ('Chat room not updated', ['North: Site talk', 'North: Stores', 'a group', 'a room in North'], 'open'), 'a closed room is not named')
         with mock.patch.object(server, 'only_invited', side_effect=ChatError('no', 403, 'M_FORBIDDEN')):
             self.assertIn('Head Office: Accounts', run()[1])
+            server.rooms['pay'] = {'name': 'Pay investigation', 'members': set()}
+            server.rooms['space-head-office']['children'].add('!pay')
+            names = run()[1]
+            self.assertTrue({'a group', 'a room in Head Office'} <= set(names), names)
+            for word in ('Management', 'Money', 'Pay'):
+                self.assertNotIn(word, str(names), 'a group that is not marked closed, or a room nobody wrote down')
+            server.rooms['space-head-office']['children'].discard('!pay')
         with mock.patch.object(server, 'only_invited', side_effect=ChatError('down', 500)):
             self.assertNotIn('Head Office: Accounts', run()[1], 'the next run does it')
         with mock.patch.object(areas, 'old_rooms', side_effect=ValueError('x')):
             run(fewer)      # it fails no run
         server.rooms['space-north']['children'].discard('!old')
         self.assertEqual(run()[2], 'resolved')
+
+    def test_no_group_is_named_in_the_error_log(self):
+        from erpnext_drive_integrations.chat_rooms.matrix import ChatError
+        server = self.chat()
+        for way in ('no', 'yes'):
+            self.switch(way)
+            self.act(A)
+            with mock.patch.object(server, 'states', side_effect=ChatError('no', 403)), mock.patch.object(fake, 'log_error') as log:
+                sync.sync_spaces()
+                sync.sync_person(MEENA)
+            said = str(log.call_args_list).lower()
+            self.assertIn('a group', said)
+            for word in ('management', 'money', 'pay'):
+                self.assertNotIn(word, said, way)
 
     def test_a_chat_server_that_does_not_answer_stops_no_lock_and_is_asked_again(self):
         server = self.chat()

@@ -93,7 +93,8 @@ module). The ERP's bot `@erp` keeps the spaces and rooms in step with the sites 
 - **A space or room taken out of the list** is not deleted. **A wrong list** is refused as a whole and logged
   ("Chat spaces not updated").
 - **A room taken off the server's list, or one the bot may not change:** no run visits it, so it keeps its people, its join rule and its place in the
-  space. The administrators' alert inbox names them ("Chat room not updated") until it is settled; a group is not named.
+  space. The administrators' alert inbox names them ("Chat room not updated") until it is settled. A group stands there only as "a group", and a room
+  nobody wrote down as "a room in" its space.
 - **The chat server is down:** saves in the ERP never stop. The failure is logged ("Chat room not updated") and
   retried at the next run.
 

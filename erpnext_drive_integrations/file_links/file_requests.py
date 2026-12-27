@@ -18,7 +18,7 @@ Switch: `cloud_features.file_requests`, off unless true.
 import os
 import secrets
 import urllib.parse
-from datetime import timedelta
+from datetime import datetime, timedelta, timezone
 
 import frappe
 from frappe.utils import get_datetime, get_url, now_datetime
@@ -44,8 +44,14 @@ def _lock(name):
     return frappe.get_doc(DOCTYPE, name, for_update=True)
 
 
-def _ends(doc):
-    return get_datetime(doc.expires_at) if doc.expires_at else None
+def utc_now():
+    """What ends (a link, a code, an upload) is kept and compared in UTC: `now_datetime` follows the site's time zone, which an
+    administrator can change. `expires_at` is the link's end as people read it."""
+    return datetime.now(timezone.utc).replace(tzinfo=None)
+
+
+def _ends(row):
+    return get_datetime(row.get('ends_utc')) if row.get('ends_utc') else None
 
 
 def _problem(doc, now):
@@ -117,7 +123,7 @@ def arrived(mail, slips, age=timedelta(0)):
         return True
     is_checked = all(asks.checked(slip, mail.sender) for slip in slips)
     if is_checked and mail.attached and not mail.automatic:
-        answer = _answered(mail, now_datetime() - age)
+        answer = _answered(mail, utc_now() - age)
         if answer and not _attached(answer, mail):
             return False
     if mail.links:
@@ -131,8 +137,8 @@ def _answered(mail, at):
     for ident in mail.answers:
         if ident.startswith(asks.REPLY_MARK):
             row = frappe.db.get_value(DOCTYPE, {'reply_id': ident, 'sender': mail.sender},
-                                      ['name', 'state', 'expires_at'], as_dict=True)
-            if row and not asks.refusal(row.get('state'), get_datetime(row.get('expires_at')), at):
+                                      ['name', 'state', 'ends_utc'], as_dict=True)
+            if row and not asks.refusal(row.get('state'), _ends(row), at):
                 return row.get('name')
     return None
 
@@ -183,7 +189,7 @@ def _send_request(doc, address, by=None):
     now, days = now_datetime(), service.settings()['file_request_days']
     token = secrets.token_urlsafe(32)
     doc.state, doc.asked_at, doc.asked_by, doc.named = asks.ASKED, now, by, address
-    doc.expires_at = now + timedelta(days=days)
+    doc.expires_at, doc.ends_utc = now + timedelta(days=days), utc_now() + timedelta(days=days)
     doc.token_digest = _digest('token', token)
     doc.reply_id = f'{asks.REPLY_MARK}{secrets.token_hex(16)}@{urllib.parse.urlsplit(get_url()).hostname}'
     kept_files.write(doc)
@@ -304,7 +310,7 @@ def open_link(token=None):
     name, no = _enter(token)
     if no:
         return no
-    doc, now, values = _lock(name), now_datetime(), service.settings()
+    doc, now, values = _lock(name), utc_now(), service.settings()
     problem = _problem(doc, now)
     kept_files.event(name, 'Link opened', problem or 'ok')
     if problem:
@@ -340,7 +346,7 @@ def confirm(token=None, code=None):
     name, no = _enter(token, 'download')
     if no:
         return no
-    doc, now = _lock(name), now_datetime()
+    doc, now = _lock(name), utc_now()
     problem = _problem(doc, now)
     if problem:
         return _over(doc, problem)
@@ -397,7 +403,7 @@ def _uploading(token, ticket):
     if doc.waiting_name or doc.state != asks.ASKED:
         return None, _over(doc, 'link_used' if doc.waiting_name else asks.refusal(doc.state, None, None))
     if not ticket or not doc.ticket_digest or not rules.same(_digest('ticket', name, ticket), doc.ticket_digest) \
-            or now_datetime() > get_datetime(doc.ticket_expires_at):
+            or utc_now() > get_datetime(doc.ticket_expires_at):
         return None, _no('ticket_ended')
     return doc, None
 
@@ -576,11 +582,11 @@ def sweep():
     """Hourly: requests past their time end, half uploads go, and what is as old as the mail archive keeps is removed."""
     if not feature_on():
         return
-    now = now_datetime()
-    for name in frappe.get_all(DOCTYPE, filters={'state': asks.ASKED, 'expires_at': ['<', now]}, pluck='name'):
+    now = utc_now()
+    for name in frappe.get_all(DOCTYPE, filters={'state': asks.ASKED, 'ends_utc': ['<', now]}, pluck='name'):
         doc = _lock(name)
         uploading = doc.ticket_expires_at and get_datetime(doc.ticket_expires_at) >= now
         if doc.state == asks.ASKED and not uploading and not doc.waiting_name:
             _close(doc, asks.ENDED)
             kept_files.event(name, 'Ended')
-    kept_files.forget_old(intake.keep_days(), now)
+    kept_files.forget_old(intake.keep_days(), now_datetime())

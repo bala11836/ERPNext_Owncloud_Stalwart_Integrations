@@ -126,8 +126,11 @@ class Site(unittest.TestCase):
                 self.addCleanup(each.stop)
         real = self.app_settings.BY_KEY
         self.app_settings.value = lambda key: self.settings.get(key, real[key].default)
-        for module in (self.device_api, self.relay_api, self.api):
-            clock = mock.patch.object(module, 'time', types.SimpleNamespace(time=lambda: self.clock))
+        clock = mock.patch.object(self.thinclient_keys, '_now', lambda: datetime.datetime(2026, 12, 26, 9, 0) + datetime.timedelta(seconds=self.clock - 1_800_000_000))
+        clock.start()
+        self.addCleanup(clock.stop)
+        for module in (self.device_api, self.relay_api, self.api, self.requests):
+            clock = mock.patch.object(module, 'time', types.SimpleNamespace(time=lambda: self.clock), create=True)
             clock.start()
             self.addCleanup(clock.stop)
 
@@ -400,6 +403,42 @@ class Requests(Site):
     def test_sixty_minutes_at_most(self):
         setting = self.app_settings.BY_KEY['support_help_minutes']
         self.assertEqual((setting.low, setting.default, setting.high), (5, 60, 60))
+
+    def test_a_new_time_zone_makes_no_view_longer_and_ends_none(self):
+        """An administrator changes the zone in System Settings: the site's clock jumps (`at`), the real one (`clock`) does not."""
+        for hours in (-18, 8):
+            with self.subTest(hours=hours):
+                self.doCleanups()
+                self.setUp()
+                id_ = self.allowed()
+                self.at += datetime.timedelta(hours=hours)
+                self.assertEqual((self.view(id_)['allowed'], self.view(id_)['seconds']), (True, 3600))
+                for _ in range(59):
+                    self.later(seconds=60)
+                    self.assertTrue(self.view(id_)['allowed'])
+                self.later(minutes=1)
+                self.assertFalse(self.view(id_)['allowed'])
+                self.assertEqual(self.row(id_)['reason'], 'time_limit')
+
+    def test_nor_does_a_silent_device_or_a_waiting_request_live_longer(self):
+        id_ = self.allowed()
+        self.view(id_)
+        self.at -= datetime.timedelta(hours=18)
+        self.later(seconds=76)
+        self.requests.sweep()
+        self.assertEqual(self.row(id_)['reason'], 'lost')
+        self.assertEqual(self.row(id_)['ended_at'], self.at - datetime.timedelta(seconds=1), "read in the site's time")
+        id_ = self.ask()
+        self.at -= datetime.timedelta(hours=18)
+        self.later(hours=12, seconds=1)
+        self.requests.sweep()
+        self.assertEqual((self.row(id_)['state'], self.row(id_)['reason']), ('ended', 'no_answer'))
+
+    def test_a_request_from_before_the_update_ends(self):
+        id_ = self.allowed()
+        self.row(id_)['moments'] = None
+        self.assertFalse(self.view(id_)['allowed'])
+        self.assertEqual(self.row(id_)['state'], 'ended')
 
     def test_only_who_may_help_takes(self):
         id_ = self.ask()

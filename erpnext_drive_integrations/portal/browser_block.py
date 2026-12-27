@@ -60,8 +60,9 @@ LIST_CACHE = 'p198:pc-browser-block'
 CLIENT_COOKIE = 'unformat_client'      # 'thin' or 'desktop': the sign-in service chooses its text by it, nothing else
 GATE_CLAIM, DESKTOP_GATE_CLAIM = 'unformat_gate', 'unformat_desktop_gate'
 OWN_KEY = ('phone', 'tablet')     # the phone app signed in on that very device (P173); never 'apple' or 'qr'
-PHONE, PHONE_BROWSER, APP, THIN, WINDOWS, BROWSER = 'phone', 'phone-browser', 'app', 'thin-client', 'windows-client', 'browser'
+PHONE, PHONE_BROWSER, APP, APP_ELSEWHERE, THIN, WINDOWS, BROWSER = 'phone', 'phone-browser', 'app', 'app-not-a-phone', 'thin-client', 'windows-client', 'browser'
 PHONES = re.compile(r'Android|iPhone|iPad|iPod')
+APPS = re.compile(PHONES.pattern + '|okhttp/|CFNetwork/')      # what the phone app's own calls say, not its browser's
 # A phone app's sign-in that names no device may be finished, and nothing else: in a PC's browser it opens no Desk.
 APP_PATHS = ('/api/method/frappe.integrations.oauth2.authorize', '/api/method/frappe.integrations.oauth2.approve',
              '/api/method/logout', '/signed-in', '/login', '/signed-out')
@@ -128,6 +129,11 @@ def on_a_phone():
     return bool(PHONES.search(str(frappe.get_request_header('User-Agent', '') or '')))
 
 
+def by_an_app():
+    """Whether this call says it comes from a program on a phone. A name, no proof: `sso.phones_own`."""
+    return bool(APPS.search(str(frappe.get_request_header('User-Agent', '') or '')))
+
+
 def text_for(user):
     """(the agreed text for this refused person, whether "Try again" stands under it)"""
     if on_a_phone():
@@ -146,8 +152,8 @@ def way(claims, app):
         return PHONE
     if (claims or {}).get(GATE_CLAIM) is True:
         return THIN
-    if app:
-        return APP
+    if app:         # the app's address; a browser that does not say it is a phone's may be a computer's (or a phone's "desktop site")
+        return APP if on_a_phone() else APP_ELSEWHERE
     return PHONE_BROWSER if on_a_phone() else BROWSER
 
 
@@ -169,7 +175,7 @@ def stops(record, path):
     if made in (THIN, WINDOWS):
         return False
     with sso.registry() as db:
-        app = made == APP or record['browser'] in sso.app_browsers(db, record['user'])
+        app = made in (APP, APP_ELSEWHERE) or record['browser'] in sso.app_browsers(db, record['user'])
     if not app:
         return END
     # guard.refuse_rpc_cmd refuses `cmd` everywhere before this; here again, because one kept path must not carry another call

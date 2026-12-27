@@ -305,6 +305,9 @@ class Case(unittest.TestCase):
 
     def setUp(self):
         self.addCleanup(setup(self.feature).stop)
+        clock = mock.patch.object(file_requests, 'utc_now', lambda: base.NOW[0] - timedelta(hours=5, minutes=30), create=True)
+        clock.start()
+        self.addCleanup(clock.stop)
 
 
 # ---------- the rules ----------
@@ -897,6 +900,53 @@ class Sender(Case):
         self.assertEqual(request_public.open_link(self.secret), {'ok': False, 'code': 'link_ended', 'person': 'Ravi'})
         file_requests.sweep()
         self.assertEqual(base.TABLES[asks.DOCTYPE][self.row['name']]['state'], 'Ended')
+
+    def zone(self, hours):
+        """The site's clock after another zone in System Settings; the real time is the same."""
+        moved = mock.patch.object(file_requests, 'now_datetime', lambda: base.NOW[0] + timedelta(hours=hours))
+        moved.start()
+        self.addCleanup(moved.stop)
+
+    def test_a_new_time_zone_makes_no_code_ticket_or_link_live_longer(self):
+        request_public.open_link(self.secret)
+        self.zone(-18)
+        base.NOW[0] += timedelta(minutes=11)
+        self.assertEqual(request_public.confirm(self.secret, the_code())['code'], 'code_expired')
+        request_public.open_link(self.secret)
+        ticket = request_public.confirm(self.secret, the_code())['ticket']
+        self.zone(-23)
+        base.NOW[0] += timedelta(minutes=asks.UPLOAD_MINUTES + 1)
+        self.assertEqual(file_requests.finish(self.secret, ticket, 'a.pdf', 1)['code'], 'ticket_ended')
+        base.NOW[0] += timedelta(days=7)
+        self.assertEqual(request_public.open_link(self.secret)['code'], 'link_ended')
+        file_requests.sweep()
+        self.assertEqual(base.TABLES[asks.DOCTYPE][self.row['name']]['state'], 'Ended')
+
+    def test_and_ends_none_sooner(self):
+        request_public.open_link(self.secret)
+        self.zone(26)
+        ticket = request_public.confirm(self.secret, the_code())['ticket']
+        self.zone(52)
+        self.assertEqual(file_requests.part(self.secret, ticket, '0', b'x')['have'], 1)
+        base.NOW[0] += timedelta(days=6, hours=20)
+        self.zone(26)
+        file_requests.sweep()
+        self.assertEqual(request_public.open_link(self.secret), {'ok': True})
+
+    def test_requests_open_at_the_update(self):
+        """The link keeps its end; an open code and an open upload end, and the sender gets a new code."""
+        from erpnext_drive_integrations.file_links.patches import real_times
+        request_public.open_link(self.secret)
+        row = base.TABLES[asks.DOCTYPE][self.row['name']]
+        ends, row['ends_utc'] = row['ends_utc'], None
+        with mock.patch.object(real_times, 'now_datetime', lambda: base.NOW[0]), mock.patch.object(
+                real_times.frappe, 'get_all', lambda *a, **k: [dict(row)] if row['ends_utc'] is None else []), mock.patch.object(
+                real_times.frappe.db, 'set_value', lambda doctype, name, values, **k: row.update(values)):
+            real_times.execute()
+            real_times.execute()
+        self.assertEqual((row['ends_utc'], row['code_digest'], row['ticket_digest']), (ends, None, None))
+        self.assertEqual(request_public.confirm(self.secret, '123456')['code'], 'code_needed')
+        self.assertEqual(request_public.open_link(self.secret), {'ok': True})
 
     def test_an_upload_needs_its_own_ticket(self):
         self.assertEqual(file_requests.part(self.secret, None, '0', b'x')['code'], 'ticket_ended')

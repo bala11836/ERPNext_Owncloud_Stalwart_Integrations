@@ -109,7 +109,7 @@ server ended it, the person's thin-client, Windows-client and browser sessions e
 - **It counts:** the phone app's own sign-out; its sign-in ended by the server (a token used twice, too old, revoked or deleted by an administrator, the account switched off, the
   browser sign-in it came from ended); a new phone that took the old one's place.
 - **It does not count:** an empty battery, no network, a closed app, a tablet or second device, a renewal of the app's tokens, and the end of a sign-in
-  that a newer one of the same phone app has already replaced.
+  that a newer one of the same phone app has already replaced (one made in a computer's browser replaces nothing).
 - **Drive, mail and chat on those computers** (26 December 2026; tested with stand-ins, not on a server yet): ending a session at the sign-in service is not enough, because Drive and
   mail hold a refresh token of 30 days and chat a session of its own. So the business system asks the sign-in service (`browser-block-commands`, action `end`) to end each of these
   sessions with its refresh tokens, and to tell chat by that session's own name. Drive and mail stop when their last access token runs out (5 minutes by default). Chat on the
@@ -170,8 +170,11 @@ keep people signedin in more than one sessions, not counting mobile client".
 - The ended computer's next sign-in needs the passkey again: one made before the end (the sign-in service still had
   that computer's login, one click away) is sent back to the sign-in service, which asks for the passkey once. This
   also holds for a computer that was off or closed when it was ended.
-- Not counted, and never ended by it: the phone app (its own sign-in, and the phone browser its sign-in came from), a
-  tablet with its own key and an Apple sign-in. The rule for second devices (one tablet or QR laptop at a time) stays
+- Not counted, and never ended by it: the phone app (its own sign-in, and the phone browser its sign-in came from, also one
+  signed in by QR or showing the "desktop site"), a tablet with its own key and an Apple sign-in. An app sign-in made in a
+  computer's browser keeps no computer signed in. What proves the phone is the app's own key (the device the sign-in service
+  names). Without that key the server goes by who fetched the app's token (`by_phone`), then by what the browser called itself:
+  **both are names a program gives itself, so a faked one still passes** (`sso.phones_own`). The rule for second devices (one tablet or QR laptop at a time) stays
   as before.
 - On a thin client the Web window and the Work session end with it, and a locked screen ends and shows the same
   sign-in page and line (see [thin clients](thin-clients.md), section 25, "Signed in on another computer").

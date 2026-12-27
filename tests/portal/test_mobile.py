@@ -21,6 +21,7 @@ class Bag(dict):
 
 # ---- fake frappe ---------------------------------------------------------------------------
 frappe = types.ModuleType('frappe')
+frappe.enqueue = lambda *args, **kwargs: None   # the job at the sign-in service (portal.phone_signout)
 frappe.whitelist = lambda **kwargs: (lambda f: f)
 frappe.AuthenticationError = type('AuthenticationError', (Exception,), {})
 utils = types.ModuleType('frappe.utils')
@@ -890,6 +891,8 @@ class AgeFromThePasskey(unittest.TestCase):
                                        '/api/v2/method/frappe.integrations.oauth2.get_token',
                                        TOKEN_PATH + '/')):
             access, refresh = f'at-v{number}', f'rt-v{number}'
+            with sso.registry() as db:      # signed in anew: the end of the app's sign-in ended this browser's too
+                db.execute('UPDATE browsers SET revoked=0')
             self.authorize(HOV, code=f'code-{number}')
             self.exchange(HOV, code=f'code-{number}', access=access, refresh=refresh)
             with sso.registry() as db:

@@ -466,7 +466,30 @@ def end_older_computers(db, user, keep):
     return end_computers(db, user, keep, ENDED_BY_NEWER_SIGNIN)
 
 
-APP_CODE_SECONDS = 600   # an app code waits this long for the app to fetch its token
+APP_CODE_SECONDS = 60   # the app fetches its token the moment the browser hands it the code
+PROVEN_COMPUTERS = ("thin-client", "windows-client")   # browser_block.way; the next line: with nothing that says a phone
+SEEN_AS_COMPUTERS = ("browser", "app-not-a-phone")
+
+
+def phones_own(db, rows):
+    """Of these app tokens or codes (`mobile_tokens`, `mobile_codes`), those of a phone or tablet, not of a computer. Proof is the
+    device the sign-in service names, by the app's own key. Without it: `by_phone`, who fetched the token (the app itself, whatever
+    its browser showed), then how its browser signed in. These two rest on the name a program gives itself, which can be faked. A
+    code nobody has fetched yet counts, for its minute."""
+    out = []
+    for row in rows:
+        keys = row.keys()
+        if "device" in keys and row["device"] in ("phone", "tablet"):
+            out.append(row)
+            continue
+        seen = db.execute("SELECT * FROM sessions WHERE site=? AND user=? AND browser=?", (row["site"], row["user"], row["browser"])).fetchall()
+        ways = {s["way"] for s in seen if "way" in s.keys()}
+        if ways & set(PROVEN_COMPUTERS):
+            continue
+        qr = any("device" in s.keys() and s["device"] == "qr" for s in seen) and "app" not in ways
+        if "refresh_hash" not in keys or ("by_phone" in keys and row["by_phone"]) or not (qr or ways & set(SEEN_AS_COMPUTERS)):
+            out.append(row)
+    return out
 
 
 def app_browsers(db, user):
@@ -475,21 +498,20 @@ def app_browsers(db, user):
     or one made in a computer's own browser, keeps no computer signed in."""
     from . import mobile
     site, there = frappe.local.site, {row["name"] for row in db.execute("SELECT name FROM sqlite_master WHERE type='table'").fetchall()}
-    out = set()
+    found = []
     if "mobile_codes" in there:
-        out |= {row["browser"] for row in db.execute("SELECT browser FROM mobile_codes WHERE site=? AND user=? AND created>?",
-                                                     (site, user, int(time.time()) - APP_CODE_SECONDS)).fetchall()}
+        found += db.execute("SELECT * FROM mobile_codes WHERE site=? AND user=? AND created>?",
+                            (site, user, int(time.time()) - APP_CODE_SECONDS)).fetchall()
     if "mobile_tokens" in there:
-        rows = [row for row in db.execute("SELECT * FROM mobile_tokens WHERE site=? AND user=?", (site, user)).fetchall()
+        rows = db.execute("SELECT * FROM mobile_tokens WHERE site=? AND user=?", (site, user)).fetchall()
+        # a code that was fetched: its token says more
+        found = [code for code in found if not any(row["browser"] == code["browser"] and row["created"] >= code["created"] for row in rows)]
+        rows = [row for row in rows
                 if not ("out_at" in row.keys() and row["out_at"]) and not mobile.too_old(row)]
         live = {digest(token) for token in frappe.get_all("OAuth Bearer Token", filters={"user": user, "status": "Active"},
                                                           pluck="name")} if rows else set()
-        out |= {row["browser"] for row in rows if row["hash"] in live}
-    if out:
-        ways = ("thin-client", "windows-client", "browser")   # browser_block.way
-        out -= {row["browser"] for row in db.execute("SELECT * FROM sessions WHERE site=? AND user=?", (site, user)).fetchall()
-                if ("device" in row.keys() and row["device"] == "qr") or ("way" in row.keys() and row["way"] in ways)}
-    return out
+        found += [row for row in rows if row["hash"] in live]
+    return {row["browser"] for row in phones_own(db, found)}
 
 
 def end_computers(db, user, keep, why):

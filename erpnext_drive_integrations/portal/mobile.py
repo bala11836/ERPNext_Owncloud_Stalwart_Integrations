@@ -119,6 +119,7 @@ def init_state():
         # P198: `out_at`: when this app sign-in ended (phone_signout.claim); no pair of it is live after that.
         for column in ('parent TEXT','replaced INTEGER','used INTEGER','reuses INTEGER','out_at INTEGER'):
             add_column(db,'mobile_tokens',column)
+        add_column(db,'mobile_tokens','by_phone INTEGER')   # P198: 1: the token was fetched by a program that says it is on a phone
         db.execute('CREATE INDEX IF NOT EXISTS mobile_parent ON mobile_tokens(parent)')
         db.execute('CREATE INDEX IF NOT EXISTS mobile_sign_in ON mobile_tokens(browser,oidc_sid)')
 
@@ -200,6 +201,8 @@ def token_created(doc,method=None):
     renewed='refresh_hash' in binding.keys()  # a renewal: the binding is the old pair's row
     note=getattr(frappe.local,'cloud_renewal',None) or 'first'
     others=set()
+    from . import browser_block
+    by_app=browser_block.by_an_app()
     with sso.registry() as db:  # one transaction: the race check, the other pairs and the insert
         # IMMEDIATE: the write lock first, so no grace can be given between the check and the insert.
         db.execute('BEGIN IMMEDIATE')
@@ -224,6 +227,7 @@ def token_created(doc,method=None):
             (hash_,digest(doc.refresh_token) if doc.refresh_token else None,frappe.local.site,
              doc.client,doc.user,binding['browser'],binding['oidc_sid'],now,int(signed_in_at(binding)),
              binding_device(binding),binding_last_seen(binding,now),binding['hash'] if renewed else None))
+        db.execute('UPDATE mobile_tokens SET by_phone=? WHERE hash=?',(int(by_app),hash_))
     if others:
         _revoke(doc.user,doc.client,others)
 

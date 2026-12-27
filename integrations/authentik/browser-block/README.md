@@ -59,6 +59,7 @@ people on the list: they sign in through an ordinary browser. The QR sign-in wor
 5. `login-claim/`: put the same address into `desktop_gate_addresses` of its profile and apply it, so the ERP sees the gate too.
 6. The ERP needs nothing more: it calls with the account of the phone sign-up (`cloud_signup_authentik`). That account must be of the type *service account* and in
    `caller_group`; it is heard only with its token in `Authorization: Bearer`. An administrator, or any browser's session, is not: the call is a GET, and a link could carry it.
+   `plan`, `check` and `apply` say so and stop when the group holds no such active account: every call of the ERP would be refused.
 
 Run `check` again after every change of a flow, an application or authentik's version (register: AUTHENTIK-23).
 

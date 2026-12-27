@@ -50,7 +50,7 @@ def _thin(user):
         'last_seen': ['>', since]}, fields=['device'], order_by='started_at desc', limit=1)
     if not rows:
         return None
-    keys = frappe.get_all(thinclient_keys.RECORD, filters={'node_name': rows[0]['device'], 'valid_until': ['>', client_renewal._now()]},
+    keys = frappe.get_all(thinclient_keys.RECORD, filters={'node_name': rows[0]['device'], 'valid_until': ['>', thinclient_keys._now()]},
                           pluck='machine_key')
     return {'device': rows[0]['device'], 'machine_key': keys[0]} if len(keys) == 1 else None
 
@@ -74,7 +74,7 @@ def key(machine_key, name):
         row = _windows(machine_key)
         return frappe.db.get_value(client_renewal.RECORD, machine_key, 'renew_key') if row and row['device'] == name else None
     rows = frappe.get_all(thinclient_keys.RECORD, filters={
-        'machine_key': machine_key, 'node_name': name, 'valid_until': ['>', client_renewal._now()]}, pluck='public_key')
+        'machine_key': machine_key, 'node_name': name, 'valid_until': ['>', thinclient_keys._now()]}, pluck='public_key')
     return rows[0] if len(rows) == 1 else None
 
 

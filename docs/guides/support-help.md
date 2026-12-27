@@ -35,6 +35,7 @@ Modules: `support-help` ([README](../../erpnext_drive_integrations/support_help/
 | View only: no key, click or clipboard. The relay and the device each drop them | owner, 21 December 2026 | the baseline of support viewing |
 | The person allows each time, for one helper | owner, 20 December 2026 | the person is the lock |
 | At most 60 minutes (the setting goes no higher, nor do the relay and the Windows client); 30 seconds to answer; 10 minutes to the reminder | owner, 26 December 2026 | settings |
+| The ends are counted in real time (the hidden `moments`); the times people read are the site's. Another time zone in System Settings makes no view longer. A request open at the update that brought this ends by itself | agent design, 27 December 2026 | `support_help/requests.py` |
 
 Decided while building, with the reason:
 

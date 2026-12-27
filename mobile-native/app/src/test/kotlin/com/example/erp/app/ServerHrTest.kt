@@ -542,6 +542,20 @@ class ServerHrTest {
         assertEquals(payload(0).getString("request_id"), payload(1).getString("request_id"))
     }
 
+    /** Without signal the leave form keeps its Send button: the request is kept and sent later (Outbox C51), so the form never says to wait for signal. */
+    @Test
+    fun aLeaveFormKeepsItsSendButtonWithoutSignal() {
+        show(settings = applyOn)
+        shown("4.5 days left of 12 days.")
+        // HR is read; now the signal goes, for every call.
+        for (method in healthy.keys + LeaveSend.APPLY) replies[method] = Reply.NoConnection("no signal")
+        tap("Ask for leave")
+        tap("Casual Leave, 4.5 days left")
+        shown("This asks for 1 day of Casual Leave.")
+        reach(compose.onNode(hasText("Send") and hasClickAction())).assertIsDisplayed()
+        absent("No connection: you can send it when you have signal.")
+    }
+
     /** An app stopped mid-send: the request and its ID are sealed in the safe and offered again, the same request. */
     @Test
     fun anAppStoppedMidSendKeepsTheSameId() {

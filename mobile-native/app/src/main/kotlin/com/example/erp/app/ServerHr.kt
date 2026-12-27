@@ -651,6 +651,8 @@ private fun factsOf(home: HrHome): HrFacts? {
         checkIns = null,
         holidays = (home.holidays as? Part.Shown)?.value,
         payslips = null,
+        // Always yes, on purpose: without signal the form stays usable, because the request is kept and sent later (Outbox C51).
+        online = true,
     )
 }
 

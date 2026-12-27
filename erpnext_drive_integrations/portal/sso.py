@@ -394,7 +394,7 @@ def on_session_creation(login_manager):
             db.execute("UPDATE sessions SET signin_name=?, acting=? WHERE site=? AND hash=?",   # same_person
                        (signin_username(claims), None if claims.get(ACTING_CLAIM) is None else 0, *row[:2]))
             db.execute("UPDATE sessions SET kind=? WHERE site=? AND hash=?",
-                       (browser_block.kind_of(frappe.get_request_header("User-Agent", "")), *row[:2]))
+                       (browser_block.kind_here(), *row[:2]))
         except sqlite3.OperationalError as error:
             if "no such column" not in str(error).lower():
                 raise
@@ -417,7 +417,7 @@ def on_session_creation(login_manager):
             ended += end_older_computers(db, login_manager.user, bid)
     if frappe.flags.get("cloud_signin_way") == browser_block.APPLE:       # P198: the owner's list of these sign-ins
         try:
-            browser_block.keep_apple(login_manager.user, browser_block.kind_of(frappe.get_request_header("User-Agent", "")))
+            browser_block.keep_apple(login_manager.user, browser_block.kind_here())
         except Exception:  # noqa: BLE001 - how it was made stands with the session too
             frappe.log_error(title="P198: a sign-in by the Apple exception was not written into the owner's list")
     if ended:       # P198: also what they opened (Drive, mail, chat), by a job: this sign-in does not wait for it

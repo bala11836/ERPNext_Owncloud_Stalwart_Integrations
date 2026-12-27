@@ -136,6 +136,11 @@ def kind_of(agent):
     return next((name for sign, name in KINDS if re.search(sign, str(agent or ''))), None)
 
 
+def kind_here():
+    """The same of this request. Written beside a sign-in for the reports; no sign-in is accepted or refused by it."""
+    return kind_of(frappe.get_request_header('User-Agent', ''))
+
+
 def apple_kind():
     """What an Apple device's browser says of itself: 'phone' (an iPad may say it is a Mac), 'mac', or None. It proves nothing."""
     agent = str(frappe.get_request_header('User-Agent', '') or '')

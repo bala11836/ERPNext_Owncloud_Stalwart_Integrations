@@ -395,8 +395,6 @@ internal object MapLibreFenceMap : FenceMap {
             }
             view.addOnDidFinishRenderingFrameListener { full, _, _ ->
                 whole = full
-                // The engine can drop the last word of a move by hand; the finished frame has the tilt that is shown.
-                if (full) map?.cameraPosition?.tilt?.let { flat = isFlat(it); up = risen(it) }
                 if (whole && waits?.isEmpty() == true) middle.drawn = true
             }
             view.getMapAsync { m ->

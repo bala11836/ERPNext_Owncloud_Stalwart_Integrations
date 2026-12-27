@@ -126,6 +126,11 @@ class Rules(unittest.TestCase):
             'area_hr_head_only': 'Only the HR Head can do this. Nothing was changed.',
             'notice_area_let_in': '{by} let you into {area}.',
             'notice_mailbox_opened': 'Your mailbox was opened for {name} from {start} to {end}. Reason: {reason}. Questions? Ask HR.',
+            'list_changed': 'The list has changed. Please look again. Nothing was changed.',
+            'list_merged': '{old} is now part of {new}. Its head was taken off. Please look at the list again.',
+            'list_uncounted': 'What was done during set-up could not be counted completely. Call the person who runs the server.',
+            'notice_left_administrator': 'By the staff record, {name} has left and no longer counts as administrator. If this is wrong, ask HR.',
+            'notice_left_hr_head': 'By the staff record, {name} has left and no longer counts as HR Head. If this is wrong, ask HR.',
             'notice_mailbox_open_now': 'Your mailbox is open for {name} until {end}. Reason: {reason}. Questions? Ask HR.',
             'notice_mailbox_left_ends': '{name} can read the mailbox of {whose}, who has left, until {until}. Extend it if {name} still needs it.',
             # Agreed by the owner on 27 December 2026: "yes, these texts are fine, put them in", "... send them".

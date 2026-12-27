@@ -1143,13 +1143,15 @@ class TheReaderIsGone(Site):
     OFF = staticmethod(lambda site: site.world.committed['User'][MEENA].update(enabled=0))
     LEFT = staticmethod(lambda site: site.world.committed['Employee'][f'EMP-{MEENA}'].update(status='Left'))      # the account is still on
 
+    DATE = staticmethod(lambda site: site.world.committed['Employee'][f'EMP-{MEENA}'].update(relieving_date='2020-01-31'))   # the state still says Active
+
     def unlinked(self):
         access_.tidy()       # whose record it is was learnt
         self.world.commit()
         self.world.committed['Employee'][f'EMP-{MEENA}'].update(status='Left', user_id=None)
 
     def test_the_mailbox_closes_and_does_not_come_back(self):
-        for gone in (self.LOCKED, self.OFF, self.LEFT, type(self).unlinked):
+        for gone in (self.LOCKED, self.OFF, self.LEFT, self.DATE, type(self).unlinked):
             for mailbox, more in (('accounts@x', {}), (PRIYA, {'reason': 'a client waits', 'emergency': 1})):
                 with self.subTest(gone=gone, mailbox=mailbox):
                     self.assertTrue(self.open(mailbox, **more))
@@ -1167,7 +1169,7 @@ class TheReaderIsGone(Site):
     def back(self):
         next(u for u in self.users if u.username == MEENA).is_active = True
         self.world.committed['User'][MEENA]['enabled'] = 1
-        self.world.committed['Employee'][f'EMP-{MEENA}'].update(status='Active', user_id=MEENA)
+        self.world.committed['Employee'][f'EMP-{MEENA}'].update(status='Active', user_id=MEENA, relieving_date=None)
 
     def test_what_was_there_before_us_ends_too_but_not_while_we_only_watch(self):
         for gone in (self.LOCKED, self.OFF, self.LEFT, type(self).unlinked):

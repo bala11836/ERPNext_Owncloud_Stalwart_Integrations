@@ -24,12 +24,15 @@ import com.example.erp.core.Presence
 import com.example.erp.core.Reply
 import com.example.erp.core.Tracer
 import com.example.erp.core.Transport
+import com.example.erp.core.Why
 import com.example.erp.core.Zones
 import java.time.LocalDateTime
 import java.util.concurrent.ConcurrentLinkedQueue
 import java.util.concurrent.CopyOnWriteArrayList
+import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
+import org.junit.Before
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -53,6 +56,13 @@ class ZonesScreenTest {
 
     @get:Rule
     val compose = createComposeRule()
+
+    @Before
+    @After
+    fun recovery() {
+        Recover.reset()
+        Recover.clock = android.os.SystemClock::elapsedRealtime
+    }
 
     private class Sent(val method: String, val args: Map<String, String?>)
 
@@ -88,8 +98,14 @@ class ZonesScreenTest {
          "proposed_by_role_word": "Admin", "proposed_on": "2026-12-09 09:00:00", "decided_by": "admin@example.com", "decided_by_name": "Asha", "decided_by_role_word": "Admin", "decided_on": "2026-12-09 09:00:00"}
     ]"""
 
+    /** P2 D3: the calls without a signal now, and every call read. */
+    @Volatile
+    private var dead: Set<String> = emptySet()
+    private val calls = CopyOnWriteArrayList<String>()
+
     private val reader = Transport { method, args, _ ->
-        when (method) {
+        calls += method
+        if (method in dead) Reply.NoConnection("no signal") else when (method) {
             ServerAttendance.BOOTSTRAP -> Reply.Answer(200, fields = mapOf("user" to "admin@example.com", "sites" to BOOT, "contract" to contract))
             Zones.ZONES -> Reply.Answer(
                 200,
@@ -305,6 +321,45 @@ class ZonesScreenTest {
         absent("Approve with your fingerprint")
         shown("Back to the zones")
         assertEquals(1, sent.size)
+    }
+
+    private fun reads(method: String) = calls.count { it == method }
+
+    /** P2 D3: the zones, and the invitations alone, are read again without a tap once the connection is back. */
+    @Test
+    fun theZonesAreReadAgainWhenTheConnectionReturns() {
+        dead = setOf(Zones.ZONES)
+        show()
+        waitFor(Why.NO_CONNECTION.sentence)
+        absent("North camp")
+        dead = setOf(Zones.INVITATIONS)
+        passNow()
+        shown("North camp")
+        waitFor(Why.NO_CONNECTION.sentence)
+        dead = emptySet()
+        passNow()
+        shown("Ravi")
+        val before = reads(Zones.ZONES)
+        passNow()
+        compose.waitForIdle()
+        assertEquals("nothing is missing: nothing is read", before, reads(Zones.ZONES))
+        assertTrue(sent.isEmpty())
+    }
+
+    /** P2 D3: a reading closes an open page, so none comes by itself while one is open: what was typed stays. */
+    @Test
+    fun aFormIsNotClosedByAReading() {
+        dead = setOf(Zones.INVITATIONS)
+        show()
+        waitFor(Why.NO_CONNECTION.sentence)
+        tap("Change the zone settings")
+        type(Zones.REASON_LABEL, "Workers wait at the gate")
+        val before = reads(Zones.ZONES)
+        dead = emptySet()
+        repeat(3) { passNow(); compose.waitForIdle() }
+        assertEquals(before, reads(Zones.ZONES))
+        shown("Workers wait at the gate")
+        shown("Save with your fingerprint")
     }
 
     @Test

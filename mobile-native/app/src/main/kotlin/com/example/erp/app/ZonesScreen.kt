@@ -199,6 +199,8 @@ fun ZonesScreen(server: ServerZones, place: PlaceReader, sign: (String, (Boolean
         SiteZonesPage(server, only, place, sign, walk, onBack = onLeave)
         return
     }
+    // Only here, with no site open: without a connection the sites are read again by themselves once it is back.
+    AutoRecover(read?.offline == true) { version++ }
     AdminPage(onLeave, "Site zones", test = TestPage.SITE_ZONES) {
         when {
             read == null -> Status(StatusKind.WAIT, "Reading your sites.")
@@ -244,6 +246,9 @@ private fun SiteZonesPage(server: ServerZones, site: TeamSite, place: PlaceReade
         return
     }
 
+    // Only here, with no form, walk or drawing open (a reading closes them), and not while something is signed or sent: read
+    // again by itself once the connection is back. Never [again]: the last answer in words stays.
+    AutoRecover((read?.offline == true || invitations?.offline == true) && !sending.busy) { version++ }
     AdminPage({ if (!sending.busy) onBack() }, "Zones: ${site.label}", test = TestPage.SITE_ZONES) {
         when {
             read == null -> Status(StatusKind.WAIT, "Reading the zones.")

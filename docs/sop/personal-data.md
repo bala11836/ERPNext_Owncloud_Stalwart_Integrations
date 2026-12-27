@@ -30,7 +30,8 @@ The owner opens. The administrator asks, works and ends. The HR Head checks the 
    - no owner yet: the moment the named owner confirms.
    They then wait for the owner, who gives back on the phone the ones that are needed.
 3. Tell the person who runs Insights which reports stop (guide, "Personal data").
-4. Make sure at least one HR Head is not an administrator, or the owner gives that role back the same day: only an HR Head links accounts to employees.
+4. Make sure at least one HR Head is not an administrator, or the owner gives that role back the same day: only an HR Head links accounts to employees. The owner links the
+   HR Head's own record and the administrators' ([first day](hr-requests-for-someone.md)); the HR Head's account stands in Phone App Settings before that.
 5. The order on the day: the release and its migrate; with the owner in the site config the roles come off there and then. Without one, the owner is
    named and confirms on the phone, and the roles settle by themselves. If the migrate prints "Roles
    of administrators were left as they are", the site has no confirmed owner yet: do that step, nothing else is needed.
@@ -55,7 +56,8 @@ The owner opens. The administrator asks, works and ends. The HR Head checks the 
 
 1. Agree with the owner: which administrator, which kinds of records (employees, leave, pay), how many days (7; 14 at most).
 2. The owner opens it.
-3. Bring the data in with Data Import. Keep the source files in one folder on one computer.
+3. Bring the data in with Data Import. **Leave the columns "User ID" and "Create User Automatically" out:** a row with one is refused
+   (`owner_only`). Afterwards the HR Head links the accounts, many at once with Data Import (update; columns ID and User ID). Keep the source files in one folder on one computer.
 4. When finished, the administrator or the owner ends it the same day. Do not wait for the last day.
 5. **Delete the source files** from the computer, the download folder and the recycle bin. The system cannot do this.
 6. The HR Head is asked to check: open ten people and compare names, pay and bank accounts with the source.
@@ -88,8 +90,15 @@ Not covered by the tests in the repository; do them before the first release and
     An HR Exec changes "User ID" on an employee, and uses "Create User": both refused; the HR Head does both. An outside auditor gets the role Auditor from the owner.
 12. A person opens their own profile: birth date, address and pay details show.
 13. Print a payslip, an invoice and an offer letter with the standard formats and with the company's own; send one of each by mail.
+    A format with `frappe.get_all('Bank Account', 'party,iban')` in it is refused.
 14. A workflow with a condition, an assignment rule and a notification about a business record still work.
-15. The way back, once, on a copy: "If it goes wrong", last point.
+15. The owner, as an administrator, opens the HR Head's employee record, clears "User ID", saves, sets it and saves; then `release_report` no longer lists
+    it. The HR Head links two employees with Data Import (update), and both count.
+16. The way back, once, on a copy: "If it goes wrong", last point.
+17. An administrator merges a new, empty role into Accounts User, and two employees into one: both refused; two items merge. The HR Head merges two test employees.
+18. A person with Purchase User only runs Accounts Payable: suppliers, no employees; with the party type Employee it is refused.
+19. An HR Exec saves an office worker as Inactive without an account, and submits an Employee Transfer to another company ("Create New Employee Id") for a person
+    with an account: the new record has the account, and `release_report` does not list it.
 
 ## If it goes wrong
 

@@ -145,13 +145,28 @@ class ReportGuard:
     """Mixed into Frappe's Report (`extend_doctype_class`). A script or a query reads past the rights on records, and Frappe asks
     only for a role on the report: the Employee role opens birthdays, HR User the salary register."""
 
-    def execute_script_report(self, *args, **kwargs):
+    def execute_script_report(self, filters=None, *args, **kwargs):
         guard_run(self)
-        return super().execute_script_report(*args, **kwargs)
+        return super().execute_script_report(without_employees(self, filters), *args, **kwargs)
 
     def execute_query_report(self, *args, **kwargs):
         guard_run(self)
         return super().execute_query_report(*args, **kwargs)
+
+
+def without_employees(report, filters):
+    """What is owed, for somebody who may not see employees' payments: suppliers or customers, as they asked, and suppliers when they
+    did not say."""
+    others = rules.OWED.get(report.get('name'))
+    if not others or _sees_parties(frappe.session.user):
+        return filters
+    filters = frappe._dict(filters or {})
+    asked = filters.get('party_type') or others
+    if asked not in ('Supplier', 'Customer'):
+        from erpnext_drive_integrations.custom_hr import administrators
+        administrators.refuse('server_only')
+    filters['party_type'] = asked
+    return filters
 
 
 def may_run(report, user):

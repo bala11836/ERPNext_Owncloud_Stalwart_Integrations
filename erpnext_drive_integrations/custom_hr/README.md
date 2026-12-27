@@ -621,7 +621,7 @@ November 2026 (P95).
   reports it ([load test](../../docs/sop/load-test.md)). `load_test.make_accounts` makes up to 200 accounts on ten
   made-up sites (owner, 24 December 2026), refuses while mail is not muted or a notice rule of the site watches
   what it makes, and `remove_keys` closes accounts, workers, teams and sites again.
-- **Personal data** (owner, 27 December 2026): no administrator sees any; `personal_rules.py` has the one list of types and fields, `personal_people.py` who sees whose record, `personal_templates.py` what
+- **Personal data** (owner, 27 December 2026): no administrator sees any; `personal_rules.py` has the one list of types and fields, `personal_people.py` who sees whose record, `personal_templates.py` and `personal_calls.py` what
   text with template code may read, `personal_window.py`
   the single record and the window ([guide](../../docs/guides/owner-and-administrators.md)).
 - **Pay records** (decisions 13 and 26): payslips and every other pay record (`pay_privacy.PAY_DOCTYPES`) are listed,

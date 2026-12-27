@@ -77,9 +77,9 @@ CROSSED = {
         'custom_hr/computer_changes.py'),
     ('custom-hr', 'admin-alerts'): (ALERT, 'custom_hr/app_settings.py custom_hr/attendance_exception.py custom_hr/face_phone.py custom_hr/teams.py'),
     ('custom-hr', 'admin-record'): (
-        "a read of one approved personal record and a try with the built-in account are lines in the record of administrators; "
+        "a read of one approved personal record and a try with the built-in account and a question for full rights are lines in the record of administrators; "
         "the record builds on custom-hr, so declaring it here would make a circle",
-        'custom_hr/administrators.py custom_hr/personal_window.py'),
+        'custom_hr/administrators.py custom_hr/full_rights.py custom_hr/personal_window.py'),
     ('custom-hr', 'desktop-updates'): (
         "an update is approved like a setting changed on a computer, and its signature may carry the mark of the phone's key; the updates build on custom-hr, so declaring it here would make a circle",
         'custom_hr/computer_changes.py custom_hr/presence.py'),
@@ -93,7 +93,7 @@ CROSSED = {
         'custom_hr/site_zones.py custom_hr/teams.py'),
     ('custom-hr', 'phone-app-server'): (
         "the client of the sign-in service is kept there; the admin's settings pages take their limits from its rules",
-        'custom_hr/admin_phone.py custom_hr/content_guard.py custom_hr/owner_recovery.py custom_hr/signin_service.py'),
+        'custom_hr/admin_phone.py custom_hr/content_guard.py custom_hr/full_rights.py custom_hr/owner_recovery.py custom_hr/signin_service.py'),
     ('custom-hr', 'portal-sso'): (
         "who is signed in, on which device and by which session is the portal's knowledge",
         'custom_hr/access.py custom_hr/admin_tools.py custom_hr/api.py custom_hr/computer_changes.py custom_hr/content_guard.py '

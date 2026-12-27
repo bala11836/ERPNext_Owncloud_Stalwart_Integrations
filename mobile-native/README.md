@@ -909,12 +909,13 @@ tap leads to a finished screen. This folder currently holds the foundation every
   `Access.decidesMailboxes`, R23), never worked out from a role. The page lists who opens which mailbox
   (`mailbox_access.mailbox_list`, read live, never kept), with "Extend" where the row's `may_extend` says so and "Close" on every
   row. "Open a mailbox" goes page by page: which one (only where `may_decide` says yes; for the owner also through a reader
-  with `owner_may`; any other says why not), who (only readers marked `shared` or `personal`), then for a personal one the
+  with `owner_may`; any other says why not; the signed-in person's own is left out), who (only readers marked `shared` or `personal`), then for a personal one the
   emergency's warning, the reason, and for a leaver the tick who takes over. `until` is in seconds and shown in the site's time
   zone; `hours` and `left_days` are the list's. The three steps are signed decisions (outbox C73 to C75, never kept): the app
   reads the list once more before the fingerprint and signs nothing when it changed; without a clear answer the open page sends
-  the same request again by itself, only while the server takes the signature, and after that only leads back to the list. The
-  server sends its `mailbox_...` refusals as bare codes; the app has a sentence for each. No sentence with a refusal holds a name
+  the same request again by itself, only while the server takes the signature, and after that only leads back to the list. A refusal, also of that
+  second reading, drops the older list. The reason and the tick are emptied for another mailbox or reader, and the end said after an opening is the
+  answer's `until`. The server sends its `mailbox_...` refusals as bare codes; the app has a sentence for each. No sentence with a refusal holds a name
   or an address, since a red one goes into a test build's report. No screenshot, no picture with an error report. On a server
   without the calls there is no row and no page. Left out: `changes`, `new_shared`, `messages`, `no_staff_record`, and
   `mailbox_successor` as a step of its own.

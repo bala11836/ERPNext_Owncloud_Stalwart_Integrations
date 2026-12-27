@@ -68,7 +68,7 @@ class ServerMailboxes(private val reader: Transport, internal val writes: Server
         }
         val fields = (reply as Reply.Answer).fields
         fun rows(key: String) = ServerAttendance.nested(fields[key])
-        return Mailboxes.read(rows("open"), rows("mailboxes"), rows("readers"), fields["decides"], fields["hours"], fields["left_days"])?.let { Listed(it, null) }
+        return Mailboxes.read(rows("open"), rows("mailboxes"), rows("readers"), fields["decides"], fields["hours"], fields["left_days"])?.let { Listed(Mailboxes.withoutOwn(it, writes.user()), null) }
             ?: Listed(null, Why.UNREADABLE.sentence, why = Why.UNREADABLE)
     }
 }
@@ -83,7 +83,9 @@ internal fun MailboxesScreen(server: ServerMailboxes, sign: Sign, onLeave: () ->
     KeepOffScreenshots()
     NoErrorPicture() // for every page below: they are drawn from here
     var version by remember { mutableIntStateOf(0) }
-    val read = rememberListed(version) { server.list() }
+    // Each refusal drops the list read before: it is not shown again, neither by Back nor without signal.
+    var refusals by remember { mutableIntStateOf(0) }
+    val read = rememberListed(version, refusals) { server.list() }
     // The list with which "Open a mailbox" was begun.
     var opening by remember { mutableStateOf<MailboxLists?>(null) }
     var extending by remember { mutableStateOf<OpenMailbox?>(null) }
@@ -95,7 +97,7 @@ internal fun MailboxesScreen(server: ServerMailboxes, sign: Sign, onLeave: () ->
     LaunchedEffect(notThere) { if (notThere) leave() }
     val back: () -> Unit = { opening = null; extending = null; closing = null }
     val fresh: () -> Unit = { back(); version++ }
-    val steps = MailboxSteps(server, sign, onBack = back, onFresh = fresh, onRefused = { refused = it; fresh() }, onNotThere = onLeave)
+    val steps = MailboxSteps(server, sign, onBack = back, onFresh = fresh, onRefused = { refused = it; back(); refusals++ }, onNotThere = onLeave)
     val list = opening
     if (list != null) {
         OpenPages(steps, list)
@@ -112,7 +114,7 @@ internal fun MailboxesScreen(server: ServerMailboxes, sign: Sign, onLeave: () ->
         return
     }
     AdminPage(onLeave, Mailboxes.TITLE) {
-        refused?.let { Notice(StatusKind.BAD, it) }
+        refused?.takeIf { it != read?.problem }?.let { Notice(StatusKind.BAD, it) }
         if (read == null || notThere) Status(StatusKind.WAIT, Mailboxes.READING)
         else {
             read.problem?.let { MissingRead(read.why ?: if (read.offline) Why.NO_CONNECTION else Why.UNREADABLE, { version++ }, text = it) }
@@ -160,11 +162,15 @@ private fun OpenPages(steps: MailboxSteps, list: MailboxLists) {
     var reason by remember { mutableStateOf("") }
     var follows by remember { mutableStateOf(false) }
     var written by remember { mutableStateOf(false) }
+    // For whom the reason and the tick were given: another mailbox or another reader starts without them.
+    var lastBox by remember { mutableStateOf<MailboxChoice?>(null) }
+    var lastReader by remember { mutableStateOf<MailboxReader?>(null) }
+    val empty: () -> Unit = { reason = ""; follows = false }
     val which = box
     val who = reader
     when {
-        which == null -> ChooseMailbox(list, steps.onBack) { box = it }
-        who == null -> ChooseReader(list, which, onBack = { box = null }) { reader = it }
+        which == null -> ChooseMailbox(list, steps.onBack) { if (it != lastBox) empty(); lastBox = it; box = it }
+        who == null -> ChooseReader(list, which, onBack = { box = null }) { if (it != lastReader) empty(); lastReader = it; reader = it }
         which.whose != null && !which.left && !urgent -> AdminPage({ reader = null }, Mailboxes.OPEN_ONE) {
             Notice(StatusKind.WARN, Mailboxes.emergency(which, list.hours))
             MainButton(Mailboxes.IS_EMERGENCY, { urgent = true })
@@ -188,7 +194,7 @@ private fun OpenPages(steps: MailboxSteps, list: MailboxLists) {
             val question = Mailboxes.question(which, who)
             SignedStep(
                 steps, Mailboxes.OPEN_ONE, Mailboxes.key(Mailboxes.OPEN, args), moved = { Mailboxes.openMoved(list, it, which, who) },
-                result = { Mailboxes.opened(who, it) }, running = false, onBack = { if (which.whose == null) reader = null else written = false },
+                result = { Mailboxes.opened(who, it, steps.server.zone()) }, running = false, onBack = { if (which.whose == null) reader = null else written = false },
             ) { key, submit ->
                 Text(question, style = MaterialTheme.typography.titleMedium, color = Look.Ink)
                 if (which.whose != null) Text(Mailboxes.mailbox(which.address), style = MaterialTheme.typography.bodyLarge, color = Look.Ink)
@@ -314,6 +320,7 @@ private fun SignedStep(
             val trouble = list?.let(moved)
             when {
                 server.notThere -> steps.onNotThere()
+                now.refused -> steps.onRefused(now.problem ?: Why.NOT_ALLOWED.sentence)
                 list == null -> done(false, if (now.offline) ComputerChanges.NO_SIGNAL else now.problem)
                 trouble != null -> steps.onRefused(trouble)
                 else -> steps.sign(what) { signed, why ->

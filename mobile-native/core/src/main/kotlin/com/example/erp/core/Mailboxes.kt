@@ -21,7 +21,7 @@ import java.time.ZoneId
  * | MA3  | a row's words     | the agreed sentence of its kind; one week before the end   | "Extend it" is only said where it can be done       |
  * |      |                   | the longer one                                             |                                                     |
  * | MA4  | which mailbox     | one this person decides about (`may_decide`); for the      | shown with the reason, and cannot be chosen         |
- * |      |                   | owner also one an HR Head may read (`owner_may`)           |                                                     |
+ * |      |                   | owner also one an HR Head may read (`owner_may`)           | the signed-in person's own: left out                |
  * | MA5  | who opens it      | only a reader marked for that kind (`shared`, `personal`)  | the caller and administrators come unmarked; the    |
  * |      |                   |                                                            | mailbox's own person is left out                    |
  * | MA6  | how long          | the list's `hours` and `left_days`, never a fixed number   | a damaged number: "It closes by itself."            |
@@ -30,6 +30,7 @@ import java.time.ZoneId
  * | MA8  | a refusal         | words for each of the server's codes                       | an unknown code: a general sentence, never the      |
  * |      |                   |                                                            | code; no name or address in any (a red sentence     |
  * |      |                   |                                                            | goes into a test build's report)                    |
+ * |      | an opening done   | the answer's own end (`kind`, `until`)                     | none in the answer: no end is promised              |
  * |      | too late          |                                                            | an earlier try may stand: never "nothing changed"   |
  * | MA9  | the second look   | the same mailbox, reader and lengths                       | anything else: nothing is signed                    |
  * | MA10 | never kept        | the three calls are signed and only sent while their page  | the list is not signed; none is kept on the phone   |
@@ -166,6 +167,9 @@ object Mailboxes {
         fits(it, box) && (box.mayDecide || (list.owner && !box.ownerDecides && it.ownerMay)) && !it.user.equals(box.address, ignoreCase = true)
     }
 
+    /** MA4: nobody decides about their own mailbox. [me]: the signed-in person's user name; null while not known: the server refuses it. */
+    fun withoutOwn(list: MailboxLists, me: String?): MailboxLists = if (me == null) list else list.copy(boxes = list.boxes.filterNot { it.address.equals(me.trim(), ignoreCase = true) })
+
     fun findMailbox(list: MailboxLists, typed: String): List<MailboxChoice> = list.boxes.filter { has(typed, it.address, it.whose) }
 
     fun findReader(readers: List<MailboxReader>, typed: String): List<MailboxReader> = readers.filter { has(typed, it.name, it.user) }
@@ -246,8 +250,13 @@ object Mailboxes {
 
     private fun done(fields: Map<String, String?>, words: String) = if (fields["code"] == "done") true to words else false to UNREADABLE
 
-    fun opened(reader: MailboxReader, fields: Map<String, String?>): Pair<Boolean, String> =
-        done(fields, "Done. ${name(reader.name)} sees it next to their own mailbox in about a minute.")
+    /** The end is the one the server set, never the one said before the fingerprint: somebody may have come back or a setting changed. */
+    fun opened(reader: MailboxReader, fields: Map<String, String?>, zone: ZoneId?): Pair<Boolean, String> {
+        val until = fields["until"]?.trim()?.toLongOrNull()
+        val ends = until != null || fields["kind"] == MailboxKind.LEFT.server || fields["kind"] == MailboxKind.EMERGENCY.server
+        val end = if (!ends) "" else time(until, zone)?.let { " ${name(reader.name)} can read it until $it." } ?: " $BY_ITSELF"
+        return done(fields, "Done. ${name(reader.name)} sees it next to their own mailbox in about a minute.$end")
+    }
 
     fun closed(row: OpenMailbox, fields: Map<String, String?>): Pair<Boolean, String> = done(fields, "Closed. ${name(row.reader)} can no longer open it.")
 

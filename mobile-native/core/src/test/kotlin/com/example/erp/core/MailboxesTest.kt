@@ -113,6 +113,11 @@ class MailboxesTest {
         assertEquals(listOf(true, true), owners.boxes.map { Mailboxes.offered(owners, it) })
         assertEquals(listOf("Anita"), Mailboxes.readers(owners, owners.boxes[0]).map { it.name })
         assertEquals(listOf("Meena", "Anita"), Mailboxes.readers(owners, owners.boxes[1]).map { it.name })
+        // Nobody decides about their own mailbox: it is not in the list, however its address is written.
+        val mine = read(boxes = listOf(accounts, ravi + ("address" to "Ravi@Example.com")))!!
+        assertEquals(listOf("accounts@example.com"), Mailboxes.withoutOwn(mine, "ravi@example.com").boxes.map { it.address })
+        assertFalse("left out, not unreadable", Mailboxes.withoutOwn(mine, "ravi@example.com").unread)
+        assertEquals("not known who: the server refuses it", mine, Mailboxes.withoutOwn(mine, null))
         assertFalse("nobody there whom the owner may choose", owners.copy(readers = listOf(who)).let { Mailboxes.offered(it, it.boxes[0]) })
     }
 
@@ -206,11 +211,19 @@ class MailboxesTest {
 
     @Test
     fun ma8_theAnswers() {
-        assertEquals(true to "Done. Meena sees it next to their own mailbox in about a minute.", Mailboxes.opened(who, mapOf("code" to "done", "id" to "x")))
+        val open = "Done. Meena sees it next to their own mailbox in about a minute."
+        fun opened(vararg fields: Pair<String, String?>, zone: ZoneId? = site) = Mailboxes.opened(who, mapOf("code" to "done", "id" to "x", *fields), zone)
+        assertEquals("a shared one has no end", true to open, opened("kind" to "shared", "until" to null))
+        for (kind in listOf("left", "emergency")) {
+            assertEquals("the end the server set", true to "$open Meena can read it until 28-Dec-26, 10:15.", opened("kind" to kind, "until" to "$at"))
+            assertEquals(true to "$open It closes by itself.", opened("kind" to kind, "until" to null))
+            assertEquals(true to "$open It closes by itself.", opened("kind" to kind, "until" to "$at", zone = null))
+        }
+        assertEquals("nothing given, nothing promised", true to open, opened())
         assertEquals(true to "Closed. Meena can no longer open it.", Mailboxes.closed(row(shared), mapOf("code" to "done")))
         assertEquals(true to "Meena can read it until 28-Dec-26, 10:15.", Mailboxes.extended(row(left), mapOf("code" to "done", "until" to "$at"), site))
         assertEquals(true to "Meena can read it. It closes by itself.", Mailboxes.extended(row(left), mapOf("code" to "done", "until" to null), site))
-        for (answer in listOf(Mailboxes.opened(who, emptyMap()), Mailboxes.closed(row(shared), emptyMap()), Mailboxes.extended(row(left), emptyMap(), site))) assertFalse(answer.first)
+        for (answer in listOf(Mailboxes.opened(who, emptyMap(), site), Mailboxes.closed(row(shared), emptyMap()), Mailboxes.extended(row(left), emptyMap(), site))) assertFalse(answer.first)
     }
 
     @Test

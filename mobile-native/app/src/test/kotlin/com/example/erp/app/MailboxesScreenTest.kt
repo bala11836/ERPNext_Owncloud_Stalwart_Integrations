@@ -10,11 +10,14 @@ import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.semantics.getOrNull
 import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.assertIsOff
+import androidx.compose.ui.test.assertIsOn
 import androidx.compose.ui.test.hasClickAction
 import androidx.compose.ui.test.hasSetTextAction
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.isRoot
 import androidx.compose.ui.test.isSelectable
+import androidx.compose.ui.test.isToggleable
 import androidx.compose.ui.test.junit4.v2.createComposeRule
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.performClick
@@ -120,7 +123,8 @@ class MailboxesScreenTest {
         Transport { method, args, id ->
             sent += Sent(method, args, id)
             readAfter?.let { read = it }
-            answers.poll() ?: Reply.Answer(200, fields = mapOf("code" to "done", "id" to "n1", "until" to "$UNTIL"))
+            val kind = if (args["emergency"] == "1") "emergency" else if ("reason" in args) "left" else "shared"
+            answers.poll() ?: Reply.Answer(200, fields = mapOf("code" to "done", "id" to "n1", "kind" to kind, "until" to if (kind == "shared") null else "$UNTIL"))
         },
         tracer, openSms = { _, _ -> true }, user = { "anita@example.com" },
     )
@@ -250,6 +254,7 @@ class MailboxesScreenTest {
         readAfter = list(open = listOf(shared))
         tap("Open")
         shown("Done. Meena sees it next to their own mailbox in about a minute.")
+        for (end in listOf("until", "It closes")) absent(end)
         assertEquals(listOf("Let Meena open accounts@example.com next to their own mailbox?"), asked)
         assertEquals("looked at once more before the fingerprint", 2, reads.size)
         val one = sent.single()
@@ -276,7 +281,7 @@ class MailboxesScreenTest {
         for (words in listOf(ASK_READ, "Mailbox: priya@example.com", "For: meena@example.com", "Reason: Her open orders", takesOver, "It closes by itself on 27-Mar-27.")) shown(words)
         assertEquals(0, asked.size + sent.size)
         tap("Open")
-        shown("Done. Meena sees it")
+        shown("Done. Meena sees it next to their own mailbox in about a minute. Meena can read it until 27-Mar-27, 10:15.")
         assertEquals(listOf("$ASK_READ Reason: Her open orders"), asked)
         val one = sent.single()
         assertEquals(
@@ -345,6 +350,67 @@ class MailboxesScreenTest {
         back()
         shown("Nobody opens another mailbox.")
         assertEquals(0, asked.size + sent.size + gone)
+    }
+
+    /** The server decides again: its end counts, not the one said before the fingerprint. */
+    @Test
+    fun theEndSaidIsTheServers() {
+        answers += Reply.Answer(200, fields = mapOf("code" to "done", "id" to "n1", "kind" to "emergency", "until" to "${Instant.parse("2026-12-28T04:45:00Z").epochSecond}"))
+        open()
+        question()
+        shown("It closes by itself on 27-Mar-27.")
+        tap("Open")
+        shown("Meena can read it until 28-Dec-26, 10:15.")
+        absent("27-Mar-27")
+    }
+
+    private fun tick(whose: String, person: String = "Meena") = compose.onNode(says("$person takes over from $whose.") and isToggleable())
+
+    /** A reason and the tick belong to one mailbox and one reader; the same choice again keeps them. */
+    @Test
+    fun anotherMailboxOrReaderStartsWithoutTheReasonAndTheTick() {
+        val kiran = priya + mapOf("address" to "kiran@example.com", "whose" to "Kiran")
+        read = list(boxes = listOf(priya, kiran))
+        open()
+        fun written(whose: String, person: String = "Meena") {
+            waitFor("$whose has left. Why does $person need this mailbox?")
+            type("Her open orders")
+            tap("$person takes over from $whose. People who write to $whose are told $person's address.")
+            tick(whose, person).assertIsOn()
+        }
+        fun empty(whose: String, person: String = "Meena") {
+            waitFor("$whose has left. Why does $person need this mailbox?")
+            absent("Her open orders")
+            tick(whose, person).assertIsOff()
+        }
+        choose("Priya's mailbox")
+        written("Priya")
+        back()
+        tap("Meena")
+        shown("Her open orders")
+        tick("Priya").assertIsOn()
+        // Another mailbox, the same reader.
+        back()
+        back()
+        tap("Kiran's mailbox")
+        tap("Meena")
+        empty("Kiran")
+        // The same mailbox, another reader.
+        written("Kiran")
+        back()
+        tap("Asha")
+        empty("Kiran", "Asha")
+        assertEquals(0, asked.size + sent.size)
+    }
+
+    /** The signed-in person's own mailbox is not in the list, however its address is written. */
+    @Test
+    fun onesOwnMailboxIsNotThere() {
+        read = list(boxes = listOf(accounts, ravi + mapOf("address" to "Anita@Example.com", "whose" to "Anita")))
+        open()
+        tap("Open a mailbox")
+        shown("accounts@example.com")
+        absent("Anita")
     }
 
     /** Only who may be chosen is offered: not the caller, not the mailbox's own person; and both pages can be searched. */
@@ -557,6 +623,26 @@ class MailboxesScreenTest {
     @Test
     fun aReaderWhoMayNoLongerSignsNothing() = notSigned(list(readers = listOf(asha)), "This has changed. Nothing was decided. Look at it again.")
 
+    /** "Not allowed" at the second look: the form goes with its words, and the old list never comes back. */
+    @Test
+    fun refusedAtTheSecondLookTheOldListIsGone() {
+        read = list(open = listOf(left))
+        notSigned(refusal("mailbox_hr_head_only"), "Only the HR Head decides this.")
+        fun gone() {
+            for (text in listOf("As of ", LEFT_ROW, ASK_READ, "Her open orders", "mailbox_hr_head_only")) absent(text)
+            for (none in listOf("Open", "Open a mailbox", "Extend", "Close")) noButton(none)
+        }
+        waitFor("Try again")
+        assertEquals("the list was read again", 3, reads.size)
+        assertEquals("said once", 1, count(says("Only the HR Head decides this.")))
+        gone()
+        read = Reply.NoConnection("no signal")
+        tap("Try again")
+        shown(Why.NO_CONNECTION.sentence)
+        gone()
+        assertEquals(0, asked.size + sent.size)
+    }
+
     @Test
     fun closedMeanwhileSignsNothing() {
         read = list(open = listOf(shared))
@@ -672,6 +758,30 @@ class MailboxesScreenTest {
         openRow()
         compose.waitUntil(WAIT_MS) { server.notThere && count(says(Mailboxes.ROW)) == 0 }
         absent("Try again")
+    }
+
+    /** The next start answer no longer names this person: the open page goes, and its row. */
+    @Test
+    fun theOpenPageGoesWithTheFlag() {
+        val phone = PhoneCheck(listOf(PhoneLine(StatusKind.OK, R.drawable.ic_fingerprint, "Fingerprint sensor", "Ready to use.")), usable = true)
+        var mine by mutableStateOf<ServerMailboxes?>(server)
+        compose.setContent {
+            ErpTheme(Palettes.LIGHT) {
+                AppFrame(
+                    FrameState(Palettes.LIGHT, testBuild = false, emptyList(), phone, "Test Phone", "0.1.0", true, true, false, lux = 24f, mailboxAccess = mine),
+                    { what, done -> sign(what, done) }, AlertActions({}, {}, {}, {}, { false }, {}), {}, {}, {},
+                )
+            }
+        }
+        compose.onNode(hasText("More") and isSelectable()).performClick()
+        compose.waitForIdle()
+        openRow()
+        tap("Open a mailbox")
+        waitFor("Which mailbox?")
+        mine = null
+        compose.waitForIdle()
+        for (text in listOf("Which mailbox?", "Priya", Mailboxes.ROW)) absent(text)
+        assertEquals(0, asked.size + sent.size)
     }
 
     private fun openRow() {

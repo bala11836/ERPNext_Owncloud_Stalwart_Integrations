@@ -361,6 +361,7 @@
         "tests/test_mobile_contract.py",
         "tests/owner_site.py",
         "tests/test_owner_and_administrators.py",
+        "tests/test_personal_data.py",
         "tests/test_owner_recovery.py",
         "tests/test_request_ids.py",
         "tests/test_late_saves.py",

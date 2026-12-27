@@ -1375,6 +1375,11 @@ Made against: v16.60.0 (`1b2d7e0`). See also FRAPPE-5, -7, -8.
   itself (`database/query.py`, `check_filter_field_permission`): look at it again, our guide relies on it.
   **Upgrade: re-check** each of these, new modules for Insights' list (`personal_rules.OPEN_MODULES`, also for texts and reports: `OPEN_TEXT`, `OPEN_REPORTS`), new personal types and fields, and the tests of the SOP [personal data](sop/personal-data.md), "Checks on the test site".
   **Silent** if a wrapped function moves: old values or files show again.
+  Since the third review also: the arguments of every read Frappe gives a text (`personal_calls.SHAPES`: `model/qb_query.py` execute, `Database.get_value`, `exists`,
+  `count`, `get_single_value`, `get_last_doc`; the forms of fields and filters in `database/query.py`) and the names of its other functions (`personal_templates._PLAIN`; a
+  new one is not there until it is added): **re-check** both at every upgrade; `before_rename` on every record type (`model/rename_doc.py` rewrites links by a query); a mixin on Frappe HR's
+  Employee Transfer (`on_submit` empties the old `user_id`, then inserts the new employee); ERPNext's reports with a party type (`personal_rules.OWED`; `accounts_receivable.py` takes
+  every party type of the account type when none is given). Look for new reports and tools of that kind.
 
 
 - **What:** Frappe HR gives the Employee role read (and on several, write, create, submit or delete) on its pay

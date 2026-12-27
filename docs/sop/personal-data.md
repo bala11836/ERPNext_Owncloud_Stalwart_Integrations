@@ -90,10 +90,15 @@ Not covered by the tests in the repository; do them before the first release and
     An HR Exec changes "User ID" on an employee, and uses "Create User": both refused; the HR Head does both. An outside auditor gets the role Auditor from the owner.
 12. A person opens their own profile: birth date, address and pay details show.
 13. Print a payslip, an invoice and an offer letter with the standard formats and with the company's own; send one of each by mail.
+    A format with `frappe.get_all('Bank Account', 'party,iban')` in it is refused.
 14. A workflow with a condition, an assignment rule and a notification about a business record still work.
 15. The owner, as an administrator, opens the HR Head's employee record, clears "User ID", saves, sets it and saves; then `release_report` no longer lists
     it. The HR Head links two employees with Data Import (update), and both count.
 16. The way back, once, on a copy: "If it goes wrong", last point.
+17. An administrator merges a new, empty role into Accounts User, and two employees into one: both refused; two items merge. The HR Head merges two test employees.
+18. A person with Purchase User only runs Accounts Payable: suppliers, no employees; with the party type Employee it is refused.
+19. An HR Exec saves an office worker as Inactive without an account, and submits an Employee Transfer to another company ("Create New Employee Id") for a person
+    with an account: the new record has the account, and `release_report` does not list it.
 
 ## If it goes wrong
 

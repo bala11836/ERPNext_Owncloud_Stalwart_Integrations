@@ -349,11 +349,19 @@ def not_own(employee, user):
         stop(Invalid('This is the owner\'s record. HR does not change it.', 'owner_record'), frappe.PermissionError)
 
 
-def mobile_taken(employee, number):
-    """Q13: another active Employee has this mobile (its last ten digits): one number belongs to one person."""
+def moved_from(doc):
+    """{employee, user, by} of the record that this new employee record continues (administrators.TransferKeepsAccount); None outside a
+    transfer to another company."""
+    moved = getattr(getattr(frappe, 'local', None), 'personal_transfer', None)
+    return moved if moved and doc.is_new() else None
+
+
+def mobile_taken(employee, number, same=None):
+    """Q13: another active Employee has this mobile (its last ten digits): one number belongs to one person. `same`: the record this
+    one continues (a transfer to another company), which is the same person."""
     # ponytail: reads every active employee's mobile; a cell_number index (or a stored tail) when there are many thousands.
     mine = tail(number)
-    return bool(mine) and any(tail(other.get(MOBILE)) == mine for other in frappe.get_all(
+    return bool(mine) and any(tail(other.get(MOBILE)) == mine and other.get('name') != (same or employee) for other in frappe.get_all(
         EMPLOYEE, filters={'status': 'Active', 'name': ['!=', employee]}, fields=['name', MOBILE]))
 
 
@@ -368,7 +376,7 @@ CHANGED_NOTICE = ('Your contact details were changed',
                   'at once.')
 
 
-def mail_taken(employee, user, mail):
+def mail_taken(employee, user, mail, same=None):
     """M2 (the MD's no-duplication rule): another active Employee has this address as its personal or company mail,
     or a User other than the employee's own has it ('sign_in': link that sign-in first); compared without case."""
     # ponytail: reads every active employee's mails, as mobile_taken.
@@ -377,7 +385,7 @@ def mail_taken(employee, user, mail):
         return False
     for other in frappe.get_all(EMPLOYEE, filters={'status': 'Active', 'name': ['!=', employee]},
                                 fields=['name', MAIL, 'company_email']):
-        if mine in {str(other.get(f) or '').strip().lower() for f in (MAIL, 'company_email')}:
+        if other.get('name') != (same or employee) and mine in {str(other.get(f) or '').strip().lower() for f in (MAIL, 'company_email')}:
             return True
     if any(name != user for name in frappe.get_all('User', filters={'email': mine}, pluck='name')):
         return 'sign_in'
@@ -391,13 +399,14 @@ def one_number_one_person(doc, method=None):
     older records are not blocked on other edits."""
     # ponytail: two saves at the same moment can both pass (no lock, no unique index), and frappe.db.set_value skips
     # this hook; a stored, unique last-ten-digits column would close both if that ever happens.
+    same = (moved_from(doc) or {}).get('employee')
     active = doc.get('status') == 'Active'
     revived = active and doc.has_value_changed('status')
     number = doc.get(MOBILE)
-    if number and active and (revived or doc.has_value_changed(MOBILE)) and mobile_taken(doc.name, number):
+    if number and active and (revived or doc.has_value_changed(MOBILE)) and mobile_taken(doc.name, number, same):
         stop(MOBILE_TAKEN)
     mail = doc.get(MAIL)
-    taken = mail and active and (revived or doc.has_value_changed(MAIL)) and mail_taken(doc.name, doc.get('user_id'), mail)
+    taken = mail and active and (revived or doc.has_value_changed(MAIL)) and mail_taken(doc.name, doc.get('user_id'), mail, same)
     if taken:
         stop(SIGN_IN_MAIL if taken == 'sign_in' else MAIL_TAKEN)
 
@@ -1311,9 +1320,10 @@ def stamp_link(doc, method=None):
     old = before or {}
     changed = before is None or str(old.get('user_id') or '') != str(doc.get('user_id') or '')
     if changed:
-        linked = doc.get('user_id') or ''
+        linked, moved = doc.get('user_id') or '', moved_from(doc)
         doc.set(STAMP, linked)
-        doc.set(STAMPED_BY, frappe.session.user if linked else None)
+        # A transfer to another company takes the link along as it was set.
+        doc.set(STAMPED_BY, (moved and moved['user'] == linked and moved['by'] or frappe.session.user) if linked else None)
     else:
         doc.set(STAMP, old.get(STAMP))
         doc.set(STAMPED_BY, old.get(STAMPED_BY))

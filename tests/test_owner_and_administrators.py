@@ -742,13 +742,30 @@ class WaysRound(OwnerSite):
         self.refused('server_only', 'Role', ('before_rename',), Row(name='HR User'), old='HR User', new='System Manager')
         self.act(A, 'qr')
         self.world.event('Role', 'validate', Row(name='HR User'))
+        # Frappe writes a merged or renamed role into every account by a query: no rule about giving a role is asked.
+        for role in ('Accounts User', 'Auditor', 'accounts user', 'Field Supervisor', 'Leave Approver', 'Employee', 'HR User', 'Sales User'):
+            self.refused('server_only', 'Role', ('before_rename',), Row(name='Empty'), old='Empty', new=role, merge=True)
+        for role in ('Accounts Manager', 'Field Attendance Approver', 'Expense Approver', 'HR User'):
+            self.refused('server_only', 'Role', ('before_rename',), Row(name='Empty'), old='Empty', new=role)
+            self.refused('server_only', 'Role', ('before_rename',), Row(name=role), old=role, new='Other')
+        self.act(A, 'qr')
+        self.world.event('Role', 'before_rename', Row(name='Empty'), old='Empty', new='Better Name')
+        with self.on_server():
+            self.world.event('Role', 'before_rename', Row(name='Empty'), old='Empty', new='Sales User', merge=True)
 
     def test_permissions_shares_and_record_types(self):
         for doctype in ('User', 'Has Role', 'Role', 'Owner Record', 'Field Face Enrolment', 'OAuth Client'):
             self.refused('server_only', 'Custom DocPerm', ('validate', 'on_trash'), Row(parent=doctype, role='HR User'))
             self.refused('server_only', 'DocType', ('validate', 'before_rename', 'on_trash'), Row(name=doctype))
             self.refused('server_only', 'DocShare', ('validate',), Row(share_doctype=doctype, write=1))
+        for doctype in ('Journal Entry', 'GL Entry', 'Payment Entry', 'Bank Account', 'Bank Transaction', 'Payment Ledger Entry', 'Contract',
+                        'Advance Payment Ledger Entry', 'Payment Reconciliation'):   # what an employee is paid stands there too
+            self.refused('server_only', 'Custom DocPerm', ('validate', 'on_trash'), Row(parent=doctype, role='Employee'))
+            self.refused('server_only', 'Custom Role', ('validate', 'on_trash'), Row(report='Any', ref_doctype=doctype))
+            self.refused('server_only', 'DocType', ('validate',), Row(name=doctype))
         self.act(A, 'qr')
+        self.world.event('Custom DocPerm', 'validate', Row(parent='Sales Invoice', role='HR User'))
+        self.world.event('Custom Role', 'validate', Row(report='Sales Register', ref_doctype='Sales Invoice'))
         self.world.event('Custom DocPerm', 'validate', Row(parent='ToDo', role='HR User'))
         self.world.event('DocShare', 'validate', Row(share_doctype='User', read=1))
 
@@ -869,7 +886,8 @@ class WaysRound(OwnerSite):
             pass
 
         self.assertEqual(owner_hooks.extend_doctype_class,
-                         {'Insights Data Source v3': 'erpnext_drive_integrations.custom_hr.administrators.InsightsSource'})
+                         {'Insights Data Source v3': 'erpnext_drive_integrations.custom_hr.administrators.InsightsSource',
+                          'Employee Transfer': 'erpnext_drive_integrations.custom_hr.administrators.TransferKeepsAccount'})
         for is_site_db in (1, 0):       # a second source may point at this same database
             Extended.is_site_db = is_site_db
             for query in (b'SELECT `t0`.`sid` FROM `tabSessions` AS `t0`', 'select * from `tabOAuth Bearer Token`',

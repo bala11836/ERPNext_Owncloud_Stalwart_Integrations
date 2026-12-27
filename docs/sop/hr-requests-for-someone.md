@@ -46,6 +46,8 @@ the person's approver on record decides it and the reason is kept.
   [onboarding](onboarding-identity-and-biometrics.md)). An HR Exec leaves "User ID" and
   "Create User Automatically" empty; the server refuses both (`owner_only`). A link an HR user set before 27 December 2026 is linked
   again by the HR Head on the phone; until then the joiner is refused on their own requests.
+- **A person moves to another company of the group:** the HR Exec submits the Employee Transfer with "Create New Employee Id"; the account moves along and counts as before. To
+  cancel it, the HR Head first deletes the new employee record and sets "User ID" on the old one; then the transfer is cancelled.
 - **Linking again on the phone needs both** an account the owner named and an HR role (HR Manager or HR User). A named
   account without an HR role links on the computer: clear the User ID, save, set it again and save.
 - **The owner names the trusted accounts** (Phone App Settings, "Accounts whose link of an Employee record to a user

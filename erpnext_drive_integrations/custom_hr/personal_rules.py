@@ -69,6 +69,14 @@ MONEY = ('Bank Account', 'GL Entry', 'Payment Ledger Entry', 'Journal Entry', 'J
 # Records that may name an employee as the other side (field `party_type`), and that others than Accounts read.
 OF_A_PARTY = {'Bank Account': 'party', 'Bank Transaction': 'party', 'Contract': 'party_name', 'Subscription': 'party'}
 ACCOUNTS = frozenset({'Accounts Manager', 'Accounts User', 'Auditor'})
+# Who may open a payment is decided on the server only: these records, and the tools that list the same amounts by person.
+MONEY_RIGHTS = frozenset((*MONEY, *OF_A_PARTY, 'Advance Payment Ledger Entry', 'Payment Reconciliation', 'Process Payment Reconciliation',
+                          'Unreconcile Payment', 'Bank Reconciliation Tool', 'Bank Clearance'))
+# ERPNext's reports about what is owed, which list employees (pay not yet paid out, expenses) unless they are told whom to list, and
+# which it opens to roles outside accounting (Purchase User): whom they list for somebody who may not see employees' payments.
+OWED = {**dict.fromkeys(('Accounts Payable', 'Accounts Payable Summary', 'Consolidated Accounts Payable', 'Consolidated Accounts Payable Summary'), 'Supplier'),
+        **dict.fromkeys(('Accounts Receivable', 'Accounts Receivable Summary', 'Consolidated Accounts Receivable',
+                         'Consolidated Accounts Receivable Summary'), 'Customer')}
 # Settings of a record type that would show such a field elsewhere: in a title, a search or a picture.
 SHOWING = ('title_field', 'search_fields', 'image_field', 'sort_field')
 

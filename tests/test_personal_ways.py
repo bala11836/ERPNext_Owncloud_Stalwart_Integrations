@@ -41,6 +41,107 @@ class Ways(OwnerSite):
         self.assertEqual(self.code(call, *args, **more), 'server_only', args)
 
 
+class Merged(Ways):
+    """Frappe writes the other name into every record by a query, and asks no rule of those records."""
+
+    def merge(self, doctype, old, new, merge=True):
+        self.world.event(doctype, 'before_rename', Row(doctype=doctype, name=old), old=old, new=new, merge=merge)
+
+    def test_two_records_of_people_become_one_only_by_the_hr_head(self):
+        self.world.committed['User'][C]['roles'] = [EXEC]
+        self.world.committed['Bank Account'] = {'THEIRS': {'party_type': 'Employee'}, 'OURS': {'party_type': 'Supplier'}, 'MORE': {}}
+        self.world.committed['Employee'] = {'E1': {'status': 'Active'}, 'E2': {'status': 'Active'}}
+        self.world.committed['User'].update({each: dict(self.world.committed['User'][LEAVER], email=each) for each in ('one@x', 'two@x')})
+        self.world.rollback()
+        pairs = [('Employee', 'E1', 'E2'), ('User', 'one@x', 'two@x'), ('Department', 'D1', 'D2'), ('Job Applicant', 'J1', 'J2'),
+                 ('Bank Details Change Request', 'B1', 'B2'), ('Driver', 'D1', 'D2'), ('Activity Cost', 'A1', 'A2'),
+                 ('Bank Account', 'THEIRS', 'OURS'), ('Bank Account', 'OURS', 'THEIRS')]
+        for user in (A, C, PERSON):
+            for pair in pairs:
+                self.act(user, 'qr')
+                self.assertEqual(self.code(self.merge, *pair), 'owner_only', (user, pair))
+        for user, more in ((A, ()), (OWNER, pairs[:1])):
+            self.act(user, 'qr')
+            for pair in (('Bank Account', 'OURS', 'MORE'), ('Supplier', 'S1', 'S2'), ('Item', 'I1', 'I2'), *more):
+                self.merge(*pair)
+            self.merge('Department', 'D1', 'D2', merge=False)
+        self.world.committed['User'][PERSON]['roles'].append(HEAD)
+        self.act(PERSON, 'qr')
+        self.merge('Employee', 'E1', 'E2')
+        with self.on_server():
+            for pair in pairs:
+                self.merge(*pair)
+
+
+class OrdinaryWork(Ways):
+    """What an HR Exec does every week goes on, though the account of a person is linked by the HR Head."""
+
+    def setUp(self):
+        super().setUp()
+        self.world.committed['User'][C]['roles'] = [EXEC]
+        self.world.committed['User'][B]['roles'] = [HEAD]
+        self.world.rollback()
+
+    def record(self, **values):
+        doc = Row(values, is_new=lambda: True, get_doc_before_save=lambda: None, has_value_changed=lambda field: True)
+        doc.setdefault('name', 'NEW')
+        doc.set = lambda key, value: doc.__setitem__(key, value)
+        return doc
+
+    def test_a_transfer_to_another_company_takes_the_account_along(self):
+        from erpnext_drive_integrations.custom_hr import hr_writes, presence
+        stop = mock.patch.object(hr_writes, 'stop', lambda error, exc=None: presence.refuse(str(error), error.code, fake.PermissionError))
+        stop.start()
+        self.addCleanup(stop.stop)
+        old = {'user_id': LEAVER, 'status': 'Active', 'cell_number': '9000000001', 'personal_email': 'w@home.in', hr_writes.STAMP: LEAVER, hr_writes.STAMPED_BY: OWNER}
+        self.world.committed['Employee'] = {'OLD': old, 'OTHER': dict(old, user_id=None, cell_number='9000000002', personal_email='o@home.in')}
+        self.world.rollback()
+        made = []
+
+        def insert(**values):
+            doc = self.record(**{'cell_number': old['cell_number'], 'personal_email': old['personal_email'], 'status': 'Active', **values})
+            administrators.guard_employee(doc)
+            hr_writes.one_number_one_person(doc)
+            hr_writes.stamp_link(doc)
+            made.append(doc)
+
+        class Transfer:   # as Frappe HR: the account leaves the old record before the new one is made
+            employee, new = 'OLD', {}
+
+            def get(self, field):
+                return 1 if field == 'create_new_employee_id' else None
+
+            def on_submit(self):
+                fake.db.set_value('Employee', 'OLD', 'user_id', '')
+                insert(**{'user_id': LEAVER, **self.new})
+
+        class Guarded(administrators.TransferKeepsAccount, Transfer):
+            pass
+        self.act(C, 'qr')
+        Guarded().on_submit()
+        self.assertEqual((made[0]['user_id'], made[0][hr_writes.STAMPED_BY]), (LEAVER, OWNER))
+        self.act(C, 'qr')
+        self.assertEqual(self.code(insert, user_id=LEAVER), 'owner_only', 'outside a transfer')
+        for more, code in (({'user_id': PERSON}, 'owner_only'), ({'cell_number': '9000000002'}, 'mobile_taken'), ({'personal_email': 'o@home.in'}, 'mail_taken')):
+            transfer = Guarded()
+            transfer.new = more
+            self.act(C, 'qr')
+            self.assertEqual(self.code(transfer.on_submit), code)
+            self.assertIsNone(fake.local.personal_transfer)
+        self.assertEqual(len(made), 1)
+
+    def test_an_office_worker_waits_for_the_hr_head(self):
+        self.act(C, 'qr')
+        administrators.guard_employee(self.record(status='Inactive', company_email='new@x'))
+        self.assertEqual(self.code(administrators.guard_employee, self.record(status='Inactive', user_id='new@x')), 'owner_only')
+        waiting = {'status': 'Inactive', 'user_id': None}
+        doc = self.record(status='Active', user_id='new@x')
+        doc.is_new, doc.get_doc_before_save = (lambda: False), (lambda: Row(waiting))
+        self.assertEqual(self.code(administrators.guard_employee, doc), 'owner_only')
+        self.act(B, 'qr')
+        administrators.guard_employee(doc)
+
+
 class Copies(Ways):
     def test_nothing_is_fetched_from_a_personal_record(self):
         self.metas['Task'] = [field(fieldname='slip', fieldtype='Link', options='Salary Slip'), field(fieldname='person', fieldtype='Link', options='Employee'),
@@ -294,6 +395,37 @@ class ByPerson(Ways):
         self.world.committed['User'][PERSON]['roles'].append(HEAD)
         self.act(PERSON, 'qr')
         self.assertEqual(Guarded('Salary Register', 'Salary Slip').execute_script_report({}), 'rows')
+
+    def test_what_is_owed_to_employees_is_not_listed(self):
+        """ERPNext opens "Accounts Payable" to Purchase User, and without a party type it lists employees too."""
+        class Report:
+            def __init__(self, name):
+                self.row = {'name': name, 'ref_doctype': 'Purchase Invoice', 'is_standard': 'Yes'}
+
+            def get(self, key):
+                return self.row.get(key)
+
+            def execute_script_report(self, filters=None):
+                return filters
+
+        class Guarded(people.ReportGuard, Report):
+            pass
+        self.world.committed['DocType'] = {'Purchase Invoice': {}}
+        self.world.rollback()
+        payable = Guarded('Accounts Payable').execute_script_report
+        for user in (A, PERSON):
+            self.act(user, 'qr')
+            self.assertEqual(payable({'company': 'C'}), {'company': 'C', 'party_type': 'Supplier'}, user)
+            self.assertEqual(payable()['party_type'], 'Supplier')
+            self.assertEqual(payable({'party_type': 'Customer'})['party_type'], 'Customer')
+            self.assertEqual(Guarded('Consolidated Accounts Receivable').execute_script_report({})['party_type'], 'Customer')
+            for asked in ('Employee', 'employee', ['Employee'], 'Shareholder'):
+                self.assertEqual(self.code(payable, {'party_type': asked}), 'server_only', (user, asked))
+            self.assertEqual(Guarded('Purchase Register').execute_script_report({'a': 1}), {'a': 1})
+        self.world.committed['User'][PERSON]['roles'].append('Accounts User')
+        self.act(PERSON, 'qr')
+        self.assertEqual(payable({'party_type': 'Employee'}), {'party_type': 'Employee'})
+        self.assertEqual(payable({}), {})
 
     def test_reports_about_a_type_that_is_not_on_the_list(self):
         self.world.committed['DocType'] = {'Sales Invoice': {}}

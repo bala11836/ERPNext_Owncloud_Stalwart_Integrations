@@ -224,10 +224,11 @@ class World:
 
     def event(self, doctype, event, doc, **more):
         """The registered hooks of one event, as Frappe calls them: `handler(doc, method, ...)`."""
-        handler = owner_hooks.doc_events.get(doctype, {}).get(event)
-        for each in [handler] if isinstance(handler, str) else handler or []:
-            module, name = each.rsplit('.', 1)
-            getattr(importlib.import_module(module), name)(doc, event, **more)
+        for kind in (doctype, '*'):
+            handler = owner_hooks.doc_events.get(kind, {}).get(event)
+            for each in [handler] if isinstance(handler, str) else handler or []:
+                module, name = each.rsplit('.', 1)
+                getattr(importlib.import_module(module), name)(doc, event, **more)
 
     def exists(self, doctype, filters=None):
         if doctype == 'DocType':

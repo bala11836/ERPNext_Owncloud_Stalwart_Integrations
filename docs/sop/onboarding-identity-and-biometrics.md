@@ -146,6 +146,11 @@ request can confirm without the phone.
     admin approves. An HR Exec cannot set it (`owner_only`). A link an HR user set before that day does not count for HR's requests (#391): that
     person is refused on their own requests until the HR Head links it again (SOP [HR's requests for other people](hr-requests-for-someone.md)).
   - "the sign-in service is not set up" or "did not make the invitation": tell the operator; nothing was approved.
+- **An office worker has no account yet** (an HR Exec cannot set "User ID", and an active employee without one counts as a field worker, who needs a
+  site and a supervisor):
+  1. The HR Exec saves the employee with the status **Inactive**, "User ID" empty and the work mail in "Company Email", and tells the HR Head.
+  2. The HR Head opens the employee, sets "User ID" and the status **Active**, and saves once. Many at once: Data Import (update; columns ID, User ID and Status).
+  3. Leave, shifts and pay are entered after that; Frappe HR takes none for an inactive employee.
 - **The link was lost** (the app never got it, for example the network dropped): the app fetches it once more by
   itself within 10 minutes (the setting `link_refetch_minutes`); after that, the admin approves the same request
   again, which replaces the invitation, and the app gets the new one.

@@ -582,6 +582,7 @@ def confirm(master_password):
     _owner_records()
     personal_roles.settle_now()   # before there was an owner nothing was taken from the administrators
     personal_window.tell_new_owner(user)
+    personal_roles.tell_no_head(user)
     record(f'{user} is the owner' + (f', after {before["user"]}' if before else ''))
     tell(admins if not before else [u for u in admins if not rules.one_account(u, before['user'])],
          'notice_owner_changed', name=full_name(user))
@@ -614,6 +615,9 @@ def view():
                       recovery_mail=private.get('mail'), face_ready=owner_recovery.face_ready(state))
         from erpnext_drive_integrations.custom_hr import installed
         answer['list_to_confirm'] = bool(installed.waiting(state))
+    if state and not confirmed(state) and (owner_now or answer['named']):
+        from erpnext_drive_integrations.custom_hr import personal_roles
+        answer.update(personal_roles.before_confirming(user, state))
     return answer
 
 

@@ -839,7 +839,8 @@ there on another computer too. If the server does not answer, the colour stays u
   other value. `python tools/desk_colours.py` writes the values into the six files that use them, between `DESK-COLOURS-BEGIN` and
   `DESK-COLOURS-END`; run it after every change of the list. The test fails when a copy is not current.
 - The sign is one CSS rule (`content:"" / "Warning"` with a drawn shape), written the same in every page that has red or amber text.
-  A new page with such text copies it; `tests/test_desk_colours.py` fails when it is missing or differs. Deleting buttons:
+  A new page with such text copies it; `tests/test_desk_colours.py` fails when it is missing or differs. In the Desk, `signed(box, text, bad)`
+  and a notice's `bad` set it; `sayIt` always shows it, unless the text says that nothing went wrong. Deleting buttons:
   `ph-danger` in the Desk, `pn-danger` and `ac-danger` in our administration pages.
 - The Desk's `look` message carries `colour`, only the name. Each application looks the name up in its own copy; a name that is not
   there gives the default. Nothing of a message reaches a style.

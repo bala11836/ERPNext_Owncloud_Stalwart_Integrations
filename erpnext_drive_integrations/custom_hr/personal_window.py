@@ -64,6 +64,26 @@ def live(user, kind=None):
     return any(entry['kind'] == WINDOW and (kind is None or kind in entry['kinds']) for entry in _entries(user).values())
 
 
+def quiet(actor=None):
+    """Whether people get no message about what `actor` does now (owner, 27 December 2026: "exempt all this ethic stuff from implementation
+    and migration phase"). For every module that tells a person: their record was read, their mailbox opened, they were chosen or taken
+    off, their access changed, they were let into an area. Ask at the moment of the act, not when a message that waited goes out.
+
+    `actor`: whose act it is, without one the signed-in account. Of an act that somebody approved it is who approved or did it by the
+    module's own rule, never who only gains by it: an HR Head who opens a mailbox in an emergency is not made quiet by a window of others.
+
+    True: (1) for everybody during set-up, until the first owner has confirmed on their phone; an owner who only stands in the site config
+    has not. It never comes back: not by a server repair, a new owner or an update. (2) for an administrator while a window the owner
+    opened for this very account is open. A record that cannot be read is no: people are told.
+
+    It only leaves out messages to people. Everything is written down and sealed as always. Never ask it for: a warning about tampering;
+    the owner's own account, phone or access; full rights left behind; the start and the end of a window, to the owner."""
+    state = ownership.readable()
+    if not state:
+        return False
+    return not (state['owner'] or state.get('handed')) or live(actor or frappe.session.user)
+
+
 def live_for(user, doctype):
     return doctype in rules.KIND_OF and live(user, rules.KIND_OF[doctype]) or doctype == 'Employee' and live(user)
 

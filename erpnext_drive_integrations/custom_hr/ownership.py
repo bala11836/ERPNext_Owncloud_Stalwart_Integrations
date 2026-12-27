@@ -39,7 +39,8 @@ OPEN_LOCAL, READ_LOCAL = 'p398_open', 'p398_read'
 UNREADABLE = object()
 EMPTY = {'v': 0, 'owner': None, 'private': {}, 'next': None, 'admins': [], 'paused': {}, 'recovery': None,
          'given': {}, 'waiting': {},   # personal_roles: the roles that open personal data, by account
-         'open': {}}                   # personal_window: the single cases and windows that are open now
+         'open': {},                   # personal_window: the single cases and windows that are open now
+         'handed': None}               # when the first owner had confirmed; never taken off again (personal_window.quiet)
 SERVER = ('Administrator', 'Guest')
 
 
@@ -278,6 +279,8 @@ def change():
         yield state
     finally:
         forget()
+    if not state.get('handed') and (state['owner'] or json.loads(before)['owner']):
+        state['handed'] = now().isoformat()
     if json.dumps(state, sort_keys=True, default=str) == before:
         return
     state['v'] += 1
@@ -620,7 +623,7 @@ def take_from_server():
         _afresh(administrators.holders())
     with change() as state:
         before = state['owner']
-        state.update(owner=None, private={}, next=None, recovery=None)
+        state.update(owner=None, private={}, next=None, recovery=None, handed=state.get('handed') or now().isoformat())   # no set-up again
         admins = administrators.active(state)
     _owner_records()
     record('taken back on the server' + (f', from {before["user"]}' if before else ''))
@@ -660,7 +663,7 @@ def after_test_refresh():
         _drop_mirror()
         return None
     found = administrators.holders()
-    _afresh(found)
+    _afresh(found, handed=None)   # a test copy is set up anew
     from erpnext_drive_integrations.custom_hr import personal_roles
     personal_roles.settle(copy=True)
     return found
@@ -673,15 +676,16 @@ def _drop_mirror():
             db.execute('DELETE FROM owner_record WHERE site=?', (frappe.local.site,))
 
 
-def _afresh(admins):
-    """A new record with these administrators and no owner, newer than the copy; server steps only."""
+def _afresh(admins, handed=''):
+    """A new record with these administrators and no owner, newer than the copy; server steps only. After damage nobody knows whether
+    there was an owner: the site then counts as handed over."""
     from erpnext_drive_integrations.portal import sso
     version = 0
     if sso.enabled():
         with _registry() as db:
             row = db.execute('SELECT v FROM owner_record WHERE site=?', (frappe.local.site,)).fetchone()
             version = row['v'] if row else 0
-    state = dict(json.loads(json.dumps(EMPTY)), v=version + 1, admins=list(admins))
+    state = dict(json.loads(json.dumps(EMPTY)), v=version + 1, admins=list(admins), handed=now().isoformat() if handed == '' else handed)
     sealed = seal(state)
     if frappe.db.exists(DOCTYPE, ROW):
         frappe.db.set_value(DOCTYPE, ROW, FIELD, sealed)

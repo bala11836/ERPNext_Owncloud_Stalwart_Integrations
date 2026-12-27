@@ -210,6 +210,18 @@ It replaces decisions 13 and 26 of 1 December 2026 ("the HR Head and the admin")
 - **A window** for setting up or migration: the owner opens it for one administrator, the kinds chosen (employees, leave, pay), 7 days, 14 at most. It
   allows read, write, create, submit and import; no export, print, share or mail. It ends by itself or when the owner or that administrator ends
   it, and is never made longer. The role, the import files and a running import end with it; what came in stays, and the HR Head is asked to check it.
+- **No messages to people during set-up and migration** (owner, 27 December 2026: "exempt all this ethic stuff from implementation and migration phase.
+  otherwise everybody gets too many messages"). `personal_window.quiet(actor)` answers it for every module that tells a person that their record was read,
+  their mailbox opened, their access changed, or that they were chosen, taken off or let into an area. It is yes:
+  - for everybody, until the first owner has confirmed on their phone. An owner who only stands in the site config has not confirmed. A site that runs
+    already and gets this update without a confirmed owner counts as set-up too. After that it never comes back (`handed` in the sealed record), also not
+    after a server repair. A test copy that was just refreshed starts anew;
+  - for one administrator, while a window the owner opened for that account is open. `actor` is who did or approved the act, so an HR Head who opens a
+    mailbox in an emergency is never made quiet by somebody's window.
+
+  Everything is still written down and sealed. Never quiet: warnings about tampering; the owner's own account, phone or access; full rights left behind;
+  the start and end of a window, to the owner. An administrator cannot start or lengthen a window. Set-up lasts as long as nobody is named and confirmed as
+  the owner: name the owner early.
 - **The built-in Administrator account is closed** once the site has an owner ("yes, keep it locked for everyone"): no sign-in and no request over the web,
   whatever it comes with. The owner is told at once. Commands and jobs on the server go on. Before an owner exists it runs the setup wizard.
 - **A new site:** until the owner has confirmed, no administrator brings personal records in; an HR Head can (`owner_needed`).

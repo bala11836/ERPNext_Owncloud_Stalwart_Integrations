@@ -271,6 +271,7 @@ class OwnerSite(gates.Site):
         self.signatures, self.mails = [], w.mails
         db = types.SimpleNamespace(
             sql=w.sql, get_value=w.get_value, set_value=w.set_value, exists=w.exists, commit=w.commit, rollback=w.rollback,
+            escape=lambda value: "'" + str(value).replace("'", "''") + "'",
             after_commit=types.SimpleNamespace(add=lambda call: w.tx().after.append(call)), is_table_missing=lambda e: False)
         fake.local = Each(site='site1', response={}, request=None, request_ip='203.0.113.7', headers={})
         fake.flags = Bag()

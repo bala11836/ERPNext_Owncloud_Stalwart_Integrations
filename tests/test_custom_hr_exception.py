@@ -195,6 +195,9 @@ class Base(unittest.TestCase):
                    'pmhr@x': {'Field Attendance Approver', 'HR Manager'}, 'sup@x': {'Field Supervisor'},
                    'clerk@x': {'Employee'}, 'hrx@x': {'HR User'}}
         self.patched, self.exceptions, self.bells = [], {}, []
+        from erpnext_drive_integrations.custom_hr import access
+        # Administrators see nothing of people (27 December 2026); the owner does, while an administrator.
+        self.patch(access, 'sees_people', lambda user=None: (user or f.session.user) == 'owner@x')
         self.real_paid = m.exc._paid
         self.patch(m.exc, '_paid', lambda employee, day: False)  # payroll not done unless a test says so
         self.records, self.alert_store, self.alert_writes = {}, {}, []
@@ -1476,7 +1479,7 @@ class Reviewers(Base):
     def test_the_project_manager_reviews_a_rejection_and_hr_only_reads(self):
         # P159 (owner, 1 December 2026): "in the matters of attendance PM is the only authority".
         x = self.m.exc
-        for user in ('clerk@x', 'sup@x'):
+        for user in ('clerk@x', 'sup@x', 'admin@x'):
             self.as_user(user)
             self.assertEqual(self.code(lambda: x.listing()), 'not_allowed', user)
             self.assertEqual(self.code(lambda: x.read(self.name)), 'not_allowed', user)
@@ -1484,7 +1487,7 @@ class Reviewers(Base):
         self.as_user('pm@x')
         self.assertEqual([(r['name'], r['can_review']) for r in x.listing()], [(self.name, True)],
                          'the project manager who rejected reviews it')
-        for user in ('hr@x', 'admin@x', 'hrx@x'):
+        for user in ('hr@x', 'owner@x', 'hrx@x'):
             self.as_user(user)
             self.assertEqual([(r['name'], r['can_review']) for r in x.listing()], [(self.name, False)], user)
             self.assertEqual(self.code(lambda: x.review(self.name, 'Process', 'Fixed')), 'not_allowed', user)
@@ -1505,7 +1508,8 @@ class Reviewers(Base):
 
     def test_who_sees_them_follows_the_sites(self):
         x = self.m.exc
-        self.assertEqual(x.query('admin@x'), '')
+        self.assertEqual(x.query('owner@x'), '')
+        self.assertEqual(x.query('admin@x'), '1=0', 'no administrator')
         self.assertEqual(x.query('hr@x'), '', 'the HR Head sees every project')
         self.assertIn("'SITE-1'", x.query('pm@x'))
         self.assertIn("'SITE-1'", x.query('hrx@x'))
@@ -3293,7 +3297,7 @@ class CancelDay(Base):
                               reviewed_by='hrx@x', reviewed_at=NOW, rejected_by=None))
         self.assertEqual([kind for _, kind, *_ in self.inbox], ['inform'], "the worker's silent notice; no decision")
         self.assertEqual((self.raised, self.m.exc.remind()), ([], 0), 'no alert or reminder')
-        for user in ('pm@x', 'hr@x', 'admin@x'):
+        for user in ('pm@x', 'hr@x', 'owner@x'):
             self.frappe.session.user = user
             self.assertEqual([r['name'] for r in self.m.exc.listing(state='Closed', kind='Approved day cancelled')], [doc.name])
             self.assertFalse(self.m.exc.has_permission(doc, 'write', user), 'nobody changes it afterwards')

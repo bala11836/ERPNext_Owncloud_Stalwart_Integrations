@@ -31,7 +31,8 @@ from frappe.utils import get_datetime, now_datetime
 
 from erpnext_drive_integrations.custom_hr import face_crypto, face_offline, face_service, handshake
 from erpnext_drive_integrations.custom_hr.access import (SUPERVISOR, VERIFIER, engineer_anywhere, is_manager,
-                                                         project_manager_anywhere, require_user, site_ids, member_site_ids)
+                                                         project_manager_anywhere, require_user, site_ids, member_site_ids,
+                                                         sees_people)
 
 PHONE = 'Field Face Phone'
 CHANGE = 'Field Face Change'
@@ -618,11 +619,12 @@ def _number(value, what):
 
 def phone_scope(user):
     """The workers whose faces this person's phone holds (owner, 1 December 2026, "as recommended"; P159): None for
-    the admin and the HR Head, who cover every project (every registered face); otherwise the workers in a team at
+    the HR Head, who covers every project (every registered face); an administrator holds none (owner, 27 December 2026);
+    otherwise the workers in a team at
     the sites (and those sites' projects) where the person is a supervisor, an engineer (a team lead too) or the HR
     Exec. An empty set: no site, no faces."""
     from erpnext_drive_integrations.custom_hr import teams
-    if is_manager(user) or teams.is_hr_head(user):
+    if sees_people(user) or teams.is_hr_head(user):
         return None
     sites = set(member_site_ids(user, 'Supervisor')) | set(member_site_ids(user, 'Verifier')) | set(
         teams.hr_exec_sites(user))

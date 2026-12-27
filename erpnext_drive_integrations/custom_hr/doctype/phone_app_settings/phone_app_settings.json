@@ -756,8 +756,8 @@
    "label": "Roles that may open the face check report",
    "fieldtype": "Small Text",
    "permlevel": 1,
-   "default": "System Manager\nHR Manager",
-   "description": "Default System Manager, HR Manager; allowed System Manager, HR Manager. One per line; the server refuses everyone else; every view is written in the Access Log. Empty means the default. Security setting (owner only)."
+   "default": "HR Manager",
+   "description": "Default HR Manager; allowed HR Manager. One per line; the server refuses everyone else; every view is written in the Access Log. Empty means the default. Security setting (owner only)."
   },
   {
    "fieldname": "signout_on_unauthorized_client",

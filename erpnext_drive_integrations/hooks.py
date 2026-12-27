@@ -38,12 +38,14 @@ def _feature_enabled(name, configured):
 
 # The pay privacy hooks (owner, decisions 13 and 26) and the device and presence rules (P172) load always, whatever
 # features are switched off.
-_ALWAYS = {"pay": "erpnext_drive_integrations.custom_hr.pay_hooks",
+# Personal records (owner, 27 December 2026) before pay: its migrate step makes the levels and the owner's role first.
+_ALWAYS = {"personal": "erpnext_drive_integrations.custom_hr.personal_hooks",
+           "pay": "erpnext_drive_integrations.custom_hr.pay_hooks",
            "presence": "erpnext_drive_integrations.custom_hr.presence_hooks",
            # P398: the owner and the administrators. Last of all: its check of the caller runs after every hook that signs
            # one in (the phone app's token, the send-only token of presence_hooks).
            "owner": "erpnext_drive_integrations.custom_hr.owner_hooks"}
-for _feature in ("portal", "custom_hr", "onboarding", "drive_store", "chat_rooms", "mobile_push", "notifications", "team_tasks", "admin_alerts", "thinclient_sessions", "phone_app", "file_links", "file_archive", "outside_chat", "support_help", "pay", "presence", "owner"):
+for _feature in ("portal", "custom_hr", "onboarding", "drive_store", "chat_rooms", "mobile_push", "notifications", "team_tasks", "admin_alerts", "thinclient_sessions", "phone_app", "file_links", "file_archive", "outside_chat", "support_help", "personal", "pay", "presence", "owner"):
     if _feature not in _ALWAYS and not _feature_enabled(_feature, _configured):
         continue
     _fragment = import_module(_ALWAYS.get(_feature) or f"erpnext_drive_integrations.{_feature}.hooks")
@@ -92,6 +94,11 @@ scheduler_events.setdefault("cron", {}).setdefault("*/5 * * * *", []).append(
 has_permission["File"] = _values(has_permission.get("File", [])) + [
     "erpnext_drive_integrations.phone_app.signup.file_permission",
     "erpnext_drive_integrations.custom_hr.face_queue.file_permission"]
+# Personal records (27 December 2026): these rules stand beside any other of the same record type, never in its place.
+from erpnext_drive_integrations.custom_hr import personal_hooks as _personal  # noqa: E402
+for _joined, _rules in ((permission_query_conditions, _personal.joined_query_conditions), (has_permission, _personal.joined_has_permission)):
+    for _doctype, _rule in _rules.items():
+        _joined[_doctype] = _values(_joined.get(_doctype, [])) + [_rule]
 
 boot_session = "erpnext_drive_integrations.bootstrap.boot_session"
 # Optional one-time compatibility aliases are supplied privately by the operator.

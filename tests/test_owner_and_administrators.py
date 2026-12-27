@@ -777,8 +777,8 @@ class WaysRound(OwnerSite):
     def test_user_permissions_and_other_peoples_sign_ins(self):
         self.refused('administrator_protected', 'User Permission', ('validate', 'on_trash'), Row(user=B, allow='Branch'), users=(A,))
         self.act(A, 'qr')
-        for whom in (B, OWNER, 'Administrator'):
-            self.assertEqual(self.code(administrators.refuse_login, types.SimpleNamespace(user=whom)), 'administrator_protected')
+        for whom, code in ((B, 'administrator_protected'), (OWNER, 'administrator_protected'), ('Administrator', 'server_only')):
+            self.assertEqual(self.code(administrators.refuse_login, types.SimpleNamespace(user=whom)), code)
             self.act(A, 'qr')
         self.assertEqual(self.code(administrators.refuse_login, types.SimpleNamespace(user=PERSON)), 'owner_only')   # nobody, since 27 December
         self.act(A, 'qr')
@@ -1118,7 +1118,7 @@ class TheReview(OwnerSite):
         for whom in (B.upper(), OWNER.upper(), 'ADMINISTRATOR'):
             self.act(A, 'qr')
             self.assertEqual(self.code(administrators.refuse_login, types.SimpleNamespace(user=whom)),
-                             'administrator_protected', whom)
+                             'server_only' if whom == 'ADMINISTRATOR' else 'administrator_protected', whom)
             self.act(A, 'qr')
             self.assertEqual(self.code(self.world.event, 'User Social Login', 'before_insert',
                                        Row(parent=whom, parenttype='User')), 'administrator_protected', whom)

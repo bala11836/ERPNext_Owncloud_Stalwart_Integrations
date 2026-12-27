@@ -16,7 +16,8 @@ sys.path.insert(0, str(ROOT))
 sys.path.insert(0, str(ROOT / 'tests'))
 from owner_site import (A, B, C, OWNER, PERSON, Account, OwnerSite, Row, administrators, fake, owner_rules,  # noqa: E402
                         ownership)
-from erpnext_drive_integrations.custom_hr import personal_insights, personal_roles, personal_rules  # noqa: E402
+from erpnext_drive_integrations.custom_hr import (access, permissions, personal_data, personal_hooks,  # noqa: E402
+                                                   personal_insights, personal_roles, personal_rules)
 
 HEAD, EXEC = 'HR Manager', 'HR User'
 
@@ -384,6 +385,231 @@ class Insights(OwnerSite):
     def test_a_query_report_reads_no_personal_table(self):
         self.act(A, 'qr')
         self.assertEqual(self.code(self.world.event, 'Report', 'validate', Row(query=self.PERSONAL[0])), 'server_only')
+
+
+class Records(OwnerSite):
+    """Who sees the records themselves, their copies and their papers."""
+    def setUp(self):
+        super().setUp()
+        self.make_owner()
+        self.done(OWNER, administrators.add, OWNER)
+        self.world.committed['User'][PERSON]['roles'].append(HEAD)
+        self.world.rollback()
+        self.own = {A: ['EMP-A']}
+        patch = mock.patch.object(personal_data, 'own_employees', lambda user: self.own.get(user, []))
+        patch.start()
+        self.addCleanup(patch.stop)
+
+    def test_the_owner_keeps_what_they_saw_and_no_administrator_does(self):
+        self.assertTrue(access.sees_people(OWNER))
+        self.assertFalse(access.sees_people(A))
+        self.assertTrue(personal_data.sees_all(PERSON))
+        self.assertFalse(personal_data.sees_all(A))
+        self.assertTrue(personal_data.may_see('EMP-A', A), 'their own')
+        self.assertFalse(personal_data.may_see('EMP-1', A))
+
+    def test_an_owner_who_is_no_administrator_saw_nothing_before_either(self):
+        self.done(OWNER, administrators.remove, OWNER)
+        self.assertFalse(access.sees_people(OWNER))
+
+    def test_copies_of_personal_records(self):
+        for doctype, field in personal_data.KEPT.items():
+            if not field:
+                continue
+            for about, seen in (('Salary Slip', False), ('Employee', False), ('Biometric Consent', False), ('Project', True)):
+                self.assertIs(bool(personal_data.kept_permission(Row({'doctype': doctype, field: about}), 'read', A)), seen, (doctype, about))
+                self.assertTrue(personal_data.kept_permission(Row({'doctype': doctype, field: about}), 'read', PERSON))
+            self.assertIn("'Salary Slip'", personal_data.kept_query(A, doctype))
+            self.assertEqual(personal_data.kept_query(PERSON, doctype), '')
+        self.assertIn('ref_doctype', personal_data.kept_query(A, 'Prepared Report'))
+        self.assertTrue(personal_data.kept_permission(Row(doctype='Comment', reference_doctype='Leave Application', owner='x@x'), 'read', 'worker@x'),
+                        'whoever may open the record goes by Frappe\'s own rule')
+
+    def test_a_form_brings_no_old_value_of_a_hidden_field(self):
+        fields = [Row(fieldname='department', permlevel=0), Row(fieldname='bank_ac_no', permlevel=1), Row(fieldname='documents', permlevel=2)]
+        meta = types.SimpleNamespace(fields=fields, get_permlevel_access=lambda kind, user=None: [0] if user == A else [0, 1, 2])
+        rows = [Row(name='V1', data=json.dumps({'changed': [['department', 'a', 'b'], ['bank_ac_no', '1', '2']],
+                                                'row_changed': [['documents', 0, 'r', [['number', 'x', 'y']]]], 'added': [['documents', {'number': 'z'}]]})),
+                Row(name='V2', data=json.dumps({'changed': [['bank_ac_no', '2', '3']]})), Row(name='V3', data='broken')]
+        with mock.patch.object(fake, 'get_meta', lambda doctype: meta, create=True):
+            seen = personal_data._shown_versions(rows, 'Employee', A)
+            self.assertEqual([r['name'] for r in seen], ['V1'])
+            self.assertEqual(json.loads(seen[0]['data']), {'changed': [['department', 'a', 'b']], 'row_changed': [], 'added': []})
+            self.assertEqual(len(personal_data._shown_versions(rows, 'Employee', PERSON)), 3)
+
+    def test_the_papers_of_an_employee(self):
+        paper = Row(doctype='File', attached_to_doctype='Employee', attached_to_name='EMP-1', owner='hr@x', file_url='/private/files/id.pdf')
+        with mock.patch.object(fake.db, 'get_value', lambda *a, **k: '/files/photo.jpg', create=True):
+            self.assertFalse(personal_data.may_open_file(paper, A))
+            self.assertFalse(personal_data.may_open_file(Row(paper, owner=A), A), 'nor one an administrator put there')
+            self.assertTrue(personal_data.may_open_file(Row(paper, attached_to_name='EMP-A'), A))
+            self.assertTrue(personal_data.may_open_file(paper, PERSON))
+            self.assertTrue(personal_data.may_open_file(Row(paper, file_url='/files/photo.jpg'), A), 'the photo stands on the record')
+            self.assertTrue(personal_data.may_open_file(Row(paper, attached_to_doctype='Project'), A))
+
+            class Theirs:
+                def is_downloadable(self):
+                    return True
+            file = type('File', (personal_data.FileGuard, Theirs), dict(get=lambda s, k: paper.get(k)))()
+            self.act(A)
+            self.assertFalse(file.is_downloadable())
+        self.assertIn("'Employee'", personal_data.file_query(A))
+
+    def test_nothing_sends_personal_records_out(self):
+        for kind, field in personal_data.SENDS.items():
+            self.act(A, 'qr')
+            self.assertEqual(self.code(personal_data.guard_about, Row({'doctype': kind, field: 'Salary Slip'})), 'server_only', kind)
+            self.act(A, 'qr')
+            personal_data.guard_about(Row({'doctype': kind, field: 'Project'}))
+        self.act(A, 'qr')
+        self.assertEqual(self.code(personal_data.guard_script, Row(doctype='Client Script', dt='Task')), 'server_only')
+
+    def test_faces_pictures_and_places(self):
+        entry = Row(doctype='Field Attendance Entry', name='E', site='S', state='Submitted', captured_by='x@x', responsible_supervisor='x@x')
+        with mock.patch.object(access, 'member_site_ids', lambda user, role=None: []), \
+                mock.patch.object(access, 'supervised_users', lambda site, user: []):
+            self.assertFalse(access.entry_access(entry, A))
+            self.assertTrue(access.entry_access(entry, OWNER))
+        self.assertEqual(permissions.record_query(A), '1=0')
+        self.assertEqual(permissions.record_query(OWNER), '')
+        self.assertFalse(permissions.record_permission(Row(), 'read', A))
+        self.assertTrue(permissions.record_permission(Row(), 'read', PERSON))
+
+    def test_the_lists_agree(self):
+        self.assertEqual(set(personal_hooks.KEPT), set(personal_data.KEPT))
+        self.assertLessEqual(set(personal_hooks.FACES), set(personal_rules.FACE_TYPES))
+        from erpnext_drive_integrations.custom_hr import pay_privacy
+        self.assertEqual(personal_rules.PAY_OF_A_PERSON, pay_privacy.PAY_DOCTYPES)
+        self.assertLessEqual(set(pay_privacy.EMPLOYEE_PAY_FIELDS), set(personal_rules.EMPLOYEE_PAY_FIELDS))
+
+
+class AStoredChoice(unittest.TestCase):
+    def test_the_administrators_role_leaves_the_face_reports_setting(self):
+        from erpnext_drive_integrations.custom_hr import app_settings
+        from erpnext_drive_integrations.custom_hr.patches import face_reports_without_administrators as patch
+        for stored, wanted in (('HR Manager\nSystem Manager', ['HR Manager']), ('System Manager', ['HR Manager']), ('HR Manager', []), (None, [])):
+            saved = []
+            with mock.patch.object(app_settings, '_stored', lambda stored=stored: ({'face_report_roles': stored}, None)), \
+                    mock.patch.object(fake.db, 'set_single_value', lambda *a: saved.append(a[2]), create=True):
+                patch.execute()
+            self.assertEqual(saved, wanted, stored)
+
+
+class TheBuiltInAccount(OwnerSite):
+    """Once an owner exists, nobody uses the built-in Administrator over the web (owner, 25 and 27 December 2026)."""
+    def setUp(self):
+        super().setUp()
+        self.jobs, kept = [], set()
+
+        def once(key, value, ex=None, nx=None):
+            return not (key in kept or kept.add(key))
+        cache = types.SimpleNamespace(set=once, make_key=lambda key: key, get_value=lambda *a, **k: None, set_value=lambda *a, **k: None,
+                                      delete_value=lambda *a, **k: None, hget=lambda *a, **k: None, hdel=lambda *a, **k: None)
+        self.headers = {}
+        for patch in (mock.patch.object(fake, 'cache', cache, create=True),
+                      mock.patch.object(fake, 'enqueue', lambda method, **values: self.jobs.append((method, values)), create=True),
+                      mock.patch.object(fake, 'get_request_header', lambda key, default=None: self.headers.get(key, default), create=True)):
+            patch.start()
+            self.addCleanup(patch.stop)
+
+    def ask(self, user):
+        self.act(user, 'qr', app=False)
+
+    def log_in(self, user='Administrator', before='Guest'):
+        """Frappe runs on_login for a password, a reset link, a mailed link, another sign-in service and "Impersonate"."""
+        self.ask(before)
+        return self.code(administrators.refuse_login, types.SimpleNamespace(user=user))
+
+    def test_no_sign_in(self):
+        self.make_owner()
+        for before in ('Guest', 'Administrator', PERSON, A, OWNER):
+            for name in ('Administrator', 'administrator'):
+                self.assertEqual(self.log_in(name, before), 'server_only', (name, before))
+
+    def test_not_even_with_the_sign_in_services_own_proof(self):
+        self.make_owner()
+        fake.flags['cloud_oidc_claims'] = {'sub': 'x'}
+        self.addCleanup(fake.flags.pop, 'cloud_oidc_claims', None)
+        self.assertEqual(self.log_in(), 'server_only')
+
+    def test_no_request_with_a_key_a_token_or_an_old_session(self):
+        self.make_owner()
+        for headers in ({}, {'Authorization': 'token a:b'}, {'Authorization': 'Basic YTpi'}, {'Authorization': 'Bearer x'}):
+            self.headers = headers
+            self.ask('Administrator')
+            self.assertEqual(self.code(administrators.check_request), 'server_only', headers)
+
+    def test_the_browser_is_signed_out(self):
+        """Frappe clears the cookies for exactly this class, so the person can sign in as themselves."""
+        self.make_owner()
+        self.ask('Administrator')
+        with self.assertRaises(fake.AuthenticationError) as caught:
+            administrators.check_request()
+        self.assertIs(type(caught.exception), fake.AuthenticationError)
+
+    def test_the_wizard_works_until_there_is_an_owner(self):
+        self.ask('Administrator')
+        administrators.check_request()
+        administrators.refuse_login(types.SimpleNamespace(user='Administrator'))
+        self.make_owner()
+        self.ask('Administrator')
+        self.assertEqual(self.code(administrators.check_request), 'server_only')
+
+    def test_a_record_that_cannot_be_read_opens_nothing(self):
+        with mock.patch.object(ownership, 'read', lambda: ownership.UNREADABLE):
+            self.ask('Administrator')
+            self.assertEqual(self.code(administrators.check_request), 'server_only')
+            self.assertEqual(self.log_in(), 'server_only')
+
+    def test_an_owner_of_the_site_config_counts_and_the_account_is_never_the_owner(self):
+        with mock.patch.dict(fake.conf, {access.OWNERS_KEY: [{'user': 'Administrator', 'sub': 's'}]}):
+            self.assertFalse(ownership.is_owner_account('Administrator'))
+            self.assertEqual(ownership.users(), [])
+        with mock.patch.dict(fake.conf, {access.OWNERS_KEY: [{'user': OWNER, 'sub': 's'}]}):
+            self.ask('Administrator')
+            self.assertEqual(self.code(administrators.check_request), 'server_only')
+
+    def test_the_server_and_its_jobs_go_on(self):
+        self.make_owner()
+        with self.on_server():
+            fake.session.user = 'Administrator'
+            administrators.check_request()
+            fake.local.job = {'method': 'a nightly job'}
+            administrators.check_request()
+            administrators.refuse_login(types.SimpleNamespace(user='Administrator'))
+            fake.local.job = None
+
+    def test_the_owner_hears_at_once_and_is_not_flooded(self):
+        self.make_owner()
+        for _ in range(5):
+            self.ask('Administrator')
+            self.code(administrators.check_request)
+        self.log_in()
+        self.assertEqual([values['way'] for _method, values in self.jobs], ['an open session', 'a sign-in'])
+        self.assertIs(self.jobs[0][1]['enqueue_after_commit'], False, 'the refusal undoes the request')
+        told = []
+        with mock.patch.object(ownership, 'tell', lambda people, code, **_: told.append((people, code))):
+            administrators.tell_built_in('a sign-in', '203.0.113.7')
+        self.assertEqual(told, [([OWNER], 'notice_tampering')])
+        self.assertIn('203.0.113.7', self.world.alerts[-1][3])
+
+    def test_every_attempt_goes_to_the_record(self):
+        self.make_owner()
+        lines, record = [], types.ModuleType('erpnext_drive_integrations.admin_record')
+        record.service = types.SimpleNamespace(note=lambda *a, **k: lines.append((a, k)))
+        with mock.patch.dict(sys.modules, {record.__name__: record}):
+            for _ in range(2):
+                self.ask('Administrator')
+                self.code(administrators.check_request)
+        self.assertEqual(len(lines), 2)
+        self.assertEqual((lines[0][0][0], lines[0][1]['user']), ('refused', 'Administrator'))
+
+    def test_a_queue_that_is_down_opens_nothing(self):
+        self.make_owner()
+        with mock.patch.object(fake, 'enqueue', side_effect=OSError()), \
+                mock.patch.object(fake, 'logger', lambda *_: types.SimpleNamespace(error=lambda *_: None), create=True):
+            self.ask('Administrator')
+            self.assertEqual(self.code(administrators.check_request), 'server_only')
 
 
 if __name__ == '__main__':

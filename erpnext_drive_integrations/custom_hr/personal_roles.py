@@ -75,10 +75,18 @@ def guard_user(doc, before, actor):
         _guard_sign_in(doc, before, administrators)
 
 
+def owner_role(doc, admin):
+    """The owner's account holds Owner Records while it is an administrator: put on or taken off in the same save."""
+    if frappe.db.exists('Role', rules.OWNER_ROLE):
+        doc.set('roles', _without(doc.get('roles'), {rules.OWNER_ROLE}))
+        if admin and ownership.is_owner_account(doc.name):
+            doc.append('roles', {'role': rules.OWNER_ROLE})
+
+
 def strip(doc):
     """What a role profile or the setup wizard put on an administrator and the owner did not give comes off again."""
-    if rules.ADMIN_ROLE in _held(doc):
-        extra = _held(doc) & opening_roles() - _given(ownership.readable(), doc.name) - system_roles()
+    if rules.ADMIN_ROLE in _held(doc) and not ownership.is_owner_account(doc.name):
+        extra = _held(doc) & opening_roles() - _given(ownership.readable(), doc.name)
         if extra:
             doc.set('roles', _without(doc.get('roles'), extra))
 

@@ -26,6 +26,7 @@ from erpnext_drive_integrations.custom_hr import ownership, personal_insights, p
 
 ADMIN_ROLE = rules.ADMIN_ROLE
 BUILT_IN = ('Administrator', 'Guest')
+BUILT_IN_TOLD = 'built_in_account_told'
 AUTHORITY_LOCAL = 'p398_authority'
 WIZARD_LOCAL = 'p398_wizard'
 refuse = ownership.refuse
@@ -93,6 +94,7 @@ def _set_role(user, give):
         doc.append('roles', {'role': ADMIN_ROLE})
     else:
         doc.set('roles', [row for row in doc.get('roles') or [] if row.role != ADMIN_ROLE])
+    personal_roles.owner_role(doc, give)
     with _authority():
         admin_phone._save_account(doc)
     if (ADMIN_ROLE in {row.role for row in doc.get('roles') or []}) != give:
@@ -321,6 +323,9 @@ def check_request():
     """After Frappe signed the caller in (auth_hooks), whatever they came with: a paused administrator does nothing, and
     neither does an account that holds the administrator's role without being in the sealed record."""
     user = frappe.session.user
+    if rules.one_account(user, 'Administrator'):
+        header = bool(str(frappe.get_request_header('Authorization', '') or ''))
+        return refuse_built_in('a key or a token' if header else 'an open session')
     if user in (None, '', *BUILT_IN):
         return
     state = ownership.read()
@@ -337,12 +342,55 @@ def check_request():
         refuse('admin_not_confirmed')
 
 
+def built_in_closed():
+    """The built-in Administrator is no person's account: nobody uses it over the web once the site has an owner (owner, 25 and
+    27 December 2026: "keep it locked for everyone"). Before that it runs the setup wizard. A record that cannot be read
+    belongs to a site in use. Jobs and commands on the server are no requests and go on."""
+    return ownership.read() is ownership.UNREADABLE or bool(ownership.users())
+
+
+def refuse_built_in(way):
+    """Refused, whatever it came with. The owner is told at once by a background job: the refusal undoes everything this request
+    wrote, and what it wrote must go (a password set by a reset link)."""
+    if getattr(frappe.local, 'request', None) is None or not built_in_closed():
+        return
+    _to_the_record('User', 'Administrator', 'server_only', way, 'Administrator')
+    try:
+        # One notice an hour for each way: a browser with an old session asks many times. The record has every one.
+        if frappe.cache.set(frappe.cache.make_key(f'{BUILT_IN_TOLD}:{way}'), 1, ex=3600, nx=True):
+            frappe.enqueue('erpnext_drive_integrations.custom_hr.administrators.tell_built_in', queue='short', way=way,
+                           address=str(getattr(frappe.local, 'request_ip', '') or ''), enqueue_after_commit=False)
+    except Exception:  # noqa: BLE001 - refused all the same
+        frappe.logger('custom_hr').error('The owner could not be told that the built-in account was tried')
+    refuse('server_only', frappe.AuthenticationError)
+
+
+def tell_built_in(way, address=''):
+    """The background job of `refuse_built_in`."""
+    ownership.tampering(f'the built-in Administrator account was tried with {way}' + (f' from {address}' if address else ''))
+    ownership.tell(ownership.users(), 'notice_tampering')
+
+
+def _to_the_record(doctype, name, code, call=None, user=None):
+    """One line in the record of what administrators do (admin_record), which keeps it although the request is undone."""
+    try:
+        from erpnext_drive_integrations.admin_record import service
+    except ImportError:
+        return
+    if user:   # nobody is signed in yet: the line is about the account that was tried
+        service.note('refused', 'other', call, doctype, name, code=code, user=user)
+    else:
+        service.refused(None, doctype, name, code=code, call=call)
+
+
 def refuse_login(login_manager):
     """on_login: a signed-in person never takes on another account (Frappe's "Impersonate" and `login_as`); and nobody
     signs in as a paused person. The one exception is the setup wizard of a new site, whose last step signs in as the administrator it just made (`_made_by_wizard`)."""
     target, user = ownership.stored(login_manager.user), frappe.session.user
     if target == 'Guest' or getattr(frappe.local, 'request', None) is None:
         return
+    if rules.one_account(target, 'Administrator'):
+        refuse_built_in('a sign-in')
     state = ownership.read()
     if state is ownership.UNREADABLE:
         if target not in BUILT_IN and ADMIN_ROLE in set(frappe.get_roles(target)):
@@ -415,6 +463,7 @@ def check():
     if state is ownership.UNREADABLE:
         ownership.tampering('the owner record cannot be read')
         return ['unreadable']
+    ownership._owner_records()
     found, kept = set(holders()), set(state['admins'])
     wrong = sorted(found ^ kept | set(personal_roles.affected(state)))
     if wrong:

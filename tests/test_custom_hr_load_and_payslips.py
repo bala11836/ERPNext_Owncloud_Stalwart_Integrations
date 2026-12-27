@@ -21,6 +21,7 @@ import sys
 import tempfile
 import types
 import unittest
+import unittest.mock
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -458,6 +459,12 @@ class PayPrivacy(Harness):
             self.employees.get(filters['user_id'], []) if doctype == 'Employee' else [])
         f.roles = {'pm@x': {'Employee'}, 'worker@x': {'Employee'}, 'hr@x': {'HR User', 'Employee'},
                    'head@x': {'HR Manager'}, 'admin@x': {'System Manager'}}
+        from erpnext_drive_integrations.custom_hr import access, personal_data
+        self.data = personal_data
+        # who the owner is: tests/test_personal_data.py
+        self.patch(access, 'sees_people', lambda user=None: user in ('Administrator', 'owner@x'))
+        f.has_permission = lambda *a, **k: True
+        f.db.get_single_value = lambda *a: 0
         self.records = {}
         f.db.get_value = lambda doctype, name, field=None, *a, **k: self.records.get((doctype, name))
 
@@ -479,13 +486,15 @@ class PayPrivacy(Harness):
         for doctype in ('Employee Advance', 'Overtime Slip'):
             self.assertNotIn(doctype, self.m.pay.PAY_DOCTYPES)
 
-    def test_only_the_person_the_hr_head_and_the_admin(self):
+    def test_only_the_person_and_the_hr_head(self):
         pay = self.m.pay
-        self.assertEqual(pay.SEE_ALL, {'HR Manager', 'System Manager'})
+        self.assertEqual(pay.SEE_ALL, {'HR Manager'})
         self.assertEqual(pay.query('pm@x', doctype='Salary Slip'), "`tabSalary Slip`.`employee` in ('EMP-PM')")
         self.assertEqual(pay.query('hr@x', doctype='Salary Slip'), "`tabSalary Slip`.`employee` in ('EMP-HR')")
         self.assertEqual(pay.query('nobody@x', doctype='Payroll Correction'), '1=0')
-        for user in ('head@x', 'admin@x', 'Administrator'):
+        self.assertEqual(pay.query('admin@x', doctype='Salary Slip'), '1=0', 'no administrator, since 27 December 2026')
+        self.assertIs(pay.has_permission(Doc(doctype='Salary Slip', employee='EMP-W'), 'read', 'admin@x'), False)
+        for user in ('head@x', 'Administrator', 'owner@x'):
             self.assertEqual(pay.query(user, doctype='Salary Slip'), '', user)
             self.assertIs(pay.has_permission(Doc(doctype='Salary Slip', employee='EMP-W'), 'read', user), True, user)
 
@@ -507,10 +516,10 @@ class PayPrivacy(Harness):
         pay = self.m.pay
         self.records[('Salary Slip', 'SS-1')] = 'EMP-W'
         share = lambda **kw: Doc(dict(share_doctype='Salary Slip', share_name='SS-1', **kw))
-        for doc in (share(user='pm@x'), share(user='hr@x'), share(everyone=1), share(user='head@x', everyone=1)):
+        for doc in (share(user='pm@x'), share(user='hr@x'), share(user='admin@x'), share(everyone=1), share(user='head@x', everyone=1)):
             with self.assertRaises(PermissionError):
                 pay.share_guard(doc)
-        for user in ('worker@x', 'head@x', 'admin@x'):
+        for user in ('worker@x', 'head@x'):
             pay.share_guard(share(user=user))
         pay.share_guard(Doc(share_doctype='Task', share_name='T-1', everyone=1))  # not a pay record
 
@@ -596,6 +605,10 @@ class PayPrivacy(Harness):
                        'remove_document': pay.remove_document('ID', 'EMP-W'),
                        'review_request': pay.review_request('Bank Details Change Request', 'BDC-1', 'Approved')}
             own_upload = pay.upload_document('ID', '/f')  # one's own record, by default
+            self.frappe.session.user = 'admin@x'
+            self.assertNotIn('private', pay.get_profile('EMP-W'))
+            self.frappe.session.user = 'hr@x'
+            exec_sees = pay.get_profile('EMP-W')
             self.frappe.session.user = 'head@x'
             self.assertIn('bank', pay.get_profile('EMP-W')['private'])
             self.assertIn('bank', pay.review_document('EMP-W', 'ID', 'Verified'))
@@ -605,9 +618,10 @@ class PayPrivacy(Harness):
                     sys.modules.pop(n, None)
                 else:
                     sys.modules[n] = module
-        self.assertEqual(set(other['private']), {'personal'})
+        self.assertNotIn('private', other, 'a manager sees no personal data (27 December 2026)')
         for call, answer in answers.items():
-            self.assertEqual(set(answer), {'personal'}, call)
+            self.assertFalse(any(answer.values()), call)
+        self.assertEqual(set(exec_sees['private']), {'personal'}, 'the HR Exec: no pay')
         self.assertIn('bank', own_upload)
         self.assertEqual(set(pay.PROFILE_CALLS), {'get_profile', 'get_bank_number', 'save_details', 'upload_document',
                                                   'review_document', 'request_document', 'remove_document',
@@ -633,7 +647,9 @@ class PayPrivacy(Harness):
         rule = Doc(document_type='Salary Slip', users=[Doc(user='head@x'), Doc(user='hr@x')])
         with self.assertRaises(PermissionError):
             pay.assignment_rule_guard(rule)
-        pay.assignment_rule_guard(Doc(document_type='Salary Slip', users=[Doc(user='head@x'), Doc(user='admin@x')]))
+        pay.assignment_rule_guard(Doc(document_type='Salary Slip', users=[Doc(user='head@x')]))
+        with self.assertRaises(PermissionError):
+            pay.assignment_rule_guard(Doc(document_type='Salary Slip', users=[Doc(user='admin@x')]))
         pay.assignment_rule_guard(Doc(document_type='Task', users=[Doc(user='hr@x')]))
 
     def test_old_shares_and_assignments_are_removed(self):
@@ -675,50 +691,42 @@ class PayPrivacy(Harness):
 
     def test_old_assignment_rules_over_pay_are_disabled(self):
         pay = self.m.pay
-        rules = {'R-1': Doc(users=[Doc(user='head@x'), Doc(user='hr@x')]), 'R-2': Doc(users=[Doc(user='admin@x')])}
+        rules = {'R-1': Doc(users=[Doc(user='head@x'), Doc(user='hr@x')]), 'R-2': Doc(users=[Doc(user='head@x')])}
         self.frappe.get_all = lambda doctype, filters=None, pluck=None, **kw: sorted(rules) \
             if doctype == 'Assignment Rule' and filters['disabled'] == 0 else []
         self.frappe.get_doc = lambda doctype, name: rules[name]
         self.assertEqual(pay.disable_old_assignment_rules(), 1)
         self.assertIn(('Assignment Rule', 'R-1', 'disabled', 1), self.frappe.set_values)
 
-    def test_the_employee_pay_fields_move_to_level_one(self):
-        pay = self.m.pay
-        calls = []
+    def test_the_fields_get_their_levels_and_the_administrators_rights_go_to_the_owner(self):
+        from erpnext_drive_integrations.custom_hr import personal_rules as rules
+        data, setters, rights, moved = self.data, [], [], []
         property_setter = types.ModuleType('frappe.custom.doctype.property_setter.property_setter')
-        property_setter.make_property_setter = lambda *a, **k: calls.append(('ps', a[1], a[2], a[3]))
+        property_setter.make_property_setter = lambda *a, **k: setters.append(a[:4])
         permissions = types.ModuleType('frappe.permissions')
-        permissions.add_permission = lambda doctype, role, permlevel=0, ptype=None: calls.append(('add', role, permlevel))
-        permissions.update_permission_property = lambda d, role, level, ptype, value=None, **k: calls.append(('perm', role, level, ptype, value))
+        permissions.setup_custom_perms = lambda doctype: None
+        permissions.add_permission = lambda doctype, role, permlevel=0, ptype=None: None
+        permissions.update_permission_property = lambda d, role, level, ptype, value=None, **k: rights.append((d, role, level, ptype))
         field = types.SimpleNamespace(permlevel=0)
-        meta = types.SimpleNamespace(has_field=lambda name: True, get_field=lambda name: field)
-        self.frappe.get_meta = lambda doctype: meta
+        self.frappe.get_meta = lambda doctype: types.SimpleNamespace(has_field=lambda name: True, get_field=lambda name: field)
         self.frappe.clear_cache = lambda **kw: None
-        self.frappe.db.exists = lambda doctype, name=None, *a, **k: doctype == 'DocType'
-        self.patch(pay, 'remove_old_shares', lambda: {'shares': 0, 'assignments': 0})
-        self.patch(pay, 'disable_old_assignment_rules', lambda: 0)
+        self.frappe.db.exists = lambda doctype, name=None, *a, **k: doctype in ('DocType', 'Role')
+        self.frappe.db.set_value = lambda doctype, name, field, value, **k: moved.append((doctype, name, field, value))
+        self.frappe.get_all = lambda doctype, filters=None, pluck=None, **k: (
+            ['ROW'] if doctype == 'DocPerm' else [{'name': 'C-' + filters['parent'], 'permlevel': 0}]) if filters.get('role') == 'System Manager' else []
+        self.patch(data, 'sync_owner', lambda: None)
         names = ('frappe.custom', 'frappe.custom.doctype', 'frappe.custom.doctype.property_setter',
                  'frappe.custom.doctype.property_setter.property_setter', 'frappe.permissions')
-        saved = {n: sys.modules.get(n) for n in names}
-        for n in names[:-2]:
-            sys.modules[n] = types.ModuleType(n)
-        sys.modules[names[-2]], sys.modules[names[-1]] = property_setter, permissions
-        try:
-            pay.setup()
-        finally:
-            for n, module in saved.items():
-                if module is None:
-                    sys.modules.pop(n, None)
-                else:
-                    sys.modules[n] = module
-        self.assertEqual({c[1] for c in calls if c[0] == 'ps'}, set(pay.EMPLOYEE_PAY_FIELDS))
-        self.assertTrue(all(c[2:] == ('permlevel', 1) for c in calls if c[0] == 'ps'))
-        self.assertEqual({c[1] for c in calls if c[0] == 'add'}, {'HR Manager', 'System Manager'})
-        self.assertNotIn('HR User', {c[1] for c in calls})
-        self.assertIn(('perm', 'HR Manager', 1, 'write', 1), calls)
-        self.assertIn('ifsc_code', pay.EMPLOYEE_PAY_FIELDS)
-        admin_reads = [c for c in calls if c[:4] == ('perm', 'System Manager', 0, 'read')]
-        self.assertEqual(len(admin_reads), 1 + len(pay.PAY_DOCTYPES), 'Employee and every pay doctype')
+        with unittest.mock.patch.dict(sys.modules, {**{n: types.ModuleType(n) for n in names[:-2]},
+                                                    names[-2]: property_setter, names[-1]: permissions}):
+            data.setup()
+        self.assertEqual({(d, f, level) for d, f, _p, level in setters},
+                         {('Employee', f, level) for f, level in rules.EMPLOYEE_LEVELS.items()} | {('User', 'birth_date', 2)})
+        for each in (*rules.TYPES, 'Employee'):
+            self.assertIn(('Custom DocPerm', 'C-' + each, 'role', 'Owner Records'), moved)
+        self.assertEqual({r for r in rights if r[1] == 'System Manager'}, {('Employee', 'System Manager', 0, 'read')})
+        self.assertEqual({r[2] for r in rights if r[1] == 'HR User'}, {2}, 'the HR Exec: personal data, no pay')
+        self.assertEqual({r[2] for r in rights if r[1] == 'HR Manager'}, {1, 2})
 
     def test_my_pay_details_is_only_ones_own(self):
         pay = self.m.pay

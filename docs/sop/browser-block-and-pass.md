@@ -34,7 +34,7 @@ The row's versions keep who, when and why. The owner has the notice.
 
 ## When it goes wrong
 
-- **`owner_not_told` appears:** the change counts, but the owner has not heard of it (no owner is named, or the notice failed). Tell the owner yourself.
+- **"Ravi's pass works, but the owner could not be told. Please tell them." (a pass), or `owner_not_told` (taken off the list):** the change counts, but the owner has not heard of it (no owner is named, or the notice failed). Tell the owner yourself.
 - **`report` shows `chat_open`:** chat did not answer; it is asked every minute. If it stays, the operator looks at chat's sign-in service.
 - **The list refuses the person:** its text says what is missing. Do not work round it.
 - **"This PC could not be confirmed":** ERP Desktop closed and opened again; then the PC's approval in the waiting list.

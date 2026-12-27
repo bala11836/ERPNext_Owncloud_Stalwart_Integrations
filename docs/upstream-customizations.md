@@ -1367,8 +1367,13 @@ Made against: v16.60.0 (`1b2d7e0`). See also FRAPPE-5, -7, -8.
   `User.birth_date`); the rows of System Manager on every personal type (`personal_rules.TYPES`, read in Frappe HR and ERPNext 16.60.0) become rows
   of our role Owner Records; three roles Records Window ... get exactly read, write, create, submit and import. We wrap
   `frappe.desk.form.load.get_versions` and `get_attachments` (the form carries every old value), `File.is_downloadable`, Insights' data source
-  (`Insights Data Source v3`, 3.50.3) and `data_import.download_template` (it can carry records and asks only for read).
-  **Upgrade: re-check** each of these, new personal types and fields, and the tests of the SOP [personal data](sop/personal-data.md), "Checks on the test site".
+  (`Insights Data Source v3`, read again in 3.51.0) and `data_import.download_template` (it can carry records and asks only for read).
+  Since the review of 27 December 2026 also (read in Frappe 16.63.1, ERPNext 16.62.0, Frappe HR 16.60.2): `frappe.utils.jinja.get_jenv`,
+  `Database.sql` (only while a foreign text is rendered), `workflow.get_workflow_safe_globals`, `TemplatePage.render_template` and
+  `desk.search.sanitize_searchfield` (`personal_templates.install`, once in a process); mixins on Report, Employee and User; `clear_user_permissions` and
+  `add_user_permissions`; HR Manager reads Email Queue, personal mails only. Frappe checks the level of a field in filters, `order_by` and `group_by`
+  itself (`database/query.py`, `check_filter_field_permission`): look at it again, our guide relies on it.
+  **Upgrade: re-check** each of these, new modules for Insights' list (`personal_rules.OPEN_MODULES`), new personal types and fields, and the tests of the SOP [personal data](sop/personal-data.md), "Checks on the test site".
   **Silent** if a wrapped function moves: old values or files show again.
 
 

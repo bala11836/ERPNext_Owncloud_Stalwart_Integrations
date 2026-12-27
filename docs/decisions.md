@@ -123,11 +123,24 @@ A review of our own code by AI agents, not an outside audit. Found and changed b
   locked for everyone"); only the system's own jobs use it.
 - **Where:** guide [sign-in](guides/sign-in.md); SOP [browser off](sop/browser-block-and-pass.md), [acting as somebody else](sop/admin-impersonation.md).
 
+### Outside websites: an address may be typed, and asked for with one button (owner, 27 December 2026, P374)
+
+- **Decided** (owner: "yes, build the + tab and ask admin button"): the outside window has a `+` for a new tab with one box for an address. A listed site opens there; for any other the tab shows "This site is not on our list. Why do you
+  need it?" with "Ask admin to allow". Alt+Space stays for commands only.
+- **Replaces** "no address bar" of 10 December 2026, and the web address in the command box of 27 December 2026.
+- **Why:** a full address is long to type, and the administrator needs all of it to decide quickly. What opens is still only what is on the list; nothing goes to a search engine.
+- **The full address stands in the request only;** logs, alerts and errors hold the host. The part after `?` is deleted with the answer, the rest 30 days later.
+- **Alternative:** a separate "Ask for a website" button.
+- **Where:** guide [outside websites](guides/thin-client-web.md); SOP [approving a website](sop/website-approval.md).
+
+_AI-assisted by Claude Code._
+
 ### The Windows client refuses screen copies and shows the person's name on the screen (owner, 27 December 2026, P198)
 
 - **Decided** (owner: "yes, block screen copies with that exception"): the window refuses screen copies. It pauses that while the person shares their screen in a call or a helper looks, and starts again by itself.
 - **A photo with a phone cannot be prevented,** so name and time stand faintly over the whole Desk on both clients, not on printouts (owner: "yes, add the name on the screen"; strength "middle"). Alternative: a picture that disturbs cameras but
   not eyes; we know of none that works on ordinary screens. Both are settings, and a change is logged.
+- **The outside window is covered too** (owner, 27 December 2026): the client draws the line in a layer of its own above the pages, on both clients. Guide [the Desk](guides/desk-portal.md).
 - **Where:** guide [the Windows client](guides/desktop-client.md), [thin clients](guides/thin-clients.md).
 
 _AI-assisted by Claude Code (the six entries above)._

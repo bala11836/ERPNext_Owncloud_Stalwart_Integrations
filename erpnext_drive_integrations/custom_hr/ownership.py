@@ -543,7 +543,6 @@ def confirm(master_password):
     """The person named (or the owner of the site config) becomes the owner: in the app on their own key phone, signed
     by its key, with a master password. Bound to the subject of this verified sign-in, never to what was typed."""
     from erpnext_drive_integrations.custom_hr import access, administrators, owner_recovery
-    from erpnext_drive_integrations.custom_hr import installed
     from erpnext_drive_integrations.portal import sso
     user = signed()
     sub = sso.session_subject()
@@ -568,6 +567,7 @@ def confirm(master_password):
         state.update(owner={'user': user, 'sub': sub, 'employee': None, 'since': now().isoformat()}, next=None,
                      private={'password': kept})
         owner_recovery.keep_face(state)
+        from erpnext_drive_integrations.custom_hr import installed
         installed.handover(state)
         admins = administrators.active(state, but=user)
     record(f'{user} is the owner' + (f', after {before["user"]}' if before else ''))

@@ -128,6 +128,8 @@ def _match(row, filters):
 
 
 class DB:
+    get_global = staticmethod(lambda key: None)      # the move to custom_hr/full_rights.py has not happened
+
     def rows(self, doctype, filters):
         if isinstance(filters, str):
             row = TABLES.get(doctype, {}).get(filters)
@@ -1259,6 +1261,18 @@ class FirstAdminBootstrap(unittest.TestCase):
         SERVICE[0].keys.append({'pk': 'k-old', 'user': {'pk': 7}, 'aaguid': AAGUID, 'accepted': True})
         code = code_of(self.bootstrap)[0]
         self.assertEqual(code, 'bootstrap_closed')
+
+    def test_an_administrator_without_full_rights_in_daily_work_is_refused_too(self):
+        # After the move to custom_hr/full_rights.py `is_superuser` is false for everybody.
+        SERVICE[0].users['ravi@example.com'].update(is_superuser=False, groups_obj=[{'name': 'authentik Admins'}])
+        self.assertEqual(code_of(self.bootstrap)[0], 'signin_admin_account')
+        SERVICE[0].users['ravi@example.com']['groups_obj'] = []
+        from erpnext_drive_integrations.custom_hr import full_rights
+        with mock.patch.object(full_rights, 'administers', side_effect=lambda user: user == 'ravi@example.com'):
+            self.assertEqual(code_of(self.bootstrap)[0], 'signin_admin_account')
+        source = Path(signup.__file__).read_text(encoding='utf-8')
+        self.assertEqual(source.count('if _signin_administrator(existing, '), 2, 'the first key and the re-key')
+        self.assertNotIn("if existing.get('is_superuser')", source)
 
     def test_a_sign_in_administrator_is_still_refused_here(self):
         SERVICE[0].users['ravi@example.com']['is_superuser'] = True

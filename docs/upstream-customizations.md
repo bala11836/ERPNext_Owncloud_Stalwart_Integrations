@@ -2689,7 +2689,9 @@ every authentik upgrade.**
   receipts, a rollback and a way back.
 - **Relies on (2026.8.7):** the login stage storing the end of the session as a fixed time; sessions being looked up by `expires`; an inactive
   person being signed out at the next request; a policy changing `pending_user` in the plan before the login stage; `re_evaluate_policies`;
-  policies running inside the request; notification rules evaluating their policies for every event (worker); `GroupParentageNode`; `Role.assign_perms`.
+  policies running inside the request; notification rules evaluating their policies for every event (worker); `GroupParentageNode`; `Role.assign_perms`;
+  guardian's `RoleModelPermission` and `RoleObjectPermission` with rising numbers; authentik's managed role `ak-managed-role--user-<number>`; the names
+  `authentik Admins` and `default-email-transport`; an event with an action of our own (`custom_full_rights_open`) reaching the notification rules.
 - **Upgrade:** **re-check:** "Real authentik" (`.github/workflows/full-rights-real.yml`) passes with the new version, then `check(profile)` is `[]`
   and one window opens and ends. An update could make a group superuser again: `state()` shows `only_way_to_full_rights`.
 - **Workaround to retire:** when authentik can give full rights for a limited time.

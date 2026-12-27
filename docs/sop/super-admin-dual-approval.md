@@ -30,12 +30,17 @@ In use after the move ([guide](../guides/full-rights.md)). Until then the steps 
 **The administrator**
 1. Ask with a reason that says what for.
 2. After the owner's yes, within 30 minutes: open the page for full rights in the browser you are signed in with, and use your passkey.
-3. Do only that work. End it when done; it ends by itself after 30 minutes.
+3. A program needs access: make its account in the window, then have its access made on the server **after** the end, with
+   `program_token(account, name, file)` ([README](../../integrations/authentik/full-rights/README.md)). One made in the window is deleted at
+   its end. Bring the file to where the program reads it, then delete it.
+4. Do only that work. End it when done; it ends by itself after 30 minutes.
 
 **The owner**
 1. Before the yes: do you know this administrator asked, and does the reason fit? When in doubt, call them.
 2. After the end: read what was done. Something that does not fit the reason: ask the administrator the same day.
-3. Something was found and taken back, or the rules were changed: treat it as an incident. Run `check(profile)` on the server, then the
+3. An open invitation or recovery link for you or an administrator that you did not ask for: call at once. Whoever has the link can sign in
+   as that person. Have it deleted.
+4. Something was found and taken back, or the rules were changed: treat it as an incident. Run `check(profile)` on the server, then the
    comparison's list ([content privacy](../guides/content-privacy.md)). Change every secret the list says was looked at.
 
 **Emergency on the server** (the business system is down, or the owner cannot be reached and it cannot wait)

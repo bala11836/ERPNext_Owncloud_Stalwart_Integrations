@@ -5,7 +5,7 @@
 
 Part 1 signs in through authentik's own flow executor, its own passkey check (a passkey made here in software) and its own session
 store, and asks for each way in which a fixed end could move: working on, a changed session, a second sign-in, a recovery link, the
-clock. Part 2 runs in a new process and shows that the end holds after a restart. `.github/workflows/full-rights-real.yml` runs both
+clock. It also does what somebody with the rights could do to keep them: rewrite the record, give roles, hide in the list. Part 2 runs in a new process and shows that the end holds after a restart. `.github/workflows/full-rights-real.yml` runs both
 with the pinned image. The clock is authentik's own (`django.utils.timezone.now`), moved by the test.
 """
 import base64
@@ -27,10 +27,15 @@ from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
 from django.conf import settings
 from django.test import Client
 from django.utils import timezone
+from guardian.models import RoleModelPermission, RoleObjectPermission
 
 from authentik.core.models import Application, Group, Session, Token, TokenIntents, User
-from authentik.events.models import Event
+from authentik.events import tasks
+from authentik.events.models import Event, NotificationTransport
 from authentik.flows.models import Flow
+from authentik.policies.expression.models import ExpressionPolicy
+from authentik.providers.oauth2.models import ScopeMapping
+from authentik.rbac.models import InitialPermissions, Role
 from authentik.root.middleware import SessionMiddleware
 from authentik.stages.authenticator_webauthn.models import WebAuthnDevice, WebAuthnDeviceType
 from authentik.stages.invitation.models import Invitation
@@ -167,6 +172,8 @@ def everything():
         WebAuthnDeviceType.objects.create(aaguid=aaguid, description='test')
     admins, _ = Group.objects.update_or_create(name='authentik Admins', defaults={'is_superuser': True})
     staff, callers = Group.objects.create(name='Test staff'), Group.objects.create(name='Test callers')
+    alarm = Group.objects.create(name='Test alarm')
+    NotificationTransport.objects.get_or_create(name='default-email-transport', defaults={'mode': 'email'})
 
     def person(name, *groups, kind='internal'):
         user = User(username=f'{name}@example.invalid', email=f'{name}@example.invalid', name=name.title(), type=kind)
@@ -179,11 +186,14 @@ def everything():
     erp = person('erp', callers, kind='service_account')
     User.objects.filter(username='akadmin').update(is_active=False)
     caller = Token.objects.create(identifier='erp-caller', user=erp, intent=TokenIntents.INTENT_API, expiring=False)
+    old_flow = Flow.objects.create(slug='old-flow', name='old-flow', title='As it was', designation='enrollment')
+    Role.objects.create(name='Old role').assign_perms('authentik_core.view_user')
     keys = {u.pk: Passkey(u, providers[0]) for u in (priya, ravi)}
     signer = Ed25519PrivateKey.generate()
     public = base64.b64encode(signer.public_key().public_bytes(serialization.Encoding.Raw, serialization.PublicFormat.Raw)).decode()
     profile = {'expect_base_url': BASE, 'public_key': public, 'caller_group': callers.name, 'staff_group': staff.name, 'passkey_providers': providers,
-               'texts': {'title': 'T', 'refused': 'R', 'name': '{name} (full rights)'}}
+               'admin_group': admins.name, 'alert_group': alarm.name,
+               'texts': {'title': 'T', 'refused': 'R', 'name': '{name} (full rights)', 'alert': '{name} opened full rights'}}
     counter = [int(time.time())]
 
     def call(kind, number, who=None, minutes=0, issued=None, client=None, header=None, proof=None):
@@ -201,6 +211,10 @@ def everything():
     # ---------- beside today's setup ----------
     folder = Path(tempfile.mkdtemp())
     receipt = str(folder / 'receipt.json')
+    leaky = ExpressionPolicy.objects.create(name='leaky', expression='password = "not-for-every-eye"\nreturn True')
+    found = module['plan'](profile)['problems']
+    check(len(found) == 1 and "'leaky'" in found[0] and 'not-for-every-eye' not in found[0], f'a policy that holds a secret stops it: its name, never the value {found}')
+    leaky.delete()
     found = module['plan'](profile)['problems']
     check(found == [], f'the plan has no problem {found or ""}')
     module['apply'](profile, receipt)
@@ -210,6 +224,8 @@ def everything():
           'today\'s administrators keep their rights; the account is off')
     check(any('no window opened by the business system' in p for p in module['ready'](profile)), 'the move is refused before a window was used')
 
+    check(any('has not agreed the texts' in p for p in module['ready'](profile)), 'and before the owner agreed the texts')
+
     # ---------- nothing opens without an approval ----------
     at_priya = browser(priya)
     check(sign_in(at_priya, keys[priya.pk])['component'] == 'ak-stage-access-denied', 'no window: refused')
@@ -217,6 +233,9 @@ def everything():
     check(not call('open', 'c1', priya, 30, proof=base64.b64encode(b'0' * 64).decode()), 'a wrong signature opens nothing')
     check(not call('open', 'c1', priya, 61) and not call('open', 'c1', priya, 9), 'more than 60 and less than 10 minutes are refused')
     check(not call('open', 'c1', plain, 30), 'a person without a passkey is refused')
+    for_plain = Passkey(plain, providers[0])
+    check(not call('open', 'c1', plain, 30), 'and one who is no administrator, also with a valid signature')
+    for_plain.row.delete()
     check(not call('open', 'c1', priya, 30, issued=int(time.time()) - 400), 'an old approval is refused')
     check(not call('open', 'c1', priya, 30, header=False, client=browser(erp)), 'the account\'s cookie alone is no call')
     admin_key = Token.objects.create(identifier='admin-key', user=ravi, intent=TokenIntents.INTENT_API)
@@ -227,6 +246,13 @@ def everything():
     counter[0] += 1
     issued = counter[0]
     check(call('open', 'c1', priya, 10, issued=issued), 'the signed approval opens it')
+    event = Event.objects.filter(action='custom_full_rights_open').order_by('-created').first()
+    alarm.users.add(ravi)
+    with mock.patch.object(tasks, 'CurrentTask'), mock.patch.object(tasks, 'notification_transport') as sent:
+        tasks.event_trigger_handler.fn(event.event_uuid, module['ALERT_RULE'])
+        tasks.event_trigger_handler.fn(Event.objects.exclude(action='custom_full_rights_open').first().event_uuid, module['ALERT_RULE'])
+    check(event.summary == 'Priya opened full rights' and [c.kwargs['args'][2] for c in sent.send_with_options.call_args_list] == [ravi.pk],
+          'authentik itself sends its alert, for this event only')
     check(not call('open', 'c1', priya, 10, issued=issued), 'the same approval again is refused')
     check(not call('open', 'c2', ravi, 10), 'a second window at the same time is refused')
     check(not full_rights().is_active, 'the account is still off')
@@ -269,14 +295,42 @@ def everything():
     at_event()
     check(me(by_link) is None and me(at_priya)['username'] == module['ACCOUNT'], 'which its own sign-in event ends; the window goes on')
 
+    # ---------- what somebody with the rights writes on the account ----------
+    honest, forged = standing(), full_rights()
+    far = '2099-01-01T00:00:00+00:00'
+    core = module['_core']()
+    for odd in ({'state': 'open', 'opened': far, 'start_by': far, 'minutes': 525600}, {'until': far}, {'minutes': 525600, 'until': far}, {'start_by': far}):
+        check(core['over']({**honest, **odd}, REAL_NOW()), f'times outside the limits are over {sorted(odd)}')
+    forged.attributes = {**forged.attributes, 'unformat_full_rights': {**honest, 'id': 'server-made-up', 'state': 'open', 'opened': far, 'start_by': far, 'minutes': 525600}}
+    forged.save()
+    check(step(browser(priya))['component'] == 'ak-stage-access-denied', 'a made-up window signs nobody in')
+    forged.attributes = {**forged.attributes, 'unformat_full_rights': honest}
+    forged.save()
+
     # ---------- what is left behind ----------
     mallory, friends, below = person('mallory', staff), Group.objects.create(name='Friends', is_superuser=True), Group.objects.create(name='Below')
     friends.users.add(mallory)
     below.parents.add(admins)
     helper = person('helper', admins, staff)
+    # authentik's own roles: a new one, an old one given more, an old one given to somebody, and rights for whatever somebody makes later.
+    new_role, old_role = Role.objects.create(name='New role'), Role.objects.get(name='Old role')
+    new_role.assign_perms('authentik_core.reset_user_password')
+    fresh(mallory).roles.add(new_role, old_role)
+    staff.roles.add(old_role)
+    old_role.assign_perms('authentik_core.view_token_key')
+    old_role.assign_perms('authentik_core.change_user', fresh(priya))
+    fresh(mallory).assign_perms_to_managed_role('authentik_core.impersonate')
+    InitialPermissions.objects.create(name='For later', role=old_role)
+    # Nothing wrong: a person who makes an access key of their own in the same half hour may see it again.
+    phone = Token.objects.create(identifier='mail-program', user=plain, intent=TokenIntents.INTENT_APP_PASSWORD)
+    fresh(plain).assign_perms_to_managed_role('authentik_core.view_token_key', phone)
+    ScopeMapping.objects.create(name='Sly mapping', scope_name='sly', expression='return {}')
+    old_flow.title = 'Changed'
+    old_flow.save()
+    Invitation.objects.create(name='for-ravi', flow=old_flow, created_by=full_rights(), expires=REAL_NOW() + timedelta(hours=1), fixed_data={'user_id': ravi.pk, 'email': ravi.email})
+    Token.objects.create(identifier='link-of-priya', user=priya, intent=TokenIntents.INTENT_RECOVERY)
     left = Token.objects.create(identifier='left-behind', user=erp, intent=TokenIntents.INTENT_API, expiring=False)
     own = Token.objects.create(identifier='own-of-account', user=full_rights(), intent=TokenIntents.INTENT_API, expiring=False)
-    phone = Token.objects.create(identifier='mail-program', user=plain, intent=TokenIntents.INTENT_APP_PASSWORD)
     account = full_rights()
     account.set_password(uuid4().hex)
     account.save()
@@ -295,6 +349,17 @@ def everything():
           'new tokens of programs and of the account are gone; a person\'s own and the old ones stay')
     check('left-behind' in found['tokens'] and 'mail-program' in found['tokens_left'] and 'Friends' in found['groups']
           and helper.username in found['people'], f'and all of it is written down {found}')
+    check(not Role.objects.filter(name='New role').exists() and not fresh(mallory).roles.filter(name='Old role').exists() and not staff.roles.exists()
+          and not InitialPermissions.objects.filter(name='For later').exists() and not fresh(mallory).has_perm('authentik_core.impersonate'),
+          'new roles, new holders and new permissions of roles are gone')
+    check(set(RoleModelPermission.objects.filter(role=old_role).values_list('permission__codename', flat=True)) == {'view_user'}
+          and not RoleObjectPermission.objects.filter(role=old_role).exists(), 'an old role has what it had')
+    check(fresh(plain).has_perm('authentik_core.view_token_key', phone), 'a person still sees the access key they made themselves')
+    check({'New role', 'Old role: view_token_key', f'Old role: {mallory.username}', 'For later'} <= set(found['roles']), 'the roles are named')
+    check(sorted(found['setup']) == ['changed flow old-flow', 'new scopemapping Sly mapping'], f'every changed or new rule, mapping and flow is named, nothing else {found["setup"]}')
+    check({(row['for'], row['admin']) for row in found['links'] if row['new']} == {(ravi.username, True), (priya.username, True)}, f'open links are named, and for whom {found["links"]}')
+    Invitation.objects.filter(name='for-ravi').delete()
+    Token.objects.filter(identifier='link-of-priya').delete()
 
     # ---------- the server's command, and an approval nobody used ----------
     why = 'the business system is down'
@@ -312,6 +377,11 @@ def everything():
     check(me(at_ravi) is None and (last['by'], last['reason']) == ('server', why), 'and the server ends it')
 
     # ---------- moving over, and back ----------
+    profile['texts_agreed'] = base64.b64encode(signer.sign(json.dumps(['unformat-full-rights-texts-1'], separators=(',', ':')).encode())).decode()
+    old = Invitation.objects.create(name='made-before', flow=old_flow, created_by=ravi, expires=REAL_NOW() + timedelta(hours=1), fixed_data={'user_id': plain.pk, 'email': plain.email})
+    found = module['ready'](profile)
+    check(len(found) == 1 and 'made-before' in found[0], f'an invitation that stops working at the move is named {found}')
+    old.delete()
     found = module['ready'](profile)
     check(found == [], f'both ways were used: the move may run {found or ""}')
     moved = str(folder / 'moved.json')
@@ -329,6 +399,54 @@ def everything():
     check(at_priya.get('/api/v3/admin/system/').status_code == 403, 'an administrator can do nothing special in daily work')
     check(call('open', 'c5', priya, 10) and sign_in(at_priya, keys[priya.pk]) and at_priya.get('/api/v3/admin/system/').status_code == 200,
           'and everything in a window')
+
+    # ---------- after the move: hidden in the list of before ----------
+    def hide():
+        """Somebody with the rights keeps them for others and writes it into the record as if it had always been so."""
+        admins.refresh_from_db()
+        admins.is_superuser = True
+        admins.save()
+        own = Group.objects.get(name=module['OWN_GROUP'])
+        own.users.add(mallory)
+        child = Group.objects.create(name=f'Child {uuid4().hex[:6]}')
+        child.parents.add(own)
+        child.users.add(plain)
+        row = full_rights()
+        row.attributes['unformat_full_rights']['before'] = module['_core']()['snapshot']()
+        return row
+
+    def nobody():
+        return not any(fresh(u).is_superuser for u in (priya, ravi, mallory, plain, helper)) and module['moved']()
+    hide().save()
+    check(not nobody() and call('close', 'c5') and nobody(), 'after the move the list is not asked: everybody but the account loses the rights')
+    check(call('open', 'c6', priya, 10) and me(at_priya)['username'] == priya.username, 'once more')
+    row = hide()
+    row.attributes['unformat_full_rights']['only_way'] = False            # and the mark on the account
+    row.save()
+    check(call('close', 'c6') and not nobody(), 'what stands on the account can be rewritten')
+    check(call('close-all', 'c6') and nobody() and standing()['done'][0]['found']['late'], 'the business system\'s own mark takes it back, and it is written down')
+    check(not call('close-all', 'c6', proof=base64.b64encode(b'0' * 64).decode()), 'only with its signature')
+    ghost = full_rights()
+    User.objects.filter(pk=ghost.pk).update(username='ghost', is_active=True)
+    check(not call('close-all', 'c6') and not fresh(ghost).is_superuser, 'an account that was renamed loses them too')
+    User.objects.filter(pk=ghost.pk).update(username=module['ACCOUNT'], is_active=False)
+    fresh(ghost).groups.add(Group.objects.get(name=module['OWN_GROUP']))
+    check(module['check'](profile) == [], 'all in place again')
+
+    # ---------- what a program signs in with ----------
+    paper = folder / 'program.txt'
+    module['program_token'](erp.username, 'program-1', str(paper))
+    made = Token.objects.get(identifier='program-1')
+    check(made.key == paper.read_text() and not made.expiring, 'a program gets its access on the server')
+    check(call('open', 'c7', priya, 10), 'a window')
+    for who, name in ((erp.username, 'program-2'), (ravi.username, 'program-3')):
+        try:
+            module['program_token'](who, name, str(folder / name))
+            refused = False
+        except RuntimeError:
+            refused = True
+        check(refused, f'not in a window, and not for a person: {name}')
+    check(call('close', 'c7') and Token.objects.filter(identifier='program-1').exists(), 'its end leaves what was made before')
 
     # ---------- who made an invitation ----------
     rules = {'__name__': 'native_recovery'}

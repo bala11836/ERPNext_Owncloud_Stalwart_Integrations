@@ -1376,7 +1376,7 @@ def _grant(doc, user, account, first_only=False):
             if not existing or existing.get('is_active') is False:
                 refuse('This person has no active account in the sign-in service yet. Add them there (their user '
                        'name is their full mail address, in an approved group), then approve.', 'no_signin_account')
-            if existing.get('is_superuser'):
+            if _signin_administrator(existing, account):
                 refuse("An administrator's phone key is issued by a sign-in administrator, not here.",
                        'signin_admin_account', frappe.PermissionError)
             before = rules.mobile_keys(service.keys(existing['pk']), cfg['aaguid'])
@@ -2059,6 +2059,14 @@ def confirm_rekey(name, version):
             'invitation_expires_at': str(doc.invitation_expires_at)}
 
 
+def _signin_administrator(existing, account):
+    """An administrator of the sign-in service. After the move to `custom_hr/full_rights` nobody has full rights there in daily work: then
+    the administrators' group there and this system's own list say it."""
+    from erpnext_drive_integrations.custom_hr import full_rights, signin_service
+    named = any(group.get('name') == signin_service.ADMIN_GROUP for group in existing.get('groups_obj') or ())
+    return bool(existing.get('is_superuser') or named or full_rights.administers(account))
+
+
 def _approve_rekey(doc, user, role):
     """The checks and the approval of a re-key whose face matched, for the confirmer's `confirm_rekey` and for the
     server's own accept of a new phone (P217, S10: `user` None, `role` auto). Nothing on the request changes until
@@ -2087,7 +2095,7 @@ def _approve_rekey(doc, user, role):
         if not existing or existing.get('is_active') is False:
             refuse('This person has no active account in the sign-in service. Ask the admin to check it.',
                    'no_signin_account')
-        if existing.get('is_superuser'):
+        if _signin_administrator(existing, doc.account):
             refuse("An administrator's phone key is issued by a sign-in administrator, not here.",
                    'signin_admin_account', frappe.PermissionError)
         before = rules.mobile_keys(service.keys(existing['pk']), cfg['aaguid'])

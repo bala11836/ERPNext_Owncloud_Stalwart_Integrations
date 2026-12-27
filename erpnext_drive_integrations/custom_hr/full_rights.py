@@ -11,6 +11,9 @@ This side signs the approval (Ed25519; the key comes from the site's own encrypt
 * after each window tells the owner what was done in it, what was found and taken back, and whether the rules of the full rights
   themselves were changed. Then it asks `content_guard` for its comparison at once.
 
+What stands on the account there can be rewritten by whoever has the rights. So the latest end is counted from when this system first saw
+the window and kept here, times outside the limits end it, and that nobody else may have full rights (after the move) is remembered here.
+
 A window can be used once, within 30 minutes of the approval. It is never made longer: the administrator asks again.
 """
 import base64
@@ -37,6 +40,7 @@ WAITING, OPEN, REFUSED, ENDED = 'Waiting', 'Open', 'Refused', 'Ended'
 SILENT = ('login', 'logout', 'login_failed', 'authorize_application')   # signing in is no act
 LINES = 200
 CHANGED = 'changed'
+MOVED = 'full_rights_moved'     # in the database: nobody but the account has full rights there; `forget_move` after the way back
 
 
 def refuse(code, exc=None):
@@ -66,6 +70,11 @@ def proof(kind, case, uuid, minutes, issued):
     return _sign('unformat-full-rights-1', kind, case, uuid, minutes, issued)
 
 
+def texts_agreed():
+    """For the profile of integrations/authentik/full-rights, which refuses the move without it. Empty while the owner has not agreed the texts."""
+    return _sign('unformat-full-rights-texts-1') if texts.AGREED else ''
+
+
 def invitation_proof(name, user_id, email, flow, expires, attempts=1):
     """For `fixed_data.erp_proof` of an invitation this system makes itself (native_recovery.may_invite); `expires`: whole seconds since 1970.
     Nothing here makes one yet: people without the app are a question that waits for the owner."""
@@ -92,11 +101,63 @@ def standing():
     if row is None:
         return None
     state = (row.get('attributes') or {}).get(STATE)
-    return state if isinstance(state, dict) else {}
+    state = dict(state) if isinstance(state, dict) else {}
+    done = state.get('done')
+    state['done'] = [each for each in done if isinstance(each, dict)] if isinstance(done, list) else []
+    return state | ({'switched_on': True} if row.get('is_active') is True else {})
 
 
 def _runs(kept):
     return bool(kept) and kept.get('state') in ('open', 'used')
+
+
+def _moment(value):
+    try:
+        return ownership.when(value)
+    except (AttributeError, TypeError, ValueError):
+        return None
+
+
+def _outside(kept):
+    """Whether a running window has times that no approval and no command gives. What cannot be read is outside."""
+    lasts, start, end = kept.get('minutes'), _moment(kept.get('start_by')), _moment(kept.get('until'))
+    slack = ownership.now() + datetime.timedelta(minutes=1)
+    if type(lasts) is not int or not LEAST <= lasts <= MOST or start is None or start > slack + datetime.timedelta(minutes=START_MINUTES):
+        return True
+    return kept.get('state') == 'used' and (end is None or end > slack + datetime.timedelta(minutes=lasts))
+
+
+def _moved():
+    return str(frappe.db.get_global(MOVED) or '') == '1'
+
+
+def _closing():
+    """After the move everybody else's full rights go, whatever stands on the account about before."""
+    return 'close-all' if _moved() else 'close'
+
+
+def _look_for_the_move():
+    """Remembered as soon as nobody but the account has full rights there. Nobody loses anything by it: there is nobody else."""
+    only = lambda path: [r.get('username') for r in _pages(path) if r.get('is_superuser')] == [ACCOUNT]
+    # The first question is short; the second also sees rights that come through a group in a group.
+    if not _moved() and only('core/users/?is_superuser=true&page_size=100') and only('core/users/?include_groups=false&page_size=100'):
+        frappe.db.set_global(MOVED, '1')
+        ownership.record('Nobody holds full rights in the sign-in service in daily work any more')
+
+
+def forget_move():
+    """On the server, right after `back(receipt)` of integrations/authentik/full-rights: without it the end of the next window would take
+    the rights of today's administrators again."""
+    if any(r.get('is_superuser') and r.get('username') != ACCOUNT for r in _pages('core/users/?include_groups=false&page_size=100')):
+        frappe.db.set_global(MOVED, None)
+        ownership.record('Administrators hold full rights in the sign-in service in daily work again')
+        return 'forgotten'
+    return 'not forgotten: nobody else has full rights in the sign-in service; run back(receipt) there first'
+
+
+def administers(account):
+    """Whether this person is an administrator, once the sign-in service no longer shows it by their full rights."""
+    return _moved() and owner_rules.among(account, (ownership.readable() or {}).get('admins') or ())
 
 
 def _digest(value):
@@ -197,7 +258,16 @@ def _open(row, user):
     _set(row.name, before_digest=_digest(kept.get('before')))
     _note('open', row.name)
     _say([user], 'notice_full_rights_opened', minutes=lasts)
+    _tell_the_others(user, ownership.full_name(user), lasts)
     return {'code': 'done', 'case': row.name, 'state': OPEN, 'minutes': lasts}
+
+
+def _tell_the_others(user, name, lasts):
+    """Every other administrator hears of every window, also when the owner answered their own question: so nobody opens one unseen."""
+    state = ownership.readable() or {}
+    others = [u for u in state.get('admins') or () if _counts(u) and not (user and owner_rules.one_account(u, user))]
+    if others:
+        _say(others, 'notice_full_rights_open_others', name=name, minutes=lasts)
 
 
 def finish(case):
@@ -271,17 +341,20 @@ def tick():
         kept = standing()
         if kept is None and not opened:
             return                                    # not set up in the sign-in service
-        kept = kept or {}
+        there, kept = kept is not None, kept or {}
         for row in opened:
             _same_before(row, kept)
-            over = ownership.now() >= ownership.when(row.latest_end) or _past(kept, row)
+            over = ownership.now() >= ownership.when(row.latest_end) or _outside(kept) or _past(kept, row)
             if not _runs(kept) or kept.get('id') != _number(row):
+                kept = _afterwards(row, kept, there)
                 _write_end(row, kept, 'time')
             elif over or not row.on_server and not _counts(row.administrator):
-                _end(row, 'time' if over else 'administrator')
+                kept = _end(row, 'time' if over else 'administrator')
             elif kept.get('used') and not row.used_at:
                 _set(row.name, used_at=ownership.shown(kept['used']), ends_at=ownership.shown(kept['until']))
         _from_the_server(kept)
+        if there and not opened and not _runs(kept):
+            _look_for_the_move()
     except signin_service.Unavailable:
         for row in opened:
             if not row.told_late and ownership.now() >= ownership.when(row.latest_end) + datetime.timedelta(minutes=15):
@@ -292,6 +365,19 @@ def tick():
 def _number(row):
     """What the sign-in service calls this window; one from the server has a number of its own."""
     return row.signin_id or row.name
+
+
+def _afterwards(row, kept, there):
+    """A window that is over there before this system ended it. Its first clean-up went by what stood on the account; after the move the
+    business system says that everybody else's rights go. A window that runs although its forerunner never ended there is no real one."""
+    if _runs(kept) and any(each.get('id') == _number(row) for each in kept['done']) or not _runs(kept) and not _moved():
+        return kept
+    try:
+        _command(_closing(), str(kept.get('id')) if _runs(kept) else _number(row))
+    except signin_service.Refused:
+        if there:
+            raise
+    return standing() or {}
 
 
 def _past(kept, row):
@@ -311,8 +397,17 @@ def _same_before(row, kept):
 
 def _end(row, because):
     _same_before(row, standing() or {})
-    _command('close', _number(row))
-    _write_end(row, standing() or {}, because)
+    _command(_closing(), _number(row))
+    kept = standing() or {}
+    if _runs(kept) and kept.get('id') == _number(row):
+        # It said yes and did nothing: its rules were changed. The next tick tries again.
+        if not row.told_late:
+            row.told_late = 1
+            _set(row.name, told_late=1)
+            _say(ownership.users(), 'notice_full_rights_not_checked', name=row.server_name if row.on_server else ownership.full_name(row.administrator))
+        raise signin_service.Unavailable('The window is still open.')
+    _write_end(row, kept, because)
+    return kept
 
 
 def _from_the_server(kept):
@@ -323,10 +418,15 @@ def _from_the_server(kept):
         if not number.startswith('server-'):
             row = _row(number)
             if not row or row.state != OPEN:
-                _command('close', number)
+                _command(_closing(), number)
                 _say(ownership.users(), 'notice_full_rights_unknown', name=str(kept.get('name') or ''))
         elif not known(number):
-            _server_row(kept, OPEN)
+            row = _server_row(kept, OPEN)
+            if _outside(kept):
+                _end(row, 'limits')
+    elif kept.get('switched_on'):
+        _command(_closing(), 'switched-on')       # the account is on and no window says so
+        _say(ownership.users(), 'notice_full_rights_unknown', name=str(kept.get('name') or ''))
     for each in reversed(kept.get('done') or []):
         number = str(each.get('id') or '')
         if number.startswith('server-') and not known(number):
@@ -335,17 +435,19 @@ def _from_the_server(kept):
 
 
 def _server_row(kept, state):
-    """`administrator` stays empty: the name is what the sign-in service says, no proof of an account here."""
-    try:
-        latest = (ownership.when(kept['opened']) + datetime.timedelta(minutes=START_MINUTES + int(kept['minutes']))).isoformat()
-    except (KeyError, TypeError, ValueError):
-        latest = ownership.now().isoformat()
+    """`administrator` stays empty: the name is what the sign-in service says, no proof of an account here. Its latest end counts from now,
+    when it was first seen, or from an earlier opening it names itself; never from a later one."""
+    given = kept.get('minutes')
+    lasts = given if type(given) is int and LEAST <= given <= MOST else MOST
+    opened, now = _moment(kept.get('opened')), ownership.now()
+    latest = (min(opened or now, now) + datetime.timedelta(minutes=START_MINUTES + lasts)).isoformat()
     doc = frappe.get_doc({'doctype': DOCTYPE, 'state': state, 'on_server': 1, 'signin_id': str(kept['id'])[:140], 'server_name': str(kept.get('name') or '')[:140],
-                          'reason': str(kept.get('reason') or '')[:280], 'minutes': kept.get('minutes'), 'latest_end': latest,
+                          'reason': str(kept.get('reason') or '')[:280], 'minutes': lasts, 'latest_end': latest,
                           'opened_at': frappe.utils.now_datetime()})
     doc.flags.field_service = True
     doc.insert(ignore_permissions=True)
     _say(ownership.users(), 'notice_full_rights_server', name=str(kept.get('name') or ''), reason=str(kept.get('reason') or ''))
+    _tell_the_others('', str(kept.get('name') or ''), lasts)
     return _row(doc.name)
 
 
@@ -359,17 +461,23 @@ def _write_end(row, kept, because):
         changed.append('rules')
     if not done:
         changed.append('record')          # the sign-in service no longer knows this window: its own record was altered
-    if row.before_digest == CHANGED or (done.get('found') or {}).get('snapshot'):
-        changed.append('before')
-    report = {'found': done.get('found') or {}, 'changed': changed, 'acts': acts[:LINES], 'more': max(0, len(acts) - LINES)}
+    found = dict(done['found']) if isinstance(done.get('found'), dict) else {}
+    if row.before_digest == CHANGED or found.get('snapshot') or done and _moved() and 'late' in found:
+        changed.append('before')          # what the clean-up compared with was altered
+    links = [link for link in found.pop('links', None) or () if isinstance(link, dict)]
+    report = {'found': found, 'links': links, 'changed': changed, 'acts': acts[:LINES], 'more': max(0, len(acts) - LINES)}
     _set(row.name, state=ENDED, closed_because=because if not done else str(done.get('because') or because)[:140], closed_at=frappe.utils.now_datetime(),
-         report=json.dumps(report, ensure_ascii=False, indent=1), **({'used_at': ownership.shown(done['used'])} if done.get('used') else {}))
+         report=json.dumps(report, ensure_ascii=False, indent=1), **({'used_at': ownership.shown(done['used'])} if _moment(done.get('used')) else {}))
     name = row.server_name if row.on_server else ownership.full_name(row.administrator)
     ownership.record(f'{row.administrator or row.server_name}: full rights in the sign-in service ended ({because})')
-    _say(ownership.users(), 'notice_full_rights_ended', name=name, count=len(acts))
-    left = {key: value for key, value in report['found'].items() if key in ('people', 'groups', 'tokens', 'own_tokens', 'devices', 'password')}
-    if left or changed:
+    _say(ownership.users(), 'notice_full_rights_ended', name=name, count=len(acts), links=', '.join(sorted({str(link.get('for') or '-') for link in links})))
+    if changed or set(found) & {'people', 'groups', 'tokens', 'own_tokens', 'devices', 'password', 'roles', 'setup', 'administrators', 'late', 'superusers'}:
         _say(ownership.users(), 'notice_full_rights_found', name=name)
+    mighty = [*ownership.users(), *((ownership.readable() or {}).get('admins') or ())]
+    risky = sorted({str(link.get('for')) for link in links if link.get('admin') or owner_rules.among(str(link.get('for') or ''), mighty)})
+    if risky:
+        # With such a link somebody signs in as the owner or as an administrator: that comes in a notice of its own.
+        _say(ownership.users(), 'notice_full_rights_link', name=name, links=', '.join(risky))
     try:
         frappe.enqueue('erpnext_drive_integrations.custom_hr.content_guard.compare', queue='short', enqueue_after_commit=True)
     except Exception:  # noqa: BLE001 - it runs every five minutes anyway
@@ -378,8 +486,10 @@ def _write_end(row, kept, because):
 
 def _acts(row, done):
     """What the account did in the window, from the sign-in service's event log: [{at, what, thing}], oldest first."""
-    since = ownership.when(done['opened']) if done.get('opened') else ownership.when(row.latest_end) - datetime.timedelta(minutes=START_MINUTES + int(row.minutes or MOST))
-    until = ownership.when(done['ended']) if done.get('ended') else ownership.now()
+    # The earliest beginning and the latest end either side knows: the times there can be rewritten so that acts fall outside them.
+    since = ownership.when(row.latest_end) - datetime.timedelta(minutes=START_MINUTES + int(row.minutes or MOST))
+    since = min(since, _moment(done.get('opened')) or since)
+    until = (_moment(done.get('ended')) if row.on_server else None) or ownership.now()
     found = []
     for event in _pages('events/events/?' + urllib.parse.urlencode({'username': ACCOUNT, 'ordering': '-created', 'page_size': 100})):
         at = ownership.when(str(event.get('created')).replace('Z', '+00:00'))

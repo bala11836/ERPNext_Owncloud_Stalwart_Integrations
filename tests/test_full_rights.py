@@ -4,7 +4,7 @@
 The business system's rules run here with their real signatures against a stand-in of the sign-in service that checks them with the policy's
 own text. The policies themselves, the session's fixed end, the clean-up and the move run on a real authentik in
 `integrations/authentik/full-rights/test_native.py` (`.github/workflows/full-rights-real.yml`). These here fail if anybody but the owner opens a
-window, if one lasts longer than the setting, if a removed administrator keeps it, if a window from the server or one nobody recorded is
+window, if one lasts longer than the setting or than its first sight here, if rewritten times or a rewritten list keep rights, if a removed administrator keeps it, if a window from the server or one nobody recorded is
 not noticed, if changed rules are not told, or if a code reaches a person.
 """
 import base64
@@ -17,7 +17,7 @@ import urllib.parse
 from pathlib import Path
 from unittest import mock
 
-from owner_site import A, B, OWNER, PERSON, OwnerSite, fake, gates, owner_hooks, ownership, presence, signin_service
+from owner_site import A, B, C, OWNER, PERSON, OwnerSite, fake, gates, owner_hooks, ownership, presence, signin_service
 
 from erpnext_drive_integrations.custom_hr import app_settings, computer_changes, content_guard, full_rights, full_rights_texts
 
@@ -27,7 +27,7 @@ tool = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(tool)
 UUID = '00000001-0000-4000-8000-000000000000'
 WHY = 'Priya lost their passkey'
-PROFILE = {'expect_base_url': 'https://sso.example.com', 'public_key': '', 'caller_group': 'ERP', 'staff_group': 'Staff',
+PROFILE = {'expect_base_url': 'https://sso.example.com', 'public_key': '', 'caller_group': 'ERP', 'staff_group': 'Staff', 'admin_group': 'authentik Admins',
            'passkey_providers': ['%08d-0000-4000-8000-000000000000' % n for n in (7, 8)], 'texts': {'title': 'T', 'refused': 'R', 'name': '{name} (x)'}}
 
 
@@ -36,6 +36,7 @@ class Service:
 
     def __init__(self):
         self.state, self.down, self.there, self.calls = {}, False, True, []
+        self.superusers, self.switched_on, self.deaf = ['anna', 'full-rights'], None, False
         self.events, self.rules = [], {'full-rights-swap': 'a', 'other': 'b'}
         text = tool.COMMAND_RULE.split('\n\n\ndef command')[0]
         self.proves = {'KEY': full_rights.public_key()}
@@ -47,19 +48,25 @@ class Service:
         name, _, query = path.partition('?')
         query = dict(urllib.parse.parse_qsl(query, keep_blank_values=True))
         if name == 'core/users/':
-            rows = [{'username': 'full-rights', 'attributes': {'unformat_full_rights': json.loads(json.dumps(self.state))}}]
+            rows = [{'username': 'full-rights', 'attributes': {'unformat_full_rights': json.loads(json.dumps(self.state))}, 'is_active': self.switched_on}]
             return {'results': rows if self.there else []}
         assert name == 'core/applications/full-rights-commands/check_access/', name
         minutes, issued = int(query['minutes']), int(query['issued'])
         if not self.proves['proven'](query['kind'], query['id'], query['person'], minutes, issued, query['proof']):
             return {'passing': False}
         self.calls.append((query['kind'], query['id'], minutes))
+        if self.deaf:
+            return {'passing': True}
         if query['kind'] == 'open':
             self.open(query['id'], minutes)
-        elif self.state.get('id') == query['id']:
-            self.end('closed')
-        else:
+        elif self.state.get('state') in ('open', 'used') and self.state.get('id') != query['id']:
             return {'passing': False}
+        else:
+            if self.state.get('state') in ('open', 'used'):
+                self.end('closed')
+            self.switched_on = False
+            if query['kind'] == 'close-all':
+                self.superusers = ['full-rights']
         return {'passing': True}
 
     def open(self, number, minutes, by='erp', reason=''):
@@ -77,6 +84,8 @@ class Service:
     def pages(self, path):
         if self.down:
             raise signin_service.Unavailable('down')
+        if path.startswith('core/users/'):
+            return [{'username': name, 'is_superuser': True} for name in self.superusers] + ([] if 'is_superuser=true' in path else [{'username': 'bina', 'is_superuser': False}])
         if path.startswith('policies/expression/'):
             return [{'name': name, 'expression': text} for name, text in self.rules.items()]
         return sorted(self.events[::-1], key=lambda e: e['created'], reverse=True)
@@ -101,6 +110,11 @@ class Windows(OwnerSite):
             patch.start()
             self.addCleanup(patch.stop)
         self.world.committed['Full Rights Window'] = {}
+        self.kept_here = {}
+        for name, value in (('get_global', self.kept_here.get), ('set_global', self.kept_here.__setitem__)):
+            patch = mock.patch.object(fake.db, name, value, create=True)
+            patch.start()
+            self.addCleanup(patch.stop)
         self.make_owner()
 
     def later(self, **time):
@@ -134,7 +148,7 @@ class Windows(OwnerSite):
         self.assertEqual((self.service.calls, self.codes()), ([], ['notice_full_rights_asked']), 'asking opens nothing')
         answer = self.done(OWNER, full_rights.decide, case, True)
         self.assertEqual((answer['state'], self.service.calls), ('Open', [('open', case, 30)]))
-        self.assertEqual(self.told[-1][:2], ([A], 'notice_full_rights_opened'))
+        self.assertIn(([A], 'notice_full_rights_opened', {'minutes': 30}), self.told)
         self.assertIn(('open', case), self.notes)
         self.assertEqual(self.row(case)['reason'], WHY)
 
@@ -230,7 +244,7 @@ class Windows(OwnerSite):
         report = json.loads(row['report'])
         self.assertEqual((row['state'], self.service.calls[-1]), ('Ended', ('close', case, 0)))
         self.assertEqual([(a['what'], a['thing']) for a in report['acts']], [('model_updated', 'group Friends'), ('model_created', 'invitation enroll-1')])
-        self.assertEqual((report['changed'], self.told[-1][1:]), ([], ('notice_full_rights_ended', {'name': 'Anna', 'count': 2})))
+        self.assertEqual((report['changed'], self.told[-1][1:]), ([], ('notice_full_rights_ended', {'name': 'Anna', 'count': 2, 'links': ''})))
         self.assertEqual(self.queued, [content_guard.__name__ + '.compare'], 'the comparison follows at once')
 
     def test_what_was_left_behind_and_changed_rules_are_told(self):
@@ -303,7 +317,8 @@ class Windows(OwnerSite):
         self.service.open('server-1', 30, 'server', 'business system down')
         self.tick()
         self.tick()
-        self.assertEqual([(c, v) for _p, c, v in self.told], [('notice_full_rights_server', {'name': 'Anna', 'reason': 'business system down'})])
+        self.assertEqual([(c, v) for _p, c, v in self.told], [('notice_full_rights_server', {'name': 'Anna', 'reason': 'business system down'}),
+                                                              ('notice_full_rights_open_others', {'name': 'Anna', 'minutes': 30})])
         self.service.use()
         self.service.end('server')
         self.service.open('server-2', 30, 'server', 'again')      # opened and closed while this system was down
@@ -312,6 +327,147 @@ class Windows(OwnerSite):
         self.assertEqual(self.codes().count('notice_full_rights_server'), 2)
         self.assertEqual({r['state'] for r in self.world.committed['Full Rights Window'].values()}, {'Ended'})
         self.assertFalse([c for c in self.service.calls if c[0] == 'open'])
+
+    # ---------- what somebody with the rights writes on the account ----------
+    def forged(self, **more):
+        self.service.use()
+        self.service.state.update({'id': 'server-made-up', 'by': 'server', 'state': 'open', 'opened': '2099-01-01T00:00:00+00:00',
+                                   'start_by': '2099-01-01T00:30:00+00:00', 'minutes': 525600} | more)
+
+    def test_a_made_up_window_for_a_year_is_closed_at_once(self):
+        case = self.opened()
+        self.forged()
+        self.tick()
+        self.assertEqual((self.service.state['state'], self.row(case)['state']), ('closed', 'Ended'))
+        self.assertEqual(json.loads(self.row(case)['report'])['changed'], ['record'])
+
+    def test_a_made_up_window_with_nothing_open_here_is_closed_at_once(self):
+        for more in ({}, {'minutes': 30}, {'minutes': 30, 'start_by': None}, {'minutes': '30', 'start_by': ownership.now().isoformat()},
+                     {'minutes': 60, 'state': 'used', 'start_by': ownership.now().isoformat(), 'until': '2099-01-01T00:00:00+00:00'}):
+            self.service.open('server-y', 30, 'server')
+            self.forged(**{'id': f'server-{len(self.service.calls)}'} | more)
+            self.tick()
+            self.assertEqual(self.service.state['state'], 'closed', more)
+
+    def test_the_end_counts_from_the_first_sight(self):
+        self.service.open('server-x', 60, 'server')
+        self.service.use()
+        self.tick()
+        for _ in range(4):                     # within the limits each time, but always moved on
+            self.later(minutes=25)
+            self.service.state.update(opened=ownership.now().isoformat(), start_by=ownership.now().isoformat(), used=ownership.now().isoformat(),
+                                      until=(ownership.now() + datetime.timedelta(minutes=55)).isoformat())
+            self.tick()
+        self.assertEqual(self.service.state['state'], 'closed')
+
+    def test_a_record_that_cannot_be_read_stops_nothing(self):
+        case = self.opened()
+        self.service.state = {'state': 'used', 'id': case, 'done': 'x', 'until': 7, 'used': [], 'minutes': None}
+        self.tick()
+        self.assertEqual((self.row(case)['state'], self.service.state['state']), ('Ended', 'closed'))
+
+    def test_an_end_that_did_nothing_is_told_at_once(self):
+        case = self.opened()
+        self.service.use()
+        self.service.deaf = True
+        self.later(minutes=61)
+        self.tick()
+        self.tick()
+        self.assertEqual((self.row(case)['state'], self.codes().count('notice_full_rights_not_checked')), ('Open', 1))
+        self.service.deaf = False
+        self.tick()
+        self.assertEqual(self.row(case)['state'], 'Ended')
+
+    def test_an_account_that_is_on_without_a_window_is_ended(self):
+        self.service.switched_on = True
+        self.tick()
+        self.assertEqual((self.service.switched_on, self.codes()), (False, ['notice_full_rights_unknown']))
+
+    # ---------- after the move ----------
+    def test_the_move_is_remembered_here_and_the_end_takes_everybody(self):
+        self.tick()
+        self.assertFalse(full_rights._moved(), 'today\'s administrators still have the rights')
+        self.service.superusers = ['full-rights']
+        case = self.opened()
+        self.service.superusers.append('mallory')
+        self.tick()
+        self.assertFalse(full_rights._moved(), 'never decided while a window is open')
+        self.done(A, full_rights.finish, case)
+        self.assertEqual(self.service.calls[-1][0], 'close')
+        self.service.superusers = ['full-rights']
+        self.tick()
+        self.assertTrue(full_rights._moved())
+        case = self.opened()
+        self.service.superusers.append('mallory')
+        self.service.state['before'] = {'people': [1, 99]}
+        self.done(A, full_rights.finish, case)
+        self.assertEqual((self.service.calls[-1][0], self.service.superusers), ('close-all', ['full-rights']))
+
+    def test_a_window_the_sign_in_service_ended_itself_is_cleaned_again(self):
+        self.kept_here['full_rights_moved'] = '1'
+        case = self.opened()
+        self.service.superusers.append('mallory')
+        self.service.use()
+        self.service.end('time')
+        self.tick()
+        self.assertEqual((self.service.calls[-1], self.service.superusers), (('close-all', case, 0), ['full-rights']))
+        self.assertEqual(self.row(case)['state'], 'Ended')
+
+    def test_the_way_back(self):
+        self.kept_here['full_rights_moved'] = '1'
+        self.service.superusers = ['full-rights']
+        self.act(OWNER)
+        self.assertIn('not forgotten', full_rights.forget_move())
+        self.assertTrue(full_rights._moved())
+        self.service.superusers = ['anna', 'full-rights']
+        self.assertEqual(full_rights.forget_move(), 'forgotten')
+        self.assertFalse(full_rights._moved())
+
+    def test_who_is_an_administrator_after_the_move(self):
+        self.act(OWNER)
+        self.assertFalse(full_rights.administers(A), 'before the move the sign-in service says it itself')
+        self.kept_here['full_rights_moved'] = '1'
+        self.assertTrue(full_rights.administers(A.upper()))
+        self.assertFalse(full_rights.administers(PERSON))
+        self.assertIn('*', content_guard.person({'pk': 1, 'uuid': UUID, 'groups_obj': [{'name': 'authentik Admins'}]}, set())['groups'])
+
+    # ---------- who hears of it ----------
+    def test_open_links_are_named_and_those_for_the_mighty_apart(self):
+        case = self.opened()
+        self.service.use()
+        link = lambda who, admin=False: {'kind': 'recovery link', 'for': who, 'admin': admin, 'new': True, 'by': ''}
+        self.service.end('time', {'links': [link('ravi@x'), link(OWNER.upper()), link('chief@x', True), link(B)]})
+        self.tick()
+        told = {code: values for _people, code, values in self.told}
+        self.assertEqual(told['notice_full_rights_ended']['links'], ', '.join(sorted(['ravi@x', OWNER.upper(), 'chief@x', B])))
+        self.assertEqual(told['notice_full_rights_link']['links'], ', '.join(sorted([OWNER.upper(), 'chief@x', B])))
+        self.assertEqual(len(json.loads(self.row(case)['report'])['links']), 4)
+        self.assertNotIn('notice_full_rights_found', told, 'an invitation is what a window is for')
+
+    def test_changed_steps_and_roles_are_told(self):
+        for found in ({'setup': ['changed flow Welcome']}, {'roles': ['Helpers: view_user']}, {'administrators': ['mallory']}, {'late': {'people': ['mallory']}}):
+            self.told.clear()
+            self.opened()
+            self.service.end('time', found)
+            self.tick()
+            self.assertIn('notice_full_rights_found', self.codes(), found)
+
+    def test_the_other_administrators_hear_of_every_window(self):
+        self.opened()
+        self.assertIn(([B, C], 'notice_full_rights_open_others', {'name': 'Anna', 'minutes': 30}), self.told)
+        self.done(A, full_rights.finish, next(iter(self.world.committed['Full Rights Window'])))
+        self.told.clear()
+        with mock.patch.object(ownership, 'readable', return_value=dict(self.state(), admins=[A, B, OWNER], paused={})):
+            full_rights._tell_the_others(OWNER, 'Owner', 30)
+        self.assertEqual(self.told[0][0], sorted([A, B]), 'also when the owner answered their own question')
+
+    def test_acts_outside_forged_times_are_still_listed(self):
+        case = self.opened()
+        self.service.use()
+        self.service.act('model_created', 'user', 'Mallory')
+        self.service.state['opened'] = '2099-01-01T00:00:00+00:00'
+        self.done(A, full_rights.finish, case)
+        self.assertEqual([a['thing'] for a in json.loads(self.row(case)['report'])['acts']], ['user Mallory'])
 
     def test_a_window_without_a_record_here_is_ended(self):
         self.service.open('CASE-77', 30)
@@ -371,7 +527,7 @@ class TheTool(unittest.TestCase):
 
     def test_the_profile(self):
         self.assertEqual(tool.checked(self.profile())['staff_group'], 'Staff')
-        for more in ({'expect_base_url': 'http://x'}, {'public_key': 'x'}, {'caller_group': ''}, {'staff_group': None}, {'passkey_providers': []}, {'texts': {}},
+        for more in ({'expect_base_url': 'http://x'}, {'admin_group': ''}, {'public_key': 'x'}, {'caller_group': ''}, {'staff_group': None}, {'passkey_providers': []}, {'texts': {}},
                      {'texts': {'title': 'T', 'refused': 'R', 'name': 'no place'}}):
             with self.assertRaises(ValueError):
                 tool.checked(self.profile(**more))
@@ -386,11 +542,50 @@ class TheTool(unittest.TestCase):
     def test_the_core_runs_alone_for_the_servers_commands(self):
         core = tool._core(tool.expressions(tool.checked(self.profile()))[tool.APP])
         now = datetime.datetime(2026, 12, 27, 12, tzinfo=datetime.timezone.utc)
-        used = {'state': 'used', 'until': (now + datetime.timedelta(minutes=1)).isoformat()}
+        used = {'state': 'used', 'minutes': 30, 'start_by': now.isoformat(), 'until': (now + datetime.timedelta(minutes=1)).isoformat()}
         self.assertFalse(core['over'](used, now))
         self.assertTrue(core['over'](used, now + datetime.timedelta(minutes=1)))
         self.assertTrue(core['over']({'state': 'used'}, now), 'what cannot be read is over')
+        far = '2099-01-01T00:00:00+00:00'
+        for odd in ({'minutes': 525600}, {'minutes': True}, {'minutes': 61}, {'minutes': 9}, {'start_by': far}, {'start_by': None}, {'until': far},
+                    {'until': (now + datetime.timedelta(minutes=32)).isoformat()}, {'state': 'open', 'start_by': far, 'minutes': 525600}):
+            self.assertTrue(core['over'](used | odd, now), odd)
+        self.assertFalse(core['over'](used | {'state': 'open', 'start_by': (now + datetime.timedelta(minutes=30)).isoformat()}, now))
         self.assertNotIn('command', core)
+
+    def test_the_move_needs_the_owners_yes_to_the_texts(self):
+        self.assertEqual(full_rights.texts_agreed(), '')
+        for given in ('', None, 'yes', True, base64.b64encode(b'1' * 64).decode()):
+            self.assertFalse(tool.texts_agreed(self.profile(texts_agreed=given)), given)
+        with mock.patch.object(full_rights_texts, 'AGREED', True):
+            self.assertTrue(tool.texts_agreed(self.profile(texts_agreed=full_rights.texts_agreed())))
+        source = (ROOT / 'integrations/authentik/full-rights/full_rights.py').read_text(encoding='utf-8')
+        self.assertIn('if not texts_agreed(p):', source.split('def ready(')[1].split('\ndef ')[0])
+
+    def test_who_is_an_administrator_is_asked_of_the_group_too(self):
+        # `is_superuser` is false for everybody after the move.
+        for path in ('browser-block/browser_block_signin.py', 'thinclient-only/thinclient_only_access.py', 'archive-reader/archive_reader_access.py'):
+            source = (ROOT / 'integrations/authentik' / path).read_text(encoding='utf-8')
+            for line in source.splitlines():
+                if 'if ' in line and '.is_superuser' in line and 'group.is_superuser' not in line:
+                    self.assertIn('authentik Admins', line, path)
+
+    def test_a_policy_that_holds_a_secret_is_seen(self):
+        secret = 'aB3' * 9
+        for text in (f'token = "{secret}"', "client.login(password='correct-horse')", f'x("{secret}")', 'get("https://u:pw@x.example.com")', '{"api_key": "12345678"}'):
+            self.assertTrue(tool.holds_secret(text), text)
+        for text in ('return ak_is_group_member(request.user, name="Workspace Users")', "plan.context['pending_user_identifier_name'] = 'abcdefgh'",
+                     tool.expressions(tool.checked(self.profile()))[tool.APP]):
+            self.assertFalse(tool.holds_secret(text), text[:80])
+        graph = json.loads((ROOT / 'integrations/authentik/configuration.json').read_text(encoding='utf-8'))['entries']
+        for entry in graph:
+            self.assertFalse(tool.holds_secret(entry.get('attrs', {}).get('expression') or ''), entry['identifiers'])
+
+    def test_the_alert_is_there_only_with_its_agreed_text(self):
+        alert = {'texts': PROFILE['texts'] | {'alert': '{name} opened it'}, 'alert_group': 'Alarm'}
+        self.assertIn(tool.ALERT_RULE, tool.expressions(tool.checked(self.profile(**alert))))
+        with self.assertRaises(ValueError):
+            tool.checked(self.profile(alert_group='Alarm'))
 
     def test_both_sides_sign_the_same_words(self):
         native = (ROOT / 'integrations/authentik/invite-recovery/native_recovery.py').read_text(encoding='utf-8')

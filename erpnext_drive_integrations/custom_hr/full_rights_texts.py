@@ -4,7 +4,8 @@ AGREED = False
 TEXTS = {}
 CODES = frozenset({
     'case_waits_already', 'case_unknown', 'case_closed', 'window_open_already', 'signin_unavailable', 'notice_full_rights_asked',
-    'notice_full_rights_opened', 'notice_full_rights_refused', 'notice_full_rights_ended', 'notice_full_rights_found', 'notice_full_rights_server',
+    'notice_full_rights_opened', 'notice_full_rights_open_others', 'notice_full_rights_link',
+    'notice_full_rights_refused', 'notice_full_rights_ended', 'notice_full_rights_found', 'notice_full_rights_server',
     'notice_full_rights_unknown', 'notice_full_rights_not_checked'})
 
 

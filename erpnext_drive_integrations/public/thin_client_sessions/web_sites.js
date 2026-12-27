@@ -121,7 +121,7 @@
       // The full address is text to read, never a link: it is judged here and opened by hand.
       const from = [CLIENTS[r.client], when(r.asked)].filter(Boolean).join(' · ');
       box.append(make('p', r.person + ' asks for ' + r.host + '. Reason: ' + r.reason),
-                 ...(r.url ? [make('p', (r.from_url ? r.from_url + ' → ' : '') + r.url, 'ws-url')] : []),
+                 ...[['Full address: ', r.url], ['From the page: ', r.from_url]].filter((x) => x[1]).map((x) => make('p', x[0] + x[1], 'ws-url')),
                  make('p', from, 'pn-hint'), ...questions(it), tickRow, form, buttons);
       cards.set(r.id, box);
     }

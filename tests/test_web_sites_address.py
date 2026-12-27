@@ -319,10 +319,11 @@ class OnThePage(shared.InABrowser):
         page = self.page({'get': [self.LIST], 'requests': [asked]})
         page.set_viewport_size({'width': 400, 'height': 700})
         cards = [page.locator('.ws-request').nth(n) for n in range(3)]
-        self.assertIn('https://tax.example/p → https://shop.example/<b>a</b>?x=1', cards[0].inner_text())
+        lines = [card.locator('.ws-url').all_inner_texts() for card in cards]
+        self.assertEqual(lines, [['Full address: https://shop.example/<b>a</b>?x=1', 'From the page: https://tax.example/p'], ['Full address: https://bank.example/' + 'a' * 1900], []])
         self.assertRegex(cards[0].inner_text(), r'Windows client · \d\d-Jan-70 \d\d:\d\d')
         self.assertIn('Thin client · ', cards[1].inner_text())
-        self.assertNotIn('→', cards[1].inner_text() + cards[2].inner_text())
+        self.assertNotIn('→', ''.join(card.inner_text() for card in cards))
         self.assertFalse(re.search(r'client ·', cards[2].inner_text()))
         self.assertEqual(page.locator('.ws-request a, .ws-request b').count(), 0, 'never a link, never markup')
         self.assertEqual(page.evaluate("[...document.querySelectorAll('.ws-url')].filter(e=>e.scrollWidth>e.clientWidth).length"), 0, 'a long one goes on in the next line')

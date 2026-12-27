@@ -57,6 +57,21 @@ def moment(value):
     return datetime.fromisoformat(value)
 
 
+def times(state):
+    """The times of a window for its line in the list. Whoever has the rights can write any text there, also a moment no other time zone can
+    show, on which whoever reads the line would stop."""
+    from datetime import timezone
+    out = {}
+    for key in ("opened", "used", "until"):
+        out[key] = None
+        try:
+            if 2000 <= moment(state.get(key)).astimezone(timezone.utc).year < 9000:
+                out[key] = state.get(key)
+        except (AttributeError, OverflowError, TypeError, ValueError):
+            pass
+    return out
+
+
 def account(lock=False):
     from authentik.core.models import User
     rows = User.objects.select_for_update() if lock else User.objects
@@ -461,7 +476,7 @@ def finish(user, state, because, whole=False):
     compared = hashlib.sha256(json.dumps(state.get("before"), sort_keys=True).encode()).hexdigest()
     own = wipe(user)
     found = {**take_back(user, state, whole), **own}
-    ended = {k: state.get(k) for k in ("id", "person", "name", "minutes", "by", "reason", "opened", "used", "until")}
+    ended = {**{k: state.get(k) for k in ("id", "person", "name", "minutes", "by", "reason")}, **times(state)}
     ended.update(ended=clock().isoformat(), because=because, found=found, compared=compared)
     seen = state.get("seen") if isinstance(state.get("seen"), dict) else {}
     seen = {**seen, **({str(state.get("by")): ended["ended"]} if state.get("used") else {})}

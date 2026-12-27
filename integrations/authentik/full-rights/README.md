@@ -16,9 +16,9 @@ A JSON file on the server, outside Git:
 | `staff_group` | the group people need to sign in as themselves |
 | `passkey_providers` | the allowed passkey providers (their numbers), as in the staff flows |
 | `admin_group` | the group of the administrators, `authentik Admins`: nobody else can get a window |
-| `texts` | `title` of the page, `refused`, and `name` with `{name}` in it: agreed with the owner first |
+| `texts` | `title` of the page, `refused`, and `name` with `{name}` in it: agreed with the owner (27 December 2026): `"Full rights for a short time"`, `"This is not possible. Ask the owner first, and use your own passkey within 30 minutes."`, `"{name} (full rights)"` |
 | `texts_agreed` | for the move: what `...custom_hr.full_rights.texts_agreed` prints (as `public_key`); empty until the owner agreed the texts |
-| `alert_group` | optional: authentik itself mails this group when a window opens; then `texts` needs `alert` with `{name}`. The owner's account must be in it |
+| `alert_group` | optional: authentik itself mails this group when a window opens; then `texts` needs `alert` with `{name}`. Left out: the owner keeps it off (27 December 2026). The owner's account must be in it |
 | `looked_at` | optional: policies you looked at and that hold no secret although the check names them |
 
 The invitation service reads `public_key`, `site` and `caller_group` from `/data/cloud-invitations/erp-invitations.json`.

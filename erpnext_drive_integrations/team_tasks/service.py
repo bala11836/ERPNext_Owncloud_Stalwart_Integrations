@@ -26,17 +26,20 @@ def who(user=None):
     """The person the rules decide for: level from the designation, slice from what onboarding gave them.
 
     - Level: the employee's designation, through `Team Task Level`. A designation nobody listed is a team member.
-      A user without an employee record is a team member too. Only `Administrator` is top management by itself.
-    - Projects: the rows of the person's `Team Task Scope`.
+      A user without an employee record is a team member too. The level "Top management" opens
+      nothing by itself. Only `Administrator`, as which the server's own work runs, sees everything.
+    - Projects: a project manager's rows of `Team Task Scope`. A row makes nobody else see a project (owner, 27 December 2026).
     - Heads of departments: whom the owner installed (owner, 27 December 2026; custom_hr/installed.py), whatever the designation or a
       row says. A site without that record goes by the designation and the rows, as before.
     - Team: the people whose employee record reports to this person.
+    - Let in: the departments and projects whose top person let them look in (areas.py).
     """
+    from erpnext_drive_integrations.team_tasks import areas
     user = user or frappe.session.user
     if not user or user == 'Guest':
         return rules.person(None, rules.NO_LOGIN)
     if user == 'Administrator':
-        return rules.person(user, rules.TOP)
+        return rules.person(user, rules.TOP, server=True)
     employee = frappe.db.get_value('Employee', {'user_id': user, 'status': 'Active'},
                                    ['name', 'designation', 'department'], as_dict=True)
     level = rules.MEMBER
@@ -51,12 +54,14 @@ def who(user=None):
         departments = {employee['department']}
     if employee:
         from erpnext_drive_integrations.custom_hr import installed
-        level, departments = installed.level(user, level, departments, installed.heads(), rules.TOP, rules.HEAD, rules.PM, rules.SUPERVISOR)
+        level, departments = installed.level(user, level, departments, areas.heads(), rules.TOP, rules.HEAD, rules.PM, rules.SUPERVISOR)
+    if level != rules.PM:
+        projects = set()
     team = []
     if employee:
         team = [u for u in frappe.get_all('Employee', filters={'reports_to': employee['name'], 'status': 'Active'},
                                           pluck='user_id') if u]
-    return rules.person(user, level, projects, departments, team)
+    return rules.person(user, level, projects, departments, team, areas.opened(user, employee['name'] if employee else None))
 
 
 def assignable():

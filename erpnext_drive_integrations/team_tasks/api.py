@@ -92,7 +92,8 @@ def board(project=None, department=None, person=None):
     for row in result['by_person']:
         row['label'] = (people.get(row['user']) or {}).get('label') or row['user'] or 'Unassigned'
     result.update(ok=True, today=today.isoformat(),
-                  scope={'projects': sorted(me['projects']), 'departments': sorted(me['departments'])})
+                  scope={'projects': sorted(me['projects'] | me['let_in']['projects']),
+                         'departments': sorted(me['departments'] | me['let_in']['departments'])})
     return result
 
 

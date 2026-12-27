@@ -285,6 +285,10 @@ support_help.device_api.answer
 support_help.device_api.view
 support_help.relay_api.redeem
 support_help.relay_api.still
+team_tasks.areas.area_answer
+team_tasks.areas.area_let_in
+team_tasks.areas.area_take_back
+team_tasks.areas.areas_list
 team_tasks.inbox.home
 thinclient_sessions.api.event
 thinclient_sessions.api.live

@@ -562,6 +562,10 @@ METHOD_KINDS = {
     'custom_hr.mailbox_access.mailbox_open': SIGNAL_ONLY,
     'custom_hr.mailbox_access.mailbox_close': SIGNAL_ONLY,
     'custom_hr.mailbox_access.mailbox_change_decide': SIGNAL_ONLY,
+    # Who may look into a department or project (27 December 2026)
+    'team_tasks.areas.area_let_in': SIGNAL_ONLY,
+    'team_tasks.areas.area_take_back': SIGNAL_ONLY,
+    'team_tasks.areas.area_answer': SIGNAL_ONLY,
     'custom_hr.owner_api.administrator_lift': SIGNAL_ONLY,
     'custom_hr.owner_api.owner_recovery_vote': SIGNAL_ONLY,
     'custom_hr.owner_api.owner_recovery_stop': SIGNAL_ONLY,

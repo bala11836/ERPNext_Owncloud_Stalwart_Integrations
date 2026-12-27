@@ -516,6 +516,7 @@ SAID_AGREED = False
 SAID_TITLE = 'Who was let in, {week}'
 SAID_LOST = 'This page is not complete. Call the person who runs the server.'
 MAILBOXES, SIGN_IN, PASSES, INSTALLED = 'Mailboxes', 'Sign-in service', 'Browser passes', 'Administrators and heads'
+AREAS = 'Departments, projects and groups'
 SAID = {
     'line_mailbox_shared': (MAILBOXES, '{by} let {name} open the shared mailbox {mailbox}.{why}'),
     'line_mailbox_left': (MAILBOXES, '{by} let {name} read {box}, who has left. It stays open until it is closed.{why}'),
@@ -539,6 +540,18 @@ SAID = {
     'line_installed_off_administrator': (INSTALLED, '{by}: {name} is no longer administrator.'),
     'line_installed_off_hr_head': (INSTALLED, '{by}: {name} is no longer HR Head.'),
     'line_installed_off_department_head': (INSTALLED, '{by}: {name} is no longer head of {department}.'),
+    'line_area_in_department': (AREAS, '{by} (head of {department}) let {name} into {department}.'),
+    'line_area_off_department': (AREAS, '{by} (head of {department}) took {name} out of {department}.'),
+    'line_area_no_department': (AREAS, '{by} (head of {department}) did not let {name} into {department}.'),
+    'line_area_over_department': (AREAS, '{name} can no longer see {department}. It ended by itself.'),
+    'line_area_in_project': (AREAS, '{by} (project manager of project {project}) let {name} into project {project}.'),
+    'line_area_off_project': (AREAS, '{by} (project manager of project {project}) took {name} out of project {project}.'),
+    'line_area_no_project': (AREAS, '{by} (project manager of project {project}) did not let {name} into project {project}.'),
+    'line_area_over_project': (AREAS, '{name} can no longer see project {project}. It ended by itself.'),
+    'line_area_in_group': (AREAS, '{by} let {name} into {group}.'),
+    'line_area_off_group': (AREAS, '{by} took {name} out of {group}.'),
+    'line_area_no_group': (AREAS, '{by} did not let {name} into {group}.'),
+    'line_area_over_group': (AREAS, '{name} can no longer see {group}. It ended by itself.'),
 }
 ROLES = {'hr_head': 'HR Head', 'owner': 'owner', 'administrator': 'administrator', 'server': 'on the server'}
 LIST_WAITS = 'You have not confirmed the list of heads and administrators yet. Open it on your phone.'
@@ -554,7 +567,7 @@ def _sentence(at, code, values):
     (heading, sentence), one_line = SAID[code], lambda value: ' '.join(str(value).split())
     given = {key: one_line(value) for key, value in values.items() if value not in (None, '')}
     end = datetime.fromtimestamp(int(given['until']), at.tzinfo) if 'until' in given else at + timedelta(hours=int(given.get('hours') or 0))
-    words = dict.fromkeys(('name', 'mailbox', 'value', 'department'), 'not known')
+    words = dict.fromkeys(('name', 'mailbox', 'value', 'department', 'project', 'group'), 'not known')
     words.update(given, by=doer(given), why=f' Reason: {given["reason"]}' if 'reason' in given else '',
                  used=f' Also used by: {given["others"]}.' if 'others' in given else '',
                  box=f'the mailbox {given.get("mailbox")} of {given.get("whose") or "somebody not known"}', until=moment(end))

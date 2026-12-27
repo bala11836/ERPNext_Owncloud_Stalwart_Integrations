@@ -69,6 +69,8 @@ FILL = "after an update the shell asks each module's own settings reader what ap
 CROSSED = {
     ('admin-alerts', 'custom-hr'): ("after how long a numbered problem is told again is a phone app setting", 'admin_alerts/problems.py'),
     ('support-help', 'admin-alerts'): (ALERT, 'support_help/api.py'),
+    ('team-tasks', 'admin-record'): ("an administrator who tries to let somebody into an area is a line in the record of administrators", 'team_tasks/areas.py'),
+    ('team-tasks', 'chat-rooms'): ("the groups that only the HR Head opens are rooms of the chat, and its rooms follow at once when somebody is let in", 'team_tasks/areas.py'),
     ('team-tasks', 'admin-alerts'): ("the Inbox says who has a numbered problem in the words of the alert inbox", 'team_tasks/inbox.py'),
     ('chat-rooms', 'team-tasks'): ("the levels and projects that decide who is in which room are the team tasks' records", 'chat_rooms/sync.py'),
     ('custom-hr', 'admin-board'): (

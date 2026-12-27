@@ -254,8 +254,7 @@ class Membership(unittest.TestCase):
                            {'user': 'pm', 'chat_name': 'vik.s', 'level': 'pm', 'projects': {'PRJ-S'}, 'department': 'Accounts - XY'},
                            {'user': 'member', 'chat_name': 'ann.k', 'level': 'member', 'projects': {'PRJ-N'}, 'department': 'Accounts - XY'},
                            {'user': 'ghost', 'chat_name': 'no.l', 'level': 'none', 'department': 'Accounts - XY'})
-        rooms = sorted(a for a in got if a.startswith('room-'))
-        self.assertEqual([a for a in self.where(got, 'raj.d') if a.startswith('room-')], rooms, 'top management: everything')
+        self.assertEqual(self.where(got, 'raj.d'), ['room-ho-notices', 'space-ho'], 'top management: nothing by the level (owner, 27 December 2026)')
         self.assertEqual(self.where(got, 'uma.r'), ['room-ho-hr-pr', 'room-ho-notices', 'room-north-hr-pr', 'space-ho',
                                                     'space-north'],
                          'a department head: their department in every space')

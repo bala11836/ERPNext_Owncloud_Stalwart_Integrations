@@ -2,5 +2,15 @@
 permission_query_conditions = {"Team Task": "erpnext_drive_integrations.team_tasks.permissions.task_query",
                                # P141 review: the trail rows follow their task
                                "Team Task Step": "erpnext_drive_integrations.team_tasks.permissions.step_query"}
+A = "erpnext_drive_integrations.team_tasks.areas."
+# Who was let into a department or a project (owner, 27 December 2026): it ends with the person, and follows the area's name.
+doc_events = {"User": {"on_update": A + "person_changed", "after_rename": A + "account_gone", "after_delete": A + "account_gone"},
+              "Employee": {"on_update": A + "person_changed"},
+              "Presence Incident": {"on_update": A + "person_changed"},
+              "Department": {"after_rename": A + "area_renamed", "after_delete": A + "area_gone"},
+              "Project": {"after_rename": A + "area_renamed", "after_delete": A + "area_gone"}}
+scheduler_events = {"hourly": [A + "tidy"]}
+after_migrate = [A + "setup"]
+admin_record_told = [A + "report_lines"]
 has_permission = {"Team Task": "erpnext_drive_integrations.team_tasks.permissions.has_permission",
                   "Team Task Step": "erpnext_drive_integrations.team_tasks.permissions.step_has_permission"}

@@ -5,7 +5,12 @@ an hour for everything, so a missed run heals itself. It does nothing on a site 
 `chat_rooms` = {"url": the chat server inside the private network, "server_name": its name, "token": the bot's
 token}. A problem with the chat server never stops a save in the business system; it is logged without any
 credential and tried again at the next run.
+
+One person's rooms follow at once (`follow`) when they are let in or taken out of an area, locked, switched off or leave: a job of its own,
+kept in the sign-in registry until it is done, so whoever locks somebody never waits for the chat server (`retry`, every five minutes for a day).
 """
+import time
+
 import frappe
 
 from erpnext_drive_integrations.chat_rooms import rules
@@ -13,6 +18,9 @@ from erpnext_drive_integrations.chat_rooms.matrix import Bot, ChatError
 
 CHAT_NAME_FIELD = 'custom_chat_name'
 REMOVED_REASON = 'No longer assigned'
+PERSON_JOB = 'erpnext_drive_integrations.chat_rooms.sync.sync_person'
+KEEP_TRYING = 86400     # seconds; the hourly run goes on after that
+GONE = ('Left', 'Suspended')   # an employee record's states
 
 
 def settings():
@@ -49,7 +57,8 @@ def collect():
     """Every site with its member rows, and every enabled person's chat name."""
     people = frappe.get_all('User', filters={'enabled': 1, CHAT_NAME_FIELD: ['is', 'set']},
                             fields=['name', 'full_name', CHAT_NAME_FIELD])
-    chat_names = {p['name']: p[CHAT_NAME_FIELD] for p in people}
+    gone = _gone()
+    chat_names = {p['name']: p[CHAT_NAME_FIELD] for p in people if p['name'] not in gone}
     labels = {p['name']: p['full_name'] for p in people}
     sites = []
     for site in frappe.get_all('Field Site', fields=['name', 'site_name', 'enabled', 'project']):
@@ -60,6 +69,14 @@ def collect():
                       'members': [dict(row, enabled=bool(row['enabled'])) for row in rows], 'labels': labels,
                       'workers': team_workers(site['name'])})
     return sites, chat_names
+
+
+def _gone():
+    """Who left or is suspended by every employee record of theirs: in no room, though the account is still enabled."""
+    states = {}
+    for row in frappe.get_all('Employee', filters={'user_id': ['is', 'set']}, fields=['user_id', 'status']):
+        states.setdefault(row['user_id'], set()).add(row['status'])
+    return {user for user, found in states.items() if user and found <= set(GONE)}
 
 
 def team_workers(site):
@@ -217,25 +234,44 @@ def collect_people(chat_names):
         scopes = []
     employees = {row['user_id']: row for row in frappe.get_all(
         'Employee', filters={'status': 'Active', 'user_id': ['is', 'set']},
-        fields=['user_id', 'designation', 'department'])}
+        fields=['name', 'user_id', 'designation', 'department'])}
     from erpnext_drive_integrations.custom_hr import installed
-    known = installed.heads() if level_of else None
+    areas = None
+    if level_of:
+        from erpnext_drive_integrations.team_tasks import areas
+    known = areas.heads() if areas else None
     people = []
     for user, chat_name in sorted(chat_names.items()):
         employee = employees.get(user) or {}
         level = level_of.get(employee.get('designation'), rules.MEMBER)
-        if user == 'Administrator':
-            level = rules.TOP
         mine = [row for row in scopes if row['parent'] == user]
         departments = {row['department'] for row in mine if row.get('department')}
         if level == rules.HEAD and not departments and employee.get('department'):
             departments = {employee['department']}
         if employee:   # who heads a department is installed by the owner (27 December 2026), as in Team Tasks
             level, departments = installed.level(user, level, departments, known, rules.TOP, rules.HEAD, rules.PM, rules.SUPERVISOR)
-        people.append({'user': user, 'chat_name': chat_name, 'level': level,
+        inside = areas.opened(user, employee.get('name')) if areas and employee else ()
+        people.append({'user': user, 'chat_name': chat_name, 'level': level, 'let_in': inside,
                        'projects': {row['project'] for row in mine if row.get('project')},
                        'departments': departments, 'department': employee.get('department')})
     return people
+
+
+def _departments():
+    return [{'name': row['name'], 'label': row.get('department_name')} for row in frappe.get_all('Department', fields=['name', 'department_name'])]
+
+
+def groups():
+    """{room alias: {'name'}} of the groups (`rules.belongs`): the rooms where only the HR Head adds people."""
+    layout = frappe.conf.get('chat_spaces')
+    if not layout:
+        return {}
+    try:
+        spaces = rules.wanted_spaces(layout)
+    except rules.RuleError:   # `sync_spaces` says it
+        return {}
+    sites = [dict(row, label=row.get('site_name')) for row in frappe.get_all('Field Site', fields=['name', 'site_name', 'project'])]
+    return {alias: {'name': one['name']} for alias, one in rules.belongs(spaces, sites, _departments()).items() if one['group']}
 
 
 def sync_spaces():
@@ -250,10 +286,88 @@ def sync_spaces():
         frappe.log_error(title='Chat spaces not updated', message=str(error))
         return {'failed': 1}
     sites, chat_names = collect()
-    departments = [{'name': row['name'], 'label': row.get('department_name')}
-                   for row in frappe.get_all('Department', fields=['name', 'department_name'])]
-    members = rules.space_members(spaces, collect_people(chat_names), sites, departments)
+    members = rules.space_members(spaces, collect_people(chat_names), sites, _departments())
     return apply_spaces(chat, spaces, members)
+
+
+# ---------- one person, at once ----------
+
+def _waiting(query, *values):
+    from erpnext_drive_integrations.portal import sso
+    with sso.registry() as db:
+        db.execute('CREATE TABLE IF NOT EXISTS chat_follow (site TEXT NOT NULL, user TEXT NOT NULL, at INTEGER NOT NULL, PRIMARY KEY(site, user))')
+        return [dict(row) for row in db.execute(query, values).fetchall()]
+
+
+def follow(user):
+    """This person's rooms follow now. It never waits for the chat server and never fails for whoever calls it."""
+    try:
+        if not user or not settings():
+            return
+        _waiting('INSERT OR REPLACE INTO chat_follow (site, user, at) VALUES (?, ?, ?)', frappe.local.site, user, int(time.time()))
+        frappe.enqueue(PERSON_JOB, queue='short', user=user, enqueue_after_commit=True)
+    except Exception:  # noqa: BLE001
+        frappe.log_error(title='The chat rooms of a person do not follow at once: the hourly run does it')
+
+
+def sync_person(user):
+    """Background job: put one person into the rooms they belong in, and out of all others. What failed is tried again by `retry`."""
+    began, chat = int(time.time()), bot()
+    if not chat:
+        return None
+    done = {'invited': 0, 'removed': 0, 'failed': 0}
+    try:
+        for alias, wanted, name in _rooms_of(user):
+            _one_room(chat, alias, wanted, name, done)
+    except (ChatError, rules.RuleError) as error:
+        done['failed'] += 1
+        frappe.log_error(title='Chat rooms of a person not updated', message=str(error))
+    if not done['failed']:     # one asked for since this run began stays
+        _waiting('DELETE FROM chat_follow WHERE site=? AND user=? AND at<=?', frappe.local.site, user, began)
+    return done
+
+
+def _rooms_of(user):
+    """[(alias, whether the person belongs in it, their chat name)]: the spaces before their rooms, which admit only a space's members."""
+    name = frappe.db.get_value('User', user, CHAT_NAME_FIELD)
+    if not rules.valid_chat_name(name):
+        return []
+    sites, chat_names = collect()
+    here = user in chat_names
+    members = {alias: room['members'] for alias, room in rules.wanted_rooms(sites, dict(chat_names, **{user: name})).items()}
+    if frappe.conf.get('chat_spaces'):
+        found = rules.space_members(rules.wanted_spaces(frappe.conf.get('chat_spaces')), collect_people(chat_names), sites, _departments())
+        members.update(sorted(found.items(), key=lambda one: not one[0].startswith('space-')))
+    return [(alias, here and name in names, name) for alias, names in members.items()]
+
+
+def _one_room(chat, alias, wanted, name, done):
+    try:
+        room_id = chat.room_id(alias)
+        if not room_id:
+            return      # made by the hourly run
+        person = rules.user_id(name, chat.server)
+        inside = person in chat.states(room_id)
+        if inside and not wanted:
+            chat.remove(room_id, person, REMOVED_REASON)
+            done['removed'] += 1
+        elif wanted and not inside and chat.exists(person):
+            chat.invite(room_id, person)
+            done['invited'] += 1
+    except ChatError as error:
+        done['failed'] += 1
+        frappe.log_error(title='Chat room not updated', message='%s: %s' % (alias, error))
+
+
+def retry():
+    """Every five minutes: whom the chat server did not answer for."""
+    if not settings():
+        return
+    now = int(time.time())
+    _waiting('DELETE FROM chat_follow WHERE site=? AND at<?', frappe.local.site, now - KEEP_TRYING)
+    for row in _waiting('SELECT user FROM chat_follow WHERE site=? AND at<? ORDER BY at LIMIT 20', frappe.local.site, now - 60):
+        if (sync_person(row['user']) or {}).get('failed'):
+            return      # the server is still away: the others wait too
 
 
 def sync_all():
@@ -286,7 +400,25 @@ def site_changed(doc, method=None):
                        enqueue_after_commit=True)
 
 
+def employee_changed(doc, method=None):
+    """Employee on_update: who leaves, is suspended or moves to another department."""
+    if any(doc.has_value_changed(field) for field in ('status', 'department', 'user_id')):
+        before = doc.get_doc_before_save()
+        for user in {doc.get('user_id'), before.get('user_id') if before else None} - {None, ''}:
+            follow(user)
+
+
+def incident_changed(doc, method=None):
+    """Presence Incident on_update: a key was suspended, or the suspension lifted."""
+    if doc.has_value_changed('state'):
+        follow(doc.get('user'))
+
+
 def user_changed(doc, method=None):
+    if doc.has_value_changed('enabled'):
+        follow(doc.name)
+        if not doc.get('enabled'):
+            return      # locked: nothing else here may stop that save
     if settings() and (doc.has_value_changed(CHAT_NAME_FIELD) or doc.has_value_changed('enabled')):
         frappe.enqueue('erpnext_drive_integrations.chat_rooms.sync.sync_all', queue='short',
                        enqueue_after_commit=True)

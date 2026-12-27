@@ -39,9 +39,9 @@ REFUSALS = {
     ('administrator_protected',): 'Only the owner can change an administrator.',
     ('admin_paused',): 'This administrator is paused. Only the owner can lift it.',
     ('admin_not_confirmed',): 'The owner has not confirmed this administrator.',
-    ('already_admin', 'not_admin', 'already_paused', 'not_paused', 'owner_exists'): 'This is already done.',
+    ('already_admin', 'not_admin', 'already_paused', 'not_paused', 'owner_exists', 'area_already', 'area_not_in'): 'This is already done.',
     # `two_roles` (27 December 2026): the nearest agreed text; its own is proposed.
-    ('own_request', 'two_roles'): 'Choose another person.',
+    ('own_request', 'two_roles', 'area_not_for_yourself'): 'Choose another person.',
     ('not_found', 'person_inactive'): 'This person was not found or cannot sign in.',
     ('role_profile',): "This person's roles come from a role profile. Change the profile first.",
     ('last_admin',): 'This is the last administrator who can sign in.',
@@ -87,6 +87,11 @@ TEXTS.update({
     'acting_refused': 'You cannot open the Desk as {name}. Sign in as yourself.',
     'notice_acting_refused': '{by} tried to open the Desk as {name} on {day} at {time}. It was refused.',
     'notice_time_zone': '{by} changed the time zone from {before} to {after}.',
+    # Who may look into a department, a project or a high-level group (team_tasks/areas.py).
+    'area_head_only': 'Only the head of {area} can do this.' + NOTHING,
+    'area_manager_only': 'Only the project manager of project {area} can do this.' + NOTHING,
+    'area_hr_head_only': 'Only the HR Head can do this.' + NOTHING,
+    'notice_area_let_in': '{by} let you into {area}.',
 })
 # Codes shown without a sentence; tests/test_owner_and_administrators.py names each. Those of content_guard.py wait for the owner's texts
 # and those of mailbox_access.py too (proposals in docs/guides/content-privacy.md, section 8).

@@ -228,7 +228,7 @@
     // Nobody is offered in both places, and another second administrator only when the one before is off: no sentence says that one leaves.
     return [...others.filter((each) => !is(each, helper)).map((each) => button(SAY.addName(each.name), () => add(each))),
       ...(admin ? others.filter((each) => !is(each, admin) && (!helper || is(each, helper))).map((each) => button(SAY.helperName(each.name), () => addHelper(each))) : []),
-      ...(helper ? [button(SAY.helperRemoveName(whose(helper)), () => removeHelper(helper))] : [])];
+      ...(helper ? [button(SAY.helperRemoveName(whose(helper)), () => removeHelper(helper), 'ac-danger')] : [])];
   }
 
   /** The owner's phone was lost or changed: what each of the three can do about it now. */

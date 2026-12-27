@@ -219,6 +219,8 @@ def render(apps, commands=(), name=None):
     links = ''.join('<a href="%s" data-app-id="%s" title="%s" aria-label="%s"><img src="x.svg" alt=""></a>'
                     % (a['url'], a['id'], a['name'], a['name']) for a in apps if a['id'] not in ('mail', 'chat'))
     page = re.sub(r'\{% for app in portal_apps.*?\{% endfor %\}', lambda m: links, page, flags=re.S)
+    dots = ''.join('<button type="button" data-colour-choice="%s" title="%s"><i></i></button>' % (c, c.title()) for c in ('unformat', 'ocean'))
+    page = re.sub(r'\{% for id, name in desk_colours.*?\{% endfor %\}', lambda m: dots, page, flags=re.S)
     true = {'web_app', 'not own_window'}
     inner = re.compile(r'\{% if ([^%]*?) %\}((?:(?!\{% if ).)*?)\{% endif %\}', re.S)
     while inner.search(page):

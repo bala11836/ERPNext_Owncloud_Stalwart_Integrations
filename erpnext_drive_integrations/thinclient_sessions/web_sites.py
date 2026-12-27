@@ -39,6 +39,9 @@ SETTINGS = {'asks_per_day': (20, 1, 200), 'log_days': (365, 180, 3650)}
 BLOCKED_PER_SITE_MAX = 50      # blocked addresses kept beneath one site; more are not recorded
 BLOCKED_ITEMS_MAX = 200        # entries in one report from a thin client (tcblocked.ITEMS_MAX)
 COUNT_MAX = 1000000
+# The search of the outside window (owner, 27 December 2026): on the list from the start, put in once, removable like any site.
+SEARCH = {'name': 'DuckDuckGo', 'address': 'https://html.duckduckgo.com/'}
+SEARCHES = 'duckduckgo.com'    # what people search for is never received, kept or told: such an address is cut to its host
 SITE_ID = re.compile(r'^[a-z][a-z0-9-]{0,31}$')
 SITE_NAME = re.compile(r'^[\w][\w .,()&/-]{0,39}$')          # tcsettings.SITE_NAME
 HOST = re.compile(r'^(?=.{1,253}$)([a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?)(\.[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?)+$')
@@ -266,9 +269,14 @@ def asked_address(url, host):
     if url in (None, ''):
         return '', parse_host(host)
     url, found = parse_url(url)
+    url = without_search(url, found)
     if host not in (None, '') and parse_host(host) != found:
         raise Invalid('not_address')
     return url, found
+
+
+def without_search(url, host):
+    return f'https://{host}/' if _under(host, SEARCHES) else url
 
 
 def before_query(url):
@@ -278,7 +286,7 @@ def before_query(url):
 def page_before(text):
     """The page whose link led to an address, without the part after "?"; empty when it is no web address."""
     try:
-        return before_query(parse_url(text)[0])
+        return before_query(without_search(*parse_url(text)))
     except Invalid:
         return ''
 
@@ -368,6 +376,21 @@ def clean(sites, most=FORMER_LIMITS, had=(), own='', had_own=()):
     if total > most[1]:
         raise Invalid('not_saved')
     return rows
+
+
+def searches(rows):
+    """The hosts on the list that are the search site's."""
+    return {h for r in rows for h in [r['host'], *r['addresses']] if _under(h, SEARCHES)}
+
+
+def with_search(rows, most, own=''):
+    """The list with SEARCH at its end, or as it is when the host is covered already. Invalid while there is no room."""
+    host = parse_address(SEARCH['address'])[1]
+    if allowed(host, rows):
+        return rows
+    new = clean([*map(as_page, rows), dict(SEARCH)], most, had={h for r in rows for h in [r['host'], *r['addresses']]}, own=own,
+                had_own=[r['host'] for r in rows])[-1]
+    return [*rows, {**new, 'answers': None, 'broken': [], 'why': ''}]
 
 
 def listing(rows):
@@ -560,9 +583,9 @@ def covered(host, rows, site_id):
 
 def merge_blocked(blocked, items, rows, now):
     """A thin client's report, added to the blocked rows ({(site_id, host): {state, times, last_seen}}, state Blocked or
-    Ignored). Entries for a site that is not listed, or an address the site already has, are left out. Returns the
+    Ignored). Entries for a site that is not listed, for the search site, or an address the site already has, are left out. Returns the
     (site_id, host) pairs that are new (one alert line each). Ignored ones are counted, never shown again."""
-    ids = {r['id'] for r in rows}
+    ids = {r['id'] for r in rows if not searches([r])}       # where a search led says what was searched for
     new = []
     per_site = {}
     for (sid, _host) in blocked:

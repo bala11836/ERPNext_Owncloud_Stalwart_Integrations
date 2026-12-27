@@ -118,6 +118,41 @@
     };
     const startSweep = () => new MutationObserver(() => { if (!sweepQueued) { sweepQueued = true; setTimeout(sweep, 150); } }).observe(document.body, { childList: true, subtree: true });
     if (document.body) startSweep(); else document.addEventListener('DOMContentLoaded', startSweep);
+    /* DESK-COLOURS-BEGIN: written by tools/desk_colours.py from portal/colours.json; do not edit here */
+const DESK_COLOURS={
+unformat:{"light":{"bar":"#1f3a5f","barText":"#ffffff","barHover":"#3a5272","surface":"#ffffff","canvas":"#ebedf1","side":"#dbdfe5","hover":"#e2e5ea","line":"#d2d8df","text":"#1b2027","muted":"#37475d","link":"#1d5fa8","edge":"#777c83","button":"#1f3a5f","buttonHover":"#1b3354","on":"#ffffff","strong":"#1f3a5f"},"dark":{"bar":"#162a44","barText":"#ffffff","barHover":"#32445a","surface":"#1c232e","canvas":"#121821","side":"#18212e","hover":"#222d3d","line":"#273547","text":"#eef1f4","muted":"#b3bcc6","link":"#93bff2","edge":"#6f7985","button":"#77879e","buttonHover":"#8795aa","on":"#0f1216","strong":"#b0b9c7"}},
+ocean:{"light":{"bar":"#0b6577","barText":"#ffffff","barHover":"#287787","surface":"#ffffff","canvas":"#e9f1f3","side":"#d8e6e9","hover":"#dfebed","line":"#cee0e4","text":"#1b2027","muted":"#2e5b68","link":"#0a6375","edge":"#788489","button":"#0b6577","buttonHover":"#0a5969","on":"#ffffff","strong":"#094f5d"},"dark":{"bar":"#084956","barText":"#ffffff","barHover":"#265f6a","surface":"#182a32","canvas":"#0f1e24","side":"#122c34","hover":"#1c3a45","line":"#20444f","text":"#eef1f4","muted":"#b3bcc6","link":"#7fd3e2","edge":"#6e868e","button":"#4c8e9b","buttonHover":"#619ca7","on":"#0f1216","strong":"#adcbd1"}},
+forest:{"light":{"bar":"#1f5c43","barText":"#ffffff","barHover":"#3a705a","surface":"#ffffff","canvas":"#ebf0ee","side":"#dbe5e1","hover":"#e2eae7","line":"#d2ded9","text":"#1b2027","muted":"#375751","link":"#1c6b49","edge":"#7a8384","button":"#1f5c43","buttonHover":"#1b513b","on":"#ffffff","strong":"#1b513b"},"dark":{"bar":"#164230","barText":"#ffffff","barHover":"#325949","surface":"#1c292a","canvas":"#121d1d","side":"#182a27","hover":"#223835","line":"#27413d","text":"#eef1f4","muted":"#b3bcc6","link":"#8ad3ae","edge":"#6f807f","button":"#618d7b","buttonHover":"#749b8b","on":"#0f1216","strong":"#b3c8c0"}},
+plum:{"light":{"bar":"#5b2a57","barText":"#ffffff","barHover":"#6f446b","surface":"#ffffff","canvas":"#f0ecf0","side":"#e5dde4","hover":"#eae3e9","line":"#ded4dd","text":"#1b2027","muted":"#52405a","link":"#7b3576","edge":"#807e86","button":"#5b2a57","buttonHover":"#50254d","on":"#ffffff","strong":"#5b2a57"},"dark":{"bar":"#421e3f","barText":"#ffffff","barHover":"#593956","surface":"#25212d","canvas":"#1b1620","side":"#271d2c","hover":"#34293b","line":"#3c2f44","text":"#eef1f4","muted":"#b3bcc6","link":"#e0a6da","edge":"#7c7583","button":"#9b7e99","buttonHover":"#a78da5","on":"#0f1216","strong":"#c5b4c4"}},
+brick:{"light":{"bar":"#8a3324","barText":"#ffffff","barHover":"#984b3e","surface":"#ffffff","canvas":"#f4edeb","side":"#ecdedc","hover":"#f0e4e3","line":"#e8d6d3","text":"#1b2027","muted":"#674443","link":"#9a3a28","edge":"#827b7d","button":"#8a3324","buttonHover":"#792d20","on":"#ffffff","strong":"#7c2e20"},"dark":{"bar":"#63251a","barText":"#ffffff","barHover":"#763f35","surface":"#2d2225","canvas":"#211719","side":"#331f1f","hover":"#422b2c","line":"#4d3232","text":"#eef1f4","muted":"#b3bcc6","link":"#f2ab9b","edge":"#877778","button":"#b0766c","buttonHover":"#b9867e","on":"#0f1216","strong":"#d6b8b3"}},
+graphite:{"light":{"bar":"#343a43","barText":"#ffffff","barHover":"#4c525a","surface":"#ffffff","canvas":"#ededee","side":"#dfdfe1","hover":"#e5e5e7","line":"#d6d8d9","text":"#1b2027","muted":"#404751","link":"#2f5fb3","edge":"#797c80","button":"#343a43","buttonHover":"#2e333b","on":"#ffffff","strong":"#343a43"},"dark":{"bar":"#252a30","barText":"#ffffff","barHover":"#3f4449","surface":"#1f232a","canvas":"#15181d","side":"#1d2127","hover":"#282d35","line":"#2f353d","text":"#eef1f4","muted":"#b3bcc6","link":"#a5c1f0","edge":"#74797f","button":"#81848a","buttonHover":"#909398","on":"#0f1216","strong":"#b8babd"}},
+};
+const DESK_DEFAULT='unformat';
+function deskColours(name,dark){const t=typeof name==='string'&&Object.prototype.hasOwnProperty.call(DESK_COLOURS,name)?DESK_COLOURS[name]:DESK_COLOURS[DESK_DEFAULT];return dark===true?t.dark:t.light;}
+/* One style sheet for the screen only, so a printout stays as it was. */
+let deskSheet=null;
+function deskPaint(css){try{if(!deskSheet){deskSheet=new CSSStyleSheet({media:'screen'});document.adoptedStyleSheets=[...document.adoptedStyleSheets,deskSheet];}deskSheet.replaceSync(css);}catch(_){}}
+/* DESK-COLOURS-END */
+    // The Desk's colour theme on the business system's own variables (Frappe, ERPNext, Insights) and, as --desk-*, for our
+    // own pages. Red, amber and green are left as they are, and so is what is printed (deskPaint is for the screen).
+    const colour = (name, dark) => {
+      const c = deskColours(name, dark), all = values => Object.keys(values).map(k => '--' + k + ':' + values[k]).join(';');
+      document.documentElement.setAttribute('data-colour', '');
+      deskPaint(':root:root{' + Object.keys(c).map(k => '--desk-' + k.toLowerCase() + ':' + c[k]).join(';') + ';' + all({
+        'surface-base': c.surface, 'surface-white': c.surface, 'surface-sidebar': c.side, 'surface-gray-1': c.canvas, 'surface-gray-2': c.canvas,
+        'surface-gray-3': c.hover, 'surface-gray-4': c.hover, 'surface-gray-10': c.button, 'bg-color': c.canvas, 'fg-color': c.surface,
+        'card-bg': c.surface, 'modal-bg': c.surface, 'popover-bg': c.surface, 'control-bg': c.side, 'control-bg-on-gray': c.hover, 'subtle-fg': c.canvas,
+        'fg-hover-color': c.hover, 'highlight-color': c.canvas, 'navbar-bg': c.canvas, 'sidebar-select-color': c.surface,
+        'text-color': c.text, 'heading-color': c.text, 'text-muted': c.muted, 'text-light': c.muted, 'ink-gray-5': c.muted, 'ink-gray-6': c.muted,
+        'border-color': c.line, 'dark-border-color': c.line, 'table-border-color': c.line, 'outline-gray-1': c.line, 'outline-gray-2': c.line,
+        'btn-default-bg': c.side, 'btn-default-hover-bg': c.hover, 'btn-primary': c.button, 'primary': c.button, 'primary-color': c.button,
+        'brand-color': c.button, 'ink-blue-link': c.link, 'date-active-bg': c.button, 'date-active-text': c.on }) + '}' +
+        '.btn.btn-primary,.btn.btn-primary:active{background-color:' + c.button + '!important;color:' + c.on + '!important}' +
+        '.btn.btn-primary:hover{background-color:' + c.buttonHover + '!important}' +
+        '.standard-sidebar-item.active-sidebar{box-shadow:inset 3px 0 0 ' + c.link + '}' +
+        '.like-disabled-input a,.control-value a,.list-row .level-left a.ellipsis,.frappe-list a.filterable,.dt-cell__content a{color:' + c.link + '}' +
+        '.print-format{--text-color:#171717;--text-muted:#525252;--border-color:#ededed}');
+    };
     addEventListener('message', e => {
       if (e.origin !== DESK || e.source !== window.parent || e.data?.source !== 'cloud-desk') return;
       if (e.data.type === 'unsaved?') {
@@ -133,6 +168,7 @@
         const mode = e.data.dark === true ? 'dark' : 'light';
         document.documentElement.setAttribute('data-theme', mode);
         document.documentElement.setAttribute('data-theme-mode', mode);
+        colour(e.data.colour, mode === 'dark');
       }
     });
     // P111: search, notifications and help are in the Desk's bar; the business system's own rows for them

@@ -126,8 +126,8 @@ def configure(profile_path, output_path):
                     callback = settings['url'].rstrip('/')+'/'+locale+'/auth/callback'
                     if callback not in callbacks: callbacks.append(callback)
                 # P148: the phone app signs in to mail through this same client (one issuer for the mail server) and
-                # comes back through the verified https App Link on the ERP's own host, where assetlinks.json is
-                # served (P134). Only that one fixed path is accepted.
+                # comes back to an https address on the ERP's own host, which the app reads itself (P392). Only that one
+                # fixed path is accepted.
                 if settings.get('app_return_host'):
                     app_return = settings['app_return_host'].rstrip('/')+MAIL_APP_RETURN_PATH
                     if not re.fullmatch(r'https://[a-z0-9.-]+'+re.escape(MAIL_APP_RETURN_PATH), app_return):

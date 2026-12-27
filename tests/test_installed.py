@@ -428,6 +428,7 @@ class Installed(OwnerSite):
         with self.on_server():
             self.world.rollback()
             administrators.check()
+            installed.look_for_leavers()   # a job of its own (owner_hooks)
             self.world.commit()
 
     def test_no_hr_head_left_is_told_at_once_and_once(self):
@@ -874,6 +875,34 @@ class Installed(OwnerSite):
         self.left(OWNER, yesterday)
         self.assertEqual(heard(), [], 'nobody with one of the two roles, and never the owner')
 
+    def test_who_no_longer_counts_is_told_again_until_the_owner_got_it_and_mailed_once_a_day(self):
+        def heard():
+            found = sorted(who for who, line in self.world.notices if line.startswith('By the staff record'))
+            self.world.notices.clear()
+            return found
+        self.make_owner()
+        self.done(OWNER, installed.confirm, self.done(OWNER, installed.installed_list)['mark'])
+        yesterday, mails = str(gates.NOW[0].date() - datetime.timedelta(days=1)), []
+        self.world.committed['User'][B]['full_name'] = '  Bina\n "The Boss"  ' + 'x' * 80
+        name = ("Bina 'The Boss' " + 'x' * 80)[:59] + '\u2026'
+        with mock.patch.object(fake, 'sendmail', side_effect=lambda recipients, subject, **_: mails.append((recipients[0], subject)), create=True):
+            self.world.committed['User'][OWNER]['enabled'] = 0
+            self.left(B, yesterday, save=False)
+            self.hourly()
+            self.assertEqual((heard(), mails), ([], []), 'the owner could not be told: nobody yet, and it is not taken for told')
+            self.world.committed['User'][OWNER]['enabled'] = 1
+            self.hourly()
+            self.assertEqual(heard(), sorted([OWNER, B]))
+            self.assertEqual(sorted(mails), sorted((who, f'By the staff record, {name} has left and no longer counts as administrator. If this is wrong, ask HR.')
+                                                   for who in (OWNER, B)))
+            mails.clear()
+            for hours, mailed in ((2, []), (25, sorted([OWNER, B]))):
+                self.left(B)
+                gates.NOW[0] += datetime.timedelta(hours=hours)
+                self.left(B, yesterday)
+                self.assertEqual((heard(), sorted(who for who, _line in mails)), (sorted([OWNER, B]), mailed), 'the bell every time, a mail once a day')
+        self.assertIn(installed.__name__ + '.look_for_leavers', owner_hooks.scheduler_events['hourly'])
+
     def test_a_record_that_cannot_be_read_stops_no_list(self):
         self.done(A, installed.give, HR, 'hr_head')
         self.world.committed['Employee'][f'EMP-{HR}']['relieving_date'] = '2020-01-31'
@@ -994,6 +1023,7 @@ class Installed(OwnerSite):
         self.assertEqual(self.done(OWNER, installed.installed_list)['merged_lines'], [])
         with mock.patch.object(installed.frappe.db, 'get_value', lambda *a, **k: 'Accounts'):
             self.assertEqual(installed._labels('Stores - AB', 'Accounts - AB'), ['Stores', 'Accounts'])
+            self.assertEqual(installed._labels('The "old"  Stores - AB', 'Accounts - AB')[0], "The 'old' Stores")
         self.act(A)
         installed.deleted(PERSON)
         self.world.commit()

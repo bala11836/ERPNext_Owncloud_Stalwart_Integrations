@@ -148,6 +148,8 @@ and only the owner or the server changes the state or the leaving date in the ow
 **When an administrator or HR Head no longer counts by the staff record,** the owner and the person hear at once: "By the staff record, Ravi has left and no longer counts as administrator. If this is wrong, ask HR.", or "... no longer counts as HR Head. ..." (owner, 27 December 2026).
 Once for each change, on the day it begins to count: a last day in the future counts from the day after it. A change by a script or in the database is seen within the hour. With the account off only the owner is told. Not before the handover, nor later what happened
 before it; a window for moving data does not silence it (`installed.look_for_leavers`). The weekly report has no line for it: no agreed sentence fits.
+It counts as told only once the owner got it: else it is sent again at the next hourly look, which is a job of its own. The bell comes at every change, a mail at most once in 24 hours for each person and role. Names in it are
+put on one line, with single quotes, and cut at 60 characters (`ownership.tell_once`, `ownership.short`: for every notice about something that goes on).
 
 **While the site is being set up** (until the first owner has confirmed), and in a window the owner opened, nobody is told any of this: no message that somebody was chosen or taken off, none about a missing HR Head, none about a browser
 pass. The owner, 27 December 2026: "exempt all this ethic stuff from implementation and migration phase. otherwise everybody gets too many messages". It is all written down and stands on the owner's list; at the

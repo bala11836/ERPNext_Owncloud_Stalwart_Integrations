@@ -24,7 +24,8 @@ discussion that led to a decision is not repeated here.
   administrator), a room that a new record would open after the HR Head or the owner did; never by the one it lets in. Of administrators and HR nothing counts by itself on the first day. The owner's own places count at once. Why: they can write those records.
   Alternative: only report such changes; dropped, because the person would have read everything by Monday.
 - **Known limit:** who reports to whom counts at once, and includes giving tasks. Changes of it by administrators and HR are a line of the Monday report. Its sentences are agreed (owner, 27 December 2026: "yes, these sentences are fine").
-- **Open:** whether the HR Head confirms a new project manager instead of the owner; prepared and off (`HR_CONFIRMS_MANAGERS`). A heading of their own for these lines; until
+- **Open:** whether the HR Head confirms a new project manager, and a wider level of somebody without a department, instead of the owner; prepared and off (`HR_CONFIRMS_MANAGERS`). Of administrators
+  and HR the owner stays the one who answers. A heading of their own for these lines; until
   then they stand under "Administrators and heads".
 - **Where:** guide `docs/guides/team-tasks-and-inbox.md`, 3a; SOPs `docs/sop/team-tasks.md`, 7 and 8, and `docs/sop/chat-spaces-and-rooms.md`; code `team_tasks/areas.py`, `chat_rooms/sync.py`; tests `tests/test_team_areas.py`.
   AI-assisted by Claude Code.

@@ -3668,7 +3668,7 @@ start answer says `decides_mailboxes`. The server checks every call again.
 | `decides` | `hr_head` or `owner`: as what the caller sees the list |
 | `hours`, `left_days` | how long an emergency and the mailbox of somebody who left stay open |
 | `mailboxes[]` | `address`, `kind` (`shared`, `personal`), `whose`, `left`, `takes_no_mail`, `successor` (user or null), `owner_decides` (an HR Head's, a former one's or a former owner's), `may_decide` |
-| `open[]` | `id`, `mailbox`, `kind` (`shared`, `left`, `emergency`, `found`: there before), `whose`, `name`, `until` (seconds or null), `may_decide`, `may_extend`, `ends_soon` |
+| `open[]` | `id`, `mailbox`, `kind` (`shared`, `left`, `emergency`, `found`: there before), `whose`, `user` (the reader's account, as in `readers`; null for `found`), `name` (two readers may have the same: tell them apart by `user`), `until` (seconds or null), `may_decide`, `may_extend`, `ends_soon` |
 | `readers[]` | `user`, `name`, `shared`, `personal` (may be chosen for that kind), `owner_may` (an HR Head: the owner may choose them for any mailbox) |
 | `no_staff_record[]` | `user`, `name`, `mailboxes`, `record` (`none`, `not_active`): readers for whom nothing ends by itself when they leave |
 | `new_shared[]` | groups that are not on the list of shared mailboxes yet |

@@ -32,7 +32,7 @@ NEW_LIMITS = (100, 400)        # the same with the image that knows the ticks; o
 HOSTS_PER_SITE_MAX = 20        # tcsettings LIMITS['web.site_hosts']: the site's own address and the ones beneath it
 REASON_MAX = 300
 URL_MAX = 2000                 # a full address in a request, as typed or clicked
-ADDRESS_DAYS = 30              # it is deleted this long after the answer; the part after its "?" with the answer
+ADDRESS_DAYS = 30              # it is deleted this long after the answer, or after the question when nobody answers; the part after its "?" with the answer
 CLIENTS = ('windows', 'thin')
 # The settings on the record type "Thin Client Web Sites" (System Manager): default, lowest, highest.
 SETTINGS = {'asks_per_day': (20, 1, 200), 'log_days': (365, 180, 3650)}
@@ -221,6 +221,12 @@ def own_domain(host):
     return '.'.join(labels[-2:])
 
 
+def ours(host, own, addresses):
+    """One of our own hosts: below the domain this site is registered under, or below a host of our other applications."""
+    named = [(urllib.parse.urlsplit(a if '://' in a else 'https://' + a).hostname or '') for a in addresses if isinstance(a, str) and a]
+    return host_ok(own) and _under(host, own_domain(own)) or any(_under(host, h) for h in named if host_ok(h))
+
+
 def refused_hosts(words, hosts, own):
     """The hosts a refusal of the settings publisher is about. Everything else it checks is checked here first, so what is
     left is the Desk's own domains (the company's profile, allowed_hosts), which only it knows: the hosts its answer names,
@@ -278,8 +284,20 @@ def page_before(text):
 
 
 def hosts_only(text):
-    """Somebody's own words with every full address in them cut to its host, for a log and an alert."""
-    return re.sub(r'(?i)(?:https?://)?(?:[^\s/?#@]*@)?([^\s/?#@]+\.[^\s/?#@]+)[/?#]\S+', r'\1', text)
+    """Somebody's own words with everything in them that may be an address cut to its host, for a log and an alert. When in
+    doubt more is cut, not less: "GST/TDS" becomes "GST…"."""
+    return re.sub(r'\S+', lambda word: _host_of_word(word[0]), text)
+
+
+def _host_of_word(word):
+    plain = unicodedata.normalize('NFKC', word)
+    for _ in range(5):                       # %2F, and %252F
+        plain = urllib.parse.unquote(plain)
+    if not re.search(r'[/\\?#=@]\S', plain) and '%' not in word.rstrip('%.,;:!?)'):
+        return word
+    found = re.search(r'[/\\]{2,}([^\s/\\?#]*)', plain)
+    host = (found[1] if found else re.split(r'[\s/\\?#=]', plain, maxsplit=1)[0]).rpartition('@')[2].partition(':')[0].strip('.,;()<>"\'')
+    return host if found and host or '.' in host else host + '…'
 
 
 def make_id(name, host, taken):

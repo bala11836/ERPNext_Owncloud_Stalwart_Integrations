@@ -209,7 +209,7 @@ thin clients").
    and is not asked, also for a site on the list. Mail, Chat, Drive and the editor tell the Desk the host themselves ([The Desk](desk-portal.md)). A link clicked inside the Web window carries its host. In the Windows client both do.
 2. **The administrators** get a line in the alert inbox and see the request at the top of the page: who, why, the full address and the page whose link led
    there (both as text, never a link), from which client and when. They answer three questions (Is it for our
-   work? Can people sign in with a personal account? Can files be sent out through it?), set the ticks and approve, or refuse with a
+   work? Can people sign in with a personal account? Can files be sent out through it?), set the ticks and press "Allow", or "Deny" with a
    reason the person sees. How to judge: SOP [Approving a website](../sop/website-approval.md).
 3. **An approval that breaks a guideline** needs a written reason and goes to the alert inbox, unread for the other administrators.
 4. **The person** gets the answer in the Desk. Everybody who asked for the same address gets the same answer; so does everybody who waits for a
@@ -237,7 +237,8 @@ thin clients").
 | An administrator may decide their own request; the log says so. | Owner, 26 December 2026 (a site may have one administrator). |
 | A person types the address and asks from the blocked page; the administrator gets the full address. | Owner, 27 December 2026: "yes, build the + tab and ask admin button". Replaces "no address bar" (10 December 2026) and the command box. The alternative was a separate "Ask for a website" button. |
 | The list is decided by the host alone; the server takes it out of the address itself, and a different one sent beside it is refused. | Design: else a harmless host is asked for with another site's address beneath it. |
-| The full address stands in the request only, for the page **Websites**. The log, the alerts, the errors, the version history and the administrators' record hold the host. The part after `?` is deleted with the answer, the rest 30 days later; the page it came from is kept without that part from the start. An address inside the reason is cut to its host in the log and the alert at once, and in the request with the answer. | Design (contract, 27 December 2026): an address can hold a name, a number or a key to somebody's account. |
+| The full address stands in the request only, for the page **Websites**. The log, the alerts, the errors, the version history and the administrators' record hold the host. The part after `?` is deleted with the answer, the rest 30 days later; a request nobody answers loses all of it after 30 days and still waits, with its host; the page it came from is kept without that part from the start. An address inside the reason is cut to its host in the log and the alert at once, and in the request with the answer. | Design (contract, 27 December 2026): an address can hold a name, a number or a key to somebody's account. |
+| The buttons on a request are "Allow" and "Deny" (before: "Approve", "Refuse"). The stored states stay `Approved` and `Refused`. | Owner, 27 December 2026: "allow or deny". |
 | What a person only tried to open is not kept; a request, a decision and a file are. | P236 (13 December 2026): never the sites visited. |
 | The two file lists are always sent to the thin clients, also empty. | A thin client reads a missing list as "every site has it", so that an image that comes before this ERP changes nothing. |
 
@@ -284,12 +285,12 @@ Fixed in code: 20 addresses per site; a reason of 1 to 300 characters; 600 files
 
 | Code | When |
 |:--|:--|
-| `not_address` | not a public host name (an IP address in any form, a port, a user name, letters outside a to z; punycode is taken), or an address the thin client does not take: one with `?`, `#`, `'` or `$`. `ask` also answers it for a public suffix |
+| `not_address` | not a public host name (an IP address in any form, a port, a user name, letters outside a to z; punycode is taken), or an address the thin client does not take: one with `?`, `#`, `'` or `$`. `ask` and `ask_from_pc` also answer it for a public suffix and for one of our own addresses: everything below the domain this site is registered under, and the hosts of our applications in the build and the site config |
 | `own_site` | one of our own hosts, also one only the settings profile knows (`allowed_hosts`): the publisher then refuses the list, and the new address under our own domain is meant. When several new ones could be meant, `not_address` names them |
 | `whole_ending` | a public suffix, as a site or beneath one |
 | `never` | the address, or one beneath the site, is on the never list |
-| `failed` | `ask`, `ask_from_pc`: something broke on the server, nothing was kept (status 500). The error log names the kind of error only: Frappe would otherwise keep the address with it |
-| `tc_bad_ticket`, `tc_old_ticket`, `ws_not_work`, `ws_unavailable` | the thin client's calls: no ticket of ours or its account is switched off; too old; not a Work session (status 403); no rate limiter (503) |
+| `failed` | `ask`, `ask_from_pc`, `mark_for_pc`, `blocked`: something broke on the server, nothing was kept (status 500). The error log names the kind of error only: Frappe would otherwise keep the address and the ticket with it |
+| `tc_bad_ticket`, `tc_old_ticket`, `tc_session_ended`, `ws_not_work`, `ws_unavailable` | the thin client's calls (`ask_from_pc`, `mark_for_pc`, `blocked`): no ticket of ours or its account is switched off; too old; the session has ended, is somebody else's or is not known here; not a Work session (status 403); no rate limiter (503). A session not heard from for 30 minutes counts as ended until the next sign-in |
 | `no_reason` | no reason, or a longer one than 300 characters |
 | `too_many` | more requests than `asks_per_day`; the person reads "You have asked for many sites today. Try again tomorrow, or talk to your administrator." |
 | `needs_answers` | the three questions are not answered |

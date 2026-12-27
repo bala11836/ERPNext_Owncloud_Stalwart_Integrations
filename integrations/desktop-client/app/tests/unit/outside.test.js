@@ -14,7 +14,7 @@ const makeSession = name => Object.assign(new EventEmitter(), {
 class View {
   constructor({ webPreferences }) {
     this.session = webPreferences.session;
-    this.webContents = Object.assign(new EventEmitter(), { loaded: [], gone: false, isDestroyed() { return this.gone; }, close() { this.gone = true; this.emit('destroyed'); }, async loadURL(a) { this.loaded.push(a); }, setWebRTCIPHandlingPolicy: nothing, setWindowOpenHandler(h) { this.asks = h; } });
+    this.webContents = Object.assign(new EventEmitter(), { loaded: [], gone: false, getURL() { return this.at || ''; }, isDestroyed() { return this.gone; }, close() { this.gone = true; this.emit('destroyed'); }, async loadURL(a) { this.loaded.push(a); }, setWebRTCIPHandlingPolicy: nothing, setWindowOpenHandler(h) { this.asks = h; } });
     views.push(this);
   }
 }
@@ -33,12 +33,12 @@ async function make(t) {
   sessions.length = views.length = 0;
   clears = way = () => Promise.resolve();
   ipcMain.removeAllListeners();
-  const log = [], o = new Outside({ config: { hostNames: [], deskHost: 'erp.example.com', sites: [] }, log: x => log.push(x), layout: nothing, tell: nothing, removeView: nothing, emptyDrop: nothing, calm: () => true, window: () => null, onKey: nothing, fit: nothing },
+  const log = [], told = [], o = new Outside({ config: { hostNames: [], deskHost: 'erp.example.com', sites: [] }, log: x => log.push(x), layout: nothing, tell: x => told.push(x), removeView: nothing, emptyDrop: nothing, calm: () => true, window: () => null, onKey: nothing, fit: nothing },
     { never: path.join(__dirname, '../../../../../erpnext_drive_integrations/thinclient_sessions/web_never.json'), dropFolder: '.' });
   await o.start();
   t.after(() => o.filter.stop());
   const opens = async () => { assert.ok(o.setSites([bank])); assert.equal(o.open('bank'), ''); await wait(20); return views[views.length - 1]; };
-  return { o, log, opens };
+  return { o, log, told, opens };
 }
 
 test('the next person never gets the session of the last one, however long its clearing takes', async t => {
@@ -103,4 +103,127 @@ test('a session that nobody used stays, and a website waits for its way out', as
   way = () => Promise.reject(new Error('no'));
   await o.wipe();
   assert.deepEqual((await opens()).webContents.loaded, []);
+});
+
+// ---- a typed address, and the question for a website that is not on the list ----
+
+const goes = (view, url) => { let stopped = false; view.webContents.emit('will-frame-navigate', { url, isMainFrame: true, preventDefault: () => { stopped = true; } }); return stopped; };
+const clicks = view => view.webContents.emit('input-event', {}, { type: 'mouseDown' });
+const asksOf = told => told.filter(x => x.type === 'ask');
+
+test('a typed address on the list opens in that tab, by https', async t => {
+  const { o, told, opens } = await make(t);
+  await opens();
+  o.show();
+  o.newTab();
+  assert.equal(o.front, null, 'our own page is in front');
+  assert.deepEqual([o.state.page.kind, o.state.tabs.length], ['new', 2]);
+  o.newTab();
+  assert.equal(o.state.tabs.length, 2, 'the empty one is taken again');
+  o.go('bank.example.net/a?b=1#c');
+  await wait(20);
+  assert.deepEqual(views[views.length - 1].webContents.loaded, ['https://bank.example.net/a?b=1']);
+  assert.ok(o.front && !o.state.page);
+  o.newTab();
+  o.go('http://bank.example.net/x');
+  await wait(20);
+  assert.deepEqual(views[views.length - 1].webContents.loaded, ['https://bank.example.net/x']);
+  assert.deepEqual(asksOf(told), []);
+});
+
+test('one that is not on the list: asked for with the full address, answered once', async t => {
+  const { o, log, told, opens } = await make(t);
+  await opens();
+  o.show();
+  o.newTab();
+  o.go('other.example.org/form?id=7#part');
+  const [first] = asksOf(told);
+  assert.deepEqual({ ...first, id: '' }, { type: 'ask', id: '', url: 'https://other.example.org/form?id=7' });
+  assert.equal(o.state.page.state, 'form');
+  o.answered(first.id, 'no_reason');
+  assert.equal(o.state.page.state, 'form');
+  o.ask('   ');
+  assert.equal(asksOf(told).length, 1, 'no reason, no question');
+  o.ask(' For the tender ');
+  const second = asksOf(told)[1];
+  assert.deepEqual([second.reason, second.url, second.from_url], ['For the tender', first.url, undefined]);
+  o.answered(first.id, 'never');
+  assert.equal(o.state.page.state, 'sending', 'an old question is not answered twice');
+  o.answered(second.id, 'sent');
+  assert.equal(o.state.page.state, 'sent');
+  o.answered(second.id, 'never');
+  assert.equal(o.state.page.state, 'sent');
+  assert.ok(!log.some(x => /example/.test(x)), log.join());
+});
+
+test('the other answers', async t => {
+  const { o, told, opens } = await make(t);
+  await opens();
+  o.show();
+  for (const [said, reason, state] of [['waiting', '', 'sent'], ['never', '', 'never'], ['too_many', 'x', 'too_many'], ['failed', '', 'form'], ['failed', 'x', 'failed'], ['not_address', 'x', 'never']]) {
+    o.newTab();
+    o.go('other.example.org');
+    if (reason) o.ask(reason);
+    o.answered(asksOf(told).pop().id, said);
+    assert.equal(o.state.page.state, state, said);
+    o.close(o.state.active);
+  }
+  o.newTab();
+  o.go('other.example.org/a');
+  o.answered(asksOf(told).pop().id, 'allowed');
+  assert.equal(o.state.page.state, 'opening');
+  o.setSites([bank, { ...bank, id: 'other', name: 'Other', url: 'https://other.example.org/', hosts: ['other.example.org'] }]);
+  await wait(20);
+  assert.deepEqual(views[views.length - 1].webContents.loaded, ['https://other.example.org/a']);
+  assert.equal(o.state.page, null);
+});
+
+test('what is no address, and what nobody can allow, is asked of nobody', async t => {
+  const { o, told, opens } = await make(t);
+  await opens();
+  o.show();
+  o.newTab();
+  for (const text of ['cheap flights', 'javascript:alert(1)', 'file:///c:/x', 'https://me:secret@other.example.org/', 'other.example.org/' + 'x'.repeat(2000), 'http://']) {
+    o.go(text);
+    assert.deepEqual([o.state.page.kind, o.state.page.wrong], ['new', true], text);
+  }
+  for (const text of ['erp.example.com', '192.168.1.1', 'https://[::1]/', 'localhost', 'other.example.org:8443']) {
+    o.go(text);
+    if (o.state.page.kind === 'ask') { assert.equal(o.state.page.state, 'never', text); o.askCancel(); }
+    assert.equal(o.state.page.kind, 'new', text);
+  }
+  assert.deepEqual(asksOf(told), []);
+});
+
+test('a link from a website: our question in its tab after a click, one for each click, and nothing is sent by itself', async t => {
+  const { o, told, opens } = await make(t);
+  const view = await opens();
+  o.show();
+  view.webContents.at = 'https://bank.example.net/list?token=1';
+  assert.ok(goes(view, 'https://other.example.org/x?y=1'));
+  assert.equal(o.state.page, null, 'a script alone gets no page of ours');
+  assert.deepEqual(told.filter(x => x.type === 'blocked'), [{ type: 'blocked', host: 'other.example.org' }]);
+  clicks(view);
+  for (let n = 0; n < 100; n++) { goes(view, `https://other${n}.example.org/x?y=1`); view.webContents.asks({ url: `https://more${n}.example.org/` }); }
+  assert.deepEqual([o.state.tabs.length, o.state.page.url, o.state.page.state], [1, 'https://other0.example.org/x?y=1', 'form']);
+  assert.deepEqual(asksOf(told), [], 'nothing is sent before the person says so');
+  o.ask('For work');
+  assert.deepEqual({ ...asksOf(told)[0], id: '' }, { type: 'ask', id: '', url: 'https://other0.example.org/x?y=1', from_url: 'https://bank.example.net/list', reason: 'For work' });
+  o.askCancel();
+  assert.equal(o.front, view, 'Cancel goes back to the website');
+  goes(view, 'https://other.example.org/again');
+  assert.equal(o.state.page, null, 'the click is used up');
+});
+
+test('nothing typed stays after the sign-out, and a late answer counts for nothing', async t => {
+  const { o, told, opens } = await make(t);
+  await opens();
+  o.show();
+  o.newTab();
+  o.go('other.example.org/secret');
+  const { id } = asksOf(told)[0];
+  await o.wipe();
+  assert.deepEqual([o.state.tabs, o.state.page, o.shown], [[], null, false]);
+  o.answered(id, 'allowed');
+  assert.deepEqual(o.state.tabs, []);
 });

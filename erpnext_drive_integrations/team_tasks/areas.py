@@ -46,7 +46,7 @@ MOST = 200                   # names in one answer to the first day's list
 # that count; `refused`: the same, of those that got a no. `rooms`: {address: what it belonged to when it was last confirmed}.
 CHANGES_A_DAY = 50           # lines of one person's changes; more are counted in one line, so nobody pushes older lines out
 OWNERS = (MANAGER, LEVEL)    # what the owner confirms (before the handover the first administrator); nobody is let into these
-HR_CONFIRMS_MANAGERS = False   # the owner has not decided yet; True: the HR Head confirms a new project manager (`_by_hr`)
+HR_CONFIRMS_MANAGERS = False   # the owner has not decided yet; True: the HR Head confirms OWNERS (`_by_hr`)
 SITE = 'site:'               # a site of no project is confirmed by the HR Head, as {group:site:NAME}
 PARTS = ('departments', 'projects', 'sites')
 EMPTY = {'v': 0, 'asked': {}, 'places': {}, 'refused': {}, 'rooms': {}, 'on': False, 'open': {}, 'before': None, 'answered': {}, 'lines': []}
@@ -416,8 +416,8 @@ def _hr_head(user):
 
 def _by_hr(kind):
     """Whether the HR Head confirms this kind, and not the owner: once HR_CONFIRMS_MANAGERS is on, while there is an HR Head who can. Of an HR Head
-    themselves, by any account, the owner is asked all the same."""
-    return HR_CONFIRMS_MANAGERS and kind == MANAGER and any(_hr_head(user) and _here(user, _employee(user)) for user in _hr_heads())
+    or an administrator, by any account (`_writes_rows`), the owner is asked all the same."""
+    return HR_CONFIRMS_MANAGERS and kind in OWNERS and any(_hr_head(user) and _here(user, _employee(user)) for user in _hr_heads())
 
 
 def top_of(user):
@@ -511,7 +511,7 @@ def _top(kind, area, people=()):
     administrator's try is a line of the record of administrators."""
     from erpnext_drive_integrations.custom_hr import access
     by_hr = _by_hr(kind)
-    if kind in OWNERS and not by_hr:     # as a head is installed: by the owner, before the handover by the first administrator
+    if kind in OWNERS and (not by_hr or people and all(_writes_rows(each) for each in people)):     # as a head is installed: by the owner, before the handover by the first administrator
         user = installed._actor()[0]
         if not on():
             refuse('area_not_on')
@@ -519,10 +519,11 @@ def _top(kind, area, people=()):
     user = ownership.signed()
     if not on():
         refuse('area_not_on')
-    if kind not in ONLY or not area or not (area in _groups() if kind == GROUP else frappe.db.exists(DOCTYPES[PROJECT if by_hr else kind][0], area)):
+    if kind not in ONLY or not area or not (area in _groups() if kind == GROUP else area in WIDER if kind == LEVEL else frappe.db.exists(
+            DOCTYPES[PROJECT if by_hr else kind][0], area)):
         refuse('not_found')
     mine = _hr_head(user) if by_hr else (kind, area) in top_of(user)
-    of_hr_heads = [bool(installed.same_person(each, _hr_heads())) for each in people if kind == GROUP or by_hr]
+    of_hr_heads = [_writes_rows(each) if by_hr else bool(installed.same_person(each, _hr_heads())) for each in people if kind == GROUP or by_hr]
     if any(of_hr_heads):
         if all(of_hr_heads) and access.is_owner(user):
             return user
@@ -634,12 +635,11 @@ def areas_list():
     if owner:
         mine += [(GROUP, area) for area in _groups()]
     asked, only = owner or not ownership.users() and installed.is_first(user, ownership.current()), {}
-    by_hr, decides = _by_hr(MANAGER), _hr_head(user)
+    shared, decides = _by_hr(MANAGER), _hr_head(user)       # shared: the owner sees administrators and HR, the HR Head the others
     for key in sorted(claims):
         kind, _, area = key.partition(':')
-        shared = by_hr and kind == MANAGER      # the HR Head sees the others, the owner the HR Heads
         if kind in OWNERS and (asked or shared and decides):
-            who = {u for u in _unconfirmed(state, key, claims) if not shared or bool(installed.same_person(u, hr)) == asked}
+            who = {u for u in _unconfirmed(state, key, claims) if not shared or _writes_rows(u) == bool(asked)}
             if who:
                 mine.append((kind, area))
                 only.update({(kind, area): who} if shared else {})

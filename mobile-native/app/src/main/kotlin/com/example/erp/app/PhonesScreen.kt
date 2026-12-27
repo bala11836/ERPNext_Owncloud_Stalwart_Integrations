@@ -90,7 +90,7 @@ class ServerAdminLists(
     private fun <T> read(method: String, args: Map<String, String?> = emptyMap(), parse: (Map<String, String?>) -> T?): Listed<T> {
         val reply = reader.call(method, args, UUID.randomUUID().toString())
         AdminLists.listProblem(reply)?.let { return Listed(null, it, offline = reply is Reply.NoConnection, why = com.example.erp.core.HrRead.why(reply)) }
-        return parse((reply as Reply.Answer).fields)?.let { Listed(it, null) } ?: Listed(null, com.example.erp.core.Why.UNREADABLE.sentence)
+        return parse((reply as Reply.Answer).fields)?.let { Listed(it, null) } ?: Listed(null, com.example.erp.core.Why.UNREADABLE.sentence, why = com.example.erp.core.Why.UNREADABLE)
     }
 
     fun phones(): Listed<List<FacePhoneRow>> = read(AdminLists.PHONES) { AdminLists.phones(ServerAttendance.nested(it["items"])) }

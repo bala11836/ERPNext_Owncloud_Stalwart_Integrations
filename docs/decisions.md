@@ -19,6 +19,8 @@ A review of our own code by AI agents, not an outside audit. Found and changed b
 - **Commands from the business system to the sign-in service** (end sessions, block, pass) are heard only from its own service account with its token, never from a browser, an administrator's included: a prepared link could have given them.
 - **The owner's 24 hours and the browser pass count in real time.** They followed the site's time zone, which an administrator can change.
 - **A browser is spared by the phone's sign-out only while it holds a live app token,** and never when it was used as a computer.
+- **Only a phone's own app stands for the phone.** An app sign-in made in a computer's browser is no "newer phone" and does not spare that browser. Without the app's own key the server goes by the name the caller gives itself, which can be faked.
+- **The ends of help views, upload links, codes and renewals count in real time** too. Not yet: links to our own files (`file_links/service.py`) and waiting computer changes; someone who may change the system settings could stretch those by up to about a day.
 - **A received file's address stands only in the mail that carries it.** Our records keep a fingerprint, our logs nothing. An administrator sees names, no contents.
 - **A sign-out asked for by another website does nothing.** Typed text is escaped in the owner's notices.
 - **Left open, known:** a mail that waits or could not be sent still shows its link to a System Manager (30 days at most); a PC's browser signed in at the phone app's own address counts as the app while that token lives.

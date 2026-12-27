@@ -142,8 +142,9 @@ def publish_if_behind():
         if taken:
             _try_alert(web_sites.code_alert('list_refused', state='resolved'))
         elif refused is not None:         # its rules changed since: the administrators must learn which site it is
-            _try_alert(web_sites.code_alert('list_refused', detail=', '.join(
-                web_sites.refused_hosts(refused, _hosts(sites_), _own_host()))))
+            found = web_sites.refused_hosts(refused, _hosts(sites_), _own_host())
+            _try_alert(web_sites.entry_alert(found[0]) if len(found) == 1       # else it is not known which one it is
+                       else web_sites.code_alert('list_refused', detail=', '.join(found)))
 
 
 # ---------- stored rows <-> the page ----------
@@ -322,10 +323,13 @@ def _change(doc, old, blocked_, new, given):
         # The publisher took the old list, so it refuses something new: say which address, when that is known.
         hosts = [h for h in _hosts(rows) if h not in _hosts(old)]
         hosts = web_sites.refused_hosts(refused, hosts, _own_host()) if refused is not None else []
-        if hosts:
+        if len(hosts) == 1:
+            return None, {'ok': False, 'error': 'own_site', 'message': web_sites.TEXT_OWN}
+        if hosts:                      # one of them is ours, and it is not known which
             return None, {'ok': False, 'error': 'not_address',
                           'message': web_sites.TEXT_NOT_ADDRESS.format(text=', '.join(hosts)[:500])}
         return None, not_saved
+    _try_alert(web_sites.code_alert('list_refused', state='resolved'))
     return rows, None
 
 

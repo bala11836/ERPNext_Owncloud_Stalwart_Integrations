@@ -8,6 +8,7 @@
   const say = (text, bad) => { $('ws-status').textContent = text || ''; $('ws-status').classList.toggle('pn-bad', !!bad); };
   const NOT_SAVED = 'Not saved. Nothing was changed. Try again.';
   const NEVER = 'This site cannot be approved. It is for private mail, file sharing or social media.';
+  const IN_FRONT = ['own_site', 'whole_ending'];      // the server's own words, with the address in them
   const BROKEN = {not_work: 'This does not follow the guidelines: it is not for our work.',
                   personal_send_out: 'This does not follow the guidelines: people can send files out with a personal account.'};
   const WHY = 'Write why it is still needed. The other administrators will see it.';
@@ -129,6 +130,7 @@
         return why === null ? undefined : decide({...body, why});
       }
       if (answer.error === 'never') { await tell(NEVER, 'OK'); return; }
+      if (IN_FRONT.includes(answer.error)) { await tell(answer.message, 'OK'); return; }
       if (!answer.ok) say(answer.message || NOT_SAVED, true);
       if (answer.ok || answer.error === 'decided' || answer.error === 'not_found') await loadRequests();
       if (answer.ok && body.approve) await takeIn();
@@ -237,6 +239,7 @@
         return save(whys.set(site, why));
       }
       if (answer.error === 'never') { await tell(NEVER, 'OK'); return; }
+      if (IN_FRONT.includes(answer.error)) { await tell(answer.message, 'OK'); return; }
       if (!answer.ok) {
         // Somebody else changed the list meanwhile: show it as it is now.
         if (answer.error === 'changed') await load();

@@ -206,7 +206,11 @@ func TestTheOldPhoneStopsIt(t *testing.T) {
 		want string
 	}{
 		{"too late", w.stop(w.at.Add(waits)), "chain_broken"},
-		{"by the administrator", ptr(w.admin.StopNewOwner(w.new, w.at)), "approval_unknown"},
+		{"too late, by the administrator", ptr(w.admin.StopNewOwner(w.new, w.at.Add(waits))), "chain_broken"},
+		{"too late, by the helper", ptr(w.helper.StopNewOwner(w.new, w.at.Add(waits))), "chain_broken"},
+		{"by a stranger", ptr(NewPhone().StopNewOwner(w.new, w.at)), "approval_unknown"},
+		{"of the administrator for another list", ptr(w.admin.StopNewOwner(p, w.at)), "approval_other"},
+		{"that is the administrator's own approval", ptr(w.admin.ApproveNewOwner(w.new, w.at)), "approval_other"},
 		{"by the new phone", ptr(w.fresh.StopNewOwner(w.new, w.at)), "approval_unknown"},
 		{"of another list", ptr(w.owner.StopNewOwner(p, w.at)), "approval_other"},
 		{"an approval as a stop", ptr(w.owner.ApproveNewOwner(w.new, w.at)), "approval_other"},
@@ -221,6 +225,72 @@ func TestTheOldPhoneStopsIt(t *testing.T) {
 }
 
 func ptr(a Approval) *Approval { return &a }
+
+// Each of the three phones on the list stops it alone (owner, 27 December 2026).
+func TestAnyOfTheThreeStopsIt(t *testing.T) {
+	for who, pick := range map[string]func(*lost) *Phone{
+		"the old phone": func(w *lost) *Phone { return w.owner }, "the administrator": func(w *lost) *Phone { return w.admin },
+		"the helper": func(w *lost) *Phone { return w.helper }} {
+		w := newLost(t)
+		start, now := Trust{Phones: w.first}, w.at.Add(3*waits)
+		stopped := w.step(ptr(pick(w).StopNewOwner(w.new, w.at.Add(waits-time.Minute))))
+		// The stop comes together with the change.
+		trust, err := w.reads(start, w.owner, now, stopped)
+		code(t, who+": together", err, "ok")
+		w.want(who+": together", trust, now, w.owner)
+		_, err = w.reads(start, w.fresh, now, stopped)
+		code(t, who+": the stopped phone", err, "approval_unknown")
+		// Afterwards, while the PC still waits, and when the new phone counted there already.
+		for _, read := range []time.Time{w.at.Add(time.Hour), now} {
+			known, err := w.reads(start, w.admin, read, w.step(nil))
+			code(t, who+": the change first", err, "ok")
+			trust, err = w.reads(known, w.owner, now, stopped)
+			code(t, who+": afterwards", err, "ok")
+			w.want(who+": afterwards", trust, now, w.owner)
+		}
+		// Before: a file that shows the change without the stop comes later.
+		again, err := w.reads(trust, w.fresh, now, w.step(nil))
+		code(t, who+": the stop first", err, "approval_unknown")
+		w.want(who+": the stop first", again, now, w.owner)
+		// It lies on the disk and holds after a start.
+		s := &Store{Root: t.TempDir()}
+		if err := s.writeJSON(phonesIn, trust); err != nil {
+			t.Fatal(err)
+		}
+		if got := s.trust(w.c); got.Recovery == nil || got.now(w.c, now).Owner != w.owner.Public() {
+			t.Error(who + ": not read back")
+		}
+	}
+}
+
+// Whoever was taken off the list stops nothing any more, whatever the time in the signature; nor does a stop count once the new
+// phone has signed a list.
+func TestWhoIsNotOnTheListStopsNothing(t *testing.T) {
+	w := newLost(t)
+	other := NewPhone()
+	changed := w.all.Next(w.at.Add(-3*time.Hour).Unix(), w.owner, other, w.helper) // the administrator was replaced before
+	step := NewLink(changed, w.owner.ApprovePhones(changed, w.at.Add(-3*time.Hour)))
+	p := changed.Next(w.new.Serial, w.fresh, other, w.helper)
+	replace := func(stop *Approval) Link {
+		return NewOwner(p, other.ApproveNewOwner(p, w.at), w.helper.ApproveNewOwner(p, w.at), stop)
+	}
+	start, now := Trust{Phones: w.first}, w.at.Add(2*waits)
+	for _, at := range []time.Time{w.at.Add(-4 * time.Hour), w.at.Add(time.Hour)} {
+		_, err := w.reads(start, other, now, step, replace(ptr(w.admin.StopNewOwner(p, at))))
+		code(t, "taken off before", err, "approval_unknown")
+	}
+	inTime := replace(ptr(other.StopNewOwner(p, w.at.Add(time.Hour))))
+	trust, err := w.reads(start, other, now, step, inTime)
+	code(t, "the present administrator", err, "ok")
+	w.want("the present administrator", trust, now, w.owner)
+	after := p.Next(w.at.Add(waits+time.Hour).Unix(), w.fresh, w.admin, w.helper)
+	next := NewLink(after, w.fresh.ApprovePhones(after, w.at.Add(waits+time.Hour)))
+	known, err := w.reads(start, w.fresh, now, step, replace(nil), next)
+	code(t, "the new phone has changed the list", err, "ok")
+	trust, err = w.reads(known, w.fresh, now, step, inTime, next)
+	code(t, "a stop after that", err, "ok")
+	w.want("a stop after that", trust, now, w.fresh)
+}
 
 func TestTwoReplacementsAtOnce(t *testing.T) {
 	w := newLost(t)

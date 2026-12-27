@@ -179,12 +179,12 @@ def shown_phones(data, first='Phones that approve updates of {product}'):
 
 def shown_recovery(data):
     """What `admin` and `helper` both sign: this list, and that it is the owner's new phone."""
-    return shown_phones(data, f'New phone of the owner for {{product}}, counts after {RECOVERY_HOURS} hours')
+    return shown_phones(data, f'New phone of the owner, counts after {RECOVERY_HOURS} hours')
 
 
 def shown_stop(data):
-    """What the old owner's phone signs to stop the list `data`."""
-    return shown_phones(data, "Stop the owner's new phone for {product}")
+    """What one of the three phones on the list before signs to stop the list `data`."""
+    return shown_phones(data, "Stop the owner's new phone")
 
 
 SHOWN = {RELEASE: shown_release, PHONES: shown_phones, RECOVERY: shown_recovery, STOP: shown_stop}

@@ -62,6 +62,11 @@ HELPER_ADDED = 'Meena can help now if your phone is lost.'
 HELPER_REMOVE = 'Remove Meena? Then only Ravi is left if your phone is lost, and every PC needs a visit.'
 HELPER_REMOVED = 'Meena can no longer help if your phone is lost.'
 TWO = "Add an administrator's phone first. Updates need two people here."
+NEW_PHONE = "Priya has a new phone. Call Priya first and compare the code on their phone. Then approve it. Ravi and Meena must both approve."
+ONE_OF_TWO = "You approved Priya's new phone. Ravi has to approve it too."
+STOP = "Stop Priya's new phone? The old one stays on the list."
+STOPPED = "Priya's new phone for updates was stopped. The old one stays on the list."
+VISIT = 'Ravi and a second administrator cannot put in your new phone. Start again with your phone? Every PC then needs a visit with a new setup file.'
 OWNER_ONLY = 'Only the owner can change this list.'
 # Agreed for other pages, used here where the table has no word.
 REASON = 'Reason (5 to 1,000 characters)'
@@ -151,8 +156,8 @@ function signed(method, args) {
     const by = Object.fromEntries(current.phones.map((p) => [p.role, p.code])), code = (user) => current.others.filter((p) => p.user === user)[0].code;
     let first = 'Phones that approve updates of x', at = {...by};
     if (method === 'restart_phones') at = {owner: current.you.phone};
-    if (method === 'start_owner_phone') { at.owner = current.owner.code; first = 'New phone of the owner for x, counts after 24 hours'; }
-    if (method === 'stop_owner_phone') { at.owner = current.new_owner_phone.code; first = "Stop the owner's new phone for x"; }
+    if (method === 'start_owner_phone') { at.owner = current.owner.code; first = 'New phone of the owner, counts after 24 hours'; }
+    if (method === 'stop_owner_phone') { at.owner = current.new_owner_phone.code; first = "Stop the owner's new phone"; }
     for (const role in at) if (at[role] === args.remove) delete at[role];
     if (args.add) at.admin = code(args.add);
     if (args.helper) at.helper = code(args.helper);
@@ -395,24 +400,35 @@ class TheScript(unittest.TestCase):
         one = {'state': 'one', 'code': 'NEW-1', 'by': 'P7', 'missing': RAVI['code'], 'missing_name': 'Ravi'}
         waits = {'state': 'waits', 'code': 'NEW-1', 'counts_from': '2027-02-11T06:00:00Z'}
         seen = self.run_page(GO + [('wait', 4)], lost('P7'), lost('P7', new_owner_phone=one), computer_change_status=[state('done')])
-        self.assertEqual((seen[0]['texts'][:2], self.calls[1]['method']), (['owner_phone_new: Priya, Ravi, Meena', 'NEW-1'], 'start_owner_phone'))
-        self.assertEqual(seen[3]['texts'][0], 'owner_phone_one: Priya, Ravi')
-        self.assertIn('owner_phone_new: Priya, Ravi, Meena', self.last([], lost(RAVI['code'], new_owner_phone=one))['texts'], 'the other one is asked too')
-        self.assertNotIn('owner_phone', self.last([], lost('NEW-1'))['all'], 'the owner waits for them')
+        self.assertEqual((seen[0]['texts'][:2], self.calls[1]['method']), ([NEW_PHONE, 'NEW-1'], 'start_owner_phone'))
+        self.assertEqual(seen[3]['texts'][0], ONE_OF_TWO)
+        self.assertIn(NEW_PHONE, self.last([], lost(RAVI['code'], new_owner_phone=one))['texts'], 'the other one is asked too')
+        self.assertNotIn('new phone', self.last([], lost('NEW-1'))['all'], 'the owner waits for them')
         for you in (RAVI['code'], 'P7', 'NEW-1'):
-            self.assertTrue(self.last([], lost(you, new_owner_phone=waits))['texts'][0].startswith('owner_phone_waits: Priya, 11 February at '), you)
+            seen = self.last([], lost(you, new_owner_phone=waits))
+            self.assertRegex(seen['texts'][0], r"^Priya's new phone counts from 11 February at \d\d:\d\d\. Until then it can be stopped\.$")
+            self.assertEqual("Stop Priya's new phone?" in seen['buttons'], you != 'NEW-1', you)
+        rounded = [self.last([], lost('P7', new_owner_phone=dict(waits, counts_from=at)))['texts'][0] for at in ('2027-02-11T06:00:01Z', '2027-02-11T06:01:00Z')]
+        self.assertEqual(rounded[0], rounded[1], 'never a minute too early')
         # what will be signed is something else: the code is not shown
-        for wrong in ('Phones that approve updates of x\nOwner NEW-1', 'New phone of the owner for x\nOwner NEW-2'):
+        for wrong in ('Phones that approve updates of x\nOwner NEW-1', 'New phone of the owner, counts after 24 hours\nOwner NEW-2'):
             self.is_failed(self.last(GO, lost('P7'), start_owner_phone=[dict(STARTED, value=wrong)]))
 
-    def test_the_old_phone_stops_it(self):
+    def test_each_of_the_three_stops_it(self):
         waits = {'state': 'waits', 'code': 'NEW-1', 'counts_from': '2027-02-11T06:00:00Z'}
-        before = view({}, others=[RAVI], phones=('P1', 'P5', 'P7'), new_owner_phone=waits, owner={'name': 'Ravi', 'code': 'NEW-1'})
-        button = [b for b in self.last([], before)['buttons'] if b.startswith('owner_phone_stop')][0]
-        after = view({}, phones=('P1', 'P5', 'P7'))
-        seen = self.run_page([('press', button), ('type', 'not me'), ('press', APPROVE), ('wait', 4)], before, after, computer_change_status=[state('done')])
-        self.assertEqual((seen[-1]['texts'], self.calls[1]['method']), (['owner_phone_stopped'], 'stop_owner_phone'))
-        self.assertFalse([b for b in seen[0]['buttons'] if 'Add' in b], 'nobody changes the list meanwhile')
+        go = [('press', "Stop Priya's new phone?"), ('type', 'not Priya'), ('press', APPROVE)]
+        for you in ('P1', 'P5', 'P7'):
+            page = lambda **more: view({}, others=[RAVI], phones=('P1', 'P5', 'P7'), you={'owner': False, 'phone': you}, **more)
+            before = page(new_owner_phone=waits, owner={'name': 'Priya', 'code': 'NEW-1'})
+            seen = self.run_page(go + [('wait', 4)], before, page(), computer_change_status=[state('done')])
+            self.assertEqual((seen[1]['texts'], seen[1]['buttons']), ([STOP, 'NEW-1'], [APPROVE, 'Cancel']))
+            self.assertEqual((seen[-1]['texts'], seen[-1]['buttons'], self.calls[1]['method']), ([STOPPED], ['Close'], 'stop_owner_phone'))
+            self.assertFalse([b for b in seen[0]['buttons'] if 'Add' in b], 'nobody changes the list meanwhile')
+        # it counted before anybody stopped it: the page does not say that it was stopped
+        counted = view({}, phones=('NEW-1', 'P5', 'P7'), you={'owner': False, 'phone': 'P7'})
+        self.assertNotIn(STOPPED, self.last(go + [('wait', 320)], before, counted, computer_change_status=[state('expired')])['texts'])
+        for wrong in ("New phone of the owner, counts after 24 hours\nOwner NEW-1", "Stop the owner's new phone\nOwner NEW-2"):
+            self.is_failed(self.last(go, before, stop_owner_phone=[dict(STARTED, value=wrong)]))
 
     def test_the_ownership_was_passed_on(self):
         before = view({}, phones=('P1', 'P5'), owner={'name': 'Ravi', 'code': RAVI['code']})
@@ -421,11 +437,11 @@ class TheScript(unittest.TestCase):
         self.assertEqual(seen[3]['texts'], [ADDED])
 
     def test_the_owners_phone_is_lost_and_the_two_cannot_help(self):
-        lost = view({}, phones=('P8', 'P5'), owner_phone='visit', **OWNER)
+        lost = view({}, phones=('P8', RAVI['code']), owner_phone='visit', **OWNER)
         seen = self.run_page(GO + [('press', 'Cancel'), ('press', 'Cancel')], lost)
-        self.assertEqual((seen[0]['texts'][0], self.calls[1]['method']), ('owner_phone_visit: P5', 'restart_phones'))
-        self.assertNotIn('owner_phone_visit', self.last([('press', 'Cancel')], lost)['all'])
-        self.assertNotIn('owner_phone_visit', self.last([], dict(lost, you={'owner': False, 'phone': 'P5'}))['all'])
+        self.assertEqual((seen[0]['texts'][0], self.calls[1]['method']), (VISIT, 'restart_phones'))
+        self.assertNotIn(VISIT, self.last([('press', 'Cancel')], lost)['all'])
+        self.assertNotIn(VISIT, self.last([], dict(lost, you={'owner': False, 'phone': RAVI['code']}))['all'])
 
     def test_the_second_administrator_comes_and_goes(self):
         meena = {'user': 'meena@example.com', 'name': 'Meena', 'code': 'P7'}

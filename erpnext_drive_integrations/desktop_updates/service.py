@@ -10,7 +10,7 @@ Which phones count is a list too: the owner's, the administrator's who signs upd
 who signs none (owner, 27 December 2026). The first list is made from the owner's own phone (`first_phones`) and goes into the
 config.json of the package; each later one is approved on the owner's phone and travels to the PCs with the updates. The one
 other change: the owner's phone is lost, and the other two put in the new one together (`start_owner_phone`); it counts after
-24 hours, and the old phone can stop it (`stop_owner_phone`). An approval of an update counts for 60 days. The PCs check all of
+24 hours, and each of the three phones of the old list can stop it alone (`stop_owner_phone`). An approval of an update counts for 60 days. The PCs check all of
 it again.
 
 Every call names its product, and `products` holds what differs. Each product has its own builds, phones and chain; a row's
@@ -48,6 +48,9 @@ NEWS_DAYS = 30       # so long the owner's notice stands in the Desk's fixed pla
 CAN = ("{person}'s phone can now approve updates. {by} approved this on {day} at {time}. If this is not right, open the updates page and "
        'take the phone off the list.')
 CANNOT = "{person}'s phone can no longer approve updates. {by} approved this on {day} at {time}."
+NEW_OWNER = ('{admin} and {helper} put in a new phone for you to approve updates. It counts from {day} at {time}. If this is not right, call '
+             '{helper} or {admin} now. Either of them can stop it.')
+STOPPED = "{person}'s new phone for updates was stopped. The old one stays on the list."
 # What the phone signs lies on a public server afterwards. So the signed request has this for its reason, always the same;
 # what the administrator typed stays in `Desktop Update List` and the Activity Log.
 REASON = 'Approval of updates'
@@ -442,7 +445,8 @@ def _half(product, before, key=None):
 
 
 def stop_owner_phone(product, reason):
-    """The old phone of the owner stops the new one, before it counts. Whoever is the owner now: the PCs ask for that phone."""
+    """Before the owner's new phone counts, each of the three on the list stops it alone (owner, 27 December 2026): the old phone,
+    whoever is the owner now, the administrator, or the second one. The PCs ask for one of these phones."""
     from erpnext_drive_integrations.custom_hr import computer_changes
     user, record = _computer()
     product = _product(product)
@@ -450,11 +454,12 @@ def stop_owner_phone(product, reason):
     new = _new_owner(product)
     if not new:
         _refuse(rules.RuleError('There is no new phone to stop.', 'recovery_over'))
-    if _own_key(user) != phones['owner']:
+    if _own_key(user) not in rules.phones_of(phones).values():
         _not_this_phone()
-    computer_changes.typed_reason(reason)
+    reason = computer_changes.typed_reason(reason)
+    # Each request has a record of its own, so nobody can push another one's stop aside by asking again and again.
     return computer_changes.keep(user, record, rules.PAGE, rules.STOP, _short(rules.shown_phones(phones)), rules.shown_stop(_data(new)), REASON,
-                                 lambda change: frappe.db.set_value(LISTS, new.name, dict(change_id=change)))
+                                 lambda change: _wait(product, rules.STOP, _data(new), new, reason, change))
 
 
 def _not_this_phone():
@@ -622,7 +627,7 @@ def approve(row, user, note):
         _refuse(error)
     said, now = json.dumps(rules.approval(signed, signature, body)), frappe.utils.now_datetime()
     if key == rules.STOP:
-        values = dict(stop_approval=said)
+        values = dict(stop_approval=said, notice=_stopped(product, phones_row, phones, new))
     else:
         values = dict(state=APPROVED, approved_key=by, approved_by=user, approved_on=now)
         values['second_approval' if key == rules.RECOVERY and by == phones[rules.HELPER] else 'approval'] = said
@@ -630,7 +635,13 @@ def approve(row, user, note):
             values['state'] = HALF
         if key == rules.PHONES and not _begins(waiting):
             values['notice'] = _notice(product, user, phones_row, phones, waiting, data, now)
-    frappe.db.set_value(LISTS, waiting.name, dict(values, change_id=None))
+        if key == rules.RECOVERY and values['state'] == APPROVED:
+            values['notice'] = _recovery_notice(product, phones_row, phones, dict(waiting, **values), now)
+    if key == rules.STOP:
+        frappe.db.set_value(LISTS, new.name, values)
+        frappe.db.delete(LISTS, {'name': waiting.name})     # only the request; the Activity Log says who stopped it
+    else:
+        frappe.db.set_value(LISTS, waiting.name, dict(values, change_id=None))
     what = {rules.RECOVERY: "the owner's new phone, ", rules.STOP: "the owner's new phone stopped, "}.get(key, '')
     admin_phone.record(user, f'approved for {product.called}: {what}' + _short(shown).replace('\n', ', '), waiting.reason, note)
     return {'code': 'done', 'page': row.setting_page, 'key': key, 'value': row.new_value}
@@ -639,9 +650,9 @@ def approve(row, user, note):
 def _may_sign(key, product, phones_row, phones, waiting, data, new):
     """The phones one of which has to sign this, by the list that counts now; refused when it does not fit any more."""
     if key == rules.STOP:
-        if not new or new.name != waiting.name:
+        if not new or waiting.state != WAITING or new.name != waiting.based_on:
             _refuse(rules.RuleError('There is no new phone to stop.', 'recovery_over'))
-        return [phones['owner']]
+        return list(rules.phones_of(phones).values())
     if waiting.state != WAITING and not (key == rules.RECOVERY and waiting.state == HALF):
         admin_phone.refuse_changed()
     before = _newest(product, rules.RELEASE, lock=True) if key == rules.RELEASE else phones_row
@@ -679,9 +690,34 @@ def _notice(product, by, before_row, before, row, data, now):
     off = [key for key in off if not whose(key) or whose(key) not in map(whose, on)]      # the same person with a new phone still can
     texts = [text.format(person=ownership.full_name(whose(key)) if whose(key) else rules.phone_code(key), by=ownership.full_name(by),
                          day=_day(now), time=now.strftime('%H:%M')) for text, keys in ((CAN, on), (CANNOT, off)) for key in keys]
+    return _tell(product, texts) if texts else None
+
+
+def _tell(product, texts, others=()):
+    """Mails these to the owner and to `others`, and answers them for the row: who else is told, and who has read it."""
     for text in texts:
-        _mail(_(product.label), text)
-    return json.dumps([{'text': text, 'seen': 0} for text in texts]) if texts else None
+        _mail(_(product.label), text, others)
+    return json.dumps([{'text': text, 'others': list(others), 'seen': []} for text in texts])
+
+
+def _recovery_notice(product, before_row, before, row, now):
+    """Both have approved: the owner hears it from the two they can call, and until when one of them can stop it."""
+    names = _people(before_row)
+
+    def who(role):
+        user = names.get(rules.phone_code(before[role]))
+        return ownership.full_name(user) if user else rules.phone_code(before[role])
+    from_ = now + (_counts_from(frappe._dict(row)) - _utc()) + datetime.timedelta(seconds=59)      # never a minute too early
+    return _tell(product, [NEW_OWNER.format(admin=who(rules.ADMIN), helper=who(rules.HELPER), day=_day(from_), time=from_.strftime('%H:%M'))])
+
+
+def _stopped(product, before_row, before, new):
+    """The owner and the two read that it was stopped; what was said about the new phone before is over."""
+    code, people = rules.phone_code(_data(new)['owner']), _people(before_row)
+    user = _people(new).get(code)
+    both = [people.get(rules.phone_code(before[role])) for role in (rules.ADMIN, rules.HELPER)]
+    owners = ownership.users()
+    return _tell(product, [STOPPED.format(person=ownership.full_name(user) if user else code)], [each for each in both if each and each not in owners])
 
 
 def _day(moment):
@@ -689,10 +725,10 @@ def _day(moment):
     return pcs._day(moment)
 
 
-def _mail(subject, text):
-    """To the owner. A mail that cannot be sent stops nothing: the notice stands in the Desk as well."""
+def _mail(subject, text, others=()):
+    """To the owner, and to `others`. A mail that cannot be sent stops nothing: the notice stands in the Desk as well."""
     import html
-    for user in ownership.users():
+    for user in [*ownership.users(), *others]:
         try:
             frappe.sendmail(recipients=[user], subject=subject, message=html.escape(text), delayed=True)
         except ownership._busy():
@@ -709,22 +745,25 @@ def _told():
     return [(row, json.loads(row.notice)) for row in rows if row.notice and frappe.utils.get_datetime(row.approved_on) > since]
 
 
+def _for_me(each):
+    user = frappe.session.user
+    return user not in each['seen'] and (bool(access.is_owner()) or user in each['others'])
+
+
 def news():
-    """What the Desk's fixed place tells the owner, until `seen`: `{ok, news: [{id, event: 'updates_phone', text}]}`. Nothing for
-    anybody else."""
-    found = _told() if access.is_owner() else []
+    """What the Desk's fixed place tells the owner, and the two when the owner's new phone was stopped, until each has `seen` it:
+    `{ok, news: [{id, event: 'updates_phone', text}]}`. Nothing for anybody else."""
     return {'ok': True, 'news': [{'id': f'{row.name}:{n}', 'event': 'updates_phone', 'text': each['text']}
-                                 for row, notices in found for n, each in enumerate(notices) if not each['seen']]}
+                                 for row, notices in _told() for n, each in enumerate(notices) if _for_me(each)]}
 
 
 def seen(notice_id):
-    """The owner has read one of `news`. Anything else changes nothing; the answer is the same."""
-    if access.is_owner():
-        for row, notices in _told():
-            for n, each in enumerate(notices):
-                if notice_id == f'{row.name}:{n}' and not each['seen']:
-                    each['seen'] = 1
-                    frappe.db.set_value(LISTS, row.name, dict(notice=json.dumps(notices)))
+    """This person has read one of `news`. Anything else changes nothing; the answer is the same."""
+    for row, notices in _told():
+        for n, each in enumerate(notices):
+            if notice_id == f'{row.name}:{n}' and _for_me(each):
+                each['seen'].append(frappe.session.user)
+                frappe.db.set_value(LISTS, row.name, dict(notice=json.dumps(notices)))
     return {'ok': True}
 
 

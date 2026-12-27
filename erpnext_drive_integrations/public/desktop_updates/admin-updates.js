@@ -46,15 +46,19 @@
     helperRemoved: (name) => `${name} can no longer help if your phone is lost.`,
     adminNeeded: 'Add an administrator\'s phone first. Updates need two people here.',
     ownerOnly: 'Only the owner can change this list.',
-    // Not agreed yet, so codes: the button that chooses the second administrator, and the owner's lost phone.
+    // The owner's lost phone (owner, 27 December 2026).
+    ownerPhone: (owner, admin, helper) => `${owner} has a new phone. Call ${owner} first and compare the code on their phone. Then approve it. `
+      + `${admin} and ${helper} must both approve.`,
+    ownerPhoneOne: (owner, other) => `You approved ${owner}'s new phone. ${other} has to approve it too.`,
+    ownerPhoneWaits: (owner, when) => `${owner}'s new phone counts from ${when}. Until then it can be stopped.`,
+    stopName: (owner) => `Stop ${owner}'s new phone?`,
+    stop: 'The old one stays on the list.',
+    stopped: (owner) => `${owner}'s new phone for updates was stopped. The old one stays on the list.`,
+    visit: (admin) => `${admin} and a second administrator cannot put in your new phone. Start again with your phone? Every PC then needs a visit with a new setup file.`,
+    // Not agreed yet, so codes: the button that chooses the second administrator, taking them off while no administrator is there, and
+    // the ownership that was passed on.
     helperName: (name) => `helper_add: ${name}`,
-    helperAlone: (name) => `helper_remove: ${name}`, // no administrator is on the list, so the sentence above would name nobody
-    ownerPhone: (owner, admin, helper) => `owner_phone_new: ${owner}, ${admin}, ${helper}`,
-    ownerPhoneOne: (owner, other) => `owner_phone_one: ${owner}, ${other}`,
-    ownerPhoneWaits: (owner, when) => `owner_phone_waits: ${owner}, ${when}`,
-    stop: (when) => `owner_phone_stop: ${when}`,
-    stopped: 'owner_phone_stopped',
-    visit: (admin) => `owner_phone_visit: ${admin}`,
+    helperAlone: (name) => `helper_remove: ${name}`,
     passOn: (owner) => `owner_pass_on: ${owner}`,
     // Agreed for other pages and used here where the table above has no word.
     scan: 'Nothing is saved yet. Open the app on your key phone, go to Admin, tap Confirm a change from the computer, and scan this code.', // /admin-computer
@@ -233,7 +237,7 @@
     const text = (said) => el('p', {className: 'ac-value', textContent: said});
     if (on && on.state === 'waits') {
       return [text(SAY.ownerPhoneWaits(owner.name, moment(on.counts_from))),
-        mine('owner') ? row(button(SAY.stop(moment(on.counts_from)), stop)) : null].filter(Boolean);
+        mine('owner') || mine('admin') || mine('helper') ? row(button(SAY.stopName(owner.name), stop)) : null].filter(Boolean);
     }
     if (how === 'counts' && !you.owner && mine('owner') && owner.code) { // the ownership was passed on, this phone still stands there
       return [list(ask([SAY.passOn(owner.name)], {method: 'start_phones', args: {owner: 1}, done: () => closing(SAY.added(owner.name)),
@@ -242,7 +246,7 @@
     if (how === 'pair' && (mine('admin') || mine('helper')) && owner.code) {
       if (on && on.by === you.phone) return [text(SAY.ownerPhoneOne(owner.name, on.missing_name || on.missing))];
       return [list(ask([SAY.ownerPhone(owner.name, named('admin'), named('helper'))], {method: 'start_owner_phone', args: {}, done: load,
-        fits: (lines) => lines[0].startsWith('New phone of the owner') && lines.includes('Owner ' + owner.code),
+        fits: (lines) => lines[0] === 'New phone of the owner, counts after 24 hours' && lines.includes('Owner ' + owner.code),
         holds: () => Boolean(seen.new_owner_phone && (seen.new_owner_phone.state === 'waits' || seen.new_owner_phone.by === you.phone))},
       null, code(owner.code)))];
     }
@@ -255,14 +259,19 @@
   const again = () => ({method: 'restart_phones', args: {}, done: load,
     fits: (lines) => lines.includes('Owner ' + seen.you.phone) && !lines.some((line) => /^(Administrator|Second) /.test(line)),
     holds: () => mine('owner')});
+  /** Each of the three on the list can: the old phone, the administrator and the second one. */
   function stop() {
-    const until = seen.new_owner_phone;
-    draw('ask', list(ask([SAY.stop(moment(until.counts_from))], {method: 'stop_owner_phone', args: {}, done: () => closing(SAY.stopped),
-      fits: (lines) => lines[0].startsWith('Stop the owner') && lines.includes('Owner ' + until.code),
-      holds: () => !seen.new_owner_phone && mine('owner')}, load, code(until.code))));
+    const until = seen.new_owner_phone, name = seen.owner.name;
+    draw('ask', list(ask([SAY.stopName(name) + ' ' + SAY.stop], {method: 'stop_owner_phone', args: {}, done: () => closing(SAY.stopped(name)),
+      fits: (lines) => lines[0] === "Stop the owner's new phone" && lines.includes('Owner ' + until.code),
+      holds: () => !seen.new_owner_phone && role('owner').code !== until.code}, load, code(until.code))));
   }
   const code = (text) => el('p', {className: 'ac-value', textContent: text});
-  const moment = (when) => day(when) + ' at ' + new Date(when).toLocaleTimeString('en-GB', {hour: '2-digit', minute: '2-digit'});
+  /** To the next full minute, so nothing is promised too early. */
+  const moment = (when) => {
+    const whole = new Date(Math.ceil(Date.parse(when) / 60000) * 60000);
+    return day(whole) + ' at ' + whole.toLocaleTimeString('en-GB', {hour: '2-digit', minute: '2-digit'});
+  };
 
   /** The version that is out once more: a pause and a last day of older versions stay as they are. */
   const same = () => Object.assign({version: seen.out.version, paused: seen.out.paused ? 1 : 0},

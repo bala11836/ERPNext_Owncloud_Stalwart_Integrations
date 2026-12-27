@@ -174,7 +174,7 @@ class Site(changes.Computer):
                 self.check(link['second'], [phones['helper']], rules.RECOVERY, listed)
                 self.assertEqual(listed['prev'], rules.digest(rules.written(phones)))
                 if 'stop' in link:
-                    self.check(link['stop'], [phones['owner']], rules.STOP, listed)
+                    self.check(link['stop'], list(rules.phones_of(phones).values()), rules.STOP, listed)
                 elif rules.counts_from(link['approval']['signed'], link['second']['signed']) <= now:
                     phones = listed
                 else:
@@ -879,18 +879,26 @@ class TheOwnersPhoneIsLost(Site):
         self.later(hours=25)
         self.assertEqual(self.out()[1]['owner'], key(ADMIN))
 
-    def test_the_old_phone_stops_it(self):
-        """It can only where its person still signs in with it: here somebody else was made the owner."""
+    def passed_on(self):
+        """Somebody else was made the owner, so the old phone still belongs to a working account."""
         self.owner_is = PERSON
         self.users[PERSON] = copy.copy(self.users[ADMIN2])
         self.new_phone(PERSON)
         self.put_in(ADMIN2)
         self.put_in(self.THIRD)
-        self.computer(ADMIN2)
-        self.turned_away('phone_not_trusted', updates.stop_owner_phone, 'windows', WHY)
-        self.computer(ADMIN)
-        shown, _answer = self.approve(self.request(updates.stop_owner_phone, 'windows', WHY))
-        self.assertIn("Stop the owner's new phone", shown['value'])
+
+    def stop(self, user):
+        self.computer(user)
+        self.later(minutes=1)
+        return self.approve(self.request(updates.stop_owner_phone, 'windows', 'it was not the owner'), user)
+
+    def test_the_old_phone_stops_it(self):
+        """It can only where its person still signs in with it."""
+        self.passed_on()
+        self.computer(PERSON)
+        self.turned_away('phone_not_trusted', updates.stop_owner_phone, 'windows', WHY)     # the new phone itself
+        shown, _answer = self.stop(ADMIN)
+        self.assertIn("Stop the owner's new phone", shown['value'].split('\n'))
         self.later(hours=25)
         self.assertEqual(self.out()[1]['owner'], key(ADMIN))
         self.assertIsNone(self.seen()['new_owner_phone'])
@@ -900,6 +908,82 @@ class TheOwnersPhoneIsLost(Site):
         # The old owner puts the new one in, as it should have been; that needs no second person and no wait.
         self.approve(self.request(updates.start_phones, 'windows', WHY, owner=1))
         self.assertEqual(self.out()[1]['owner'], key(PERSON))
+
+    def test_either_of_the_two_stops_it_alone(self):
+        for user in (ADMIN2, self.THIRD):
+            with self.subTest(user):
+                old = json.loads(service._counting(service.products.WINDOWS).list_text)['owner']
+                self.lose()
+                self.put_in(ADMIN2)
+                self.put_in(self.THIRD)
+                self.stop(user)
+                self.later(hours=25)
+                self.assertEqual(self.out()[1]['owner'], old)
+                self.assertEqual(self.seen(ADMIN)['owner_phone'], 'pair', 'the two can put in another one')
+                self.assertTrue([r for r in self.records if r['doctype'] == 'Activity Log' and r['user'] == user and 'new phone stopped' in r['subject']])
+
+    def test_who_was_taken_off_meanwhile_stops_nothing(self):
+        self.lose()
+        self.put_in(ADMIN2)
+        self.put_in(self.THIRD)
+        self.computer(ADMIN2)
+        started = self.request(updates.stop_owner_phone, 'windows', WHY)
+        self.users[ADMIN2].enabled = 0
+        with self.assertRaises(Exception):
+            self.approve(started, ADMIN2)
+        self.users[ADMIN2].enabled = 1
+        old = changes.KEYS[ADMIN2]
+        self.new_phone(ADMIN2)          # another phone now, which is not on the list
+        self.computer(ADMIN2)
+        self.turned_away('phone_not_trusted', updates.stop_owner_phone, 'windows', WHY)
+        self.assertNotEqual(old, changes.KEYS[ADMIN2])
+        self.stop(self.THIRD)
+        self.later(hours=25)
+        self.assertEqual(self.out()[1]['owner'], rules.plain_key(self.lost_key[1]))
+
+    def test_nobody_pushes_a_stop_aside(self):
+        """Whoever asks for a stop and never approves it takes nobody else's request away."""
+        self.passed_on()
+        self.computer(ADMIN)
+        mine = self.request(updates.stop_owner_phone, 'windows', WHY)
+        for user in (ADMIN2, self.THIRD, ADMIN2):
+            self.computer(user)
+            other = self.request(updates.stop_owner_phone, 'windows', WHY)
+        self.approve(mine, ADMIN)
+        self.assertIsNone(self.seen()['new_owner_phone'])
+        self.refused('recovery_over', other, ADMIN2)
+        # A request of a stop is no list: it never reaches the PCs, and goes after a day.
+        self.assertEqual(self.out()[1]['owner'], key(ADMIN))
+        self.later(days=2)
+        service.purge()
+        self.assertEqual(self.rows(service.LISTS, {'state': 'Waiting'}), [])
+
+    def test_the_owner_hears_of_it_and_all_three_of_the_stop(self):
+        self.lose()
+        self.mails.clear()
+        self.put_in(ADMIN2)
+        self.assertEqual(self.mails, [], 'one of two is nothing yet')
+        self.put_in(self.THIRD)
+        owner, admin, helper = map(ownership.full_name, (ADMIN, ADMIN2, self.THIRD))
+        at = gates.NOW[0] + datetime.timedelta(hours=24, seconds=59)
+        text = (f'{admin} and {helper} put in a new phone for you to approve updates. It counts from {at.day} {pcs.MONTHS[at.month - 1]} at {at:%H:%M}. '
+                f'If this is not right, call {helper} or {admin} now. Either of them can stop it.')
+        self.assertEqual([(m['recipients'], m['message']) for m in self.mails], [([ADMIN], service_html(text))])
+
+        def news(user):
+            self.computer(user)
+            return [each['text'] for each in self.request(updates.news)['news']][-1:]
+        self.assertEqual(news(ADMIN), [text])
+        self.assertEqual(news(ADMIN2), [])
+        self.mails.clear()
+        self.stop(self.THIRD)
+        text = f"{owner}'s new phone for updates was stopped. The old one stays on the list."
+        self.assertEqual([(m['recipients'], m['message']) for m in self.mails], [([user], service_html(text)) for user in (ADMIN, ADMIN2, self.THIRD)])
+        for user in (ADMIN, ADMIN2, self.THIRD):
+            self.assertEqual(news(user), [text])
+        self.assertFalse([each for each in self.request(updates.news)['news'] if 'put in a new phone' in each['text']])
+        self.request(updates.seen, self.request(updates.news)['news'][-1]['id'])
+        self.assertEqual((news(self.THIRD), news(ADMIN2)), ([], [text]), 'each reads it for themselves')
 
     def test_a_stop_that_comes_too_late(self):
         self.owner_is = PERSON

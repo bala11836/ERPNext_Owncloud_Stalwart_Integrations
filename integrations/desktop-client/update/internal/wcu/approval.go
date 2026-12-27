@@ -32,7 +32,7 @@ const (
 	keyRelease   = "release"
 	keyPhones    = "phones"
 	keyRecovery  = "recovery"      // the owner's new phone, put in by the other two
-	keyStop      = "recovery_stop" // the old owner's phone stops that
+	keyStop      = "recovery_stop" // one of the three on the list before stops that
 
 	recoveryWait = 24 * time.Hour // so long after the later of the two signatures the owner's new phone counts
 	approvalDays = 60             // an approval counts for so long, whatever the list says
@@ -80,7 +80,7 @@ type Link struct {
 	List     string    `json:"list"` // base64 of the exact bytes
 	Approval Approval  `json:"approval"`
 	Second   *Approval `json:"second,omitempty"` // only of the owner's new phone: Approval is the administrator's, this the helper's
-	Stop     *Approval `json:"stop,omitempty"`   // of the old owner's phone
+	Stop     *Approval `json:"stop,omitempty"`   // of any one of the three phones on the list before it
 }
 
 // Trust is what a PC knows about the phones: the last list that an owner's phone signed (or the one of its package), and beside it
@@ -155,10 +155,10 @@ func (l List) Shown() string {
 func (p Phones) Shown() string { return p.shown("Phones that approve updates of " + p.Product) }
 
 func (p Phones) shownRecovery() string {
-	return p.shown("New phone of the owner for " + p.Product + ", counts after 24 hours")
+	return p.shown("New phone of the owner, counts after 24 hours")
 }
 
-func (p Phones) shownStop() string { return p.shown("Stop the owner's new phone for " + p.Product) }
+func (p Phones) shownStop() string { return p.shown("Stop the owner's new phone") }
 
 func (p Phones) shown(first string) string {
 	return strings.Join(append(append([]string{first, "Channel " + p.Channel}, p.Codes()...), "List "+p.Sum()), "\n")
@@ -430,7 +430,8 @@ func (t Trust) replaceOwner(link Link, next Phones, c Config, now time.Time, fre
 	return t, nil
 }
 
-// verify gives the time from which next counts after t.Phones. It checks the stop too when there is one; one that was signed
+// verify gives the time from which next counts after t.Phones. It checks the stop too when there is one: any of the three phones of
+// t.Phones may sign it, so nobody who was taken off before, and not the new phone. One that was signed
 // after that time is an error, because the ERP takes none then.
 func (t Trust) verify(link Link, next Phones, now time.Time, fresh bool) (time.Time, error) {
 	var none time.Time
@@ -458,7 +459,7 @@ func (t Trust) verify(link Link, next Phones, now time.Time, fresh bool) (time.T
 	}
 	from = from.Add(recoveryWait)
 	if link.Stop != nil {
-		stop, err := link.Stop.check([]string{p.Owner}, keyStop, next.shownStop())
+		stop, err := link.Stop.check([]string{p.Owner, p.Admin, p.Helper}, keyStop, next.shownStop())
 		if err != nil {
 			return none, err
 		}

@@ -1,45 +1,50 @@
-# Browser block: the list, a pass, and the way off
+# The browser is off: a pass, and the way back
 
-**Status:** draft, applies when P198 is released and `browser_signin_block` is on · **Owner of this SOP:** admin · **Last reviewed:** 26 December 2026
+**Status:** draft, applies when P198 is released and `browser_signin_block` is on · **Owner of this SOP:** admin · **Last reviewed:** 27 December 2026
 
 ## Purpose
 
-A person on the list "PC Browser Block" signs in only with ERP Desktop, a thin client or our phone app (guide [sign-in](../guides/sign-in.md)).
-Listing somebody too early locks them out; a pass given to the wrong person opens what the list closes.
+With the owner's switch on, everybody signs in only with ERP Desktop, a thin client or our phone app (guide [sign-in](../guides/sign-in.md)). A pass opens any browser
+for one person for at most 24 hours. Given to the wrong person, it opens what the switch closes.
 
 ## Who
 
-The administrator. The owner switches the block on and off, and is told of every pass and every removal.
+An administrator gives a pass. The owner switches the block on and off, decides who is in the Apple group, and is told of every pass. The operator has the way back on the server.
 
 ## When
 
-A person has ERP Desktop and has used it; somebody on the list has no PC for a day; somebody no longer belongs on the list.
+Before the switch is turned on; somebody has no PC for a day; all our clients fail; the iPhone app or the Apple client is out.
 
 ## Steps
 
-1. **List a person:** look at `report` first: they use ERP Desktop, and nothing they need is under `browser`. Tell them that ordinary browsers, a phone's too, and Drive's own
-   programs stop, and that chat, and perhaps mail, on their phone will ask for a sign-in once. Then add them to the list "PC Browser Block". Open browser sign-ins end: chat within
-   about a minute, Drive and mail within minutes; the documents end with the Desk; opened without it they may stay open, so ask them to sign out there.
-2. **Give a pass:** make sure it is really that person who asks (see or call them; a mail or a chat message is not enough). In their row write until when (at most 24 hours) and why.
-   A longer pass needs a new reason. It ends by itself; at its end the phone's chat, and perhaps its mail, ask for a sign-in once more: tell the person.
-3. **Take a person off:** write why in "Why off the list", save, then delete the row within the hour (later, write it again).
+1. **Before the switch (owner and operator):** read `report` in the business system and `browser_only` at the sign-in service: nobody may be left who has only a browser. People with only an
+   Apple device must be in the Apple group. Tell everybody that ordinary browsers, a phone's too, and Drive's own programs stop, and that chat, and perhaps mail, on their phone will ask for a
+   sign-in once. The owner signs in once through ERP Desktop or a thin client, then turns `browser_signin_block` on.
+2. **Give a pass (administrator):** make sure it is really that person who asks (see or call them; a mail or a chat message is not enough). In "PC Browser Block" add a row for them, or open the
+   one they had, and write until when (at most 24 hours) and why. A longer pass needs a new reason. It ends by itself; deleting the row ends it at once. At its end the phone's chat, and
+   perhaps its mail, ask for a sign-in once more: tell the person.
+3. **All our clients fail (operator, on the server):** `let_in` for one administrator, or `off` for everybody (guide, point 6 of the closed browser). The owner is told by the system; call them too.
+4. **Our app for an Apple device is out (owner):** turn `browser_apple_phone` or `browser_apple_mac` off. Open browser sign-ins on that kind of device end at once.
+5. **Every month (owner):** read `browser_block.passes` (how often each administrator gave a pass, to whom and why, also to themselves) and `browser_block.apple_sign_ins`.
 
 ## Checks
 
-`report` shows `told` for the person. `refused` or `not_told` for more than a few minutes: see below.
+`report` shows `signin_service: told`. `not_whole` for more than some minutes, or `unavailable`: see below.
 
 ## Record
 
-The row's versions keep who, when and why. The owner has the notice.
+The system keeps each pass with who, when and why for two years, where only the owner sees it. The owner has the notice.
 
 ## When it goes wrong
 
-- **"Ravi's pass works, but the owner could not be told. Please tell them." (a pass), or `owner_not_told` (taken off the list):** the change counts, but the owner has not heard of it (no owner is named, or the notice failed). Tell the owner yourself.
-- **`report` shows `chat_open`:** chat did not answer; it is asked every minute. If it stays, the operator looks at chat's sign-in service.
-- **The list refuses the person:** its text says what is missing. Do not work round it.
+- **"Ravi's pass works, but the owner could not be told. Please tell them.":** the pass counts, but the owner has not heard of it (no owner is named, or the notice failed). Tell the owner yourself.
+- **The owner or the alert inbox reads `browser_block_off`:** somebody on the server switched it off with `off`. Ask who and why; `on_again` when the clients work.
+- **`browser_block_not_everywhere`, or `not_whole` in the report:** the sign-in service does not hold what the switch says for an hour: it was switched off there, it is still ending what was open, or
+  chat does not answer. The operator looks at `check` there and at chat's sign-in service.
+- **"... has not used ERP Desktop yet" when the owner turns it on:** the owner signs in through ERP Desktop or a thin client first. Do not work round it.
 - **"This PC could not be confirmed":** ERP Desktop closed and opened again; then the PC's approval in the waiting list.
-- **Everybody is locked out:** the operator, on the server (guide, step 5 of the browser block).
-- **`report` shows `refused` or `unavailable`:** the operator runs `check` at the sign-in service (`integrations/authentik/browser-block/README.md`). The business system's own check holds meanwhile.
+- **An administrator lost their passkey while the switch is on:** the new passkey can be made as ever ([first administrator](first-administrator-and-emergency-sign-in.md)); they then sign in on a
+  client of ours, or the operator lets them in.
 
 ## Private companion
 

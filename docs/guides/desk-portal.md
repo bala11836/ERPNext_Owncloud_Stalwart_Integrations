@@ -558,7 +558,7 @@ the lower / upper header) in documents.
 
 ## The name and the time over the Desk (P198, fourth build)
 
-**State:** built 27 December 2026, **off** until the owner has seen it; on no server yet. Tried in a headless browser only.
+**State:** built 27 December 2026, **on** by default at the middle strength, which the owner chose from pictures; on no server yet. Tried in a headless browser only.
 
 **Why:** a photo of the screen taken with a phone cannot be prevented. It then shows whose screen it was, and when: "Ravi Kumar · 27 Dec 2026 · 14:30".
 
@@ -567,12 +567,13 @@ the whole screen, and a file in its own window; on each screen where a Desk is o
 search and not selected, and is never printed. Dark letters with a light edge, so it shows on light and on dark pages. It goes on every minute
 without loading anything; the time is the server's, shown in the computer's time zone.
 
-**Who switches it on** (System Manager): **Desk Web Settings**, "Name on the screen". Changes are in the screen's history. An open Desk takes a
-change when it is loaded again.
+**When it starts:** with the release that carries it, nobody has to switch it on; an open Desk shows it when it is loaded again. **Who can switch
+it off or change its strength** (System Manager): **Desk Web Settings**, "Name on the screen". Changes are in the screen's history and also take a
+reload of the Desk.
 
 | Setting | Default | Allowed |
 | --- | --- | --- |
-| `name_on_screen` | off | off, on |
+| `name_on_screen` | on | off, on |
 | `name_on_screen_strength` | 2 | 1 faint, 2 middle, 3 strong; else `web_setting_out_of_range`, `web_setting_not_a_number` |
 
 **What it does not cover:**
@@ -582,7 +583,7 @@ change when it is loaded again.
 - **An ordinary browser:** a person who knows the developer tools can take it away there. The two clients have none.
 - It names who was signed in, not who held the phone.
 
-**Code:** `www/place_holder.html` (`NAME-ON-SCREEN`), `portal/web_app.py` (`NAME_SETTINGS`, `name_for_desk`). **Tests:** `tests/test_desk_notices.py`, `tests/test_desk_web_app.py`.
+**Code:** `www/place_holder.html` (`NAME-ON-SCREEN`), `portal/web_app.py` (`NAME_SETTINGS`, `name_for_desk`). **Tests:** `tests/test_desk_notices_name.py`, `tests/test_desk_web_app.py`.
 
 ## The Desk's keys, the menu, the command box and links (P198, third build)
 
@@ -662,7 +663,7 @@ client's side is built and was tried with a stand-in Desk; the thin client's sid
 - `portal/commands.py`, doctypes **Commands** and **Desk Command** (at most 200 rows; only the administrators' role reads and writes; changes are kept in its history). Refusal:
   `NotOurPage`. Checked at saving, each time the Desk opens, and by the Desk.
 - Between the Desk and the two programs: `integrations/desktop-client/CONTRACT.md`, sections 9 and 10; `portal/README.md`.
-- Tests: `tests/test_desk_keys.py`, `tests/test_desk_commands.py`.
+- Tests: `tests/test_desk_keys.py`, `tests/test_desk_keys_links.py`, `tests/test_desk_commands.py`.
 
 ### Setup checklist
 
@@ -741,7 +742,8 @@ file requests are switched off (`ok: false`) the page does not ask again until i
 | Also covered: the tab row, the fixed place unless it holds only the help's own messages, and every menu or box that could name something | names of files and people |
 | More than 32 boxes: everything stays covered | the contract's limit |
 | After a reload a running view is ended | the new page did not cover it from its start |
-| The id in the helper's list is used for `take` only; `drop`, `viewer` and `end` use the one `take` answers | the view's id is known to those concerned only |
+| The id in the helper's list is used for `take` only, also for "Ask again"; `drop`, `viewer` and `end` use the one `take` answers, after a reload the `view` in the helper's own line | the view's id is known to those concerned only |
+| "Ask again" after a lost connection first reads the list until the ERP knows of the loss (at most a minute and a half; "Waiting for <name> to allow it." stands meanwhile), then sends one `take` | the ERP counts every `take`: 5 in 10 minutes |
 | The relay's address must be this site's own, `/support-relay/<id>` | an answer from elsewhere opens nothing |
 | A file from a website is kept only when the ERP's list, read again when in doubt, lets that site hand files out | the tick may have been taken away meanwhile |
 | A site is opened by its message or link at most once a minute after a refusal | no going round in circles |
@@ -770,7 +772,7 @@ rarely as the file requests' news and stopped the same way), `thinclient_session
 | `too_many` (the archive) | "You have asked for many files today. Try again tomorrow, or talk to your administrator." |
 | `not_reached`, no answer (the archive) | "The archive cannot be reached now. Try again later." |
 | `taken_by_other` | "Someone else is already helping <name>." |
-| `not_allowed`, `too_many` for a helper | "The help has ended."; with a `problem` in the answer the sentence below, and this request is not offered to this helper again |
+| `not_allowed`, `too_many` for a helper | "The help has ended."; after `too_many` this request is not offered to this helper for 10 minutes; with a `problem` in the answer the sentence below, and it is not offered to them again |
 | `too_many` (a website) | "You have asked for many sites today. Try again tomorrow, or talk to your administrator." |
 | `never`, `not_address` (a website) | "This site is not allowed." |
 
@@ -790,8 +792,10 @@ allowed are the ERP's settings (`support_help/README.md`); the websites and thei
 1. The ERP with `support_help`, the websites' page and the support relay; then this page.
 2. A thin client image or Windows client that says `support` and `web`. An older one keeps working without the new parts.
 3. Try it: ask for help on one computer and answer on another; open Mail while the helper looks: the helper sees grey.
-4. Tests: `python -m unittest tests.test_desk_notices tests.test_desk_windows_client tests.test_desk_keys` (the browser tests need
-   Playwright and Chrome, headless).
+4. Tests: `tests/test_desk_notices.py` and its parts `_web`, `_help`, `_helper`, `_files`, `_mail`, `_news` and `_name`, `tests/test_desk_help_server.py`
+   (the helper's side against the ERP's own `support_help.api`), `tests/test_desk_keys.py`,
+   `tests/test_desk_keys_links.py` and `tests/test_desk_windows_client.py`: each file on its own (`python -m unittest tests.test_desk_notices_web`), so
+   several can run side by side. The browser tests need Playwright and Chrome, headless.
 
 ## The person's menu on a thin client: desk and version (P277; owner, 20 December 2026)
 

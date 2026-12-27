@@ -374,7 +374,8 @@ class TheWayBack(OwnerSite):
                 mock.patch.multiple(fake, get_all=site.get_all, delete_doc=site.delete_doc, get_meta=lambda d: meta, clear_cache=lambda **k: None,
                                     get_doc=get_doc, db=site, create=True), \
                 mock.patch.object(ownership, 'read', lambda: {'waiting': {A: [HEAD]}, 'open': {}}):
-            personal_data.setup()
+            with mock.patch.object(personal_data, '_show_nowhere', create=True):
+                personal_data.setup()
             window.setup()
             self.assertNotIn(('System Manager', 0, ('create', 'export', 'read', 'write')), site.effective()['Salary Slip'])
             self.assertIn(('System Manager', 0, ('read',)), site.effective()['Employee'])
@@ -398,7 +399,8 @@ class TheFirstDay(OwnerSite):
         with mock.patch.multiple(personal_data, _role=lambda: None, _levels=lambda *a: None, _to_the_owner=lambda *a: None, sync_owner=lambda: None,
                                  _right=lambda *a: given.append(a)), \
                 mock.patch.object(fake, 'clear_cache', lambda **k: None, create=True):
-            personal_data.setup()
+            with mock.patch.object(personal_data, '_show_nowhere', create=True):
+                personal_data.setup()
         self.assertIn(('Employee', personal_rules.OWNER_ROLE, 0, ('read', 'write')), given)
         self.assertIn(('Employee', 'System Manager', 0, ('read',)), given)
 
@@ -2128,6 +2130,216 @@ class ANewSite(OwnerSite):
         self.make_owner()
         self.act(A, 'qr')
         window.guard_new_site(new)
+
+
+class TheOtherApps(OwnerSite):
+    """P403: India Payroll's tax papers and fields, and the text of reports Frappe keeps in its Access Log."""
+    PAPERS = ('Form 16', 'TDS Return', 'TDS Challan')
+
+    def setUp(self):
+        super().setUp()
+        self.make_owner()
+
+    def test_the_tax_papers_are_pay(self):
+        from erpnext_drive_integrations.custom_hr import personal_people
+        for paper in self.PAPERS:
+            self.assertEqual(rules.KIND_OF.get(paper), 'pay', paper)
+            self.assertIn(paper, personal_hooks.BY_PERSON)
+            self.assertTrue(rules.reads_personal(f'select 1 from `tab{paper}`'))
+            with mock.patch.object(personal_people, '_wide', lambda *a: False):
+                self.assertEqual(personal_people.query(A, paper), "(`tabForm 16`.`employee` IN ('EMP-anna@x'))" if paper == 'Form 16' else '1=0', 'their own at most')
+                self.assertFalse(personal_people.has_permission(Row(doctype=paper, employee='EMP-1', owner=A, creation='x'), 'read', A))
+        self.assertTrue(rules.reads_personal('select pan from `tabTDS Return Deductee`'))
+
+    def test_only_the_owner_gives_the_role_that_reads_them(self):
+        """So the wizard's first administrator, who gets every role, does not keep it."""
+        rows = [Row(parent='Form 16', role='Payroll Manager', permlevel=0, read=1)]
+        real = fake.get_all
+
+        def get_all(kind, *args, filters=None, **more):
+            if kind == 'Custom DocPerm':
+                return [row for row in rows if row.parent in filters['parent'][1]] if isinstance(filters.get('parent'), list) else []
+            return real(kind, *args, filters=filters, **more)
+        with mock.patch.object(fake, 'get_all', get_all):
+            self.act(A, 'qr')
+            self.assertIn('Payroll Manager', personal_roles.opening_roles())
+            doc = Account(self.world, 'new@x', {'enabled': 1, 'roles': ['System Manager', 'Payroll Manager', 'Stock User']})
+            personal_roles.strip(doc)
+            self.assertEqual({row.get('role') for row in doc.get('roles')}, {'System Manager', 'Stock User'})
+            self.act(A, 'qr')
+            self.world.committed['User'][A]['roles'].append('Payroll Manager')   # held since before this release
+            self.world.rollback()
+            self.assertEqual(personal_roles.affected(), {A: ['Payroll Manager']})
+
+    def test_a_new_administrator_keeps_no_role_that_opens_payments_or_people(self):
+        """The wizard hands out every role there is, those of the payment apps too."""
+        off = ['Online Payments Authorizer', 'Bank Account Manager', 'Bank Account User', 'RazorpayX Integration Manager', 'Accounts User',
+               'Field Supervisor', 'Field Attendance Approver', 'Field Attendance Verifier', 'Leave Approver', 'Expense Approver']
+        self.act(A, 'qr')
+        doc = Account(self.world, 'new@x', {'enabled': 1, 'roles': ['System Manager', 'Employee', 'Stock User', *off]})
+        personal_roles.strip(doc)
+        self.assertEqual({row.get('role') for row in doc.get('roles')}, {'System Manager', 'Employee', 'Stock User'})
+        for role in off[:4]:
+            self.act(A, 'qr')
+            self.assertEqual(self.code(self.account_of(A, role).save), 'owner_phone_only', role)
+            self.act(A, 'qr')
+            self.account_of(PERSON, role).save()   # who pays people gets it as before
+
+    def account_of(self, name, role):
+        doc = Account(self.world, name)
+        doc.set('roles', [Row(role=r) for r in [*self.world.committed['User'][name]['roles'], role]])
+        return doc
+
+    def test_the_fields_of_india_payroll_have_the_level_of_pay(self):
+        for field in ('uan_number', 'pf_name', 'esic_card_no', 'payment_mode', 'account_type'):
+            self.assertEqual(rules.EMPLOYEE_LEVELS.get(field), rules.PAY_LEVEL, field)
+            self.assertTrue(rules.hidden_field('Employee', field))
+
+    def test_a_personal_field_made_later_has_its_level_at_once(self):
+        """Frappe HR makes these fields with the first company in India: in the wizard, or over the web on a site that began elsewhere."""
+        for field, level in (('pan_number', 1), ('health_insurance_no', 2)):
+            for given in (None, 0, 5):
+                doc = self.field(fieldname=field, permlevel=given)
+                self.act(A, 'qr')
+                self.world.event('Custom Field', 'before_validate', doc)
+                self.assertEqual(doc['permlevel'], level)
+                self.world.event('Custom Field', 'validate', doc)
+            self.act(A, 'qr')
+            self.assertEqual(self.code(self.world.event, 'Custom Field', 'validate', Row(dt='Employee', fieldname=field, permlevel=0)), 'server_only')
+            self.act(A, 'qr')
+            self.assertEqual(self.code(self.world.event, 'Custom Field', 'on_trash', Row(dt='Employee', fieldname=field, permlevel=level)), 'server_only')
+
+    def field(self, before=None, **values):
+        """A Custom Field as Frappe hands it to the hooks: `before` is what is stored, None for a new one."""
+        class Field(Row):
+            set = Row.__setitem__
+
+            def is_new(self):
+                return before is None
+
+            def get_doc_before_save(self):
+                return before
+        return Field({'dt': 'Employee', 'fieldname': 'pan_number', 'fieldtype': 'Data', 'label': 'PAN Number', 'permlevel': 1} | values)
+
+    def test_a_personal_field_is_never_changed_and_a_new_one_shows_itself_nowhere(self):
+        stored = self.field()
+        for tick in ('in_global_search', 'in_preview', 'in_list_view', 'in_standard_filter', 'fetch_from'):
+            for before in (None, stored):
+                self.act(A, 'qr')
+                self.assertEqual(self.code(self.world.event, 'Custom Field', 'validate', self.field(before, **{tick: 'user.x' if tick == 'fetch_from' else 1})), 'server_only', tick)
+        for changed in ({'label': 'x'}, {'unique': 1}, {'fieldtype': 'Small Text'}, {'hidden': 1}):
+            self.act(A, 'qr')
+            self.assertEqual(self.code(self.world.event, 'Custom Field', 'validate', self.field(stored, **changed)), 'server_only', changed)
+        self.act(A, 'qr')
+        self.world.event('Custom Field', 'validate', self.field())
+        self.world.event('Custom Field', 'validate', self.field(self.field(permlevel=0, hidden=None), hidden=0))   # a second company in India: nothing changes
+
+    def test_customize_form_asks_too(self):
+        """Frappe writes a custom field from there with `db_update`, past every hook."""
+        stored, wrote = self.field(name='Employee-pan_number'), []
+
+        class Form:
+            doc_type = 'Employee'
+
+            def update_in_custom_field(self, df, i):
+                wrote.append(df['fieldname'])
+
+        class Extended(administrators.CustomizeGuard, Form):
+            pass
+        module = types.SimpleNamespace(docfield_properties={'label': 'Data', 'in_global_search': 'Check', 'fetch_from': 'Small Text', 'permlevel': 'Int'})
+        with mock.patch.dict('sys.modules', {'frappe.custom.doctype.customize_form.customize_form': module}), \
+                mock.patch.object(fake.db, 'exists', lambda kind, name=None: 'Employee-pan_number'), \
+                mock.patch.object(fake, 'get_meta', lambda *a, **k: types.SimpleNamespace(get_field=lambda field: self.field()), create=True), \
+                mock.patch.object(fake, 'get_doc', lambda *a, **k: self.field(stored, name='Employee-pan_number', permlevel=0)):
+            for df in ({'in_global_search': 1}, {'permlevel': 0}, {'fetch_from': 'user.birth_date'}):
+                self.act(A, 'qr')
+                self.assertEqual(self.code(Extended().update_in_custom_field, Row({'fieldname': 'pan_number', 'label': 'PAN Number', 'permlevel': 1} | df), 1), 'server_only', df)
+            self.assertEqual(wrote, [])
+            self.act(A, 'qr')
+            Extended().update_in_custom_field(Row(fieldname='pan_number', label='PAN Number', permlevel=1), 1)
+            self.assertEqual(wrote, ['pan_number'], 'the rest of the form can still be changed')
+        self.assertIn('CustomizeGuard', __import__('erpnext_drive_integrations.custom_hr.owner_hooks', fromlist=['x']).extend_doctype_class['Customize Form'])
+
+    def test_no_computed_field_reads_the_hidden_ones(self):
+        """Frappe computes a virtual field from its options with the whole record in hand."""
+        for about in ('Employee', 'User', 'Access Log', 'Bank Account', 'Salary Slip'):
+            self.act(A, 'qr')
+            self.assertEqual(self.code(self.world.event, 'Custom Field', 'validate', self.field(dt=about, fieldname='x', permlevel=0, is_virtual=1, options='doc.pan_number')), 'server_only')
+            self.act(A, 'qr')
+            self.assertEqual(self.code(self.world.event, 'Property Setter', 'validate', Row(doc_type=about, field_name='x', property='is_virtual', value='1')), 'server_only')
+        self.act(A, 'qr')
+        self.world.event('Custom Field', 'validate', self.field(dt='Task', fieldname='x', permlevel=0, is_virtual=1, options='doc.subject'))
+
+    def test_no_tick_by_property_setter_either(self):
+        for about, field, what, value in (('Employee', 'pan_number', 'in_global_search', '1'), ('User', 'birth_date', 'in_global_search', '1'),
+                                          ('Access Log', 'page', 'in_global_search', '1'), ('User', None, 'search_fields', 'full_name, birth_date'),
+                                          ('Access Log', None, 'title_field', 'page'), ('Employee', 'personal_email', 'in_global_search', '0')):
+            for event in ('validate', 'on_trash'):
+                self.act(A, 'qr')
+                self.assertEqual(self.code(self.world.event, 'Property Setter', event, Row(doc_type=about, field_name=field, property=what, value=value)), 'server_only', (about, what))
+        self.act(A, 'qr')
+        self.world.event('Property Setter', 'validate', Row(doc_type='User', property='search_fields', value='full_name'))
+
+    def test_a_migrate_takes_every_tick_away_and_builds_the_index_again(self):
+        setters = [Row(name='PS-1', doc_type='Employee', field_name='uan_number', property='in_global_search', value='1'),
+                   Row(name='PS-2', doc_type='Employee', field_name='personal_email', property='in_global_search', value='0')]
+        customs = [Row(name='Employee-pan_number', dt='Employee', fieldname='pan_number', in_global_search=1, in_preview=1, fetch_from=None),
+                   Row(name='Payment Schedule-bank_account_iban', dt='Payment Schedule', fieldname='bank_account_iban', fetch_from='bank_account.iban')]
+        shipped, wrote, gone, made, built = Row(in_global_search=1), [], [], [], []
+
+        def get_all(kind, filters=None, **_more):
+            if kind == 'Property Setter':
+                return [r for r in setters if r.doc_type == filters['doc_type']]
+            return [r for r in customs if r.dt == filters['dt']]
+
+        class Meta:
+            get_field = staticmethod(lambda field: shipped if field == 'personal_email' else None)
+        search = types.SimpleNamespace(sync_global_search=lambda: built.append('waiting ones'), rebuild_for_doctype=built.append)
+        with mock.patch.object(fake, 'get_all', get_all), mock.patch.object(fake, 'get_meta', lambda *a, **k: Meta, create=True), \
+                mock.patch.object(fake.db, 'set_value', lambda kind, name, values, **k: wrote.append((name, values))), \
+                mock.patch.object(fake, 'delete_doc', lambda kind, name, **k: gone.append(name), create=True), \
+                mock.patch.object(personal_data, '_set_property', lambda *a: made.append(a)), \
+                mock.patch.object(fake, 'clear_cache', lambda **k: None, create=True), \
+                mock.patch.object(sys.modules['frappe.utils'], 'global_search', search, create=True):
+            personal_data._show_nowhere()
+        self.assertEqual(gone, ['PS-1'])
+        self.assertEqual(made, [('Employee', 'personal_email', 'in_global_search', 0, 'Check')], 'ERPNext ships this one ticked')
+        self.assertEqual(wrote, [('Employee-pan_number', {'in_global_search': 0, 'in_preview': 0}),
+                                 ('Payment Schedule-bank_account_iban', {'fetch_from': None, 'read_only': 0})])
+        self.assertEqual(built, ['waiting ones', 'Employee'])
+
+    def test_the_fields_of_italy_are_made_without_copying_an_account_number(self):
+        for field, path in (('bank_account_no', 'bank_account.bank_account_no'), ('bank_account_iban', 'bank_account.iban')):
+            doc = Row(dt='Payment Schedule', fieldname=field, fieldtype='Data', fetch_from=path, read_only=1)
+            doc.set = doc.__setitem__
+            self.act(A, 'qr')
+            self.world.event('Custom Field', 'before_validate', doc)
+            self.assertEqual((doc['fetch_from'], doc['read_only']), (None, 0))
+            self.world.event('Custom Field', 'validate', doc)
+            self.act(A, 'qr')
+            other = Row(dt='Sales Invoice', fieldname=field, fieldtype='Data', fetch_from=path)
+            self.assertEqual(self.code(self.world.event, 'Custom Field', 'validate', other), 'server_only')
+
+    def test_a_kept_report_text_keeps_its_level(self):
+        for user in (A, OWNER):
+            self.act(user, 'qr')
+            self.assertEqual(self.code(self.world.event, 'Property Setter', 'validate',
+                                       Row(doc_type='Access Log', field_name='page', property='permlevel', value='0')), 'server_only')
+            self.act(user, 'qr')
+            self.assertEqual(self.code(self.world.event, 'Custom DocPerm', 'validate',
+                                       Row(parent='Access Log', role='System Manager', permlevel=2, read=1)), 'server_only')
+
+    def test_the_setup_closes_it_and_the_hr_head_reads_the_papers(self):
+        levels, given = [], []
+        with mock.patch.multiple(personal_data, _role=lambda: None, _levels=lambda *a: levels.append(a), _to_the_owner=lambda *a: None, sync_owner=lambda: None,
+                                 _rows_of=lambda doctype, role: [Row()] if doctype == 'TDS Challan' else [], _right=lambda *a: given.append(a)), \
+                mock.patch.object(fake, 'clear_cache', lambda **k: None, create=True):
+            with mock.patch.object(personal_data, '_show_nowhere', create=True):
+                personal_data.setup()
+        self.assertIn(('Access Log', {'page': 2}), levels)
+        for paper in self.PAPERS[:2]:
+            self.assertIn((paper, HEAD, 0, ('read', 'report', 'export', 'print')), given)
+        self.assertNotIn('TDS Challan', [each[0] for each in given], 'rights the HR Head has already stay as they are')
 
 
 if __name__ == '__main__':

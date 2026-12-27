@@ -9,6 +9,7 @@ import secrets
 import subprocess
 import sys
 import time
+from pathlib import Path
 
 import requests
 
@@ -57,7 +58,12 @@ frappe.db.commit()
 
 
 def look():
-    done = subprocess.run([sys.executable, '-c', LOOK % SITE], capture_output=True, text=True)
+    return in_the_site(LOOK % SITE)
+
+
+def in_the_site(code):
+    """Runs this in the site as the server does, and answers what it prints after LOOK."""
+    done = subprocess.run([sys.executable, '-c', code], capture_output=True, text=True)
     line = next((line for line in done.stdout.splitlines() if line.startswith('LOOK')), None)
     if not line:
         sys.exit(f'STOPPED: the site cannot be read\n{done.stderr[-4000:]}')
@@ -75,11 +81,11 @@ def settings_are_well(when, now, stamp=None):
 
 class Browser:
     def __init__(self, user=None, password=None):
-        self.http = requests.Session()
+        self.http, self.web = requests.Session(), WEB
         self.http.headers['Host'] = SITE
         if user:
             answer = self.post('/api/method/login', usr=user, pwd=password)
-            check(f'{user.split("@")[0]} signs in', answer.status_code == 200, answer.text[-600:])
+            check(f'{user.split("@")[0]} signs in', answer.status_code == 200, answer.text[-3500:])
 
     def post(self, path, **values):
         return self.http.post(WEB + path, data=values, timeout=600, allow_redirects=False)
@@ -102,10 +108,16 @@ def wizard_args(email, password):
 
 
 def main():
+    # The trial builds no assets. Frappe reads their list whenever a form is customised, and wants every page part a form names in it.
+    os.makedirs('assets', exist_ok=True)
+    if not os.path.exists('assets/assets.json'):
+        with open('assets/assets.json', 'w') as out:
+            json.dump({f'{part.parts[2]}.page.{part.parent.name.replace("_", "-")}.island.js': f'/assets/frappe/dist/js/{part.name}'
+                       for part in Path('../apps').glob('*/*/*/page/*/*.island.js')}, out)
     print('A new site')
     frappe_command('new-site', SITE, '--db-root-password', os.environ.get('DB_ROOT', 'throwaway'), '--admin-password', BUILT_IN,
                    '--mariadb-user-host-login-scope=%')
-    for app in ('erpnext', 'hrms', 'india_compliance', 'india_payroll'):
+    for app in ('erpnext', 'hrms', 'india_compliance', 'india_payroll', 'payment_integration_utils', 'razorpayx_integration', 'insights'):
         frappe_command('--site', SITE, 'install-app', app)
     done = frappe_command('--site', SITE, 'install-app', 'erpnext_drive_integrations', fine=False)
     check('our app installs before the wizard', done.returncode == 0, (done.stdout + done.stderr)[-3000:])
@@ -198,12 +210,33 @@ def over_the_web(stamp):
     first.get('/api/method/erpnext_drive_integrations.portal.sso.finish_logout')
     check('the end of the sign-out signs out, so nothing goes round', first.get('/signed_out').status_code == 200)
 
+    print('The first sign-in after the cache was emptied')
+    frappe_command('--site', SITE, 'clear-cache')
+    Browser(FIRST, password)
+
+    print('Personal records in the other apps')
+    import records
+    first = Browser(FIRST, password)   # the step before signed this account out
+    records.look_at(first, FIRST, check, in_the_site, Browser)
+
+    print('Many people sign in at the same moment')
+    import tickets
+    tickets.at_once(first, check, in_the_site, Browser)
+
+    print('More companies, over the web: the first of another country, and a second in India')
+    for country, currency, short in (('United Arab Emirates', 'AED', 'EU'), ('South Africa', 'ZAR', 'EZ'), ('Italy', 'EUR', 'EI'), ('India', 'INR', 'E2')):
+        answer = first.rest('POST', 'Company', company_name=f'Example {country}', abbr=short, country=country, default_currency=currency,
+                            chart_of_accounts='Standard', create_chart_of_accounts_based_on='Standard Template')
+        check(f'a company in {country}', answer.status_code == 200, (answer.status_code, answer.text[-1500:]))
+
+    records.ticked_before(check, in_the_site)
     print('Two more migrates')
     for turn in ('second', 'third'):
         frappe_command('--site', SITE, 'migrate', '--skip-search-index')
         now = look()
         settings_are_well(f'after the {turn} migrate', now, stamp)
         check(f'after the {turn} migrate: the same administrator', now['holders'] == [FIRST] == now['admins'], (now['holders'], now['admins']))
+        records.gone_after(check, in_the_site)
     print('The error log of the site:')
     for row in now['errors']:
         print('   ', row['method'], '|', str(row['error']).strip().splitlines()[-1][:300] if row['error'] else '')

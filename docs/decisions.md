@@ -1203,8 +1203,8 @@ affected. The points are design, not the owner's words.
   with the same request ID, while the server still takes the signature.
 - **Left out:** a changed own mailbox, a new group, holding back the message to the person, readers without a staff record, and
   naming who takes over as a step of its own. No text is agreed for them yet.
-- **Open:** the sentences of the server's refusals and some lines of the page are proposals until both sides agree them; they
-  are marked `NEW TEXT` in `Mailboxes.kt`. (P398)
+- **Open:** the 17 refusals of the server say "This could not be done. Nothing was changed." until their own words are agreed.
+  Lines that the owner and the MD have not agreed yet are marked in `Mailboxes.kt` (`needs both words`). (P398)
 - **Where:** `mobile-native` core `Mailboxes.kt` (path table MA1 to MA10), `Access.kt` (R23), app `MailboxesScreen.kt`; tests
   `MailboxesTest`, `MailboxesScreenTest`; guides `docs/guides/phone-app.md`, `docs/guides/content-privacy.md`. No server change
   here. AI-assisted by Claude Code.

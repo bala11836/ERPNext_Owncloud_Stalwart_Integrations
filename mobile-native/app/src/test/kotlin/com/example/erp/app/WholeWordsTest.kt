@@ -331,7 +331,7 @@ class WholeWordsTest {
         val said = with(com.example.erp.core.Mailboxes) {
             val who = all.readers.single()
             listOf(ROW, READING, UNREAD_ROW, NOTHING_OPEN, NO_MAILBOX, NO_PERSON, NOBODY, ONLY_OWNER, NOT_HERE, BY_ITSELF, CHANGED, GONE, NOT_FOUND, TOO_LATE, NOT_DONE, SIGN_IN_SERVICE, SERVER_PERSON) +
-                WORDS.keys.map { refusal(it, null) } + all.open.flatMap { listOf(rowText(it, zone), rowText(it, null), closeQuestion(it), extendQuestion(it)) } +
+                all.open.flatMap { listOf(rowText(it, zone), rowText(it, null), closeQuestion(it), extendQuestion(it)) } +
                 all.boxes.flatMap { listOf(choiceTitle(it), choiceText(all, it), emergency(it, 24), why(it, who), takesOver(it, who), question(it, who)) }
         }
         val lists = Transport { _, _, _ -> Reply.Answer(200, fields = fields) }

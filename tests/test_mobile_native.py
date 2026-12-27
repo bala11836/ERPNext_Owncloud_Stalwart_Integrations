@@ -2379,10 +2379,10 @@ class MobileNativeTests(unittest.TestCase):
         rules = (NATIVE / 'core/src/main/kotlin/com/example/erp/core/Mailboxes.kt').read_text(encoding='utf-8')
         for other in ('"hold_back"', '"mailbox_share"', '"mailbox_change_decide"', '"mailbox_message', '"openings"'):
             self.assertNotIn(other, rules + screen, other)
-        # Every refusal of the server has its words in the app: it sends the bare code.
+        # The app knows every refusal of the server: it sends the bare code.
         codes = re.findall(r"'(mailbox_\w+)'", (ROOT / 'erpnext_drive_integrations/custom_hr/owner_rules.py').read_text(encoding='utf-8').split('MAILBOX_CODES := (')[1].split('))')[0])
         self.assertEqual(len(codes), 17)
-        self.assertEqual(set(re.findall(r'^        "(mailbox_\w+)" to "', rules, re.M)), set(codes))
+        self.assertEqual(set(re.findall(r'^        "(mailbox_\w+)",$', rules, re.M)), set(codes))
 
     def test_calm_camera_only_for_the_self_check_in(self):
         # P318 (owner and MD 20 Dec): calm hints and the check-in voice only where the self check-in asks for the camera.

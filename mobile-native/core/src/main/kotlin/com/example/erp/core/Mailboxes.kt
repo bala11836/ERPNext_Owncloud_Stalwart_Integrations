@@ -27,8 +27,8 @@ import java.time.ZoneId
  * | MA6  | how long          | the list's `hours` and `left_days`, never a fixed number   | a damaged number: "It closes by itself."            |
  * | MA7  | what is sent      | shared: no reason; left: reason and the tick; emergency:   | `hold_back` is never sent                           |
  * |      |                   | reason and `emergency` 1, never the tick                   |                                                     |
- * | MA8  | a refusal         | words for each of the server's codes                       | an unknown code: a general sentence, never the      |
- * |      |                   |                                                            | code; no name or address in any (a red sentence     |
+ * | MA8  | a refusal         | each of the server's codes is known; one general sentence  | an unknown code: the same sentence, never the       |
+ * |      |                   | until their own words are agreed                           | code; no name or address in any (a red sentence     |
  * |      |                   |                                                            | goes into a test build's report)                    |
  * |      | an opening done   | the answer's own end (`kind`, `until`)                     | none in the answer: no end is promised              |
  * |      | too late          |                                                            | an earlier try may stand: never "nothing changed"   |
@@ -94,15 +94,16 @@ object Mailboxes {
     const val NO_PERSON = "No person with this name." // NEW TEXT, needs both words
     const val NOBODY = "Nobody can be chosen for this mailbox." // NEW TEXT, needs both words
     const val ONLY_OWNER = "Only the owner decides about this mailbox." // NEW TEXT, needs both words
-    const val NOT_HERE = "This mailbox is not opened here." // NEW TEXT, needs both words
+    const val NOT_HERE = "This mailbox cannot be opened." // agreed on the thread, needs both words
     const val BY_ITSELF = "It closes by itself." // NEW TEXT, needs both words
     const val CHANGED = "This has changed. Nothing was decided. Look at it again." // NEW TEXT, needs both words
     const val GONE = "This mailbox is not open any more." // NEW TEXT, needs both words
     const val NOT_FOUND = "This mailbox or this person was not found. Nothing was changed." // NEW TEXT, needs both words
-    const val TOO_LATE = "The time for this is over. The list shows what counts now." // NEW TEXT, needs both words
-    const val NOT_DONE = "This could not be done. Nothing was changed." // NEW TEXT, needs both words
-    const val SIGN_IN_SERVICE = "The login service could not be checked." // NEW TEXT, needs both words
-    const val SERVER_PERSON = "This needs the person who looks after the company system." // NEW TEXT, needs both words
+    /** Always these words: the page does not know whether an earlier try, whose answer was lost, was carried out. */
+    const val TOO_LATE = "The time is over. Look at the list to see what counts now." // agreed on the thread, needs both words
+    const val NOT_DONE = "This could not be done. Nothing was changed." // agreed on the thread, needs both words
+    const val SIGN_IN_SERVICE = "This could not be checked just now. Nothing was changed. Try again." // agreed on the thread, needs both words
+    const val SERVER_PERSON = "An administrator has to set this up first. Nothing was changed." // agreed on the thread, needs both words
 
     /** The words while an open page asks again by itself, as on the other pages. */
     const val NO_ANSWER_YET = PersonalRecords.NO_ANSWER_YET
@@ -265,25 +266,28 @@ object Mailboxes {
             ?: "${name(row.reader)} can read it. $BY_ITSELF", // NEW TEXT, needs both words
     )
 
-    /** MA8: the server sends these as the bare code. Proposed in the guide content-privacy, section 8. */
-    internal val WORDS: Map<String, String> = mapOf(
-        "mailbox_hr_head_only" to "Only the HR Head decides this.", // NEW TEXT, needs both words
-        "mailbox_no_hr_head" to "There is no HR Head yet. Ask the owner.", // NEW TEXT, needs both words
-        "mailbox_two_roles" to "You are HR Head and administrator. Ask the owner to change one of the two.", // NEW TEXT, needs both words
-        "mailbox_owner_decides" to "This is the mailbox of an HR Head. Only the owner decides.", // NEW TEXT, needs both words
-        "mailbox_not_for_yourself" to "You cannot decide this for yourself. Ask another HR Head or the owner.", // NEW TEXT, needs both words
-        "mailbox_reason" to "Please write why.", // NEW TEXT, needs both words
-        "mailbox_still_here" to "This person still works here. It opens only in an emergency.", // NEW TEXT, needs both words
-        "mailbox_open_already" to "This mailbox is already open for this person.", // NEW TEXT, needs both words
-        "mailbox_own_already" to "This is already the person's own mailbox.", // NEW TEXT, needs both words
-        "mailbox_reader_own" to "This person needs a mailbox of their own first.", // NEW TEXT, needs both words
-        "mailbox_reader_admin" to "An administrator cannot open somebody's personal mailbox.", // NEW TEXT, needs both words
-        "mailbox_second_only" to "This mailbox belongs to others. Refuse this, then open it as a second mailbox.", // NEW TEXT, needs both words
-        "mailbox_of_the_owner" to "The owner's mailbox is not opened here.", // NEW TEXT, needs both words
-        "mailbox_not_one_person" to "This mailbox cannot be opened for anybody.", // NEW TEXT, needs both words
-        "mailbox_name_waits" to "A name or mail address was changed and the owner has not answered yet. Try again after that.", // NEW TEXT, needs both words
-        "mailbox_not_longer" to "Only the mailbox of somebody who has left can stay open longer.", // NEW TEXT, needs both words
-        "mailbox_not_ready" to "This does not work at the moment. Try again in a few minutes.", // NEW TEXT, needs both words
+    /**
+     * MA8: the server sends these as the bare code. Until their words are agreed each says [NOT_DONE]; they stand here so that
+     * the page knows them ([stays], [listRefusal]).
+     */
+    internal val REFUSALS: Set<String> = setOf(
+        "mailbox_hr_head_only",
+        "mailbox_no_hr_head",
+        "mailbox_two_roles",
+        "mailbox_owner_decides",
+        "mailbox_not_for_yourself",
+        "mailbox_reason",
+        "mailbox_still_here",
+        "mailbox_open_already",
+        "mailbox_own_already",
+        "mailbox_reader_own",
+        "mailbox_reader_admin",
+        "mailbox_second_only",
+        "mailbox_of_the_owner",
+        "mailbox_not_one_person",
+        "mailbox_name_waits",
+        "mailbox_not_longer",
+        "mailbox_not_ready",
     )
 
     /** Refused only for its time: an earlier try of the same decision, whose answer was lost, may have been carried out. */
@@ -300,7 +304,7 @@ object Mailboxes {
         val words = said?.takeIf { ' ' in it.trim() }
         return when (code) {
             null, "server_only", "not_signed_in", "request_too_old", "phone_only", "phone_not_confirmed" -> words
-            in WORDS.keys -> "${WORDS[code]} Nothing was changed."
+            in REFUSALS -> NOT_DONE
             "not_found" -> if (running) GONE else NOT_FOUND
             in LATE -> TOO_LATE
             in AS_ELSEWHERE -> AdminPhone.refusal(code)
@@ -313,7 +317,7 @@ object Mailboxes {
         "phone_only" -> "Open this on your key phone."
         "server_only" -> SERVER_PERSON
         "signin_service_error" -> SIGN_IN_SERVICE
-        else -> code?.let { WORDS[it] }
+        else -> NOT_DONE.takeIf { code in REFUSALS }
     }
 
     // ---------- MA1: the answer ----------

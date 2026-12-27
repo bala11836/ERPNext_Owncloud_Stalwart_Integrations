@@ -507,10 +507,10 @@ class MailboxesScreenTest {
     }
 
     @Test
-    fun refusedAsNotTheHrHead() = refused("mailbox_hr_head_only", "Only the HR Head decides this. Nothing was changed.")
+    fun refusedAsNotTheHrHead() = refused("mailbox_hr_head_only", "This could not be done. Nothing was changed.")
 
     @Test
-    fun refusedAsOpenAlready() = refused("mailbox_open_already", "This mailbox is already open for this person. Nothing was changed.")
+    fun refusedAsOpenAlready() = refused("mailbox_open_already", "This could not be done. Nothing was changed.")
 
     @Test
     fun aCodeNobodyKnowsIsNeverShown() = refused("strange_code", "This could not be done. Nothing was changed.")
@@ -522,7 +522,7 @@ class MailboxesScreenTest {
         open()
         question()
         tap("Open")
-        shown("This does not work at the moment. Try again in a few minutes. Nothing was changed.")
+        shown("This could not be done. Nothing was changed.")
         absent("mailbox_not_ready")
         settled()
         tap("Open")
@@ -536,8 +536,8 @@ class MailboxesScreenTest {
     fun theListRefusedIsSaidInWords() {
         read = refusal("mailbox_two_roles")
         open()
-        shown("You are HR Head and administrator. Ask the owner to change one of the two.")
-        for (none in listOf("mailbox_two_roles", "Nobody opens", "Nothing was changed")) absent(none)
+        shown("This could not be done. Nothing was changed.")
+        for (none in listOf("mailbox_two_roles", "Nobody opens")) absent(none)
         noButton("Open a mailbox")
     }
 
@@ -627,14 +627,14 @@ class MailboxesScreenTest {
     @Test
     fun refusedAtTheSecondLookTheOldListIsGone() {
         read = list(open = listOf(left))
-        notSigned(refusal("mailbox_hr_head_only"), "Only the HR Head decides this.")
+        notSigned(refusal("mailbox_hr_head_only"), Mailboxes.NOT_DONE)
         fun gone() {
             for (text in listOf("As of ", LEFT_ROW, ASK_READ, "Her open orders", "mailbox_hr_head_only")) absent(text)
             for (none in listOf("Open", "Open a mailbox", "Extend", "Close")) noButton(none)
         }
         waitFor("Try again")
         assertEquals("the list was read again", 3, reads.size)
-        assertEquals("said once", 1, count(says("Only the HR Head decides this.")))
+        assertEquals("said once", 1, count(says(Mailboxes.NOT_DONE)))
         gone()
         read = Reply.NoConnection("no signal")
         tap("Try again")
@@ -805,7 +805,7 @@ class MailboxesScreenTest {
         open()
         question()
         tap("Open")
-        shown("This mailbox is already open")
+        shown(Mailboxes.NOT_DONE)
         assertEquals(1, tracer.all().size)
         assertFalse(tracer.all().toString(), tracer.all().toString().let { "@" in it || "Priya" in it || "orders" in it })
     }

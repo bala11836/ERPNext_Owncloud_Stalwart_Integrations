@@ -104,7 +104,7 @@ class MailboxesTest {
         val list = read(boxes = listOf(accounts, ravi + mapOf("may_decide" to false, "owner_decides" to true), priya + ("may_decide" to false)))!!
         assertEquals(listOf(true, false, false), list.boxes.map { Mailboxes.offered(list, it) })
         assertEquals("ravi@example.com\nOnly the owner decides about this mailbox.", Mailboxes.choiceText(list, list.boxes[1]).plain())
-        assertEquals("priya@example.com\nPriya has left.\nThis mailbox is not opened here.", Mailboxes.choiceText(list, list.boxes[2]).plain())
+        assertEquals("priya@example.com\nPriya has left.\nThis mailbox cannot be opened.", Mailboxes.choiceText(list, list.boxes[2]).plain())
         assertEquals("Shared mailbox", Mailboxes.choiceTitle(list.boxes[0]))
         assertEquals("Ravi's mailbox", Mailboxes.choiceTitle(list.boxes[1]))
         // The owner decides about an HR Head's mailbox, and about any other one only for an HR Head who should read it.
@@ -186,12 +186,9 @@ class MailboxesTest {
             "mailbox_hr_head_only", "mailbox_no_hr_head", "mailbox_two_roles", "mailbox_owner_decides", "mailbox_not_for_yourself", "mailbox_reason", "mailbox_still_here", "mailbox_open_already",
             "mailbox_own_already", "mailbox_reader_own", "mailbox_reader_admin", "mailbox_second_only", "mailbox_of_the_owner", "mailbox_not_ready", "mailbox_not_one_person", "mailbox_name_waits", "mailbox_not_longer",
         )
-        assertEquals(codes.toSet(), Mailboxes.WORDS.keys)
+        assertEquals(codes.toSet(), Mailboxes.REFUSALS)
         // The server sends the bare code as its sentence.
-        for (code in codes) for (said in listOf(code, null)) {
-            val words = Mailboxes.refusal(code, said)
-            assertTrue(words, words.endsWith(" Nothing was changed.") && '_' !in words)
-        }
+        for (code in codes) for (said in listOf(code, null)) assertEquals(code, "This could not be done. Nothing was changed.", Mailboxes.refusal(code, said))
         for (code in listOf("strange_code", "signin_service_error", "key_suspended", "signature_needed", "request_id_used", "phone_only", "server_only", null)) for (running in listOf(true, false)) {
             val words = Mailboxes.refusal(code, code, running)
             assertTrue("$code: $words", ' ' in words && '_' !in words)
@@ -203,8 +200,9 @@ class MailboxesTest {
         assertEquals("the server's agreed sentence", agreed, Mailboxes.refusal("request_too_old", agreed))
         for (code in listOf("decision_too_old", "stale_decision", "signature_expired")) assertEquals("an earlier try may stand", Mailboxes.TOO_LATE, Mailboxes.refusal(code, "Nothing was decided. Late."))
         assertEquals(listOf("mailbox_not_ready", "signin_service_error"), (codes + "signin_service_error" + "not_found" + "strange_code").filter(Mailboxes::stays))
-        // The list itself: nobody tried to change anything.
-        assertEquals("Only the HR Head decides this.", Mailboxes.listRefusal("mailbox_hr_head_only"))
+        assertFalse("after a lost answer nobody knows that", "Nothing" in Mailboxes.TOO_LATE)
+        // The list itself.
+        for (code in codes) assertEquals(code, Mailboxes.NOT_DONE, Mailboxes.listRefusal(code))
         assertEquals("Open this on your key phone.", Mailboxes.listRefusal("phone_only"))
         for (code in listOf(null, "strange_code")) assertNull(Mailboxes.listRefusal(code))
     }

@@ -14,9 +14,10 @@ Built for P398; nothing released yet. By hand: [the SOP](../sop/admin-record.md)
    whose decision, why and until when, what was changed in the sign-in service, each 24-hour browser pass, who became or is no longer
    administrator, HR Head or head of a department, and a list of these people the owner has not confirmed. Each line begins with whose act
    it was: "(HR Head)", "(owner)", "(administrator)", "(on the server)", or only the name. A page
-   that fails takes no other away. Its sentences were agreed by the owner on 27 December 2026.
-4. **At once** the owner is told when somebody tries to change the records, when a day is missing or was closed more than a day
-   late, when the records do not fit together, and when an act could be recorded nowhere: by mail to the owner's own address and in the Desk.
+   that fails takes no other away. A day that was closed more than a day late is a line there too.
+   Its sentences were agreed by the owner on 27 December 2026.
+4. **At once** the owner is told when somebody tries to change the records, when a day is missing, when the records do not
+   fit together, when one person did far more in a day than usual, and when an act could be recorded nowhere: by mail to the owner's own address and in the Desk.
 5. **Every hour** another server fetches a copy, compares it and tells the owner by itself, also when the ERP is silent.
 
 ## What a line holds
@@ -71,8 +72,8 @@ passes, the console, opened personal records and tries to change the records alw
 stand in the sign-in registry, so a cleared cache loses none. Names
 the server does not know are counted together, so nobody fills the registry with made-up ones. The page shows the flood.
 
-**Many lines in a day.** Above `admin_record_many_lines` the server's log says so once a day. The mail to the owner is written but not
-switched on (`rules.WARN_OWNER`): its sentence is not agreed yet.
+**Many acts in a day.** When one person does more than `admin_record_many_lines` (2000) in a day, the owner is told once that day: "MD did 2,140
+things on Thursday, far more than usual. Please ask why." What is done in a window the owner opened does not count.
 
 **What others decided.** The HR Head is no administrator, so this record does not watch them. The module that carries the decision out
 keeps it, and every ten minutes the job takes what is new by the hook `admin_record_told` and writes it as sealed lines of this record:

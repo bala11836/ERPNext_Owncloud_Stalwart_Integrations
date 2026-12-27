@@ -34,7 +34,7 @@ BROKEN, DAMAGED = 'line_broken', 'line_damaged'   # a part says its own record i
 AT_ONCE = 200   # lines written while everybody else's next line waits
 FIRST = {'rev': 0, 'seq': 0, 'chain': '', 'anchor': [0, ''], 'began': None, 'closed': None, 'first_day': None, 'verified': None,
          'series': None, 'told': [], 'untold': [], 'mailed_week': None, 'on_week': None, 'report_on': False,
-         'day_seq': 0, 'warned': None, 'taken': {}, 'takes': 0, 'broken': []}
+         'warned': [], 'taken': {}, 'takes': 0, 'broken': []}
 STAMP = '%Y-%m-%d %H:%M:%S'
 
 
@@ -603,16 +603,13 @@ def tick():
             late += [last] if last < today - one else []
             # The number in the mail is the start of the last mark before the closing line.
             _line(state, {'kind': 'day', 'count': count, 'number': state['chain'][:12]}, day=str(last))
-            state.update(closed=str(last), first_day=state['first_day'] or str(last), day_seq=state['seq'])
+            state.update(closed=str(last), first_day=state['first_day'] or str(last))
         state['began'] = str(began)
-        many = state['seq'] - state['day_seq'] > many_lines() and state['warned'] != str(today)
-        state['warned'] = str(today) if many else state['warned']
+        for day in late[-7:]:   # this job stood still: a line for Monday's report
+            _line(state, {'kind': 'told', 'what': 'other', 'code': 'line_late', 'values': {'day': str(day)}, 'happened': _utc().strftime(STAMP)})
     for sentences in untold:
         tell_owner(sentences, bell=False)
-    if many:
-        _many(today)
-    if late:   # this job stood still
-        tell_owner([rules.text('late', day=rules.day_text(day)) for day in late[-7:]])
+    _many()
     if state['verified'] != str(today):
         _daily(today)
     if state['report_on'] and state['mailed_week'] != str(rules.monday(_local().date())):
@@ -640,21 +637,23 @@ def many_lines():
     return rules.keep_days(frappe.conf.get('admin_record_many_lines'), rules.MANY_LINES)
 
 
-def _many(today):
-    """More lines in a day than the setting: who, and how many. The owner hears it once `rules.WARN_OWNER` is on."""
-    by = {}
-    for (sealed,) in frappe.db.sql(f'SELECT `sealed` FROM `tab{rules.LINE}` WHERE `at`>=%s AND `day` IS NULL', (f'{today} 00:00:00',)):
-        line = _open(sealed) or {}
-        if line.get('kind') == 'told':
-            continue
-        by[line.get('behind') or line.get('user')] = by.get(line.get('behind') or line.get('user'), 0) + 1
-    who = max(by, key=by.get, default=None)
-    try:
-        frappe.logger('admin_record').warning(f'The record of administrators grew by more than {many_lines()} lines today')
-    except Exception:  # noqa: BLE001
-        pass
-    if rules.WARN_OWNER and who:
-        tell_owner([rules.text('many_lines', name=ownership.full_name(who), n=by[who], day=rules.day_text(today))])
+def _many():
+    """Somebody who did more in a day than the setting: the owner hears of each once a day. What was done in a window the owner opened
+    does not count. Just after midnight the day before is looked at once more."""
+    now, by = _local(), {}
+    today = now.date()
+    for each in rules.settle(list(acts(today - timedelta(days=1) if now.hour == 0 else today, today + timedelta(days=1)))):
+        if each['kind'] != 'told' and not each.get('window'):
+            key = str(each['at'].date()), each.get('behind') or each['user']
+            by[key] = by.get(key, 0) + (each.get('times') or 1)
+    found = sorted(key for key, n in by.items() if n > many_lines())
+    if not found:
+        return
+    with _change() as state:
+        new = [key for key in found if list(key) not in state['warned']]
+        state['warned'] = [each for each in state['warned'] if each[0] >= str(today - timedelta(days=2))] + [list(key) for key in new]
+    for key in new:
+        tell_owner([rules.text('many_lines', name=ownership.full_name(key[1]), n=f'{by[key]:,}', day=f'{date.fromisoformat(key[0]):%A}')])
 
 
 def _daily(today):

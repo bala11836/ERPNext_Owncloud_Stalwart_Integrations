@@ -12,8 +12,7 @@ from erpnext_drive_integrations.custom_hr import personal_rules
 
 LINE, STATE = 'Admin Record Line', 'Admin Record State'
 KEEP_DAYS = (365, 180, 3650)   # default, least, most; the least is the shortest time the law allows for logs
-MANY_LINES = (20000, 1000, 1000000)   # lines a day that call for a look: default, least, most
-WARN_OWNER = False             # the sentence `many_lines` waits for the owner's word; until then only the server's log says it
+MANY_LINES = (2000, 200, 1000000)   # acts of one person in a day that call for a look: default, least, most
 LEAST_DAYS = KEEP_DAYS[1]
 AGAIN_SECONDS = 60             # the same refused try, or the same record opened again, within this time is one
 FLOOD, FLOOD_SECONDS = 600, 600   # more lines than this of one person in ten minutes: repeats are counted, not written one by one
@@ -515,9 +514,8 @@ TEXTS = {
     'numbers': 'Record of {day}: {count} actions. Check number {number}.',
     'tamper': '{name} tried to change the records about administrators on {moment}. It was refused.',
     'missing': 'The record of {day} is missing. Call the person who runs the server.',
-    'late': 'The record of {day} was closed more than a day late.',
     'lost': 'Something administrators did could not be recorded. Call the person who runs the server.',
-    'many_lines': '{name} did {n} things on {day}, far more than usual. Call the person who runs the server.',   # not sent yet: WARN_OWNER
+    'many_lines': '{name} did {n} things on {day}, far more than usual. Please ask why.',
     'changed': 'The records about administrators were changed. Call the person who runs the server.',
     'turned_on': 'The weekly report was turned on.',
     'turned_off': 'The weekly report was turned off.',
@@ -532,6 +530,7 @@ def text(code, **values):
 
 # Agreed by the owner on 27 December 2026: the page with its headings and this pattern of sentences. The code of an event: under which
 # heading, and the sentence.
+NOT_COMPLETE = 'Not complete'
 SAID_TITLE = 'Who was let in, {week}'
 SAID_LOST = 'This page is not complete. Call the person who runs the server.'
 MAILBOXES, SIGN_IN, PASSES, INSTALLED = 'Mailboxes', 'Sign-in service', 'Browser passes', 'Administrators and heads'
@@ -551,6 +550,7 @@ SAID = {
     'notice_content_account': (SIGN_IN, '{by} changed the account of {name}, or its password.'),
     'notice_content_setup': (SIGN_IN, '{by} changed the sign-in service: {name}.'),
     'notice_content_secret': (SIGN_IN, '{by} looked at or renewed a secret key of the sign-in service.'),
+    'line_late': (NOT_COMPLETE, 'The record of {day} was closed more than a day late.'),
     'line_pass': (PASSES, '{by} gave {name} a pass for normal browsers until {until}.{why}'),
     'line_installed_on_administrator': (INSTALLED, '{by} chose {name} as administrator.'),
     'line_installed_on_hr_head': (INSTALLED, '{by} chose {name} as HR Head.'),
@@ -575,6 +575,8 @@ def _sentence(at, code, values):
     (heading, sentence), one_line = SAID[code], lambda value: ' '.join(str(value).split())
     given = {key: one_line(value) for key, value in values.items() if value not in (None, '')}
     end = datetime.fromtimestamp(int(given['until']), at.tzinfo) if 'until' in given else at + timedelta(hours=int(given.get('hours') or 0))
+    if 'day' in given:
+        given['day'] = day_text(given['day'])
     words = dict.fromkeys(('name', 'mailbox', 'value', 'department'), 'not known')
     words.update(given, by=doer(given), why=f' Reason: {given["reason"]}' if 'reason' in given else '',
                  used=f' Also used by: {given["others"]}.' if 'others' in given else '',
@@ -597,10 +599,12 @@ def said(events, whole=True, waits=False):
             whole = False
             continue
         parts.setdefault(heading, []).append(f'{moment(at)}: {line}')
+    if not whole:
+        parts.setdefault(NOT_COMPLETE, []).append(SAID_LOST)
     if waits:
         parts.setdefault(INSTALLED, []).append(LIST_WAITS)
-    found = [{'heading': heading, 'lines': parts[heading]} for heading in dict.fromkeys(h for h, _ in SAID.values()) if heading in parts]
-    return found + ([] if whole else [{'heading': 'Not complete', 'lines': [SAID_LOST]}])
+    order = [h for h in dict.fromkeys(h for h, _ in SAID.values()) if h != NOT_COMPLETE] + [NOT_COMPLETE]
+    return [{'heading': heading, 'lines': parts[heading]} for heading in order if heading in parts]
 
 
 def keep_days(value, among=KEEP_DAYS):

@@ -92,6 +92,37 @@ class Settings(unittest.TestCase):
             with self.assertRaises(web_app.SettingError):
                 web_app.check(bad, web_app.NAME_SETTINGS)
 
+    def test_whose_name_stands_on_the_screen(self):
+        web_app, frappe = load_web_app()
+        asked, employee, record = [], [None], [{'user': 'asha@x', 'signin_name': 'asha'}]
+
+        def get_value(doctype, filters, field):
+            asked.append((doctype, filters, field))
+            if isinstance(employee[0], Exception):
+                raise employee[0]
+            return employee[0]
+        frappe.db.get_value = get_value
+        sso = types.SimpleNamespace(enabled=lambda: True, current_record=lambda: record[0])
+        package = types.ModuleType('erpnext_drive_integrations.portal')
+        package.sso = sso
+        with mock.patch.dict(sys.modules, {'erpnext_drive_integrations.portal': package, 'erpnext_drive_integrations.portal.sso': sso}):
+            says = lambda name: web_app.person_on_screen('asha@x', name)
+            employee[0] = ' Asha  Rao '
+            for own in ('.', 'Ravi Kumar', '', None):
+                self.assertEqual(says(own), 'Asha Rao', 'the Employee record, whatever the person calls themselves')
+            self.assertEqual(asked[0], ('Employee', {'user_id': 'asha@x', 'status': 'Active'}, 'employee_name'))
+            for none in (None, '', RuntimeError('no such table')):
+                employee[0] = none
+                for own, shown in (('Ravi Kumar', 'Ravi Kumar (asha)'), ('.', '. (asha)'), ('', 'asha'), (None, 'asha'), ('\u202eRavi\u2066\n', 'Ravi (asha)'),
+                                   ('R' * 200, 'R' * 53 + ' (asha)'), ('రావ్\u200cకు', 'రావ్\u200cకు (asha)')):
+                    self.assertEqual(says(own), shown)
+            # no record of this sign-in, another person's, or one from before the update: the account's ID
+            for kept in (None, {'user': 'ravi@x', 'signin_name': 'ravi'}, {'user': 'asha@x', 'signin_name': None}, {'user': 'asha@x'}):
+                record[0] = kept
+                self.assertEqual(says('Ravi Kumar'), 'Ravi Kumar (asha@x)', kept)
+            self.assertEqual(web_app.person_on_screen('a' * 90, 'Ravi'), 'a' * 60)
+        self.assertIn('web_app.name_for_desk(web_app.person_on_screen(frappe.session.user, fullname))', CODE)
+
     def test_only_people_allowed_the_web_app_get_it(self):
         web_app, frappe = load_web_app()
         with mock.patch.dict(sys.modules, {'frappe': frappe}):

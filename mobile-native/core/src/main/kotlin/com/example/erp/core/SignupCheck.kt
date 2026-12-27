@@ -438,8 +438,8 @@ object SignupChecks {
                 if (decision == SignupDecision.CONFIRM_REKEY) "You cannot confirm this new phone. $WHO_CONFIRMS"
                 else "This request is not for you to decide.",
             )
-            // SC22: at a new phone it may be the key of the person asking; the server's sentence says whose.
-            "key_suspended" -> SignupSaid(fallback.takeIf { decision == SignupDecision.CONFIRM_REKEY && ' ' in it.trim() } ?: OtherApprovals.KEY_SUSPENDED)
+            // SC22: at a new phone a 403 is the key of the person asking, said by the server's sentence; one's own key comes as a 401.
+            "key_suspended" -> SignupSaid(fallback.takeIf { decision == SignupDecision.CONFIRM_REKEY && outcome == Outcome.NOT_ALLOWED && ' ' in it.trim() } ?: OtherApprovals.KEY_SUSPENDED)
             "phone_only" -> SignupSaid("Do this in the app on your key phone. Nothing was decided.")
             "not_found" -> SignupSaid("This request is no longer there.", reread = true)
             "id_document_needed" -> SignupSaid("Choose the original document you checked.")

@@ -960,7 +960,7 @@ tap leads to a finished screen. This folder currently holds the foundation every
   and never kept. "Choose a person" goes page by page: person, role, department for a head; another person starts without a role,
   another role without a department. "Take off" stands on every row. For a new owner (`to_confirm`) the list is one signed page
   with "Yes, confirm the list" (it sends the `mark` of the list shown) and "Later", which sends and keeps nothing and says "The list waits for you. Everybody can work."; while `merged_lines` has
-  sentences they stand in place of the question (one that cannot be read is said, and the list can still be confirmed); a list with a
+  sentences they stand in place of the question (one that cannot be read is said, and the list cannot be confirmed until it can be read); a list with a
   row that could not be read is never confirmed. The three steps are signed decisions (outbox C77 to C79, never kept), through
   the same step as Mailboxes (`SignedStep.kt`): both readings once more before the fingerprint, nothing signed when what was shown
   changed, the same request again only from the open page and only while the server takes the signature. A department is said by

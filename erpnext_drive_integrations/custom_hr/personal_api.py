@@ -12,7 +12,8 @@ from erpnext_drive_integrations.custom_hr.computer_changes import limited
 @limited(20, 'POST')
 def ask(record_type, record_name, reason):
     """An administrator asks for one record. Refusals: administrator_unknown, reason_needed, record_type_not_personal,
-    record_not_found, case_waits_already, no_hr_head."""
+    record_not_found, case_waits_already, no_hr_head, no_owner, own_request (the owner asks for what only the owner answers),
+    signin_service_error, server_only."""
     return personal_window.ask(record_type, record_name, reason)
 
 
@@ -25,7 +26,8 @@ def mine():
 @frappe.whitelist(methods=['POST'])
 @limited(120, 'POST')
 def read(case):
-    """The one record of an open case. POST: every read is written down. Refusals: administrator_unknown, case_closed, record_not_found."""
+    """The one record of an open case. POST: every read is written down. Refusals: administrator_unknown,
+    record_not_found, case_closed (also when the record is now one that only the owner answers for, and an HR Head said yes)."""
     return personal_window.read(case)
 
 
@@ -64,9 +66,9 @@ def owner_data_list():
 
 @frappe.whitelist(methods=['POST'])
 def owner_data_decide(case, approve, request_id=None):
-    """The signed answer to a single case: an HR Head's, or the owner's for a record about an HR Head. Refusals: phone_only,
+    """The signed answer to a single case: an HR Head's, or the owner's for a record about the owner or an HR Head. Refusals: phone_only,
     signature_*, hr_head_only, owner_only, own_request, administrator_no_approval, case_unknown, case_closed, record_not_found,
-    administrator_unknown, and those of every approval (no_check_in, away_today)."""
+    administrator_unknown, signin_service_error, server_only, and those of every approval (no_check_in, away_today)."""
     presence.guard('approve')
     approve = str(approve).lower() in ('1', 'true', 'yes')
     return _once('owner_data_decide', request_id, lambda: personal_window.decide(case, approve), case=case, approve=approve)

@@ -12,7 +12,7 @@ cannot see whether the reason is good, whether the right records came in, or whe
 
 ## Who
 
-**One record:** the administrator asks, the HR Head answers; the owner answers when the record is about an HR Head. **A window:** the owner opens, the
+**One record:** the administrator asks, the HR Head answers; the owner answers when the record is about the owner or an HR Head. **A window:** the owner opens, the
 administrator works and ends, the HR Head checks the result.
 
 ## When
@@ -50,7 +50,8 @@ administrator works and ends, the HR Head checks the result.
 ### B. One record
 
 1. Ask the HR Head to repair it first. Only if that does not help, the administrator asks for the one record and writes the reason.
-2. The HR Head speaks to the administrator, then says yes with the fingerprint, or no. Is the record about an HR Head, the owner does this.
+2. The HR Head speaks to the administrator, then says yes with the fingerprint, or no. Is the record about the owner or an HR Head, also a hiring paper or
+   a payroll run that lists them, the owner does this.
    - Nobody answers their own question, also not with a second account. If you know that two accounts are one person and the system let it through, tell the owner.
    - An administrator who also has the role HR Head cannot answer. Ask an HR Head who is no administrator.
    - No HR Head: nobody can answer. The owner gives a person the role HR Head first. Do not use a window instead.
@@ -105,7 +106,7 @@ Not covered by the tests in the repository; do them before the first release and
 19. An HR Exec saves an office worker as Inactive without an account, and submits an Employee Transfer to another company ("Create New Employee Id") for a person
     with an account: the new record has the account, and `release_report` does not list it.
 20. An administrator asks for a payslip: the HR Head is told, the owner is not. The HR Head says yes, the administrator reads it, and the next Monday report has
-    one line for it. The same for the HR Head's own payslip: only the owner can say yes. An administrator with the role HR Head is refused.
+    one line for it. The same for the payslip and the hiring papers of the HR Head and of the owner: only the owner can say yes. An administrator with the role HR Head is refused.
 
 ## If it goes wrong
 

@@ -797,10 +797,22 @@ class Windows(OwnerSite):
                                                'SLIP-2': {'employee': 'EMP-2', 'net_pay': 6},
                                                'SLIP-H': {'employee': f'EMP-{HR}', 'net_pay': 7}}
         self.make_head(HR)
+        self.signin_people()
         self.world.committed['Personal Data Case'] = {}
         self.make_owner()
 
-    def meta(self, _doctype):
+    HIRING = {'Job Applicant': [('email_id', 'Data', 'Email'), ('phone_number', 'Data', 'Phone')],
+              'Employee Referral': [('email', 'Data', 'Email'), ('referrer', 'Link', 'Employee')],
+              'Job Offer': [('job_applicant', 'Link', 'Job Applicant'), ('applicant_email', 'Data', 'Email'), ('reports_to', 'Link', 'Employee')],
+              'Interview': [('job_applicant', 'Link', 'Job Applicant')],
+              'Interview Feedback': [('interview', 'Link', 'Interview'), ('interviewer', 'Link', 'User')]}
+
+    def meta(self, doctype):
+        if doctype in self.HIRING:
+            return types.SimpleNamespace(fields=[Row(fieldname=n, label=n, fieldtype=t, options=o) for n, t, o in self.HIRING[doctype]],
+                                         has_field=lambda name: name in {f[0] for f in self.HIRING[doctype]})
+        if doctype == 'Employee':
+            return types.SimpleNamespace(fields=[], has_field=lambda name: name == 'job_applicant')
         fields = [Row(fieldname='employee', label='Employee', fieldtype='Link', options='Employee'),
                   Row(fieldname='employees', label='Employees', fieldtype='Table', options='Payroll Employee Detail'),
                   Row(fieldname='party_type', label='Party type', fieldtype='Link', options='DocType'),
@@ -876,10 +888,96 @@ class Windows(OwnerSite):
                 self.assertEqual(self.code(window.decide, case, True), 'owner_only', (about, user))
             self.done(OWNER, window.decide, case, True)
         self.act(A)
-        self.assertFalse(window.about_a_head('Expense Claim', 'EXP-2'))
+        self.assertFalse(window._is_the_owners(fake.get_doc('Expense Claim', 'EXP-2')))
         self.world.committed['Employee']['EMP-1'] = {'user_id': PERSON, 'reports_to': f'EMP-{HR}'}
         self.act(A)
-        self.assertFalse(window.about_a_head('Employee', 'EMP-1'), 'reporting to the HR Head makes it no record of theirs')
+        self.assertFalse(window._is_the_owners(fake.get_doc('Employee', 'EMP-1')), 'reporting to the HR Head makes it no record of theirs')
+
+    def test_the_owner_answers_for_their_own_record(self):
+        self.world.committed['Salary Slip']['SLIP-O'] = {'employee': f'EMP-{OWNER}'}
+        for about in (('Salary Slip', 'SLIP-O'), ('Employee', f'EMP-{OWNER}')):
+            self.world.notices.clear()
+            case = self.done(A, window.ask, *about, self.WHY)['case']
+            self.assertEqual(self.world.notices, [(OWNER, 'notice_case_asked')], about)
+            self.act(HR)
+            self.assertEqual(self.code(window.decide, case, True), 'owner_only', about)
+            self.done(OWNER, window.decide, case, True)
+            self.act(A, 'qr')
+            self.assertEqual(window.read(case)['record_name'], about[1])
+
+    def test_an_owner_who_asks_for_what_only_the_owner_answers_gets_nothing(self):
+        self.world.committed['Employee'][f'EMP-{A}']['company_email'] = OWNER   # the administrator is the owner's second account
+        for about in (('Salary Slip', 'SLIP-H'), ('Employee', f'EMP-{OWNER}'), ('Employee', f'EMP-{A}')):
+            self.act(A)
+            self.assertEqual(self.code(window.ask, *about, self.WHY), 'own_request', about)
+        case = self.asked()
+        self.act(OWNER)
+        self.assertEqual(self.code(window.decide, case, True), 'hr_head_only')
+        self.done(HR, window.decide, case, True)
+
+    def test_a_record_that_becomes_the_owners_after_the_yes_closes(self):
+        row = lambda employee: Row(doctype='Payroll Employee Detail', employee=employee)
+        self.world.committed['Payroll Entry'] = {'PAY-1': {'employees': [row('EMP-1')]}}
+        case = self.done(A, window.ask, 'Payroll Entry', 'PAY-1', self.WHY)['case']
+        self.done(HR, window.decide, case, True)
+        self.act(A, 'qr')
+        window.read(case)
+        self.world.committed['Payroll Entry']['PAY-1']['employees'].append(row(f'EMP-{HR}'))
+        self.act(A, 'qr')
+        self.assertEqual(self.code(window.read, case), 'case_closed')
+        self.world.committed['Payroll Entry']['PAY-1']['employees'].pop()
+        self.act(A, 'qr')
+        self.assertEqual(self.code(window.read, case), 'case_closed', 'closed for good, not only while the row stands')
+        self.assertEqual(self.world.committed['Personal Data Case'][case]['state'], 'Ended')
+        case = self.done(A, window.ask, 'Salary Slip', 'SLIP-H', self.WHY)['case']
+        self.done(OWNER, window.decide, case, True)
+        self.act(A, 'qr')
+        self.assertEqual(window.read(case)['record_name'], 'SLIP-H', "the owner's own yes stays")
+
+    def test_hiring_papers_of_an_hr_head_or_the_owner_are_the_owners(self):
+        w = self.world.committed
+        w['Employee'][f'EMP-{HR}'].update(personal_email='Hema@Home.example', cell_number='+91 98765 43210')
+        w['Employee'][f'EMP-{OWNER}']['job_applicant'] = 'APP-O'
+        w['Job Applicant'] = {'APP-M': {'email_id': 'hema@home.EXAMPLE'}, 'APP-P': {'email_id': 'old@x.example', 'phone_number': '098765-43210'},
+                              'APP-O': {'email_id': 'other@x.example'}, 'APP-1': {'email_id': 'new@x.example', 'phone_number': '+91 90000 00001'}}
+        w['Job Offer'] = {'OFF-M': {'job_applicant': 'APP-M'}, 'OFF-O': {'job_applicant': 'APP-O'}, 'OFF-T': {'applicant_email': HR},
+                          'OFF-1': {'job_applicant': 'APP-1', 'reports_to': f'EMP-{HR}'}}
+        w['Interview'] = {'INT-P': {'job_applicant': 'APP-P'}, 'INT-1': {'job_applicant': 'APP-1'}}
+        w['Interview Feedback'] = {'FB-P': {'interview': 'INT-P', 'interviewer': PERSON}, 'FB-H': {'interview': 'INT-1', 'interviewer': HR},
+                                   'FB-1': {'interview': 'INT-1', 'interviewer': PERSON}}
+        w['Employee Referral'] = {'REF-1': {'email': 'new@x.example', 'referrer': f'EMP-{HR}'}, 'REF-M': {'email': 'hema@home.example', 'referrer': 'EMP-1'}}
+        for doctype, theirs in (('Employee Referral', 'REF-'), ('Job Applicant', 'APP-'), ('Job Offer', 'OFF-'), ('Interview', 'INT-'), ('Interview Feedback', 'FB-')):
+            for name in w[doctype]:
+                self.act(A)
+                self.assertEqual(window._is_the_owners(fake.get_doc(doctype, name)), name != theirs + '1', name)
+        case = self.done(A, window.ask, 'Interview', 'INT-P', self.WHY)['case']
+        self.act(HR)
+        self.assertEqual(self.code(window.decide, case, True), 'owner_only')
+
+    def test_an_administrator_of_the_sign_in_service_only_answers_nothing(self):
+        case = self.asked()
+        for there in ({'username': HR, 'email': 'x@x', 'groups': ['*']}, {'username': 'other', 'email': HR.upper(), 'groups': ['*']},
+                      {'username': A, 'email': HR, 'groups': []}):   # the last: one person there, an administrator here by the other account
+            self.there = {'u1': there}
+            self.act(HR)
+            self.assertEqual(self.code(window.decide, case, True), 'administrator_no_approval', there)
+            self.act(A)
+            self.assertEqual(self.code(window.ask, 'Salary Slip', 'SLIP-2', self.WHY), 'no_hr_head', there)
+        self.there = None
+        self.act(HR)
+        self.assertEqual(self.code(window.decide, case, True), 'signin_service_error', 'not known is not "no administrator"')
+        self.there = {'u1': {'username': HR, 'email': HR, 'groups': []}, 'u2': {'username': A, 'email': A, 'groups': ['*']}}
+        self.done(HR, window.decide, case, True)
+
+    def test_who_was_an_administrator_there_when_the_owner_looked_still_counts(self):
+        from erpnext_drive_integrations.custom_hr import content_guard
+        case = self.asked()
+        self.there = {'u1': {'username': HR, 'email': HR, 'groups': []}}
+        was = {'people': {'u1': {'username': HR, 'email': HR, 'groups': ['*']}}, 'had': {}, 'v': 1}
+        for approved, code in ((was, 'administrator_no_approval'), (ownership.UNREADABLE, 'server_only')):
+            with mock.patch.object(content_guard, 'read', lambda approved=approved: approved):
+                self.act(HR)
+                self.assertEqual(self.code(window.decide, case, True), code)
 
     def test_an_hr_heads_second_record_is_the_owners_too(self):
         self.world.committed['Employee'][f'EMP-{HR}']['cell_number'] = '+91 98765 43210'
@@ -900,8 +998,8 @@ class Windows(OwnerSite):
         self.assertEqual(self.code(window.decide, case, True), 'own_request')
 
     def test_the_owner_does_not_answer_their_own_question_either(self):
-        self.world.committed['Employee'][f'EMP-{A}']['company_email'] = OWNER
         case = self.done(A, window.ask, 'Salary Slip', 'SLIP-H', self.WHY)['case']
+        self.world.committed['Employee'][f'EMP-{A}']['company_email'] = OWNER   # one person, as is seen only now
         self.act(OWNER)
         self.assertEqual(self.code(window.decide, case, True), 'own_request')
 

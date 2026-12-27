@@ -189,10 +189,16 @@ It replaces decisions 13 and 26 of 1 December 2026 ("the HR Head and the admin")
   look-alike needs HR; their own phone holds no faces.
 - **One record** (`personal_window.py`): an administrator asks with a reason; the **HR Head** says yes with a signed answer; one named record can be read
   for one hour. (Owner, 27 December 2026: "build the table with both safeguards". It replaces the owner's yes, decided earlier the same day.)
-  - A record about an HR Head, also one that lists them among others (a payroll run), is answered by **the owner**.
+  - **The owner** alone answers for a record about the owner or an HR Head (owner, 27 December 2026: "only the owner can say yes", "ok"), also one that lists
+    them among others (a payroll run) and their hiring papers: Job Applicant, Job Offer, Interview, Interview Feedback, Appointment Letter. An applicant is
+    matched by the employee made from them, by mail and by phone (`personal_who.py`); feedback also counts as its interviewer's. A name alone is no match.
+  - An owner who is an administrator and asks for such a record gets nothing (`own_request`), also with a second account: nobody else answers it. Their own
+    record they open as everybody does.
+  - The record changes after an HR Head's yes, and the answer would now be the owner's: the case closes at the next look, for good (`case_closed`).
   - Nobody answers their own question, also not with a second account (`own_request`). Two accounts are one person when an employee record joins them:
     the linked account, a mail or a mobile.
-  - An administrator answers none, also with the role HR Head or through another account (`administrator_no_approval`).
+  - An administrator answers none, also with the role HR Head or through another account (`administrator_no_approval`). Who administers only the sign-in
+    service counts too, as it says now and as the owner approved it. While it cannot be read, no HR Head's yes counts (`signin_service_error`).
   - No HR Head who can sign in and is no administrator: the question is refused at once (`no_hr_head`), and one that waits stays closed. The owner and the
     administrators do not step in; the owner gives somebody the role HR Head.
   - Who may answer is looked at anew when the question is asked, started on a computer and signed.
@@ -225,7 +231,7 @@ It replaces decisions 13 and 26 of 1 December 2026 ("the HR Head and the admin")
 | `custom_hr/owner_hooks.py` | every way round that is refused (below) |
 | `custom_hr/personal_rules.py`, `personal_data.py`, `personal_roles.py`, `personal_insights.py` | which records and fields are personal; who sees them and their copies; the roles; Insights |
 | `custom_hr/personal_people.py`, `personal_templates.py`, `personal_calls.py` | who sees whose record, reports, bank accounts of employees; text with template code, and what it may ask |
-| `custom_hr/personal_window.py`, `personal_api.py`, Personal Data Case | one record, the window; the calls; the history (what is open stands in the sealed Owner Record) |
+| `custom_hr/personal_window.py`, `personal_who.py`, `personal_api.py`, Personal Data Case | one record, the window; the calls; the history (what is open stands in the sealed Owner Record) |
 | `custom_hr/owner_api.py` | the calls; [API.md](../../erpnext_drive_integrations/custom_hr/API.md), "The owner and the administrators" |
 | `tests/test_personal_data.py`, `tests/test_personal_ways.py`, `tests/test_personal_templates.py`, `tests/test_owner_and_administrators.py`, `tests/test_owner_recovery.py` | the tests |
 

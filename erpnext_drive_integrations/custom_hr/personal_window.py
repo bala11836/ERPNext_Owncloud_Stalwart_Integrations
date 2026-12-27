@@ -1,10 +1,11 @@
 """How an administrator gets to personal records for a while (owner, 27 December 2026).
 
 * **A single case**: an administrator asks for one named record with a reason (`ask`); an HR Head answers (`decide`; owner, 27
-  December 2026: "build the table with both safeguards"), or the owner where the record is about an HR Head. For
+  December 2026: "build the table with both safeguards"), or the owner where the record is about an HR Head or the owner. For
   `personal_case_minutes` that administrator reads that record through one call (`read`), and nothing else opens. Nobody answers
   their own question, also not with a second account, and no administrator answers one, also not with the role HR Head
-  (`_may_answer`). Without an HR Head nobody can. The owner reads each record opened in the Monday report (`admin_record`).
+  (`_may_answer`, `personal_who`). Without an HR Head nobody can. A record that becomes the owner's after an HR Head's yes closes
+  (`read`). The owner reads each record opened in the Monday report (`admin_record`).
 * **A window**, for setting a company up or moving its data in: the owner opens it (`open_window`) for one named administrator,
   chosen kinds of records and at most 14 days. While it is open the account holds one role for each kind (`ROLES`): read, write,
   create, submit and import. No export, print, share, report or mail.
@@ -95,6 +96,7 @@ def _reason(reason):
 
 def ask(record_type, record_name, reason):
     """An administrator asks to read one record. Nothing opens; who can answer is told."""
+    from erpnext_drive_integrations.custom_hr import personal_who
     user = _administrator(frappe.session.user)
     reason = _reason(reason)
     record_type, record_name = str(record_type or '').strip(), str(record_name or '').strip()
@@ -105,10 +107,14 @@ def ask(record_type, record_name, reason):
     if frappe.get_all(DOCTYPE, filters={'administrator': user, 'state': WAITING, 'record_type': record_type,
                                         'record_name': record_name}, pluck='name'):
         refuse('case_waits_already', frappe.ValidationError)
-    if about_a_head(record_type, record_name):
+    if _is_the_owners(frappe.get_doc(record_type, record_name)):
         people = ownership.users()
+        if not people:
+            ownership.refuse('no_owner')
+        if any(personal_who.same_person(each, user) for each in people):
+            ownership.refuse('own_request')   # the owner asks for what only the owner answers: nobody else steps in
     else:
-        people = [each for each in _heads() if frappe.db.get_value('User', each, 'enabled') and not _is_administrator(each)]
+        people = [each for each in _heads() if frappe.db.get_value('User', each, 'enabled') and not personal_who.is_administrator(each)]
         if not people:
             refuse('no_hr_head', frappe.ValidationError)   # never the owner or an administrator in their place
     case = _write(kind=RECORD, state=WAITING, administrator=user, reason=reason, record_type=record_type, record_name=record_name)
@@ -126,6 +132,11 @@ def read(case):
     if not frappe.db.exists(entry['type'], entry['name']):
         refuse('record_not_found', frappe.ValidationError)
     doc = frappe.get_doc(entry['type'], entry['name'])
+    if entry.get('by') != 'owner' and _is_the_owners(doc):   # it changed, or somebody became an HR Head: this yes was not the owner's
+        _end(case, 'changed')
+        _note('refused', entry['type'], entry['name'], case, code='case_closed')
+        frappe.db.commit()   # the refusal undoes the request, and nothing else was written in it
+        refuse('case_closed')
     _note('open', entry['type'], entry['name'], case)
     return {'code': 'done', 'case': case, 'record_type': entry['type'], 'record_name': entry['name'],
             'until': ownership.shown(entry['until']), 'fields': _values(doc)}
@@ -153,58 +164,28 @@ def mine():
 
 # ---------- who answers for one record ----------
 
-def _employees(doc):
-    """The employees a record is about: a link to an employee, or a party that is one, also in its rows. Of an employee's own
-    record only that person, not the one they report to."""
-    if doc.get('doctype') == 'Employee':
-        return {doc.get('name')}
-    found = set()
-    for field in frappe.get_meta(doc.get('doctype')).fields:
-        value = doc.get(field.fieldname)
-        if not value:
-            continue
-        if field.fieldtype == 'Link' and field.options == 'Employee' or field.fieldtype == 'Dynamic Link' and doc.get(field.options) == 'Employee':
-            found.add(value)
-        elif field.fieldtype in ('Table', 'Table MultiSelect'):
-            for row in value:
-                found |= _employees(row)
-    return found
-
-
-def about_a_head(record_type, record_name):
-    """Whether a record is about somebody with the role HR Head, under any account: the owner answers for it then."""
-    from erpnext_drive_integrations.custom_hr import work_from_home
-    people = _employees(frappe.get_doc(record_type, record_name))
-    return bool(people) and any(work_from_home.own_among(head, people) for head in _heads())
-
-
-def _same_person(user, other):
-    from erpnext_drive_integrations.custom_hr import hr_requests
-    return owner_rules.one_account(user, other) or hr_requests.same_person(user, other)
-
-
-def _is_administrator(user):
-    """Also through a second account, and one who is paused."""
-    from erpnext_drive_integrations.custom_hr import access
-    return access.is_manager(user) or any(_same_person(user, each) for each in (ownership.current() or {}).get('admins', ()))
+def _is_the_owners(doc):
+    """Whether the owner alone answers for this record: it is about the owner, or about somebody with the role HR Head."""
+    from erpnext_drive_integrations.custom_hr import personal_who
+    return personal_who.is_about(doc, [*ownership.users(), *_heads()])
 
 
 def _why_not(row, user):
     """The code of why this person does not answer this question, or None when they do. Asked anew at every step: roles and records
     change while it waits."""
-    from erpnext_drive_integrations.custom_hr import access
+    from erpnext_drive_integrations.custom_hr import access, personal_who
     if row.kind != RECORD:
         return 'case_closed'   # a window is never opened by an answer
     if not frappe.db.exists(row.record_type, row.record_name):
         return 'record_not_found'
-    by_owner = about_a_head(row.record_type, row.record_name)
+    by_owner = _is_the_owners(frappe.get_doc(row.record_type, row.record_name))
     if by_owner and not access.is_owner(user):
         return 'owner_only'
     if not by_owner and not access.is_hr_head(user):
         return 'hr_head_only'
-    if _same_person(user, row.administrator):
+    if personal_who.same_person(user, row.administrator):
         return 'own_request'
-    if not by_owner and _is_administrator(user):
+    if not by_owner and personal_who.is_administrator(user):
         return 'administrator_no_approval'
     return None
 
@@ -218,12 +199,12 @@ def _may_answer(row, user):
 def waiting():
     """For the owner: the questions they answer, all that is open, and which roles of administrators wait (personal_roles). For an
     HR Head: the questions they answer and the single cases that are open."""
-    from erpnext_drive_integrations.custom_hr import access
+    from erpnext_drive_integrations.custom_hr import access, personal_who
     state, user = ownership.current() or {}, frappe.session.user
     owner = access.is_owner()
     if not owner and not access.is_hr_head(user):
         ownership.refuse('owner_only')
-    if not owner and _is_administrator(user):
+    if not owner and personal_who.is_administrator(user):
         refuse('administrator_no_approval')
     opened = [row for row in _rows({'state': OPEN}) if owner or row.kind == RECORD]
     found = {'waiting': [_public(row) for row in _rows({'state': WAITING}) if not _why_not(row, user)], 'open': [_public(row) for row in opened],
@@ -242,7 +223,7 @@ def decide(case, approve):
 
 
 def _decide(case, approve):
-    from erpnext_drive_integrations.custom_hr import presence
+    from erpnext_drive_integrations.custom_hr import access, presence
     row = _locked(case)
     if row.state != WAITING:
         refuse('case_closed')
@@ -252,7 +233,8 @@ def _decide(case, approve):
         _tell([row.administrator], 'notice_case_refused')
         return {'code': 'done', 'case': row.name, 'state': REFUSED}
     minutes = min(60, int(presence.setting('personal_case_minutes')))
-    return _open(row, {'user': _administrator(row.administrator), 'kind': RECORD, 'type': row.record_type, 'name': row.record_name},
+    return _open(row, {'user': _administrator(row.administrator), 'kind': RECORD, 'type': row.record_type, 'name': row.record_name,
+                       'by': 'owner' if access.is_owner() else 'hr_head'},
                  datetime.timedelta(minutes=minutes), 'notice_case_opened')
 
 
@@ -318,7 +300,7 @@ def finish(case):
     signature."""
     from erpnext_drive_integrations.custom_hr import access
     user, row = frappe.session.user, _locked(case)
-    if not access.is_owner() and _why_not(row, user) and not (owner_rules.one_account(row.administrator, user) and _administrator(user)):
+    if not access.is_owner() and not (owner_rules.one_account(row.administrator, user) and _administrator(user)) and _why_not(row, user):
         refuse('case_unknown')
     if row.state == WAITING:
         _close(row, ENDED, 'withdrawn')

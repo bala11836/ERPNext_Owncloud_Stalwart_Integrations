@@ -54,6 +54,7 @@ class Both(RecordSite):
 
     def test_an_approved_record_is_one_line_with_its_case_and_no_reproach(self):
         head = self.make_head('hema@x')
+        self.signin_people()
         case = self.done(A, window.ask, 'Salary Slip', 'SLIP-1', WHY)['case']
         self.assertEqual(self.request(A, path=READ, form={'case': case}, call=lambda: window.read(case)), 'case_closed')
         self.assertEqual(self.told(), [(A, 'refused', 'other', None, 'case_closed', case, None)], 'before the HR Head said yes')

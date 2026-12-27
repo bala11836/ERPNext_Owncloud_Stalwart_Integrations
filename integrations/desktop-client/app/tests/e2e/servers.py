@@ -91,6 +91,7 @@ class Sites:
         self.jobs, self.loads, self.answers, self.number, self.status = {}, {}, {}, itertools.count(1), 200
         self.posted = []
         self.user = "one"      # who is signed in, as the ERP's own cookie says
+        self.slow = False      # the Desk has a frame that takes 15 seconds, so its page does not finish before
         self.signs_in = False      # the Desk's address leads to the sign-in
         sites = self
 
@@ -166,7 +167,7 @@ class Sites:
                     self.give(200, b"a,b\r\n", "text/csv", Content_Disposition=f'attachment; filename="{url.path[1:]}"')
                 else:
                     who = "desk" if url.path == "/app" else url.path[1:]
-                    self.give(sites.status if who == "desk" else 200, ("<!doctype html>" + AGENT % who + PAGES.get(who, "")).encode(),
+                    self.give(sites.status if who == "desk" else 200, ("<!doctype html>" + AGENT % who + PAGES.get(who, "") + ("<iframe src=/slow></iframe>" if who == "desk" and sites.slow else "")).encode(),
                               **({"Set_Cookie": [f"user_id={sites.user}; Path=/", f"sid=of-{sites.user}; Path=/; Max-Age=9999; HttpOnly"]} if who == "desk" else {"Cross_Origin_Opener_Policy": "same-origin-allow-popups"} if who == "alone" else {}))
 
             def do_POST(self):

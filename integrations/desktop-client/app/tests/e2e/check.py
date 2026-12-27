@@ -708,6 +708,57 @@ def leaves_nothing(wc):
     comes_back("desktopClient.signedOut(); location.href = '/login'")
     check("after one that did, the mark goes", main.run("it.holds && !it.due") is True and not mark.exists() and desk(has)[0] == "", (mark.exists(), desk(has)))
 
+    # The Desk has not finished loading (a slow frame) when somebody signs out, or a pause comes: what they kept is known all the same.
+    def slowly(user):
+        sites.slow, sites.user = True, user
+        load = sites.loads.get("desk")
+        sites.run("login", "setTimeout(() => { location.href = 'https://desk.example.com/app' }, 100); 0")
+        until(lambda: sites.loads.get("desk") != load)
+        desk(keep)
+        still = desk("document.readyState") != "complete"
+        sites.slow = False
+        return still
+
+    def signs_out(js):
+        sites.jobs.pop("login", None)
+        desk("setTimeout(() => { %s }, 100); 0" % js)
+        until(lambda: "login" in sites.jobs)
+
+    def next_one(user):
+        sites.user = user
+        load = sites.loads.get("desk")
+        sites.run("login", "setTimeout(() => { location.href = 'https://desk.example.com/app' }, 100); 0")
+        return finds(load)
+
+    def finds(load):
+        until(lambda: sites.loads.get("desk") != load, 40)
+        time.sleep(5)
+        until(lambda: main.run("it.holds && !it.due && !it.wiping") is True, 20)
+        got = desk(has)
+        return got[0] == got[1] == "" and "who=" not in got[2] and got[3:] == [0, 0], got
+
+    word = "desktopClient.signedOut(); location.href = '/login'"
+    for name, js, rest in (("the next one is quick", word, 0), ("the next one comes later", word, 6), ("nobody said so", "location.href = '/login'", 0)):
+        signs_out(word)
+        time.sleep(6)
+        check(f"a sign-out before the Desk has finished, {name}: it had not", slowly("slow") and main.run("!it.due && !it.wiping") is True)
+        signs_out(js)
+        time.sleep(rest)
+        nothing, got = next_one("after")
+        check(f"a sign-out before the Desk has finished, {name}: nothing of the first one is left", nothing, got)
+    signs_out(word)
+    time.sleep(6)
+    slowly("slow")
+    pauses = "(() => { it.state.paused = %s; it.stop(); it.state.retryAt = 0; it.refresh() })()"
+    for user in ("slow", "after"):
+        main.run(pauses % "true")
+        time.sleep(1)
+        sites.user, load = user, sites.loads.get("desk")
+        main.run(pauses % "false")
+        nothing, got = finds(load)
+        check(f"a pause before the Desk has finished, then {user}: " + ("it is all there" if user == "slow" else "nothing of the first one is left"), got[0] == mine if user == "slow" else nothing, got)
+        sites.user = "after"
+
     # A pause comes while the last person's things are being wiped.
     main.run("(() => { const was = it.session.clearStorageData.bind(it.session); it.session.clearStorageData = (o) => new Promise((d) => setTimeout(d, 4000)).then(() => was(o)) })()")
     desk("desktopClient.signedOut(); 0")
@@ -789,6 +840,25 @@ def leaves_nothing(wc):
         check(f"a start straight into the Desk of {user}: " + ("what this person kept is there" if what else "nothing of anybody else"), got[0] == what, got)
         desk(keep)
         time.sleep(7)      # a page's own things are written some seconds later; nothing here says beforehand that Windows ends
+        once.session_ends()
+        once.ended()
+    # Windows ends before the Desk of somebody else has finished; that one's sign-in is on the disk, the things are four's.
+    sites.user = "five"
+    for sites.slow in (True, False):
+        for seen in (sites.jobs, node.heard):
+            seen.clear()
+        once = Wc()
+        until(lambda: node.said("config"), 30)
+        node.up()
+        until(lambda: "desk" in sites.jobs, 40)
+        time.sleep(3)
+        if sites.slow:
+            main.run("it.session.cookies.flushStore().then(() => 0)")
+        else:
+            time.sleep(3)
+            until(lambda: main.run("it.holds && !it.due && !it.wiping") is True, 20)
+            got = desk(has)
+            check("Windows ends before the Desk of another person has finished: nothing of the first one at the next start", got[0] == "", got)
         once.session_ends()
         once.ended()
 

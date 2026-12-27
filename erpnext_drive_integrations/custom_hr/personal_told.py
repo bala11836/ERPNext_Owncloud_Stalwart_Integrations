@@ -14,8 +14,9 @@
   A linking that was itself part of moving the data in (`_moved_in`) is no such change: else every reading after a migration were a line. Silent only: several people, nobody known, set-up.
   An open window silences nothing here: the act is that of who approved it.
 * **Only the owner holds it back,** as with a mailbox opened in an emergency (mailbox_message.py): the HR Head asks, with the approval or
-  before the first reading, and the owner signs. While nobody answered it waits no longer than the case is open. After HOLD_DAYS the owner is asked again,
-  every day. There is no setting.
+  before the first reading, and the owner signs. While the owner has not answered it waits no longer than the case is open: then the person is told. After the owner's
+  yes it waits `mailbox_hold_days` (the owner's setting, the same as for mailboxes); then the owner is asked again every day. Without an
+  answer the person is told NO_ANSWER_DAYS after that first question: nobody is left untold for ever.
 
 It stands in the sealed owner record under `tell`, by case. A message that could not be written is tried again every ten minutes.
 """
@@ -26,7 +27,7 @@ import frappe
 
 from erpnext_drive_integrations.custom_hr import ownership, personal_texts
 
-HOLD_DAYS = 14   # as `mailbox_hold_days` starts with
+HOLD_DAYS = 'mailbox_hold_days'   # app_settings.py: 14, 1 to 90; the owner's
 # Their sentences are not agreed yet: no line until they stand in admin_record.rules.SAID.
 UNTOLD, NO_ACCOUNT, CHANGED = 'line_record_untold', 'line_record_no_account', 'line_record_changed'
 HAD_LEFT, IS_READER, NEW_ACCOUNT = 'line_record_had_left', 'line_record_is_reader', 'line_record_new_account'
@@ -34,6 +35,8 @@ LINKED_DAYS = 90
 TOLD = 'erpnext_drive_integrations.custom_hr.personal_told.report_lines'
 LEFT_DAYS = 90   # so long the message still waits for somebody who left after the yes: they may be back
 AGAIN_DAYS = 7
+NO_ANSWER_DAYS = 7   # the owner is asked every day whether to hold back longer; after so many days without an answer the person is told
+HOLD = 'Hold'        # the state of the owner's alert (notifications/service.py): this case waits for their word about the message
 
 
 def _window():
@@ -92,9 +95,10 @@ def _links(employee, account):
 def _moved_in(at, by, first=True):
     """Whether what that account did at that moment (the site's time: made a staff record, linked an account) was part of the set-up, or, when
     it was the first linking, done by the administrator of a window for Employees while it was open. When the record was made says nothing
-    about a later linking: an account linked after the set-up is news, however old the record."""
+    about a later linking: an account linked after the set-up is news, however old the record. In a record that was rebuilt after damage
+    the end of set-up is only the moment of the rebuilding: it counts for nothing, a few lines too many rather than one too few."""
     state = ownership.readable() or {}
-    ends = [ownership.when(each) for each in (state.get('handed'), (state.get('owner') or {}).get('since')) if each]
+    ends = [] if state.get('rebuilt') else [ownership.when(each) for each in (state.get('handed'), (state.get('owner') or {}).get('since')) if each]
     if _window().set_up() or ends and ownership.when(at.isoformat()) <= min(ends):
         return True
     return bool(first and by) and any(row.get('opened_at') and frappe.utils.get_datetime(row['opened_at']) <= at <= frappe.utils.get_datetime(row.get('closed_at') or row['ends_at'])
@@ -232,16 +236,9 @@ def _tell(row, one):
 
 # ---------- the hold-back ----------
 
-def _ready():
-    """Without agreed texts the owner would not learn of the question, or that the time is over: nothing is held then."""
-    if not {'notice_record_hold_asked', 'notice_record_hold_again'} <= set(personal_texts.TEXTS):
-        _window().refuse('hold_not_ready')
-
-
 def hold_back(state, row, reason):
     """Whoever approves, or approved, wants the person not to be told yet: the owner's word counts at once, an HR Head's is a question."""
     from erpnext_drive_integrations.custom_hr import access
-    _ready()
     one = (state.get('tell') or {}).get(row.name)
     if not one or one['hold'] == 'held':
         _window().refuse('case_closed')
@@ -252,11 +249,34 @@ def hold_back(state, row, reason):
         _window()._step('held', row, reason=reason)
         return
     _window()._step('hold_asked', row, reason=reason)
-    _window()._tell(ownership.users(), 'notice_record_hold_asked', by=by, whose=one['whose'] or row.record_name)
+    if one['employee'] and not one['person_is'] and not _window().set_up():   # else nobody is told anyway
+        _window()._tell(ownership.users(), 'notice_record_hold_asked', by=by, whose=one['whose'])
 
 
 def _hold(one):
-    one.update(hold='held', hold_until=(ownership.now() + datetime.timedelta(days=HOLD_DAYS)).isoformat(), asked=None)
+    from erpnext_drive_integrations.custom_hr import presence
+    one.update(hold='held', hold_until=(ownership.now() + datetime.timedelta(days=int(presence.setting(HOLD_DAYS)))).isoformat(), asked=None, again=None)
+
+
+def question(one):
+    """The code of what the owner is asked about this message now, or None: whether to hold it back, or to do so longer."""
+    if not one or not one['employee'] or one['person_is']:
+        return None
+    if one['hold'] == 'asked':
+        return 'notice_record_hold_asked' if ownership.now() < ownership.when(one['until']) else None
+    return 'notice_record_hold_again' if one['hold'] == 'held' and one['asked'] else None
+
+
+def asks(case):
+    return question(((ownership.readable() or {}).get('tell') or {}).get(case))
+
+
+def ring(case):
+    """The alert on the owner's phone follows the question."""
+    if asks(case) and not _window().set_up():
+        _window()._ring(case, ownership.users(), HOLD)
+    else:
+        _window()._ring_no_more(case)
 
 
 def ask(case, reason):
@@ -267,11 +287,12 @@ def ask(case, reason):
     window._may_answer(row, user)
     with ownership.change() as state:
         hold_back(state, row, reason)
+    ring(row.name)
     return {'code': 'done', 'case': row.name}
 
 
 def decide(case, hold):
-    """The owner alone, signed: held back for HOLD_DAYS, or the person is told now (before the first reading: when it is read)."""
+    """The owner alone, signed: held back for `mailbox_hold_days`, or the person is told now (before the first reading: when it is read)."""
     ownership.signed_owner()
     row = _window()._locked(case)
     with ownership.change() as state:
@@ -279,13 +300,13 @@ def decide(case, hold):
         if not one:
             _window().refuse('case_closed')
         if hold:
-            _ready()
             _hold(one)
         else:
-            one.update(hold='', hold_until=None, asked=None)
+            one.update(hold='', hold_until=None, asked=None, again=None)
         _window()._step('held' if hold else 'released', row, reason=one['hold_reason'])
         if not hold and one['read'] and _told(state, row, one):
             del state['tell'][row.name]
+    ring(row.name)
     return {'code': 'done', 'case': row.name, 'until': ownership.shown(one['hold_until'])}
 
 
@@ -294,10 +315,13 @@ def waiting(user, owner):
     found = []
     for case, one in sorted(((ownership.readable() or {}).get('tell') or {}).items()):
         row = _window()._row(case)
+        code = question(one) if owner else None
         if row and (owner or not _window()._why_not(row, user)):
             found.append({'case': case, 'whose': one['whose'], 'administrator_name': ownership.full_name(row.administrator),
                           'read_at': ownership.shown(one['read']), 'hold': one['hold'] or None, 'hold_by': one['hold_by'] or None,
-                          'hold_reason': one['hold_reason'] or None, 'hold_until': ownership.shown(one['hold_until'])})
+                          'hold_reason': one['hold_reason'] or None, 'hold_until': ownership.shown(one['hold_until']),
+                          'question': {'notice_record_hold_asked': 'hold', 'notice_record_hold_again': 'longer'}.get(code),
+                          'line': personal_texts.text(code, by=one['hold_by'], whose=one['whose']) if code else None})
     return found
 
 
@@ -318,11 +342,17 @@ def tidy():
             one = (state.get('tell') or {}).get(case)
             if not one or not _due(one, now):
                 continue
+            if one['hold'] == 'held' and one.get('again') and now - ownership.when(one['again']) >= datetime.timedelta(days=NO_ANSWER_DAYS):
+                one.update(hold='', hold_until=None, asked=None)
+                if row:
+                    _window()._step('released', row, 'no answer', reason=one['hold_reason'])
             if one['hold'] == 'held':
                 one['asked'] = now.isoformat()
+                one['again'] = one.get('again') or one['asked']
                 _window()._tell(ownership.users(), 'notice_record_hold_again', whose=one['whose'] or case)
             elif not row or _told(state, row, one):
                 del state['tell'][case]
+        ring(case)
 
 
 def report_lines(first, until):

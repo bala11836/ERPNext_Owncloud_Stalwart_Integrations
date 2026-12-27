@@ -448,7 +448,7 @@ def finish(user, state, because, whole=False):
     closed = {"state": "closed", "last_issued": state.get("last_issued", 0), "seen": seen, "done": [ended, *done][:KEPT]}
     if len(json.dumps(closed)) > 500_000:        # written by somebody, so that nobody can read the account any more
         found["snapshot"] = "too large"
-        closed.update(last_issued=0, seen={}, done=[{"id": number_of(state), "name": "", "ended": ended["ended"], "because": because, "found": found}])
+        closed.update(last_issued=0, seen={by: ended["ended"] for by in ("erp", "server") if state.get("by") == by and state.get("used")}, done=[{"id": number_of(state), "name": "", "ended": ended["ended"], "because": because, "found": found}])
     keep(user, closed)
     return ended
 

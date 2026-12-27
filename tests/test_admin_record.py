@@ -1464,7 +1464,7 @@ class TheReport(Site):
         codes |= {'notice_content_' + kind for kind in kinds - set(content_guard.AT_ONCE) - {'silent', 'unreadable', 'more', 'lowered'}}
         codes |= {'line_pass', 'line_late', 'line_full_rights_ended'} | {f'line_installed_{act}_{role}' for act in ('on', 'off') for role in ('administrator', 'hr_head', 'department_head')}
         codes |= {f'line_area_{act}_{kind}' for act in ('in', 'off', 'no', 'over', 'own', 'not') for kind in ('department', 'project', 'group')}
-        codes |= {'line_area_' + one for one in ('switch_on', 'switch_off', 'own_manager', 'not_manager', 'room', 'changed', 'changed_more', 'afresh')}   # team_tasks/areas.py
+        codes |= {'line_area_' + one for one in ('switch_on', 'switch_off', 'own_manager', 'not_manager', 'own_level', 'not_level', 'room', 'changed', 'changed_more', 'afresh')}   # team_tasks/areas.py
         self.assertEqual(codes, set(rules.SAID))
 
     def test_a_sentence_the_owner_has_not_agreed_is_not_drawn(self):

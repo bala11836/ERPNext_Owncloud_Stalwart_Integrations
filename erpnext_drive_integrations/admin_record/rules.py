@@ -702,6 +702,8 @@ SAID = {
     'line_area_not_project': (AREAS, '{by} (project manager of project {project}) did not confirm {name} in project {project}.'),
     'line_area_own_group': (AREAS, '{by} confirmed {name} at the site {group}.'),
     'line_area_not_group': (AREAS, '{by} did not confirm {name} at the site {group}.'),
+    'line_area_own_level': (AREAS, '{by} confirmed {name} as {level}.'),
+    'line_area_not_level': (AREAS, '{by} did not confirm {name} as {level}.'),
     'line_area_own_manager': (AREAS, '{by} confirmed {name} as project manager of project {manager}.'),
     'line_area_not_manager': (AREAS, '{by} did not confirm {name} as project manager of project {manager}.'),
     'line_area_in_department': (INSTALLED, '{by} (head of {department}) let {name} into {department}.'),
@@ -742,7 +744,7 @@ def _sentence(at, code, values):
         n = int(given['count'])
         given['changes'] = 'Nothing was changed.' if n == 0 else '1 change was made.' if n == 1 else f'{n:,} changes were made.'
     given['open'] = LINKS.format(links=given['links']) if LINKS_SHOWN and 'links' in given else ''
-    words = dict.fromkeys(('name', 'mailbox', 'value', 'department', 'whose', 'project', 'group', 'manager', 'part', 'before', 'after'), 'not known')
+    words = dict.fromkeys(('name', 'mailbox', 'value', 'department', 'whose', 'project', 'group', 'manager', 'level', 'part', 'before', 'after'), 'not known')
     words.update(given, by=doer(given), why=f' Reason: {given["reason"]}' if 'reason' in given else '',
                  used=f' Also used by: {given["others"]}.' if 'others' in given else '',
                  box='the mailbox ' + (f'of {given["whose"]}' if 'whose' in given else given.get('mailbox', 'not known')),

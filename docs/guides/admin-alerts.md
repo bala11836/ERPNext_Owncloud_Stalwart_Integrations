@@ -66,11 +66,11 @@ indicating glitches to a function or app or a program are numbered in a unique s
 |:--|:--|
 | One series for each application: DRIVE, MAIL, CHAT, HELP, DESK, ERP, WINDOWS, THIN, SIGNIN, PHONE. Never P or PP, our work lists | owner, 27 December 2026 |
 | A number is never used twice, also with two reports at the same moment or after the alert is deleted | owner, 27 December 2026 |
-| The same fault (application, what failed, error code) counts on its open number, whoever meets it; the line names the first person. After "Solved" it gets a new number that names the earlier one | owner, 27 December 2026 |
+| The same fault (application, what failed, error code) counts on its open number; a file not saved also whoever meets it, and the line names the first person. A fault between two persons, a helper and who asked, has a number for each pair, so "solved" goes only to the helper it concerned. After "Solved" it gets a new number that names the earlier one | owner, 27 December 2026; the pair: review of the same day |
 | Kept: application, what failed, error code, persons, times. Never a file name, a mail text, a reason or screen content | owner, 27 December 2026 |
 | The first to press Take it has it, and may give it back; the time until the reminder then starts anew | owner; the new start is the agent's design, 27 December 2026 |
 | Who is no administrator any more does not keep a problem: it goes back to all | agent design, 27 December 2026 |
-| Two sources so far: a helper refused although the request was open and shown to them ([support help](support-help.md)), and a file not saved to Drive after three tries. Every other check keeps its alert without a number | owner, 27 December 2026 |
+| Two sources so far: a helper refused although the request was open and shown to them and they may help ([support help](support-help.md)), and a file not saved to Drive after three tries. Every other check keeps its alert without a number | owner, 27 December 2026 |
 | A report that fails gives no number: the person reads the text of before | owner, 27 December 2026 |
 | A problem is a warning: it is in the daily summary mail, no mail at once. The phone app leaves administrators' alerts out | as for every other warning |
 
@@ -86,7 +86,7 @@ indicating glitches to a function or app or a program are numbered in a unique s
 
 **Setting:** `problem_remind_minutes` (Phone App Settings), default 60, 10 to 1440 minutes, the administrators'.
 
-**Ways around it, and what closes them:** somebody floods the inbox (fixed kinds, a limit for each person, one open number for each fault);
+**Ways around it, and what closes them:** somebody floods the inbox (fixed kinds, a limit for each person, one open number for each fault, one report of a helper for each request);
 somebody asks about a request they were never shown (they get no number and learn nothing); a false number (it is in the answer only when it was written).
 
 ## 5. The rules

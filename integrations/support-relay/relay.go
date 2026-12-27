@@ -55,7 +55,7 @@ var (
 // entry is one line of the log: which view, how long, how it ended. Never a picture, a ticket or a name.
 type entry struct {
 	Time    time.Time `json:"time"`
-	View    string    `json:"view"`
+	View    string    `json:"view"` // its beginning only: the whole id helps to reach a device
 	Seconds int       `json:"seconds"`
 	Ended   string    `json:"ended"`
 }
@@ -248,7 +248,7 @@ func (l *relay) view(c *websocket.Conn, id, attempt, hash string, free func()) {
 			reason = l.settled(id, pass.Attempt, "lost")
 		}
 	}
-	l.log(entry{time.Now().UTC(), id, int(time.Since(asked).Seconds()), reason})
+	l.log(entry{time.Now().UTC(), id[:8], int(time.Since(asked).Seconds()), reason})
 	l.over(c, reason)
 }
 

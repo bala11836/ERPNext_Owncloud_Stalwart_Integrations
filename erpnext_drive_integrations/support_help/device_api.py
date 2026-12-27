@@ -84,7 +84,9 @@ def _mine(row, machine_key, name):
 def view(machine_key=None, name=None, view=None, signature=None):
     """Whether this request may be shown now. `allowed` is true while the question to the person is open (`taken`) and while
     the view runs (`allowed`). `until` is in seconds since 1970, 0 before Allow; `seconds` is the time left, for a
-    device whose clock is wrong; `answer_seconds` the time for the question; `attempt` which try this is, 0 when `allowed` is false; `reason` why it is over."""
+    device whose clock is wrong; `answer_seconds` the time for the question; `attempt` which try this is, 0 when `allowed` is false; `relay` the
+    one node that may come for the picture; `reason` why it is over."""
+    from erpnext_drive_integrations.support_help import relay_api
     refused = _checked('view', machine_key, name, view, signature)
     if refused:
         return refused
@@ -93,20 +95,23 @@ def view(machine_key=None, name=None, view=None, signature=None):
         if not _mine(row, machine_key, name):
             return _no('not_known')
         state = row['state']
-        if state == requests.ALLOWED:
-            requests.write(row, {'device_seen': requests.now()})
         asked = state == requests.TAKEN and not row['reason']
         allowed = asked or state == requests.ALLOWED
+        relay = relay_api.node() if allowed else ''
+        if relay is None:
+            return _no('not_available')
+        if state == requests.ALLOWED:
+            requests.write(row, {'device_seen': requests.now()})
         return {'ok': True, 'allowed': allowed, 'state': state, 'helper': people.full_name(row['helper']), 'kind': row['kind'],
                 'until': int(time.time()) + requests.seconds_left(row) if state == requests.ALLOWED else 0,
-                'attempt': int(row['attempt']) if allowed else 0,
+                'attempt': int(row['attempt']) if allowed else 0, 'relay': relay,
                 'seconds': requests.seconds_left(row), 'reason': row['reason'] or '',
                 'answer_seconds': requests.setting('support_help_answer_seconds'),
                 'challenge': once.keep(CHALLENGES, {'view': view, 'machine_key': machine_key, 'name': name,
                                                     'attempt': int(row['attempt'] or 0), 'at': time.time()})}
-    except Exception:  # noqa: BLE001 - what cannot be read allows nothing
+    except Exception as error:  # noqa: BLE001 - what cannot be read allows nothing
         frappe.db.rollback()
-        frappe.log_error(title='Help: a device\'s question could not be answered')
+        frappe.log_error(title='Help: a device\'s question could not be answered', message=type(error).__name__)
         return _no('not_available')
 
 
@@ -142,7 +147,7 @@ def answer(machine_key=None, name=None, view=None, challenge=None, answer=None, 
         elif answer.startswith('ended:') and row['state'] in (requests.TAKEN, requests.ALLOWED):
             requests.write(row, requests.ended(answer[len('ended:'):]))
         return {'ok': True}
-    except Exception:  # noqa: BLE001 - as above
+    except Exception as error:  # noqa: BLE001 - as above
         frappe.db.rollback()
-        frappe.log_error(title='Help: a device\'s answer could not be written')
+        frappe.log_error(title='Help: a device\'s answer could not be written', message=type(error).__name__)
         return _no('not_available')

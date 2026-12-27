@@ -42,7 +42,7 @@ class DriveFilesTest {
 
     @Test
     fun df4NoSignalIsFilesNeedAConnection() {
-        assertEquals(DriveGot.No("Files need a connection."), DriveFiles.read(Reply.NoConnection("UnknownHostException")) { it })
+        assertEquals(DriveGot.No("Files need a connection.", offline = true), DriveFiles.read(Reply.NoConnection("UnknownHostException")) { it })
         assertTrue(DriveFiles.NOTHING_KEPT.contains("Nothing is kept on this phone"))
     }
 

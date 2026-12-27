@@ -847,4 +847,129 @@ class ServerFilesTest {
         assertEquals("You do not have access to this file.", (inParts() as com.example.erp.core.DriveGot.No).sentence)
         assertTrue(kept().isEmpty())
     }
+
+    // ---------- Fault 15: without a connection a page of Files is read again by itself once it is back ----------
+
+    @org.junit.Before
+    @org.junit.After
+    fun noPassLeft() {
+        Recover.reset()
+        Recover.clock = android.os.SystemClock::elapsedRealtime
+    }
+
+    private fun passes() = repeat(3) { passNow(); compose.waitForIdle() }
+    private fun times(method: String) = read.count { it.method == method }
+
+    /** The exact sentence: the note that nothing is kept holds it too. */
+    private fun waitOffline() = compose.waitUntil(WAIT_MS) { compose.onAllNodesWithText(DriveFiles.OFFLINE).fetchSemanticsNodes().isNotEmpty() }
+
+    private fun showFiles(readFrom: Transport = reader, writeTo: Transport = writer) {
+        forgetServerFiles(compose.activity)
+        val server = ServerFiles(readFrom, writeTo, Tracer(), fetch, root(), plenty)
+        compose.setContent { ErpTheme(Palettes.LIGHT) { FilesScreen(server, onLeave = {}, maxSide = 2560, metered = { false }) } }
+    }
+
+    @Test
+    fun filesAreReadAgainWhenTheConnectionReturns() {
+        val lost = Reply.NoConnection("UnknownHostException")
+        for (method in listOf(DriveFiles.PLACES, DriveFiles.FOLDER, DriveFiles.DETAILS)) replies[method] = lost
+        showFiles()
+        waitOffline()
+        replies.remove(DriveFiles.PLACES)
+        passNow()
+        tap("Site A")
+        waitOffline()
+        replies.remove(DriveFiles.FOLDER)
+        passNow()
+        tap("site.png")
+        waitOffline()
+        waitFor("Try again")
+        replies[DriveFiles.DETAILS] = details("site.png", "image/png", 5000, image = true)
+        passNow()
+        compose.waitUntil(WAIT_MS) { compose.onAllNodes(hasText("Open") and hasClickAction()).fetchSemanticsNodes().isNotEmpty() }
+        for (method in listOf(DriveFiles.PLACES, DriveFiles.FOLDER, DriveFiles.DETAILS)) assertEquals(method, 2, times(method))
+        // What was read is not read again and again, and no file is ever fetched by it.
+        passes()
+        assertEquals(2, times(DriveFiles.DETAILS))
+        assertTrue(fetched.isEmpty())
+        assertTrue(kept().isEmpty())
+    }
+
+    /** DF21: a refused certificate is not "no signal", and a busy Drive is not either: only the person's own tap reads again. */
+    @Test
+    fun aRefusedCertificateIsNotReadAgainByItself() {
+        replies[DriveFiles.PLACES] = Reply.Unsafe("SSLPeerUnverifiedException")
+        showFiles()
+        shown(com.example.erp.core.UNSAFE)
+        passes()
+        assertEquals(1, times(DriveFiles.PLACES))
+        replies[DriveFiles.PLACES] = refused("drive_unavailable")
+        tap("Try again")
+        shown(DriveFiles.DRIVE_BUSY)
+        passes()
+        assertEquals(2, times(DriveFiles.PLACES))
+        replies.remove(DriveFiles.PLACES)
+        tap("Try again")
+        shown("Site A")
+    }
+
+    /** The rest of My links could not be read: nothing is read while a link is asked about or being withdrawn, and afterwards it is. */
+    @Test
+    fun myLinksAreNotReadWhileOneIsBeingWithdrawn() {
+        val page = healthy.getValue(DriveFiles.MINE) as Reply.Answer
+        replies[DriveFiles.MINE] = page.copy(fields = page.fields + ("more" to "true"))
+        val held = java.util.concurrent.CountDownLatch(1)
+        showFiles(writeTo = Transport { method, args, id -> writer.call(method, args, id).also { held.await(20, java.util.concurrent.TimeUnit.SECONDS) } })
+        try {
+            tap("My links")
+            shown("Vendor A")
+            replies[DriveFiles.MINE] = Reply.NoConnection("UnknownHostException")
+            tap("Show more links")
+            waitOffline()
+            assertEquals(2, times(DriveFiles.MINE))
+            tap("Withdraw")
+            shown("Withdraw this link?")
+            replies[DriveFiles.MINE] = page.copy(fields = page.fields + ("links" to page.fields["links"]!!.replace("FL-1", "FL-5").replace("Vendor A", "Vendor C")))
+            passes()
+            assertEquals("not while the question is open", 2, times(DriveFiles.MINE))
+            // The question's own Withdraw (the dialog is drawn last).
+            compose.onAllNodes(hasText("Withdraw") and hasClickAction()).let { it[it.fetchSemanticsNodes().size - 1] }.performClick()
+            shown("Sending. Wait for the answer.")
+            passes()
+            assertEquals("not while it is on its way", 2, times(DriveFiles.MINE))
+            held.countDown()
+            shown("Withdrawn")
+            compose.waitForIdle()
+            passNow()
+            shown("Vendor C")
+            assertEquals(3, times(DriveFiles.MINE))
+            assertEquals("1", read.last { it.method == DriveFiles.MINE }.args["start"])
+            shown("Withdrawn")
+            assertEquals(1, sent.size)
+        } finally {
+            held.countDown()
+        }
+    }
+
+    /** Files keeps no copy: nothing of a reading is written on the phone, and opened again without a connection it shows nothing. */
+    @Test
+    fun nothingOfFilesIsKeptOnThePhone() {
+        val app = compose.activity.applicationContext
+        KeptCopies.wipe(app)
+        try {
+            val copies = KeptCopies(app, { "sup@example.com" }, { 1 }, { true }, { false }, { System.currentTimeMillis() })
+            showFiles(readFrom = copies.around(reader))
+            tap("Site A")
+            shown("plan.pdf")
+            assertEquals(emptySet<String>(), Safe(app, Safe.COPIES).names())
+            replies[DriveFiles.PLACES] = Reply.NoConnection("UnknownHostException")
+            back()
+            waitOffline()
+            absent("Project A")
+            absent("Site A")
+            assertTrue(kept().isEmpty())
+        } finally {
+            KeptCopies.wipe(app)
+        }
+    }
 }

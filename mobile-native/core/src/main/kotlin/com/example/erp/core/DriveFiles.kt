@@ -22,6 +22,7 @@ import java.util.Locale
  * | DF2  | `places` has no project                                       | "No project files for you."                                    |
  * | DF3  | `not_available` (the switch is off)                           | "Files are not switched on yet. Ask your admin."               |
  * | DF4  | no signal                                                     | "Files need a connection." + Try again; nothing kept           |
+ * |      |                                                               | (`offline`: read again by itself once the connection is back)  |
  * | DF5  | `too_large` (no parts), `too_large_for_parts`, `file_too_large`| TOO_BIG ("larger than the app may download. Ask your admin")  |
  * | DF6  | the bytes' SHA-256 or length differ from the server's         | the file deleted; "The file arrived damaged. Try again."       |
  * | DF7  | `no_access`, `path_invalid`, `file_not_found`                 | its sentence; back to the folder                               |
@@ -111,10 +112,13 @@ enum class LinkState(val wire: String, val word: String) {
 /** How one file opens (DF9 to DF11). */
 enum class DriveView { PICTURE, PDF, TEXT, OTHER_APP, NOT_SHOWN }
 
-/** A reading or a write's answer: the value, or the sentence and whether Try again can help. */
+/**
+ * A reading or a write's answer: the value, or the sentence and whether Try again can help. `offline`: a reading had no
+ * connection (DF4), so it is read again by itself once there is one; never for a refused certificate (DF21).
+ */
 sealed interface DriveGot<out T> {
     data class Yes<T>(val value: T) : DriveGot<T>
-    data class No(val sentence: String, val again: Boolean = true, val code: String? = null) : DriveGot<Nothing>
+    data class No(val sentence: String, val again: Boolean = true, val code: String? = null, val offline: Boolean = false) : DriveGot<Nothing>
 }
 
 object DriveFiles {
@@ -210,7 +214,7 @@ object DriveFiles {
 
     /** DF4, DF20: any reading, parsed by [parse] (null: damaged). */
     fun <T> read(reply: Reply, parse: (Map<String, String?>) -> T?): DriveGot<T> = when (reply) {
-        is Reply.NoConnection -> DriveGot.No(OFFLINE)
+        is Reply.NoConnection -> DriveGot.No(OFFLINE, offline = true)
         // DF21: a certificate refused, or the phone's date wrong: never "no signal".
         is Reply.Unsafe -> DriveGot.No(reply.sentence)
         is Reply.Answer -> if (reply.status in 200..299) parse(reply.fields)?.let { DriveGot.Yes(it) } ?: DriveGot.No(UNREADABLE)

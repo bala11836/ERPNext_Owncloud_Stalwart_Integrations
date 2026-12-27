@@ -1190,6 +1190,24 @@ affected. The points are design, not the owner's words.
   `PersonalRecordsScreen.kt`; tests `PersonalRecordsTest`, `PersonalRecordsScreenTest`; guide `docs/guides/phone-app.md`. No
   server change here. AI-assisted by Claude Code.
 
+### Phone app: "Mailboxes" (27 December 2026)
+
+- **Decided:** the owner and the MD, 27 December 2026: the HR Head decides on the phone who opens a mailbox that is not their
+  own: a shared one, one of somebody who has left, or one in an emergency. Nobody decides for themselves; the person hears of
+  an emergency at once (the setting starts so); a leaver's opening closes by itself and is made longer with a reason. The texts of the steps are agreed.
+- **What:** under More, only for who the server names in its start answer. Who opens what, "Open a mailbox", "Extend" and
+  "Close"; each step is signed with the fingerprint. While opening a leaver's mailbox one tick says who takes over.
+- **Why online only:** each step opens or closes somebody's mail at that moment. So nothing of the page is kept on the phone,
+  nobody decides from an older list, and a step the server did not confirm is never sent later: only the open page repeats it,
+  with the same request ID, while the server still takes the signature.
+- **Left out:** a changed own mailbox, a new group, holding back the message to the person, readers without a staff record, and
+  naming who takes over as a step of its own. No text is agreed for them yet.
+- **Open:** the sentences of the server's refusals and some lines of the page are proposals until both sides agree them; they
+  are marked `NEW TEXT` in `Mailboxes.kt`. (P398)
+- **Where:** `mobile-native` core `Mailboxes.kt` (path table MA1 to MA10), `Access.kt` (R23), app `MailboxesScreen.kt`; tests
+  `MailboxesTest`, `MailboxesScreenTest`; guides `docs/guides/phone-app.md`, `docs/guides/content-privacy.md`. No server change
+  here. AI-assisted by Claude Code.
+
 ### The load test plays a morning of 200 phones on ten made-up sites, from another computer (P144, 24 December 2026)
 
 - **Decided:** the owner's side, 24 December 2026, on #225 (comment 8039322051): up to 200 made-up accounts on ten made-up

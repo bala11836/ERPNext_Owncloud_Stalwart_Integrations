@@ -76,6 +76,16 @@ class DocListsTest {
         assertNull(DocLists.page(list, listOf(mapOf("name" to "a1b2c3", "docstatus" to 7))))
     }
 
+    /** L3: two rows with the same title are told apart by their document numbers. */
+    @Test
+    fun theNumberStandsInTheLineUnderATitle() {
+        val list = DocLists.card(card("Payment Entry", facts = mapOf("title_field" to "title", "code_names" to false, "submittable" to true)))!!
+        fun row(name: String) = mapOf("name" to name, "docstatus" to 1, "modified" to "2026-12-26 10:42:00", "title" to "Party One")
+        val rows = DocLists.page(list, listOf(row("PAY-0001"), row("PAY-0002")))!!.rows
+        assertEquals(listOf("Party One", "Party One"), rows.map { it.title })
+        assertEquals(listOf("PAY-0001 · Submitted · changed 26-Dec-26", "PAY-0002 · Submitted · changed 26-Dec-26"), rows.map { it.line })
+    }
+
     /** L3: the title, else the document number, else the figure's own name with the day and the time; never the code. */
     @Test
     fun aRandomCodeIsNeverAHeading() {
@@ -94,6 +104,7 @@ class DocListsTest {
         // A document number is known from the laptop: it stays, also where a row has no title.
         assertEquals("a1b2c3", read(mapOf("code_names" to false), row).title)
         assertEquals("a1b2c3", read(titled + ("code_names" to false), row - "title").title)
+        assertEquals("a random code stands nowhere", "changed 26-Dec-26", read(titled + ("submittable" to false), row).line)
     }
 
     @Test

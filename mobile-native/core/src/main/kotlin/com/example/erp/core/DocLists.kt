@@ -19,7 +19,7 @@ import java.time.LocalDate
  * |     |                        | `name`, so equal sort keys never repeat or skip a row;    |                                                     |
  * |     |                        | more when more came;                                      |                                                     |
  * |     |                        | only [PAGE] shown                                         |                                                     |
- * | L3  | a card list's row      | its title, else its document number, else (a random code, | not a list, a row without a name, a `docstatus` that |
+ * | L3  | a card list's row      | its title (number below), else its number, else (a code,  | not a list, a row without a name, a `docstatus` that |
  * |     |                        | Cockpit K9) the figure's name with the row's day and      | is no 0, 1 or 2: unreadable, never a shorter list   |
  * |     |                        | time; Draft, Submitted or Cancelled only where documents  |                                                     |
  * |     |                        | can be submitted; the day it changed                      |                                                     |
@@ -80,10 +80,12 @@ object DocLists {
             val name = row.text("name") ?: return@DocList null
             val status = DOCSTATUS[docstatus(row["docstatus"]) ?: return@DocList null]!!
             val changed = row.text("modified")?.let { Attendance.time(it) ?: return@DocList null }
-            val title = card.titleField?.let { row.text(it) } ?: name.takeIf { !card.codeNames }
-            val heading = title?.let(Inbox::short)
+            val title = card.titleField?.let { row.text(it) }
+            val number = name.takeIf { !card.codeNames }
+            val heading = (title ?: number)?.let(Inbox::short)
                 ?: listOfNotNull(Inbox.short(card.label), changed?.let { Format.date(it.toLocalDate()) }, changed?.let { Format.time(it) }).joinToString(", ")
-            ListRow(name, heading, listOfNotNull(status.takeIf { card.submittable }, changed?.let { "changed ${Format.date(it.toLocalDate())}" }).joinToString(" · "))
+            // Two payments to one party on one day differ only by their number: it stands in the line where the title is the heading.
+            ListRow(name, heading, listOfNotNull(number?.takeIf { title != null && title != it }?.let(Inbox::short), status.takeIf { card.submittable }, changed?.let { "changed ${Format.date(it.toLocalDate())}" }).joinToString(" · "))
         })
     }
 

@@ -74,9 +74,9 @@ def _title_field(meta, user):
 
 def _code_names(meta):
     """Whether the type's records are named by a random code, which says nothing to a person: Frappe's `hash` and
-    `UUID`, and a type without any rule (Frappe then takes a hash)."""
+    `UUID`, a type without any rule (Frappe then takes a hash), and our crash report, named by the phone's own UUID."""
     rule = str(meta.get('autoname') or '').strip().lower()
-    return rule in ('hash', 'uuid') or (not rule and meta.get('naming_rule') != 'By script')
+    return rule in ('hash', 'uuid', 'field:report_id') or (not rule and meta.get('naming_rule') != 'By script')
 
 
 def list_facts(doctype, user, decided):

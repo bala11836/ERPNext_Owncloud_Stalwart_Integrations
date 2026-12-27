@@ -361,7 +361,7 @@ class ListFactsTests(unittest.TestCase):
 
     def test_random_names_are_said_to_be_codes(self):
         shown = self.shown()
-        for doctype in ('System Alert', 'Field Face Capture'):
+        for doctype in ('System Alert', 'Field Face Capture', 'App Crash Report'):
             self.assertIs(shown[doctype]['code_names'], True, doctype)
         for doctype in ('Leave Application', 'Payment Entry', 'Employee'):
             self.assertIs(shown[doctype]['code_names'], False, doctype)

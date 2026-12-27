@@ -324,7 +324,8 @@ def _tidy_places(state):
 # ---------- what the rooms belong to ----------
 
 def kept_rooms():
-    return _now()[2]['rooms']
+    """What binds the rooms, only while the rule is on: before that nobody could confirm a change, so the records count as they are."""
+    return _now()[2]['rooms'] if on() else {}
 
 
 def _facts():
@@ -347,7 +348,13 @@ def _keep_rooms(state):
 
 
 def keep_rooms():
-    _change(_keep_rooms)
+    """Before each run of the rooms. While the rule is off this only prepares it, so it stops no run."""
+    try:
+        _change(_keep_rooms)
+    except Exception:  # noqa: BLE001
+        if on():
+            raise
+        frappe.log_error(title='What the chat rooms belong to was not written down')
 
 
 def _room_news(state):

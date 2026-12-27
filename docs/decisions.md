@@ -35,7 +35,7 @@ discussion that led to a decision is not repeated here.
   in memory only, as before. A conversation that closed so is forgotten: when the list restarts again its old copy does not come back; it opens when it is tapped.
 - **Known limits:** a conversation deleted during a gap stays open until the room is read to its start, or longer if the library still holds its first message. The library may
   answer a page before its messages are in the list; the app waits until the list was quiet for half a second, at most 3 seconds. Both to be looked at on the phone run.
-  A person removed from a room and added again while the app was locked can see the old copy until the room is read again. On a good network with the chat
+  A person removed from a room and added again while the app was out of sight, but not yet locked, can see the old copy until the room is read to its start. On a good network with the chat
   server itself down there is no "No connection" line.
 - **Where:** no manual step: the app does it by itself. `mobile-native` `MatrixChat.kt` (`readBack`, `read`, `page`, `readOn`),
   `ChatScreen.kt` (`nothingShown`, `stillOpen`), `ServerChatScreen.kt`, `ChatLink.kt` (`online`), `AutoRecover.kt` (`anyNetwork`), core `Chat.kt` (`RoomRead`); guide `docs/guides/phone-app.md`;

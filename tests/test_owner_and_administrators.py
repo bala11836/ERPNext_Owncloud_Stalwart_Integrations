@@ -123,8 +123,9 @@ class Rules(unittest.TestCase):
         waiting = ['notice_content_' + kind for kind in ('username', 'email', 'mailbox', 'chat', 'groups', 'drive_admin', 'rules', 'impersonate', 'silent', 'unreadable',
                                                       'account', 'setup', 'secret', 'recovery', 'log', 'more', 'lowered')]
         waiting += ['notice_mailbox_waits', 'notice_mailbox_two_roles', 'notice_mailbox_shrunk', 'notice_mailbox_special',
-                          'notice_mailbox_hold_asked', 'notice_mailbox_hold_again'] + ['line_mailbox_' + kind for kind in (
-            'title', 'shared', 'left', 'emergency', 'ended', 'closed', 'own', 'unknown', 'listed', 'asked', 'held', 'again', 'released', 'untold', 'gone', 'when')] + list(owner_rules.MAILBOX_CODES)
+                          'notice_mailbox_hold_asked', 'notice_mailbox_hold_again', 'notice_mailbox_left_ends'] + ['line_mailbox_' + kind for kind in (
+            'title', 'shared', 'left', 'emergency', 'ended', 'closed', 'own', 'unknown', 'listed', 'asked', 'held', 'again', 'released', 'untold', 'gone', 'when',
+            'extended', 'off', 'back', 'successor', 'nobody')] + list(owner_rules.MAILBOX_CODES)
         self.assertEqual(list(owner_rules.NO_TEXT_YET), waiting, 'content_guard.py and mailbox_access.py: they wait for the owner; every other one has its text')
         with self.assertRaises(KeyError):
             owner_rules.text('a_code_nobody_knows')

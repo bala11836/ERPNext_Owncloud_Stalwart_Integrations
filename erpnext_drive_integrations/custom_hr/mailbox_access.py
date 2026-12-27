@@ -1,7 +1,8 @@
 """Who may open a mailbox that is not their own: the HR Head decides, on their key phone (owner, 27 December 2026).
 
 * **A shared mailbox:** the HR Head names who opens it. **Somebody's personal mailbox:** only after the person has left, or in an
-  emergency, which ends by itself after `mailbox_emergency_hours`; always with a reason.
+  emergency, which ends by itself after `mailbox_emergency_hours`; always with a reason. After somebody left it ends after `mailbox_left_days`
+  (mailbox_left.py, also: their address takes no mail and sends none).
 * **Nobody decides for themselves,** also not through a second account. A mailbox of an HR Head is the owner's decision; so is a mailbox
   *for* an HR Head when there is no other one. An administrator decides nothing, and an administrator who is also HR Head is refused and
   the owner is told. Without an HR Head nobody decides.
@@ -32,8 +33,9 @@ SILENT_SECONDS = 900                     # the program asks every minute; withou
 MISSING_TIMES = 5                        # so many answers in a row without it, before something counts as gone from the mail server
 # mail: {address: {id, kind: person, shared or other}}; shared: the list of shared mailboxes; staff: {person: their staff records}
 EMPTY = {'v': 0, 'adopted': False, 'open': {}, 'taken': [], 'noted': [], 'mail': {}, 'shared': [], 'staff': {}, 'members': [], 'special': [], 'seen': 0,
-         'lines': [], 'last': [0, ''], 'anchor': [0, ''], 'tell': {}, 'when': 'at_once'}
-# lines: not written down yet; last, anchor: number and mark of the newest line, and of the one before the oldest; tell, when: mailbox_message.py
+         'lines': [], 'last': [0, ''], 'anchor': [0, ''], 'tell': {}, 'when': 'at_once', 'off': {}, 'follow': {}}
+# lines: not written down yet; last, anchor: number and mark of the newest line, and of the one before the oldest; tell, when: mailbox_message.py;
+# off: {person: who has left and was switched off}, follow: {person: their successor}: mailbox_left.py
 
 
 # ---------- what was decided ----------
@@ -354,7 +356,7 @@ def _ready(state):
         ownership.refuse('mailbox_not_ready')
 
 
-def _open(mailbox, reader, reason, emergency, asked, hold_back=None):
+def _open(mailbox, reader, reason, emergency, asked, hold_back=None, successor=False):
     mailbox, reason = _login(mailbox), str(reason or '').strip()[:1000]
     state = _read()
     approved, people = _now()
@@ -392,13 +394,19 @@ def _open(mailbox, reader, reason, emergency, asked, hold_back=None):
         ownership.refuse('mailbox_open_already')
     now = int(time.time())
     mark = hashlib.sha256(json.dumps([mailbox, login, now]).encode()).hexdigest()[:16]
-    until = now + _hours() * 3600 if kind == 'emergency' else 0
+    from erpnext_drive_integrations.custom_hr import mailbox_left
+    lasts = {'emergency': _hours(), 'left': mailbox_left.days() * 24}.get(kind, 0)
+    until = now + lasts * 3600 if lasts else 0
+    if successor and kind != 'left':
+        ownership.refuse('mailbox_still_here')
     state['open'][mark] = {'id': mark, 'mailbox': mailbox, 'kind': kind, 'reader': reader, 'person': uuid, 'login': login, 'reason': reason,
                            'by': asked, 'at': now, 'until': until, 'whose': whose['uuid'] or '', 'whose_name': whose['name'],
                            'login_id': state['mail'][login]['id'], 'mailbox_id': state['mail'][mailbox]['id'], 'gone': 0}
     state['taken'] = [t for t in state['taken'] if (t['login_id'], t['mailbox_id']) != (state['open'][mark]['login_id'], state['open'][mark]['mailbox_id'])]
     _line(state, 'line_mailbox_' + kind, by=ownership.full_name(asked), name=ownership.full_name(reader), mailbox=mailbox, whose=whose['name'],
-          hours=_hours(), reason=reason)
+          hours=lasts, reason=reason)
+    if successor:
+        mailbox_left.follow(state, whose['uuid'], reader, asked, approved, people)
     from erpnext_drive_integrations.custom_hr import mailbox_message
     mailbox_message.setting_seen(state)
     if kind == 'emergency':
@@ -467,7 +475,8 @@ def _still(one, state, both, approved, people):
 @frappe.whitelist(methods=['GET'])
 def mailbox_list():
     """For the HR Head and the owner. `decides`: hr_head or owner; `open`: who opens what now (`id`, `mailbox`, `kind`: shared, left,
-    emergency, found; `name`, `whose`, `until`); `mailboxes`: `address`, `kind` (shared, personal), `whose`, `left`; `new_shared`: groups that are
+    emergency, found; `name`, `whose`, `until`, `may_extend`, `ends_soon`); `left_days`: how long the mailbox of somebody who left opens; `mailboxes`: `address`, `kind`
+    (shared, personal), `whose`, `left`, `takes_no_mail`, `successor` (the user whose address senders are told, or None); `new_shared`: groups that are
     not on the list of shared mailboxes yet; `readers`: `user`, `name`, and whether they may be
     chosen now for a `shared` or a `personal` mailbox (not oneself, no administrator for a personal one); `changes`: own
     mailboxes that wait for an answer (`id`, `name`, `before`, `after`, `others`); `hours`; `message`: when the person hears of an emergency (at_once, over);
@@ -482,12 +491,15 @@ def mailbox_list():
         _refuse_administrator(user, 'mailbox_two_roles')
     if not rules.among(user, good) and not access.is_owner(user):
         ownership.refuse('mailbox_hr_head_only' if good else 'mailbox_no_hr_head')
+    from erpnext_drive_integrations.custom_hr import mailbox_left, mailbox_message
     mine = 'hr_head' if rules.among(user, good) else 'owner'
     boxes = []
     for address in sorted(state['mail']):
         whose = _whose(address, state, approved, people)
         if whose['kind']:
-            boxes.append({'address': address, 'kind': whose['kind'], 'whose': whose['name'], 'left': whose['kind'] == 'personal' and _left(whose, state)})
+            named = (state['follow'].get(whose['uuid']) or {}).get('user')
+            boxes.append({'address': address, 'kind': whose['kind'], 'whose': whose['name'], 'left': whose['kind'] == 'personal' and _left(whose, state),
+                          'takes_no_mail': whose['uuid'] in state['off'], 'successor': named if mailbox_left.address(named, state, approved, people) else None})
     admins, readers = _administrators(approved, people), []
     for uuid, p in people.items():
         if _own(uuid, _login(p['mailbox']), state, approved, people):
@@ -496,11 +508,11 @@ def mailbox_list():
                     shared = not (same(user, each, approved, people) or any(same(each, b, approved, people) for b in both) or _name_waits(uuid, approved, people))
                     readers.append({'user': each, 'name': ownership.full_name(each), 'shared': shared,
                                     'personal': shared and not _administers(each, admins, approved, people)})
-    from erpnext_drive_integrations.custom_hr import mailbox_message
     sees = lambda uuid: not any(same(user, each, approved, people) for each in _users(uuid, approved, people))
-    return {'code': 'done', 'message': mailbox_message._setting(mailbox_message.WHEN), 'messages': mailbox_message.waiting(state, sees), 'decides': mine, 'hours': _hours(), 'mailboxes': boxes, 'readers': readers,
+    return {'code': 'done', 'message': mailbox_message._setting(mailbox_message.WHEN), 'messages': mailbox_message.waiting(state, sees), 'decides': mine, 'hours': _hours(), 'left_days': mailbox_left.days(), 'mailboxes': boxes, 'readers': readers,
             'new_shared': _unlisted(state),
-            'open': [{'id': o['id'], 'mailbox': o['mailbox'], 'kind': o['kind'], 'whose': o['whose_name'], 'until': o['until'] or None,
+            'open': [{'id': o['id'], 'mailbox': o['mailbox'], 'kind': o['kind'], 'whose': o['whose_name'], 'until': o['until'] or None, 'may_extend': o['kind'] == 'left',
+                      'ends_soon': o['kind'] == 'left' and o['until'] - time.time() <= mailbox_left.REMIND_SECONDS,
                       'name': ownership.full_name(o['reader']) if o['reader'] else o['login']} for o in sorted(state['open'].values(), key=lambda o: (o['mailbox'], o['login']))
                      if not _over(o, state, admins, approved, people) and (not o['whose'] or sees(o['whose']))],
             'changes': [{'id': c['id'], 'name': c['name'], 'before': c['before'], 'after': c['after'], 'others': c['others']}
@@ -512,16 +524,17 @@ def _unlisted(state):
 
 
 @frappe.whitelist(methods=['POST'])
-def mailbox_open(mailbox, reader, reason=None, emergency=0, request_id=None, hold_back=None):
+def mailbox_open(mailbox, reader, reason=None, emergency=0, request_id=None, hold_back=None, successor=0):
     """A second mailbox for a person, signed on the key phone. Answers `id`, `kind`, `until`. `hold_back`: why the owner should hold back
-    the message to the person (mailbox_message.py). Refusals: those of every signed decision,
+    the message to the person (mailbox_message.py). `successor` 1, for somebody who has left: the reader takes over, and new senders are told the
+    reader's own address (mailbox_left.py). Refusals: those of every signed decision,
     not_found, server_only, signin_service_error, request_too_old, and every `mailbox_...` code of owner_rules.MAILBOX_CODES."""
-    urgent = str(emergency).lower() in ('1', 'true')
+    urgent, follows = (str(value).lower() in ('1', 'true') for value in (emergency, successor))
 
     def act():
-        return _open(mailbox, reader, reason, urgent, ownership.signed(), hold_back)
+        return _open(mailbox, reader, reason, urgent, ownership.signed(), hold_back, follows)
     return request_log.once('mailbox_open', request_id, act,
-                            content={'mailbox': mailbox, 'reader': reader, 'reason': reason, 'emergency': urgent, 'hold_back': hold_back})
+                            content={'mailbox': mailbox, 'reader': reader, 'reason': reason, 'emergency': urgent, 'hold_back': hold_back, 'successor': follows})
 
 
 @frappe.whitelist(methods=['POST'])
@@ -635,7 +648,8 @@ def _shrunk(state, accounts, members):
 def openings(accounts, members, gone=None):
     """The program on the mail server, with its token. It says which mailboxes there are ({address: {id, kind}}), who is a member of which
     ([[login, address]]) and which openings it has looked for and not found any more (`gone`: [[login id, mailbox id]]). It gets `open` (`login`,
-    `mailbox`, their ids, `until`, `read_only`) and `remove` (the same without the end). No mail, no names. `refused`: nothing was learnt from it."""
+    `mailbox`, their ids, `until`, `read_only`) and `remove` (the same without the end), and `left`: whose
+    address takes no mail and sends none (`mailbox`, `mailbox_id`, `name`, `successor`), None: leave it as it is. `refused`: nothing was learnt from it."""
     _known()
     accounts, members, gone = (json.loads(v) if isinstance(v, str) else v for v in (accounts, members, gone or []))
     if not isinstance(accounts, dict) or not isinstance(members, list) or not isinstance(gone, list):
@@ -681,6 +695,8 @@ def openings(accounts, members, gone=None):
         if address not in state['special']:
             guard._say('notice_mailbox_special', mailbox=address)
     state['special'] = special
+    from erpnext_drive_integrations.custom_hr import mailbox_left
+    left = mailbox_left.sent_off(state, approved, people)
     if json.dumps(state, sort_keys=True) != before:
         _keep(state)
     both = heads(approved, people)[1]
@@ -688,7 +704,7 @@ def openings(accounts, members, gone=None):
     remove = [{k: v for k, v in t.items() if k != 'gone'} for t in state['taken']]
     if guard.mode() == 'on':
         remove += [entry(*pair) for pair in typed if pair[0] in accounts and pair[1] in accounts]
-    return {'refused': refused, 'open': [dict({k: o[k] for k in ('login', 'mailbox', 'login_id', 'mailbox_id', 'until')}, read_only=o['kind'] in ('left', 'emergency'), found=o['kind'] == 'found')
+    return {'refused': refused, 'left': left, 'open': [dict({k: o[k] for k in ('login', 'mailbox', 'login_id', 'mailbox_id', 'until')}, read_only=o['kind'] in ('left', 'emergency'), found=o['kind'] == 'found')
                      for o in state['open'].values() if _still(o, state, both, approved, people)], 'remove': remove}
 
 
@@ -708,16 +724,17 @@ def tidy():
     _end(state, approved, people)
     if people and state['adopted']:
         _learn(state, approved, people)
-    from erpnext_drive_integrations.custom_hr import mailbox_message
+    from erpnext_drive_integrations.custom_hr import mailbox_left, mailbox_message
     mailbox_message.setting_seen(state)
     _look_at_the_record(state)
     if people:
         mailbox_message.tidy(state, approved, people)
+        mailbox_left.remind(state, approved, people)
     if json.dumps(state, sort_keys=True) != before:
         try:
             _keep(state)
         except guard.Changed:
-            if state['tell']:
+            if state['tell'] or any(one.get('told') for one in state['open'].values()):
                 raise      # the job is undone with what it sent, and runs again: nobody is told twice
             return
     if state['seen'] and time.time() - state['seen'] > 3600 + SILENT_SECONDS / 3 and not frappe.cache.get_value('mailbox:silent'):

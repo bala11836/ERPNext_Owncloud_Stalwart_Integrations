@@ -3612,7 +3612,7 @@ the phone's own list with it): `custom_hr.api.admin_role_set`, `custom_hr.api.ad
 `custom_hr.content_guard.content_change_decide`,
 `custom_hr.face_api.face_phone_lift`, `custom_hr.face_api.face_unblock`, `custom_hr.mailbox_access.mailbox_change_decide`,
 `custom_hr.mailbox_access.mailbox_close`, `custom_hr.mailbox_access.mailbox_open`,
-`custom_hr.mailbox_access.mailbox_share`, `custom_hr.mailbox_message.mailbox_message_hold`,
+`custom_hr.mailbox_access.mailbox_share`, `custom_hr.mailbox_left.mailbox_extend`, `custom_hr.mailbox_left.mailbox_successor`, `custom_hr.mailbox_message.mailbox_message_hold`,
 `custom_hr.mailbox_message.mailbox_message_decide`, `custom_hr.pay_privacy.review_document`,
 `custom_hr.owner_api.administrator_add`, `custom_hr.owner_api.administrator_leave`,
 `custom_hr.owner_api.administrator_lift`, `custom_hr.owner_api.administrator_pause`,

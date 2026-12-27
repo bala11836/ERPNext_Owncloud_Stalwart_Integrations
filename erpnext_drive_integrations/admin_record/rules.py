@@ -507,7 +507,7 @@ SAID_LOST = 'This page is not complete. Call the person who runs the server.'
 MAILBOXES, SIGN_IN, SETTINGS = 'Mailboxes', 'Sign-in service', 'Settings'
 SAID = {
     'line_mailbox_shared': (MAILBOXES, '{by} let {name} open the shared mailbox {mailbox}.{why}'),
-    'line_mailbox_left': (MAILBOXES, '{by} let {name} read {box}, who has left. It stays open until it is closed.{why}'),
+    'line_mailbox_left': (MAILBOXES, '{by} let {name} read {box}, who has left, until {until}.{why}'),
     'line_mailbox_emergency': (MAILBOXES, '{by} let {name} read {box}, as an emergency, until {until}.{why}'),
     'line_mailbox_ended': (MAILBOXES, '{name} can no longer open {mailbox}. It ended by itself.'),
     'line_mailbox_listed': (MAILBOXES, '{by} put {mailbox} on the list of shared mailboxes.'),
@@ -520,6 +520,11 @@ SAID = {
     'line_mailbox_released': (MAILBOXES, '{by} decided that {whose} is told that {name} opened the mailbox.'),
     'line_mailbox_untold': (MAILBOXES, '{whose} could not be told yet that {name} opened the mailbox. We keep trying.'),
     'line_mailbox_gone': (MAILBOXES, '{whose} has left and was not told that {name} opened the mailbox.'),
+    'line_mailbox_extended': (MAILBOXES, '{by} let {name} read {box}, who has left, longer, until {until}.{why}'),
+    'line_mailbox_successor': (MAILBOXES, '{by} decided that people who write to {whose}, who has left, are told to write to {name}.'),
+    'line_mailbox_nobody': (MAILBOXES, '{by} decided that people who write to {whose}, who has left, are told no other address.'),
+    'line_mailbox_off': (MAILBOXES, '{whose} has left. {mailbox} takes no mail and sends none.'),
+    'line_mailbox_back': (MAILBOXES, '{whose} is back. {mailbox} takes mail and sends again.'),
     'line_mailbox_when': (SETTINGS, '{by} changed when people hear that their mailbox was opened in an emergency: {value}.'),
     'notice_content_mailbox': (SIGN_IN, '{by} gave {name} the mailbox {value} as their own.{used}'),
     'notice_content_username': (SIGN_IN, '{by} gave {name} the sign-in name {value}.{used}'),

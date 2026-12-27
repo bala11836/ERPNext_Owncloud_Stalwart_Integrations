@@ -7,6 +7,8 @@ this program asks it (`custom_hr.mailbox_access.openings`, with a token) and doe
 * a shared mailbox, a plain group: the person's account becomes a member (they read and send, as members do today);
 * one person's own mailbox: each of its folders is shared with the reader's account, read only.
 
+* the mailbox of somebody who has left takes no mail and sends none (mailbox_left.py).
+
 Nothing else opens, whatever the answer says: not the archive, its reader, a program's account, an administrator's, or a group that gives rights.
 
 Both show up beside the person's own mailbox in our webmail and our phone app. No password, no other sign-in.
@@ -15,8 +17,8 @@ this program gave, before it gives it. If it is lost nothing stays open: the bus
 at the memberships and folders themselves and says it is gone.
 
     python3 mailbox_access.py run   --profile <private profile, JSON>
-    python3 mailbox_access.py plan  --profile ...     # says what it would do
-    python3 mailbox_access.py close --profile ...     # the way back: takes away everything it gave
+    python3 mailbox_access.py plan  --profile ...     # says what it would do; writes nothing
+    python3 mailbox_access.py close --profile ...     # the way back: takes away everything it gave, and every address takes mail again
 
 Profile: erp_url, token_file, admin_url, recovery_credential, state; optional `never`: more accounts that are nobody's mailbox. Not tried on a real mail server yet. Written with AI assistance (Claude).
 """
@@ -29,12 +31,14 @@ import urllib.request
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
+import mailbox_left  # noqa: E402
 from retention import ARCHIVE_PERMISSIONS, READ_ONLY, SHARING  # noqa: E402
 from stalwart_bootstrap import Client  # noqa: E402
 
 CALL = '/api/method/erpnext_drive_integrations.custom_hr.mailbox_access.openings'
-# open: the last answer; given: what this program gave; gone: what it took away and has not told yet
-EMPTY = {'open': [], 'given': [], 'gone': []}
+# open: the last answer; given: what this program gave; gone: what it took away and has not told yet; reload: the running
+# mail server has not taken over a changed script yet
+EMPTY = {'open': [], 'given': [], 'gone': [], 'reload': False}
 
 
 def address(row):
@@ -67,7 +71,7 @@ def ask(profile, accounts, members, gone):
         'Content-Type': 'application/json', 'X-Mailbox-Access-Token': Path(profile['token_file']).read_text(encoding='utf-8').strip()})
     with urllib.request.urlopen(request, timeout=30) as response:
         answer = json.loads(response.read())['message']
-    if not isinstance(answer.get('open'), list) or not isinstance(answer.get('remove'), list):
+    if not isinstance(answer.get('open'), list) or not isinstance(answer.get('remove'), list) or not isinstance(answer.get('left'), (list, type(None))):
         raise ValueError('not an answer')
     return answer
 
@@ -80,8 +84,8 @@ def own_password(row):
 
 def ordinary(row):
     """'shared': a group with the built-in Group role; 'person': an account with the built-in User role, which signs in only through the sign-in service.
-    Neither has a permission of its own. Everything else is 'other': the archive, a program's account, an administrator, a group that gives rights."""
-    if (row.get('permissions') or {'@type': 'Inherit'}).get('@type') != 'Inherit':
+    Neither has a permission of its own, except a person who has left and was switched off here. Everything else is 'other': the archive, a program's account, an administrator, a group that gives rights."""
+    if (row.get('permissions') or {'@type': 'Inherit'}).get('@type') != 'Inherit' and not (row.get('@type') == 'User' and mailbox_left.is_off(row)):
         return 'other'
     role = (row.get('roles') or {}).get('@type')
     if row.get('@type') == 'Group':
@@ -90,6 +94,8 @@ def ordinary(row):
 
 
 class Run:
+    address = staticmethod(address)
+
     def __init__(self, profile, client, state, now=None, dry=False):
         self.profile, self.client, self.state, self.dry = profile, client, state, dry
         self.now, self.done, self.failed = now or time.time(), [], []
@@ -223,6 +229,11 @@ class Run:
             self.keep()
         for one in away.values():
             self.take(one)
+        if not self.unsure:
+            try:
+                mailbox_left.apply(self, answer.get('left'))
+            except Exception as error:  # noqa: BLE001 - what is open and what is over goes on
+                self.failed.append(f'who has left: {type(error).__name__}')
         for one in wanted:
             if not one.get('found') and not self.unsure:       # was there before us: it stays as it is
                 self.give(one)
@@ -232,6 +243,7 @@ class Run:
             self.take(one)
         self.state['open'] = []
         self.keep()
+        mailbox_left.close(self)
 
 
 def main(argv=None):

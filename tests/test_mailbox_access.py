@@ -44,6 +44,7 @@ class MailServer:
 
     def __init__(self):
         self.rows, self.boxes, self.down = {}, {}, False
+        self.scripts, self.stage, self.reloads, self.broken = {}, {'else': 'false', 'match': {}}, 0, ''
 
     def add(self, name, kind='User', *members_of):
         number = f'n{len(self.rows)}'
@@ -62,6 +63,27 @@ class MailServer:
         if method == 'x:Account/set':
             for number, change in arguments['update'].items():
                 self.rows[number].update(change)
+            return {}
+        if method == self.broken:
+            raise OSError('broken')
+        if method == 'x:Domain/get':
+            return {'list': [{'id': 'd1', 'name': 'x'}, {'id': 'd2', 'name': 'example.com'}]}
+        if method == 'x:SieveSystemScript/get':
+            return {'list': json.loads(json.dumps(list(self.scripts.values())))}
+        if method == 'x:SieveSystemScript/set':
+            for one in (arguments.get('create') or {}).values():
+                self.scripts['s1'] = dict(one, id='s1')
+            for number, change in (arguments.get('update') or {}).items():
+                self.scripts[number].update(change)
+            return {}
+        if method == 'x:MtaStageRcpt/get':
+            return {'list': [{'script': self.stage}]}
+        if method == 'x:MtaStageRcpt/set':
+            self.stage = arguments['update']['singleton']['script']
+            return {}
+        if method == 'x:Action/set':
+            assert arguments == {'create': {'reload': {'@type': 'ReloadSettings'}}}
+            self.reloads += 1
             return {}
         folders = self.boxes[arguments['accountId']]
         if method == 'Mailbox/get':
@@ -114,7 +136,7 @@ class Site(base.Site):
         self.profile = {'state': str(Path(folder.name) / 'state.json')}
         record = types.SimpleNamespace(refused=lambda *a, **k: self.refused_acts.append(k['code']))
         for patch in (mock.patch.dict(access_.EMPTY, when=getattr(self, 'when', 'over')), mock.patch.object(base.request_log, 'once', side_effect=lambda m, r, action, **_: action()), mock.patch.object(access_, 'time', sql), mock.patch.object(program, 'ask', self.ask), mock.patch.object(program.time, 'time', sql.time),
-                      mock.patch.object(app_settings, 'value', side_effect=lambda key: 24 if key == access_.HOURS else 'over' if key == message.WHEN else 14 if key == message.HOLD_DAYS else self.setting),
+                      mock.patch.object(app_settings, 'value', side_effect=lambda key: 24 if key == access_.HOURS else 90 if key == 'mailbox_left_days' else 'over' if key == message.WHEN else 14 if key == message.HOLD_DAYS else self.setting),
                       mock.patch.object(fake, 'get_request_header', create=True, side_effect=lambda name, default=None:
                                         self.token if name == access_.HEADER else default),
                       mock.patch.dict(sys.modules, {'erpnext_drive_integrations.admin_record.service': record}),

@@ -3620,6 +3620,25 @@ Made against: commit `c843a4a` (1.22.1, re-applied 2 December 2026, P163), `inte
 - **Not proved yet:** nothing of this has run on a server (27 December 2026).
 - **Tests:** `tests/test_mailbox_access.py` (stand-in).
 
+### MAIL-12 The mailbox of somebody who has left takes no mail and sends none (P198; made against Stalwart 1.3.2, from its source)
+
+- **What and why:** `integrations/mail/mailbox_left.py`, run by the program of MAIL-11 (owner, 27 December 2026). One system Sieve script, `p198-left`, at the RCPT stage
+  (`x:MtaStageRcpt`, `script`) refuses the addresses; the account's `permissions` become `Merge` with `authenticate`, `authenticateWithAlias`, `emailSend` and `jmapEmailSubmissionCreate` denied; its
+  `description` gets " (left)".
+- **Relies on:** a script's `reject` text that begins with three digits and a space being the SMTP answer; `envelope "to"` being the one recipient at that stage; the variables
+  `env.authenticated_as` and `env.spf.result`; the same stage running for a mail sent over JMAP; a denied permission winning over the role's, and app passwords
+  and API keys holding no more than their account; `x:Action/set` with `ReloadSettings` taking over a changed script; `Principal/get` answering `description` to whoever the folders are shared with.
+- **Upgrade:** **re-check** on the test site, with one account and an alias of it:
+  1. mail from outside to the address, the alias and `address+x`: refused with the sentence, the successor's address only with an SPF pass (**silent** otherwise);
+  2. mail from a colleague in the webmail and the phone app: the same sentence on the screen, and the other recipients still get it;
+  3. a bounce (empty sender) is refused and starts nothing; other addresses, the archive and the file mails work as before;
+  4. a second change of the script counts without a restart;
+  5. an open session, an app password made before, and SMTP with it all stop; reading and sending;
+  6. the reader sees the mailbox as "... (left)", read only, and is offered no sender of that name;
+  7. taken back: mail, sign-in, the old name; retention's `status` stays clean throughout.
+- **Not proved yet:** nothing of this has run on a server (27 December 2026).
+- **Tests:** `tests/test_mailbox_left.py` (stand-in; the script's text is compared, not run).
+
 ### MAIL-8 Webhook to the ERP for mail alerts, and the ERP's account-listing login (P149; made against Stalwart 1.1.1)
 
 - **What:** `alerts_setup` in `integrations/mail/stalwart_bootstrap.py`, when the profile has `alerts`:
@@ -3805,6 +3824,13 @@ Made against: commit `c843a4a` (1.22.1, re-applied 2 December 2026, P163), `inte
 - **Same function elsewhere:** Chat's module (links in Element's page), Drive's script, and the editor's start page, which also wraps
   `window.open` of ONLYOFFICE's frame `frameEditor`, because a link in a file is opened that way (`onHyperlinkClick`, 10.0.0). **Re-check** both there.
 - **Tests:** `tests/test_desk_outside_links.py` (the real overlays, stand-ins for the applications).
+
+### WEBMAIL-7 The mailbox of somebody who has left is shown by name (P198; made against 1.22.1)
+
+- **What and why:** upstream shows a shared mailbox by its address. Three replacements in `lib/jmap/client.ts` (`source-patches.json`) read the accounts' names with upstream's own
+  `getAccountOwners` when the folder list is loaded, and use the name when it ends with " (left)". Everything else looks as before; if the names cannot be read, the address stands there.
+- **Upgrade:** **re-apply**; the build stops when a snippet changed. **Re-check** on the test site, also in the menu for moving a mail.
+- **Tests:** `tests/test_mailbox_left.py` (the added method runs in Node.js).
 
 ## Paperless-ngx (documents)
 

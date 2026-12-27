@@ -115,6 +115,7 @@
   "signin_person_check",
   "mailbox_approval",
   "mailbox_emergency_hours",
+  "mailbox_left_days",
   "mailbox_opened_message",
   "mailbox_hold_days",
   "api_key_accounts",
@@ -970,6 +971,14 @@
    "default": "24",
    "permlevel": 1,
    "description": "Default 24; allowed 1 to 72. Then it closes by itself; a longer time needs a new decision with a reason. The owner."
+  },
+  {
+   "fieldname": "mailbox_left_days",
+   "label": "Days the mailbox of somebody who has left stays open for a reader",
+   "fieldtype": "Int",
+   "default": "90",
+   "permlevel": 1,
+   "description": "Default 90; allowed 14 to 365. Then it closes by itself; the HR Head is reminded a week before and may extend it, with a reason. It counts for what is opened or extended after the change. The owner."
   },
   {
    "fieldname": "mailbox_opened_message",

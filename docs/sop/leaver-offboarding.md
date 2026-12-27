@@ -43,7 +43,10 @@ told where that is possible; steps 2 and 3 first.
    own waiting attendance entries before the account closes.
 5. **Mail (admin):** remove the person from every shared mailbox and send-as right. Mailboxes are shared in the
    present setup (owner, 26 November 2026). **A personal mailbox** (the few moved from the old provider, owner,
-   27 November 2026) is not deleted or redirected: its sign-in is closed, it is kept under the retention rule, and only
+   27 November 2026) is not deleted or redirected: once the staff record says Left and the account is
+   switched off, it takes no mail and sends none within about a minute (with the release of [content privacy](../guides/content-privacy.md); before that
+   nothing does this by itself). A sender hears that the person no longer works here, and the successor's address if the HR Head named one. Take the person off mailing lists and out of colleagues'
+   forwarding rules. It is kept under the retention rule, and only
    the HR Head decides who may read it, on the key phone, with a reason, once the employee is set to Left (owner, 27 December 2026;
    replaces ~~only the owner~~, 1 December 2026). Company mail is
    kept under the retention rule; do not delete it.
@@ -93,7 +96,7 @@ The same rule applies when a single item is restored for someone other than its 
 
 - Sign-in refused; no session, passkey or group left on the account; the account is deactivated, not deleted.
 - ERP user disabled; no site membership; no workers or approvals still pointing at them.
-- No shared mailbox or send-as right.
+- No shared mailbox or send-as right. A mail to their own address is refused, with the right sentence.
 - Where phones join the private network (P241): no phone node in Devices names the person.
 - Windows clients (P198): every device on the person's approval record is gone from Devices.
 - The manager knows the deletion date of the personal files; the legal hold is ticked if there is one.
@@ -122,7 +125,8 @@ added there too.
   keys stops new access, it does not remove what was already downloaded.
 - **A step cannot be done (for example the only approver of a site is leaving):** the project manager and admin
   fix the assignment first; do not leave the account open "for a few days".
-- **The person returns:** a new invitation or onboarding, with fresh checks; do not re-enable old keys.
+- **The person returns:** a new invitation or onboarding, with fresh checks; do not re-enable old keys. Their mailbox
+  takes mail again as soon as the staff record or the account is on again; look first that no old app password or API key is left on it.
 
 ## Decisions behind this SOP
 

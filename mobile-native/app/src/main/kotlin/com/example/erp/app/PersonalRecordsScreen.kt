@@ -66,7 +66,9 @@ internal fun PersonalRecordsScreen(server: ServerPersonalRecords, sign: Sign, on
     KeepOffScreenshots()
     NoErrorPicture()
     var version by remember { mutableIntStateOf(0) }
-    val read = rememberListed(version) { server.list() }
+    // Each refusal drops the list read before: it is not shown again, neither by Back nor without signal.
+    var refusals by remember { mutableIntStateOf(0) }
+    val read = rememberListed(version, refusals) { server.list() }
     // The question on show, with the minutes the list named beside it.
     var asked by remember { mutableStateOf<Pair<RecordRequest, Int?>?>(null) }
     var ending by remember { mutableStateOf<RecordRequest?>(null) }
@@ -80,7 +82,7 @@ internal fun PersonalRecordsScreen(server: ServerPersonalRecords, sign: Sign, on
     if (question != null) {
         QuestionPage(
             server, sign, question.first, question.second, onBack = { asked = null }, onFresh = { asked = null; version++ },
-            onRefused = { refused = it; asked = null; version++ }, onNotThere = onLeave,
+            onRefused = { refused = it; asked = null; refusals++ }, onNotThere = onLeave,
         )
         return
     }
@@ -90,7 +92,7 @@ internal fun PersonalRecordsScreen(server: ServerPersonalRecords, sign: Sign, on
         return
     }
     AdminPage(onLeave, PersonalRecords.TITLE) {
-        refused?.let { Notice(StatusKind.BAD, it) }
+        refused?.takeIf { it != read?.problem }?.let { Notice(StatusKind.BAD, it) }
         if (read == null || notThere) Status(StatusKind.WAIT, PersonalRecords.READING)
         else {
             read.problem?.let { MissingRead(read.why ?: if (read.offline) Why.NO_CONNECTION else Why.UNREADABLE, { version++ }, text = it) }
@@ -146,6 +148,7 @@ private fun QuestionPage(
             val same = list?.waiting?.firstOrNull { it.name == row.name }
             when {
                 server.notThere -> onNotThere()
+                now.refused -> onRefused(now.problem ?: Why.NOT_ALLOWED.sentence)
                 list == null -> done(false, if (now.offline) ComputerChanges.NO_SIGNAL else now.problem)
                 same == null -> onRefused(PersonalRecords.GONE)
                 same != row || list.minutes != minutes -> onRefused(PersonalRecords.CHANGED)

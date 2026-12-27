@@ -391,6 +391,39 @@ class PersonalRecordsScreenTest {
         assertEquals(1, sent.size)
     }
 
+    /** Nothing of the list read before the refusal, also when the next reading finds no signal. */
+    private fun theOldListIsGone() {
+        for (text in listOf("As of ", ROW, "Meena", "Ravi")) absent(text)
+        noButton(YES)
+    }
+
+    /** "Not allowed" at the second look: the page goes with its words, and the old list never comes back. */
+    @Test
+    fun refusedAtTheSecondLookTheOldListIsGone() {
+        notSigned(refusal("hr_head_only"), Why.NOT_ALLOWED.sentence)
+        waitFor("Try again")
+        assertEquals("the list was read again", 3, reads.size)
+        theOldListIsGone()
+        read = Reply.NoConnection("no signal")
+        tap("Try again")
+        shown(Why.NO_CONNECTION.sentence)
+        theOldListIsGone()
+        assertEquals(0, asked.size + sent.size)
+    }
+
+    /** The signed answer is refused, and the signal goes before the list is read again. */
+    @Test
+    fun refusedAndThenWithoutSignalTheOldListIsGone() {
+        answers += refusal("hr_head_only")
+        readAfter = Reply.NoConnection("no signal")
+        open()
+        question()
+        tap(YES)
+        shown("Only the HR Head can answer this. Nothing was changed.")
+        shown(Why.NO_CONNECTION.sentence)
+        theOldListIsGone()
+    }
+
     @Test
     fun aFingerprintNotGivenSendsNothing() {
         sign = { what, done -> asked += what; done(false, null) }

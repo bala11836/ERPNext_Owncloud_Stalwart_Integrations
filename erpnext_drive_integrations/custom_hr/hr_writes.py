@@ -793,15 +793,19 @@ NOT_READY = Invalid('Leave days cannot be given on the phone until the company s
 
 def install():
     """The Leave Allocation's mark and the Employee's link stamp (#391) on install and every migrate, with the time
-    the stamp started (STAMP_SINCE, the owner-only setting, written once and never moved by a later migrate;
-    setup.install then records it as a settings version); nothing when Frappe HR is not installed."""
+    the stamp started (STAMP_SINCE, the owner-only setting, written once and never moved by a later migrate);
+    nothing when Frappe HR is not installed. The time goes into a settings version in the same step: on a new site
+    Frappe saves every settings page before this runs, so a version without it is there already, and beside that one
+    the time would count as written around the page (P403): not used, reported, and set again by every migrate."""
     if not frappe.db.exists('DocType', ALLOCATION):
         return
     from frappe.custom.doctype.custom_field.custom_field import create_custom_fields
     create_custom_fields({ALLOCATION: ALLOCATION_FIELDS, EMPLOYEE: LINK_FIELDS}, update=True)
-    from erpnext_drive_integrations.custom_hr import presence
+    from erpnext_drive_integrations.custom_hr import app_settings, presence
     if not presence.setting(STAMP_SINCE):
-        frappe.db.set_single_value('Phone App Settings', STAMP_SINCE, str(frappe.utils.now())[:19])
+        since = str(frappe.utils.now())[:19]
+        frappe.db.set_single_value('Phone App Settings', STAMP_SINCE, since)
+        app_settings.record_version('Install or migrate', official={STAMP_SINCE: since})
 
 
 def migrated():

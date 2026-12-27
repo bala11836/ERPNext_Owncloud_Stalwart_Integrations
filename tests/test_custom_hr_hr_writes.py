@@ -1196,10 +1196,13 @@ class Calls(unittest.TestCase):
         self.site.put(doctype='DocType', name='Leave Allocation')
         fields = types.ModuleType('frappe.custom.doctype.custom_field.custom_field')
         fields.create_custom_fields = lambda spec, update=False: None
-        with mock.patch.dict(sys.modules, {'frappe.custom.doctype.custom_field.custom_field': fields}):
+        from erpnext_drive_integrations.custom_hr import app_settings
+        with mock.patch.dict(sys.modules, {'frappe.custom.doctype.custom_field.custom_field': fields}), \
+                mock.patch.object(app_settings, 'record_version', create=True) as recorded:
             self.w.install()
             self.site.frappe.utils = types.SimpleNamespace(now=lambda: '2027-01-05 10:00:00', nowdate=lambda: '2027-01-05')
             self.w.install()  # a later migrate does not move it
+        recorded.assert_called_once_with('Install or migrate', official={'hr_link_stamp_since': '2026-12-18 09:00:00'})
         self.assertEqual(written, [('Phone App Settings', 'hr_link_stamp_since', '2026-12-18 09:00:00')])
 
     def test_391_the_server_stamps_every_link(self):

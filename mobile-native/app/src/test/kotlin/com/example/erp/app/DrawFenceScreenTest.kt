@@ -904,6 +904,13 @@ class DrawFenceScreenTest {
         gone(question)
         shown("Corners: 3")
         shown("Zoomed to 0")
+        // The phone's Back on the question means keep.
+        use()
+        shown(question)
+        compose.runOnUiThread { org.robolectric.shadows.ShadowDialog.getLatestDialog().onBackPressed() }
+        gone(question)
+        shown("Corners: 3")
+        shown("Zoomed to 0")
         use()
         tap(DrawnFence.USE_REPLACE)
         gone(question)
@@ -943,11 +950,16 @@ class DrawFenceScreenTest {
         houses(house(LAT + 0.005, LON), house(LAT + 0.005, LON))
         val map = StandIn(square)
         show(map)
+        use()
+        shown(DrawnFence.USE_NONE)
         map.crossOn(onHouse)
+        gone(DrawnFence.USE_NONE)
         use()
         shown(DrawnFence.USE_SEVERAL)
         shown("Marked: null")
         shown("Corners: 0")
+        map.crossOn(MIDDLE)
+        gone(DrawnFence.USE_SEVERAL)
     }
 
     @Test
@@ -995,6 +1007,69 @@ class DrawFenceScreenTest {
         away("a picked corner")
         tap("Cancel")
         shown(DrawnFence.USE_BUILDING)
+        tap("Done")
+        away("a closed shape")
+        tap("Change the shape")
+        shown(DrawnFence.USE_BUILDING)
+    }
+
+    /** No signal, the map kept on the phone: its outlines are in it. */
+    @Test
+    fun aBuildingOfTheSavedMapIsUsedWithoutSignal() {
+        gotMaps += withBuildings().copy(fromCopy = true, shapes = SiteShapes.read(SiteShapesTest.file(SiteShapesTest.details(house(LAT + 0.005, LON)))))
+        val map = StandIn(square)
+        show(map)
+        shown("No signal: the map saved on this phone.")
+        map.crossOn(onHouse)
+        use()
+        shown("Corners: 4")
+    }
+
+    /** The button stands in sight without scrolling, at the start, while drawing and after a tap that changed nothing, and the map keeps its least height. */
+    @Test
+    @Config(qualifiers = "w900dp-h900dp")
+    fun theButtonStandsWithoutScrollingOnCommonPhones() {
+        gotMaps += withBuildings()
+        var phone by mutableStateOf(Triple(IntSize(360, 775), 1f, Palettes.LIGHT))
+        val map = Hands()
+        val dense = compose.density.density
+        compose.setContent {
+            val (size, scale, look) = phone
+            CompositionLocalProvider(LocalDensity provides Density(dense, scale)) { ErpTheme(look) {
+                LaunchedEffect(Unit) { app.lifecycle.currentState = Lifecycle.State.RESUMED }
+                val info = object : WindowInfo {
+                    override val isWindowFocused = true
+                    override val containerSize = IntSize((size.width * dense).toInt(), (size.height * dense).toInt())
+                }
+                CompositionLocalProvider(LocalLifecycleOwner provides app, LocalWindowInfo provides info) {
+                    key(phone) { Box(Modifier.size(size.width.dp, size.height.dp).testTag("page")) { DrawFencePage(server, "SITE-A", "Site A", place, map = map, onWalk = {}, onBack = {}) } }
+                }
+            } }
+        }
+        val large = listOf(1f, 1.3f, 2f)
+        for ((size, scales) in listOf(IntSize(360, 775) to large, IntSize(360, 640) to large, IntSize(320, 568) to listOf(1f))) for (scale in scales) for (look in listOf(Palettes.LIGHT, Palettes.OUTDOOR)) {
+            compose.runOnIdle { phone = Triple(size, scale, look) }
+            val where = "$size at $scale, ${look.name}:"
+            fun stands(state: String) {
+                compose.waitForIdle()
+                for (word in listOf(DrawnFence.USE_BUILDING, "Undo", "Add corner", "Done")) {
+                    val button = compose.onNodeWithText(word).assertIsDisplayed().fetchSemanticsNode()
+                    val page = bounds("page")
+                    assertTrue("$where $state: $word whole", button.boundsInRoot.height >= button.size.height - 1 && button.boundsInRoot.bottom <= page.bottom + 1 && button.boundsInRoot.top >= bounds("map").bottom - 1)
+                }
+                // Less the dock's own line (at most 2 dp).
+                assertTrue("$where $state: the map is ${bounds("map").height / dense} dp", bounds("map").height >= 210 * dense - 1)
+            }
+            waitFor("Corners: 0")
+            stands("at the start")
+            compose.onNodeWithText(DrawnFence.USE_BUILDING).performSemanticsAction(SemanticsActions.OnClick)
+            waitFor(DrawnFence.USE_FLAT_NOW) // [Hands] hands no middle over, as a tilted map
+            stands("after a tap")
+            compose.runOnIdle { for ((latitude, longitude) in bowtie) map.tap(latitude, longitude) }
+            waitFor(FenceShape.CROSSES)
+            stands("sides that cross")
+            firstLineInSight(FenceShape.CROSSES, where)
+        }
     }
 
     @Test
@@ -1275,11 +1350,15 @@ class DrawFenceScreenTest {
         run.signAndSend(null, approves = false)
         val signed = run.drawing
         assertTrue(signed.closed)
+        val building = Building(square.map { (lat, lon) -> FenceShape.Corner(lat + 0.005, lon) })
         for ((what, change) in listOf<Pair<String, () -> Unit>>(
             "undo" to run::undo, "clear" to run::clear, "close" to run::close, "a tap" to { run.tap(LAT, LON) }, "a move" to { run.move(0, LAT + 0.002, LON) },
             "a delete" to { run.remove(0) }, "a pick" to { run.pick(1) }, "a second signature" to { run.signAndSend(null, approves = false) },
+            "a building" to { assertFalse(run.useBuilding(listOf(building))) }, "a building after the question" to { run.follow(building) },
         )) {
             change()
+            assertNull(what, run.asked)
+            assertNull(what, run.said)
             assertEquals(what, signed, run.drawing)
             assertNull(what, run.picked)
         }

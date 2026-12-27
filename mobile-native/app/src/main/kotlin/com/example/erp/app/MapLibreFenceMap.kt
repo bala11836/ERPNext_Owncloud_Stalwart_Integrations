@@ -272,7 +272,7 @@ internal object MapLibreFenceMap : FenceMap {
     }
 
     /** One shape alone: the extra-room band, or the outer edge of the building at the cross. */
-    private fun shape(corners: List<FenceShape.Corner>): String =
+    internal fun shape(corners: List<FenceShape.Corner>): String =
         if (corners.size < 3) empty().toString() else JSONObject().put("type", "FeatureCollection").put("features", JSONArray().put(feature("Polygon", JSONArray().put(ring(corners))))).toString()
 
     private fun round() = JSONObject().put("line-cap", "round")

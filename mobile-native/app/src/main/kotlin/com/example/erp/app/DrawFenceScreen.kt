@@ -541,7 +541,7 @@ internal fun DrawFencePage(server: ServerWalk, site: String, label: String, plac
     val offered = outlines.isNotEmpty() && !photo && !closed && run.picked == null
     val near by remember(ready) { derivedStateOf { middle.cross?.let { Building.near(outlines, it) }.orEmpty() } }
     val marked = if (offered) near.singleOrNull() else null
-    LaunchedEffect(marked, offered) { run.otherBuilding() }
+    LaunchedEffect(near, offered) { run.otherBuilding() }
     val useBuilding: @Composable () -> Unit = {
         OutlineButton(DrawnFence.USE_BUILDING, {
             var flat = false
@@ -648,8 +648,14 @@ internal fun DrawFencePage(server: ServerWalk, site: String, label: String, plac
         val page = maxHeight
         // Large text on a low page: no room for the site's name over the map. It stands after the words, lying down in the title.
         val nameBelow = big && page < if (wide) 312.dp else 780.dp
-        // "Use this building" on a row of its own over the dock; on a page too low for one more row it scrolls with the words.
-        val ownRow = offered && page >= if (big) 780.dp else 640.dp
+        // "Use this building" stands on a row of its own while the map keeps its least height and three lines of the words stay in
+        // sight (at the side twice that: the title is among them); else it scrolls with them. Large words take two rows of buttons.
+        val (threeLines, row) = with(LocalDensity.current) {
+            MaterialTheme.typography.bodyMedium.lineHeight.toDp() * 3 to maxOf(Look.Touch, MaterialTheme.typography.labelLarge.lineHeight.toDp() + 16.dp)
+        }
+        val buttonRows = if (wide || big) row * 2 + 8.dp else row
+        val others = if (wide) 48.dp + Look.Gap * 2 + 12.dp * 3 else LEAST_MAP + 12.dp * 2 + 8.dp * 2
+        val ownRow = offered && page - others - buttonRows - row >= threeLines * if (wide) 2 else 1
         val between = useBuilding.takeIf { offered && !ownRow }
         if (wide) {
             // Large words need half of a phone lying down.
@@ -685,7 +691,8 @@ internal fun DrawFencePage(server: ServerWalk, site: String, label: String, plac
                         val empty = run.drawing.corners.isEmpty()
                         if (ownRow) useBuilding()
                         // At the start the words give the row its room, not the map; large words need theirs.
-                        val words = page * (if (empty) 0.25f else 0.4f) - if (ownRow && empty && !big) Look.Touch + 8.dp else 0.dp
+                        val share = page * if (empty) 0.25f else 0.4f
+                        val words = if (ownRow && empty && !big) maxOf(share - row - 8.dp, threeLines) else share
                         Column(Modifier.weight(1f, fill = false).heightIn(max = words).verticalScroll(reading), verticalArrangement = Arrangement.spacedBy(4.dp)) {
                             DrawWords(run, notes, guide = empty, offered, between)
                             if (nameBelow) Text(label, style = MaterialTheme.typography.titleMedium, color = Look.Ink)

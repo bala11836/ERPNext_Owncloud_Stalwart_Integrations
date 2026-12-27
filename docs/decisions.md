@@ -1387,8 +1387,13 @@ discussion that led to a decision is not repeated here.
 - **"Use this building" (P379; agreed with its texts: owner, 24 December 2026 (#225, 8029565549, 8030625296)):** the building at
   the cross, on it or at most 10 m from its edge, has a thick edge, and one tap makes its outer edge the corners of the drawing;
   corners already there only after a question, and one "Undo" brings them back. It is never simplified: a limit it breaks is said
-  and nothing changes. Our own choices, to be tried on a phone: "equally near" is less than 1 m apart when the cross is beside both (on a building it is that one), and on a page too low for one
-  more row the button scrolls with the words. No change on the server; it checks the sent fence as any other.
+  and nothing changes. No change on the server; it checks the sent fence as any other. Our own choices, to be tried on a phone:
+  - "Equally near" is less than 1 m apart when the cross is beside both; on a building it is that one.
+  - The button stands fixed on its own row while the map keeps its least height (212 dp) and three lines of the words stay in
+    sight. Upright that is from about 430 dp of page at normal text, 515 dp at 1.3 and 560 dp at double size; lying down, or on a
+    tablet, from about 425, 465 and 560 dp. On a lower page, so on common phones lying down (up to about 410 dp), the button scrolls with the words.
+  - After the tap the map zooms so that the whole building is in view, its middle under the cross. In a U-shaped building that middle may lie
+    outside the walls, and then the building is marked only when the cross is near one of them.
 - **The map can be turned (agreed: owner, 24 December 2026 (#225, 8032846936)):** two fingers turn it; while it is turned a
   button, "Turn the map back to north", shows where north is and turns it back. Two fingers never change a corner.
 - **Screenshots in test builds (agreed: owner, 24 December 2026 (#225, 8029228636)):** the fence drawing, the site zones, the

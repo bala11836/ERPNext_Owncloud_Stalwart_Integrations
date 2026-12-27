@@ -2,18 +2,25 @@
 
 No Frappe here. The texts are the owner's agreed ones (27 December 2026), word for word.
 """
+import csv
+import io
 import json
 import re
+import zipfile
 from datetime import date, datetime, timedelta
+from math import ceil
 from pathlib import Path
+from statistics import median
 from urllib.parse import unquote
 
 from erpnext_drive_integrations.custom_hr import personal_rules
 
 LINE, STATE = 'Admin Record Line', 'Admin Record State'
 KEEP_DAYS = (365, 180, 3650)   # default, least, most; the least is the shortest time the law allows for logs
-MANY_LINES = (20000, 1000, 1000000)   # lines a day that call for a look: default, least, most
-WARN_OWNER = False             # the sentence `many_lines` waits for the owner's word; until then only the server's log says it
+# Far more than usual: so many times the person's usual day, never below the floor, and from the upper limit on always. NEW is for
+# somebody with too few earlier days. Each: default, least, most.
+MANY_TIMES, MANY_LEAST, MANY_NEW, MANY_LINES = (5, 2, 20), (200, 50, 2000), (500, 200, 2000), (2000, 200, 10000)
+USUAL_DAYS, USUAL_NEEDS = 28, 5   # the days looked back, and on how many of them the person must have done something
 LEAST_DAYS = KEEP_DAYS[1]
 AGAIN_SECONDS = 60             # the same refused try, or the same record opened again, within this time is one
 FLOOD, FLOOD_SECONDS = 600, 600   # more lines than this of one person in ten minutes: repeats are counted, not written one by one
@@ -331,7 +338,27 @@ def rows(answer):
             found = next((found[k] for k in ('values', 'result', 'data') if isinstance(found.get(k), (list, tuple))), None)
         if isinstance(found, (list, tuple)):
             return len(found)
+    if answer.get('type') == 'csv' or str(answer.get('filename')).endswith(('.csv', '.xlsx')):
+        return _file_rows(answer.get('filecontent') or answer.get('result'))
     return None
+
+
+def _file_rows(content):
+    """The rows of an exported file, without its heading: Frappe answers an Excel or a CSV file."""
+    try:
+        if isinstance(content, bytes) and content[:2] == b'PK':
+            number, end = 0, b''
+            with zipfile.ZipFile(io.BytesIO(content)) as book, book.open('xl/worksheets/sheet1.xml') as sheet:
+                while part := sheet.read(1 << 20):
+                    number += len(re.findall(rb'<row[ >]', end + part))
+                    end = part[-4:]   # shorter than what is looked for
+        elif isinstance(content, (bytes, str)) and content:
+            number = sum(1 for _ in csv.reader(io.StringIO(content if isinstance(content, str) else content.decode('utf-8', 'replace'), newline='')))
+        else:
+            return None
+    except Exception:  # noqa: BLE001 - another kind of file
+        return None
+    return max(0, number - 1)
 
 
 # ---------- the week ----------
@@ -344,8 +371,20 @@ def moment(at):
     return f'{at:%A} at {at:%H:%M}'
 
 
+def _days_of(window, first):
+    """The days of this week on which a window was open, `window` being its first and last day; the week when they are not known."""
+    begin, end = window or (first, first + timedelta(days=6))
+    begin, end = max(begin, first), min(end, first + timedelta(days=6))
+    return days_text(begin, end) if begin <= end else week_text(first)
+
+
 def week_text(first):
-    last = first + timedelta(days=6)
+    return days_text(first, first + timedelta(days=6))
+
+
+def days_text(first, last):
+    if first == last:
+        return day_text(first)
     return f'{first.day}{"" if first.month == last.month else f" {first:%B}"} to {last.day} {last:%B}'
 
 
@@ -381,6 +420,11 @@ def _times_done(each):
     return each.get('times') or 1
 
 
+def _rows_done(each):
+    """The records an act touched: a list of 400 is 400."""
+    return ((each.get('rows') or 1) - each.get('had', 0)) * _times_done(each)
+
+
 def _sums(acts):
     found = {}
     for each in acts:
@@ -388,6 +432,23 @@ def _sums(acts):
             'log' if each['kind'] in ('open', 'list') and each['what'] == 'records' else each['kind']
         found[kind] = found.get(kind, 0) + (each.get('rows') or 1 if kind == 'delete' else 1) * _times_done(each)
     return found
+
+
+def done(acts):
+    """{person: acts}, without what other parts told and the data moving in a window the owner opened."""
+    by = {}
+    for each in acts:
+        who = each.get('behind') or each.get('user')
+        if who and each.get('kind') != 'told' and (not each.get('window') or each['kind'] in NOT_MOVING):
+            by[who] = by.get(who, 0) + (each.get('times') or 1)
+    return by
+
+
+def many_from(days, times, least, new, most):
+    """From how many acts a day is far more than usual, `days` being the person's earlier days. The usual day is the middle one of those
+    with any act, the busiest fifth left out."""
+    days = sorted(n for n in days if n)
+    return min(most, max(least, times * median(days[:-ceil(len(days) / 5)]) if len(days) >= USUAL_NEEDS else new))
 
 
 def settle(acts):
@@ -403,7 +464,8 @@ def _counted(acts):
 
 
 def _nights(acts):
-    return len({(a['at'] - timedelta(hours=NIGHT[1])).date() for a in acts if a['at'].hour >= NIGHT[0] or a['at'].hour < NIGHT[1]})
+    # `case`: a step of a question about one personal record; somebody else may have done it.
+    return len({(a['at'] - timedelta(hours=NIGHT[1])).date() for a in acts if a['kind'] != 'case' and a['at'].hour >= NIGHT[0] or a['at'].hour < NIGHT[1]})
 
 
 def _usual(numbers):
@@ -427,7 +489,7 @@ def whole_weeks(first, since):
     return max(0, (first - monday(since + timedelta(days=6))).days // 7) if since else 0
 
 
-def page(acts, first, since, name=''):
+def page(acts, first, since, name='', windows=None):
     """One administrator's week: {heading: [sentence, ...]}, only facts. `acts`: this person's lines with `at` in the site's
     time; `first`: the Monday; `since`: the day the record began."""
     weeks = {}
@@ -448,7 +510,7 @@ def page(acts, first, since, name=''):
         if each['kind'] in ('open', 'list', 'export') and each['what'] in PERSONAL and not each.get('case'):
             opened.setdefault((each['what'], each['at'].date()), []).append(each)
     for (what, _day), found in opened.items():
-        n, (one, many) = sum(((a.get('rows') or 1) - a.get('had', 0)) * _times_done(a) for a in found), TRIED[what]
+        n, (one, many) = sum(_rows_done(a) for a in found), TRIED[what]
         ask.append(f'opened {one if n == 1 or one == many else f"{n} {many}"} on {moment(found[0]["at"])}.')
     for what, (one, many) in TRIED.items():
         n = sum(_times_done(a) for a in week if a['kind'] == 'refused' and a['what'] == what)
@@ -481,7 +543,14 @@ def page(acts, first, since, name=''):
         if n >= 2 and n > _highest(others):
             usual = _usual(others)
             unusual.append(f'worked at night on {n} days, between 22:00 and 05:00. Usually {f"on {usual}" if usual else "never"}.')
-    found = {'Please ask': ask, 'Unusual': unusual, 'Normal': _counted(week) + [_approved(a, name) for a in cases.values()], 'Refused': refused, 'During the migration': _counted(inside)}
+    # Data moving is one line. Rights, approvals, passes and the console are no data moving: they are counted as always.
+    moved = {}
+    for each in inside:
+        if each['kind'] not in NOT_MOVING and not each.get('case'):
+            moved[each['window']] = moved.get(each['window'], 0) + _rows_done(each)
+    normal = _counted(week + [a for a in inside if a['kind'] in NOT_MOVING]) + [
+        MOVING.format(days=_days_of((windows or {}).get(window), first), n='1 action' if n == 1 else f'{n} actions') for window, n in moved.items()]
+    found = {'Please ask': ask, 'Unusual': unusual, 'Normal': normal + [_approved(a, name) for a in cases.values()], 'Refused': refused}
     return {heading: lines for heading, lines in found.items() if lines}
 
 
@@ -496,9 +565,8 @@ TEXTS = {
     'numbers': 'Record of {day}: {count} actions. Check number {number}.',
     'tamper': '{name} tried to change the records about administrators on {moment}. It was refused.',
     'missing': 'The record of {day} is missing. Call the person who runs the server.',
-    'late': 'The record of {day} was closed more than a day late.',
     'lost': 'Something administrators did could not be recorded. Call the person who runs the server.',
-    'many_lines': '{name} did {n} things on {day}, far more than usual. Call the person who runs the server.',   # not sent yet: WARN_OWNER
+    'many_lines': '{name} did {n} things on {day}, far more than usual. Please ask why.',
     'changed': 'The records about administrators were changed. Call the person who runs the server.',
     'turned_on': 'The weekly report was turned on.',
     'turned_off': 'The weekly report was turned off.',
@@ -511,20 +579,35 @@ def text(code, **values):
 
 # ---------- what others decided ----------
 
-# Proposals for the owner; the page is not shown before they are agreed. LIST_WAITS is agreed (27 December 2026) and shown all the same. The code of an event: under which heading, and the sentence.
-SAID_AGREED = False
+# Agreed by the owner on 27 December 2026: the page with its headings and this pattern of sentences. The code of an event: under which
+# heading, and the sentence.
+NOT_COMPLETE = 'Not complete'
 SAID_TITLE = 'Who was let in, {week}'
 SAID_LOST = 'This page is not complete. Call the person who runs the server.'
-MAILBOXES, SIGN_IN, PASSES, INSTALLED = 'Mailboxes', 'Sign-in service', 'Browser passes', 'Administrators and heads'
-AREAS = 'Departments, projects and groups'
+MAILBOXES, SIGN_IN, SETTINGS = 'Mailboxes', 'Sign-in service', 'Settings'
+PASSES, INSTALLED = 'Browser passes', 'Administrators and heads'
+AREAS = 'Departments, projects and groups'      # a proposal, shown only once its sentences are agreed (NOT_AGREED)
 SAID = {
     'line_mailbox_shared': (MAILBOXES, '{by} let {name} open the shared mailbox {mailbox}.{why}'),
-    'line_mailbox_left': (MAILBOXES, '{by} let {name} read {box}, who has left. It stays open until it is closed.{why}'),
+    'line_mailbox_left': (MAILBOXES, '{by} let {name} read {box}, who has left, until {until}.{why}'),
     'line_mailbox_emergency': (MAILBOXES, '{by} let {name} read {box}, as an emergency, until {until}.{why}'),
-    'line_mailbox_ended': (MAILBOXES, '{name} can no longer open {mailbox}. It ended by itself.'),
+    'line_mailbox_ended': (MAILBOXES, '{name} can no longer open {box}. It ended by itself.'),
+    'line_mailbox_listed': (MAILBOXES, '{by} put {mailbox} on the list of shared mailboxes.'),
     'line_mailbox_closed': (MAILBOXES, '{by} closed the mailbox {mailbox} for {name}.'),
     'line_mailbox_own': (MAILBOXES, '{by} approved {mailbox} as the own mailbox of {name}.'),
     'line_mailbox_unknown': (MAILBOXES, '{name} was given the mailbox {mailbox} on the mail server. The HR Head did not decide this.'),
+    'line_mailbox_asked': (MAILBOXES, '{by} asked the owner not to tell {whose} yet that {name} opened the mailbox.{why}'),
+    'line_mailbox_held': (MAILBOXES, '{by} decided that {whose} is not told until {value} that {name} opened the mailbox.{why}'),
+    'line_mailbox_again': (MAILBOXES, '{whose} still does not know that {name} opened the mailbox. The time is over, and the owner was asked again.'),
+    'line_mailbox_released': (MAILBOXES, '{by} decided that {whose} is told that {name} opened the mailbox.'),
+    'line_mailbox_untold': (MAILBOXES, '{whose} could not be told yet that {name} opened the mailbox. We keep trying.'),
+    'line_mailbox_gone': (MAILBOXES, '{whose} has left and was not told that {name} opened the mailbox.'),
+    'line_mailbox_extended': (MAILBOXES, '{by} let {name} read {box}, who has left, longer, until {until}.{why}'),
+    'line_mailbox_successor': (MAILBOXES, '{by} decided that people who write to {whose}, who has left, are told to write to {name}.'),
+    'line_mailbox_nobody': (MAILBOXES, '{by} decided that people who write to {whose}, who has left, are told no other address.'),
+    'line_mailbox_off': (MAILBOXES, '{whose} has left. {mailbox} takes no mail and sends none.'),
+    'line_mailbox_back': (MAILBOXES, '{whose} is back. {mailbox} takes mail and sends again.'),
+    'line_mailbox_when': (SETTINGS, '{by} changed when people hear that their mailbox was opened in an emergency: {value}.'),
     'notice_content_mailbox': (SIGN_IN, '{by} gave {name} the mailbox {value} as their own.{used}'),
     'notice_content_username': (SIGN_IN, '{by} gave {name} the sign-in name {value}.{used}'),
     'notice_content_email': (SIGN_IN, '{by} gave {name} the mail address {value}.{used}'),
@@ -533,6 +616,8 @@ SAID = {
     'notice_content_account': (SIGN_IN, '{by} changed the account of {name}, or its password.'),
     'notice_content_setup': (SIGN_IN, '{by} changed the sign-in service: {name}.'),
     'notice_content_secret': (SIGN_IN, '{by} looked at or renewed a secret key of the sign-in service.'),
+    'line_full_rights_ended': (SIGN_IN, "{name}'s full rights have ended. {changes}"),
+    'line_late': (NOT_COMPLETE, 'The record of {day} was closed more than a day late.'),
     'line_pass': (PASSES, '{by} gave {name} a pass for normal browsers until {until}.{why}'),
     'line_installed_on_administrator': (INSTALLED, '{by} chose {name} as administrator.'),
     'line_installed_on_hr_head': (INSTALLED, '{by} chose {name} as HR Head.'),
@@ -554,7 +639,7 @@ SAID = {
     'line_area_not_group': (AREAS, '{by} did not confirm {name} at the site {group}.'),
     'line_area_own_manager': (AREAS, '{by} confirmed {name} as project manager of project {manager}.'),
     'line_area_not_manager': (AREAS, '{by} did not confirm {name} as project manager of project {manager}.'),
-    'line_area_in_department': (AREAS, '{by} (head of {department}) let {name} into {department}.'),
+    'line_area_in_department': (INSTALLED, '{by} (head of {department}) let {name} into {department}.'),
     'line_area_off_department': (AREAS, '{by} (head of {department}) took {name} out of {department}.'),
     'line_area_no_department': (AREAS, '{by} (head of {department}) did not let {name} into {department}.'),
     'line_area_over_department': (AREAS, '{name} can no longer see {department}. It ended by itself.'),
@@ -567,7 +652,12 @@ SAID = {
     'line_area_no_group': (AREAS, '{by} did not let {name} into {group}.'),
     'line_area_over_group': (AREAS, '{name} can no longer see {group}. It ended by itself.'),
 }
+# Sentences (and the heading AREAS) the owner has not agreed yet: such an event is kept in its sealed record and not drawn. The rule they belong to
+# is off by default (team_tasks/areas.py); agree them before it is switched on, and empty this.
+NOT_AGREED = frozenset(code for code in SAID if code.startswith('line_area_')) - {'line_area_in_department'}
 ROLES = {'hr_head': 'HR Head', 'owner': 'owner', 'administrator': 'administrator', 'server': 'on the server'}
+MOVING = 'Set-up and data moving, {days}: {n}.'   # what an administrator did in a window the owner opened
+NOT_MOVING = ('rights', 'approve', 'pass', 'console')
 LIST_WAITS = 'You have not confirmed the list of heads and administrators yet. Open it on your phone.'
 
 
@@ -581,10 +671,16 @@ def _sentence(at, code, values):
     (heading, sentence), one_line = SAID[code], lambda value: ' '.join(str(value).split())
     given = {key: one_line(value) for key, value in values.items() if value not in (None, '')}
     end = datetime.fromtimestamp(int(given['until']), at.tzinfo) if 'until' in given else at + timedelta(hours=int(given.get('hours') or 0))
-    words = dict.fromkeys(('name', 'mailbox', 'value', 'department', 'project', 'group', 'manager', 'part', 'before', 'after', 'count'), 'not known')
+    if 'day' in given:
+        given['day'] = day_text(given['day'])
+    if 'count' in given:
+        n = int(given['count'])
+        given['changes'] = 'Nothing was changed.' if n == 0 else '1 change was made.' if n == 1 else f'{n:,} changes were made.'
+    words = dict.fromkeys(('name', 'mailbox', 'value', 'department', 'whose', 'project', 'group', 'manager', 'part', 'before', 'after'), 'not known')
     words.update(given, by=doer(given), why=f' Reason: {given["reason"]}' if 'reason' in given else '',
                  used=f' Also used by: {given["others"]}.' if 'others' in given else '',
-                 box=f'the mailbox {given.get("mailbox")} of {given.get("whose") or "somebody not known"}', until=moment(end))
+                 box='the mailbox ' + (f'of {given["whose"]}' if 'whose' in given else given.get('mailbox', 'not known')),
+                 until=moment(end) if end - at < timedelta(days=7) else day_text(end.date()))
     return heading, sentence.format(**words)
 
 
@@ -593,6 +689,8 @@ def said(events, whole=True, waits=False):
     has not confirmed the list of heads and administrators."""
     parts = {}
     for at, code, values in sorted(events, key=lambda each: each[0]):
+        if code in NOT_AGREED:
+            continue
         if code not in SAID:
             whole = False
             continue
@@ -602,10 +700,12 @@ def said(events, whole=True, waits=False):
             whole = False
             continue
         parts.setdefault(heading, []).append(f'{moment(at)}: {line}')
+    if not whole:
+        parts.setdefault(NOT_COMPLETE, []).append(SAID_LOST)
     if waits:
         parts.setdefault(INSTALLED, []).append(LIST_WAITS)
-    found = [{'heading': heading, 'lines': parts[heading]} for heading in dict.fromkeys(h for h, _ in SAID.values()) if heading in parts]
-    return found + ([] if whole else [{'heading': 'Not complete', 'lines': [SAID_LOST]}])
+    order = [h for h in dict.fromkeys(h for h, _ in SAID.values()) if h != NOT_COMPLETE] + [NOT_COMPLETE]
+    return [{'heading': heading, 'lines': parts[heading]} for heading in order if heading in parts]
 
 
 def keep_days(value, among=KEEP_DAYS):

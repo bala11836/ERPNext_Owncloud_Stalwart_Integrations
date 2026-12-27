@@ -121,12 +121,16 @@ class Rules(unittest.TestCase):
             'area_head_only': 'Only the head of {area} can do this. Nothing was changed.',
             'area_manager_only': 'Only the project manager of project {area} can do this. Nothing was changed.',
             'area_hr_head_only': 'Only the HR Head can do this. Nothing was changed.',
-            'notice_area_let_in': '{by} let you into {area}.'})
+            'notice_area_let_in': '{by} let you into {area}.',
+            'notice_mailbox_opened': 'Your mailbox was opened for {name} from {start} to {end}. Reason: {reason}. Questions? Ask HR.',
+            'notice_mailbox_open_now': 'Your mailbox is open for {name} until {end}. Reason: {reason}. Questions? Ask HR.',
+            'notice_mailbox_left_ends': '{name} can read the mailbox of {whose}, who has left, until {until}. Extend it if {name} still needs it.'})
         self.assertEqual(owner_rules.TEXTS, agreed)
         waiting = ['notice_content_' + kind for kind in ('username', 'email', 'mailbox', 'chat', 'groups', 'drive_admin', 'rules', 'impersonate', 'silent', 'unreadable',
                                                       'account', 'setup', 'secret', 'recovery', 'log', 'more', 'lowered')]
-        waiting += ['notice_mailbox_waits', 'notice_mailbox_two_roles'] + ['line_mailbox_' + kind for kind in (
-            'title', 'shared', 'left', 'emergency', 'ended', 'closed', 'own', 'unknown')] + list(owner_rules.MAILBOX_CODES)
+        waiting += ['notice_mailbox_waits', 'notice_mailbox_two_roles', 'notice_mailbox_shrunk', 'notice_mailbox_special',
+                          'notice_mailbox_hold_asked', 'notice_mailbox_hold_again'] + ['line_mailbox_' + kind for kind in (
+            'title', 'shared', 'emergency', 'ended', 'closed', 'own', 'unknown', 'listed', 'asked', 'held', 'again', 'released', 'untold', 'gone', 'when')] + list(owner_rules.MAILBOX_CODES)
         self.assertEqual(list(owner_rules.NO_TEXT_YET), waiting, 'content_guard.py and mailbox_access.py: they wait for the owner; every other one has its text')
         with self.assertRaises(KeyError):
             owner_rules.text('a_code_nobody_knows')

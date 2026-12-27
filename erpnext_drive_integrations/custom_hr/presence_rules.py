@@ -561,12 +561,17 @@ METHOD_KINDS = {
     'custom_hr.content_guard.content_change_decide': SIGNAL_ONLY,
     'custom_hr.mailbox_access.mailbox_open': SIGNAL_ONLY,
     'custom_hr.mailbox_access.mailbox_close': SIGNAL_ONLY,
+    'custom_hr.mailbox_access.mailbox_share': SIGNAL_ONLY,
     'custom_hr.mailbox_access.mailbox_change_decide': SIGNAL_ONLY,
     # Who may look into a department or project (27 December 2026)
     'team_tasks.areas.area_let_in': SIGNAL_ONLY,
     'team_tasks.areas.area_take_back': SIGNAL_ONLY,
     'team_tasks.areas.area_answer': SIGNAL_ONLY,
     'team_tasks.areas.area_room': SIGNAL_ONLY,
+    'custom_hr.mailbox_left.mailbox_extend': SIGNAL_ONLY,
+    'custom_hr.mailbox_left.mailbox_successor': SIGNAL_ONLY,
+    'custom_hr.mailbox_message.mailbox_message_hold': SIGNAL_ONLY,
+    'custom_hr.mailbox_message.mailbox_message_decide': SIGNAL_ONLY,
     'custom_hr.owner_api.administrator_lift': SIGNAL_ONLY,
     'custom_hr.owner_api.owner_recovery_vote': SIGNAL_ONLY,
     'custom_hr.owner_api.owner_recovery_stop': SIGNAL_ONLY,
@@ -574,7 +579,10 @@ METHOD_KINDS = {
     # Personal data (27 December 2026): what the owner opens counts now, never later.
     'custom_hr.personal_api.owner_data_decide': SIGNAL_ONLY,
     'custom_hr.personal_api.owner_window_open': SIGNAL_ONLY,
+    'custom_hr.personal_api.message_hold': SIGNAL_ONLY,
+    'custom_hr.personal_api.message_decide': SIGNAL_ONLY,
     'custom_hr.personal_api.owner_role_set': SIGNAL_ONLY,
+    'custom_hr.full_rights_api.owner_full_rights_decide': SIGNAL_ONLY,   # as the line above
     'custom_hr.api.hr_employee_relink': SIGNAL_ONLY,  # who a staff record belongs to: only with signal, no setting
     'custom_hr.api.person_block': OTHER,
     'custom_hr.api.pn_join': OTHER,

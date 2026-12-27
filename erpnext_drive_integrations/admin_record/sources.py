@@ -11,7 +11,14 @@ def _role(account):
 
 
 def _name(account):
-    return ownership.full_name(account) if account and account not in ownership.SERVER else None
+    return called(account) if account and account not in ownership.SERVER else None
+
+
+def called(user):
+    """The full name, and the sign-in name with it when somebody else has the same."""
+    import frappe
+    name = ownership.full_name(user)
+    return f'{name} ({user})' if set(frappe.get_all('User', filters={'full_name': name}, pluck='name')) - {user} else name
 
 
 def passes(first, until):
@@ -20,7 +27,8 @@ def passes(first, until):
     from erpnext_drive_integrations.portal import browser_block
     rows = browser_block.passes_between(first.timestamp(), until.timestamp())
     return [[row['given'], 'line_pass', {'by': _name(row['given_by']), 'role': 'administrator' if _name(row['given_by']) else 'server',
-                                         'name': ownership.full_name(row['user']), 'until': row['until'], 'reason': row['reason']}] for row in rows]
+                                         'name': called(row['user']), 'until': row['until'], 'reason': row['reason']},
+             [row['given_by'], row['user'], row['until']]] for row in rows]
 
 
 def _installed():
@@ -32,9 +40,15 @@ def _installed():
 
 def installed_changes(first, until):
     """The hook: who was made, or is no longer, administrator, HR Head or head of a department."""
-    return [[int(ownership.when(row['at']).timestamp()), f'line_installed_{row["act"]}_{row["role"]}',
-             {'by': _name(row['by']), 'role': _role(row['by']), 'name': ownership.full_name(row['user']), 'department': row.get('department')}]
-            for row in _installed().changes(first, until)]
+    installed, log = _installed(), (ownership.readable() or {}).get('installed', {}).get('log', [])
+    found = [[int(ownership.when(row['at']).timestamp()), f'line_installed_{row["act"]}_{row["role"]}',
+              {'by': _name(row['by']), 'role': _role(row['by']), 'name': called(row['user']), 'department': row.get('department')}, row]
+             for row in installed.changes(first, until)]
+    # While that log is cut by number (`KEPT`): it is full, and older changes of these days may be gone.
+    if 0 < getattr(installed, 'KEPT', 0) <= len(log) and ownership.when(log[0]['at']) > first:
+        # At the oldest change that is kept: the same on every run, until another falls out.
+        found.append([int(ownership.when(log[0]['at']).timestamp()), 'line_lost', {}, 'full'])
+    return found
 
 
 def list_waits():

@@ -26,20 +26,27 @@ mail meant for others, so the steps are written here.
 
 - **HR Head:** decides who opens each mailbox, on the key phone (owner, 27 December 2026; replaces ~~the owner decides~~). No
   administrator holds this role too.
-- **Owner:** decides about an HR Head's own mailbox, and for the only HR Head who should read one.
+- **Owner:** decides about an HR Head's own mailbox, also a former one's and a former owner's, and for the only HR Head who should read one.
 - **Admin:** makes the mailboxes on the mail server and types each person's own mailbox in the sign-in service. Adds no members.
 
 ## When
 
 - A person joins, changes role or leaves ([joiner access](joiner-access.md), [leavers](leaver-offboarding.md)
   step 5).
-- Once a quarter: compare each mailbox's members with the people who should be there.
+- Once a quarter: compare each mailbox's members with the people who should be there. **HR Head:** go through the readers without an Active staff record too; link their record, or
+  close the mailbox when they no longer need it.
 
 ## Steps
 
 1. **Another mailbox than their own:** the HR Head opens it on the key phone: the mailbox, the person, and for somebody's personal mailbox the
    reason. It opens beside the person's own mailbox within about a minute. A member of a shared mailbox may also send as it.
-   - Somebody's personal mailbox: only after the staff record says Left, or as an emergency for 24 hours. Read only.
+   - Somebody's personal mailbox: only after the staff record says Left and the person's account is switched off, or as an emergency for 24 hours. Read only.
+     What the reader copies meanwhile stays with them.
+   - **One person follows another:** open the leaver's mailbox for the successor and say that they take over. It stands beside their own as "Priya (left)" for 90 days. A week before the
+     end you are reminded: extend it with a reason, or let it close. Forward or copy nothing.
+   - A new shared mailbox: the HR Head first puts it on the list of shared mailboxes. The archive and the accounts of programs never open.
+   - **The person reads your reason:** at once, when an emergency opens (or when it is over, as the administrator has set it), they get a message with who, from when to when, and
+     why. For an investigation ask the owner to hold it back, in the same step as you open the mailbox: a minute later they may know. Only the owner can.
    - Nobody for themselves. An emergency that is over is asked for again, with a new reason.
 2. **Closing it:** the HR Head closes it on the key phone. The administrator adds nobody by hand on the mail server: it stands in the owner's
    report on Monday, and with the protection on it is taken away again. **Until the phone app has the screen** nothing changes: members are set by
@@ -92,6 +99,7 @@ The mailbox, its members and send-as rights, who asked and when: in the private 
   sign-in service, read by both the webmail sign-in and the ERP. Replaces the hand-written table in the scope mapping
   and, where the ERP can ask the sign-in service, `cloud_mail_logins`.
 
+- 27 December 2026 (owner, "build"): after somebody left, their mailbox opens for the successor for 90 days and may be extended; the address takes no mail and sends none.
 - 27 December 2026 (owner): the HR Head decides about shared mailboxes, and about somebody's personal one after they left or in an
   emergency; the owner about an HR Head's own. A second mailbox opens beside the own one. Replaces the owner's word of 26 November and 1 December.
 

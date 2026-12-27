@@ -5,7 +5,7 @@ Wants=network-online.target
 
 [Service]
 Type=oneshot
-# On the mail server's host: mailbox_access.py, retention.py and stalwart_bootstrap.py stand together in /opt/mailbox-access.
+# On the mail server's host: mailbox_access.py, mailbox_left.py, retention.py and stalwart_bootstrap.py stand together in /opt/mailbox-access.
 # The profile and the token are root's alone (0600). Steps: docs/guides/content-privacy.md, section 2.
 ExecStart=/usr/bin/python3 /opt/mailbox-access/mailbox_access.py run --profile /etc/mailbox-access/config.json
 UMask=0077

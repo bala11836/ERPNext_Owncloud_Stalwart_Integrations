@@ -563,10 +563,11 @@ class Areas(OwnerSite):
         self.with_groups()
         self.let(HR, BOSS, 'group', MANAGEMENT)
         at = datetime.datetime(2026, 12, 24, 10, 15)
-        said = report.said([(at, code, values) for code, values in self.lines()])
-        self.assertEqual([part['heading'] for part in said], ['Departments, projects and groups'])
-        self.assertEqual(said[0]['lines'], [
-            'Thursday at 10:15: Head (head of Accounts) let Meena into Accounts.',
+        with mock.patch.object(report, 'NOT_AGREED', ()):    # as it will be once the owner agreed them
+            said = report.said([(at, code, values) for code, values in self.lines()])
+        self.assertEqual([part['heading'] for part in said], ['Administrators and heads', 'Departments, projects and groups'])
+        self.assertEqual(said[0]['lines'], ['Thursday at 10:15: Head (head of Accounts) let Meena into Accounts.'])
+        self.assertEqual(said[1]['lines'], [
             'Thursday at 10:15: Head (head of Accounts) took Meena out of Accounts.',
             'Thursday at 10:15: Manager (project manager of project Bridge) did not let Boss into project Bridge.',
             'Thursday at 10:15: Hr (HR Head) let Boss into Management.'])

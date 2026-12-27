@@ -509,6 +509,75 @@ class BeforeAndAfterAnOwner(OwnerSite):
         self.assertNotIn(HEAD, self.roles(A))
         self.assertEqual(self.state()['waiting'], {}, 'nobody can give it back to an administrator: installed.separate (27 December 2026)')
 
+    def quiet(self, actor=None):
+        self.act(actor or PERSON)
+        return window.quiet(actor)
+
+    def test_set_up_is_quiet_until_the_first_owner_confirmed_and_never_again(self):
+        self.assertEqual([self.quiet(each) for each in (A, PERSON, OWNER, None)], [True] * 4)
+        with mock.patch.object(ownership, '_config', lambda: [{'user': OWNER, 'sub': 'x'}]):
+            self.assertTrue(self.quiet(A), 'an owner in the site config only has not confirmed')
+        self.done(A, ownership.name_owner, OWNER)
+        self.assertTrue(self.quiet(A), 'named, not confirmed')
+        self.done(OWNER, ownership.confirm, PASSWORD)
+        self.assertEqual([self.quiet(each) for each in (A, PERSON, OWNER, None)], [False] * 4)
+        with self.on_server():
+            self.world.rollback()
+            ownership.setup()
+            self.assertFalse(window.quiet(A), 'an update is no set-up')
+            with mock.patch.object(ownership, '_config', lambda: [{'user': PERSON, 'sub': 'x'}]):
+                ownership.take_from_server()
+        self.assertIsNone(self.state()['owner'])
+        self.assertFalse(self.quiet(A), 'nor is a repair on the server')
+
+    def test_an_owner_from_before_this_rule_counts(self):
+        self.make_owner()
+        with ownership.change() as state:
+            state.pop('handed')
+        self.world.commit()
+        self.assertFalse(self.quiet(A))
+        self.assertTrue(self.state()['handed'], 'and the mark is there from the next change on')
+
+    def test_a_record_that_cannot_be_read_is_not_quiet(self):
+        for answer in (None, ownership.UNREADABLE):
+            self.act(A)
+            with mock.patch.object(ownership, 'read', lambda answer=answer: answer):
+                self.assertFalse(window.quiet(A))
+
+    def test_a_window_is_quiet_for_its_own_administrator_while_it_is_open(self):
+        self.make_owner()
+        entry = lambda user, until, kind='window': {'user': user, 'kind': kind, 'kinds': ['pay'], 'type': 'Salary Slip', 'name': 'S', 'until': until}
+        ahead, over = '2999-01-01T00:00:00+00:00', '2020-01-01T00:00:00+00:00'
+        for opened, quiet in (({}, []), ({'C1': entry(A, ahead)}, [A]), ({'C1': entry(A, over)}, []), ({'C1': entry(A, over), 'C2': entry(B, ahead)}, [B]),
+                              ({'C1': entry(A, ahead, 'record')}, []), ({'C1': entry(PERSON, ahead)}, [])):
+            with ownership.change() as state:
+                state['open'] = opened
+            self.world.commit()
+            self.assertEqual([each for each in (A, B, C, PERSON, OWNER) if self.quiet(each)], quiet, opened)
+        with ownership.change() as state:
+            state['open'], state['paused'] = {'C1': entry(A, ahead)}, {A: {'by': OWNER, 'at': '2026-01-01T00:00:00+00:00'}}
+        self.world.commit()
+        self.assertFalse(self.quiet(A), 'a paused administrator')
+
+    def test_an_owner_only_in_the_site_config_takes_no_role(self):
+        held = {HEAD, 'HR User', 'Accounts Manager'}
+        self.world.committed['User'][A]['roles'] += sorted(held)
+        with self.on_server(), mock.patch.object(ownership, '_config', lambda: [{'user': OWNER, 'sub': 'x'}]):
+            self.world.rollback()
+            self.assertEqual(personal_roles.settle(), {})
+            self.assertEqual(administrators.check(), [], 'and it is no attack')
+            self.assertEqual({A: sorted(held)}, personal_roles.affected(unconfirmed=True), 'what the confirmation would take')
+            Account(self.world, A, dict(self.world.rows('User')[A], full_name='New')).save()
+            self.world.commit()
+        self.assertLessEqual(held, set(self.roles(A)), 'neither a migrate nor saving the account takes one')
+        self.assertEqual(self.state()['waiting'], {})
+        with self.on_server():
+            self.world.rollback()
+            self.assertEqual(administrators.check(), [], 'nor is it an attack every hour while there is no owner at all')
+        self.make_owner()
+        self.assertFalse(held & set(self.roles(A)))
+        self.assertEqual(self.state()['waiting'], {A: ['Accounts Manager', 'HR User']})
+
     def test_a_record_nobody_can_read_leaves_no_window_role(self):
         self.make_owner()
         role = window.ROLES['pay']

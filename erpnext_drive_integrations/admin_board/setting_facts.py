@@ -25,7 +25,7 @@ _BY_TOPIC = {
         signout_on_unauthorized_client same_network_rule same_network_check_minutes second_device_idle_minutes
         second_device_max_hours apple_pay_limit apple_signin_approvals decision_signature decision_signature_seconds
         decision_web_view_unsigned send_key_idle_days phone_admin_roles computer_change_minutes computer_change_keep_days
-        personal_case_minutes personal_window_days personal_window_most_days
+        personal_case_minutes personal_window_days personal_window_most_days full_rights_minutes
         hr_link_trusted_users hr_link_stamp_since'''},
     'checkins': {'app': '''auto_check_out_hours location_max_age_minutes check_in_grace_minutes presence_day_start_hour
         check_in_cue_seconds check_in_offline_allowed fence_times fence_shift_margin_minutes fence_keep_days
@@ -71,7 +71,7 @@ _BY_TOPIC = {
     'network': {'app': '''thinclient_waiting_minutes thinclient_tpm_self_approve thinclient_tpm_renew
         support_help_minutes support_help_answer_seconds support_help_wait_minutes support_help_admin_minutes support_help_keep_days
         thinclient_ticket_proof thinclient_key_days browser_signin_block browser_apple_phone browser_apple_mac screen_copies_blocked
-        phone_key_only signin_person_check areas_by_top_person mailbox_approval mailbox_emergency_hours api_key_accounts private_network
+        phone_key_only signin_person_check areas_by_top_person mailbox_approval mailbox_emergency_hours mailbox_left_days mailbox_opened_message mailbox_hold_days api_key_accounts private_network
         private_network_roles private_network_key_minutes private_network_joins_per_day'''},
     'display': {'app': 'modules language date_format time_format photo_max_side_px'},
 }
@@ -86,7 +86,7 @@ _NOW = {
         late_signature_kinds thinclient_tpm_self_approve thinclient_tpm_renew
         support_help_minutes support_help_answer_seconds support_help_wait_minutes support_help_admin_minutes support_help_keep_days
         thinclient_ticket_proof thinclient_key_days browser_signin_block browser_apple_phone browser_apple_mac screen_copies_blocked
-        phone_key_only signin_person_check areas_by_top_person mailbox_approval mailbox_emergency_hours api_key_accounts
+        phone_key_only signin_person_check areas_by_top_person mailbox_approval mailbox_emergency_hours mailbox_left_days mailbox_opened_message mailbox_hold_days api_key_accounts
         thinclient_waiting_minutes phone_admin_roles face_report_roles private_network_roles
         private_network_joins_per_day test_reports_per_hour test_reports_per_day test_reports_kept_per_phone
         test_report_store_mb phone_report_screens computer_change_keep_days hr_link_stamp_since windows_update_alert_days
@@ -110,7 +110,7 @@ _NOW = {
 
 # The end is written down when the request, code or key is made, so one already made keeps it.
 _NEW_ONES = {
-    'app': 'computer_change_minutes private_network_key_minutes personal_case_minutes personal_window_days personal_window_most_days',
+    'app': 'computer_change_minutes private_network_key_minutes personal_case_minutes personal_window_days personal_window_most_days full_rights_minutes',
     'signup': '''request_expiry_hours invitation_valid_hours rekey_cue_seconds rekey_undo_hours
         number_check_code_minutes''',
 }

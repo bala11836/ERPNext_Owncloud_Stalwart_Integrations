@@ -29,7 +29,7 @@ How it works: [the guide](../guides/admin-record.md).
 1. Open the page from the mail. Read "Please ask" first and **ask the person**; there is often a plain reason.
 2. Keep the mail: its check numbers prove later that no day was changed.
 
-## 3. "The record of ... is missing", "... was closed more than a day late", "Something administrators did could not be recorded" or "The records about administrators were changed"
+## 3. "The record of ... is missing", "... was closed more than a day late" (Monday report), "Something administrators did could not be recorded" or "The records about administrators were changed"
 
 1. The owner calls the person who runs the server, not the administrators.
 2. That person checks, and writes down with the time:

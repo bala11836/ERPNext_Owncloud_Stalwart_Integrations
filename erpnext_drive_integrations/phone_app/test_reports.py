@@ -180,7 +180,9 @@ def require_reader(call):
 
 def guard_reader_account(doc, method=None):
     """User validate (registered always): only an owner gives or takes `Phone Report Reader`, or changes the API key
-    of an account that holds it (or is the configured reader); each such change is told to the owners."""
+    of an account that holds it (or is the configured reader); each such change is told to the owners. Frappe's setup
+    wizard gives the first administrator of a site every role there is: this one is left out (`_leave_out`)."""
+    _leave_out(doc)
     before = None if doc.is_new() else doc.get_doc_before_save()
 
     def holds(user_doc):
@@ -197,6 +199,16 @@ def guard_reader_account(doc, method=None):
         return
     _owner_only_change(doc.name, 'given' if has and not had else 'taken away' if had and not has
                        else 'its API key changed' if keyed else 'its password set')
+
+
+def _leave_out(doc):
+    """The first administrator the built-in account makes goes without the reader role, instead of being refused (P403).
+    It only takes the role away, so whoever brought these conditions about again would gain nothing by it."""
+    from erpnext_drive_integrations.custom_hr import administrators
+    rows = doc.get('roles') or []
+    if doc.is_new() and frappe.session.user == 'Administrator' and {READER_ROLE, administrators.ADMIN_ROLE} <= {r.role for r in rows} \
+            and not administrators.holders():
+        doc.set('roles', [r for r in rows if r.role != READER_ROLE])
 
 
 def _owner_only_change(account, what):

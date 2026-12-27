@@ -739,7 +739,10 @@ def guard_permission(doc, method=None):
 
 
 def guard_custom_role(doc, method=None):
-    """Custom Role (the roles that may open a report): not for one over personal records or payments."""
+    """Custom Role (the roles that may open a report): not for one over personal records or payments. The setup wizard of a new site makes
+    such rows itself for the company's country (Frappe HR's `add_custom_roles_for_reports`); only while ours runs it, in that request (`_wizard`)."""
+    if method == 'validate' and getattr(frappe.local, WIZARD_LOCAL, None) and doc.is_new():
+        return
     about = doc.get('ref_doctype') or doc.get('report') and frappe.db.get_value('Report', doc.get('report'), 'ref_doctype')
     if not _may() and about in personal_rules.RIGHTS | personal_rules.MONEY_RIGHTS:
         refuse('server_only')
@@ -798,7 +801,10 @@ def _copies_people(doc):
 
 
 def guard_share(doc, method=None):
-    """DocShare: such a record is never shared for writing."""
+    """DocShare: such a record is never shared for writing. The one row left through: a person's own account with that person, which
+    Frappe writes at every save of an account, whoever saves it (`User.share_with_self`); what may be changed there is `guard_user`'s."""
+    if doc.get('share_doctype') == 'User' and doc.get('user') and doc.get('user') == doc.get('share_name') and not doc.get('everyone'):
+        return
     if not _may() and doc.get('share_doctype') in rules.POWER_DOCTYPES and (doc.get('write') or doc.get('share')):
         refuse('server_only')
 

@@ -107,12 +107,14 @@ class App {
     w.on('focus', () => { this.focus(); this.questionShown(); });
     w.on('blur', () => this.question.hidden());
     w.on('resize', () => this.layout());
+    w.on('move', () => { if (this.nameMark) this.layout(); });
     // The engine is gone the moment 'session-end' is answered; what has to be on the disk is asked for here.
     w.on('query-session-end', () => { if (!this.session) return; this.session.flushStorageData(); this.session.cookies.flushStore().catch(() => {}); });
     w.on('session-end', () => { this.log('window: Windows ends the session'); this.end(true); });
     screen.on('display-metrics-changed', () => this.fit());
     screen.on('display-removed', () => this.fit());
     this.awayNow = null;
+    this.markAgain = 0;
     await this.sessions();
     this.listen();
     this.showPage('strip', 'strip', {});
@@ -162,8 +164,42 @@ class App {
     if (slots.web) slots.web.view.setVisible(shown);
     if (out) for (const v of out.views) { v.setVisible(v === front); if (v === front) put(v, 0, from + BAR, width, bottom - from - BAR); }
     if (slots.find) put(slots.find.view, width - FIND - 20, (front ? from + BAR : top) + 4, FIND, BAR);
+    this.placeMark(shown && !whole ? { from, height: bottom - from } : null);
     this.stack(front, whole);
     this.coverAgain();
+  }
+
+  // The name and the time over the outside websites (CONTRACT.md 16). A view above them would take every click, and only a window can let them
+  // through: so it is a window of its own over ours, which no mouse, no key and no page reaches. It is not part of what a page prints.
+  placeMark(area) {
+    const has = this.markWindow && !this.markWindow.isDestroyed();
+    if (!this.nameMark || !area || area.height <= 0) { if (has && this.markWindow.isVisible()) this.markWindow.hide(); return; }
+    if (!has || !lives(this.slots.mark && this.slots.mark.view)) {
+      if (this.markMaking || up() < this.markAgain) return;      // it is being made; or it could not be, a moment ago
+      this.markMaking = true;
+      try { this.makeMark(); } catch (e) { this.markAgain = up() + 1000; this.log('window: the name could not be shown over the websites, ' + (e && e.name)); return; } finally { this.markMaking = false; }
+    }
+    const m = this.markWindow, at = this.window.getContentBounds(), b = { x: at.x, y: at.y + area.from, width: at.width, height: area.height }, now = m.getBounds();
+    if (Object.keys(b).some(k => b[k] !== now[k])) m.setBounds(b);
+    this.slots.mark.view.setBounds({ x: 0, y: 0, width: b.width, height: b.height });
+    if (!m.isVisible()) m.showInactive();
+  }
+  makeMark() {
+    if (this.markWindow && !this.markWindow.isDestroyed()) this.markWindow.destroy();
+    if (this.slots.mark && !lives(this.slots.mark.view)) delete this.slots.mark;
+    const m = this.markWindow = new BaseWindow({ parent: this.window, show: false, frame: false, transparent: true, backgroundColor: '#00000000', focusable: false, resizable: false, movable: false, minimizable: false, maximizable: false, fullscreenable: false,
+      skipTaskbar: true, hasShadow: false, roundedCorners: false, thickFrame: false });
+    m.setIgnoreMouseEvents(true);
+    m.setContentProtection(this.blocked);
+    this.markNow();
+    const { view } = this.slots.mark;
+    view.setBackgroundColor('#00000000');
+    m.contentView.addChildView(view);
+  }
+  // The server's time when the Desk said it, and what Windows has counted since: never the PC's clock.
+  markNow() {
+    const n = this.nameMark;
+    if (n) this.showPage('mark', 'mark', { name: core.nameText(n.name, n.now * 1000 + up() - n.at), strength: n.strength }); else this.hidePage('mark');
   }
 
   // Lowest first. Support's strip and Close are above everything a page can draw.
@@ -334,7 +370,7 @@ class App {
     s.on('will-download', (e, item, wc) => { e.preventDefault(); this.emptyDrop(); this.lateFile(item.getURLChain(), item.getFilename(), wc); });
 
     this.outside = new Outside({
-      config, log: t => this.log(t), layout: () => { this.layout(); this.webPage(); }, tell: (event, bytes) => this.tellDesk('web', event, bytes), removeView: v => this.removeView(v),
+      config, log: t => this.log(t), layout: () => this.webChanged(), tell: (event, bytes) => this.tellDesk('web', event, bytes), removeView: v => this.removeView(v),
       onKey: (wc, e, input) => this.onKey(wc, e, input, 'web'), window: () => this.window, calm: () => this.window.isVisible() && !this.window.isMinimized() && this.deskInFront() && !this.pageNow()[0] && !this.question.open && !this.stopped && !s.ending, emptyDrop: () => this.emptyDrop(), filter: this.checks.filter, fit: () => { this.fit(); this.layout(); },
     }, { never: path.join(__dirname, 'web_never.json'), dropFolder: this.drop });
     await this.outside.start();
@@ -470,6 +506,8 @@ class App {
         this.answerDesk(call.n, code);
         break;
       }
+      case 'web.answered': this.outside.answered(call.id, call.state); break;
+      case 'web.mark': this.nameMark = call.mark && { ...call.mark, at: up() }; this.markNow(); break;
       case 'web.show': this.outside.show(); this.focus(); break;
       case 'web.hide': this.outside.hide(); this.focus(); break;
       case 'support.open': this.opened = call.id; this.watch.begins(); if (this.node) this.node.send({ t: 'support_open', id: call.id }); else this.tellDesk('support', { type: 'ended', reason: 'lost' }); break;
@@ -548,7 +586,7 @@ class App {
     this.refresh();
   }
 
-  webOut() { return this.outside ? this.outside.wipe() : Promise.resolve(); }
+  webOut() { this.nameMark = null; this.markNow(); return this.outside ? this.outside.wipe() : Promise.resolve(); }
 
   // What our sites keep in the engine (sign-ins, lists, drafts, what works without a connection) goes at a sign-out, as on a thin client: the next
   // person may sit at the same PC. Not at once: the Desk's sign-out still needs it, and so does each app's own. It goes when the Desk has been
@@ -733,6 +771,10 @@ class App {
       case 'open_site': if (!this.outside.open(id)) { this.webPage(); this.focus(); } break;
       case 'show_site': this.outside.activate(id === '-' ? '' : id); this.webPage(); this.focus(); break;
       case 'close_site': this.outside.close(id); this.webPage(); this.focus(); break;
+      case 'new_tab': this.outside.newTab(); this.focus(); break;
+      case 'go': this.outside.go(id); break;
+      case 'ask': this.outside.ask(id); break;
+      case 'ask_cancel': this.outside.askCancel(); break;
       case 'pick': this.picked(id); break;
       case 'find': case 'find_next': case 'find_before': this.find(name, id); break;
     }
@@ -777,6 +819,15 @@ class App {
     if (this.outside) this.outside.look();
     this.copies();
   }
+  // Our own page in a tab came or went: the keyboard goes along.
+  webChanged() {
+    this.layout();
+    this.webPage();
+    const { page } = this.outside.state, n = page ? page.n : 0;
+    if (n === this.webAt) return;
+    this.webAt = n;
+    if (this.outside.shown && this.deskInFront()) this.focus();
+  }
   webPage() { if (this.outside && (this.outside.shown || (this.slots.web && this.slots.web.page))) this.showPage('web', 'web', this.outside.state); }
 
   hidePage(name) {
@@ -802,7 +853,7 @@ class App {
       wc.on('will-redirect', e => e.preventDefault());
       wc.setWindowOpenHandler(() => ({ action: 'deny' }));
       wc.on('before-input-event', (e, input) => this.onKey(wc, e, input, 'page'));
-      wc.on('render-process-gone', () => { this.log('page: its process ended by itself'); slot.page = ''; setTimeout(() => { if (name === 'strip') this.showPage('strip', 'strip', {}); else this.refresh(); }, 1000); });
+      wc.on('render-process-gone', () => { this.log('page: its process ended by itself'); slot.page = ''; setTimeout(() => { if (name === 'strip') this.showPage('strip', 'strip', {}); else if (name === 'mark') this.markNow(); else this.refresh(); }, 1000); });
       wc.on('content-bounds-updated', e => e.preventDefault());
     }
     if (slot.page !== page) {
@@ -1171,6 +1222,7 @@ class App {
     if (blocked === this.blocked) return;
     this.blocked = blocked;
     this.window.setContentProtection(blocked);
+    if (this.markWindow && !this.markWindow.isDestroyed()) this.markWindow.setContentProtection(blocked);
     this.log('screen: copies of it are ' + (blocked ? 'blocked' : 'allowed, by the ' + why));
   }
   // The ERP has the setting. It is asked here and not by the Desk's page, so that no script in a page can say it. CopyBlock.said: what no answer means.
@@ -1190,12 +1242,12 @@ class App {
   // What to share is the person's pick, each time. Our own window is not among them.
   async pickScreen(answer, frame) {
     this.cancelPick();
-    const own = this.window.getMediaSourceId(), pick = this.state.picking = { answer, frame, items: [], sources: [] };
+    const own = [this.window, this.markWindow].filter(w => w && !w.isDestroyed()).map(w => w.getMediaSourceId().split(':')[1]), pick = this.state.picking = { answer, frame, items: [], sources: [] };
     let sources = [];
     try { sources = await desktopCapturer.getSources({ types: ['screen', 'window'], thumbnailSize: { width: 320, height: 180 } }); } catch { /* nothing to pick */ }
     if (this.state.picking !== pick) return;
     const isScreen = x => x.id.startsWith('screen:');      // the engine gives them in any order: screens first
-    pick.sources = sources.sort((a, b) => isScreen(b) - isScreen(a)).filter(x => x.id.split(':')[1] !== own.split(':')[1] || isScreen(x)).slice(0, 60);
+    pick.sources = sources.sort((a, b) => isScreen(b) - isScreen(a)).filter(x => !own.includes(x.id.split(':')[1]) || isScreen(x)).slice(0, 60);
     if (!pick.sources.length) return this.cancelPick();
     pick.items = pick.sources.map((x, i) => ({ id: String(i), title: x.name, picture: x.thumbnail.isEmpty() ? '' : x.thumbnail.toDataURL() }));
     this.refresh();
@@ -1279,6 +1331,7 @@ class App {
     if (s.noteLeft && !this.away && !--s.noteLeft) this.refresh();      // it waits for a person who is away
     if (!this.configured) return;
     this.copies();
+    if (this.nameMark) { this.markNow(); if (this.outside && this.outside.shown && !lives(this.markWindow && !this.markWindow.isDestroyed() && this.slots.mark && this.slots.mark.view)) this.layout(); }
     if (now >= this.copiesAt && this.holds && !this.due) this.askCopies();
     this.offline.check(now, this.config.offline_hours);
     this.watchDesk();
@@ -1397,6 +1450,7 @@ class App {
     const late = setTimeout(() => { this.log('window: the engine took too long to end'); app.exit(0); }, 8000);
     this.offline.clear();
     this.trayShown(false);
+    if (this.markWindow && !this.markWindow.isDestroyed()) this.markWindow.hide();
     this.window.hide();
     if (now) this.emptyDrop();
     try { if (this.session) this.session.flushStorageData(); await Promise.allSettled([this.session && this.session.cookies.flushStore(), this.node && this.node.stop()]); } catch { /* it ends all the same */ }

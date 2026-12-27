@@ -22,6 +22,12 @@ to another one, and how the owner comes back after losing their phone.
 2. **A new site, in this order:** (a) install the site and the apps; (b) run Frappe's setup wizard as the built-in Administrator: it makes the first administrator; (c) only then
    `operations/bootstrap.py configure`, which turns single sign-on on and makes the administrator of the profile; (d) that person signs in with their key phone and names the owner; (e) `bench migrate` once, which puts the rights on personal records in place; (f) once the owner has confirmed, and not before, the people come in: by the HR Head, or in a window. After (c) the wizard is
    refused in the browser (`server_only`).
+   What a new site does by itself (P403): the install sets the formats of the site's locale before a language is chosen; the time from which links of staff records are
+   stamped (`hr_link_stamp_since`) is set and recorded as a settings version in one step, so no migrate moves it and no alarm comes by itself. The wizard gives its first user every
+   role there is, but not `Phone Report Reader` nor the roles that open the personal records and accounts these rules know: they are left out, and only the owner gives them. While the wizard runs, and only in its
+   own request, the rights on reports that it makes for the company's country pass; later the same change is refused (`server_only`). **When is it a new site?** While nobody holds System Manager, no owner is
+   recorded or configured, and the owner's record can be read. Frappe's own mark "set-up complete" does not count, so clearing it opens nothing. Run on every change by "New site" on GitHub
+   (`tools/new_site/trial.py`): install, wizard over the web, the ways around, three migrates.
 3. The first administrator exists and has a key phone ([first administrator](../sop/first-administrator-and-emergency-sign-in.md),
    [founding phone keys](../sop/first-admin-phone-key.md)).
 4. The owner has an account, a key phone and a registered face.
@@ -289,7 +295,10 @@ It replaces decisions 13 and 26 of 1 December 2026 ("the HR Head and the admin")
     owner's Monday report then has a line: every week while an account is off or was taken away (`line_record_untold`), once for somebody who never had one
     (`line_record_no_account`) or has left since, and once when the person was told although their staff record had changed (`line_record_changed`). What was arranged before the yes shows as
     well: who approves sees that the person has left or counts as who asks (`person_is`), and the owner has a line when nobody was told because of that
-    (`line_record_had_left`, `line_record_is_reader`) or when the account told was linked to the person in the 7 days before the yes (`line_record_new_account`).
+    (`line_record_had_left`, `line_record_is_reader`) or when the account told was linked to the person in the 90 days before the yes (`line_record_new_account`).
+    The accounts that stood on the staff record in those days are told too, when they are on, not the reader's and on nobody else's record.
+    A linking done during set-up does not count, nor a first linking done by the administrator of a window for Employees while it was open. It is the time of
+    the linking that counts, not when the staff record was made: every later one gives the line.
     Known limit: a link written past the ERP (SQL on the server) leaves no history. All lines are printed once their sentences are agreed. After the handover a single record that somebody approved is always told at once: an open window, whoever's it is, silences
     only what is done inside it.
   - **A record about several people** (a payroll run, a training list) tells nobody: one look would write to the whole company, and the message says "your
@@ -326,6 +335,11 @@ It replaces decisions 13 and 26 of 1 December 2026 ("the HR Head and the admin")
   the Accounts roles. Every other table, also one a new version brings, answers only to the HR Head, in their own request. It stops for charts of
   such data shown to others, alerts by mail and copies in the data store, which are cleared at every migrate.
 - **A new owner** is told of a window that is open, and can end it.
+- **The owner's page for a window** (`/data-window`, "Open a window for data moving"; owner, 27 December 2026): on the owner's own computer, an entry of
+  Admin in the Desk. Who, what (Employees, Leave and attendance, Pay), days and why; then a QR code for the key phone, which opens it. The page and its entry
+  exist for the owner alone; the server asks again at every call (`personal_api.window_choices`, `question`, `computer_change_status`,
+  `computer_change_cancel`). The page says that a window is open only after the server said so. No internal name reaches the phone: it is sent the page's title
+  and the kinds by their agreed names; `heading` and `line` (a sentence for a window) stay null until their texts are agreed.
 - **How a question is answered until the app has a screen:** on their own computer the owner, or the HR Head for one record, starts the answer and gets a QR
   code; the app's "Confirm a change from the computer" shows who, what and for how long, and signs it. The app shows that page to administrators only: the
   owner must be one for this way, and an HR Head can answer only once the app shows the page to them. The server is ready for it.
@@ -372,7 +386,9 @@ else works on, and only the server repairs it.
 **Refusal codes of personal data:** `reason_needed`, `record_type_not_personal`, `record_not_found`, `case_unknown`, `case_waits_already`, `case_closed`,
 `administrator_unknown`, `hr_head_only`, `no_hr_head`, `administrator_no_approval`, `kinds_needed`, `days_not_allowed`, `window_open_already`, `window_closed`, `owner_needed`, `hold_not_ready`, `answers_not_ready`, `export_not_allowed`,
 `role_not_allowed`, `own_request`. Agreed texts (owner, 27 December 2026) are in `personal_texts.py`: `notice_case_asked`, `hr_head_only`, `own_request`,
-`no_hr_head`. For the others people see the code until their text is agreed, and no screen shows them.
+`no_hr_head`, `window_open_already`. Nobody reads a code: until its own words are agreed a refusal says the nearest agreed sentence
+(`personal_texts.refusal`; the code stays in the answer) and a message to a person is not sent: nobody is told yet that a record or a window was opened, refused or ended. So the HR Head gets no message yet to check what came in
+through a window: the owner tells them (SOP, part C).
 
 **Refusal codes:** `owner_only`, `not_allowed`, `phone_only`, `signature_needed`, `phone_not_confirmed`, `owner_exists`, `owner_named_already`,
 `not_named`, `no_owner`, `several_owners`, `own_request`, `two_roles`, `not_found`, `person_inactive`, `already_admin`, `not_admin`, `last_admin`, `role_profile`,

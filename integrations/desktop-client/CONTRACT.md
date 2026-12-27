@@ -605,8 +605,12 @@ never a path. The Desk decides by `ask` whether the person may ask or reads "Thi
 A `+` at the end of the outside window's tabs opens a tab with one box to type or paste an address. An address on the list opens in that tab. For any other, and for a link that leads to one, the tab shows the client's own page
 "This site is not on our list. Why do you need it?" with the full address, a box for the reason, "Ask admin to allow" and "Cancel". Alt+Space is for commands only and offers no address.
 
-- **The address:** `https` or `http`, at most 2,000 characters, no name or password in it; the part after `#` is dropped by the client. The list is decided by the host alone, as before; `never` wins. A typed text without a scheme gets `https://`; it is never
-  sent to a search engine. The client's own rules (nothing on the private network, port 443) stay.
+- **The address:** `https` or `http`, at most 2,000 characters, no name or password in it; the part after `#` is dropped by the client. The list is decided by the host alone, as before; `never` wins. A typed text without a scheme gets `https://`; words that are no
+  address are searched, see the next point. The client's own rules (nothing on the private network, port 443) stay.
+- **Words instead of an address** (owner, 27 December 2026: "when she type gst portal, load the duckduckgo results automatically with gst portal as the string"; replaces "no search engine" of the same day).
+  The same tab opens `https://html.duckduckgo.com/html/?q=` with the words, only while `html.duckduckgo.com` is on the list. It is an ordinary entry, there by default, both ticks off; an administrator may remove it, and it does not come back.
+  Without it the box keeps the text and shows "This is not a website address. Check it and try again." The same sentence, and no search, for a scheme the client does not open, `name@host`, an IP address, `localhost` and names of the private network. A full address of our own sites opens in the Desk, as a link to it does, and is never searched.
+  A result opens the address in `uddg` of DuckDuckGo's own redirect, `http` or `https` only, decoded once, and is then decided like any other address. Neither a client nor the server writes down the words.
 - **`ask`** takes `url`, `from_url` (the page whose link led there, left out for a typed address), `client` (`windows` or `thin`) and `reason`; `host` alone still works. The server takes the host out of `url` itself and refuses `not_address` when a sent `host` differs.
   Answers as in the table; without a reason it only says the state (`no_reason`: the person may ask).
 - **`ask_from_pc`** POST (guest, the Work session's `ticket`, limited as `blocked`): the same input and answers for the thin client's web helper; the person is the ticket's. Refused as `blocked` is.
@@ -620,6 +624,7 @@ A `+` at the end of the outside window's tabs opens a tab with one box to type o
 - **Drawn by the client in a layer of its own above the pages,** never put into a page: an outside website can neither read nor remove it, and no click goes to it. It also stands over the client's own pages in that window, not on printouts.
 - **Windows client:** the Desk calls `desktopClient.web.mark({name, strength, now})` when it opens and whenever the values change, or `mark(null)` when it is switched off; `now` is the server's time in seconds, the client counts on from it and never uses the PC's clock.
 - **Thin client:** `mark_for_pc` POST (guest, the Work session's `ticket`, limited as `blocked`) answers `{ok, name, strength, now}`, or `{ok, name: null}` when it is switched off. The name is not logged.
+- **No answer never takes the line away.** On a refusal (403 `tc_session_ended`), an error or no connection the client keeps the last line and counts its time on while the person is signed in; otherwise pulling the network cable would remove the name. It goes only at the sign-out, or when the answer is `name: null`.
 
 **Files of the Desk's own apps in the Windows client.** A download from Mail, Drive, the editor or the ERP, and a file received by LocalSend, goes into the person's
 Drive, Personal, Downloads, as on the thin client; the bytes stay in memory, never in the PC's Downloads folder. A file already in Drive is not saved a second time.

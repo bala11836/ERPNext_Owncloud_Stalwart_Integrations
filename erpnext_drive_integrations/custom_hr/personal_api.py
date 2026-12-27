@@ -54,6 +54,14 @@ def question(case=None, user=None, kinds=None, days=None, reason=None):
     return personal_window.question(case, user, kinds, days, reason)
 
 
+@frappe.whitelist(methods=['GET'])
+@limited(120, 'GET')
+def window_choices():
+    """For the owner's page /data-window on their computer: `administrators` (`user`, `full_name`), `kinds`, `days`, `most_days`, `open`
+    (`case`, `user`, `until`). Refusals: computer_only, sign_in_again, not_allowed, owner_only, server_only."""
+    return personal_window.choices()
+
+
 # ---------- the phone of the owner and of the HR Head ----------
 
 @frappe.whitelist(methods=['GET'])

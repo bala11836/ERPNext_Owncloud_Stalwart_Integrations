@@ -72,12 +72,15 @@ Possible once the phone app has the page for it and `personal_record_answers` st
 ### C. A window
 
 1. Agree with the owner: which administrator, which kinds of records (employees, leave, pay), how many days (7; 14 at most).
-2. The owner opens it.
+2. The owner opens it on their own computer, signed in with the key phone: Desk, Admin, "Open a window for data moving". Choose who, what and the days, write
+   why, press "Continue on your phone" and scan the code with the app (Admin, "Confirm a change from the computer"). Check the name and the kinds on the phone
+   before the fingerprint. The page then says until when it is open. "Already has an open window": end that one first.
+   Until the app shows "Confirm a change from the computer" to every owner, the owner must be an administrator too for this step.
 3. Bring the data in with Data Import. **Leave the columns "User ID" and "Create User Automatically" out:** a row with one is refused
    (`owner_only`). Afterwards the HR Head links the accounts, many at once with Data Import (update; columns ID and User ID). Keep the source files in one folder on one computer.
 4. When finished, the administrator or the owner ends it the same day. Do not wait for the last day.
 5. **Delete the source files** from the computer, the download folder and the recycle bin. The system cannot do this.
-6. The HR Head is asked to check: open ten people and compare names, pay and bank accounts with the source.
+6. Tell the HR Head in person that the window is closed (the system sends no message yet) and ask them to check: open ten people and compare names, pay and bank accounts with the source.
 7. If more time is needed, the owner opens a new window.
 
 ## Checks

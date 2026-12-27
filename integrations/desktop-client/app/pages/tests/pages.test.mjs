@@ -214,6 +214,57 @@ test('the start page says after 8 seconds that it waits for the network', async 
   await p.close();
 });
 
+test('a new tab and the question for a site that is not on the list', async () => {
+  const HINT = 'Type or paste a website address', tab = [{id: 'new.1', name: '', n: 1}];
+  const p = await open('web', {active: 'new.1', tabs: tab, sites: [], page: {n: 1, kind: 'new', address: '', wrong: false}});
+  if (process.env.PICTURES) await p.picture(join(process.env.PICTURES, 'web-new-tab.png'));
+  assert.deepEqual(await p.run(`(()=>{const i=document.querySelector('#own input');return [i.placeholder,i.getAttribute('aria-label'),i.autocomplete,document.activeElement===i]})()`), [HINT, HINT, 'off', true]);
+  await p.s('Input.insertText', {text: ' other.example.org/x '});
+  await p.run(`tell({...wcPage.state(),tabs:[]})`);
+  await p.key('Enter', 13);
+  assert.deepEqual(await p.run('said'), ['go other.example.org/x'], 'what was typed stays when only the tabs change');
+  await p.run(`said.length=0;tell({...wcPage.state(),page:{n:1,kind:'new',address:'',wrong:true}})`);
+  assert.equal(await p.run(`document.querySelector('#own input').getAttribute('aria-invalid')`), 'true');
+  const url = 'https://other.example.org/<b>x</b>?id=7';
+  const ask = async (state, n = 2) => { await p.run(`tell(${JSON.stringify({active: 'new.1', tabs: [{id: 'new.1', name: 'other.example.org', n}], sites: [], page: {n, kind: 'ask', url, state}})})`); await wait(50); };
+  const own = () => p.run(`document.getElementById('own').innerText.replace(/\\s*\\n+\\s*/g,'\\n').trim()`);
+  await ask('form');
+  assert.equal(await own(), `This site is not on our list. Why do you need it?\n${url}\nAsk admin to allow\nCancel`);
+  await p.click('Ask admin to allow');
+  assert.deepEqual(await p.run('said'), [], 'not without a reason');
+  await p.s('Input.insertText', {text: 'For the tender'});
+  if (process.env.PICTURES) await p.picture(join(process.env.PICTURES, 'web-ask.png'));
+  await p.run(`document.querySelector('#own .ask').click()`);
+  assert.deepEqual(await p.run('said'), [], "a script's click must not count");
+  await p.click('Ask admin to allow');
+  await p.click('Cancel');
+  assert.deepEqual(await p.run('said'), ['ask For the tender', 'ask_cancel']);
+  await ask('sending');
+  assert.equal(await p.run(`document.querySelector('#own .ask').disabled`), true);
+  await ask('failed');
+  assert.match(await own(), /Could not send\. Nothing was sent\./);
+  assert.equal(await p.run(`document.querySelector('#own .why').value`), 'For the tender', 'the reason is still there');
+  for (const [state, text] of [['sent', 'Sent to your administrator.'], ['never', 'This site is not allowed.'], ['too_many', 'You have asked for many sites today. Try again tomorrow, or talk to your administrator.']]) {
+    await ask(state);
+    assert.equal(await own(), `${text}\n${url}`);
+    await ask('form', 3);
+  }
+  await p.run(`tell({active:'',tabs:[],sites:[]})`);
+  assert.equal(await p.run(`document.documentElement.innerHTML.includes('example')`), false, 'nothing typed is left');
+  await p.run('said.length=0');
+  await p.click('+');
+  assert.deepEqual(await p.run('said'), ['new_tab']);
+  await p.close();
+});
+
+test('the name over the outside websites', async () => {
+  const p = await open('mark', {name: 'A. <Person> \u00b7 27 Dec 2026 \u00b7 09:05', strength: 2});
+  await wait(100);
+  assert.match(await p.run(`decodeURIComponent(document.getElementById('mark').style.backgroundImage)`), /opacity="0\.13".*A\. &#60;Person&#62; \u00b7 27 Dec 2026/);
+  assert.deepEqual(await p.run(`[document.body.innerText.trim(),getComputedStyle(document.body).backgroundColor]`), ['', 'rgba(0, 0, 0, 0)']);
+  await p.close();
+});
+
 test('the outside websites: tabs and tiles, each by its own name', async () => {
   const p = await open('web', {active: 'bank', tabs: [{id: 'bank', name: 'Example Bank'}, {id: 'gst', name: '<b>GST</b>'}], sites: [{id: 'bank', name: 'Example Bank'}, {id: 'post', name: 'Post'}]});
   assert.deepEqual(await p.run(`[...document.querySelectorAll('.tab .name,.tname')].map(e=>e.textContent)`), ['Example Bank', '<b>GST</b>', 'Example Bank', 'Post']);

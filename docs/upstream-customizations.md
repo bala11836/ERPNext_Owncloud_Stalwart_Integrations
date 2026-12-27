@@ -253,6 +253,19 @@ Made against: v16.60.2 (`2df0425`).
   token answers 404. Look for new switches or new entry points for AI tools (16.63.1 adds extra MCP roles, none unless
   set, and chat for people not signed in, only with a Flow agent marked Public).
 
+### FRAPPE-NEW-SITE What Frappe does to our app on a brand-new site (P403)
+
+- **What and why:** at an install Frappe saves every settings page once, before our own `after_install` and before anybody chose a
+  language (`frappe.installer.init_singles`); its setup wizard gives the first user every role there is; and a web page may leave only by
+  Frappe's own `Redirect` (`frappe/website/serve.py`), every other exception becomes the error page.
+- **How:** `portal/site_locale.py` `apply` saves System Settings without its mandatory fields while the language is empty;
+  `custom_hr/hr_writes.py` `install` records the time stamp as a settings version itself; `phone_app/test_reports.py` `_leave_out` takes the
+  report reader role off the first administrator; `www/signed_out.py` raises `frappe.Redirect(302)`. In `custom_hr/administrators.py`,
+  `guard_share` lets through the row by which Frappe shares an account with its own person at every save (`User.share_with_self`), and
+  `guard_custom_role` the report rights Frappe HR makes for the company's country, only inside the wizard's own request.
+- **Upgrade:** **re-check:** "New site" (`.github/workflows/new-site.yml`) runs by itself when a pin changes and must pass.
+- **Made against:** Frappe 16.63.1, ERPNext 16.62.0, Frappe HR 16.60.2.
+
 ### FRAPPE-1 Sign-in callback replaced (high priority)
 
 - **What and why:** overrides `frappe.integrations.oauth2_logins.custom` with our
@@ -1878,7 +1891,9 @@ clean upload 200, the EICAR test file 400).
   form, its `csrf` field, the chat name and the cancel link's state, which the app reads.
   `tests/test_chat_mas_templates.py` (`test_the_app_reads_the_pinned_consent_form`) is the check: it fails when
   these parts of the template and of the app's sample page (`mobile-native/core/src/test/resources/consent-page.html`)
-  differ. A changed page then needs a new app build on the phones before the new MAS. **Silent** if MAS changes the
+  differ. A changed page then needs a new app build on the phones before the new MAS, and
+  that build must read both pages, the old one and the new one: phones and server do not change at the same moment.
+  **Silent** if MAS changes the
   page's address or its answer to the form (303): sign in to chat on a test phone. **Silent** if MAS renames the consent
   form or the client's field in the template. **Retire** when MAS lets trusted clients skip consent (#6199): remove the copy,
   the mount and `templates.path`.
@@ -2088,6 +2103,8 @@ clean upload 200, the EICAR test file 400).
   `https://<ERP host>/chat-signed-in`, proved by the business system's own assetlinks.json (CHAT-9, P134); the
   `/phone/chat` path, its page, the keys settings, the `TIER` check and the `chat-app-link` route are removed, and the
   configure service deletes the two retired files from the `links` volume.
+- **Since P392 (24 December 2026)** no link opens the app for this return any more: the app walks the chat sign-in itself
+  and reads the return address inside the app. The address stays registered at MAS (`APP_REDIRECT`).
 - **How:** `integrations/chat/configure.py` (`links`, `write_links`), `integrations/chat/links-nginx.conf`,
   `deployment/stacks/chat.compose.json` (`links`, volume `links`), `tools/prepare_ingress.py` (`chat-server-name`,
   only with `chat_server_name_route`). Production route file: not written yet (P146).

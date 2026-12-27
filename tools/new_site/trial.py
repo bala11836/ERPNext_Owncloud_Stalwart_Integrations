@@ -13,7 +13,7 @@ import time
 import requests
 
 SITE, WEB = 'new.localhost', 'http://127.0.0.1:8000'
-FIRST, SECOND, STAMP = 'first@example.com', 'second@example.com', 'hr_link_stamp_since'
+FIRST, SECOND, THIRD = 'first@example.com', 'second@example.com', 'third@example.com'
 BUILT_IN = secrets.token_hex(12)
 W = '/api/method/frappe.desk.page.setup_wizard.setup_wizard.'
 failed = []
@@ -140,6 +140,8 @@ def over_the_web(stamp):
     built_in, password = Browser('Administrator', BUILT_IN), secrets.token_hex(12) + 'Aa!'
     answer = built_in.post(W + 'setup_complete', args=wizard_args(FIRST, password))
     check('the wizard ends well', answer.status_code == 200 and (answer.json().get('message') or {}).get('status') == 'ok', answer.text[-3000:])
+    if failed:
+        return print(json.dumps(look()['errors'], indent=1).replace('\\n', '\n')[-6000:])
     now = look()
     held = now['roles'].get(FIRST) or []
     check('the site is set up', now['complete'] and now['language'], now['complete'])
@@ -173,6 +175,15 @@ def over_the_web(stamp):
     now = look()
     check('nobody holds the report reader role and no second user is there',
           SECOND not in now['roles'] and not [u for u, r in now['roles'].items() if 'Phone Report Reader' in r], list(now['roles']))
+
+    print('Ordinary work goes on')
+    answer = first.rest('POST', 'User', email=THIRD, first_name='Third', send_welcome_email=0)
+    check('the administrator makes an ordinary account', answer.status_code == 200, (answer.status_code, answer.text[-900:]))
+    answer = first.rest('PUT', f'User/{FIRST}', first_name='Priya')
+    check('the first user changes their own name', answer.status_code == 200, (answer.status_code, answer.text[-900:]))
+    now = look()
+    check('which gives nobody a role', now['holders'] == [FIRST] and 'Phone Report Reader' not in now['roles'][FIRST]
+          and not set(now['roles'].get(THIRD) or []) - {'All', 'Guest', 'Desk User'}, now['roles'].get(THIRD))
 
     print('The signed-out page')
     for path in ('/signed_out', '/signed-out'):

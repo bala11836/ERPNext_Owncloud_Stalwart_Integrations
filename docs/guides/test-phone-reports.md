@@ -67,7 +67,8 @@ on that notice, and while `speed_record` (section 4, default yes) is yes for the
 1. Migrate: the role `Phone Report Reader` (no desk) is made on every migrate.
 2. The owner makes one account for the agents: a **Website User** (no desk) holding `Phone Report Reader` and no other
    role, and generates its API key. Only an owner (`custom_hr_owners`) can give or take that role, change that
-   account's keys or set its password; each change is told to the owners. The account never gets an interactive
+   account's keys or set its password; each change is told to the owners. Frappe's setup wizard, which gives the first
+   administrator every role, leaves this one out. The account never gets an interactive
    session (refused at sign-in); a reader call checks the key and the secret itself and refuses any session ID sent
    with it.
 3. On the server, in the site config (not from the desk): `phone_report_reader` = that account's user name, and

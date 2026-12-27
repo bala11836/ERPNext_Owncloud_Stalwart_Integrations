@@ -798,7 +798,10 @@ def _copies_people(doc):
 
 
 def guard_share(doc, method=None):
-    """DocShare: such a record is never shared for writing."""
+    """DocShare: such a record is never shared for writing. The one row left through: a person's own account with that person, which
+    Frappe writes at every save of an account, whoever saves it (`User.share_with_self`); what may be changed there is `guard_user`'s."""
+    if doc.get('share_doctype') == 'User' and doc.get('user') and doc.get('user') == doc.get('share_name') and not doc.get('everyone'):
+        return
     if not _may() and doc.get('share_doctype') in rules.POWER_DOCTYPES and (doc.get('write') or doc.get('share')):
         refuse('server_only')
 

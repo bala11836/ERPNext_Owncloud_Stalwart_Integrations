@@ -22,6 +22,11 @@ to another one, and how the owner comes back after losing their phone.
 2. **A new site, in this order:** (a) install the site and the apps; (b) run Frappe's setup wizard as the built-in Administrator: it makes the first administrator; (c) only then
    `operations/bootstrap.py configure`, which turns single sign-on on and makes the administrator of the profile; (d) that person signs in with their key phone and names the owner; (e) `bench migrate` once, which puts the rights on personal records in place; (f) once the owner has confirmed, and not before, the people come in: by the HR Head, or in a window. After (c) the wizard is
    refused in the browser (`server_only`).
+   What a new site does by itself (P403): the install sets the formats of the site's locale before a language is chosen; the time from which links of staff records are
+   stamped (`hr_link_stamp_since`) is set and recorded as a settings version in one step, so no migrate moves it and no alarm comes by itself. The wizard gives its first user every
+   role there is, but not `Phone Report Reader`: it is left out, and only the owner gives it. **When is it a new site?** While nobody holds System Manager, no owner is
+   recorded or configured, and the owner's record can be read. Frappe's own mark "set-up complete" does not count, so clearing it opens nothing. Run on every change by "New site" on GitHub
+   (`tools/new_site/trial.py`): install, wizard over the web, the ways around, three migrates.
 3. The first administrator exists and has a key phone ([first administrator](../sop/first-administrator-and-emergency-sign-in.md),
    [founding phone keys](../sop/first-admin-phone-key.md)).
 4. The owner has an account, a key phone and a registered face.

@@ -782,6 +782,11 @@ class WaysRound(OwnerSite):
         self.world.event('Custom Role', 'validate', Row(report='Sales Register', ref_doctype='Sales Invoice'))
         self.world.event('Custom DocPerm', 'validate', Row(parent='ToDo', role='HR User'))
         self.world.event('DocShare', 'validate', Row(share_doctype='User', read=1))
+        # P403: Frappe shares each account with its own person at every save (User.share_with_self); refused, no account could be saved.
+        own = dict(share_doctype='User', share_name=PERSON, user=PERSON, read=1, write=1, share=1)
+        self.world.event('DocShare', 'validate', Row(own))
+        for other in ({'user': A}, {'share_name': A}, {'everyone': 1}, {'user': None, 'share_name': None}, {'share_doctype': 'Role'}):
+            self.refused('server_only', 'DocShare', ('validate',), Row({**own, **other}))
 
     def test_code_sign_ins_and_packages(self):
         for doctype in ('Server Script', 'Package Import', 'Social Login Key', 'LDAP Settings'):

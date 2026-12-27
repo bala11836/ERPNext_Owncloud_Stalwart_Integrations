@@ -11,21 +11,17 @@ import androidx.compose.material3.CheckboxDefaults
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.unit.dp
-import com.example.erp.core.ComputerChanges
-import com.example.erp.core.HrRead
 import com.example.erp.core.MailboxChoice
 import com.example.erp.core.MailboxLists
 import com.example.erp.core.MailboxReader
@@ -34,12 +30,10 @@ import com.example.erp.core.OpenMailbox
 import com.example.erp.core.Presence
 import com.example.erp.core.Reply
 import com.example.erp.core.SignedDecision
-import com.example.erp.core.TeamDecisions
 import com.example.erp.core.Transport
 import com.example.erp.core.Why
 import java.time.ZoneId
 import java.util.UUID
-import kotlinx.coroutines.launch
 
 /**
  * Who opens which mailbox against the server (rules in core Mailboxes): [reader] for the list, read live and never kept;
@@ -53,18 +47,9 @@ class ServerMailboxes(private val reader: Transport, internal val writes: Server
 
     fun list(): Listed<MailboxLists> {
         val reply = reader.call(Mailboxes.LIST, emptyMap(), UUID.randomUUID().toString())
-        if (reply is Reply.Answer && TeamDecisions.noCall(reply)) {
-            notThere = true
-            return Listed(null, null, why = Why.NOT_THERE)
-        }
-        HrRead.why(reply)?.let { found ->
-            val code = (reply as? Reply.Answer)?.fields?.get("code")
-            val why = when {
-                code == "signin_service_error" || found == Why.NOT_THERE -> Why.SERVER_FAILED // read again by itself; a gateway's 404 says nothing about the call
-                Mailboxes.listRefusal(code) != null -> Why.NOT_ALLOWED
-                else -> found
-            }
-            return Listed(null, Mailboxes.listRefusal(code) ?: why.sentence, offline = why == Why.NO_CONNECTION, why = why)
+        noList<MailboxLists>(reply) { code, _ -> Mailboxes.listRefusal(code) }?.let { none ->
+            if (none.why == Why.NOT_THERE) notThere = true
+            return none
         }
         val fields = (reply as Reply.Answer).fields
         fun rows(key: String) = ServerAttendance.nested(fields[key])
@@ -97,7 +82,13 @@ internal fun MailboxesScreen(server: ServerMailboxes, sign: Sign, onLeave: () ->
     LaunchedEffect(notThere) { if (notThere) leave() }
     val back: () -> Unit = { opening = null; extending = null; closing = null }
     val fresh: () -> Unit = { back(); version++ }
-    val steps = MailboxSteps(server, sign, onBack = back, onFresh = fresh, onRefused = { refused = it; back(); refusals++ }, onNotThere = onLeave)
+    val steps = MailboxSteps(
+        server, onBack = back, onFresh = fresh,
+        signed = SignedSteps(
+            server.writes, sign, server::list, Mailboxes.READING, Mailboxes.NO_ANSWER_YET, Mailboxes::stays,
+            onBack = back, onFresh = fresh, onRefused = { refused = it; back(); refusals++ }, onNotThere = onLeave,
+        ),
+    )
     val list = opening
     if (list != null) {
         OpenPages(steps, list)
@@ -129,10 +120,8 @@ internal fun MailboxesScreen(server: ServerMailboxes, sign: Sign, onLeave: () ->
     }
 }
 
-/** Where every step of the page leads: [onBack] to the list as read, [onFresh] to one read again, [onRefused] to that with the words over it. */
-private class MailboxSteps(
-    val server: ServerMailboxes, val sign: Sign, val onBack: () -> Unit, val onFresh: () -> Unit, val onRefused: (String) -> Unit, val onNotThere: () -> Unit,
-)
+/** Where every step of the page leads: [onBack] to the list as read, [onFresh] to one read again; [signed]: the last page of each. */
+private class MailboxSteps(val server: ServerMailboxes, val onBack: () -> Unit, val onFresh: () -> Unit, val signed: SignedSteps<MailboxLists>)
 
 /** Who opens what now; without a [fresh] list nothing here can be tapped. Closing is open to everybody who gets the list (API.md). */
 @Composable
@@ -330,49 +319,10 @@ private fun ClosePage(steps: MailboxSteps, row: OpenMailbox) {
     }
 }
 
-/**
- * One signed step: the list is read once more before the fingerprint, and nothing is signed without signal or when [moved]
- * says that it is no longer as shown. [running]: the step is about a mailbox that is open now.
- */
+/** One signed step of this page ([SecondLookStep]). [running]: the step is about a mailbox that is open now. */
 @Composable
 private fun SignedStep(
     steps: MailboxSteps, title: String, key: String, moved: (MailboxLists) -> String?, result: (Map<String, String?>) -> Pair<Boolean, String>,
     running: Boolean, onBack: () -> Unit, doneLabel: String = "Back to the list",
     form: @Composable ColumnScope.(key: String, submit: (AdminChange?, String?) -> Unit) -> Unit,
-) {
-    val server = steps.server
-    val scope = rememberCoroutineScope()
-    var looking by remember { mutableStateOf(false) }
-    // One request ID for one opening of this page and one set of fields: "Try again" repeats with it; opened again it starts new,
-    // so a new fingerprint never goes with the old signature.
-    DisposableEffect(key) { onDispose { AdminListIds.forget(key) } }
-    // The server takes the signature this long only; after that nothing is sent again from here.
-    val until = remember { longArrayOf(0L) }
-    val lookThenSign: Sign = { what, done ->
-        looking = true
-        scope.launch {
-            val now = OfflineReads.within({ Listed<MailboxLists>(null, ComputerChanges.NO_SIGNAL, offline = true) }) { server.list() }
-            looking = false
-            val list = now.value
-            val trouble = list?.let(moved)
-            when {
-                server.notThere -> steps.onNotThere()
-                now.refused -> steps.onRefused(now.problem ?: Why.NOT_ALLOWED.sentence)
-                list == null -> done(false, if (now.offline) ComputerChanges.NO_SIGNAL else now.problem)
-                trouble != null -> steps.onRefused(trouble)
-                else -> steps.sign(what) { signed, why ->
-                    if (signed) until[0] = Recover.clock() + SettingsInUse.windows.signalSeconds * 1000L
-                    done(signed, why)
-                }
-            }
-        }
-    }
-    ChangePage(
-        server.writes, lookThenSign, title, held = false, onBack = onBack, onFresh = steps.onFresh, result = result,
-        refusal = { code, said -> Mailboxes.refusal(code, said, running) }, doneLabel = doneLabel,
-        onRefused = { code, words -> (!Mailboxes.stays(code)).also { if (it) steps.onRefused(words) } },
-        askAgain = Mailboxes.NO_ANSWER_YET, askedOut = SignedDecision.noAnswer(), asksItself = { Recover.clock() < until[0] }, leavesWhenOver = true,
-    ) { submit ->
-        if (looking) Status(StatusKind.WAIT, Mailboxes.READING) else form(key, submit)
-    }
-}
+) = SecondLookStep(steps.signed, title, key, moved, result, refusal = { code, said -> Mailboxes.refusal(code, said, running) }, onBack = onBack, doneLabel = doneLabel, form = form)

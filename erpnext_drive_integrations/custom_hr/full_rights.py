@@ -45,8 +45,9 @@ CHANGED = 'changed'
 MOVED = 'full_rights_moved'     # in the database: nobody but the account has full rights there; `forget_move` after the way back
 UNTIL = 'full_rights_until'     # in the database: full rights are open without a break, and by then they are ended
 KEPT = 'full_rights_kept'       # in the database: warnings the owner did not get yet, and what the others were told instead
+KEEPS = 20                      # so many of each kind
 LATE = 'full_rights_late'       # in the database: when the owner was last told of an end nobody saw, of a window without a record here
-TOLD = 'full_rights_others'     # in the database: whom the owner was told of last
+TOLD = 'full_rights_others'     # in the database: whom the owner was told of (`ownership.tell_once`)
 
 
 class StillOpen(signin_service.Unavailable):
@@ -179,10 +180,18 @@ def _others():
 def _watch_the_others():
     """After the move, while no window is open: nobody else may have full rights. The owner is told once of each change."""
     found = _others()
-    mark = _digest(list(found)) if found else None
-    if not found or str(frappe.db.get_global(TOLD) or '') != mark and _warn('notice_full_rights_others', f'others:{mark}', [*found, *found.values()],
-                                                                            names=list(found.values())):
-        frappe.db.set_global(TOLD, mark)
+    if not found:
+        frappe.db.set_global(TOLD, None)
+        return
+    lists = {_digest(part): [found[who] for who in part] for part in _tens(list(found))}
+    book = _stored(TOLD)
+    ownership.tell_once(book, lists, lambda key, mail: _warn('notice_full_rights_others', f'others:{key}', [*found, *found.values()], mail=mail, names=lists[key]))
+    frappe.db.set_global(TOLD, json.dumps(book))
+
+
+def _tens(names):
+    """A long list comes in several notices, so that no name is left out and none is cut off."""
+    return [names[at:at + 10] for at in range(0, len(names), 10)]
 
 
 def _look_for_the_move():
@@ -435,18 +444,18 @@ def _broken(rows):
     """Something there has a form nobody here thought of. Whatever is open ends; that somebody wrote it is reason enough, and the owner
     hears that nobody could check. Answers what stands there then."""
     frappe.log_error(title='Full rights: what the sign-in service said could not be read; everything open was ended')
-    for row in rows or [None]:
-        _not_checked(row)
     mark = frappe.db.get_global(LATE)
     try:
-        _command('close', 'any')
+        _command('close', 'any')                      # before anything else, which might fail too
         kept = _close(standing() or {})
-        frappe.db.set_global(LATE, mark)              # told a moment ago: the same trouble is told again tomorrow and not at every tick
-        return kept
     except ownership._busy():
         raise
     except Exception:  # noqa: BLE001 - the next tick tries again
-        return None
+        kept = None
+    frappe.db.set_global(LATE, mark)                  # the same trouble is told again tomorrow and not at every tick
+    for row in rows or [None]:
+        _not_checked(row)
+    return kept
 
 
 def _go_round(opened):
@@ -616,7 +625,7 @@ def _server_row(kept, state):
     doc.flags.field_service = True
     doc.insert(ignore_permissions=True)
     name = str(kept.get('name') or '')[:140]
-    _warn('notice_full_rights_server', f'server:{doc.name}', [name], again=True, name=name, reason=str(kept.get('reason') or '')[:280])
+    _warn('notice_full_rights_server', f'server:{doc.name}', [name], again=True, name=name, reason=str(kept.get('reason') or ''))
     if state == OPEN:                                 # "has full rights" is wrong for one that is over
         _tell_the_others('', name, lasts)
     return _row(doc.name)
@@ -649,7 +658,8 @@ def _write_end(row, kept, because):
         _warn('notice_full_rights_found', f'found:{row.name}', about, again=True, name=name)
     if risky:
         # With such a link somebody signs in as the owner or as an administrator: that comes in a notice of its own.
-        _warn('notice_full_rights_link', f'link:{row.name}', about, again=True, name=name, links=[ownership.full_name(who) for who in risky])
+        for at, part in enumerate(_tens(risky)):
+            _warn('notice_full_rights_link', f'link:{row.name}:{at}', about, again=True, name=name, links=[ownership.full_name(who) for who in part])
     try:
         frappe.enqueue('erpnext_drive_integrations.custom_hr.content_guard.compare', queue='short', enqueue_after_commit=True)
     except Exception:  # noqa: BLE001 - it runs every five minutes anyway
@@ -665,7 +675,7 @@ def report_lines(first, until):
         if ended and first <= ended < until:
             report = json.loads(row.report)
             lines.append([int(ended.timestamp()), 'line_full_rights_ended',
-                          {'name': row.server_name if row.on_server else ownership.full_name(row.administrator), 'count': len(report['acts']) + report['more'],
+                          {'name': ownership.short(row.server_name if row.on_server else ownership.full_name(row.administrator)), 'count': len(report['acts']) + report['more'],
                            'links': ', '.join(sorted({str(link.get('for') or '-') for link in report['links']}))}, row.name])
     return lines
 
@@ -740,29 +750,36 @@ def _moves_data(user):
     return bool(quiet and quiet(user))
 
 
-def _say(people, code, **values):
+def _say(people, code, mail=True, **values):
     """One notice; answers how many people got it."""
     if code not in texts.WARNINGS and _quiet():
         return 0
-    return ownership.tell(people, code, line=texts.line(code, **values)) if people else 0
+    return ownership.tell(people, code, mail=mail, line=texts.line(code, **values)) if people else 0
 
 
-def _kept():
+def _stored(name):
+    """A dict in the database's globals; empty when there is none or somebody spoiled it."""
     try:
-        return _dict(json.loads(frappe.db.get_global(KEPT) or '{}'))
+        return _dict(json.loads(frappe.db.get_global(name) or '{}'))
     except ValueError:
         return {}
 
 
-def _warn(code, key, about, again=False, **values):
+def _kept():
+    return {key: entry for key, entry in _stored(KEPT).items() if isinstance(entry, dict) and entry.get('code')}
+
+
+def _warn(code, key, about, again=False, mail=True, **values):
     """A warning for the owner; answers how many owners got it. Did none (a switched-off account, a notice that could not be written), then the
     other administrators hear it once, but not whom it is `about`, and the error log has it once. `again`: a warning that comes only once is
     kept and tried until the owner has it; the others are asked for again by whoever warns. Tried once an hour: each failure is logged."""
+    values = {k: [ownership.short(each) for each in v] if isinstance(v, list) else ownership.one_line(v)[:texts.REASON] if k == 'reason' else ownership.short(v) for k, v in values.items()}
+    about = [str(each) for each in about if each]
     kept, now = _kept(), ownership.now()
     tried = _moment(_dict(kept.get(key)).get('tried'))
     if tried and now < tried + datetime.timedelta(hours=1):
         return 0
-    told = _say(ownership.users(), code, **values) or 0
+    told = _say(ownership.users(), code, mail=mail, **values) or 0
     if told:
         if kept.pop(key, None):
             _keep(kept)
@@ -770,21 +787,25 @@ def _warn(code, key, about, again=False, **values):
     entry = kept.get(key)
     if entry is None:
         frappe.log_error(title=f'Full rights: {code}, the owner did not get it', message=json.dumps(values, default=str))
-        entry = kept[key] = {'code': code, 'values': values, 'about': [str(each) for each in about if each], 'again': again, 'others': 0}
-    if not entry['others']:
-        concerned = [*ownership.users(), *entry['about']]
+        entry = kept[key] = {'code': code, 'values': values, 'again': again, 'others': 0, **({'about': [each[:140] for each in about]} if again else {})}
+    if not entry.get('others'):
+        concerned = [*ownership.users(), *about]
         others = [u for u in (ownership.readable() or {}).get('admins') or ()
                   if _counts(u) and not owner_rules.among(u, concerned) and not owner_rules.among(ownership.full_name(u), concerned)]
-        entry['others'] = _say(others, code, **values) or 0
+        entry['others'] = _say(others, code, mail=mail, **values) or 0
     entry['tried'] = now.isoformat()
     _keep(kept)
     return 0
 
 
 def _keep(kept):
-    marks = [key for key, entry in kept.items() if not entry['again']]
-    for key in marks[:-20]:                           # only who was told instead: the newest are enough
+    marks = [key for key, entry in kept.items() if not entry.get('again')]
+    for key in marks[:-KEEPS]:                        # only that the others were told instead: the newest are enough
         del kept[key]
+    # Of each kind the first ones stay, so that nobody pushes out a warning with many others. What goes stands in the error log.
+    for code in {entry['code'] for entry in kept.values()}:
+        for key in [key for key, entry in kept.items() if entry.get('again') and entry['code'] == code][KEEPS:]:
+            del kept[key]
     frappe.db.set_global(KEPT, json.dumps(kept, default=str) if kept else None)
 
 
@@ -792,7 +813,7 @@ def _tell_what_waits():
     """The warnings that come only once and that the owner did not get yet."""
     for key, entry in _kept().items():
         if entry.get('again'):
-            _warn(entry['code'], key, entry['about'], again=True, **entry['values'])
+            _warn(entry['code'], key, entry.get('about') or [], again=True, **_dict(entry.get('values')))
 
 
 def _note(kind, case):

@@ -1480,6 +1480,26 @@ class Windows(OwnerSite):
         self.assertEqual((self.state()['tell'], self.ringing.get(case)), ({}, None))
         self.assertEqual(len(self.ticks(days=1)), 1, 'once')
 
+    def test_a_broken_case_stops_no_other_and_not_the_reminder(self):
+        good = self.slip()
+        with mock.patch.object(ownership, 'tell', return_value=0):
+            self.looks(good)
+        one, logged, reminded = self.state()['tell'][good], [], []
+        broken = {'AAA-1': {}, 'AAA-2': dict(one, read='no time', hold='asked', until='no time'), 'AAA-3': dict(one, read='no time')}
+        with ownership.change() as state:
+            state['tell'] = {**broken, good: one}
+        self.world.committed['Personal Data Case']['AAA-3'] = dict(self.world.committed['Personal Data Case'][good])
+        self.world.commit()
+        with mock.patch.object(fake, 'log_error', lambda title=None, message=None, **_: logged.append((title, message))), \
+                mock.patch.object(window, '_remind_to_confirm', lambda: reminded.append(1) or 1 / 0):
+            found = self.ticks(minutes=10)
+        self.assertEqual([n[0] for n in found], [PERSON])
+        self.assertEqual(sorted(self.state()['tell']), sorted(broken), 'they wait for a repair')
+        self.assertEqual([message.split(': ')[0] for _title, message in logged], [*(f'the message about case {each}' for each in broken),
+                                                                              'the reminder to confirm as the owner'])
+        self.assertNotIn(one['whose'], str(logged))
+        self.assertEqual(reminded, [1])
+
     def test_nobody_is_asked_to_hold_back_a_message_that_nobody_gets(self):
         self.slip(hold_back='An investigation')
         for employee in (f'EMP-{A}', None):
@@ -1823,9 +1843,9 @@ class Windows(OwnerSite):
         self.assertEqual([each for each in self.world.notices if 'closed' in each[1]], [(A, 'Your window is closed.'), (HR, CHECK)])
         self.assertEqual(len([each for each in self.world.notices if 'is open' in each[1]]), 1)
         self.world.notices.clear()
-        with mock.patch.object(access, 'works_here', lambda user: user == 'gone@x', create=True):   # the one rule for everybody, once it is there
+        with mock.patch.object(access, 'works_here', lambda user: user == 'gone@x'):   # the one rule for everybody
             self.assertEqual(window._heads(), ['gone@x'])
-        with mock.patch.object(access, 'works_here', side_effect=ValueError, create=True):
+        with mock.patch.object(access, 'works_here', side_effect=ValueError):
             self.assertEqual(sorted(window._heads()), sorted((HR, 'gone@x', 'off@x')), 'a fault does not stop the end, and nobody is missed')
 
     def test_the_first_request_after_the_end_takes_the_role_before_anything_runs(self):

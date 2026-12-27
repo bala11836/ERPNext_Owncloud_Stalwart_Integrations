@@ -180,6 +180,9 @@ CODE_DIGITS = 8
 CODE_MINUTES = 15
 CODE_TRIES = 5
 CODES_A_DAY = 5
+# A message to a person that the owner held back (one record: personal_told.py; a mailbox: mailbox_message.py): when the days are over the owner is
+# asked every day; so many days after the first of these questions without an answer the person is told. Our default, no setting.
+NO_ANSWER_DAYS = 7
 STOPS_KEPT = 10              # who stopped a request of the owner, and when: the last ones
 ADMIN_ROLE = 'System Manager'
 # Roles that are an administrator's by themselves: System Manager; Administrator (Frappe answers every role for it);

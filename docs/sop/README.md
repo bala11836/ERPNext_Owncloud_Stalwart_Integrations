@@ -34,7 +34,7 @@ private companion.
 | A3 | Administrator bootstrap and the owner's emergency sign-in link | owner, operator | fresh instance, lockout | in use | [first administrator](first-administrator-and-emergency-sign-in.md) | yes |
 | A4 | Group membership, including the Apple exception group | admin; owner decides the exception group | joiner, role change, review | in use | [sign-in groups](sign-in-groups.md) | yes |
 | A5 | Change the approved passkey providers | operator via PR, owner go | policy change | in use | [passkey providers](passkey-providers-change.md) | yes |
-| A6 | Admin impersonation (reason, logging) | admin | service account set-up | in use, not described | [impersonation](admin-impersonation.md) | yes |
+| A6 | Acting as somebody else is off; a service account's passkey from the server | owner decides; operator | service account set-up | draft | [impersonation](admin-impersonation.md) | yes |
 | A7 | Joiner access app by app (ERP roles, site membership, mailbox, Drive and DMS first sign-in) | admin | joiner | partly | [joiner access](joiner-access.md) | yes |
 | A8 | Sign-in and logout acceptance after a sign-in or ERP deploy | owner | every such deploy | in use | [sign-in check](sign-in-check-after-deploy.md) | yes |
 | A9 | Onboarding in UNformat ERP: identity check, then admin approval (P82) | project manager, admin | "Request access" | partly (server built, on test) | [onboarding](onboarding-identity-and-biometrics.md) | no |
@@ -122,6 +122,7 @@ private companion.
 | D5 | Keeping company mail, drafts clean-up, the seven-year purge (staff notice not decided) | owner, operator | set-up; before enabling the purge | in use (keeping); purge after review | [mail retention](mail-retention-and-purge.md) | yes |
 | D6 | Mail domain cutover, MX and reverse-DNS changes | owner, operator | cutover | designed (paused) | [domain cutover](mail-domain-cutover.md) | yes |
 | D7 | Mail in the phone app: the production return link, the alert key and its change, the alert check (P148, P149) | operator, owner go | release batch, key change, restore | designed | [mail in the phone app](mail-in-the-phone-app.md) (draft) | yes |
+| D8 | The emergency account of the documents app | owner; operator | release; a task that needs full rights | draft | [documents emergency account](documents-emergency-account.md) | yes |
 
 ### E. Documents, Drive and editor
 

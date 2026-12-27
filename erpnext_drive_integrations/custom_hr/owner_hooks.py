@@ -41,7 +41,8 @@ doc_events = {
 auth_hooks = ["erpnext_drive_integrations.custom_hr.personal_insights.remember_caller", A + "check_request"]
 before_request = [A + "refuse_backup_download"]
 on_login = [A + "refuse_login"]
-scheduler_events = {"hourly": [A + "check"]}
+scheduler_events = {"hourly": [A + "check"],
+                    "cron": {"*/5 * * * *": ["erpnext_drive_integrations.custom_hr.content_guard.compare"]}}
 after_install = [O + "setup"]
 after_migrate = [O + "setup", "erpnext_drive_integrations.custom_hr.personal_roles.settle",
                  "erpnext_drive_integrations.custom_hr.personal_insights.clear_copies"]

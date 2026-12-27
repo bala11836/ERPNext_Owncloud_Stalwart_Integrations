@@ -12,6 +12,10 @@ Connects Paperless-ngx to the portal: a session adapter so the DMS follows the p
   virus scanner finds infected or could not check (P273; guide [Virus scanning](../../docs/guides/virus-scanning.md))
 - `deployment/stacks/dms.compose.json`
 
+- `cloud_session/emergency.py`: one emergency account, off, and no other superuser (guide
+  [Content privacy](../../docs/guides/content-privacy.md), SOP [documents-emergency-account](../../docs/sop/documents-emergency-account.md)).
+  `test_native.py` runs it in a real Django
+
 ## Requirements
 
 Modules: `authentik-identity`.
@@ -28,7 +32,7 @@ Enrollment profiles are private JSON outside Git; returned tokens are captured p
 
 ## Tests
 
-- `tests/test_rebuild_templates.py`
+- `tests/test_rebuild_templates.py`, `tests/test_content_privacy_setup.py`
 
 Run all suites offline with `python tools/run_unit_tests.py` in the matching ERP Python environment.
 

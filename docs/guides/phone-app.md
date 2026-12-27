@@ -32,13 +32,16 @@ colleague signs the app and we exchange the keys after the development", 1 Decem
 
 ## 3. The workflow
 
-1. The person installs the app and signs in once in the phone's browser through the sign-in service (passkey); the
-   app gets its token by PKCE S256 and returns through the verified link.
+1. The person installs the app and signs in once, inside the app, with the phone's own sign-in key and one fingerprint;
+   the app gets its token by PKCE S256. Where the build has Chat and Mail, the same fingerprint opens them: the app signs
+   in to each by itself, with its own code and client, and no browser opens (P392). If one fails, the person stays signed
+   in and taps "Sign in to chat" or "Sign in to mail".
 2. `bootstrap` tells the app who the person is, what they may do at each site, the server's version and clock, and
    the settings.
 3. The app works offline within its limits, keeps every save in an outbox with its request ID, and sends it again
    until the server answers; a resend gets the first answer back.
-4. An older app is told "update needed"; a restored server is noticed by the restore marker.
+4. A newer release is offered in the app, which updates itself after a tap (P384); an app below the minimum version shows
+   only the page "Update the app"; a restored server is noticed by the restore marker.
 
 ## 4. The rules (logic)
 
@@ -127,6 +130,15 @@ colleague signs the app and we exchange the keys after the development", 1 Decem
   protecting the face service, not a setting.
 - **The contract and the version** (owner, 27 November 2026; P104): the server answers a fingerprint of the calls
   the app uses and the minimum version; the app shows "update needed"; the server refuses no call by version.
+- **Updates** (P384; agreed: owner, 24 December 2026, #225): the start answer names the newest release (`latest_app_version`)
+  and the SHA-256 the owner entered (`latest_app_sha256`). The app downloads that file only from the site's own
+  `/app-download` page and installs it only when the SHA-256, the signing certificate, the package and a higher versionCode
+  are right. The person taps "Update now", and Android asks them each time; the first time they also switch on "Allow from
+  this source" for the app. Mobile data only after a yes. Nothing on the phone is erased. Without a SHA-256 the app only
+  shows the page's address. A release this phone refused for good is not loaded again. The page counts each resumed
+  download (300 an hour from one internet address): with many phones on one connection some try again later by themselves.
+  An older release never goes over a newer one. A phone that has not joined the private network may load this one file too
+  (exactly GET `/app-download/app.apk`, no sign-in token); its other calls stay held.
 - **Every save once** (owner and management, 1 December 2026: "like how Razorpay works"; P103, P157): a request ID on
   every write, a resend gets the first answer, the same ID with other content is refused.
 - **First-release server points** (owner, 1 December 2026; P158): codes on every refusal, the app version on every
@@ -402,4 +414,4 @@ app records its own speed and sends it once a day (the owner and the MD, 22 Dece
   the system" (the developer's, being rewritten on #212).
 - Guides: [field attendance](field-attendance.md); sign-in and notifications on the documentation branch (#230);
   [reports from phones](test-phone-reports.md) (P331).
-- Work items: P50, P82, P100, P103, P104, P110, P134, P135, P141, P142, P143, P150, P157, P158, P334, P382.
+- Work items: P50, P82, P100, P103, P104, P110, P134, P135, P141, P142, P143, P150, P157, P158, P334, P382, P384.

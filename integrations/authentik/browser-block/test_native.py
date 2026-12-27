@@ -12,6 +12,7 @@ import os
 import tempfile
 import time
 from pathlib import Path
+from types import SimpleNamespace
 from uuid import uuid4
 
 from django.contrib.auth import login as django_login
@@ -28,6 +29,8 @@ from authentik.flows.planner import FlowPlan, FlowPlanner
 from authentik.policies.engine import PolicyEngine
 from authentik.policies.expression.models import ExpressionPolicy
 from authentik.policies.models import PolicyBinding
+from authentik.providers.oauth2.models import OAuth2Provider, RedirectURI, RedirectURIMatchingMode
+from authentik.providers.oauth2.views.authorize import PLAN_CONTEXT_PARAMS
 from authentik.stages.deny.models import DenyStage
 from authentik.stages.dummy.models import DummyStage
 from authentik.stages.user_login.models import UserLoginStage
@@ -70,7 +73,7 @@ def refused_at_login(binding, user, address, agent=PC, device=None):
     return engine.result.passing, plan.context.get('deny_message')
 
 
-def refused_at_application(flow, user, made_from, used_from, device=None, agent=PC):
+def refused_at_application(flow, user, made_from, used_from, device=None, agent=PC, client=None, back='', owner=None):
     http = request_from(made_from, user, agent=agent)
     django_login(http, user, backend='django.contrib.auth.backends.ModelBackend')
     event = Event.new('login', auth_method='auth_mfa', auth_method_args={'unformat_device': device} if device else {}).from_http(http, user=user)
@@ -78,8 +81,10 @@ def refused_at_application(flow, user, made_from, used_from, device=None, agent=
     http.session.save()
     later = request_from(used_from, user, agent=agent)
     later.session = http.session
+    if owner is not None:         # as "impersonate" leaves it: the session is the administrator's, the request the person's
+        later.session['authenticatedsession'] = SimpleNamespace(user=owner, uuid=uuid4())
     try:
-        FlowPlanner(flow).plan(later)
+        FlowPlanner(flow).plan(later, {PLAN_CONTEXT_PARAMS: SimpleNamespace(client_id=client or 'erp-' + tag, redirect_uri=back)})
         return False
     except FlowNonApplicableException:
         return True
@@ -110,7 +115,11 @@ try:
         FlowStageBinding.objects.create(target=flow, stage=login, order=100)
         to_app = Flow.objects.create(slug='to-app-' + tag, name='a', title='a', designation=FlowDesignation.AUTHORIZATION)
         FlowStageBinding.objects.create(target=to_app, stage=DummyStage.objects.create(name='dummy-' + tag), order=0)
-        profile = {'expect_base_url': os.environ.get('AUTHENTIK_WEB__BASE_URL', ''), 'thin_gate_addresses': [THIN], 'desktop_gate_addresses': [DESKTOP],
+        back = 'https://erp.example.com/mail-signed-in'
+        for name in ('erp-', 'mail-'):
+            OAuth2Provider.objects.create(name=name + tag, client_id=name + tag, authorization_flow=to_app,
+                                          redirect_uris=[RedirectURI(RedirectURIMatchingMode.STRICT, back)])
+        profile = {'erp_clients': ['erp-' + tag], 'app_returns': {'mail-' + tag: [back]}, 'expect_base_url': os.environ.get('AUTHENTIK_WEB__BASE_URL', ''), 'thin_gate_addresses': [THIN], 'desktop_gate_addresses': [DESKTOP],
                    'caller_group': issuers.name, 'name': 'bb-' + tag, 'apple_group': apples.name}
 
         check(module['plan'](profile)['problems'] == [], 'plan finds no problem on this authentik')
@@ -160,6 +169,12 @@ try:
         for made, used, device, want in ((OUTSIDE, OUTSIDE, None, True), (DESKTOP, DESKTOP, None, False), (DESKTOP, OUTSIDE, None, True), (THIN, DESKTOP, None, True),
                                          (OUTSIDE, OUTSIDE, 'phone', False)):
             check(refused_at_application(to_app, person, made, used, device) == want, f'application: made {made}, used {used}, {device}: refused {want}')
+
+        for client, address, want in (('mail-' + tag, back, False), ('mail-' + tag, 'https://mail.example.com/', True), ('drive', back, True)):
+            check(refused_at_application(to_app, person, OUTSIDE, OUTSIDE, 'phone', ANDROID, client, address) == want, f'the app\'s key at {client} back to {address}: refused {want}')
+        check(refused_at_application(to_app, person, DESKTOP, DESKTOP, client='drive', owner=admin), 'an administrator acting as somebody opens no Drive')
+        check([one['as'] for one in User.objects.get(pk=admin.pk).attributes['unformat_acted_as']] == [person.username], 'and it is kept for the owner')
+        check(not call(app, erp, person, 'mine', sessions=str(uuid4())), 'a session that is not there')
 
         check(refused_at_login(ours, person, OUTSIDE, IPHONE, 'apple')[0], 'an iPhone of somebody who is not in the Apple group')
         person.groups.add(apples)

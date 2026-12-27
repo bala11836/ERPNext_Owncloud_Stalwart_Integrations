@@ -30,6 +30,8 @@ The profile (private: it holds the deployment's addresses and names; no secret):
      "thin_gate_addresses": ["10.0.1.250"],       # as gate_addresses in thinclient-only/
      "desktop_gate_addresses": ["10.0.1.251"],    # the Windows clients' own gate; never one of the above
      "caller_group": "<the group of the ERP's service account, as for the phone sign-up>",
+     "erp_clients": ["erpnext", "<the ERP's gateway>"],     # with its own key the phone app signs in there,
+     "app_returns": {"<mail's client id>": ["https://<ERP host>/mail-signed-in"]},     # there back to the app, and at chat; nowhere else
      "name": "browser-block",                     # optional: the start of every object's name
      "chat": {"client_id": "...", "issuer": "<MAS's UPSTREAM_ISSUER>",      # chat keeps a session of its own: it is told
               "logout_uri": "https://<chat-auth host>/upstream/backchannel-logout/<UPSTREAM_ID>"},
@@ -48,6 +50,10 @@ What apply makes:
    and not allowed, for some seconds in each call: not `passing` means ask again.
    `&action=end&sessions=<uuid,uuid or all>&at=<epoch>` ends these sessions of anybody, marked or not, also after off(): the
    phone's sign-out, a newer sign-in and "end all sessions" of the ERP. Not `passing` means: ask again.
+   `&action=mine&sessions=<uuid>`: whether this session of the person came through a gate of the lists here; it changes nothing.
+
+An administrator who acts as somebody ("impersonate") gets no application but the ERP's sign-in (which refuses it itself), whether the
+switch is on or not, also after off(); the administrator's `attributes.unformat_acted_as` keeps the last ones for the ERP: [{as, at}].
 
 The switch is `attributes.unformat_browser_block` of the group `<name>-everybody`: {on, since, by, apple, members, after, again, owed}; the last
 three: how far the ending of what was open has come. A pass is the same attribute on the person: {since, until, by, reason, ended,
@@ -76,12 +82,14 @@ TEXTS = {
     'pass': 'Your pass has ended. Use ERP Desktop on your PC to sign in.',
     # Our own clients outside their gate: they are told apart by a cookie that decides nothing else.
     'thin-client': 'This thin client could not be confirmed. Switch it off and on again. If it still fails, tell your administrator.',
+    'acting': 'Sign in as yourself.',      # the second sentence of the ERP's agreed text for it
     'erp-desktop': 'This PC could not be confirmed. Close ERP Desktop and open it again. If it still fails, tell your administrator.',
 }
 
 # What the policies run. SETTINGS and ACTIVE stand before it. Everything is read by the server from its own records.
 RULE = r'''
 ATTRIBUTE = "unformat_browser_block"
+ACTED = "unformat_acted_as"       # on an administrator: the last refusals below, for the ERP to tell the owner
 OWN_KEY = ("phone", "tablet")     # the phone app signed in with its own key on that device (P173)
 PASS_SECONDS = 24 * 3600 + 300    # five minutes for two clocks
 
@@ -172,6 +180,58 @@ def login_allowed(event):
     if getattr(event, "action", None) != "login" or not isinstance(context, dict):
         return False
     return bool(gate_of(getattr(event, "client_ip", None))) or own_key(context.get("auth_method_args"))
+
+
+def for_the_app(context):
+    """Whether this is a sign-in the phone app itself needs with its own key: the ERP (which lets such a session finish the app's
+    sign-in and nothing else), chat, and mail back to the app's own address. Everything else, Drive and the web mail too, would be
+    the phone's browser. Chat's own service signs in both the app and the chat screen of the Desk: here they are one."""
+    try:
+        params = context.get("goauthentik.io/providers/oauth2/params")
+        client = params.client_id
+        return client in SETTINGS["erp_clients"] or client == (SETTINGS["chat"] or {}).get("client_id") or (
+            params.redirect_uri in SETTINGS["app_returns"].get(client, []))
+    except Exception:
+        return False
+
+
+def end_browser_tokens(user, auth, everything):
+    """A session made with the phone app's key stays, but not what its browser opened besides the app's own. A mail token does not
+    say which of the two asked for it, so the mail ones go with `everything` only."""
+    from authentik.providers.oauth2.models import AccessToken, DeviceToken, RefreshToken
+    keep = {*SETTINGS["erp_clients"], (SETTINGS["chat"] or {}).get("client_id"), *([] if everything else SETTINGS["app_returns"])}
+    for model in (RefreshToken, DeviceToken, AccessToken):
+        for token in list(model.objects.filter(user=user, session=auth)):
+            if getattr(getattr(token, "provider", None), "client_id", None) not in keep:
+                token.delete()
+
+
+def acting(http, user):
+    """The administrator whose session this is, when it is not the person's own ("impersonate"), or None. What cannot be read is
+    None: this check never stands in anybody's way, and the switch for it in this service is the first lock."""
+    try:
+        owner = http.session["authenticatedsession"].user
+        return owner if owner.pk != user.pk else None
+    except Exception:
+        return None
+
+
+def note_acting(owner, user):
+    """Kept on the administrator, where the ERP reads it."""
+    try:
+        import time
+        from django.db import transaction
+        from authentik.core.models import User
+        with transaction.atomic():
+            row = User.objects.select_for_update().filter(pk=owner.pk).first()
+            found = (row.attributes or {}).get(ACTED)
+            now, found = int(time.time()), [one for one in found if isinstance(one, dict)] if isinstance(found, list) else []
+            if any(one.get("as") == user.username and now - one.get("at", 0) < 600 for one in found):
+                return
+            row.attributes = {**(row.attributes or {}), ACTED: [*found, {"as": user.username, "at": now}][-20:]}
+            row.save(update_fields=["attributes"])
+    except Exception:
+        pass
 
 
 LATER_SECONDS = 60     # the ERP's clock and this one
@@ -422,7 +482,7 @@ def end_others(user, at):
 def end_what_is_not_allowed(user, everything=False):
     """End every session of the person that no gate and no key of the phone app made, and the tokens given through it.
     `everything` (when the switch is turned on and at a pass's end): also the tokens
-    whose session is over; the web mail's and the phone app's mail are then the same client, so only `app_made` ones stay."""
+    whose session is over: only what the app made with its key at the ERP or chat stays; its mail asks for a sign-in once."""
     from authentik.core.models import AuthenticatedSession
     from authentik.events.signals import get_login_event
     from authentik.providers.oauth2.models import AccessToken, DeviceToken, RefreshToken
@@ -430,6 +490,8 @@ def end_what_is_not_allowed(user, everything=False):
     for auth in AuthenticatedSession.objects.filter(user=user).select_related("session"):
         try:
             event = get_login_event(auth)
+            if login_allowed(event) and not gate_of(getattr(event, "client_ip", None)):
+                end_browser_tokens(user, auth, everything)
             if login_allowed(event) or apple_allowed(user, event.context.get("auth_method_args"), agent_of(event)):
                 continue
         except Exception:
@@ -441,7 +503,7 @@ def end_what_is_not_allowed(user, everything=False):
     if everything:
         for model in (RefreshToken, DeviceToken, AccessToken):
             for token in list(model.objects.filter(user=user, session__isnull=True)):
-                if not app_made(token):
+                if not (app_made(token) and getattr(getattr(token, "provider", None), "client_id", None) not in SETTINGS["app_returns"]):
                     token.delete()
     return ended
 
@@ -491,6 +553,13 @@ def refuse_application(request, message):
     import time
     from authentik.root.middleware import ClientIPMiddleware
     http, user = request.http_request, request.user
+    owner, params = acting(http, user), request.context.get("goauthentik.io/providers/oauth2/params")
+    # Whether the switch is on or not. The ERP refuses it itself, with the person's name, and tells the owner at once.
+    if owner is not None and getattr(params, "client_id", None) not in SETTINGS["erp_clients"]:
+        message(SETTINGS["texts"]["acting"])
+        note(http, user, result="refused", where="acting", by=owner.username)
+        note_acting(owner, user)
+        return True
     remember_chat(http, user)
     mark = mark_of(user)
     if mark is None:
@@ -505,7 +574,14 @@ def refuse_application(request, message):
         if login_allowed(event):
             gate = gate_of(getattr(event, "client_ip", None))
             # A session made behind a gate works only behind the same gate: a cookie carried elsewhere opens nothing.
-            if gate is None or gate == gate_of(ClientIPMiddleware.get_client_ip(http)):
+            if gate is None:
+                if for_the_app(request.context):
+                    return False
+                text = SETTINGS["texts"]["phone"]
+                message(text)
+                note(http, user, result="refused", where="application", text=text)
+                return True       # the session stays: the app's own sign-ins hang on it
+            if gate == gate_of(ClientIPMiddleware.get_client_ip(http)):
                 return False
         if event is not None and apple_allowed(user, event.context.get("auth_method_args"), http.META.get("HTTP_USER_AGENT")):
             return False
@@ -619,7 +695,7 @@ def command(request, message):
     number = str(query.get("person", ""))
     sessions, at = str(query.get("sessions", "")), str(query.get("at", ""))
     code, ended, person, now = None, 0, None, int(time.time())
-    if action not in ("everybody", "nobody", "pass", "end"):
+    if action not in ("everybody", "nobody", "pass", "end", "mine"):
         code = "action"
     elif not reason or len(reason) > 280:
         code = "reason"
@@ -629,6 +705,13 @@ def command(request, message):
         code, ended = for_everybody(action == "everybody", caller.username, [k for k in ("phone", "mac") if k in str(query.get("apple", "")).split(",")])
     elif not (number.isascii() and number.isdigit() and len(number) < 12):
         code = "person"
+    elif action == "mine":
+        # Before the switch: would the session the owner uses now be let in by the addresses kept here? Off here: nothing would hold.
+        from authentik.core.models import AuthenticatedSession
+        from authentik.events.signals import get_login_event
+        auth = AuthenticatedSession.objects.filter(user__pk=int(number), uuid=sessions).first() if re.fullmatch("[0-9a-f-]{36}", sessions) else None
+        event = get_login_event(auth) if auth is not None else None
+        code = None if ACTIVE and login_allowed(event) and gate_of(getattr(event, "client_ip", None)) else "gate"
     elif action == "end":
         one = "[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}"
         whole = {"all": end_everything, "others": end_others, "unlocks": end_unlocks}.get(sessions) if at.isascii() and at.isdigit() and len(at) < 12 else None
@@ -693,7 +776,7 @@ def names(profile):
 def expression(profile, kind, active=True):
     settings = {'thin': sorted(profile['thin_gate_addresses']), 'desktop': sorted(profile['desktop_gate_addresses']),
                 'caller_group': profile['caller_group'], 'app': names(profile)['app'], 'texts': TEXTS,
-                'chat': profile['chat'], 'exempt': sorted(profile['exempt']), 'apple_group': profile['apple_group'], 'state': names(profile)['state']}
+                'erp_clients': sorted(profile['erp_clients']), 'app_returns': profile['app_returns'], 'chat': profile['chat'], 'exempt': sorted(profile['exempt']), 'apple_group': profile['apple_group'], 'state': names(profile)['state']}
     return f'{HEAD}ACTIVE = {bool(active)!r}\nSETTINGS = {settings!r}\n{RULE}\n{CALLS[kind]}'
 
 
@@ -714,6 +797,15 @@ def checked(profile):
         problems.append('desktop_gate_addresses: never a thin clients\' gate, or "thin client only" would let Windows clients in')
     if not isinstance(p.get('caller_group'), str) or not p['caller_group'].strip():
         problems.append('caller_group: the group of the ERP\'s service account')
+    if not isinstance(p.get('erp_clients'), list) or not p['erp_clients'] or not all(isinstance(v, str) and v for v in p['erp_clients']):
+        problems.append('erp_clients: the client ids of the ERP and of its gateway; without them the phone app could not sign in')
+        p['erp_clients'] = []
+    if not isinstance(p.get('app_returns'), dict) or not all(isinstance(v, list) and v and all(isinstance(a, str) and a.startswith('https://') for a in v)
+                                                             for v in p['app_returns'].values()):
+        problems.append('app_returns: {client id of mail: [the address that opens the phone app]}, or {} without mail in the app')
+        p['app_returns'] = {}
+    if set(p['erp_clients']) & set(p['app_returns']):
+        problems.append('app_returns: never a client of the ERP')
     chat = p['chat']
     if chat is not None and not (isinstance(chat, dict) and set(chat) == {'client_id', 'issuer', 'logout_uri'} and all(isinstance(v, str) and v for v in chat.values())
                                  and re.fullmatch(r'https://[^/?#]+/upstream/backchannel-logout/[0-9A-HJKMNP-TV-Z]{26}', chat['logout_uri'])):
@@ -791,6 +883,7 @@ def _look(profile):
     from authentik.core.models import Application, Group, User
     from authentik.flows.models import FlowStageBinding
     from authentik.policies.models import PolicyBinding
+    from authentik.providers.oauth2.models import OAuth2Provider
     from authentik.stages.deny.models import DenyStage
     n, problems, changes = names(profile), [], []
     if os.environ.get('AUTHENTIK_WEB__BASE_URL', '').rstrip('/') != profile['expect_base_url'].rstrip('/'):
@@ -807,6 +900,13 @@ def _look(profile):
             problems.append(f'exempt: {name!r} is no account, or an administrator or the ERP\'s own account, which are never exempt')
     if profile['apple_group'] and not Group.objects.filter(name=profile['apple_group']).exists():
         problems.append(f'no group {profile["apple_group"]!r}: nobody would have the Apple exception')
+    providers = {p.client_id: p for p in OAuth2Provider.objects.all()}
+    for client in [*profile['erp_clients'], *profile['app_returns']]:
+        if client not in providers:
+            problems.append(f'no application has the client id {client!r} (erp_clients, app_returns): the phone app could not sign in there')
+    for client, returns in profile['app_returns'].items():
+        for missing in set(returns) - {getattr(uri, 'url', uri) for uri in getattr(providers.get(client), 'redirect_uris', None) or returns}:
+            problems.append(f'{client} does not return to {missing} (app_returns)')
     policies = _policies(profile)
     for kind, policy in policies.items():
         if policy is not None and not policy.expression.startswith(HEAD):

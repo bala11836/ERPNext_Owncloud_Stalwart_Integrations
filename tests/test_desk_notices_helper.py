@@ -145,7 +145,10 @@ class InABrowser(shared.Browser):
         page = self.person(lambda **o: self.thin(['lock', 'support'], **o))
         self.ask(page)
         self.mine = dict(self.mine, state='taken')
-        self.run_on(page, 5000)
+        for _ in range(10):                 # the answer comes in real time: a busy computer needs more than one look
+            self.run_on(page, 2000)
+            if page.evaluate('POSTED.length'):
+                break
         self.assertEqual(page.evaluate('POSTED'), [{'source': 'desk', 'type': 'support-open', 'view': 'HR-1'}])
         page.evaluate("postMessage({source:'thinclient',type:'support-state',state:'allowed',helper:'Ravi'},location.origin)")
         self.run_on(page, 2000)
@@ -260,12 +263,12 @@ class InABrowser(shared.Browser):
         self.picture(page)
         page.evaluate("PICTURE.onEnded('lost')")
         self.assertEqual((self.notice(page), self.buttons(page)), ('The connection was lost.', ['Ask again', 'Close']))
-        late = [{'ok': False, 'code': 'not_allowed'}, {'ok': True}]
-        self.answers('support_help.api.take', late)          # the ERP hears of the loss a moment later
         self.press(page, 'Ask again')
-        self.row(state='taken')
+        self.run_on(page, 4000)
+        self.assertEqual(len(self.called('take')), 1)
+        self.row(state='ended', reason='lost')               # the ERP hears of the loss a moment later
         self.run_on(page, 5000)
-        self.assertEqual(self.notice(page), 'Waiting for Priya to allow it.')
+        self.assertEqual((self.notice(page), len(self.called('take'))), ('Waiting for Priya to allow it.', 2))
 
     def test_a_reload_while_the_person_is_asked_goes_on_in_this_tab_only(self):
         page = self.helper()

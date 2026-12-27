@@ -6,7 +6,7 @@ sections 16, 17, 18 and 20). The texts are the agreed ones, word for word.
 Drive's page, for the Windows client, for the thin client's extension and for the picture's program
 (tests/test_desk_windows_client.py has the common ones). Nothing leaves this computer. 
 This file: the pure parts, the place for messages, and asking for websites. The rest, in files that can run side by side:
-`test_desk_notices_web.py`, `_help.py`, `_helper.py`, `_files.py`, `_mail.py`; common: `desk_notices_page.py`. Written with AI assistance.
+`test_desk_notices_web.py`, `_help.py`, `_helper.py`, `_files.py`, `_mail.py`, `_name.py`; common: `desk_notices_page.py`. Written with AI assistance.
 """
 import importlib.util
 import json

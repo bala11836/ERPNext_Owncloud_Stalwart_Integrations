@@ -583,7 +583,7 @@ reload of the Desk.
 - **An ordinary browser:** a person who knows the developer tools can take it away there. The two clients have none.
 - It names who was signed in, not who held the phone.
 
-**Code:** `www/place_holder.html` (`NAME-ON-SCREEN`), `portal/web_app.py` (`NAME_SETTINGS`, `name_for_desk`). **Tests:** `tests/test_desk_notices_mail.py`, `tests/test_desk_web_app.py`.
+**Code:** `www/place_holder.html` (`NAME-ON-SCREEN`), `portal/web_app.py` (`NAME_SETTINGS`, `name_for_desk`). **Tests:** `tests/test_desk_notices_name.py`, `tests/test_desk_web_app.py`.
 
 ## The Desk's keys, the menu, the command box and links (P198, third build)
 
@@ -742,7 +742,8 @@ file requests are switched off (`ok: false`) the page does not ask again until i
 | Also covered: the tab row, the fixed place unless it holds only the help's own messages, and every menu or box that could name something | names of files and people |
 | More than 32 boxes: everything stays covered | the contract's limit |
 | After a reload a running view is ended | the new page did not cover it from its start |
-| The id in the helper's list is used for `take` only; `drop`, `viewer` and `end` use the one `take` answers | the view's id is known to those concerned only |
+| The id in the helper's list is used for `take` only, also for "Ask again"; `drop`, `viewer` and `end` use the one `take` answers, after a reload the `view` in the helper's own line | the view's id is known to those concerned only |
+| "Ask again" after a lost connection first reads the list until the ERP knows of the loss (at most a minute and a half; "Waiting for <name> to allow it." stands meanwhile), then sends one `take` | the ERP counts every `take`: 5 in 10 minutes |
 | The relay's address must be this site's own, `/support-relay/<id>` | an answer from elsewhere opens nothing |
 | A file from a website is kept only when the ERP's list, read again when in doubt, lets that site hand files out | the tick may have been taken away meanwhile |
 | A site is opened by its message or link at most once a minute after a refusal | no going round in circles |
@@ -771,7 +772,7 @@ rarely as the file requests' news and stopped the same way), `thinclient_session
 | `too_many` (the archive) | "You have asked for many files today. Try again tomorrow, or talk to your administrator." |
 | `not_reached`, no answer (the archive) | "The archive cannot be reached now. Try again later." |
 | `taken_by_other` | "Someone else is already helping <name>." |
-| `not_allowed`, `too_many` for a helper | "The help has ended."; with a `problem` in the answer the sentence below, and this request is not offered to this helper again |
+| `not_allowed`, `too_many` for a helper | "The help has ended."; after `too_many` this request is not offered to this helper for 10 minutes; with a `problem` in the answer the sentence below, and it is not offered to them again |
 | `too_many` (a website) | "You have asked for many sites today. Try again tomorrow, or talk to your administrator." |
 | `never`, `not_address` (a website) | "This site is not allowed." |
 
@@ -791,7 +792,8 @@ allowed are the ERP's settings (`support_help/README.md`); the websites and thei
 1. The ERP with `support_help`, the websites' page and the support relay; then this page.
 2. A thin client image or Windows client that says `support` and `web`. An older one keeps working without the new parts.
 3. Try it: ask for help on one computer and answer on another; open Mail while the helper looks: the helper sees grey.
-4. Tests: `tests/test_desk_notices.py` and its parts `_web`, `_help`, `_helper`, `_files` and `_mail`, `tests/test_desk_keys.py`,
+4. Tests: `tests/test_desk_notices.py` and its parts `_web`, `_help`, `_helper`, `_files`, `_mail` and `_name`, `tests/test_desk_help_server.py`
+   (the helper's side against the ERP's own `support_help.api`), `tests/test_desk_keys.py`,
    `tests/test_desk_keys_links.py` and `tests/test_desk_windows_client.py`: each file on its own (`python -m unittest tests.test_desk_notices_web`), so
    several can run side by side. The browser tests need Playwright and Chrome, headless.
 

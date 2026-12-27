@@ -240,6 +240,7 @@
         "tests/test_same_person.py",
         "tests/test_browser_block.py",
         "tests/desk_keys_page.py",
+        "tests/test_desk_help_server.py",
         "tests/desk_notices_page.py",
         "tests/test_desk_keys*.py",
         "tests/test_desk_notices*.py",

@@ -33,6 +33,9 @@ class Installed(OwnerSite):
         self.guard = patch.start()
         self.addCleanup(patch.stop)
 
+    def state_now(self):
+        return ownership.current()
+
     def rows(self, user=OWNER):
         return [(r['role'], r['user'], r['department'], r['by']) for r in self.done(user, installed.installed_list)['items'] if r['by'] not in (None, 'Administrator')]
 
@@ -221,8 +224,9 @@ class Installed(OwnerSite):
         self.world.committed['User'][A].update(roles=['System Manager', 'HR Manager'])
         with mock.patch.object(installed, '_role', side_effect=fake.ValidationError('a role profile')), mock.patch.object(fake, 'log_error', create=True):
             self.make_owner()
-        found = self.done(OWNER, installed.installed_list)
-        self.assertEqual({r['user']: r['both_roles'] for r in found['items'] if r['both_roles']}, {A: A})
+            self.assertEqual(self.state()['owner']['user'], OWNER)
+            self.world.write('User', A, dict(self.world.rows('User')[A], roles=['System Manager', 'HR Manager']))
+            self.assertEqual({r['user']: r['both_roles'] for r in installed.items(self.state_now()) if r['both_roles']}, {A: A})
 
     def test_the_owner_may_hold_both(self):
         """The owner becomes the administrator when the last one goes: that must work for an owner who is the HR Head too."""

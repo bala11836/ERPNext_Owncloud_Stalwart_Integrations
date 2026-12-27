@@ -234,11 +234,11 @@ class Site(OwnerSite):
 class TheRecord(Site):
     def test_only_administrators_are_written_down_and_nothing_readable_is_stored(self):
         self.request(PERSON)
-        self.request(A, form={'doctype': 'Item', 'name': 'I1'})
+        self.request(A, form={'doctype': 'Item', 'name': 'the-hidden-name'})
         line, = self.lines()
-        self.assertEqual((line['user'], line['kind'], line['type'], line['name'], line['address']), (A, 'change', 'Item', 'I1', '203.0.113.7'))
+        self.assertEqual((line['user'], line['kind'], line['type'], line['name'], line['address']), (A, 'change', 'Item', 'the-hidden-name', '203.0.113.7'))
         stored = str(self.sqlite.execute(f'SELECT * FROM `tab{rules.LINE}`').fetchall())
-        for word in (A, 'Item', 'I1', '203.0.113.7'):
+        for word in (A, 'Item', 'the-hidden-name', '203.0.113.7'):
             self.assertNotIn(word, stored)
 
     def test_a_refusal_is_written_though_the_request_was_undone_and_only_once(self):

@@ -61,6 +61,25 @@ class PersonalRecordsTest {
         assertEquals("cleaned as other names", "Ravi Kumar", one("whose" to "Ravi\n\u202E\u0007Kumar").whose)
     }
 
+    /** `person_is`: said before the yes, in the fingerprint question before the reason; the no tells nobody anything. */
+    @Test
+    fun or2_whoIsNotToldIsSaidBeforeTheYes() {
+        val left = "Ravi has left. They will not be told."
+        val asker = "By the staff record, Ravi is the same person as Meena. Nobody will be told."
+        for ((value, words) in listOf("left" to left, "asker" to asker)) {
+            val row = one("person_is" to value)
+            assertEquals(words, PersonalRecords.notTold(row))
+            assertEquals("Let Meena read Salary Slip SAL-0001, about Ravi. $words Reason: Bank asks for the slip", PersonalRecords.signs(row, yes = true))
+            assertEquals("Do not let Meena read Salary Slip SAL-0001, about Ravi", PersonalRecords.signs(row, yes = false))
+            assertNull("no name: nothing", PersonalRecords.notTold(one("person_is" to value, "whose" to null)))
+        }
+        assertEquals("By the staff record, Ravi is the same person as an administrator. Nobody will be told.", PersonalRecords.notTold(one("person_is" to "asker", "administrator_name" to null)))
+        for (no in listOf(null, "", "Left", "moved", 1, true)) {
+            assertNull("$no", PersonalRecords.notTold(one("person_is" to no)))
+            assertEquals("$no: as without it", one(), one("person_is" to no))
+        }
+    }
+
     @Test
     fun or3_theSignInNameIsNeverShown() {
         assertEquals("Meena asks. Salary Slip SAL-0001", PersonalRecords.rowTitle(one()))
@@ -70,8 +89,8 @@ class PersonalRecordsTest {
                 PersonalRecords.openText(row), PersonalRecords.endQuestion(row),
             )
             for (words in said) assertTrue(words, "admin" in words && "@" !in words)
-            assertEquals("Yes, let an admin read it", PersonalRecords.yes(row))
-            assertEquals("Do not let an admin read Salary Slip SAL-0001, about Ravi", PersonalRecords.signs(row, false))
+            assertEquals("Yes, let an administrator read it", PersonalRecords.yes(row))
+            assertEquals("Do not let an administrator read Salary Slip SAL-0001, about Ravi", PersonalRecords.signs(row, false))
         }
     }
 
@@ -116,13 +135,13 @@ class PersonalRecordsTest {
             "case_closed" to "Somebody has answered this request already, or it is over.",
             "case_unknown" to "This request is not there any more.",
             "record_not_found" to "This request is not there any more.",
-            "administrator_unknown" to "The person who asked is not an admin now, or is paused. Nothing was changed.",
-            "administrator_no_approval" to "An admin cannot answer this. Nothing was changed.",
+            "administrator_unknown" to "The person who asked is not an active administrator any more. Nothing was changed.",
+            "administrator_no_approval" to "An administrator cannot answer this. Nothing was changed.",
             "hold_not_ready" to "This could not be done. Nothing was changed.",
             "server_only" to "This could not be done. Nothing was changed.",
-            "signature_expired" to "The time for this answer is over. The list shows what counts now.",
-            "decision_too_old" to "The time for this answer is over. The list shows what counts now.",
-            "stale_decision" to "The time for this answer is over. The list shows what counts now.",
+            "signature_expired" to "The time is over. Look at the list to see what counts now.",
+            "decision_too_old" to "The time is over. Look at the list to see what counts now.",
+            "stale_decision" to "The time is over. Look at the list to see what counts now.",
             "a_new_code" to "This could not be done. Nothing was changed.",
             "no_check_in" to "Check in for today first, then do this.",
         )
@@ -130,6 +149,7 @@ class PersonalRecordsTest {
         for (code in bare.keys + setOf("signature_needed", "signature_invalid", "signature_mismatch", "signature_expired", "decision_too_old", "stale_decision", "away_today", "key_suspended", "signin_service_error", "request_id_used")) {
             for (said in listOf(null, code, " $code ")) PersonalRecords.refusal(code, said).let { assertTrue("$code: $it", '_' !in it && ' ' in it && "null" !in it) }
         }
+        assertEquals("the asker by name", "Meena is not an active administrator any more. Nothing was changed.", PersonalRecords.refusal("administrator_unknown", null, one().asker))
         // An agreed text comes from the server, so its words count.
         for (code in listOf("hr_head_only", "own_request", "owner_only", "phone_only", "signature_invalid", "server_only")) assertEquals(code, "The server's own words.", PersonalRecords.refusal(code, "The server's own words."))
         // After a lost answer the yes may stand: the server's "nothing was decided" is not repeated.
@@ -176,7 +196,7 @@ class PersonalRecordsTest {
         assertFalse(Approvals.opensHere(row))
         assertTrue("it waits for this person", Approvals.counted(row))
         assertEquals("Read one personal record", Approvals.heading(row))
-        assertEquals("This is answered under More, Read one personal record. If that is not there, you cannot answer it now.", Approvals.notHere(row, null))
+        assertEquals("Answer this under More, Read one personal record.", Approvals.notHere(row, null))
     }
 
     @Test

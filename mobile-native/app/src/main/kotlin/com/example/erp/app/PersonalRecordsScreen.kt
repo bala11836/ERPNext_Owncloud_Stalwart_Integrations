@@ -161,7 +161,7 @@ private fun QuestionPage(
     }
     ChangePage(
         server.writes, lookThenSign, PersonalRecords.TITLE, held = false, onBack = onBack, onFresh = onFresh,
-        result = { PersonalRecords.result(row, it) }, refusal = { code, said -> PersonalRecords.refusal(code, said) },
+        result = { PersonalRecords.result(row, it) }, refusal = { code, said -> PersonalRecords.refusal(code, said, row.asker) },
         // After TOO_LATE only the list, read again, says what counts.
         onRefused = { code, words -> (PersonalRecords.leaves(code) || words == PersonalRecords.TOO_LATE).also { if (it) onRefused(words) } },
         askAgain = PersonalRecords.NO_ANSWER_YET, askedOut = SignedDecision.noAnswer(), asksItself = { Recover.clock() < until[0] }, leavesWhenOver = true, unsureWords = PersonalRecords.TOO_LATE,
@@ -170,6 +170,7 @@ private fun QuestionPage(
         Text(PersonalRecords.about(row), style = MaterialTheme.typography.titleMedium, color = Look.Ink)
         Text(PersonalRecords.why(row), style = MaterialTheme.typography.bodyLarge, color = Look.Ink)
         Text(PersonalRecords.limits(minutes), style = MaterialTheme.typography.bodyLarge, color = Look.Ink)
+        PersonalRecords.notTold(row)?.let { Status(StatusKind.INFO, it) }
         if (looking) Status(StatusKind.WAIT, PersonalRecords.READING)
         else {
             fun answer(yes: Boolean) = submit(AdminChange(PersonalRecords.key(row, yes), PersonalRecords.DECIDE, PersonalRecords.TITLE, PersonalRecords.args(row, yes), PersonalRecords.signs(row, yes)), null)

@@ -77,7 +77,7 @@ colleague signs the app and we exchange the keys after the development", 1 Decem
   a native sign-in lasts at most 30 days from the passkey (owner, 1 December 2026; setting 1 to 90).
 - **Read one personal record** (owner and MD, 27 December 2026): when an administrator asks on the computer to read one
   personal record, the HR Head (or the owner) finds the question in the app under More, "Read one personal record". The page
-  shows who asks, which record, whose it is and why. "Yes" and "No" need the fingerprint and signal. A yes is for this one
+  shows who asks, which record, whose it is and why, and says when that person will not be told. "Yes" and "No" need the fingerprint and signal. A yes is for this one
   record, read only, and ends by itself; "End it now" ends it at once, without a fingerprint, and
   stands only on a record this person may end. Nobody answers their own
   request. A new question rings as any approval does and stands in Inbox; the alert does not say whose record it is, who

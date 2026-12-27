@@ -238,8 +238,9 @@ class WholeWordsTest {
         val at = java.time.LocalDateTime.of(2026, 12, 27, 11, 30)
         val named = com.example.erp.core.RecordRequest("PDC-1", "Meena", "Ravi", "Salary Slip", "SAL-0001", "Bank asks for the slip", at, at)
         val said = with(com.example.erp.core.PersonalRecords) {
-            listOf(ROW, READING, NOBODY_ASKS, UNREAD_ROW, ANSWERED_THERE, OPEN_NOW, NO_NAME, TOO_LATE, CANNOT_END, CHANGED, CLOSED, GONE, ASKER_GONE, ADMINISTRATOR, NOT_DONE, NO_ANSWER_YET, limits(null), limits(60)) +
+            listOf(ROW, READING, NOBODY_ASKS, UNREAD_ROW, ANSWERED_THERE, OPEN_NOW, NO_NAME, TOO_LATE, CANNOT_END, CHANGED, CLOSED, GONE, askerGone("Meena"), askerGone(null), ADMINISTRATOR, NOT_DONE, NO_ANSWER_YET, limits(null), limits(60)) +
                 listOf("hr_head_only", "own_request", "owner_only", "no_hr_head", "phone_only", "phone_not_confirmed").map { refusal(it, null) } +
+                listOf(named, named.copy(asker = null)).flatMap { row -> listOf("left", "asker").mapNotNull { notTold(row.copy(personIs = it)) } } +
                 listOf(named, named.copy(asker = null, whose = null)).flatMap { row ->
                     listOf(
                         rowTitle(row), rowText(row), question(row), about(row), why(row), yes(row), signs(row, true), signs(row, false), openText(row), endQuestion(row),
@@ -248,7 +249,7 @@ class WholeWordsTest {
                 }
         }
         fun row(name: String, state: String) =
-            """[{"name": "$name", "kind": "record", "state": "$state", "administrator_name": "Meena", "whose": "Ravi", "reason": "Bank asks for the slip", "record_type": "Salary Slip", "record_name": "SAL-0001", "creation": "2026-12-27 10:42:07", "ends_at": "2026-12-27 11:30:00"}]"""
+            """[{"name": "$name", "kind": "record", "state": "$state", "administrator_name": "Meena", "whose": "Ravi", "person_is": "asker", "reason": "Bank asks for the slip", "record_type": "Salary Slip", "record_name": "SAL-0001", "creation": "2026-12-27 10:42:07", "ends_at": "2026-12-27 11:30:00"}]"""
         val lists = Transport { _, _, _ -> Reply.Answer(200, fields = mapOf("waiting" to row("PDC-1", "Waiting"), "open" to row("PDC-2", "Open"), "minutes" to "60")) }
         val sends = Transport { _, args, _ ->
             if (args["approve"] == "1") Reply.Answer(200, fields = mapOf("code" to "done", "state" to "Open", "until" to "2026-12-27T11:30:00"))
@@ -291,7 +292,7 @@ class WholeWordsTest {
             waitFor("Allowed")
             everyWord(look)
             tap(com.example.erp.core.PersonalRecords.rowTitle(named))
-            waitFor("Why: ")
+            waitFor("Nobody will be told.")
             everyWord(look)
             tap("Yes, let Meena read it")
             waitFor("Done. ")

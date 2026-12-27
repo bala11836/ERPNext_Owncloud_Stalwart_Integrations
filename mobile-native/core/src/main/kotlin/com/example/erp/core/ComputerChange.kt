@@ -122,6 +122,9 @@ object ComputerChanges {
     fun lost(result: SaveResult, code: String?): Boolean = !result.unsafe &&
         (result.outcome == Outcome.NO_CONNECTION || result.outcome == Outcome.SERVER_FAILED || result.slowDown || code in setOf("in_progress", SignedDecision.BUSY, SignedDecision.USED))
 
+    /** What every signed step says that is over without a clear answer. */
+    const val TOO_LATE = "The time is over. Look at the list to see what counts now." // the owner agreed, 8125947916; the MD's word is asked
+
     /** Given before the server looks at the request ID (its checks of every request), or by the phone itself. `key_suspended` too, whose words say nothing of the change. */
     private val BEFORE_THE_CALL = setOf("not_signed_in", "admin_paused", "admin_not_confirmed", "owner_record_unreadable", SignedDecision.NOT_SIGNED_CODE) +
         // Some calls (personal records) check the phone and its signature first too (presence.py `guard`).

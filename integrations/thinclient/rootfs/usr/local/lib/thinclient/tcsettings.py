@@ -23,6 +23,8 @@ import subprocess
 import tempfile
 from urllib.parse import urlsplit
 
+import tcphoneupdate   # update.phone_approval is checked by its reader (same folder, in the image and the build)
+
 # What each locale sets (owner, 22 December 2026, default india). A short list on purpose: each one is checked here.
 #   india: the browsers in English (India), en-IN (Chromium shows its own screens in British English, en-GB), and the
 #          time zone Asia/Kolkata;
@@ -55,6 +57,9 @@ DEFAULTS = {
     'tailnet': {
         'login_server': '',          # the control server (Headscale), https://; '' = the node never joins
         'hostname_prefix': 'thinclient',
+        # The support screen's port. Fixed at 5900 from the "Get help" image on (CONTRACT.md section 17, owner,
+        # 26 December 2026): the relay dials 5900 on every client. Still accepted and checked, so an earlier signed file
+        # that carries it passes, but its value is no longer used (tailnet.json always says VNC_PORT).
         'vnc_port': 5900,
         # P193 (owner, 9 December 2026): the "thin client only" group signs in only through our thin clients. Once
         # the node has joined, these sign-in host names are sent to the sign-in gate's private address (the hosts
@@ -70,7 +75,12 @@ DEFAULTS = {
         # out of reach). 0 = never. Sent only when the gate is set (tailnet.signin_address).
         'report_minutes': 60,
     },
-    'settings_interval_minutes': 5,  # how often the thin client fetches this file again
+    'settings_interval_minutes': 5,  # how often the thin client fetches this file again (images without LS_broadcast)
+    # P374 (owner, 23 December 2026: "keep 5 minutes now, and go to fetch-on-broadcast plus an hourly safety fetch once
+    # LS_broadcast ships"): an image that listens for the server's signed nudge (LS_broadcast, on the LocalSend port of
+    # the private network) fetches at its start, at once on a nudge, and then every this many minutes. Older images do
+    # not know it and keep settings_interval_minutes. Left out of the signed file at its default.
+    'settings_safety_minutes': 60,
     # The first screen at every start (owner, 7 December 2026): the logo comes together from small square tiles, then
     # the Desk opens. The logo is not in the image: it is published next to this file (logo.svg or logo.png) and this
     # file carries its SHA-256, so it is changed like any other setting. '' = the logo built into the image (ours).
@@ -121,6 +131,19 @@ DEFAULTS = {
         'memory_max_mb': 1200,       # the Web browser's memory ceiling, so it can never push the Desk out
         'ports': [80, 443],          # the outside ports the Web browser may reach (443 also over UDP, for HTTP/3)
         'pdf_download': True,        # PDFs are downloaded (and saved to Drive), not opened in the browser
+        # Camera and microphone in the Web window (owner, 23 and 24 December 2026: the "Camera and microphone" tick per
+        # site on the ERP's page "Web sites on thin clients"): the ids of the sites whose pages use them without a
+        # question (Chromium's VideoCaptureAllowedUrls and AudioCaptureAllowedUrls, each site's hosts with their
+        # subdomains). Every other site is refused with no question, as before. [] = none. A key of the group, not of
+        # each site, so images that do not know it leave it out and still take the file (P222).
+        'media_sites': [],
+        # P374 (owner, 26 December 2026; CONTRACT section 16): uploads and downloads per site, the "Upload files" and
+        # "Download files" ticks on the ERP's page. None (the key absent, as from an ERP that does not know it): every
+        # listed site keeps both on, as before ("sites already on the list keep upload and download on"). A list,
+        # [] included: only the sites in it ([] = none). Keys of the group, like media_sites, so older images leave them
+        # out (P222) and keep their former behaviour.
+        'upload_sites': None,
+        'download_sites': None,
     },
     # P236 (owner, 13 December 2026): the personal profile, a full and sealed browser in memory. Whether it is offered,
     # to whom, when, its idle time and the extension lists are the company's admin settings in the ERP (Thin Client
@@ -157,8 +180,9 @@ DEFAULTS = {
     },
     # The session lock (owner, 21 December 2026: "we didn't build a session lock. we need it and unlocking by the passkey
     # again"; "setup win+L for locking / also, make 15min as autolock interval / this is not changing our already setup
-    # screen off time and switch off timers"). Win+L locks at once; the screen locks by itself after idle_minutes without
-    # input while someone is signed in, and only that person's passkey unlocks it (thinclient-lock, tclock.py). Read by
+    # screen off time and switch off timers"). "Lock" in the person's menu locks at once (Win+L until 25 December 2026);
+    # the screen locks by itself after idle_minutes without input while someone is signed in, and only that person's
+    # passkey unlocks it (thinclient-lock, tclock.py). Read by
     # thinclient-lock at every round: nothing restarts. Left out of the signed file at its defaults, so images built
     # before it still take the file.
     'lock': {
@@ -177,12 +201,17 @@ DEFAULTS = {
     # file.
     'update': {
         'remind_hours': 4,
-        # Windows jobs (owner, 21 December 2026; tcwinjob, thinclient-winjob): on a PC next to Windows, a restart into
-        # Windows for a job it needs happens only with nobody signed in and no input for this long; 0 = never. Read at
-        # every look (nothing restarts). Left out of the signed file at its default, as remind_hours. Shipped off
-        # (owner, 22 December 2026: "go, ship windows jobs off by default"): the admin turns it on in the signed
-        # settings (10 suggested) after one check on a real PC with Windows (firmware one-time start, BitLocker).
+        # No longer used (owner, 23 December 2026: Windows jobs removed from the image; the code is at the tag
+        # archive/tc-next-to-windows-20261223). Still accepted, within its old range, so signed settings that name it
+        # are not refused; nothing reads it.
         'windows_job_idle_minutes': 0,
+        # Updates approved on an administrator's phone (owner's choice B, 25 December 2026; guide, section 30). The
+        # image comes with them off; after the ERP release the first list of phones and the switch come here:
+        # {"mode": "key-and-phone", "trusted_phones": <the ERP's desktop_updates first_phones("thinclient")
+        # ["trusted_phones"], exactly>}, or {"mode": "off"}. None (left out) = off, as before. One way: the first file
+        # that switches it on is kept on TC_DATA (tcphoneupdate.settings_latch); later files cannot switch it off or
+        # replace that list. Not written into update-notice.json (files).
+        'phone_approval': None,
     },
     # The PC's clock (owner, 21 December 2026: "detect and correct time to local in next update"; approach agreed
     # 22 December 2026): at every start the usual internet time is waited for this long; when it has not arrived, the
@@ -281,9 +310,9 @@ DEFAULTS = {
         # PC's port forwarded to desk 1's LocalSend; desk N uses this + N - 1. The PC announces a desk on the office
         # network with its port only while someone is signed in there. Applies at the next start.
         'localsend_port': 53318,
-        # Desk room on a PC installed next to Windows before v1.13 (owner, 21 December 2026, option A; texts agreed
-        # 22 December 2026, Table 7): the stick makes TC_DESKS from TC_DATA's last 1 GB only when TC_DATA's files and
-        # this much more still fit in what TC_DATA keeps (room for the next version's growth) (tcdeskroom).
+        # No longer used (owner, 23 December 2026: no desks next to Windows; the stick's desk room is removed, its code
+        # at the tag archive/tc-next-to-windows-20261223). Still accepted, within its old range, so signed settings
+        # that name it are not refused; nothing reads it.
         'desk_room_margin_mb': 512,
     },
     # P308 (owner, 20 December 2026: "can you build local send within ts.image and make it a configurable item"; "lets
@@ -331,13 +360,16 @@ LIMITS = {
     'update_max_kbps': (0, 1000000), 'vnc_port': (1024, 65535), 'consent_timeout_seconds': (10, 120),
     'max_session_minutes': (5, 480), 'report_minutes': (0, 1440), 'settings_interval_minutes': (1, 60), 'serial': (0, 2 ** 53),
     'grid': (4, 120), 'seconds': (1, 10), 'signin_hosts': (0, 10), 'menu_seconds': (0, 30), 'stick_seconds': (0, 10),
-    'web.sites': (0, 20), 'web.site_hosts': (1, 20), 'web.hosts_total': (0, 100), 'web.idle_minutes': (5, 240),
+    # P374 (owner, 26 December 2026): 100 sites, 400 hosts, 100 ids per list (20 sites and 100 hosts before).
+    'web.sites': (0, 100), 'web.site_hosts': (1, 20), 'web.hosts_total': (0, 400), 'web.idle_minutes': (5, 240),
     'web.save_seconds': (10, 300), 'web.handover_mb': (32, 1024), 'web.memory_max_mb': (400, 3000),
-    'web.ports': (1, 10), 'web.port': (1, 65535),
+    'web.ports': (1, 10), 'web.port': (1, 65535), 'web.media_sites': (0, 100),
+    'web.upload_sites': (0, 100), 'web.download_sites': (0, 100), 'settings_safety_minutes': (5, 240),
     'personal.memory_max_mb': (400, 4000), 'personal.session_mb': (256, 4096), 'personal.ports': (1, 10),
     'personal.extension_sources': (0, 10), 'personal.offer_wait_seconds': (0, 60),
     'power.screen_off_minutes': (0, 120), 'power.poweroff_minutes': (0, 1440),
     'update.remind_hours': (1, 24), 'update.windows_job_idle_minutes': (0, 240),
+    'update.phone_approval.phones': (1, 20),   # tcphoneupdate.PHONES_MAX: the first list of phones
     'clock.server_wait_seconds': (5, 600),
     'media.hosts': (0, 10),
     'lock.idle_minutes': (1, 120), 'lock.unlock_seconds': (30, 600),
@@ -353,6 +385,7 @@ LIMITS = {
     'localsend.max_mb': (1, 100), 'localsend.allowed_types': (1, 5),
     'usb.allow_classes': (2, 16), 'usb.allow_ids': (0, 32),
 }
+VNC_PORT = 5900      # CONTRACT.md section 17: the support port, fixed (tailnet.vnc_port is accepted, never used)
 GROUPS = ('tailnet', 'support', 'start_screen', 'boot_menu', 'web', 'personal', 'touchpad', 'power', 'update',
           'builds', 'admin', 'host', 'localsend', 'usb', 'clock', 'lock', 'media')
 TOUCHPAD_SCROLL = ('natural', 'traditional')
@@ -387,6 +420,8 @@ HOST_OUTPUT = re.compile(r'^[A-Za-z][A-Za-z0-9-]{0,31}$')               # a moni
 MENU_DEFAULTS = ('thinclient', 'other')
 LOGO_NAMES = ('logo.svg', 'logo.png')
 LOGO_MAX_BYTES = 2 * 1024 * 1024
+# P374 (26 December 2026): the signed settings file at most this large (256 KB before; 100 sites with icons need more).
+SETTINGS_MAX_BYTES = 2 * 1024 * 1024
 SHA256 = re.compile(r'^[0-9a-f]{64}$')
 PAGES_DIR = '/usr/share/thinclient/pages'      # the start page, its settings and the logo in force
 START_PAGE = 'file://' + PAGES_DIR + '/start.html'
@@ -437,6 +472,13 @@ WEB_STRIP = 'chrome-extension://' + WEB_EXTENSION_ID + '/tabs.html'
 WEB_ETC = '/etc/thinclient-web'
 WEB_HOME = '/home/tcweb'
 WEB_DOWNLOADS = WEB_HOME + '/Files'          # the handover folder, as the Web browser sees it
+# P374 (owner, 26 December 2026; CONTRACT section 16): the hosts no site may open (private mail, file sharing, storage,
+# social media), {"version": 1, "hosts": {"mail": [], "transfer": [], "storage": [], "social": []}}. The ERP writes
+# the file (thinclient_sessions/web_never.json); the image build copies it here. An entry covers the host and everything
+# below it and wins over every listed site.
+WEB_NEVER_IMAGE = '/usr/share/thinclient/web-never.json'
+WEB_NEVER_FILE = os.environ.get('THINCLIENT_WEB_NEVER', WEB_NEVER_IMAGE)
+WEB_NEVER_GROUPS = ('mail', 'transfer', 'storage', 'social')
 WEB_DESK_MARKER = 'thinclient=1'            # the query parameter on the Desk's start address (the Desk side reads it)
 SITE_ID = re.compile(r'^[a-z][a-z0-9-]{0,31}$')
 SITE_NAME = re.compile(r'^[\w][\w .,()&/-]{0,39}$')
@@ -639,6 +681,7 @@ def check(raw, ignored=None):
     _int(errors, 'support.max_session_minutes', s['support']['max_session_minutes'], 'max_session_minutes')
     _int(errors, 'support.report_minutes', s['support']['report_minutes'], 'report_minutes')
     _int(errors, 'settings_interval_minutes', s['settings_interval_minutes'])
+    _int(errors, 'settings_safety_minutes', s['settings_safety_minutes'])     # P374
     ss = s['start_screen']
     if ss['logo'] not in ('',) + LOGO_NAMES:
         errors.append('start_screen.logo: "", "logo.svg" or "logo.png"')
@@ -665,6 +708,7 @@ def check(raw, ignored=None):
         _int(errors, 'power.' + key, s['power'][key])
     _int(errors, 'update.remind_hours', s['update']['remind_hours'])     # P258
     _int(errors, 'update.windows_job_idle_minutes', s['update']['windows_job_idle_minutes'])     # Windows jobs
+    errors.extend(phone_approval_errors(s['update']['phone_approval']))     # phone-approved updates (choice B)
     _int(errors, 'clock.server_wait_seconds', s['clock']['server_wait_seconds'])     # the clock
     _int(errors, 'lock.idle_minutes', s['lock']['idle_minutes'])     # the session lock
     _int(errors, 'lock.unlock_seconds', s['lock']['unlock_seconds'])
@@ -688,6 +732,24 @@ def check(raw, ignored=None):
     return s
 
 
+def phone_approval_errors(value):
+    """update.phone_approval: off (None or {"mode": "off"}) or on with the thin client's first list of phones, its
+    shape and keys checked by the reader itself (tcphoneupdate.settings_switch)."""
+    phones = value.get('trusted_phones') if isinstance(value, dict) else None
+    if isinstance(phones, dict) and isinstance(phones.get('phones'), list):
+        low, high = LIMITS['update.phone_approval.phones']
+        if not low <= len(phones['phones']) <= high:
+            return [f'update.phone_approval.trusted_phones.phones: {low} to {high} phones']
+    try:
+        tcphoneupdate.settings_switch(value)
+    except tcphoneupdate.Refused as exc:
+        if exc.code == 'config_phones':
+            return ['update.phone_approval.trusted_phones: the thin client\'s first list of phones, exactly as the ERP '
+                    'gives it (product thinclient, channel stable or trial, no prev, 1 to 20 phone keys)']
+        return ['update.phone_approval: {"mode": "off"}, or {"mode": "key-and-phone", "trusted_phones": {...}}']
+    return []
+
+
 def our_domains(s):
     """The Desk's host and the allowed hosts (without "*."), or the Desk's domain when no host is allowed (as check
     fills it in): the sites that are ours."""
@@ -697,6 +759,14 @@ def our_domains(s):
         parts = desk.split('.')
         hosts = [desk if len(parts) <= 2 or is_ip(desk) else '.'.join(parts[1:])]
     return [h for h in [desk] + hosts if h]
+
+
+def own_hosts(s):
+    """P198 (CONTRACT section 10, 25 December 2026): the hosts of our own sites, for the kiosk extension (desk.json): the
+    Desk's host and allowed_hosts (without "*."; each covers its subdomains, as in the Desk window's URLAllowlist), then
+    media.hosts (each exactly; they are under those already). A link to one of them opens in the running Desk."""
+    media = [h.lower() for h in (s.get('media') or {}).get('hosts') or [] if isinstance(h, str)]
+    return list(dict.fromkeys(our_domains(s) + media))
 
 
 def media_errors(s):
@@ -877,7 +947,7 @@ def web_errors(s):
         errors.append(f'web.ports: {low} to {high} different port numbers from 1 to 65535')
     sites = w['sites']
     if not isinstance(sites, list) or not LIMITS['web.sites'][0] <= len(sites) <= LIMITS['web.sites'][1]:
-        return errors + ['web.sites: a list of at most 20 sites']
+        return errors + [f"web.sites: a list of at most {LIMITS['web.sites'][1]} sites"]
     ids, total = [], 0
     try:
         desk = desk_domains(s)
@@ -926,7 +996,17 @@ def web_errors(s):
         if icon and not (isinstance(icon, str) and ICON.match(icon) and len(icon) <= ICON_MAX):
             errors.append(f'{where}.icon: "" or a data:image/png, svg+xml, jpeg or webp base64 address up to 16 KB')
     if total > LIMITS['web.hosts_total'][1]:
-        errors.append('web.sites: at most 100 host names together')
+        errors.append(f"web.sites: at most {LIMITS['web.hosts_total'][1]} host names together")
+    for key in ('media_sites', 'upload_sites', 'download_sites'):
+        chosen = w[key]
+        if chosen is None and key != 'media_sites':
+            continue        # P374: absent, every listed site keeps uploads and downloads on
+        if _list(errors, 'web.' + key, chosen):
+            for sid in chosen:
+                if not isinstance(sid, str) or sid not in ids:
+                    errors.append(f'web.{key}: {sid!r} is not the id of one of web.sites')
+            if len(set(m for m in chosen if isinstance(m, str))) != len(chosen):
+                errors.append(f'web.{key}: each site once')
     return errors
 
 
@@ -1044,6 +1124,14 @@ def chromium_policy(s, wifi=False, consent=True):
         # 2026).
         'VideoCaptureAllowedUrls': media_urls(s),
         'AudioCaptureAllowedUrls': media_urls(s),
+        # P140 (owner, 25 December 2026: calls over the private network only, with screen sharing in the Desk window):
+        # sharing the screen, a window or a tab (getDisplayMedia) only from our own sites, the same list as the camera
+        # and the microphone (the Desk's host and media.hosts, each exactly). Every other page is refused without a
+        # question (ScreenCaptureAllowed false; a site in ScreenCaptureAllowedByOrigins is not held to it, Chromium 95
+        # and later on Linux). The person still picks what to share in Chromium's own picker. The Web window keeps
+        # ScreenCaptureAllowed false with no exception (web_policy).
+        'ScreenCaptureAllowed': False,
+        'ScreenCaptureAllowedByOrigins': media_urls(s),
         # P310 review (20 December 2026): no page may use Web Bluetooth (the system bus is visible for passkeys by
         # phone). Passkeys by phone do not need it: Chromium's device/fido asks the adapter directly
         # (device::BluetoothAdapterFactory in fido_request_handler_base.cc); the guard is read by Web Bluetooth only.
@@ -1071,14 +1159,120 @@ def desk_start_url(desk_url):
     return base + sep + WEB_DESK_MARKER + hash_ + fragment
 
 
-def web_hosts(s):
-    """Every host the Web browser may open (each with its subdomains), in the sites' order."""
+def web_never(path=None):
+    """P374: the never-allowed hosts (WEB_NEVER_FILE, every group together), lower case, sorted. [] when the file is
+    missing or not in the agreed form (the image build warns about a missing file and refuses a broken one)."""
+    try:
+        with open(path or WEB_NEVER_FILE, encoding='utf-8') as handle:
+            data = json.load(handle)
+    except (OSError, ValueError):
+        return []
+    return never_hosts(data)
+
+
+def never_hosts(data):
+    """The hosts of a web_never.json document, or [] when it is not {"version": 1, "hosts": {group: [host, ...]}}."""
+    if not isinstance(data, dict) or data.get('version') != 1 or not isinstance(data.get('hosts'), dict):
+        return []
+    out = set()
+    for group in WEB_NEVER_GROUPS:
+        for h in data['hosts'].get(group) or []:
+            if isinstance(h, str) and '.' in h and host_ok(h.lower()) and not is_ip(h):
+                out.add(h.lower().rstrip('.'))
+    return sorted(out)
+
+
+def never_covers(host, never):
+    """True when a never-allowed entry covers the host (the entry itself or a host below it)."""
+    host = (host or '').lower()
+    return any(host == n or host.endswith('.' + n) for n in never)
+
+
+def web_open_sites(s, never=None):
+    """P374: the sites the Web window may open: a site whose own address is never allowed is left out (the client
+    refuses to open it), and a never-allowed host is taken out of every site's hosts (the entry wins over every listed
+    site). Each site carries `upload` and `download` (true or false), from web.upload_sites and web.download_sites;
+    an absent key (None) means on for every listed site (owner, 26 December 2026), a list (even []) only those in it."""
+    never = web_never() if never is None else never
+    w = s['web']
+    up = None if w.get('upload_sites') is None else set(w['upload_sites'])
+    down = None if w.get('download_sites') is None else set(w['download_sites'])
     out = []
-    for site in s['web']['sites']:
+    for site in w['sites']:
+        if never_covers(urlsplit(site['url']).hostname, never):
+            continue
+        hosts = [h for h in site['hosts'] if not never_covers(h, never)]
+        out.append(dict(site, hosts=hosts, upload=up is None or site['id'] in up,
+                        download=down is None or site['id'] in down))
+    return out
+
+
+def web_hosts(s, never=None):
+    """Every host the Web browser may open (each with its subdomains), in the sites' order (P374: never a
+    never-allowed host)."""
+    out = []
+    for site in web_open_sites(s, never):
         for h in site['hosts']:
             if h not in out:
                 out.append(h)
     return out
+
+
+def web_file_blocks(s, key, never=None):
+    """P374: Chromium's per-URL lists for the sites with uploads (key 'upload') or downloads ('download') off: each of
+    their hosts with its subdomains, unless a site with it on shares the host (the extension then decides by the
+    window's site)."""
+    sites = web_open_sites(s, never)
+    on = {h for site in sites if site[key] for h in site['hosts']}
+    out = []
+    for site in sites:
+        if not site[key]:
+            for h in site['hosts']:
+                entry = 'https://[*.]' + h
+                if h not in on and entry not in out:
+                    out.append(entry)
+    return out
+
+
+def web_media_urls(s):
+    """The Web window's camera and microphone entries (Chromium's VideoCaptureAllowedUrls and AudioCaptureAllowedUrls):
+    every host of each site in web.media_sites, with its subdomains, over https. With VideoCaptureAllowed and
+    AudioCaptureAllowed false, these pages use them without a question and every other page is refused without one."""
+    media = set(s['web'].get('media_sites') or [])
+    out = []
+    for site in web_open_sites(s):
+        if site['id'] in media:
+            for h in site['hosts']:
+                entry = 'https://[*.]' + h.lower()
+                if entry not in out:
+                    out.append(entry)
+    return out
+
+
+WEB_DEVICES_BASE = ('char-drm rw',)                              # the unit's own DeviceAllow lines (thinclient-web.service)
+WEB_DEVICES_MEDIA = ('char-alsa rw', 'char-video4linux rw')       # the sound cards and the cameras
+
+
+def web_media_dropin(s):
+    """The Web browser unit's devices for the camera and the microphone (thinclient-web.service.d/media.conf): the
+    sound cards (ALSA, for the microphone and the site's sound) and the cameras, only while at least one site has the
+    tick. Without one: an empty file, the unit as before (DevicePolicy=closed, the screen only). The unit's audio and
+    video groups give tcweb no device by themselves: systemd's device policy shuts every device not listed here. This
+    file is for the next start; web_media_command changes a running Web browser at once."""
+    if not web_media_urls(s):
+        return ''
+    return ('# Written by thinclient-settings from web.media_sites (the ERP page "Web sites on thin clients").\n'
+            '[Service]\n' + ''.join(f'DeviceAllow={d}\n' for d in WEB_DEVICES_MEDIA))
+
+
+def web_media_command(s):
+    """P374 (owner, 24 December 2026: "Saved. Thin clients use it within a minute."): the same devices for a Web
+    browser that is already running, without restarting it (its windows and pages stay): systemd applies a unit's
+    device policy to its running processes at once. `--runtime` keeps it until the next start of the PC, when
+    media.conf decides. DeviceAllow= first empties the list, then the unit's own lines come back."""
+    allow = WEB_DEVICES_BASE + (WEB_DEVICES_MEDIA if web_media_urls(s) else ())
+    return (['systemctl', 'set-property', '--runtime', 'thinclient-web.service', 'DeviceAllow=']
+            + [f'DeviceAllow={d}' for d in allow])
 
 
 def web_flags(s):
@@ -1107,16 +1301,21 @@ def web_policy(s):
     # P219 follow-up (owner, 19 December 2026): the same hosts over secure WebSockets too (WhatsApp Web keeps its
     # session over wss://web.whatsapp.com/ws/chat). Each entry covers the host's subdomains, as the https ones do; no
     # ws://, no other scheme. blob: URLs need nothing: Chromium's URL filter never blocks them (url_blocklist_manager).
-    allow = ['https://' + h for h in web_hosts(s)] + ['wss://' + h for h in web_hosts(s)]
-    content = ['https://[*.]' + h for h in web_hosts(s)]
+    never = web_never()
+    hosts = web_hosts(s, never)
+    allow = ['https://' + h for h in hosts] + ['wss://' + h for h in hosts]
+    content = ['https://[*.]' + h for h in hosts]
+    sites = web_open_sites(s, never)
     # P276 (owner, 16 December 2026): our own ERP (the Desk's host) never opens in the Web browser, even when a site's
     # hosts cover it (a company website at the same domain): the more specific host wins over a site's allowed domain.
     # The Web extension then hands the address to the Desk (thinclient-web-ctl).
     desk = desk_host(s)
     return {
         # Since Chromium 147 "*" no longer covers chrome:// pages; they are listed on their own.
+        # P374: the never-allowed hosts, each with everything below it; more specific than a site's allowed domain,
+        # so the entry wins (a listed example.com never opens a refused mail.example.com).
         'URLBlocklist': ['*', 'chrome://*', 'chrome-untrusted://*', 'devtools://*', 'view-source:*', 'file://*'] +
-                        ([desk] if desk else []),
+                        ([desk] if desk else []) + never,
         # P257: the tab strip is our extension's own page; with "*" refused it must be allowed by name.
         'URLAllowlist': allow + ['file://' + WEB_PAGES_DIR, 'about:blank', 'chrome-extension://' + WEB_EXTENSION_ID],
         'LocalNetworkAccessBlockedForUrls': ['*'],
@@ -1151,7 +1350,14 @@ def web_policy(s):
         'DownloadDirectory': WEB_DOWNLOADS,
         'PromptForDownloadLocation': False,
         'AllowFileSelectionDialogs': True,     # uploads (the dialog sees only the handover folder: the sandbox)
-        'DownloadRestrictions': 1,             # known-dangerous file types never reach Drive
+        # Known-dangerous file types never reach Drive. P374: no download at all while no site has "Download files"
+        # (Chromium has no per-site form; per site, the Web extension cancels the download).
+        'DownloadRestrictions': 1 if any(site['download'] for site in sites) else 3,
+        # P374: the File System Access pickers and the async clipboard (a copied picture) for the sites with the tick
+        # off; the file chooser, drag and drop and pasting are the Web extension's (files.js).
+        'FileSystemReadBlockedForUrls': web_file_blocks(s, 'upload', never),
+        'ClipboardBlockedForUrls': web_file_blocks(s, 'upload', never),
+        'FileSystemWriteBlockedForUrls': web_file_blocks(s, 'download', never),
         'AlwaysOpenPdfExternally': s['web']['pdf_download'],
         'PrintingEnabled': False,
         # A page cannot go full screen: the bar with "Desk" and "Close" stays reachable (sway: no key switches back).
@@ -1159,8 +1365,13 @@ def web_policy(s):
         'AuthSchemes': 'negotiate',
         'DnsOverHttpsMode': 'off',
         'ScreenCaptureAllowed': False,
+        # Camera and microphone (owner, 23 and 24 December 2026): no question to the person, ever. The sites the admin
+        # ticked on the ERP's page (web.media_sites) get them; every other page is refused (with Allowed false,
+        # Chromium refuses without asking and lets only the allowed URLs through).
         'AudioCaptureAllowed': False,
         'VideoCaptureAllowed': False,
+        'AudioCaptureAllowedUrls': web_media_urls(s),
+        'VideoCaptureAllowedUrls': web_media_urls(s),
         'DefaultGeolocationSetting': 2,
         # P310 review (20 December 2026): no page may use Web Bluetooth (the system bus is visible for passkeys by
         # phone). Passkeys by phone do not need it: Chromium's device/fido asks the adapter directly
@@ -1173,7 +1384,8 @@ def web_policy(s):
 def web_settings(s):
     """What the Web app's root service reads (thinclient-web-ctl): the sites, the idle time, the sizes and ports."""
     w = s['web']
-    return {'sites': [{k: site[k] for k in ('id', 'name', 'url', 'hosts', 'icon')} for site in w['sites']],
+    keys = ('id', 'name', 'url', 'hosts', 'icon', 'upload', 'download')
+    return {'sites': [{k: site[k] for k in keys} for site in web_open_sites(s)],
             **{k: w[k] for k in ('idle_minutes', 'save_seconds', 'handover_mb', 'memory_max_mb', 'ports')}}
 
 
@@ -1251,8 +1463,8 @@ def files(s, build=None):
             (f"[Timer]\nOnUnitInactiveSec=\nOnBootSec={PRINTERS_FIRST_SECONDS}s\n"
              f"OnUnitInactiveSec={s['printer_retry_seconds']}s\n", 'printers'),
         'etc/thinclient/tailnet.json': (json.dumps(
-            {k: s['tailnet'][k] for k in ('login_server', 'hostname_prefix', 'vnc_port', 'signin_address',
-                                          'signin_hosts')}, indent=2) + '\n', 'tailnet'),
+            dict({k: s['tailnet'][k] for k in ('login_server', 'hostname_prefix', 'signin_address', 'signin_hosts')},
+                 vnc_port=VNC_PORT), indent=2) + '\n', 'tailnet'),
         'etc/thinclient/support.json': (json.dumps(s['support'], indent=2) + '\n', 'support'),
         'etc/systemd/system/thinclient-support-report.timer.d/interval.conf':
             (f"[Timer]\nOnUnitActiveSec=\nOnBootSec={REPORT_FIRST_SECONDS}s\n"
@@ -1265,8 +1477,9 @@ def files(s, build=None):
             + ';\n', 'kiosk'),
         # The kiosk extension sends a page the thin client may not open (the website a sign-out ends on, an outside
         # link) back to the Desk, which shows the sign-in page when nobody is signed in (owner, 7 December 2026).
-        CONSENT_EXTENSION_DIR.lstrip('/') + '/desk.json': (json.dumps({'desk': desk_start_url(s['desk_url'])}) + '\n',
-                                                         'kiosk'),
+        # P198: and opens a link to one of our own sites (own_hosts) in the running Desk.
+        CONSENT_EXTENSION_DIR.lstrip('/') + '/desk.json': (json.dumps({'desk': desk_start_url(s['desk_url']),
+                                                                       'own_hosts': own_hosts(s)}) + '\n', 'kiosk'),
         # P218: the desktop's boot menu (thinclient-stick menu writes it into TC_DATA/grubenv); P313: a stick's start
         # screen too (stick_seconds, on its start line as tc_keywait=).
         'etc/thinclient/boot-menu.json': (json.dumps(s['boot_menu'], indent=2) + '\n', 'bootmenu'),
@@ -1276,13 +1489,17 @@ def files(s, build=None):
         WEB_ETC.lstrip('/') + '/web.json': (json.dumps(web_settings(s), indent=2) + '\n', 'web'),
         'etc/systemd/system/thinclient-web.service.d/memory.conf':
             (f"[Service]\nMemoryMax={s['web']['memory_max_mb']}M\nMemorySwapMax=0\n", 'web'),
+        # The camera and the microphone for the sites with the tick (web.media_sites); empty without one.
+        'etc/systemd/system/thinclient-web.service.d/media.conf': (web_media_dropin(s), 'webmedia'),
         WEB_PAGES_DIR.lstrip('/') + '/config.js': ('window.TCWEB = ' + json.dumps(
-            {'sites': [{k: site[k] for k in ('id', 'name', 'url', 'icon')} for site in s['web']['sites']]}) + ';\n',
+            {'sites': [{k: site[k] for k in ('id', 'name', 'url', 'icon')} for site in web_open_sites(s)]}) + ';\n',
             'web'),
         # P257: the sites themselves too, for the tab strip (names, icons, which site an address belongs to)
         WEB_EXTENSION_DIR.lstrip('/') + '/sites.json': (json.dumps(
             {'hosts': web_hosts(s), 'tiles': WEB_TILES, 'strip': WEB_STRIP, 'desk': desk_origin(s),
-             'sites': [{k: site[k] for k in ('id', 'name', 'url', 'hosts', 'icon')} for site in s['web']['sites']]})
+             'never': web_never(),      # P374: the extension refuses them too, under an allowed domain
+             'sites': [{k: site[k] for k in ('id', 'name', 'url', 'hosts', 'icon', 'upload', 'download')}
+                       for site in web_open_sites(s)]})
             + '\n', 'web'),
         # P236: the personal profile reads these at its next start (a running one keeps its settings).
         'etc/thinclient-personal/personal.json': (json.dumps(personal_settings(s), indent=2) + '\n', 'personal'),
@@ -1294,7 +1511,9 @@ def files(s, build=None):
         # P251: the monitor's and the PC's idle times. thinclient-power reads the file at every round: nothing restarts.
         POWER_FILE.lstrip('/'): (json.dumps(s['power'], indent=2) + '\n', 'power'),
         # P258: the update notice's reminder. thinclient-profile-ctl reads it at every "Later": nothing restarts.
-        UPDATE_NOTICE_FILE.lstrip('/'): (json.dumps(s['update'], indent=2) + '\n', 'update'),
+        # Without phone_approval, which is no notice setting (thinclient-settings keeps it on TC_DATA, one way).
+        UPDATE_NOTICE_FILE.lstrip('/'): (json.dumps({k: v for k, v in s['update'].items() if k != 'phone_approval'},
+                                                    indent=2) + '\n', 'update'),
         # The clock: thinclient-clock net reads it once per start: nothing restarts.
         CLOCK_FILE.lstrip('/'): (json.dumps(s['clock'], indent=2) + '\n', 'clock'),
         # The session lock: thinclient-lock reads it at every round (nothing restarts). The session's end after

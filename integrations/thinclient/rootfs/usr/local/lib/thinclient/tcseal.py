@@ -30,7 +30,7 @@ for approval once, as it did with PCR 7 alone before P224.
 
 Only with systemd-boot ("strong"). A PC started by GRUB (UEFI before P223, or the first start of the move), or whose
 event log cannot be replayed to its PCR values, keeps the PCR 7 seal ("secure-boot"); a BIOS PC has no Secure Boot and
-keeps the hardware fingerprint where it has no TPM 2.0 (exception PP12).
+keeps the hardware fingerprint where it has no TPM 2.0 (an accepted exception).
 
 The records (TC_DATA/seal.json) hold the expected PCR values of each token, never anything secret.
 """
@@ -222,6 +222,21 @@ def entry(root, path):
     words = ['initrd=' + i.replace('/', '\\') for i in initrds] + options
     files = [os.path.join(root, p.lstrip('/\\').replace('\\', '/')) for p in [kernel] + initrds]
     return files[0], files[1:], ' '.join(words)
+
+
+def initrd_digest(blobs):
+    """What the kernel's EFI stub measures into PCR 9 for an entry's initrd lines: systemd-boot hands the kernel all of
+    them as one, each but the last padded with zeros to a multiple of 4 bytes (systemd `src/boot/boot.c`
+    `initrd_prepare()`; the last one's pad is kept out of the size since systemd issue 35439). Found in the test of
+    22 December 2026: a start with two initrd lines (a test stick's add-on last) was predicted without the padding, so
+    its seal did not open. A release boot line has one initrd line: nothing is padded."""
+    joined = hashlib.sha256()
+    blobs = list(blobs)
+    for i, blob in enumerate(blobs):
+        joined.update(blob)
+        if i < len(blobs) - 1 and len(blob) % 4:
+            joined.update(b'\0' * (4 - len(blob) % 4))
+    return joined.digest()
 
 
 def cmdline_digest(cmdline):

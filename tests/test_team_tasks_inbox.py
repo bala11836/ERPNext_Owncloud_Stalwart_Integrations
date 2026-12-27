@@ -169,6 +169,19 @@ HEAD, MECH, OTHER, ADMIN, SUP = ('head@example.net', 'mech@example.net', 'other@
 def stamp(days_ago=0, hours=0):
     return NOW - D(days=days_ago, hours=hours)
 
+def setUpModule():
+    """Who heads a department stands in the owner record (custom_hr/installed.py); this site has none, so the designations decide."""
+    from unittest import mock
+
+    from erpnext_drive_integrations.custom_hr import installed, ownership
+    from erpnext_drive_integrations.team_tasks import areas
+    for patch in (mock.patch.object(installed, 'heads', return_value=None), mock.patch.object(ownership, 'read', return_value=None),
+                  mock.patch.object(areas, '_now', return_value=(True, {}, dict(areas.EMPTY, on=True), False)),
+                  mock.patch.object(areas, '_placed', return_value=True)):   # everybody's own place was confirmed
+          # the owner switched the rule on: tests/test_team_areas.py has both
+        patch.start()
+        unittest.addModuleCleanup(patch.stop)
+
 
 class Grouping(unittest.TestCase):
     """The rules: what goes where, once each."""
@@ -258,6 +271,14 @@ class Grouping(unittest.TestCase):
         self.assertIsNone(whole['team'])
         self.assertEqual(list(whole['headings']), list(inbox_rules.GROUPS))
 
+    def test_a_numbered_problem_says_who_has_it(self):   # owner, 27 December 2026
+        found = inbox_rules.alerts_first([
+            {'name': 'A1', 'title': 'Problem HELP-4: Meena could not help Ravi.', 'severity': 'warning', 'since': stamp(0),
+             'problem': {'number': 'HELP-4', 'state': 'other', 'text': 'MD is working on problem HELP-4.'}},
+            {'name': 'A2', 'title': 'Disk', 'severity': 'info', 'since': stamp(0)}])
+        self.assertEqual([(n['subject'], n.get('problem')) for n in found],
+                         [('MD is working on problem HELP-4.', {'number': 'HELP-4', 'state': 'other'}), ('Disk', None)])
+
     def test_the_approvals_card_counts_approvals_only_and_tells_alerts_apart(self):
         decide = inbox_rules.decisions(approvals=[{'doctype': 'X', 'name': '1'}], confirm=[{'name': 'T'}])
         inform = inbox_rules.notices(alerts=[{'name': 'A', 'severity': 'critical'}])
@@ -287,7 +308,7 @@ class Turnaround(unittest.TestCase):
              done('old', MECH, 'Assets', 60, 40, due_days_ago=50)]  # outside the 30 days
 
     def test_per_person_and_per_department_add_up_to_the_total(self):
-        top = rules.person('ceo', rules.TOP)
+        top = rules.person('Administrator', rules.TOP, everything=True)
         speed = rules.turnaround(top, self.TASKS, TODAY)
         self.assertEqual(speed['total'], {'done': 3, 'on_time': 2, 'share_on_time': 67, 'average_days': 4.0})
         self.assertEqual(sum(r['done'] for r in speed['by_person']), 3)
@@ -383,6 +404,13 @@ class Calls(unittest.TestCase):
         self.assertIsNone(answer['team'])
         self.assertEqual(answer['cards']['approvals'], {'example': False, 'count': 2, 'alerts': 0})
         self.assertEqual([d['name'] for d in answer['dashboards']], list(inbox_rules.DEFAULT_DASHBOARDS))
+
+    def test_the_windows_client_is_told_which_lines_it_may_keep(self):   # P198
+        self.as_user(MECH)
+        self.assertNotIn('offline', inbox.home(), 'every other caller gets the same answer as before')
+        answer = inbox.home(offline='1')
+        self.assertEqual(answer['offline']['tasks'], ['T1'], 'own open work; T2 is done')
+        self.assertNotIn('PO-1', str(answer['offline']), 'a purchase order carries money')
 
     def test_system_alerts_reach_only_those_who_may_read_them(self):
         self.as_user(ADMIN)

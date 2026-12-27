@@ -1,0 +1,65 @@
+{
+  "doctype": "DocType",
+  "name": "PC Browser Block",
+  "module": "Cloud Integrations",
+  "custom": 0,
+  "autoname": "field:user",
+  "in_create": 0,
+  "sort_field": "creation",
+  "sort_order": "DESC",
+  "title_field": "user",
+  "search_fields": "user",
+  "description": "A pass: the person may use any browser until it ends, at most 24 hours. The owner is told.",
+  "field_order": [
+    "user",
+    "pass_until",
+    "pass_reason",
+    "pass_ends"
+  ],
+  "fields": [
+    {
+      "fieldname": "user",
+      "fieldtype": "Link",
+      "options": "User",
+      "label": "Person",
+      "reqd": 1,
+      "unique": 1,
+      "set_only_once": 1,
+      "in_list_view": 1,
+      "in_standard_filter": 1
+    },
+    {
+      "fieldname": "pass_until",
+      "fieldtype": "Datetime",
+      "label": "May use a browser until",
+      "in_list_view": 1,
+      "description": "At most 24 hours from now; then it ends by itself.",
+      "reqd": 1
+    },
+    {
+      "fieldname": "pass_reason",
+      "fieldtype": "Small Text",
+      "label": "Why",
+      "description": "Needed with a time above. The owner is told."
+    },
+    {
+      "fieldname": "pass_ends",
+      "fieldtype": "Data",
+      "label": "May use a browser until (seconds of the real time)",
+      "hidden": 1,
+      "read_only": 1,
+      "no_copy": 1
+    }
+  ],
+  "permissions": [
+    {
+      "role": "System Manager",
+      "read": 1,
+      "write": 1,
+      "create": 1,
+      "delete": 1,
+      "report": 1
+    }
+  ],
+  "track_changes": 1
+}

@@ -696,6 +696,17 @@ class Decided(unittest.TestCase):
         still = sorted(r.reference_name for r in site.records.values() if r.resolved_at is None)
         self.assertEqual(still, ['PO-2', 'T-1'])
 
+    def test_a_question_about_a_personal_record_stays_until_somebody_answered(self):
+        site = Site(phones={'pm@x'}, documents={'Personal Data Case': {'C-1': {'state': 'Waiting'}, 'C-2': {'state': 'Refused'}}})
+        for name in ('C-1', 'C-2', 'C-3'):
+            service.notify(['pm@x'], rules.DECIDE, 'Personal Data Case', name, reason='approval', state='Waiting')
+        site.commit()
+        sent = str(site.pushes)
+        self.assertNotIn('Personal', sent, 'nor does the message say what waits')
+        self.assertNotIn('C-1', sent)
+        self.assertEqual(service.heal(), 2, 'answered, and gone')
+        self.assertEqual([r.reference_name for r in site.records.values() if r.resolved_at is None], ['C-1'])
+
     def test_the_hourly_run_finishes_when_the_app_home_fails_p297(self):
         # A document type that is gone (or any fault of the phone app's home) never stops closing and reminding.
         site = Site(phones={'pm@x'}, workflows={'Purchase Order': {'workflow_state_field': 'workflow_state'}},
@@ -1197,7 +1208,8 @@ class Surface(unittest.TestCase):
             **{event: guard + [presence + 'on_save'] for event in ('validate', 'before_update_after_submit',
                                                                     'before_cancel')},
             before_submit=guard + [base + 'entry_points.hold_submit', base + 'entry_points.refuse_import_submit',
-                                   presence + 'on_submit'], on_submit=[presence + 'on_submit']))
+                                   presence + 'on_submit'], on_submit=[presence + 'on_submit'],
+            before_rename=['erpnext_drive_integrations.custom_hr.administrators.guard_merge']))  # P398: no merge of people
         self.assertEqual(hooks.doc_events['Data Import']['validate'], [base + 'entry_points.check_data_import',
                                                                        presence + 'on_data_import'])
         bank = 'erpnext.accounts.doctype.bank_reconciliation_tool.bank_reconciliation_tool.'

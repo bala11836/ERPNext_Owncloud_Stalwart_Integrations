@@ -9,7 +9,7 @@ async function logout(initiated){if(busy)return;busy=true;if(initiated)document.
 /* P53: sign-out lives on the Desk. Inside the Desk the row is hidden; opened on its own it becomes the way back. */
 const DESK='https://erp.example.com',FRAMED=window.self!==window.top,HOME='Back to home';if(FRAMED)document.documentElement.classList.add('uf-in-desk');
 document.addEventListener('click',e=>{if(e.target.closest('#oc-topbar-account-logout')){e.preventDefault();e.stopImmediatePropagation();if(FRAMED)void logout(true);else location.assign(DESK+'/');}},true);
-addEventListener('message',e=>{if(e.origin!==DESK||e.source!==window.parent||e.data?.source!=='cloud-desk')return;if(e.data.type==='unsaved?')window.parent.postMessage({source:'cloud-session',type:'unsaved',value:location.pathname.startsWith('/text-editor/')&&!!document.querySelector('#app-save-action:not([disabled]):not(.disabled)')},DESK);else if(e.data.type==='signout')void logout(true);});
+addEventListener('message',e=>{if(e.origin!==DESK||e.source!==window.parent||e.data?.source!=='cloud-desk')return;if(e.data.type==='unsaved?')window.parent.postMessage({source:'cloud-session',type:'unsaved',value:!!window.__ufUnsaved?.()},DESK);else if(e.data.type==='signout')void logout(true);});
 const check=()=>{if(epoch()!==initial)void logout(false);};setInterval(check,500);addEventListener('focus',check);addEventListener('pageshow',check);
 const css=document.createElement('style');css.id='cloud-drive-ui';css.textContent=`
 html.uf-in-desk #oc-topbar-account-logout,html.uf-in-desk li:has(>#oc-topbar-account-logout){display:none!important}
@@ -257,11 +257,11 @@ addEventListener('resize',fitDetails);
    Once the Desk says it keeps file tabs ("file-tabs"), a file about to open in this page is first offered to the Desk
    ("open-file"): it answers "open-here" or "open-elsewhere" (the file is already open, or gets a page of its own, so
    the file open here stays alive). Drive's router (vue-router) is reached through ownCloud Web's Vue app; without it,
-   files open here as before. The first page the router shows is never held back. Ctrl+PageUp / Ctrl+PageDown pressed
-   here go to the Desk (owner, 20 December 2026; replaces Alt+PageUp / Alt+PageDown; pressed in the editor, the editor
-   tells the Desk itself: {source:'cloud-editor-keys',type:'file-tab',step:-1|1} to window.top), and so do Alt+Tab,
-   Alt+Shift+Tab and the release of Alt that follows (the Desk's application switcher, P277:
-   {source:'cloud-desk-keys',type:'app-switch',key:'tab'|'alt-up',back}).
+   files open here as before. The first page the router shows is never held back. The Desk's keys
+   (P198, 25 December 2026: Ctrl + the key above Tab, Ctrl+Tab, Alt+Space, Alt+Home, and the reload keys, which do
+   nothing) and the release of Ctrl go to the Desk once it said that it has them ("keys"; a thin client, the Windows
+   client): {source:'cloud-desk-keys',type:'key',key} to window.top; the editor tells the Desk itself. Ctrl+PageUp /
+   Ctrl+PageDown are not ours.
    The editor's start page also says when its changes are saving ({type:'saving',value}).
    File tabs are for thin clients only (owner, 18 December 2026: "tabbed editor i asked only in thinstation. looks like
    miscommunication. on OS browser dont need it"). On a PC the Desk says "new-tabs" instead: a file about to open in
@@ -270,10 +270,12 @@ addEventListener('resize',fitDetails);
    the browser blocks it anyway does the file open in this page, as before P277. The keys are left alone. */
 (()=>{if(window.self===window.top||window.__ufFileTabs)return;window.__ufFileTabs=true;
 const DESK='https://erp.example.com',OFFICE='https://office.example.com',EDIT=/^\/(vault\/)?(external(-[a-z0-9-]+)?|text-editor)\/./;
-let on=false,newTabs=false,saving=false,savingAt='',asked='',allow='',last='',at='',router=null;
+let on=false,newTabs=false,saving=false,savingAt='',typingAt='',asked='',allow='',last='',at='',router=null;
 const say=(type,extra)=>{try{window.parent.postMessage(Object.assign({source:'cloud-session',type},extra||{}),DESK);}catch(_){}};
 const here=()=>location.pathname+location.search;
-const textUnsaved=()=>location.pathname.startsWith('/text-editor/')&&!!document.querySelector('#app-save-action:not([disabled]):not(.disabled)');
+const textUnsaved=()=>/^\/(vault\/)?text-editor\//.test(location.pathname)&&!!document.querySelector('#app-save-action:not([disabled]):not(.disabled)');
+/* The Desk's question before signing out: a change the editor has not saved yet, a cell still being typed in, or text not saved. */
+window.__ufUnsaved=()=>EDIT.test(location.pathname)&&((saving&&savingAt===location.pathname)||typingAt===location.pathname||textUnsaved());
 const report=force=>{const now=here(),open=EDIT.test(location.pathname);at=now;const busy=open&&((saving&&savingAt===location.pathname)||textUnsaved()),key=JSON.stringify([open,now,busy]);if(!force&&key===last)return;last=key;say('file',{open,path:open?now:'',at:now,saving:busy});};
 const fileId=p=>{try{return new URL(p,location.href).searchParams.get('fileId')||'';}catch(_){return'';}};
 const sameFile=to=>{if(!EDIT.test(location.pathname))return false;const a=fileId(to.fullPath),b=fileId(here());return a&&b?a===b:to.path===location.pathname;};
@@ -290,7 +292,9 @@ const tries=setInterval(()=>{if(hook())clearInterval(tries);},250);setTimeout(()
 const fromEditor=w=>{const mine=[...document.querySelectorAll('iframe')].map(f=>f.contentWindow);for(let i=0;w&&i<6;i++){if(mine.includes(w))return true;let p=null;try{p=w.parent;}catch(_){return false;}if(!p||p===w)return false;w=p;}return false;};
 addEventListener('message',e=>{const d=e.data;
  if(e.origin===DESK&&e.source===window.parent&&d?.source==='cloud-desk'){
-  if(d.type==='file-tabs'){on=true;newTabs=false;hook();report(true);tellEditors();}
+  if(d.type==='file-tabs'){on=true;newTabs=false;hook();report(true);}
+  else if(d.type==='keys'){keysOn=d.on===true;tellEditors();}
+  else if(d.type==='links'){linksOn=d.on===true;tellEditors();}
   else if(d.type==='new-tabs'&&!on){newTabs=true;hook();}
   else if(d.type==='open-here'&&typeof d.path==='string'&&d.path===asked){asked='';allow=d.path;if(router)Promise.resolve(router.push(d.path)).catch(()=>{});}
   else if(d.type==='open-elsewhere'&&d.path===asked)asked='';
@@ -298,11 +302,41 @@ addEventListener('message',e=>{const d=e.data;
   else if(d.type==='save-now'&&textUnsaved())document.getElementById('app-save-action')?.click();
   return;}
  if(e.origin===OFFICE&&d?.source==='cloud-editor-ui'&&fromEditor(e.source)){
-  if(d.type==='saving'){saving=d.value===true;savingAt=location.pathname;report();}}});
-document.addEventListener('keydown',e=>{if(!on)return;
- if(e.key==='Tab'&&e.altKey&&!e.ctrlKey&&!e.metaKey){e.preventDefault();e.stopPropagation();try{window.top.postMessage({source:'cloud-desk-keys',type:'app-switch',key:'tab',back:e.shiftKey===true},DESK);}catch(_){}return;}
- if(!e.ctrlKey||e.altKey||e.metaKey||e.shiftKey||(e.key!=='PageUp'&&e.key!=='PageDown'))return;e.preventDefault();e.stopPropagation();say('file-tab',{step:e.key==='PageUp'?-1:1});},true);
-document.addEventListener('keyup',e=>{if(on&&e.key==='Alt')try{window.top.postMessage({source:'cloud-desk-keys',type:'app-switch',key:'alt-up'},DESK);}catch(_){}},true);
+  if(d.type==='outside-link'){if(linksOn&&typeof d.host==='string'&&/^[a-z0-9.-]{1,253}$/i.test(d.host))say('outside-link',{host:d.host});}
+  else if(d.type==='saving'){saving=d.value===true;savingAt=location.pathname;report();}
+  /* a cell being typed in: no change yet for the editor, but lost at a sign-out; the tab still closes as before */
+  else if(d.type==='typing')typingAt=d.value===true?location.pathname:'';}});
+/* DESK-LINKS-BEGIN */
+/* A link to another website, clicked in this page: on a thin client the browser refuses it without telling the Desk the address, so the
+   page tells the Desk which host it was. Only the host leaves, never the rest of the address. A click the page keeps for itself is not told, nor one
+   that no person made; an address a program opens counts only right after the person's click or key. The same
+   text in Mail, Chat, Drive and the editor (tests/test_desk_outside_links.py); answers a function for addresses opened by a program. */
+function deskLinks(w,on,tell){const say=u=>{if(!on())return;try{const x=new URL(u,w.location.href);if(/^https?:$/.test(x.protocol)&&x.host!==w.location.host)tell(x.hostname);}catch(_){}};
+ for(const t of['click','auxclick'])w.addEventListener(t,e=>{const a=e.isTrusted&&e.button<2?e.target.closest?.('a[href],area[href]'):null;if(a)setTimeout(()=>{if(!e.defaultPrevented)say(a.getAttribute('href')||'');},0);},true);return u=>{if(w.navigator.userActivation?.isActive)say(u);};}
+/* DESK-LINKS-END */
+/* Clicked in Drive itself, or told by the editor in this page (above); the Desk asks for it on a thin client only. */
+let linksOn=false;const outsideLink=deskLinks(window,()=>linksOn,host=>say('outside-link',{host}));
+/* DESK-KEYS-BEGIN */
+function deskKey(e){const c=e.ctrlKey,a=e.altKey,s=e.shiftKey,k=e.key||'',code=e.code||'',l=k.length===1&&k<'\u0080'?k.toLowerCase():code.replace(/^Key/,'').toLowerCase();if(e.metaKey)return'';
+if(k==='F5'||k==='BrowserRefresh')return a?'':'none';
+if(c&&!a){if(code==='Backquote')return s?'app-previous':'app-next';if(k==='Tab')return s?'tab-previous':'tab-next';if(l==='r'||(l==='n'&&!s))return'none';}
+if(a&&!c&&!s){if(code==='Space')return deskBoxAsked(e);if(k==='Home')return'home';if(k==='F4')return'none';}
+return deskTyped(e);}
+/* After Alt+Space the box opens a moment later, once the Desk has heard of it. What is typed until it has the keyboard goes to
+   the box ('type:' and the letter), never into this page, and any other key does nothing here: an Enter would confirm something. */
+let deskBoxAt=-1;
+function deskBoxAsked(e){if(e.view&&e.view!==e.view.top){deskBoxAt=e.timeStamp;e.view.addEventListener('blur',()=>{deskBoxAt=-1;},{once:true});}return'commands';}
+function deskTyped(e){if(deskBoxAt<0||e.timeStamp-deskBoxAt>1500||/^(Alt|AltGraph|Control|Shift|Meta)$/.test(e.key))return'';return Array.from(e.key).length===1&&e.ctrlKey===e.altKey?'type:'+e.key:'none';}
+/* The field that had the keyboard when it went to the Desk (a box, a menu): the browser forgets it, so the page takes it up again
+   when the keyboard comes back, unless the person clicked. A frame in this page counts as a field. */
+function deskField(w,on){let left=null,at=0,here=false;
+ w.addEventListener('blur',e=>{if(e.target!==w){left=e.target;at=e.timeStamp;return;}here=false;if(e.timeStamp-at>50)left=null;setTimeout(()=>{const a=w.document.activeElement;if(a&&a.tagName==='IFRAME')left=a;},0);},true);
+ w.addEventListener('pointerdown',()=>{left=null;},true);
+ w.addEventListener('focus',e=>{if(e.target!==w){left=null;return;}here=true;setTimeout(()=>{const a=w.document.activeElement,frame=!!a&&a.tagName==='IFRAME',t=frame?a:left;if(!here||!on()||!t||!t.isConnected||(a&&a!==w.document.body&&!frame))return;if(frame)t.blur();t.focus({preventScroll:true});},0);},true);}
+/* DESK-KEYS-END */
+let keysOn=false;const toDesk=key=>{try{window.top.postMessage({source:'cloud-desk-keys',type:'key',key},DESK);}catch(_){}};
+deskField(window,()=>keysOn);document.addEventListener('keydown',e=>{const k=keysOn?deskKey(e):'';if(!k)return;e.preventDefault();e.stopImmediatePropagation();if(k!=='none')toDesk(k);},true);
+document.addEventListener('keyup',e=>{if(keysOn&&e.key==='Control')toDesk('ctrl-up');},true);
 /* A file of this Drive asked for in a new window (Drive's Open dialog, P275's "Files changed recently", a link) opens as
    a file tab instead, once the Desk keeps file tabs; the dialog inside this page (another Drive page in a frame) hands
    it over through window.__ufOpenFile. Anything else, or without the Desk, opens as before. */
@@ -310,10 +344,10 @@ window.__ufOpenFile=p=>{if(!on||typeof p!=='string')return false;say('open-file'
 window.open=function(url){try{const u=new URL(String(url),location.href),p=u.pathname+u.search;
  if(u.origin===location.origin&&(EDIT.test(u.pathname)||/^\/f\/[^/?#]+$/.test(u.pathname))){if(window.__ufOpenFile(p))return null;
   let up=null;try{up=window.parent!==window?window.parent.__ufOpenFile:null;}catch(_){}if(typeof up==='function'&&up(p))return null;}}catch(_){}
- return open0.apply(window,arguments);};
-/* P277 (20 December 2026): the editor in this page takes Ctrl+PageUp / Ctrl+PageDown for the Desk's tabs only on a thin
-   client: once the Desk keeps file tabs, each editor frame is told so, and again whenever it loads. */
-const toldFrames=new WeakSet();const tellEditors=()=>{if(!on)return;for(const f of document.querySelectorAll('iframe')){const tell=()=>{try{f.contentWindow?.postMessage({source:'cloud-desk-tabs',on:true},OFFICE);}catch(_){}};if(!toldFrames.has(f)){toldFrames.add(f);f.addEventListener?.('load',tell);}tell();}};
+ outsideLink(String(url));return open0.apply(window,arguments);};
+/* The editor in this page takes the Desk's keys only once Drive says so (P198, 25 December 2026): each editor frame is
+   told when the Desk told Drive, and again whenever it loads. */
+const toldFrames=new WeakSet();const tellEditors=()=>{if(!keysOn)return;for(const f of document.querySelectorAll('iframe')){const tell=()=>{try{f.contentWindow?.postMessage({source:'cloud-desk-tabs',keys:true},OFFICE);if(linksOn)f.contentWindow?.postMessage({source:'cloud-desk-tabs',links:true},OFFICE);}catch(_){}};if(!toldFrames.has(f)){toldFrames.add(f);f.addEventListener?.('load',tell);}tell();}};
 let queued=false;new MutationObserver(()=>{if(!queued){queued=true;requestAnimationFrame(()=>{queued=false;report();tellEditors();});}}).observe(document.documentElement,{childList:true,subtree:true,attributes:true,attributeFilter:['disabled','class']});addEventListener('popstate',()=>report());report();
 })();
 /* P268 (owner, 20 December 2026: "we agreed on keeping recent files on left pane of the drive. i cant find it

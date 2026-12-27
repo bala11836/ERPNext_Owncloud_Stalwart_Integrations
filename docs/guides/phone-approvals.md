@@ -29,6 +29,7 @@ Exceptions: no signal: the approval waits and the kill switch says "Not done yet
 | A computer's approve pushes the item to the phone | owner, 4 December |
 | No computer approvals for administrators | owner "i agree" |
 | Kill switch ends all other sessions; tablet blocked until the admin allows | owner |
+| It also ends what those sessions opened (Drive, mail, chat); the phone keeps its own (`custom_hr/kill_switch.py`, `portal/phone_signout.py` `end_others`) | owner, 27 December 2026 |
 
 ## 5. In the code
 

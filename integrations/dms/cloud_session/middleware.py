@@ -1,6 +1,7 @@
 from pathlib import Path
 from django.http import HttpResponse, HttpResponseRedirect, JsonResponse
 from django.contrib.auth import logout
+from . import emergency
 
 OUT = 'https://erp.example.com/login?logged_out=1'
 SCRIPT = Path(__file__).with_name('session.js').read_bytes()
@@ -12,6 +13,9 @@ class WorkspaceSessionMiddleware:
             response = HttpResponse(SCRIPT, content_type='application/javascript')
             response['Cache-Control'] = 'no-store'
             return response
+        answer = emergency.respond(request)
+        if answer is not None:
+            return answer
         if request.user.is_authenticated:
             epoch = request.COOKIES.get('cloud_logout_epoch', '')
             previous = request.session.get('cloud_browser_epoch')
@@ -26,6 +30,6 @@ class WorkspaceSessionMiddleware:
         if request.user.is_authenticated and not response.streaming and 'text/html' in response.get('Content-Type', '') and not response.get('Content-Encoding'):
             content = response.content
             if b'</body>' in content:
-                response.content = content.replace(b'</body>', b'<script src="/cloud-session.js?v=20261220-p277" defer></script></body>')
+                response.content = content.replace(b'</body>', b'<script src="/cloud-session.js?v=20261225-p198typed" defer></script></body>')
                 response['Content-Length'] = str(len(response.content))
         return response

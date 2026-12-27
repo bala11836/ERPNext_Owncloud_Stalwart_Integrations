@@ -1,6 +1,6 @@
 # Block a person now, from the admin's phone
 
-**Status:** applies when the phone app's screen is released (server calls built, owner's go 6 December 2026) · **Owner of this SOP:** admin · **Last reviewed:** 22 December 2026
+**Status:** applies when the phone app's screen is released (server calls built, owner's go 6 December 2026) · **Owner of this SOP:** admin · **Last reviewed:** 25 December 2026
 
 The rules are in the guide [device and presence](../guides/device-and-presence.md), section "Block a person now".
 
@@ -13,10 +13,11 @@ their sign-in sessions. It is a manual decision: nothing blocks a person by itse
 ## Who
 
 - **Admin**, on their own key phone, after the day's check-in. Never for oneself.
-- **An owner's account** may be blocked by an admin; every owner is then told at once in their ERP notifications and
-  by mail, without names (P242, owner, 14 December 2026). Check the Activity Log entry if you are an owner and did not
-  expect it.
-- **Another admin** may be blocked only while a second admin with an enrolled phone key is left; otherwise the
+- **The owner cannot be blocked** (owner, 25 December 2026, P398, with the release that brings it). ~~An owner's account may be blocked by an
+  admin; every owner is then told at once in their ERP notifications and by mail, without names (P242, owner, 14 December 2026).~~ *Replaced*,
+  because a stolen administrator phone could shut the owner out. Once an owner is set up, this holds.
+- **Another administrator is paused instead:** [emergency pause](administrator-emergency-pause.md). Only the owner lifts that.
+- **Before an owner is set up,** another admin may be blocked only while a second admin with an enrolled phone key is left; otherwise the
   server refuses (`last_admin`) so the site is never locked out. Use
   [the first administrator and emergency sign-in](first-administrator-and-emergency-sign-in.md) if that was the
   intent.
@@ -32,7 +33,8 @@ When a phone is lost or stolen, a person is suspected of misuse, or a leaver mus
 2. Press "Block now", write the reason (5 to 1,000 characters; who, when and why is kept) and confirm.
 3. Read the answer: each of the three steps (face phones, phone key, sessions) shows **done**, **nothing to do** or
    **failed** with a code. For every **failed** step, finish it by hand: remove the face phone in the Desk (Field Face
-   Phone), suspend the key or end the sessions at the sign-in service. The admin also gets a critical alert when a
+   Phone), suspend the key or end the sessions at the sign-in service. The sessions step also ends Drive, mail and chat
+   (P198); when it **failed** because the sign-in service or chat did not answer, the system goes on asking for a day. The admin also gets a critical alert when a
    step failed. When it says "Not done: this person's phone may still send waiting work. Block the person again.", do
    just that: a send-only token is left (point 5), and the sign-in service cannot end it.
 4. Tell the person's project manager and HR.
@@ -45,7 +47,7 @@ When a phone is lost or stolen, a person is suspected of misuse, or a leaver mus
 ## What is recorded
 
 The Activity Log entry `block-person` (who blocked whom, each step's outcome, the reason) and an alert in the admin
-inbox without names; for an owner's account also a notice to every owner (no names). When no owner could be told
+inbox without names; for the pause of an administrator also a notice to the owner. When no owner could be told
 (none enabled, or the notice failed), a critical alert says so and the Activity Log entry reads "owners not told":
 tell the owner yourself.
 

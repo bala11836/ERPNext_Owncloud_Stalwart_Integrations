@@ -61,6 +61,14 @@ e-mail audit counts addresses at the public mail providers, at the profile's
 optional `audit_mail_domains` (for example a client's own domain, which never
 appears in this repository).
 
+### Settings pages' defaults after every update (P371)
+
+Boxes an update leaves empty are filled by `settings_fill.fill`, the last after-migrate step. A value the owner decides
+for the sites is stored once by a release patch (`operations/patches/decided_settings_values.py` is the first, with
+`operations/settings_defaults.py`), which runs in the migrate before the fill and logs what it writes on the page
+(history and timeline). No settings of their own. Guide:
+[releasing a change](../guides/operations-release-and-promotion.md), "The rules".
+
 ## Contents
 
 - `erpnext_drive_integrations/operations/**`
@@ -115,6 +123,7 @@ Private settings for crippled data:
 - `tests/test_refresh_boundary.py`
 - `tests/test_restore_boundaries.py`
 - `tests/test_snapshot_archive.py`
+- `tests/test_settings_defaults.py`
 
 Run all suites offline with `python tools/run_unit_tests.py` in the matching ERP Python environment.
 

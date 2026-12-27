@@ -12,7 +12,7 @@ def query_for(me):
     """The SQL condition for a person's slice: '' for everything, '1=0' for nothing."""
     if me['level'] == rules.NO_LOGIN or not me['user']:
         return '1=0'
-    if me['level'] == rules.TOP:
+    if me.get('everything'):
         return ''
     user = frappe.db.escape(me['user'])
     parts = ['`tabTeam Task`.`responsible` = %s' % user, '`tabTeam Task`.`assigned_by` = %s' % user]
@@ -23,6 +23,7 @@ def query_for(me):
             parts.append(_in('project', me['projects']))
     if me['level'] in rules.MANAGERS + (rules.SUPERVISOR,) and me['team']:
         parts.append(_in('responsible', me['team']))
+    parts += [_in(one, me['let_in'][one + 's']) for one in ('department', 'project') if me['let_in'][one + 's']]
     return '(' + ' or '.join(parts) + ')'
 
 

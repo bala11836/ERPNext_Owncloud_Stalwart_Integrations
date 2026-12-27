@@ -74,6 +74,55 @@ class Settings(unittest.TestCase):
         with mock.patch.dict(sys.modules, {'frappe': frappe}):
             self.assertEqual(web_app.settings()['downloads_check_seconds'], 4)
 
+    def test_the_name_on_the_screen_is_on_until_it_is_switched_off(self):
+        # nothing stored (a new site, or one whose page is older than the setting) and a value that is not allowed: on, middle
+        for stored in ({}, {'handover_max_mb': '50'}, {'name_on_screen': None}, {'name_on_screen': 7}):
+            self.assertEqual(load_web_app(stored)[0].name_for_desk('Asha Rao')['strength'], 2, stored)
+        for stored in ({'name_on_screen': 0}, {'name_on_screen': '0', 'name_on_screen_strength': 3}):
+            self.assertIsNone(load_web_app(stored)[0].name_for_desk('Asha Rao'), stored)
+        fields = {f['fieldname']: f.get('default') for f in json.loads((SETTINGS_DIR / 'desk_web_settings.json').read_text(encoding='utf-8'))['fields']}
+        self.assertEqual((fields['name_on_screen'], fields['name_on_screen_strength']), ('1', '2'))
+        for stored, strength in (({'name_on_screen': 1}, 2), ({'name_on_screen': '1', 'name_on_screen_strength': 3}, 3), ({'name_on_screen': 1, 'name_on_screen_strength': 9}, 2)):
+            web_app, _ = load_web_app(stored)
+            out = web_app.name_for_desk('A' * 100)
+            self.assertEqual((out['name'], out['strength']), ('A' * 60, strength))
+            self.assertIsInstance(out['now'], int)
+            self.assertIsNone(web_app.name_for_desk(''))
+        for bad in ({'name_on_screen_strength': 0}, {'name_on_screen_strength': 4}, {'name_on_screen': 2}):
+            with self.assertRaises(web_app.SettingError):
+                web_app.check(bad, web_app.NAME_SETTINGS)
+
+    def test_whose_name_stands_on_the_screen(self):
+        web_app, frappe = load_web_app()
+        asked, employee, record = [], [None], [{'user': 'asha@x', 'signin_name': 'asha'}]
+
+        def get_value(doctype, filters, field):
+            asked.append((doctype, filters, field))
+            if isinstance(employee[0], Exception):
+                raise employee[0]
+            return employee[0]
+        frappe.db.get_value = get_value
+        sso = types.SimpleNamespace(enabled=lambda: True, current_record=lambda: record[0])
+        package = types.ModuleType('erpnext_drive_integrations.portal')
+        package.sso = sso
+        with mock.patch.dict(sys.modules, {'erpnext_drive_integrations.portal': package, 'erpnext_drive_integrations.portal.sso': sso}):
+            says = lambda name: web_app.person_on_screen('asha@x', name)
+            employee[0] = ' Asha  Rao '
+            for own in ('.', 'Ravi Kumar', '', None):
+                self.assertEqual(says(own), 'Asha Rao', 'the Employee record, whatever the person calls themselves')
+            self.assertEqual(asked[0], ('Employee', {'user_id': 'asha@x', 'status': 'Active'}, 'employee_name'))
+            for none in (None, '', RuntimeError('no such table')):
+                employee[0] = none
+                for own, shown in (('Ravi Kumar', 'Ravi Kumar (asha)'), ('.', '. (asha)'), ('', 'asha'), (None, 'asha'), ('\u202eRavi\u2066\n', 'Ravi (asha)'),
+                                   ('R' * 200, 'R' * 53 + ' (asha)'), ('రావ్\u200cకు', 'రావ్\u200cకు (asha)')):
+                    self.assertEqual(says(own), shown)
+            # no record of this sign-in, another person's, or one from before the update: the account's ID
+            for kept in (None, {'user': 'ravi@x', 'signin_name': 'ravi'}, {'user': 'asha@x', 'signin_name': None}, {'user': 'asha@x'}):
+                record[0] = kept
+                self.assertEqual(says('Ravi Kumar'), 'Ravi Kumar (asha@x)', kept)
+            self.assertEqual(web_app.person_on_screen('a' * 90, 'Ravi'), 'a' * 60)
+        self.assertIn('web_app.name_for_desk(web_app.person_on_screen(frappe.session.user, fullname))', CODE)
+
     def test_only_people_allowed_the_web_app_get_it(self):
         web_app, frappe = load_web_app()
         with mock.patch.dict(sys.modules, {'frappe': frappe}):
@@ -96,7 +145,10 @@ class Settings(unittest.TestCase):
         frappe = types.ModuleType('frappe')
         thrown = []
         frappe.throw = lambda message, title=None: thrown.append(title) or (_ for _ in ()).throw(ValueError(message))
-        frappe.db = types.SimpleNamespace(get_singles_dict=lambda doctype: {})
+        stored, owner = {}, [False]
+        frappe.db = types.SimpleNamespace(get_singles_dict=lambda doctype, cast=True: dict(stored))
+        access = types.ModuleType('access')
+        access.is_owner = lambda: owner[0]
         model = types.ModuleType('frappe.model')
         document = types.ModuleType('frappe.model.document')
 
@@ -118,6 +170,9 @@ class Settings(unittest.TestCase):
                                            'erpnext_drive_integrations.portal.web_app': web_app,
                                            'erpnext_drive_integrations.portal.site_locale': site_locale}):
             spec.loader.exec_module(module)
+        patch = mock.patch.dict(sys.modules, {'erpnext_drive_integrations.custom_hr.access': access})
+        patch.start()
+        self.addCleanup(patch.stop)
         doc = module.DeskWebSettings()
         doc.downloads_check_seconds, doc.handover_max_mb = 4, 100
         doc.validate()
@@ -125,6 +180,25 @@ class Settings(unittest.TestCase):
         with self.assertRaises(ValueError):
             doc.validate()
         self.assertEqual(thrown, ['web_setting_out_of_range'])
+        # the name on the screen: the owner alone, compared with what the database holds
+        doc.handover_max_mb = 50
+        for held, sent, changes in (({}, (0, 2), True), ({}, (1, 3), True), ({}, (1, 2), False), ({'name_on_screen': '0'}, (1, 2), True),
+                                    ({'name_on_screen': '0'}, (0, 2), False), ({'name_on_screen_strength': '3'}, (1, 2), True),
+                                    ({'name_on_screen_strength': '3'}, (1, 3), False), ({'name_on_screen_strength': '3'}, (1, None), True)):
+            stored.clear()
+            stored.update(held)
+            doc.name_on_screen, doc.name_on_screen_strength = sent
+            owner[0] = True
+            doc.validate()
+            owner[0], thrown[:] = False, []
+            if changes:
+                with self.assertRaisesRegex(ValueError, 'Only the owner can change this security setting.'):
+                    doc.validate()
+            else:
+                doc.validate()
+            self.assertEqual(thrown, ['owner_only'] * changes, (held, sent))
+        screen = json.loads((SETTINGS_DIR / 'desk_web_settings.json').read_text(encoding='utf-8'))
+        self.assertEqual(screen['track_changes'], 1, 'every change is kept: who, when, what')
 
 
 class TheMark(unittest.TestCase):
@@ -139,20 +213,22 @@ class TheMark(unittest.TestCase):
         self.assertIn("q.delete('thinclient')", MARK)
 
     def test_the_mark_comes_before_the_deep_link_code_takes_the_address(self):
-        self.assertLess(SCRIPT.index('const thinClient='), SCRIPT.index("new URLSearchParams(location.search).get('open')"))
+        self.assertLess(SCRIPT.index('const thinClient='), SCRIPT.index("link=deskLink({path:'/'+location.search"))
 
     def test_the_mark_survives_the_sign_in(self):
         self.assertIn("back = '/place_holder?thinclient=1' if frappe.form_dict.get('thinclient') == '1' else '/place_holder'", CODE)
         self.assertIn("get_oauth2_authorize_url('authentik', back)", CODE)
 
     def test_nothing_calls_the_helper_without_the_mark(self):
-        self.assertIn('if(thinClient&&button&&menu&&Number.isInteger(W.downloads_check_seconds)){', BLOCK)
+        self.assertIn('webGiven=Number.isInteger(W.downloads_check_seconds)', BLOCK)
+        self.assertIn('if(wc||(thinClient&&button&&menu&&webGiven)){', BLOCK)
+        self.assertIn('if(wc)return wcHost(path,init);', BLOCK)     # the Windows client: never the thin client's address
         # P236's block (Work and Personal, the session log) calls the same helper, also only with the mark.
         self.assertEqual(SCRIPT.count("'http://127.0.0.1:8768'"), 2)
         p236 = SCRIPT[SCRIPT.index('/* P236 (owner, 13 December 2026)'):SCRIPT.index('/* P219 (owner, 10 December 2026)')]
         self.assertLess(p236.index('if(thinClient){'), p236.index("HELP='http://127.0.0.1:8768'"))
         self.assertEqual(re.findall(r"'http://[^']*'", BLOCK), ["'http://127.0.0.1:8768'"])
-        self.assertLess(BLOCK.index('if(thinClient&&'), BLOCK.index("WEB='http://127.0.0.1:8768'"))
+        self.assertLess(BLOCK.index('(thinClient&&'), BLOCK.index("WEB='http://127.0.0.1:8768'"))
 
     def test_the_button_is_drawn_only_for_people_allowed_and_starts_hidden(self):
         self.assertRegex(PAGE, r'\{% if web_app %\}<button id="ph-web" type="button"[^>]* hidden>')
@@ -197,7 +273,7 @@ const post=(path,data)=>{calls.push(data===undefined?[path]:[path,data]);return 
 const say=()=>{};const state={open:false};const appShown=[];
 class MutationObserver{constructor(fn){observers.push(fn);}observe(){}}
 const addEventListener=(type,fn)=>{listeners[type]=fn;};
-let current=false,sent=false,openedAt=0,firstLook=true;
+let current=false,sent=false,openedAt=0,firstLook=true;const helpCover={on:()=>false};
 """
 
 PROBE_RUN = r"""
@@ -302,7 +378,7 @@ class Downloads(unittest.TestCase):
         self.assertIn('if(running)return running;', BLOCK)
 
     def test_the_interval_is_the_setting_within_its_range(self):
-        self.assertIn('EVERY=Math.max(2,Math.min(60,W.downloads_check_seconds))*1000', BLOCK)
+        self.assertIn('EVERY=Math.max(2,Math.min(60,W.downloads_check_seconds||4))*1000', BLOCK)
         self.assertIn('MAX=Math.max(1,Math.min(100,Number(W.handover_max_mb)||100))*MB', BLOCK)
 
 
@@ -371,7 +447,7 @@ class SignOut(unittest.TestCase):
     def test_the_web_session_ends_when_the_sign_out_goes_ahead(self):
         self.assertIn('const leave=()=>{if(leaving)return;for(const h of signoutEnds)try{h();}catch(_){}leaving=new Set();', SCRIPT)
         self.assertIn('signoutEnds.push(()=>end(false));', BLOCK)
-        self.assertIn("addEventListener('pagehide',()=>{if(window.__cloudSigningOut)end(true);});", BLOCK)
+        self.assertIn("addEventListener('pagehide',()=>{if(window.__cloudSigningOut||window.__cloudSessionEnded)end(true);});", BLOCK)
 
 
 TOKEN_PROBE = r"""

@@ -17,7 +17,7 @@ import json
 import frappe
 
 from erpnext_drive_integrations.notifications import rules as notice_rules
-from erpnext_drive_integrations.team_tasks import inbox_rules, rules, service
+from erpnext_drive_integrations.team_tasks import inbox_rules, offline_copy, rules, service
 from erpnext_drive_integrations.team_tasks.api import _me, _out
 
 RECORD = 'Notification Record'      # the notification service (P108), when installed
@@ -91,10 +91,16 @@ def waiting_records(user):
 def alerts(user):
     if not _exists(ALERT) or not frappe.has_permission(ALERT, 'read'):
         return []
+    fields = ['name', 'title', 'severity', 'link', 'last_seen', 'source']
+    numbered = _has_field(ALERT, 'problem')
     rows = frappe.get_list(ALERT, filters={'status': 'Open'},
-                           fields=['name', 'title', 'severity', 'link', 'last_seen', 'source'],
+                           fields=fields + (['problem', 'taken_by', 'reminded_at'] if numbered else []),
                            order_by='last_seen desc', limit_page_length=inbox_rules.MAX_ITEMS)
-    return [{'name': r.get('name'), 'title': r.get('title'), 'severity': r.get('severity'), 'link': r.get('link'),
+    shown = {}
+    if any(r.get('problem') for r in rows):
+        from erpnext_drive_integrations.admin_alerts import problems
+        shown = {r['name']: problems.shown(r, user) for r in rows if r.get('problem')}
+    return [{'problem': shown.get(r.get('name')), 'name': r.get('name'), 'title': r.get('title'), 'severity': r.get('severity'), 'link': r.get('link'),
              'source': r.get('source'), 'since': r.get('last_seen')} for r in rows]
 
 
@@ -171,7 +177,8 @@ def _decide_and_inform(me, today, mine=None, tasks=None):
     mine = rules.my_tasks(me, tasks, today, service.soon_days()) if mine is None else mine
     unassigned = []
     if me['level'] in rules.MANAGERS:
-        unassigned = [t for t in rules.visible(me, tasks) if t.get('state') in rules.PENDING and not t.get('responsible')]
+        unassigned = [t for t in rules.visible(me, tasks) if t.get('state') in rules.PENDING and not t.get('responsible')
+                      and rules.manages(me, t)]
     shown = lambda found: [_out(t, today) for t in found]
     decide = _finish(inbox_rules.decisions(approvals(user), waiting_records(user),
                                            confirm=shown(mine['groups']['to_confirm']), unassigned=shown(unassigned)))
@@ -216,8 +223,9 @@ def _csrf():
 
 
 @frappe.whitelist(methods=['GET'])
-def home():
-    """The Desk's Inbox for the signed-in person (see the module's text)."""
+def home(offline=None):
+    """The Desk's Inbox for the signed-in person (see the module's text). `offline` (P198, asked only by the Desk in the
+    Windows client): the answer also names the lines that may be kept for reading without a connection."""
     me, today = _me(), service.today()
     people = service.assignable()
     tasks = service.rows()
@@ -232,6 +240,8 @@ def home():
                               team=_team(me, today, people, tasks) if can_team else None,
                               dashboards=_dashboards(), today=today)
     answer['csrf_token'] = _csrf()
+    if str(offline or '') == '1':
+        answer['offline'] = offline_copy.lines(decide, groups)
     return answer
 
 

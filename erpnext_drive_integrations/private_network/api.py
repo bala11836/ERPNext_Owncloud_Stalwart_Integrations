@@ -9,7 +9,7 @@ import datetime
 
 import frappe
 
-from erpnext_drive_integrations.private_network import headscale, rules
+from erpnext_drive_integrations.private_network import client_renewal, headscale, rules, thinclient_approval as waiting_rules
 
 SOURCE = 'private-network'
 
@@ -101,8 +101,22 @@ def approve(code, confirm):
         frappe.throw('Type the code again to confirm.')
     client = _client(settings)
     try:
-        node = client.register(auth_id)
+        try:
+            node = client.register(auth_id)
+        except headscale.HeadscaleError:   # P366: the code may end in the PC's TPM six; the server knows its own part
+            shorter = rules.without_tpm_letters(auth_id)
+            if not shorter:
+                raise
+            node = client.register(shorter)
         node_id = str(node['id'])
+        # P198: a typed code always makes a thin client; a Windows client's is refused and undone, never made one.
+        tags = rules.device(node)['tags']
+        if waiting_rules.DESKTOP_TAG in tags or any(waiting_rules.is_desktop(node.get(k)) for k in ('name', 'givenName')):
+            if tags:
+                client.expire(node_id)
+            else:
+                client.delete(node_id)
+            frappe.throw(waiting_rules.SERVICE_REFUSALS['not_a_thin_client'])
         client.set_tags(node_id, [rules.APPROVE_TAG])
         until = datetime.datetime.now(datetime.timezone.utc) + datetime.timedelta(
             days=settings['thinclient_expiry_days'])
@@ -131,9 +145,12 @@ def remove(node_id, confirm):
             frappe.throw('Unknown device.')
         if not rules.confirmed(confirm, names[node_id]):
             frappe.throw('Type the device name to confirm.')
-        client.delete(node_id)
+        with client_renewal.ended(node_id, names[node_id]):   # P198: a Windows client's renewal ends first
+            client.delete(node_id)
     except headscale.HeadscaleError as error:
         _fail(error)
+    from erpnext_drive_integrations.private_network import tpm
+    tpm.forget(names[node_id])   # P366: a removed thin client does not approve itself back with its TPM
     _record('removed', names[node_id], f'Device {node_id} was removed from the private network.', 'warning')
     return {'ok': True}
 
@@ -154,9 +171,12 @@ def expire(node_id, confirm):
             frappe.throw('Unknown device.')
         if not rules.confirmed(confirm, names[node_id]):
             frappe.throw('Type the device name to confirm.')
-        client.expire(node_id)
+        with client_renewal.ended(node_id, names[node_id]):   # P198: a Windows client's renewal ends first
+            client.expire(node_id)
     except headscale.HeadscaleError as error:
         _fail(error)
+    from erpnext_drive_integrations.private_network import tpm
+    tpm.forget(names[node_id])   # P366: nor an expired one: its next approval is the admin's
     _record('expired', names[node_id], f'Device {node_id} was expired; it needs an approval to join again.')
     return {'ok': True}
 

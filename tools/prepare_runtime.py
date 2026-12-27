@@ -7,21 +7,29 @@ artifacts and persistent data must be outside Git. Existing data is never reset.
 import argparse
 import ipaddress
 import html
+import importlib.util
 import json
 import os
 from pathlib import Path
 import re
 import secrets
 import shutil
+import sys
 from urllib.parse import urlsplit
 
 from render_runtime import render, FAVICON_FILES, public_mappings
+from check_erp_mail import DEFAULT_ROLES as DEFAULT_MAIL_ROLES
 import runtime_mounts
 from runtime_mounts import copy_files, identity_proxy_files, copy_dirs
 
 # P18: the ports other mail apps use (POP3, IMAP, submission, IMAPS, POP3S, ManageSieve) are never published.
 MAIL_CLIENT_PORTS = {110, 143, 587, 993, 995, 4190}
 PRIVATE_NETWORKS = [ipaddress.IPv4Network(net) for net in ('10.0.0.0/8', '172.16.0.0/12', '192.168.0.0/16', '127.0.0.0/8', '100.64.0.0/10')]
+DEFAULT_PROJECTS = ['scanner', 'erp', 'drive', 'editor', 'mail', 'dms', 'processing']
+# P261 proposal 2: the ERP roles that send mail (the same roles the after-release mail check asks) and the setting
+# that names the deployment's outgoing mail server when the profile has no `erp_mail_host`.
+MAIL_ROLES = DEFAULT_MAIL_ROLES
+MAIL_HOST_SETTING = 'CI_IDENTITY_SERVER_AUTHENTIK_EMAIL__HOST'
 
 # Default brand (P85): a deployment replaces it through its profile (branding/README.md).
 BRAND = json.loads((Path(__file__).resolve().parents[1] / 'branding/unformat/brand.json').read_text())
@@ -38,6 +46,11 @@ MAIL_POLICY = {
     },
 }
 
+
+
+# Settings an older profile may still have: ignored with a warning, never written.
+RETIRED_SETTINGS = {'CI_DMS_PAPERLESS_PAPERLESS_ADMIN_' + name: 'Paperless makes no superuser from its environment'
+                    for name in ('USER', 'PASSWORD', 'MAIL')}
 
 
 def call_auth_hosts(hosts):
@@ -106,8 +119,25 @@ def documents_network(profile):
 # the apps that hand it files join that network. The scanner itself has one other network, `updates`, its only way
 # out, for its signature updates; it is on no shared network.
 SCANNER_MEMBERS={('scanner','clamav'),('drive','ocis'),('drive','collaboration'),('mail','stalwart'),
-                 ('chat','synapse'),('dms','paperless')}
+                 ('chat','synapse'),('dms','paperless'),
+                 # P397: the upload page's scan runs in the web process, the job that scans later in queue `default`,
+                 # which both workers take.
+                 ('erp','backend'),('erp','queue-short'),('erp','queue-long')}
 SCANNER_NETWORKS={'scanner','updates'}
+SCANNER_NAMES={'clamav','scanner-clamav'}
+
+
+def leave_scanner_out(compose,project,profile):
+    """P397: the ERP must start on a site without the scanner. Its stack does not create the scanner network, and Docker
+    starts nothing of a stack that names an external network which is not there. So the ERP joins only when this profile
+    has the scanner stack among its projects, or names the network of a scanner that another profile deploys. Drive,
+    mail, chat and documents always join: they scan every file and need the scanner. Answers whether it left it out."""
+    if project!='erp' or 'scanner' in profile.get('projects',DEFAULT_PROJECTS) or profile.get('scanner_network'):
+        return False
+    compose['networks'].pop('scanner',None)
+    for service in compose['services'].values():
+        (service.get('networks') or {}).pop('scanner',None)
+    return True
 
 
 def scanner_network(profile):
@@ -133,6 +163,8 @@ def check_scanner_settings(values):
         return int(value)
     limit=whole('CI_SCANNER_CLAMAV_MAX_SCAN_MB',1,1000)
     whole('CI_SCANNER_CLAMAV_UPDATE_CHECKS',1,50)
+    if values.get('CI_SCANNER_CLAMAV_ALERT_OVER_LIMIT') not in ('yes','no'):
+        raise ValueError('CI_SCANNER_CLAMAV_ALERT_OVER_LIMIT must be yes or no')
     if values.get('CI_SCANNER_CLAMAV_MAIL_WHEN_DOWN') not in ('tempfail','accept'):
         raise ValueError('CI_SCANNER_CLAMAV_MAIL_WHEN_DOWN must be tempfail or accept')
     try:
@@ -167,12 +199,42 @@ def check_scanner_settings(values):
         raise ValueError('CI_CHAT_CONFIGURE_VIRUS_SCAN must be on or off')
 
 
+# Settings of the call relay, which is gone (P140; owner, 25 December 2026: calls only over the private network).
+RETIRED_CALL_SETTINGS=('CI_CHAT_CONFIGURE_CALL_TURN_HOST','CI_CHAT_CONFIGURE_CALL_INTERFACES',
+                       'CI_CHAT_CONFIGURE_CALL_RELAY_ADDRESSES')
+
+
+def refuse_call_relay(profile):
+    """A profile that still asks for the internet relay is refused, so nobody believes it is there."""
+    left=[name for name in RETIRED_CALL_SETTINGS if name in profile.get('settings',{})]
+    left+=['the host name chat-turn'] if 'chat-turn' in profile.get('hosts',{}) else []
+    if left:
+        raise ValueError('Calls no longer have a relay on the internet. Remove from the profile: '+', '.join(left))
+
+
+def check_call_public(source,values):
+    """P140: the public address for calls with people on other Matrix servers is refused here with the chat stack's own
+    check, before anything is deployed. With it, those people may also speak; without it, nobody of another server may."""
+    spec=importlib.util.spec_from_file_location('chat_configure',source/'integrations/chat/configure.py')
+    chat=importlib.util.module_from_spec(spec); spec.loader.exec_module(chat)
+    address=chat.public_address(values.get('CI_CHAT_CONFIGURE_CALL_PUBLIC_ADDRESS'),
+                                values.get('CI_CHAT_CONFIGURE_FEDERATION') or 'off',
+                                values.get('CI_CHAT_CONFIGURE_CALLS') or 'off')
+    values['CI_CHAT_CALL_AUTH_REMOTE_CAN_PUBLISH']='*' if address else ''
+
+
 def isolation_problems(compose,project):
     """P164: services that join the documents network without belonging there, or an isolated service on more.
-    P273: the same for the scanner network, and the scanner on any network but its own two."""
+    P273: the same for the scanner network, and the scanner on any network but its own two.
+    P397: and any other service that answers to the scanner's name, on whatever network."""
     problems=[]
     for name,service in compose.get('services',{}).items():
         networks=set(service.get('networks') or {})
+        names={name,service.get('container_name'),service.get('hostname')}
+        for entry in (service.get('networks') or {}).values():
+            names|=set((entry or {}).get('aliases') or [])
+        if (project,name)!=('scanner','clamav') and names&SCANNER_NAMES:
+            problems.append(project+'/'+name+' may not use the scanner\'s name '+', '.join(sorted(names&SCANNER_NAMES)))
         if 'scanner' in networks and (project,name) not in SCANNER_MEMBERS:
             problems.append(project+'/'+name+' may not join the scanner network')
         if project=='scanner' and networks-SCANNER_NETWORKS:
@@ -216,6 +278,36 @@ def check_mail_port(binding):
         raise ValueError('Port 465 is for our service senders and binds a private address only (P18)')
 
 
+def erp_mail_route_problems(profile, settings):
+    """P261 proposal 2 (owner, 15 and 19 December 2026): a production render refuses an ERP whose mail roles have no
+    private route to the outgoing mail server. Production sent no mail for about a month because the ERP containers
+    resolved the mail server's name to its public address, where the sender port is closed; only a host entry that
+    points the name at a private address reaches it. Every role that sends mail (the roles `check_erp_mail.py`
+    checks after a release) needs that entry in `production_bindings`. The name is the profile's `erp_mail_host`,
+    or else the deployment's outgoing mail server setting. Returns plain sentences for the operator; empty when fine."""
+    if profile.get('tier') != 'production' or 'erp' not in profile.get('projects', DEFAULT_PROJECTS):
+        return []
+    name = str(profile.get('erp_mail_host') or profile.get('settings', {}).get(MAIL_HOST_SETTING)
+               or settings[MAIL_HOST_SETTING]['default']).lower()
+    if not re.fullmatch(r'[a-z0-9.-]+', name):
+        return ['erp_mail_host is not a host name']
+    erp = (profile.get('production_bindings') or {}).get('erp', {})
+    problems = []
+    for role in MAIL_ROLES:
+        addresses = [entry.partition(':')[2] for entry in (erp.get(role) or {}).get('extra_hosts', [])
+                     if entry.partition(':')[0] == name]
+        entry = 'production_bindings.erp.%s.extra_hosts' % role
+        if not addresses:
+            problems.append('the ERP role %s has no private route to the mail server %s: add "%s:<private address>" '
+                            'to %s' % (role, name, name, entry))
+        for address in addresses:
+            ip = ipaddress.IPv4Address(address)
+            if ip.is_loopback or not any(ip in net for net in PRIVATE_NETWORKS):
+                problems.append('the ERP role %s sends mail to %s at %s, which is not a private address: use the mail '
+                                "server's private address in %s" % (role, name, address, entry))
+    return problems
+
+
 def prepare(source, output, profile):
     source, output = Path(source).resolve(), Path(output).resolve()
     if output == source or source in output.parents or output in source.parents:
@@ -254,6 +346,11 @@ def prepare(source, output, profile):
                 if not re.fullmatch(r'[a-z0-9.-]+', name):
                     raise ValueError('Invalid extra host name')
                 ipaddress.IPv4Address(address)
+    # P261 proposal 2: checked before anything is written, so a refused render leaves the runtime as it was.
+    route_problems = erp_mail_route_problems(profile, json.loads((source/'deployment/stacks/inputs.json').read_text()))
+    if route_problems:
+        raise ValueError('Refused: this production release would leave the ERP unable to send mail (P261). Fix the '
+                         'profile and render again; nothing was written. ' + '; '.join(route_problems) + '.')
     if output.exists() and (not marker.exists() or json.loads(marker.read_text()) != identity):
         raise ValueError('Existing directory is not this instance runtime')
     output.mkdir(parents=True, exist_ok=True, mode=0o700)
@@ -292,7 +389,12 @@ def prepare(source, output, profile):
         else:
             value = profile.get('settings', {}).get(name, spec['default'])
         values[name] = value
-    unknown = profile.get('settings', {}).keys() - settings.keys()
+    refuse_call_relay(profile)
+    retired = sorted(profile.get('settings', {}).keys() & RETIRED_SETTINGS.keys())
+    if retired:
+        print('WARNING: the profile still has settings that are no longer used; they are left out, take them out of the profile: '
+              + '; '.join(f'{name} ({RETIRED_SETTINGS[name]})' for name in retired), file=sys.stderr)
+    unknown = profile.get('settings', {}).keys() - settings.keys() - RETIRED_SETTINGS.keys()
     if unknown:
         raise ValueError('Unknown setting names: ' + ', '.join(sorted(unknown)))
     values.update({'RUNTIME_ROOT': str(output), 'WORKSPACE_NETWORK': profile['network'],
@@ -325,6 +427,7 @@ def prepare(source, output, profile):
         if spec['kind']=='setting' and name not in profile.get('settings',{}) and isinstance(values[name],str):
             values[name]=public(values[name])
     check_scanner_settings(values)
+    check_call_public(source,values)
 
     def substitute(value):
         if isinstance(value, dict):
@@ -354,15 +457,15 @@ def prepare(source, output, profile):
     render(source, build, {'domain':profile['domain'], 'public_replacements':replacements,
                            'company_logo':profile.get('company_logo'),'company_favicon_dir':profile.get('company_favicon_dir'),'landing_url':profile.get('landing_url'),
                            'asset_version':profile.get('commit')})
-    projects = profile.get('projects',['scanner','erp','drive','editor','mail','dms','processing'])
+    projects = profile.get('projects',DEFAULT_PROJECTS)
     # The chat stack (P73) is opt-in and has two names of its own; without them the renderer would fall back to
     # the bare domain, which on a test site is not a test name.
     if 'chat' in projects and not {'chat','chat-auth'} <= hosts.keys():
         raise ValueError('The chat stack needs the host names chat and chat-auth')
-    # Calls (P140) need the call host and the call relay's name; without them the defaults would be bare-domain names.
+    # Calls (P140) need the call host's name; without it the default would be a bare-domain name.
     if 'chat' in projects and str(profile.get('settings', {}).get('CI_CHAT_CONFIGURE_CALLS', 'off')).lower() == 'on' \
-            and not {'chat-call','chat-turn'} <= hosts.keys():
-        raise ValueError('Calls need the host names chat-call and chat-turn')
+            and 'chat-call' not in hosts:
+        raise ValueError('Calls need the host name chat-call')
     mounts = json.loads((source/'deployment/stacks/mounts.json').read_text())
     # Which mount is made from which repository file: tools/runtime_mounts.py (shared with the drift check).
     persistent_targets = {'/var/lib/cloud-integration','/var/lib/ocis','/state','/alerts-key',
@@ -610,6 +713,9 @@ def prepare(source, output, profile):
                 have=compose['services'][follower].setdefault('networks',{})
                 for network in compose['services'][leader].get('networks',{}):
                     have.setdefault(network,{})
+        if leave_scanner_out(compose,project,profile):
+            print('ERP: rendered without the virus scanner, because this profile has no scanner stack: files that '
+                  'outside senders upload (P397) cannot be taken',file=sys.stderr)
         problems=isolation_problems(compose,project)
         if problems:
             raise ValueError('Network isolation (P164, P273): '+'; '.join(problems))

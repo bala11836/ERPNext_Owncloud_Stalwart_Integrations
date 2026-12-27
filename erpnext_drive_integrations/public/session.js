@@ -20,6 +20,12 @@
       && !(window.matchMedia && matchMedia('(display-mode: standalone)').matches)) {
     location.replace('/?' + new URLSearchParams({ open: location.pathname + location.search })); return;
   }
+  // P397: the page of a file somebody sent us, opened from a mail on a thin client, has a window of its own there without
+  // a way back. The thin client hands the Desk's own address to the running Desk, which shows the page in its place.
+  if (location.hostname === 'erp.example.com' && window.self === window.top && location.pathname === '/received-file'
+      && /^\?id=[A-Za-z0-9_-]{20,140}$/.test(location.search) && document.cookie.split(';').some(v => v.trim() === 'cloud_thinclient=1')) {
+    location.replace('/?file=1#open:' + location.pathname + location.search); return;   // after a #: the id reaches no server log; the query makes a Desk that does not answer load again
+  }
   const finish = 'https://erp.example.com/api/method/erpnext_drive_integrations.portal.sso.finish_logout';
   const portal = () => {
     if ((location.hostname === 'suite.example.com' && ['/', '/suite', '/apps'].includes(location.pathname)) || (location.hostname === 'erp.example.com' && ['/suite','/apps'].includes(location.pathname))) {
@@ -51,11 +57,32 @@
   // Logout row and answers the Desk's two questions. It grants nothing: the Desk ends the session.
   if (window.self !== window.top) {
     const DESK = 'https://erp.example.com';
-    // P277 (owner, 20 December 2026): Alt+Tab, Alt+Shift+Tab and the release of Alt go to the Desk's application
-    // switcher (thin clients; on a PC the computer keeps Alt+Tab and the Desk ignores these).
-    const toDesk = extra => { try { window.top.postMessage(Object.assign({ source: 'cloud-desk-keys', type: 'app-switch' }, extra), DESK); } catch (_) {} };
-    addEventListener('keydown', e => { if (e.key === 'Tab' && e.altKey && !e.ctrlKey && !e.metaKey) { e.preventDefault(); e.stopImmediatePropagation(); toDesk({ key: 'tab', back: e.shiftKey }); } }, true);
-    addEventListener('keyup', e => { if (e.key === 'Alt') toDesk({ key: 'alt-up' }); }, true);
+    // P198 (25 December 2026, replaces Ctrl+Tab as the application switcher of P277): the Desk's keys, also with the
+    // focus in this page: they and the release of Ctrl go to the Desk (www/place_holder.html), on a thin client and in
+    // the Windows client, whose Desk carries the mark; in a plain browser nothing is taken.
+    const deskHasKeys = () => { try { return window.top.__cloudDeskKeys === true; } catch (_) { return false; } };
+    /* DESK-KEYS-BEGIN */
+    function deskKey(e){const c=e.ctrlKey,a=e.altKey,s=e.shiftKey,k=e.key||'',code=e.code||'',l=k.length===1&&k<'\u0080'?k.toLowerCase():code.replace(/^Key/,'').toLowerCase();if(e.metaKey)return'';
+    if(k==='F5'||k==='BrowserRefresh')return a?'':'none';
+    if(c&&!a){if(code==='Backquote')return s?'app-previous':'app-next';if(k==='Tab')return s?'tab-previous':'tab-next';if(l==='r'||(l==='n'&&!s))return'none';}
+    if(a&&!c&&!s){if(code==='Space')return deskBoxAsked(e);if(k==='Home')return'home';if(k==='F4')return'none';}
+    return deskTyped(e);}
+    /* After Alt+Space the box opens a moment later, once the Desk has heard of it. What is typed until it has the keyboard goes to
+       the box ('type:' and the letter), never into this page, and any other key does nothing here: an Enter would confirm something. */
+    let deskBoxAt=-1;
+    function deskBoxAsked(e){if(e.view&&e.view!==e.view.top){deskBoxAt=e.timeStamp;e.view.addEventListener('blur',()=>{deskBoxAt=-1;},{once:true});}return'commands';}
+    function deskTyped(e){if(deskBoxAt<0||e.timeStamp-deskBoxAt>1500||/^(Alt|AltGraph|Control|Shift|Meta)$/.test(e.key))return'';return Array.from(e.key).length===1&&e.ctrlKey===e.altKey?'type:'+e.key:'none';}
+    /* The field that had the keyboard when it went to the Desk (a box, a menu): the browser forgets it, so the page takes it up again
+       when the keyboard comes back, unless the person clicked. A frame in this page counts as a field. */
+    function deskField(w,on){let left=null,at=0,here=false;
+     w.addEventListener('blur',e=>{if(e.target!==w){left=e.target;at=e.timeStamp;return;}here=false;if(e.timeStamp-at>50)left=null;setTimeout(()=>{const a=w.document.activeElement;if(a&&a.tagName==='IFRAME')left=a;},0);},true);
+     w.addEventListener('pointerdown',()=>{left=null;},true);
+     w.addEventListener('focus',e=>{if(e.target!==w){left=null;return;}here=true;setTimeout(()=>{const a=w.document.activeElement,frame=!!a&&a.tagName==='IFRAME',t=frame?a:left;if(!here||!on()||!t||!t.isConnected||(a&&a!==w.document.body&&!frame))return;if(frame)t.blur();t.focus({preventScroll:true});},0);},true);}
+    /* DESK-KEYS-END */
+    const toDesk = key => { try { window.top.postMessage({ source: 'cloud-desk-keys', type: 'key', key }, DESK); } catch (_) {} };
+    deskField(window, deskHasKeys);
+    addEventListener('keydown', e => { const k = deskHasKeys() ? deskKey(e) : ''; if (!k) return; e.preventDefault(); e.stopImmediatePropagation(); if (k !== 'none') toDesk(k); }, true);
+    addEventListener('keyup', e => { if (e.key === 'Control' && deskHasKeys()) toDesk('ctrl-up'); }, true);
     const dropLogoutRow = () => {
       const proto = window.frappe?.ui?.Sidebar?.prototype;
       if (!proto?.user_menu_options || proto.user_menu_options.cloudDesk) return !!proto?.user_menu_options;
@@ -95,7 +122,9 @@
       if (e.origin !== DESK || e.source !== window.parent || e.data?.source !== 'cloud-desk') return;
       if (e.data.type === 'unsaved?') {
         let dirty = false;
-        try { dirty = !!window.cur_frm?.is_dirty?.(); } catch (_) {}
+        try { dirty = !!window.cur_frm?.is_dirty?.(); } catch (_) { dirty = true; }
+        // One of our own pages (Admin's tabs) says itself whether something typed or chosen in it is not saved yet.
+        if (!dirty && typeof window.cloudUnsaved === 'function') { try { dirty = window.cloudUnsaved() !== false; } catch (_) { dirty = true; } }
         window.parent.postMessage({ source: 'cloud-session', type: 'unsaved', value: dirty }, DESK);
       } else if (e.data.type === 'signout') window.parent.postMessage({ source: 'cloud-session', type: 'logout' }, DESK);
       else if (e.data.type === 'look') {
@@ -140,13 +169,26 @@
   const initialEpoch = epoch();
   const changed = () => epoch() !== initialEpoch;
   const pending = () => document.cookie.split(';').some(v => v.trim() === 'cloud_logout_pending=1');
+  // P172: the top page of a thin client's Desk (its mark: localStorage 'thinclient' or the cookie cloud_thinclient).
+  const thinDesk = () => {
+    if (window.self !== window.top) return false;
+    if (window.desktopClient) return true;   // P198: the Windows client's Desk too (below, once a minute)
+    try { if (localStorage.getItem('thinclient') === '1') return true; } catch (_) { /* no storage */ }
+    return document.cookie.split(';').some(v => v.trim() === 'cloud_thinclient=1');
+  };
+  // P198: the Windows client (window.desktopClient, in the top page only) is told on every way out, so it forgets the
+  // Inbox it kept.
+  const winDesk = () => window.self === window.top && !!window.desktopClient;
+  const signedOut = () => { try { if (winDesk()) window.desktopClient.signedOut(); } catch (_) { /* an older one */ } };
+  if (location.pathname === '/login') signedOut();
+  let awayCheck = 0;
   const check = async () => {
     // P133: while this page is itself leaving for the sign-out (the Desk sets the flag before it navigates), the
     // new logout cookie must not send it to /signed-out: that would cancel the sign-in service's sign-out page
     // before it ends the session, and the next sign-in would go straight in without a passkey.
     if (busy || window.__cloudSigningOut || location.pathname.includes('finish_logout')) return;
-    if (pending()) { busy = true; if (window.self !== window.top) { window.parent.postMessage({source:'cloud-session',type:'logout'},'https://erp.example.com'); } else location.replace(finish); return; }
-    if (changed()) { busy = true; document.body?.replaceChildren(); sessionStorage.clear(); localStorage.clear(); location.replace('/signed-out'); return; }
+    if (pending()) { busy = true; signedOut(); if (window.self !== window.top) { window.parent.postMessage({source:'cloud-session',type:'logout'},'https://erp.example.com'); } else location.replace(finish); return; }
+    if (changed()) { busy = true; signedOut(); document.body?.replaceChildren(); sessionStorage.clear(); localStorage.clear(); location.replace('/signed-out'); return; }
     // A test data restore deliberately replaces ERP sessions. Keep its
     // progress-only home visible until it can renew through normal SSO.
     // Explicit logout signals above still take precedence; server permissions
@@ -154,18 +196,29 @@
     if (document.getElementById('ph-test-refresh')?.dataset.refreshActive === 'true') return;
     // The server checks every authenticated request. This refreshes an open tab
     // promptly after logout in another application, and on browser back/restore.
-    if (document.visibilityState !== 'visible' || location.pathname === '/login' || checking) return;
+    // P172: a thin client's Desk is checked while hidden too (the session lock covers it), so a session ended by a
+    // sign-in on another computer ends the lock as well (the Desk leaving ends the thin client's Work session).
+    if ((document.visibilityState !== 'visible' && !thinDesk()) || location.pathname === '/login' || checking) return;
+    if (document.visibilityState !== 'visible' && winDesk()) { if (Date.now() - awayCheck < 60000) return; awayCheck = Date.now(); }
     checking = true;
     try {
       const r = await timedFetch('/api/method/erpnext_drive_integrations.portal.sso.session_status', { credentials: 'same-origin', cache: 'no-store' });
       const body = await r.json();
       if (r.status === 401 || r.status === 403 || body.message?.authenticated === false) {
-        busy = true;
+        busy = true; signedOut();
+        // P198: ended while the window is put away: the app says so (its own text), once, because this page leaves now.
+        if (document.visibilityState !== 'visible' && winDesk()) { try { window.desktopClient.notify('signin', 1); } catch (_) { /* an older one */ } }
+        // P172: the Desk leaves because its session ended without its own sign-out; it ends the Web window and the
+        // thin client's Work session as it goes (www/place_holder.html, pagehide). /signed-out leads to the website,
+        // or, for a computer signed out by a newer sign-in elsewhere, to the sign-in page with the agreed line.
+        window.__cloudSessionEnded = true;
         location.replace('/signed-out');
       }
     } catch (_) { /* Never treat a failed check as authentication. */ }
     finally { checking = false; }
   };
+  // P198: that notification was clicked: a page whose sign-in has ended goes to the sign-in; the sign-in page stays.
+  if (winDesk()) { try { window.desktopClient.on('open', kind => { if (kind === 'signin') check(); }); } catch (_) { /* an older one */ } }
   setInterval(() => { if (pending() || changed()) check(); }, 500);
   setInterval(check, 5000);
   addEventListener('pageshow', check);

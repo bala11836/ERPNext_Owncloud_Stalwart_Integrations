@@ -87,14 +87,14 @@ class Cache:
 
         class Pipe:
             def incrby(self, name, n):
-                ops.append(name)
+                ops.append((name, n))
 
             def expire(self, name, seconds):
                 pass
 
             def execute(self):
-                name = ops[0]
-                cache.store[name] = int(cache.store.get(name) or 0) + 1
+                name, n = ops[0]
+                cache.store[name] = int(cache.store.get(name) or 0) + n
                 return [cache.store[name]]
         return Pipe()
 
@@ -128,6 +128,8 @@ def _match(row, filters):
 
 
 class DB:
+    get_global = staticmethod(lambda key: None)      # the move to custom_hr/full_rights.py has not happened
+
     def rows(self, doctype, filters):
         if isinstance(filters, str):
             row = TABLES.get(doctype, {}).get(filters)
@@ -303,6 +305,12 @@ for _module in ('frappe.core', 'frappe.core.doctype', 'frappe.core.doctype.acces
 _access_log = types.ModuleType('frappe.core.doctype.access_log.access_log')
 _access_log.make_access_log = lambda **kwargs: ACCESS.append(kwargs)
 sys.modules['frappe.core.doctype.access_log.access_log'] = _access_log
+# What portal/sso.py imports from Frappe (the owner record's copy lies in its registry, P398); nothing of it is used here.
+_oauth = types.ModuleType('frappe.utils.oauth')
+for _name in ('get_oauth2_authorize_url', 'get_oauth2_flow', 'get_oauth_keys', 'get_oauth2_providers', 'get_redirect_uri',
+              'login_oauth_user', 'consume_oauth_state', 'create_oauth_state'):
+    setattr(_oauth, _name, None)
+sys.modules.setdefault('frappe.utils.oauth', _oauth)
 
 
 def signup_setting(**values):
@@ -1254,6 +1262,18 @@ class FirstAdminBootstrap(unittest.TestCase):
         code = code_of(self.bootstrap)[0]
         self.assertEqual(code, 'bootstrap_closed')
 
+    def test_an_administrator_without_full_rights_in_daily_work_is_refused_too(self):
+        # After the move to custom_hr/full_rights.py `is_superuser` is false for everybody.
+        SERVICE[0].users['ravi@example.com'].update(is_superuser=False, groups_obj=[{'name': 'authentik Admins'}])
+        self.assertEqual(code_of(self.bootstrap)[0], 'signin_admin_account')
+        SERVICE[0].users['ravi@example.com']['groups_obj'] = []
+        from erpnext_drive_integrations.custom_hr import full_rights
+        with mock.patch.object(full_rights, 'administers', side_effect=lambda user: user == 'ravi@example.com'):
+            self.assertEqual(code_of(self.bootstrap)[0], 'signin_admin_account')
+        source = Path(signup.__file__).read_text(encoding='utf-8')
+        self.assertEqual(source.count('if _signin_administrator(existing, '), 2, 'the first key and the re-key')
+        self.assertNotIn("if existing.get('is_superuser')", source)
+
     def test_a_sign_in_administrator_is_still_refused_here(self):
         SERVICE[0].users['ravi@example.com']['is_superuser'] = True
         self.assertEqual(code_of(self.bootstrap)[0], 'signin_admin_account')
@@ -2137,9 +2157,19 @@ class AutoAccept(Rekey):
         super().setUp()
         from unittest import mock
         from erpnext_drive_integrations.custom_hr import presence
+        from erpnext_drive_integrations.custom_hr import signin_service
+        from erpnext_drive_integrations.portal import phone_signout
         self.signin = [int(time.time()) - 60, ['hybrid']]
         self.ended = []
-        for patch in (mock.patch.object(signup, '_sign_in', side_effect=lambda: tuple(self.signin)),
+
+        def everything(user):       # its own tests: test_phone_signout
+            try:
+                signin_service.end_sessions(user)
+                return True
+            except signin_service.Unavailable:
+                return False
+        for patch in (mock.patch.object(phone_signout, 'end_everything', side_effect=everything),
+                      mock.patch.object(signup, '_sign_in', side_effect=lambda: tuple(self.signin)),
                       mock.patch.object(presence, 'end_all_sessions', side_effect=self.ended.append)):
             patch.start()
             self.addCleanup(patch.stop)
@@ -2724,6 +2754,21 @@ class AutoAccept(Rekey):
         undone = datetime(2026, 12, 2, 9, 0)
         doc = types.SimpleNamespace(get={'undone_at': undone}.get)
         self.assertEqual(signup.watch_until(doc, {'rekey_undo_watch_hours': 24}), undone + timedelta(hours=24))
+
+    def test_an_undo_ends_what_the_sessions_opened_too_p198(self):
+        from erpnext_drive_integrations.portal import phone_signout
+        for done in (True, False):
+            with self.subTest(done):
+                self.tearDown(), self.doCleanups(), self.setUp()
+                everything = phone_signout.end_everything
+                everything.side_effect = lambda user: done
+                raised = self.alerts()
+                _, name = self.handed()
+                SERVICE[0].sessions = [{'uuid': 'sess-ravi-1', 'user': 7}]
+                self.assertEqual(self.undo(name)['signin_sessions_ended'], done)
+                everything.assert_called_once_with('ravi@example.com')
+                self.assertEqual(SERVICE[0].sessions == [], not done, 'not done: the sessions end by the plain call')
+                self.assertEqual(bool([t for t, _ in raised if 'did not end' in t]), not done)
 
     def test_no_session_listed_is_not_taken_as_ended_Q2(self):
         raised = self.alerts()

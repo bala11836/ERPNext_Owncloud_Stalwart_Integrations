@@ -74,6 +74,7 @@ them before an upgrade of Frappe, authentik, Drive, Coolify or the host.
 - [Mobile app (Expo, React Native)](#mobile-app-expo-react-native)
 - [Frigate (camera recorder)](#frigate-camera-recorder)
 - [Thin clients (Debian live-boot, Chromium, cage, CUPS, dnsmasq)](#thin-clients-debian-live-boot-chromium-cage-cups-dnsmasq) (sway since P219: THINCLIENT-10)
+- [Windows client (Electron, Tailscale's library, Windows)](#windows-client-electron-tailscales-library-windows)
 - [Headscale (private network control server)](#headscale-private-network-control-server)
 - [FusionPBX and FreeSWITCH (office phone system)](#fusionpbx-and-freeswitch-office-phone-system)
 - [Retired](#retired)
@@ -1178,6 +1179,81 @@ Made against: v16.60.0 (`886ab6a`). See also FRAPPE-5, -7, -8, -18.
   from a chat message keeps the room and the event in `source_key` (`chat:<room>/<event>`). Nothing upstream is
   changed. **Upgrade: none** beyond the line above. Tests: `tests/test_team_tasks_inbox.py`.
 
+### FRAPPE-43 The owner and the administrators: guards on every way to the administrator role, and a System Console that only reads (P398)
+
+- **What and why:** only the owner may give or take System Manager (owner, 25 December 2026). Frappe lets every System Manager do that in many places, so each place where it is written is
+  guarded. Once an owner is set up:
+  - document events on User, Has Role, User Role Profile, User Social Login, Block Module, User Email, Role Profile, Role, Custom DocPerm, DocShare, DocType, OAuth Client, User Permission,
+    Server Script, Package Import, Social Login Key and LDAP Settings; on Employee and Field Face Enrolment for the owner's saved face;
+  - `auth_hooks` (`check_request`, after every other hook that signs a caller in) and `on_login`: a paused administrator and the built-in Administrator get no further;
+  - `override_whitelisted_methods` puts `administrators.console_execute` in front of `frappe.desk.doctype.system_console.system_console.execute_code`: only SQL that reads goes through, else
+    `server_only`;
+  - Frappe's setup wizard (`frappe.desk.page.setup_wizard.setup_wizard`: `setup_complete`, `complete_app_setup`, `initialize_system_settings_and_user`) runs through ours, on a new site only; Installed
+    Applications and Report are guarded too;
+  - `has_permission` and `permission_query_conditions` on OAuth Bearer Token and OAuth Authorization Code: each person sees only their own; console queries and reports do not read those tables;
+  - `before_rename` of Employee and Field Face Enrolment for the owner's;
+  - `before_request` refuses everything under `/backups`: no database backup, no site configuration, no archive of files;
+    the same for the backup links of Frappe's Cloud Settings (`frappe.integrations.frappe_providers.cloud_settings.pilot_request`);
+  - `extend_doctype_class` on Insights' `Insights Data Source v3` (`InsightsSource`): it looks at each query text on its way to the database (`_get_ibis_backend`, the connection's `query` of mysqlclient) and
+    refuses the tables of sessions, tokens and passwords; a driver it cannot watch is refused for this site's own database;
+  - no DocType may be called `Sessions`;
+  - an hourly check compares the administrators in the database with the record, for what was written past the document events.
+- **How:** hooks only, `custom_hr/owner_hooks.py`, always loaded and last; `custom_hr/administrators.py`, `owner_recovery.py`, `installed.py` (User `before_save`, Department `after_rename`; 27 December 2026). Nothing of Frappe's is patched.
+- **Relies on:** those document types and their event names; the order in which Frappe runs `auth_hooks`; the console's and the wizard's method names and arguments; backups served under `/backups`; Insights' method and driver named above; the site's
+  `encryption_key`; zxcvbn as Frappe ships it (common passwords); that Frappe's own permission check still runs.
+- **Upgrade:** **re-check** on every Frappe release: search its source for new writers of `Has Role` and for new ways to run code or sign in from the browser. **Silent** when a new way
+  appears: only the hourly check sees the result. **Loud** when a method is renamed: the tests fail. On the test site: an administrator tries to add one on the user page, with a role profile, a data
+  import and the API; each is refused.
+- **Tests:** `tests/test_owner_and_administrators.py`, `tests/test_owner_recovery.py`, on a stand-in of Frappe. Not run on a real site yet.
+- **After an Insights upgrade,** on the test site: a chart on ordinary records works, and a native query on the sessions table is refused.
+- **Upstream:** nothing to report: Frappe treats all System Managers as equal on purpose.
+
+### FRAPPE-44 Our call stands in front of Frappe's OAuth `revoke_token` (P198)
+
+- **What and why:** the phone app signs out with `frappe.integrations.oauth2.revoke_token`. When that ends the phone's sign-in, the person's computers must end too (owner, 25 December 2026).
+  `override_whitelisted_methods` maps it to `portal/phone_signout.py` (`revoke_token`), which runs Frappe's own function first; events of OAuth Bearer Token catch a token revoked or deleted by hand.
+- **Relies on:** the function's name and arguments; the fields `status`, `user` and `client` of OAuth Bearer Token, and its events.
+- **Upgrade:** **re-check:** on the test site a sign-out on a phone ends a computer's session within seconds. **Silent** if Frappe signs tokens out another way: computers would stay signed in.
+- **Tests:** `tests/test_phone_signout.py`. Upstream issue: none.
+
+### FRAPPE-45 While somebody helps, the Desk reads from Frappe's own objects whether a page is drawn (P347)
+
+- **What:** a helper sees a page of the business system only once Frappe has drawn it and nothing stands over it. Frappe
+  changes the address first and keeps the page before on the screen until the new record has come, so the address alone
+  is not enough. Nothing of Frappe is changed; the Desk only reads.
+- **How:** `erpnext_drive_integrations/www/place_holder.html`. `helpDrawn` reads `frappe.router` (`current_route`, `routes`,
+  `path_on_screen()`, `private_workspace()`), `frappe.container.page` (`label`, `frm`), `cur_frm` (`doctype`, `docname`, `doc`,
+  `layout.doc`), `frappe.workspaces`, `frappe.workspace._page`, `.workspace-skeleton`, `frappe.query_report` (`report_name`, `report_doc`,
+  `datatable`); `erpStands` reads `frappe.request.ajax_count`. `openOver` knows what opens over a page by its role and class
+  (the lists `OVER` and `BESIDE`: `.modal`, `.awesomplete`, `.dropdown-menu`, `.popover`, `.side-panel`, `.es-toast`, ...), and
+  counts everything beside `.main-section` in the document.
+- **Made against:** Frappe 16.63.1.
+- **Upgrade:** **re-check.** A renamed object covers the page (safe, but the helper sees nothing). **Silent and unsafe:** a new kind of
+  box, list or panel drawn inside `.main-section` with a class or role that is not in `OVER` is shown to the helper; so is an old
+  page if Frappe sets the objects above before it draws. Compare `router.js`, `views/container.js`, `views/formview.js`,
+  `form/form.js`, `views/workspace/workspace.js`, `views/reports/query_report.js` and `ui/components/` with the version before.
+- **Tests:** `tests/test_desk_notices_help.py`, `tests/test_desk_notices_helper.py` (a stand-in for Frappe, not Frappe itself). On the test site, with a second person
+  helping: open a form, a list, a report and a workspace (each is seen); go from one record to another on a slow line (the old one is
+  never seen under the new address); open a dialog, a link field's list, a menu, the notifications and a mail (the page is
+  covered while each is open).
+
+### FRAPPE-46 The logs of what people did cannot be deleted, shared or shortened (P398)
+
+- **What and why:** Frappe lets a System Manager delete Access Log and Deleted Document, open any log to other roles, shorten the days in Log Settings and switch off the history of
+  changes. Its door for AI tools (`System Settings.enable_mcp`, on by default) is shut by every migrate and opened only on the server. `admin_record/guards.py` refuses all of it in a request or a job; only the server itself may. Log Settings is lifted to 180 days for these logs at every save (Frappe's own default is 90).
+- **How:** hooks (`admin_record/hooks.py`, always loaded): `doc_events` on the logs, Log Settings, Custom DocPerm, DocShare, Custom Field, Property Setter, DocType, Scheduled Job Type (our own
+  job only) and System Settings (the scheduler); the last of `auth_hooks`, the first of `after_request`, `before_job` and `after_job` write what an administrator did. **One patch, in memory:** from
+  the first request of an administrator in a process, `rq.Queue.enqueue_call` also tells the record who queued a job that will run as `Administrator`; Frappe keeps that nowhere. The job itself is unchanged.
+- **Relies on:** the names of the log document types; `clear_old_logs` deleting without document events; `run_log_clean_up` saving Log Settings before it clears; `after_request` running after the
+  rollback of a refused request and before the answer goes out; `after_job` running after failed jobs too; the names of Frappe's calls listed in `admin_record/rules.py` and `quiet_calls.txt`; `cmd` running before the path is looked at; `Queue.enqueue_call` getting the job as `kwargs` with `user` and `method`;
+  `run_doc_method` taking `dt` or `docs`, in `/api/v2` `document`; the names and arguments of the tools at `/api/v2/mcp` (`rules.TOOLS`).
+- **Upgrade:** **re-check** on every Frappe release: new log document types, new ways to clear them, and renamed calls. A renamed call is still written, as a change. Read new calls that only read into `quiet_calls.txt`. Look for new calls
+  that run a function named by the caller (a parameter that reaches `frappe.get_attr`, `frappe.call` or `import_module`) and put them into `rules.INNER`; the quiet list may hold no name that
+  writes, commits or runs a template or condition of the caller. Last done on 27 December 2026 over the versions in `deployment/upstream-lock.json`. **Silent** when a quiet call starts to write, and when `after_request`,
+  `auth_hooks` or `enqueue_call` move.
+- **Tests:** `tests/test_admin_record.py`, on a stand-in of Frappe. Not run on a real site yet.
+- **Upstream:** nothing to report: Frappe trusts a System Manager on purpose.
+
 ## HRMS (Frappe HR)
 
 Made against: v16.60.0 (`1b2d7e0`). See also FRAPPE-5, -7, -8.
@@ -1289,7 +1365,27 @@ Made against: v16.60.0 (`1b2d7e0`). See also FRAPPE-5, -7, -8.
 - **How:** `custom_hr/web.py`, `public/custom_hr/launcher.js`.
 - **Upgrade:** none; a candidate for removal.
 
-### HRMS-6 Pay records only for the person, the HR Head and the admin (decisions 13 and 26)
+### HRMS-6 Personal and pay records: the person and the HR Head, no administrator
+
+- **Since 27 December 2026** (owner; it replaces "and the admin" of decisions 13 and 26 below): `custom_hr/personal_*.py`, registered by
+  `custom_hr/personal_hooks.py`. At every migrate Property Setters put the pay fields of Employee on permlevel 1 and the other personal ones on 2 (also
+  `User.birth_date`); the rows of System Manager on every personal type (`personal_rules.TYPES`, read in Frappe HR and ERPNext 16.60.0) become rows
+  of our role Owner Records; three roles Records Window ... get exactly read, write, create, submit and import. We wrap
+  `frappe.desk.form.load.get_versions` and `get_attachments` (the form carries every old value), `File.is_downloadable`, Insights' data source
+  (`Insights Data Source v3`, read again in 3.51.0) and `data_import.download_template` (it can carry records and asks only for read).
+  Since the review of 27 December 2026 also (read in Frappe 16.63.1, ERPNext 16.62.0, Frappe HR 16.60.2): `frappe.utils.jinja.get_jenv`,
+  `Database.sql` (only while a foreign text is rendered), `workflow.get_workflow_safe_globals`, `TemplatePage.render_template` and
+  `desk.search.sanitize_searchfield` (`personal_templates.install`, once in a process; the fingerprints of the apps' own texts are kept in Redis per release, `remember`); mixins on Report, Employee and User; `clear_user_permissions` and
+  `add_user_permissions`; ERPNext's `employee.create_user`, which writes `user_id` past every check (only HR Head, owner or server); HR Manager reads Email Queue, personal mails only. Frappe checks the level of a field in filters, `order_by` and `group_by`
+  itself (`database/query.py`, `check_filter_field_permission`): look at it again, our guide relies on it.
+  **Upgrade: re-check** each of these, new modules for Insights' list (`personal_rules.OPEN_MODULES`, also for texts and reports: `OPEN_TEXT`, `OPEN_REPORTS`), new personal types and fields, and the tests of the SOP [personal data](sop/personal-data.md), "Checks on the test site".
+  **Silent** if a wrapped function moves: old values or files show again.
+  Since the third review also: the arguments of every read Frappe gives a text (`personal_calls.SHAPES`: `model/qb_query.py` execute, `Database.get_value`, `exists`,
+  `count`, `get_single_value`, `get_last_doc`; the forms of fields and filters in `database/query.py`) and the names of its other functions (`personal_templates._PLAIN`; a
+  new one is not there until it is added): **re-check** both at every upgrade; `before_rename` on every record type (`model/rename_doc.py` rewrites links by a query); a mixin on Frappe HR's
+  Employee Transfer (`on_submit` empties the old `user_id`, then inserts the new employee); ERPNext's reports with a party type (`personal_rules.OWED`; `accounts_receivable.py` takes
+  every party type of the account type when none is given). Look for new reports and tools of that kind.
+
 
 - **What:** Frappe HR gives the Employee role read (and on several, write, create, submit or delete) on its pay
   records, filtered by User Permissions. ERPNext's Employee is a tree on `reports_to`, and a User Permission on one's
@@ -1297,7 +1393,7 @@ Made against: v16.60.0 (`1b2d7e0`). See also FRAPPE-5, -7, -8.
   `permissions.has_user_permission` / `get_allowed_docs_for_doctype`). So a manager read the payslips of everyone
   reporting to them (found on the test site, 1 December 2026), and Frappe HR gives HR User every pay record. The owner
   decided (1 December 2026, decisions 13 and 26): pay records are seen only by the person, the HR Head (HR Manager) and
-  the admin (System Manager); nobody shares or assigns them to anyone else; a person still sees their own salary
+  the admin (System Manager; no more since 27 December 2026); nobody shares or assigns them to anyone else; a person still sees their own salary
   package and bank details.
 - **How:** our hooks and settings; nothing of Frappe HR is patched. All in `custom_hr/pay_privacy.py`, registered by
   `custom_hr/pay_hooks.py`, which the root `hooks.py` loads whatever `cloud_features` says:
@@ -1310,7 +1406,7 @@ Made against: v16.60.0 (`1b2d7e0`). See also FRAPPE-5, -7, -8.
     because Frappe 16's `has_controller_permissions` treats any falsy answer as a refusal. Left out: Employee Advance
     and Overtime Slip (their Expense or Leave Approver, often the manager, must read them), Gratuity, Full and Final
     Statement and Arrear (HR roles only), Payroll Entry (no `employee` link).
-  - DocShare and ToDo `validate`: a pay record is shared or assigned only to its person, the HR Head or the admin,
+  - DocShare and ToDo `validate`: a pay record is shared or assigned only to its person or the HR Head,
     never to everyone (Assign To and Assignment Rules make ToDos and share the record).
   - `override_whitelisted_methods`, each running the pay rule first and then the original function:
     - `hrms.payroll.doctype.salary_slip.salary_slip.make_salary_slip_from_timesheet` (it checks only read on the
@@ -1327,8 +1423,7 @@ Made against: v16.60.0 (`1b2d7e0`). See also FRAPPE-5, -7, -8.
     Head or the admin.
   - `after_migrate` (`pay_privacy.setup`, safe to run again):
     - Property Setters move the Employee fields `ctc`, `salary_mode`, `bank_name`, `bank_ac_no`, `iban` and
-      `ifsc_code` to permlevel 1, and Custom DocPerm rows give HR Manager and System Manager read and write at level 1;
-    - System Manager gets read on Employee and on every pay doctype, so "the admin" of decision 26 sees them;
+      `ifsc_code` to permlevel 1, and Custom DocPerm rows give HR Manager read and write at level 1;
     - shares of pay records made before the rule, to anyone it refuses, are deleted; open assignments to them are
       cancelled through Frappe's own assignment removal (so the record's list of assignees follows); assignment
       rules over pay doctypes that name them are disabled (counts logged, never names).
@@ -1361,7 +1456,7 @@ Made against: v16.60.0 (`1b2d7e0`). See also FRAPPE-5, -7, -8.
   **Silent** if a hook stops being called: managers or HR User see pay again. Test on the test site with two made-up
   people, their manager, an HR User and the HR Head: each person lists and opens only their own slip and sees their
   own pay details; the manager and the HR User list only their own and are refused the others' (403), also through a
-  share or an assignment; the HR Head and the admin list all; the Employee form hides the pay fields from everyone but
+  share or an assignment; the HR Head lists all and an administrator none; the Employee form hides the pay fields from everyone but
   the HR Head and the admin.
 - **Tests:** `tests/test_custom_hr_load_and_payslips.py` (offline; Frappe's side only on the test site).
 ### HRMS-7 Work from home on the Leave Application (P174)
@@ -1600,6 +1695,8 @@ clean upload 200, the EICAR test file 400).
   one upstream OAuth2 provider; people cannot change name or mail address or deactivate their account. One passkey
   sign-in for everything (P73).
 - **How:** `integrations/chat/configure.py` (`homeserver`, `mas`), `deployment/stacks/chat.compose.json`.
+- **Since P198:** `on_backchannel_logout: logout_all`: a logout message signed by the sign-in service ends the browser's sign-in and the tokens
+  given through it. Read in MAS 1.31.1's source (`upstream_oauth2/backchannel_logout.rs`): `sub` alone means every sign-in of the person.
 - **Upgrade:** **re-check:** **loud** if a key is renamed (the service refuses to start); **silent** if a new
   sign-in or registration path is added upstream with a default of "on". Read both release notes for new
   account, registration and login options.
@@ -1733,9 +1830,9 @@ clean upload 200, the EICAR test file 400).
   itself, answers 403 at the proxy. MAS has no setting that closes registration itself (its policy, version
   1.30.0, has none), so the proxy does it.
 - **The phone app's return address (P147; owner, 6 December 2026, C2 on #225):** the app's client lists one
-  redirect URI, the verified https App Link `https://<ERP host>/chat-signed-in` (`APP_REDIRECT`; `configure.py`
-  refuses anything else, a private scheme included). MAS compares it exactly. The ERP serves the App Link file and
-  the browser page for it (P134, P148), so MAS itself serves nothing new.
+  redirect URI, the https address `https://<ERP host>/chat-signed-in` (`APP_REDIRECT`; `configure.py`
+  refuses anything else, a private scheme included). MAS compares it exactly. The app reads this return inside its own
+  sign-in (P392; until then a verified App Link opened the app for it). The ERP serves the browser page for it (P148), so MAS itself serves nothing new.
 - **How:** `integrations/chat/configure.py` (`mas`: `clients`, `APP_REDIRECT`, the listener's resources without `compat`,
   `oauth.device_code_grant_enabled`), `integrations/chat/element-config.json` (`oidc_static_clients`),
   `tools/prepare_ingress.py` (`chat-auth-registration`).
@@ -1758,6 +1855,12 @@ clean upload 200, the EICAR test file 400).
   mounts MAS's own templates with one change: `pages/consent.html` submits its own Continue form when the client
   is one of our two (`DESK_CLIENT_ID`, `APP_CLIENT_ID`); for any other client the page is unchanged. The first
   sign-in's "import your data" page goes through MAS's own setting `claims_imports.skip_confirmation`.
+- **The phone app reads this page itself (P392, 24 December 2026):** it walks the chat sign-in without a browser, so the
+  page's script does not run there. The app posts the page's own Continue form, once, and only when the page is at
+  `/consent/<id>` on the chat sign-in host, carries this attempt's state in its cancel link and this person's chat name,
+  and has exactly one form `cloud-continue` (a POST with no address of its own) with one hidden field, `csrf`; then it
+  accepts only a 303 to its return address (`mobile-native`: core `AuthFlow.consentCsrf`, app `KeyFlow`). Anything else
+  ends the round with "Chat could not be opened. Tap Sign in to chat to try again."; the ERP sign-in stays.
 - **How:** `integrations/chat/mas-templates/` (the image's 49 template files, identical to the v1.30.0 release's
   `templates/`, plus our change), `integrations/chat/mas-templates-base.json` (the image, and the checksum of every
   upstream file), `integrations/chat/configure.py` (`templates.path`, `skip_confirmation`),
@@ -1771,36 +1874,94 @@ clean upload 200, the EICAR test file 400).
 - **Upgrade:** **re-apply every MAS upgrade.** **Loud:** `tests/test_chat_mas_templates.py` fails when the MAS
   image pin changes, and when any copied file differs from the recorded upstream checksum; MAS refuses to start if
   a template it needs is missing. To redo: copy `/usr/local/share/mas-cli/templates` from the new image, make the
-  same change in `pages/consent.html`, update the base record. **Silent** if MAS renames the consent form or the
-  client's field in the template. **Retire** when MAS lets trusted clients skip consent (#6199): remove the copy,
+  same change in `pages/consent.html`, update the base record. **Re-check the consent page for the phone app too:** the
+  form, its `csrf` field, the chat name and the cancel link's state, which the app reads.
+  `tests/test_chat_mas_templates.py` (`test_the_app_reads_the_pinned_consent_form`) is the check: it fails when
+  these parts of the template and of the app's sample page (`mobile-native/core/src/test/resources/consent-page.html`)
+  differ. A changed page then needs a new app build on the phones before the new MAS. **Silent** if MAS changes the
+  page's address or its answer to the form (303): sign in to chat on a test phone. **Silent** if MAS renames the consent
+  form or the client's field in the template. **Retire** when MAS lets trusted clients skip consent (#6199): remove the copy,
   the mount and `templates.path`.
-- **Tests:** `tests/test_chat_mas_templates.py`; live: a fresh sign-in inside the Desk frame shows neither page.
+- **Tests:** `tests/test_chat_mas_templates.py`; live: a fresh sign-in inside the Desk frame shows neither page,
+  and a chat sign-in in the phone app ends in Chat.
 
 ### CHAT-11 Calls: Element Call with our own call server (LiveKit) and its token service (P140)
 
 - **What and why (owner, 1 December 2026):** voice and video calls with screen sharing in chat, on our own call
-  server, reachable both over the tailnet or the office network (direct, best quality) and from anywhere through a
-  relay on port 443 (slower). A switch for the administrator (`CI_CHAT_CONFIGURE_CALLS`, off by default).
+  server. A switch for the administrator (`CI_CHAT_CONFIGURE_CALLS`, off by default). **Since 25 December 2026 (owner) only
+  over the private network**; ~~reachable both over the tailnet or the office network and from anywhere through a relay on
+  port 443~~.
 - **How:**
   - `integrations/chat/configure.py`: Synapse names the call server (`matrix_rtc`, type `livekit` with
     `livekit_service_url`; the same in the client discovery file as `org.matrix.msc4143.rtc_foci`), turns on
     `msc4143_enabled`, delayed events (`max_event_delay_duration`) and their rate limits, serves the `openid`
     resource and `/.well-known/matrix/server` (lk-jwt-service checks a person's OpenID token there; other servers
-    stay refused). It also writes the call server's file (`livekit.yaml`).
-  - `deployment/stacks/chat.compose.json`: `call` (LiveKit, **host network**, so it offers the addresses of the
-    interfaces in `CI_CHAT_CONFIGURE_CALL_INTERFACES`) and `call-auth` (lk-jwt-service, only our server's people
+    stay refused). It also writes the call server's file (`livekit.yaml`) and, since 22 December 2026, the token
+    service's application-service registration (`call-auth.yaml` for Synapse, the same file as
+    `/call-auth-config/registration.yaml` for the token service; below).
+  - `deployment/stacks/chat.compose.json`: `call` (LiveKit, **host network**, so its media port is on the
+    server's own private network address; started by our `start.sh` and watched by our `check.sh`, below) and `call-auth` (lk-jwt-service, only our server's people
     may start a call), compose profile `calls`. Its plain signalling port (7880) listens only on the host's address on
     Docker's default bridge (`bind_addresses`, `CI_CHAT_CONFIGURE_CALL_SIGNAL_ADDRESS`), where the proxy reaches it,
     not on the office network or the tailnet (2 December 2026).
   - `integrations/chat/element-config.json`: `UIFeature.voip` and `UIFeature.widgets` on (Element hides the call
     buttons in rooms of more than two people without widgets), `element_call.use_exclusively`.
-  - `tools/prepare_ingress.py`: the call host's `/livekit/jwt/` and `/livekit/sfu/`, and the relay name as a TCP
-    route whose TLS the proxy ends; `tools/prepare_test_relay.py`: behind the test relay, the relay host ends it and
-    sends the plain stream over the tailnet to port 5349.
+  - `tools/prepare_ingress.py`: the call host's `/livekit/jwt/` and `/livekit/sfu/`. Sound and pictures never pass the
+    proxy.
   - The bot's room rules allow `org.matrix.msc3401.call.member` at the members' level (new rooms, and older rooms
     at the next sync); the Desk's chat frame may use camera, microphone and screen sharing.
 - **Against:** Synapse 1.166.0, Element Web 1.12.36 (Element Call 0.28.2 inside), LiveKit 1.13.11,
-  lk-jwt-service 0.10.0.
+  lk-jwt-service 0.10.0; the membership check against Synapse 1.167.1 and lk-jwt-service 0.11.0; LiveKit 1.14.0 since
+  22 December 2026 (below).
+- **LiveKit 1.13.11 -> 1.14.0** (owner, 22 December 2026, "go, upgrade livekit to 1.14.0 in #504"): 1.14.0 fixes
+  security issues (livekit/livekit#5335; among them the embedded TURN server we use relaying to broadcast and loopback
+  addresses, clients choosing their own identity with `publish=`, webhooks without a timeout, data blobs without access
+  control) and recommends upgrading from 1.13.11. Same image variant (Alpine 3.24, busybox `wget` for our health check;
+  `Dockerfile` differs only in the Go and Alpine patch versions). No setting of ours renamed or removed; the new limits'
+  defaults are kept (`turn.per_user_relay_allocation_limit` 24, `turn.per_allocation_permission_limit` 32, webhook
+  attempts time out after 10 s). Storing a LiveKit data blob now needs `canUpdateOwnMetadata`, which lk-jwt-service
+  does not grant: **re-check** at the first real call that Element Call does not rely on data blobs.
+- **Only over the private network** (owner, 25 December 2026). What LiveKit 1.14.0 does by itself, and what we set:
+  - **Relay off** (`turn.enabled: false`).
+  - **Media over TCP off** (`rtc.tcp_port: 0`). LiveKit opens that port on every address of the host, whatever `interfaces` and `ips`
+    say (`net.ListenTCP` in `NewWebRTCConfig`, `livekit/mediatransportutil`).
+  - **Media over UDP** (7882) on one address: `rtc.interfaces.includes: [tailscale0]` and `rtc.ips.includes: [100.64.0.0/10]`. Both,
+    because an internet provider may hand out addresses of that range too; this also leaves out IPv6.
+  - **ICE lite** (`rtc.use_ice_lite: true`): otherwise LiveKit also asks its STUN servers for its own address and opens two more UDP
+    ports, of any number, for each person in a call, on the public address too where one is set (seen on the runner).
+  - `start.sh` waits for that address, because LiveKit looks at the host's addresses only when it starts; without it the
+    call server does not start.
+  - `check.sh`, in the health check, compares what LiveKit really listens on with what it may, and `check_calls.py` does the same
+    on the host, for the operator.
+  - **With `CI_CHAT_CONFIGURE_CALL_PUBLIC_ADDRESS`** (calls with people on other Matrix servers: Yes) `ips.includes` gains that one
+    address, without the interface filter, and lk-jwt-service gets `LIVEKIT_REMOTE_CAN_PUBLISH_HOMESERVERS=*`.
+- **No outside STUN server** (P140, 25 December 2026): without `rtc.stun_servers`, LiveKit names Google's and Twilio's public
+  STUN servers to every app (`iceServersForParticipant`, `pkg/service/roommanager.go`); it would ask them itself too
+  (`NewWebRTCConfig`), which ICE lite ends. An empty list counts as none given, so there is no setting for "no STUN". `stun_servers`
+  names `127.0.0.1:9`: each device itself, where nothing answers. ~~The relay's own name and port~~ (the same day).
+- **Upgrade: re-check** both with the workflow "Call server" (`integrations/chat/call-test/`), which runs the pinned image with our
+  configuration and a real browser. **Silent** if a key is renamed: LiveKit would listen on every address, or name the public
+  STUN servers again; the health check and the workflow notice the first, the workflow the second. The image must keep
+  `/bin/sh`, `ip`, `netstat`, `awk`, `wget` and `/livekit-server`.
+- **A ticket only for the room's members** (P140, owner's "go", 22 December 2026): lk-jwt-service **0.11.0** runs
+  only as an application service of Synapse, and for every ticket, on every endpoint (the legacy `/sfu/get` and
+  `/get_token` our apps use, and the MSC4195 `/_matrix/client/v1/rtc/livekit/get_token` that Synapse passes on), asks
+  Synapse whether the person is joined to the call's room; otherwise 403 `M_FORBIDDEN`. Wiring:
+  - `integrations/chat/configure.py` (`call_auth`, with calls on): the registration `id: call-tokens`, `url: null`
+    (no room events), `sender_localpart: _call_tokens`, users `@.*:<server name>` non-exclusive (it claims nobody),
+    `io.element.msc4502.scopes: [urn:matrix:client:io.element.msc4502:rooms:is_joined]`,
+    `io.element.msc4512.proxy_prefix: rtc/livekit`, `io.element.msc4512.proxy_url: http://chat-call-auth:8080`;
+    Synapse loads it next to the bot's (`app_service_config_files`) and turns on `msc4502_enabled` and
+    `msc4512_enabled` (both experimental in Synapse 1.167.1).
+  - `deployment/stacks/chat.compose.json` (`call-auth`): `LIVEKIT_HS_SERVER_NAME`, `LIVEKIT_AS_REGISTRATION_FILE`
+    (the tokens only in that file, volume `call-auth-config`, which the call server does not mount),
+    `LIVEKIT_CS_API_URL_OVERRIDES=<server name>=http://chat-synapse:8008` (membership is asked of Synapse on the
+    workspace network); `LIVEKIT_FULL_ACCESS_HOMESERVERS` removed (0.11 ignores it). Two new generated secrets,
+    `CI_CHAT_CONFIGURE_CALL_AS_TOKEN` and `CI_CHAT_CONFIGURE_CALL_HS_TOKEN`.
+  - 0.11.0 also lets people of other servers only watch and listen by default
+    (`LIVEKIT_REMOTE_CAN_PUBLISH_HOMESERVERS`, empty unless calls with other servers are Yes, above).
+  - The MSC4195 address straight at the call host (`/livekit/jwt/_matrix/...`) is refused without Synapse's token
+    (401 `M_MISSING_TOKEN`).
 - **The token service reaches the call host through the host** (2 December 2026): lk-jwt-service creates call rooms
   through LiveKit's server API at the call host's public address. `tools/prepare_runtime.py` (`call_auth_hosts`)
   gives the `call-auth` service the host entry `<call host>:host-gateway`, so the name reaches the host's proxy, which
@@ -1812,17 +1973,28 @@ clean upload 200, the EICAR test file 400).
     a chat app, move to it and drop the deprecated `livekit` kind and the `openid`/server discovery file;
   - **silent** if `UIFeature.widgets` stops being needed or `feature_*` names change (calls button gone);
   - the `rtc_foci` key may stop being read (Element Call 0.24 already did); keep it while any app reads it.
-  - at every LiveKit upgrade: `bind_addresses` still covers only the signalling port (and not the media ports or the
-    relay, which have their own listeners); **silent** if it changes, so check with `ss -lntup` on the test host
-    that 7880 listens only on the bridge address.
+  - at every LiveKit upgrade: `bind_addresses` still covers only the signalling port (and not the media
+    port, which has its own listener); **silent** if it changes, so run `check_calls.py` on the test host.
 - **Tests:** `tests/test_chat_stack.py` (class `Calls`), `tests/test_chat_rooms.py`, `tests/test_desk_top_bar.py`;
-  live: a call of two and of three people in the Desk's chat, over the tailnet and through the relay, with a screen
+  live: a call of two and of three people in the Desk's chat, over the private network, with a screen
   shared (SOP [calls in chat](sop/chat-calls.md)).
 - **Upstream links:** https://github.com/element-hq/element-call/blob/main/docs/self_hosting.md,
-  https://github.com/element-hq/lk-jwt-service, https://github.com/livekit/livekit/blob/v1.13.11/config-sample.yaml.
-- **Known limit:** lk-jwt-service in this mode lets any Matrix server's people ask for a ticket to a call that
-  already exists (it checks their own server's OpenID answer); only our people can start one. Our server talks to
-  no other server, and call rooms have names nobody outside sees. The application-service mode above closes it.
+  https://github.com/element-hq/lk-jwt-service, https://github.com/livekit/livekit/blob/v1.14.0/config-sample.yaml,
+  https://github.com/livekit/livekit/releases/tag/v1.14.0, https://github.com/livekit/livekit/pull/5335,
+  https://github.com/element-hq/lk-jwt-service/releases/tag/v0.11.0,
+  https://github.com/element-hq/lk-jwt-service/blob/v0.11.0/docs/security.md.
+- **Known limit (closed 22 December 2026, above):** ~~lk-jwt-service in this mode lets any Matrix server's people
+  ask for a ticket to a call that already exists (it checks their own server's OpenID answer); only our people can
+  start one.~~ Found on the test site, 1 December 2026: any person of our server who knew a room's ID could get a
+  ticket into a call in a room they were not in.
+- **Retired 25 December 2026: the relay** (LiveKit's embedded TURN server) and its settings `CALL_TURN_HOST`, `CALL_INTERFACES` and
+  `CALL_RELAY_ADDRESSES`. What we had learned about it (it refuses private addresses, and passes packets to any public one) is in the
+  decision log, "Calls: the relay may reach the call server's own address".
+- **Upgrade (token service):** **re-check** at every lk-jwt-service or Synapse upgrade, on the test chat, that a
+  person not in a room gets 403 and a member gets a ticket, on `/sfu/get` and through Synapse
+  (`p140m.py check` in the private test round); **loud** if Synapse renames the MSC4502/MSC4512 switches or the
+  registration keys (`io.element.*` will change once the MSCs are in the spec): the token service then cannot check
+  membership and refuses every ticket (502 `M_UNKNOWN`), so calls stop rather than open up.
 
 ### CHAT-12 The outside rooms: threads, and reading what members wrote, edited and removed (P178)
 
@@ -2289,8 +2461,8 @@ every authentik upgrade.**
 - **What:** in `integrations/authentik/configuration.json` no OAuth client offers the `password` grant and nothing
   is listed twice. `office-mail` serves both the webmail and the phone app: it keeps `issuer_mode: per_provider`
   (one issuer, because Stalwart has `lenientIssuerMatch: False`) and gains the app's return link
-  `https://<ERP host>/mail-signed-in` (strict), the App Link on the ERP's host where `assetlinks.json` is
-  served (P134). The test site's copy gets the same path from `app_return_host` in `configure_test_clients.py`'s
+  `https://<ERP host>/mail-signed-in` (strict), which the app reads inside its own sign-in (P392; until then an App
+  Link opened the app for it). The test site's copy gets the same path from `app_return_host` in `configure_test_clients.py`'s
   private profile. The gateways (proxy providers) keep authentik's own grant set: authentik resets it on every start
   (`ProxyProvider.set_oauth_defaults`).
 - **Tokens for the app (ML-2 on #225; owner, 6 December 2026):** `office-mail` is a public client (no secret on
@@ -2439,6 +2611,115 @@ every authentik upgrade.**
   `integrations/authentik/configuration.json`, `tests/test_mailbox_attribute.py`. Which person has which mailbox is
   in the private companion.
 
+### AUTHENTIK-21 The gateway's bare 400 on its return address becomes a page that starts the sign-in again (P252)
+
+- **What and why (owner, 14 December 2026):** the embedded proxy outpost (the sign-in gateway in front of the ERP)
+  sets its session cookie when a sign-in starts, with `Max-Age` = the provider's `access_token_validity` + 1 second
+  (`minutes=5` on production, `configuration.json`, "Workspace ERPNext gateway"). When the sign-in page waits longer
+  (the passkey prompt left open), the browser drops the cookie, and the gateway answers its return address
+  `/outpost.goauthentik.io/callback` with an empty 400 ("auth callback without a valid session cookie"); the browser
+  shows "HTTP ERROR 400" and the person is stuck. The same empty 400 comes when another request of the same site
+  deleted the pending cookie, or when two tabs signed in at once. On that one address only, the proxy replaces the 400
+  with our page `signin-restart.html` (Traefik `errors` middleware, the page served from the ERP's assets). Its
+  script goes to the page the person asked for (the `redirect` claim of the gateway's state token, read but never
+  trusted, used only when it is on the same site and not one of the gateway's own addresses; otherwise `/app`). The
+  sign-in service's own session exists already, so the person lands there without a second passkey. At most 2
+  automatic restarts a minute per tab (session storage), then a "Sign in again" button; without session storage only
+  the button.
+- **Relies on:** the gateway's return address being `/outpost.goauthentik.io/callback`, its failure being a 400 (not a
+  redirect or another status), and its state being a JWT with a `redirect` claim (made against authentik 2026.8.7). If
+  the claim goes, the page still works and opens the Desk.
+- **Upgrade:** **re-check** on an authentik upgrade: on the test site, open
+  `/outpost.goauthentik.io/callback?X-authentik-auth-callback=true&state=x&code=x` without the gateway's cookie; the
+  page must show and lead into a fresh sign-in (`tests/test_signin_restart.py` checks the routes and the page's
+  rules). **Silent** if the gateway changes the status or the address: the old empty 400 is back.
+- **Workaround to retire** once upstream restarts the sign-in itself: goauthentik/authentik
+  [#26447](https://github.com/goauthentik/authentik/issues/26447),
+  [#26642](https://github.com/goauthentik/authentik/issues/26642),
+  [#27723](https://github.com/goauthentik/authentik/issues/27723). The thin client also sends such a tab back to the
+  Desk from its own extension (THINCLIENT-3, P252), for an ERP that does not carry this page yet.
+- **Files:** `deployment/config/proxy/identity-apps.yaml` (`erp-public-auth-callback`, `public-signin-restart`),
+  `tools/prepare_ingress.py` (`outpost-return`, `signin-restart`), `erpnext_drive_integrations/public/signin-restart.html`
+  and `.js`, `docs/guides/sign-in.md`.
+
+### AUTHENTIK-22 The ERP's ID token says that a sign-in used a passkey (P198)
+
+- **What and why:** `amr` in authentik 2026.8.7 is `mfa` for a passkey given after a user name and for a code alike. The
+  ERP renews a Windows client's approval only after a passkey sign-in. `integrations/authentik/login-claim/login_claim.py`
+  adds the scope mapping `unformat-login-claim` (scope `openid`) to the ERP's provider: `"unformat_login": "passkey"`, from the
+  session's own login event, absent whenever it is not certain. Since 25 December 2026 also `unformat_session` (authentik's name for this session, so that a sign-out on the phone
+  ends exactly that one through `core/authenticated_sessions`) and `unformat_gate` (the sign-in came from the thin clients' gate, `gate_addresses`). Object made live by the tool: `plan`, `apply` with a
+  receipt, `check`, `rollback`.
+- **Relies on (2026.8.7):** `authentik.events.signals.get_login_event`; the event's `action` `login`, `user.pk`, and in its
+  context `auth_method` (`auth_mfa`, `auth_webauthn_pwl`, `password`), `auth_method_args.mfa_devices` and `.device`, each a
+  device as `{app, model_name, pk, name}` (`authentik_stages_authenticator_webauthn`, `webauthndevice`); `source`, `outpost`,
+  `is_user_switch`; `http_request.path` with the flow's slug (`/api/v3/flows/executor/<slug>/`); a remembered second step
+  (`last_auth_threshold`) being skipped before `auth_method` is written; scope mappings of one provider merged into one
+  answer; `WebAuthnDevice.user` and `.confirmed`. And on `auth_time` in the ID token being the time of the real sign-in: a silent
+  single sign-on must keep the old time, because a renewal needs a passkey sign-in at most 30 days old.
+- **Upgrade:** **re-check** on an authentik upgrade: read those places in the new source, then on the test site
+  `check(profile)` is `[]`, a passkey sign-in to the ERP gives `login` = `passkey` in its sign-in registry, and a recovery
+  sign-in and a code give none; `unformat_session` is the uuid the sessions list shows, and deleting it signs Drive, mail and chat out. A renamed field is **silent**: no claim, so no renewal, and approvals run out after their days;
+  it never lets one through. **The one thing that would let a wrong one through** is a remembered step or a code recorded as a
+  passkey device: look at that first. Look too that a silent single sign-on does not give a new `auth_time`.
+- **Workaround to retire** if authentik's `amr` names the second step itself.
+- **Files:** `integrations/authentik/login-claim/`, `erpnext_drive_integrations/portal/sso.py` (`claim_login`),
+  `tests/test_login_claim.py`. The profile is in the private companion.
+- **Since 26 December 2026** also `unformat_desktop_gate`: the sign-in came from the Windows clients' own gate (`desktop_gate_addresses`).
+
+### AUTHENTIK-23 Everybody signs in only with our clients (P198)
+
+- **What and why:** `integrations/authentik/browser-block/browser_block_signin.py` refuses everybody while the ERP's switch is on
+  (`attributes.unformat_browser_block` of the group `browser-block-everybody`; a pass is the same attribute on the person) unless the request comes from one of the two gates, the login used the phone app's own key, a pass
+  runs, or a member of the Apple group uses their Apple key on an Apple device (by its browser's own word; two switches). Objects made live by the tool, with a receipt and a rollback: a deny stage and its policy right before every login stage; a policy on
+  every authorization flow; the application `browser-block-commands`, whose policy carries out the ERP's `everybody`, `nobody`, `pass` and `end` (the phone's sign-out and "end all sessions", for anybody; called through
+  `check_access`, so the ERP's token needs no right to write people; only a service account of the ERP's group is heard, with its token in
+  `Authorization: Bearer`, because a link can carry an administrator's cookie into this GET). Nobody is stopped unless the ERP's switch is on.
+- **Relies on (2026.8.7):** a flow's own policies being evaluated before the plan cache; `negate` and `failure_result` of a binding; the deny
+  stage's text from the plan's `deny_message`; `ReevaluateMarker`; `ak_client_ip`; the session's login event with `client_ip` and
+  `auth_method_args.unformat_device` (P173) and `http_request.user_agent`; `User.groups` as the direct groups; a recovery key signing in without a flow; `create_logout_token`, `IDToken()._resolve_sub` and a stored token's `_id_token` with `claims`;
+  that authentik's own logout message goes only to applications whose access token still lives (`providers/oauth2/signals.py`), which is why chat is
+  told from the policy; `check_access` answering an account that is no administrator `passing` and no message; that a refresh token outlives its session
+  (`RefreshToken.session`, set to null); `AuthenticatedSession.uuid` and its `session.session_key`; the cache keeping a value for a day; the models of sessions and of access, refresh and device tokens.
+- **Upgrade:** **re-check**: `test_native.py` in `ak shell` on the test site, `check(profile)` is `[]`, then lines 2 to 5 of the list in the tool's README.
+- **Workaround to retire:** none.
+- **Files:** `integrations/authentik/browser-block/`, `erpnext_drive_integrations/portal/browser_block.py` (`sync`, `compare`),
+  `tests/test_browser_block_signin.py`. The profile is in the private companion.
+
+### AUTHENTIK-24 Mail only with a mailbox the business system signed; "impersonate" off
+
+- **What and why:** whoever administers authentik could act as anybody or write another person's `office_mailbox` on their own account.
+  `integrations/authentik/content-guard/content_guard.py` switches the tenant's `impersonation` off, replaces the mappings "Office mail identity
+  mapping" and "Chat name" (an Ed25519 signature over the account's `uuid` and the mailbox, asked for when the owner's signed setting says `on`; no claim to an acting session), offers Drive's `roles`,
+  makes the application `content-guard-commands` and gives the business system's group the right to read scope mappings and events. Live objects, with a
+  receipt and a rollback. The business system (`custom_hr/content_guard.py`) signs, compares every five minutes and tells the owner.
+- **Relies on (2026.8.7):** `Tenant.impersonation` and the capability `can_impersonate` in `root/config/`; `User.uuid`, read only in the API;
+  `token.session.user` staying the administrator's in an impersonation; an exception in a mapping leaving the claim out; `check_access`; the
+  user list's `groups_obj` and `is_superuser`; `Role.assign_perms` and `Group.roles`; the package `cryptography` in the server's image; `events/events/` (filter `actions`, `ordering`, `context.http_request.path` and
+  `request_id`, `context.model`), no event for a recovery link's `FlowToken` or the tenant; `core/users/me/` and `core/brands/current/`.
+- **Upgrade:** **re-check:** `check(profile)` is `[]`; a made-up person with a typed mailbox is refused at webmail (`mailbox_approval` at `on`), a flow edited and put back is listed, one with an approved mailbox gets in. The owner is told
+  once when the update changes authentik's own mappings. A renamed field is loud (`not_read`, told after an hour) or refuses mail; it never gives a mailbox.
+- **Workaround to retire:** when authentik can keep one attribute from its administrators.
+- **Tests:** `tests/test_content_guard.py` (the real texts, authentik as a stand-in).
+
+### AUTHENTIK-25 Full rights only for a while, through one separate account
+
+- **What and why:** nobody holds full rights in daily work (owner, 27 December 2026; P28). `integrations/authentik/full-rights/full_rights.py` makes the
+  account, group and flow `full-rights`, the application `full-rights-commands` (checks the business system's Ed25519 signature), a notification
+  rule without recipients that ends what is over at the next event, and a role that lets the business system read events and expression policies.
+  `move` takes `is_superuser` off every other group. The invitation service also accepts an invitation the business system signed. Live objects, with
+  receipts, a rollback and a way back.
+- **Relies on (2026.8.7):** the login stage storing the end of the session as a fixed time; sessions being looked up by `expires`; an inactive
+  person being signed out at the next request; a policy changing `pending_user` in the plan before the login stage; `re_evaluate_policies`;
+  policies running inside the request; notification rules evaluating their policies for every event (worker); `GroupParentageNode`; `Role.assign_perms`;
+  guardian's `RoleModelPermission` and `RoleObjectPermission` with rising numbers; authentik's managed role `ak-managed-role--user-<number>`; the names
+  `authentik Admins` and `default-email-transport`; the recovery link of authentik's own page being a `FlowToken`; `BlueprintInstance.enabled`; `User.uuid` staying
+  the same when an account is renamed; an event with an action of our own (`custom_full_rights_open`) reaching the notification rules.
+- **Upgrade:** **re-check:** "Real authentik" (`.github/workflows/full-rights-real.yml`) passes with the new version, then `check(profile)` is `[]`
+  and one window opens and ends. An update could make a group superuser again: `state()` shows `only_way_to_full_rights`.
+- **Workaround to retire:** when authentik can give full rights for a limited time.
+- **Tests:** `tests/test_full_rights.py`, `integrations/authentik/full-rights/test_native.py`.
+
 ## ownCloud oCIS and ownCloud Web (Drive)
 
 Made against: oCIS 8.2.3, ownCloud Web 12.5.0. Being moved to 9.0 (P126): checked from the source of
@@ -2484,8 +2765,9 @@ re-checked on the test site from main before that release, and again for the fin
   Drive's router (vue-router 4) keeps for each page (`back`, `current`, `forward`, `position`; an empty record made
   the router's next change go to `<Drive>undefined`, P138). The Desk opens
   Drive at `/files/spaces/projects`. The script's file name carries a date
-  (`workspace-20261222-erp.js` in `web-with-picker.json`, from 22 December 2026: the locale region and the recent
-  list without times); change it whenever the script changes, or
+  (`workspace-20261224-erp.js` in `web-with-picker.json`, from 24 December 2026: Ctrl+Tab to the Desk's application
+  switcher instead of Alt+Tab, P198; before it `workspace-20261222-erp.js`, from 22 December 2026: the locale region
+  and the recent list without times); change it whenever the script changes, or
   browsers keep the old one. **Upgrade: re-check** each of the five points on a space's top level, a
   folder and the account page, and a search from the Desk. **Silent** if an ID or class above changes
   (the band would show again, a button would be missing). Test: `tests/test_desk_top_bar.py` (static).
@@ -2583,7 +2865,7 @@ re-checked on the test site from main before that release, and again for the fin
   /remote.php/dav/spaces/`, `oc:search-files`, KQL `mtime:"last 7 days"` widened to `"last year"`, folders left
   out), with the token Web keeps under `oc_oAuth.user:*`, asking as a script; "No recent files yet." or "Recent files
   could not be loaded." otherwise. A click calls `window.open('/f/<file id>')`, which P277's wrapper hands to the
-  Desk. The list shows names only (owner, 22 December 2026). The script's file name is `workspace-20261222-erp.js`. **Upgrade: re-check** on the test site the list under
+  Desk. The list shows names only (owner, 22 December 2026). The script's file name is `workspace-20261224-erp.js` (from 24 December 2026). **Upgrade: re-check** on the test site the list under
   the pane's entries (a space, Shares, Preferences), a click inside the Desk on a PC and on a thin client, and the
   folded pane. **Silent** if `#web-nav-sidebar`, `.oc-sidebar-nav`, the token key or the KQL `mtime` values change
   (the list is not shown, or says it could not be loaded). Test: `tests/test_drive_recent.py` (node, with a
@@ -2665,9 +2947,12 @@ re-checked on the test site from main before that release, and again for the fin
 - **What:** app tokens at `/auth-app/tokens` (needs `OCIS_ADD_RUN_SERVICES=auth-app` and
   `PROXY_ENABLE_APP_AUTH`) in `integrations/document-worker/document-worker.py`,
   `erpnext_drive_integrations/drive_store/drive.py`, `tools/enroll_worker.py`; Graph
-  `/graph/v1.0/me`, `/me/drives`, tags; WebDAV; `/app/list`.
-- **Upgrade:** **re-check.** Loud (errors in worker logs).
-- **Tests:** `tests/test_drive_store.py`, `tests/test_retarget_worker.py` (mocked).
+  `/graph/v1.0/me`, `/me/drives`, tags; WebDAV; `/app/list`. All of them use Drive's inner address: at the public one the proxy
+  refuses `/auth-app` and every `Authorization: Basic` but a public link's (user name `public`), because an app token is a sign-in
+  without a passkey (P198; route `drive-app-tokens` in `tools/prepare_ingress.py` and `deployment/production/drive.traefik.yaml`).
+  oCIS takes app tokens only as Basic (`services/proxy/pkg/middleware/app_auth.go`) and keeps them in `appauth.json` of its data folder.
+- **Upgrade:** **re-check.** Loud (errors in worker logs). **Silent** if oCIS takes app tokens another way or at another address: try one from outside, it must answer 403.
+- **Tests:** `tests/test_drive_store.py`, `tests/test_retarget_worker.py` (mocked), `tests/test_drive_front_door.py` (every route).
 
 ### DRIVE-7a Downloads from a thin client saved into the person's Personal space (P190)
 
@@ -2839,6 +3124,9 @@ on the pinned image 26 November 2026).
   (upstream registers it only when the WOPI host asks for edit notifications, and our handler still sends those only
   then); it posts `{source: 'cloud-editor-ui', type: 'saving', value}` to Drive (true while changes are saving,
   false once saved). **Re-apply** with the page; **silent** if the event stops firing (a × then closes at once).
+- **A cell still being typed in** (P198, 25 December 2026): in spreadsheets the page listens to ONLYOFFICE's internal, undocumented callback `asc_onEditCell` on `Asc.editor`
+  (`Asc.c_oAscCellEditorState.editEnd` means done) and posts `{source: 'cloud-editor-ui', type: 'typing', value}`, so the Desk's question about unsaved work names Drive. **Re-check** at every
+  ONLYOFFICE upgrade: type in a cell, do not press Enter, choose Sign out: Drive is named. **Silent** if the callback goes.
 - **File-tab keys in the other editors** (P277, 16 December 2026): in text documents, presentations, PDFs and diagrams
   (spreadsheets: the "Visible cells" add-on, P275) the page listens on the editor frame's window, before ONLYOFFICE,
   for Alt+PageUp / Alt+PageDown, posts `{source: 'cloud-editor-keys', type: 'file-tab', step}` to `window.top` and
@@ -3020,9 +3308,16 @@ on the pinned image 26 November 2026).
     Alt (keyup); one of the editor's own windows open is seen by `.asc-window.modal`. ~~Alt+Home / Alt+End between
     sheets and the `file-tab` message on Alt+PageUp / Alt+PageDown~~ (removed 20 December 2026). **Silent** if it goes:
     the key tips show again after these keys;
-  - **not documented, P275 (20 December 2026), the note after Alt+;:** a `div` (`#visible-cells-note`, `role=status`)
-    is added to the editor page's `body` for 3 seconds; nothing is written into the document. **Silent** if it goes:
-    no note;
+  - ~~**not documented, P275 (20 December 2026), the note after Alt+;**~~ (removed 23 December 2026, replaced by the
+    colour below);
+  - **not documented, P275 (23 December 2026), the colour of the Alt+; selection:** the editor's selection canvas
+    `#ws-canvas-overlay` (sdkjs `cell/api.js`, the element ids the editor writes into its page) gets a CSS
+    `filter: url(#visible-cells-tint-purple)` or `-green` (an SVG `feColorMatrix` added to the page's `body`) while the
+    colour is on; it relies on the editor drawing only the selection and its marks on that canvas, with the fill of a
+    selection of several areas at 15% (`_drawSelectionElement`). The documented Office API reads the selection to
+    tell whether it changed; the editor's events `asc_onSelectionChanged`, `asc_onActiveSheetChanged`,
+    `asc_onCanUndoChanged` and `asc_onEditCell` say when to take it away or turn it green. Nothing is written into
+    the document. **Silent** if it goes: no colour; Alt+; and the rest work as before;
   - **plugin updates and the editor's caches (found 16 December 2026):** the editor serves `sdkjs-plugins/` under
     its versioned path with `Cache-Control: immutable` (one year) and its service worker caches the same files. A
     browser that already opened a spreadsheet keeps the plugin files it had until the editor's version changes or
@@ -3030,7 +3325,7 @@ on the pinned image 26 November 2026).
 - **Upgrade:** **re-check** on the test site with the guide's checklist (filtered test sheet: Alt+;, paste, Ctrl+D,
   Delete, undo, copy to another sheet; P272: the filter window's keys and a file frozen with its view at row 2; P275:
   Alt+PageUp / Alt+PageDown between sheets with no key tips, Alt+↓ on a drop-down cell and on a filter heading, the
-  note after Alt+;).
+  purple and green colour after Alt+;, also after scrolling).
   Retire the filter keys once ONLYOFFICE's filter window has them itself (the upstream request and pull request
   are in the upstream posts list). Retire the plugin once ONLYOFFICE has "select visible cells" and a paste that
   skips hidden rows of its own.
@@ -3092,6 +3387,39 @@ on the pinned image 26 November 2026).
   2026-12-22) shown as 22-Dec-26; with region en-GB the same entries showed 22/12/2026 (unchanged).
 - **Upstream:** none (a choice, not a fault).
 - **Workaround to retire:** no.
+
+### OFFICE-12 "Visible cells": extra spaces at the start or end of cell text (P275, temporary; re-check every upgrade)
+
+- **What and why:** ONLYOFFICE's AutoFilter trims cell text (and ignores capitals) when it builds the list of values and
+  when it filters (sdkjs v10.0.0.169 `cell/model/autofilters.js` lines 1308 and 5161-5163, `Asc.trim`, which is
+  `String.prototype.trim`), while a pivot table compares the text exactly: "MS" and "MS " are one item in the filter
+  and two in the pivot. Our plugin "Visible cells" 1.5.0 works around it (owner, 23 December 2026: "1= go, but if the
+  spaces are deliberate for alignment, let user press 'undo' so the spaces remain / 2= for remove, give selection dots
+  so user can choose whichone to remove and which one to retain / remember this is temporary and when onlyoffice
+  fixes, this will go"; screens agreed 24 December 2026): a typed cell loses the spaces at its ends at once (one Ctrl+Z
+  brings them back); on opening a spreadsheet that has such cells a note offers a list with a tick per value and column
+  to clean them; the same list is in the cell menu ("Extra spaces"). Guide: [visible cells](guides/visible-cells.md).
+- **How:** `integrations/onlyoffice/plugins/visiblecells/scripts/spaces.js` (logic and the two commands),
+  `spaces.html` and `scripts/spaceswindow.js` (the window), wired in `scripts/code.js`. Nothing of ONLYOFFICE's own is
+  changed.
+- **Relies on (re-check at every upgrade):**
+  - the Office API calls `GetSheets`, `GetSheet`, `GetVisible`, `GetUsedRange`, `GetRange(...).GetFormula()` (an array
+    by rows for a range of several cells, the value without format where there is no formula), `GetValue`,
+    `SetValue` (a leading `'` makes the text mark, as in Excel), `ClearContents`, `GetActiveCell`, `GetRow`, `GetCol`
+    (documented); one `callCommand` is one undo step;
+  - **not documented, typing:** `asc_onEditCell` (any state other than `editEnd` while a cell is typed in, `editEnd`
+    once the value is saved, sdkjs `cell/view/CellEditorView.js`), read through `Asc.editor.getJsApi()` in the editor's
+    window (only where the plugin shares the editor's origin). **Silent** if it goes: typed cells keep their spaces;
+    the note on opening and the cell menu still work;
+  - view-only: the plugin's `info.isViewMode`, and in the editor's window `getViewMode()` and `isRestrictionView()`.
+- **Upgrade:** **re-check** with the guide's checklist (P275, extra spaces). On every new ONLYOFFICE version also check
+  whether its filter still merges "MS" and "MS ": when it keeps them apart, **retire** this workaround (remove
+  `spaces.js`, `spaces.html`, `spaceswindow.js` and their wiring, this entry and its tests; say so on the issue).
+- **Tests:** `tests/onlyoffice_visiblecells.test.js` (the texts, what counts as extra spaces, the two commands on a fake
+  Office API, typing, view-only, the note) and `tests/test_onlyoffice_visiblecells.py`.
+- **Upstream:** reported on [ONLYOFFICE/DocumentServer#4041](https://github.com/ONLYOFFICE/DocumentServer/issues/4041)
+  (24 December 2026).
+- **Workaround to retire:** yes, when ONLYOFFICE's filter keeps "MS" and "MS " apart (#4041).
 
 ## Stalwart mail
 
@@ -3288,6 +3616,64 @@ site (P292, 17 December 2026); moved to 1.3.2 and re-checked on the test site (P
 
 Made against: commit `c843a4a` (1.22.1, re-applied 2 December 2026, P163), `integrations/mail/upstream.json`.
 
+### MAIL-10 Mails with file links copied to the ERP's mailbox (P397; made against Stalwart 1.3.2, from its source)
+
+- **What and why:** a mail from outside with a link to a file-sharing service leads to a request to its sender. The
+  ERP must learn of the mail and of what the server itself found out about it.
+  `integrations/mail/file_mail.py` adds the system Sieve script `p397-file-mail`; the journal of MAIL-7 includes it as
+  its last line (`include :global :optional`). It makes a `redirect :copy` to one mailbox and a slip with `notify`
+  (mailto). The redirect asks for no delivery report (`redirect-dsn`, `:notify "NEVER"`; `notify` never does), because the
+  report would go to the outside sender; the mailbox has the quota `maxDiskQuota`, and a delivery above it is tried again.
+- **Relies on:** the DATA stage setting `env.authenticated_as`, `env.dmarc.result`, `env.dkim.domains`,
+  `env.spam.is_spam` and the whole envelope (`${envelope.to}` with every recipient) for the script; redirected and
+  notified mails not passing the DATA stage again; `notify` sending nothing for a mail marked `Auto-Submitted` (the
+  copy is then dropped by the ERP); `body :content "text" :contains` with a list of hosts; the permission names of
+  the mailbox and `allowedIps` of its app password; the JMAP session, `Email/query`, `Email/get`, blob download and
+  `Email/set` destroy.
+- **Upgrade:** **re-check** on the test site with `file_mail.py status` and one mail each: known sender, blind copy,
+  forged address, spam, a mail we send. **Silent**: a renamed variable is empty, and an empty result counts as "not
+  checked", so senders are then asked by click only.
+- **Not proved yet:** nothing of this has run on a server (26 December 2026).
+- **Tests:** `tests/test_file_mail.py`, `tests/test_file_requests.py` (fake server).
+
+### MAIL-11 A second mailbox given and taken by our program (P198; made against Stalwart 1.3.2, from its source)
+
+- **What and why:** the HR Head decides who opens another mailbox (owner, 27 December 2026); it stands beside the person's own.
+  `integrations/mail/mailbox_access.py` asks the ERP every minute and writes it with the administrator login of the mail server.
+- **Relies on:** `x:Account/get` and `x:Account/set` with `memberGroupIds` (a member reaches the group's mailbox and may send as it);
+  `Mailbox/get` and `Mailbox/set` with `shareWith` in another account, which that login may because it holds `Impersonate`; a shared folder's account and a
+  group both listed in the reader's JMAP session; the form of an ordinary account (`roles` User or, for a group, Default; `permissions` Inherit; `credentials`
+  only of type AppPassword), by which the archive and the programs' accounts are refused; a session losing the right when it is taken away; both webmail and phone app showing every account of it.
+- **Upgrade:** **re-check** on the test site: open and close one group and one personal mailbox, see that `adopt` lists the archive, its reader and every
+  program under `refused` and no person there, and look with a session that was open before.
+  `stalwart_bootstrap.py` writes a member list anew: the program puts its own back within a minute.
+- **Not proved yet:** nothing of this has run on a server (27 December 2026).
+- **Tests:** `tests/test_mailbox_access.py` (stand-in).
+
+### MAIL-12 The mailbox of somebody who has left takes no mail and sends none (P198; made against Stalwart 1.3.2, from its source)
+
+- **What and why:** `integrations/mail/mailbox_left.py`, run by the program of MAIL-11 (owner, 27 December 2026). One system Sieve script, `p198-left`, at the RCPT stage
+  (`x:MtaStageRcpt`, `script`) refuses the addresses; the account's `permissions` become `Merge` with `authenticate`, `authenticateWithAlias`, `emailSend` and `jmapEmailSubmissionCreate` denied, and `emailReceive`
+  while the script refuses the address; its `description` gets " (left)". The account's running script is switched off (`SieveScript/set`), its addresses go from `x:MailingList`, waiting mail is cancelled
+  (`EmailSubmission/set`, and `x:QueuedMessage` for what its rules sent).
+- **Relies on:** a script's `reject` text that begins with three digits and a space being the SMTP answer; `envelope "to"` being the one recipient at that stage; the variables
+  `env.authenticated_as` and `env.spf.result`; the same stage running for a mail sent over JMAP; a denied permission winning over the role's, and app passwords
+  and API keys holding no more than their account; `x:Action/set` with `ReloadSettings` taking over a changed script; `Principal/get` answering `description` to whoever the folders are shared with;
+  delivery to an account without `emailReceive` failing for good before its rules run, and the notice going to the return path, which for a rule is the colleague; one running script per account, which
+  holds the forwarding, filters and automatic replies of the webmail too; `onSuccessDeactivateScript` and `onSuccessActivateScript`; a query of the queue by `returnPath` finding parts of an address.
+- **Upgrade:** **re-check** on the test site, with one account and an alias of it:
+  1. mail from outside to the address, the alias and `address+x`: refused with the sentence, the successor's address only with an SPF pass (**silent** otherwise);
+  2. mail from a colleague in the webmail and the phone app: the same sentence on the screen, and the other recipients still get it;
+  3. a bounce (empty sender) is refused and starts nothing; other addresses, the archive and the file mails work as before;
+  4. a second change of the script counts without a restart;
+  5. an open session, an app password made before, and SMTP with it all stop; reading and sending;
+  6. the reader sees the mailbox as "... (left)", read only, and is offered no sender of that name;
+  7. a colleague's rule and a list of the server that name the address: nothing arrives, the colleague gets one notice, an outside sender none;
+  8. a forwarding rule and an automatic reply of the account: nothing leaves; a mail timed for later is shown as cancelled and does not go;
+  9. taken back: mail, sign-in, the old name, the list, the rule that ran (and only that one); retention's `status` stays clean throughout.
+- **Not proved yet:** nothing of this has run on a server (27 December 2026).
+- **Tests:** `tests/test_mailbox_left.py` (stand-in; the script's text is compared, not run).
+
 ### MAIL-8 Webhook to the ERP for mail alerts, and the ERP's account-listing login (P149; made against Stalwart 1.1.1)
 
 - **What:** `alerts_setup` in `integrations/mail/stalwart_bootstrap.py`, when the profile has `alerts`:
@@ -3450,6 +3836,37 @@ Made against: commit `c843a4a` (1.22.1, re-applied 2 December 2026, P163), `inte
   alone can allow it).
 - **Tests:** `tests/test_mail_retention.py`.
 
+### WEBMAIL-5 Beside a mail with a file link: whether its sender was asked (P397; made against 1.22.1)
+
+- **What and why:** `overlay/components/cloud-file-request.tsx` shows the agreed line beside such a mail, and a click on
+  the link asks instead of opening it.
+- **How:** `source-patches.json` puts the component after the phishing banner in `components/email/email-viewer.tsx` and
+  `components/email/thread-conversation-view.tsx` (two exact replacements each, else the build fails: **loud**). The
+  click uses upstream's own plugin hook `uiHooks.onBeforeExternalLink`; answering `false` keeps the link closed.
+- **Relies on:** `emailId` and `href` in that hook's context, and `messageId` on the mail.
+- **Upgrade:** **re-apply** when the build stops; **re-check** the hook: with a changed context the link opens as any
+  other (**silent**).
+- **Retire when:** never by itself; it is our own workflow.
+- **Tests:** `tests/test_webmail_file_request.py`; the TypeScript was checked against the pinned source.
+
+### WEBMAIL-6 Links to other websites are told to the Desk (P198; made against 1.22.1)
+
+- **What and why:** on a thin client the Desk must know which host was clicked (`docs/guides/desk-portal.md`). `cloud-session-guard.tsx` hears
+  clicks on the page itself (`deskLinks`); a mail's own text stands in a sandboxed frame, where every link goes through upstream's plugin
+  hook `uiHooks.onBeforeExternalLink`. Our handler (order 200, after WEBMAIL-5's) reads `href`, sends the host and lets the link open.
+- **Upgrade:** **re-check** that hook, its `href` and the order of handlers: with a change nothing is told and the Desk says "This site is not allowed."
+  (**silent**).
+- **Same function elsewhere:** Chat's module (links in Element's page), Drive's script, and the editor's start page, which also wraps
+  `window.open` of ONLYOFFICE's frame `frameEditor`, because a link in a file is opened that way (`onHyperlinkClick`, 10.0.0). **Re-check** both there.
+- **Tests:** `tests/test_desk_outside_links.py` (the real overlays, stand-ins for the applications).
+
+### WEBMAIL-7 The mailbox of somebody who has left is shown by name (P198; made against 1.22.1)
+
+- **What and why:** upstream shows a shared mailbox by its address. Three replacements in `lib/jmap/client.ts` (`source-patches.json`) read the accounts' names with upstream's own
+  `getAccountOwners` when the folder list is loaded, and use the name when it ends with " (left)". Everything else looks as before; if the names cannot be read, the address stands there.
+- **Upgrade:** **re-apply**; the build stops when a snippet changed. **Re-check** on the test site, also in the menu for moving a mail.
+- **Tests:** `tests/test_mailbox_left.py` (the added method runs in Node.js).
+
 ## Paperless-ngx (documents)
 
 Made against: 3.4.2.
@@ -3557,6 +3974,17 @@ Made against: 3.4.2.
   names change (the script then refuses everything: loud for people, so noticed).
 - **Tests:** `tests/test_virus_scanning.py`.
 
+### DMS-7 One emergency account, no other superuser (made against Paperless-ngx 3.4.2)
+
+- **What and why:** a superuser sees every document. `cloud_session/emergency.py` makes `emergency-access` after every migrate, off; refuses to save another superuser;
+  answers `/cloud-emergency/<address that works once>` while the operator has opened it. `PAPERLESS_ADMIN_USER`, `_PASSWORD` and `_MAIL` are no longer set.
+- **Relies on:** `manage_superuser` running only with `PAPERLESS_ADMIN_USER`; `migrate` at every start; `CustomAccountAdapter.save_user` making the first person a superuser only while there
+  is no user; Django's `ModelBackend.user_can_authenticate`, `ModelBackend.get_user` and
+  `AbstractBaseUser._get_session_auth_hash` (wrapped: the password only on our page, the session only for its opening), `post_migrate`, `pre_save` and `pre_delete`; `settings.DATA_DIR`; our middleware running after Django's authentication.
+- **Upgrade:** **re-check:** `integrations/dms/test_native.py` with the Django Paperless then uses; on the test site `e.state()`, one opening, and that a restart leaves exactly one superuser.
+  **Silent** if Paperless makes a superuser by a direct database update.
+- **Tests:** `integrations/dms/test_native.py`, `tests/test_content_privacy_setup.py`.
+
 ## Processing, databases and small components
 
 - **CLAMAV-1** ClamAV 1.5.5 (`_base`, Alpine), the `scanner` stack (P273): our own start script
@@ -3564,7 +3992,9 @@ Made against: 3.4.2.
   (100:101) with a read-only root: it writes `clamd.conf`, `freshclam.conf` and `clamav-milter.conf` to `/tmp` from the
   stack's settings and starts freshclam, clamd and clamav-milter like that script does (first download without
   `NotifyClamd`). Choices: `ConcurrentDatabaseReload no`, `TestDatabases no` (memory), `OnInfected Reject`,
-  `OnFail Defer` (or `Accept`), `StreamMaxLength`/`MaxFileSize` from `CI_SCANNER_CLAMAV_MAX_SCAN_MB`. **Re-check** at
+  `OnFail Defer` (or `Accept`), `StreamMaxLength`/`MaxFileSize` from `CI_SCANNER_CLAMAV_MAX_SCAN_MB`, `MaxScanSize` four
+  times that, `AlertExceedsMax` from `CI_SCANNER_CLAMAV_ALERT_OVER_LIMIT`, `TemporaryDirectory` on the volume (P397).
+  `file_links/incoming.py` counts on these limits and on the name `Heuristics.Limits.Exceeded`. **Re-check** at
   every upgrade: the image's init script, option names, and that `tini`, `nc`, user 100:101 and the clamav binaries
   are where the script expects them (loud: the container does not start).
 - **TIKA-1** Apache Tika 3.2.3: plain image. **None.**
@@ -3887,7 +4317,7 @@ Chromium, cage, CUPS and BlueZ as packaged there, and the dnsmasq in the same De
   ends in 400 (authentik's proxy outpost after its pending cookie expired), and sends that tab to the Desk, at most
   three times a minute per tab. Relies on Chromium firing `webRequest.onCompleted` with `statusCode` for a main-frame
   load in an unpacked MV3 extension with that host permission, and on the outpost's address and status
-  (AUTHENTIK-20). **Silent** if either changes: the person sees "HTTP ERROR 400" again and uses Alt+Home.
+  (AUTHENTIK-21). **Silent** if either changes: the person sees "HTTP ERROR 400" again and uses Alt+Home.
   Tests: `tests/test_thinclient_consent.py` (`SignInCallback`).
 - **How:** `integrations/thinclient/rootfs/usr/share/thinclient/consent-extension/`,
   `rootfs/usr/share/thinclient/in.unformat.thinclient_consent.json` (copied to `/etc/chromium/native-messaging-hosts/`),
@@ -4283,6 +4713,71 @@ Chromium, cage, CUPS and BlueZ as packaged there, and the dnsmasq in the same De
   menu. **Silent** if it breaks: the running system's screen still shows the line for `boot_menu.stick_seconds`.
 - **Tests:** `tests/test_thinclient_start_key.py` (`FromTheFirstSecond`, with busybox where it is installed).
 
+## Windows client (Electron, Tailscale's library, Windows)
+
+Added 24 December 2026 with P198. Nothing is released yet. We patch no upstream code here; everything below relies on how it
+behaves today.
+
+### WINCLIENT-1 The window relies on Electron's switches, its developer interface and some of Chromium's own names
+
+- **What and why** (rewritten 26 December 2026, when Electron replaced CEF): `wc.exe` is Electron's own program with our name, icon and version; our code is `resources\app.asar`. No file of Electron is patched. We rely on:
+  - **its switches (fuses)** in `wc.exe`, set by us: no Node mode, no inspect arguments, no `NODE_OPTIONS`, only `app.asar`, its fingerprint checked, cookies encrypted; and the fingerprint's place and form in `wc.exe`
+    (resource `Integrity`/`ElectronAsar`);
+  - **the developer interface inside the program** (`webContents.debugger`, no port): `Fetch` gives us a server's file before the engine makes it a download, `Page.setInterceptFileChooserDialog` keeps the window for
+    choosing a file shut. A page without it is closed. `Target.setAutoAttach` also stops workers, which must be let go;
+  - **events and their order:** `before-input-event` before a page hears a key, `system-context-menu` for Alt+Space, `will-frame-navigate`, `will-redirect`, `setWindowOpenHandler`, `did-frame-navigate`;
+  - **names that are Chromium's:** the switches `host-resolver-rules`, `isolate-origins` and the ones against slowing a hidden window; the features `HardwareMediaKeyHandling`, `DocumentPictureInPictureAPI`, `WebBluetooth`;
+    the page features `FileSystemAccess`, `FileSystemAccessLocal`; the environment variables that `weakensUs` clears (`SSLKEYLOGFILE` and others).
+  **Worked around, because Electron does not do it:** pages can call this PC and the private network (Chrome's Local Network Access is missing), so outside websites go through our own filter (`app/src/web.js`); a download that is
+  refused still writes its first bytes, so files are taken before that; `dns-prefetch` asks for names past a proxy, so `host-resolver-rules` stops it.
+- **How:** `integrations/desktop-client/app/src/`, `app/tools/package.py` (switches, fingerprint, name); pinned in `app/electron.lock.json` (45.8.2, Chromium 156.0.8078.159).
+- **Upgrade:** **re-check** at every Electron version: `.github/workflows/desktop-client.yml` (unit tests, the window and the full package on GitHub's Windows), then by hand phone sign-in, a print and a download. For a new
+  main version read Electron's list of breaking changes and look for new switches (fuses) and environment variables. **Silent:** a renamed feature or switch is ignored without an error; the end-to-end checks are the guard. **Loud:** the
+  updater's packer refuses a `wc.exe` with other switches or another fingerprint.
+- **Retire:** the filter's refusal of private addresses stays even if Electron brings Local Network Access. The two others go when Electron refuses a download without a trace and `dns-prefetch` follows the proxy.
+- **Upstream:** not reported yet (P198).
+- **Tests:** `integrations/desktop-client/app/tests/unit`, `app/tests/e2e/check.py`, `app/tests/e2e/package.ps1`.
+
+### WINCLIENT-2 Retired 26 December 2026: CEF did not mark downloads as coming from another computer
+
+- **What it was:** Office opens files from outside in its protected view only when Windows' mark (`Zone.Identifier`) is on them. The CEF version we used did not set it, so we did, when a download ended.
+- **Why it is gone:** CEF was replaced by Electron, and no file lands on the PC any more: downloads and LocalSend's files go to Drive. Nothing to do at an upgrade. The number is not used again.
+
+### WINCLIENT-3 The node relies on Tailscale's tsnet library with our own control server
+
+- **What and why:** `wc-node.exe` is our program around `tsnet` v1.106.4. We rely on: the sign-in address in the status giving the
+  code Headscale expects; the library asking for a new approval by itself when the device was removed or its time ended; our own
+  sealed state store; the tags of a peer coming from the control server; and the build tags of the phone's vetted set less
+  `ts_omit_health`, without which it cannot say whether it is connected.
+- **How:** `integrations/desktop-client/node/`; `mobile-native/pn/tags.txt`; `golang.org/x/net` and `golang.org/x/crypto` are newer
+  than Tailscale's own choice, for GO-2026-7051 and GO-2026-7052.
+- **Upgrade:** **re-check** together with the phone's node and Headscale: `.github/workflows/wc-node.yml`, then on the test
+  network one approval, a removal with a new code, and one LocalSend file each way. **Loud:** a build with the wrong tags is
+  refused.
+- **Tests:** `node/*_test.go` against Tailscale's own test control server.
+
+### WINCLIENT-4 Setup, updates and phone sign-in rely on Windows 11
+
+- **Also relied on** (25 December 2026): Windows' answer whether the session is locked (`WTSQuerySessionInformation`, session info level 1): only a clear "unlocked" shows a picture. **Re-check:** which file types Windows opens or reads
+  when their folder is only shown; a newly known one goes into it (`reachesOut`, `app/src/core.js`).
+- **What and why:** no administrator rights: `HKCU\...\Run` for the start with Windows, a per-user entry in the list of installed
+  apps, the app id for notifications, DPAPI for the sealed keys, and
+  Windows' own window for sign-in with a phone (Windows 11, 23H2 or newer).
+- **How:** `integrations/desktop-client/update/internal/wcu/windows.go`, `node/state_windows.go`, `app/src/win.js`.
+- **Upgrade:** **re-check** on each yearly Windows version, on a test PC before staff get it: install, start with Windows, a
+  notification, phone sign-in, an update, removal. **Silent:** Windows may turn a start entry off (Task Manager, Startup apps).
+- **Tests:** `update/tests/e2e.ps1` on GitHub's Windows; phone sign-in by hand only.
+
+### WINCLIENT-5 The approval's key lies in the TPM through Windows' own key store (P198)
+
+- **What and why:** the key that renews a PC's approval cannot be copied away (owner, 25 December 2026). The node makes an ECDSA P-256 key, not exportable, in Windows' "Microsoft Platform Crypto
+  Provider"; without a usable chip an Ed25519 key sealed by DPAPI stays.
+- **How:** `integrations/desktop-client/node/`, through Windows' CNG calls.
+- **Relies on:** that provider's name, a per-user key without administrator rights, and its refusal to export. A cleared chip loses the key: the node then says `no-key`.
+- **Upgrade:** **re-check** on each yearly Windows version on a PC with a chip: a new approval shows the chip's kind, a renewal works, and it still does after a restart. **Silent:** a chip Windows no
+  longer offers gives the other kind at the next new approval.
+- **Tests:** the node's own; **never on a real chip yet.**
+
 ## Headscale (private network control server)
 
 Added 7 December 2026 with P196, against Headscale v0.29.8 (its REST API description, `/swagger/v1/openapiv2.json`,
@@ -4375,7 +4870,9 @@ read from the trial server that day).
   field in the register answer (`machineKey`) makes every approval fail `key_mismatch` (loud for people, not for us);
   a change in Tailscale's state file stops the thin clients' messages (the typed code still works).
 - **Tests:** `tests/test_thinclient_approval.py` (a fake Headscale with these shapes), the thin client's
-  `tests/test_thinclient_waiting.py`.
+  `tests/test_thinclient_waiting.py`; for Windows clients (P198, `/approve-desktopclient`, the same calls with
+  `tag:desktopclient`) `tests/test_desktopclient_approval.py`. Not tried with a running Headscale yet: do it with the
+  upgrade check above.
 
 ### THINCLIENT-18 The hardware clock next to Windows relies on systemd's /etc/adjtime and timesyncd's 11-minute rule
 
@@ -4399,6 +4896,88 @@ read from the trial server that day).
 - **Retire:** none.
 - **Tests:** `tests/test_thinclient_clock.py`; on a real PC next to Windows, see the guide `docs/guides/thin-clients.md`,
   section 22.
+
+### THINCLIENT-23 The web sites list from the ERP relies on Chromium's capture policies and its extension API for refused requests, and on LocalSend's port for the nudge (P374)
+
+- **What and why (owner, 23 and 24 December 2026):** the admin keeps the Web window's sites on an ERP page, ticks the
+  camera and microphone per site, and sees the addresses a listed site needed and the policy refused. It relies on:
+  Chromium's `AudioCaptureAllowed` and `VideoCaptureAllowed` false with `AudioCaptureAllowedUrls` and
+  `VideoCaptureAllowedUrls` (patterns `https://[*.]host`) granting the devices to the listed origins with no question and
+  refusing every other origin with no question; Chromium on Linux watching its managed policy folder and reading it
+  again about 5 seconds after a change (`ConfigDirPolicyLoader` with a `FilePathWatcher`; every 15 minutes in any case),
+  with `URLAllowlist`, `URLBlocklist`, `AudioCaptureAllowedUrls` and `VideoCaptureAllowedUrls` applied while it runs
+  (`dynamic_refresh: true` in their definitions; read 24 December 2026), also through the sandbox's folder bind; `chrome.webRequest.onErrorOccurred` reporting a subresource the URL filter refused
+  with `net::ERR_BLOCKED_BY_ADMINISTRATOR`, with its `tabId` and `initiator`, to an unpacked extension that has the
+  `webRequest` permission and `<all_urls>` host access (the extension only reads; it blocks nothing); native messaging
+  for the counts (`thinclient-web-bt-host`). On our side, not upstream's: the LocalSend v2 port (UDP 53317) also carries
+  our signed nudge, a datagram starting `{"ls_broadcast"` that LocalSend apps do not send; LocalSend apps that receive it
+  ignore it as a message that is not theirs (not checked against every LocalSend version: it is sent only to our thin
+  clients, by their private-network address). On the systemd side: `DeviceAllow=char-alsa` and `char-video4linux` with
+  `SupplementaryGroups=audio video` in the Web browser's unit (opening nothing while `DevicePolicy=closed` lists no
+  such device), and `systemctl set-property --runtime ... DeviceAllow=` applying to the running Web browser at once
+  (systemd's device controller; a tick reaches an open Web window without a restart).
+- **How:** `tcsettings.web_policy`, `web_media_urls`, `web_media_dropin` (`thinclient-web.service.d/media.conf`),
+  `rootfs/usr/share/thinclient/web-extension/background.js` (`noteBlocked`) and `manifest.json`, `tclocalsend.py`
+  (`nudge_parts`, `NudgeGate`), `thinclient-localsend` (`Datagrams.listen`, `on_nudge`), `thinclient-settings`,
+  `thinclient-update-nudge.path`; on the server `integrations/thinclient/settings_publisher.py`.
+- **Upgrade:** **re-check** after every Chromium update, on the virtual PC with a test camera: a ticked site gets the
+  camera with no question; an unticked site gets no question and no camera; ticking a site while the Web window is
+  open gives it the camera within a minute without closing the window, and an address added while the site is open
+  loads within a minute; `chrome://policy` shows both lists; a site
+  whose page loads a picture from an address not in the list shows that address on the ERP page within two minutes,
+  and an address typed by the person does not. **Silent** if Chromium stops reporting refused subresources to
+  `webRequest` (the page then shows no blocked addresses; nothing else breaks) or starts asking about capture again.
+- **Not tried on a PC yet** (24 December 2026: unit tests only). Upstream issue: none.
+- **Workaround to retire:** no.
+
+### HEADSCALE-4 The approval's key of a Windows client, and the relay that asks to view, rest on what Headscale says of a device (P198)
+
+- **What and why:** the approval service keeps the kind and SHA-256 of each Windows client's key beside Headscale's own record of the device (`desktopclient-keys.json`), and refuses another key (`key_changed`).
+  For support viewing the client asks its own node who the caller is (`WhoIs`): it must be the support relay's node, by its one tag `tag:support-relay`. The relay finds the device by the control server's name for it and checks its tag the same way.
+- **Relies on:** the device's id staying the same for as long as it is registered; `WhoIs` and the list of peers giving a device's tags as the policy's owner set them, and its full name beginning with the name it was approved under.
+- **Upgrade:** **re-check** at every Headscale or Tailscale upgrade on the test network: one renewal; one view through the relay; one connection to TCP 5900 from another tag, refused. A changed form of
+  the name or the tags is **loud:** nobody can view.
+- **Tests:** `tests/test_thinclient_approval.py`, `integrations/support-relay/relay_test.go`, the node's own, with stand-ins. **Not tried with a real control server yet.**
+
+### THINCLIENT-24 Our own build of tpm2-tss 4.1.7 replaces Debian 13's 4.1.3-1.2 in the image
+
+- **What and why (owner, 24 December 2026: "b", build the fixed version ourselves, rebuild the image and test
+  again):** Debian 13 ships tpm2-tss 4.1.3-1.2, and upstream published 12 advisories for 4.1.3 and older on 26 October
+  and 4 November 2026, three of them high (CVE-2026-73987 in ESAPI session unmarshalling, CVE-2026-73985 and
+  CVE-2026-73982 in FAPI), fixed in 4.1.4 and later. Debian has no fixed build for trixie (no trixie-security,
+  -updates or -backports upload; checked 24 December 2026). The image carries the libraries for the vault seal
+  (systemd's TPM unlock) and for tpm2-tools 5.7-1 (the TPM proof, `tctpm.py`). We build 4.1.7, the newest 4.1.x
+  (30 November 2026), with **Debian's own 4.1.3-1.2 packaging unchanged** (all six of its patches apply to 4.1.7 as
+  they are; one changelog entry), so the binary package names and sonames stay Debian's and tpm2-tools 5.7-1 and
+  systemd use them as they are. Version `4.1.7-0unformat1~deb13`: above Debian's, and says it is ours.
+- **How:** `integrations/thinclient/packages/tpm2-tss/build-debs.sh` (in the thin client's pinned trixie container,
+  from the image's Debian snapshot): Debian's source of 4.1.3-1.2; upstream's signed tag 4.1.7 (tag object and commit
+  pinned, signature by the maintainer key in `upstream-signing-key.asc`, whose fingerprint is in upstream's
+  MAINTAINERS.md); the signed release tarball checked against the tag; the source package and the binary packages,
+  built as an unprivileged user with the package's unit tests; and an ABI check against Debian's 4.1.3-1.2 binaries
+  (every soname and exported symbol kept). The .debs the image uses, the source package and `SHA256SUMS` are in that
+  folder; their SHA-256s are pinned in `thinclient.py` (`OWN_DEBS`) and part of the base's key (`tcbase.py`).
+  `customize-base.sh` checks each .deb, installs it over the package of the same name, and stops the build when any
+  installed package of the source tpm2-tss has another version. Our copy of the publisher's files:
+  `deployment/thinclient-tpm2-tss/build-files.json` (read by `tools/upstream_copies.py`). The daily upstream watch
+  follows it as `tpm2-tss` (`deployment/upstream-watch.json`): upstream's releases, advisories and licence at the
+  version that list pins, and Debian 13's own tpm2-tss (madison: trixie, -security, -updates, -proposed-updates), so
+  a Debian version other than 4.1.3-1.2 is reported the day it appears.
+- **Upstream version:** tpm2-tss 4.1.7 (tag `4.1.7`, commit `382aa4e3930382f31288aa299833565e351585fb`); Debian
+  packaging 4.1.3-1.2 (snapshot 20261221T000000Z).
+- **Upgrade:** **re-check**: drop our build when Debian 13 ships 4.1.4 or later (take the entry out of `OWN_DEBS`,
+  delete `packages/tpm2-tss/`, keep the record here). Until then, at every image build: read upstream's 4.1.x
+  advisories and releases; a newer 4.1.x with a security fix means running `build-debs.sh` again with the new tag pins
+  and updating `OWN_DEBS`. A change to the image's Debian snapshot needs no rebuild (the libraries are built against
+  trixie and only need what trixie keeps), but its `packages.txt` must still show our version for every libtss2
+  package.
+- **Test:** `packages.txt` of the built image lists `4.1.7-0unformat1~deb13` for every `libtss2-*` package (the build
+  stops otherwise); the quick check and the full round's TPM cases (the vault seal on a software TPM, the TPM proof's
+  `tpm2_*` calls). On a real PC: a start that unseals the vault, and a TPM proof against the approval service.
+- **Upstream issue:** none (we use upstream's own release; the request for a Debian 13 update is Debian's to answer,
+  not posted).
+- **Workaround to retire:** yes, when Debian 13 has tpm2-tss 4.1.4 or later, or a trixie security update that carries
+  the fixes (Debian often backports them into 4.1.3; the watch reports any new version and its reason says which).
 
 ## FusionPBX and FreeSWITCH (office phone system)
 
@@ -4522,7 +5101,7 @@ Found on 26 November 2026 and reported to the owner; none of them is changed by 
 - **What and why:** applications are used inside the Desk only. For Drive, the DMS, Mail and the
   business system's own pages, a router with a higher priority than the application's matches
   `Method(GET) && Header(Sec-Fetch-Dest, document)` on a list of page addresses and answers with a
-  redirect to `https://<desk>/place_holder#<application>:<path>` (`redirectRegex`,
+  redirect to `https://<desk>/place_holder#<application>:<path>` (every page of the chat screen, P198; `redirectRegex`,
   `noop@internal`). Inside the Desk a browser sends `Sec-Fetch-Dest: iframe`, so the frames are not
   touched; programs send no such header.
 - **How:** `tools/prepare_ingress.py` (`DESK_ONLY`, `desk_only_rule`), profile key `apps_only_inside_desk`

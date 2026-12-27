@@ -2,14 +2,19 @@
 """The thin client's settings from a signed file (P194; owner, 7 December 2026).
 
   thinclient-settings once   at start, before the kiosk: the last good copy (if any); no network needed
-  thinclient-settings run    at once, then every settings_interval_minutes: fetch, check, apply, restart only
-                             what changed
+  thinclient-settings run    at once, then every settings_safety_minutes (P374: hourly by default) and at once on
+                             the server's signed nudge (LS_broadcast, which thinclient-localsend turns into
+                             /run/thinclient/settings-nudge): fetch, check, apply, restart only what changed
 
 The image carries only the file's address (/etc/thinclient/settings-source.json) and the public key that signs it
 (/etc/thinclient/settings-keyring.gpg). A file is applied only when gpgv accepts its signature, its settings pass
 the checks in tcsettings.py, and its serial is not lower than the last good one. The last good copy (the file and its
 signature, checked again when read) is kept on the stick's or the desktop's TC_DATA partition, so a missing or bad
 file never locks a branch out. Nothing is printed but the outcome and the serial; the journal stays in memory.
+
+Phone-approved updates (owner's choice B, 25 December 2026): update.phone_approval of applied settings goes to
+tcphoneupdate.settings_latch, which keeps the switch on TC_DATA the first time it is switched on and never lets later
+settings switch it off or replace its first list of phones (one line in the journal when it leaves the key out).
 """
 import json
 import os
@@ -23,6 +28,7 @@ sys.path.insert(0, os.environ.get('THINCLIENT_LIB', '/usr/local/lib/thinclient')
 import tcsettings  # noqa: E402
 import tcenrol  # noqa: E402  P235: the Universal Client's enrolment
 import tcown  # noqa: E402  P274: the partitions of the device this start came from
+import tcphoneupdate  # noqa: E402  update.phone_approval: the switch for phone-approved updates, one way
 
 SOURCE = os.environ.get('THINCLIENT_SETTINGS_SOURCE', '/etc/thinclient/settings-source.json')
 KEYRING = os.environ.get('THINCLIENT_SETTINGS_KEYRING', '/etc/thinclient/settings-keyring.gpg')
@@ -34,14 +40,23 @@ ENROL_NEEDED = os.path.join(RUN, 'enrol-needed')   # P235: a Universal Client no
 DATA_LABEL = ''   # set below from the kernel command line (data_device)
 KEEP = 'settings'          # the folder on TC_DATA with the last good copy
 FETCH_TIMEOUT = 20
+NUDGE = os.path.join(RUN, 'settings-nudge')   # P374: thinclient-localsend writes it on a good LS_broadcast nudge
+NUDGE_LOOK_SECONDS = 2                       # how often the wait between fetches looks at it
 # Desks start faster (owner, 21 December 2026: "anyway to decrease the time? ... like instantly"). The kiosk, the
 # printers and the private network are restarted without waiting for them (--no-block): systemd still keeps each unit's
 # own order (the support screen after the private network). Before, each restart waited for the one before, in the
 # order of the group names: on a desk's first start the private network (its node name) came only after the kiosk had
 # stopped and every printer had answered or taken its 45 s (thinclient-printers), a measured 1 min 35 s; and a join
 # that waits for its approval held every group after it (touchpad, usb, web) until an administrator approved.
+# The kiosk: try-restart, never restart (23 December 2026: a signed settings change restarted a desk PC's desk VMs and
+# ended the open work in them). On a PC that runs desks the kiosk runs only until its desks are ready; then the host
+# screen has tty1 and the kiosk is stopped. A plain restart started the kiosk again there: systemd runs its
+# ExecCondition (thinclient-host kiosk-allowed, which refuses) with the kiosk's terminal settings (TTYVHangup,
+# TTYVTDisallocate on tty1), which hung up the host screen, and every desk's window with it. try-restart restarts the
+# kiosk only while it runs, so on a PC without desks, and in a desk VM, the screen restarts as before; under the host
+# screen nothing restarts.
 RESTART = {                # what each group of changed files needs
-    'kiosk': [['systemctl', '--no-block', 'restart', 'thinclient-kiosk.service']],
+    'kiosk': [['systemctl', '--no-block', 'try-restart', 'thinclient-kiosk.service']],
     'printers': [['systemctl', 'daemon-reload'], ['systemctl', '--no-block', 'restart', 'thinclient-printers.service']],
     'tailnet': [['systemctl', '--no-block', 'restart', 'thinclient-tailnet.service'],
                 ['systemctl', '--no-block', 'try-restart', 'thinclient-vnc.service']],
@@ -51,6 +66,9 @@ RESTART = {                # what each group of changed files needs
     'report': [['systemctl', 'daemon-reload'], ['systemctl', 'try-restart', 'thinclient-support-report.timer']],
     # P219: the Web app reads its files at its next start; an open Web window is never restarted under the person.
     'web': [['systemctl', 'daemon-reload']],
+    # P374: the camera and microphone tick reaches an open Web window at once (step: tcsettings.web_media_command), and
+    # media.conf the next start; the window is not restarted.
+    'webmedia': [['systemctl', 'daemon-reload']],
     # P236: the personal profile reads its files at its next start (a running one is never restarted under the person).
     'personal': [['systemctl', 'daemon-reload']],
     # P247: the touchpad is set in the running sway at once ("input type:touchpad ..."), never by a kiosk restart.
@@ -161,9 +179,9 @@ def fetch(url):
         parts = []
         for address in (url, url + '.sig'):
             with urllib.request.urlopen(address, timeout=FETCH_TIMEOUT) as answer:
-                parts.append(answer.read(256 * 1024 + 1))
-        if any(len(p) > 256 * 1024 for p in parts):
-            log('the settings file is larger than 256 KB; refused')
+                parts.append(answer.read(tcsettings.SETTINGS_MAX_BYTES + 1))
+        if any(len(p) > tcsettings.SETTINGS_MAX_BYTES for p in parts):     # P374: 2 MB (256 KB before)
+            log('the settings file is larger than 2 MB; refused')
             return None
         return parts[0], parts[1]
     except OSError as exc:
@@ -267,6 +285,20 @@ def install_logo(source, folder, s, may_fetch=True):
     return changed
 
 
+PHONE_SAID = ['']   # the last line phone_approval wrote: said once, not at every round
+
+
+def phone_approval(s):
+    """The switch for phone-approved updates from these settings (checked and applied): kept on TC_DATA the first time
+    it is switched on, never switched off or replaced by later settings (tcphoneupdate.settings_latch). Its line goes to
+    the journal once, not at every round of the same file."""
+    what, line = tcphoneupdate.settings_latch((s.get('update') or {}).get('phone_approval'), s.get('serial', 0))
+    if line and line != PHONE_SAID[0]:
+        log(line)
+    PHONE_SAID[0] = line
+    return what
+
+
 FIRST = ('tailnet',)       # the private network first: a new PC's or desk's node name waits for it
 
 
@@ -292,13 +324,47 @@ def step(source, folder, current, restart=True):
     changed = tcsettings.apply(candidate, ROOT, read_json(BUILD, {}), previous=current)
     if install_logo(source, folder, candidate):
         changed.add('kiosk')
+    phone_approval(candidate)
     if changed:
         log(f"applied serial {candidate['serial']}; changed: {', '.join(sorted(changed))}")
         if restart:
             for group in restart_order(changed):
                 for command in RESTART.get(group, []):
                     run_command(command)
+                if group == 'webmedia':
+                    run_command(tcsettings.web_media_command(candidate))
     return candidate
+
+
+def nudge_mark(path=None):
+    """The nudge file's modification time (0 when there is none)."""
+    try:
+        return os.stat(path or NUDGE).st_mtime_ns
+    except OSError:
+        return 0
+
+
+def wait(seconds, mark, clock=None, sleep=None, path=None):
+    """Wait up to `seconds`, ending early when the nudge file changes (P374). Returns (nudged, the file's mark now)."""
+    clock, sleep = clock or time.monotonic, sleep or time.sleep      # looked up at each call (the tests set their own)
+    end = clock() + seconds
+    while clock() < end:
+        sleep(min(NUDGE_LOOK_SECONDS, max(end - clock(), 0)))
+        now = nudge_mark(path)
+        if now != mark:
+            return True, now
+    return False, mark
+
+
+def interval_seconds(current, heard=None):
+    """The wait between fetches: settings_interval_minutes (5) as before, and settings_safety_minutes (60) only once
+    this PC has heard a good nudge since it started (P374: "Until LS_broadcast ships, the fetch stays every 5
+    minutes"), so a PC the server cannot reach keeps today's fetch; 30 seconds while there are no settings yet (no
+    network at start, a Wi-Fi password not typed yet)."""
+    if not current:
+        return 30
+    heard = os.path.exists(NUDGE) if heard is None else heard
+    return (current['settings_safety_minutes'] if heard else current['settings_interval_minutes']) * 60
 
 
 def main(argv):
@@ -323,16 +389,19 @@ def main(argv):
         if current is not None:
             tcsettings.apply(current, ROOT, read_json(BUILD, {}))
             install_logo(source, folder, current, may_fetch=False)
+            phone_approval(current)
             log(f"last good copy applied, serial {current['serial']}")
         if current is None:
             log('no settings yet: the kiosk shows the waiting page and this keeps trying')
         return 0
     if command == 'run':
         current = last_good(folder)
+        mark = nudge_mark()
         while True:
             current = step(source, folder, current)
-            # No settings yet (no network at start, a Wi-Fi password not typed yet): try again every 30 seconds.
-            time.sleep(current['settings_interval_minutes'] * 60 if current else 30)
+            nudged, mark = wait(interval_seconds(current), mark)
+            if nudged:
+                log('fetching at once: the server said new settings are published')
     print(__doc__)
     return 2
 

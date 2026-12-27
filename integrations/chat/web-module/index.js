@@ -85,16 +85,48 @@ async function until(test, ms) {
 const tell = (message) => {
     if (FRAMED) window.parent.postMessage({ source: 'cloud-session', ...message }, DESK);
 };
-// P277 (owner, 20 December 2026): Alt+Tab, Alt+Shift+Tab and the release of Alt go to the Desk's application switcher
-// (thin clients; on a PC the computer keeps Alt+Tab and the Desk ignores these).
+// P198 (25 December 2026, replaces Ctrl+Tab as the application switcher of P277): the Desk's keys, also
+// with the focus in this page. They and the release of Ctrl go to the Desk once it said that it has them (a thin client,
+// the Windows client: onMessage, "keys"); in a plain browser nothing is taken.
+let deskKeysOn = false;
+/* DESK-KEYS-BEGIN */
+function deskKey(e){const c=e.ctrlKey,a=e.altKey,s=e.shiftKey,k=e.key||'',code=e.code||'',l=k.length===1&&k<'\u0080'?k.toLowerCase():code.replace(/^Key/,'').toLowerCase();if(e.metaKey)return'';
+if(k==='F5'||k==='BrowserRefresh')return a?'':'none';
+if(c&&!a){if(code==='Backquote')return s?'app-previous':'app-next';if(k==='Tab')return s?'tab-previous':'tab-next';if(l==='r'||(l==='n'&&!s))return'none';}
+if(a&&!c&&!s){if(code==='Space')return deskBoxAsked(e);if(k==='Home')return'home';if(k==='F4')return'none';}
+return deskTyped(e);}
+/* After Alt+Space the box opens a moment later, once the Desk has heard of it. What is typed until it has the keyboard goes to
+   the box ('type:' and the letter), never into this page, and any other key does nothing here: an Enter would confirm something. */
+let deskBoxAt=-1;
+function deskBoxAsked(e){if(e.view&&e.view!==e.view.top){deskBoxAt=e.timeStamp;e.view.addEventListener('blur',()=>{deskBoxAt=-1;},{once:true});}return'commands';}
+function deskTyped(e){if(deskBoxAt<0||e.timeStamp-deskBoxAt>1500||/^(Alt|AltGraph|Control|Shift|Meta)$/.test(e.key))return'';return Array.from(e.key).length===1&&e.ctrlKey===e.altKey?'type:'+e.key:'none';}
+/* The field that had the keyboard when it went to the Desk (a box, a menu): the browser forgets it, so the page takes it up again
+   when the keyboard comes back, unless the person clicked. A frame in this page counts as a field. */
+function deskField(w,on){let left=null,at=0,here=false;
+ w.addEventListener('blur',e=>{if(e.target!==w){left=e.target;at=e.timeStamp;return;}here=false;if(e.timeStamp-at>50)left=null;setTimeout(()=>{const a=w.document.activeElement;if(a&&a.tagName==='IFRAME')left=a;},0);},true);
+ w.addEventListener('pointerdown',()=>{left=null;},true);
+ w.addEventListener('focus',e=>{if(e.target!==w){left=null;return;}here=true;setTimeout(()=>{const a=w.document.activeElement,frame=!!a&&a.tagName==='IFRAME',t=frame?a:left;if(!here||!on()||!t||!t.isConnected||(a&&a!==w.document.body&&!frame))return;if(frame)t.blur();t.focus({preventScroll:true});},0);},true);}
+/* DESK-KEYS-END */
+/* DESK-LINKS-BEGIN */
+/* A link to another website, clicked in this page: on a thin client the browser refuses it without telling the Desk the address, so the
+   page tells the Desk which host it was. Only the host leaves, never the rest of the address. A click the page keeps for itself is not told, nor one
+   that no person made; an address a program opens counts only right after the person's click or key. The same
+   text in Mail, Chat, Drive and the editor (tests/test_desk_outside_links.py); answers a function for addresses opened by a program. */
+function deskLinks(w,on,tell){const say=u=>{if(!on())return;try{const x=new URL(u,w.location.href);if(/^https?:$/.test(x.protocol)&&x.host!==w.location.host)tell(x.hostname);}catch(_){}};
+ for(const t of['click','auxclick'])w.addEventListener(t,e=>{const a=e.isTrusted&&e.button<2?e.target.closest?.('a[href],area[href]'):null;if(a)setTimeout(()=>{if(!e.defaultPrevented)say(a.getAttribute('href')||'');},0);},true);return u=>{if(w.navigator.userActivation?.isActive)say(u);};}
+/* DESK-LINKS-END */
+// Told only once the Desk says that it wants to hear of them (a thin client: onMessage, "links").
+let deskLinksOn = false;
+if (FRAMED) deskLinks(window, () => deskLinksOn, (host) => tell({ type: 'outside-link', host }));
 if (FRAMED) {
-    const toDesk = (extra) => { try { window.top.postMessage({ source: 'cloud-desk-keys', type: 'app-switch', ...extra }, DESK); } catch (_) { /* no Desk */ } };
+    const toDesk = (key) => { try { window.top.postMessage({ source: 'cloud-desk-keys', type: 'key', key }, DESK); } catch (_) { /* no Desk */ } };
+    deskField(window, () => deskKeysOn);
     window.addEventListener('keydown', (event) => {
-        if (event.key === 'Tab' && event.altKey && !event.ctrlKey && !event.metaKey) {
-            event.preventDefault(); event.stopImmediatePropagation(); toDesk({ key: 'tab', back: event.shiftKey });
-        }
+        const key = deskKeysOn ? deskKey(event) : '';
+        if (!key) return;
+        event.preventDefault(); event.stopImmediatePropagation(); if (key !== 'none') toDesk(key);
     }, true);
-    window.addEventListener('keyup', (event) => { if (event.key === 'Alt') toDesk({ key: 'alt-up' }); }, true);
+    window.addEventListener('keyup', (event) => { if (deskKeysOn && event.key === 'Control') toDesk('ctrl-up'); }, true);
 }
 const byName = (a, b) => (a.name || '').localeCompare(b.name || '', undefined, { sensitivity: 'base' });
 const joinedOrInvited = (room) => ['join', 'invite'].includes(room.getMyMembership());
@@ -299,7 +331,14 @@ function applyLook() {
 function onMessage(event) {
     if (!FRAMED || event.origin !== DESK || event.source !== window.parent || !event.data || event.data.source !== 'cloud-desk') return;
     const data = event.data;
-    if (data.type === 'look') {
+    if (data.type === 'keys') {
+        deskKeysOn = data.on === true;
+    } else if (data.type === 'links') {
+        deskLinksOn = data.on === true;
+    } else if (data.type === 'open' && typeof data.path === 'string' && /^\/(#\/[^\s\\]*)?$/.test(data.path)) {
+        // P198: a link to a room, opened in the running Desk; Element's own address after the #.
+        if (data.path.length > 1) window.location.hash = data.path.slice(1);
+    } else if (data.type === 'look') {
         wantedLook = { font: data.font, theme: data.theme };
         applyLook();
     } else if (data.type === 'notifications?') {

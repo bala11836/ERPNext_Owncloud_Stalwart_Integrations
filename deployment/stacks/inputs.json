@@ -563,18 +563,6 @@
     "kind": "secret",
     "generate": true
   },
-  "CI_DMS_PAPERLESS_PAPERLESS_ADMIN_USER": {
-    "kind": "setting",
-    "default": "office-admin"
-  },
-  "CI_DMS_PAPERLESS_PAPERLESS_ADMIN_PASSWORD": {
-    "kind": "secret",
-    "generate": true
-  },
-  "CI_DMS_PAPERLESS_PAPERLESS_ADMIN_MAIL": {
-    "kind": "setting",
-    "default": "admin@example.com"
-  },
   "CI_DMS_PAPERLESS_PAPERLESS_SOCIALACCOUNT_PROVIDERS": {
     "kind": "secret",
     "generate": false
@@ -731,10 +719,6 @@
     "kind": "setting",
     "default": "https://chat-call.example.com/"
   },
-  "CI_CHAT_CONFIGURE_CALL_TURN_HOST": {
-    "kind": "setting",
-    "default": "chat-turn.example.com"
-  },
   "CI_CHAT_CONFIGURE_CALL_KEY": {
     "kind": "secret",
     "generate": true
@@ -743,13 +727,25 @@
     "kind": "secret",
     "generate": true
   },
-  "CI_CHAT_CONFIGURE_CALL_INTERFACES": {
-    "kind": "setting",
-    "default": "eth0,tailscale0"
+  "CI_CHAT_CONFIGURE_CALL_AS_TOKEN": {
+    "kind": "secret",
+    "generate": true
+  },
+  "CI_CHAT_CONFIGURE_CALL_HS_TOKEN": {
+    "kind": "secret",
+    "generate": true
   },
   "CI_CHAT_CONFIGURE_CALL_SIGNAL_ADDRESS": {
     "kind": "setting",
     "default": "172.17.0.1"
+  },
+  "CI_CHAT_CONFIGURE_CALL_PUBLIC_ADDRESS": {
+    "kind": "setting",
+    "default": ""
+  },
+  "CI_CHAT_CALL_AUTH_REMOTE_CAN_PUBLISH": {
+    "kind": "setting",
+    "default": ""
   },
   "CI_CHAT_CALL_AUTH_LIVEKIT_URL": {
     "kind": "setting",
@@ -758,6 +754,10 @@
   "CI_SCANNER_CLAMAV_MAX_SCAN_MB": {
     "kind": "setting",
     "default": "100"
+  },
+  "CI_SCANNER_CLAMAV_ALERT_OVER_LIMIT": {
+    "kind": "setting",
+    "default": "no"
   },
   "CI_SCANNER_CLAMAV_UPDATE_CHECKS": {
     "kind": "setting",

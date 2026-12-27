@@ -11,7 +11,14 @@ own id, made by the thin client: sending it again changes nothing. No Frappe her
 
 Written with AI assistance (Claude).
 """
+import hashlib
+import hmac
+import ipaddress
+import json
 import re
+import unicodedata
+
+from erpnext_drive_integrations.thinclient_sessions import rules
 
 DIRECTIONS = {'sent': 'Sent', 'received': 'Received'}
 # The thin client's result -> the record's (the owner's table: sent, accepted, declined, cancelled, failed, virus found)
@@ -41,6 +48,15 @@ BEFORE_SESSION_SECONDS = 86400           # ... and from up to a day before its s
 CLOCK_AHEAD_SECONDS = 120
 VERIFIED = '✓'                      # ✓ (our own: a colleague on one of our thin clients)
 UNVERIFIED = '?'
+
+
+# P198: a Windows client's reports. Its ticket is signed with a key of its own, so nothing else that takes a thin
+# client's ticket (the session log, Personal, the blocked web addresses) takes this one.
+WINDOWS_DOMAIN = b'desktop-client-localsend-ticket-v1'
+WINDOWS_TICKET_SECONDS = 3600            # the Desk asks for a new one every 30 minutes
+WINDOWS_DEVICE = re.compile(r'^[A-Za-z0-9][A-Za-z0-9-]{0,62}$')
+WINDOWS_LABEL = 'Windows client '        # with its space it can never be a thin client's name (rules.DEVICE)
+SESSION_KEY = re.compile(r'^[0-9a-f]{64}$')
 
 
 class Refused(Exception):
@@ -74,7 +90,8 @@ def _flag(value):
 
 
 def alias_shown(alias):
-    alias = _text(alias, ALIAS_MAX)
+    # P198: a name a device gives itself never brings a tick of its own (symbols and invisible characters go)
+    alias = ''.join(c for c in _text(alias, ALIAS_MAX) if unicodedata.category(c) not in ('So', 'Cf') and c not in '√\ufe0f').strip()
     return alias if alias.startswith('LS_') else 'LS_' + alias if alias else 'LS_?'
 
 
@@ -167,6 +184,90 @@ def record(values, claim, full_name, at):
             'file_name': values['file_name'], 'file_size': values['file_size'], 'sha256': values['sha256'],
             'detail': values['detail'], 'drive_path': values['drive_path'], 'drive_link': values['drive_link'],
             'at': at}
+
+
+# ---------- P198: the Windows client ----------
+
+def windows_key(secret):
+    raw = secret.encode('utf-8') if isinstance(secret, str) else bytes(secret)
+    return hmac.new(raw, WINDOWS_DOMAIN, hashlib.sha256).digest()
+
+
+def windows_ticket(key, session_key, user, device, now):
+    """A ticket for transfer reports only: who (the server's session), which sign-in (`k`, the registry's key of it) and
+    the PC's name as the PC gives it. The same form as a thin client's ticket, another key."""
+    if not isinstance(device, str) or not WINDOWS_DEVICE.match(device):
+        raise Refused('ls_bad_request', 'device is not a computer name')
+    body = rules._b64(json.dumps({'d': device, 'k': session_key, 't': int(now), 'u': user}, separators=(',', ':'),
+                                 sort_keys=True).encode('utf-8'))
+    return 'v1.' + body + '.' + rules._b64(hmac.new(key, b'v1.' + body.encode('ascii'), hashlib.sha256).digest())
+
+
+def read_windows_ticket(key, ticket, now):
+    """The claim of a Windows client's ticket (as `check` takes it, with `k`), or None when it is not one."""
+    try:
+        if not isinstance(ticket, str) or len(ticket) > 2048:
+            return None
+        version, body, mac = ticket.split('.')
+        want = hmac.new(key, b'v1.' + body.encode('ascii'), hashlib.sha256).digest()
+        if version != 'v1' or not hmac.compare_digest(rules._unb64(mac), want):
+            return None
+        data = json.loads(rules._unb64(body).decode('utf-8'))
+    except (ValueError, TypeError):
+        return None
+    if not now - WINDOWS_TICKET_SECONDS <= data['t'] <= now + rules.TICKET_FUTURE_SECONDS:
+        raise Refused('tc_old_ticket', 'the ticket is too old; ask for a new one', 403)
+    return {'s': hmac.new(key, data['k'].encode('ascii'), hashlib.sha256).hexdigest()[:32], 'u': data['u'], 'p': 'work',
+            'd': data['d'], 'k': data['k']}
+
+
+# The ERP vouches for who sits at an address (integrations/desktop-client/CONTRACT.md, section 2): a random statement,
+# kept here only as its SHA-256 with the person, the computer sign-in and the address it was made for.
+STATEMENT = re.compile(r'^[A-Za-z0-9_-]{16,128}$')
+STATEMENT_SECONDS = 600          # good for this long, and only while that sign-in stands
+STATEMENT_KEPT_SECONDS = 7200    # kept this long, so a transfer's report that comes later can still be checked
+STATEMENT_CLOCK_SECONDS = 120    # a PC's clock may be this far off in a report's time
+PRIVATE_NETS = (ipaddress.ip_network('100.64.0.0/10'), ipaddress.ip_network('fd7a:115c:a1e0::/48'))
+
+
+def private_address(value):
+    """An address of the private network in its one written form, else None."""
+    try:
+        address = ipaddress.ip_address(value) if isinstance(value, str) and len(value) <= 45 else None
+    except ValueError:
+        return None
+    return str(address) if address and any(address in net for net in PRIVATE_NETS) else None
+
+
+def statement_key(statement):
+    """Where a statement is kept, or None for anything that is not one."""
+    if not isinstance(statement, str) or not STATEMENT.match(statement) or statement.endswith('\n'):
+        return None
+    return hashlib.sha256(b'localsend-statement-v1:' + statement.encode('ascii')).hexdigest()
+
+
+def statement_fits(kept, address, now, at=None):
+    """Whether a kept statement was made for exactly this address and is good now, or (at: a transfer's own time as its
+    report gives it) was good then."""
+    wanted = private_address(address)
+    if not isinstance(kept, dict) or not wanted or kept.get('address') != wanted:
+        return False
+    if at is None:
+        return 0 <= now - kept['made'] < STATEMENT_SECONDS
+    slack = STATEMENT_CLOCK_SECONDS
+    return at <= now + slack and kept['made'] - slack <= at <= kept['made'] + STATEMENT_SECONDS + slack
+
+
+def vouched(values, full_name):
+    """The report's values with the other person as the ERP itself knows them."""
+    return dict(values, peer_verified=True, peer_full_name=full_name)
+
+
+def from_windows(values, claim):
+    """(values, claim) as they are recorded. The person has this PC in their own hands, unlike a thin client, so what
+    only the PC says proves nothing: the other side is never marked as verified and no Drive address is kept."""
+    return (dict(values, peer_verified=False, peer_full_name='', drive_path='', drive_link=''),
+            dict(claim, d=WINDOWS_LABEL + claim['d']))
 
 
 def same_reporter(existing, claim):

@@ -15,6 +15,7 @@ ol{list-style:none;margin:0;padding:0}
 pre{white-space:pre-wrap;word-break:break-word;background:#f1f5f9;border-radius:6px;padding:8px 10px;margin:8px 0 0;font-size:13px}
 a{color:#075985}a:focus-visible{outline:3px solid #7dd3fc;outline-offset:2px}
 ul.tools{padding-left:20px}
+button,input{font:inherit;padding:4px 10px;border:1px solid #94a3b8;border-radius:8px;background:#fff;color:inherit}button{cursor:pointer}
 </style></head>
 <body><main>
 <h1>Alerts</h1>
@@ -22,10 +23,12 @@ ul.tools{padding-left:20px}
 
 <h2 id="open">Open ({{ open_alerts | length }})</h2>
 {% if open_alerts %}<ol aria-labelledby="open">
-{% for a in open_alerts %}<li class="alert {{ a.severity | e }}"><h3><span class="sev">{{ a.severity | e }}</span>{{ a.title | e }}{% if a.unread %}<span class="new">New</span>{% endif %}</h3>
+{% for a in open_alerts %}<li class="alert {{ a.severity | e }}"><h3><span class="sev">{{ a.severity | e }}</span>{{ (a.shown.text if a.shown else a.title) | e }}{% if a.unread %}<span class="new">New</span>{% endif %}</h3>
 <p class="muted">{{ a.source | e }}{% if a.host %} · {{ a.host | e }}{% endif %} · since {{ (a.first_seen | string)[:16] | e }} · last {{ (a.last_seen | string)[:16] | e }} · reported {{ a.repeat_count or 1 }} time{% if (a.repeat_count or 1) != 1 %}s{% endif %}</p>
 {% if a.detail %}<pre>{{ a.detail | e }}</pre>{% endif %}
-{% if a.link %}<p><a href="{{ a.link | e }}"{% if not a.link.startswith('/') %} target="_blank" rel="noopener"{% endif %}>Where to act</a></p>{% endif %}</li>
+{% if a.link %}<p><a href="{{ a.link | e }}"{% if not a.link.startswith('/') %} target="_blank" rel="noopener"{% endif %}>{{ 'Open the list' if a.link == '/thin-client-web-sites#ws-sites' else 'Where to act' }}</a></p>{% endif %}
+{% if a.shown and a.shown.state == 'open' %}<p><button type="button" data-take="{{ a.problem | e }}">Take it</button></p>{% endif %}
+{% if a.shown and a.shown.state == 'mine' %}<form data-solve="{{ a.problem | e }}"><input name="cause" maxlength="140" required aria-label="Solved"> <button>Solved</button></form>{% endif %}</li>
 {% endfor %}</ol>{% else %}<p class="empty">Nothing open. All checks that report here are passing.</p>{% endif %}
 
 <h2 id="resolved">Resolved in the last 7 days ({{ resolved_alerts | length }})</h2>
@@ -33,10 +36,21 @@ ul.tools{padding-left:20px}
 {% for a in resolved_alerts %}<li class="alert {{ a.severity | e }}"><h3><span class="sev">{{ a.severity | e }}</span>{{ a.title | e }}</h3>
 <p class="muted">{{ a.source | e }}{% if a.host %} · {{ a.host | e }}{% endif %} · from {{ (a.first_seen | string)[:16] | e }} · resolved {{ (a.resolved_at | string)[:16] | e }} · reported {{ a.repeat_count or 1 }} time{% if (a.repeat_count or 1) != 1 %}s{% endif %}</p>
 {% if a.detail %}<pre>{{ a.detail | e }}</pre>{% endif %}
-{% if a.link %}<p><a href="{{ a.link | e }}"{% if not a.link.startswith('/') %} target="_blank" rel="noopener"{% endif %}>Where it was handled</a></p>{% endif %}</li>
+{% if a.link %}<p><a href="{{ a.link | e }}"{% if not a.link.startswith('/') %} target="_blank" rel="noopener"{% endif %}>Where it was handled</a></p>{% endif %}
+{% if a.cause %}<p>{{ a.cause | e }}</p>{% endif %}</li>
 {% endfor %}</ol>{% else %}<p class="empty">None.</p>{% endif %}
 
 {% if admin_links %}<h2 id="tools">Admin tools</h2>
 <p class="muted">{{ links_note | e }}</p>
 <ul class="tools" aria-labelledby="tools">{% for l in admin_links %}<li><a href="{{ l.url | e }}" target="_blank" rel="noopener">{{ l.label | e }}</a>{% if l.note %} <span class="muted">({{ l.note | e }})</span>{% endif %}</li>{% endfor %}</ul>{% endif %}
-</main></body></html>
+</main>
+<script>
+(() => {
+  const token = {{ csrf_token | tojson }};
+  const call = (name, body) => fetch('/api/method/erpnext_drive_integrations.admin_alerts.problems.' + name, {method: 'POST', credentials: 'same-origin',
+    headers: {Accept: 'application/json', 'Content-Type': 'application/json', 'X-Frappe-CSRF-Token': token}, body: JSON.stringify(body)})
+    .catch(() => {}).then(() => location.reload());   // the page then says who has it
+  for (const b of document.querySelectorAll('[data-take]')) b.addEventListener('click', () => call('take', {problem: b.dataset.take}));
+  for (const f of document.querySelectorAll('[data-solve]')) f.addEventListener('submit', e => { e.preventDefault(); call('solve', {problem: f.dataset.solve, cause: f.cause.value}); });
+})();
+</script></body></html>

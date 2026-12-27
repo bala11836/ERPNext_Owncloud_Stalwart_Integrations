@@ -10,12 +10,12 @@ One image. At every start thinclient-host decides (decide) whether this PC runs 
   1. the host is switched on (host.enabled, from this PC's own signed settings as last applied; on by default);
   2. this is not a desk VM itself (tc_desk= on the kernel line) and not an install, remove, erase, reset or new-stick
      start (tc_mode=);
-  3. the thin client started from this PC's own disk: installed there with "Erase this PC and install the thin client
-     only" (its own slot partition, P274's own-device lookup), or next to Windows (the office desktop option, its
-     TC_DATA on the PC's own disk; owner, 20 December 2026: "keep windows, add desks next to windows"); never from a
-     stick or a USB disk. Next to Windows the desks never use TC_DATA (the host has it mounted read-write): they run
-     from a read-only copy of the host's running system in the host's memory (desk_system_*), and their own disks are
-     on TC_DESKS as on a whole-disk PC;
+  3. the thin client started from this PC's own disk, installed there with "Erase this PC and install the thin client
+     only" (its own slot partition, P274's own-device lookup); never from a stick or a USB disk, and never next to
+     Windows (the office desktop option): there the PC runs one desk (owner, 23 December 2026: "its either a lone_TC
+     or a windows client (WC)"; "ok" to dropping desks next to Windows). A PC next to Windows that ran desks before
+     keeps its TC_DESKS as it is (the room taken from Windows stays; nothing is shown); the code of desks next to
+     Windows is kept at the tag archive/tc-next-to-windows-20261223;
   4. the PC has virtualization (/dev/kvm) and QEMU is in the image;
   5. the PC has at least host.min_memory_gb of memory (8 by default, as sold: MemTotal is a little less); desk 2 and
      more only from host.second_desk_memory_gb (16; owner, 21 December 2026: "if 8gb, one desk and one buildvm ...
@@ -108,19 +108,6 @@ DESKS_PART_MB = 1024          # made once in the largest free space: 4 desk disk
 DESK_DISK_MB = 192            # each desk's own disk (sparse): TC_DATA and TC_VAULT, as on a stick
 DESK_DATA_MB = 120            # its TC_DATA (ext4), then TC_VAULT (raw; the desk makes its vault at its first start)
 DESK_VAULT_MB = 64
-# Next to Windows (owner, 20 December 2026): the desks' system is a read-only disk image in the host's memory (a tmpfs
-# of its own), holding live/filesystem.squashfs copied from the running slot's folder on TC_DATA and checked against
-# its signed list; the kernel and the start-up image beside it. Never TC_DATA itself: the host has it mounted
-# read-write, and a VM reading a file system another system writes can read it half-changed.
-DESK_SYSTEM_DIR = os.path.join(RUN, 'system')               # the tmpfs
-DESK_SYSTEM_IMAGE = 'system.img'                            # the desks' first disk (ext4, read-only to them)
-DESK_SYSTEM_LABEL = 'TC_DESKSYS'
-DESK_SYSTEM_READY = 'ready.json'                            # written last: version and SHA-256 of what is in the image
-DESK_SYSTEM_RESERVE_MB = 900  # the copy's share of memory, taken off before the desks' memory is shared out (it is
-#                               the system image's size, about 690 MiB in December 2026, with room to grow)
-DESK_SYSTEM_SLACK_MB = 24     # the image's file system and the tmpfs beyond the files themselves
-DESKTOP_DIRS = {'A': 'live', 'B': 'live-b'}                 # a desktop's slot folders on TC_DATA
-DATA = os.environ.get('THINCLIENT_DATA', '/run/thinclient-data')   # TC_DATA, mounted by thinclient-tailnet prepare
 HOST_RESERVE_MB = 1024        # what the host keeps for itself (its screen, QEMU's own memory) when sharing memory out
 DESK_MEMORY_AUTO = (1536, 4096)   # the default share per desk stays within this (owner's sizing: about 3-4 GB a desk)
 MEMORY_SOLD_SHARE = 90        # a PC sold as N GB shows at least this share of it as MemTotal
@@ -151,6 +138,14 @@ DESK_ASKS = ('enrol', 'pcname')
 # A desk also tells its host whether it has joined its private network ({"joined": true}) or shows its approval code
 # ({"joined": false}), so the keyboard prompt says what comes next only on a desk that has not joined yet.
 DESK_JOINED_MARK = 'desk{n}-joined'   # on TC_DESKS: desk N has joined its private network (removed with its disk)
+# P198 "Switch off" from the person's menu on a desk (agreed 25 December 2026). Each desk tells its host whether someone
+# is signed in there ({"signed_in": true | false}, thinclient-profile-ctl's presence, at once when it changes and every
+# RESEND seconds). A desk whose signed-in person chose Switch off asks {"switch-off": "ask"}; the host answers
+# {"switch-off": one of SWITCH_OFF_ANSWERS} (switch_off_answer). After the person's sign-out the desk says
+# {"switch-off": "go"} and shuts itself down; the host then powers the PC off once that desk has stopped, if still no
+# other desk has someone signed in and nothing is being written; otherwise only that desk sleeps (as at P251).
+SWITCH_OFF_ASKS = ('ask', 'go')
+SWITCH_OFF_ANSWERS = ('ok', 'other-desk-signed-in', 'busy', 'kept-on', 'failed')   # = tcpower.HOST_ANSWERS
 PC_NAME_FILE = os.environ.get('THINCLIENT_NODE_NAME', '/run/thinclient/node-name')   # thinclient-tailnet, after a join
 TABLE = 'thinclient_host'
 # LocalSend for desks (P326 with P281; owner, 21 December 2026): one port of the PC forwarded to each desk's own
@@ -181,7 +176,8 @@ TEXT_NO_SECOND_DESK = 'A second desk needs {gb} GB of memory in this PC. Ask IT.
 # On a host that already runs its most desks (host.desks_max, or as many monitors as its graphics drive), the same bar:
 TEXT_ALL_DESKS = 'This PC already runs all the desks it can.'
 # On a PC that runs one desk directly (native: virtualization off, too few cores, too little memory, graphics for one
-# monitor, a stick start, host.enabled off), on every monitor but the Desk's (the kiosk's "onedesk" bar, onedesk_plan):
+# monitor, a stick start, host.enabled off), on every monitor but the Desk's (the kiosk's "onedesk" bar, onedesk_plan).
+# Not next to Windows: there the other monitors show nothing (screens table of 24 December 2026).
 TEXT_ONE_DESK = 'This PC can run one desk only.'
 SPARE_MEMORY, SPARE_FULL = 'memory', 'full'   # why a host's monitor port has no desk (the spare bar's argument)
 HINT_LINE_GAP = 1.5           # the hint's line sits this many line heights below the prompt's
@@ -353,7 +349,7 @@ def _floor_mb(gb, line, test, test_file):
 
 def shared_mb(meminfo=MEMINFO):
     """What the PC holds in shared memory now (Shmem, MiB): its memory-only file systems, chiefly the running system
-    when it was copied into memory at the start (toram, next to Windows). Found on an 8 GB laptop, 21 December 2026:
+    when it was copied into memory at the start (toram). Found on an 8 GB laptop, 21 December 2026:
     the host used about 2 GB, 1.7 GB of it shared, which the desks' memory split did not count."""
     try:
         with open(meminfo, encoding='ascii', errors='replace') as handle:
@@ -510,7 +506,7 @@ def desk_count(cfg, monitors, mem_mb=None, second_floor_mb=None):
 
 def desk_memory(cfg, mem_mb, desks, used_mb=0):
     """Each desk VM's memory (MiB): host.desk_memory_mb, or (0) the PC's memory less what the PC already holds (used_mb:
-    its shared memory, shared_mb, and next to Windows the desks' system copy still to be made) and less HOST_RESERVE_MB,
+    its shared memory, shared_mb) and less HOST_RESERVE_MB,
     shared out between the desks, within DESK_MEMORY_AUTO. A desk gives unused memory back (balloon free page
     reporting), so the shares may add up to more than the PC has; desk 1's is protected first (MemoryLow)."""
     if cfg['desk_memory_mb']:
@@ -582,7 +578,7 @@ def kvm_present(cpuinfo=None, exists=None, run=None, sleep=time.sleep, clock=tim
 def decide(cfg, facts):
     """(mode, reason, suggest_install). mode: NATIVE (one desk directly on the PC, as before P281), HOST (desk VMs) or
     DESK (this is a desk VM). facts: 'line' (the kernel command line), 'own_disk', 'internal', 'desktop' (the office
-    desktop option), 'kvm', 'qemu', 'mem_mb', 'floor_mb', 'second_floor_mb' (second_desk_floor_mb), 'monitors'
+    desktop option, next to Windows: one desk), 'kvm', 'qemu', 'mem_mb', 'floor_mb', 'second_floor_mb' (second_desk_floor_mb), 'monitors'
     (capacity), 'desks_part' (TC_DESKS or ''),
     'free_bytes' (largest free space on the disk, None: no GPT), 'cores' (cpu_cores), 'connected' (monitors connected,
     connected_monitors). Owner, 19 December 2026: desks only with host.min_cpu_cores cores and host.min_monitors
@@ -599,6 +595,10 @@ def decide(cfg, facts):
              and facts.get('monitors', 0) >= 2 and enough)
     if not cfg['enabled']:
         return NATIVE, 'switched off (host.enabled is false)', False
+    if facts.get('desktop'):
+        # Owner, 23 December 2026: a PC is a thin client alone or a Windows PC with our Windows client. Next to Windows
+        # the thin client runs one desk; a TC_DESKS made by an earlier version stays as it is.
+        return NATIVE, 'next to Windows: one desk (desks run only on a PC that runs the thin client alone)', False
     if not facts.get('own_disk'):
         return NATIVE, 'the device this start came from is not known', False
     if not facts.get('internal'):
@@ -665,41 +665,6 @@ def desks_free(disk, sector):
                 best, best_at = stop - begin, begin // sector
         at = max(at, end + 1)
     return best, best_at
-
-
-def desktop_disk(line, by_uuid='/dev/disk/by-uuid', sys_block=None):
-    """Next to Windows: the PC's disk that holds TC_DATA (named by tc_data= on the kernel line), as '/dev/nvme0n1';
-    '' when it is not known. The running system is in memory (toram), so the slot's mount does not name it."""
-    uuid = cmdline_value(line, 'tc_data') or ''
-    if not re.match(r'^[0-9A-Fa-f-]{9,36}$', uuid):
-        return ''
-    disk = tcown.disk_of(os.path.join(by_uuid, uuid), sys_block or tcown.SYS_BLOCK)
-    return os.path.join(tcown.DEV, disk) if disk else ''
-
-
-def desktop_slot_dir(line, data=DATA):
-    """Next to Windows: the running slot's folder on TC_DATA (live/ for A, live-b/ for B); '' when not known."""
-    folder = DESKTOP_DIRS.get(cmdline_value(line, 'tc_slot') or '')
-    return os.path.join(data, folder) if folder else ''
-
-
-def desk_system_mb(squashfs_bytes, kernel_bytes=0, initrd_bytes=0):
-    """(image MiB, tmpfs MiB) for the desks' system next to Windows: the system image with room for ext4's own
-    structures, and the tmpfs holding the image, the kernel and the start-up image."""
-    image = -(-squashfs_bytes // MIB) * 102 // 100 + DESK_SYSTEM_SLACK_MB
-    files = -(-(kernel_bytes + initrd_bytes) // MIB)
-    return image, image + files + DESK_SYSTEM_SLACK_MB
-
-
-def desk_system_commands(folder, image_mb, tmpfs_mb, mounted=False):
-    """The commands that prepare the tmpfs and an empty image (the caller copies the system into it through a loop
-    mount, checks it, and writes DESK_SYSTEM_READY last). No journal (nothing writes it once made), few inodes."""
-    image = os.path.join(folder, DESK_SYSTEM_IMAGE)
-    out = [] if mounted else [['mount', '-t', 'tmpfs', '-o', f'size={tmpfs_mb}M,mode=0700,nodev,nosuid,noexec',
-                               'tcdesks-system', folder]]
-    return out + [['truncate', '-s', f'{image_mb}M', image],
-                  ['mke2fs', '-q', '-F', '-t', 'ext4', '-O', '^has_journal', '-m', '0', '-N', '64',
-                   '-L', DESK_SYSTEM_LABEL, image]]
 
 
 def desks_part_mb(cfg, free_bytes):
@@ -836,7 +801,7 @@ def localsend_ports(cfg, desks):
 
 
 def qemu_command(desk, *, mem_mb, cpus, slot_device, kernel, initrd, line, disk, ids, gl, agent, qmp, audio,
-                 bt='', qemu=QEMU, console_log='', system_cache='none', touchpads=(), localsend_port=0):
+                 bt='', qemu=QEMU, console_log='', touchpads=(), localsend_port=0):
     """QEMU for desk N. KVM; its memory with a balloon that gives free memory back; its system read-only (the slot this
     PC runs) and its own disk; virtio graphics shown full screen on the host screen (window title "QEMU (desk-N)", put
     on desk N's monitor by the host screen's rules); virtio keyboard and mouse (the seat's devices are added while it
@@ -849,18 +814,17 @@ def qemu_command(desk, *, mem_mb, cpus, slot_device, kernel, initrd, line, disk,
     and runs under its seccomp sandbox. Nothing else: -nodefaults leaves out every device not named here (no 9p file
     sharing, SD card, smart card, QXL or sound but desk 1's), VAPIC is off and there is no guest agent. console_log: a virtual PC's test image only (TEST_MARK), the desk's console into
     a file on the host, so a test round reads its log; never on a real thin client (no serial port at all there).
-    system_cache: 'none' for a partition; 'writeback' for the system image in memory next to Windows (a tmpfs takes
-    no direct I/O, and its pages are the image itself). touchpads: the PC's own touchpads, for the desk that has its
+    touchpads: the PC's own touchpads, for the desk that has its
     own keyboard (builtin_touchpads, touchpad_desk)."""
     display = f"gtk,gl={'on' if gl else 'off'},full-screen=on,show-menubar=off,window-close=off,show-cursor=off"
     cmd = [qemu, '-name', f'desk-{desk},process=thinclient-desk-{desk}', '-machine', 'q35,accel=kvm', '-cpu', 'host',
-           '-global', 'kvm-apic.vapic=false',   # no VAPIC option ROM (PP23's correction; APIC virtualisation does it)
+           '-global', 'kvm-apic.vapic=false',   # no VAPIC option ROM (P281; APIC virtualisation does it)
            '-smp', str(cpus), '-m', f'{mem_mb}M', '-nodefaults', '-no-user-config',
            '-uuid', ids['uuid'],
            '-smbios', f"type=1,manufacturer=Unformat,product=Thin client desk {desk},serial={ids['system_serial']}",
            '-smbios', f"type=2,manufacturer=Unformat,serial={ids['board_serial']}",
            '-kernel', kernel, '-initrd', initrd, '-append', line,
-           '-drive', f'file={slot_device},format=raw,if=none,id=system,readonly=on,cache={system_cache}',
+           '-drive', f'file={slot_device},format=raw,if=none,id=system,readonly=on,cache=none',
            '-device', 'virtio-blk-pci,drive=system',
            '-drive', f'file={disk},format=raw,if=none,id=data,cache=none,discard=unmap',
            '-device', f"virtio-blk-pci,drive=data,serial={ids['disk_serial']}",
@@ -1030,9 +994,11 @@ ONEDESK_SECONDS = 2.0          # how often the kiosk's outputs are looked at
 
 def onedesk_wanted(info, line):
     """True when this start runs the thin client directly on the PC (not a host, not a desk VM, not an install, remove,
-    erase, reset or new-stick start): a monitor other than the Desk's then shows TEXT_ONE_DESK. info: the mode file."""
+    erase, reset or new-stick start) on its own: a monitor other than the Desk's then shows TEXT_ONE_DESK. info: the mode
+    file. Next to Windows (the desktop option, tc_route=desktop) it runs one desk and shows nothing on the other monitors
+    (screens table of the next update, 24 December 2026: "runs one desk; ... nothing is shown")."""
     return (info.get('mode', NATIVE) != HOST and cmdline_value(line, 'tc_desk') is None
-            and cmdline_value(line, 'tc_mode') is None)
+            and cmdline_value(line, 'tc_mode') is None and cmdline_value(line, 'tc_route') != 'desktop')
 
 
 def onedesk_plan(sway_outputs, workspaces, added=()):
@@ -1415,8 +1381,9 @@ def parse_agent_line(line, desk):
     """One message from desk N, as (kind, value) or None when it is not one the host takes: its version (hello), that
     its first page is up (ready), that it is shutting down by itself (stopping), that its sign-in page wants the PC's
     Bluetooth or is done with it (bluetooth: want, done), that it needs the PC's enrolment (enrol: want; P295) or the
-    PC's node name (pcname: want), whether it has joined (joined: true) or shows its approval code (joined: false).
-    Nothing else: the host has its own settings and update address."""
+    PC's node name (pcname: want), whether it has joined (joined: true) or shows its approval code (joined: false),
+    whether someone is signed in on it (signed_in: true, false; P198) and its signed-in person's Switch off
+    (switch-off: ask, go; P198). Nothing else: the host has its own settings and update address."""
     if len(line) > AGENT_LINE_MAX:
         return None
     try:
@@ -1436,6 +1403,10 @@ def parse_agent_line(line, desk):
         return kind, 'want'
     if kind == 'joined' and isinstance(value, bool):   # the desk has joined its private network, or waits for a code
         return 'joined', value
+    if kind == 'signed_in' and isinstance(value, bool):   # P198: someone is signed in on the desk, or nobody
+        return 'signed_in', value
+    if kind == 'switch-off' and value in SWITCH_OFF_ASKS:   # P198: its signed-in person chose Switch off
+        return 'switch-off', value
     if kind == 'hello' and isinstance(value, dict):
         version = value.get('version')
         return 'hello', version if isinstance(version, str) and len(version) <= 64 else ''
@@ -1444,6 +1415,21 @@ def parse_agent_line(line, desk):
 
 def agent_message(kind, value):
     return (json.dumps({kind: value}, separators=(',', ':')) + '\n').encode('utf-8')
+
+
+def switch_off_answer(desk, want, signed_in, busy=None):
+    """P198: the host's answer to desk N's "Switch off". want: each desk's wanted state ('run', 'paused', 'asleep',
+    'off'); signed_in: what each desk last said ({desk: bool}; missing = not said since its start); busy: None, 'busy'
+    or 'kept-on' (tcpower.busy_reason on the host). Another running or paused desk with someone signed in refuses;
+    one that has not said yet makes the answer "failed" (not known: try again); asleep and stopped desks have nobody."""
+    others = [d for d, state in want.items() if d != desk and state in ('run', 'paused')]
+    if any(signed_in.get(d) is True for d in others):
+        return 'other-desk-signed-in'
+    if any(not isinstance(signed_in.get(d), bool) for d in others):
+        return 'failed'
+    if busy in ('busy', 'kept-on'):
+        return busy
+    return 'ok'
 
 
 # ---------- QEMU's control socket ----------

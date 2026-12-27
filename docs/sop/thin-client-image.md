@@ -68,11 +68,14 @@ The office's thin clients start from a USB stick that stays in the PC, or from a
    both printer queues listed, and `screen.png` shows the browser full-screen with no other window (and no bar).
    `boot.software_render` is never set in a profile for real thin clients: the check refuses it without
    `boot.serial_log`.
-   On the first PC with a new Chromium, also press Ctrl+H and Ctrl+J: each must show "This page is blocked"
-   (the browser's own pages, P194), and Ctrl+P must show the print preview with the page in it. Ctrl+N must open
-   no second window (it may flash and close), and the Desk's print view must still open. Our own extension must
-   load: a page outside the allowed hosts goes back to the Desk instead of "This page is blocked", and with
-   `boot.serial_log` the start-up shows no "Loading of unpacked extensions is disabled" line.
+   On the first PC with a new Chromium, also press Ctrl+H and Ctrl+J: the browser's own pages are blocked
+   (P194, "This page is blocked"); since the keys of 25 December 2026 (P198) that window closes by itself and the
+   Desk says "That page is not allowed on this thin client." Ctrl+P must show the print preview with the page in it.
+   Ctrl+N and Alt+F4 must do nothing (no window, not even a flash; nothing closes), and the Desk's print view must
+   still open. Ctrl+\` (the key above Tab) must switch the apps and Ctrl+Tab / Ctrl+Shift+Tab the tabs of the app in
+   front; in the Web window F5 must still reload the site (the keys: `docs/guides/thin-clients.md`, section 18.12.6).
+   Our own extension must load: a page outside the allowed hosts goes back to the Desk instead of "This page is
+   blocked", and with `boot.serial_log` the start-up shows no "Loading of unpacked extensions is disabled" line.
    On a real thin client with the sign-in gate (the virtual PC is not on the private network), sign in and open the
    Drive and the DMS from the Desk: both show their own pages, not "trouble connecting to the login service" or "The
    connection is blocked … local network" (P193, 11 December 2026).
@@ -111,6 +114,10 @@ The office's thin clients start from a USB stick that stays in the PC, or from a
      `GNUPGHOME=/root/thinclient-update-gnupg python3 integrations/thinclient/stick_manifest.py --out <Headscale
      folder>/thinclient-updates --version <version> --gpg-key "Thin client updates (production)"`. Check that
      `https://<vpn host>/thinclient/updates/latest.json` answers with the new version.
+   - **Tell the PCs at once (P374):** then, on the host, as root, `python3 integrations/thinclient/settings_publisher.py
+     nudge update` (with the publisher's environment: `SIGNING_KEY`, `GNUPGHOME`). Each PC on the private network
+     downloads the update straight away and switches at its next start; a PC that was off the private network takes it
+     at its daily run. The command prints how many PCs were told; it prints no key.
    - **Delta updates (P240):** the same command first writes the system image's piece index,
      `thinclient-updates/<version>/filesystem.squashfs.chunks`, and the list names it under `chunks`; it needs no other
      step. Check that the list has a `chunks` entry, that `https://<vpn host>/thinclient/updates/<version>/filesystem.squashfs.chunks`
@@ -709,59 +716,60 @@ the thin clients use (the Desk, hosts, printers, control server, consent rules, 
    the build's fingerprint (printed by `stick_in_container.sh`, written in the release record); compare the printed
    fingerprint with the record.
 
-### Support with the person's consent (P194)
+### Support with the person's consent: Get help (P194, P198, P347; owner, 26 December 2026)
 
-Who may look (P348; owner, 21 December 2026): a **signed-in administrator**, on whatever computer they use. What they
-reach comes from their own sign-in (`group:admins` in the private network's rules), not from the computer; the
-computer is not tagged `tag:admin`. Administrators view for now; a support role with a narrower privilege comes
-later. **View-only is the baseline:** the screen is shared, nothing else; the administrator never types, clicks or
-runs anything on the thin client.
+**Purpose:** a helper sees the person's screen to help them, view only, only with the person's click, and never a page
+the helper may not open (it is grey). Guide `thin-clients.md`, section 34; the shared contract
+`integrations/desktop-client/CONTRACT.md`, section 17.
 
-**Once per administrator and computer, before the first session:**
+**Who:** the person at the thin client asks. A **helper** takes it: for a work question, a manager above the person (by
+"reports to" in the ERP, up the line), or an administrator when there is none; for a computer question, an
+administrator. A paused administrator does not count, and nobody helps themselves. The ERP checks this at every step.
+**View-only is the baseline** (owner, 21 December 2026): the helper never types, clicks or runs anything on the thin
+client; the thin client itself drops keys, clicks and pasted text, whatever the helper's side does.
 
-1. **Join the private network as yourself:** install the Tailscale client, then
-   `tailscale login --login-server <the network's address>` and sign in in the browser with your own account through
-   the sign-in service. The computer joins under your user, with no tag; nobody makes a key for it. If the sign-in is
-   refused, you are not in the administrators' group: the owner decides who is.
-2. **Install the viewer (UltraVNC Viewer, the version in the decision log, 64-bit):**
-   - Download the x64 installer from the official site's release page (uvnc.com, Downloads, UltraVNC), into an empty
-     folder.
-   - Check its SHA-256 against the one printed on that release page (`Get-FileHash <file>` in PowerShell), and its
-     signature (`Get-AuthenticodeSignature <file>`: "Valid", a Certum "Open Source Developer" certificate). Either
-     one different: do not run it, tell the owner.
-   - Run it and pick **"UltraVNC Viewer Only"**. Never install the UltraVNC server or its service on this computer.
-   - Record the version, the SHA-256 and the computer in the private records.
+**Replaced on 26 December 2026** (CONTRACT.md section 17): an administrator connecting UltraVNC Viewer from their own
+computer over the private network (P348, 21 December 2026), and the owner's list "Who may view screens for support"
+(P198, 25 December 2026; guide section 32). Administrators' computers no longer reach the thin client's support port;
+only our relay on the server does. What happens to the viewer already installed on administrators' computers is for
+the owner to decide (not decided here).
 
-**Each session:**
+**Each time:**
 
-3. Start the viewer view-only, with the thin client's private-network name or address and its port (5900 unless the
-   private network's settings say otherwise): `vncviewer.exe /viewonly <thin client>::5900`. Keep "View only" ticked
-   in the viewer's menu; never untick it.
-4. The viewer asks whether to trust a server without a password (the thin client's gate has none; the person is the
-   lock). Answer yes: the private network carries and encrypts the session.
-5. The person at the thin client sees "Support wants to see your screen: Accept / Decline" with the administrator's
-   computer and sign-in name. Nothing is shown unless they accept; no answer within
-   `support.consent_timeout_seconds` (30) is a refusal.
-6. While it runs, a red banner shows with **End now**; the session also ends when the administrator disconnects or
-   after `support.max_session_minutes` (60).
-7. **Record:** every request and answer is logged on the thin client (journal, and `support-log.jsonl` on a stick's or
-   desktop's `TC_DATA` partition). The log is not sent anywhere yet: when a support
-   session matters (a complaint, an incident), the administrator copies the PC's log line into the incident record.
-8. **Nobody at the screen** (overnight, a stuck screen): support cannot look. Restart the PC (it reloads the image).
+1. **The person** asks for help in their Desk, choosing a work or a computer question.
+2. **A helper** sees the request in their own Desk and takes it. Another helper taking it a moment before wins; the
+   request then leaves the list.
+3. **The thin client** asks the ERP itself whether this view may start and who the helper is, then shows the person a
+   question with the helper's name (drawn by the thin client, never by the page). Nothing is shown unless the person
+   allows it; no click within `support.consent_timeout_seconds` (30) counts as no answer.
+4. **After Allow**, the helper's Desk shows the person's screen. A page the helper could not open themselves is grey; so
+   is the whole screen while another window is in front, the screen is locked or the Desk is put away. The person sees
+   a strip while the view runs, with **End now**.
+5. **The view ends** when the person presses **End now**, the helper ends it, the ERP no longer allows it (checked every
+   20 seconds; with no answer from the ERP it ends 50 seconds after the last yes), the thin client cannot cover a page
+   in time, or after 60 minutes (`support.max_session_minutes`, never more than 60).
 
-**Who enforces view-only:** the viewer's `/viewonly` is the administrator's own switch and can be turned off in its
-menu. From the next thin-client update, the thin client itself refuses keys and clicks from a support session
-(wayvnc with its input disabled), so the baseline no longer depends on the viewer. Until a thin client has that
-update, keeping "View only" on is the rule above.
+**What is checked by the system, not by a person:** the helper's right (the ERP), the thin client's own key (no key, no
+view), the relay's tag (`tag:support-relay`) and its one-time secret, view only, the grey boxes. Nothing to tick.
 
-**Keeping the viewer current:** a new release goes through the same SHA-256 and signature check and the usual
-advisories check before it is used, and the decision log's version is updated by a pull request. TigerVNC's viewer is
-the alternative on record.
+**Record:** the ERP keeps who asked, who took it, the answers, start, end and reason (the request's record). The thin
+client keeps one line per event in its journal and `support-log.jsonl` (on a stick's or desktop's `TC_DATA` partition):
+the request's id, the helper's name, the time and the answer. No picture and no page name is kept anywhere. When a view
+matters (a complaint, an incident), the administrator copies the request's record and the PC's lines into the incident
+record.
 
-**When it goes wrong:** the viewer says the connection was refused or closed at once: the person declined or did not
-answer, or the thin client is not on the private network (check it on the control server); try again only after
-talking to the person. The sign-in to the private network fails: check that your account is in the administrators'
-group in the sign-in service.
+**When it goes wrong:**
+- The person never sees the question: the thin client's `support-log.jsonl` says why: `refused: not allowed` (the ERP
+  did not allow it), `refused: no answer from the ERP`, or `refused: busy` (another view runs). A thin client whose key
+  the ERP did not keep (no TPM proof and no approval since its start, guide section 31) cannot be viewed until its next
+  proof or approval.
+- The question was allowed but no picture comes: the log shows whether the relay connected (`relay connected`) or was
+  refused (`refused: not the relay`, `refused: wrong secret`, `refused: no view open`). Check that the relay runs, is
+  tagged `tag:support-relay`, and that the private network's policy opens TCP 5900 of the thin clients to that tag.
+- The view ends at once with every page grey: the thin client could not confirm a cover in time (`cover_failed` in the
+  ERP's record); try again, and if it repeats, open a work item with the PC's log lines.
+- **Nobody at the screen** (overnight, a stuck screen): nobody can be helped without the person's click. Restart the PC
+  (it reloads the image).
 
 ### The support report (owner, 10 December 2026)
 
@@ -798,30 +806,27 @@ the one `headscale nodes list` shows. A thin client that has not joined, or has 
 
 ### A Windows job given up (owner, 21 December 2026)
 
-On a PC with the thin client next to Windows, the thin client restarts once into Windows for a job only Windows can do
-(rename its firmware entry "Thin Client", put the thin client first in the start order) and Windows' task
-`ThinClientBootOrder` restarts it back. How it works: guide `docs/guides/thin-clients.md`, section 26. A job that did
-not work after 2 tries is given up and the support report is sent at once.
+**Replaced (owner, 23 December 2026):** the Windows jobs were removed from the image in the update after v1.14 (guide
+`docs/guides/thin-clients.md`, section 27). No PC restarts into Windows for a job any more and the support report has no
+"Windows jobs" section, so this procedure has nothing left to do. A PC that ran an earlier version may still hold a job
+note on TC_DATA (`windows-job.json`): it is not read and can stay. The procedure as it was is kept at the tag
+`archive/tc-next-to-windows-20261223`.
 
-**Who:** the administrator who reads the support reports. **When:** a report's section "Windows jobs (windows-job.log
-and the job note)" has a line "given up" or "the job note cannot be read".
-1. Read the lines above it: the tries' results.
-   - "no result from Windows": Windows' task did not do the job. Is the PC's task older than this version (set up
-     before it)? Run `install.cmd` from a current stick on the PC (Upgrade, or "nothing to do" at the same version),
-     which renews the task. Otherwise start Windows on the PC and read `C:\ProgramData\ThinClient\install-errors.log`
-     for "boot-guard" lines.
-   - "not restarted: someone is signed in to Windows": Windows signs someone in by itself (auto sign-in), or a person
-     was using it. The job itself was done; the next restart returns to the thin client.
-   - "failed: bcdedit ...": Windows refused the change; send `install-errors.log` with a work item.
-   - "done" twice and still needed: the PC's firmware undoes the change at each start (some put Windows first by
-     themselves). Set the start order in the PC's firmware setup, or note the PC in a work item.
-2. Once the cause is fixed, nothing else is needed: the given-up job is cleared when the PC no longer needs it.
-3. **"The job note cannot be read":** over the admins' SSH, look at it (`thinclient-winjob status`), then remove it
-   (`rm /run/thinclient-data/windows-job.json`); the next look starts afresh. Keep a copy with the work item if it
-   looks damaged rather than old.
-4. **Turn the restarts off for a company:** `"update": {"windows_job_idle_minutes": 0}` in its settings profile, then
-   sign the settings again.
-5. Record the PC, the job, what was done and the date with the device record.
+### Sound and camera devices in the support report (24 December 2026)
+
+**Who:** the administrator who reads the support reports. **When:** a person says the speaker, the microphone or the
+camera does not work on a thin client. Nothing about it is shown on the PC's screen.
+1. Open the PC's latest support report, section "Sound and camera devices (whether a driver took each)", or run
+   `ssh root@<its address> tc-diag media` (SOP [Looking inside a thin client](thin-client-look-inside.md)).
+2. Read the `summary:` line first:
+   - "N WITHOUT A DRIVER": a device was found but the image has no driver for it (`driver (none)` on its line). Note
+     the device's line (bus, address, vendor:product ID) in a work item for the image; nothing can be fixed at the PC.
+   - all with a driver but "sound cards made: 0" or "cameras made: 0": the driver took the device and failed to start
+     it. Read the kernel lines below the list (the sound and camera driver messages) and add them to the work item.
+   - "no sound or camera device found on the PCI or USB bus": the PC has none, it is switched off in the PC's firmware
+     setup, or it is on a bus the report does not read (such as some laptops' built-in cameras); check the firmware
+     setup before a work item.
+3. Record the PC, what the report said and the work item with the device record.
 
 ### The Web app's sites (P219)
 
@@ -848,6 +853,40 @@ or removed.
 If it goes wrong: a thin client that keeps an old list has an older image or did not accept the file (the support
 report shows the refusal); a site that breaks inside the Web app (a payment page in a frame, a third-party captcha)
 needs another domain, which goes back to step 1.
+
+### The web sites list from the ERP (P374)
+
+**Who:** the operator installs it once, after the owner's go for the release; then the admin (System Manager) keeps the
+list on the ERP page "Websites" (guide [Thin clients](../guides/thin-clients.md), section 23a). **When:**
+once per settings server; again when the token is changed.
+
+1. **The update with P374 on the PCs first.** Older images ignore `web.media_sites` and `settings_safety_minutes` and
+   do not hear the nudge (they fetch every `settings_interval_minutes` as before).
+2. **On the settings server, as root:** create the system user `thinclient-publisher` (no shell, no home) and give it
+   read access to the profile, write access to the settings folder and use of the settings signing key's `GNUPGHOME`
+   only. The key stays on this host; never copy it to the ERP or a laptop.
+3. **The token:** make a random token of 48 characters on the host, write its SHA-256 (hex) to
+   `/etc/thinclient-settings-publisher/erp-token-sha256` (root-only, mode 0600; the unit reads it as a credential) and hand the token itself to the ERP's
+   site config `cloud_thinclient_settings_publisher` (`{"url": "http://<this host's private address>:8088", "token":
+   "..."}`) on the server, never through a chat, a ticket or Git.
+4. **The unit:** copy `integrations/headscale/systemd/thinclient-settings-publisher.service`, set `PUBLISH_BIND` (this
+   host's private-network address), `PUBLISH_ALLOW_FROM` (the ERP's private-network address), `THINCLIENT_PROFILE`,
+   `SETTINGS_FOLDER`, `SIGNING_KEY` and `GNUPGHOME` in a drop-in, `systemctl daemon-reload`, `systemctl enable --now
+   thinclient-settings-publisher`. Check `curl http://<private address>:8088/healthz` answers `{"ok": true}`.
+5. **The private network's policy:** the rule `tag:server` to `tag:thinclient:53317` (in
+   `integrations/headscale/policy.hujson`) is applied with the policy, as every policy change (Headscale README). The
+   settings server must carry `tag:server`.
+6. **Check:** open the page; it shows the list in force (read once from the publisher). Save without a change: "Saved.
+   Thin clients use it within a minute." On a thin client the support report or the journal shows "fetching at once:
+   the server said new settings are published" within seconds.
+7. **Without the ERP** (the page down, or a fix by hand): `python3 integrations/thinclient/settings_publisher.py sign`
+   signs and publishes the list the publisher last kept; then `settings_publisher.py nudge settings` tells the PCs.
+
+If it goes wrong: "Not saved. Nothing was changed. Try again." means the publisher did not take the list: its journal
+(`journalctl -u thinclient-settings-publisher`) names the refusal code (`unauthorised`, `not_allowed_from`,
+`bad_request`, `refused` with the settings check's own message, `sign_failed`, `busy`); the thin clients keep what they
+have. A blocked
+address the admin adds counts only after Save.
 
 ### Roll back
 
@@ -890,7 +929,7 @@ every message, including the kiosk's own errors. Photograph the screen where it 
 | A black screen with a mouse pointer, or the browser restarting | The browser or sway cannot start (graphics) | Try `display_scale` or another PC; a test boot with `boot.serial_log` true shows the reason on a serial cable (sway's "Could not initialize renderer" means the graphics driver: tell the owner, with the PC model). |
 | The browser's "This site can't be reached" | Network, DNS or time | Check the office network; wait a minute (the clock); the address is in the private profile. |
 | The browser's "blocked by administrator" page | The page is not in `allowed_hosts` | Add the host to the private profile and build a new image. |
-| "This page is blocked" after Ctrl+H, Ctrl+J or another browser shortcut | Intended: the browser's own pages are blocked (P194, 11 December 2026) | Nothing to do; Alt+F4 closes the blocked page's window (if it was the only one, the kiosk starts again on the Desk). If printing shows "Loading preview" for ever, tell the owner: the print pages may have been renamed in a new Chromium. |
+| "This page is blocked" after Ctrl+H, Ctrl+J or another browser shortcut | Intended: the browser's own pages are blocked (P194, 11 December 2026) | Nothing to do. The blocked page's window closes by itself and the Desk says "That page is not allowed on this thin client."; a Web-window tab that already showed a page goes back (since the keys of 25 December 2026, P198). **Replaces** "Alt+F4 closes the blocked page's window" (P194, 11 December 2026): Alt+F4 now does nothing on the thin client. If a blocked window stays open, tell the owner. If printing shows "Loading preview" for ever, tell the owner: the print pages may have been renamed in a new Chromium. |
 | "error: file `/live/vmlinuz` not found" on a desktop | A desktop set up before 10 December 2026 found a plugged-in stick's TC_DATA | Take the stick out and restart; then upgrade the desktop ("Upgrade a desktop set up before"). |
 | A page's own "trouble connecting to the login service" (the Drive) | An image before 10 December 2026 with the sign-in gate on: the browser blocked the page's call to the gate's private address. On an image of 10 or 11 December: the same, for the Drive shown in the Desk's frame | Update the thin client (the update or a new stick). |
 | "The connection is blocked because it was initiated by a public page to connect to devices or servers on your local network" (the DMS in the Desk) | An image before the P193 fix of 11 December 2026: the Desk's frame was not allowed to reach the gate's private address | Update the thin client (the update or a new stick). |

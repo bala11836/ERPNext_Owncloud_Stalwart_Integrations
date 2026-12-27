@@ -15,6 +15,11 @@ import tempfile
 import types
 import unittest
 from pathlib import Path
+from unittest import mock
+
+from cryptography import exceptions as _  # noqa: F401 - loaded once: a test that puts sys.modules back would load it twice
+from cryptography.hazmat.primitives.asymmetric import ec as _ec, utils as _utils  # noqa: F401
+from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
@@ -62,6 +67,8 @@ class Store:
         out = [dict(d) for d in rows.values() if _match(d, filters)]
         if order_by == 'started_at desc':
             out.sort(key=lambda d: d['started_at'], reverse=True)
+        if order_by == 'at desc':
+            out.sort(key=lambda d: d['at'], reverse=True)
         if limit_page_length:
             out = out[limit_start:limit_start + limit_page_length]
         if limit:
@@ -149,7 +156,8 @@ def make_frappe():
 
 FRAPPE = make_frappe()
 from erpnext_drive_integrations.thinclient_sessions import api, rules, setup  # noqa: E402
-from erpnext_drive_integrations.thinclient_sessions import desk, localsend, localsend_api  # noqa: E402
+from erpnext_drive_integrations.thinclient_sessions import desk, localsend, localsend_api, ticket_proof  # noqa: E402
+from erpnext_drive_integrations.private_network import client_renewal, once, thinclient_keys  # noqa: E402
 
 SID = 'a' * 32
 SID2 = 'b' * 32
@@ -287,7 +295,7 @@ class Settings(unittest.TestCase):
         # who, where, which profile and when; nothing about what was done
         self.assertEqual(names, {'session_id', 'user', 'full_name', 'profile', 'device', 'site', 'status',
                                  'started_at', 'last_seen', 'ended_at', 'duration_seconds', 'end_reason',
-                                 'closed_by_server', 'short', 'planned_end'})
+                                 'closed_by_server', 'short', 'planned_end', 'proof'})
         reasons = [f for f in session['fields'] if f['fieldname'] == 'end_reason'][0]['options'].split('\n')
         self.assertEqual(reasons, [''] + list(rules.END_REASONS))
         self.assertEqual(rules.END_REASONS, ('sign-out', 'idle', 'restart', 'short-session', 'restricted-hours',
@@ -540,7 +548,11 @@ class CallsBase(unittest.TestCase):
 class Calls(CallsBase):
 
     def test_offer_says_only_yes_or_no_and_until_when(self):
-        self.assertEqual(set(api.offer('thinclient-a1b2c3', 'UTC')), {'personal', 'until'})
+        self.assertEqual(set(api.offer('thinclient-a1b2c3', 'UTC')), {'personal', 'until', 'ticket_proof'})
+        from erpnext_drive_integrations.thinclient_sessions import ticket_proof
+        for mode, told in (('off', 'off'), ('watch', 'off'), ('on', 'on')):   # a guest never learns of 'watch'
+            with mock.patch.object(ticket_proof, 'mode', return_value=mode):
+                self.assertEqual(api.offer('thinclient-a1b2c3', 'UTC')['ticket_proof'], told)
         self.assertEqual(api.offer('Bad name', 'UTC'), {'personal': False, 'until': None})
 
     def test_a_work_session_is_logged_from_start_to_sign_out(self):
@@ -582,7 +594,7 @@ class Calls(CallsBase):
         FRAPPE.roles['ann@example.com'] = ['Employee', ROLE]
         FRAPPE.single['sites'] = [{'site': 'Head office', 'personal': 0}]
         self.assertEqual(self.ticket('personal')['error'], 'tc_personal_off')
-        self.assertEqual(api.offer('thinclient-a1b2c3', 'UTC'), {'personal': False, 'until': None})
+        self.assertEqual(api.offer('thinclient-a1b2c3', 'UTC'), {'personal': False, 'until': None, 'ticket_proof': 'off'})
         self.assertTrue(self.ticket('work')['ok'])          # Work is never refused by Personal's rules
 
     def test_removing_the_role_ends_a_running_session_at_its_next_beat(self):
@@ -595,7 +607,7 @@ class Calls(CallsBase):
 
     def test_restricted_hours_and_short_sessions_end_to_end(self):
         FRAPPE.single.update(restricted_hours=[hours('Site', 'Head office', '09:00', '17:00')], short_sessions=0)
-        self.assertEqual(api.offer('thinclient-a1b2c3', 'UTC'), {'personal': False, 'until': None})
+        self.assertEqual(api.offer('thinclient-a1b2c3', 'UTC'), {'personal': False, 'until': None, 'ticket_proof': 'off'})
         self.assertEqual(self.ticket('personal')['error'], 'tc_personal_outside_hours')
         FRAPPE.single['short_sessions'] = 1
         self.assertTrue(api.offer('thinclient-a1b2c3', 'UTC')['personal'])
@@ -869,6 +881,209 @@ class CallsMore(CallsBase):
         self.assertEqual(api.sessions(limit=1)['sessions'][0]['profile'], 'Work')
 
 
+class TwoNames(CallsBase):
+    """P394: the new image names a thin client after its node, the old one after its network card. These checks fail if a
+    site or hours set under the old name stop counting for the new one, or if a desk is not at its PC's site."""
+    NODE = 'thinclient-c0ffee'
+
+    def setUp(self):
+        super().setUp()
+        FRAPPE.single['sites'] = [{'site': 'Head office', 'personal': 0}]
+
+    def site(self, device, **more):
+        FRAPPE.store.rows.clear()
+        FRAPPE.session.user, FRAPPE.local.response = 'ann@example.com', {}
+        self.assertTrue(api.ticket('work', SID, device, 'UTC', **more)['ok'])
+        self.assertEqual(FRAPPE.store.rows[SID]['device'], device, 'the log keeps the name it was started with')
+        return FRAPPE.store.rows[SID]['site']
+
+    def test_what_was_set_under_the_old_name_counts_for_both(self):
+        self.assertEqual(self.site(DEVICE), 'Head office')
+        self.assertEqual(self.site(self.NODE, was=DEVICE), 'Head office')
+        for was in (None, 'thinclient-ffffff', 'No name', ['x'], 7):
+            self.assertEqual(self.site(self.NODE, was=was), '', was)
+        self.assertFalse(api.offer(DEVICE, 'UTC')['personal'])
+        self.assertFalse(api.offer(self.NODE, 'UTC', DEVICE)['personal'])
+        self.assertTrue(api.offer(self.NODE, 'UTC')['personal'])
+        FRAPPE.store.rows.clear()
+        FRAPPE.session.user = 'ann@example.com'
+        self.assertEqual(api.ticket('personal', SID, self.NODE, 'UTC', was=DEVICE)['error'], 'tc_personal_off')
+
+    def test_its_own_name_wins_and_a_desk_is_at_its_pcs_site(self):
+        FRAPPE.single['devices'] = [{'device': DEVICE, 'site': 'Head office'}, {'device': self.NODE, 'site': 'Branch'}]
+        self.assertEqual(self.site(self.NODE, was=DEVICE), 'Branch')
+        self.assertEqual(self.site(self.NODE + '-d2', was='thinclient-ffffff'), 'Branch')
+        self.assertEqual(self.site(self.NODE + '-d2', was=DEVICE), 'Head office')
+
+    def test_its_later_events_know_it_too(self):
+        FRAPPE.single['sites'] = []
+        FRAPPE.session.user = 'ann@example.com'
+        ticket = api.ticket('personal', SID, self.NODE, 'UTC', was=DEVICE)['ticket']
+        self.assertTrue(self.event(ticket, 'beat', self.T0)['policy']['allowed'])
+        FRAPPE.single['sites'] = [{'site': 'Head office', 'personal': 0}]
+        self.assertFalse(self.event(ticket, 'beat', self.T0)['policy']['allowed'], 'switched off while it runs')
+        FRAPPE.store.rows.clear()
+        self.event(ticket, 'beat', self.T0)
+        self.assertEqual(FRAPPE.store.rows[SID]['site'], 'Head office', 'a lost row is written again with its site')
+
+
+class OnlyAThinClient(CallsBase):
+    """P394: the ticket goes to an approved thin client. These checks fail if an older image loses its sessions while the
+    setting is off or watched, or if, with it on, a browser gets a ticket with no proof, or with one of another session,
+    person, device, profile, site or key, one used before, or one of a key that ran out or was removed."""
+    KEY, OTHER = (Ed25519PrivateKey.from_private_bytes(bytes([n]) * 32) for n in (7, 8))
+
+    def setUp(self):
+        super().setUp()
+        self.mode, self.now_ = 'on', datetime.datetime(2026, 12, 14, 10, 0)
+        self.records, cache = {}, {}
+        self.enrol()
+
+        def put(key, value, nx=False, ex=None):
+            if key in cache:
+                return None
+            cache[key] = value
+            return True
+        db = types.SimpleNamespace(**{**vars(FRAPPE.db), 'exists': lambda doctype, name: name in self.records})
+        app = types.ModuleType('erpnext_drive_integrations.custom_hr.app_settings')
+        app.value = lambda key: {'thinclient_ticket_proof': self.mode}[key]
+        import erpnext_drive_integrations.custom_hr as custom_hr
+        for patch in (
+                mock.patch.object(FRAPPE, 'cache', types.SimpleNamespace(make_key=lambda k: k, get_value=cache.get, set=put, delete_value=lambda k: cache.pop(k, None),
+                                                                        set_value=lambda k, v, expires_in_sec=None: cache.__setitem__(k, v)), create=True),
+                mock.patch.object(FRAPPE, 'db', db), mock.patch.object(FRAPPE, 'conf', {'host_name': 'https://erp.example.com'}, create=True),
+                mock.patch.object(FRAPPE, 'log_error', lambda *a, **k: None, create=True),
+                mock.patch.object(FRAPPE, 'get_doc', lambda data, name=None, real=FRAPPE.get_doc: self.records[name] if name else real(data)),
+                mock.patch.object(FRAPPE.utils, 'now_datetime', lambda: self.now_, create=True),
+                mock.patch.dict(sys.modules, {app.__name__: app, 'frappe': FRAPPE, 'frappe.utils': FRAPPE.utils}),
+                mock.patch.object(custom_hr, 'app_settings', app, create=True),
+                mock.patch.object(ticket_proof, 'frappe', FRAPPE), mock.patch.object(once, 'frappe', FRAPPE),
+                mock.patch.object(client_renewal, 'frappe', FRAPPE), mock.patch.object(thinclient_keys, 'frappe', FRAPPE),
+                mock.patch.object(thinclient_keys, '_now', lambda: self.now_)):
+            patch.start()
+            self.addCleanup(patch.stop)
+
+    def enrol(self, key=KEY, name=DEVICE, proof='TPM', until=None):
+        public = key.public_key().public_bytes_raw().hex()
+        self.records[public] = types.SimpleNamespace(public_key=public, node_name=name, proof=proof, valid_until=until or self.now_ + datetime.timedelta(days=7))
+
+    def ask(self, user='ann@example.com', sid=SID, device=DEVICE, profile='work'):
+        FRAPPE.session.user = user
+        return ticket_proof.challenge(sid, device, profile)
+
+    def signed(self, word, key=KEY, sid=SID, device=DEVICE, profile='work', origin='https://erp.example.com', was=''):
+        text = ticket_proof.message(origin, word, sid, device, profile, was)
+        return {'challenge': word, 'key': key.public_key().public_bytes_raw().hex(), 'signature': key.sign(text).hex()}
+
+    def get(self, proof, user='ann@example.com', sid=SID, device=DEVICE, profile='work', was=None):
+        FRAPPE.session.user, FRAPPE.local.response = user, {}
+        return api.ticket(profile, sid, device, 'UTC', was=was, **proof)
+
+    def refused(self, *args, **kw):
+        got = self.get(*args, **kw)
+        self.assertEqual((got.get('error'), FRAPPE.local.response['http_status_code']), ('tc_not_proven', 403))
+        self.assertIsNone(self.row(kw.get('sid', SID)), 'no row either')
+
+    def test_the_contracts_test_values(self):
+        from erpnext_drive_integrations.private_network import tpm_proof
+        contract = (ROOT / 'integrations/desktop-client/CONTRACT.md').read_text(encoding='utf-8')
+        proof = self.signed('c' * 64)
+        quoted = tpm_proof.nonce(b's' * 32, 'LAzpnEyHxUd6DONgAbCdEfGh', 'ab' * 16, DEVICE, proof['key']).hex()
+        start = self.KEY.sign(thinclient_keys.start_message('https://erp.example.com', 'd' * 32, 'ab' * 16, DEVICE, proof['key'])).hex()
+        was = self.signed('c' * 64, was='thinclient-0d0d0d')['signature']
+        for value in (proof['key'], proof['signature'], was, quoted, start):
+            self.assertIn(f'`{value}`', contract)
+
+    def test_an_approved_one_gets_its_ticket(self):
+        got = self.get(self.signed(self.ask()['challenge']))
+        self.assertTrue(got['ok'])
+        self.assertEqual(FRAPPE.store.rows[SID]['proof'], 'TPM')
+        self.mode = 'on'
+        self.assertEqual(self.event(got['ticket'], 'start', self.T0), {'ok': True, 'policy': {}}, 'its events are never asked')
+
+    def test_an_older_image(self):
+        for mode, proof in (('off', None), ('watch', 'none')):
+            FRAPPE.store.rows.clear()
+            self.mode = mode
+            self.assertTrue(self.get({})['ok'], mode)
+            self.assertEqual(FRAPPE.store.rows[SID].get('proof'), proof)
+        FRAPPE.store.rows.clear()
+        self.mode = 'on'
+        self.refused({})
+
+    def test_a_session_begun_before_goes_on(self):
+        self.mode = 'off'
+        ticket = self.get({})['ticket']
+        self.mode = 'on'
+        for kind in ('start', 'beat'):
+            self.assertTrue(self.event(ticket, kind, self.T0)['ok'])
+
+    def test_a_setting_that_cannot_be_read_stops_nobody(self):
+        self.mode = None
+        with mock.patch.object(sys.modules['erpnext_drive_integrations.custom_hr.app_settings'], 'value', side_effect=OSError):
+            self.assertTrue(self.get({})['ok'])
+
+    def test_a_proof_for_something_else(self):
+        for wrong in ({'sid': SID2}, {'device': 'thinclient-ffffff'}, {'profile': 'personal'}, {'origin': 'https://test.example.com'}, {'key': self.OTHER}):
+            self.refused(self.signed(self.ask()['challenge'], **wrong))
+        self.refused(self.signed(self.ask(sid=SID2)['challenge']))
+        self.refused(self.signed(self.ask(user='boss@example.com')['challenge']))
+        self.refused(self.signed('0' * 64))
+        good = self.signed(self.ask()['challenge'])
+        for part, bad in (('signature', '00' * 64), ('signature', None), ('key', None), ('key', ['x']), ('challenge', None), ('challenge', 7)):
+            self.refused(dict(self.signed(self.ask()['challenge']), **{part: bad}))
+        self.assertTrue(self.get(good)['ok'])
+
+    def test_another_pcs_old_name_needs_the_proof_too(self):
+        """Without it a signed-in person gets another PC's hours and Personal rules by naming it as `was`."""
+        self.refused(self.signed(self.ask()['challenge']), was='thinclient-ffffff')
+        self.refused(self.signed(self.ask()['challenge'], was=DEVICE[:-1] + '0'))      # signed with one, sent without
+        for bad in ('No name', ['x'], 'a\nb'):
+            self.refused(self.signed(self.ask()['challenge']), was=bad)
+        self.assertTrue(self.get(self.signed(self.ask()['challenge'], was='thinclient-ffffff'), was='thinclient-ffffff')['ok'])
+
+    def test_a_proof_counts_once(self):
+        proof = self.signed(self.ask()['challenge'])
+        self.assertTrue(self.get(proof)['ok'])
+        FRAPPE.store.rows.clear()
+        self.refused(proof)
+
+    def test_two_sessions_at_once(self):
+        one, two = self.ask(), self.ask(user='boss@example.com', sid=SID2)
+        self.refused(self.signed(one['challenge'], sid=SID2), user='boss@example.com', sid=SID2)
+        self.assertTrue(self.get(self.signed(two['challenge'], sid=SID2), user='boss@example.com', sid=SID2)['ok'])
+        self.assertEqual(self.get(self.signed(one['challenge'])).get('error'), 'tc_not_proven', 'used up by the wrong try')
+        self.assertTrue(self.get(self.signed(self.ask()['challenge']))['ok'])
+
+    def test_a_key_that_ran_out_was_removed_or_is_another_ones(self):
+        self.records.clear()
+        self.refused(self.signed(self.ask()['challenge']))
+        self.enrol(until=self.now_)
+        self.refused(self.signed(self.ask()['challenge']))
+        self.enrol(name='thinclient-ffffff')
+        self.refused(self.signed(self.ask()['challenge']))
+
+    def test_a_desk_and_its_pc_never_sign_for_each_other(self):
+        names = (DEVICE, DEVICE + '-d1', DEVICE + '-d2')
+        for owner in names:
+            self.records.clear()
+            self.enrol(name=owner, proof='Approval')
+            for device in names:
+                FRAPPE.store.rows.clear()
+                proof = self.signed(self.ask(device=device)['challenge'], device=device)
+                if device == owner:
+                    self.assertTrue(self.get(proof, device=device)['ok'], owner)
+                    self.assertEqual(FRAPPE.store.rows[SID]['proof'], 'Approval')
+                else:
+                    self.refused(proof, device=device)
+
+    def test_who_gets_a_challenge(self):
+        self.assertEqual(self.ask(user='Guest'), {'ok': False, 'code': 'not_needed'})
+        self.assertEqual(self.ask(device='Bad name')['code'], 'tc_bad_request')
+        self.mode = 'off'
+        self.assertEqual(self.ask(), {'ok': False, 'code': 'not_needed'})
+
+
 # ---------- the Desk page's half ----------
 
 PAGE = (ROOT / 'erpnext_drive_integrations/www/place_holder.html').read_text(encoding='utf-8')
@@ -881,7 +1096,7 @@ const calls=[];let helperState=null,ticketAnswer=null,beginFails=false,finished=
 const thinClient=true,signoutEnds=[];const finish=()=>{finished++;};
 const els={};const mk=id=>({id,hidden:false,style:{},children:[],textContent:'',setAttribute(){},append(...c){this.children.push(...c);},
  replaceChildren(){this.children=[];},addEventListener(t,f){this['on'+t]=f;},focus(){}});
-const $=id=>els[id]||null;
+const $=id=>els[id]||null;const told=[],notices={put:n=>told.push([n.text,...n.actions.map(a=>a.label)])};
 els['ph-tc-data']={textContent:JSON.stringify({user:'ann@example.com',csrf:'tok'})};
 globalThis.document={createElement:t=>{const e=mk(t);return e;},body:{append(e){els[e.id]=e;}}};
 globalThis.window={thinclientWebToken:'T0'};const listeners={};globalThis.addEventListener=(t,f)=>{listeners[t]=f;};
@@ -893,11 +1108,11 @@ globalThis.fetch=async(url,init)=>{init=init||{};const body=init.body?JSON.parse
  if(url.endsWith('/session/begin'))return beginFails?reply(500,{error:'failed',message:'no'}):reply(200,{ok:true});
  return reply(200,{});};
 const settle=()=>new Promise(r=>setImmediate(r));
-async function run(state,answer){calls.length=0;helperState=state;ticketAnswer=answer;finished=0;for(const k of Object.keys(els))if(k!=='ph-tc-data')delete els[k];
+async function run(state,answer){calls.length=0;helperState=state;ticketAnswer=answer;finished=0;told.length=0;for(const k of Object.keys(els))if(k!=='ph-tc-data')delete els[k];
  signoutEnds.length=0;
 """ + '\n' + 'BLOCK_HERE' + '\n' + r"""
  for(let i=0;i<20;i++)await settle();return {calls:calls.map(c=>[c[0].replace(/^\/api\/method\/erpnext_drive_integrations\.thinclient_sessions\.api\./,'api.'),c[1]]),
-  finished,note:els['ph-tc-note']?els['ph-tc-note'].children.map(c=>c.textContent):[],ends:signoutEnds.length,headers:calls.map(c=>c[2])};}
+  finished,told:told.slice(),note:els['ph-tc-note']?els['ph-tc-note'].children.map(c=>c.textContent):[],ends:signoutEnds.length,headers:calls.map(c=>c[2])};}
 (async()=>{const st={available:true,device:'thinclient-a1b2c3',tz:'Asia/Kolkata',chosen:'work',offered:true,current:null,next_id:'a'.repeat(32)};
 const out={};
 out.work=await run(st,{ok:true,ticket:'TK'});
@@ -909,6 +1124,17 @@ out.old=await run({available:false},{ok:true,ticket:'TK'});
 const w=await run(st,{ok:true,ticket:'TK'});signoutEnds[0]();await settle();out.signout=calls.slice(-1).map(c=>[c[0],c[1]]);
 delete window.thinclientWebToken;const late=run(st,{ok:true,ticket:'TK'});await settle();out.lateBefore=calls.length;
 window.thinclientWebToken='T1';listeners['thinclient-web-token']();const l=await late;out.late=l.calls.map(c=>c[0]);out.lateHeader=l.headers[0];
+// P394: with the setting on or watched, the helper signs the server's word for this session; an older helper cannot
+els['ph-tc-data'].textContent=JSON.stringify({user:'ann@example.com',csrf:'tok',proof:true});const plain=globalThis.fetch;let signs=true;
+globalThis.fetch=async(url,init)=>{if(url.includes('ticket_proof.challenge')){await plain(url,init);return{ok:true,status:200,json:async()=>({message:{ok:true,challenge:'W'}})};}
+ if(url.endsWith('/session/proof')){await plain(url,init);return signs?{ok:true,status:200,json:async()=>({key:'K',signature:'S'})}:{ok:false,status:404,json:async()=>({error:'not-found'})};}return plain(url,init);};
+out.proven=await run(st,{ok:true,ticket:'TK'});signs=false;out.cannot=await run(st,{ok:true,ticket:'TK'});
+// the server refuses the proof: the helper is told once; an older helper answers 404, or nothing at all; without a proof it is not told
+const no={ok:false,error:'tc_not_proven',message:'tc_not_proven'};out.untold=await run(st,no);signs=true;out.told=await run(st,no);
+out.toldPersonal=await run(Object.assign({},st,{chosen:'personal'}),no);out.otherRefusal=await run(st,{ok:false,error:'tc_bad_request',message:'x'});
+const lost=[];process.on('unhandledRejection',e=>lost.push(String(e)));const known=globalThis.fetch;let gone=false;
+globalThis.fetch=async(url,init)=>{if(url.endsWith('/session/proof-refused')){await plain(url,init);if(gone)throw new TypeError('no answer');return{ok:false,status:404,json:async()=>({error:'not-found'})};}return known(url,init);};
+out.told404=await run(st,no);gone=true;out.toldLost=await run(st,no);await new Promise(r=>setImmediate(r));out.lost=lost;
 console.log(JSON.stringify(out));})();
 """
 
@@ -1096,13 +1322,21 @@ class LocalSendRecord(CallsBase):
         self.assertEqual(self.report(t), {'ok': True})
         self.assertFalse(FRAPPE.local.flags.localsend_report)            # set only around the insert
 
-    def test_the_menu_entry_only_for_system_manager(self):
+    def test_the_sections_of_the_admin_tab_only_for_their_readers(self):
+        # P369 step 1: Sessions and LocalSend transfers are sections of the Admin tab "Thin clients", no longer
+        # entries of their own; each with its rule as before
+        from unittest import mock
+        from erpnext_drive_integrations.admin_board import desk as admin_desk
+        self.enterContext(mock.patch.object(FRAPPE, 'conf', {}, create=True))   # no approval service on this site
         FRAPPE.session.user = 'boss@example.com'
-        self.assertIn('/app/localsend-transfer', [e['url'] for e in desk.entries()])
+        self.assertEqual(admin_desk.sections(), ['sessions', 'localsend'])
+        self.assertNotIn('/app/localsend-transfer', [e['url'] for e in desk.entries()])
         FRAPPE.session.user = 'reader@example.com'
         FRAPPE.single['log_reader_roles'] = 'HR Manager'
-        self.assertEqual([e['url'] for e in desk.entries()], ['/thin-client-sessions'])
+        self.assertEqual(admin_desk.sections(), ['sessions'])
+        self.assertEqual(desk.entries(), [])
         FRAPPE.session.user = 'ann@example.com'
+        self.assertEqual(admin_desk.sections(), [])
         self.assertEqual(desk.entries(), [])
 
     def test_every_refusal_code_and_the_setting_are_in_the_readme(self):
@@ -1114,6 +1348,102 @@ class LocalSendRecord(CallsBase):
         self.assertIn('localsend_retention_days', readme)
 
 
+class LocalSendTransfersSection(CallsBase):
+    """P369 step 1: the section LocalSend transfers of the Admin tab "Thin clients", newest first, System Manager
+    only."""
+    report = LocalSendRecord.report
+
+    def test_the_newest_first_with_the_lists_columns(self):
+        t = self.ticket('work')['ticket']
+        self.report(t)
+        self.report(t, id='d' * 32, at=self.T0 + 90, file_name='Later.pdf')
+        FRAPPE.session.user = 'boss@example.com'
+        out = localsend_api.transfers()['transfers']
+        self.assertEqual([r['file'] for r in out], ['Later.pdf', 'Quote.pdf'])
+        self.assertEqual(set(out[0]), {'at', 'from', 'to', 'file', 'result'})
+        self.assertEqual(out[1]['from'], 'Ann Example \u2713 (thinclient-a1b2c3)')
+        self.assertEqual(len(localsend_api.transfers(limit='1')['transfers']), 1)
+        self.assertEqual(len(localsend_api.transfers(limit='x')['transfers']), 2)
+
+    def test_only_system_manager(self):
+        FRAPPE.session.user = 'reader@example.com'
+        FRAPPE.single['log_reader_roles'] = 'HR Manager'
+        with self.assertRaises(PermissionError_):
+            localsend_api.transfers()
+
+
+THIN_PAGE = (ROOT / 'erpnext_drive_integrations/www/thin-clients.html').read_text(encoding='utf-8')
+THIN_JS = (ROOT / 'erpnext_drive_integrations/public/thin_client_sessions/thin-clients.js').read_text(encoding='utf-8')
+LIST_FAILED = 'The list did not load. Nothing was changed. Press Refresh to try again.'
+
+
+class ThinClientsPage(unittest.TestCase):
+    """P369 step 1 (the agreed screens, table C): the Admin tab "Thin clients" with its three sections."""
+
+    def test_each_section_only_for_its_readers(self):
+        code = (ROOT / 'erpnext_drive_integrations/www/thin_clients.py').read_text(encoding='utf-8')
+        self.assertIn('context.sections = desk.sections()\n    if not context.sections:\n        raise frappe.PermissionError',
+                      code)
+        for part in ("{% if 'thin-clients' in sections %}<h2 class=\"tl-part\" id=\"tl-part\">Thin clients</h2>",
+                     "{% if 'sessions' in sections %}<h2 class=\"tl-part\">Sessions</h2>",
+                     "{% if 'localsend' in sections %}<h2 class=\"tl-part\" id=\"ls-part\">LocalSend transfers</h2>"):
+            self.assertIn(part, THIN_PAGE)
+        self.assertIn('<script defer src="/assets/erpnext_drive_integrations/session.js"></script>', THIN_PAGE)
+
+    def test_the_agreed_texts(self):
+        for text in ('> Waiting for approval</label>', '> Online</label>', '> Offline</label>'):
+            self.assertIn(text, THIN_PAGE)
+        self.assertIn("const STATUS = {waiting: 'Waiting for approval', online: 'Online', offline: 'Offline'};", THIN_JS)
+        self.assertIn("'Offline, last seen ' + when(row.last_seen)", THIN_JS)
+        self.assertIn("'No files sent yet.'", THIN_JS)
+        self.assertIn("'Approve'", THIN_JS)
+        for path in ('public/thin_client_sessions/thin-clients.js', 'public/thin_client_sessions/sessions.js',
+                     'public/private_network/devices.js'):
+            text = (ROOT / 'erpnext_drive_integrations' / path).read_text(encoding='utf-8')
+            self.assertIn(LIST_FAILED, text, path)
+        self.assertNotIn("'The request failed.'", (ROOT / 'erpnext_drive_integrations/public/thin_client_sessions/'
+                                                   'sessions.js').read_text(encoding='utf-8'))
+
+    def test_the_sessions_section_is_the_sessions_page(self):
+        old = (ROOT / 'erpnext_drive_integrations/www/thin-client-sessions.html').read_text(encoding='utf-8')
+        for card in re.findall(r'<section class="pn-card"[^>]*>.*?</section>', old, re.S):
+            self.assertIn(card, THIN_PAGE)
+        self.assertIn('sessions.js?v=2', old)
+
+    @unittest.skipUnless(shutil.which('node'), 'needs node')
+    def test_sorted_filtered_and_each_pc_with_its_desks(self):
+        model = THIN_JS[THIN_JS.index('/* TL-MODEL-BEGIN */'):THIN_JS.index('/* TL-MODEL-END */')]
+        rows = [{'name': 'b', 'pc': 'b', 'desk': 0, 'status': 'online'},
+                {'name': 'a-d2', 'pc': 'a', 'desk': 2, 'status': 'offline', 'last_seen': ''},
+                {'name': 'a', 'pc': 'a', 'desk': 0, 'status': 'offline', 'last_seen': ''},
+                {'name': 'a-d1', 'pc': 'a', 'desk': 1, 'status': 'online'},
+                {'name': 'c', 'pc': 'c', 'desk': 0, 'status': 'waiting'}]
+        code = ('const when=v=>v||"—";' + model + 'const R=' + json.dumps(rows) + ';const all=["waiting","online","offline"];'
+                'console.log(JSON.stringify({name:arrange(R,"name",false,all).map(r=>r.name),'
+                'down:arrange(R,"name",true,all).map(r=>r.name),status:arrange(R,"status",false,all).map(r=>r.name),'
+                'online:arrange(R,"name",false,["online"]).map(r=>r.name),texts:R.map(statusText)}));')
+        with tempfile.TemporaryDirectory() as folder:
+            path = Path(folder) / 'probe.js'
+            path.write_text(code, encoding='utf-8')
+            done = subprocess.run(['node', str(path)], capture_output=True, text=True, encoding='utf-8')
+        self.assertEqual(done.returncode, 0, done.stderr[:800])
+        out = json.loads(done.stdout)
+        self.assertEqual(out['name'], ['a', 'a-d1', 'a-d2', 'b', 'c'])
+        self.assertEqual(out['down'], ['c', 'b', 'a', 'a-d1', 'a-d2'], 'the desks stay under their PC')
+        self.assertEqual(out['status'], ['c', 'b', 'a', 'a-d1', 'a-d2'])
+        self.assertEqual(out['online'], ['a-d1', 'b'])
+        self.assertEqual(out['texts'], ['Online', 'Offline, last seen —', 'Offline, last seen —', 'Online',
+                                        'Waiting for approval'])
+
+    @unittest.skipUnless(shutil.which('node'), 'needs node')
+    def test_the_script_parses(self):
+        with tempfile.TemporaryDirectory() as folder:
+            path = Path(folder) / 'thin-clients.js'
+            path.write_text(THIN_JS, encoding='utf-8')
+            done = subprocess.run(['node', '--check', str(path)], capture_output=True, text=True)
+        self.assertEqual(done.returncode, 0, done.stderr[:400])
+
+
 class DeskPage(unittest.TestCase):
     def test_the_block_runs_only_on_a_marked_thin_client_and_before_p219(self):
         self.assertTrue(BLOCK.startswith('/* P236'))
@@ -1121,7 +1451,7 @@ class DeskPage(unittest.TestCase):
         self.assertEqual(re.findall(r"'http://[^']*'", BLOCK), ["'http://127.0.0.1:8768'"])
         self.assertIn('<script id="ph-tc-data" type="application/json">{{ (thinclient_sessions or {}) | tojson }}'
                       '</script>', PAGE)
-        self.assertIn("context.thinclient_sessions = {'user': frappe.session.user, 'csrf': get_csrf_token()}", CODE)
+        self.assertIn("context.thinclient_sessions = {'user': frappe.session.user, 'csrf': get_csrf_token(),", CODE)
         # P236 follow-up (owner, 15 December 2026): no "your time is recorded" notice; the record itself goes on
         self.assertNotIn('Your time here is recorded', BLOCK.split('*/', 1)[1])
         self.assertIn("'Personal is starting. Nothing is saved.'", BLOCK)
@@ -1159,6 +1489,26 @@ class DeskPage(unittest.TestCase):
         self.assertEqual(out['lateBefore'], 0)
         self.assertEqual(out['late'], ['/session/status', 'api.ticket', '/session/begin'])
         self.assertEqual(out['lateHeader'], {'X-Thinclient-Web-Token': 'T1'})
+        who = {'session_id': sid, 'device': 'thinclient-a1b2c3', 'profile': 'work'}
+        ask = {'profile': 'work', 'session_id': sid, 'device': 'thinclient-a1b2c3', 'tz': 'Asia/Kolkata'}
+        for name, proof in (('proven', {'challenge': 'W', 'key': 'K', 'signature': 'S'}), ('cannot', {})):
+            calls = out[name]['calls']
+            self.assertTrue(calls[1][0].endswith('thinclient_sessions.ticket_proof.challenge'))
+            self.assertEqual([c[1] for c in calls[1:4]], [who, dict(who, challenge='W'), dict(ask, **proof)], name)
+            self.assertEqual([calls[2][0], calls[4][0]], ['/session/proof', '/session/begin'])
+        refused = lambda name: [c for c in out[name]['calls'] if c[0] == '/session/proof-refused']
+        for name in ('told', 'told404', 'toldLost', 'toldPersonal'):
+            self.assertEqual(refused(name), [['/session/proof-refused', {'session_id': sid}]], name)
+            self.assertNotIn('/session/begin', [c[0] for c in out[name]['calls']], name)
+        self.assertEqual(out['told']['headers'][-1], {'X-Thinclient-Web-Token': 'T1', 'Content-Type': 'application/json'})
+        for name in ('proven', 'cannot', 'untold', 'otherRefusal'):
+            self.assertEqual(refused(name), [], name)
+        self.assertEqual((out['lost'], out['told']['note'], out['told404']['note'], out['toldPersonal']['note']), ([], [], [], []))
+        text = 'This thin client could not be confirmed. Switch it off and on again. If it still fails, tell your administrator.'
+        for name in ('told', 'told404', 'toldLost', 'toldPersonal', 'untold'):
+            self.assertEqual(out[name]['told'], [[text, 'Try again']], name)
+        for name in ('proven', 'cannot', 'otherRefusal', 'work', 'refused'):
+            self.assertEqual(out[name]['told'], [], name)
 
 
 class Page(unittest.TestCase):

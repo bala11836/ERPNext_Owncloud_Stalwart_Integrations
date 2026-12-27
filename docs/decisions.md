@@ -4,6 +4,1074 @@ What we decided and why, for anyone building a similar setup from scratch.
 Newest first. Each entry: **decision**, **why**, and where it lives. The
 discussion that led to a decision is not repeated here.
 
+### The fourth build of the Windows client: how the entries below belong together (owner, 26 December 2026, P198, P347, P374, P397, P398)
+
+- **Decided (owner):** every open point was settled one by one, then "build faster with several agents". One entry per decision follows; "design" marks what the owner did not say.
+- **State (27 December 2026):** all parts are joined on one branch. **Nothing is merged to main, released or run on our servers.** Tried with unit tests, stand-ins and GitHub's computers, the app on real Windows there.
+  Not tried together: a real Desk, sign-in service, mail server, scanner, relay, phone and thin client.
+- **How it was checked:** each part by a reader who had not built it, then the places where two parts meet. The second look found what no part's own tests could, for example an address for the help picture that one side made and the other refused.
+- **Tests:** one check is red on purpose until the owner has answered whether approving a website also needs the phone.
+
+### The Windows client: who approves updates, and the owner's lost phone (P198, 27 December 2026)
+
+- **Three places on the list of phones.** The owner's and the administrator's phone each approve updates alone; the second administrator's approves none. Only the owner's phone changes the list. This replaces the list of 25 December 2026, on
+  which any phone could approve updates and add phones. Why: one phone in wrong hands could otherwise have added others.
+- **The owner's lost phone is replaced by two people, with 24 hours' wait** (owner: "yes, two admins with 24 hours"): the administrator and the second administrator each approve the new one, the owner is told, and it counts a day
+  later. Alternative, still there when the two cannot help: a new beginning, with a visit to every PC.
+- **Any one of the three phones stops the owner's new phone** (owner: "yes, either of them can stop it"): the owner's old phone, the administrator's or the second administrator's. One "no" is enough. Replaces: only the old phone. Why:
+  the old phone is the one that is lost.
+- **Each PC waits its own 24 hours, and then the change is final.** The hours run from when that PC first read the change, by the time since Windows started, so a changed clock does not shorten them. After them no stop counts any more.
+  Replaces: a stop that comes late still takes the change back. Why: the time in a stop is its signer's own word, so a lost phone could have signed "yesterday" at any later time and taken its place back. Alternative: the
+  phones' times alone; dropped, because two clocks set back would skip the wait.
+- **A stop can be held back by a server in wrong hands; accepted as a known limit** (owner: "yes, accept the limit for now"). Such a server cannot make up a stop or an approval, and cannot shorten the wait. It is looked at again after
+  the first release.
+- **Two people from the first setup file on.** On a real site the file for the setup file is given only after the administrator's phone was added, a PC refuses a first list with the owner alone, and the administrator's place is never left
+  empty again, only given to somebody else. Alternative: begin with the owner alone; dropped, because every PC set up that way would have hung on one phone.
+- **Only a setup file brings other phones.** An update whose own list of phones does not belong to the one the PC knows is refused, whoever approved it. Why: else one approved package could quietly swap the phones on every PC.
+- **Three people, not three phones.** Everybody on the list has an active employee record, and no two share one. Checked by the server whenever somebody is put on the list. Why: one person with two accounts would otherwise be two of the three.
+- **Test sites have their own channel, `test`.** A test site's builds and lists never count on the real site's PCs, nor the other way round, and only a test site may run on the owner's phone alone. The server decides this from its own
+  settings. Alternative: one channel for both; dropped, because a copy of the real site would have carried its lists.
+- **What an approval cannot prevent:** whoever approves a bad package lets it run on every PC. So the page asks for the package's code to be compared with the one on the build's page before approving. Open by design.
+- **Where:** guide `docs/guides/updates-approved-on-a-phone.md`; SOP `docs/sop/update-approval-phones.md`; `integrations/desktop-client/CONTRACT.md` section 11; code `erpnext_drive_integrations/desktop_updates/`,
+  `integrations/desktop-client/update/internal/wcu/`; cases `testdata/list-roles.json`. The thin client's reader does not know this form yet and stays switched off.
+
+AI-assisted by Claude Code.
+
+### The fourth build's final security review: what changed (design, 27 December 2026, P198, P397, P398)
+
+A review of our own code by AI agents, not an outside audit. Found and changed before anything was released:
+
+- **Commands from the business system to the sign-in service** (end sessions, block, pass) are heard only from its own service account with its token, never from a browser, an administrator's included: a prepared link could have given them.
+- **The owner's 24 hours and the browser pass count in real time.** They followed the site's time zone, which an administrator can change.
+- **A browser is spared by the phone's sign-out only while it holds a live app token,** and never when it was used as a computer.
+- **Only a phone's own app stands for the phone.** An app sign-in made in a computer's browser is no "newer phone" and does not spare that browser. Without the app's own key the server goes by the name the caller gives itself, which can be faked.
+- **The ends of help views, upload links, codes and renewals count in real time** too. Not yet: links to our own files (`file_links/service.py`) and waiting computer changes; someone who may change the system settings could stretch those by up to about a day.
+- **A received file's address stands only in the mail that carries it.** Our records keep a fingerprint, our logs nothing. An administrator sees names, no contents.
+- **A sign-out asked for by another website does nothing.** Typed text is escaped in the owner's notices.
+- **Left open, known:** a mail that waits or could not be sent still shows its link to a System Manager (30 days at most); a PC's browser that signs in at the phone app's own address counts as the app for 60 seconds, and for longer when it gives itself a phone's name.
+- **Rolling back** past this change only while no recovery, naming, lock or code is open in the owner's record.
+- **Where:** [sign-in](guides/sign-in.md), [the owner](guides/owner-and-administrators.md), [file requests](guides/file-requests.md).
+
+### Administrators look after the system, not after people's records (owner, 27 December 2026, P398)
+
+- **Decided** (owner: "admin takes care of technical aspects. he doesn't have any business to look at personal records", then "build the separation together with the report"): no administrator sees pay, bank details, identity papers or
+  personnel records; the HR Head does. Reports, exports, files and sharing follow the same rule. Administrators keep name, department, phone and account. Alternatives: administrators see everything and are watched; one administrator
+  named for people's data. Dropped: the first prevents nothing, the second joins two roles that belong to two people.
+- **Administrator and HR Head are two people** (owner: "administrator and HR head are two separate roles"). Whoever becomes the owner or an administrator loses the HR Head role and is told. The owner, or before the handover the first
+  administrator, chooses the HR Head and the heads of departments.
+- **One record, when an administrator needs it:** asked with a reason, answered by the HR Head on the phone, open for a short time. For the owner's own record only the owner answers. The person is told at once (owner: "tell her at once"),
+  with who read, who approved and why; only the owner may hold that message back.
+- **Set-up and moving data in** (owner: "build the migration window"): only the owner opens a window, for one administrator, for chosen kinds of records, 7 days as standard and 14 at most. It replaces broad rights during set-up.
+- **Quiet during set-up** (owner: "exempt all this ethic stuff from implementation and migration phase. otherwise everybody gets too many messages"): until the handover and inside such a window people get no such messages, also not later.
+  Everything is still recorded, and the owner is still told about tampering. The first list after the handover shows the counts.
+- **Where:** guide [the owner](guides/owner-and-administrators.md); SOP [personal data](sop/personal-data.md); `custom_hr/personal_window.py`, `personal_data.py`, `personal_told.py`, `installed.py`.
+
+### The record of administrators, and the owner's report every Monday (owner, 27 December 2026, P398)
+
+- **Decided** (owner: "keep watching an admin's log, sumnmarize and build an integrity report"; "Is this the report you have in mind? / yes"): what administrators do is written to a record they can neither read nor change. Every Monday the owner
+  gets a page for each administrator, with "normal", "unusual" or "please ask".
+- **Facts, no verdict on a person** (design): the page says what happened and what to ask. Alternative: a score for trust; dropped, because a program cannot know why somebody did something.
+- **Kept for one year, with a second copy outside the server;** the owner is told at once when the record is touched or a day is missing (owner: "go"). The administrators are told in writing that they are recorded.
+- **At once, not on Monday** (owner: "yes, all three at once"): something could not be recorded; somebody does far more than usual for them; the browser rule was switched off on the server.
+- **Who was let in** is a page of the same report: every mailbox, record, role and pass that was opened, by whom and why.
+- **Known limits:** reading ordinary lists is not written down, exporting and deleting is; two accounts with nothing in common cannot be known as one person.
+- **Where:** guide [the record](guides/admin-record.md); SOP [the record](sop/admin-record.md); `erpnext_drive_integrations/admin_record/`.
+
+### Who opens somebody else's mailbox, and a leaver's mail (owner, 27 December 2026, P398)
+
+- **Decided** (owner: "HR head"; "build the table with both safeguards"): the HR Head decides about shared mailboxes, and about a person's own mailbox after they left or in an emergency. An emergency needs a reason, is read only and ends
+  after 24 hours. Nobody opens one for themselves. The mailbox of an HR Head or an owner is the owner's to decide.
+- **The person is told** (owner: "keep it admin configurable item", "start with at once"): at once or when the 24 hours are over, a setting, never not at all. Only the owner may hold it back.
+- **A leaver's mailbox** (owner: "build"): it takes no more mail and sends none; a stranger who writes gets the successor's address. The successor reads the old mail beside their own for 90 days, extendable with a reason. Alternative: copy the mail into the
+  successor's mailbox; dropped, because the mail would lose its owner and could never be taken back.
+- **The watching starts in `watch`** (design) and is switched to `on` after the test site: what was opened before the rule stays until then.
+- **Where:** guide [content](guides/content-privacy.md), [leavers](guides/leavers.md); SOP [mailboxes](sop/mailboxes-and-membership.md); `custom_hr/mailbox_access.py`.
+
+### Full rights in the sign-in service for 30 minutes, never standing (owner, 27 December 2026, P398)
+
+- **Decided** (owner: "build the one-hour rule ... can we keep it 30min?"): an administrator asks with a reason, the owner approves on the phone, and after 30 minutes the rights end by themselves. Replaces "about an hour" of 1 December 2026
+  for the sign-in service. Alternative: standing full rights, watched; dropped, because one stolen sign-in would then open everything at any hour.
+- **A lost passkey is no reason for full rights** (owner: the person first gets the chance to make a new key): the person makes a new key themselves.
+- **Switched off until its last messages are agreed** (`AGREED` in `custom_hr/full_rights_texts.py`): the move of the standing rights is refused before that.
+- **Known limit:** whoever has full rights can run their own rules inside the sign-in service and so, in theory, use its key. New and changed rules are listed for the owner; that is told, not prevented.
+- **Where:** guide [full rights](guides/full-rights.md); `custom_hr/full_rights.py`, `full_rights_api.py`.
+
+### No ordinary browser once the Windows client is out, and nobody in another person's Desk (owner, 27 December 2026, P198)
+
+- **Decided** (owner: "browser is off the moment wc is published"; "my decision is same for mobile browser and desktop browser"): sign-in in an ordinary browser, on a computer or a phone, is closed for everybody. Replaces: closing it person by person.
+- **Two exceptions:** the pass of 26 December 2026 for one named person, 24 hours at most, with a reason, the owner told at once (owner: "lets allow that 24hr pass"); and the group of people with Apple devices, chosen by the owner, until there is an app
+  for them (owner: "we'll allow until that").
+- **A Desk that does not belong to the person who signed in is closed by the server from day one in production** (owner: "ofcourse yes"). `watch` is only for the test site. Replaces: watch first, in production too.
+- **Nobody opens the Desk as somebody else, administrators included** (owner: "yes, always refuse and tell me"): refused at once, and the owner is told. The built-in account "Administrator" stays locked for everybody, the owner too (owner: "yes, keep it
+  locked for everyone"); only the system's own jobs use it.
+- **Where:** guide [sign-in](guides/sign-in.md); SOP [browser off](sop/browser-block-and-pass.md), [acting as somebody else](sop/admin-impersonation.md).
+
+### The Windows client refuses screen copies and shows the person's name on the screen (owner, 27 December 2026, P198)
+
+- **Decided** (owner: "yes, block screen copies with that exception"): the window refuses screen copies. It pauses that while the person shares their screen in a call or a helper looks, and starts again by itself.
+- **A photo with a phone cannot be prevented,** so name and time stand faintly over the whole Desk on both clients, not on printouts (owner: "yes, add the name on the screen"; strength "middle"). Alternative: a picture that disturbs cameras but
+  not eyes; we know of none that works on ordinary screens. Both are settings, and a change is logged.
+- **Where:** guide [the Windows client](guides/desktop-client.md), [thin clients](guides/thin-clients.md).
+
+_AI-assisted by Claude Code (the six entries above)._
+
+### The Windows client runs on Electron; thin clients stay on Chromium (owner, 26 December 2026, P198)
+
+- **Decided (owner):** Electron for the whole client, the Desk and outside websites. **Replaces** CEF (24 December 2026).
+- **Why:** one browser for Windows, and later Mac and Linux; open source; security fixes within days. A trial signed in with a phone first.
+- **Compared:** CEF, Microsoft's WebView2 (faster fixes on Windows, no Linux), Electron.
+- **Settled while building (design):**
+  - Outside websites live in a session of their own, in memory, behind a filter of ours: only listed hosts, port 443, no private addresses. They never get the screen.
+  - They cannot print: "Print to PDF" would go around a download that is not allowed. The engine's own switch does it, so "Leave this page?" and working offline are lost there.
+  - Nothing of ours stays on the PC: no disk cache, received files stay in memory until they are in Drive, and a sign-out wipes what our sites kept. No spell checking: its dictionary would come from another company's server.
+- **Known costs:** Windows' own print window without a preview, no computer sound in a shared screen, one more sign-in after the change.
+- **Where:** [the Windows client](guides/desktop-client.md); [releasing it](sop/windows-client-release.md), [a late browser fix](sop/windows-client-late-browser-fix.md).
+
+### Outside websites only after approval; upload and download off unless ticked (owner, 26 December 2026, P374)
+
+- **Decided (owner):** "we dont restrict real work but dont allow unrestricted info exchange". The same rules on both clients. A person asks for a site, an administrator approves it; three questions and a warning when a guideline is
+  broken; some categories are never allowed. Sites that were on the list keep upload and download.
+- **Why:** a file sent to or fetched from a website by hand leaves no trace with us.
+- **Settled while building (design):** uploads and downloads are recorded (site, name, size). An address beneath an approved site takes its ticks. An address the thin client would refuse is refused by name when it is typed.
+- **Open:** whether an approval also needs the phone. Until then the check for it stays red.
+- **Where:** [the Web app](guides/thin-client-web.md); [approving a website](sop/website-approval.md).
+
+### A file link in a mail becomes an upload to us (owner, 26 December 2026, P397)
+
+- **Decided (owner):** the sender is asked to upload the file to our server; no download services. Somebody the person has written to before is asked at once, automatically; anybody else only when the person clicks.
+  Five safeguards: a sender who may be forged counts as unknown; one reply for each mail; none to automatic mail; none to spam; at most three a day to one sender. Our request goes to the sender only.
+- **Who gets the file:** each of our recipients gets a link in the same mail thread. Anyone in the company with the link may open it after signing in, "we dont diferentiate an attachment from a link". It is kept as long as mail.
+- **Why:** files arrive where we scan, keep and find them, and there is proof of who sent what.
+- **Where:** [file requests](guides/file-requests.md); [file links](sop/file-links.md).
+
+### An archive for files older than three years (owner, 26 December 2026, P397)
+
+- **Decided (owner):** one mechanism: copy to slow storage in two places, compare, only then remove the original. The name stays where it was; one click asks for the file and it is back within 24 hours. Links first, then mail, then
+  Drive with chat, each after its own trial.
+- **What the trials showed (27 December 2026):** uploaded files can be archived. Mail cannot safely: a stored mail can only be replaced as a whole, which breaks signatures. Drive, and chat's files in it, cannot at the version we run:
+  opening, links, old versions and folder downloads answer with errors. Both stay where they are and their switches stay off. To be tried again at each upgrade of the mail server and of Drive.
+- **Settled while building (design):** the switches cannot be turned on while a store or the key is missing. A store that does not answer is tried again; nobody is told that a file is lost before every copy is known to be.
+- **Where:** [the archive](guides/file-archive.md); [its procedure](sop/file-archive.md).
+
+### Help inside the Desk: who helps, what they see, and how the picture travels (owner, 26 December 2026, P198, P347)
+
+- **Decided (owner):** "for functional support, let anyone from higher heirarchy jump in to help the junior person". Help with work goes to everybody above the person, a problem with the computer to all administrators; the first to
+  answer takes it. The person allows it and can end it at any time; the helper only looks, inside their own Desk. A page the helper could not open with their own sign-in is covered. At most 60 minutes, over the private network only.
+- **Replaces** the owner's list of people who may view screens (25 December 2026), and UltraVNC's viewer (21 December 2026).
+- **Why:** an administrator has no business seeing, for example, salaries.
+- **Settled while building (design):**
+  - Not sure means covered: a page not fully drawn, an open dialog, an unsaved record, a custom report, a page zoomed with two fingers. Dashboards, print views, profiles and Insights are always covered, so there is less help there.
+  - Our relay passes the picture on and keeps none. The business system signs each address; an unsigned one gets no place. The picture is shown with noVNC.
+  - A helper at a thin client reaches the relay through the thin clients' gate, by a name of the relay's own; nothing else of their traffic moves.
+  - One record for each attempt, never overwritten. The view ends with either person's sign-in, and when the person's Desk page goes away.
+- **Where:** [help inside the Desk](guides/support-help.md); [viewing](sop/windows-client-support-viewing.md).
+
+### One fixed place for messages in the Desk's top bar (owner, 26 December 2026, P198)
+
+- **Decided (owner):** "let us have a fixed area for notifications so the user wouldn't miss them. and ofcourse, no option to swtich them off". Only messages without a number of their own appear there. One that needs an answer stays until it has one.
+- **Replaces** "no bell" (29 November 2026) and the messages at the bottom right.
+- **Limit:** Windows' own notifications can be silenced in Windows while the client is put away.
+- **Where:** [the Desk](guides/desk-portal.md).
+
+### Browser sign-ins: one check at the common sign-in page, and a pass for 24 hours (owner, 26 December 2026, P198)
+
+- **Decided (owner):** the check moves to the sign-in service, so it covers the business system, Drive, mail and chat. On phones only our phone app is let in. An administrator may give a pass of at most 24 hours with a reason; the owner is
+  told at once. Taking somebody off the list needs a reason too. Still built and **off**.
+- **Replaces** "phones are not affected" and the open point about the pass (25 December 2026).
+- **Settled while building (design):** the Windows clients have a private way in of their own, never the thin clients' one. The computer a session was proven on is stored with the session, not in a cache that each release empties.
+- **Before it is switched on:** PCs approved with an earlier test build are approved again, or they cannot sign in.
+- **Where:** [sign-in](guides/sign-in.md); [the block and the pass](sop/browser-block-and-pass.md).
+
+### The master password waits 24 hours too (owner, 26 December 2026, P398)
+
+- **Decided (owner):** a new owner's phone set up with the master password and the face check counts after 24 hours. Everybody concerned is told, and the old phone or any administrator can stop it. **Replaces** "at once" (25 December 2026).
+- **Why:** a stolen password alone must not be enough before somebody notices.
+- **Where:** [the owner](guides/owner-and-administrators.md); [getting ownership back](sop/ownership-recovery.md).
+
+### The update page: pause at any time, end a false alarm, one phone more or less (owner, 26 December 2026, P198)
+
+- **Decided (owner):** a pause is offered whenever a version is out; a false alarm is ended with an approval on a phone; a reminder before an approval runs out also goes to the administrators; every request keeps its typed reason. The first
+  phone, the release file and adding or removing a phone are on the page now.
+- **Replaces** "Not on the page, because no text is agreed" in the entry of 26 December 2026 below.
+- **Where:** [updates approved on a phone](guides/updates-approved-on-a-phone.md); [the phones that approve](sop/update-approval-phones.md).
+
+### Files received with LocalSend on the Windows client go to Drive (owner, 26 December 2026, P198)
+
+- **Decided (owner):** to Downloads in the person's Drive, as on a thin client, not to the PC; a failed save leaves nothing on the PC. **Replaces** "The file is in your downloads." (24 December 2026).
+- **Where:** [the Windows client](guides/desktop-client.md), [LocalSend](guides/thin-client-localsend.md).
+
+### Get help on the thin client: only our relay connects, for a view the ERP allowed, and grey boxes are painted in (P198, P347, owner, 26 December 2026)
+
+- **Decided (owner, 26 December 2026; the shared contract `integrations/desktop-client/CONTRACT.md` section 17):** a
+  helper sees the person's screen inside their own Desk, through our relay. The thin client's support gate believes no
+  page: on `support-open {view}` it asks the ERP's `support_help.device_api.view` (signed with this start's session
+  key, `tc-support-view-v1`), asks the person with the ERP's helper name, and sends `answer` (`tc-support-answer-v1`,
+  the ERP's one-time challenge). Only after the ERP took `allow` does it accept a connection on port 5900, only from a
+  node tagged `tag:support-relay`, with the first line `support-v1 <view> <secret>` whose SHA-256 matches the ERP's
+  `secret_sha256` (constant time, once). The picture goes through an RFB proxy: input and clipboard dropped, Raw only,
+  the Desk's boxes painted grey; a view starts covered and another window, the lock or a put-away Desk covers all.
+  `view` every 20 seconds, the 50-second rule, 60 minutes at most. The port is fixed at 5900 (`tailnet.vnc_port` is
+  accepted, not used).
+- **Replaces** the entry below (the owner's list, `may_view`, 25 December 2026) and, for thin clients, direct viewers
+  such as UltraVNC on an administrator's computer (21 December 2026).
+- **Why:** the helper works in the Desk they already use; the ERP decides who may help from the reporting line; a page
+  the helper could not open is never shown.
+- **Exact forms, settled in the contract the same day:** a view's id is 32 lower-case hex, a challenge and the secret
+  64; `secret_sha256` is over the secret's text as sent; `until` is seconds since 1970 and `seconds` the time left (the
+  view ends at the earlier of `seconds` and 60 minutes); what is covered goes to the relay as an RFB `ServerCutText`
+  `support-covered-v1 all|part|none` before the first picture it is about; after `no_answer` the same id may be asked
+  again; another helper mid-view ends it (`not_allowed`); `support-close` is reported to the ERP by the Desk, not the
+  gate; RFB 3.8 on both sides.
+- **Our reading, beside the contract:** `SetPixelFormat` passes only before the first picture is asked for; each picture
+  update keeps the boxes it started with until the next notice, so the relay's notice never understates what is shown.
+- **After an independent review (27 December 2026):** when the Desk's page goes away (sign-out, reload, crash, the tab
+  closed) the consent extension sends `support-close` (on `pagehide`, and when the tab's top frame commits a new
+  document or the tab closes), and the gate covers everything at once on `support-close` and whenever a consent
+  connection drops; a relay that dials while the ERP's reply to the Allow is on its way is held up to 10 seconds
+  instead of refused (its secret is good only once); and the helper is compared by name and by `secret_sha256`, because
+  two people can share a name. The gate asks `view` again right after the ERP took the Allow, so the Desk hears
+  `allowed` at once; every end reaches the Desk as `support-ended`; the question waits for the ERP's `answer_seconds`
+  when it is within 10 to 120, with `support.consent_timeout_seconds` as the fallback.
+- **Not checked:** a real thin client with the real ERP, relay and viewer (only unit tests with fake RFB streams).
+- **Where:** guide `docs/guides/thin-clients.md` (section 34; section 32 marked replaced), SOP
+  `docs/sop/thin-client-image.md` ("Support with the person's consent: Get help"), `integrations/thinclient/README.md`,
+  `rootfs/usr/local/sbin/thinclient-vnc-gate`, `rootfs/usr/local/lib/thinclient/tcsupport.py`, `tcrfb.py`,
+  `tccover.py`. AI-assisted by Claude Code.
+
+### The administrators' page for the Windows client's updates; how many phones approve (owner, 26 December 2026, P198)
+
+- **Decided (owner):** the page is built, with the table of texts in the guide. A test site's list of phones holds only the owner's; production has two, and either one approves alone, not both
+  together. **Replaces** "two at least" everywhere.
+- **Why:** on a test site one person approves; in production one phone may be lost without a visit to every PC.
+- **Settled while building (design):**
+  - `/admin-updates` in the look of `/admin-computer`, for the Windows client only. It adds no check and removes none: the server refuses, the phone decides. The number of phones is not enforced.
+  - "Nothing was changed" is said only after a refusal or after reading how things are. A lost answer is looked up first.
+  - It asks for an approval again 15 days before its end (`update_approval_remind_days`, 7 to 30): day 45, when the release procedure approves again. The shown name is `windows_client_name`.
+  - An approval that the PCs refuse now (its phone was removed, or its days are over) is asked for like a new version.
+- **Not on the page, because no text is agreed:** the first phone, the release file, ending a pause as a false alarm, removing a phone, a new beginning, PCs without a good check.
+- **Not tried** on a site, in the Windows client or with a real phone.
+- **Where:** [updates approved on a phone](guides/updates-approved-on-a-phone.md) sections 2 and 3; [the phones that approve](sop/update-approval-phones.md); `www/admin-updates.html`,
+  `public/desktop_updates/admin-updates.js`. AI-assisted by Claude Code.
+
+### The third build of the Windows client, the thin clients' sessions, and the owner: how the entries below belong together (owner, 25 December 2026, P198, P394, P398)
+
+- **Decided (owner):** "all good now. / pl record everything at the necessary places / and start building.. full mast all soldiers". One entry per
+  decision follows; "design" marks what the owner did not say.
+- **State:** built on branches, **nothing released and nothing run on our servers.** Tried with unit tests, stand-ins and GitHub's computers. Not joined yet: links in mail (P397). Not built: ~~the administrator's page for updates~~ (built 26 December 2026); the phone app's screens; the thin clients' image.
+- **Where:** the guides and procedures named in each entry; [the Windows client](guides/desktop-client.md), [thin clients](guides/thin-clients.md) sections 30 to 33.
+
+### One owner; only the owner names administrators; an emergency pause between them (owner, 25 December 2026, P398)
+
+- **Decided (owner):** the first administrator names the owner once, and the owner confirms with the fingerprint on their own phone. After that only the owner passes ownership on.
+  Only the owner adds or removes administrators, and does no administration without being one too. Administrators are equal: each may undo another's action, none may
+  change or remove another or the owner. Each may step down; the last one only when the owner's phone is set up, and the owner then becomes administrator by itself. The
+  security settings stay the owner's. An administrator may pause another; the owner is told at once, and only the owner lifts it or removes the person.
+- **Replaces** "an admin may block one of the owner's accounts, and every owner is told" (P242, owner, 14 December 2026): the owner cannot be paused or blocked.
+- **Why:** one stolen administrator phone must not be able to shut out the others or the owner.
+- **Settled while building (design):**
+  - The record of the owner is sealed with the site's own key and kept a second time in the sign-in registry; when the two differ the business system acts on neither and tells the
+    administrators.
+  - Every way to the administrator role is guarded where it is written, not in the screens: user page, role profiles, permissions, imports, scripts, sharing, sign-in
+    sources. The built-in Administrator signs in no more, and the System Console only reads.
+  - After an independent review by an AI agent: a request never counts as the server; nobody refuses, undoes or uses up the owner's new phone, and every stop shows who made it; the owner's employee record and
+    saved face keep their name; names count in any letters; the setup wizard runs on a new site only.
+  - Before an owner is confirmed everything works as before, with one warning a day.
+- **Not closable:** whoever has the server can do everything; whoever administers the sign-in service can become anybody.
+- **Differs from what was agreed, still to be settled:** an owner who is not an administrator cannot start or approve an update. Section 6 of the guide.
+- **Settled after the review (design):** no database backup leaves through a request, only the server's own backup job makes and moves them; Insights, System Console and reports cannot read the tables of
+  sessions, tokens and passwords; no record type is called `Sessions`. A new site is set up in a fixed order: install, wizard, configure, name the owner.
+- **Decided (owner, 26 December 2026, P398):** nobody downloads the archive of private files in a browser; like the database backup it stays on the server. A copy made by hand on the server needs a written reason and two administrators ([SOP](sop/copy-of-company-files.md)). ~~An administrator can still download it.~~
+- **Not tried** on a real site, with real phones, or with the real sign-in service.
+- **Where:** [the owner and the administrators](guides/owner-and-administrators.md); [set-up and passing on](sop/owner-setup-and-passing-on.md), [the pause](sop/administrator-emergency-pause.md);
+  register FRAPPE-43.
+
+### Getting ownership back: agreed for now, to be revisited (owner, 25 December 2026, P398)
+
+- **Decided (owner), for now; the owner wants to design it again:** for the same person only, in this order: phone and fingerprint; master password and face check; a code to the recovery
+  email, face check and 24 hours; at least three quarters of the other administrators (rounded up, paused ones count in the total), face check and 24 hours; full access to the server.
+  During the 24 hours all administrators, the old phone and the recovery email are told, and the old phone or any administrator can stop it.
+- **The master password** belongs to becoming the owner: at least 16 characters with capital and small letters, a number and a sign; no name, no common password; five wrong tries lock it
+  for an hour; kept only as a slow hash, never asked at another time.
+- **Why:** a lost phone must not lose the company its owner, and no single step may be enough for a thief.
+- **Settled while building (design):** the reason for a new phone goes to the owner's old phone and recovery email only, not to the administrators. A re-key waits at least 48 hours, whatever the setting, or the ways with 24 hours could not be
+  finished. The last ten stops are shown with who made them. Five wrong passwords have a notice of their own.
+- **Known, accepted for now:** the face check compares with the saved face of the attendance; it was not made against a person who tries to fool it. **Revisit before it is relied on in daily work.**
+- **Differs, still to be settled:** a paused administrator cannot stop a request; what the old phone or the master password accepted at once, only the owner stops.
+- **Where:** [the guide](guides/owner-and-administrators.md); [getting ownership back](sop/ownership-recovery.md), [the last resort](sop/ownership-last-resort-on-the-server.md).
+
+### Updates of the Windows client are approved on an administrator's phone; there is no signing key (owner, 25 December 2026, P198)
+
+- **Decided (owner):** "i dont want any other keys apart from the one stored on the user phone". One administrator approves each update with the fingerprint, once for all PCs; any one is enough. A
+  new administrator's phone counts only after a phone that counts has approved it; the owner's counts from the start. An approval counts for 60 days. "go, for TC too": the thin
+  client follows when it is built there; until then it keeps its own key.
+- **Replaces** our own signing key and its spare (Ed25519, 24 December 2026), its tools and its procedure.
+- **Why:** a key in a file is lost or copied without a trace. A phone's key cannot be copied and needs the person's finger.
+- **Settled while building (design):**
+  - Each PC checks the approval itself, from a first list of phones in its own setup file on. The business system cannot forge one.
+  - The phone shows version, a short code, the channel and the pause line. The administrator compares the code with the one **GitHub** shows. That comparison is the only guard against a server in wrong hands.
+  - A pause, its end and a last day for old versions are part of the same approved text.
+  - The approved list goes to the update server by the server's own timer, no call gives it to a guest, and the reason in it is always the same words; what was typed stays inside.
+- **Open, to be decided before the first real approval (P198):** the approving person's sign-in name is in the public list, because the phone signs it.
+- **Known:** whoever holds two lost phones of the list has PCs to visit.
+  When all are lost, the owner begins a new list on a new phone (`restart_phones`), and every PC needs a visit with a new setup file. It is refused while an administrator who can act has a phone on the
+  list; a paused one cannot act (design).
+- **The person counts too, not only the phone (design):** somebody who is no administrator any more, or is paused, starts and approves nothing; the administrators are told daily until the phone is off the list.
+- **Tried** with made-up keys by the server's and the PCs' tests from the same example files. **Not tried** with a real phone or a real PC.
+- **Where:** [the guide](guides/updates-approved-on-a-phone.md); [releases](sop/windows-client-release.md), [the phones that approve](sop/update-approval-phones.md).
+
+### The Windows client: what the last security review changed (P198, 25 December 2026)
+
+A review of our own code by an AI agent, not an outside audit. Nothing was released, so nobody was affected. The points are design, not the owner's words.
+
+- **"Open"** starts documents and pictures only; any other type is shown in its folder. **Types that make Windows contact a server** when they are only shown (shortcuts, themes, libraries and the like) are never saved.
+- **Support:** no picture before the strip with "End now" is on the screen, and the view ends when it is not there within 5 seconds. An unclear answer about the lock counts as locked.
+- **Calls:** a new password at every sign-out, given only to a page of Chat made afterwards. **Replaces** relying on how fast the old page goes.
+- **Left-behind variables** of the Windows environment are cleared, `SSLKEYLOGFILE` first of all.
+- **Letters typed right after Alt+Space** go to the command box, no other key does anything until it has the keyboard.
+- **Known limits, written down as such:** the approval on a phone protects against the download server and the network, not against a program of the same Windows user; a script hole in the business system's own pages
+  reaches the Desk's powers; a file inside a zip is not looked at.
+- **At a sign-out** running downloads stop, their unfinished part is deleted and their strip goes. **With the owner:** the text for a refused type.
+- **Where:** [the Windows client](guides/desktop-client.md) sections 4 and 5; [viewing](sop/windows-client-support-viewing.md), [installing](sop/windows-client-install.md); register WINCLIENT-1, WINCLIENT-4.
+
+### Before and during a pause, a PC that gets no updates, and who may view a screen (owner, 25 December 2026, P198)
+
+> The list of people who may view screens was replaced on 26 December 2026: "Help inside the Desk", above.
+
+- **Decided (owner):** before a pause "ERP Desktop will pause for a security update at 14:30. Save your work in Mail before then, or it will be lost."; paused "ERP Desktop is paused for a security update.
+  Use your phone for now." (**replaces** "Use the ERP in your browser for now."). The administrators are told when a PC in use had no update check for 7 days, their setting. The people who may
+  view screens for support are a list in the business system, "Who may view screens for support" (**replaces** `support_admins` in the program's settings).
+- **Why:** a browser may be blocked later, so the phone is the way that stays; an update that never comes was seen by nobody; taking somebody off the support list needed a new release.
+- **Settled while building (design):** the list is the owner's setting and takes administrators only; the PC asks before the question, after Allow and every 20 seconds, and no answer is a no; a computer with a tag
+  names no person and is refused. An alert needs two days in use without a check, so a PC back from a holiday raises none.
+  A PC that never had a good check counts from its approval.
+- **Not covered:** a PC whose Desk no longer opens.
+- **Where:** [the Windows client](guides/desktop-client.md); [viewing](sop/windows-client-support-viewing.md), [a late browser fix](sop/windows-client-late-browser-fix.md).
+
+### The Windows client's approval is tied to the PC's security chip (owner, 25 December 2026, P198)
+
+- **Decided (owner):** as on the thin client: an administrator approves a new PC once with the code, after that the chip's key proves it; a failed proof or no chip falls back to the code.
+- **Replaces** the renewal key in a file sealed by Windows, which stays for PCs without a usable chip.
+- **Why:** a key in the chip cannot be copied to another PC.
+- **Settled while building (design):** a key is never swapped under an approval (`key_changed`): a cleared chip means a new code.
+- **What it does not show:** that Windows or our program is clean. And that it is a chip's key is the client's own word; the administrator's page says so.
+- **Not tried** on a real chip: no test computer had a working one.
+- **Where:** [the Windows client](guides/desktop-client.md), [the private network](guides/private-network.md); [approving](sop/thin-client-approval.md); register WINCLIENT-5, HEADSCALE-4.
+
+### A session only for a thin client that proves itself (owner, 25 December 2026, P394)
+
+- **Decided (owner):** the business system gives a thin-client session only to a thin client that proves itself; without a chip the approved private-network key counts.
+- **Why:** the thin client's own rules (its site, its hours, Work and Personal) then rest on the PC, not on a name.
+- **Settled while building (design):** the switch `thinclient_ticket_proof`, off, watch, on; **off by default**. On when every remaining `none` is a known PC and an administrator is there, not "when none is left",
+  because during watch such a PC never asks for a new code. Every desk has a key of its own. The PC's older name is signed too, and only the key's holder can end its approval by a failed proof (security review).
+- **Not tried** on a thin client; its part comes with the next image. The text for a refused person is to be agreed first.
+- **Where:** [thin clients](guides/thin-clients.md) sections 31 and 33; [the TPM procedure](sop/thin-client-tpm.md), section E.
+
+### Signing out on the phone ends the person's computers (owner, 25 December 2026, P198)
+
+- **Decided (owner):** a sign-out of the phone app, wanted or not, also by the server, ends the person's thin-client and Windows-client sessions at once. An empty battery or no network is not a sign-out.
+- **Why:** the phone is the person's key; without it nobody should go on in their name.
+- **Settled while building (design):** a PC browser ends too; Drive, mail and chat end through the sign-in service, tried three times. Renewals and replaced sign-ins of the app end nothing.
+- **Not ours:** the phone's question, a tablet, a phone without signal (the phone app's side).
+- **Not tried** with the real sign-in service.
+- **Where:** [sign-in](guides/sign-in.md); [lost phone](sop/lost-phone-end-all-sessions.md); register FRAPPE-44, AUTHENTIK-22.
+
+### Browser sign-ins on PCs can be blocked: built now, and off (owner, 25 December 2026, P198)
+
+> Where the check is made, phones, and the pass were changed on 26 December 2026: "Browser sign-ins: one check", above.
+
+- **Decided (owner):** the block is built now and is off, "only after the WC is in production"; switched on for each person once their PC has the client. Phones and thin clients are not affected.
+  Text: "Use ERP Desktop on this PC to sign in. Ask your administrator if you do not have it."
+- **Settled while building (design):** a list of people and one owner's switch above it; a report of what it would do before it is on; each request is judged by the method it runs; the list refuses somebody who would be locked out; a way back on the server.
+- **Proposed, not agreed yet:** a pass of at most 24 hours with a reason.
+- **What it does not stop:** a browser that claims to be a phone; Drive, mail and chat at their own addresses.
+- **Where:** [sign-in](guides/sign-in.md). There is no manual step while it is off.
+
+### One set of keys, a command box, Lock and Switch off, one window (owner, 25 December 2026, P198)
+
+- **Decided (owner):** Ctrl + the key above Tab switches applications, Ctrl+Tab the tabs, both with Shift backwards; Alt+Space opens the command box; Alt+Home the Desk's Home. Ctrl+PageUp / PageDown and
+  Alt+PageUp / PageDown belong to the editor. Alt+F4, F5, Ctrl+R, Ctrl+F5, Ctrl+Shift+R and Ctrl+N do nothing ("we dont need this anywhere"). The person's menu ends with Commands, Lock, Sign out, and Switch off on a
+  thin client. Administrators add commands on a page; no scripts, only our own pages. "users never need 2nd window of the WC": links to our own pages open in the running Desk without a reload; only the
+  print view, and Windows' phone sign-in, are windows of their own. Other websites: none from the Desk on a thin client, in the PC's own browser on the Windows client.
+- **Replaces** the shared keys of 24 December 2026 (Ctrl+Tab for applications, Ctrl+PageUp / PageDown for tabs) and "pressing Alt+F4 also does the same".
+- **Why:** the same hands on both programs, the sheets' own keys back for the editor, and nothing that loses unsaved work by a slip.
+- **On record only:** Ctrl+Shift+Space as a quick jump from other programs.
+- **Known:** Sign out and Switch off name unsaved work in every application, but not an upload that still runs, a form of the business system behind another one, or a file in a browser window of its own.
+- **Settled while building (design):** a link waits while unsaved work is in its way; an address is checked by one rule in the program and in the Desk.
+- **Texts to be agreed:** what shows while a link waits; "Light mode" and "Dark mode" in the box; "That page is not allowed on this thin client."
+- **Where:** [the Desk](guides/desk-portal.md), [the Windows client](guides/desktop-client.md), [visible cells](guides/visible-cells.md). No manual step: nobody has to do anything by hand.
+
+### Calls only over the private network, without a relay on the internet (owner, 25 December 2026, P140)
+
+- **Decided (owner, 25 December 2026):** calls run "only over the private network; the internet relay is switched off". **Replaces** "over
+  the tailnet and through a relay from anywhere" (owner, 1 December 2026: "let people have both options") and the two entries
+  below. A setting "Calls with people on other Matrix servers", No or Yes, default **No**, with the line "Yes opens the call
+  server to the internet." Company rooms stay closed to outside people either way.
+- **Why:** nothing of a call should be reachable from the internet, and our own clients bring the private network with them.
+- **What it costs:** a device without the private network opens the chat page but gets no sound and no picture. That includes the office
+  network, and the phone app until it has a rule of its own for the call server.
+- **Settled while building (design, not the owner's words):**
+  - **Media over TCP is off too.** LiveKit opens that port on every address of the server and offers no way to narrow it.
+  - **ICE lite:** without it the call server opened extra ports of any number during a call (found by the test).
+  - **By range and interface, not by an address in a setting:** the private network's address is found by the server itself, so there
+    is nothing to type and nothing to get wrong.
+  - **No address, no call server.** It waits for the private network and does not start without it.
+  - **Checked by what really listens,** not by what the configuration says: the container's health check, and `check_calls.py` for the
+    operator, which also looks at the server's tag and at other Matrix servers.
+  - **What is left of the relay in a profile is refused,** so nobody believes it is there.
+  - **The setting in the business system records the choice; the operator deploys it.** The business system has no access to the
+    chat server's configuration, and giving it one would let anyone who takes over the business system open the call server.
+  - **"Yes" needs the server's public address in the profile as well,** so that switching on chat with other Matrix servers does not
+    open the call server by the way.
+- **Set aside:** the office network as a second way (it would be a second address that a router can change); a firewall rule alone (it
+  is outside this repository and nothing would notice when it goes).
+- **Tried** on GitHub's runner with the pinned LiveKit 1.14.0, our configuration and Chrome: sound over UDP to the private address; from
+  another computer no TCP connection to any call port (UDP was not tried from there); the relay, media over TCP and other interfaces, put back by hand, are
+  noticed by both checks. **Not tried:** our own server, its firewall and tag, a real thin client, a second Matrix server.
+- **Limit:** a computer on the server's own office network that sends packets for the private address straight to the server may still
+  reach the media port, because Linux answers for all its addresses on every interface. From the internet that address cannot be
+  reached. The server's firewall closes it: UDP 7882 only from `tailscale0`.
+- **Where:** `integrations/chat/configure.py` (`call_server`, `call_start`, `call_check`, `public_address`), `integrations/chat/check_calls.py`,
+  `integrations/chat/call-test/`, `tools/prepare_runtime.py`, `integrations/headscale/policy.hujson`, `custom_hr/app_settings.py`
+  (`chat_calls_outside`), register CHAT-11, [the chat guide](guides/chat.md), [the SOP](sop/chat-calls.md).
+
+### Calls: the relay may reach the call server's own address, and nothing else (owner, 25 December 2026, P140)
+
+**Replaced the same day** by the entry above: the relay is gone, and this setting with it.
+
+- **Decided (owner):** "build the ... call relay setting", to the proposal of the same day. A call server without a public IPv4 address
+  names its own address in a setting. Empty by default, so nothing changes elsewhere.
+- **Why:** LiveKit's relay refuses private addresses. On such a server a call through the relay had no sound and no picture, and the
+  relay is the way in for everyone who is not on the office network or the tailnet.
+- **Settled while building (design, not the owner's words):**
+  - **Single addresses, never a range,** and everything else is denied in the same file: LiveKit's own list guards private addresses
+    only, and its relay passes a caller's packets to any public address.
+  - **The private network's address, not the office or home network's:** a router can change the second by itself, and it did on the
+    test server.
+  - **The server looks when it starts whether the address is its own.** LiveKit keeps the relay to its media port only for addresses
+    the host has at that moment; for any other every UDP port is open (seen). If it is not there within a minute, the relay stays
+    closed and direct calls go on: a silent relay is better than an open one, and calls need not stop.
+  - **`172.16.0.0/12` is refused,** because Docker's networks are there.
+- **Set aside:** allowing the whole private range (other computers would be reachable through the relay); finding the address by itself
+  (which of several is the right one is the administrator's choice, and a wrong guess opens something); a public address or IPv6 for
+  relayed calls (LiveKit's relay speaks IPv4 only here).
+- **Corrected:** the register had said, from our records, that such a server has only private addresses. The test server also has a
+  public IPv6 address. It serves direct calls at most, never the relay.
+- **Tried** on GitHub's runner with the pinned LiveKit 1.14.0, our configuration and Chrome: without the setting no sound, with it
+  sound through the relay; another computer, the server's other addresses, Docker's network, loopback, public addresses and the
+  server's other ports refused. **Not tried:** our own server, the proxy's encrypted way to the relay, a phone, two real networks.
+- **Where:** `integrations/chat/configure.py` (`relay_addresses`, `call_server`, `call_start`), `tools/prepare_runtime.py` (`check_call_relay`),
+  `integrations/chat/call-test/`, register CHAT-11, `integrations/chat/README.md`, [the chat guide](guides/chat.md),
+  [the SOP](sop/chat-calls.md).
+
+### Calls: no outside STUN server (P140, 25 December 2026)
+
+**Still so, with another name:** since the relay is gone (top entry), the server named is each device itself (`127.0.0.1:9`).
+
+- **What:** the call server names our own relay name as the only STUN server (`stun_servers: <chat-turn host>:5349`), where
+  nothing answers. Before, every person's app got Google's and Twilio's public STUN servers with the join answer, and the call
+  server asked them itself for each connection. **Found** while calls for the Windows client were tried out; design, not the
+  owner's words.
+- **Why:** those companies would see the address of everyone who joins a call, and when. Nothing here needs STUN: it tells a
+  device its public address, which is of use only for a direct way through two routers, and we promise none ("directly over the
+  office network or the tailnet, or through the relay").
+- **Why a name where nothing answers:** LiveKit has no setting for "none"; an empty list brings the public servers back.
+- **Set aside:** the relay's UDP port, which counts as STUN for apps (a new public listener, and the call server would still ask
+  outside); a STUN server of our own (one more public service, for nothing); a LiveKit built by us (to carry at each upgrade).
+- **Cost:** each app sends a few small packets to our own address and gets no answer. On a call server behind a router, a direct
+  way from outside that happened to work through the public servers is gone; such a call takes the relay.
+- **Tried** (LiveKit 1.14.0, Windows release checked against its checksum, loopback only): the join answer names the three public
+  servers before and only our own name after; the server's own list likewise; a call with sound connects directly, and through
+  the relay when the relay may reach the address (entry above). **Not tried:** a real host, a browser, a phone.
+- **Where:** `integrations/chat/configure.py` (`call_server`), `tests/test_chat_stack.py`, register CHAT-11,
+  `integrations/chat/README.md`, [the chat guide](guides/chat.md).
+
+### Calls only for the room's members (P140, 22 December 2026)
+
+- **Decided (owner, 22 December 2026, "go"):** build the fix for the open finding of P140 (any person of our chat
+  server who knew a room's ID could join a call in a room they were not in), with the application-service mode
+  recorded as the fix. **Replaces** "only people of this server may start a call" as the whole rule of "Calls in chat"
+  (P140, 1 December 2026): a person now gets a ticket into a call only when joined to the call's room.
+- **What:** lk-jwt-service **0.10.0 -> 0.11.0** (`ghcr.io/element-hq/lk-jwt-service@sha256:72fe4465...f037`), run
+  as an application service of Synapse (MSC4502 membership look-ups, MSC4512 proxying of `rtc/livekit`). For every
+  ticket, on every endpoint, it asks Synapse whether the person is joined to the room, else 403 `M_FORBIDDEN`. Two new
+  generated secrets, `CI_CHAT_CONFIGURE_CALL_AS_TOKEN` and `CI_CHAT_CONFIGURE_CALL_HS_TOKEN`; the registration file
+  is written by `configure` for Synapse and for the token service only (the call server never sees it).
+- **Why this way (upstream, checked 22 December 2026):** 0.9.0 added the membership check on the old endpoints when
+  the service runs as an application service with a single home server
+  (https://github.com/element-hq/lk-jwt-service/releases/tag/v0.9.0); 0.10.0 deprecated running without one; 0.11.0
+  (9 December 2026, https://github.com/element-hq/lk-jwt-service/releases/tag/v0.11.0) runs only that way and checks
+  membership on every request (`docs/security.md` at v0.11.0; `enforce_legacy_membership` in `src/handler.rs`). So
+  the upstream version closes it by design and cannot be configured back open; no code of ours. 0.11.0 also carries
+  the fix of RUSTSEC-2026-0650 (in 0.10.1 too). Licence unchanged (AGPL-3.0, LICENSE file read at v0.10.0 and
+  v0.11.0).
+- **Advisories checked (22 December 2026):** lk-jwt-service: GHSA-rq24-fh66-rq7x (fixed in 0.8.0) and
+  GHSA-hgg4-fhqx-cj2p (fixed in 0.5.0), none open at 0.11.0; OSV: none. LiveKit server: no GitHub advisory and
+  nothing in OSV for 1.13.11 or 1.14.0; but the 1.14.0 release notes (10 December 2026,
+  https://github.com/livekit/livekit/releases/tag/v1.14.0) say it fixes security issues (#5335) and recommend
+  upgrading from 1.13.11.
+- **LiveKit 1.13.11 -> 1.14.0, in the same change** (owner, 22 December 2026: "go, upgrade livekit to 1.14.0 in
+  #504"): pinned by digest (`livekit/livekit-server@sha256:b0d5e14b...3df2`); licence unchanged (Apache-2.0, LICENSE
+  file read at v1.13.11 and v1.14.0); the same Alpine image with `wget` for our health check; no setting of ours changed
+  (register CHAT-11). 1.14.1 (16 December 2026) exists, with no security fix listed; the owner named 1.14.0.
+- **Alternatives:** 0.10.1 configured as an application service with one full-access server (closes it too, but only
+  while that setting stays right, on a line upstream has deprecated); our own check in front of the token service (code
+  to carry, when upstream already does it).
+- **Where:** `integrations/chat/configure.py` (`call_auth`, `write_calls`, `homeserver`),
+  `deployment/stacks/chat.compose.json` (`call-auth`, volume `call-auth-config`), `deployment/stacks/inputs.json`;
+  register CHAT-11; guide `docs/guides/chat.md`; SOP `docs/sop/chat-calls.md`; tests `tests/test_chat_stack.py`
+  (`Calls.test_a_call_ticket_only_for_the_room_s_members`). AI-assisted by Claude Code.
+
+### The Windows client's second round: the last look at it (P198, 25 December 2026)
+
+**The point about a stolen signing key is replaced** (owner, later the same day): there is no signing key any more; updates are approved on a phone, see above.
+
+A last review of our own code by agents (AI) after everything was joined, not an outside audit. Nothing was released, so nobody was
+affected. The points are design, not the owner's words.
+
+| Found | Done |
+|:--|:--|
+| At a sign-out, a frame of Chat that had moved itself to an address of its own making (`blob:`, `about:blank`) was not recognised and could stay | it is found too, and the Desk then always loads again |
+| After the 5 seconds without new windows a page could open one while the program still waited for Chat to go | none opens until that is over |
+| When a signing key may be stolen, a thief's list given as the last one could make our next release drop a pause or the lowest good version | with the old key named, the tool prints both lists and stops when the last one is not our own copy. The [release steps](sop/windows-client-release.md) say what a stolen key means and what to do with a PC that took a foreign list |
+
+- **What stays:** without our own copy beside it the tool cannot compare, and nothing collects from the PCs which list they took.
+- **On the call server's own branch** (P140): the relay checks its addresses only when it starts, so `call` is restarted after any change of
+  the server's addresses; that workflow's actions are pinned by commit.
+- **Where:** [the guide](guides/desktop-client.md) section 5; [the contract](../integrations/desktop-client/CONTRACT.md) section 7; the
+  [updater's README](../integrations/desktop-client/update/README.md).
+
+### The Windows client's second round: its security review (P198, 25 December 2026)
+
+A second review of our own code by agents (AI), of the parts built in the second round, not an outside audit. No high finding, two
+medium, four low. Nothing was released, so nobody was affected. The points are design, not the owner's words.
+
+| Found | Done |
+|:--|:--|
+| An approval went on renewing on one passkey sign-in, however long ago | that sign-in must be at most 30 days old, and never older than one period of the approval; its time is the sign-in service's own. New code `sign_in_too_old` |
+| A PC that was off during a pause never saw it, and ran the old version until it was updated | the signed list names the lowest good version (`paused_below`), and every later list keeps it. **Replaces** the advice of the same day to set a date (`-TooOldAfter`) |
+| Another Windows user on the PC could hold the call relay's waiting places; 6 of 6 calls were refused. The helper port had the same flaw | more places at all three ports, and a new connection takes the place of the oldest one that has not shown the password. One that has is never closed for this |
+| Approval, renewal and removal at the same moment could work with what they had read before their turn | they read again once they have the lock, and save before they give it back |
+| After the updater's state was lost, an old list could end a pause | the list's serial is kept in a second file too |
+| Ending a client on the control server itself, past the ERP, can be undone by a renewal at the same moment | accepted, as a sentence in the [SOP](sop/private-network-devices.md): remove it on the page; on the server delete it, or look again |
+
+- **Added with it:** packing refuses an address for updates that lies on the private network or has the name of one of our sites there. A
+  paused PC has lost the private way to the ERP and must still get the fix.
+- **What stays, and why:** a program on the same PC that floods the ports with connections can keep new ones out while it lasts
+  (none refused at 600 that keep coming back, first refusals at 1000; [table](guides/desktop-client.md)). Windows' own queue is full before our program sees them. It gains no access
+  and closes nothing that is open. And an update server can hold a pause back, so the network's policy goes with every pause.
+- **Not tried:** the lock with two requests at once on a real MariaDB; a real token's `auth_time`; a pause on a person's PC.
+- **Where:** [the guide](guides/desktop-client.md), sections 4 and 5; [the contract](../integrations/desktop-client/CONTRACT.md) sections 5 and
+  8; [the pause](sop/windows-client-late-browser-fix.md); [releases](sop/windows-client-release.md).
+
+### The Windows client, second round: calls in Chat, a tick the ERP vouches for, approval that renews, a pause (owner, 25 December 2026, P198)
+
+- **Settled later the same day (owner):** the text before a pause and the one during it, the warning about a PC without updates, and the questions under "With the owner"
+  (there is one window now). See the entries above.
+- **Decided (owner):** to the list of open decisions with a recommendation for each: "go = all others / 6,7= need it now"; then
+  "build with multiple agents". **Nothing is released.**
+  - **An approval renews by itself** while its person signs in there with a passkey within the 30 days; unused for 30 days it must
+    be approved again.
+  - **Camera and microphone** (point 6): "webcam /mic th user ever need in the app is for matrix calls". So only Chat's site has
+    them, with screen sharing. **Replaces** "camera and microphone blocked".
+  - **A tick for Windows clients in LocalSend** (point 7). **Replaces** the recommendation "none for now".
+  - **Two notifications more:** "Someone wants to send you a file." and "Sign in again to keep getting notifications."
+  - **A pause waits at most 30 minutes for unsaved work** (the same day: "build the 30 minutes"). Then it comes, and what is not saved is
+    lost: otherwise one open form could keep an engine with a known critical flaw running.
+  - **The pause has a page of its own,** and a blocked download says so. The shown name and the publisher are settings.
+  - **Later version:** administrators are warned when a PC stops getting updates.
+- **Settled while building (design, not the owner's words):**
+  - **Calls** go through a small relay inside the client's node, over the private network, to our call server's one address and port.
+    TCP on the PC itself, because the engine binds UDP to the network cards. It adds one rule for UDP 7882 to the network's policy.
+  - **The tick comes from the ERP, never from the other PC:** a random statement, for one person, one sign-in and one address, good
+    for 10 minutes. The security review's finding stands: what a Windows client says of itself is not believed.
+  - **"With a passkey" is a signed claim** (`unformat_login`) the sign-in service makes from its own login event, because its usual
+    field (`amr`) says the same for a passkey and a code. Any doubt means no claim, and no claim means no renewal.
+  - **Whose client it is:** the first passkey sign-in after the approval that passes the PC's signed proof.
+  - **A pause lasts until the fixed version runs,** also when its download or its start fails. It goes together with taking the
+    client's two rules for the ERP's machine out of the network's policy: the list tells people why, the policy works at once.
+- **Set aside:** a renewal by the approval service alone (it cannot know whether the person still signs in); trusting `amr`; a pause by
+  the network only (no reason on the screen); asking people to restart after a fix (it installs itself while paused); ending each client on the
+  control server (a renewal could revive it, seen).
+- **Belongs with it, on a branch of its own:** the call server names no outside STUN server (P140, `p140/call-own-stun`, on top of pull
+  request #504).
+- **With the owner:** a question for unsaved work in windows of their own (Files, Mail, the editor), which now close without one at a pause
+  and at a sign-out; a text that says when the pause will come.
+- **New in the build only:** the action `actions/download-artifact` v8.0.2 (MIT), pinned by commit; its one advisory
+  (GHSA-cxww-7g56-2vh6, high) is for 4.0.0 to 4.1.3 (checked 25 December 2026).
+- **Not tried:** a real call between two PCs, the real sign-in service, the migrate on a real site, all of it on our own servers.
+- **Where:** [the contract](../integrations/desktop-client/CONTRACT.md) sections 2, 7 and 8; [the guide](guides/desktop-client.md); register
+  AUTHENTIK-22; [the pause](sop/windows-client-late-browser-fix.md).
+
+### The Windows client's security review: what was found and what was done (P198, 25 December 2026)
+
+A review of our own code by agents (AI) before anyone uses it, not an outside audit. Nothing was released, so nobody was
+affected. The points are design, not the owner's words.
+
+| Found | Done |
+|:--|:--|
+| A release could be made with a browser engine that has a known critical flaw | `chromium_min` in `app/cef.lock.json`: an older engine is refused when packing and when signing. Trial builds, for our test PCs, have their own channel and never mix with releases |
+| A PC could stay on an old version without anyone noticing | each PC writes `update-status.json`. **Open:** nothing reads it yet |
+| The folder of a waiting version was trusted by itself | it must come from the package the signed list names; list and files are read again before the switch |
+| A Windows client's name in LocalSend was shown as checked, though any program of that Windows user can claim one | never checked by its own word; no full name in either direction. Thin clients follow with their next update. (Changed the same day: the ERP may vouch for it, entry above) |
+| A device could put a tick or invisible characters into its own LocalSend name | taken out in the node, the Desk and the ERP |
+| Many failed offers, or refused support callers, could push out the records that matter | one record per offer, limits per address, and they give way first |
+| Allow could be hit by a click meant for something else | one second in front first, and only for the question shown. Decline works at once |
+| Windows of ours could cover "Support is seeing this window" | it is a window of its own above them. Another program's window can still cover it |
+| A page could start downloads from any site | only from our own sites, also after a redirect |
+| One click could open several outside addresses | one per click or key |
+| "No Bluetooth" could come up over any site | only over the sign-in site, a setting a release must have |
+| The log named sites | it names kinds of places only |
+| Amounts written in other ways stayed in the last copy | a stricter filter that leaves out what it cannot read, titles in other scripts among them |
+
+- **What stays, and why:**
+  - a script may choose the one address that opens within 5 seconds of a click: that is Chromium's own rule;
+  - scripts and pictures from elsewhere are not blocked by the program: it could not stop every kind, and mail pictures and
+    Drive's maps would break. Each site's content security policy decides;
+  - any program of the same Windows user can use that person's connection: Windows draws no line between a person's programs.
+    The network's rules and the ERP's sign-in limit what it gets;
+  - the last copy's filter is not a proof.
+- **Not tried:** all of it on people's PCs; it was tried on GitHub's Windows.
+- **Where:** [the guide](guides/desktop-client.md), sections 4 and 5; [releases](sop/windows-client-release.md), [a late
+  browser fix](sop/windows-client-late-browser-fix.md), [LocalSend](guides/thin-client-localsend.md).
+
+### The Windows client's first version: what is in it, its window, its engine and its updates (owner, 24 December 2026, P198)
+
+> The browser engine was changed from CEF to Electron on 26 December 2026: "The Windows client runs on Electron", above.
+
+- **Replaced in part (owner, 25 December 2026, P198):** Alt+F4 does nothing; updates are approved on a phone instead of signed with our own
+  key; one window. See the entries of that day above.
+- **Decided (owner):** "go / build with multiple agents" to the complete list of the first version. **Nothing is
+  released.**
+  - **In it** ("in this build only"): phone sign-in, private network, start with Windows, close to the icon beside the
+    clock, notifications, the Desk's shared tabs and keys, one computer session per person (P172), updates, the
+    last-read Inbox and tasks without a connection, LocalSend and support viewing.
+  - **Left out:** calculator, clock, calendar ("do we really need them on pc?"), volume ("we dont need this either"),
+    the thin client's Web app, Wi-Fi, sticks and start menu.
+  - **Window:** "it starts on full screen with only close button, no minimize / when closed, it minimizes to system
+    tray / pressing Alt+F4 also does the same / clicking on taskbar icon brings it back to full screen / its always
+    available on alt+tab". A window that is only beside the clock leaves Alt+Tab, so Close minimises it **and** adds
+    the icon ("Open", "Quit").
+  - **Install and start with Windows** without asking. Pinning to the taskbar without asking is not possible: Windows
+    asks the person. Starting with Windows, put away, takes its place.
+  - **Notifications** on by default "so the user knows if something is waiting for him": only while the window is put
+    away, no names and no amounts.
+  - **The same experience as the thin client** ("i want experience to be simiar on both platforms"): shared, not
+    copied. Every thin-client screen change also names what happens in the Windows client.
+  - **LocalSend** between Windows clients and thin clients, both ways; received files go to the PC's Downloads.
+    **Support** sees our window only, "Allow" each time, nothing while it is put away.
+  - **Engine:** CEF used directly, Chromium's sandbox on, only our own sites. Security fixes as soon as CEF has them;
+    when a critical one is late, the owner decides. No release to staff before CEF has Chromium 156.0.8078.159 or
+    later.
+- **Settled while building (design, not the owner's words):** our own small setup and update program instead of
+  Velopack. Read at 1.2.161, Velopack shows a progress window, asks for administrator rights when it cannot write,
+  switches with two renames that can be cut in half, deletes the old version and checks no signature. Ours switches
+  with one small file, goes back to the previous version by itself and takes only what our key signed. NSIS, the
+  alternative on record, would have needed the same updater. Every update is a full download (198 MB): sending only the
+  changes saved too little. An approval lasts 30 days, as for a thin client (a setting).
+- **Why CEF directly:** CefSharp runs Chromium without its sandbox and its packages come weeks after CEF's.
+- **Replaces** (all of 24 December 2026, in the entry "The Windows client ("WC")" below, or in the guide of step 0):
+  - "full screen by default with a minimise button": now a Close button only;
+  - the last copy "goes at close": now at Quit, sign-out, restart or after 12 hours, because Close only puts the window
+    away;
+  - "Chromium security fixes within days": now "as soon as CEF has them";
+  - "it reaches the ERP on 443 and nothing else": now LocalSend's port too, and administrators' devices reach the
+    viewing port;
+  - CefSharp and the trial window in `shell/` (removed 25 December 2026): now `app/`, in C++ on CEF;
+  - the recommendation of Velopack in the guide's step 0 findings.
+- **Not tried yet:** the finished window with the real node, control server, approval service and ERP; two PCs; the
+  list is in the guide, section 7.
+- **Where:** guide `docs/guides/desktop-client.md`; also `docs/guides/private-network.md`,
+  `docs/guides/thin-client-localsend.md`, `docs/guides/thin-clients.md` (section 27); SOPs
+  `docs/sop/windows-client-install.md`, `docs/sop/windows-client-support-viewing.md`,
+  `docs/sop/windows-client-release.md`, `docs/sop/windows-client-late-browser-fix.md`, and extended:
+  `docs/sop/thin-client-approval.md` (A2), `docs/sop/private-network-devices.md`, `docs/sop/leaver-offboarding.md`;
+  register WINCLIENT-1 to WINCLIENT-4; code `integrations/desktop-client/` (`CONTRACT.md` first). AI-assisted by Claude
+  Code.
+
+### Who may view a thin client's screen: the owner's list in the ERP, asked by the thin client; a tag no longer counts (P198, owner, 25 December 2026)
+
+- **Replaced on 26 December 2026** by "Get help" (the entry above).
+- **Decided (owner, 25 December 2026, the agreed list of the Windows client and the thin client, section 6: the
+  setting "Who may view screens for support"; the shared contract `integrations/desktop-client/CONTRACT.md` section
+  15):** the owner's list holds for thin clients too. Before the person at the thin client is asked, the support gate
+  refuses a caller whose node has any tag (`tag:admin` included) or no sign-in name, and asks the ERP
+  (`support_viewers.may_view`), signed with this start's session key (P394) under the first line `tc-support-v1`;
+  only a yes lets the person be asked. While the prompt is open and the view runs it asks every 20 seconds; a no or
+  `not_known` ends the view at once, a last yes 50 seconds old ends it too. The person still allows or declines.
+- **Replaces** for thin clients with this update: "a signed-in administrator looks" (P348, 21 December 2026, the entry
+  "the support screen is viewed with UltraVNC's viewer"): a person on the owner's list looks, and a computer joined
+  with a tag can no longer view by its tag alone. The private network's rules still decide who reaches the port.
+- **Why:** one list, kept by the owner, decides who may see a person's screen, on the Windows client and the thin
+  client alike; a tag names a computer, not a person.
+- **Before such an image goes out:** the list is empty by default, so nobody can view a thin client until the owner
+  fills it; a thin client whose key the ERP did not keep cannot be viewed until its next proof or approval.
+- **Our reading, beside the contract:** the gate also asks while the prompt is open (the contract says while the view
+  runs), so a slow "Allow" does not start a view whose last yes is already 50 seconds old.
+- **Not checked:** a real thin client asking the real ERP over the private network (only unit tests with the contract's
+  test values).
+- **Where:** guide `docs/guides/thin-clients.md` (section 32, and the support bullets at the top), SOP
+  `docs/sop/thin-client-image.md` ("Support with the person's consent"), `integrations/thinclient/README.md`
+  ("Who may view: the owner's list in the ERP"), `rootfs/usr/local/lib/thinclient/tcsupport.py`,
+  `rootfs/usr/local/sbin/thinclient-vnc-gate`. AI-assisted by Claude Code.
+
+### The thin client's keys of 25 December 2026: Ctrl+\` between the apps, Ctrl+Tab between the tabs (P198, owner, 25 December 2026)
+
+- **Decided (owner, 25 December 2026, the agreed list of the Windows client and the thin client, section 1; "4= go"):**
+  Ctrl+\` (the key above Tab, by its place) switches the apps in rotation; Ctrl+Tab / Ctrl+Shift+Tab switch the tabs
+  of the app in front; Ctrl+PageUp / Ctrl+PageDown are left to the pages (the editor's sheets); Alt+PageUp /
+  Alt+PageDown have no job from us; Alt+F4 and Ctrl+N do nothing ("we dont need this anywhere"); Alt+Tab and Win+L do
+  nothing on the thin client ("not set by us"); F5 and Ctrl+R keep working in the Web window.
+- **Replaces:** Ctrl+Tab between the apps (24 December 2026, the entry below; Alt+Tab of 20 December 2026 before it);
+  Ctrl+PageUp / Ctrl+PageDown between the Web window's tabs (owner, 20 December 2026: "keep Ctrl+Pg.up/down on image
+  to change between tabs of one app"); Win+L locks (owner, 21 December 2026: "setup win+L for locking"); "Alt+F4
+  closes a blocked page's window" (P194, 11 December 2026). The lock stays: **Lock** in the person's menu and the idle
+  lock. A blocked window closes by itself (another part of the same update).
+- **Why:** one set of keys on the Windows client and the thin client; Ctrl+Tab is what people know from browsers for
+  tabs, and the editor gets its sheet keys back.
+- **How (image side):** the Web extension's `keys.js` reads Ctrl+\` by `KeyboardEvent.code` "Backquote" (any keyboard
+  layout) and asks for the Desk (`to-desk`, as before), and Ctrl+Tab / Ctrl+Shift+Tab step the tab strip (`step`).
+  sway's default mode binds only Alt+F4 and Ctrl+N, to `nop`, so they never reach Chromium (whose Alt+F4 a page cannot
+  cancel); Win+L's binding is gone; the lock's own mode is unchanged.
+- **Not checked:** a real keyboard on a real thin client.
+- **Where:** guide `docs/guides/thin-clients.md` (section 18.12.6; sections 18.12.3 and 25 marked), SOP
+  `docs/sop/thin-client-image.md`, `integrations/thinclient/README.md` ("Keys"). AI-assisted by Claude Code.
+
+### A production render refuses an ERP without a private route to the mail server (P261, owner, 15 and 19 December 2026)
+
+- **Why:** production sent no mail for about a month: the ERP roles resolved the mail server's name to its public
+  address, where the sender port is closed, because the host entry that points the name at a private address was
+  missing from the release's production settings. The after-release check (`tools/check_erp_mail.py`) finds this only
+  after the containers are recreated. The owner listed the renderer refusal as the second proposal on 15 December
+  2026 and gave it its go on 19 December 2026: "build it (small; with its own PR and test)".
+- **Decision (built here):** `tools/prepare_runtime.py` refuses a production render that includes the ERP when any
+  role that sends mail (backend, queue-short, queue-long, scheduler: the roles the after-release check asks) lacks an
+  `extra_hosts` entry in `production_bindings.erp.<role>` for the mail server's name, or when that entry points at an
+  address that is not private (loopback counts as not private: inside a container it is the container itself). The
+  mail server's name is the profile's `erp_mail_host`, or else the deployment's outgoing mail server setting
+  (`CI_IDENTITY_SERVER_AUTHENTIK_EMAIL__HOST`). The check runs before anything is written, so a refused render leaves
+  the runtime as it was. The message names each role, the name and the profile entry to fix; it is for the operator.
+  Test renders and production renders without the ERP are not asked.
+- **Alternatives set aside:** adding the host entry by itself from a fixed address (the private address is the
+  deployment's, not the code's, and a wrong guess would hide the fault); checking that the address is one of the mail
+  stack's own port bindings (the mail server's private listeners need not be Docker bindings).
+- **Where:** guide `docs/guides/operations-release-and-promotion.md` (rule and code table) and
+  `docs/guides/operations-build-and-deploy.md` (setting `erp_mail_host`); SOP `docs/sop/production-release.md` (step 7);
+  code `tools/prepare_runtime.py` (`erp_mail_route_problems`); test `tests/test_rebuild_templates.py`
+  (`test_production_refuses_an_erp_without_a_private_mail_route`). AI-assisted by Claude Code.
+
+### The Desk's tab row for every application; Drive's file tabs on PCs too; Admin with tabs (owner, 22 to 24 December 2026, P369 step 1)
+
+- **Decided (owner):** "editor tabbed view we built for TC / pl make it default on pc too" (22 December 2026), and
+  Admin's pages gathered under Admin as tabs; the screens agreed on 23 December 2026 (tables A, B, C and E; the keys
+  of table E as changed on 24 December 2026 with P198); "go, record it and build the erp" (24 December 2026). One tab
+  row under the Desk bar for every application that has tabs, its own page the fixed first tab. Step 1: Drive with
+  its files on every computer, with "Open in its own window" on a PC; Admin with the tabs Admin, Alerts, Devices and
+  Thin clients (sections Thin clients, Sessions, LocalSend transfers), each for those its page lets in, and badges.
+  **Replaces** answer "A" of 18 December 2026 (P277: file tabs on thin clients only, a PC opening each file in a new
+  browser tab), and the Desk menu entries Devices, "Thin clients waiting", "Thin client sessions" and "LocalSend
+  transfers" (their pages stay where they are).
+- **Why:** one way to keep several things open in every application and on every computer, so a second file no longer
+  covers the first, and the administrator's pages in one place instead of four applications.
+- **How:** the row is drawn once, in the Desk page (`deskTabs`); each application with tabs gives it its tabs. Drive
+  keeps P277's model and messages; the own window is the Desk page again with `?own_window=1` and the file after the
+  `#`, so Drive's address rule (P112) still holds and nothing changes in Drive or the editor. Admin's tabs come from
+  the server (`admin_board/desk.py`), only those the person may open; every call behind them checks the person
+  again. The badges come from one call, `admin_board.api.badges`, once a minute.
+- **Not checked:** the own window and a pop-up blocker, Ctrl+PageUp / Ctrl+PageDown in a PC's browser and in the
+  thin client's kiosk, an Admin page's failure text (read from the browser's navigation timing), "Leave site?" while a
+  file saves: to be seen on the test site and a thin client.
+- **Where:** guide `docs/guides/desk-portal.md` ("The Desk's tab row for every application"; "Files open at once",
+  marked where replaced), `docs/guides/admin-board.md`, `docs/guides/private-network.md`,
+  `docs/guides/thin-clients.md` (P234's page), `docs/guides/thin-client-personal.md`; no manual step and no new
+  setting. AI-assisted by Claude Code.
+
+### One computer session per person: a newer sign-in on a computer ends the older one (owner, 24 December 2026, P172)
+
+- **Decided (owner, 24 December 2026):** "we dont want to keep people signedin in more than one sessions, not counting
+  mobile client"; the screens table agreed the same day ("Do you agree to this table = yes", then "go, record it and
+  build the erp"). Widens the next-build line "One sign-in at a time on thin clients" (a passkey sign-in on a second
+  thin client did not end the first, 23 December 2026) to every computer: thin clients, PC browsers and later the
+  Windows client.
+- **What it does:** a verified sign-in on a computer (no device claim, or `qr`) ends the person's older computer
+  browsers on the site (`portal/sso.py` `end_older_computers`, from `on_session_creation`; the registry marks each
+  `browsers.ended = newer-sign-in`). Never ended: the browser signing in now (another tab, or signing in again on
+  it), a browser holding a `phone`, `tablet` or `apple` session, a browser the phone app's code or token came from,
+  and nothing at all by the phone app's own sign-in (it comes back to the app's OAuth authorize, whatever its claim).
+  The tablet and QR second-device rule stays as built. The ended computer's next page load (or the Desk's next check)
+  ends its session there and goes to the business system's sign-in page (`/login`, which comes back to the Desk) with
+  the one new text "You signed in on another computer, so you were signed out here.", until the next sign-in there
+  (the mark: the cookie `cloud_signed_out_elsewhere`). A PC browser goes there instead of the company website, only
+  in this case. On a thin client the Desk, as it leaves, ends the Web window (as `thin-client-web.md` already said; it
+  was built only for a sign-out the Desk started) and the Work session with the note `other-computer`; a locked
+  screen therefore ends too, and the kiosk's next start opens the Desk with `signed_out=other-computer`
+  (`thinclient-profile-ctl` keeps the note until the next sign-in there; `thinclient-browser` adds the mark), which
+  shows the same page and line. A thin client's Desk is checked while the lock hides it.
+- **The ended computer's next sign-in needs the passkey again** (24 December 2026, on the coordinator's go): the
+  callback refuses a sign-in on that browser whose `auth_time` is not after its end (`browsers.ended_at`) and sends it
+  back to the sign-in service with `prompt=login`; a second old answer is refused with the existing text "Fresh
+  passkey authentication is required. Start sign-in again." The browser keeps its id until then (so the check also
+  covers a computer that was off when it was ended), and a fresh sign-in starts a new one. Why not end that
+  computer's login at the sign-in service: its sessions list (`core/authenticated_sessions/`, authentik 2026.8.7)
+  gives no session id, so that computer's session cannot be told from the newer computer's or the phone's; its
+  end-session works only from that computer's own browser and comes back to our sign-in page only with a new
+  sign-in service setting (a post-logout address on the ERP's provider) and the ID token kept. Why `prompt=login`
+  and not `max_age`: authentik 2026.8.7 re-asks for `prompt=login` only until a new login is made, so the passkey is
+  asked once; a `max_age` small enough to catch an end a few seconds old would ask twice (as P56 found). Not
+  covered: a person who deletes the business system's cookies on that computer by hand.
+- **Why:** the owner's rule: one computer session per person, so a computer left signed in is not used by someone
+  else while its person works elsewhere. The phone app is the person's key and is never pushed out.
+- **Not a setting:** the owner's rule is business logic, with no switch; what counts as a computer, the text and its
+  mark are fixed in code (`COMPUTER_DEVICES`, `NOT_COMPUTERS`, `ELSEWHERE_TEXT`, `ELSEWHERE_MAX_AGE` 30 days unused).
+- **Ships:** the business system's half with the next ERP release (registry column at the migrate); the thin
+  client's note with the next thin-client update. With the ERP release alone a locked thin client ends its lock but
+  its sign-in page after the kiosk's restart shows no line.
+- **Not checked (needs the test site or a real PC):** the Desk's check while sway hides it behind the lock; the
+  lock's end and the kiosk's start on the sign-in page with the line; an open editor file's last seconds when the
+  session ends; the business system's sign-in page (`/login`) as Frappe draws it with the line on top.
+- **Where:** guide `docs/guides/sign-in.md` ("One computer session per person"), `docs/guides/thin-clients.md`
+  (section 25, "Signed in on another computer"), `docs/guides/thin-client-web.md` (exceptions; rules), SOP
+  `docs/sop/how-we-use-the-system.md` ("How many sessions"). AI-assisted by Claude Code.
+
+### Ctrl+Tab switches the Desk's applications; the Calculator always in the strip; the calendar's months (owner, 24 December 2026, P198)
+
+- **Replaced in part (owner, 25 December 2026, P198):** the keys. Applications are on Ctrl + the key above Tab, tabs on Ctrl+Tab, and there is a
+  step back; see "One set of keys, a command box ..." above. The Calculator and the calendar stay.
+- **Decided (owner):** the thin client uses the keys agreed for the Windows client: Ctrl+Tab switches between the
+  Desk's applications (hold Ctrl, Tab steps, letting go of Ctrl switches, Escape closes; no step back: Ctrl+Shift+Tab
+  was dropped);
+  Ctrl+PageDown / Ctrl+PageUp switch tabs; Alt+PageDown / Alt+PageUp switch sheets in the editor (ONLYOFFICE's own);
+  Alt+Home goes back to the Desk (owner, 24 December 2026: "yes, go", after "three key is clumsy / ctrl+tab?").
+  **Replaces** Alt+Tab of 20 December 2026 (P277): Alt+Tab no longer opens the strip on a thin client, and on a
+  Windows PC it stays Windows' own. The last three keys are unchanged.
+- **Also decided (owner, 24 December 2026, "go, both"):** the Calculator is always in the strip, after the other
+  applications until first used, also before it was ever opened; picking it opens it; closing it with × keeps it in
+  the strip and clears its numbers (**replaces** 22 December 2026: in the list only while open). The small calendar
+  under the clock gets ‹ and › on either side of the month name, takes the keyboard as it opens, ← and → go to the
+  month before / after, Esc closes it, and today is marked only in its own month. The texts are those of the agreed
+  screens table of the next thin-client update.
+- **Why:** one set of keys on both clients, so people moving between a Windows PC and a thin client do not relearn
+  them, and Windows keeps its own widely used keys. Checked first: ONLYOFFICE's keyboard help (document,
+  spreadsheet and presentation editors) lists Ctrl+Tab only as the browser's next tab, so the editor loses nothing.
+- **How:** every application in a Desk frame (Drive, Mail, Chat, Documents, the business system, the editor) and the
+  Web window's extension pass Ctrl+Tab and the release of Ctrl to the Desk (`key:'ctrl-tab' | 'ctrl-up'`); the Desk
+  ignores the older Alt+Tab messages. Drive's script is renamed `workspace-20261224-erp.js` and the business system's
+  script address carries `?v=20261224-p198`, so browsers load the changed scripts.
+- **Not checked:** Ctrl+Tab on a real thin client (Chromium in the kiosk hands it to the page as it does
+  Ctrl+PageDown: to be seen in the release test).
+- **Where:** guide `docs/guides/desk-portal.md` ("Ctrl+Tab between the Desk's applications"; "The Desk bar's clock,
+  volume and calculator"), `docs/guides/thin-clients.md` (18.12.6), `docs/guides/office-editor.md`; no manual step:
+  the keys and the pages do it by themselves. AI-assisted by Claude Code.
+
+### Thin clients: uploads and downloads per site, never-allowed hosts, longer lists (P374, P219, 26 December 2026)
+
+- **Decided:** the owner, 26 December 2026 (CONTRACT section 16, "Outside websites and files"): files of ours never land
+  on the PC and an outside website gets one only where an administrator allowed it; "Upload files" and "Download files"
+  ticks per site, off for a new site; the sites already listed keep both on when the ticks are introduced; a
+  never-allowed list (private mail, file sharing, storage, social media) that wins over every listed site; 100 sites
+  and 400 hosts. The texts the person sees were agreed the same day and are drawn by the Desk.
+- **Now:** the thin client's signed settings carry `web.upload_sites` and `web.download_sites` (ids of `web.sites`). An
+  absent key keeps both on for every listed site (a file from an ERP that does not know them); a present list, `[]`
+  included, allows only its sites. In the Web window the extension's `files.js` stops the file chooser, dropped and
+  pasted files and Ctrl+S where the site may not; the background cancels downloads before they get their name; the
+  policy refuses the File System Access pickers and the async clipboard per site, and every download while no site may
+  download (with `thinclient-web-ctl` deleting what lands anyway); printing stays off everywhere. The Desk is told
+  `blocked` (host only), `upload-off`, `download-off`, `uploaded` and `download` (a finished download; name and size) on the existing blocked-message
+  path, in the consent mark's fragment; a Desk that announces only `open-link` and `blocked` (today's) gets `blocked`
+  only in the case it got before (a site's tab that closed), the other refused pages only when its `can` has
+  `upload-off` (the coordinator, 26 December 2026: what staff see does not change before the ERP release). The image
+  carries `web_never.json` from the ERP's module; a missing or empty list stops the build, except a test build with
+  `TC_WEB_NEVER_ALLOW_EMPTY=1`, which warns loudly and writes `web_never_empty` into its build info (the coordinator,
+  26 December 2026: no image goes out without the list; replaces the warning-only build of the same day). Limits: 100 sites, 400 hosts, 100 ids per list; the settings file up to
+  2 MB (256 KB before).
+- **Why this way:** keys of the group, not of each site, so an older image ignores them (P222) instead of refusing the
+  file; Chromium has no per-site form of the file dialog or of downloads, so the extension decides by the window's
+  site and the policy covers what it can per URL; the ERP keeps the former limits until every thin client has this
+  image, because an older image refuses a whole file on a value out of its range.
+- **Replaced:** every listed site could upload and download (P219's `AllowFileSelectionDialogs` and
+  `DownloadRestrictions` 1 for all); 20 sites and 100 hosts; a 256 KB settings file.
+- **Where:** guide `docs/guides/thin-clients.md` (section 23c); no manual step beyond the ticks on the ERP page (section
+  23a). Code `tcsettings.py`, `thinclient-settings`, `thinclient-enrol`, `thinclient-web-ctl`, the Web extension
+  (`files.js`, `background.js`, `manifest.json`), the consent extension (`background.js`, `desk-link.js`),
+  `thinclient.py`, `build_in_container.sh`. AI-assisted by Claude Code.
+
+### Thin clients: the web sites list in the admin panel, signed within seconds, sent at once (P374, 24 December 2026)
+
+- **Decided:** the owner, 23 December 2026: "make the allow-list in admin configuration. so they can hand managed. and
+  make the change quicker. like almost immediately", and "yes" to the camera and microphone for a listed video site;
+  24 December 2026: "yes to 13,14,16,17", "1-9, go as recommended", the additions on dependent and blocked addresses,
+  "go", and "can you start building tc?". Screens agreed 24 December 2026.
+- **Now:** an ERP page "Web sites on thin clients" (System Manager) holds the Web window's sites, each site's other
+  addresses (indented beneath it) and a "Camera and microphone" tick. A save goes to a small publisher on the settings
+  server, which checks it as the thin client will, signs it with the same key and tool as every settings file and
+  publishes it, then sends each online thin client a signed nudge (LS_broadcast) on LocalSend's UDP port of the private
+  network. The PC fetches at once (and at start, and every `settings_interval_minutes`, 5, as today; once it has heard
+  a nudge since it started, every `settings_safety_minutes`, 60, as a safety net). The same
+  nudge, sent after an update is published, makes the PC download it straight away; it switches at the next start.
+- **Camera and microphone:** Chromium's capture lists for the ticked sites only, no question; the rest refused with no
+  question. The tick is a key of the `web` group so older images ignore it.
+- **An open Web window takes the change within a minute and is not closed:** Chromium reads its policy folder again by
+  itself, the Web extension and the tab strip read their sites again every 30 seconds, and a changed tick sets the
+  running Web browser's devices with `systemctl set-property --runtime` (the unit's audio and video groups open nothing
+  while its device policy lists no such device). Until the settings server is on the private network there is no nudge,
+  and a PC takes the list at its next start or its 5-minute fetch; how the server reaches the thin clients is the owner's
+  decision (24 December 2026).
+- **Blocked addresses:** the Web window's own extension counts what a listed site's own page asked for and the policy
+  refused (host, site, count, time; never what the person typed or followed, never a person's name), sends it with the
+  Work session's ticket (the path the session beats and LocalSend reports already use), and the ERP shows it beneath
+  the site with Add and Ignore, plus one alert-inbox line per new address.
+- **Why this way:** the signing key never leaves the settings server; the nudge carries no settings, so a forged or
+  replayed one can at most make a PC fetch what is already published; the existing port and the private network's
+  existing policy need one more rule only (`tag:server` to `tag:thinclient:53317`, UDP only).
+- **Replaced:** editing `web.sites` in the private profile and waiting for the 5-minute fetch (that way stays while the
+  publisher is not installed); P326's announcing of thin clients and their desks on the office network (LocalSend now
+  announces and answers on the private network only; owner, 23 December 2026: "lets stop this").
+- **Where:** guide `docs/guides/thin-clients.md` (section 23a), `docs/guides/thin-client-web.md`,
+  `docs/guides/thin-client-localsend.md`; SOP `docs/sop/thin-client-image.md` ("The web sites list from the ERP", "Tell the
+  PCs at once"); register THINCLIENT-23; code `erpnext_drive_integrations/thinclient_sessions/web_sites.py`,
+  `web_sites_api.py`, `integrations/thinclient/settings_publisher.py`, `tclocalsend.py`, `tcsettings.py`, `tcblocked.py`.
+  AI-assisted by Claude Code.
+
+### The TPM maker's certificate is checked at a thin client's first approval (P366 conditions b and e, 24 December 2026)
+
+- **Decided (owner):** "follow the plan" (24 December 2026), for P366's agreed conditions: "(b) TPM2_MakeCredential /
+  ActivateCredential ties the quote key to the maker's certificate" and "(e) makers' certificates checked on our real
+  PCs first ... such a PC is pinned by its key at the first approval". The first version of this update left the
+  maker's certificate unchecked; this puts the agreed plan in.
+- **Now:** the credential ties the quote's key to the endorsement key (as before); at the admin's first approval the
+  ERP checks the endorsement key's certificate: for that key, and chained to one of the makers' roots we ship (AMD,
+  Intel, Infineon, Nuvoton, STMicroelectronics, from Microsoft's bundle of TPM makers' certificates plus two AMD roots
+  from AMD's own addresses; source and SHA-256 of each in `private_network/tpm_roots/SOURCES.md` and `SHA256SUMS`). An
+  intermediate not shipped is fetched by its address, only from the makers' hosts, no redirects, 5 seconds. The
+  record says "Maker certificate" or "Pinned by key" with the reason, and the weekly line counts both. Day 1 stays on
+  (owner, 23 December 2026); a failure still means today's approval page.
+- **Why read leniently:** 22 of the 337 makers' own certificates break the rules a strict X.509 parser applies (set
+  ordering, trailing bytes, odd values), and EK certificates often do too; `tpm_makers.py` reads only what the chain
+  needs and checks every signature with the issuer's key. Dates are not checked (makers give EK certificates long or
+  odd validity).
+- **Ways around it:** a software TPM has no maker's certificate, so it is pinned by key only after an admin approved
+  it, as before; a certificate fetched from an address is never a root; a request cannot make the ERP fetch from
+  another host (an allowlist, no redirects), and the check runs only in the admin's approval, not in the guests'
+  calls.
+- **Where:** guide `docs/guides/thin-clients.md`, section 28; SOP `docs/sop/thin-client-tpm.md` (section D, refreshing
+  the certificates); `private_network/tpm_makers.py`, `tpm_roots/`, `tpm.py` (`_trust`, `trust_counts`); tests
+  `tests/test_thinclient_tpm_makers.py`, `tests/test_thinclient_tpm_proof.py` (SoftwareTpm, swtpm's test CA). AI-assisted
+  by Claude Code.
+
+### Thin clients prove themselves with the PC's TPM after the first approval (P366 steps 1-4, owner, 23 December 2026)
+
+- **Decided (owner):** "steps 3 and 4 on from day 1 / we do this way", then "go" (23 December 2026); the owner said
+  "can you start building tc?" on 24 December 2026. Steps 1 (reading the TPMs) and 2 (every proof reported) run, and
+  steps 3 (no repeat approvals) and 4 (the key renewed before sign-in) are on from the first day of the update.
+  Condition (d), two weeks report-only first, is dropped by the owner; conditions (a), (b), (c) and (e) stay.
+- **Before:** a thin client was trusted only through the admin's approval of the code it shows. An update that gave
+  way, a reinstall, an expired or moved stick or a Secure Boot key update sent it back to that approval.
+- **Now:** a PC with a TPM 2.0 shows its code with six more characters from its TPM's endorsement key (a); the admin's
+  first approval, typed on those six, pins that TPM in the ERP. At later starts the PC proves itself: a credential
+  only that TPM opens, for an attestation key in that TPM (b), and a quote of PCRs 4, 7 and 9 with the start log and
+  command line over a one-time challenge (the maker's certificate: the entry above). When the ERP knows the TPM for that name, Secure Boot is on and the start is
+  one we released (c: Secure Boot database changes allowed; boot programs, kernel, start-up files and command line
+  only as released; the firmware's own programs only as seen at the first approval), the approval service approves it
+  or moves its key's expiry on. Anything else is today's approval page, never a blocked PC.
+- **Changes** the rule of 13 December 2026 (P234) that only the admin approves a waiting thin client: after the first
+  approval, the TPM proof approves (roles-and-access).
+- **Settings:** `thinclient_tpm_self_approve` and `thinclient_tpm_renew` (yes, the owner); the approval service's
+  `RENEWALS_PER_DAY_MAX` (500, 1 to 2000).
+- **Tool:** tpm2-tools (BSD-3-Clause, Debian 13's 5.7-1) on the PC. Already covered? `systemd-cryptenroll` seals but
+  cannot quote or activate a credential. Alternative: our own calls to the libtss2 libraries already in the image (more
+  code to keep). Advisories checked (OSV, 24 December 2026): CVE-2024-29038 and CVE-2024-29039 (in `tpm2_checkquote`)
+  fixed in 5.7-1; we never run `tpm2_checkquote`, the server checks quotes in Python (`cryptography`, a Frappe
+  dependency). CI adds swtpm (not shipped) to run the whole proof.
+- **Ways around it, and how each is closed:** a TPM nobody approved is only recorded; a pin approves only its own
+  name; removing or expiring a thin client on the Devices page drops the pin; a pin can be blocked; the owner's two
+  switches turn steps 3 and 4 off. Not closed: removing or expiring a node directly on the control server's command
+  line leaves the pin (the SOP says to block it as well).
+- **Where:** guide `docs/guides/thin-clients.md`, section 28; `docs/guides/roles-and-access.md`; SOPs
+  `docs/sop/thin-client-tpm.md` and `docs/sop/thin-client-approval.md`; `private_network/tpm_proof.py`, `tpm.py`;
+  `integrations/headscale/thinclient_approval.py` (`/renew`); `lib/thinclient/tctpm.py`, `sbin/thinclient-tailnet`,
+  `sbin/thinclient-tpm`; `integrations/thinclient/release_starts.py`. AI-assisted by Claude Code.
+
+### The vault's seal before a slot switch, and its prediction of joined start-up files (owner, 22 and 23 December 2026)
+
+- **Decided (owner):** both on the thin-client update's list, built with the owner's "can you start building tc?" (24
+  December 2026).
+- **Before:** the stick's update could switch slots when its seal step had quietly made nothing, so the new slot's
+  vault did not open and the start gave way. And the seal's prediction hashed several start-up files joined without
+  the padding systemd-boot adds, so an entry with two of them was sealed to the wrong value.
+- **Now:** `sealed_for_next` lets the switch go only when the seal was made, or when this device's vault needs none;
+  a vault sealed to what started with no seal made holds the switch (the PC stays on its version; `thinclient-stick
+  status` says so; no new text on any screen). The prediction pads every start-up file but the last to 4 bytes, as
+  systemd-boot does (`tcseal.initrd_digest`).
+- **Where:** guide `docs/guides/thin-clients.md`, section 29; `sbin/thinclient-stick` (`seal_starts`,
+  `sealed_for_next`, `boot_sealed`), `lib/thinclient/tcseal.py`; tests `tests/test_thinclient_seal.py`. AI-assisted by
+  Claude Code.
+
+### Windows first, the remaining cases: the thin client once from the stick, and Linux next to it (owner, 23 December 2026)
+
+- **Decided (owner):** on the thin-client update's list, built with "can you start building tc?" (24 December 2026).
+- **Now:** the stick's "Start installed thin client" and the restart after "Update the installed thin client from this
+  stick" start the installed thin client once (a one-time entry for the next start); later starts follow the list. On
+  a PC with Linux, not Windows, next to the thin client, `boot_menu.default` `other` keeps the thin client first.
+- **Where:** guide `docs/guides/thin-clients.md`, section 29; `sbin/thinclient-menu` (`installed_once`),
+  `sbin/thinclient-stick` (`windows_found`, `menu`, `sd_conf`); tests `tests/test_thinclient_menu.py`,
+  `tests/test_thinclient_install.py`. AI-assisted by Claude Code.
+
+### The Windows client ("WC"): our own desktop app, module `desktop-client` (owner, 24 December 2026, P198)
+
+> The browser engine was changed from CEF to Electron on 26 December 2026: "The Windows client runs on Electron", above.
+
+- **Decided (owner):** we build a Windows app with its own browser window and its own private-network node. It is one
+  more module of this repository, as the entry "One repository, with the phone app, the thin client and the Windows
+  client as modules" (P375, below) says. People say "WC". "MC" stays the phone app; macOS and Linux come later as other
+  builds of the same module. The owner said "build" for step 0, a trial. **Nothing is released.**
+- **Why:** a person with an ordinary Windows PC gets the same apps, keys and private network as on a thin client,
+  without a restart or a stick. When the WC works, people on Windows PCs use it for our apps instead of a browser
+  (owner: "when wc is operational, we retire browser"); the date and what a browser shows then are decided later.
+- **What it does:**
+  - **Pages and calls:** it shows ERPNext's own pages. Its own frame uses only our own server calls, the ones the phone
+    app uses, with one call list per client. No separate service with a cache of its own.
+  - **Sign-in** by phone only, as on thin clients. It needs Bluetooth on the PC; a desktop without it gets a USB
+    adapter. **Proven in step 0:** the owner completed it from the trial window on a Windows 11 PC on 24 December 2026,
+    with a passkey on the phone.
+  - **Browser engine:** CEF (the Chromium Embedded Framework) in Chrome style; plain Chromium is the fallback. CEF has
+    one main maintainer; the owner accepted that. CefSharp (CEF for .NET) serves the trial only (a finding of step 0):
+    it runs Chromium without its sandbox, and its security fixes come weeks late.
+  - **Private network** from the first version, with a tag of the WC's own, `tag:desktopclient`. It reaches the ERP on
+    443 and nothing else. It never reaches the thin clients' sign-in gate, so "thin client only" (P193) still holds. An
+    administrator approves each Windows user, not each PC. The node's port on the PC asks a password made new at each
+    start. Its keys are sealed by Windows for that user; a program running as the same person can still open them.
+    Tried on the test network in step 0.
+  - **Support** sees the WC's own window only, after the person taps Allow, each time.
+  - **Offline:** a "No connection" screen. The last-read Inbox and tasks stay in the running WC's memory only, up to 12
+    hours by a clock that counts sleep, and go at close, sign-out or restart. No pay and no amounts.
+  - **Approvals:** as in any browser on the Desk today. Decisions the phone signs stay on the phone; no key on the PC.
+  - **Copy and paste** with other programs is allowed.
+  - **Window and keys:** full screen by default with a minimise button. The keys are the same on the WC and the thin
+    client: Ctrl+Tab switches apps (no Ctrl+Shift+Tab), Ctrl+PageDown / Ctrl+PageUp tabs, Alt+PageDown / Alt+PageUp
+    sheets, Alt+Home opens the Desk. Windows keeps Alt+Tab, the Win key, Ctrl+Alt+Del and Win+L, so there is no
+    keyboard hook.
+  - **Updates:** Chromium security fixes within days; a WC that is too old stops until it is updated. Every update is
+    checked against our own key.
+  - **Signature:** no paid code signing. The free signing of SignPath Foundation is looked at in step 0; until there is
+    a signature, the WC goes on test PCs only.
+- **Why not WebView2:** Microsoft keeps it up to date for us, but its runtime is closed source, which our rule for
+  choosing a tool excludes. It has an open bug where a passkey sign-in with Windows Hello fails
+  ([WebView2Feedback #5663](https://github.com/MicrosoftEdge/WebView2Feedback/issues/5663), open on 24 December 2026),
+  and Microsoft offers no Linux version. The price of CEF is that we ship every Chromium security fix ourselves.
+- **Replaces:**
+  - "Parked" (owner, 7 December 2026: installing an app was too much for the people it would serve).
+  - The developer's side builds it (24 December 2026). Now our side does; the owner, the same day: "colleague is busy
+    with mobile client. lets build windows client ourself".
+  - The trial on "Windows PCs (10 and 11)". Now **Windows 11 only**; the owner, the same day: "make all of them as
+    win.11 pcs. we dont have 10s".
+  - A sealed offline copy on the PC (24 December 2026). Now memory only: a file on a PC can be opened by any program
+    running as the same person, and after a restart nobody can sign in offline anyway.
+  - Alt+Tab taken by the WC in full screen (24 December 2026). Now Windows keeps it; the owner: "cant take windows
+    trusted /widely used shortcuts".
+- **Partly replaced the same day** by the entry "The Windows client's first version" above: the minimise button, when the
+  last copy goes, "within days", what the tag reaches, and CefSharp. The signature is still open (P198).
+- **Where:** guide `docs/guides/desktop-client.md`; `integrations/desktop-client/` (README; the browser window
+  in `shell/`, the node in `node/`); `integrations/headscale/policy.hujson`; `modules.json`;
+  `docs/open-source.json`; tests `tests/test_desktop_client.py`, `tests/test_headscale_module.py`.
 ### The sign-up survives a second tap and a late answer — P395 (25 December 2026)
 
 - **Decided:** agreed: owner, 25 December 2026 (#225, comment 8062644230: "Yes: P395"), points 1 to 4 of comment 8023865377,
@@ -66,7 +1134,7 @@ discussion that led to a decision is not repeated here.
   active Employee record, no HR or admin role) meets this at the same moment. *What to do:* let the team send first (no phone
   says "Saved on this phone, ... waiting to send." any more), then switch the site off.
 - **3. A lost alert is found.** The start answer carries one number for what the person may do (`access_number`: their roles,
-  their places in the teams, the teams they lead, their Employee record; it names nothing). When the app comes to the front, and at most
+  their places in the teams, the teams they lead, their Employee record, and since P392 their chat name; it names nothing). When the app comes to the front, and at most
   every 5 minutes, one call it makes anyway asks for the number in the header `X-Unformat-Access`; another number: the start answer is
   read again. No call is added. *So an open app that nobody touches may make no call and compare nothing:* there the alert does it, else
   the next call. (On the key phone the heartbeats of the same-network rule, where it is on, ask for the number too.)
@@ -80,8 +1148,8 @@ discussion that led to a decision is not repeated here.
   on or off; an account switched on again, if it has a phone; an engineer whom a supervisor is given to or taken from.
 - **Not told by an alert, but found by the number:** the role Request Approver, which the system gives and takes by itself
   (P291), and any other role row written directly, without a save of the User; an engineer's first own team; the person's Employee record
-  (linked, unlinked, no longer Active); their own worker assignment; a Field Site that is deleted. A module or a setting switched for everybody is not a person's access.
-- **For the owner's yes:** the sentence of a page that closes, "You can no longer use this page, so it was closed. If you typed
+  (linked, unlinked, no longer Active); their chat name (P392); their own worker assignment; a Field Site that is deleted. A module or a setting switched for everybody is not a person's access.
+- **Agreed by the owner, 25 December 2026:** the sentence of a page that closes, "You can no longer use this page, so it was closed. If you typed
   something or took a photo and did not send it, it was not sent."
 - **Where:** `mobile_push/events.py`, `mobile_push/sender.py` (`last_alert`), `custom_hr/access_number.py`; the app's core
   `AccessWatch.kt`, `Account.kt`, `MainActivity.kt`, `AppFrame.kt`; tests `test_access_changed`, `AccessWatchTest`, `AccountTest`,
@@ -399,6 +1467,61 @@ discussion that led to a decision is not repeated here.
   results either. When several merges follow each other within minutes, each cancels main's run before it, so a new
   copy of Gradle's downloads is saved only by the last one.
 - **Where:** guide `docs/guides/operations-build-and-deploy.md` (Checks row); `.github/workflows/check.yml`.
+  AI-assisted by Claude Code.
+
+### Editor: extra spaces at the ends of cell text are cleaned, with Undo and a ticked list; temporary — P275 (owner, 23 and 24 December 2026)
+
+- **Decided (owner),** on "MS" and "MS " shown as one item in the filter but two in the pivot: "1= go, but if the
+  spaces are deliberate for alignment, let user press 'undo' so the spaces remain / 2= for remove, give selection dots
+  so user can choose whichone to remove and which one to retain / remember this is temporary and when onlyoffice
+  fixes, this will go" (23 December 2026); the screens agreed on 24 December 2026.
+- **What it does** (plugin "Visible cells" 1.5.0): a typed cell loses the spaces at its ends as soon as it is left,
+  with no note, and one Ctrl+Z brings them back. On opening a spreadsheet with such cells: "14 cells have extra spaces
+  at the start or end." (Review, Not now; asked again at the next opening). Review: the list "Extra spaces", one ticked
+  line per value and column (Column A · "MS·" → "MS" · 14 cells); "Clean ticked" cleans in one undo step and shows
+  "14 cells cleaned. Ctrl+Z brings them back." for 2 seconds. The same list for the selected cells in the cell menu
+  ("Extra spaces"; "No extra spaces in the selected cells." when none). "Nothing was changed. Try again." on a failure.
+  Nothing of it in a view-only file.
+- **Why this way:** the cause is ONLYOFFICE's filter, which trims the text (sdkjs v10.0.0.169 `cell/model/autofilters.js`,
+  `String.prototype.trim`) while its pivot compares exactly; reported as ONLYOFFICE/DocumentServer#4041. "Spaces" are
+  therefore what the filter ignores (spaces, tabs, line breaks, no-break spaces at the ends). Formulas are never
+  touched, and a cleaned value stays text ("12 " becomes the text "12", not a number), so only the spaces change.
+- **Not in the agreed table, decided in the build** (to confirm with the owner): the menu item's name is the list's
+  agreed name, "Extra spaces"; one cell reads "1 cell has ..." / "1 cell cleaned. ..."; with findings on several sheets
+  the list shows each sheet's name above its lines; hidden sheets are not looked at; at most 300,000 cells are looked
+  at in one go and at most 1,000 lines listed; a failed check on opening shows nothing.
+- **Temporary:** register OFFICE-12 is marked "workaround to retire"; it goes when ONLYOFFICE's filter keeps "MS" and
+  "MS " apart.
+- **Where:** `docs/guides/visible-cells.md` (the extra-spaces table in section 3, the logic in section 4, the limits and
+  checklist item 10 in section 5); `integrations/onlyoffice/plugins/visiblecells/scripts/spaces.js`, `spaces.html`,
+  `scripts/spaceswindow.js`, `scripts/code.js`; tests `tests/onlyoffice_visiblecells.test.js`,
+  `tests/test_onlyoffice_visiblecells.py`; register OFFICE-12. AI-assisted by Claude Code.
+
+### Editor: the Alt+; selection turns purple, and green after the command — P275 (owner, 23 December 2026)
+
+- **Decided (owner):** "i asked the selection to turn some purple color so the user knows instantly to apply the
+  command with confidence. and the color to go away (or turn green for a second before go away) soon after the
+  command is given. ... build it how i asked"; then, on the green: "doesn't disapper, it stays until other click or
+  some activity".
+- **What it does** (plugin "Visible cells" 1.4.0): after Alt+; the selected areas are purple, fill and border in one 15% shade (made lighter on the owner's "if you can make the color shade a bit lighter"
+  and "make it a bit lighter and make the boarders match the same shade", 24 December 2026). A command on them (Ctrl+C, Ctrl+X, Ctrl+V and the paste into visible rows, Ctrl+D, Delete, copy or cut from
+  a menu, or a toolbar, menu or Ctrl key action that changes the cells within 1.5 seconds) turns them green, and green
+  stays until the next click or key. Without a command the colour goes at once when the selection changes, on Esc, on
+  typing into a cell and on another sheet. Backspace is not counted as a command: it empties the active cell only.
+- **How, and why this way:** the editor draws every selection on its own canvas `ws-canvas-overlay`; while the colour
+  is on, the plugin gives that canvas a CSS filter (an SVG colour matrix). Nothing is written into the cells, the
+  file or the undo steps, only this person's screen changes, and no compiled editor name is used. Because the editor
+  keeps drawing the selection, the colour stays on the right cells on scrolling, zoom, resizing and frozen panes
+  (tried in Chrome with the plugin's own script over a canvas drawn as the editor draws it; not yet in the editor).
+- **Replaces:** item 2 of "Editor: sheets with ONLYOFFICE's own Alt+PageUp / Alt+PageDown, a note after Alt+;"
+  (20 December 2026): the note "N visible rows selected" for about 3 seconds. The owner: "its too slow and very
+  confusing. i can nver be sure of what i'm doing."
+- **Set aside:** rectangles of our own over the cells (only the active cell's place on the screen has a public call;
+  adding up rows and columns ourselves could misplace them on scrolling, zoom and frozen panes); changing the editor's
+  selection colour (fixed in its compiled code); a fill in the cells (changes the file).
+- **Where:** `docs/guides/visible-cells.md` (the colour table in section 3, the logic in section 4, the settings in
+  section 5); `integrations/onlyoffice/plugins/visiblecells/scripts/selectiontint.js`, `scripts/code.js`; tests
+  `tests/onlyoffice_visiblecells.test.js`, `tests/test_onlyoffice_visiblecells.py`; register OFFICE-9.
   AI-assisted by Claude Code.
 
 ### Thin clients: the screen lock off until the phone-app unlock exists (owner, 23 December 2026, P373)
@@ -1351,6 +2474,8 @@ discussion that led to a decision is not repeated here.
   `tests/test_site_map.py`, `tests/test_site_map_maker.py`.
 
 ### Thin clients: the support screen is viewed with UltraVNC's viewer, view-only, by a signed-in administrator; TigerVNC is the alternative — P348 (owner, 21 December 2026)
+
+> Replaced on 26 December 2026: "Help inside the Desk", above.
 
 - **Decision (owner, 21 December 2026: "ok, go" to "Do you want UltraVNC as the viewer, with TigerVNC as the
   alternative?"):** the viewer for the thin clients' support screen (P194, "Support with the person's consent") is the
@@ -2998,6 +4123,8 @@ Numbered P237 in this pull request; the owner renumbers it if taken.
 
 ### The admin's jobs from the key phone: people and roles, settings, site setup (P242, needs 8, 9, 10 on #225, 13 and 14 December 2026)
 
+- **Replaced in part (owner, 25 December 2026, P398):** an admin can no longer block an owner's account, and only the owner gives or
+  takes the administrator role. See "One owner; only the owner names administrators" above.
 - **Why:** every admin job must be possible from the admin's phone too (MD, 8 December 2026); the app's admin
   screens had only a "do it on a computer" note for people, settings and sites.
 - **Decision:**
@@ -3053,6 +4180,34 @@ Numbered P237 in this pull request; the owner renumbers it if taken.
   `custom_hr/contract.py`, API.md, the module README; tests `tests/test_admin_phone_jobs.py`,
   `tests/test_presence_gates.py`, `tests/test_admin_phone_tools.py`; SOP `docs/sop/block-a-person-now.md`.
   AI-assisted by Claude Code.
+
+### A sign-in that waited too long starts again instead of an empty 400 (P252, owner, 14 December 2026)
+
+- **Decision (owner, 14 December 2026: "build everything in one image"):** when the sign-in gateway in front of the
+  ERP answers its return address with an empty 400 because its cookie expired while the sign-in page waited, the
+  person gets a page that starts the sign-in again by itself, not "HTTP ERROR 400". Built in two parts: the proxy and
+  the ERP (this entry; it ships with the next ERP and proxy release), and the thin client's own extension (the next
+  image), which sends such a tab back to the Desk also while an ERP without the page is running.
+- **Why:** authentik 2026.8.7's embedded proxy outpost sets its session cookie at the start of a sign-in for the
+  provider's `access_token_validity` + 1 second. Production's gateway uses `minutes=5`; a passkey prompt left open
+  longer came back without the cookie and got a bare 400 with an empty body. The test site's gateway used `hours=1`,
+  so test never showed it; the test site now uses `minutes=5` like production (private test-identity set-up).
+  Upstream knows the same dead end from other causes (a request between the start and the return deletes the
+  cookie; several tabs signing in at once): goauthentik/authentik #26447, #26642, #27723.
+- **How:** on the return address `/outpost.goauthentik.io/callback` only, a Traefik `errors` middleware replaces a
+  400 with `signin-restart.html` from the ERP's assets. Its script reads the page asked for from the gateway's state
+  token (read, never trusted), uses it only on the same site and never one of the gateway's own addresses, otherwise
+  `/app`, and goes there. The sign-in service's session still exists, so no second passkey is asked. At most 2
+  automatic restarts a minute per tab, then a "Sign in again" button; nothing is logged (the address carries the
+  sign-in code).
+- **Considered:** a longer access token validity on production (hides the problem for 5 minutes more, and makes the
+  gateway's session longer for every sign-in); changing the outpost (not ours to patch; upstream bugs above). Kept the
+  5 minutes.
+- **The Suite:** no other gateway uses the proxy outpost; the other applications sign in through their own OpenID
+  Connect clients, so only the ERP host gets the route.
+- **Where:** guide `docs/guides/sign-in.md` (exceptions, rules, setup step 10, code); register AUTHENTIK-21;
+  `deployment/config/proxy/identity-apps.yaml`, `tools/prepare_ingress.py`,
+  `erpnext_drive_integrations/public/signin-restart.html` and `.js`, `tests/test_signin_restart.py`.
 
 ### Thin clients: the admin approves a waiting one on a page, after the code is read out over the phone (P234, 13 December 2026)
 
@@ -6831,7 +7986,10 @@ ERPNext screens that submitted documents directly, and the face files limited to
   server (LiveKit 1.13.11) with Element's token service (lk-jwt-service 0.10.0), two optional services of the chat
   stack. Synapse names the call server to apps. A switch for the administrator, off by default (register CHAT-11;
   `integrations/chat/README.md`).
-- **How people reach it:** directly over the office network or the tailnet (UDP, best quality), or from anywhere
+  **Changed 22 December 2026** ("Calls only for the room's members", above): the token service is lk-jwt-service
+  0.11.0, an application service of Synapse, and gives a ticket only to a person joined to the call's room.
+- **How people reach it (replaced 25 December 2026: "Calls only over the private network", above):** directly over the
+  office network or the tailnet (UDP, best quality), or from anywhere
   through the call server's relay (TURN over TLS on port 443, slower). The test VM has no public address; its
   relay name goes through the production relay host, which ends its TLS and passes the stream over the tailnet.
   People switch to the tailnet when quality matters (SOP [calls in chat](sop/chat-calls.md)). Staff devices on
@@ -13567,7 +14725,7 @@ check themselves in keep their existing workflows.
 - **Limits on record:** the office desktop option runs one desk; no touchpads or touch screens in desks; the host does
   not dim an idle desk's monitor; sound only with sound drivers in the image; the P258 restart notice is not shown in
   desks; no vTPM (a desk's vault is bound to its IDs, as on a PC without a TPM).
-- **Update, 18 December 2026** (owner, the correction agreed with exception PP23 for QEMU's open issues: "switch off
+- **Update, 18 December 2026** (owner, the correction agreed with the accepted exception for QEMU's open issues: "switch off
   the QEMU parts the desks don't use"): `-global kvm-apic.vapic=false` on every desk; QEMU's optional modules no desk or
   build VM loads are taken out of the image (PipeWire, PulseAudio, JACK, SDL, OSS and D-Bus audio; USB redirection;
   the smart-card reader; SDL, curses, D-Bus and EGL-headless screens; braille; s390x; UEFI variables; the setuid bridge
@@ -14679,7 +15837,8 @@ check themselves in keep their existing workflows.
      every editor, spreadsheets too, where the tab switch wins over ONLYOFFICE's own sheet keys. Alt+PageUp /
      Alt+PageDown are no longer handled by the Desk or the editor's start page; in spreadsheets they go back to
      ONLYOFFICE with the "Visible cells" add-on's change (branch p275/sheet-keys-1220).
-  5. **Alt+Tab between the Desk's applications**, most recently used first, like Windows: a strip in the middle of the
+  5. **Alt+Tab between the Desk's applications** (**replaced 24 December 2026** by Ctrl+Tab, P198: see the entry of that
+     day), most recently used first, like Windows: a strip in the middle of the
      screen with the applications' icons and names while Alt is held, Tab / Shift+Tab step, letting go of Alt switches;
      a quick Alt+Tab swaps the two most recent. The applications in frames pass the keys to the Desk
      (`{source:'cloud-desk-keys', type:'app-switch', key:'tab'|'alt-up', back}`). The Web window is in the list while
@@ -16177,7 +17336,7 @@ check themselves in keep their existing workflows.
     again when one was sent or removed. An app stopped in between leaves it too high, never too low, and chat's next opening
     puts it right. A chat that closes (the app locks) while a message is handed over counts that message too: the library may
     have stored it. Only a message the library refused is taken off the number. With 0 nothing is said. The question says "could not be counted" only when the number is missing (Chat not
-    opened since this update or since its sign-in) or cannot be read or written. The number goes with the folder, so with
+    opened since this update; a sign-in on a new store notes 0, P392) or cannot be read or written. The number goes with the folder, so with
     every wipe and every ending that erases chat; no step of the wipe was added. Not taken: asking the library at the question.
     It needs its whole client opened on the store, starts the sending of what waits, and may not run past the offline hours.
 - **A single damaged row** among the receiver's messages stays and is said as a damaged list is, until the person removes
@@ -16223,7 +17382,7 @@ check themselves in keep their existing workflows.
   private values would else have opened production's chat or mail in an app called TEST.
 - **Chat and Mail are shown in it** (found on 24 December 2026, before any such app was made): both were places of debug
   builds only, so this release would have asked for their settings and then shown neither. Now it shows the real Chat and
-  the real Mail while someone is signed in, each with its own sign-in, and never made-up ones: it has none. A production
+  the real Mail while someone is signed in, both opened by the ERP's own fingerprint (P392), and never made-up ones: it has none. A production
   release and a release without a number show neither, as before. The check of the finished file fails when one of the two
   pages is missing from the phone test's release or is inside another release.
 - **Signing:** the build still signs no release. The phone test's file gets the test certificate afterwards; a production
@@ -16232,12 +17391,52 @@ check themselves in keep their existing workflows.
 - **Known limit:** a release build refuses invitation links (they are for test sign-ups in debug builds), so a phone signs up
   first and gets this build as an update. It has no "Sign in in the browser" either: each phone must have its own sign-in key
   before the update. An approval that rings offers "Open" and "Stop", not "Remind me later", as in every release build. A
-  person without a chat name reads "Your chat name is not set yet. Ask the admin."; a debug build lets them go on.
+  person without a chat name reads "Your chat name is not set yet. Ask the admin.", since P392 in a debug build too.
 - **For its release:** once the phones have the app without the SMS permission (P377), the admin switches every number-check
   receiver off at the server; else it still gives out a receiver's number (the owner's side, #225, 8034594315).
 - **Where:** `mobile-native/app/build.gradle.kts` (`testRelease`, `testBuildProblem`, `CHAT_AND_MAIL`, `checkReleaseContents`,
   `checkSignedApk`), `MainActivity.kt` and `AppFrame.kt` (`shownIn`), `mobile-native/app/src/testRelease/res`; guide `docs/guides/phone-app.md`; `mobile-native/README.md`
   "Release build"; `tests/test_mobile_native.py`. AI-assisted by Claude Code.
+
+### One fingerprint opens the ERP, Chat and Mail, and no browser opens for them (P392, 24 December 2026)
+
+- **Decided:** the owner's yes, 24 December 2026, on #225, to the developer's proposal there, with the MD's yes.
+- **Before:** Chat and Mail each opened the phone's browser with a sign-in of its own, and a finger was asked for again.
+- **Now:** the person signs in to the app with one fingerprint. When the ERP's start answer has come and its tokens are kept,
+  the app signs in to Mail and then to Chat by itself, once, in the same session with the sign-in service. Later, "Sign in to
+  mail" and "Sign in to chat" do the same for one service with one fingerprint, and the question names it.
+- **Three sign-ins, not one token:** each has its own code, its own proof (PKCE S256) and its own client. The ERP's tokens go to
+  neither service, and neither service's tokens go to the ERP. No password and no registration call.
+- **The session's cookies** stay in memory only. They go when both rounds are done, after 60 seconds in any case, and at once
+  at the lock, a sign-out, a wipe and every ending of the ERP's sign-in; at most 10 minutes while the start answer is waited
+  for. A sign-in that a new invitation replaces while it waits at the fingerprint loses its cookies at that moment (joined
+  with P395). A tapped sign-in has fresh ones of its own. A page of the chat service that asks for consent is answered once, only
+  when it shows this person's own chat name.
+- **A failed Chat or Mail sign-in changes nothing else:** the person stays signed in, the sign-in key and the ERP's tokens
+  stay, whatever the service answered and whatever became of the fingerprint question. New sentences: "Chat could not be
+  opened. Tap Sign in to chat to try again." and "Mail could not be opened. Tap Sign in to mail to try again."
+- **Taken away:** a chat name the server sends empty takes chat, and only chat, off the phone. A server without that field now
+  leaves it out, and that, no answer or a failure takes nothing. When the start answer lists no mailbox and mail is kept, the
+  mail server is asked, and only its clear answer takes mail off the phone. When the server ends the sign-in, Chat and Mail end
+  with it (see P389), the mail sign-in is revoked, best effort, and the unsent work stays as before.
+- **Phones already signed in** notice nothing: no question, no wipe, Chat and Mail as they were.
+- **No link into the app for Chat and Mail:** their returns are read inside the app, so their two verified links left the
+  manifest; the ERP's return and the invitation's stay. The check of the finished release now allows exactly these two.
+- **Not changed:** the certificate rules, the sign-in key, the lock and its times, the fingerprint questions of the ERP. A
+  production release still has neither Chat nor Mail.
+- **Known limits:** a chat or mail sign-in that needs a page the app does not know stops with the sentence above. A person
+  whose phone has no sign-in key of the app's own signs in to the ERP as before and reads that sentence for Chat and Mail.
+  When the chat service fails at a person's first chat sign-in, the app does not try again by itself: the same sentence.
+- **Unsent chat messages before Chat is opened once** (agreed: owner, 25 December 2026): a chat sign-in that made a new,
+  empty store notes 0 unsent messages. So the sign-out question no longer says that they could not be counted, and the
+  sentence after "account disabled" or "no access" names how many things went. A store that was there already keeps its
+  number, and one without a number stays "not known". Before, the number of P370 was missing until Chat was opened once.
+- **The server first, then the app.** A server without this change also sends an empty chat name (null) on a site without the
+  chat-name field, and this app reads that as taken away: it would take chat off the phone, with messages not sent yet. A
+  person who has a chat name on a site with the field is not touched by an older server. No migration, no setting.
+- **Where:** `mobile-native` `OneSignIn.kt`, `KeyFlow.kt`, `HttpTransport.kt`, `ChatLink.kt`, `MailLink.kt`, `Account.kt`,
+  `SignUp.kt`, `MainActivity.kt`, `core` `AuthFlow`; `custom_hr/app_start.py`; guide `docs/guides/phone-app.md`; tests
+  `OneSignInTest`, `RoundWalkTest`, `AccountTest`, `ChatLinkTest`, `MailLinkTest`. AI-assisted by Claude Code.
 
 ### Chat and Mail look at the offline limit again when the app comes back to the front (24 December 2026)
 
@@ -16281,6 +17480,103 @@ check themselves in keep their existing workflows.
 - **Where:** `mobile-native` `ServerChatScreen.kt` (`ServerChatScreen`), `ServerMailScreen.kt` (`ServerMailScreen`);
   guide `docs/guides/phone-app.md`; tests `chatIsHiddenAtOnceWhenTheLimitEnds...` in `ChatLinkTest`,
   `mailIsHiddenAtOnceWhenTheLimitEnds...` in `ServerMailScreenTest`. AI-assisted by Claude Code.
+
+### Thin clients: Windows jobs, desks and the build VM next to Windows removed from the image (24 December 2026)
+
+- **Decided:** the owner, 23 December 2026: "our focus changed now. we focus on windows app rather than TC installed
+  alongside windows. so its either a lone_TC or a windows client (WC) / so we can safely drop (archive) / i) install
+  scripts which involve autobooting into windows and coming back to TC / ii) installing buildvm alongside windows /
+  however, lets continue to have what we built.. having TC alongside windows in less complicated way for the sake of
+  it"; "ok" to dropping desks next to Windows too; then "go". Built from 24 December 2026 ("can you start building
+  tc?"). It carries out the entry "Thin clients: a PC is a thin client alone or a Windows PC with our Windows client"
+  in the image; the screens as agreed on 24 December 2026 (no new text).
+- **Removed:** the Windows jobs (`thinclient-winjob`, its service and timer, `tcwinjob.py`, the job part of
+  `windows/boot-guard.ps1`; entry of 21 December 2026, replaced); the desks next to Windows (the installer's question
+  and room, the stick's "Set up desks on this PC" and "Making room for desks…", the desks' system in memory; entries of
+  20 to 22 December 2026, replaced); the build VM next to Windows (the installer's question and room, the mark
+  `build-vm` on TC_DATA; entry of 21 December 2026, replaced). The code as it was is at the tag
+  `archive/tc-next-to-windows-20261223`.
+- **Kept:** the thin client next to Windows: its start list, updates, the vault and the P305 start-order guard in
+  `boot-guard.ps1`. A PC next to Windows runs one desk; the build VM is not offered there. A PC that already has
+  `TC_DESKS` or `TC_BUILD` keeps them as they are and shows nothing; Remove still deletes them and grows C: back.
+  Nothing changes on a PC that runs the thin client alone.
+- **Settings:** `update.windows_job_idle_minutes` and `host.desk_room_margin_mb` are no longer read but still accepted,
+  because a signed file with an unknown key is refused whole.
+- **Where:** guide `docs/guides/thin-clients.md`, section 27 (and the replaced sections 14, 18.4, 21.2 and 26);
+  SOP `docs/sop/thin-client-image.md` ("A Windows job given up", replaced); `integrations/thinclient/README.md`;
+  code `windows/install-thinclient.ps1`, `windows/boot-guard.ps1`, `tchost.py` (`decide`), `thinclient-host`,
+  `tcbuildvm.py`, `thinclient-buildvm`, `thinclient-menu`, `customize.sh`, `thinclient-support-report`; tests
+  `tests/test_thinclient_desks_windows.py`, `tests/test_thinclient_desktop.py`, `tests/test_thinclient_buildvm.py`,
+  `tests/test_thinclient_host.py`, `tests/test_thinclient_menu.py`. AI-assisted by Claude Code.
+
+### Thin clients: four faults found on 23 December 2026 fixed (24 December 2026)
+
+- **Decided:** the owner, 23 December 2026: "go" to putting the first three on the next thin-client update list, and
+  "go" to the support report fix; built from 24 December 2026. No screen changes (the update's screens table, part 7).
+- **A settings change no longer restarts the desks.** A signed settings change that touched the kiosk ended desk 1 on a
+  PC with desks. The kiosk group now uses `systemctl --no-block try-restart`, so a kiosk that was stopped (on a PC with
+  desks, once they are ready) is not started again, and starting it no longer hangs up the host screen's terminal.
+  The cause is from the code and systemd's source, not checked on the PC.
+- **The Desk bar's items on a desk's first start.** The consent extension asks for `tc-info` again until it has an
+  answer (1 s, 2 s, 4 s, ... at most 15 s apart; again when 10 s pass without an answer); its background answers
+  "ask again" while it has no helper port or Desk address yet, and "not the Desk" only to other pages. Cause: a guess,
+  not checked.
+- **The power notice's bar** (`tcpower-bar`) ends quietly when swaybar goes away (a kiosk restart) instead of a
+  traceback.
+- **`tc-diag` without sections** no longer stops at `usb` (its title was missing: `KeyError`).
+- **Where:** guide `docs/guides/thin-clients.md`, sections 9, 13, 14.2 and 18.12 (`tc-info`); SOP
+  `docs/sop/thin-client-look-inside.md`; code `thinclient-settings` (`RESTART`), `consent-extension/content.js`,
+  `consent-extension/background.js`, `tcpower-bar` (`run`), `tc-diag`; tests `tests/test_thinclient_settings.py`,
+  `tests/test_thinclient_desk_info_retry.py`, `tests/test_thinclient_power.py`, `tests/test_thinclient_admin_ssh.py`.
+  AI-assisted by Claude Code.
+
+### Thin clients: the support report names the sound and camera devices and their drivers (24 December 2026)
+
+- **Decided:** the owner, 22 December 2026: "go as recommended", for a later update; built from 24 December 2026. For
+  support only: nothing is shown on the PC's screen.
+- **What:** the support report's section "Sound and camera devices (whether a driver took each)" and `tc-diag media`
+  list each sound and camera device on the PCI and USB buses (by class: PCI audio and video classes, USB audio and video
+  interfaces), its vendor and product ID, the driver that took it or "(none)", the sound cards and cameras the kernel
+  made, a one-line summary, and the kernel's sound and camera lines. Read from sysfs; no serial number is read.
+- **Where:** guide `docs/guides/thin-clients.md`, section 13; SOP `docs/sop/thin-client-image.md` ("Sound and camera
+  devices in the support report"); code `rootfs/usr/local/lib/thinclient/tcmedia.py`, `thinclient-support-report`
+  (`media_devices`), `tc-diag` (`section_media`); tests `tests/test_thinclient_media.py`,
+  `tests/test_thinclient_admin_ssh.py`. AI-assisted by Claude Code.
+
+### Settings pages come with their defaults after every update; the five values decided on 23 December 2026 set by a release patch (P371, 24 December 2026)
+
+- **Replaced in part (owner, 25 December 2026: "3 = go"):** the step `settings_defaults.fill` is gone. `settings_fill.fill`,
+  on main since 23 December, does the same job as the last after-migrate step. The patch with the five values stays.
+- **Decided:** the owner, 23 December 2026: "go, fix production and add the code fix to next build"; for the five
+  values, "yes" to "take the five P371 settings as recommended in the table?", then "go". Built from 24 December 2026
+  ("go, record it and build the erp"). No screen changes.
+- **Why:** Phone App Settings could not be saved on the test site. Frappe 16 writes a settings page's defaults only
+  while the page has no saved values at all (`frappe/model/document.py`), so a box added to a page later stays empty
+  on every site that saved it before; the form shows and sends an empty number as 0, and the range checks refuse 0.
+  On test and production, 112 number boxes on 12 of our 17 settings pages were empty (fixed by hand on 23 December).
+  And readers that read a box directly took empty as 0, so five boxes ran differently from their page defaults.
+- **What:** after every migrate, first of our after-migrate steps, `settings_defaults.fill` gives every number, tick
+  and choice box of every settings page of this app that is stored empty the doctype JSON's `default`, the one place
+  the page defaults are kept; a stored value, 0 included, is never touched. It writes directly and logs on the page
+  (a Version row and a timeline note) and in the migrate output; one page that fails is named in the error log and
+  does not stop the migrate. A test loads every settings page as an old site has it, fills it, and saves it as the
+  form sends it through the page's own checks; it also checks that every page default equals the module's default
+  table in code where one exists, so a fill never changes what runs.
+- **The five values are site values, not code defaults:** a one-time patch (`post_model_sync`, so it runs in the
+  update's migrate before the after-migrate fill; test first, then production) sets `notice_mail` 1,
+  `working_start_hour` 9 and `move_messages_max` 10 while empty or 0, and stores `rekey_auto` 0 and
+  `erp_mail_print_as_link` 0 while empty, as they ran. A value an admin set since is kept and reported. Why a patch
+  and not a bench command at the release: the repository already sets release-time values by one-time patches
+  (P149, P363); a patch runs on every site at the update without a hand step, and it runs before the fill, which
+  would otherwise give the two kept boxes their default 1. Why a direct write and not the page's Save: an owner-only
+  box refuses a save made during a migrate, and a Save runs the checks of every other box.
+- **Replaced:** nothing; the hand fix of 23 December stays as it was written.
+- **Where:** guide `docs/guides/operations-release-and-promotion.md` ("The rules", "In the code"); SOP
+  `docs/sop/production-release.md`, step 8 (the migrate output in the release record, every settings page saved
+  once); guides `docs/guides/sign-in.md` (`rekey_auto`) and `docs/guides/files-and-links.md`
+  (`erp_mail_print_as_link`); `docs/modules/test-refresh.md`; code `erpnext_drive_integrations/operations/settings_defaults.py`,
+  `operations/patches/decided_settings_values.py`, `hooks.py` (`after_migrate`), `patches.txt`; test
+  `tests/test_settings_defaults.py`. AI-assisted by Claude Code.
 
 ### The fingerprint picture is not a button: it goes, and the pages say what happens next — P386 (24 December 2026)
 
@@ -16487,3 +17783,131 @@ check themselves in keep their existing workflows.
   (`Voice.say`), `FaceCheck.kt`, `core` `Attendance.kt` (`CueJudge.lean`), `tools/make_check_in_sounds.py`; guide
   `docs/guides/phone-app.md`; tests `CheckInScanTest`, `CheckInVoiceTest`, `CalmCheckTest`, `VoiceStartTest`,
   `AttendanceTest`, `tests/test_mobile_native.py`. AI-assisted by Claude Code.
+
+### Thin clients: our own build of tpm2-tss 4.1.7 replaces Debian 13's 4.1.3-1.2 (24 December 2026)
+
+- **Decided:** the owner, 24 December 2026, choosing "b": build the fixed tpm2-tss ourselves, rebuild the image and
+  test again, instead of accepting the open advisories in writing. Why: Debian 13's tpm2-tss 4.1.3-1.2 has 12 upstream
+  advisories (three high: CVE-2026-73987, CVE-2026-73985, CVE-2026-73982), fixed upstream in 4.1.4 and later; Debian
+  has no fixed trixie build, and under our security rule a known high flaw in what we ship blocks the release.
+- **What:** tpm2-tss 4.1.7 (the newest 4.1.x, 30 November 2026) built with Debian's own 4.1.3-1.2 packaging, unchanged
+  but one changelog entry, as `4.1.7-0unformat1~deb13`: the same binary package names and sonames, so tpm2-tools 5.7-1
+  and systemd (the vault seal) use it as they are. Built in the thin client's pinned trixie container from the image's
+  Debian snapshot, from upstream's signed tag (tag, commit and maintainer key pinned; the signed release tarball
+  checked against it), with the package's unit tests and an ABI check against Debian's binaries. The .debs and the
+  source package are kept in the repository (`integrations/thinclient/packages/tpm2-tss/`, as for the MiniFASNet
+  files built by us); the publisher's files are in `deployment/thinclient-tpm2-tss/build-files.json` for our copies
+  (`tools/upstream_copies.py`). The image build installs them in the base over Debian's packages, each checked
+  against the SHA-256 pinned in `thinclient.py` (`OWN_DEBS`, part of the base's key), and stops when any installed
+  package of the source has another version.
+- **Alternative on record:** accept the three high flaws in writing until Debian ships a fix (in our use two are
+  FAPI-only and one needs write access to a TPM context file); not chosen. Retire our build when Debian 13 ships
+  4.1.4 or later (register THINCLIENT-24).
+- **Tracked daily** (the rule: a project we adopt is tracked in the same change): the upstream watch follows
+  `tpm2-tss` (`deployment/upstream-watch.json`) at the version the build-files list pins (`pins`): upstream's
+  releases, advisories and licence; and Debian 13's own tpm2-tss (`debian`, asked of Debian's madison in trixie,
+  -security, -updates and -proposed-updates), reporting any version other than 4.1.3-1.2, because Debian often
+  backports fixes without moving to 4.1.4; the finding says when our build can go.
+- **Where:** guide `docs/guides/thin-clients.md`, section 16 (stage 1 and the base's key); register
+  `docs/upstream-customizations.md` THINCLIENT-24; code `integrations/thinclient/packages/tpm2-tss/build-debs.sh`,
+  `thinclient.py` (`OWN_DEBS`, `build_env`), `tcbase.py` (`BASE_ENV_KEYS`, `key_document`), `build.sh`,
+  `customize-base.sh`, `tools/upstream_watch.py` (`pins`, `debian`); tests `tests/test_thinclient_base.py`,
+  `tests/test_thinclient.py`, `tests/test_upstream_watch.py`. AI-assisted by Claude Code.
+
+### Thin clients: calls in Chat over the private network only; screen sharing from our own sites (P140, 25 December 2026)
+
+- **Decided:** the owner, 25 December 2026: calls only over the private network, the call server's internet relay
+  switched off (replaces "tailnet and relayed internet" of 1 December 2026 in "Calls in chat" above), with screen
+  sharing in the Desk window. This entry is the thin client's part.
+- **What:** the private network's policy lets thin clients reach the call server's UDP port 7882 on the ERP's node, UDP
+  and that port only (the same line as the Windows client's). Since 27 December 2026 phones reach it too, for calls in the phone app later. The Desk window's Chromium refuses screen sharing to every
+  page but the Desk's host and `media.hosts` (`ScreenCaptureAllowed` false, `ScreenCaptureAllowedByOrigins`, the same
+  list as the camera and the microphone); the Web window keeps `ScreenCaptureAllowed` false.
+- **Held:** sharing the screen or a window on sway needs PipeWire, WirePlumber, `xdg-desktop-portal` and
+  `xdg-desktop-portal-wlr` in the image (55 new Debian packages, about 47 MB installed, about 11 MB compressed). Their
+  Debian 13 versions at the image's snapshot have open advisories rated high or critical by CVSS with no fixed trixie
+  build (PipeWire CVE-2026-5674; xdg-desktop-portal CVE-2026-55888 and CVE-2026-55889; GStreamer's base and good
+  plugins, libsoup 3 and glib-networking, which xdg-desktop-portal pulls in; Debian tracker and OSV, 25 December 2026).
+  Under our security rule they are not added until the owner decides (accept in writing, build our own, or wait).
+- **Where:** guide [thin clients](guides/thin-clients.md), section 23b; `integrations/headscale/policy.hujson`;
+  `tcsettings.chromium_policy`; tests `tests/test_headscale_module.py`, `tests/test_thinclient_sound.py`. AI-assisted
+  by Claude Code.
+
+### Thin clients: updates approved on an administrator's phone, the checker built and switched off (25 December 2026)
+
+- **Decided** (owner, 25 December 2026: "7= go, for TC too"): thin-client updates are approved on an administrator's
+  phone with the fingerprint, as the Windows client's are; no signing key of ours outside a phone. The thin client
+  reads the shared update list v2 (`integrations/desktop-client/CONTRACT.md` section 11) with product `thinclient`, its
+  own lists of phones and its package `latest.json`.
+- **Built:** the thin client's reader (`tcphoneupdate.py`) and a switch in `thinclient-stick update`, off unless the
+  image carries `/etc/thinclient/update-approval.json`; when on (`key-and-phone`) it is a second check after today's
+  gpgv, never instead of it. It reads all 78 of the contract's examples as the Windows client's Go reader does.
+- **Not decided:** turning it on, the move off today's key, the check at every start without the key, and the build
+  VM's images; the proposal and the attack by a taken-over ERP server are in the guide.
+- **Where:** guide `docs/guides/thin-clients.md`, section 30; code
+  `integrations/thinclient/rootfs/usr/local/lib/thinclient/tcphoneupdate.py`, `thinclient-stick` (`update`); tests
+  `tests/test_thinclient_phone_update.py`. AI-assisted by Claude Code.
+
+### Thin clients: phone approval of updates is switched on through the signed settings, one way (25 December 2026)
+
+- **Decided** (owner, 25 December 2026, option B of two): the image comes with phone-approved updates switched off.
+  After the ERP release the thin client's first list of phones and the switch come in the signed settings
+  (`update.phone_approval`), not built into an image. Once switched on it stays on: no later settings file can switch
+  it off or replace the first list; later lists of phones come only through the phone-approved chain (CONTRACT.md
+  section 11). This replaces the guide's earlier step 1 (the bridge image carrying the first list and the switch).
+- **Why one way:** the settings are signed with another key (the company's settings key) than the update key. Without
+  the latch, whoever held that key, or a taken-over publishing side, could switch the phone check off again or put
+  their own phone in as the first list, and the phone check would protect nothing.
+- **What it does not cover:** someone who can write the stick's or desktop's TC_DATA can delete the kept switch (as
+  they can drop kept links); the next settings file that carries the key then switches it on again. A "new beginning"
+  of the contract (all phones lost, a first list with a higher serial) cannot reach a thin client through its settings
+  once it is on: such a PC needs its TC_DATA's switch removed by hand or a fresh stick. Not decided yet.
+- **Where:** guide `docs/guides/thin-clients.md`, section 30; `tcphoneupdate.py` (`settings_switch`, `settings_latch`,
+  `approval_settings`), `tcsettings.py` (`DEFAULTS['update']['phone_approval']`, `phone_approval_errors`),
+  `thinclient-settings` (`phone_approval`); tests `tests/test_thinclient_phone_update.py`. AI-assisted by Claude Code.
+
+### Thin clients prove themselves for a session's ticket (P394, 25 December 2026)
+
+- **Decided:** the owner, 25 December 2026: "the ERP gives a thin client session only to a TC that proves itself; with
+  a security chip (TPM) by the chip's proof, without a chip the approved private-network key counts"; then "build".
+  The exchange is the shared contract `integrations/desktop-client/CONTRACT.md` section 14, agreed with the ERP's
+  side; the thin client builds its part to it.
+- **What:** an Ed25519 session key per start, vouched for by the TPM's start proof (`session_key`) or by an
+  administrator's approval of the waiting entry that carried it (`renew_key`); each session's one-time challenge
+  signed by the thin client's helper; the session's device is the node's name (the old card-made name goes along as
+  `was`); a desk never joins under a name of its own; with the ERP's switch on, a key that does not count leads to a
+  new code once per start, only while nobody is signed in. Why: a signed-in person in an ordinary browser could get a
+  thin client's work ticket.
+- **Alternatives considered:** a TPM quote for every session (slower sign-in; replaced by a key the TPM vouches for
+  once per start); a direct call from the thin client to the ERP's private address (a new address and setting; not
+  needed); a Python Ed25519 library in the image (a new package; the image's openssl does it).
+- **Where:** guide `docs/guides/thin-clients.md`, section 31 (and section 26 item 6, replaced); code
+  `integrations/thinclient/rootfs/usr/local/lib/thinclient/tcproof.py`, `tctpm.py`, `tcwaiting.py`, `tcsession.py`,
+  `tcdesks.py`, `thinclient-tailnet`, `thinclient-profile-ctl`, `thinclient-web-helper`, units
+  `thinclient-tpm-reprove.timer`, `thinclient-tailnet-new-code.service`; tests
+  `tests/test_thinclient_session_proof.py`, `tests/test_thinclient_desk_screens.py`. No manual step for people; the
+  switch is the owner's. AI-assisted by Claude Code.
+
+### The Windows client's fourth build: the owner's answers of 27 December 2026 (P198, P374, P397)
+
+- **Approving a website happens on the page only** (owner: "on the page only"). An exception to the rule that approvals are
+  confirmed on the phone: `ON_THE_PAGE` in `tests/test_presence_gates.py`. Administrators only, never the list of sites that
+  are never allowed, every approval is logged. Alternative: also on the phone, as other approvals.
+- **Only uploaded link files are archived for now; mail and chat files stay in place** (owner: "leave them in place for now
+  but make it an exception and lets keep trying for this"). This replaces "links, chat, email = goes to archive" of 26 December
+  2026 until a safe way is found. Why: guide `docs/guides/file-archive.md`.
+- **Every place that ends all of a person's sessions also ends what they opened** (Drive, mail, chat, documents; owner: "build
+  it"): "End all other sessions" on the phone, an undone new phone, an incident, a suspension, an account switched off. The
+  phone that asked keeps its own. Not covered yet: idle time, the four hours, the network rule, and an older computer ended
+  by a newer sign-in.
+- **Links to our own files and waiting computer changes end in real time**, whatever the site's time zone (owner: "build the
+  time zone fix"): `file_links/times.py`, patch `file_links/patches/link_times.py`. Waiting computer changes end at the
+  migrate; it runs right after the deploy, and the zone is not changed in between.
+- **An administrator who adds one of our own addresses or a whole ending (co.in) reads what is wrong**, and an entry that keeps
+  the clients from using the list is an alert in words (owner: "build the alt+space option with the four texts").
+- **File requests in mail: one reply and up to two reminders, 24 hours apart** (owner: "build it"; replaces one reply for each
+  mail, 26 December 2026). After the code the sender may say "I will not send it", and our people are told. A file waits for
+  the virus scanner without a time limit, within a total size (replaces: dropped after a day); one alert and one notice after an
+  hour. The link in a reminder is derived from the site's key, so it is never stored readable. Alternative: a new link each time.
+
+AI-assisted by Claude Code.

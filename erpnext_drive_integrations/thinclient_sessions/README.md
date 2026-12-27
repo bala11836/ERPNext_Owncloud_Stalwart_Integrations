@@ -20,8 +20,12 @@ ended. **Never** the sites visited, page titles or anything typed (owner, 13 Dec
   (`offer`, `decide`, `policy`), the ticket, and the session log's arithmetic (events, stale sessions, totals,
   retention). No Frappe; unit-tested.
 - `api.py`: the calls (below) and the two jobs.
-- `desk.py`: the Desk menu entry "Thin client sessions", only for the log's readers; P329: "LocalSend transfers"
-  (`/app/localsend-transfer`), only for System Manager.
+- `desk.py`: the Desk menu entry "Websites" (P374). ~~"Thin client sessions", only for the log's
+  readers; P329: "LocalSend transfers" (`/app/localsend-transfer`), only for System Manager.~~ Since P369 step 1 both
+  are sections of Admin's tab "Thin clients" (`/thin-clients`, `admin_board/desk.py`), each with the same rule;
+  `localsend_api.transfers` (GET, System Manager, newest first, at most 200) fills the LocalSend section.
+- `desktop_client_api.py`: what our Windows client asks for itself (P198): `settings` (GET, signed in) answers
+  `{screen_copies_blocked: true|false}` from Phone App Settings; only the owner changes it.
 - `localsend.py` (no Frappe) and `localsend_api.py`: P329, the LocalSend transfer record (below).
 - `setup.py`: the role "Personal profile on thin clients": given to each new user (User `before_insert`) and, once, to
   everyone at the first migrate (`install`).
@@ -43,8 +47,8 @@ ended. **Never** the sites visited, page titles or anything typed (owner, 13 Dec
 
 ## Configuration
 
-Everything is in the admin screen below; there are no site_config keys. The feature can be switched off with
-`cloud_features.thinclient_sessions: false`.
+Everything is in the admin screen below; the one site_config key is P374's `cloud_thinclient_settings_publisher`
+(below). The feature can be switched off with `cloud_features.thinclient_sessions: false`.
 
 ## Who may use Personal: the role
 
@@ -113,6 +117,7 @@ saving: `tc_setting_out_of_range`, `tc_setting_not_a_number`, `tc_bad_time`, `tc
 |:--|:--|:--|
 | `offer` GET `device`, `tz` | anyone (the thin client, before sign-in) | `{personal, until}` and nothing else |
 | `ticket` POST `profile` (`work`, `personal`), `session_id` (32 hex), `device`, `tz` | the person signed in (the Desk page on a thin client) | `{ok, ticket, user, full_name, profile}`, and for Personal also `short` and `policy`; the session's row is written now; any other open session on that thin client is closed as `unknown` |
+| `ticket_proof.challenge` POST `session_id`, `device`, `profile` | the person signed in | P394: `{ok, challenge}`, or `not_needed` while the setting is off |
 | `event` POST `ticket`, `kind` (`start`, `beat`, `end`), `at` (unix seconds), `reason` (for `end`: `sign-out`, `idle`, `restart`, `short-session`, `restricted-hours`, `unknown`) | the thin client, with the ticket | `{ok, policy}`: `{}` for Work; for Personal `{allowed, idle_minutes, ends_at, end_reason, warn_seconds, extensions_allowed, extensions_blocked}` |
 | `live` GET | readers | open Personal sessions heard from in the last 15 minutes |
 | `totals` GET `period` (`day`, `week`) | readers | seconds per person, Work and Personal, today or this week (Monday first, the site's time zone) |
@@ -123,7 +128,29 @@ person's), `tc_personal_off`, `tc_personal_not_for_you`, `tc_personal_outside_ho
 `tc_short_gap` (403), `tc_bad_ticket` (403, not
 signed by this site, without a signed time, or not for this session), `tc_old_ticket` (403, its signed time is more
 than `ticket_max_hours` before the server's clock or more than 5 minutes after it), `tc_not_allowed` (the reads, for anyone but System Manager and the
-roles named).
+roles named), `tc_not_proven` (403, P394, below).
+
+**A thin client's two names (P394).** Until the image that proves itself, `device` came from the first network card; from
+then on it is the node's name, as the Devices page shows it (a desk: `<PC>-d<N>`). Such an image also sends the old name as
+`was` (`/session/status`, `offer`, `ticket`). The settings are looked up by the first of these that is listed: its own name, the
+old one, for a desk its PC's (`rules.known_as`); so a site or hours set under the old name stay in force. The session log
+keeps each session under the name it was started with. Leave a listed old name until that PC runs the new image.
+
+**Only an approved thin client gets a ticket (P394)**: the setting `thinclient_ticket_proof` (Phone App Settings; owner;
+`off` by default, `watch`, `on`), in `ticket_proof.py`. When it is not off, the Desk asks `ticket_proof.challenge` for a random
+word (this sign-in, session, thin client and profile only; two minutes; once), the thin client's helper signs it
+(`POST /session/proof` `{challenge, session_id, device, profile}` answers `{key, signature}`), and `ticket` takes
+`challenge`, `key` and `signature` with it. Signed, Ed25519 in hex, lines joined by a newline: `tc-session-v2`, the site's
+address (`https://<host>`), the challenge, the session id, the device, the profile,
+the helper's older name (`was`; an empty last line without one), so nobody gets another PC's rules by naming it. The key must be in "Thin Client Key"
+(`private_network/thinclient_keys.py`) for the same PC: put there by a start that proved an approved TPM (good for
+`thinclient_key_days`, 7; 1 to 30), or, without a TPM or when its
+proof failed, by the administrator's approval of the code after that (until that approval ends).
+`watch` refuses nobody and writes `TPM`, `Approval` or `none` in the session's `proof`; `on` refuses `tc_not_proven`. When the server refuses a
+proof the Desk sent, the Desk tells the helper once (`POST /session/proof-refused` `{session_id}`; any error is ignored).
+An image without the helper's call shows as `none`: switch on when each remaining `none` is a known
+PC, with an administrator there to approve its code. Sessions that already
+have their ticket go on. A refused ticket leaves the person signed in to the Desk; it gives no session and no record.
 
 **The ticket** is `v1.<contents>.<signature>`: the session id, the person, the profile, the thin client, its time zone,
 when it was issued and whether it is a short session, signed (HMAC-SHA256) with a key derived from the site's own encryption key, used for nothing
@@ -183,6 +210,82 @@ Refusals: `tc_bad_ticket` (403, not a ticket from this site), `tc_old_ticket` (4
 client), `ls_id_taken` (409, the id is another thin client's or person's report), `ls_outside_session` (403, a time
 more than 30 minutes after the session's recorded end or more than a day before its start: an old ticket cannot add
 transfers later), `ls_bad_request` (400).
+
+### Transfers from and to a Windows client (P198)
+
+The same record, the same section on Admin's tab "Thin clients". The Desk in the Windows client
+(`integrations/desktop-client/`) asks for a ticket and hands it to that program's helper with `/session/begin`, as on a thin
+client, again every 30 minutes; the helper sends the same `report`.
+
+`localsend_api.windows_ticket` POST `device` (the PC's name: letters, digits and `-`, at most 63): answers `{ok, ticket}`.
+Refusals: `ls_signed_out` (403: not signed in, or not a sign-in on a computer in P172's sense, or ended),
+`ls_bad_request` (400). In `report`, a Windows client's ticket is refused with `ls_signed_out` (403) once its sign-in has
+ended and `tc_old_ticket` (403) after an hour: the helper keeps the report and sends it with the same person's next ticket.
+
+| Someone could try to | What stops it |
+|:--|:--|
+| use the ticket for more: a Work session, Personal, the blocked web addresses | it is signed with a key of its own; the thin clients' calls answer `tc_bad_ticket`. No row in the session log |
+| report as another person, or choose the time | the person comes from the server's session at the ticket, the time is the server's own when the report arrives (a report sent late carries the later time) |
+| pass a PC off as a thin client | the device is recorded as `Windows client <name>`, which no thin client can be called; the name itself is only what the PC says |
+| use an old or copied ticket | an hour at most, and every report checks that the sign-in still stands: a sign-out, a newer computer sign-in (P172) and an end at the sign-in service stop it at once |
+| name a colleague as a verified other side by its own word, or put a link before an administrator | the PC is in the person's hands, so the other side is never marked ✓ and its full name is not kept (the LocalSend name and address are); a Drive path or link is dropped |
+| put a tick into a device's own LocalSend name | symbols and invisible characters are taken out of it here, in the Desk and in the helper |
+
+What is left: a signed-in person can write untrue reports about their own transfers, under their own name, also from a PC
+browser. The number of reports is not limited, as for a thin client. No setting: the hour and the 30 minutes are fixed in
+code. `tests/test_localsend_windows_client.py`.
+
+**The tick for Windows clients: the ERP vouches** (contract, section 2). A PC's own word about its person is never shown as
+proved. Its Desk asks for a statement, its helper sends that to the others, and their Desk asks the ERP about it.
+
+- `localsend_api.peer_statement` POST `address` (a private-network address: `100.64.0.0/10` or `fd7a:115c:a1e0::/48`, in its
+  one written form): `{ok, statement, expires_in: 600}`. Refusals: `ls_signed_out` (403: no live sign-in on a computer),
+  `ls_bad_request` (400), `ls_too_many` (429: more than 60 in an hour by one person).
+- `localsend_api.check_statement` POST `statement`, `address`: `{ok: true, full_name}` or, for every other case, the same
+  `{ok: false}`: unknown, 10 minutes old, another address, the sign-in ended, the account switched off, not signed in, or more
+  than 1200 questions in an hour by one person. The name is the ERP's own.
+- `report` takes `peer_statement` (optional). When it was made for exactly `peer_address`, and the transfer's `at` lies within
+  its 10 minutes (2 minutes either way for the PC's clock), the other side is recorded with ✓ and the ERP's name. Anything else
+  is recorded as before, never refused for it. `peer_verified` from a Windows client still counts for nothing.
+
+A statement is 256 random bits; the ERP keeps only its SHA-256 (the Redis cache) with the person, the sign-in, the address and
+the time, for 2 hours: 10 minutes for the check, the rest for reports that arrive late. Used from another device it fails on
+the address, which the receiver takes from the private network. When an address passes to another PC, a statement of the PC
+before is good there for what is left of its 10 minutes, and only if that sign-in still stands. What is left: whoever
+received someone's statement can, in their own report, name a transfer with that person that never happened, with its time in
+the statement's 10 minutes (2 more either way) and within 2 hours. It is recorded under the reporter's own name and device,
+with the other person marked ✓. The other person's own report of the same file (same SHA-256) is then missing: compare the two
+before relying on such a line. All fixed in code.
+
+## The web sites list (P374)
+
+Since 26 December 2026 this is one list for the thin client and the Windows client: requests, the three questions, the ticks "Upload files" and
+"Download files", the never list (`web_never.json`), the log, all settings and codes are in the guide
+[The Web app](../../docs/guides/thin-client-web.md), section 6.
+
+The page **Websites** (`/thin-client-web-sites`, System Manager; on the Desk's menu) keeps the thin
+clients' Web window sites: each site (name, address), its other addresses (indented beneath it), the "Camera and
+microphone" tick, and the addresses a listed site's own page asked for and the thin client refused ("blocked", with
+Add and Ignore). Guide: [Thin clients](../../docs/guides/thin-clients.md), section 23a.
+
+| Setting | Default | Range | Who |
+|:--|:--|:--|:--|
+| sites | none (read once from the settings in force) | 0 to 20 (100 with `all_thin_clients_new`); a name of up to 40 letters, digits, spaces and `.,()&/-`; a plain `https://` address with a host name | System Manager, on the page |
+| addresses per site | the site's own host | 1 to 20 host names (with their subdomains), at most 100 together (400 with `all_thin_clients_new`); no IP addresses, no private names | same |
+| Camera and microphone | off | per site | same |
+| blocked addresses kept | | 50 per site (more are not recorded); 200 in one report from a thin client | fixed in code |
+| site config `cloud_thinclient_settings_publisher` | not set: Save answers "Not saved" | `url` `http://` to a private address or `https://`, no path; `token` 32 to 200 of `A-Za-z0-9._~-` | the deployment profile |
+
+**Calls** (`thinclient_sessions.web_sites_api`): `get` (GET), `save` (POST `{version, sites: [{id, name, address, media,
+upload, download, addresses}]}`; answers `{ok, message, sites}` or `{ok: false, error, message}`: `needs_confirm` (`hosts`) for an address
+that would get uploads (new
+beneath a site with the upload tick, or there when the tick comes) and that the entry's `confirmed` list does not name, `not_address` for an address that is not one,
+`not_saved` for anything else, a limit included, and when the publisher did not take it), `ignore` (POST `{site, host}`), and the thin client's `blocked` (guest, POST `{ticket, items: [{site,
+host, count, last}]}`, at most 600 calls a minute per address, refused (`ws_unavailable`, 503) on a Frappe without its rate limiter; answers `{ok, new}`; `tc_bad_ticket`, `tc_old_ticket` and
+`ws_not_work`, all 403). The texts are the agreed ones: "Saved. Thin clients use it within a minute.", "Not saved.
+Nothing was changed. Try again.", "This is not a web address: {text}.", and the alert line "{site} needed an address
+that is not allowed: {host}." (source `thinclient-web`, linked to the page; one per site and address). No person is
+stored with a blocked address. Changes to the list are in the doctype's version history (who, what, when).
 
 ## Jobs
 

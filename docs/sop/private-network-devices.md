@@ -93,6 +93,28 @@ several thin clients. Optional: without it the VM is reached through the thin cl
    through an approval.
 2. If a one-time key was handed out for it and not used, it expires by itself within hours; nothing to do.
 
+## A Windows client is removed: a leaver, a lost PC, or the program is no longer used (P198)
+
+Each Windows user of a PC is a device of its own: `wc-` and eight characters, `tag:desktopclient`. **Removing the program from
+Windows does not remove the device here.** It stays until somebody removes it or its 30 days end. **Those 30 days renew by
+themselves while its person signs in there with a passkey**, so a leaver's or a lost PC does not run out in time: remove it.
+
+1. Find the device by the record made at its approval (person, PC, device name); the list shows no person and no PC name.
+2. **Devices**, find it, **Remove** (type its name). It is off the network at once. Another Windows user of the same PC is not
+   affected.
+3. **A lost or stolen PC:** remove the device of every Windows user of that PC the same day, and end the person's sessions
+   ([lost phone, end all sessions](lost-phone-end-all-sessions.md) has the steps for sessions). The keys left on the PC are then
+   worthless.
+4. **The PC stays with us:** the person, or IT signed in as that Windows user, uninstalls the program (Windows Settings, Apps,
+   Installed apps). If the device is removed first, the program shows a new code: do not approve it.
+
+There is no way to approve a Windows client with a command on the control server; the page is the only way.
+
+**End or remove a Windows client on this page, not on the control server.** The page also ends the ERP's record of it, so nothing can
+renew it. If the page is down and it must be done on the server, **delete** the device (`headscale nodes delete`), do not end it: a
+renewal at the same moment would bring an ended one back for a full period; a deleted one stays deleted (both seen, 25 December
+2026). If it was ended there all the same, look at the list again a few minutes later, and delete it if it is back.
+
 ## A new device needs a one-time key
 
 1. **Devices** → "Make a one-time key": pick the tag (`tag:thinclient` for a stick), the hours (1 to 24; 1 is

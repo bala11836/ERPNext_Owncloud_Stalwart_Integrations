@@ -189,23 +189,48 @@ div {
             innerAlert("App ready");
             cloudInstallViewFilterGuard();
             cloudFileTabKeys();
+            cloudCellTyping();
         };
 
-        /* cloud-integrations (P277; owner, 20 December 2026): Ctrl+PageUp / Ctrl+PageDown move between the Desk's tabs
-           (Drive and its files; they replace Alt+PageUp / Alt+PageDown, which this page no longer takes) in every
-           editor, spreadsheets too, where the tab switch wins over ONLYOFFICE's own Ctrl+PageUp / Ctrl+PageDown
-           between sheets (Alt+PageUp / Alt+PageDown switch sheets there, ONLYOFFICE's own): the keys are taken before
-           ONLYOFFICE sees them and the page around (window.top) is told
-           {source: 'cloud-editor-keys', type: 'file-tab', step: -1 | 1}. In every editor, Alt+Tab and
-           Alt+Shift+Tab go to the Desk's application switcher, with the release of Alt that follows:
-           {source: 'cloud-desk-keys', type: 'app-switch', key: 'tab' | 'alt-up', back}; that release is kept from
-           ONLYOFFICE so its key tips do not come up. Outside the Desk on a thin client nothing listens to them.
-           Ctrl+PageUp / Ctrl+PageDown are taken only on a thin client (the Desk keeps tabs there): Drive's page says so
-           ({source: 'cloud-desk-tabs', on: true} from window.parent, once the Desk told Drive "file-tabs"); on a PC
-           they stay ONLYOFFICE's (and the browser's), as before. */
-        var cloudDeskTabs = false;
+        /* cloud-integrations (P198; owner, 25 December 2026): the Desk's keys work in every editor too: Ctrl + the key above
+           Tab (applications), Ctrl+Tab (tabs), Alt+Space (command box), Alt+Home (Home); F5, the other reload keys and
+           Ctrl+N do nothing. They are taken before ONLYOFFICE sees them, with the release of Ctrl or Alt that follows, and
+           the page around (window.top) is told {source: 'cloud-desk-keys', type: 'key', key}. Only on a thin client and in
+           the Windows client, whose Desk has these keys: Drive's page says so ({source: 'cloud-desk-tabs', keys: true}
+           from window.parent); in a plain browser every key stays ONLYOFFICE's and the browser's.
+           Ctrl+PageUp / Ctrl+PageDown are the editor's own again (previous / next sheet; they were the Desk's tabs from 20
+           December 2026), and Alt+PageUp / Alt+PageDown have no job from us. */
+        /* DESK-KEYS-BEGIN */
+        function deskKey(e){const c=e.ctrlKey,a=e.altKey,s=e.shiftKey,k=e.key||'',code=e.code||'',l=k.length===1&&k<'\u0080'?k.toLowerCase():code.replace(/^Key/,'').toLowerCase();if(e.metaKey)return'';
+        if(k==='F5'||k==='BrowserRefresh')return a?'':'none';
+        if(c&&!a){if(code==='Backquote')return s?'app-previous':'app-next';if(k==='Tab')return s?'tab-previous':'tab-next';if(l==='r'||(l==='n'&&!s))return'none';}
+        if(a&&!c&&!s){if(code==='Space')return deskBoxAsked(e);if(k==='Home')return'home';if(k==='F4')return'none';}
+        return deskTyped(e);}
+        /* After Alt+Space the box opens a moment later, once the Desk has heard of it. What is typed until it has the keyboard goes to
+           the box ('type:' and the letter), never into this page, and any other key does nothing here: an Enter would confirm something. */
+        let deskBoxAt=-1;
+        function deskBoxAsked(e){if(e.view&&e.view!==e.view.top){deskBoxAt=e.timeStamp;e.view.addEventListener('blur',()=>{deskBoxAt=-1;},{once:true});}return'commands';}
+        function deskTyped(e){if(deskBoxAt<0||e.timeStamp-deskBoxAt>1500||/^(Alt|AltGraph|Control|Shift|Meta)$/.test(e.key))return'';return Array.from(e.key).length===1&&e.ctrlKey===e.altKey?'type:'+e.key:'none';}
+        /* The field that had the keyboard when it went to the Desk (a box, a menu): the browser forgets it, so the page takes it up again
+           when the keyboard comes back, unless the person clicked. A frame in this page counts as a field. */
+        function deskField(w,on){let left=null,at=0,here=false;
+         w.addEventListener('blur',e=>{if(e.target!==w){left=e.target;at=e.timeStamp;return;}here=false;if(e.timeStamp-at>50)left=null;setTimeout(()=>{const a=w.document.activeElement;if(a&&a.tagName==='IFRAME')left=a;},0);},true);
+         w.addEventListener('pointerdown',()=>{left=null;},true);
+         w.addEventListener('focus',e=>{if(e.target!==w){left=null;return;}here=true;setTimeout(()=>{const a=w.document.activeElement,frame=!!a&&a.tagName==='IFRAME',t=frame?a:left;if(!here||!on()||!t||!t.isConnected||(a&&a!==w.document.body&&!frame))return;if(frame)t.blur();t.focus({preventScroll:true});},0);},true);}
+        /* DESK-KEYS-END */
+        /* DESK-LINKS-BEGIN */
+        /* A link to another website, clicked in this page: on a thin client the browser refuses it without telling the Desk the address, so the
+           page tells the Desk which host it was. Only the host leaves, never the rest of the address. A click the page keeps for itself is not told, nor one
+           that no person made; an address a program opens counts only right after the person's click or key. The same
+           text in Mail, Chat, Drive and the editor (tests/test_desk_outside_links.py); answers a function for addresses opened by a program. */
+        function deskLinks(w,on,tell){const say=u=>{if(!on())return;try{const x=new URL(u,w.location.href);if(/^https?:$/.test(x.protocol)&&x.host!==w.location.host)tell(x.hostname);}catch(_){}};
+         for(const t of['click','auxclick'])w.addEventListener(t,e=>{const a=e.isTrusted&&e.button<2?e.target.closest?.('a[href],area[href]'):null;if(a)setTimeout(()=>{if(!e.defaultPrevented)say(a.getAttribute('href')||'');},0);},true);return u=>{if(w.navigator.userActivation?.isActive)say(u);};}
+        /* DESK-LINKS-END */
+        /* cloudLinksTo: Drive's address, once Drive says that the Desk wants to hear of links (a thin client). */
+        var cloudDeskKeysOn = false, cloudLinksTo = '';
         window.addEventListener('message', function (e) {
-            if (e.source === window.parent && e.data && e.data.source === 'cloud-desk-tabs' && e.data.on === true) cloudDeskTabs = true;
+            if (e.source === window.parent && e.data && e.data.source === 'cloud-desk-tabs' && e.data.keys === true) cloudDeskKeysOn = true;
+            if (e.source === window.parent && e.data && e.data.source === 'cloud-desk-tabs' && e.data.links === true) cloudLinksTo = e.origin;
         }, false);
         var cloudFileTabKeys = function () {
             var tries = 0, timer = setInterval(function () {
@@ -217,30 +242,54 @@ div {
                 clearInterval(timer);
                 if (w.__cloudFileTabKeys) return;
                 w.__cloudFileTabKeys = true;
-                var swallow = false;
-                var tell = function (data) { try { w.top.postMessage(data, '*'); } catch (x) {} };
+                var swallow = '';
+                var tell = function (key) { try { w.top.postMessage({ source: 'cloud-desk-keys', type: 'key', key: key }, '*'); } catch (x) {} };
+                deskField(window, function () { return cloudDeskKeysOn; });
+                deskField(w, function () { return cloudDeskKeysOn; });
+                /* A link in a file: ONLYOFFICE opens it with window.open; Drive hears of its host and passes it to the Desk. */
+                var sayLink = deskLinks(w, function () { return !!cloudLinksTo; }, function (host) {
+                    try { window.parent.postMessage({ source: 'cloud-editor-ui', type: 'outside-link', host: host }, cloudLinksTo); } catch (x) {}
+                });
+                var openAsBefore = w.open;
+                w.open = function (url) { sayLink(String(url)); return openAsBefore.apply(w, arguments); };
                 w.addEventListener('keydown', function (e) {
-                    if (e.key === 'Tab' && e.altKey && !e.ctrlKey && !e.metaKey) {
-                        e.preventDefault();
-                        e.stopImmediatePropagation();
-                        swallow = true;
-                        tell({ source: 'cloud-desk-keys', type: 'app-switch', key: 'tab', back: e.shiftKey });
-                        return;
-                    }
-                    if (!cloudDeskTabs || !e.ctrlKey || e.altKey || e.metaKey || e.shiftKey || (e.key !== 'PageUp' && e.key !== 'PageDown')) return;
+                    var key = cloudDeskKeysOn ? deskKey(e) : '';
+                    if (!key) return;
                     e.preventDefault();
-                    e.stopPropagation();
                     e.stopImmediatePropagation();
-                    tell({ source: 'cloud-editor-keys', type: 'file-tab', step: e.key === 'PageUp' ? -1 : 1 });
+                    swallow = e.altKey ? 'Alt' : e.ctrlKey ? 'Control' : '';
+                    if (key !== 'none') tell(key);
                 }, true);
                 w.addEventListener('keyup', function (e) {
-                    if (swallow && (e.key === 'Alt' || e.keyCode === 18)) {
+                    if (cloudDeskKeysOn && e.key === 'Control') tell('ctrl-up');
+                    if (swallow && e.key === swallow) {
                         e.preventDefault();
                         e.stopImmediatePropagation();
-                        swallow = false;
-                        tell({ source: 'cloud-desk-keys', type: 'app-switch', key: 'alt-up' });
+                        swallow = '';
                     }
                 }, true);
+            }, 250);
+        };
+
+        /* A cell being typed in is no change yet for ONLYOFFICE (no onDocumentStateChange), so the start page tells Drive, for
+           the Desk's question about unsaved work at sign-out (P198): {type: 'typing', value}. Spreadsheets only. */
+        var cloudCellTyping = function () {
+            var tries = 0, timer = setInterval(function () {
+                var frame = document.querySelector('iframe[name="frameEditor"]'), asc = null;
+                try { asc = frame && frame.contentWindow && frame.contentWindow.Asc; } catch (e) {}
+                if (++tries > 240) clearInterval(timer);
+                var api = asc && asc.editor, states = asc && asc.c_oAscCellEditorState;
+                if (!api || !states || typeof api.asc_registerCallback !== 'function') return;
+                clearInterval(timer);
+                var last = false;
+                try {
+                    api.asc_registerCallback('asc_onEditCell', function (state) {
+                        var typing = state !== states.editEnd;
+                        if (typing === last) return;
+                        last = typing;
+                        try { window.parent.postMessage({ source: 'cloud-editor-ui', type: 'typing', value: typing }, '*'); } catch (e) {}
+                    });
+                } catch (e) {}
             }, 250);
         };
 

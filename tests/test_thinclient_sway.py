@@ -64,9 +64,9 @@ def config_lines(top_level=False):
 
 class Config(unittest.TestCase):
     def test_no_key_binding_reload_exit_or_mode(self):
-        # The session lock (22 December 2026): Win+L, and the lock's mode, whose only binding does nothing
-        # (tests/test_thinclient_lock.py). Nothing else.
-        lock = ('bindsym --to-code Mod4+l exec /usr/local/sbin/thinclient-lock now', 'mode "thinclient-lock" {')
+        # P198, 25 December 2026: Alt+F4 and Ctrl+N bound to do nothing (Win+L's lock binding of 22 December 2026 is
+        # gone), and the session lock's mode, whose bindings do nothing (tests/test_thinclient_lock.py). Nothing else.
+        lock = ('bindsym --to-code Mod1+F4 nop', 'bindsym --to-code Ctrl+n nop', 'mode "thinclient-lock" {')
         for line in config_lines(top_level=True):
             word = line.split()[0]
             if line in lock:
@@ -513,8 +513,9 @@ class TabStrip(unittest.TestCase):
         self.assertEqual(self.sway.groups, {9: 'tax'})
         self.assertEqual(self.opened, ['tax'])
 
-    def test_alt_tab_in_a_web_window_asks_for_the_desk_once_per_press(self):
-        # 20 December 2026: the strip's sixth word counts Alt+Tab presses (keys.js); a new number is handed on once
+    def test_ctrl_tab_in_a_web_window_asks_for_the_desk_once_per_press(self):
+        # 20 December 2026: the strip's sixth word counts Ctrl+Tab presses (keys.js; Alt+Tab until 24 December 2026);
+        # a new number is handed on once
         switches = []
         self.sway.on_switch = lambda: switches.append(1)
         self.sway.shown = True

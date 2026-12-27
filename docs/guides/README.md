@@ -31,6 +31,9 @@ a page there and a guide disagree, the guide holds.
 | [Sign-in](sign-in.md) | Single sign-on with passkeys, on the web and in the phone app |
 | [Inviting and onboarding](invite-and-onboard.md) | Invitations, first sign-in, onboarding and recovery |
 | [Roles and access](roles-and-access.md) | Groups in the sign-in service, roles in the business system |
+| [The owner and the administrators](owner-and-administrators.md) | Who may name administrators, the emergency pause, passing ownership on, and getting it back (P398: built, not released) |
+| [Full rights in the sign-in service](full-rights.md) | Asking, the owner's yes on the key phone, 30 minutes, the clean-up and the report; the emergency on the server; moving over |
+| [Content privacy](content-privacy.md) | No administrator opens somebody's mail, files, chat or documents by a change in the sign-in service (built, not released) |
 | [Device and presence](device-and-presence.md) | Approvals on the key phone only, the right to work tied to the day's check-in, incidents, and the admin's work on the phone and the computer |
 | [Leavers](leavers.md) | Closing every way in when someone leaves |
 | [The backup door](backup-door.md) | Getting in when single sign-on is down |
@@ -56,6 +59,7 @@ a page there and a guide disagree, the guide holds.
 | [Visible cells (Alt+;)](visible-cells.md) | Selecting, pasting and filling only the visible rows of a filtered spreadsheet |
 | [Documents](documents-dms.md) | The document system and the document worker |
 | [Mail](mail.md) | The mail server, webmail and mail from the business system |
+| [File requests](file-requests.md) | A file link in mail: the sender is asked to upload the file to us instead (P397) |
 | [Chat](chat.md) | Chat, its rooms and its alerts |
 | [Outside communication](outside-communication.md) | The Telegram bot for outsiders (P178: first part built, not deployed) |
 | [Team tasks and the Inbox](team-tasks-and-inbox.md) | Tasks, their levels, and the Inbox |
@@ -68,7 +72,12 @@ a page there and a guide disagree, the guide holds.
 | [The Web app on thin clients](thin-client-web.md) | Government sites in a separate window beside the Desk; files from Drive; downloads saved to Drive (P219) |
 | [The "thin client only" group](thin-client-only.md) | Members sign in only on our thin clients, through the sign-in gate (P193) |
 | [Work and Personal on thin clients](thin-client-personal.md) | A sealed personal browser next to Work; the role, site switch, restricted hours and short sessions; the session log of both (P236) |
+| [The Windows client](desktop-client.md) | Our own Windows app with its own private-network node (P198: built in three rounds, nothing released) |
+| [Updates approved on a phone](updates-approved-on-a-phone.md) | An administrator approves each update of the Windows client with the fingerprint; which phones count (P198: built, not released) |
 | [Files and links](files-and-links.md) | Drive as the one home, and links that expire: our own link page, files in chat and a project's Drive space in the app are built (server side), the rest is planned (P181, P182, P73, P74) |
+| [Identical files in Drive](drive-identical-files.md) | A monthly count of the space identical files take, with an alert at 10 GB; and what the mail server keeps once (P397: built, nothing released) |
+| [The record of administrators](admin-record.md) | What administrators do is written down where they cannot change it; the owner's weekly report (P398: built, nothing released) |
+| [The archive for old files](file-archive.md) | Files older than three years go to slow storage and leave their entry; all kinds off by default (P397: built, nothing released) |
 
 **Files, approvals and contacts (planned, 4 December 2026)**
 

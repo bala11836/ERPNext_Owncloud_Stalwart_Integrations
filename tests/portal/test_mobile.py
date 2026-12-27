@@ -21,6 +21,7 @@ class Bag(dict):
 
 # ---- fake frappe ---------------------------------------------------------------------------
 frappe = types.ModuleType('frappe')
+frappe.enqueue = lambda *args, **kwargs: None   # the job at the sign-in service (portal.phone_signout)
 frappe.whitelist = lambda **kwargs: (lambda f: f)
 frappe.AuthenticationError = type('AuthenticationError', (Exception,), {})
 utils = types.ModuleType('frappe.utils')
@@ -142,7 +143,7 @@ class MobileBindingTests(unittest.TestCase):
     # ---- helpers ---------------------------------------------------------------------------
     def add_browser(self, bid='browser-a', user='user-a', sid='sid-a'):
         with sso.registry() as db:
-            db.execute('INSERT INTO browsers VALUES(?,?,0,?)', (bid, user, int(time.time())))
+            db.execute('INSERT INTO browsers(id,user,revoked,created) VALUES(?,?,0,?)', (bid, user, int(time.time())))
             db.execute('INSERT INTO sessions(site,hash,browser,oidc_sid,user,created) VALUES(?,?,?,?,?,?)',
                        ('erp.internal', sso.digest(sid), bid, 'oidc-' + bid, user, int(time.time())))
 
@@ -181,7 +182,7 @@ class MobileBindingTests(unittest.TestCase):
     def test_a_session_knows_its_sign_in_subject_and_a_password_session_has_none(self):
         frappe.conf.cloud_sso_enforced = 1
         with sso.registry() as db:
-            db.execute('INSERT INTO browsers VALUES(?,?,0,?)', ('browser-o', 'owner-a', int(time.time())))
+            db.execute('INSERT INTO browsers(id,user,revoked,created) VALUES(?,?,0,?)', ('browser-o', 'owner-a', int(time.time())))
             db.execute('INSERT INTO sessions(site,hash,browser,oidc_sid,user,created,sub) VALUES(?,?,?,?,?,?,?)',
                        ('erp.internal', sso.digest('sid-o'), 'browser-o', 'oidc-o', 'owner-a', int(time.time()), 'sub-1'))
         frappe.session = Bag(user='owner-a', sid='sid-o')
@@ -881,6 +882,8 @@ class AgeFromThePasskey(unittest.TestCase):
         self.assertEqual(mobile.method_path('/api/method/a.b'), 'a.b')
         self.assertEqual(mobile.method_path('/api/v1/method/a.b'), 'a.b')
         self.assertEqual(mobile.method_path('/api/v2/method/a.b/'), 'a.b')
+        self.assertEqual(mobile.method_path('/api/method/a.b/anything/c.d'), 'a.b', 'Frappe runs the first part')
+        self.assertIsNone(mobile.method_path('/api/v2/method/User/a.b'), 'a method of a document type')
         self.assertIsNone(mobile.method_path('/api/resource/User'))
         self.assertIsNone(mobile.method_path('/x/api/method/a.b'))
         self.setting(30)
@@ -888,6 +891,8 @@ class AgeFromThePasskey(unittest.TestCase):
                                        '/api/v2/method/frappe.integrations.oauth2.get_token',
                                        TOKEN_PATH + '/')):
             access, refresh = f'at-v{number}', f'rt-v{number}'
+            with sso.registry() as db:      # signed in anew: the end of the app's sign-in ended this browser's too
+                db.execute('UPDATE browsers SET revoked=0')
             self.authorize(HOV, code=f'code-{number}')
             self.exchange(HOV, code=f'code-{number}', access=access, refresh=refresh)
             with sso.registry() as db:

@@ -334,14 +334,10 @@ def own(employee, user):
 
 
 def owners_record(employee):
-    """Q10: the employee is one of the owners named in the site config `custom_hr_owners` (any of their accounts, by
+    """Q10: the employee is the owner (P398, ownership.py; any of their accounts, by
     `work_from_home.same_human`)."""
-    from erpnext_drive_integrations.custom_hr import work_from_home
-    from erpnext_drive_integrations.custom_hr.access import OWNERS_KEY
-    owners = frappe.conf.get(OWNERS_KEY) or []
-    return bool(employee) and any(isinstance(entry, dict) and entry.get('user')
-                                  and work_from_home.same_human(entry['user'], employee)
-                                  for entry in (owners if isinstance(owners, (list, tuple)) else ()))
+    from erpnext_drive_integrations.custom_hr import ownership, work_from_home
+    return bool(employee) and any(work_from_home.same_human(user, employee) for user in ownership.users())
 
 
 def not_own(employee, user):
@@ -353,11 +349,19 @@ def not_own(employee, user):
         stop(Invalid('This is the owner\'s record. HR does not change it.', 'owner_record'), frappe.PermissionError)
 
 
-def mobile_taken(employee, number):
-    """Q13: another active Employee has this mobile (its last ten digits): one number belongs to one person."""
+def moved_from(doc):
+    """{employee, user, by} of the record that this new employee record continues (administrators.TransferKeepsAccount); None outside a
+    transfer to another company."""
+    moved = getattr(getattr(frappe, 'local', None), 'personal_transfer', None)
+    return moved if moved and doc.is_new() else None
+
+
+def mobile_taken(employee, number, same=None):
+    """Q13: another active Employee has this mobile (its last ten digits): one number belongs to one person. `same`: the record this
+    one continues (a transfer to another company), which is the same person."""
     # ponytail: reads every active employee's mobile; a cell_number index (or a stored tail) when there are many thousands.
     mine = tail(number)
-    return bool(mine) and any(tail(other.get(MOBILE)) == mine for other in frappe.get_all(
+    return bool(mine) and any(tail(other.get(MOBILE)) == mine and other.get('name') != (same or employee) for other in frappe.get_all(
         EMPLOYEE, filters={'status': 'Active', 'name': ['!=', employee]}, fields=['name', MOBILE]))
 
 
@@ -372,7 +376,7 @@ CHANGED_NOTICE = ('Your contact details were changed',
                   'at once.')
 
 
-def mail_taken(employee, user, mail):
+def mail_taken(employee, user, mail, same=None):
     """M2 (the MD's no-duplication rule): another active Employee has this address as its personal or company mail,
     or a User other than the employee's own has it ('sign_in': link that sign-in first); compared without case."""
     # ponytail: reads every active employee's mails, as mobile_taken.
@@ -381,7 +385,7 @@ def mail_taken(employee, user, mail):
         return False
     for other in frappe.get_all(EMPLOYEE, filters={'status': 'Active', 'name': ['!=', employee]},
                                 fields=['name', MAIL, 'company_email']):
-        if mine in {str(other.get(f) or '').strip().lower() for f in (MAIL, 'company_email')}:
+        if other.get('name') != (same or employee) and mine in {str(other.get(f) or '').strip().lower() for f in (MAIL, 'company_email')}:
             return True
     if any(name != user for name in frappe.get_all('User', filters={'email': mine}, pluck='name')):
         return 'sign_in'
@@ -395,13 +399,14 @@ def one_number_one_person(doc, method=None):
     older records are not blocked on other edits."""
     # ponytail: two saves at the same moment can both pass (no lock, no unique index), and frappe.db.set_value skips
     # this hook; a stored, unique last-ten-digits column would close both if that ever happens.
+    same = (moved_from(doc) or {}).get('employee')
     active = doc.get('status') == 'Active'
     revived = active and doc.has_value_changed('status')
     number = doc.get(MOBILE)
-    if number and active and (revived or doc.has_value_changed(MOBILE)) and mobile_taken(doc.name, number):
+    if number and active and (revived or doc.has_value_changed(MOBILE)) and mobile_taken(doc.name, number, same):
         stop(MOBILE_TAKEN)
     mail = doc.get(MAIL)
-    taken = mail and active and (revived or doc.has_value_changed(MAIL)) and mail_taken(doc.name, doc.get('user_id'), mail)
+    taken = mail and active and (revived or doc.has_value_changed(MAIL)) and mail_taken(doc.name, doc.get('user_id'), mail, same)
     if taken:
         stop(SIGN_IN_MAIL if taken == 'sign_in' else MAIL_TAKEN)
 
@@ -1279,7 +1284,7 @@ def contact(employee):
 #
 # The owner's agent's review of 0b557e1a, 1 and 2: the link is stamped on the server (`stamp_link`, Employee validate:
 # the linked value and who set it, in two read-only fields only the server writes); it counts only when the stamp
-# equals today's `user_id` and the stamper is a trusted account: the Administrator or one the owner named in
+# equals today's `user_id` and the stamper is a trusted account: the Administrator, the owner, or one the owner named in
 # `hr_link_trusted_users` (named accounts, never roles), enabled. A write that skips validate leaves a stale stamp and
 # fails closed. Records that existed before the stamp (STAMP_SINCE) keep the history reading until re-linked;
 # release_report lists them.
@@ -1297,14 +1302,14 @@ NO_USER_LINKED = Invalid('This staff record has no user linked. Ask the admin to
 
 
 def trusted_linker(user):
-    """Whether a link [user] sets counts: the Administrator, or an enabled account the owner named in
-    `hr_link_trusted_users`."""
+    """Whether a link [user] sets counts: the Administrator (since 27 December 2026 only commands on the server), the owner, who
+    names the others, or an enabled account the owner named in `hr_link_trusted_users`."""
     if user == 'Administrator':
         return True
     if not user:
         return False
-    from erpnext_drive_integrations.custom_hr import presence
-    return (user in set(presence.setting(TRUSTED_USERS) or ())
+    from erpnext_drive_integrations.custom_hr import owner_rules, ownership, presence
+    return ((user in set(presence.setting(TRUSTED_USERS) or ()) or owner_rules.among(user, ownership.users()))
             and bool(frappe.db.get_value('User', user, 'enabled')))
 
 
@@ -1315,9 +1320,10 @@ def stamp_link(doc, method=None):
     old = before or {}
     changed = before is None or str(old.get('user_id') or '') != str(doc.get('user_id') or '')
     if changed:
-        linked = doc.get('user_id') or ''
+        linked, moved = doc.get('user_id') or '', moved_from(doc)
         doc.set(STAMP, linked)
-        doc.set(STAMPED_BY, frappe.session.user if linked else None)
+        # A transfer to another company takes the link along as it was set.
+        doc.set(STAMPED_BY, (moved and moved['user'] == linked and moved['by'] or frappe.session.user) if linked else None)
     else:
         doc.set(STAMP, old.get(STAMP))
         doc.set(STAMPED_BY, old.get(STAMPED_BY))

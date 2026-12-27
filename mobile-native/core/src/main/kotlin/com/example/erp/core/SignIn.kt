@@ -151,7 +151,9 @@ data class Tokens(val access: String, val refresh: String?, val expiresAt: Long)
 
 /** The return link, checked. */
 sealed interface Returned {
-    data class Code(val code: String) : Returned
+    data class Code(val code: String) : Returned {
+        override fun toString(): String = "Code(…)" // P392: never a code in a log
+    }
 
     data class Refused(val why: SignInFailure) : Returned
 }
@@ -533,6 +535,10 @@ object SignIn {
         "dae1d1feaab7",
         // 24 Dec 2026 (additive): 2e05b45a4edb, P24 (5d0e217dae26) merged with one fingerprint for a new zone and its approval (dae1d1feaab7); both sides kept.
         "2e05b45a4edb",
+        // 25 Dec 2026 (additive): 0bdd580b3682, an optional field sent only by the Desk in the Windows client (P198); no call of the app changed.
+        "0bdd580b3682",
+        // 25 Dec 2026 (additive): df1c4ee31634, the calls for the owner and the administrators (P398); no call of the app changed.
+        "df1c4ee31634",
     )
 
     private val encoder = Base64.getUrlEncoder().withoutPadding()

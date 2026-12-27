@@ -3,6 +3,35 @@ import { useEffect } from 'react';
 import { useAuthStore } from '@/stores/auth-store';
 import { useThemeStore } from '@/stores/theme-store';
 import { DESK, logoutEpoch, markRemoteCleanup } from '@/lib/cloud-session';
+import { uiHooks } from '@/lib/plugin-hooks';
+import type { ExternalLinkContext } from '@/lib/plugin-types';
+// The Desk's keys (P198), the same text in every page the Desk shows (tests/test_desk_keys.py).
+/* DESK-KEYS-BEGIN */
+function deskKey(e: KeyboardEvent): string {const c=e.ctrlKey,a=e.altKey,s=e.shiftKey,k=e.key||'',code=e.code||'',l=k.length===1&&k<'\u0080'?k.toLowerCase():code.replace(/^Key/,'').toLowerCase();if(e.metaKey)return'';
+if(k==='F5'||k==='BrowserRefresh')return a?'':'none';
+if(c&&!a){if(code==='Backquote')return s?'app-previous':'app-next';if(k==='Tab')return s?'tab-previous':'tab-next';if(l==='r'||(l==='n'&&!s))return'none';}
+if(a&&!c&&!s){if(code==='Space')return deskBoxAsked(e);if(k==='Home')return'home';if(k==='F4')return'none';}
+return deskTyped(e);}
+/* After Alt+Space the box opens a moment later, once the Desk has heard of it. What is typed until it has the keyboard goes to
+   the box ('type:' and the letter), never into this page, and any other key does nothing here: an Enter would confirm something. */
+let deskBoxAt=-1;
+function deskBoxAsked(e: KeyboardEvent): string {if(e.view&&e.view!==e.view.top){deskBoxAt=e.timeStamp;e.view.addEventListener('blur',()=>{deskBoxAt=-1;},{once:true});}return'commands';}
+function deskTyped(e: KeyboardEvent): string {if(deskBoxAt<0||e.timeStamp-deskBoxAt>1500||/^(Alt|AltGraph|Control|Shift|Meta)$/.test(e.key))return'';return Array.from(e.key).length===1&&e.ctrlKey===e.altKey?'type:'+e.key:'none';}
+/* The field that had the keyboard when it went to the Desk (a box, a menu): the browser forgets it, so the page takes it up again
+   when the keyboard comes back, unless the person clicked. A frame in this page counts as a field. */
+function deskField(w: Window, on: () => boolean): void {let left: HTMLElement | null=null,at=0,here=false;
+ w.addEventListener('blur',e=>{if(e.target!==w){left=e.target as HTMLElement;at=e.timeStamp;return;}here=false;if(e.timeStamp-at>50)left=null;setTimeout(()=>{const a=w.document.activeElement as HTMLElement;if(a&&a.tagName==='IFRAME')left=a;},0);},true);
+ w.addEventListener('pointerdown',()=>{left=null;},true);
+ w.addEventListener('focus',e=>{if(e.target!==w){left=null;return;}here=true;setTimeout(()=>{const a=w.document.activeElement as HTMLElement,frame=!!a&&a.tagName==='IFRAME',t=frame?a:left;if(!here||!on()||!t||!t.isConnected||(a&&a!==w.document.body&&!frame))return;if(frame)t.blur();t.focus({preventScroll:true});},0);},true);}
+/* DESK-KEYS-END */
+/* DESK-LINKS-BEGIN */
+/* A link to another website, clicked in this page: on a thin client the browser refuses it without telling the Desk the address, so the
+   page tells the Desk which host it was. Only the host leaves, never the rest of the address. A click the page keeps for itself is not told, nor one
+   that no person made; an address a program opens counts only right after the person's click or key. The same
+   text in Mail, Chat, Drive and the editor (tests/test_desk_outside_links.py); answers a function for addresses opened by a program. */
+function deskLinks(w: Window, on: () => boolean, tell: (host: string) => void): (u: string) => void {const say=(u: string)=>{if(!on())return;try{const x=new URL(u,w.location.href);if(/^https?:$/.test(x.protocol)&&x.host!==w.location.host)tell(x.hostname);}catch(_){}};
+ for(const t of['click','auxclick'] as const)w.addEventListener(t,e=>{const a=e.isTrusted&&e.button<2?(e.target as Element).closest?.('a[href],area[href]'):null;if(a)setTimeout(()=>{if(!e.defaultPrevented)say(a.getAttribute('href')||'');},0);},true);return (u: string)=>{if(w.navigator.userActivation?.isActive)say(u);};}
+/* DESK-LINKS-END */
 export function CloudSessionGuard() {
   useEffect(() => {
     const initial = logoutEpoch(); let busy = false;
@@ -16,15 +45,34 @@ export function CloudSessionGuard() {
     window.addEventListener('focus', check); window.addEventListener('pageshow', check);
     return () => { clearInterval(timer); window.removeEventListener('focus', check); window.removeEventListener('pageshow', check); };
   }, []);
-  // P277 (owner, 20 December 2026): inside the Desk, Alt+Tab, Alt+Shift+Tab and the release of Alt go to the Desk's
-  // application switcher (thin clients; on a PC the computer keeps Alt+Tab and the Desk ignores these).
+  // P198 (25 December 2026, replaces Ctrl+Tab as the application switcher of P277): the Desk's keys, also
+  // with the focus in this page. They and the release of Ctrl go to the Desk once it said that it has them (a thin
+  // client, the Windows client); in a plain browser nothing is taken.
   useEffect(() => {
     if (window.self === window.top) return;
-    const toDesk = (extra: Record<string, unknown>) => { try { window.top?.postMessage({ source: 'cloud-desk-keys', type: 'app-switch', ...extra }, DESK); } catch { /* no Desk */ } };
-    const down = (e: KeyboardEvent) => { if (e.key === 'Tab' && e.altKey && !e.ctrlKey && !e.metaKey) { e.preventDefault(); e.stopImmediatePropagation(); toDesk({ key: 'tab', back: e.shiftKey }); } };
-    const up = (e: KeyboardEvent) => { if (e.key === 'Alt') toDesk({ key: 'alt-up' }); };
-    window.addEventListener('keydown', down, true); window.addEventListener('keyup', up, true);
-    return () => { window.removeEventListener('keydown', down, true); window.removeEventListener('keyup', up, true); };
+    let on = false;
+    const toDesk = (key: string) => { try { window.top?.postMessage({ source: 'cloud-desk-keys', type: 'key', key }, DESK); } catch { /* no Desk */ } };
+    const told = (e: MessageEvent) => { if (e.origin === DESK && e.source === window.parent && e.data?.source === 'cloud-desk' && e.data.type === 'keys') on = e.data.on === true; };
+    deskField(window, () => on);
+    const down = (e: KeyboardEvent) => { const key = on ? deskKey(e) : ''; if (!key) return; e.preventDefault(); e.stopImmediatePropagation(); if (key !== 'none') toDesk(key); };
+    const up = (e: KeyboardEvent) => { if (on && e.key === 'Control') toDesk('ctrl-up'); };
+    window.addEventListener('message', told); window.addEventListener('keydown', down, true); window.addEventListener('keyup', up, true);
+    return () => { window.removeEventListener('message', told); window.removeEventListener('keydown', down, true); window.removeEventListener('keyup', up, true); };
+  }, []);
+  // P198: links to other websites, once the Desk says that it wants to hear of them (a thin client). A mail's own text stands in a
+  // frame whose clicks this page does not hear; every link there goes through upstream's hook for outside links. After the file
+  // requests' own handler (order 100): a link that became a request to the sender is not told.
+  useEffect(() => {
+    if (window.self === window.top) return;
+    let on = false; let hook: { dispose: () => void } | null = null;
+    const say = deskLinks(window, () => on, (host) => window.parent.postMessage({ source: 'cloud-session', type: 'outside-link', host }, DESK));
+    const told = (e: MessageEvent) => {
+      if (e.origin !== DESK || e.source !== window.parent || e.data?.source !== 'cloud-desk' || e.data.type !== 'links') return;
+      on = e.data.on === true;
+      if (on && !hook) hook = uiHooks.onBeforeExternalLink.register('cloud-outside-link', (ctx: ExternalLinkContext) => { say(ctx.href); }, 200);
+    };
+    window.addEventListener('message', told);
+    return () => { on = false; hook?.dispose(); window.removeEventListener('message', told); };
   }, []);
   // P53: sign-out lives on the Desk. Inside the Desk every sign-out control of this app is hidden and the
   // Desk's two questions are answered; opened on its own, the control becomes the way back to the Desk.

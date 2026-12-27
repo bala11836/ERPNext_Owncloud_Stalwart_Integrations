@@ -4,7 +4,8 @@
 Reads the pinned inventory from a checkout of this repository (the locks, every image digest in the
 stack files, build lock and Dockerfiles, and deployment/upstream-watch.json) plus the versions of host
 components from a private profile. Asks public sources only: GitHub (releases, tags, repository
-advisories, licence), OSV.dev, NVD, endoflife.date and the CISA list of actively exploited flaws.
+advisories, licence), OSV.dev, NVD, endoflife.date, Electron's own release list, Debian's madison (for a Debian package we replaced with our own
+build) and the CISA list of actively exploited flaws.
 Writes into the given output folder only: a baseline on the first run, a daily digest when something
 is new, a weekly roll-up, state.json and status.json. It never upgrades, commits, pushes or sends
 anything. Signals: the exit code (0 fine, 1 a source failed, 2 an urgent finding is open), status.json
@@ -25,6 +26,7 @@ GITHUB = 'https://api.github.com'
 OSV = 'https://api.osv.dev/v1/query'
 NVD = 'https://services.nvd.nist.gov/rest/json/cves/2.0'
 EOL = 'https://endoflife.date/api/'
+MADISON = 'https://qa.debian.org/madison.php'  # every Debian suite, the security archive included
 KEV = 'https://www.cisa.gov/sites/default/files/feeds/known_exploited_vulnerabilities.json'
 NVD_DELAY = 6.5  # NVD allows five requests per 30 seconds without an API key
 PRE = re.compile(r'rc|beta|alpha|dev|preview|nightly', re.I)
@@ -47,6 +49,13 @@ def fetch(url, data=None, headers=None):
         **({'Content-Type': 'application/json'} if body else {}), **(headers or {})})
     with urllib.request.urlopen(request, timeout=60) as response:
         return json.load(response)
+
+
+def fetch_text(url):
+    """GET one public URL and return its text (Debian's madison answers in plain text). Tests replace this function."""
+    request = urllib.request.Request(url, headers={'User-Agent': 'upstream-watch'})
+    with urllib.request.urlopen(request, timeout=60) as response:
+        return response.read().decode('utf-8', 'replace')
 
 
 def nums(text):
@@ -229,6 +238,12 @@ def inventory(source, profile):
             if models.get('watch'):  # Hugging Face sources have no feed the watch reads (watch: null)
                 add(models['watch'], github=repo(models['repository']), commit=models['commit'])
 
+    # The Windows client's browser engine (P198): Electron's own list says which Chromium is in each release.
+    for key, spec in sorted(sources.items()):
+        if spec.get('builds'):
+            pin = read(spec['builds']['lock'])
+            add(key, version=pin['version'], chromium=pin['chromium'], used_in=[spec['builds']['lock']])
+
     # Build-only tools pinned with hashes in a pip requirements file (P135: the MiniFASNet LiteRT build).
     for key, spec in sorted(sources.items()):
         if not spec.get('requirements'):
@@ -245,6 +260,36 @@ def inventory(source, profile):
             add(key, version=version, used_in=[spec['requirements']])
         else:
             notices.append(spec.get('name', key) + ': no pin in ' + spec['requirements'])
+
+    # Go libraries built into our own programs, pinned in a go.mod (P198: the Windows client's call relay).
+    for key, spec in sorted(sources.items()):
+        if not spec.get('go_mod'):
+            continue
+        path = source / spec['go_mod']
+        pin = re.search(r'^\s*(?:require\s+)?' + re.escape(spec['osv']['name']) + r'\s+(v[^\s/]+)',
+                        path.read_text(encoding='utf-8') if path.is_file() else '', re.M)
+        if pin:
+            add(key, version=pin[1], used_in=[spec['go_mod']])
+        else:
+            notices.append(spec.get('name', key) + ': no pin in ' + spec['go_mod'])
+
+    # A library shipped as its publisher packed it, with its package.json (P347: noVNC in the Desk).
+    for key, spec in sorted(sources.items()):
+        if spec.get('package_json'):
+            add(key, version=read(spec['package_json'])['version'], used_in=[spec['package_json']])
+
+    # Our own builds of an upstream, pinned in a build-files list (THINCLIENT-24: tpm2-tss for the thin-client image):
+    # the version is the tag of the upstream GitHub release file the list names.
+    for key, spec in sorted(sources.items()):
+        if not spec.get('pins'):
+            continue
+        prefix = 'https://github.com/' + spec.get('github', '') + '/releases/download/'
+        files = read(spec['pins'])['files'] if (source / spec['pins']).is_file() else []
+        tags = sorted({f['url'][len(prefix):].split('/', 1)[0] for f in files if f.get('url', '').startswith(prefix)})
+        if len(tags) == 1:
+            add(key, version=tags[0], used_in=[spec['pins']])
+        else:
+            notices.append(spec.get('name', key) + ': not one release of ' + spec.get('github', '?') + ' in ' + spec['pins'])
 
     files = sorted((source / 'deployment/stacks').glob('*.json')) + [source / 'deployment/build-lock.json']
     files += sorted(p for d in ('deployment', 'integrations') for p in (source / d).rglob('Dockerfile*'))
@@ -343,6 +388,39 @@ def check(watch, c, today, kev, licences, licence_due, policy=None):
             retires(finding('major', top[1], title='new release line: ' + top[1], recommendation='ignore',
                             reason='a new major line is its own planned upgrade, with related P items', url=top[2]))
 
+    def builds():
+        """Electron's release list (P198): newer stable builds of the branch we pin, with the Chromium in each; a newer
+        branch; and the lowest Chromium that may go to people (`chromium_minimum`), for as long as our pin is below it."""
+        page = c['builds']['page']
+        rows = {(vkey(r['version']), r['version'], r['chrome']) for r in fetch(c['builds']['list'])
+                if re.fullmatch(r'[\d.]+', r['version']) and c['builds']['platform'] in r['files']}
+        branch = [r for r in rows if r[0][0] == ours[0]]
+        if not any(r[0] == ours for r in branch):
+            watch.errors.append(c['name'] + ' (build list): our build ' + version + ' is not listed')
+        newer = [r for r in branch if r[0] > ours]
+        least = c.get('chromium_minimum')
+        below = least and vkey(c['chromium']) < vkey(least['version'])
+        if newer:
+            top = max(newer)
+            # The build people wait for is urgent, and its own finding: a decision to wait for it cannot silence it.
+            fixes = bool(below and vkey(top[2]) >= vkey(least['version']))
+            finding('release', top[1], title='newer build of our branch: %s with Chromium %s (ours %s)' % (
+                top[1], top[2], c['chromium']), severity='critical' if fixes else 'high', urgent=fixes,
+                recommendation='upgrade now', url=page,
+                reason='Electron has the fix we wait for: ' + least['why'] if fixes else
+                "Chromium's updates within a branch carry its security fixes; read the Chrome release notes")
+        later = [r for r in rows if r[0][0] > ours[0]]
+        if later:
+            top = max(later)
+            finding('major', top[1], title='newer branch: %s with Chromium %s' % top[1:], recommendation='ignore',
+                    reason='a newer branch is its own planned upgrade, before ours gets no more builds', url=page)
+        if below:
+            ready = [r for r in branch if vkey(r[2]) >= vkey(least['version'])]
+            item = finding('minimum', least['version'], title='Chromium %s is below %s: no release to people' % (
+                c['chromium'], least['version']), severity='critical', affected=True, fixed='Chromium ' + least['version'],
+                recommendation='upgrade now', reason=least['why'], url=page)
+            item['notes'].append('Electron has it: ' + min(ready)[1] if ready else 'Electron has no build of our branch with it yet')
+
     def endoflife():
         cycles = fetch(EOL + c['endoflife'] + '.json')
         n = nums(version)
@@ -436,8 +514,30 @@ def check(watch, c, today, kev, licences, licence_due, policy=None):
                     recommendation='schedule', reason='pinned to a branch commit; review the new commits with '
                     'the next update of this component', url=result.get('html_url'))
 
+    def debian():
+        """Our own build replaces a Debian package (THINCLIENT-24): report each version Debian's suites carry other
+        than the one we replaced; one at or past retire_at, or a security update with the fixes, retires our build."""
+        d = c['debian']
+        answer = fetch_text(MADISON + '?' + urllib.parse.urlencode(
+            {'package': d['source'], 'a': 'source', 's': ','.join(d['suites']), 'text': 'on'}))
+        rows = [[x.strip() for x in r.split('|')] for r in answer.splitlines() if r.count('|') >= 3]
+        found = sorted({(r[1], r[2]) for r in rows if r[0] == d['source']})
+        if not found:
+            watch.errors.append(c['name'] + ' (Debian madison): no ' + d['source'] + ' in ' + ', '.join(d['suites']))
+            return
+        for version, suite in found:
+            if version == d['known']:
+                continue
+            past = vkey(re.sub(r'^\d+:', '', version).rsplit('-', 1)[0]) >= vkey(d['retire_at'])
+            retires(finding('debian', suite + ':' + version, url='https://tracker.debian.org/pkg/' + d['source'],
+                            title='Debian ' + suite + ' has ' + d['source'] + ' ' + version + ' (we replaced ' +
+                            d['known'] + ')', recommendation='schedule',
+                            reason=('at or past ' + d['retire_at'] + ': drop our own build and take Debian\'s' if past
+                                    else 'read its changelog: if it carries the fixes we built ' + shown +
+                                    ' for, drop our own build and take Debian\'s')))
+
     def licence():
-        spdx = (watch.github('/repos/' + c['github']).get('license') or {}).get('spdx_id') or 'none'
+        spdx =(watch.github('/repos/' + c['github']).get('license') or {}).get('spdx_id') or 'none'
         old, licences[c['github']] = licences.get(c['github']), spdx
         if not policy:
             if old and old != spdx:
@@ -469,7 +569,9 @@ def check(watch, c, today, kev, licences, licence_due, policy=None):
                     title='licence on the ' + where + ' is ' + found + '; our version is under ' + ours_spdx,
                     recommendation=recommendation, reason=reason, urgent=urgent)
 
-    if c.get('github') and ours:
+    if c.get('builds'):
+        step('build list', builds)
+    elif c.get('github') and ours:
         step('GitHub releases', releases)
     if c.get('endoflife') and ours:
         step('endoflife.date', endoflife)
@@ -481,6 +583,8 @@ def check(watch, c, today, kev, licences, licence_due, policy=None):
         step('NVD', nvd)
     if c.get('github') and c.get('commit') and c.get('branch') and not ours:
         step('GitHub compare', branch)
+    if c.get('debian'):
+        step('Debian', debian)
     if c.get('github') and licence_due:
         step('GitHub licence', licence)
     if hold:  # a recorded licence hold: newer releases are not for us (P124)

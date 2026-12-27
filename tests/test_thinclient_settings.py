@@ -86,7 +86,12 @@ class Checks(unittest.TestCase):
                               'update_keyring_b64': main, 'update_spare_keyring_b64': spare,
                               'settings': {'url': 'https://settings.example.com/settings.json',
                                            'keyring_b64': main, 'spare_keyring_b64': spare}})
-        env = dict(line.split('=', 1) for line in tc.build_env(s, '20261211-test').splitlines())
+        # build.env as build.sh reads it (a quoted value may span lines: TC_SOURCES, TC_OWN_DEBS)
+        import tcbase
+        with tempfile.TemporaryDirectory() as folder:
+            path = Path(folder) / 'build.env'
+            path.write_text(tc.build_env(s, '20261211-test'), encoding='utf-8')
+            env = tcbase.read_env(path)
         self.assertEqual(base64.b64decode(env['TC_UPDATE_KEYRING_B64']), b'key in usespare key')
         self.assertEqual(base64.b64decode(env['TC_SETTINGS_KEYRING_B64']), b'key in usespare key')
         self.assertEqual(tc.keyring_with_spare(main, ''), main, 'no spare: the keyring is unchanged')
@@ -130,9 +135,10 @@ class RestartOrder(unittest.TestCase):
         self.assertEqual(self.svc.restart_order({'printers', 'kiosk', 'usb', 'tailnet', 'admin'}),
                          ['tailnet', 'admin', 'kiosk', 'printers', 'usb'])
         self.assertEqual(self.svc.restart_order({'kiosk', 'usb'}), ['kiosk', 'usb'])
-        for group, unit in (('kiosk', 'thinclient-kiosk.service'), ('printers', 'thinclient-printers.service'),
-                            ('tailnet', 'thinclient-tailnet.service')):
+        for group, unit in (('printers', 'thinclient-printers.service'), ('tailnet', 'thinclient-tailnet.service')):
             self.assertIn(['systemctl', '--no-block', 'restart', unit], self.svc.RESTART[group], group)
+        # The kiosk only while it runs (23 December 2026: a restart under a desk PC's host screen restarted its desks).
+        self.assertEqual(self.svc.RESTART['kiosk'], [['systemctl', '--no-block', 'try-restart', 'thinclient-kiosk.service']])
         self.assertIn(['systemctl', '--no-block', 'try-restart', 'thinclient-vnc.service'], self.svc.RESTART['tailnet'])
         # Nothing after the private network waits for a unit ordered after it (the support screen): a join waiting for
         # its approval would hold the rest of the round.
@@ -226,25 +232,34 @@ class Signed(unittest.TestCase):
         self.assertEqual(self.desk(), 'https://desk.example.org/')
 
     def test_a_changed_desk_address_reaches_a_running_client_within_the_interval(self):
-        self.publish(10, settings_interval_minutes=2)
+        """The next fetch comes after settings_interval_minutes while no nudge was heard (P374: "Until LS_broadcast
+        ships, the fetch stays every 5 minutes"); the PC looks for a nudge every 2 seconds meanwhile."""
+        self.publish(10, settings_interval_minutes=5)
         current, _ = self.step(None)
-        self.publish(11, desk='https://desk2.example.org/', settings_interval_minutes=2)
-        sleeps = []
+        self.publish(11, desk='https://desk2.example.org/', settings_interval_minutes=5)
+        sleeps, clock = [], [0.0]
 
         def sleep(seconds):
             sleeps.append(seconds)
-            if len(sleeps) > 1:
+            clock[0] += seconds
+            if sum(sleeps) > 300:
                 raise KeyboardInterrupt
 
         with mock.patch.object(self.svc, 'fetch', self.fetch), mock.patch.object(self.svc, 'run_command') as run, \
                 mock.patch.object(self.svc.time, 'sleep', sleep), \
+                mock.patch.object(self.svc.time, 'monotonic', lambda: clock[0]), \
+                mock.patch.object(self.svc, 'NUDGE', os.path.join(self.tmp, 'no-nudge')), \
                 mock.patch.object(self.svc, 'last_good', lambda _f: current):
             with self.assertRaises(KeyboardInterrupt):
                 self.svc.main(['thinclient-settings', 'run'])
-        self.assertEqual(sleeps[0], 120, 'the next fetch comes after settings_interval_minutes')
+        self.assertEqual(set(sleeps), {self.svc.NUDGE_LOOK_SECONDS})
+        self.assertEqual(sum(sleeps[:-1]), 300, 'the next fetch comes after settings_interval_minutes')
         self.assertEqual(self.desk(), 'https://desk2.example.org/')
-        self.assertIn(['systemctl', '--no-block', 'restart', 'thinclient-kiosk.service'],
-                      [c.args[0] for c in run.call_args_list])
+        commands = [c.args[0] for c in run.call_args_list]
+        self.assertIn(['systemctl', '--no-block', 'try-restart', 'thinclient-kiosk.service'], commands)
+        # 23 December 2026: a plain restart started the kiosk under a desk PC's host screen and its desks restarted.
+        self.assertFalse([c for c in commands if 'thinclient-kiosk.service' in c and 'try-restart' not in c])
+        self.assertFalse([c for c in commands if any('thinclient-desk' in str(a) or 'thinclient-host' == a for a in c)])
 
     def test_an_out_of_range_value_is_refused_even_when_signed(self):
         self.publish(10)

@@ -7,6 +7,13 @@
 The Admin board is the first page an administrator opens: a gear in the Desk's application menu. It gathers what
 the administrator would otherwise look for in several places, and links to the page that owns each change.
 
+Since P369 step 1 (owner, 22 and 23 December 2026) Admin has tabs: **Admin** (this board), **Alerts**, **Devices** and
+**Thin clients** (sections Thin clients, Sessions, LocalSend transfers), each shown only to those its page lets in;
+the owner alone also has **Weekly report** (the page `/admin-report`, P398), last. Admin opens on the first one the person may open, and the icon shows when they may open at least one. Badges: the
+icon and the Alerts tab show the open alerts this person has not seen yet, the Thin clients tab the thin clients
+waiting; 0 or unknown: none; over 99: "99+". The screens and the rules are in
+[the Desk's guide](desk-portal.md), "The Desk's tab row for every application".
+
 - **An administrator** (the alert inbox's admin role): opens it, reads the state, follows a link to act.
 - **The operator:** wires each new check into the alert inbox so it appears on the board. Nobody edits the board.
 - **Everyone else:** never sees the gear, and the page refuses them.
@@ -59,7 +66,8 @@ The Admin board links to it. It is read only as well, and made for a desk: searc
 - `erpnext_drive_integrations/admin_board/api.py`: `allowed`, `collect`, and the call `board`; `refusal`.
 - The console: `admin_board/console.py` (what waits, the job list), `jobs.py` (the eight groups), `console_settings.py`,
   `console_history.py`, `setting_facts.py` (topic and "when it counts" of each setting), `public/admin_console/` (the views).
-- `erpnext_drive_integrations/admin_board/desk.py`: the menu entry. `www/admin_board.py` and `www/admin-board.html`: the page (Frappe finds a page's Python file under the same name with underscores).
+- `erpnext_drive_integrations/admin_board/desk.py`: the menu entry and its tabs (`tabs`, `sections`, P369);
+  `api.badges` (GET): the numbers on the icon and the tabs. `www/admin_board.py` and `www/admin-board.html`: the page (Frappe finds a page's Python file under the same name with underscores).
 - Settings: none of its own (see the module README).
 
 ## 6. SOPs and related guides

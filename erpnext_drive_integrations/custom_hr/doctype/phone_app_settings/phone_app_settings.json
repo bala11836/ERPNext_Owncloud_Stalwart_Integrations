@@ -39,6 +39,7 @@
   "chat_archive_hours",
   "chat_keep_days",
   "chat_make_task",
+  "chat_calls_outside",
   "section_7",
   "mail_save_attachments",
   "mail_company_domains",
@@ -97,6 +98,28 @@
   "private_network_joins_per_day",
   "section_thinclients",
   "thinclient_waiting_minutes",
+  "thinclient_tpm_self_approve",
+  "thinclient_tpm_renew",
+  "support_help_minutes",
+  "support_help_answer_seconds",
+  "support_help_wait_minutes",
+  "support_help_admin_minutes",
+  "support_help_keep_days",
+  "thinclient_ticket_proof",
+  "thinclient_key_days",
+  "browser_signin_block",
+  "browser_apple_phone",
+  "browser_apple_mac",
+  "screen_copies_blocked",
+  "phone_key_only",
+  "signin_person_check",
+  "areas_by_top_person",
+  "mailbox_approval",
+  "mailbox_emergency_hours",
+  "mailbox_left_days",
+  "mailbox_opened_message",
+  "mailbox_hold_days",
+  "api_key_accounts",
   "section_fence",
   "fence_times",
   "fence_shift_margin_minutes",
@@ -118,7 +141,15 @@
   "speed_record_people_off",
   "section_computer_changes",
   "computer_change_minutes",
-  "computer_change_keep_days"
+  "computer_change_keep_days",
+  "personal_case_minutes",
+  "personal_window_days",
+  "personal_window_most_days",
+  "full_rights_minutes",
+  "windows_update_alert_days",
+  "update_approval_remind_days",
+  "problem_remind_minutes",
+  "windows_client_name"
  ],
  "fields": [
   {
@@ -356,6 +387,14 @@
    "options": "nobody\nmanagers",
    "default": "managers",
    "description": "Default managers; allowed nobody, managers."
+  },
+  {
+   "fieldname": "chat_calls_outside",
+   "label": "Calls with people on other Matrix servers",
+   "fieldtype": "Select",
+   "options": "yes\nno",
+   "default": "no",
+   "description": "Yes opens the call server to the internet. Default no; allowed yes or no."
   },
   {
    "fieldname": "section_7",
@@ -724,15 +763,15 @@
    "fieldtype": "Small Text",
    "permlevel": 1,
    "default": "Employee\nField Supervisor\nField Attendance Approver\nField Attendance Verifier\nHR User",
-   "description": "Default Employee, Field Supervisor, Field Attendance Approver, Field Attendance Verifier, HR User; allowed roles that exist. One per line; System Manager only if the owner adds it here; Administrator, Guest, All and Desk User never. Changed by the owner only."
+   "description": "Default Employee, Field Supervisor, Field Attendance Approver, Field Attendance Verifier, HR User; allowed roles that exist. One per line; System Manager never: only the owner gives it; Administrator, Guest, All and Desk User never. Changed by the owner only."
   },
   {
    "fieldname": "face_report_roles",
    "label": "Roles that may open the face check report",
    "fieldtype": "Small Text",
    "permlevel": 1,
-   "default": "System Manager\nHR Manager",
-   "description": "Default System Manager, HR Manager; allowed System Manager, HR Manager. One per line; the server refuses everyone else; every view is written in the Access Log. Empty means the default. Security setting (owner only)."
+   "default": "HR Manager",
+   "description": "Default HR Manager; allowed HR Manager. One per line; the server refuses everyone else; every view is written in the Access Log. Empty means the default. Security setting (owner only)."
   },
   {
    "fieldname": "signout_on_unauthorized_client",
@@ -788,6 +827,192 @@
    "default": "30",
    "label": "Minutes a waiting thin client stays on the admin's page",
    "description": "Default 30; allowed 5 to 120. From its first message; after it the entry has expired and the person restarts the thin client for a new code."
+  },
+  {
+   "fieldname": "thinclient_tpm_self_approve",
+   "label": "Thin clients whose TPM the admin approved approve themselves",
+   "fieldtype": "Select",
+   "options": "yes\nno",
+   "default": "yes",
+   "permlevel": 1,
+   "description": "Default yes; allowed yes or no. After an update, a reinstall, an expired or moved stick or a Secure Boot update, when the TPM proof and the start log pass; no: every one waits for the admin, with the TPM's code. The owner."
+  },
+  {
+   "fieldname": "thinclient_tpm_renew",
+   "label": "Proven thin clients renew their private-network key at start",
+   "fieldtype": "Select",
+   "options": "yes\nno",
+   "default": "yes",
+   "permlevel": 1,
+   "description": "Default yes; allowed yes or no. So the person always meets the sign-in screen; no: the key runs out after its days and the admin approves again, or the TPM does. The owner."
+  },
+  {
+   "fieldname": "support_help_minutes",
+   "label": "Minutes a helper may see a screen",
+   "fieldtype": "Int",
+   "default": "60",
+   "permlevel": 1,
+   "description": "Default 60; allowed 5 to 60. Then the view ends and the person may ask again. The owner."
+  },
+  {
+   "fieldname": "support_help_answer_seconds",
+   "label": "Seconds a person has to allow or decline a view",
+   "fieldtype": "Int",
+   "default": "30",
+   "permlevel": 1,
+   "description": "Default 30; allowed 10 to 120. No answer: nothing is shown. The owner."
+  },
+  {
+   "fieldname": "support_help_wait_minutes",
+   "label": "Minutes before a person hears that nobody answered their request for help",
+   "fieldtype": "Int",
+   "default": "10",
+   "permlevel": 1,
+   "description": "Default 10; allowed 1 to 60. They may keep waiting or cancel. The owner."
+  },
+  {
+   "fieldname": "support_help_admin_minutes",
+   "label": "Minutes before a request for help with work also goes to the administrators",
+   "fieldtype": "Int",
+   "default": "10",
+   "permlevel": 1,
+   "description": "Default 10; allowed 1 to 60. When nobody of the department took it. The owner."
+  },
+  {
+   "fieldname": "support_help_keep_days",
+   "label": "Days a request for help is kept",
+   "fieldtype": "Int",
+   "default": "365",
+   "permlevel": 1,
+   "description": "Default 365; allowed 30 to 3650. Who asked, who helped, the answers and times; never a picture or a page. The owner."
+  },
+  {
+   "fieldname": "thinclient_ticket_proof",
+   "label": "A thin client proves itself before a session starts on it",
+   "fieldtype": "Select",
+   "options": "off\nwatch\non",
+   "default": "off",
+   "permlevel": 1,
+   "description": "Default off; allowed off, watch, on. Off: not asked. Watch: the list of sessions says which thin clients could not, and nobody is refused. On: refused. On only when watch shows none that could not. The owner."
+  },
+  {
+   "fieldname": "thinclient_key_days",
+   "label": "Days a thin client's proof by its TPM lasts",
+   "fieldtype": "Int",
+   "default": "7",
+   "permlevel": 1,
+   "description": "Default 7; allowed 1 to 30. Each start of the thin client proves it anew. The owner."
+  },
+  {
+   "fieldname": "browser_signin_block",
+   "label": "Everyone signs in on a computer only in ERP Desktop",
+   "fieldtype": "Select",
+   "options": "yes\nno",
+   "default": "no",
+   "permlevel": 1,
+   "description": "Default no; allowed yes or no. Or on a thin client, and on a phone only with our phone app. Look at the report of who would be refused first. The owner."
+  },
+  {
+   "fieldname": "browser_apple_phone",
+   "label": "Apple group: browser on an iPhone or iPad",
+   "fieldtype": "Select",
+   "options": "yes\nno",
+   "default": "yes",
+   "permlevel": 1,
+   "description": "Default yes; allowed yes or no. Until the iPhone app is out; with their Apple passkey; no: it ends at once. The owner."
+  },
+  {
+   "fieldname": "browser_apple_mac",
+   "label": "Apple group: browser on a Mac",
+   "fieldtype": "Select",
+   "options": "yes\nno",
+   "default": "yes",
+   "permlevel": 1,
+   "description": "Default yes; allowed yes or no. Until the Apple client is out; with their Apple passkey; no: it ends at once. The owner."
+  },
+  {
+   "fieldname": "screen_copies_blocked",
+   "label": "Block copies of the screen in ERP Desktop",
+   "fieldtype": "Select",
+   "options": "yes\nno",
+   "default": "yes",
+   "permlevel": 1,
+   "description": "Default yes; allowed yes or no. A screenshot or a recording by another program does not show its window; it pauses only while the person shares the whole screen or a helper looks. A program that is open follows within 10 minutes. The owner."
+  },
+  {
+   "fieldname": "phone_key_only",
+   "label": "Only the phone app's own key proves a phone",
+   "fieldtype": "Select",
+   "options": "yes\nno",
+   "default": "no",
+   "permlevel": 1,
+   "description": "Default no; allowed yes or no. Yes: a sign-in of the phone app without its key counts as a computer; look first at how many have none. The owner."
+  },
+  {
+   "fieldname": "signin_person_check",
+   "label": "Compare each session with the person at the sign-in service",
+   "fieldtype": "Select",
+   "options": "off\nwatch\non",
+   "default": "on",
+   "permlevel": 1,
+   "description": "Default on; allowed off, watch, on. On: a session of somebody else ends and the person signs in again; watch: only reported to the administrators, for a test site until its first clean run. The owner."
+  },
+  {
+   "fieldname": "areas_by_top_person",
+   "label": "Only the top person of a department or project lets people in",
+   "fieldtype": "Select",
+   "options": "yes\nno",
+   "default": "no",
+   "permlevel": 1,
+   "description": "Default no; allowed yes or no. Yes: the level \"Top management\" opens nothing; the head, the project manager and the HR Head let people in on the phone. First every one of them needs the phone app that has the screen. The owner."
+  },
+  {
+   "fieldname": "mailbox_approval",
+   "label": "A mailbox opens only when the HR Head approved it for that person",
+   "fieldtype": "Select",
+   "options": "off\nwatch\non",
+   "default": "watch",
+   "permlevel": 1,
+   "description": "Default watch; allowed off, watch, on. On: a mailbox typed in the sign-in service or on the mail server stays closed until then; watch: it opens and the HR Head is told; off: nobody is told. The owner."
+  },
+  {
+   "fieldname": "mailbox_emergency_hours",
+   "label": "Hours an emergency opens a personal mailbox",
+   "fieldtype": "Int",
+   "default": "24",
+   "permlevel": 1,
+   "description": "Default 24; allowed 1 to 72. Then it closes by itself; a longer time needs a new decision with a reason. The owner."
+  },
+  {
+   "fieldname": "mailbox_left_days",
+   "label": "Days the mailbox of somebody who has left stays open for a reader",
+   "fieldtype": "Int",
+   "default": "90",
+   "permlevel": 1,
+   "description": "Default 90; allowed 14 to 365. Then it closes by itself; the HR Head is reminded a week before and may extend it, with a reason. It counts for what is opened or extended after the change. The owner."
+  },
+  {
+   "fieldname": "mailbox_opened_message",
+   "label": "When a person hears that their mailbox was opened in an emergency",
+   "fieldtype": "Select",
+   "options": "at_once\nover",
+   "default": "at_once",
+   "description": "Default at_once; allowed at_once, over. With at_once: when it opens, and again only if it ended earlier than said; over: when it is over. It counts for openings that start after the change. The administrator."
+  },
+  {
+   "fieldname": "mailbox_hold_days",
+   "label": "Days the message about an opened mailbox may be held back",
+   "fieldtype": "Int",
+   "default": "14",
+   "permlevel": 1,
+   "description": "Default 14; allowed 1 to 90. Only the owner holds it back; then the owner is asked again. The owner."
+  },
+  {
+   "fieldname": "api_key_accounts",
+   "label": "Programs' accounts that may have an API key",
+   "fieldtype": "Small Text",
+   "permlevel": 1,
+   "description": "Default empty; allowed user accounts, one a line. Empty: no account may have an API key. Never a person's account. Security setting (owner only)."
   },
   {
    "fieldname": "section_fence",
@@ -944,6 +1169,66 @@
    "fieldtype": "Int",
    "default": "30",
    "description": "Default 30; allowed 7 to 90. Then deleted; saved ones and those stopped with \"Not me\" stay as the record."
+  },
+  {
+   "fieldname": "personal_case_minutes",
+   "label": "Minutes one personal record stays open for an administrator",
+   "fieldtype": "Int",
+   "default": "60",
+   "description": "Default 60; allowed 5 to 60. After the owner approved it; then it closes by itself. Security setting (owner only).",
+   "permlevel": 1
+  },
+  {
+   "fieldname": "personal_window_days",
+   "label": "Days a window for setting up or migration lasts",
+   "fieldtype": "Int",
+   "default": "7",
+   "description": "Default 7; allowed 1 to 14. Unless the owner chooses another number when opening it. Security setting (owner only).",
+   "permlevel": 1
+  },
+  {
+   "fieldname": "personal_window_most_days",
+   "label": "Most days a window for setting up or migration may last",
+   "fieldtype": "Int",
+   "default": "14",
+   "description": "Default 14; allowed 1 to 14. It is never made longer; the owner opens a new one. Security setting (owner only).",
+   "permlevel": 1
+  },
+  {
+   "fieldname": "full_rights_minutes",
+   "label": "Minutes of full rights in the sign-in service after the owner approved them",
+   "fieldtype": "Int",
+   "default": "30",
+   "description": "Default 30; allowed 10 to 60. They end by themselves; the administrator asks again. Security setting (owner only).",
+   "permlevel": 1
+  },
+  {
+   "fieldname": "windows_update_alert_days",
+   "label": "Days a Windows PC in use may go without an update check",
+   "fieldtype": "Int",
+   "default": "7",
+   "description": "Default 7; allowed 3 to 30. After them the administrators get an alert."
+  },
+  {
+   "fieldname": "update_approval_remind_days",
+   "label": "Days before the end of an update's approval the page asks for it again",
+   "fieldtype": "Int",
+   "default": "15",
+   "description": "Default 15; allowed 7 to 30. An approval counts for 60 days."
+  },
+  {
+   "fieldname": "problem_remind_minutes",
+   "label": "Minutes before a problem nobody took is told to the administrators again",
+   "fieldtype": "Int",
+   "default": "60",
+   "description": "Default 60; allowed 10 to 1440. Once; a problem is a fault with a number of its own, such as HELP-4."
+  },
+  {
+   "fieldname": "windows_client_name",
+   "label": "Name of the Windows client",
+   "fieldtype": "Data",
+   "default": "ERP Desktop",
+   "description": "Default ERP Desktop; up to 60 characters. As name in its config.json; shown on the page for its updates."
   }
  ],
  "permissions": [

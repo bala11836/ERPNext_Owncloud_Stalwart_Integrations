@@ -52,6 +52,23 @@ def test_identity_origin(profile):
 MAIL_PASSWORD_HEADER = 'HeaderRegexp(`Authorization`, `(?i)^[ \\t]*basic`)'
 
 
+# P198 (27 December 2026): a Drive app token opens Drive in any program, for as long as it lives, whatever way its owner has to
+# sign in. Drive makes them at /auth-app and takes them only as a password (HTTP Basic; oCIS app_auth.go), so both are refused
+# on Drive's own address, for everybody. Our own programs use Drive's inner address (http://drive-ocis:9200, or this server's
+# loopback port). What stays: a password-protected public link, whose user name is always "public". Traefik knows no "all but",
+# so the pattern spells out every other beginning; a second header beside the first one hides nothing. The same rule guards
+# production (deployment/production/drive.traefik.yaml); tests/test_drive_front_door.py reads every route.
+def _all_but(text,last):
+    """Matches what does not begin with `text` and one character of `last`."""
+    pattern='($|[^'+last+'])'
+    for letter in reversed(text):pattern='($|[^'+letter+']|'+letter+pattern+')'
+    return pattern
+
+
+DRIVE_CLOSED=('(PathRegexp(`(?i)^/+auth-app`) || HeaderRegexp(`Authorization`, `^[ \\t]*(?i:basic)($|[^ ]| '
+              +_all_but('cHVibGljO','g-v')+')`))')      # base64 of "public:"
+
+
 # P112: an application is not opened on its own. A person's page visit to an application's own address (a browser
 # says so: a GET with "Sec-Fetch-Dest: document"; inside the Desk it says "iframe") goes to the Desk, which opens that
 # application at the same place ("#drive:/files/..."). Only the listed page addresses are redirected. Everything a
@@ -73,6 +90,10 @@ DESK_ONLY=[
     ('mail','mail',['Path(`/`)','PathRegexp(`^(/[a-z]{2}(-[A-Za-z]{2,4})?)?/(mail|calendar|'
         'contacts|settings)(/|$)`)'],None),
 ]
+
+
+# P252: the page shown instead of the sign-in gateway's empty 400 on its return address (our app's public folder).
+SIGNIN_RESTART_PAGE='/assets/erpnext_drive_integrations/signin-restart.html'
 
 
 def desk_only_rule(pages,unless=None):
@@ -164,6 +185,11 @@ def prepare(source, profile):
         route('website-front',hosts['erp'],'website',priority=5000,path='(Path(`/`) && !'+signed_in+')')
         route('website-assets',hosts['erp'],'website',priority=5000,path='PathPrefix(`/front/`)')
     route('outpost',hosts['erp'],erp_outpost,300,'PathPrefix(`/outpost.goauthentik.io/`)')
+    # P252: the gateway's return address, as production's erp-public-auth-callback (identity-apps.yaml). A return after
+    # the gateway's cookie expired gets an empty 400; the page signin-restart.html starts the sign-in again.
+    middlewares['signin-restart']={'errors':{'status':['400'],'service':prefix+'-erp','query':SIGNIN_RESTART_PAGE}}
+    route('outpost-return',hosts['erp'],erp_outpost,310,'Path(`/outpost.goauthentik.io/callback`)',
+          middleware=['signin-restart'])
     # These app endpoints perform their own signed OIDC / CSRF / token checks.
     # Only the exact public bootstrap/static endpoints bypass the outpost.
     method='/api/method/erpnext_drive_integrations.portal.'
@@ -175,6 +201,8 @@ def prepare(source, profile):
                 'sso.session_status','sso.backchannel','push.worker']]
     route('erp-bootstrap',hosts['erp'],'erp',250,'('+' || '.join(public)+')',middleware=['identity-clean'])
     route('drive',hosts['drive'],'drive',middleware=['frame'])
+    middlewares['drive-closed']={'ipAllowList':{'sourceRange':['127.0.0.1/32']}}
+    route('drive-app-tokens',hosts['drive'],'noop@internal',400,DRIVE_CLOSED,middleware=['drive-closed'])
     route('office',hosts['office'],'office',middleware=['frame'])
     # ONLYOFFICE 10 has no admin panel; its status page (/info) and cluster
     # interface (/internal), also under a /<version>/ prefix, stay private even if
@@ -258,11 +286,11 @@ def prepare(source, profile):
             'Content-Security-Policy':"frame-ancestors 'self' https://"+hosts['erp']}}}
         route('chat-web',hosts['chat-web'],'chat-web',middleware=['chat-web'])
     # P140: calls. The call host carries the token service (`/livekit/jwt`) and the call server's signalling
-    # (`/livekit/sfu`, a WebSocket). The call server runs on the host's own network (it offers people the office
-    # network's and the tailnet's address), so the proxy reaches it on the host. The relay name (TURN over TLS)
-    # is a TCP route whose encryption the proxy ends; behind a test relay the relay host ends it instead and
-    # sends the call server's relay port straight over the tailnet (tools/prepare_test_relay.py).
-    tcp_routers,tcp_services={},{}
+    # (`/livekit/sfu`, a WebSocket). The call server runs on the host's own network (its media port is on the host's
+    # address on the private network), so the proxy reaches it on the host. Sound and pictures never pass the proxy:
+    # there is no relay on the internet (owner, 25 December 2026).
+    if 'chat-turn' in hosts:
+        raise ValueError('Calls no longer have a relay on the internet. Remove from the profile: the host name chat-turn')
     if 'chat-call' in hosts and 'chat' in hosts:
         service('chat-call-auth','http://chat-call-auth:8080')
         service('chat-call','http://'+profile.get('call_host_address','host.docker.internal')+':7880')
@@ -272,11 +300,6 @@ def prepare(source, profile):
               middleware=['chat-call-auth-path'])
         route('chat-call',hosts['chat-call'],'chat-call',path='PathPrefix(`/livekit/sfu/`)',
               middleware=['chat-call-path'])
-        if 'chat-turn' in hosts and not profile.get('relay_target'):
-            tcp_routers['chat-turn']={'rule':'HostSNI(`'+hosts['chat-turn']+'`)','entryPoints':['https'],
-                'service':'chat-turn','tls':{'certResolver':profile.get('cert_resolver','letsencrypt')}}
-            tcp_services['chat-turn']={'loadBalancer':{'servers':[{'address':
-                profile.get('call_host_address','host.docker.internal')+':5349'}]}}
     # P112: a person's page visit to an application's own address goes to the Desk (DESK_ONLY above).
     if profile.get('apps_only_inside_desk',True):
         def desk_only(name,host,label,pages,unless=None):
@@ -286,7 +309,9 @@ def prepare(source, profile):
                   middleware=['desk-only-'+name])
         for name,label,pages,unless in DESK_ONLY:desk_only(name,hosts[name],label,pages,unless)
         # The chat screen keeps its place after "#", which a server never sees: its own address opens the Desk's chat.
-        if 'chat-web' in hosts and 'chat' in hosts:desk_only('chat-web',hosts['chat-web'],'chat',['Path(`/`)'])
+        # Every page of it (P198), `/index.html` too: a phone's browser holds a chat sign-in of our app, and chat's sign-in
+        # service cannot tell the two apart. In the Desk the screen is a frame, never a page.
+        if 'chat-web' in hosts and 'chat' in hosts:desk_only('chat-web',hosts['chat-web'],'chat',['PathPrefix(`/`)'])
         # The business system's own pages, opened on their own, open inside the Desk too ("#open:/desk/...").
         desk_only('erp',hosts['erp'],'open',['PathRegexp(`^/(desk|insights)(/|$)`)'])
     middlewares['office-home']={'redirectRegex':{'regex':'^https://'+re.escape(hosts['office'])+'/?$',
@@ -341,6 +366,26 @@ def prepare(source, profile):
         if profile.get('relay_target'):value['middlewares']+=['alt-svc-clear']
         routers[key]=value
     middlewares.update(report.get('middlewares',{}))
+    # P347: the support relay, where the profile says it runs here (`support_relay`: true): production's route, private
+    # networks only. `{"host": <a name for the relay only>, "gates": [<GATE_ADDRESS of signin-gate.compose.yml>]}`: thin clients
+    # reach that name through their gate, so its address is let in for this name and no other.
+    if profile.get('support_relay'):
+        own=profile['support_relay'] if isinstance(profile['support_relay'],dict) else {}
+        name=own.get('host') or hosts['erp']
+        if not re.fullmatch(r'([a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z][a-z0-9-]*[a-z0-9]',name) or own.get('host') in hosts.values():
+            raise ValueError('support_relay.host must be a name of its own')
+        if own.get('gates') and not own.get('host'):
+            raise ValueError('support_relay.gates needs support_relay.host')
+        relay=replace(yaml.safe_load((source/'deployment/config/proxy/cloud-support-relay.yaml').read_text())['http'])
+        relay['middlewares']['cloud-support-relay-private']={'ipAllowList':{'sourceRange':admin_networks+[
+            str(ipaddress.IPv4Address(gate))+'/32' for gate in own.get('gates') or []]}}
+        for value in relay['routers'].values():
+            value['rule']=value['rule'].replace('Host(`'+hosts['erp']+'`)','Host(`'+name+'`)')
+        for key,value in relay['routers'].items():
+            value.update({'priority':50000+value['priority'],'tls':{'certResolver':profile.get('cert_resolver','letsencrypt')}})
+            if profile.get('relay_target'):value['middlewares']+=['alt-svc-clear']
+            routers[key]=value
+        services.update(relay['services']);middlewares.update(relay['middlewares'])
     # P148 (register AUTHENTIK-15): the test sign-in service gets the production rule for its mail client, on the same
     # proxy as its own route file. The refusal is an allow-list of nobody.
     middlewares['signin-refused']={'ipAllowList':{'sourceRange':['127.0.0.1/32']}}
@@ -356,9 +401,6 @@ def prepare(source, profile):
         result['http']['routers'][prefix+'-'+name]=value
     for category,items in [('services',services),('middlewares',middlewares)]:
         result['http'][category]={prefix+'-'+k:v for k,v in items.items()}
-    if tcp_routers:
-        result['tcp']={'routers':{prefix+'-'+k:dict(v,service=prefix+'-'+v['service']) for k,v in tcp_routers.items()},
-                       'services':{prefix+'-'+k:v for k,v in tcp_services.items()}}
     return check_chat_guards(result,prefix)
 
 

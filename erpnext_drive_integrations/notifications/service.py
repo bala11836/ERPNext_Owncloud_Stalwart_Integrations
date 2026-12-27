@@ -17,6 +17,7 @@ from erpnext_drive_integrations.notifications import rules
 
 RECORD = 'Notification Record'
 FACE_ENROLMENT = 'Field Face Enrolment'  # P290: a waiting first face registration (custom_hr.face_service.alert_confirmers)
+PERSONAL_CASE = 'Personal Data Case'     # P398: a question about one personal record (custom_hr.personal_window.ask)
 SETTINGS = 'Notification Service Settings'
 SETTING_FIELDS = ('day_start', 'day_end', 'reminder_hours', 'notice_mail', 'notice_mail_after_hours',
                   'notice_mail_within_days', 'keep_days')
@@ -351,6 +352,8 @@ def state_now(doctype, name):
     if doctype == FACE_ENROLMENT:  # P290: 'first' while a first registration waits; None once decided or gone
         row = frappe.db.get_value(doctype, name, ['awaiting_confirmation', 'pending_kind'], as_dict=True)
         return 'first' if row and row.awaiting_confirmation and row.pending_kind == 'first' else None
+    if doctype == PERSONAL_CASE:   # P398: 'Waiting' until somebody answers, else what became of it
+        return frappe.db.get_value(doctype, name, 'state')
     if doctype == rules.ATTENDANCE:
         row = frappe.db.get_value(doctype, name, ['state', 'hr_confirmation_required', 'hr_confirmed_at'], as_dict=True)
         return rules.attendance_state(row.state or '', row.hr_confirmation_required, row.hr_confirmed_at) if row             else None

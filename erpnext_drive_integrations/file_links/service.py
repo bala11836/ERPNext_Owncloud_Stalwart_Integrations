@@ -40,7 +40,7 @@ import frappe
 from frappe.utils import get_datetime, get_url, now_datetime
 
 from erpnext_drive_integrations.drive_store import drive
-from erpnext_drive_integrations.file_links import drive_files, rules
+from erpnext_drive_integrations.file_links import drive_files, rules, times
 from erpnext_drive_integrations.phone_app import crash, signup
 
 DOCTYPE, EVENT = rules.DOCTYPE, rules.EVENT
@@ -50,7 +50,7 @@ SPOOL_MEMORY = 8 * MB     # a file up to this size never touches the disk on its
 THROUGH = ('Desk', 'Phone app', 'Mail', 'ERP mail', 'Chat', 'Telegram', 'Other')
 LINK_FIELDS = ['name', 'state', 'made_by', 'for_whom', 'contact', 'recipient_email', 'recipients', 'reference_doctype',
                'reference_name', 'sent_through', 'project',
-               'path', 'file_name', 'size', 'sha256', 'made_at', 'expires_at', 'days', 'downloads_allowed',
+               'path', 'file_name', 'size', 'sha256', 'made_at', 'expires_at', 'ends_utc', 'days', 'downloads_allowed',
                'downloads_used', 'needs_code', 'always_latest', 'last_download_at', 'revoked_by', 'revoked_at',
                'inside_only', 'chat_room', 'chat_room_name']
 
@@ -78,6 +78,11 @@ def settings():
     if frappe.db.exists('DocType', rules.SETTINGS_DOCTYPE):
         for spec in rules.SETTINGS + rules.TEXT_SETTINGS:
             values[spec['key']] = frappe.db.get_single_value(rules.SETTINGS_DOCTYPE, spec['key'])
+            # Frappe reads a box that was never filled (a setting that came with an update) as 0. Where 0 is a choice
+            # of the admin's, only a stored 0 is that choice; else the update would switch the thing off unseen.
+            if spec.get('empty_is_default') and not values[spec['key']]:
+                stored = (frappe.db.get_singles_dict(rules.SETTINGS_DOCTYPE, cast=False) or {}).get(spec['key'])
+                values[spec['key']] = None if stored in (None, '') else values[spec['key']]
     return rules.settings_from(values)
 
 
@@ -101,10 +106,6 @@ def _lock(name):
 
 def _is_admin(user):
     return signup.holds_role(user, signup.ADMIN_ROLE)
-
-
-def _when(value):
-    return get_datetime(value) if value else None
 
 
 # ---------- the signed-in calls ----------
@@ -201,6 +202,7 @@ def make(project=None, path=None, for_whom=None, recipient_email=None, contact=N
         refuse(f"This file is larger than {values['max_file_mb']} MB, the most a link hands over.", 'file_too_large')
     sha256, size = (found['sha256'], found['size']) if found.get('sha256') else proof(found, values)
     now = now_datetime()
+    ends = now + timedelta(days=life)
     seed = secrets.token_urlsafe(32)
     doc = _insert(frappe.get_doc({
         'doctype': DOCTYPE, 'state': rules.OPEN, 'made_by': user, 'made_at': now, 'for_whom': whom,
@@ -209,18 +211,18 @@ def make(project=None, path=None, for_whom=None, recipient_email=None, contact=N
         'reference_doctype': reference[0] if reference else None,
         'reference_name': reference[1] if reference else None, 'project': project or None, 'space_id': found['space_id'], 'path': found['path'], 'file_id': found['file_id'],
         'file_name': rules.file_name(found.get('name') or found['path']), 'size': size, 'sha256': sha256, 'drive_etag': found['etag'],
-        'drive_checksum': found['checksum'], 'days': life, 'expires_at': now + timedelta(days=life),
+        'drive_checksum': found['checksum'], 'days': life, 'expires_at': ends, 'ends_utc': times.real(ends),
         'downloads_allowed': allowed, 'downloads_used': 0, 'needs_code': 1 if code else 0,
         'always_latest': 1 if rules.flag(always_latest) else 0, 'code_tries_used': 0, 'request_id': request_id,
         'inside_only': 0,
         'token_seed': seed, 'token_digest': rules.token_digest(secret(), rules.token(secret(), seed))}))
-    return _shown(dict({key: doc.get(key) for key in LINK_FIELDS}, name=doc.name), now)
+    return _shown(dict({key: doc.get(key) for key in LINK_FIELDS}, name=doc.name), times.utc_now())
 
 
 def _shown(row, now):
     """A link as its maker (or the admin) is shown it: no seed, no hash, nothing of Drive but the file's place."""
-    ends = _when(row.get('expires_at'))
-    return {'link': row.get('name'), 'state': rules.shown_state(row.get('state'), ends, now),
+    ends = times.shown(row)
+    return {'link': row.get('name'), 'state': rules.shown_state(row.get('state'), times.ends(row), now),
             'for_whom': row.get('for_whom'), 'contact': row.get('contact'),
             'recipient_email': row.get('recipient_email'), 'recipients': rules.lines(row.get('recipients')),
             'reference_doctype': row.get('reference_doctype'), 'reference_name': row.get('reference_name'),
@@ -243,8 +245,9 @@ def with_address(answer):
     no secret and no page: its address is the signed-in call that opens it for the people in the room."""
     out = dict(answer or {})
     row = out.get('link') and frappe.db.get_value(DOCTYPE, {'name': out['link'], 'made_by': frappe.session.user},
-                                                  ['state', 'expires_at', 'token_seed', 'inside_only'], as_dict=True)
-    if row and rules.shown_state(row.get('state'), _when(row.get('expires_at')), now_datetime()) == rules.SHOWN[rules.OPEN]:
+                                                  times.fields(DOCTYPE, ['state', 'expires_at', 'ends_utc', 'token_seed',
+                                                                         'inside_only']), as_dict=True)
+    if row and rules.shown_state(row.get('state'), times.ends(row), times.utc_now()) == rules.SHOWN[rules.OPEN]:
         if row.get('inside_only'):
             from erpnext_drive_integrations.file_links import inside_rules
             out['address'] = inside_rules.inside_address(get_url(), out['link'])
@@ -257,8 +260,8 @@ def mine(start=0):
     """The signed-in person's own links, newest first, 30 at a time, each with its address while it is open."""
     require_feature()
     user = crash.require_user()
-    now = now_datetime()
-    rows = frappe.get_all(DOCTYPE, filters={'made_by': user}, fields=LINK_FIELDS)
+    now = times.utc_now()
+    rows = frappe.get_all(DOCTYPE, filters={'made_by': user}, fields=times.fields(DOCTYPE, LINK_FIELDS))
     rows = sorted(rows, key=lambda row: (get_datetime(row['made_at']), row['name']), reverse=True)
     start = max(int(start or 0), 0) if str(start or '0').isdigit() else 0
     return {'links': [with_address(_shown(row, now)) for row in rows[start:start + rules.PAGE]],
@@ -267,7 +270,7 @@ def mine(start=0):
 
 def _own_link(link, user):
     """A link its maker or the admin may see; anything else reads as not found."""
-    row = link and frappe.db.get_value(DOCTYPE, link, LINK_FIELDS, as_dict=True)
+    row = link and frappe.db.get_value(DOCTYPE, link, times.fields(DOCTYPE, LINK_FIELDS), as_dict=True)
     if not row or (row.get('made_by') != user and not _is_admin(user)):
         refuse('This link was not found.', 'not_found', frappe.DoesNotExistError)
     return row
@@ -280,10 +283,10 @@ def revoke(link=None):
     _own_link(link, user)
     doc = _lock(link)
     now = now_datetime()
-    if doc.state == rules.REVOKED or rules.shown_state(doc.state, _when(doc.expires_at), now) == rules.SHOWN[rules.ENDED]:
+    if doc.state == rules.REVOKED or rules.shown_state(doc.state, times.ends(doc), times.utc_now()) == rules.SHOWN[rules.ENDED]:
         refuse('This link is no longer open.', 'not_open')
     doc.state, doc.revoked_by, doc.revoked_at = rules.REVOKED, user, now
-    doc.code_digest = doc.code_expires_at = None
+    doc.code_digest = doc.code_expires_at = doc.code_ends_utc = None
     _save(doc)
     return {'code': 'done', 'link': doc.name, 'state': rules.SHOWN[rules.REVOKED]}
 
@@ -298,7 +301,7 @@ def record(link=None, start=0):
                                     'opened_by'])
     events = sorted(events, key=lambda e: (get_datetime(e['at']), e['name']))
     start = max(int(start or 0), 0) if str(start or '0').isdigit() else 0
-    return {'link': _shown({k: row.get(k) for k in LINK_FIELDS}, now_datetime()),
+    return {'link': _shown({k: row.get(k) for k in LINK_FIELDS}, times.utc_now()),
             'events': [{'kind': e['kind'], 'at': str(e['at']), 'address': e.get('address') or '',
                         'user_agent': e.get('user_agent') or '', 'code': e.get('code') or rules.CODE_NONE,
                         'outcome': e.get('outcome') or 'ok', 'sha256': e.get('sha256') or '',
@@ -354,8 +357,8 @@ def _enter(token, what, values):
     return name, None
 
 
-def _refusal(doc, now):
-    return rules.refusal(doc.state, _when(doc.expires_at), now, doc.downloads_used, doc.downloads_allowed)
+def _refusal(doc):
+    return rules.refusal(doc.state, times.ends(doc), times.utc_now(), doc.downloads_used, doc.downloads_allowed)
 
 
 def look(token=None):
@@ -366,12 +369,11 @@ def look(token=None):
     if no:
         return no
     doc = frappe.get_doc(DOCTYPE, name)
-    now = now_datetime()
-    code = _refusal(doc, now)
+    code = _refusal(doc)
     _event(name, rules.LOOK, code or 'ok')
     if code:
         return _no(code)
-    return {'ok': True, 'name': doc.file_name, 'size': int(doc.size or 0), 'valid_until': str(doc.expires_at),
+    return {'ok': True, 'name': doc.file_name, 'size': int(doc.size or 0), 'valid_until': str(times.shown(doc)),
             'needs_code': bool(doc.needs_code), 'sent_to': rules.mask_email(doc.recipient_email) if doc.needs_code else '',
             'downloads_left': int(doc.downloads_allowed or 0) - int(doc.downloads_used or 0),
             'always_latest': bool(doc.always_latest), 'notice': values['notice']}
@@ -405,8 +407,7 @@ def send_code(token=None):
     if no:
         return no
     doc = _lock(name)
-    now = now_datetime()
-    code = _refusal(doc, now) or (None if doc.needs_code and doc.recipient_email else 'code_not_needed')
+    code = _refusal(doc) or (None if doc.needs_code and doc.recipient_email else 'code_not_needed')
     if not code and not signup.count('file-link-code', name, HOUR, values['codes_per_link_hour']):
         code = 'rate_limited'
     if code:
@@ -415,6 +416,7 @@ def send_code(token=None):
         return _no(code)
     value = rules.new_code(secrets.randbelow(1000000))
     minutes = values['code_minutes']
+    ends = times.utc_now() + timedelta(minutes=minutes)
     try:
         _mail_code(doc.recipient_email, value, minutes)
     except Exception:  # noqa: BLE001 - whatever the mail server said, the visitor is told to try again
@@ -422,7 +424,7 @@ def send_code(token=None):
         _event(name, rules.REFUSED, 'mail_failed')
         return _no('mail_failed')
     doc.code_digest = rules.code_digest(secret(), name, value)
-    doc.code_expires_at = now + timedelta(minutes=minutes)
+    doc.code_expires_at, doc.code_ends_utc = times.site(ends), ends
     _save(doc)
     _event(name, rules.CODE_SENT)
     return {'ok': True, 'sent_to': rules.mask_email(doc.recipient_email), 'minutes': minutes}
@@ -438,19 +440,19 @@ def download(token=None, code=None):
         return no
     doc = _lock(name)   # one download of a link at a time, so its downloads are counted exactly
     now = now_datetime()
-    problem = _refusal(doc, now)
+    problem = _refusal(doc)
     if problem:
         _event(name, rules.REFUSED, problem)
         return _no(problem)
     said = rules.CODE_NONE
     if doc.needs_code:
-        problem = rules.code_outcome(code, doc.code_digest, _when(doc.code_expires_at), now, secret(), name)
+        problem = rules.code_outcome(code, doc.code_digest, times.code_ends(doc), times.utc_now(), secret(), name)
         if problem == 'wrong_code':
             doc.code_tries_used = int(doc.code_tries_used or 0) + 1
             left = rules.tries_left(doc.code_tries_used, values['code_tries'])
             if not left:
                 doc.state, doc.locked_at = rules.LOCKED, now
-                doc.code_digest = doc.code_expires_at = None
+                doc.code_digest = doc.code_expires_at = doc.code_ends_utc = None
                 problem = 'link_locked'
             _save(doc)
             _event(name, rules.WRONG_CODE, problem, rules.CODE_WRONG)
@@ -479,7 +481,7 @@ def download(token=None, code=None):
     doc.downloads_used = int(doc.downloads_used or 0) + 1
     doc.last_download_at = now
     doc.code_tries_used = 0
-    doc.code_digest = doc.code_expires_at = None   # a code works once
+    doc.code_digest = doc.code_expires_at = doc.code_ends_utc = None   # a code works once
     _save(doc)
     _event(name, rules.DOWNLOAD, 'ok', said, sha256, size)
     spool.seek(0)
@@ -489,18 +491,21 @@ def download(token=None, code=None):
 # ---------- the hourly job ----------
 
 def sweep():
-    """Hourly: a link still `Open` after its time becomes `Ended`, so the Desk shows what the page already
-    answers. Nothing is deleted."""
+    """Hourly: a link still `Open` after its time becomes `Ended`, so the Desk shows what the page already answers. One that
+    goes on shows its end in the site's time, also after the time zone was changed. Nothing is deleted."""
     if not feature_on():
         return 0
-    now, done = now_datetime(), 0
-    for row in frappe.get_all(DOCTYPE, filters={'state': rules.OPEN}, fields=['name', 'expires_at']):
-        if row.get('expires_at') and get_datetime(row['expires_at']) >= now:
+    now, done, migrated = times.utc_now(), 0, times.migrated(DOCTYPE)
+    for row in frappe.get_all(DOCTYPE, filters={'state': rules.OPEN}, fields=times.fields(DOCTYPE, ['name', 'expires_at', 'ends_utc'])):
+        ends = times.ends(row)
+        if ends and ends >= now:
+            if migrated and (not row.get('ends_utc') or get_datetime(row['expires_at']) != times.site(ends)):
+                frappe.db.set_value(DOCTYPE, row['name'], {'ends_utc': ends, 'expires_at': times.site(ends)}, update_modified=False)
             continue
         doc = _lock(row['name'])
         if doc.state == rules.OPEN:
             doc.state = rules.ENDED
-            doc.code_digest = doc.code_expires_at = None
+            doc.code_digest = doc.code_expires_at = doc.code_ends_utc = None
             _save(doc)
             done += 1
     return done

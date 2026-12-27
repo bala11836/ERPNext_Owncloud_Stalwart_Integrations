@@ -18,9 +18,29 @@ def chat_address(value):
     return 'https://' + found.group(1).lower() + '/' if found else None
 
 
+def own_domain():
+    """The domain this site is registered under: an address below it is ours, and the command box offers nothing for it.
+    '' when it cannot be told; the page then goes by its own address and those of the applications."""
+    try:
+        from erpnext_drive_integrations.thinclient_sessions import web_sites
+        host = (frappe.local.request.host or '').split(':')[0].lower()
+        return web_sites.own_domain(host) if web_sites.host_ok(host) else ''
+    except Exception:  # noqa: BLE001 - never stops the Desk
+        return ''
+
+
 def get_context(context):
     if frappe.session.user == 'Guest':
         frappe.local.response['type'] = 'redirect'
+        # P172: a computer signed out because its person signed in on another one shows the sign-in page with the
+        # agreed line, until the next sign-in there. A thin client whose kiosk started again (a new browser) opens the
+        # Desk with `signed_out=other-computer` (thinclient-browser); that sets the mark here.
+        from erpnext_drive_integrations.portal import sso
+        if frappe.form_dict.get(sso.ELSEWHERE_PARAM) == sso.ELSEWHERE_VALUE:
+            sso.note_signed_out_elsewhere()
+        if sso.enabled() and sso.signed_out_elsewhere():
+            frappe.local.response['location'] = sso.signin_page()
+            raise frappe.Redirect
         # P219: a thin client's mark (?thinclient=1) survives the sign-in, so the Desk sees it on its first start.
         back = '/place_holder?thinclient=1' if frappe.form_dict.get('thinclient') == '1' else '/place_holder'
         frappe.local.response['location'] = get_oauth2_authorize_url('authentik', back)
@@ -79,13 +99,12 @@ def get_context(context):
     # Cameras (P87): only on sites with camera settings, only for people who may watch.
     from erpnext_drive_integrations.cameras import desk as cameras_desk
     apps.extend(cameras_desk.entries())
-    # Devices (P196): the private network's devices, only on sites with its settings, only for administrators.
-    from erpnext_drive_integrations.private_network import desk as devices_desk
-    apps.extend(devices_desk.entries())
-    # Admin (P196): the administrator's first page (a gear), only for administrators of the alert inbox.
+    # Admin (P196) with its tabs (P369 step 1): Admin, Alerts, Devices (P196) and Thin clients (the waiting thin clients
+    # of P234, the session log of P236, LocalSend transfers of P311), each tab for those its page lets in; the icon
+    # shows when the person may open at least one tab.
     from erpnext_drive_integrations.admin_board import desk as admin_desk
     apps.extend(admin_desk.entries())
-    # P236: the thin clients' session log, only for its readers (System Manager and the roles the admin named).
+    # P374: the thin clients' Web sites, only for System Manager.
     from erpnext_drive_integrations.thinclient_sessions import desk as sessions_desk
     apps.extend(sessions_desk.entries())
     # P189: each application only for the roles the admin named in Desk App Access (no row: everyone).
@@ -102,9 +121,18 @@ def get_context(context):
             frappe.log_error(title='The Desk could not tell whether this person has a mailbox')
             boxes = None
         context.portal_apps = no_mailbox.apply(context.portal_apps, boxes)
+    # P198, third build: the administrators' own commands for the command box (page "Commands"), only those of this
+    # person's roles and applications. Without them the Desk still opens (before migrate, or when they cannot be read).
+    from erpnext_drive_integrations.portal import commands as desk_commands
+    try:
+        context.desk_commands = desk_commands.for_desk(context.portal_apps)
+    except Exception:  # noqa: BLE001
+        context.desk_commands = []
     # P219: the Web app on thin clients. The page shows its button only in a browser the thin client marked; who may
     # use it is set in Desk App Access (application Web), and its settings come with it.
     from erpnext_drive_integrations.portal import web_app
+    context.own_domain = own_domain()
+    context.screen_name = web_app.name_for_desk(web_app.person_on_screen(frappe.session.user, fullname))
     context.web_app = web_app.for_desk(bool(app_access.visible([{'id': 'web'}])))
     # P277: how many files the Desk keeps open at once (Desk File Tab Settings, default 4, 2 to 12).
     from erpnext_drive_integrations.portal import file_tabs
@@ -116,7 +144,12 @@ def get_context(context):
     # P236: on a thin client the page asks for a session ticket (Work or Personal) for the person signed in; the call
     # changes something, so it carries this session's CSRF token.
     from frappe.sessions import get_csrf_token
-    context.thinclient_sessions = {'user': frappe.session.user, 'csrf': get_csrf_token()}
+    from erpnext_drive_integrations.thinclient_sessions import ticket_proof
+    context.thinclient_sessions = {'user': frappe.session.user, 'csrf': get_csrf_token(),
+                                   'proof': ticket_proof.mode() != 'off'}   # P394
+    # P369 step 1: "Open in its own window" (PCs) opens this page again with ?own_window=1 and the file after the #: the
+    # Desk then shows only Drive's page for that file, without the Desk bar, the tab row or the Inbox.
+    context.own_window = frappe.form_dict.get('own_window') == '1'
     # About (P111): our application under the name the business system installs it, with the version it carries.
     import erpnext_drive_integrations as ours
     context.app_name = 'erpnext_drive_integrations'

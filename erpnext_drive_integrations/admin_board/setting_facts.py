@@ -25,6 +25,7 @@ _BY_TOPIC = {
         signout_on_unauthorized_client same_network_rule same_network_check_minutes second_device_idle_minutes
         second_device_max_hours apple_pay_limit apple_signin_approvals decision_signature decision_signature_seconds
         decision_web_view_unsigned send_key_idle_days phone_admin_roles computer_change_minutes computer_change_keep_days
+        personal_case_minutes personal_window_days personal_window_most_days full_rights_minutes
         hr_link_trusted_users hr_link_stamp_since'''},
     'checkins': {'app': '''auto_check_out_hours location_max_age_minutes check_in_grace_minutes presence_day_start_hour
         check_in_cue_seconds check_in_offline_allowed fence_times fence_shift_margin_minutes fence_keep_days
@@ -55,18 +56,22 @@ _BY_TOPIC = {
         number_check_receiver_beat_minutes number_check_late_hours vendor_check_tries_day vendor_check_per_address_hour
         vendor_check_status_per_address_hour vendor_check_token_minutes photo_views_per_hour
         photo_detail_views_per_hour photo_orphan_hours'''},
-    'chat': {'app': '''chat_one_to_one chat_announcement_posters chat_pin_announcements chat_pinned_rooms
+    'chat': {'app': '''chat_one_to_one chat_calls_outside chat_announcement_posters chat_pin_announcements chat_pinned_rooms
         chat_own_site_first chat_archive_hours chat_keep_days chat_make_task mail_save_attachments mail_company_domains
         tasks_small_step_fingerprint tasks_count tasks_soon_days trace_visible_to''',
              'notifications': '''mail_read_every_seconds mail_sound_every_seconds mail_max_age_seconds
         mail_owners_seconds mail_group_max_members'''},
     'alerts': {'app': '''remind_hours latest_app_version latest_app_sha256 app_download_per_hour test_reports_per_hour
         test_reports_per_day test_reports_kept_per_phone test_report_store_mb phone_report_screens speed_record
-        speed_record_people_off''',
+        speed_record_people_off windows_update_alert_days
+        update_approval_remind_days problem_remind_minutes windows_client_name''',
                'crash': 'retention_days max_report_kb reports_per_person_hour rising_per_hour new_kind_alerts_per_hour',
                'notifications': '''day_start day_end notice_mail reminder_hours notice_mail_after_hours
         notice_mail_within_days keep_days'''},
-    'network': {'app': '''thinclient_waiting_minutes private_network
+    'network': {'app': '''thinclient_waiting_minutes thinclient_tpm_self_approve thinclient_tpm_renew
+        support_help_minutes support_help_answer_seconds support_help_wait_minutes support_help_admin_minutes support_help_keep_days
+        thinclient_ticket_proof thinclient_key_days browser_signin_block browser_apple_phone browser_apple_mac screen_copies_blocked
+        phone_key_only signin_person_check areas_by_top_person mailbox_approval mailbox_emergency_hours mailbox_left_days mailbox_opened_message mailbox_hold_days api_key_accounts private_network
         private_network_roles private_network_key_minutes private_network_joins_per_day'''},
     'display': {'app': 'modules language date_format time_format photo_max_side_px'},
 }
@@ -78,9 +83,14 @@ _NOW = {
         check_in_grace_minutes presence_day_start_hour check_in_cue_seconds second_device_idle_minutes
         second_device_max_hours phone_request_keep_hours apple_pay_limit apple_signin_approvals decision_signature
         decision_signature_seconds pay_resend_after_rollback decision_web_view_unsigned send_key_idle_days
-        late_signature_kinds thinclient_waiting_minutes phone_admin_roles face_report_roles private_network_roles
+        late_signature_kinds thinclient_tpm_self_approve thinclient_tpm_renew
+        support_help_minutes support_help_answer_seconds support_help_wait_minutes support_help_admin_minutes support_help_keep_days
+        thinclient_ticket_proof thinclient_key_days browser_signin_block browser_apple_phone browser_apple_mac screen_copies_blocked
+        phone_key_only signin_person_check areas_by_top_person mailbox_approval mailbox_emergency_hours mailbox_left_days mailbox_opened_message mailbox_hold_days api_key_accounts
+        thinclient_waiting_minutes phone_admin_roles face_report_roles private_network_roles
         private_network_joins_per_day test_reports_per_hour test_reports_per_day test_reports_kept_per_phone
-        test_report_store_mb phone_report_screens computer_change_keep_days hr_link_stamp_since''',
+        test_report_store_mb phone_report_screens computer_change_keep_days hr_link_stamp_since windows_update_alert_days
+        update_approval_remind_days problem_remind_minutes windows_client_name''',
     'face': '''hand_mark_review_percent attestation_list_max_days identify_per_hour capture_per_hour enrol_per_hour
         queue_photo_per_hour request_keep_days recheck_tries report_close_margin''',
     'signup': '''requests_per_address_hour requests_per_install_day requests_per_person_day status_per_install_hour
@@ -100,7 +110,7 @@ _NOW = {
 
 # The end is written down when the request, code or key is made, so one already made keeps it.
 _NEW_ONES = {
-    'app': 'computer_change_minutes private_network_key_minutes',
+    'app': 'computer_change_minutes private_network_key_minutes personal_case_minutes personal_window_days personal_window_most_days full_rights_minutes',
     'signup': '''request_expiry_hours invitation_valid_hours rekey_cue_seconds rekey_undo_hours
         number_check_code_minutes''',
 }
@@ -139,6 +149,7 @@ _ALONE = {
     ('app', 'location_max_age_minutes'): STRICTER,
     ('app', 'language'): NO_EFFECT,                      # one choice only
     ('app', 'chat_announcement_posters'): NO_EFFECT,     # sent to the app; neither the server nor the app decides by it
+    ('app', 'chat_calls_outside'): NO_EFFECT,            # recorded here; the operator deploys the chat server with it
     ('face', 'adaptive_templates'): NEW_CAPTURES,        # `face_sync._kept_limits`: a waiting capture keeps its own
     ('face', 'recheck_stale_minutes'): RETRY_WAITS,      # `face_sync`: only the time after a failed try is written down before it
     ('notifications', 'mail_read_every_seconds'): WAITS_FINISH,   # `mail._once`: the wait's end is set when it begins

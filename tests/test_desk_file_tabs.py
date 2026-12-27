@@ -5,16 +5,20 @@
 | A file opened from Drive | A new tab after Drive; Drive stays Drive | — |
 | Closing a file with changes still saving | "Saving… the file closes when it's saved." | Wait |
 | One file more than files_open_max (default 8; Drive does not count) | "Close a file first: up to <n> files can be open at once." | Close a tab |
-| Ctrl+PageUp / Ctrl+PageDown | Moves between the tabs (Drive and its files) | — |
-| Alt+Tab (Shift+Tab back) | The applications, most recent first, in a strip in the middle; Alt let go switches | — |
+| Ctrl+Tab (Shift: back) | Moves between the tabs (Drive and its files) | — |
+| Ctrl + the key above Tab (Shift: back) | The applications, most recent first, in a strip in the middle; Ctrl let go switches | — |
 
 20 December 2026 (owner: "ALL GOES INTO THIS BUILD"): Drive became the fixed first tab, the ▦ tiles went, the limit's
 default went from 4 to 8, and Ctrl+PageUp / Ctrl+PageDown replaced Alt+PageUp / Alt+PageDown ("these both will change
-with my present request Ctrl+Pg.up/down"); Alt+Tab between the Desk's applications is new.
+with my present request Ctrl+Pg.up/down"); Alt+Tab between the Desk's applications is new. Ctrl+Tab replaced Alt+Tab
+on 24 December 2026. From 25 December 2026 (P198, third build): Ctrl+Tab for tabs, Ctrl + the key above Tab for
+applications; Ctrl+PageUp / Ctrl+PageDown are the editor's own again.
 
-On thin clients only (owner, 18 December 2026: "tabbed editor i asked only in thinstation. looks like
+~~On thin clients only (owner, 18 December 2026: "tabbed editor i asked only in thinstation. looks like
 miscommunication. on OS browser dont need it"; answer "A"). On a PC each file opens in a new browser tab: no tab row,
-and the keys do nothing in the Desk.
+and the keys do nothing in the Desk.~~ Replaced 22 December 2026 (P369 step 1, owner: "editor tabbed view we built for
+TC / pl make it default on pc too"): the same tabs on every computer, in the Desk's shared tab row
+(tests/test_desk_tabs.py: the row, "Open in its own window" on PCs, Admin's tabs).
 
 The Desk's file-tab model is run in node (the block between P277-MODEL-BEGIN and -END of the Desk page); Drive's half
 (integrations/drive/workspace.js) is run in node with a stand-in router; the rest is pinned as text.
@@ -34,6 +38,8 @@ MODEL = SCRIPT[SCRIPT.index('/* P277-MODEL-BEGIN */'):SCRIPT.index('/* P277-MODE
 GLUE = SCRIPT[SCRIPT.index('/* P277-MODEL-END */'):SCRIPT.index('/* P277-SWITCH-BEGIN */')]
 SWITCH_MODEL = SCRIPT[SCRIPT.index('/* P277-SWITCH-BEGIN */'):SCRIPT.index('/* P277-SWITCH-END */')]
 SWITCH = SCRIPT[SCRIPT.index('/* P277-SWITCH-END */'):SCRIPT.index('/* P236 (owner, 13 December 2026)')]
+# P369 step 1: the tab row shared by every application with tabs (drawn there for Drive too)
+SHARED = SCRIPT[SCRIPT.index('/* P369 step 1 (owner, 22 and 23 December 2026: "editor tabbed view'):SCRIPT.index('/* Deep links.')]
 DRIVE = (ROOT / 'integrations/drive/workspace.js').read_text(encoding='utf-8')
 _AT = DRIVE.index('/* P277 (owner, 16 December 2026)')
 DRIVE_TABS = DRIVE[_AT:DRIVE.index('\n})();', _AT) + 6]  # this block only (other blocks may follow)
@@ -343,8 +349,8 @@ const app={__vue_app__:{config:{globalProperties:{$router:router}}}};
 const editorWin={},editorFrame={contentWindow:editorWin},inner={parent:editorWin};
 const document={getElementById:id=>id==='owncloud'?app:null,body:{children:[]},documentElement:{},querySelector:()=>null,querySelectorAll:q=>q==='iframe'?[editorFrame]:[],addEventListener:(t,f)=>{docListeners[t]=f;}};
 const parent={postMessage:(m,o)=>sent.push([m.type,Object.assign({},m,{source:undefined,type:undefined}),o])};
-const opened=[];const window={top:{},parent,__ufFileTabs:false,open:(u,t)=>{opened.push(String(u));return {};}};window.self=window;
-const addEventListener=(t,f)=>{listeners[t]=f;};
+const opened=[];const window={navigator:{},top:{},parent,__ufFileTabs:false,open:(u,t)=>{opened.push(String(u));return {};}};window.self=window;
+window.addEventListener=()=>{};const addEventListener=(t,f)=>{listeners[t]=f;};
 const history={back:()=>sent.push(['back'])};
 class MutationObserver{observe(){}}const requestAnimationFrame=f=>f();
 const timers=[];const setTimeout=(f,ms)=>{timers.push(f);return timers.length;};const intervals=[];const setInterval=(f)=>{intervals.push(f);return 1;};const clearInterval=()=>{};
@@ -390,6 +396,20 @@ const out={};
                          "out.same=nav('/external-onlyoffice/personal/admin/x.xlsx?fileId=f1&mode=edit',true);")
         self.assertTrue(out['same'])
 
+    def test_the_answer_to_the_desk_about_unsaved_work(self):
+        # P198: a change the editor has not saved, a cell being typed in, text not saved (also in the vault); only in this file
+        out = self.probe("const ask=()=>window.__ufUnsaved();const at=p=>{path=p;};const F='/external-onlyoffice/personal/admin/a.xlsx';"
+                         "out.list=ask();at(F);out.open=ask();office(editorWin,{type:'saving',value:true});out.saving=ask();"
+                         "office(editorWin,{type:'saving',value:false});out.saved=ask();office(editorWin,{type:'typing',value:true});out.typing=ask();"
+                         "at('/external-onlyoffice/personal/admin/b.xlsx');out.other=ask();at(F);office({},{type:'typing',value:false});out.stranger=ask();"
+                         "office(editorWin,{type:'typing',value:false});out.typed=ask();"
+                         "document.querySelector=q=>q.startsWith('#app-save-action')?{}:null;out.sheet=ask();"
+                         "at('/text-editor/personal/admin/n.txt');out.text=ask();at('/vault/text-editor/personal/admin/n.txt');out.vault=ask();"
+                         "document.querySelector=()=>null;out.textSaved=ask();")
+        self.assertEqual(out, {'list': False, 'open': False, 'saving': True, 'saved': False, 'typing': True, 'other': False, 'stranger': True,
+                               'typed': False, 'sheet': False, 'text': True, 'vault': True, 'textSaved': False})
+        self.assertIn("type:'unsaved',value:!!window.__ufUnsaved?.()", (ROOT / 'integrations/drive/workspace.js').read_text(encoding='utf-8'))
+
     def test_keys_in_drive_and_the_editors_saving_state_reach_the_desk(self):
         out = self.probe(
             "desk({type:'file-tabs'});path='/external-onlyoffice/personal/admin/x.xlsx';search='?fileId=f1';sent.length=0;"
@@ -400,8 +420,8 @@ const out={};
             "office(inner,{type:'saving',value:false});"
             "out.sent=sent.map(s=>[s[0],s[1].step||s[1].saving||false]);out.stopped=stopped;")
         # a window that is not inside this page's frames is not listened to; one inside the editor's frame is
-        self.assertEqual(out['sent'], [['file', True], ['file-tab', 1], ['file', False]])
-        self.assertEqual(out['stopped'], 1)
+        self.assertEqual(out['sent'], [['file', True], ['file', False]])
+        self.assertEqual(out['stopped'], 0, 'the page keys are not ours')
 
     def test_a_new_window_for_a_file_becomes_a_tab_only_with_the_desk(self):
         out = self.probe(
@@ -455,7 +475,7 @@ const out={};
         out = self.probe(
             "desk({type:'new-tabs'});sent.length=0;let stopped=0;"
             "docListeners.keydown({ctrlKey:true,key:'PageDown',preventDefault(){stopped++;},stopPropagation(){}});"
-            "docListeners.keydown({altKey:true,key:'Tab',preventDefault(){stopped++;},stopPropagation(){}});"
+            "docListeners.keydown({ctrlKey:true,key:'Tab',preventDefault(){stopped++;},stopPropagation(){}});"
             "window.open('/f/abc','_blank');"
             "out.sent=sent.map(s=>s[0]);out.stopped=stopped;out.opened=opened;out.helper=window.__ufOpenFile('/f/abc');")
         self.assertEqual(out['sent'], [])
@@ -463,18 +483,19 @@ const out={};
         self.assertEqual(out['opened'], ['/f/abc'])
         self.assertFalse(out['helper'])
 
-    def test_alt_tab_in_drive_goes_to_the_desks_switcher(self):
-        out = self.probe(
-            "desk({type:'file-tabs'});let stopped=0;"
-            "docListeners.keydown({altKey:true,key:'Tab',preventDefault(){stopped++;},stopPropagation(){}});"
-            "docListeners.keydown({altKey:true,shiftKey:true,key:'Tab',preventDefault(){stopped++;},stopPropagation(){}});"
-            "docListeners.keyup({key:'Alt'});docListeners.keyup({key:'Shift'});"
-            "out.tops=tops;out.stopped=stopped;", before="const tops=[];window.top.postMessage=(m,o)=>tops.push([m,o]);")
+    def test_the_desks_keys_in_drive(self):
+        # P198, 25 December 2026: only once the Desk said that it has them ("keys")
+        press = ("docListeners.keydown({ctrlKey:true,key:'Tab',preventDefault(){stopped++;},stopImmediatePropagation(){}});"
+                 "docListeners.keydown({key:'F5',preventDefault(){stopped++;},stopImmediatePropagation(){}});"
+                 "docListeners.keydown({altKey:true,key:'Tab',preventDefault(){stopped++;},stopImmediatePropagation(){}});"
+                 "docListeners.keyup({key:'Control'});docListeners.keyup({key:'Shift'});")
+        out = self.probe("desk({type:'file-tabs'});let stopped=0;" + press + "out.before=[tops.length,stopped];desk({type:'keys',on:true});" + press
+                         + "out.tops=tops;out.stopped=stopped;", before="const tops=[];window.top.postMessage=(m,o)=>tops.push([m,o]);")
+        self.assertEqual(out['before'], [0, 0])
         self.assertEqual(out['tops'], [
-            [{'source': 'cloud-desk-keys', 'type': 'app-switch', 'key': 'tab', 'back': False}, 'https://erp.example.com'],
-            [{'source': 'cloud-desk-keys', 'type': 'app-switch', 'key': 'tab', 'back': True}, 'https://erp.example.com'],
-            [{'source': 'cloud-desk-keys', 'type': 'app-switch', 'key': 'alt-up'}, 'https://erp.example.com']])
-        self.assertEqual(out['stopped'], 2)
+            [{'source': 'cloud-desk-keys', 'type': 'key', 'key': 'tab-next'}, 'https://erp.example.com'],
+            [{'source': 'cloud-desk-keys', 'type': 'key', 'key': 'ctrl-up'}, 'https://erp.example.com']])
+        self.assertEqual(out['stopped'], 2, 'Alt+Tab is not taken')
 
     def test_file_tabs_win_over_new_tabs(self):
         out = self.probe(f"desk({{type:'file-tabs'}});desk({{type:'new-tabs'}});sent.length=0;out.held=nav({json.dumps(A)},true);"
@@ -490,30 +511,26 @@ const out={};
 
 
 class DeskGlue(unittest.TestCase):
-    def test_file_tabs_only_on_a_thin_client(self):
-        # owner, 18 December 2026: "tabbed editor i asked only in thinstation ... on OS browser dont need it".
-        # The thin client's own mark (P219, "?thinclient=1", kept in the browser) decides; no new mark.
-        self.assertIn("if(thinClient&&app&&DRIVE_AT&&$('ph-filetabs')){", GLUE)
-        self.assertLess(SCRIPT.index('const thinClient=(()=>{'), SCRIPT.index("if(thinClient&&app&&DRIVE_AT&&$('ph-filetabs')){"))
+    def test_file_tabs_on_every_computer(self):
+        # P369 step 1 (owner, 22 December 2026: "editor tabbed view we built for TC / pl make it default on pc too");
+        # replaces the thin-client-only rule of 18 December 2026 (answer "A"). Not in a file's own window.
+        self.assertIn("if(!ownWindow&&app&&DRIVE_AT&&$('ph-filetabs')&&deskTabs){", GLUE)
         self.assertEqual(GLUE.count('var fileTabs=null;'), 1)
-        tabs = GLUE[GLUE.index("if(thinClient&&app&&DRIVE_AT"):GLUE.index('}else if(app&&DRIVE_AT){')]
-        # everything of the tabs (row, tiles, keys, the answers to Drive) sits inside the thin-client branch
-        for part in ("fileTabs={frames:", "document.addEventListener('keydown'", "if(d.type==='ready')tell(ref,'file-tabs');",
-                     "d?.source!=='cloud-editor-keys'"):
+        tabs = GLUE[GLUE.index("if(!ownWindow&&app&&DRIVE_AT"):GLUE.index('/* P369 step 1 (the agreed screens, table C)')]
+        for part in ("fileTabs={frames:", "deskTabs.add('drive',owner);", "if(d.type==='ready')tell(ref,'file-tabs');",
+                     "openIn(path){const effects=model.open(path);"):
             self.assertIn(part, tabs)
 
-    def test_on_a_pc_drive_is_told_once_to_open_files_in_new_browser_tabs(self):
-        pc = GLUE[GLUE.index('}else if(app&&DRIVE_AT){'):]
-        self.assertIn("addEventListener('message',e=>{if(e.origin!==DRIVE_AT||e.data?.source!=='cloud-session'||e.data.type!=='ready')return;const b=frames.get('drive');if(b&&b.contentWindow===e.source)tell(b,'new-tabs');});", pc)
-        # nothing else on a PC: no keys, no row, no new text
-        self.assertNotIn('keydown', pc)
-        self.assertNotIn('textContent', pc)
-        self.assertNotIn("el('", pc)
-        # the frame may open a new browser tab of its own
+    def test_a_pc_is_no_longer_told_to_open_files_in_new_browser_tabs(self):
+        # the PC's "new-tabs" (18 December 2026) is replaced; Drive's page still understands it (an older Desk)
+        self.assertNotIn("'new-tabs'", SCRIPT)
+        self.assertNotIn('}else if(app&&DRIVE_AT){', GLUE)
+        # the frame may still open a window of its own
         self.assertIn('allow-popups allow-popups-to-escape-sandbox', SCRIPT)
 
     def test_the_owner_agreed_text_at_the_limit_with_the_number_from_the_setting(self):
-        self.assertIn("const note=el('span','ph-ftab-note',model.full()?'Close a file first: up to '+model.max+' files can be open at once.':model.closing()?NOTE:'');", GLUE)
+        self.assertIn("note:()=>blocked?BLOCKED:model.full()?'Close a file first: up to '+model.max+' files can be open at once.':model.closing()?NOTE:'',", GLUE)
+        self.assertIn("const note=el('span','ph-ftab-note',o.note()||'');", SHARED)
         self.assertIn("const model=fileTabsModel(F.files_open_max)", GLUE)
         self.assertIn('<script id="ph-filetab-data" type="application/json">{{ (file_tabs or {}) | tojson }}</script>', PAGE)
         code = (ROOT / 'erpnext_drive_integrations/www/place_holder.py').read_text(encoding='utf-8')
@@ -521,42 +538,47 @@ class DeskGlue(unittest.TestCase):
 
     def test_the_agreed_texts_and_nothing_else_shown(self):
         self.assertIn("NOTE='Saving… the file closes when it\\'s saved.'", GLUE)
-        self.assertIn("el('button','ph-ftab-close','×')", GLUE)  # ×
+        self.assertIn("el('button','ph-ftab-close','×')", SHARED)  # ×
         # Drive's fixed tab: the application's own name, no ×
-        self.assertIn("b=el('button','ph-ftab-name',app.name||'Drive');", GLUE)
-        self.assertIn("b.addEventListener('click',()=>run(model.select('browser')));tab.append(b);row.append(tab);", GLUE)
+        self.assertIn("{key:'browser',label:app.name||'Drive',current:v==='browser',closable:false,", GLUE)
+        self.assertIn("if(t.closable){const x=el('button','ph-ftab-close','×');", SHARED)
         # labels read out by screen readers only
-        self.assertIn("x.setAttribute('aria-label','Close '+f.name)", GLUE)
+        self.assertIn("x.setAttribute('aria-label','Close '+t.label)", SHARED)
+        self.assertIn("const owner={label:'Open files',", GLUE)
         self.assertNotIn('innerHTML', GLUE)
+        self.assertNotIn('innerHTML', SHARED)
         # the ▦ button and its tiles are gone (owner, 20 December 2026)
         self.assertNotIn("'▦'", SCRIPT)
         self.assertNotIn('ph-filetiles', PAGE)
         self.assertNotIn("'all'", MODEL)
 
     def test_the_row_shows_whenever_drive_is_in_front(self):
-        self.assertIn("inFront=front==='drive'&&body.classList.contains('ph-active');", GLUE)
-        self.assertIn("row.hidden=!inFront;body.classList.toggle('ph-filetabs-on',inFront);", GLUE)
+        self.assertIn("const o=owners.get(front),on=!!o&&body.classList.contains('ph-active');row.hidden=!on;body.classList.toggle('ph-filetabs-on',on);", SHARED)
         self.assertIn('.ph-filetabs-on #ph-frames{top:calc(var(--ph-bar) + var(--ph-tabs))}', PAGE)
         self.assertIn('<div id="ph-filetabs" role="tablist" aria-label="Open files" hidden></div>', PAGE)
 
     def test_the_app_already_in_front_is_known_from_the_start(self):
         # found on the test site (16 December 2026): the Desk opened at "#drive" shows Drive before this block runs;
         # without this the first file's page was hidden as soon as it reported its file
-        self.assertIn("let front=body.classList.contains('ph-active')?(strip.querySelector('[data-app-id][aria-current=page]')?.dataset.appId||''):'';", GLUE)
+        # P369: the shared row is made before the deep links show an application, and an application that registers
+        # its tabs later is painted at once
+        self.assertLess(SCRIPT.index('var deskTabs=null;'), SCRIPT.index('/* Deep links.'))
+        self.assertIn("deskTabs={add(id,o){owners.set(id,o);paint(false);}", SHARED)
 
     def test_the_desk_shows_files_through_its_one_show(self):
-        self.assertIn("else{if(!(fileTabs&&fileTabs.holds(id)))frameFor(id);", SCRIPT)
-        self.assertIn("if(fileTabs)fileTabs.shown(id);for(const h of appShown)", SCRIPT)
-        self.assertIn("function openIn(id,path){if(fileTabs&&fileTabs.openIn(id,path)){show(id);return;}", SCRIPT)
+        self.assertIn("else{if(!(deskTabs&&deskTabs.holds(id)))frameFor(id);", SCRIPT)
+        self.assertIn("if(deskTabs)deskTabs.shown(id);for(const h of appShown)", SCRIPT)
+        self.assertIn("const tab=deskTabs&&deskTabs.openIn(id,path);if(tab){waiting.delete(id);if(tab==='full')waiting.set(id,{path,tab:true});show(id,push);return;}", SCRIPT)
 
     def test_sign_out_and_look_reach_every_files_page(self):
-        self.assertIn("for(const f of[...frames.values(),...openFileFrames()])if(tell(f,'unsaved?'))sent++;", SCRIPT)
-        self.assertIn("for(const f of[...frames.values(),...openFileFrames()])if(tell(f,'signout'))leaving.add(f.contentWindow);", SCRIPT)
+        self.assertIn("for(const f of[...frames.values(),...openFileFrames()])if(talks(f)&&tell(f,'unsaved?'))sent++;", SCRIPT)
+        self.assertIn("for(const f of[...frames.values(),...openFileFrames()])if(talks(f)&&tell(f,'signout'))leaving.add(f.contentWindow);", SCRIPT)
+        self.assertIn("function openFileFrames(){return deskTabs?deskTabs.frames():[];}", GLUE)
         self.assertIn("for(const f of[...frames.values(),...openFileFrames()])sendLook(f);", SCRIPT)
         self.assertIn("else if(!isBrowser&&d.type==='logout'){if(leaving){leaving.delete(e.source);", GLUE)
 
     def test_drives_notifications_still_reach_the_inbox_while_its_page_holds_a_file(self):
-        self.assertIn("if(!frames.has('drive')&&openFileFrames().length)tell(openFileFrames()[0],'notifications?');", SCRIPT)
+        self.assertIn("if(!frames.has('drive')&&fileTabs&&fileTabs.frames().length)tell(fileTabs.frames()[0],'notifications?');", SCRIPT)
         self.assertIn("else if(!isBrowser&&d.type==='notifications'){answers.notes.set('drive',clean(d.items));appCount('drive',d);}", GLUE)
 
     def test_only_drives_own_pages_are_listened_to(self):
@@ -564,15 +586,23 @@ class DeskGlue(unittest.TestCase):
         self.assertIn("frame.setAttribute('sandbox',SANDBOX)", GLUE)
         self.assertIn("frame.src=inside(app,f.path)||app.url", GLUE)
 
-    def test_keys_from_the_editor_add_on_of_p275(self):
-        # P275 (branch p275/editor-dialog-keys, scripts/sheetkeys.js): editor.top.postMessage({source:'cloud-editor-keys',
-        # type:'file-tab',step},'*'). Taken only from a window inside the Drive page that is shown.
-        self.assertIn("if(d?.source!=='cloud-editor-keys'||d.type!=='file-tab'||(d.step!==1&&d.step!==-1))return;let w=e.source;", GLUE)
-        self.assertIn("const f=[browser(),...model.frames()].find(x=>x&&x.contentWindow===w);if(f){if(front==='drive'&&!f.hidden)run(model.step(d.step));return;}let p=null;try{p=w.parent;}catch(_){return;}", GLUE)
+    @unittest.skipUnless(shutil.which('node'), 'needs node')
+    def test_the_spreadsheet_says_when_a_cell_is_being_typed_in(self):
+        part = EDITOR[EDITOR.index('        var cloudCellTyping = function () {'):EDITOR.index('        /* SHEET-VIEW-FILTER-GUARD-BEGIN */')]
+        run = lambda states: node("const sent=[],parent={postMessage:m=>sent.push(m.type+' '+m.value)};const window={parent};let cb=null,tick=null,stopped=0;"
+                                  "const asc={};const document={querySelector:()=>({contentWindow:{Asc:asc}})},setInterval=f=>{tick=f;return 1;},clearInterval=()=>{stopped++;};"
+                                  + part + "cloudCellTyping();tick();asc.editor={asc_registerCallback:(n,f)=>{if(n==='asc_onEditCell')cb=f;}};"
+                                  + states + "tick();if(cb)for(const s of [1,2,2,0,0,1])cb(s);console.log(JSON.stringify({sent,stopped}));")
+        self.assertEqual(run('asc.c_oAscCellEditorState={editEnd:0,editStart:1};'), {'sent': ['typing true', 'typing false', 'typing true'], 'stopped': 1})
+        self.assertEqual(run(''), {'sent': [], 'stopped': 0}, 'a text document has no cells')
+        self.assertIn('cloudFileTabKeys();\n            cloudCellTyping();', EDITOR)
 
-    def test_keys_on_the_desk_itself(self):
-        self.assertIn("document.addEventListener('keydown',e=>{if(!e.ctrlKey||e.altKey||e.metaKey||e.shiftKey||(e.key!=='PageUp'&&e.key!=='PageDown'))return;if(front!=='drive'||!model.list().length)return;", GLUE)
-        self.assertNotIn('e.altKey||e.ctrlKey', GLUE)
+    def test_no_page_keys_any_more(self):
+        # Ctrl+PageUp / Ctrl+PageDown are the editor's own again (P198, 25 December 2026)
+        for text in (SCRIPT, DRIVE_TABS, EDITOR):
+            self.assertNotIn("'PageUp'", text)
+            self.assertNotIn('cloud-editor-keys', text)
+        self.assertIn("step(dir){if(!model.list().length)return false;blocked=false;run(model.step(dir));return true;},", GLUE)
 
     def test_the_editor_says_when_changes_are_saving(self):
         self.assertIn("window.parent.postMessage({ source: 'cloud-editor-ui', type: 'saving', value: !!event.data }, '*');", EDITOR)
@@ -580,58 +610,34 @@ class DeskGlue(unittest.TestCase):
         self.assertIn('if (!fileInfo.EditNotificationPostMessage) return;', EDITOR)
 
     def test_the_editors_send_the_keys_to_the_desk(self):
-        # since 20 December 2026 the start page, in every editor (P275's add-on goes back to ONLYOFFICE's Alt+PageUp /
-        # Alt+PageDown on its own branch)
         body = EDITOR[EDITOR.index('var cloudFileTabKeys = function () {'):EDITOR.index('/* SHEET-VIEW-FILTER-GUARD-BEGIN */')]
         self.assertIn('cloudInstallViewFilterGuard();\n            cloudFileTabKeys();', EDITOR)
-        # every editor, spreadsheets too (the tab switch wins over ONLYOFFICE's Ctrl+PageUp / Ctrl+PageDown sheet keys)
-        self.assertNotIn('spreadsheeteditor', body)
-        self.assertIn("if (!cloudDeskTabs || !e.ctrlKey || e.altKey || e.metaKey || e.shiftKey || (e.key !== 'PageUp' && e.key !== 'PageDown')) return;", body)
-        self.assertIn("tell({ source: 'cloud-editor-keys', type: 'file-tab', step: e.key === 'PageUp' ? -1 : 1 });", body)
-        self.assertNotIn('!e.altKey ||', body)
-        # Alt+Tab in every editor (spreadsheets too) goes to the Desk's switcher, with the release of Alt
-        self.assertIn("if (e.key === 'Tab' && e.altKey && !e.ctrlKey && !e.metaKey) {", body)
-        self.assertIn("tell({ source: 'cloud-desk-keys', type: 'app-switch', key: 'tab', back: e.shiftKey });", body)
-        self.assertIn("if (swallow && (e.key === 'Alt' || e.keyCode === 18)) {", body)
-        self.assertIn("tell({ source: 'cloud-desk-keys', type: 'app-switch', key: 'alt-up' });", body)
+        self.assertNotIn('spreadsheeteditor', body, 'every editor')
 
     @unittest.skipUnless(shutil.which('node'), 'needs node')
-    def test_editor_keys_in_every_editor_spreadsheets_too_only_on_a_thin_client(self):
-        part = EDITOR[EDITOR.index('var cloudDeskTabs = false;'):EDITOR.index('/* SHEET-VIEW-FILTER-GUARD-BEGIN */')]
+    def test_editor_keys_only_where_the_desk_has_them(self):
+        part = EDITOR[EDITOR.index('/* DESK-KEYS-BEGIN */'):EDITOR.index('/* SHEET-VIEW-FILTER-GUARD-BEGIN */')]
         code = r"""
-const out={};const mine={};let parentWin={};
-const window={addEventListener:(t,f)=>{mine[t]=f;},get parent(){return parentWin;}};
-function run(path){const ls={keydown:[],keyup:[]},posted=[];
- const w={location:{pathname:path},document:{body:{}},top:{postMessage:(m,o)=>posted.push(m)},addEventListener:(t,f)=>ls[t].push(f)};
- const document={querySelector:()=>({contentWindow:w})};const setInterval=f=>{f();return 1;};const clearInterval=()=>{};
- eval(PART.replace(/^var cloudDeskTabs = false;[\s\S]*?\}, false\);/,'')+';cloudFileTabKeys();');
- const fire=(t,ev)=>{const e=Object.assign({altKey:false,ctrlKey:false,metaKey:false,shiftKey:false,stopped:0,prevented:0,preventDefault(){this.prevented++;},stopPropagation(){this.stopped++;},stopImmediatePropagation(){this.stopped++;}},ev);for(const f of ls[t])f(e);return e;};
- return{posted,fire};}
-var cloudDeskTabs=false;
-eval(PART.slice(0,PART.indexOf('var cloudFileTabKeys')).replace('var cloudDeskTabs = false;',''));
-let pc=run('/spreadsheeteditor/main/index.html');const a=pc.fire('keydown',{key:'PageDown',ctrlKey:true});
-out.pc={posted:pc.posted.length,prevented:a.prevented};
-mine.message({source:{},data:{source:'cloud-desk-tabs',on:true}});out.strangerIgnored=cloudDeskTabs;
-mine.message({source:parentWin,data:{source:'cloud-desk-tabs',on:true}});
-for(const [name,path] of [['sheet','/spreadsheeteditor/main/index.html'],['text','/documenteditor/main/index.html']]){const r=run(path);
- const e=r.fire('keydown',{key:'PageUp',ctrlKey:true});r.fire('keydown',{key:'PageDown',altKey:true});r.fire('keydown',{key:'Tab',altKey:true});r.fire('keyup',{key:'Alt'});
- out[name]={posted:r.posted,prevented:e.prevented,stopped:e.stopped};}
-console.log(JSON.stringify(out));""".replace('PART', json.dumps(part))
+const out={},mine={},parentWin={};const window={addEventListener:(t,f)=>{mine[t]=f;},parent:parentWin};
+const ls={keydown:[],keyup:[]};let posted=[];const w={document:{body:{}},top:{postMessage:m=>posted.push(m)},addEventListener:(t,f)=>ls[t]?.push(f)};
+const document={querySelector:()=>({contentWindow:w})},setInterval=f=>{Promise.resolve().then(f);return 1;},clearInterval=()=>{};
+PART
+cloudFileTabKeys();
+const fire=(t,ev)=>{const e=Object.assign({altKey:false,ctrlKey:false,metaKey:false,shiftKey:false,stopped:0,preventDefault(){},stopImmediatePropagation(){this.stopped++;}},ev);for(const f of ls[t])f(e);return e.stopped;};
+const all=()=>{posted=[];const stopped=[fire('keydown',{key:'Tab',ctrlKey:true}),fire('keyup',{key:'Control'}),fire('keydown',{key:'PageUp',ctrlKey:true}),fire('keyup',{key:'Control'}),
+ fire('keydown',{key:'PageDown',altKey:true}),fire('keyup',{key:'Alt'}),fire('keydown',{key:' ',code:'Space',altKey:true}),fire('keyup',{key:'Alt'}),fire('keydown',{key:'F5'}),fire('keydown',{key:'Tab',altKey:true})];return{stopped,keys:posted.map(m=>m.source+' '+m.type+' '+m.key)};};
+setTimeout(()=>{out.pc=all();mine.message({source:{},data:{source:'cloud-desk-tabs',keys:true}});out.stranger=all();
+mine.message({source:parentWin,data:{source:'cloud-desk-tabs',keys:true}});out.on=all();console.log(JSON.stringify(out));},0);""".replace('PART', part)
         out = node(code)
-        # a PC: the keys stay ONLYOFFICE's (sheets) and the browser's
-        self.assertEqual(out['pc'], {'posted': 0, 'prevented': 0})
-        self.assertFalse(out['strangerIgnored'])
-        for name in ('sheet', 'text'):
-            self.assertEqual(out[name]['posted'], [
-                {'source': 'cloud-editor-keys', 'type': 'file-tab', 'step': -1},
-                {'source': 'cloud-desk-keys', 'type': 'app-switch', 'key': 'tab', 'back': False},
-                {'source': 'cloud-desk-keys', 'type': 'app-switch', 'key': 'alt-up'}], name)
-            self.assertEqual(out[name]['prevented'], 1)
-            self.assertGreaterEqual(out[name]['stopped'], 1)
+        for name in ('pc', 'stranger'):
+            self.assertEqual(out[name], {'stopped': [0] * 10, 'keys': []}, name)
+        # taken, with the release after it; the page keys and Alt+Tab are not, nor their releases
+        self.assertEqual(out['on']['stopped'], [1, 1, 0, 0, 0, 0, 1, 1, 1, 0])
+        self.assertEqual(out['on']['keys'], ['cloud-desk-keys key ' + k for k in ('tab-next', 'ctrl-up', 'ctrl-up', 'commands')])
 
-    def test_drive_tells_the_editor_it_is_on_a_thin_client(self):
-        self.assertIn("f.contentWindow?.postMessage({source:'cloud-desk-tabs',on:true},OFFICE);", DRIVE_TABS)
-        self.assertIn("if(d.type==='file-tabs'){on=true;newTabs=false;hook();report(true);tellEditors();}", DRIVE_TABS)
+    def test_drive_tells_the_editor_that_the_desk_has_the_keys(self):
+        self.assertIn("f.contentWindow?.postMessage({source:'cloud-desk-tabs',keys:true},OFFICE);", DRIVE_TABS)
+        self.assertIn("else if(d.type==='keys'){keysOn=d.on===true;tellEditors();}", DRIVE_TABS)
 
     @unittest.skipUnless(shutil.which('node'), 'needs node')
     def test_the_page_script_and_drive_script_parse(self):

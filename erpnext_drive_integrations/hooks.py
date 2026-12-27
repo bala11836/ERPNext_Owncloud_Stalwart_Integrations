@@ -11,9 +11,11 @@ app_license = "AGPL-3.0-or-later; see LICENSES.md"
 required_apps = ["erpnext", "hrms"]
 
 _list_hooks = ["before_request", "after_request", "on_login", "on_session_creation",
-               "on_logout", "app_include_js", "web_include_js", "auth_hooks",
-               "before_install", "after_install", "before_migrate", "after_migrate"]
-_dict_hooks = ["override_whitelisted_methods", "permission_query_conditions", "has_permission", "doctype_js"]
+               "on_logout", "before_job", "after_job", "app_include_js", "web_include_js", "auth_hooks",
+               "before_install", "after_install", "before_migrate", "after_migrate", "admin_record_window",
+               "admin_record_told", "person_locked"]
+_dict_hooks = ["override_whitelisted_methods", "permission_query_conditions", "has_permission", "doctype_js",
+               "extend_doctype_class"]
 for _key in _list_hooks:
     globals()[_key] = []
 for _key in _dict_hooks:
@@ -37,9 +39,17 @@ def _feature_enabled(name, configured):
 
 # The pay privacy hooks (owner, decisions 13 and 26) and the device and presence rules (P172) load always, whatever
 # features are switched off.
-_ALWAYS = {"pay": "erpnext_drive_integrations.custom_hr.pay_hooks",
-           "presence": "erpnext_drive_integrations.custom_hr.presence_hooks"}
-for _feature in ("portal", "custom_hr", "onboarding", "drive_store", "chat_rooms", "mobile_push", "notifications", "team_tasks", "admin_alerts", "thinclient_sessions", "phone_app", "file_links", "outside_chat", "pay", "presence"):
+# Personal records (owner, 27 December 2026) before pay: its migrate step makes the levels and the owner's role first.
+_ALWAYS = {"personal": "erpnext_drive_integrations.custom_hr.personal_hooks",
+           "pay": "erpnext_drive_integrations.custom_hr.pay_hooks",
+           "presence": "erpnext_drive_integrations.custom_hr.presence_hooks",
+           "api_keys": "erpnext_drive_integrations.custom_hr.api_key_hooks",      # P198
+           # P398: what administrators do is written down, and the logs stay as they are.
+           "admin_record": "erpnext_drive_integrations.admin_record.hooks",
+           # P398: the owner and the administrators. Last of these: its check of the caller runs after every hook that signs
+           # one in (the phone app's token, the send-only token of presence_hooks).
+           "owner": "erpnext_drive_integrations.custom_hr.owner_hooks"}
+for _feature in ("portal", "custom_hr", "onboarding", "drive_store", "chat_rooms", "mobile_push", "notifications", "team_tasks", "admin_alerts", "thinclient_sessions", "phone_app", "file_links", "file_archive", "outside_chat", "support_help", "personal", "pay", "presence", "api_keys", "admin_record", "owner"):
     if _feature not in _ALWAYS and not _feature_enabled(_feature, _configured):
         continue
     _fragment = import_module(_ALWAYS.get(_feature) or f"erpnext_drive_integrations.{_feature}.hooks")
@@ -60,11 +70,20 @@ for _feature in ("portal", "custom_hr", "onboarding", "drive_store", "chat_rooms
     website_route_rules.extend(getattr(_fragment, "website_route_rules", []))
     fixtures.extend(getattr(_fragment, "fixtures", []))
 
+# P398: the record of what administrators do comes first after an answer, so a failure in another hook does not take the line
+# away; and last of the hooks that sign somebody in or refuse them, so it knows who begins what.
+_record = "erpnext_drive_integrations.admin_record.service."
+after_request.remove(_record + "after_request")
+after_request.insert(0, _record + "after_request")
+auth_hooks.append(_record + "before_request")
+
 # P150: old crash reports are deleted on time even while the phone_app feature is switched off.
 scheduler_events.setdefault("daily", []).append("erpnext_drive_integrations.phone_app.crash.clean_up")
 # P331: reports from phones are deleted after 14 days (and their screens while the owner has them off), even while the
 # phone_app feature is switched off. Uploads and reader calls do the same themselves.
 scheduler_events["daily"].append("erpnext_drive_integrations.phone_app.test_reports.clean_up")
+# P198: which Windows PCs get no updates, whatever features are switched off.
+scheduler_events["daily"].append("erpnext_drive_integrations.desktop_updates.pcs.daily")
 # P331: only an owner gives or takes the report reader role or changes its keys, whatever features are switched off.
 doc_events.setdefault("User", {}).setdefault("validate", []).append(
     "erpnext_drive_integrations.phone_app.test_reports.guard_reader_account")
@@ -86,6 +105,11 @@ scheduler_events.setdefault("cron", {}).setdefault("*/5 * * * *", []).append(
 has_permission["File"] = _values(has_permission.get("File", [])) + [
     "erpnext_drive_integrations.phone_app.signup.file_permission",
     "erpnext_drive_integrations.custom_hr.face_queue.file_permission"]
+# Personal records (27 December 2026): these rules stand beside any other of the same record type, never in its place.
+from erpnext_drive_integrations.custom_hr import personal_hooks as _personal  # noqa: E402
+for _joined, _rules in ((permission_query_conditions, _personal.joined_query_conditions), (has_permission, _personal.joined_has_permission)):
+    for _doctype, _rule in _rules.items():
+        _joined[_doctype] = _values(_joined.get(_doctype, [])) + [_rule]
 
 boot_session = "erpnext_drive_integrations.bootstrap.boot_session"
 # Optional one-time compatibility aliases are supplied privately by the operator.

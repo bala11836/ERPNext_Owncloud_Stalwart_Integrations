@@ -1,4 +1,13 @@
 * text=auto eol=lf
 *.npz binary
 *.tflite binary
+
+# P366: the TPM makers' certificates are kept byte for byte (their SHA-256 is recorded in SHA256SUMS)
+erpnext_drive_integrations/private_network/tpm_roots/** -text
 *.ogg binary
+
+# Our own builds of Debian packages for the thin client (THINCLIENT-24): kept byte for byte (their SHA-256s are pinned)
+integrations/thinclient/packages/** -text
+
+# noVNC exactly as published: a test compares its bytes
+erpnext_drive_integrations/public/support_help/novnc/** -text linguist-vendored

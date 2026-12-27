@@ -236,6 +236,43 @@ class UpstreamWatchTests(unittest.TestCase):
         self.assertIn('## Ignored (false-positive list)', text)
         self.assertIn('`advisory:frappe@v16.1.0:GHSA-crit-0001-aaaa`: feature not enabled here', text)
 
+    def test_debian_versions_of_a_package_we_replaced_are_reported(self):
+        """THINCLIENT-24: every Debian version other than the one we replaced is a finding; at retire_at or later the
+        reason says to drop our build, below it to read the changelog (Debian backports fixes)."""
+        c = {'key': 'tpm2-tss', 'name': 'tpm2-tss', 'version': '4.1.7', 'exposure': 'internal', 'workaround': 'REG-1',
+             'debian': {'source': 'tpm2-tss', 'suites': ['trixie', 'trixie-security'], 'known': '4.1.3-1.2',
+                        'retire_at': '4.1.4'}}
+        asked, real = [], uw.fetch_text
+
+        def madison(text):
+            def answer(url):
+                asked.append(url)
+                return text
+            return answer
+        try:
+            uw.fetch_text = madison(' tpm2-tss | 4.1.3-1.2 | trixie | source\n')
+            self.assertEqual(uw.check(uw.Watch(), c, TODAY, set(), {}, False), [])
+            self.assertIn('package=tpm2-tss', asked[0])
+            self.assertIn('s=trixie%2Ctrixie-security', asked[0])
+            uw.fetch_text = madison(' tpm2-tss | 4.1.3-1.2 | trixie | source\n'
+                                    ' tpm2-tss | 4.1.3-1.2+deb13u1 | trixie-security | source\n'
+                                    ' tpm2-tss | 4.1.5-1~deb13u1 | trixie-security | source\n'
+                                    ' other | 9.9 | trixie | source\n')
+            found = {f['id']: f for f in uw.check(uw.Watch(), c, TODAY, set(), {}, False)}
+            self.assertEqual(sorted(found), ['debian:tpm2-tss@4.1.7:trixie-security:4.1.3-1.2+deb13u1',
+                                             'debian:tpm2-tss@4.1.7:trixie-security:4.1.5-1~deb13u1'])
+            self.assertIn('read its changelog', found['debian:tpm2-tss@4.1.7:trixie-security:4.1.3-1.2+deb13u1']['reason'])
+            late = found['debian:tpm2-tss@4.1.7:trixie-security:4.1.5-1~deb13u1']
+            self.assertIn('drop our own build', late['reason'])
+            self.assertEqual(late['recommendation'], 'schedule')
+            self.assertIn('REG-1', ' '.join(late['notes']))
+            uw.fetch_text = madison('')
+            watch = uw.Watch()
+            self.assertEqual(uw.check(watch, c, TODAY, set(), {}, False), [])
+            self.assertTrue(any('Debian madison' in e for e in watch.errors), watch.errors)
+        finally:
+            uw.fetch_text = real
+
     def test_dry_run_writes_nothing(self):
         code, printed = self.run_watch(FakeHTTP(answers()), dry_run=True)
         self.assertFalse(self.out.exists())
@@ -289,6 +326,69 @@ class UpstreamWatchTests(unittest.TestCase):
         for path in self.out.iterdir():
             self.assertNotIn(TOKEN, path.read_text())
 
+    def test_the_awaited_build_is_reported_the_day_it_appears_in_spite_of_the_decision_to_wait(self):
+        """P198: the entry in docs/upstream-findings.json is about the hold, not about the build that ends it."""
+        waits = {'finding': 'minimum:electron@45.8.0:156.0.8078.159', 'decided': '2026-11-23', 'disposition': 'wait',
+                 'item': 'P198', 'until': '2027-01-07', 'reason': 'with no staff member yet'}
+        (self.source / 'docs').mkdir()
+        (self.source / 'docs/upstream-findings.json').write_text(json.dumps({'decisions': [waits]}))
+        self.with_electron(self.ELECTRON)
+        day = TODAY + datetime.timedelta(days=1)
+
+        def http(*builds):
+            return FakeHTTP({'releases.electronjs.org/releases.json': self.rows(builds), **answers()})
+        quiet, _ = self.run_watch(http(*self.ELECTRON), today=day)
+        self.assertFalse((self.out / (str(day) + '.md')).exists(), 'nothing new: no digest')
+        before = json.loads((self.out / 'status.json').read_text())['urgent']
+        self.assertFalse([i for i in before if 'electron@' in i])
+        day += datetime.timedelta(days=1)
+        code, _ = self.run_watch(http(*self.ELECTRON, ('45.8.2', '156.0.8078.159')), today=day)
+        text = (self.out / (str(day) + '.md')).read_text(encoding='utf-8')
+        self.assertIn("URGENT: Electron (the Windows client's browser) 45.8.0: newer build of our branch: 45.8.2", text)
+        self.assertIn('Electron has the fix we wait for', text)
+        self.assertEqual(code, 2, 'an urgent finding: the alert sender tells the admin')
+        self.assertIn('release:electron@45.8.0:45.8.2', json.loads((self.out / 'status.json').read_text())['urgent'])
+
+    def with_electron(self, builds, pinned=('45.8.0', '156.0.8078.149')):
+        """The sample checkout with the Windows client's browser pinned, and the publisher's list of builds."""
+        lock = self.source / 'integrations/desktop-client/app/electron.lock.json'
+        lock.parent.mkdir(parents=True, exist_ok=True)
+        lock.write_text(json.dumps({'version': pinned[0], 'chromium': pinned[1]}))
+        path = self.source / 'deployment/upstream-watch.json'
+        catalog = json.loads(path.read_text())
+        real = json.loads((ROOT / 'deployment/upstream-watch.json').read_text(encoding='utf-8'))
+        catalog['sources']['electron'] = {**real['sources']['electron'], 'chromium_minimum': {
+            'version': '156.0.8078.159', 'why': 'it fixes CVE-2026-155242 (critical)'}}
+        path.write_text(json.dumps(catalog))
+        self.run_watch(FakeHTTP({'releases.electronjs.org/releases.json': self.rows(builds), **answers()}))
+        return (self.out / '2026-11-23-baseline.md').read_text(encoding='utf-8')
+
+    ELECTRON = [('45.8.0', '156.0.8078.149'), ('45.7.0', '156.0.8078.129'), ('43.10.1', '150.0.7871.323'),
+                ('46.0.0-beta.3', '160.0.8195.19'), ('47.0.0-nightly.20261221', '162.0.8224.0')]
+
+    @staticmethod
+    def rows(builds):
+        return [{'version': version, 'chrome': chromium, 'files': ['linux-x64', 'win32-x64']} for version, chromium in builds]
+
+    def test_the_windows_clients_browser_is_held_until_the_fix_is_in(self):
+        text = self.with_electron(self.ELECTRON)
+        self.assertIn('Chromium 156.0.8078.149 is below 156.0.8078.159: no release to people', text)
+        self.assertIn('Electron has no build of our branch with it yet', text)
+        self.assertIn('CVE-2026-155242', text)
+        self.assertNotIn(':electron@45.8.0:46', text, 'a beta is no newer branch')
+        self.assertNotIn('newer build of our branch', text)
+
+    def test_a_newer_build_of_the_branch_is_named_with_its_chromium(self):
+        text = self.with_electron(self.ELECTRON + [('45.8.2', '156.0.8078.159'), ('46.0.1', '158.0.8127.108')])
+        self.assertIn('newer build of our branch: 45.8.2 with Chromium 156.0.8078.159 (ours 156.0.8078.149)', text)
+        self.assertIn('Electron has it: 45.8.2', text)
+        self.assertIn('newer branch: 46.0.1 with Chromium 158.0.8127.108', text)
+
+    def test_the_hold_ends_when_our_pin_has_the_fix_and_a_missing_build_is_said(self):
+        text = self.with_electron(self.ELECTRON, pinned=('45.8.2', '156.0.8078.159'))
+        self.assertNotIn('no release to people', text)
+        self.assertIn('our build 45.8.2 is not listed', text)
+
     def test_output_inside_the_checkout_is_refused(self):
         with self.assertRaises(ValueError):
             uw.run(self.source, self.source / 'docs/upstream-watch', self.profile)
@@ -310,14 +410,30 @@ class RepositoryInventoryTests(unittest.TestCase):
                     'prom/prometheus', 'grafana/grafana', 'grafana/loki', 'grafana/alloy', 'prom/node-exporter',
                     'ghcr.io/google/cadvisor']:
             self.assertIn(key, names)
+        # P198: the Windows client's browser, from its lock, with the Chromium inside it.
+        lock = json.loads((ROOT / 'integrations/desktop-client/app/electron.lock.json').read_text(encoding='utf-8'))
+        electron = next(c for c in items if c['key'] == 'electron')
+        self.assertEqual((electron['version'], electron['chromium']), (lock['version'], lock['chromium']))
+        # P198: a Go library built into our own program takes its version from that program's go.mod.
+        relay = next(c for c in items if c['key'] == 'pion/turn')
+        self.assertIn('\t' + relay['osv']['name'] + ' ' + relay['version'] + '\n',
+                      (ROOT / relay['go_mod']).read_text(encoding='utf-8'))
         # P135: the build-only tools of the MiniFASNet LiteRT files take their versions from the pinned requirements.
         build = {c['key']: c for c in items if c.get('requirements')}
         self.assertEqual({k: build[k]['version'] for k in build},
-                         {'onnx2tf': '1.28.8', 'tensorflow': '2.19.0', 'ai-edge-litert': '2.4.1', 'onnx': '1.17.0',
+                         {'playwright': '1.66.1', 'onnx2tf': '1.28.8', 'tensorflow': '2.19.0', 'ai-edge-litert': '2.4.1', 'onnx': '1.17.0',
                           'onnxruntime': '1.18.1'})
         for c in build.values():
             self.assertEqual(c['exposure'], 'build', c['key'])
             self.assertEqual(c['osv']['ecosystem'], 'PyPI', c['key'])
+        # THINCLIENT-24: our own build of tpm2-tss takes its version from the release file in its build-files list,
+        # the version thinclient.py's OWN_DEBS builds, and watches Debian 13's package it replaces.
+        tss = next(c for c in items if c['key'] == 'tpm2-tss')
+        self.assertEqual((tss['version'], tss['used_in']), ('4.1.7', ['deployment/thinclient-tpm2-tss/build-files.json']))
+        sys.path.insert(0, str(ROOT / 'integrations/thinclient'))
+        import thinclient
+        self.assertTrue(thinclient.OWN_DEBS['tpm2-tss']['version'].startswith(tss['version'] + '-'))
+        self.assertEqual(tss['debian']['suites'][0], 'trixie')
         # P91: every app with a workaround in docs/upstream-customizations.md points to its entries there.
         for key in ['insights', 'bulwark-webmail', 'onlyoffice/documentserver', 'ghcr.io/goauthentik/server',
                     'owncloud/ocis', 'stalwartlabs/stalwart', 'ghcr.io/paperless-ngx/paperless-ngx', 'coolify',

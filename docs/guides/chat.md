@@ -13,7 +13,10 @@ module). The ERP's bot `@erp` keeps the spaces and rooms in step with the sites 
 | Role | Sees |
 |:--|:--|
 | Everyone with a login and a chat name | their own place: the field sites they are an enabled member of, or the head-office space; their department's room; every room marked "everyone" |
-| Top management | every room of every space |
+| Top management | until the owner switches `areas_by_top_person` on: every room of every space; from then on only their own place and what its top person lets them into |
+| Somebody let in by a top person | the rooms of that department or project, or that one group ([how](team-tasks-and-inbox.md)) |
+| A space's members | nothing by that alone: only the bot's invitation opens a room, except one marked "everyone". A closed room is not listed in the space |
+| HR Head | decides who is in the groups: rooms of no project and no single department, and closed rooms; is in none of them without the owner's yes |
 | Department head | their departments' rooms in every space |
 | Project manager | every room of their projects' spaces |
 | Supervisor, engineer, team member | their own place only |
@@ -46,10 +49,10 @@ module). The ERP's bot `@erp` keeps the spaces and rooms in step with the sites 
    rooms. Run `bench migrate`.
 7. **Desk menu:** set `cloud_chat_web_url` to the chat screen's address (`https://<host>/`; the slash at the end
    may be left out, the Desk adds it), so a "Chat" entry opens it.
-   **Phone app's return link (P147):** `CI_CHAT_CONFIGURE_APP_REDIRECT` is `https://<ERP host>/chat-signed-in` (the
-   default once the renderer puts in the ERP host). Android opens it in the app only when the ERP serves
-   `/.well-known/assetlinks.json` with the app's signing key fingerprints: the ERP's `cloud_native_app` (`package`,
-   `fingerprints`), set by SOP [native-app-link.md](../sop/native-app-link.md). The app build uses the same address.
+   **Phone app's return address (P147):** `CI_CHAT_CONFIGURE_APP_REDIRECT` is `https://<ERP host>/chat-signed-in` (the
+   default once the renderer puts in the ERP host). The chat sign-in service lists it for the app's client and compares
+   it exactly; the app build uses the same address. The app walks the sign-in itself and reads this return inside the
+   app (P392), so chat needs no `/.well-known/assetlinks.json`.
    Before a release, check the private profile: an explicit `CI_CHAT_CONFIGURE_APP_REDIRECT` must be removed or be
    exactly that address, because any other value (an old private scheme) stops the chat deploy.
 8. **Phone alerts (optional):** place Google's service-account key as `fcm-key.json` in the stack's root-only key
@@ -60,8 +63,8 @@ module). The ERP's bot `@erp` keeps the spaces and rooms in step with the sites 
     - within the hour they are in their space and rooms;
     - an attempt to encrypt a room is refused;
     - another Matrix app cannot sign in;
-    - on a test phone the app's chat sign-in comes back into the app; `https://<ERP host>/chat-signed-in?code=x` in a
-      browser shows "Open the app" and drops `code` from the address bar.
+    - on a test phone the app signs in to chat without opening a browser (P392);
+      `https://<ERP host>/chat-signed-in?code=x` in a browser shows "Open the app" and drops `code` from the address bar.
 
 ## 3. The workflow
 
@@ -71,6 +74,9 @@ module). The ERP's bot `@erp` keeps the spaces and rooms in step with the sites 
    - makes the spaces and rooms;
    - invites the right people, and invitations from this server are accepted automatically;
    - removes those whose place ended.
+
+   One person's rooms follow at once when they are let in or taken out, locked, switched off or leave. The lock never waits for the chat
+   server: what it did not do is tried again every five minutes.
 3. People talk in their department's room. **Each conversation is a thread.** A thread is archived 72 hours after
    its last message and comes back on a new reply (the phone app does this).
 4. **Incidents** are posted in the department's room concerned; there is no incidents room or button.
@@ -98,13 +104,15 @@ module). The ERP's bot `@erp` keeps the spaces and rooms in step with the sites 
 - **Sign-in only through the sign-in service.** People cannot change the name or mail address from it.
 - **Only our two clients may sign in:** the Desk's chat screen and the phone app (owner, 29 November 2026, P18;
   register CHAT-9).
-- **The phone app's sign-in comes back through a verified https link** (owner, 6 December 2026, C2 on #225;
-  P147; register CHAT-9): `https://<ERP host>/chat-signed-in`, on the ERP's host, which already serves the app's
-  `assetlinks.json` (P134) and does the same for mail (`/mail-signed-in`, P148). Why: any app on a phone can claim a
-  private scheme and catch the sign-in; a verified link reaches only the app signed with our key. It replaced the
-  private scheme (`in.unformat.erp:/chat`), which the configuration now refuses: the app had not shipped chat, so no
-  phone in use depends on it. Opened in a browser, the address shows a static "Open the app" page, needs no sign-in
-  and is not written to the ERP's access log.
+- **The phone app walks its chat sign-in itself** (owner, 24 December 2026, on #225; P392): no browser opens, and the
+  app reads the return inside its own sign-in and never opens it. Before, the browser handed the return to the app
+  through a verified link; the app has no such link for chat or mail any more.
+- **The return address stays an https address on the ERP's host** (owner, 6 December 2026, C2 on #225; P147; register
+  CHAT-9): `https://<ERP host>/chat-signed-in`, registered for the app's client at the chat sign-in service, as mail's
+  (`/mail-signed-in`, P148) is at the sign-in service. Why: any app on a phone can claim a private scheme and catch the
+  sign-in. It replaced the private scheme (`in.unformat.erp:/chat`), which the configuration now refuses: the app had
+  not shipped chat, so no phone in use depends on it. Opened in a browser, the address shows a static "Open the app"
+  page, needs no sign-in and is not written to the ERP's access log.
 - **No consent page for our two clients** (29 November 2026; register CHAT-10).
 - **No room is ever encrypted**, enforced by the server, so the company can keep, search and export every message
   (owner, 29 November 2026; decision "Chat: spaces and department rooms, no encryption", register CHAT-2).
@@ -135,6 +143,30 @@ module). The ERP's bot `@erp` keeps the spaces and rooms in step with the sites 
   1 December 2026, P139).
 - **Chat alerts: the gateway runs inside the chat stack, optional and private; alerts carry only an event ID**
   (owner, 27 and 28 November 2026; CHAT-5).
+- **Calls: an admin switch, off; on our own call server** (owner, 1 December 2026, P140; register CHAT-11;
+  `CI_CHAT_CONFIGURE_CALLS`). Voice and video with screen sharing, in one-to-one chats and rooms, through Element
+  Call. ~~Over the tailnet or the office network when quality matters, through the relay on port 443 from anywhere~~
+  (1 December 2026; replaced below).
+- **Calls only over the private network** (owner, 25 December 2026, P140; register CHAT-11; SOP
+  [calls in chat](../sop/chat-calls.md)). No relay and no public port: the call server's media port is on the server's private
+  network address only, and its health check fails when it listens anywhere else. A device without the private network gets
+  no sound and no picture. Thin clients and Windows clients reach that one port on `tag:erp`. ~~The call relay reaches the
+  call server's own named address and nothing else~~ (the same day; the relay is gone).
+- **Calls with people on other Matrix servers: No or Yes, default No** (owner, 25 December 2026, P140). Under it: "Yes opens the
+  call server to the internet." The admin chooses in the business system; that records the choice, and the operator deploys it
+  on the chat server, because the business system cannot change that server. Company rooms stay closed to outside people
+  either way.
+- **A call contacts no outside server** (P140, 25 December 2026; register CHAT-11). Apps get no public STUN server, and the call
+  server asks none itself.
+- **A call only for the room's members** (owner's "go", 22 December 2026, P140; register CHAT-11; decision "Calls
+  only for the room's members"). The token service gives a person a ticket into a call only when they are joined to
+  the call's room, on every way it is asked; otherwise it answers 403 `M_FORBIDDEN`, without saying whether the room
+  exists. Why: before, any person of our chat server who knew a room's ID could join a call in a room they were not
+  in. ~~Only people of this server may start a call; anyone of this server may join a call that exists~~ (1 December
+  2026, lk-jwt-service 0.10.0 without an application service).
+
+- **Chat has no administrator** and no route to Synapse's admin interface; `tests/test_content_privacy_setup.py` fails when one appears. A changed chat name is told to
+  the owner ([content privacy](content-privacy.md)).
 
 ## 5. In the code
 
@@ -145,6 +177,7 @@ module). The ERP's bot `@erp` keeps the spaces and rooms in step with the sites 
 | MAS page templates (consent) | `integrations/chat/mas-templates/` |
 | Rooms and spaces | `erpnext_drive_integrations/chat_rooms/` (`rules.py`, `matrix.py`, `sync.py`, hourly `sync_all`) |
 | Tests | `tests/test_chat_stack.py`, `test_chat_web_module.py`, `test_chat_mas_templates.py`, `test_chat_rooms.py` |
+| Calls: the call server, its token service and its registration with Synapse | `call`, `call-auth` in `deployment/stacks/chat.compose.json`; `call_server`, `call_start`, `call_check`, `call_auth`, `write_calls` in `integrations/chat/configure.py`; the operator's check `integrations/chat/check_calls.py`; `integrations/chat/call-test/`; `tests/test_chat_stack.py` (`Calls`) |
 | Files sent in chat (the room check, the room's folder) | `erpnext_drive_integrations/file_links/inside.py`, `inside_rules.py`; the bot's `membership` and `alias` in `chat_rooms/matrix.py`; `tests/test_chat_files.py` |
 | Upstream register | CHAT-1 to CHAT-17 |
 
@@ -155,10 +188,15 @@ module). The ERP's bot `@erp` keeps the spaces and rooms in step with the sites 
 | `CI_CHAT_CONFIGURE_FEDERATION` | `off` | admin (deployment setting) |
 | `LOCALPART_TEMPLATE` | the `chat_name` claim | deployment |
 | `APP_REDIRECT` | `https://<ERP host>/chat-signed-in`; only that path on an https host is accepted | deployment |
-| `cloud_native_app.fingerprints` (ERP site config) | none: `assetlinks.json` answers 404 and the link opens in a browser | deployment, private ([native-app-link.md](../sop/native-app-link.md)) |
+| `cloud_native_app.fingerprints` (ERP site config) | none: `assetlinks.json` answers 404 and the app's invitation link opens in a browser; the chat sign-in does not use it (P392) | deployment, private ([native-app-link.md](../sop/native-app-link.md)) |
 | `CI_CHAT_CONFIGURE_NETWORK_SUBNET` | `172.30.250.0/24` | deployment, where that range is taken |
+| `CI_CHAT_CONFIGURE_CALLS` | `off` (`on` or `off`) | admin (deployment setting) |
+| `chat_calls_outside` ("Calls with people on other Matrix servers") | `no` (`yes` or `no`) | admin, on the settings page; takes effect when the operator has deployed it |
+| `CI_CHAT_CONFIGURE_CALL_PUBLIC_ADDRESS` | empty: calls only over the private network. For Yes above: the server's own single public IPv4 address; needs `FEDERATION` and `CALLS` on | operator (deployment setting, private profile) |
+| `CI_CHAT_CONFIGURE_CALL_AS_TOKEN`, `CI_CHAT_CONFIGURE_CALL_HS_TOKEN` | made by the renderer (at least 32 characters, different from each other and from the bot's); only used with calls on | deployment secret, never typed |
 | `chat_rooms` (`url`, `server_name`, `token`) | none: the module does nothing without them | admin, site config |
-| `chat_spaces` | none | admin, site config (private list) |
+| `chat_spaces` | none; a room may be `closed` (default no; counts once `areas_by_top_person` is on): only whom the HR Head lets in | admin, site config (private list) |
+| Trying again for one person | every 5 minutes, for 24 hours | fixed in code |
 | `cloud_chat_web_url` | none: no Desk entry; `https://` and a host name, with or without the `/` at the end (anything else: no entry) | admin, site config |
 | `cloud_features.chat_rooms` | on | admin |
 | Thread archive | 72 hours after the last message | the phone app |
@@ -167,11 +205,12 @@ module). The ERP's bot `@erp` keeps the spaces and rooms in step with the sites 
 
 - SOPs: [chat-spaces-and-rooms.md](../sop/chat-spaces-and-rooms.md) (the list of spaces and rooms; what the bot
   keeps), [phone-alert-key.md](../sop/phone-alert-key.md) (the alert gateway's key),
-  [native-app-link.md](../sop/native-app-link.md) (the app's key fingerprints for its return links), the chat names SOP
+  [native-app-link.md](../sop/native-app-link.md) (the app's key fingerprints for its links),
+  [chat-calls.md](../sop/chat-calls.md) (calls: only over the private network), the chat names SOP
   (`chat-names.md`, with P146), [invite-a-user.md](../sop/invite-a-user.md) (chat name at onboarding),
   [leaver-offboarding.md](../sop/leaver-offboarding.md) (deactivate the sign-in account, never delete it).
 - Guides: [team-tasks-and-inbox.md](team-tasks-and-inbox.md), [notifications-and-phone-alerts.md](notifications-and-phone-alerts.md).
-- Work items: P18, P73, P108, P129, P139, P146, P147.
+- Work items: P18, P73, P108, P129, P139, P140, P146, P147.
 
 ## The chat library in the phone app (owner, 6 December 2026)
 

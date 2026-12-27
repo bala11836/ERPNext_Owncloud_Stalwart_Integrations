@@ -500,14 +500,15 @@ def require_signed_decision(action, doctype=None, name=None, strict=False):
                frappe.ValidationError)
     signed, signature = value.rsplit('.', 1)
     user = frappe.session.user
-    document = verified(rules.DECISION, user, signed, signature)
+    document, key = _verified_by(rules.DECISION, user, signed, signature)
     from erpnext_drive_integrations.custom_hr import late_save, request_log
     form = getattr(frappe.local, 'form_dict', None) or {}
     given = form.get('request_id') if isinstance(form.get('request_id'), str) else None
     request = _local('request')
     body = request.get_data() if callable(getattr(request, 'get_data', None)) else b''
-    sent = {'user': user, 'method': decision_target(), 'request_id': request_log.given(given),
-            'body_sha256': rules.body_digest(body)}
+    target = decision_target()
+    sent = {'user': _signed_as(document, user, key, target, form, body), 'method': target,
+            'request_id': request_log.given(given), 'body_sha256': rules.body_digest(body)}
     window = int(setting('decision_signature_seconds'))
     # P311 (owner and MD, 20 December 2026): how late it may arrive depends on what it decides (an owner-only setting
     # per kind, within bounds fixed in code; 0 for payments by default: only with signal); a call of no kind keeps
@@ -535,6 +536,18 @@ def require_signed_decision(action, doctype=None, name=None, strict=False):
         stale_check(form, doctype, name)  # a resend past the window: never over newer server data
         _set_local(MADE_OFFLINE_LOCAL, rules.signed_moment(document, late_save._zone()))
     _set_local(SIGNED_DECISION_LOCAL, True)
+
+
+def _signed_as(document, user, key, target, form, body):
+    """What the document must name as the person: the sign-in name. Only for the approval of an update (P198, owner
+    27 December 2026), whose document the PCs read from a public server, also the mark of the key that made this very
+    signature, `desktop_updates.rules.key_mark`. Who it was is known from the sign-in, as before."""
+    from erpnext_drive_integrations.desktop_updates import rules as updates
+    if target == updates.CALL and form.get('page') == updates.PAGE and updates.page_of(body) == updates.PAGE:
+        mark = updates.key_mark(key)
+        if document.get('user') == mark:
+            return mark
+    return user
 
 
 SIGNED_AGE_LOCAL = 'p311_signed_age'
@@ -1031,6 +1044,10 @@ def _suspended_key(user):
     return 'p172:suspended:' + str(user)
 
 
+def _ended_key(user):
+    return 'p198:suspended-ended:' + str(user)
+
+
 def suspended(user):
     """The person's key is suspended (an incident HR confirmed: Suspended, not yet Lifted). Cached for a few minutes;
     a decision forgets it."""
@@ -1051,6 +1068,7 @@ def suspended(user):
 def forget_suspended(user):
     try:
         frappe.cache.delete_value(_suspended_key(user))
+        frappe.cache.delete_value(_ended_key(user))
     except Exception:  # noqa: BLE001
         pass
 
@@ -1113,6 +1131,23 @@ def end_all_sessions(user):
     _enqueue('end_sessions_job', user=user)
 
 
+def end_what_they_opened(user):
+    """And at the sign-in service, by a job: every session of the person there, with Drive, mail and chat (P198)."""
+    from erpnext_drive_integrations.portal import phone_signout
+    phone_signout.safely(phone_signout.end_everything_later, user)
+
+
+def _first_refusal(user):
+    """Once for each suspension (`forget_suspended`), and at most once a day: the check runs on every request of the person."""
+    try:
+        if frappe.cache.get_value(_ended_key(user)):
+            return False
+        frappe.cache.set_value(_ended_key(user), '1', expires_in_sec=86400)
+        return True
+    except Exception:  # noqa: BLE001 - no cache: HR's decision asked for it already
+        return False
+
+
 def end_sessions_job(user, devices=None):
     """Background job: revoke the person's phone-app tokens (all, or those on `devices`) and, for all, Frappe's own
     sessions."""
@@ -1126,11 +1161,12 @@ def end_sessions_job(user, devices=None):
 
 def open_incident(user, employee, day, why, action, doctype=None, name=None):
     """A person away today acted (owner, D2 of 2 December 2026): every session of the person ends now (in the
-    registry, at once), and a job writes the incident (the day's work listed on it), asks the sign-in service to end
+    registry, at once; at the sign-in service with what they opened, by a job), and a job writes the incident (the day's work listed on it), asks the sign-in service to end
     the second devices' sessions, and tells the project manager and HR (Inbox, phone). The key is suspended only when
     HR confirms (`decide_incident`). Nothing of the refused request is kept; the job is queued whatever it does."""
     line = f'{frappe.utils.now_datetime():%H:%M:%S} {action} {doctype or ""} {name or ""} on {request_device() or "no device"}'
     end_all_sessions(user)
+    end_what_they_opened(user)
     _enqueue('record_incident_job', user=user, employee=employee, day=str(day), why=why, line=line)
 
 
@@ -1210,7 +1246,11 @@ def decide_incident(name, decision, reason, version=None):
     if doc.state not in sources:
         refuse(_('This incident is already decided.'), 'decided', frappe.ValidationError)
     guard(rules.APPROVE, INCIDENT, name)
-    from erpnext_drive_integrations.custom_hr import signin_service
+    from erpnext_drive_integrations.custom_hr import administrators, ownership, signin_service
+    if decision == 'Suspend' and ownership.is_owner_account(doc.user):
+        ownership.refuse('owner_only')      # P398: nobody suspends the owner
+    if decision == 'Lift' and administrators.paused(doc.user):
+        ownership.refuse('admin_paused')    # P398: only the owner lifts an administrator's pause
     result = None
     try:
         if decision == 'Suspend':
@@ -1235,6 +1275,7 @@ def decide_incident(name, decision, reason, version=None):
         after_commit.add(lambda: forget_suspended(doc.user))  # a request in between cached the old answer
     if target == SUSPENDED:
         end_all_sessions(doc.user)
+        end_what_they_opened(doc.user)
     try:
         from erpnext_drive_integrations.notifications import service as notices
         notices.resolve(INCIDENT, doc.name, doc.state)
@@ -1284,6 +1325,8 @@ def check_request():
     user = frappe.session.user
     if suspended(user):
         end_all_sessions(user)
+        if _first_refusal(user):
+            end_what_they_opened(user)
         refuse(_('Your sign-in key is suspended. HR or the admin will contact you.'), 'key_suspended',
                frappe.AuthenticationError)
     device = request_device()
@@ -1309,22 +1352,28 @@ def _session():
 
 def end_this_session(kind, row):
     """This second device's session ends at once: its browser in the registry is revoked (for a tablet's app token,
-    the browser sign-in it came from), so this and every later request of it is refused; a job revokes its tokens."""
-    from erpnext_drive_integrations.portal import sso
+    the browser sign-in it came from), so this and every later request of it is refused; a job revokes its tokens. Answers the
+    sign-in service's names of what ended."""
+    from erpnext_drive_integrations.portal import phone_signout, sso
     if row is not None:
         with sso.registry() as db:
             db.execute('UPDATE browsers SET revoked=1 WHERE id=?', (row['browser'],))
     _enqueue('end_sessions_job', user=frappe.session.user, devices=list(rules.SECOND_DEVICES))
+    return phone_signout.safely(phone_signout.names_of, frappe.session.user, [row['browser']]) or set() if row is not None else set()
 
 
-def end_second_devices(user, why):
+def end_second_devices(user, why, names=()):
     """End the person's second-device sessions: here and at the sign-in service (`why`: its reason, for example
-    `network-mismatch` or `idle`)."""
+    `network-mismatch` or `idle`), with what they opened there (Drive, mail, chat). `names`: sessions ended here a moment ago."""
     from erpnext_drive_integrations.custom_hr import signin_service
-    from erpnext_drive_integrations.portal import sso
+    from erpnext_drive_integrations.portal import phone_signout, sso
+    names = set(names) | (phone_signout.safely(phone_signout.names_of, user, None, rules.SECOND_DEVICES) or set())
     ended = sso.end_sessions(user, rules.SECOND_DEVICES)
     _enqueue('end_sessions_job', user=user, devices=list(rules.SECOND_DEVICES))
+    reached = phone_signout.safely(phone_signout.end_now, user, names)     # first: afterwards chat could not be told
     try:
+        if reached is None:
+            raise signin_service.Unavailable('not reached')     # not a second wait in this request; `retry` asks again
         signin_service.end_second_device_sessions(user, why)
     except signin_service.Unavailable:
         frappe.log_error(title=f'Second-device sessions not ended at the sign-in service ({why})')
@@ -1346,9 +1395,9 @@ def second_device(user, device):
     problem = rules.session_problem(created, last_seen, now, setting('second_device_idle_minutes'),
                                     setting('second_device_max_hours'))
     if problem:
-        end_this_session(kind, row)
+        names = end_this_session(kind, row)
         # So a silent sign-in at the sign-in service cannot bring the session back without the phone (its CONTRACT 8.4).
-        end_second_devices(user, 'idle' if problem == rules.SESSION_IDLE else 'expired')
+        end_second_devices(user, 'idle' if problem == rules.SESSION_IDLE else 'expired', names)
         refuse(_('This device was signed out after a time without use, or after its longest sign-in. Sign in again '
                  'with your phone.'), problem, frappe.AuthenticationError)
     address = str(_local('request_ip') or '')
@@ -1382,15 +1431,21 @@ def _key_of(user):
 
 def verified(kind, user, signed, signature):
     """The document the key phone signed, after its signature is checked against the person's enrolled phone key."""
+    return _verified_by(kind, user, signed, signature)[0]
+
+
+def _verified_by(kind, user, signed, signature):
+    """(the document, the key that verified it). The document is read first: one that is none needs no key."""
     try:
         raw, document = rules.signed_document(signed)
-        ok = rules.verify_signature(_key_of(user), kind, raw, signature)
+        key = _key_of(user)
+        ok = rules.verify_signature(key, kind, raw, signature)
     except rules.RuleError as error:
         refuse(str(error), error.code, frappe.ValidationError)
     if not ok:
         refuse(_('The phone\'s key did not sign this. Sign in again on your phone.'), 'signature_invalid',
                frappe.ValidationError)
-    return document
+    return document, key
 
 
 def heartbeat_authentic():

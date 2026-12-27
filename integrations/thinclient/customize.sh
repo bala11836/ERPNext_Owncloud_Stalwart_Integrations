@@ -19,6 +19,7 @@ chmod 755 "$root/usr/local/bin/thinclient-browser" "$root/usr/local/sbin/thincli
   "$root/usr/local/sbin/thinclient-check-pc"   # P293
 chmod 755 "$root/usr/local/sbin/thinclient-tailnet" "$root/usr/local/sbin/thinclient-vnc"   "$root/usr/local/sbin/thinclient-settings" "$root/usr/local/sbin/thinclient-vnc-gate"   "$root/usr/local/sbin/thinclient-consent-host"   "$root/usr/local/sbin/thinclient-support-report"   "$root/usr/local/sbin/thinclient-bluetooth-on"
 chmod 755 "$root/usr/local/sbin/thinclient-enrol"   # P235: the Universal Client's enrolment
+chmod 755 "$root/usr/local/sbin/thinclient-tpm"   # P366: the TPM's reading (step 1)
 chmod 755 "$root/usr/local/sbin/thinclient-ssh" "$root/usr/local/sbin/tc-diag"   # P287: the admins' SSH, the bundle
 # P296: the log kept across restarts; the start menu (Space) and the switch that opens it in the same start
 chmod 755 "$root/usr/local/sbin/thinclient-journal" "$root/usr/local/sbin/thinclient-menu" "$root/usr/local/sbin/thinclient-start-key" \
@@ -88,17 +89,13 @@ if [ ! -s "$root/usr/share/thinclient/personal/blocklist/adult.txt" ]; then
 fi
 in_root systemctl enable thinclient-profile-ctl.service
 
-echo "== the session lock: Win+L, the lock after the idle time, unlocked by the person's passkey"
+echo "== the session lock: Lock in the menu, the lock after the idle time, unlocked by the person's passkey"
 chmod 755 "$root/usr/local/sbin/thinclient-lock"
 in_root systemctl enable thinclient-lock.service
 
 echo "== the monitor off and the power-off when idle (P251)"
 chmod 755 "$root/usr/local/sbin/thinclient-power" "$root/usr/local/lib/thinclient/tcpower-bar"
 in_root systemctl enable thinclient-power.service
-
-echo "== Windows jobs (owner, 21 December 2026): a job only Windows can do, by a restart into Windows and back"
-chmod 755 "$root/usr/local/sbin/thinclient-winjob"
-in_root systemctl enable thinclient-winjob.timer
 
 echo "== the host for desk VMs (P281): the host screen's user and each desk's QEMU user"
 chmod 755 "$root/usr/local/sbin/thinclient-host" "$root/usr/local/sbin/thinclient-desk"
@@ -172,7 +169,10 @@ fi
 if [ "$TC_WIFI" = yes ]; then
   in_root systemctl enable iwd.service thinclient-wifi-restore.service thinclient-wifi.service
 fi
-in_root systemctl enable thinclient-stick-good.timer thinclient-stick-update.timer thinclient-support-report.timer
+in_root systemctl enable thinclient-stick-good.timer thinclient-stick-update.timer thinclient-support-report.timer \
+    thinclient-tpm-reprove.timer
+# P374: a published update is downloaded at once when the server's signed nudge says so (thinclient-localsend)
+in_root systemctl enable thinclient-update-nudge.path
 # P218: the stick's install drive follows the good slot (a timer); the install mode is a target the boot menu names.
 in_root systemctl enable thinclient-stick-install.timer
 # P222: the boot files follow the good slot too (a timer, after the install drive), on sticks and desktops.

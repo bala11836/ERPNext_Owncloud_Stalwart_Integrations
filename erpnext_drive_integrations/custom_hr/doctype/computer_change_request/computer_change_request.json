@@ -16,6 +16,7 @@
     "new_value",
     "reason",
     "expires_at",
+    "ends_utc",
     "computer_mark",
     "computer_signed_in_at",
     "closed_at",
@@ -86,6 +87,13 @@
       "fieldtype": "Datetime",
       "read_only": 1,
       "reqd": 1
+    },
+    {
+      "fieldname": "ends_utc",
+      "label": "Can be confirmed until (UTC)",
+      "fieldtype": "Datetime",
+      "read_only": 1,
+      "hidden": 1
     },
     {
       "fieldname": "computer_mark",

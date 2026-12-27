@@ -25,6 +25,45 @@
       "why": "send: report a draft that could not be moved",
       "from": "const destroyResult = destroyResponse.methodResponses?.find(([, , callId]) => callId === \"0\")?.[1];",
       "to": "const destroyResult = this.asDraftDestroyResult(destroyResponse.methodResponses?.find(([, , callId]) => callId === \"0\")?.[1]);"
+    },
+    {
+      "why": "P198 (register WEBMAIL-7): the mailbox of a colleague who has left stands beside the own one as \"Priya (left)\", not as an address",
+      "from": "  private mapRawMailbox(mb: JMAPMailbox, accountId: string): Mailbox {",
+      "to": "  /** P198 (register WEBMAIL-7): accounts whose name on the mail server ends with \" (left)\" are shown by it. */\n  private leftNames: Record<string, string> = {};\n\n  private async readLeftNames(accountIds: string[]): Promise<void> {\n    const others = accountIds.filter((id) => id !== this.accountId);\n    if (others.length === 0) return;\n    const owners = await this.getAccountOwners(others);\n    if (Object.keys(owners).length === 0) return;\n    this.leftNames = {};\n    for (const [id, owner] of Object.entries(owners)) {\n      if (owner.description?.endsWith(' (left)')) this.leftNames[id] = owner.description;\n    }\n  }\n\n  private mapRawMailbox(mb: JMAPMailbox, accountId: string): Mailbox {"
+    },
+    {
+      "why": "P198 (register WEBMAIL-7): the mailbox of a colleague who has left stands beside the own one as \"Priya (left)\", not as an address",
+      "from": "      let paginationFailed = false;",
+      "to": "      let paginationFailed = false;\n      await this.readLeftNames(accountIds);"
+    },
+    {
+      "why": "P198 (register WEBMAIL-7): the mailbox of a colleague who has left stands beside the own one as \"Priya (left)\", not as an address",
+      "from": "      accountName: account?.name || (isPrimary ? this.username : accountId),\n      isShared: !isPrimary,\n    } as Mailbox;",
+      "to": "      accountName: this.leftNames[accountId] || account?.name || (isPrimary ? this.username : accountId),\n      isShared: !isPrimary,\n    } as Mailbox;"
+    }
+  ],
+  "components/email/email-viewer.tsx": [
+    {
+      "why": "P397 (register WEBMAIL-5): beside a mail with a file link, whether its sender was asked to upload the file to us",
+      "from": "import { PhishingMarkBanner } from \"./phishing-mark-banner\";",
+      "to": "import { PhishingMarkBanner } from \"./phishing-mark-banner\";\nimport { CloudFileRequest } from \"@/components/cloud-file-request\";"
+    },
+    {
+      "why": "P397 (register WEBMAIL-5): beside a mail with a file link, whether its sender was asked to upload the file to us",
+      "from": "{phishingMarked && <PhishingMarkBanner />}",
+      "to": "{phishingMarked && <PhishingMarkBanner />}\n        <CloudFileRequest emailId={email?.id} messageId={email?.messageId} />"
+    }
+  ],
+  "components/email/thread-conversation-view.tsx": [
+    {
+      "why": "P397 (register WEBMAIL-5): beside a mail with a file link, whether its sender was asked to upload the file to us",
+      "from": "import { PhishingMarkBanner } from \"./phishing-mark-banner\";",
+      "to": "import { PhishingMarkBanner } from \"./phishing-mark-banner\";\nimport { CloudFileRequest } from \"@/components/cloud-file-request\";"
+    },
+    {
+      "why": "P397 (register WEBMAIL-5): beside a mail with a file link, whether its sender was asked to upload the file to us",
+      "from": "{phishingMarked && <PhishingMarkBanner className=\"px-4\" />}",
+      "to": "{phishingMarked && <PhishingMarkBanner className=\"px-4\" />}\n      <CloudFileRequest emailId={email.id} messageId={email.messageId} />"
     }
   ]
 }

@@ -8,6 +8,9 @@
     "help",
     "downloads_check_seconds",
     "handover_max_mb",
+    "name_section",
+    "name_on_screen",
+    "name_on_screen_strength",
     "locale_section",
     "locale"
   ],
@@ -30,6 +33,25 @@
       "label": "Largest Drive file to add to the web browser (MB)",
       "default": "100",
       "description": "1 to 100. The thin client takes at most 100 MB per file."
+    },
+    {
+      "fieldname": "name_section",
+      "fieldtype": "Section Break",
+      "label": "Name on the screen"
+    },
+    {
+      "fieldname": "name_on_screen",
+      "fieldtype": "Check",
+      "label": "Show the name and the time over the Desk",
+      "default": "1",
+      "description": "On by default; only the owner changes it. The name of the person signed in, the date and the time stand faintly over the whole Desk, never on a printout. Each Desk takes a change when it is loaded again."
+    },
+    {
+      "fieldname": "name_on_screen_strength",
+      "fieldtype": "Int",
+      "label": "Strength",
+      "default": "2",
+      "description": "1 to 3: 1 faint, 2 middle, 3 strong. Only the owner changes it."
     },
     {
       "fieldname": "locale_section",

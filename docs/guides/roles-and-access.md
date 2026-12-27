@@ -23,7 +23,7 @@ A menu that is hidden is never the security. The business system's permission ch
    - **the approved-user group** (portable name `Workspace Users`): staff and agreed collaborators. Only its members
      pass the passkey gate and get the approval claim;
    - **Mail Archive Readers:** the one archive account; it reaches mail only;
-   - **authentik Admins:** the sign-in administrators;
+   - **authentik Admins:** the sign-in administrators (after the move without [full rights](full-rights.md));
    - **Testers** (on the test sign-in service, or bound to each test application): the people who may open the
      test site, in one flat group with no parents;
    - **the Apple exception group:** every Apple user until the Apple version of the app exists (its name is in the
@@ -53,6 +53,9 @@ A menu that is hidden is never the security. The business system's permission ch
 - An application and a menu item show only when one of the person's **own** roles is connected to them. Grants
   everybody gets (All, Guest, Desk User) do not count.
 - The Desk and the phone app use the same rule.
+
+**The administrators and the owner** (P398; owner, 25 December 2026; built, not released): only the owner gives or takes the administrator role, and nobody but the owner
+passes ownership on. Administrators are equal. See [the owner and the administrators](owner-and-administrators.md).
 
 **A person changes job:** the admin changes their roles and groups; HR changes their designation.
 
@@ -86,13 +89,14 @@ Field Site, not by sign-in groups:
 | No made-up roles or designations. | Owner, 1 December 2026, after a "Field Attendance Manager" role had been invented; retired for the admin (System Manager). | P155 |
 | HR Head = HR Manager, all projects; HR Exec = HR User named on the project's member list, one project. | Owner, 1 December 2026 (P159). **Being built.** | P159 |
 | The first administrator is chosen at setup; `akadmin` is off. | Owner, 25 November 2026 (P77). | "Choose the first administrator at setup…" |
-| Top-level admin rights for one short session (about an hour), approved by a second person the owner names, never self-approved; signing in as another user follows the same rule; it covers the server, deployment-tool and database administrators too. Until built, the owner is told every time. | Owner, 1 December 2026 (P28). **Decided, to be built.** | "The owner's answers to the open points of the SOPs" |
+| Top-level admin rights for one short session (about an hour; in the sign-in service 30 minutes and approved by the owner, 27 December 2026: [full rights](full-rights.md)), approved by a second person the owner names, never self-approved; signing in as another user follows the same rule; it covers the server, deployment-tool and database administrators too. Until built, the owner is told every time. | Owner, 1 December 2026 (P28). **Decided, to be built.** | "The owner's answers to the open points of the SOPs" |
 | One phone per person holds the app's key. Verify, approve and pay only on that phone; submit on any signed-in device. | Owner, 2 December 2026 (P172). **Decided, to be built.** | "Device and presence security… (P172)" |
 | Second devices: laptops, desktops and thin clients by QR from the phone, one at a time; a tablet with its own key only for top executives, allowed by the admin. | Owner, 2 December 2026 (P172). **Decided, to be built.** | "Device and presence security… (P172)" |
 | No check-in today (after a grace window, default 60 min, admin 15–240): no submit, verify, approve or pay. The daily check-in is a photo with a one-second random cue, a server-issued single-use cue online (`check_in_cue_seconds`, default 30, owner 10–120), signed by the key. Promoters are exempt by an admin control. Offline check-ins are accepted, kept signed on the phone and matched by the server on reconnect (or sent to an approver). | Owner, 2 December 2026 (P172). **Decided, to be built.** | "Device and presence security… (P172)" |
 | Absent or on leave with activity: sessions end and the day is flagged at once; the key is suspended only after HR confirms. A check-in counts by its capture time; "waiting to sync" counts as checked in. Own check-ins are matched on the server; ordinary staff phones hold no face data; the face files are only on phones that mark or register teams. | Owner, 2 December 2026 (P172). **Decided, to be built.** | "Device and presence security… (P172)" |
 | Work from home is asked and approved with the leave application; never for supervisors. | Owner, 2 December 2026 (P172). **Decided, to be built.** | "Device and presence security… (P172)" |
 | Only the admin approves a waiting thin client, on the page "Thin clients waiting", after typing the last six characters of its code as the person at the PC reads them out over the phone; the built-in Administrator account cannot. | Owner, 13 December 2026 (P234): "lets just keep this to admin only ... user spells out over phone to confirm". | "Thin clients: the admin approves a waiting one on a page, after the code is read out over the phone (P234)" |
+| After the admin's first approval, a thin client whose TPM proves it (that exact TPM, Secure Boot on, a start we released) approves itself and renews its private-network key at start; a failed proof is the admin's approval as before. The first approval of a new PC stays with the admin. | Owner, 23 December 2026 (P366): "steps 3 and 4 on from day 1 / we do this way". Changes the row above for PCs the admin already approved. | "Thin clients prove themselves with the PC's TPM after the first approval (P366 steps 1-4)" |
 
 ## 5. In the code
 
@@ -131,6 +135,6 @@ disabled" or "This account is disabled on this app".
   - [team tasks](../sop/team-tasks.md) (C11);
   - [group membership](../sop/sign-in-groups.md) (A4), [admin impersonation](../sop/admin-impersonation.md) (A6),
     [a joiner's access](../sop/joiner-access.md) (A7).
-- **Guides:** [sign-in](sign-in.md), [invite and onboard](invite-and-onboard.md), [leavers](leavers.md),
+- **Guides:** [the owner and the administrators](owner-and-administrators.md), [sign-in](sign-in.md), [invite and onboard](invite-and-onboard.md), [leavers](leavers.md),
   [the backup door](backup-door.md).
 - **Work items:** P49, P69, P77, P82, P110, P121, P155, P159.

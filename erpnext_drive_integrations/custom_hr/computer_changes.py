@@ -7,7 +7,8 @@ key phone.
 * The admin scans it with the app on their key phone. The phone fetches the change with its own sign-in (`show`), shows
   now, after, the reason and where it was started, takes the fingerprint and sends the signed call every settings change
   of the phone uses (`admin_setting_set`) with the ID beside it (`computer_request`), which comes here (`confirm`).
-* `confirm` saves only that change, once, before `expires_at`, in one transaction and always in this order: the request
+* `confirm` saves only that change, once, before its end (`ends_utc`: real time, so another time zone of the site moves
+  no end; `expires_at` is the same as people read it), in one transaction and always in this order: the request
   ID (`request_log.once`), the guard of every approval (key phone, check-in, signature), this row locked and compared,
   the setting locked and compared (`admin_phone.change_setting`), the row closed. Any refusal undoes all of it.
 * "Not me" on the phone (`stop`) closes the change and tells the admins and the owners (no values, no names).
@@ -37,7 +38,7 @@ from zoneinfo import ZoneInfo
 import frappe
 from frappe import _
 
-from erpnext_drive_integrations.custom_hr import admin_phone, presence, request_log
+from erpnext_drive_integrations.custom_hr import access, admin_phone, presence, request_log
 from erpnext_drive_integrations.custom_hr import presence_rules as rules
 
 DOCTYPE = 'Computer Change Request'
@@ -54,6 +55,7 @@ FILLERS = '\u115f\u1160\u3164\uffa0\u2800'  # Hangul fillers, the empty Braille 
 # The lists the computer may read. The owner's answer to question 2 of the design changes this one line: `face_phones`
 # and `blocked_tablets` below are ready.
 LISTS_ALLOWED = ('settings', 'people')
+UPDATES = 'desktop_updates'   # P198: no settings page; an update of the Windows client, `desktop_updates.service`
 
 # The device marks (the sign-in service's `unformat_device`) that count as the admin's computer: only a computer signed
 # in by the key phone. FAIL CLOSED: which mark a browser sign-in with the passkey gets is not known yet (question 6). To
@@ -61,8 +63,12 @@ LISTS_ALLOWED = ('settings', 'people')
 # sign-in service's own event. If it has no mark, None is added here, once both agents and the owner agree.
 COMPUTER_DEVICES = (rules.QR,)
 
+PERSONAL = 'personal_data'   # `personal_window` (27 December 2026): the one page an HR Head uses too, for one record of a person
+CARRIED = (UPDATES, PERSONAL, 'full_rights')   # questions that are no settings; the third: `full_rights`
+
 ROW = ['name', 'user', 'state', 'setting_page', 'setting_key', 'before_value', 'new_value', 'reason', 'expires_at',
        'creation', 'computer_session', 'computer_mark', 'computer_signed_in_at', 'closed_because', 'public_id']
+ENDS = 'ends_utc'        # read beside ROW once `bench migrate` has made its column
 
 
 def _refuse(message, code, exc=None):
@@ -106,13 +112,15 @@ def _too_long_ago(record):
                                       presence.setting('second_device_max_hours')))
 
 
-def require_admin_computer():
+def require_admin_computer(heads=False, owner=False):
     """The admin on their own signed-in computer: (user, the sign-in's registry row). A browser session made by a
     verified sign-in of this very person, on a device of COMPUTER_DEVICES, not older than `second_device_max_hours`;
-    never an app token, an API key, a password session or the built-in Administrator."""
+    never an app token, an API key, a password session or the built-in Administrator. `heads`: also an HR Head;
+    `owner`: also the owner, who need not be an administrator."""
     from erpnext_drive_integrations.portal import mobile, sso
     user = frappe.session.user
-    if user in admin_phone.PROTECTED_USERS or not set(admin_phone.MAY) & set(frappe.get_roles(user)):
+    if user in admin_phone.PROTECTED_USERS or not (
+            _admin(user) or heads and access.is_hr_head(user) or owner and access.is_owner(user)):
         _refuse(_('Only the admin can do this.'), 'not_allowed', frappe.PermissionError)
     token = mobile.token_binding_now() is not None or frappe.get_request_header('Authorization')
     record = None if token or not sso.session_subject() else sso.current_record()
@@ -134,10 +142,20 @@ def _computer_live(row):
                 and record['device'] in COMPUTER_DEVICES and not _too_long_ago(record))
 
 
+def _admin(user):
+    return bool(set(admin_phone.MAY) & set(frappe.get_roles(user)))
+
+
 def _require_app():
-    """The admin in the app itself on the key phone: (user, the app's sign-in). A web page on the phone cannot sign."""
+    """The admin, or an HR Head or the owner (`_open` keeps them to PERSONAL), in the app itself on the key phone: (user,
+    the app's sign-in). A web page on the phone cannot sign."""
+    from erpnext_drive_integrations.custom_hr import admin_tools
     from erpnext_drive_integrations.portal import mobile
-    user = admin_phone.require_admin()
+    user = frappe.session.user
+    if not _admin(user) and (access.is_hr_head(user) or access.is_owner(user)):
+        admin_tools.require_phone()
+    else:
+        user = admin_phone.require_admin()
     binding = mobile.token_binding_now()
     if binding is None:
         _refuse(_('Do this in the app on your key phone.'), rules.PHONE_ONLY, frappe.PermissionError)
@@ -232,24 +250,40 @@ def _owner_only():
 
 
 def start(page, key, value, reason):
-    """Keep one waiting change of this person and answer its QR code. No setting is saved. An older waiting change of
-    the same person is cancelled (`replaced`)."""
-    from erpnext_drive_integrations.custom_hr import app_release
+    """Keep one waiting change of this person and answer its QR code (`keep`). No setting is saved."""
     user, record = require_admin_computer()
     _signatures_on()
-    reason = admin_phone._reason(reason)
-    _visible(reason)
+    reason = typed_reason(reason)
     doctype, _label, default, _span, owner_only = admin_phone.known_setting(page, key)
     if owner_only:
         _owner_only()
     before, after = _stored(doctype, key), _checked(page, doctype, key, value)
     if _same(default, before, after):
         _refuse(_('This is the value now. Change it first.'), 'nothing_to_change')
+    return keep(user, record, page, key, before, after, reason)
+
+
+def typed_reason(reason):
+    reason = admin_phone._reason(reason)
+    _visible(reason)
+    return reason
+
+
+def keep(user, record, page, key, before, after, reason, also=None):
+    """One waiting change of this person and its QR code; an older one that waits is cancelled (`replaced`). Called by
+    `start`, and by `desktop_updates.service` (P198), whose changes are no settings: `about` and `confirm` know its page.
+    `also` is told the new change's ID and writes what belongs to it in the same transaction."""
+    from erpnext_drive_integrations.custom_hr import app_release
+    _signatures_on()
+    reason = typed_reason(reason)
+    _visible(after, value=True)
+    if len(after) > VALUE_MAX:
+        _refuse(_('This value is too long.'), 'setting_invalid')
     change = secrets.token_urlsafe(16)  # 128 random bits
     qr = app_release.qr_svg(CODE + change, title=_('Code for your key phone'))
     if not qr:
         _refuse(_('The code could not be drawn. Make this change on your key phone.'), 'qr_unavailable')
-    now, minutes = frappe.utils.now_datetime(), int(presence.setting('computer_change_minutes'))
+    lasts = datetime.timedelta(minutes=int(presence.setting('computer_change_minutes')))
     try:
         for name in frappe.get_all(DOCTYPE, filters={'user': user, 'state': WAITING}, pluck='name'):
             older = _locked({'name': name})
@@ -257,11 +291,13 @@ def start(page, key, value, reason):
                 _close(older, CANCELLED, REPLACED)
         doc = frappe.get_doc(dict(
             doctype=DOCTYPE, user=user, state=WAITING, setting_page=page, setting_key=key, before_value=before,
-            new_value=after, reason=reason, expires_at=now + datetime.timedelta(minutes=minutes), public_id=change,
+            new_value=after, reason=reason, expires_at=frappe.utils.now_datetime() + lasts, ends_utc=_utc_now() + lasts, public_id=change,
             open_key=user, computer_session=record['hash'], computer_mark=record['hash'][:12],
             computer_signed_in_at=_site_time(_signed_in(record))))
         doc.flags.field_service = True
         doc.insert(ignore_permissions=True)
+        if also:
+            also(change)
     except (frappe.UniqueValidationError, *request_log._busy()):
         request_log.in_progress()  # two starts at the same moment: the other one stands
     # As stored, which is what the phone shows: Frappe cleans markup out of a text when it saves it.
@@ -271,7 +307,7 @@ def start(page, key, value, reason):
 
 def _mine(change, lock=False):
     """This computer sign-in's own change, or refused (one answer, whatever the reason)."""
-    user, record = require_admin_computer()
+    user, record = require_admin_computer(heads=True, owner=True)
     row = (_locked if lock else _read)({'public_id': str(change or '')})
     if not row or row.user != user or row.computer_session != record['hash']:
         _refuse(_('This change was not started here. Start again.'), 'change_unknown')
@@ -304,13 +340,28 @@ def show(change):
     """What the phone shows before the fingerprint. Read with the phone's own sign-in; changes nothing."""
     user, _binding = _require_app()
     row = _open(_read({'public_id': str(change or '')}), user)
-    doctype, label, default, span, _owner_only = admin_phone.known_setting(row.setting_page, row.setting_key)
-    if _stored(doctype, row.setting_key) != (row.before_value or ''):
-        admin_phone.refuse_changed()
-    return {'change': change, 'page': row.setting_page, 'key': row.setting_key, 'label': label,
+    if row.setting_page in CARRIED:
+        label, default, span = _carrier(row.setting_page).about(row)
+    else:
+        doctype, label, default, span, _owner_only = admin_phone.known_setting(row.setting_page, row.setting_key)
+        if _stored(doctype, row.setting_key) != (row.before_value or ''):
+            admin_phone.refuse_changed()
+    more = {'heading': _carrier(PERSONAL).heading(row)} if row.setting_page == PERSONAL else {}
+    return {**more, 'change': change, 'page': row.setting_page, 'key': row.setting_key, 'label': label,
             'default': admin_phone._plain(default), 'range': span, 'before': row.before_value or '',
             'value': row.new_value or '', 'reason': row.reason, 'started_at': _text(row.creation),
             'computer_signed_in_at': _text(row.computer_signed_in_at), 'expires_in_s': _seconds_left(row)}
+
+
+def _carrier(page):
+    if page == UPDATES:
+        from erpnext_drive_integrations.desktop_updates import service
+        return service
+    if page == 'full_rights':
+        from erpnext_drive_integrations.custom_hr import full_rights
+        return full_rights
+    from erpnext_drive_integrations.custom_hr import personal_window
+    return personal_window
 
 
 def confirm(change, page, key, value, reason, before):
@@ -326,17 +377,21 @@ def confirm(change, page, key, value, reason, before):
         _tried(row, 'change_mismatch')
         _refuse(_('What was sent is not the change you were shown. Nothing was changed. Scan the code again.'),
                 'change_mismatch')
-    doctype, _label, default, _span, owner_only = admin_phone.known_setting(page, key)
-    if owner_only:
-        _owner_only()
+    if page not in CARRIED:
+        doctype, _label, default, _span, owner_only = admin_phone.known_setting(page, key)
+        if owner_only:
+            _owner_only()
     from erpnext_drive_integrations.portal import mobile
     phone, phone_at = binding['browser'][:12], _site_time(mobile.signed_in_at(binding))
     note = (f'Started on the computer signed in at {_text(row.computer_signed_in_at)} (sign-in {row.computer_mark}), '
             f'confirmed on the key phone signed in at {_text(phone_at)} (sign-in {phone}). ')
-    answer = admin_phone.change_setting(page, key, row.new_value or '', row.reason, row.before_value or '', note)
+    if page in CARRIED:
+        answer = _carrier(page).approve(row, user, note)
+    else:
+        answer = admin_phone.change_setting(page, key, row.new_value or '', row.reason, row.before_value or '', note)
     # The last look, after the save and its Activity Log row: what is stored is what the phone showed. A page that
     # stored something else is undone, and nothing is called done that was undone before this line.
-    if not _same(default, _stored(doctype, key), row.new_value or ''):
+    if page not in CARRIED and not _same(default, _stored(doctype, key), row.new_value or ''):
         _refuse(_('The setting was not saved the way you saw it, so nothing was changed. Scan the code again.'),
                 'not_saved')
     _close(row, DONE, SAVED, phone_mark=phone, phone_signed_in_at=phone_at, saved_request_id=request_log.given(
@@ -365,25 +420,35 @@ def stop(change):
 
 # ---------- one row ----------
 
+def _utc_now():
+    return datetime.datetime.now(datetime.timezone.utc).replace(tzinfo=None)
+
+
+def _fields():
+    return [*ROW, ENDS] if frappe.db.has_column(DOCTYPE, ENDS) else ROW
+
+
 def _read(filters):
-    return frappe.db.get_value(DOCTYPE, filters, ROW, as_dict=True)
+    return frappe.db.get_value(DOCTYPE, filters, _fields(), as_dict=True)
 
 
 def _locked(filters):
     """The row, locked until this request ends. A row that changed after this request's first read, or a wait that ran
     out, is `in_progress`: nothing was done, and the same request sent again sees the row as it is then."""
     try:
-        return frappe.db.get_value(DOCTYPE, filters, ROW, as_dict=True, for_update=True)
+        return frappe.db.get_value(DOCTYPE, filters, _fields(), as_dict=True, for_update=True)
     except request_log._busy():
         request_log.in_progress()
 
 
 def _expired(row):
-    return frappe.utils.now_datetime() >= frappe.utils.get_datetime(row.expires_at)
+    """Also one without its real end: made before the update, or by an older version after a rollback. It lasted minutes, so
+    it is over, and a new one is started."""
+    return not row.get(ENDS) or _utc_now() >= frappe.utils.get_datetime(row.get(ENDS))
 
 
 def _seconds_left(row):
-    return int((frappe.utils.get_datetime(row.expires_at) - frappe.utils.now_datetime()).total_seconds())
+    return int((frappe.utils.get_datetime(row.get(ENDS)) - _utc_now()).total_seconds())
 
 
 def _open(row, user):
@@ -395,6 +460,8 @@ def _open(row, user):
     if not _computer_live(row):
         _refuse(_('The computer was signed out, so nothing was changed. Sign in there and start again.'),
                 'computer_signed_out')
+    if row.setting_page != PERSONAL and not _admin(user):   # an HR Head and the owner: personal records, nothing else
+        _refuse(_('Only the admin can do this.'), 'not_allowed', frappe.PermissionError)
     return row
 
 

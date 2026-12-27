@@ -20,7 +20,7 @@
   const GROUPS = [['overdue', 'Overdue'], ['today', 'Today'], ['this_week', 'This week'], ['later', 'Later']];
   const KIND = {approval: 'Approval', verify: 'To check', returned: 'Returned to me',
                 confirm: 'Done, waiting for my confirmation', unassigned: 'No person yet'};
-  let box = null, view = 'mine', last = null, loading = false, wasHome = true, token = null;
+  let box = null, view = 'mine', last = null, loading = false, wasHome = true, token = null, typing = false;
 
   const el = (tag, cls, text) => {
     const node = document.createElement(tag);
@@ -128,24 +128,41 @@
     fill('chat', c.mentions, 'mentions', c.lines, c.example);
   }
 
+  // The small line under a decision and under a task; also what the Windows client keeps (keepCopy).
+  const decideDetail = (item) => [KIND[item.kind] || item.kind, item.state, item.site,
+    item.deadline ? 'by ' + when(item.deadline) : (item.since ? 'since ' + when(item.since) : '')].filter(Boolean).join(' · ');
+  const taskDetail = (t) => [t.project, t.department, t.due_date ? 'due ' + when(t.due_date) : '',
+    t.days_late ? t.days_late + (t.days_late === 1 ? ' day late' : ' days late') : '', t.state].filter(Boolean).join(' · ');
+
+  // P198: the Windows client (window.desktopClient) keeps the last-read Inbox and tasks in its memory, for reading without
+  // a connection. The server names the lines that may be kept (team_tasks/offline_copy.py: no pay, no amounts); without
+  // that answer nothing is kept. Each line is {title, detail}, the words shown here.
+  const keeps = () => { try { return typeof window.desktopClient.keepOffline === 'function'; } catch (_) { return false; } };
+  function keepCopy(data) {
+    if (!keeps()) return;
+    const ok = data.offline || {}, may = {inbox: new Set(ok.inbox || []), tasks: new Set(ok.tasks || [])};
+    const text = (title, detail) => ({title: String(title || '').slice(0, 200), detail: String(detail || '').slice(0, 200)});
+    const tasks = GROUPS.flatMap(([id]) => ((data.work || {}).groups || {})[id] || []);
+    try {
+      window.desktopClient.keepOffline(
+        data.decide.filter((i) => may.inbox.has(i.key)).map((i) => text(i.title || i.name, decideDetail(i))),
+        tasks.filter((t) => may.tasks.has(t.name)).map((t) => text(t.title, taskDetail(t))));
+    } catch (_) { /* the Desk goes on without it */ }
+  }
+
   function drawDecide(data) {
     const body = part('decide');
     body.replaceChildren();
     if (!data.decide.length) { body.append(el('p', 'ph-ib-quiet', 'Nothing waits for your decision.')); return; }
     for (const item of data.decide) {
-      const detail = [KIND[item.kind] || item.kind, item.state, item.site,
-                      item.deadline ? 'by ' + when(item.deadline) : (item.since ? 'since ' + when(item.since) : '')]
-        .filter(Boolean).join(' · ');
+      const detail = decideDetail(item);
       const mark = item.days_late ? el('span', 'ph-ib-late', 'late') : null;
       body.append(line(item.title || item.name, detail, item.path ? () => open(item.path) : null, mark));
     }
   }
 
   function taskLine(t) {
-    const detail = [t.project, t.department, t.due_date ? 'due ' + when(t.due_date) : '',
-                    t.days_late ? t.days_late + (t.days_late === 1 ? ' day late' : ' days late') : '', t.state]
-      .filter(Boolean).join(' · ');
-    return line(t.title, detail, () => open('/desk/team-task/' + encodeURIComponent(t.name)),
+    return line(t.title, taskDetail(t), () => open('/desk/team-task/' + encodeURIComponent(t.name)),
                 t.days_late ? el('span', 'ph-ib-late', 'late') : null);
   }
 
@@ -209,6 +226,37 @@
     } catch (_) { /* it stays unread and shows again next time */ }
   }
 
+  // A fault with a number of its own (admin_alerts/problems.py): "Take it", and for who has it "Solved" with one line on the cause.
+  const PROBLEMS = '/api/method/erpnext_drive_integrations.admin_alerts.problems.';
+  async function onProblem(call, body) {
+    try {
+      await fetch(PROBLEMS + call, {method: 'POST', credentials: 'same-origin',
+                                    headers: {Accept: 'application/json', 'Content-Type': 'application/json', 'X-Frappe-CSRF-Token': token},
+                                    body: JSON.stringify(body)});
+    } catch (_) { /* the list below says how it is */ }
+    typing = false;
+    load();
+  }
+  function problemLine(n, b) {
+    const box_ = el('div', 'ph-ib-problem'), button = (name, run) => {
+      const x = el('button', 'ph-ib-do', name);
+      x.type = 'button';
+      x.addEventListener('click', run);
+      return x;
+    };
+    box_.append(b);
+    const number = n.problem.number;
+    if (n.problem.state === 'open') box_.append(button('Take it', () => onProblem('take', {problem: number})));
+    if (n.problem.state === 'mine') {
+      const cause = el('input', 'ph-ib-cause');
+      cause.maxLength = 140;
+      cause.setAttribute('aria-label', 'Solved');
+      cause.addEventListener('input', () => { typing = !!cause.value; });
+      box_.append(cause, button('Solved', () => { if (cause.value.trim()) onProblem('solve', {problem: number, cause: cause.value}); else cause.focus(); }));
+    }
+    return box_;
+  }
+
   function drawInform(data) {
     const body = part('inform');
     body.replaceChildren();
@@ -225,7 +273,7 @@
         ? ((n.path || n.url) ? () => open(n.path, n.url) : null)
         : () => { markRead([n.key]); b.remove(); if (n.path) open(n.path); };
       const b = line(n.subject || n.title || n.name, detail, act, mark);
-      body.append(b);
+      body.append(n.problem ? problemLine(n, b) : b);
     }
   }
 
@@ -249,7 +297,7 @@
     drawCards(data);
     drawDecide(data);
     drawWork(data);
-    drawInform(data);
+    if (!typing) drawInform(data);  // a cause being typed is not wiped by the refresh
     drawDashboards(data);
   }
 
@@ -265,10 +313,10 @@
     if (loading || !box) return;
     loading = true;
     try {
-      const r = await fetch(CALL, {credentials: 'same-origin', headers: {Accept: 'application/json'}});
+      const r = await fetch(CALL + (keeps() ? '?offline=1' : ''), {credentials: 'same-origin', headers: {Accept: 'application/json'}});
       if (!r.ok) throw new Error(String(r.status));
       const data = (await r.json()).message;
-      if (data && data.ok) draw(data); else failed();
+      if (data && data.ok) { draw(data); keepCopy(data); } else failed();
     } catch (_) { failed(); } finally { loading = false; }
   }
 

@@ -395,12 +395,20 @@ class Gaps(unittest.TestCase):
     # Kept as records themselves, or work and traffic, not something an admin sets.
     NO_ADMIN_FACT = {
         'System Alert', 'LocalSend Transfer', 'Mailbox Administration', 'Thin Client Session', 'App Request',
-        'Computer Change Request', 'Field Attendance Earlier Verifier', 'Field Face Attempt', 'Field Face Change',
+        'Computer Change Request', 'Personal Data Case', 'Full Rights Window', 'Field Attendance Earlier Verifier', 'Field Face Attempt', 'Field Face Change',
         'Field Face Enrolment', 'Field Fence Event', 'Field Site Boundary Point', 'Phone App Settings Version',
         'Phone Approval Request', 'File Link Event', 'App Request Trace', 'Mobile Push Send', 'Notification Record',
         'KYC Amendment Change', 'Response Request', 'Response Request Event', 'Response Request Key',
         'Vendor Onboarding Document', 'Vendor Onboarding Person', 'App Crash Report', 'Team Task', 'Team Task Scope Item',
-        'Team Task Step'}
+        'Team Task Step',
+        'File Request', 'File Request Event', 'Kept Mail File', 'Mail Written To',  # P397: work, with a trail of its own
+        'Desktop Release', 'Desktop Update List',  # P198: each approved list is itself the record
+        'Archived File', 'Archive Request',  # P397: written by the archive only
+        'Admin Record Line', 'Admin Record State',  # P398: the record of what administrators do, chained and sealed itself
+        'Owner Record',  # P398: one sealed text; every change of it is a line in the Activity Log
+        'Help Request', 'Help Attempt',  # P347: who asked, who took it and how it ended are the record itself
+        'Thin Client Key',  # written by its proof or its approval
+        'Thin Client Released Start'}  # the last: registered by the release itself
 
     def test_every_record_of_ours_without_a_history_is_named_or_no_admin_fact(self):
         ours = [json.loads(p.read_text(encoding='utf-8')) for p in (

@@ -15,12 +15,13 @@ import types
 import unittest
 from datetime import datetime, timedelta
 from pathlib import Path
+from unittest import mock
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
 NOW = datetime(2026, 12, 1, 9)
 PKG = 'erpnext_drive_integrations.custom_hr'
-FRESH = (f'{PKG}.access', f'{PKG}.app_release', f'{PKG}.app_start',
+FRESH = (f'{PKG}.access', f'{PKG}.ownership', f'{PKG}.app_release', f'{PKG}.app_start',
          f'{PKG}.doctype.phone_app_settings.phone_app_settings',
          f'{PKG}.doctype.phone_app_settings_version.phone_app_settings_version',
          f'{PKG}.doctype.field_face_settings.field_face_settings')
@@ -200,6 +201,7 @@ def install(site, owners=OWNERS, limiter=True):
     frappe.sendmail = lambda recipients=None, subject=None, message=None, delayed=True: site.mails.append(
         (tuple(recipients), subject))
     sso = types.ModuleType('erpnext_drive_integrations.portal.sso')
+    sso.enabled = lambda: False  # P398: no copy of the owner record in a sign-in registry here
     sso.session_subject = lambda: site.subjects.get(frappe.session.user)
     modules = {'frappe': frappe, 'frappe.utils': utils, 'frappe.utils.response': response, 'frappe.model': model,
                'frappe.model.document': document, 'werkzeug': werkzeug, 'werkzeug.wrappers': wrappers,
@@ -330,6 +332,31 @@ class Owner(SiteTest):
         self.save_page('Phone App Settings', {'remind_hours': 4}, 'admin@x')  # the rest is the admin's
         self.assertEqual(self.a.values()['lock_away_minutes'], 10)
 
+    def test_copies_of_the_screen_are_blocked_until_the_owner_says_no(self):
+        """Fails if the Windows client hears anything but yes or no, if an administrator can switch it, on the page or around it, or
+        if a change is not kept as a version and told to the owner."""
+        name, answered = 'erpnext_drive_integrations.thinclient_sessions.desktop_client_api', []
+        self.frappe.whitelist = lambda **kw: (lambda fn: answered.append((fn.__name__, kw)) or fn)
+        forget(name)
+        self.addCleanup(forget, name)
+        api = importlib.import_module(name)
+        self.assertEqual(answered, [('settings', {'methods': ['GET']})])  # no guest
+        self.assertEqual(api.settings(), {'screen_copies_blocked': True})
+        label, page = self.a.BY_KEY['screen_copies_blocked'].label, 'Phone App Settings'
+        with self.assertRaises(Refused):
+            self.save_page(page, {'screen_copies_blocked': 'no'}, 'admin@x')
+        self.save_page(page, {'remind_hours': 4}, 'owner@x')
+        self.assertEqual((api.settings(), self.site.notices), ({'screen_copies_blocked': True}, []))
+        self.save_page(page, {'screen_copies_blocked': 'no'}, 'owner@x')
+        self.assertEqual(api.settings(), {'screen_copies_blocked': False})
+        self.assertEqual((len(self.site.notices), self.site.mails), (1, [(('owner@x',), label)]))
+        newest = self.site.versions[-1]
+        self.assertEqual((json.loads(newest.settings)['app']['screen_copies_blocked'], newest.changed_by), ('no', 'owner@x'))
+        self.save_page(page, {'screen_copies_blocked': 'yes'}, 'owner@x')
+        self.site.singles[page]['screen_copies_blocked'] = 'no'  # written around the page
+        self.a.forget_newest()
+        self.assertEqual(api.settings(), {'screen_copies_blocked': True})
+
     def test_before_is_what_the_database_holds_not_what_the_form_claims(self):
         self.save_page('Phone App Settings', {'lock_away_minutes': 10}, 'owner@x')
         module = self.fresh('doctype.phone_app_settings.phone_app_settings')
@@ -345,6 +372,94 @@ class Owner(SiteTest):
             self.save_page('Field Face Settings', {'match_line': 0.5}, 'admin@x')
         self.save_page('Field Face Settings', {'match_line': 0.5}, 'owner@x')
         self.assertEqual(self.face.values()['match_line'], 0.5)
+
+
+class ThePersonCheck(SiteTest):
+    def test_only_the_owner_sets_it_lower_and_that_is_told(self):
+        told, page = [], 'Phone App Settings'
+        portal = types.ModuleType('erpnext_drive_integrations.portal')
+        portal.same_person = types.SimpleNamespace(lowered=told.append)
+        with mock.patch.dict(sys.modules, {'erpnext_drive_integrations.portal': portal}):
+            self.assertEqual(self.a.values()['signin_person_check'], 'on')
+            with self.assertRaises(Refused):
+                self.save_page(page, {'signin_person_check': 'watch'}, 'admin@x')
+            self.save_page(page, {'remind_hours': 4}, 'admin@x')
+            self.assertEqual(told, [])
+            for how in ('watch', 'watch', 'off', 'on'):
+                self.save_page(page, {'signin_person_check': how}, 'owner@x')
+        self.assertEqual(told, ['watch', 'off', 'on'])
+
+
+class TheMailboxApproval(SiteTest):
+    def test_watch_until_the_owner_decides_and_a_change_counts_at_once(self):
+        from erpnext_drive_integrations.custom_hr import content_guard
+        page = 'Phone App Settings'
+        self.assertEqual(self.a.values()['mailbox_approval'], 'watch')
+        with mock.patch.object(content_guard, 'setting_changed') as told:
+            with self.assertRaises(Refused):
+                self.save_page(page, {'mailbox_approval': 'off'}, 'admin@x')
+            self.save_page(page, {'remind_hours': 4}, 'admin@x')
+            told.assert_not_called()
+            self.save_page(page, {'mailbox_approval': 'on'}, 'owner@x')
+            told.assert_called_once()
+
+    def test_an_administrator_changes_when_the_person_hears_of_an_opened_mailbox(self):
+        from erpnext_drive_integrations.custom_hr import mailbox_message
+        page = 'Phone App Settings'
+        with mock.patch.object(mailbox_message, 'setting_changed') as told:
+            with self.assertRaises(Refused):
+                self.save_page(page, {'mailbox_opened_message': 'never'}, 'owner@x')
+            with self.assertRaises(Refused):
+                self.save_page(page, {'mailbox_hold_days': 30}, 'admin@x')
+            told.assert_not_called()
+            self.save_page(page, {'mailbox_opened_message': 'over'}, 'admin@x')
+            told.assert_called_once_with('admin@x')
+
+
+class TheBrowserBlock(SiteTest):
+    """P198: the owner switches it on only with a way in of their own, and the sign-in service hears of each change at once."""
+    def test_its_switch(self):
+        told, why = [], ['no_windows_client']
+        portal = types.ModuleType('erpnext_drive_integrations.portal')
+        portal.browser_block = types.SimpleNamespace(why_not_on=lambda user: why[0], changed=lambda: told.append(1),
+                                                     refuse_admin=lambda code, user: (_ for _ in ()).throw(Refused(f'{code} {user}')))
+        page = 'Phone App Settings'
+        with mock.patch.dict(sys.modules, {'erpnext_drive_integrations.portal': portal}):
+            with self.assertRaisesRegex(Refused, 'no_windows_client owner@x'):
+                self.save_page(page, {'browser_signin_block': 'yes'}, 'owner@x')
+            why[0] = None
+            with self.assertRaises(Refused):
+                self.save_page(page, {'browser_signin_block': 'yes'}, 'admin@x')
+            self.assertEqual(told, [])
+            self.save_page(page, {'browser_signin_block': 'yes'}, 'owner@x')
+            self.assertEqual(len(told), 1)
+            why[0] = 'no_windows_client'
+            self.save_page(page, {'remind_hours': 4}, 'admin@x')      # it is on already: another setting is saved as ever
+            self.assertEqual(len(told), 1)
+            self.save_page(page, {'browser_apple_mac': 'no'}, 'owner@x')
+            self.save_page(page, {'browser_signin_block': 'no'}, 'owner@x')
+            self.assertEqual(len(told), 3)
+
+
+class TheTopPersonsSwitch(SiteTest):
+    """Owner, 27 December 2026: only the owner switches it, on only when their phone has the screen (team_tasks/areas.py)."""
+    def test_its_switch(self):
+        from erpnext_drive_integrations.team_tasks import areas
+        page, told = 'Phone App Settings', []
+        with mock.patch.object(areas, 'why_not_on', return_value='area_no_screen') as why, mock.patch.object(areas, 'switched', side_effect=told.append):
+            with self.assertRaisesRegex(Refused, 'area_no_screen'):
+                self.save_page(page, {'areas_by_top_person': 'yes'}, 'owner@x')
+            why.return_value = None
+            with self.assertRaises(Refused):
+                self.save_page(page, {'areas_by_top_person': 'yes'}, 'admin@x')
+            self.assertEqual(told, [])
+            self.save_page(page, {'areas_by_top_person': 'yes'}, 'owner@x')
+            with self.assertRaises(Refused):
+                self.save_page(page, {'areas_by_top_person': 'no'}, 'admin@x')
+            self.save_page(page, {'remind_hours': 4}, 'admin@x')
+            self.assertEqual(told, ['yes'])
+            self.save_page(page, {'areas_by_top_person': 'no'}, 'owner@x')
+            self.assertEqual(told, ['yes', 'no'])
 
 
 class Versions(SiteTest):
@@ -544,12 +659,24 @@ class StartAnswer(SiteTest):
         self.assertNotIn('latest_app_version', out)  # no release offered
         self.assertIsNone(out['chat_name'], 'no chat name yet: null')
 
+    def test_p392_the_field_is_there_but_empty_the_chat_name_is_sent_as_null(self):
+        start = self.fresh('app_start')
+        for empty in (None, ''):
+            self.site.users['hr@x']['custom_chat_name'] = empty
+            out = start.extras('hr@x')
+            self.assertIn('chat_name', out)
+            self.assertIsNone(out['chat_name'])
+
+    def test_p392_the_site_has_no_such_field_the_chat_name_is_left_out(self):
+        start = self.fresh('app_start')
+        self.site.users['hr@x']['custom_chat_name'] = 'asha.d'
+        self.site.columns['User'].clear()  # a site without chat: the field was never made
+        self.assertNotIn('chat_name', start.extras('hr@x'), 'not known is never "taken away"')
+
     def test_ch_t2_the_chat_name_is_sent_when_the_person_has_one_and_the_site_the_field(self):
         start = self.fresh('app_start')
         self.site.users['hr@x']['custom_chat_name'] = 'asha.d'
         self.assertEqual(start.extras('hr@x')['chat_name'], 'asha.d')
-        self.site.columns['User'].clear()  # a site without chat: the field was never made
-        self.assertIsNone(start.extras('hr@x')['chat_name'])
         from erpnext_drive_integrations.chat_rooms import sync
         self.assertEqual(start.CHAT_NAME_FIELD, sync.CHAT_NAME_FIELD)
 

@@ -4,6 +4,50 @@
 peer on one machine; not yet in an image, not yet tried with real LocalSend apps or on the test site. The Desk page's side (the questions, the search box, the Drive uploads) is built
 separately and must match the local API in section 5 exactly. Written with AI assistance (Claude).
 
+**Since the update after 20261222-b91c841 (owner, 23 December 2026: "TC sessions not showing users on lan. i see this as a
+security risk anyway. lets stop this"; 24 December 2026: "yes to 13,14,16,17", then "1-9, go as recommended"):** a thin
+client announces and answers LocalSend **only on the private network**. Nothing is sent or answered on the office
+network: no multicast there, and the firewall rule never opens the office network's interfaces. People on the office
+network no longer see thin clients in their LocalSend apps; LocalSend apps on the private network (our thin clients,
+and devices the company enrolled there) still do. The same UDP port on the private network now also carries the
+server's signed nudge, **LS_broadcast** (P374, guide [Thin clients](thin-clients.md), "Web sites from the admin panel
+and LS_broadcast"). Where the text below still speaks of the office network, it describes the earlier versions.
+**Replaced:** P326's desks announced on the office network by their PC (`DeskRelay`) are gone with it: a desk is its own
+node on the private network and is found there like any thin client.
+
+**With Windows clients too (owner, 24 December 2026, P198; being built, nothing released):** our Windows app
+([guide](desktop-client.md)) speaks the same LocalSend, and files go both ways between Windows clients and thin clients over
+the private network. The person sees the same questions in the same Desk. What differs on the Windows client:
+- received files went to the PC's Downloads folder in the first builds; since 26 December 2026 (owner) they go to **Drive, Personal, Downloads**, as on the
+  thin client;
+- it talks only to devices the control server has tagged `tag:desktopclient` or `tag:thinclient`, and does not listen for
+  LS_broadcast;
+- its limits are fixed: 10 MB, documents and images;
+- its transfers are in the same record on Admin's tab "Thin clients", as "Windows client <name>"; that name is only what the PC
+  says, and the time is the server's own. The ticket for these reports is
+  `localsend_api.windows_ticket` (one hour, renewed every 30 minutes; refusals `ls_signed_out` 403, `ls_bad_request` 400).
+- **What a Windows client says of itself is never believed** (security review, 25 December 2026): on a PC any program of its user
+  can speak for the app and claim a name. By itself it has the yellow question mark, no full name, and "desktop" as its kind of
+  device. It is not told the full name of the person at the other device either. A device with both tags counts as a Windows
+  client. A thin client is still shown as checked on a Windows client;
+- **the tick between Windows clients comes from the ERP** (owner, 25 December 2026: "need it now"; built, not released). The
+  sender's Desk gets a random statement from the ERP, good for 10 minutes, for the person signed in and this PC's address on the
+  private network. The PC sends it along; the receiving Desk asks the ERP about it, together with the address the private network
+  itself reports. Only the ERP's yes shows the tick and the full name, in the list, in the question and in the record; no
+  answer means the question mark. An offer appears at once with the question mark and changes when the answer comes;
+- **after the sender signs out, the tick can stay up to about 2.5 minutes** in a Desk that is already open: it asks the ERP again after
+  2 minutes and drops an answer older than 2.5;
+- **a gap that stays:** whoever got such a statement can report a transfer with that person that never happened, within its 10
+  minutes (2 more either way). It stands under the reporter's own name and PC. The other person's own line for the same file (same
+  SHA-256) is then missing: **compare the two before relying on such a line.** And when an address passes to another PC, the old
+  statement can work there for the rest of its 10 minutes, while that sign-in stands;
+- symbols and invisible characters are taken out of every device's LocalSend name, so no name brings a tick of its own;
+- **one record per offer that came to nothing** (refused, taken back or not answered), however many files it named: the first
+  file's name, how many files, the total size. At most 20 refused offers a minute from one address are recorded; at most 40 of
+  one address and 200 in all wait for the ERP, and they give way before any other record;
+- a thin client lists Windows clients, to send files to them, **only from its own next update on**, never as verified: a
+  thin client does not ask the ERP about statements. Until then a Windows client can send to a thin client, not the other way round (P198).
+
 ## 1. What it is for, and who uses it
 
 People on a thin client need to pass a file to someone who is not on a thin client (a phone, a laptop) on the same
@@ -47,6 +91,12 @@ sends to them.
   thin client's LocalSend port, 53317, and nothing else of it (owner, 20 December 2026). Only that path gives the
   green tick: a colleague is verified only when reached over the private network, so without the rule every row would
   show the yellow question mark. Phones, servers and other devices on the private network have no rule for it.
+- **Windows clients (P198; from the thin client's next update).** A thin client finds and lists the organization's
+  Windows clients (the tag `tag:desktopclient`, which only an administrator's approval gives), and files go both ways. They
+  are **never verified**: they show as "LS_name" with the yellow question mark, without a full name, in the send list, in
+  the question before a file is accepted and in the transfer record. The tag proves which PC it is, not who uses it: on a
+  PC any program of its user can speak for the app and claim any name. For the same reason a thin client does not tell a
+  Windows client the full name of the person signed in.
 - **Sign-out** wipes everything held and cancels what is being sent.
 - **Desks on one PC** (P281; owner, 21 December 2026: "i dont see v15 on my windows localsend. why?"). On a PC that runs
   several desks, each desk is found in LocalSend apps on the office network like a thin client of its own: the PC
@@ -79,9 +129,8 @@ sends to them.
 the service's `Reporter`, `thinclient-profile-ctl`'s `work-ticket`; settings in `tcsettings.py` (`localsend` group). Tests:
 `tests/test_thinclient_localsend.py`.
 
-**The protocol** ([LocalSend protocol v2](https://github.com/localsend/protocol)): UDP multicast 224.0.0.167 port
-53317 (announce at sign-in, every 5 minutes and on the search box's refresh; another device's announcement is answered
-with `POST /api/localsend/v2/register`, else a multicast reply with `announce: false`); HTTPS on TCP 53317 with
+**The protocol** ([LocalSend protocol v2](https://github.com/localsend/protocol)): until 24 December 2026, UDP multicast
+224.0.0.167 port 53317 on the office network (no longer: nothing is announced by multicast, and no group is joined); HTTPS on TCP 53317 with
 `/api/localsend/v2/register`, `/info`, `/prepare-upload`, `/upload`, `/cancel`. The certificate is the PC's own: made
 at its first start (RSA 2048, self-signed, 10 years) and kept in the vault (`/run/thinclient-vault/localsend`, sealed
 to the PC); with no vault open, one is made for this start only. The fingerprint is the SHA-256 of the certificate
@@ -89,24 +138,19 @@ to the PC); with no vault open, one is made for this start only. The fingerprint
 it announced. The private network's other thin clients (peers with the tag `tag:thinclient` in `tailscale status
 --json`: only an administrator's approval gives it, while the name a device reports for itself proves nothing) are asked with `POST /register` every 2 minutes, because multicast does not cross the private network. They can be reached because the private network's access policy (`integrations/headscale/policy.hujson`) has one rule for it: `{"action": "accept", "src": ["tag:thinclient"], "dst": ["tag:thinclient:53317"]}` (owner, 20 December 2026: LocalSend between thin clients only); `tests/test_headscale_module.py` checks it is the only way a thin client reaches another thin client.
 
-**Desks (P326 with P281)**: a desk VM is behind its PC on QEMU's user network (`-netdev user`: outbound only, no
-multicast in or out). Each desk's QEMU forwards one port of the PC to the desk's 53317 (`hostfwd`; desk N:
-`host.localsend_port` + N − 1, so 53318 and 53319 by default; `tchost.localsend_ports`, `tchost.qemu_command`;
-`thinclient-host mode` writes them into `/run/thinclient/host/mode.json` as `localsend_ports`). The PC's own
-`thinclient-localsend` (`tclocalsend.DeskRelay`) asks each desk through its port every 10 seconds (`GET
-/api/localsend/v2/info` from 127.0.0.1, 3-second limit): a desk answers only while someone is signed in there and its
-own settings take files from the office network (receive on, `peers: "all"`). Each desk that answers, with the
-fingerprint its certificate has, is announced on the office network by the PC under the desk's own name and
-fingerprint, with the desk's port: at once when it comes, then every 5 minutes; another device's announcement is
-answered for each desk by a multicast reply (`announce: false`; 20 a minute per address). The other device then talks
-to the desk itself through that port: TLS is end to end (the PC passes encrypted bytes and keeps nothing), and the desk
-sees the device's own address, so registering, the Accept question, the record (P329) and sending back work as on a
-thin client of its own. A desk does not announce itself (`tc_desk=` on its kernel line: its multicast cannot leave the
-PC and would carry the wrong port). Over the private network nothing changes: each desk is its own node and is asked
-there directly. Not chosen: bridging the desks onto the office network (does not work over Wi-Fi); a relay of our own
-on the PC (it would copy every byte for nothing the forward does not do). If a desk's port is taken on the PC when the
-desk starts, QEMU cannot start that desk: change `host.localsend_port` (its range check keeps LocalSend's own port, the
-build VM's SSH forward and the local APIs free).
+**Desks (P281)**: a desk VM is its own node on the private network and is found there like any thin client. Its QEMU
+still forwards one port of the PC to the desk's 53317 (`host.localsend_port` + N − 1; `tchost.localsend_ports`), and the
+PC's firewall rule accepts that port from the PC itself only. **Replaced 24 December 2026:** the PC no longer asks its
+desks whether they are announcing nor announces them on the office network (P326's `DeskRelay`, `desk_info`), because
+LocalSend no longer speaks on the office network at all.
+
+**LS_broadcast (P374)**: a UDP datagram to port 53317 from the private network that starts with `{"ls_broadcast"` is the
+server's nudge, not a LocalSend message (`tclocalsend.nudge_parts`, `nudge_message`, `NudgeGate`, the service's
+`on_nudge` and `nudge_signed`). It is acted on only when gpgv accepts its signature with the settings keyring
+(`/etc/thinclient/settings-keyring.gpg`), its time is within 600 s of the PC's clock (`NUDGE_AGE_SECONDS`), its id was
+not seen before (the last 64), and at most once per kind every 20 s (`NUDGE_GAP_SECONDS`). Acting is only writing
+`/run/thinclient/settings-nudge` or `update-nudge`, so the PC fetches what is published (itself signed) sooner. It is
+listened for in every state, also while nobody is signed in.
 
 **Refusals to a sender** (the protocol's codes): 403 declined, no answer in 60 s, a file (or the files together) over
 `max_mb`, a file type not allowed (any one file refuses the whole transfer, before the person is asked), nobody signed in, receive off, or a sender not allowed by `peers`; 409 another transfer is under way; 429 too
@@ -131,20 +175,20 @@ is refused. A name without an extension is refused unless `any` is allowed.
 characters and leading dots are removed, it is cut to 255 bytes, and an empty result becomes `file`. The Desk saves it
 in Drive under that name.
 
-**Firewall** (nftables table `inet thinclient_localsend`, input hook): TCP and UDP 53317 are accepted on the office
-network's interfaces (`en*`, `eth*`, `wl*`) and on the private network (`tailscale0`), and dropped everywhere else.
-`peers: "organization"`: on `tailscale0` only. Receive off: TCP is dropped, UDP stays open for discovery while send is
-on. Nobody signed in, both off, or the service stopped: both are dropped. On a PC that runs desks, each desk's port
-is accepted from the PC itself, from `en*`, `eth*`, `wl*` only while that desk is announced, and dropped everywhere else
-(the private network included); while any desk is announced, UDP 53317 is accepted on the office network too. The
-service's stop closes the desks' ports with the rest.
+**Firewall** (nftables table `inet thinclient_localsend`, input hook): since 24 December 2026 the private network only.
+UDP 53317 is accepted on `tailscale0` in every state (LS_broadcast and the protocol's own messages there); TCP 53317 is
+accepted on `tailscale0` while a person is signed in and receive is on; both are dropped everywhere else, the office
+network's interfaces (`en*`, `eth*`, `wl*`) always. `peers` no longer changes the rule (the private network is the only
+one either way). On a PC that runs desks, each desk's port is accepted from the PC itself only and dropped everywhere
+else. The service's stop closes the desks' ports with the rest. Before 24 December 2026 the office network's interfaces
+were opened too (**replaced**).
 
 **Limits:** one incoming transfer at a time; 20 requests a minute from one address; at most twice `max_mb` held in
 memory waiting for the Desk, and at most 160 MB of file bytes in memory at once (incoming, held and going out
 together: a new offer or send above it is refused, `busy`); held files go after 10 minutes, at sign-out and when the
 service stops. At most 24 office-network connections and 16 Desk connections at once (more are closed at once), each
-closed after 30 s without a byte; multicast messages go to 4 worker threads through a queue of 64 (a flood is
-dropped). A server or the multicast listener that stops is started again within seconds, and the main loop never
+closed after 30 s without a byte; datagrams (UDP 53317) go to 4 worker threads through a queue of 64 (a flood is
+dropped). A server or the datagram listener that stops is started again within seconds, and the main loop never
 ends on an error, so held files are not lost. The service runs
 as root with every capability dropped except `CAP_NET_ADMIN` (the firewall rule), a read-only file system, no shell,
 and at most 400 MB of memory.
@@ -194,7 +238,7 @@ Errors are `{"error": code, "message": text}` with an HTTP status; the Desk show
   address: the same alias (even the same device) seen over the private network and on the office network is two
   rows. `"verified": true` only when the device was reached over the private network and its address is one of our
   thin clients in the private network's peer list (`tailscale status`, peers with the tag `tag:thinclient`, which only
-  an administrator's approval gives); every office-network (multicast) row is `false`, whatever its source address. The Desk shows a green tick (hover "verified") or a yellow question mark
+  an administrator's approval gives; a Windows client, `tag:desktopclient`, is listed but always `false`, P198); every office-network (multicast) row is `false`, whatever its source address. The Desk shows a green tick (hover "verified") or a yellow question mark
   (hover "unverified"); no extra confirmation step (owner, 20 December 2026). `"full_name"`: only on verified rows
   (else `""`): our thin clients add `fullName` to their `/info` and `/register` answers only for verified
   callers (one of our thin clients, by the same rule), and to the `info` of their `prepare-upload` only when the receiver is one of
@@ -259,7 +303,7 @@ file while all hold their defaults, so images built before P326 still take the f
 | `localsend.send` | `true` | true, false | the person may send from Drive |
 | `localsend.max_mb` | `10` | 1 to 100 | the largest file (and all files of one transfer together) in either direction |
 | `localsend.allowed_types` | `["documents", "images"]` | 1 to 5 of `documents`, `images`, `audio`, `video`, `archives`, each once; or `["any"]` alone | the file types taken and sent (the table above) |
-| `localsend.peers` | `"all"` | `"all"`, `"organization"` | `all`: anyone on the office network and the private network; `organization`: the private network only (section 4) |
+| `localsend.peers` | `"all"` | `"all"`, `"organization"` | `all`: any device on the private network (since 24 December 2026; before, the office network too); `organization`: our thin clients only, by the tag only an administrator's approval gives (section 4) |
 
 On a PC that runs desks, one more, in the `host` group (it is bound when a desk starts, so it applies at the next start):
 

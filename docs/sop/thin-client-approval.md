@@ -1,8 +1,8 @@
-# Approving a thin client
+# Approving a thin client or a Windows client
 
 **Status:** draft, applies when built (P234): the admin's page "Thin clients waiting" and the approval service are
 built and tried on the test site; the typed-code command is in use · **Owner of this SOP:** admin ·
-**Last reviewed:** 13 December 2026
+**Last reviewed:** 25 December 2026 (Windows clients and their keys, P198; the desks' own keys, P394; not tried with the real service yet)
 
 ## Purpose
 
@@ -51,8 +51,46 @@ An approval nobody checked lets an unknown PC in.
 5. If the stick was moved from another PC: delete the stick's old node (the same name, the older "last seen") on the
    Devices page or on the control server, as in SOP [thin-client image](thin-client-image.md), step 8.
 
+**A PC with a TPM 2.0 (P366, owner, 23 December 2026):** its code ends in six more characters from its TPM, and the
+admin types those last six as before. That approval also records the PC's TPM, so after an update, a reinstall, an
+expired or moved stick or a Secure Boot update the PC approves itself and does not wait here again. If such a PC does
+show the approval page, approve it as above; the reason is in its Activity Log row. SOP
+[A thin client's TPM](thin-client-tpm.md) takes a PC's trust away.
+
+**The PC's signing key (P394, with the thin clients' next image):** your approval also takes over the key the PC sent while it waited. It lets a PC **without** a
+TPM, or whose proof failed, open sessions until that approval ends. So a failed proof is a reason to look at the PC, not only to approve it again: see its
+Activity Log row "Thin client TPM proof: <code>: <name>" first. The waiting list itself does not name the failure.
+
 Approve and Refuse follow the rule of every private-network change (P196, owner 7 December 2026): the admin's own
 account (not the built-in Administrator), and the presence rule of an approval (the key phone, a check-in today).
+
+### A2. Approving a Windows client (P198)
+
+The same page and the same steps as A, for our Windows app ([guide](../guides/desktop-client.md)). What differs:
+
+- The PC shows "This PC needs an administrator's approval" and a code. The entry on the page says **Windows client** and the
+  PC's name. The name is only what the PC says of itself: go by the code the person reads out.
+- **One approval is for one Windows user on one PC.** Two people on the same PC are two approvals. Ask who is at the PC and
+  whether they are expected to have the program.
+- Type the code's last six characters and press **Approve**. The device gets `tag:desktopclient`: it reaches the ERP, and
+  LocalSend on other Windows clients and thin clients, never the thin clients' sign-in gate.
+- The approval is for 30 days (`HEADSCALE_DESKTOPCLIENT_EXPIRY_DAYS`) and **renews by itself** while the person signs in there with
+  a passkey. **The first one who does so after your approval is that client's person**, so approve only while the right person
+  sits at the PC, and let them sign in right away. After 30 days without use, or after Expire, the PC shows a new code: approve
+  it again, and remove the old device if it is still in the list.
+- **The key of the Windows client** (owner, 25 December 2026; built, not released). The entry shows what kind of signing key the client has: in the PC's
+  security chip, or kept by Windows (the two names shown there: text to be agreed). A chip's key cannot be copied to another PC. **It is only what the client says of
+  itself,** no proof, and neither kind shows that Windows is clean. Both are approved in the same way.
+- A client's key is never swapped. A cleared chip, a repaired PC or a set-up anew means a new code. An entry of a PC you approved before, now with another key,
+  is a reason to call the person.
+- A PC that asks for approval every month although it is used: it was approved without the program's signing key, or another
+  person signs in on that Windows account, or the sign-in service does not send its claim, or the person's last sign-in with the
+  passkey is more than 30 days old (they sign out and in again). An Activity Log row "Windows client
+  renewal: ..." exists for each change.
+- **There is no typed-code fallback:** `approve-thinclient.sh` makes thin clients only and undoes a Windows client's code. When
+  the page or the service is down, the Windows client waits; the person uses a thin client or, while that is allowed, a browser.
+- Record who it is for: the device is named `wc-` and eight characters, which name neither the PC nor the person. A leaver's
+  device can be found only from this record.
 
 ### B. With the typed code (the fallback)
 
@@ -66,7 +104,9 @@ account (not the built-in Administrator), and the presence rule of an approval (
 1. **The service's Headscale user:** `docker exec <headscale container> headscale users create thinclient-approvals`.
    It owns no device and the access policy gives it no rights; an approved device is owned by `tagged-devices` once
    tagged.
-2. **The service's files:** copy `integrations/headscale/thinclient_approval.py` to `/opt/headscale/`, and
+2. **The order of an update:** this service first (both Python files), then the ERP with its migrate. The older service refuses the new field with `bad_request`.
+   **The service's files:** copy `integrations/headscale/thinclient_approval.py` and `desktopclient_approval.py` (Windows
+   clients, P198) to `/opt/headscale/`, side by side, and
    `integrations/headscale/systemd/headscale-thinclient-approval.service` to `/etc/systemd/system/`.
 3. **The Headscale key, written straight into a root-only file, never shown:**
    `install -d -m 700 /etc/headscale-thinclient-approval`, then
@@ -102,6 +142,8 @@ the typed code). The desk shows no first-start page (it takes the company from i
 and it is named after its PC: `<PC's node name>-d<N>` (for example `thinclient-71d070-d2`), so the waiting list and
 the node list show which PC it belongs to. Nothing is set up on the server for this.
 
+- **Each desk has a key of its own (P394):** the approval of the PC covers none of its desks, and a desk's none of the others. Removing the PC on the Devices page deletes its
+  desks' keys too; their nodes stay in the list until removed.
 - **When a desk is removed** (the PC gets fewer desks, stops being a host, or is retired): its node stays in the node
   list, offline. The admin deletes it there (`<PC's node name>-d<N>`; a desk approved before this update may still
   carry a name of its own; its last-seen time shows it no longer connects). Record it as in "Record".
@@ -160,6 +202,10 @@ the node list show which PC it belongs to. Nothing is set up on the server for t
   - `not_allowed`: only the admin, signed in with their own account.
   - `unknown_code`: the control server has no request with that code any more (approved with the command, or the PC
     restarted); look at the screen again.
+  - `key_changed` (Windows clients, at a renewal): the client came with another signing key than the approved one. Nothing is renewed; it needs a new code. Ask
+    the person whether the PC was repaired or set up anew. If not, treat it as an incident.
+  - `keys_unreadable` (Windows clients): the service cannot read its file `desktopclient-keys.json`. The operator restores it, or deletes it: each
+    client's key is then recorded anew at its next renewal. Thin clients are not affected.
   - `key_mismatch`: another device answered to the code; the service removed it and approved nothing. Treat it as an
     incident.
   - `not_a_thin_client`: the control server found a device that is not one of our thin clients; nothing approved.

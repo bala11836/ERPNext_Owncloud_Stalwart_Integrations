@@ -445,13 +445,16 @@
       "used_in": [
         "hosts (mesh)",
         "P194",
-        "thinclient"
+        "P198",
+        "thinclient",
+        "desktop-client",
+        "support-relay"
       ],
       "status": "adopted",
       "watch": [
         "tailscale"
       ],
-      "note": "Thin clients (P194): the publisher's static build 1.104.4, pinned by version and the SHA-256 the publisher lists, built into the image."
+      "note": "Thin clients (P194): the publisher's static build 1.104.4, pinned by version and the SHA-256 the publisher lists, built into the image. The Windows client (P198): its Go library, tsnet, v1.106.4, in our own wc-node.exe. The support relay (P347): the same library and version"
     },
     {
       "name": "Headscale",
@@ -1124,10 +1127,11 @@
       "repo": "https://github.com/pyca/cryptography",
       "licence": "Apache-2.0 OR BSD-3-Clause",
       "used_in": [
-        "P322"
+        "P322",
+        "P366"
       ],
       "status": "evaluating",
-      "note": "Not shipped, vector generator only (mobile-native/tools/noise_vector.py): P-256 for noiseprotocol. 51.0.1 (PyPI). OSV (PyPI, 51.0.1): no known advisories (21 Dec 2026). Maintained (PyCA)."
+      "note": "Not shipped, vector generator only (mobile-native/tools/noise_vector.py): P-256 for noiseprotocol. 51.0.1 (PyPI). OSV (PyPI, 51.0.1): no known advisories (21 Dec 2026). Maintained (PyCA). P366 (thin-client TPM proof): the ERP checks TPM keys, quotes and credentials with it (private_network/tpm_proof.py); it is already a Frappe dependency, so nothing new ships."
     },
     {
       "name": "Synapse",
@@ -1415,12 +1419,8 @@
         "P348",
         "P194"
       ],
-      "status": "adopted",
-      "also": [
-        "https://uvnc.com"
-      ],
-      "not_watched": "installed by hand on a signed-in administrator's Windows computer, not in an image, a lock or a server; no GitHub releases to watch (builds are published on the official site). Its release page, SHA-256 and signature are checked at every install and update, and its advisories at the quarterly recovery check (SOP thin-client-image.md, \"Support with the person's consent\")",
-      "note": "thin clients (P348, owner 21 December 2026: \"ok, go\"): the viewer an administrator uses to see a thin client's screen in a support session the person accepted (P194), view-only (/viewonly), with the \"None\" security type the gate uses. 1.8.3.2 x64 installer, \"UltraVNC Viewer Only\"; SHA-256 ae1bb545c59e082620997d98589e3aef871e71494cb100144c95608c8323b4f7 as on the official 1.8.3.2 page, Authenticode signature valid (21 December 2026). Advisories: none open at 1.8.3.2 for the viewer (NVD, OSV, GitHub; CVE-2026-128321 fixed in 1.8.3.0). Alternative on record: TigerVNC viewer. Decision log, 21 December 2026"
+      "status": "retired",
+      "note": "thin clients (P348, P194): the viewer an administrator used to see a thin client's screen, view only (1.8.3.2, from 21 December 2026); retired on 26 December 2026, replaced by \"Get help\" through our relay (CONTRACT section 17, P198, P347)"
     },
     {
       "name": "TigerVNC viewer",
@@ -1435,12 +1435,33 @@
     {
       "name": "noVNC",
       "repo": "https://github.com/novnc/noVNC",
-      "licence": "MPL-2.0 for the core (LICENSE.txt; other parts under their own licences, listed there; read 21 December 2026)",
+      "licence": "MPL-2.0 for the core we ship; pako in it MIT, DES code BSD (LICENSE.txt; read 26 December 2026)",
       "used_in": [
-        "P348"
+        "P198",
+        "P347",
+        "support-help"
       ],
-      "status": "evaluating",
-      "note": "thin clients (P348): a VNC viewer in the browser, considered 21 December 2026 and set aside: it needs a web page and a WebSocket bridge to be served and kept, where a viewer on the administrator's computer needs nothing on our servers. 1.7.0 (28 April 2026). Not installed"
+      "status": "adopted",
+      "note": "the picture in a helper's Desk (P198, P347; owner, 26 December 2026: a helper sees the screen inside the Desk): 1.7.0 (28 April 2026), core/ and vendor/pako unchanged in erpnext_drive_integrations/public/support_help/novnc/ with their licence texts, behind our own wrapper viewer.js, view only. The npm archive's SHA-512 was checked, and a test compares every byte. Advisories: none open at 1.7.0 (GitHub, OSV, 26 December 2026; CVE-2017-18635 was fixed in 0.6.2). Before: considered 21 December 2026 for the thin clients and set aside, because it needs a page and a bridge; now the Desk is the page and support-relay the bridge",
+      "watch": [
+        "novnc"
+      ]
+    },
+    {
+      "name": "coder/websocket (Go)",
+      "repo": "https://github.com/coder/websocket",
+      "licence": "ISC (LICENSE.txt, read 26 December 2026)",
+      "used_in": [
+        "P198",
+        "P347",
+        "support-relay",
+        "desktop-client"
+      ],
+      "status": "adopted",
+      "watch": [
+        "coder/websocket"
+      ],
+      "note": "the helper's side of the support relay (P198, P347): v1.8.17; the Windows client's node has it through Tailscale, moved to the same version. GHSA-33vc-2298-wqj8 (high, memory use of a crafted handshake, fixed in 1.8.16) is not in it; the phone app's private-network library still has 1.8.15"
     },
     {
       "name": "iPXE",
@@ -1548,6 +1569,70 @@
       ],
       "status": "evaluating",
       "note": "thin clients (P221): GRUB's BIOS loader (i386-pc) on every stick, so old BIOS PCs start it; the Debian 13 package grub-pc-bin 2.12-9+deb13u4 from the build's snapshot, used only while the stick image is made (since P223 the UEFI way starts systemd-boot; GRUB stays for BIOS PCs and, during a move by update, as the way back on UEFI PCs that started it)"
+    },
+    {
+      "name": "tpm2-tools",
+      "repo": "https://github.com/tpm2-software/tpm2-tools",
+      "licence": "BSD-3-Clause (Debian copyright file of tpm2-tools 5.7-1)",
+      "used_in": [
+        "thinclient",
+        "P366"
+      ],
+      "status": "evaluating",
+      "note": "thin clients (P366, next update): the PC's side of the TPM proof (lib/thinclient/tctpm.py: tpm2_createek, tpm2_createak, tpm2_activatecredential, tpm2_quote, tpm2_nvread, tpm2_getcap); the Debian 13 package 5.7-1 from the build's snapshot. Already covered? systemd-cryptenroll (in the image) seals but cannot make a quote or activate a credential; the libtss2 libraries are already in the image. Alternative: our own calls to libtss2 (more code to keep). Advisories (OSV, Debian:13, 24 Dec 2026): CVE-2024-29038 and CVE-2024-29039 (tpm2_checkquote) fixed in 5.7-1, the version we pin; we never run tpm2_checkquote (the server checks quotes itself, private_network/tpm_proof.py). Maintained (tpm2-software); 5.8 in Debian forky."
+    },
+    {
+      "name": "Playwright for Python",
+      "repo": "https://github.com/microsoft/playwright-python",
+      "licence": "Apache-2.0",
+      "used_in": [
+        "P198"
+      ],
+      "status": "adopted",
+      "also": [
+        "https://github.com/python-greenlet/greenlet"
+      ],
+      "note": "Not shipped, a test tool: drives the runner's own Chrome, headless, for the Desk's page as the Windows client shows it (tests/test_desk_windows_client.py, InABrowser), in \"Offline checks\". 1.66.1 with greenlet 3.5.6 (MIT and PSF-2.0), pinned by hash in tests/browser-requirements.txt; its own browsers are not downloaded. Advisories (OSV, 24 December 2026): none for either. Already covered? The office editor's tests run Chrome's command line and the Windows client's pages tests speak to Chrome directly from Node; neither answers a page's requests nor moves its clock. Alternative: rewriting these tests that way.",
+      "watch": [
+        "playwright"
+      ]
+    },
+    {
+      "name": "tpm2-tss",
+      "repo": "https://github.com/tpm2-software/tpm2-tss",
+      "licence": "BSD-2-Clause (LICENSE at tag 4.1.7, read 24 Dec 2026); Debian's packaging GPL-3 (debian/copyright of 4.1.3-1.2)",
+      "used_in": [
+        "thinclient",
+        "P366",
+        "P194"
+      ],
+      "status": "adopted",
+      "note": "Thin clients (owner, 24 December 2026): the TPM libraries for the vault seal (systemd) and tpm2-tools (the TPM proof). Debian 13's 4.1.3-1.2 has 12 upstream advisories, three high (CVE-2026-73987, CVE-2026-73985, CVE-2026-73982), fixed in 4.1.4 and later, and no fixed trixie build; we build 4.1.7 from the signed upstream tag with Debian's own packaging (build-debs.sh) and ship that. The binary licence asks us to reproduce the notice: each .deb carries Debian's copyright file (kept in the image). Our copy of the publisher's files: deployment/thinclient-tpm2-tss/build-files.json. Daily watch (tpm2-tss): upstream's releases, advisories and licence at the version in that list, and Debian 13's tpm2-tss in trixie, -security, -updates and -proposed-updates, so we see when Debian has the fixes and our build can go.",
+      "watch": [
+        "tpm2-tss"
+      ]
+    },
+    {
+      "name": "swtpm",
+      "repo": "https://github.com/stefanberger/swtpm",
+      "licence": "BSD-3-Clause",
+      "used_in": [
+        "P366"
+      ],
+      "status": "evaluating",
+      "note": "Not shipped, CI only: a software TPM for the whole TPM proof with tpm2-tools (tests/test_thinclient_tpm_proof.py, SoftwareTpm), from the GitHub runner's Ubuntu packages. Advisories (OSV, Debian:13, 24 Dec 2026): CVE-2026-75900 (an out-of-bounds read of its own state file) open there; it reads only the test's own fresh state, so not relevant to a test run."
+    },
+    {
+      "name": "TPM makers' certificates (Microsoft's TrustedTpm.cab)",
+      "repo": "https://go.microsoft.com/fwlink/?linkid=2097925",
+      "licence": "public CA certificates of the TPM makers (no licence text; redistributed as published)",
+      "used_in": [
+        "private-network-devices",
+        "P366"
+      ],
+      "status": "borrowed",
+      "not_watched": "fixed files, refreshed by hand when a maker adds a root (docs/sop/thin-client-tpm.md, section D)",
+      "note": "erpnext_drive_integrations/private_network/tpm_roots/: the AMD, Intel, Infineon, Nuvoton and STMicro folders of the bundle dated 17 Nov 2026 (SHA-256 df1693d8...a96b), plus two AMD roots from ftpm.amd.com; checks a thin client's EK certificate at its first approval (tpm_makers.py)."
     },
     {
       "name": "systemd-boot (Debian's signed build, systemd-boot-efi-amd64-signed)",
@@ -1913,7 +1998,7 @@
         "custom-hr (P298: tools/site_map, the per-site map file)"
       ],
       "status": "adopted",
-      "note": "30 m ground height for the relief; the notice \"produced using Copernicus WorldDEM-30 \u00a9 DLR e.V. 2010-2014 and \u00a9 Airbus Defence and Space GmbH 2014-2018 provided under COPERNICUS by the European Union and ESA; all rights reserved\" and the no-liability sentence are in every file",
+      "note": "30 m ground height for the relief; the notice \"produced using Copernicus WorldDEM-30 © DLR e.V. 2010-2014 and © Airbus Defence and Space GmbH 2014-2018 provided under COPERNICUS by the European Union and ESA; all rights reserved\" and the no-liability sentence are in every file",
       "not_watched": "open data read at each run"
     },
     {
@@ -2037,6 +2122,137 @@
       "note": "thin clients (P327): the PKCS#11 module the kiosk's Chromium loads from its NSS database, so a token's certificates serve a site's client-certificate sign-in and signing. Only the module, not the OpenSC tools. Tokens OpenSC has no driver for (vendor middleware only) are not covered. Owner, 20 December 2026: \"let digital signature keys (usb) work\", then \"all go\" for the smart-card software. Advisories at opensc 0.26.1-2 (Debian 13), read 20 December 2026 from OSV (https://osv.dev/vulnerability/DEBIAN-<CVE>) and the Debian tracker (https://security-tracker.debian.org/tracker/<CVE>): 7 open in trixie, each Debian urgency \"not yet assigned\", no trixie fix: CVE-2025-13763 (uninitialized variables, crafted card or USB device; CVSS 3.1 AV:P/AC:H/PR:N/UI:N/C:H/I:N/A:H, medium; sid fixed 0.27.0~rc1-1), CVE-2025-49010 (stack overflow in GET RESPONSE, crafted card; AV:P/AC:H/UI:R/C:L/I:L/A:L, low; sid 0.27.0~rc1-1), CVE-2025-66037 (out-of-bounds read in SPKI handling, crafted card; AV:P/AC:H/C:L/I:L/A:L, low; sid 0.27.1-1), CVE-2025-66038 (compact-TLV out-of-bounds, crafted card; AV:P/AC:H/C:L/I:L/A:L, low; sid 0.27.0~rc1-1), CVE-2025-66215 (stack overflow in card-oberthur, crafted card; AV:P/AC:H/UI:R/C:L/I:L/A:L, low; sid 0.27.0~rc1-1), CVE-2026-10275 (pkcs11-tool key generation, CVSS 4.0 AV:N/AC:H/UI:P low; in pkcs11-tool, which the image does not ship: not present; sid 0.27.1-2), CVE-2026-103531 (stack overflow in card-setcos, CVSS 4.0 AV:N/AC:L/PR:L/UI:P/VC:L/VI:L/VA:L, low; sid 0.27.1-3). None high or critical. Disposition: accepted for this build as low to medium: all but one need a crafted card or USB device plugged into the PC (someone at the PC, where a USB stick is blocked anyway), and the tool one is not shipped; move to the fixed version when trixie gets it, and recheck at every snapshot move. Alternative on record: p11-kit-proxy as the NSS module (more parts, same OpenSC behind it)."
     },
     {
+      "name": "Chromium Embedded Framework (CEF)",
+      "repo": "https://github.com/chromiumembedded/cef",
+      "licence": "BSD-3-Clause (LICENSE.txt, read 24 December 2026; Chromium inside it has its own notices)",
+      "used_in": [
+        "P198",
+        "desktop-client"
+      ],
+      "status": "retired",
+      "note": "the Windows client's browser engine up to its third build (P198), used directly from C++; replaced by Electron in the fourth build, December 2026. Nothing with it was released"
+    },
+    {
+      "name": "Electron",
+      "repo": "https://github.com/electron/electron",
+      "licence": "MIT (LICENSE of the 45.8.2 package, read 26 December 2026; Chromium and Node.js inside it have their own notices)",
+      "used_in": [
+        "P198",
+        "desktop-client"
+      ],
+      "status": "adopted",
+      "also": [
+        "https://releases.electronjs.org/"
+      ],
+      "note": "the Windows client's window and browser engine (P198), with Chromium's sandbox on for every page: 45.8.2 with Chromium 156.0.8078.159, pinned with its checksum in integrations/desktop-client/app/electron.lock.json. Advisories read on 26 December 2026: none for this version. Our package carries its LICENSE and Chromium's credits. Alternatives: CEF (used before), WebView2 set aside (closed source)",
+      "watch": [
+        "electron"
+      ]
+    },
+    {
+      "name": "pion/turn (Go)",
+      "repo": "https://github.com/pion/turn",
+      "licence": "MIT (LICENSE, read 25 December 2026)",
+      "used_in": [
+        "P198",
+        "P140",
+        "desktop-client"
+      ],
+      "status": "adopted",
+      "watch": [
+        "pion/turn"
+      ],
+      "note": "the call relay inside the Windows client's node (P198): v5.1.5, on the PC itself only, to our call server only. With it come pion's stun v4.0.1, dtls v3.1.14, transport v5.1.7, logging v0.2.4 and randutil v0.1.0 (MIT) and wlynxg/anet v0.0.5 (BSD-3-Clause, last change January 2025), pinned with checksums in go.sum. OSV lists nothing for the versions of turn, stun, dtls, transport and anet (25 December 2026). The package carries every notice, made from what is built in. LiveKit, our call server, uses the same project's libraries"
+    },
+    {
+      "name": "golang.org/x/sys (Go)",
+      "repo": "https://github.com/golang/sys",
+      "licence": "BSD-3-Clause (LICENSE, read 24 December 2026)",
+      "used_in": [
+        "P198",
+        "desktop-client"
+      ],
+      "status": "adopted",
+      "also": [
+        "https://pkg.go.dev/golang.org/x/sys"
+      ],
+      "note": "Windows' own calls for the Windows client's setup, updater and node (P198): v0.50.0, the only library of the updater. OSV lists nothing for it (24 December 2026)",
+      "not_watched": "pinned with its checksum in go.mod and go.sum of integrations/desktop-client/update and node; a new version only through a pull request"
+    },
+    {
+      "name": "CefSharp",
+      "repo": "https://github.com/cefsharp/CefSharp",
+      "licence": "BSD-3-Clause (LICENSE, read 24 December 2026)",
+      "used_in": [
+        "P198",
+        "desktop-client"
+      ],
+      "status": "retired",
+      "note": "CEF for .NET, used in the Windows client's trial only (P198, step 0) and set aside on 24 December 2026: it starts Chromium without its sandbox (fixed in its code), and its packages come weeks after CEF's"
+    },
+    {
+      "name": "Velopack",
+      "repo": "https://github.com/velopack/velopack",
+      "licence": "MIT (LICENSE, read 24 December 2026)",
+      "used_in": [
+        "P198"
+      ],
+      "status": "evaluating",
+      "note": "considered as installer and updater for the Windows client (P198), recommended after step 0, then set aside on 24 December 2026 for our own small program: at 1.2.161 its helper shows a progress window, asks for administrator rights when it cannot write, switches with two renames that can be cut in half, deletes the old version, and checks no signature. Never in the code"
+    },
+    {
+      "name": "NSIS",
+      "repo": "https://github.com/NSIS-Dev/nsis",
+      "licence": "zlib/libpng; its compression parts bzip2 and CPL-1.0 (COPYING, read 24 December 2026)",
+      "used_in": [
+        "P198"
+      ],
+      "status": "evaluating",
+      "note": "considered for the Windows client (P198) as the alternative to Velopack and set aside on 24 December 2026: it would have needed the same updater of our own, which now also does the setup. 3.13 (27 September 2026). Not tried"
+    },
+    {
+      "name": "Inno Setup",
+      "repo": "https://github.com/jrsoftware/issrc",
+      "licence": "Inno Setup License (license.txt, read 24 December 2026); not on the OSI list",
+      "used_in": [
+        "P198"
+      ],
+      "status": "evaluating",
+      "note": "considered for the Windows client (P198) and set aside in the comparison of 24 December 2026: not an OSI-listed licence, and commercial users are asked to buy one. Not tried"
+    },
+    {
+      "name": "WiX Toolset",
+      "repo": "https://github.com/wixtoolset/wix",
+      "licence": "MS-RL (LICENSE.TXT); the ready-made program under a maintenance-fee agreement (OSMFEULA.txt), read 24 December 2026",
+      "used_in": [
+        "P198"
+      ],
+      "status": "evaluating",
+      "note": "considered for the Windows client (P198) and set aside in the comparison of 24 December 2026: a fee for commercial use of its ready-made program, and no updater. Not tried"
+    },
+    {
+      "name": ".NET",
+      "repo": "https://github.com/dotnet/runtime",
+      "licence": "MIT (LICENSE.TXT, read 24 December 2026)",
+      "used_in": [
+        "P198",
+        "desktop-client"
+      ],
+      "status": "retired",
+      "note": "the Windows client's trial window was written in C# on .NET 10.0.16 (P198, step 0); the first version is C++ and Go"
+    },
+    {
+      "name": "xUnit.net",
+      "repo": "https://github.com/xunit/xunit",
+      "licence": "Apache-2.0 (LICENSE, read 24 December 2026)",
+      "used_in": [
+        "P198",
+        "desktop-client"
+      ],
+      "status": "retired",
+      "note": "unit tests of the Windows client's trial window (P198, step 0); never shipped"
+    },
+    {
       "name": "py-tree-sitter (Python bindings of Tree-sitter)",
       "repo": "https://github.com/tree-sitter/py-tree-sitter",
       "licence": "MIT",
@@ -2053,6 +2269,82 @@
       "status": "adopted",
       "note": "developer tool only: the Kotlin grammar for tools/build_code_atlas.py. Pinned at 1.1.0 with hashes in tools/code_atlas_requirements.txt; not in the ERP image and not in the APK. Licence file read in the package, 24 December 2026",
       "not_watched": "runs only on a developer PC over this repository's own files; its version is pinned by hash and moved by hand"
+    },
+    {
+      "name": "PipeWire",
+      "repo": "https://gitlab.freedesktop.org/pipewire/pipewire",
+      "licence": "MIT (Expat), parts LGPL-2.1-or-later, LGPL-2.0-or-later and GPL-2 (Debian copyright file of pipewire 1.4.2-1, read 25 December 2026)",
+      "used_in": [
+        "thinclient",
+        "P140"
+      ],
+      "status": "evaluating",
+      "not_watched": "Debian 13 packages from the thin-client image's pinned snapshot, not an image or a lock entry: their Debian security tracker and OSV entries are read whenever the snapshot moves (thin-client image SOP)",
+      "note": "thin clients (P140): would carry the shared screen's picture from xdg-desktop-portal-wlr to Chromium (pipewire 1.4.2-1, Debian 13; with libpipewire-0.3-modules and pipewire-bin), sound left to ALSA (no pipewire-pulse, no pipewire-alsa). Open in trixie: CVE-2026-5674 (CVSS 3.1 8.8 high; sandbox escape through the PulseAudio layer, which would not be installed; fixed in 1.6.6-1), CVE-2026-14324 (6.5, RAOP module), CVE-2026-14330 (5.5, PulseAudio protocol server), CVE-2026-133004 (no score yet). Owner, 25 December 2026: calls only over the private network, with screen sharing in the Desk window. Already covered? No: Chromium on Wayland shares the screen or a window only through PipeWire and the desktop portal, none of which is in the image. Not added: open advisories rated high or critical by CVSS at Debian 13's versions, no fixed trixie build (Debian tracker https://security-tracker.debian.org/tracker/ and OSV https://osv.dev, read 25 December 2026); held for the owner's decision (guide thin-clients, section 23b)."
+    },
+    {
+      "name": "WirePlumber",
+      "repo": "https://gitlab.freedesktop.org/pipewire/wireplumber",
+      "licence": "MIT (Debian copyright file of wireplumber 0.5.8-2, read 25 December 2026)",
+      "used_in": [
+        "thinclient",
+        "P140"
+      ],
+      "status": "evaluating",
+      "not_watched": "Debian 13 packages from the thin-client image's pinned snapshot, not an image or a lock entry: their Debian security tracker and OSV entries are read whenever the snapshot moves (thin-client image SOP)",
+      "note": "thin clients (P140): PipeWire's session manager, which links the portal's screen stream to Chromium (wireplumber 0.5.8-2, Debian 13), to run with its ALSA, Bluetooth, V4L2 and libcamera parts off. Open in trixie: none (Debian tracker, 25 December 2026). Owner, 25 December 2026: calls only over the private network, with screen sharing in the Desk window. Already covered? No: Chromium on Wayland shares the screen or a window only through PipeWire and the desktop portal, none of which is in the image. Not added: open advisories rated high or critical by CVSS at Debian 13's versions, no fixed trixie build (Debian tracker https://security-tracker.debian.org/tracker/ and OSV https://osv.dev, read 25 December 2026); held for the owner's decision (guide thin-clients, section 23b)."
+    },
+    {
+      "name": "XDG Desktop Portal",
+      "repo": "https://github.com/flatpak/xdg-desktop-portal",
+      "licence": "LGPL-2.1-or-later, parts LGPL-2.0-or-later, GPL-2.0-or-later and CC0-1.0 (Debian copyright file of xdg-desktop-portal 1.20.3+ds-1, read 25 December 2026)",
+      "used_in": [
+        "thinclient",
+        "P140"
+      ],
+      "status": "evaluating",
+      "not_watched": "Debian 13 packages from the thin-client image's pinned snapshot, not an image or a lock entry: their Debian security tracker and OSV entries are read whenever the snapshot moves (thin-client image SOP)",
+      "note": "thin clients (P140): the portal Chromium asks for a screen to share (xdg-desktop-portal 1.20.3+ds-1, Debian 13). Its Debian package pulls in GStreamer (base and good plugins), libsoup 3, glib-networking and 40 more packages. Open in trixie: CVE-2026-55888 (CVSS 4.0 network, VI:H; fixed in 1.22.1), CVE-2026-55889 (fixed in 1.22.1), CVE-2026-40354 (fixed in 1.20.4); in what it pulls in, among others gst-plugins-good CVE-2026-127014 (8.8), libsoup CVE-2026-102560 (9.8), gst-plugins-base CVE-2026-86476 (8.4). Owner, 25 December 2026: calls only over the private network, with screen sharing in the Desk window. Already covered? No: Chromium on Wayland shares the screen or a window only through PipeWire and the desktop portal, none of which is in the image. Not added: open advisories rated high or critical by CVSS at Debian 13's versions, no fixed trixie build (Debian tracker https://security-tracker.debian.org/tracker/ and OSV https://osv.dev, read 25 December 2026); held for the owner's decision (guide thin-clients, section 23b)."
+    },
+    {
+      "name": "xdg-desktop-portal-wlr",
+      "repo": "https://github.com/emersion/xdg-desktop-portal-wlr",
+      "licence": "MIT (Expat) (Debian copyright file of xdg-desktop-portal-wlr 0.7.1-2, read 25 December 2026)",
+      "used_in": [
+        "thinclient",
+        "P140"
+      ],
+      "status": "evaluating",
+      "not_watched": "Debian 13 packages from the thin-client image's pinned snapshot, not an image or a lock entry: their Debian security tracker and OSV entries are read whenever the snapshot moves (thin-client image SOP)",
+      "note": "thin clients (P140): the portal's screen-sharing part for sway (wlroots' screencopy), xdg-desktop-portal-wlr 0.7.1-2, Debian 13; would run with chooser_type none (the one screen, no chooser program). Open in trixie: none (Debian tracker, 25 December 2026). Owner, 25 December 2026: calls only over the private network, with screen sharing in the Desk window. Already covered? No: Chromium on Wayland shares the screen or a window only through PipeWire and the desktop portal, none of which is in the image. Not added: open advisories rated high or critical by CVSS at Debian 13's versions, no fixed trixie build (Debian tracker https://security-tracker.debian.org/tracker/ and OSV https://osv.dev, read 25 December 2026); held for the owner's decision (guide thin-clients, section 23b)."
+    },
+    {
+      "name": "Go (the language and its tools)",
+      "repo": "https://github.com/golang/go",
+      "licence": "BSD-3-Clause (LICENSE, read 26 December 2026)",
+      "used_in": [
+        "P198",
+        "P347",
+        "support-relay",
+        "desktop-client"
+      ],
+      "status": "adopted",
+      "watch": [
+        "golang"
+      ],
+      "note": "builds our own programs: the Windows client's setup, updater and node, and the support relay; 1.27.5 everywhere, checked against the publisher's SHA-256 or pinned by the image's digest. Its standard library is inside each program: a security release of Go means new builds"
+    },
+    {
+      "name": "Public Suffix List",
+      "repo": "https://github.com/publicsuffix/list",
+      "licence": "MPL-2.0",
+      "used_in": [
+        "thinclient-sessions",
+        "P374"
+      ],
+      "status": "borrowed",
+      "note": "the names below which anybody can have a name (co.in, github.io), both sections; a website on our list may not be one of them. An unchanged copy with its licence notice: erpnext_drive_integrations/thinclient_sessions/public_suffix_list.txt, version 2026-12-23_14-22-00_UTC, commit fb7b2f6c14cfb03225337305b59adbc9a0fadc1e, SHA-256 1e517643606d13f3eff2f0b10e76e2617a257784f0737cd1e75e11134b6b52c7, fetched 26 December 2026 from https://publicsuffix.org/list/public_suffix_list.dat; read from the copy, never from the network",
+      "not_watched": "a list of names without releases that changes almost daily; an older copy misses only new suffixes. Renewed by hand, docs/guides/thin-client-web.md, section 6"
     }
   ]
 }

@@ -226,6 +226,7 @@ Planned exceptions: without signal a file waits encrypted on the phone for at mo
 | ~~Mail links only over 200 KB~~ (24 November) | replaced 4 December | |
 | Videos at most 60 seconds, 720p | P106 | planned in the phone app; the server checks only the size (`chat_upload_mb`) |
 | Every link expires, inside too; default 30 days, at most 365 by setting | owner; numbers: agent proposal | built |
+| A link and its code end in real time: another time zone in System Settings moves neither | owner, 27 December 2026 | built: `ends_utc` and `code_ends_utc` (`file_links/times.py`). People read `expires_at` and the answers in the site's time; after a change of the zone the list in the Desk follows within the hour |
 | The validity line ("valid for N days, until <date>") | owner; the date: agent | built in the answer (`valid_text`), in the chat message (`message`) and in the lines for a mail (`mail_links`) |
 | IP address, time and browser recorded, and said on the page above the Download button | owner | built; the wording and the keeping time wait for the lawyer (P182) |
 | No password for ordinary files, a one-time code for sensitive ones | owner | built; the code goes by mail only (Telegram is planned) |
@@ -322,7 +323,13 @@ records, besides those of the signed-in calls: `recipients_needed`, `too_many_re
 | `erp_mail_links_per_person_day` | 500 | 1 to 10000 | admin |
 | `erp_attachment_max_mb` | 25 | 1 to 2000 | admin |
 | `erp_attachments_per_person_day` | 200 | 1 to 5000 | admin |
-| `erp_mail_print_as_link` | on | on / off | admin |
+| `erp_mail_print_as_link` | on; set to off on sites updated before P371, as it ran (owner, 23 December 2026; release patch `decided_settings_values`) | on / off | admin |
+| `file_request_auto_per_day` | 3 | 0 to 20 | admin; see [file requests](file-requests.md) (P397) |
+| `file_request_max_mb` | 100 | 1 to 500 | admin; as above |
+| `file_request_days` | 7 | 1 to 30 | admin; as above |
+| `file_request_reminders` | 2 | 0 to 2 | admin; as above |
+| `file_request_reminder_hours` | 24 | 12 to 168 | admin; as above |
+| `file_request_waiting_max_mb` | 5000 | 500 to 100000 | admin; as above |
 | `erp_record_types` | empty | at most 200 existing record types | admin |
 | `company_mail_domains` | empty | at most 20 domains | admin |
 | `legal_reasons` | empty | at most 30 lines | admin, with the lawyer |

@@ -296,6 +296,7 @@ def fake_frappe(conf, roles, user='admin@example.com'):
         wanted = set(filters['subject'][1])
         return [dict(row) for row in frappe.activity if row['subject'] in wanted]
     frappe.get_all = get_all
+    frappe.db = types.SimpleNamespace(exists=lambda *_: False)   # P198: no Windows client on record
     return frappe
 
 
@@ -308,7 +309,7 @@ class Page(unittest.TestCase):
         self.addCleanup(sys.modules.pop, 'frappe', None)
         import importlib
         import erpnext_drive_integrations.private_network as package
-        for name in ('api', 'phone'):  # both read `frappe` when imported: fresh for this fake site
+        for name in ('api', 'phone', 'client_renewal'):  # all read `frappe` when imported: fresh for this fake site
             sys.modules.pop(f'erpnext_drive_integrations.private_network.{name}', None)
             package.__dict__.pop(name, None)
         api = importlib.import_module('erpnext_drive_integrations.private_network.api')
@@ -444,7 +445,10 @@ class Page(unittest.TestCase):
     def test_the_page_and_its_menu_entry_exist(self):
         www = ROOT / 'erpnext_drive_integrations/www'
         self.assertTrue((www / 'private-network.html').exists())
-        self.assertIn('private_network import desk', (www / 'place_holder.py').read_text())
+        # P369 step 1: Devices is a tab of Admin (admin_board/desk.py), no longer an entry of its own
+        self.assertIn('admin_board import desk', (www / 'place_holder.py').read_text())
+        self.assertIn("{'id': 'devices', 'name': 'Devices', 'url': '/private-network'}",
+                      (ROOT / 'erpnext_drive_integrations/admin_board/desk.py').read_text())
         script = (ROOT / 'erpnext_drive_integrations/public/private_network/devices.js').read_text()
         self.assertNotIn('innerHTML', script, 'device names are shown as text only')
 

@@ -105,9 +105,10 @@ through sender-only service accounts. Every message is kept in an archive.
 - **After a sign-out, Mail signs in again by itself inside the Desk** (owner, 1 December 2026: "mail stops here
   until i press that blue button"; P139).
 - **The phone app signs in to mail through `office-mail` and keeps a refresh token** (owner "go", 6 December 2026;
-  ML-2 on #225; P148; register AUTHENTIK-15). Return link `https://<ERP host>/mail-signed-in` (verified by the ERP's
-  `assetlinks.json`); a public client with PKCE S256, so the token and revocation endpoints take the client ID
-  alone and no secret is on the phone; scope `offline_access`; access token 5 minutes, refresh token 30 days,
+  ML-2 on #225; P148; register AUTHENTIK-15). The app walks the sign-in itself, without a browser (P392); its return
+  address `https://<ERP host>/mail-signed-in` stays registered at the sign-in service and is read inside the app. A
+  public client with PKCE S256, so the token and revocation endpoints take the client ID alone and no secret is on
+  the phone; scope `offline_access`; access token 5 minutes, refresh token 30 days,
   renewed for another 30 when used in its last 7 days. Why: short access tokens limit what a lost token can do, and
   a weekly user is not asked for a passkey every month. The `password` grant stays off. Before: the same lifetimes,
   but the refresh token was renewed only in its last hour, so in practice everyone signed in again every 30 days.
@@ -125,7 +126,8 @@ through sender-only service accounts. Every message is kept in an archive.
   ([mailboxes-and-membership.md](../sop/mailboxes-and-membership.md)).
 - **The domain move: mail only, DNS with its current provider during the move, paused until sign-up and
   enrolment are ready** (owner, 27 November 2026; P19).
-- **After a person leaves, only the owner opens their mail** (owner, 1 December 2026; the leaver SOP).
+- **After a person leaves, the HR Head decides who may read their mailbox** (owner, 27 December 2026; replaces ~~only the owner~~, 1 December 2026;
+  the leaver SOP). It opens beside the reader's own mailbox, read only ([content privacy](content-privacy.md)).
 - **Stalwart 1.2.3** (owner, 4 December 2026, P163): two high-severity flaws open to anyone on the internet are fixed
   only there. Moving from 1.1 needs one start with the role-permission update; the Exchange protocols that 1.2 adds
   stay off (people use mail only in our webmail and phone app).
@@ -158,6 +160,13 @@ through sender-only service accounts. Every message is kept in an archive.
   (site config `cloud_features.erp_mail_links`, off unless switched on) and the call `mail_links` for mail
   clients. Not built: the webmail's and the phone app's screens, refusing attachments on the mail server, and
   incoming attachments through Paperless. The mail archive keeps the untouched original.
+- **A link to a file-sharing service becomes a request to its sender to upload the file to us** (P397; owner,
+  26 December 2026; built, on no server yet). The mail server's script puts a copy of such a mail into a mailbox of the
+  ERP, after the archive's copy. The webmail shows beside the mail whether the sender was asked. Set-up, rules and
+  limits: [file requests](file-requests.md).
+
+- **A mailbox opens only when the HR Head approved it for that person** (27 December 2026; before: the owner) (built 27 December 2026, not released): with the owner's setting
+  `mailbox_approval` at `on`, a mailbox typed in the sign-in service is refused until then; at `watch`, the default, the HR Head is told. Nobody opens mail as somebody else ([content privacy](content-privacy.md)).
 
 ## 5. In the code
 
@@ -171,7 +180,8 @@ through sender-only service accounts. Every message is kept in an archive.
 | ERP mailbox administration | `erpnext_drive_integrations/cloud_integrations/` |
 | Files as links in mail (P17) | `erpnext_drive_integrations/file_links/mail_links.py`, `erp_mail.py`, `mail_rules.py`; calls `file_links.api.mail_links`, `mail_full_copy` |
 | Tests | `tests/test_mail_retention.py`, `tests/test_mail_clients_only.py`, `tests/test_rebuild_templates.py`, `tests/test_mail_erp_links.py` |
-| Upstream register | MAIL-1 to MAIL-7, WEBMAIL-1 to WEBMAIL-4 |
+| File requests (P397) | `integrations/mail/file_mail.py` (`apply`, `status`, `rollback`, `history`), `overlay/components/cloud-file-request.tsx`; ERP side in [file requests](file-requests.md) |
+| Upstream register | MAIL-1 to MAIL-10, WEBMAIL-1 to WEBMAIL-5 |
 
 **Settings** (private profile unless noted):
 
@@ -183,6 +193,7 @@ through sender-only service accounts. Every message is kept in an archive.
 | `office-mail` token validity (sign-in service; test: `access_token_minutes`, `refresh_token_days`, `refresh_renew_days` in the test clients' profile) | 5 minutes, 30 days, 7 days | ranges 1-60 minutes, 1-90 days, 0-29 days (below the refresh days); production set by hand ([mail-in-the-phone-app.md](../sop/mail-in-the-phone-app.md)) |
 | `production_mail_ports` | none | only 25 and 465 are accepted |
 | Sender `allowed_networks` | required, not empty | per sender account |
+| `file_requests`: `mailbox`, `credential_file`, `slip_key_file`, `reader_networks` | none | where the ERP finds mails with file links ([file requests](file-requests.md)) |
 | `cloud_features.erp_mail_links` (ERP site config) | off | documents mailed from the ERP carry links |
 | `mail_recipients_max`, `mail_files_max`, `erp_mail_print_as_link`, `company_mail_domains`, `legal_reasons` (File Link Settings, admin) | 20, 10, on, empty, empty | ranges in [files-and-links.md](files-and-links.md) |
 
@@ -195,7 +206,7 @@ through sender-only service accounts. Every message is kept in an archive.
   [erp-attachments-and-mail-links.md](../sop/erp-attachments-and-mail-links.md), [invite-a-user.md](../sop/invite-a-user.md) (no password,
   app password or API key on a mailbox), [leaver-offboarding.md](../sop/leaver-offboarding.md) (step 5, mail; only
   the owner opens a leaver's mail), [mail-in-the-phone-app.md](../sop/mail-in-the-phone-app.md) (the app's
-  return link, tokens and alerts).
+  return address, tokens and alerts).
 - Notes: `docs/mail-smtp.md`.
 - Guides: [notifications-and-phone-alerts.md](notifications-and-phone-alerts.md),
   [drive-and-work-photos.md](drive-and-work-photos.md).

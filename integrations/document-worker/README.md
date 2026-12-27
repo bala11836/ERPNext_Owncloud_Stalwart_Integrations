@@ -12,6 +12,8 @@ Processes new Drive uploads into Paperless-ngx for OCR and search while preservi
 - `deployment/stacks/processing.compose.json`
 - `tools/enroll_worker.py`
 - `tools/retarget_worker.py`
+- `tools/drive_direct.py`
+- `tests/test_drive_front_door.py`
 - `tests/test_retarget_worker.py`
 
 ## Requirements

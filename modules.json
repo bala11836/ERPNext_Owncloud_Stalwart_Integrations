@@ -21,11 +21,13 @@
       "readme": "integrations/monitoring/README.md",
       "paths": [
         "integrations/monitoring/**",
+        "tests/test_drive_duplicates.py",
         "tests/test_https_monitor.py",
         "tests/test_truenas_pool_probe.py"
       ],
       "depends_on": [],
       "tests": [
+        "tests/test_drive_duplicates.py",
         "tests/test_https_monitor.py",
         "tests/test_truenas_pool_probe.py"
       ],
@@ -75,9 +77,9 @@
       "title": "Thin clients",
       "summary": "A Debian 13 system that a PC loads into memory from a USB stick or from its own desktop-option partition and that shows one full-screen browser on the Desk: the image build, the kiosk, printers by fixed address, the stick and the Windows desktop option, and the private-network node with the support screen. Network boot was built and tried out, then retired (7 December 2026).",
       "readme": "integrations/thinclient/README.md",
-      "paths": ["integrations/thinclient/**", "tests/test_thinclient.py", "tests/test_thinclient_fwentry.py", "tests/test_thinclient_update_notice.py", "tests/test_thinclient_downloads.py", "tests/test_thinclient_wifi.py", "tests/test_thinclient_stick.py", "tests/test_thinclient_tailnet.py", "tests/test_thinclient_desktop.py", "tests/test_thinclient_consent.py", "tests/test_thinclient_settings.py", "tests/test_thinclient_start_screen.py", "tests/test_thinclient_report.py", "tests/test_thinclient_bluetooth.py", "tests/test_thinclient_install.py", "tests/test_thinclient_web.py", "tests/test_thinclient_sway.py", "tests/test_thinclient_verify.py", "tests/test_thinclient_boot_files.py", "tests/test_thinclient_sdboot.py", "tests/test_thinclient_seal.py", "tests/test_thinclient_make_stick.py", "tests/test_thinclient_journal.py", "tests/test_thinclient_menu.py", "tests/test_thinclient_erase.py", "tests/test_thinclient_waiting.py", "tests/test_thinclient_enrol.py", "tests/test_thinclient_personal.py", "tests/test_thinclient_stick_xz.py", "tests/test_thinclient_delta.py", "tests/test_thinclient_touchpad.py", "tests/test_thinclient_power.py", "tests/test_thinclient_start_menu.py", "tests/test_thinclient_windows.py", "tests/test_thinclient_own_device.py", "tests/test_thinclient_admin_ssh.py", "tests/test_thinclient_host.py", "tests/test_thinclient_buildvm.py", "tests/test_thinclient_builder_image.py", "tests/test_thinclient_check_pc.py", "tests/test_thinclient_bt_share.py", "tests/test_thinclient_desk_screens.py", "tests/test_thinclient_desks_windows.py", "tests/test_thinclient_desks_1221.py", "tests/test_thinclient_base.py", "tests/test_thinclient_testing.py", "tests/test_thinclient_build_once.py", "tests/test_thinclient_localsend.py", "tests/test_thinclient_start_key.py", "tests/test_thinclient_usb.py", "tests/test_thinclient_deskroom.py", "tests/test_thinclient_sound.py", "tests/test_thinclient_locale.py", "tests/test_thinclient_clock.py", "tests/test_thinclient_lock.py", "tests/test_thinclient_winjob.py"],
+      "paths": ["integrations/thinclient/**", "tests/test_thinclient.py", "tests/test_thinclient_fwentry.py", "tests/test_thinclient_update_notice.py", "tests/test_thinclient_downloads.py", "tests/test_thinclient_wifi.py", "tests/test_thinclient_stick.py", "tests/test_thinclient_tailnet.py", "tests/test_thinclient_desktop.py", "tests/test_thinclient_consent.py", "tests/test_thinclient_settings.py", "tests/test_thinclient_start_screen.py", "tests/test_thinclient_report.py", "tests/test_thinclient_bluetooth.py", "tests/test_thinclient_install.py", "tests/test_thinclient_web.py", "tests/test_thinclient_sway.py", "tests/test_thinclient_verify.py", "tests/test_thinclient_boot_files.py", "tests/test_thinclient_sdboot.py", "tests/test_thinclient_seal.py", "tests/test_thinclient_make_stick.py", "tests/test_thinclient_journal.py", "tests/test_thinclient_menu.py", "tests/test_thinclient_erase.py", "tests/test_thinclient_waiting.py", "tests/test_thinclient_enrol.py", "tests/test_thinclient_personal.py", "tests/test_thinclient_stick_xz.py", "tests/test_thinclient_delta.py", "tests/test_thinclient_touchpad.py", "tests/test_thinclient_power.py", "tests/test_thinclient_start_menu.py", "tests/test_thinclient_windows.py", "tests/test_thinclient_own_device.py", "tests/test_thinclient_admin_ssh.py", "tests/test_thinclient_host.py", "tests/test_thinclient_buildvm.py", "tests/test_thinclient_builder_image.py", "tests/test_thinclient_check_pc.py", "tests/test_thinclient_bt_share.py", "tests/test_thinclient_desk_screens.py", "tests/test_thinclient_desks_windows.py", "tests/test_thinclient_desks_1221.py", "tests/test_thinclient_base.py", "tests/test_thinclient_testing.py", "tests/test_thinclient_build_once.py", "tests/test_thinclient_localsend.py", "tests/test_thinclient_start_key.py", "tests/test_thinclient_usb.py", "tests/test_thinclient_sound.py", "tests/test_thinclient_locale.py", "tests/test_thinclient_clock.py", "tests/test_thinclient_lock.py", "tests/test_thinclient_media.py", "tests/test_thinclient_desk_info_retry.py", "tests/test_thinclient_phone_update.py", "tests/test_thinclient_session_proof.py", "tests/test_thinclient_support_help.py", "tests/test_thinclient_support_rfb.py", "tests/test_thinclient_get_help_extension.py", "tests/fixtures/tc_phone_update/**", "tests/test_thinclient_web_files.py", "tests/fixtures/thinclient_web_never.json"],
       "depends_on": [],
-      "tests": ["tests/test_thinclient.py", "tests/test_thinclient_fwentry.py", "tests/test_thinclient_update_notice.py", "tests/test_thinclient_downloads.py", "tests/test_thinclient_wifi.py", "tests/test_thinclient_stick.py", "tests/test_thinclient_tailnet.py", "tests/test_thinclient_desktop.py", "tests/test_thinclient_consent.py", "tests/test_thinclient_settings.py", "tests/test_thinclient_start_screen.py", "tests/test_thinclient_report.py", "tests/test_thinclient_bluetooth.py", "tests/test_thinclient_install.py", "tests/test_thinclient_web.py", "tests/test_thinclient_sway.py", "tests/test_thinclient_verify.py", "tests/test_thinclient_boot_files.py", "tests/test_thinclient_sdboot.py", "tests/test_thinclient_seal.py", "tests/test_thinclient_make_stick.py", "tests/test_thinclient_journal.py", "tests/test_thinclient_menu.py", "tests/test_thinclient_erase.py", "tests/test_thinclient_waiting.py", "tests/test_thinclient_enrol.py", "tests/test_thinclient_personal.py", "tests/test_thinclient_stick_xz.py", "tests/test_thinclient_delta.py", "tests/test_thinclient_touchpad.py", "tests/test_thinclient_power.py", "tests/test_thinclient_start_menu.py", "tests/test_thinclient_windows.py", "tests/test_thinclient_own_device.py", "tests/test_thinclient_admin_ssh.py", "tests/test_thinclient_host.py", "tests/test_thinclient_buildvm.py", "tests/test_thinclient_builder_image.py", "tests/test_thinclient_check_pc.py", "tests/test_thinclient_bt_share.py", "tests/test_thinclient_desk_screens.py", "tests/test_thinclient_desks_windows.py", "tests/test_thinclient_desks_1221.py", "tests/test_thinclient_base.py", "tests/test_thinclient_testing.py", "tests/test_thinclient_build_once.py", "tests/test_thinclient_localsend.py", "tests/test_thinclient_start_key.py", "tests/test_thinclient_usb.py", "tests/test_thinclient_deskroom.py", "tests/test_thinclient_sound.py", "tests/test_thinclient_locale.py", "tests/test_thinclient_clock.py", "tests/test_thinclient_lock.py", "tests/test_thinclient_winjob.py"],
+      "tests": ["tests/test_thinclient.py", "tests/test_thinclient_fwentry.py", "tests/test_thinclient_update_notice.py", "tests/test_thinclient_downloads.py", "tests/test_thinclient_wifi.py", "tests/test_thinclient_stick.py", "tests/test_thinclient_tailnet.py", "tests/test_thinclient_desktop.py", "tests/test_thinclient_consent.py", "tests/test_thinclient_settings.py", "tests/test_thinclient_start_screen.py", "tests/test_thinclient_report.py", "tests/test_thinclient_bluetooth.py", "tests/test_thinclient_install.py", "tests/test_thinclient_web.py", "tests/test_thinclient_sway.py", "tests/test_thinclient_verify.py", "tests/test_thinclient_boot_files.py", "tests/test_thinclient_sdboot.py", "tests/test_thinclient_seal.py", "tests/test_thinclient_make_stick.py", "tests/test_thinclient_journal.py", "tests/test_thinclient_menu.py", "tests/test_thinclient_erase.py", "tests/test_thinclient_waiting.py", "tests/test_thinclient_enrol.py", "tests/test_thinclient_personal.py", "tests/test_thinclient_stick_xz.py", "tests/test_thinclient_delta.py", "tests/test_thinclient_touchpad.py", "tests/test_thinclient_power.py", "tests/test_thinclient_start_menu.py", "tests/test_thinclient_windows.py", "tests/test_thinclient_own_device.py", "tests/test_thinclient_admin_ssh.py", "tests/test_thinclient_host.py", "tests/test_thinclient_buildvm.py", "tests/test_thinclient_builder_image.py", "tests/test_thinclient_check_pc.py", "tests/test_thinclient_bt_share.py", "tests/test_thinclient_desk_screens.py", "tests/test_thinclient_desks_windows.py", "tests/test_thinclient_desks_1221.py", "tests/test_thinclient_base.py", "tests/test_thinclient_testing.py", "tests/test_thinclient_build_once.py", "tests/test_thinclient_localsend.py", "tests/test_thinclient_start_key.py", "tests/test_thinclient_usb.py", "tests/test_thinclient_sound.py", "tests/test_thinclient_locale.py", "tests/test_thinclient_clock.py", "tests/test_thinclient_lock.py", "tests/test_thinclient_media.py", "tests/test_thinclient_desk_info_retry.py", "tests/test_thinclient_phone_update.py", "tests/test_thinclient_session_proof.py", "tests/test_thinclient_support_help.py", "tests/test_thinclient_support_rfb.py", "tests/test_thinclient_get_help_extension.py", "tests/test_thinclient_web_files.py"],
       "upstream": [
         {"name": "Debian", "license": "free software (DFSG), per package", "url": "https://www.debian.org"},
         {"name": "Chromium", "license": "BSD-3-Clause and bundled licences", "url": "https://chromium.googlesource.com/chromium/src"},
@@ -91,6 +93,64 @@
         {"name": "squashfs-tools", "license": "GPL-2.0-or-later", "url": "https://github.com/plougher/squashfs-tools"},
         {"name": "nginx", "license": "BSD-2-Clause", "url": "https://nginx.org"},
         {"name": "QEMU", "license": "GPL-2.0-only", "url": "https://gitlab.com/qemu-project/qemu"}
+      ]
+    },
+    {
+      "id": "desktop-updates",
+      "title": "Updates approved on a phone",
+      "summary": "An administrator approves each update of the Windows client and the thin client on their key phone; the computers check the approval by themselves, so no signing key lies on a server (P198; the thin client is switched off).",
+      "readme": "erpnext_drive_integrations/desktop_updates/README.md",
+      "paths": [
+        "erpnext_drive_integrations/desktop_updates/**",
+        "erpnext_drive_integrations/cloud_integrations/doctype/desktop_release/**",
+        "erpnext_drive_integrations/cloud_integrations/doctype/desktop_update_list/**",
+        "erpnext_drive_integrations/public/desktop_updates/**",
+        "erpnext_drive_integrations/www/admin-updates.html",
+        "erpnext_drive_integrations/www/admin_updates.py",
+        "tests/test_desktop_updates*.py",
+        "tests/desktop_update_vectors.py"
+      ],
+      "depends_on": [
+        "custom-hr"
+      ],
+      "tests": [
+        "tests/test_desktop_updates.py",
+        "tests/test_desktop_updates_service.py",
+        "tests/test_desktop_updates_page.py"
+      ],
+      "upstream": []
+    },
+    {
+      "id": "desktop-client",
+      "title": "Desktop client (Windows)",
+      "summary": "A Windows 11 app that opens the workspace in its own full-screen browser window and joins the private network with a node of its own, without administrator rights: the window on Electron, the network node with LocalSend and support viewing, and the setup and signed updates (P198; the first version is built, nothing released).",
+      "readme": "integrations/desktop-client/README.md",
+      "paths": [
+        "integrations/desktop-client/**",
+        "tests/test_desktop_client*.py"
+      ],
+      "depends_on": [
+        "headscale"
+      ],
+      "tests": [
+        "tests/test_desktop_client.py"
+      ],
+      "upstream": [
+        {
+          "name": "Electron",
+          "license": "MIT",
+          "url": "https://github.com/electron/electron"
+        },
+        {
+          "name": "Tailscale",
+          "license": "BSD-3-Clause",
+          "url": "https://github.com/tailscale/tailscale"
+        },
+        {
+          "name": "golang.org/x/sys",
+          "license": "BSD-3-Clause",
+          "url": "https://github.com/golang/sys"
+        }
       ]
     },
     {
@@ -176,6 +236,19 @@
       "summary": "Portal home, authentik SSO sign-in and global logout, shared-browser logout guard, idle proxy-session recovery (P01), native mobile login binding, web push, module header and placeholder/signed-out pages.",
       "readme": "erpnext_drive_integrations/portal/README.md",
       "paths": [
+        "tests/test_phone_signout.py",
+        "tests/test_same_person.py",
+        "tests/test_browser_block.py",
+        "tests/desk_keys_page.py",
+        "tests/test_desk_help_server.py",
+        "tests/test_desk_outside_links.py",
+        "tests/test_desk_report_notice.py",
+        "tests/desk_notices_page.py",
+        "tests/test_desk_keys*.py",
+        "tests/test_desk_notices*.py",
+        "tests/test_desk_commands.py",
+        "erpnext_drive_integrations/cloud_integrations/doctype/commands/**",
+        "erpnext_drive_integrations/cloud_integrations/doctype/desk_command/**",
         "tests/test_app_menu_link.py",
         "tests/test_logout_and_signin.py",
         "tests/test_desk_signout.py",
@@ -185,6 +258,8 @@
         "erpnext_drive_integrations/portal/patches/*",
         "tests/test_site_locale.py",
         "erpnext_drive_integrations/public/session.js",
+        "erpnext_drive_integrations/public/signin-restart.*",
+        "tests/test_signin_restart.py",
         "erpnext_drive_integrations/public/push-client.js",
         "erpnext_drive_integrations/public/push-worker.js",
         "erpnext_drive_integrations/public/two-level-menu-*.js",
@@ -210,9 +285,11 @@
         "tests/test_desk_pane_menus.py",
         "tests/test_desk_status_icons.py",
         "tests/test_desk_file_tabs.py",
+        "tests/test_desk_tabs.py",
         "tests/test_desk_app_switch.py",
         "tests/test_desk_tray.py",
         "tests/test_desk_localsend.py",
+        "tests/test_desk_windows_client.py",
         "tools/about_components.py",
         "tests/test_portal_site_look.py"
       ],
@@ -226,6 +303,7 @@
       "tests": [
         "tests/test_app_menu_link.py",
         "tests/test_logout_and_signin.py",
+        "tests/test_signin_restart.py",
         "tests/test_desk_signout.py",
         "tests/test_portal_deep_link.py",
         "tests/test_app_signin_return.py",
@@ -234,9 +312,11 @@
         "tests/test_desk_top_bar.py",
         "tests/test_desk_web_app.py",
         "tests/test_desk_file_tabs.py",
+        "tests/test_desk_tabs.py",
         "tests/test_desk_app_switch.py",
         "tests/test_desk_tray.py",
         "tests/test_desk_localsend.py",
+        "tests/test_desk_windows_client.py",
         "tests/test_narrow_layout.py",
         "tests/test_loading_cover.py",
         "tests/test_slash_search.py",
@@ -281,6 +361,16 @@
         "tests/test_custom_hr_face_enrolers.py",
         "tests/test_custom_hr_face_privacy.py",
         "tests/test_mobile_contract.py",
+        "tests/owner_site.py",
+        "tests/test_api_keys.py",
+        "tests/test_installed.py",
+        "tests/test_owner_and_administrators.py",
+        "tests/test_personal_data.py",
+        "tests/test_full_rights.py",
+        "tests/test_personal_data_record.py",
+        "tests/test_personal_templates.py",
+        "tests/test_personal_ways.py",
+        "tests/test_owner_recovery.py",
         "tests/test_request_ids.py",
         "tests/test_late_saves.py",
         "tests/request_log_site.py",
@@ -321,6 +411,7 @@
         "tests/attestation/**",
         "tests/test_presence_rules.py",
         "tests/test_kill_switch.py",
+        "tests/test_one_computer_session.py",
         "tests/test_send_token.py",
         "tests/test_decision_windows.py",
         "tests/test_admin_phone_tools.py",
@@ -376,6 +467,7 @@
         "tests/test_custom_hr_no_location.py",
         "tests/test_presence_rules.py",
         "tests/test_kill_switch.py",
+        "tests/test_one_computer_session.py",
         "tests/test_send_token.py",
         "tests/test_decision_windows.py",
         "tests/test_admin_phone_tools.py",
@@ -462,6 +554,46 @@
       ]
     },
     {
+      "id": "admin-record",
+      "title": "Record of what administrators do",
+      "summary": "Every act of an administrator that matters is one sealed line, chained to the one before, with a copy on another server; the logs of the ERP cannot be deleted, shared or shortened; every Monday the owner alone has one page of facts for each administrator (P398).",
+      "readme": "erpnext_drive_integrations/admin_record/README.md",
+      "paths": [
+        "erpnext_drive_integrations/admin_record/**",
+        "erpnext_drive_integrations/www/admin_report.*",
+        "tools/admin_record_copy.py",
+        "tests/test_admin_record.py"
+      ],
+      "depends_on": [
+        "erp-addon-shell",
+        "custom-hr",
+        "portal-sso",
+        "deployment"
+      ],
+      "tests": [
+        "tests/test_admin_record.py"
+      ],
+      "upstream": [
+        {
+          "name": "Frappe Framework",
+          "license": "MIT",
+          "url": "https://github.com/frappe/frappe"
+        }
+      ]
+    },
+    {
+      "id": "file-archive",
+      "title": "Archive for old files",
+      "summary": "Files older than three years move to slow storage and leave their entry (P397): sealed copies in two places, read back and compared before the original goes; a person asks for a file and has it within 24 hours. Every kind of file is off by default; mail and Drive have no adapter, with the trials that show why.",
+      "readme": "erpnext_drive_integrations/file_archive/README.md",
+      "paths": ["erpnext_drive_integrations/file_archive/**", "integrations/file-archive/**", "tests/test_file_archive.py", "tests/test_file_archive_links.py"],
+      "depends_on": ["erp-addon-shell", "admin-alerts", "file-links"],
+      "tests": ["tests/test_file_archive.py", "tests/test_file_archive_links.py"],
+      "upstream": [
+        {"name": "Frappe Framework", "license": "MIT", "url": "https://github.com/frappe/frappe"}
+      ]
+    },
+    {
       "id": "file-links",
       "title": "Our own link page",
       "summary": "Links to files in Drive that end, allow a number of downloads, may ask for a one-time code, keep an unchangeable download record and prove what was sent (P182); and the two functions that resolve and stream a Drive file for the business system (P181). A file sent in chat is kept once, in Drive, with a link only the people in the room open; a project's Drive space in the phone app (P73, P74). A file goes out by mail as a link, a document mailed from the ERP carries links, and files attached to listed ERP record types live in Drive with a pointer on the record (P17, P20). Off unless switched on.",
@@ -469,7 +601,11 @@
       "paths": [
         "erpnext_drive_integrations/file_links/**",
         "erpnext_drive_integrations/www/file_link.*",
+        "erpnext_drive_integrations/www/file_request.*",
+        "erpnext_drive_integrations/www/received_file.*",
         "tests/test_file_links.py",
+        "tests/test_file_requests.py",
+        "tests/test_file_request_page.py",
         "tests/test_chat_files.py",
         "tests/test_mail_erp_links.py"
       ],
@@ -483,6 +619,8 @@
       ],
       "tests": [
         "tests/test_file_links.py",
+        "tests/test_file_requests.py",
+        "tests/test_file_request_page.py",
         "tests/test_chat_files.py",
         "tests/test_mail_erp_links.py"
       ],
@@ -596,6 +734,7 @@
       "tests": [
         "tests/admin_alerts/test_api.py",
         "tests/admin_alerts/test_desk_entry.py",
+        "tests/admin_alerts/test_problems.py",
         "tests/test_send_alert.py",
         "tests/test_alert_watch_host.py"
       ],
@@ -659,11 +798,19 @@
         "tools/refresh_webmail_overlay_base.py",
         "tests/test_webmail_overlay_base.py",
         "tests/test_mail_retention.py",
+        "tests/test_file_mail.py",
+        "tests/test_webmail_file_request.py",
         "tests/test_mail_clients_only.py",
         "tests/test_webmail_signin_after_signout.py",
         "tests/test_mail_waits_for_signin.py",
         "tests/test_webmail_back_to_desk.py",
         "tests/test_desk_app_access.py"
+      ],
+      "exclude": [
+        "erpnext_drive_integrations/cloud_integrations/doctype/commands/**",
+        "erpnext_drive_integrations/cloud_integrations/doctype/desk_command/**",
+        "erpnext_drive_integrations/cloud_integrations/doctype/desktop_release/**",
+        "erpnext_drive_integrations/cloud_integrations/doctype/desktop_update_list/**"
       ],
       "depends_on": [
         "authentik-identity",
@@ -673,6 +820,8 @@
         "tests/test_rebuild_templates.py",
         "tests/test_webmail_overlay_base.py",
         "tests/test_mail_retention.py",
+        "tests/test_file_mail.py",
+        "tests/test_webmail_file_request.py",
         "tests/test_mail_clients_only.py",
         "tests/test_webmail_signin_after_signout.py",
         "tests/test_mail_waits_for_signin.py",
@@ -699,6 +848,7 @@
       "readme": "integrations/dms/README.md",
       "paths": [
         "integrations/dms/**",
+        "tests/test_content_privacy_setup.py",
         "deployment/stacks/dms.compose.json",
         "tests/test_gotenberg_isolation.py"
       ],
@@ -707,6 +857,7 @@
       ],
       "tests": [
         "tests/test_rebuild_templates.py",
+        "tests/test_content_privacy_setup.py",
         "tests/test_gotenberg_isolation.py"
       ],
       "upstream": [
@@ -820,6 +971,7 @@
         "erpnext_drive_integrations/team_tasks/**",
         "erpnext_drive_integrations/public/team_tasks/**",
         "tests/test_team_tasks.py",
+        "tests/test_team_areas.py",
         "tests/test_team_tasks_inbox.py"
       ],
       "depends_on": [
@@ -828,6 +980,7 @@
       ],
       "tests": [
         "tests/test_team_tasks.py",
+        "tests/test_team_areas.py",
         "tests/test_team_tasks_inbox.py"
       ],
       "upstream": [
@@ -884,7 +1037,12 @@
         "erpnext_drive_integrations/www/thinclient_approvals.py",
         "erpnext_drive_integrations/public/private_network/**",
         "tests/test_private_network.py",
-        "tests/test_thinclient_approval.py"
+        "tests/test_thinclient_approval.py",
+        "tests/test_windows_client_waiting.py",
+        "tests/test_windows_client_renewal.py",
+        "tests/test_thinclient_tpm_proof.py",
+        "tests/test_thinclient_tpm_erp.py",
+        "tests/test_thinclient_tpm_makers.py"
       ],
       "depends_on": [
         "erp-addon-shell",
@@ -893,13 +1051,53 @@
       ],
       "tests": [
         "tests/test_private_network.py",
-        "tests/test_thinclient_approval.py"
+        "tests/test_thinclient_approval.py",
+        "tests/test_windows_client_waiting.py",
+        "tests/test_windows_client_renewal.py",
+        "tests/test_thinclient_tpm_proof.py",
+        "tests/test_thinclient_tpm_erp.py",
+        "tests/test_thinclient_tpm_makers.py"
       ],
       "upstream": [
         {
           "name": "Headscale",
           "license": "BSD-3-Clause",
           "url": "https://github.com/juanfont/headscale"
+        }
+      ]
+    },
+    {
+      "id": "support-help",
+      "title": "Help inside the Desk",
+      "summary": "A person asks for help on their thin client or Windows client; someone above them or an administrator sees that screen inside the Desk, view only, after the person allowed it on the device itself. The ERP's side: the request, who may help, the device's and the relay's questions, and which pages a helper may see (P198, P347).",
+      "readme": "erpnext_drive_integrations/support_help/README.md",
+      "paths": [
+        "erpnext_drive_integrations/support_help/**",
+        "erpnext_drive_integrations/public/support_help/**",
+        "tests/test_support_help.py",
+        "tests/test_support_viewer_page.py"
+      ],
+      "depends_on": [
+        "erp-addon-shell",
+        "portal-sso",
+        "custom-hr",
+        "private-network-devices",
+        "thinclient-sessions"
+      ],
+      "tests": [
+        "tests/test_support_help.py",
+        "tests/test_support_viewer_page.py"
+      ],
+      "upstream": [
+        {
+          "name": "noVNC",
+          "license": "MPL-2.0",
+          "url": "https://github.com/novnc/noVNC"
+        },
+        {
+          "name": "Frappe Framework",
+          "license": "MIT",
+          "url": "https://github.com/frappe/frappe"
         }
       ]
     },
@@ -912,15 +1110,25 @@
         "erpnext_drive_integrations/thinclient_sessions/**",
         "erpnext_drive_integrations/www/thin-client-sessions.html",
         "erpnext_drive_integrations/www/thin_client_sessions.py",
+        "erpnext_drive_integrations/www/thin-clients.html",
+        "erpnext_drive_integrations/www/thin_clients.py",
+        "erpnext_drive_integrations/www/thin-client-web-sites.html",
+        "erpnext_drive_integrations/www/thin_client_web_sites.py",
         "erpnext_drive_integrations/public/thin_client_sessions/**",
-        "tests/test_thinclient_sessions.py"
+        "tests/test_thinclient_sessions.py",
+        "tests/test_localsend_windows_client.py",
+        "tests/test_thinclient_web_sites.py",
+        "tests/test_web_sites_requests.py"
       ],
       "depends_on": [
         "erp-addon-shell",
         "portal-sso"
       ],
       "tests": [
-        "tests/test_thinclient_sessions.py"
+        "tests/test_thinclient_sessions.py",
+        "tests/test_localsend_windows_client.py",
+        "tests/test_thinclient_web_sites.py",
+        "tests/test_web_sites_requests.py"
       ],
       "upstream": []
     },
@@ -978,6 +1186,8 @@
         "deployment/stacks/processing.compose.json",
         "tools/enroll_worker.py",
         "tools/retarget_worker.py",
+        "tools/drive_direct.py",
+        "tests/test_drive_front_door.py",
         "tests/test_retarget_worker.py"
       ],
       "depends_on": [
@@ -985,6 +1195,7 @@
         "dms"
       ],
       "tests": [
+        "tests/test_drive_front_door.py",
         "tests/test_retarget_worker.py"
       ],
       "upstream": [
@@ -1020,7 +1231,12 @@
         "tests/test_invitation_page.py",
         "tools/sync_passkey_providers.py",
         "tests/test_authentik_card_corners.py",
+        "tests/test_login_claim.py",
+        "tests/test_browser_block_signin.py",
         "tests/test_signin_settings.py",
+        "tests/test_content_guard.py",
+        "tests/test_mailbox_access.py",
+        "tests/test_mailbox_left.py",
         "tests/test_archive_reader_signin.py",
         "tests/test_signin_text.py"
       ],
@@ -1033,7 +1249,11 @@
         "tests/test_invitation_page.py",
         "tests/test_restore_identity.py",
         "integrations/authentik/invite-recovery/test_native.py",
+        "integrations/authentik/full-rights/test_native.py",
+        "tests/test_full_rights.py",
+        "tests/test_browser_block_signin.py",
         "tests/test_authentik_card_corners.py",
+        "tests/test_login_claim.py",
         "tests/test_signin_settings.py",
         "tests/test_archive_reader_signin.py",
         "tests/test_signin_text.py"
@@ -1120,6 +1340,7 @@
         "tests/test_decisions_documented.py",
         ".client-identity-fingerprints",
         "tests/test_check_imports.py",
+        "tests/test_check_private_items.py",
         "tools/run_unit_tests.py",
         "tools/README.md",
         "tests/test_brand_assets.py",
@@ -1129,6 +1350,7 @@
         "tests/test_module_manifest.py",
         "tests/test_run_unit_tests.py",
         "tests/allowed-skips.txt",
+        "tests/browser-requirements.txt",
         ".github/**",
         "tools/sso_proxy_trust.py",
         "tests/test_sso_proxy_trust.py",
@@ -1263,7 +1485,8 @@
         "tests/test_restore_boundaries.py",
         "tests/test_snapshot_archive.py",
         "tests/test_backup_to_snapshot.py",
-        "tests/test_cripple_snapshot.py"
+        "tests/test_cripple_snapshot.py",
+        "tests/test_settings_defaults.py"
       ],
       "depends_on": [
         "deployment",
@@ -1276,7 +1499,8 @@
         "tests/test_test_oauth_clients.py",
         "tests/test_refresh_boundary.py",
         "tests/test_restore_boundaries.py",
-        "tests/test_snapshot_archive.py"
+        "tests/test_snapshot_archive.py",
+        "tests/test_settings_defaults.py"
       ],
       "upstream": []
     },
@@ -1450,20 +1674,50 @@
         "integrations/headscale/**",
         "tests/test_headscale_module.py",
         "tests/test_headscale_expiry.py",
-        "tests/test_headscale_duplicates.py"
+        "tests/test_headscale_duplicates.py",
+        "tests/test_desktopclient_approval.py"
       ],
       "depends_on": [],
       "tests": [
         "tests/test_headscale_module.py",
         "tests/test_headscale_expiry.py",
         "tests/test_headscale_duplicates.py",
-        "tests/test_thinclient_approval.py"
+        "tests/test_thinclient_approval.py",
+        "tests/test_desktopclient_approval.py"
       ],
       "upstream": [
         {
           "name": "Headscale",
           "license": "BSD-3-Clause",
           "url": "https://github.com/juanfont/headscale"
+        }
+      ]
+    },
+    {
+      "id": "support-relay",
+      "title": "Support relay",
+      "summary": "One small container that joins a helper's Desk (WebSocket on the site's own address) to the screen of a thin client or a Windows client over the private network, after the ERP said yes; it passes the picture and drops every key, click and clipboard (P198, P347).",
+      "readme": "integrations/support-relay/README.md",
+      "paths": [
+        "integrations/support-relay/**",
+        "tests/test_support_relay.py"
+      ],
+      "depends_on": [
+        "headscale"
+      ],
+      "tests": [
+        "tests/test_support_relay.py"
+      ],
+      "upstream": [
+        {
+          "name": "Tailscale (tsnet)",
+          "license": "BSD-3-Clause",
+          "url": "https://github.com/tailscale/tailscale"
+        },
+        {
+          "name": "coder/websocket",
+          "license": "ISC",
+          "url": "https://github.com/coder/websocket"
         }
       ]
     },

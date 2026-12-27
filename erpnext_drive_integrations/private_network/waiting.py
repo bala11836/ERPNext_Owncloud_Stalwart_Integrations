@@ -11,6 +11,9 @@ code necessary? can the admin see code on his panel? user spells out over phone 
   `tag:thinclient`. The ERP never holds the control server's API key.
 - `refuse` (POST, the admin): the entry is dropped and the control server turns the waiting request down.
 
+P198: a waiting Windows client (a node named `wc-<8 hex>`) is in the same list, with its kind and the PC's own name, and
+Approve sends it to the service's `/approve-desktopclient`, which gives it `tag:desktopclient` and nothing else.
+
 Approve and refuse are held to the presence rule of every private-network change (P196; owner, 7 December 2026): the
 built-in Administrator is refused, then `presence.guard('approve')`. Every approval, refusal and refused attempt is
 an Activity Log row (who, when, the thin client, the result).
@@ -119,7 +122,7 @@ def _record(action, name, detail):
         if alerts.enabled():
             alerts.upsert(SOURCE, alerts.validate({
                 'key': f'thinclient-{action}-{stamp}'[:80].lower(), 'severity': 'info',
-                'title': f'Private network: thin client {action} ({name})'[:140],
+                'title': rules.worded(f'Private network: thin client {action} ({name})', name)[:140],
                 'detail': f'{detail}\nBy: {frappe.session.user}'[:2000], 'link': PAGE}))
     except Exception:  # noqa: BLE001 - the action is done and logged; the inbox entry must not undo it
         pass
@@ -142,12 +145,14 @@ def _logged(action, entry_id, fn):
 
 @_whitelist(allow_guest=True, methods=['POST'])
 @_limited
-def announce(code=None, machine_key=None, name=None):
-    """A waiting thin client's message. Answers {"ok": true}; it never says whether an entry is new."""
+def announce(code=None, machine_key=None, name=None, tpm=None, device=None, renew_key=None):
+    """A waiting thin client's message. Answers {"ok": true}; it never says whether an entry is new. tpm (P366): the
+    six characters a PC with a TPM 2.0 adds to its code; the admin then types those. device (P198): a Windows client's PC name, a hint for the list;
+    renew_key (P198): the public half of its signing key, kept for its renewal once an admin approved it."""
     if not frappe.conf.get('cloud_thinclient_approval'):
         _refuse('Not available.', 'not_available')
     try:
-        fields = rules.announced(code, machine_key, name)
+        fields = rules.announced(code, machine_key, name, tpm, device, renew_key)
     except rules.RuleError as error:
         _refuse(str(error), error.code)
     now = time.time()
@@ -164,7 +169,13 @@ def announce(code=None, machine_key=None, name=None):
             _refuse('Too many thin clients are waiting. Ask the admin to use the typed-code command.',
                     'too_many_waiting')
         entry = dict(fields, id=key, first_seen=now, status='waiting')
+    else:
+        rules.one_renew_key(entry, fields)
     entry.update(last_seen=now, address=str(getattr(frappe.local, 'request_ip', '') or '')[:45])
+    if fields.get('tpm'):
+        entry['tpm'] = fields['tpm']
+    if fields.get('device'):
+        entry['device'] = fields['device']
     frappe.cache.hset(CACHE, key, entry)
     return {'ok': True}
 
@@ -178,6 +189,46 @@ def waiting_list():
     live = [e for e in _entries().values() if e.get('status') == 'waiting']
     return {'waiting': [rules.row(e, now, minutes) for e in rules.pending(live, now, minutes)],
             'minutes': minutes, 'typed': rules.TYPED, 'configured': configured}
+
+
+def waiting_count():
+    """P369: how many thin clients wait, for the badge on the Admin tab "Thin clients"; None when this person is not the
+    admin or the page is not set up."""
+    if not is_admin() or not frappe.conf.get('cloud_thinclient_approval'):
+        return None
+    now, minutes = time.time(), _minutes()
+    return len(rules.pending([e for e in _entries().values() if e.get('status') == 'waiting'], now, minutes))
+
+
+@_whitelist(methods=['GET'])
+def thin_clients():
+    """P369 step 1: the section Thin clients of the Admin tab "Thin clients": every thin client and its desks, waiting,
+    online or offline (`rules.thin_client_rows`). The waiting ones come from this module; the approved ones from the
+    private network's control server, when this site has its settings and the person may read them. `devices` says
+    how that part went: "ok", "none" (no settings, or not this person's) or "failed" (the control server did not
+    answer; the waiting ones are still listed)."""
+    _require_admin()
+    configured = bool(frappe.conf.get('cloud_thinclient_approval'))
+    now, minutes = time.time(), _minutes()
+    live = [e for e in _entries().values() if e.get('status') == 'waiting']
+    waiting_rows = [rules.row(e, now, minutes) for e in rules.pending(live, now, minutes)]
+    from erpnext_drive_integrations.private_network import api as network, headscale, rules as network_rules
+    devices, state = [], 'none'
+    try:
+        settings = network.config()
+    except network_rules.SettingsError:
+        settings = None
+    if settings and network.allowed(settings):
+        try:
+            devices, state = network_rules.devices(headscale.Headscale(settings).nodes()), 'ok'
+        except headscale.HeadscaleError:
+            state = 'failed'
+    keys = None
+    if any(rules.DESKTOP_TAG in (d.get('tags') or []) for d in devices):
+        from erpnext_drive_integrations.private_network import client_renewal
+        keys = client_renewal.key_kinds()
+    return {'rows': rules.thin_client_rows(waiting_rows, devices, keys), 'devices': state, 'minutes': minutes,
+            'typed': rules.TYPED, 'configured': configured}
 
 
 @_whitelist(methods=['POST'])
@@ -203,31 +254,47 @@ def _approve(config, entry_id, last6):
     now, minutes = time.time(), _minutes()
     state = rules.state(entry, now, minutes)
     if state == 'expired':
-        _refuse(f'This entry waited more than {minutes} minutes and has expired. Ask the person to restart the thin '
-                'client; it shows a new code.', 'entry_expired')
+        _refuse(rules.worded(f'This entry waited more than {minutes} minutes and has expired. Ask the person to restart '
+                             'the thin client; it shows a new code.', entry['name']), 'entry_expired')
     if state != 'waiting':
-        _refuse('This thin client is no longer waiting. Refresh the list.', 'not_waiting')
-    if not rules.matches(entry['code'], last6):
+        _refuse(rules.worded('This thin client is no longer waiting. Refresh the list.', entry['name']), 'not_waiting')
+    if not rules.matches(rules.shown(entry), last6):
         _refuse(f'The {rules.TYPED} characters you typed are not the end of this code. Ask the person to read the '
                 'code on the screen again; approve only when it matches.', 'code_mismatch')
     if not frappe.db.sql('SELECT GET_LOCK(%s, %s)', (LOCK, LOCK_SECONDS))[0][0]:
         _refuse('Another approval is being carried out. Try again in a moment.', 'busy')
     try:
+        if rules.is_desktop(entry['name']):   # P198: its record is read anew under the lock, and committed under it
+            frappe.db.commit()
         try:
             result = _service(config).approve(entry)
         except rules.RuleError as error:
-            if error.code in ('unknown_code', 'key_mismatch', 'not_a_thin_client'):
+            if error.code in ('unknown_code', 'key_mismatch', 'not_a_thin_client', 'not_a_desktop_client'):
                 _drop(entry['id'])
-            _refuse(str(error), error.code)
+            _refuse(rules.worded(str(error), entry['name']), error.code)
         _drop(entry['id'])
-        _log('approved', result['name'], True, {'result': 'approved', 'name': result['name'],
+        named = {'device': entry['device']} if entry.get('device') else {}
+        if rules.is_desktop(entry['name']):
+            named['key'] = rules.key_kind(entry.get('renew_key'))
+        _log('approved', result['name'], True, {**named, 'result': 'approved', 'name': result['name'],
                                                'node_id': result['node_id'], 'until': result['until'],
                                                'address': entry.get('address') or '',
                                                'waited_s': int(now - entry['first_seen'])})
+        if rules.is_desktop(entry['name']):   # P198: from now on its person can renew it (client_renewal)
+            from erpnext_drive_integrations.private_network import client_renewal
+            client_renewal.remember(entry, result)
+            frappe.db.commit()
+        else:
+            from erpnext_drive_integrations.private_network import thinclient_keys
+            thinclient_keys.after_approval(entry, result)     # P394: its signing key counts by this approval
     finally:
         frappe.db.sql('SELECT RELEASE_LOCK(%s)', (LOCK,))
-    _record('approved', result['name'], f'Thin client {result["name"]} (device {result["node_id"]}) was approved '
-            f'and is on the network until {result["until"] or "its expiry"}.')
+    _record('approved', result['name'], rules.worded(
+        f'Thin client {result["name"]} (device {result["node_id"]}) was approved and is on the network until '
+        f'{result["until"] or "its expiry"}.', result['name']))
+    if entry.get('tpm'):   # P366: the admin approved this exact TPM; pinned when the PC proved it just before
+        from erpnext_drive_integrations.private_network import tpm
+        tpm.pin_after_approval(entry)
     return {'ok': True, 'name': result['name'], 'node_id': result['node_id'], 'until': result['until']}
 
 
@@ -248,11 +315,12 @@ def _refuse_entry(config, entry_id):
     try:
         _service(config).reject(entry)
     except rules.RuleError as error:
-        _refuse(str(error), error.code)
+        _refuse(rules.worded(str(error), entry['name']), error.code)
     # Kept as refused while it keeps asking with this code, so it is not listed again; a new code is a new entry.
     frappe.cache.hset(CACHE, entry['id'], dict(entry, status='refused'))
     _log('refused', entry['name'], True, {'result': 'refused', 'name': entry['name'],
                                           'address': entry.get('address') or ''})
-    _record('refused', entry['name'], f'Thin client {entry["name"]} was refused; its waiting request was turned '
-            'down. If nobody expected it, check for a lost stick.')
+    _record('refused', entry['name'], rules.worded(
+        f'Thin client {entry["name"]} was refused; its waiting request was turned down.', entry['name'])
+            + ('' if rules.is_desktop(entry['name']) else ' If nobody expected it, check for a lost stick.'))
     return {'ok': True, 'name': entry['name']}

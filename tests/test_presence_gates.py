@@ -675,6 +675,33 @@ class AwayToday(Site):
             self.assertIn(('lift', 'pm@x'), self.calls)
             self.assertFalse(presence.suspended('pm@x'))
 
+    def test_what_the_sessions_opened_ends_too_p198(self):
+        """Drive, mail and chat: at an incident, at a suspension, and once for a suspended person who goes on asking."""
+        from erpnext_drive_integrations.portal import phone_signout
+        asked = []
+        with mock.patch.object(phone_signout, 'end_everything_later', create=True, side_effect=asked.append), \
+                mock.patch.object(presence, 'may_decide_incident', return_value=True):
+            presence.away_today.return_value = 'absent'
+            self.sign_in('phone')
+            self.refused('away_today', presence.guard, 'submit')
+            self.assertEqual(asked, ['pm@x'])
+            presence.away_today.return_value = None
+            name = next(iter(fake.db.incidents))
+            for turn in (2, 5):         # suspended, lifted, suspended again
+                fake.db.incidents[name].state = 'Open'
+                self.sign_in('phone', user='hr@x', sid=f'sid-hr-{turn}')
+                presence.decide_incident(name, 'Suspend', 'acted while absent, confirmed')
+                self.assertEqual(asked, ['pm@x'] * turn)
+                for n in range(3):
+                    self.sign_in('phone', sid=f'sid-{turn}-{n}')
+                    self.refused('key_suspended', presence.check_request)
+                self.assertEqual(asked, ['pm@x'] * (turn + 1), 'not again on each request')
+                self.sign_in('phone', user='hr@x', sid=f'sid-lift-{turn}')
+                presence.decide_incident(name, 'Lift', 'spoke with the person, restored')
+                asked.append('pm@x')    # so that the next turn counts on
+        with mock.patch.object(phone_signout, 'end_everything_later', side_effect=OSError('registry')):
+            presence.end_what_they_opened('pm@x')       # logged; never in the way of the refusal
+
     def test_a_cleared_day_passes_and_the_key_is_never_suspended(self):
         presence.away_today.return_value = 'on_leave'
         self.sign_in('phone')
@@ -767,6 +794,27 @@ class SecondDevices(Site):
             db.execute('UPDATE sessions SET last_seen=? WHERE hash=?', (now - 31 * 60, sso.digest(fake.session.sid)))
         self.refused('session_idle', presence.check_request)
         self.assertIn(('end_second', 'pm@x'), self.calls)
+
+    def test_what_a_second_device_opened_ends_before_the_sign_in_services_own_command(self):
+        """Idle time and the network rule: afterwards nobody could tell chat. A service that is down is not waited for twice."""
+        from erpnext_drive_integrations.portal import phone_signout
+        name = 'aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa'
+        for answer, command in ((phone_signout.DONE, True), (phone_signout.OPEN, True), (signin_service.Unavailable('down'), False)):
+            for idle in (True, False):
+                self.calls.clear()
+                self.sign_in('qr', sid=f'{command}{idle}{answer}')
+                with sso.registry() as db:
+                    db.execute('UPDATE sessions SET last_seen=?, idp=? WHERE hash=?', (int(time.time()) - 31 * 60 * idle, name, sso.digest(fake.session.sid)))
+
+                def there(user, sessions, at, plainly=True):
+                    self.calls.append(('opened', user, sessions, plainly))
+                    if isinstance(answer, Exception):
+                        raise answer
+                    return answer
+                with mock.patch.object(phone_signout, 'end_there', side_effect=there):
+                    self.refused('session_idle', presence.check_request) if idle else presence.end_second_devices('pm@x', 'network-mismatch')
+                self.assertEqual([c for c in self.calls if c[0] in ('opened', 'end_second')],
+                                 [('opened', 'pm@x', name, False)] + [('end_second', 'pm@x')] * command)
 
     def test_the_cap_counts_from_the_sign_in_time(self):
         self.assertEqual(sso.auth_time({'auth_time': 100}, 500), 100)
@@ -926,6 +974,10 @@ class WhereItIsChecked(unittest.TestCase):
         # Needs 8, 9, 10 on #225: the admin's people, settings and site setup changes from the key phone
         'custom_hr/admin_phone.py': {'set_role': 'approve', 'set_enabled': 'approve', 'change_setting': 'approve',
                                      'site_change': 'approve'},
+        # P398: the owner and the administrators
+        'custom_hr/ownership.py': {'name_owner': 'approve'},
+        'custom_hr/administrators.py': {'leave': 'approve', 'pause': 'approve'},
+        'custom_hr/owner_recovery.py': {'vote': 'approve'},
         # P364: a settings change started on the admin's computer, confirmed on the key phone
         'custom_hr/computer_changes.py': {'confirm': 'approve'},
         # Q6 on #383: HR's requests for other people from the key phone
@@ -942,10 +994,32 @@ class WhereItIsChecked(unittest.TestCase):
         # HR person's decision on a request (hr_requests.decide)
         'hr_leave_allocation_decide', 'hr_request_decide')} | {
         ('notifications/api.py', 'approval_decide'), ('notifications/api.py', 'approval_amend')} | {
-        ('phone_app/mobile_signup.py', n) for n in ('confirm_identity', 'approve', 'refuse', 'confirm_rekey')}
+        ('phone_app/mobile_signup.py', n) for n in ('confirm_identity', 'approve', 'refuse', 'confirm_rekey')} | {
+        # P398: the owner's own calls ask for the key phone and its signature (ownership.signed), not for the day's
+        # rules (test_owner_and_administrators.py)
+        ('custom_hr/owner_api.py', n) for n in ('owner_confirm', 'owner_mail_confirm', 'administrator_lift')} | {
+        ('custom_hr/installed.py', 'installed_confirm'),
+        ('custom_hr/content_guard.py', 'content_change_decide'),     # ownership.signed_owner, inside the request log
+        ('custom_hr/mailbox_message.py', 'mailbox_message_decide'),  # ownership.signed_owner, the same way
+        ('custom_hr/mailbox_access.py', 'mailbox_change_decide')}    # ownership.signed, the same way
+
+    # Decided on the administrators' page only, without the key phone, each with the owner's word. P374, P397: approving a
+    # website (owner, 27 December 2026: "on the page only"). What stands in its place: administrators only, the never list,
+    # the three questions, and a line in the log for every decision (test_web_sites_requests.py; the guide
+    # docs/guides/thin-client-web.md and the SOP docs/sop/website-approval.md name it).
+    ON_THE_PAGE = {('thinclient_sessions/web_sites_api.py', 'decide')}
+
+    def test_a_decision_on_the_page_only_is_for_administrators(self):
+        import ast
+        for module, name in self.ON_THE_PAGE:
+            text = (ROOT / 'erpnext_drive_integrations' / module).read_text(encoding='utf-8')
+            [node] = [n for n in ast.parse(text).body if isinstance(n, ast.FunctionDef) and n.name == name]
+            self.assertEqual(ast.unparse(node.body[1]), '_admin()', 'right after the docstring')
+            self.assertNotIn('presence.guard(', ast.get_source_segment(text, node), 'guarded now: take it off this list')
 
     def test_no_whitelisted_decision_is_left_out(self):
-        # A call named like a decision is either guarded itself or one of the delegates above: a new one fails here.
+        # A call named like a decision is either guarded itself, one of the delegates above or one of the owner's
+        # exceptions (ON_THE_PAGE): a new one fails here.
         import ast
         import re
         decision = re.compile(r'^(approve|reject|refuse|decide|review|verify|hr_confirm|confirm_identity|lift|'
@@ -962,7 +1036,7 @@ class WhereItIsChecked(unittest.TestCase):
                         and any('whitelist' in ast.unparse(d) for d in node.decorator_list)):
                     continue
                 guarded = 'presence.guard(' in (ast.get_source_segment(text, node) or '')
-                self.assertTrue(guarded or (module, node.name) in self.DELEGATES, f'{module}:{node.name}')
+                self.assertTrue(guarded or (module, node.name) in self.DELEGATES | self.ON_THE_PAGE, f'{module}:{node.name}')
 
     def test_every_decision_calls_the_guard_first(self):
         import ast

@@ -131,6 +131,7 @@ sys.modules.update({'frappe': frappe, 'frappe.utils': utils, 'frappe.utils.file_
 from erpnext_drive_integrations.team_tasks import api, permissions, rules, service  # noqa: E402
 
 D = datetime.timedelta
+SERVER = 'Administrator'   # as which the server's own work runs
 CEO, HEAD, PM, SUP, MECH, CLERK, OTHER, WORKER = ('ceo@example.net', 'head@example.net', 'pm@example.net',
                                                   'sup@example.net', 'mech@example.net', 'clerk@example.net',
                                                   'other@example.net', 'worker@example.net')
@@ -146,6 +147,7 @@ def task(name, **values):
 
 PEOPLE = {
     CEO: rules.person(CEO, rules.TOP),
+    SERVER: rules.person(SERVER, rules.TOP, everything=True),
     HEAD: rules.person(HEAD, rules.HEAD, departments=['Assets']),
     PM: rules.person(PM, rules.PM, projects=['Site 2']),
     SUP: rules.person(SUP, rules.SUPERVISOR, team=[MECH]),
@@ -167,12 +169,26 @@ EVERYONE = {CEO, HEAD, PM, SUP, MECH, CLERK, OTHER}
 def seen(user):
     return sorted(t['name'] for t in rules.visible(PEOPLE[user], TASKS))
 
+def setUpModule():
+    """Who heads a department stands in the owner record (custom_hr/installed.py); this site has none, so the designations decide."""
+    from unittest import mock
+
+    from erpnext_drive_integrations.custom_hr import installed, ownership
+    from erpnext_drive_integrations.team_tasks import areas
+    for patch in (mock.patch.object(installed, 'heads', return_value=None), mock.patch.object(ownership, 'read', return_value=None),
+                  mock.patch.object(areas, '_now', return_value=(True, {}, dict(areas.EMPTY, on=True), False)),
+                  mock.patch.object(areas, '_placed', return_value=True)):   # everybody's own place was confirmed
+          # the owner switched the rule on: tests/test_team_areas.py has both
+        patch.start()
+        unittest.addModuleCleanup(patch.stop)
+
 
 class Levels(unittest.TestCase):
     """One test per level: each sees exactly its slice and nothing else."""
 
-    def test_top_management_sees_everything(self):
-        self.assertEqual(len(seen(CEO)), len(TASKS))
+    def test_top_management_sees_only_its_own_and_the_server_everything(self):
+        self.assertEqual(seen(CEO), ['accounts-head-office', 'accounts-site2'], 'what they gave (owner, 27 December 2026)')
+        self.assertEqual(len(seen(SERVER)), len(TASKS))
 
     def test_department_head_sees_their_department_in_every_project(self):
         self.assertEqual(seen(HEAD), ['assets-site1', 'assets-site2', 'assets-unassigned'])
@@ -273,7 +289,8 @@ class Actions(unittest.TestCase):
         t = task('t')
         give = lambda user, to: self.check(user, t, 'assign', to_user=to, assignable=EVERYONE)  # noqa: E731
         self.assertEqual(give(HEAD, CLERK), rules.OPEN)
-        self.assertEqual(give(CEO, OTHER), rules.OPEN)
+        self.refused('not_allowed', CEO, t, 'assign', to_user=OTHER, assignable=EVERYONE)
+        self.assertEqual(give(SERVER, OTHER), rules.OPEN)
         self.assertEqual(give(SUP, SUP), rules.OPEN, 'a supervisor may take over a team task')
         self.refused('not_allowed', SUP, t, 'assign', to_user=OTHER, assignable=EVERYONE)
         self.refused('not_allowed', MECH, t, 'assign', to_user=CLERK, assignable=EVERYONE)
@@ -322,8 +339,8 @@ class Numbers(unittest.TestCase):
             self.assertEqual(sum(c['overdue'] for c in b['grid']['cells']), b['numbers']['overdue'], user)
             self.assertEqual(sorted(t['name'] for t in b['tasks']), seen(user), user)
 
-    def test_top_management_gets_projects_by_departments(self):
-        b = rules.board(PEOPLE[CEO], TASKS, TODAY)
+    def test_who_sees_everything_gets_projects_by_departments(self):
+        b = rules.board(PEOPLE[SERVER], TASKS, TODAY)
         self.assertEqual(b['grid']['columns_are'], 'departments')
         self.assertEqual(b['grid']['rows'], ['Site 1', 'Site 2', 'Site 3', ''], 'head-office work is the last row')
         self.assertEqual(b['numbers'], {'open': 6, 'due_soon': 1, 'overdue': 2, 'unassigned': 1, 'to_confirm': 0,
@@ -342,11 +359,11 @@ class Numbers(unittest.TestCase):
         self.assertEqual((b['grid']['rows'], b['grid']['columns']), (['Site 2'], ['Accounts', 'Assets']))
 
     def test_filters_cut_everything_together(self):
-        b = rules.board(PEOPLE[CEO], TASKS, TODAY, project='Site 2', department='Assets')
+        b = rules.board(PEOPLE[SERVER], TASKS, TODAY, project='Site 2', department='Assets')
         self.assertEqual(b['numbers']['open'], 2)
-        self.assertEqual(rules.board(PEOPLE[CEO], TASKS, TODAY, project='')['numbers']['open'], 1,
+        self.assertEqual(rules.board(PEOPLE[SERVER], TASKS, TODAY, project='')['numbers']['open'], 1,
                          'an empty project is head-office work')
-        self.assertEqual(rules.board(PEOPLE[CEO], TASKS, TODAY, user='')['numbers']['open'], 1, 'unassigned')
+        self.assertEqual(rules.board(PEOPLE[SERVER], TASKS, TODAY, user='')['numbers']['open'], 1, 'unassigned')
         self.assertEqual(rules.board(PEOPLE[PM], TASKS, TODAY, project='Site 1')['numbers']['open'], 0,
                          'a filter never opens more than the level does')
 
@@ -403,6 +420,16 @@ class Service(unittest.TestCase):
 
     def as_user(self, user):
         SITE.user = user
+
+    def test_whom_the_owner_installed_heads_a_department_whatever_the_designation_says(self):
+        from unittest import mock
+
+        from erpnext_drive_integrations.custom_hr import installed
+        with mock.patch.object(installed, 'heads', return_value={CLERK: {'Assets'}, 'gone@x': {'Assets'}}):
+            head, clerk = service.who(HEAD), service.who(CLERK)
+            self.assertEqual((head['level'], head['departments'], head['team']), (rules.SUPERVISOR, set(), {SUP, CLERK}))
+            self.assertEqual((clerk['level'], clerk['departments']), (rules.HEAD, {'Assets'}))
+            self.assertEqual(service.who('gone@x')['level'], rules.MEMBER, 'without an active employee record nobody heads anything')
 
     def test_the_level_comes_from_the_designation_and_the_slice_from_onboarding(self):
         self.assertEqual(service.who(CEO)['level'], rules.TOP)
@@ -471,7 +498,8 @@ class Service(unittest.TestCase):
             docs = list(SITE.store['Team Task'].values())
             self.assertEqual(sum(1 for d in docs if permissions.has_permission(d, 'read', user)), count, user)
             self.assertFalse(any(permissions.has_permission(d, 'write', user) for d in docs), user)
-        self.assertEqual(permissions.task_query(CEO), '')
+        self.assertEqual(permissions.task_query(SERVER), '')
+        self.assertIn('`assigned_by`', permissions.task_query(CEO))
         self.assertEqual(permissions.task_query(WORKER), '1=0')
         self.assertEqual(permissions.task_query(MECH),
                          "(`tabTeam Task`.`responsible` = 'mech@example.net' or "
@@ -481,7 +509,7 @@ class Service(unittest.TestCase):
         self.assertIn("`tabTeam Task`.`responsible` in ('clerk@example.net', 'sup@example.net')", head)
         self.assertIn("`tabTeam Task`.`project` in ('Site 2')", permissions.task_query(PM))
         # P141 review: the trail rows follow their task, in lists and in single reads.
-        self.assertEqual(permissions.step_query(CEO), '')
+        self.assertEqual(permissions.step_query(SERVER), '')
         self.assertEqual(permissions.step_query(WORKER), '1=0')
         self.assertEqual(permissions.step_query(MECH),
                          "`tabTeam Task Step`.`parenttype` = 'Team Task' and `tabTeam Task Step`.`parent` in "

@@ -42,6 +42,7 @@ def _with_names(rows, field='captured_by', site=None, cache=None, site_of=None):
 service.with_names = _with_names
 service.sole_site = lambda user, cache=None: None
 service.role_word = lambda user, site=None, cache=None: WORDS.get(user)  # the request trace's person (S9)
+from erpnext_drive_integrations.portal import phone_signout  # noqa: E402
 from erpnext_drive_integrations.custom_hr import (access, admin_tools, app_settings, request_log, send_token,  # noqa: E402
                                                        signin_service)
 
@@ -66,6 +67,7 @@ class AdminTools(gates.Site):
         super().setUp()
         self.records, self.alerts, self.admins = [], [], {ADMIN, ADMIN2}
         self.revoked, self.enrolled = [], {ADMIN, ADMIN2}
+        self.everything, self.everything_done = [], True
         self.roles = {}  # user -> ERPNext roles besides the admin's (access.is_manager is patched)
         self.phones = {k: dict(v) for k, v in PHONES.items()}
         self.suspend_error = self.end_error = self.revoke_error = self.tablets_error = None
@@ -87,6 +89,7 @@ class AdminTools(gates.Site):
             mock.patch.object(face_phone, 'revoke', side_effect=self.revoke),
             mock.patch.object(signin_service, 'suspend_key', side_effect=self.suspend),
             mock.patch.object(signin_service, 'end_other_sessions', side_effect=self.end_other),
+            mock.patch.object(phone_signout, 'end_everything', side_effect=self.end_everything),
             mock.patch.object(signin_service, 'phone_public_key', side_effect=self.key),
             mock.patch.object(signin_service, 'blocked_tablets', side_effect=self.blocked),
         ]
@@ -130,6 +133,12 @@ class AdminTools(gates.Site):
         if self.suspend_error:
             raise signin_service.Unavailable('down')
         self.calls.append(('suspend', user, reason))
+
+    def end_everything(self, user):
+        self.everything.append(user)
+        if isinstance(self.everything_done, Exception):
+            raise self.everything_done
+        return self.everything_done
 
     def end_other(self, user, reason=None):
         if self.end_error:
@@ -231,43 +240,17 @@ class AdminTools(gates.Site):
         self.assertEqual(self.code(admin_tools.block_person, '', 'phone lost, left'), 'not_found')
         self.assertEqual((self.revoked, self.calls, self.records), ([], [], []))
 
-    def test_an_owners_account_may_be_blocked_and_every_owner_is_told_at_once(self):
-        # P242 (owner, 14 December 2026): an admin may block an owner's account; every owner hears of it, no names.
+    def test_the_owner_is_never_blocked_and_another_administrator_is_paused_p398(self):
+        # P398 (owner, 25 December 2026) replaces P242 of 14 December, when an admin could block the owner's account.
+        from erpnext_drive_integrations.custom_hr import administrators
         self.as_admin()
-        before = getattr(fake.conf, 'custom_hr_owners', None)
-        fake.conf.custom_hr_owners = [{'user': 'Boss@X', 'sub': 's-1'}]
-        told = []
-        try:
-            with mock.patch.object(access, 'is_owner', side_effect=lambda user=None: False), \
-                    mock.patch.object(app_settings, 'tell_owners', side_effect=lambda title, detail: told.append((title, detail)) or 1):
-                self.assertEqual(admin_tools.block_person(PERSON, 'phone lost, person left')['code'], 'done')
-                self.assertEqual(told, [], 'not an owner: nobody told')
-                self.assertEqual(admin_tools.block_person(ADMIN2, 'account taken over')['code'], 'done')
-            self.assertEqual(len(told), 1)
-            self.assertNotIn('boss', str(told).lower())
-            self.assertNotIn('taken over', str(told), 'no reason in the notice either')
-        finally:
-            fake.conf.custom_hr_owners = before
-
-    def test_a_block_of_an_owners_account_that_reaches_no_owner_is_a_critical_alert(self):
-        # P242 review: a missing owner notice is seen beyond the Error Log: a critical alert, and the Activity Log says so.
-        self.as_admin()
-        before = getattr(fake.conf, 'custom_hr_owners', None)
-        fake.conf.custom_hr_owners = [{'user': 'Boss@X', 'sub': 's-1'}]
-        try:
-            for outcome in (lambda title, detail: 0, mock.Mock(side_effect=RuntimeError('mail down'))):
-                self.alerts.clear()
-                self.records.clear()
-                with mock.patch.object(app_settings, 'tell_owners', side_effect=outcome):
-                    self.assertEqual(admin_tools.block_person(ADMIN2, 'account taken over')['code'], 'done')
-                critical = [(k, text) for k, s, text in self.alerts if s == 'critical']
-                self.assertEqual(len(critical), 1)
-                self.assertIn('no owner was told', critical[0][1])
-                self.assertNotIn('boss', critical[0][1].lower())
-                logged = [r for r in self.records if r.get('doctype') == 'Activity Log']
-                self.assertIn('owners not told', logged[0]['content'])
-        finally:
-            fake.conf.custom_hr_owners = before
+        fake.conf.custom_hr_owners = [{'user': 'Pm@X', 'sub': 's-1'}]
+        self.assertEqual(self.code(admin_tools.block_person, PERSON, 'account taken over'), 'owner_only')
+        self.assertEqual((self.revoked, self.calls, self.records), ([], [], []))
+        with mock.patch.object(administrators, 'is_admin', return_value=True), \
+                mock.patch.object(administrators, 'pause', return_value={'code': 'done'}) as pause:
+            admin_tools.block_person('BOSS@X', 'account taken over')
+        pause.assert_called_once_with(ADMIN2, 'account taken over')
 
     def test_a_name_in_another_case_is_the_same_account(self):
         # Review of the admin's phone jobs (#225): `HR@X` is `hr@x` in the database, so it is the caller's own account,
@@ -404,7 +387,7 @@ class AdminTools(gates.Site):
     def test_a_block_the_database_undid_is_not_answered_as_done_and_its_resend_finishes_it(self):
         for where, target in (('the first phone', PERSON), ('the second phone', PERSON), ('the phone key', PERSON),
                               ('the send-only token', PERSON), ('send-token', PERSON), ('block-person', PERSON),
-                              ('the alert', PERSON), ('Notification Log', ADMIN2)):
+                              ('the alert', PERSON)):
             with self.subTest(where):
                 self.doCleanups()
                 self.tearDown()
@@ -473,6 +456,14 @@ class AdminTools(gates.Site):
         self.assertEqual([c[0] for c in self.calls], ['suspend', 'end_other'])
         self.assertEqual(answer['steps']['sessions'],
                          {'outcome': 'failed', 'code': 'send_token_not_ended', 'ended_here': False}, 'not known is not ended')
+
+    def test_drive_mail_and_chat_end_too_and_what_is_left_is_said(self):
+        for done, off, outcome in ((True, None, 'done'), (False, None, 'failed'), (OSError('registry'), None, 'failed'),
+                                   (True, signin_service.Unavailable('off'), 'failed')):
+            self.everything_done, self.everything = done, []
+            with mock.patch.object(signin_service, 'end_other_sessions', side_effect=off):
+                step = admin_tools._end_sessions(PERSON, 'x')
+            self.assertEqual((step['outcome'], self.everything), (outcome, [PERSON]), 'asked whatever the call before it did')
 
     def test_the_token_is_looked_at_after_the_sign_in_service_was_asked(self):
         self.as_admin()

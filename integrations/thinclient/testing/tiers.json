@@ -14,6 +14,7 @@
         "integrations/thinclient/build_in_container.sh",
         "integrations/thinclient/thinclient.py",
         "integrations/thinclient/tcbase.py",
+        "integrations/thinclient/packages/**",
         "integrations/thinclient/tctools.sh",
         "integrations/thinclient/blocklist*"
       ]
@@ -42,7 +43,11 @@
         "integrations/thinclient/rootfs/etc/ssh/**",
         "integrations/thinclient/stick_manifest.py",
         "integrations/thinclient/sign_settings.py",
+        "integrations/thinclient/settings_publisher.py",
         "integrations/thinclient/release_scan.py",
+        "integrations/thinclient/release_starts.py",
+        "integrations/thinclient/rootfs/usr/local/lib/thinclient/tctpm.py",
+        "integrations/thinclient/rootfs/usr/local/sbin/thinclient-tpm",
         "integrations/thinclient/test_addon.py"
       ]
     },

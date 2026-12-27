@@ -7,6 +7,7 @@ copy must be MAS's own, byte for byte, except that page, and the change must be 
 import hashlib
 import importlib.util
 import json
+import re
 import unittest
 from pathlib import Path
 
@@ -24,8 +25,8 @@ SETTINGS.update({
     'UPSTREAM_ISSUER': 'https://sso.example.net/application/o/chat/', 'BRIDGE_HS_TOKEN': 'other',
     'NETWORK_SUBNET': '172.30.250.0/24', 'ALERTS_APP_ID': 'com.example.app', 'FEDERATION': 'off',
     'CHAT_WEB_URL': 'https://chat-web.example.net/', 'APP_REDIRECT': 'https://erp.example.net/chat-signed-in',
-    'CALLS': 'off', 'CALL_URL': 'https://chat-call.example.net/', 'CALL_TURN_HOST': 'chat-turn.example.net',
-    'CALL_SECRET': 'placeholder-' + 'x' * 32, 'CALL_INTERFACES': 'eth0', 'CALL_SIGNAL_ADDRESS': '172.17.0.1',
+    'CALLS': 'off', 'CALL_URL': 'https://chat-call.example.net/',
+    'CALL_SECRET': 'placeholder-' + 'x' * 32, 'CALL_SIGNAL_ADDRESS': '172.17.0.1',
 })
 
 
@@ -61,6 +62,33 @@ class Templates(unittest.TestCase):
         # everything else on the page is MAS's: a person signing in to any other client still chooses
         for kept in ('mas.consent.use_another_account', 'action.cancel', 'name="csrf"'):
             self.assertIn(kept, page)
+
+    def test_the_app_reads_the_pinned_consent_form(self):
+        # P392: the phone app answers this page itself (core AuthFlow.consentCsrf). Its test's sample page carries the
+        # template's own lines, so a changed template fails here before it stops the phones' chat sign-in.
+        page = (COPY / 'pages/consent.html').read_text(encoding='utf-8')
+        sample = (ROOT / 'mobile-native/core/src/test/resources/consent-page.html').read_text(encoding='utf-8')
+        opening = '<form method="POST" class="cpd-form-root" id="cloud-continue">'
+        field = '<input type="hidden" name="csrf" value="%s" />'
+        value = 'Zm9ybS12YWx1ZS1vZi10aGUtY29uc2VudC1wYWdlLTE'
+
+        def block(text):
+            self.assertEqual(text.count(opening), 1)
+            return ' '.join(text.split(opening)[1].split('</form>')[0].split())
+
+        self.assertEqual(block(page), field % '{{ csrf_token }}' + ' {{ button.button(text=_("action.continue")) }}')
+        self.assertRegex(block(sample), '^' + re.escape(field % value) + r' <button name="" value="" type="submit" [^<>]*>Continue</button>$')
+        # The button of the template's macro adds no field and no address of its own.
+        button = (COPY / 'components/button.html').read_text(encoding='utf-8').split('{% macro button(')[1].split('{% endmacro %}')[0]
+        for never in ('<input', 'formaction', 'action='):
+            self.assertNotIn(never, button)
+        # Whose consent it is: the person's chat name and, in the cancel link, the attempt's own state.
+        name = '<div class="text-secondary cpd-text-body-md-regular">%s</div>'
+        self.assertIn(name % '{{ matrix_user.mxid }}', page)
+        self.assertIn(name % '@name:chat.example.invalid', sample)
+        self.assertIn('params=dict(error="access_denied", state=grant.state)', page)
+        self.assertIn('href="{{ add_params_to_url(uri, mode, params) }}"', (COPY / 'components/back_to_client.html').read_text(encoding='utf-8'))
+        self.assertIn('?error=access_denied&amp;state=', sample)
 
     def test_mas_reads_the_copy_and_the_first_sign_in_asks_nothing(self):
         mas = configure.mas(configure.settings(SETTINGS))

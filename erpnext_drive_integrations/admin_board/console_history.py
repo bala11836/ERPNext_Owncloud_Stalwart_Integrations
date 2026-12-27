@@ -42,6 +42,8 @@ GAPS = (
                                                    'from the history of the settings page.'),
     ('Desk App Access Rule', 'Who sees which app on the start page', 'Changes are not shown here. They are in the '
                                                                      'history of the page Desk App Access.'),
+    ('Desk Command', 'Commands of the command box', 'Changes are not shown here. They are in the history of the page '
+                                                    'Commands.'),
     ('Cockpit Card', 'Figures on the Cockpit', 'Changes are not shown here. They are in the history of the page Cockpit '
                                                'Settings.'),
     ('Thin Client Device', 'Thin clients', 'Changes are not shown here. They are in the history of the page Thin Client '
@@ -50,6 +52,10 @@ GAPS = (
                                                       'Thin Client Profile Settings.'),
     ('Thin Client Restricted Hours', 'Hours of the thin clients', 'Changes are not shown here. They are in the history '
                                                                   'of the page Thin Client Profile Settings.'),
+    ('Thin Client Web Site', 'Websites', 'Changes are not shown here. They are in the history of the page Thin Client '
+                                         'Web Sites.'),
+    ('Thin Client Web Address', 'Addresses of these websites', 'Changes are not shown here. They are in the history of '
+                                                               'the page Thin Client Web Sites.'),
     ('Response Rule', 'Who may send and approve response links', 'No history is kept. Only who changed it last can be '
                                                                  'seen, not what it was before.'),
 )

@@ -28,7 +28,8 @@ exact.
    through an invitation ([invite a user](invite-a-user.md)); remove them when they leave
    ([leavers](leaver-offboarding.md)).
 2. **Mail Archive Readers:** only the one archive account. Never add a staff account.
-3. **authentik Admins:** only the people the owner names.
+3. **authentik Admins:** only the people the owner names. After the move the group gives no full rights any more: those come
+   [for 30 minutes](super-admin-dual-approval.md). Never tick "superuser" on a group.
 4. **Testers:** only the people the owner adds for the test site. The group is flat, with no parents.
 5. **The Apple exception group** (owner, 26 November 2026, decision "Apple users: Apple Passwords until the Apple
    app"): every person who signs in from an Apple device, until the Apple version of the app exists. Its members

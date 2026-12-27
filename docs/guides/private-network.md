@@ -96,10 +96,44 @@ and the settings-signing key (it stays on the production host, root-only).
   never clash.
 - **Deny by default** (6 December 2026): admins reach everything; phones and thin clients reach only the server tag
   on 443. Each wider rule is a decision of its own.
+- **Thin clients and phones reach the call server's media port** (owner, 25 December 2026, P140: calls only over the private network): UDP
+  7882 on `tag:erp`, one way. The operator's `check_calls.py` proves that the server carries the tag, and the
+  server's own firewall lets that port in from the private network's interface only ([calls in chat](../sop/chat-calls.md), step 4).
+  The phones' line came on 27 December 2026: without it a call on a phone would have no sound and no picture. The phone app has no
+  calls yet.
 - **A build VM, reached only by a developer PC on SSH** (owner, 8 December 2026, "go headscale"): `tag:builddev`
   reaches `tag:buildvm` on port 22; the VM reaches nothing and the PC reaches nothing else. Decision log, "A build VM
   on the private network, reached only by a developer PC on SSH (P29)". How to add one: the
   [devices SOP](../sop/private-network-devices.md), "A build VM or a developer PC joins".
+- **The Windows client has its own tag** (owner, 24 December 2026, P198; not on production): `tag:desktopclient` reaches
+  the ERP on TCP 443, the call server beside it on UDP 7882 (calls in Chat, since 25 December 2026) and LocalSend (TCP 53317) on
+  Windows clients and thin clients, which reach it there too. It never reaches
+  the thin clients' sign-in gate (so "thin client only" holds) or another server. Its viewing port
+  (TCP 5900) and the thin clients' are open to the support relay (`tag:support-relay`) and nobody else, and the relay reaches nothing else ([help inside the
+  Desk](support-help.md); owner, 26 December 2026). ~~Administrators' devices reach the viewing port, 25 December 2026.~~ **Replaced** on 24 December: "the ERP and nothing else", the trial's
+  rule, before LocalSend and viewing came into the first version. The first rules were tried on the test network; all of them
+  on a real Headscale 0.29.8 on GitHub's runner (`.github/workflows/headscale-real.yml`). **A rule without `"proto"` lets UDP
+  through as well** (seen there): the client's rule for 443 therefore says `"proto": "tcp"`. The phones' rule for 443 does not.
+- **A Windows client is approved per Windows user, for 30 days** (`HEADSCALE_DESKTOPCLIENT_EXPIRY_DAYS`, 1 to 365), on the
+  page the thin clients use, by an administrator who types the code's last six characters. Its node is named `wc-` and
+  eight hex digits. The approval service has a call of its own for it, so a Windows client can never be approved as a thin
+  client or the other way round. Its keys are sealed on the PC by Windows for that user; an administrator removes the node of
+  a leaver or a lost PC here ([SOP](../sop/private-network-devices.md)): removing the program does not. See
+  [The Windows client](desktop-client.md).
+- **That approval renews by itself while it is used** (owner, 25 December 2026; built, not released). The administrator approves
+  once. The first person who signs in on that PC with a passkey afterwards is its person; while they are signed in there, the end
+  moves to a full period from then, at most once a day. **The passkey sign-in must be recent:** at most 30 days old, and never older
+  than one period of the approval (security review, 25 December 2026; fixed in the code). Older: nothing is renewed until they sign in
+  again. So an approval ends at the latest two periods after the last passkey sign-in. Not used for 30 days: approve again. **Remove** or **Expire** on the Devices page
+  ends it for good. **The key that renews lies in the PC's security chip where there is one** (owner, 25 December 2026); another key is never
+  accepted for a running approval (`key_changed`): a new code. Two people on one Windows account: only its person renews it. Without the sign-in service's claim
+  `unformat_login` ([sign-in](sign-in.md)) nothing is renewed.
+- **End a Windows client on the page, not on the control server.** Headscale revives an ended device when its end is moved on, so
+  a renewal at the same moment could undo an end made on the server itself (seen); a deleted device stays deleted. On the page,
+  approval, renewal, Remove and Expire wait for each other.
+- **The tag proves the PC, not the person or the program** (security review, 25 December 2026): any program of the same Windows
+  user can use the Windows client's connection. So nothing a Windows client says of its person is shown as checked, in
+  LocalSend or in its record; a thin client's word is.
 - **Keys are single-use, expiring and tagged** (6 December 2026): a leaked key is useless after minutes.
 - **The control server stays public** (owner, 7 December 2026, P191): a device enrols, renews and learns its peers
   through it. Everything else can close in stages, after the node release is in every phone.
@@ -112,11 +146,14 @@ and the settings-signing key (it stays on the production host, root-only).
   ephemeral devices expire after 30 minutes of silence; the policy comes from a file; the public relay list is used
   (no own relay yet); the sign-in client secret is read from a file and never written in the template. These are
   deployment settings, set by the operator; they are not admin-panel settings.
-- `integrations/headscale/policy.hujson`: the six tags (phone, thin client, server, admin, build VM, developer PC) and
+- `integrations/headscale/policy.hujson`: the tags (admin, phone, thin client, server, ERP, sign-in gate, Windows
+  client, build VM, developer PC, builder and admin builder) and
   the deny-by-default rules. Thin clients reach each other only on LocalSend's port 53317 (P326; owner, 20 December
-  2026); see [LocalSend on thin clients](thin-client-localsend.md).
+  2026), and since P198 thin clients and Windows clients reach each other there too; see
+  [LocalSend on thin clients](thin-client-localsend.md).
 - `tests/test_headscale_module.py`: the image is pinned, the port is bound to one address, the template holds no
-  secret, the policy is deny-by-default.
+  secret, the policy is deny-by-default, and the Windows client reaches the ERP, the calls' port and LocalSend only, never the
+  sign-in gate.
 
 ## 6. SOPs and related guides
 
@@ -135,7 +172,9 @@ and the settings-signing key (it stays on the production host, root-only).
 
 ## 7. Devices on the Desk (P196)
 
-**Workflow.** An administrator opens **Devices** in the Desk menu (`/private-network`):
+**Workflow.** An administrator opens **Devices** (`/private-network`; since P369 step 1 a tab of Admin, before an
+application of its own in the Desk menu; desk-portal.md, "The Desk's tab row for every application"). A list that did
+not load says "The list did not load. Nothing was changed. Press Refresh to try again.":
 - the list shows every device with its tag, owner, addresses, online, last seen and expiry; a PC with blank or
   factory-default hardware IDs is flagged "weak PC IDs";
 - **a stick waits** (moved to another PC, repaired, or its 30 days ran out): it shows a code; the administrator

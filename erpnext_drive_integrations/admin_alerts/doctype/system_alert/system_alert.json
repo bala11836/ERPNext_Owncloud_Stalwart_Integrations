@@ -17,7 +17,16 @@
     "resolved_at",
     "repeat_count",
     "last_mailed",
-    "mailed_state"
+    "mailed_state",
+    "problem",
+    "fault",
+    "earlier",
+    "people",
+    "waiting_since",
+    "reminded_at",
+    "taken_by",
+    "taken_at",
+    "cause"
   ],
   "fields": [
     {
@@ -121,6 +130,67 @@
       "fieldtype": "Data",
       "read_only": 1,
       "hidden": 1
+    },
+    {
+      "fieldname": "problem",
+      "label": "Problem",
+      "fieldtype": "Data",
+      "read_only": 1,
+      "unique": 1,
+      "in_standard_filter": 1
+    },
+    {
+      "fieldname": "fault",
+      "label": "Fault",
+      "fieldtype": "Data",
+      "read_only": 1,
+      "search_index": 1,
+      "hidden": 1
+    },
+    {
+      "fieldname": "earlier",
+      "label": "Earlier problem",
+      "fieldtype": "Data",
+      "read_only": 1
+    },
+    {
+      "fieldname": "people",
+      "label": "Persons",
+      "fieldtype": "Small Text",
+      "read_only": 1,
+      "hidden": 1
+    },
+    {
+      "fieldname": "waiting_since",
+      "label": "Waiting since",
+      "fieldtype": "Datetime",
+      "read_only": 1,
+      "hidden": 1
+    },
+    {
+      "fieldname": "reminded_at",
+      "label": "Reminded at",
+      "fieldtype": "Datetime",
+      "read_only": 1,
+      "hidden": 1
+    },
+    {
+      "fieldname": "taken_by",
+      "label": "Taken by",
+      "fieldtype": "Data",
+      "read_only": 1
+    },
+    {
+      "fieldname": "taken_at",
+      "label": "Taken at",
+      "fieldtype": "Datetime",
+      "read_only": 1
+    },
+    {
+      "fieldname": "cause",
+      "label": "Cause",
+      "fieldtype": "Data",
+      "read_only": 1
     }
   ],
   "track_seen": 1,

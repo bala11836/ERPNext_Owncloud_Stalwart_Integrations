@@ -114,10 +114,12 @@ def alerts_first(alerts=()):
         if not row.get('name'):
             continue
         found.append({'key': 'alert/' + str(row['name']), 'source': ALERT, 'kind': ALERT, 'doctype': 'System Alert',
-                      'name': row['name'], 'subject': row.get('title') or row['name'],
+                      'name': row['name'], 'subject': (row.get('problem') or row).get('text') or row.get('title') or row['name'],
                       'severity': row.get('severity') or 'info', 'link': row.get('link') or None,
                       'reason': row.get('source') or None, 'state': None, 'site': None,
                       'at': _stamp(row.get('since')), 'unread': True})
+        if row.get('problem'):     # a fault with a number: who has it, for "Take it" and "Solved"
+            found[-1]['problem'] = {key: row['problem'].get(key) for key in ('number', 'state')}
     found.sort(key=lambda a: _sort_moment(a['at']), reverse=True)
     found.sort(key=lambda a: SEVERITY_ORDER.get(a['severity'], 3))
     return found

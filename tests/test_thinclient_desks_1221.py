@@ -94,7 +94,7 @@ class Memory(unittest.TestCase):
         self.assertEqual(tchost.desk_memory(cfg(), 7670, 2, 900), 2873)
         self.assertEqual(tchost.desk_memory(cfg(), 7670, 1, 900 + 700), 4096)
         self.assertEqual(tchost.desk_memory(cfg(), 7670, 2, 900 + 1700), 2023)
-        self.assertIn("f['shared_mb'] + (tchost.DESK_SYSTEM_RESERVE_MB if f['desktop'] else 0)", HOST_SOURCE)
+        self.assertIn("desk_memory_mb=tchost.desk_memory(cfg, f['mem_mb'], desks, f['shared_mb'])", HOST_SOURCE)
 
 
 class Swap(unittest.TestCase):
@@ -265,6 +265,10 @@ class OneDeskSecondMonitor(unittest.TestCase):
         self.assertFalse(tchost.onedesk_wanted({'mode': tchost.HOST}, 'boot=live'), 'a host has its own texts')
         self.assertFalse(tchost.onedesk_wanted({'mode': tchost.NATIVE}, 'boot=live tc_desk=2'), 'a desk VM')
         self.assertFalse(tchost.onedesk_wanted({'mode': tchost.NATIVE}, 'boot=live tc_mode=install'), 'an install start')
+        # Next to Windows (the desktop option): one desk, and nothing on the other monitors (screens table, 24 December
+        # 2026); the stick start keeps the text.
+        self.assertFalse(tchost.onedesk_wanted({'mode': tchost.NATIVE}, 'boot=live tc_route=desktop'), 'next to Windows')
+        self.assertTrue(tchost.onedesk_wanted({'mode': tchost.NATIVE}, 'boot=live tc_route=stick'), 'a stick start')
 
     def test_one_monitor_shows_nothing(self):
         commands, added, shown, _ = tchost.onedesk_plan([self.out('eDP-1')], [{'name': 'desk', 'output': 'eDP-1'}])

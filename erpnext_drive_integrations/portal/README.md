@@ -34,7 +34,19 @@ Reusable for any Frappe 16 site behind an authentik forward-auth proxy: keep `po
 
 ## Configuration
 
+On a new site run Frappe's setup wizard before `cloud_sso_enforced` is on: its last step signs in without the sign-in
+service, which this setting refuses (the order: [custom_hr](../custom_hr/README.md), "The owner and the administrators").
+
 Site config keys: `cloud_sso_enforced`, `cloud_sso_auto_provision`, `cloud_oidc_issuer`, `cloud_combined_site`, `cloud_dashboard_host`, `cloud_default_app`, `cloud_cookie_host_only`, `cloud_native_mobile_clients`, `cloud_native_app` (our native app's client and link file, P134; below), `cloud_native_mobile_enabled` (the old name `cloud_raven_mobile_enabled` is still read when the new one is absent), `cloud_push_enabled`, `push_relay_server_url`, `host_name`. A site's own portal look (unset = production's page): `cloud_portal_hide_entity_name` (no company name beside the logo), `cloud_portal_logo_height` (40 to 100 px), `cloud_portal_logo_position` (`{"top": px, "left": px}`, 0 to 80), `cloud_portal_clean_root_address` (show `/` instead of `/place_holder` where the host serves the portal at its root). Asset URLs are versioned by the runtime renderer.
+
+### One computer session per person (P172)
+
+A newer sign-in on a computer (no device claim, or `qr`) ends the person's older computer browsers on the site; the
+phone app, a tablet and an Apple sign-in are never counted or ended, nor a browser a signed-in phone app hangs on
+(`sso.app_browsers`: only while the app's token lives, and never a browser signed in as a computer).
+The ended computer shows `/login` with "You signed in on another computer, so you were signed out here." until its
+next sign-in (cookie `cloud_signed_out_elsewhere`). The registry gets `browsers.ended` at the migrate. No setting; the
+guide is [sign-in](../../docs/guides/sign-in.md), "One computer session per person".
 
 ### Our native app's sign-in (P134)
 
@@ -184,13 +196,24 @@ About, font size, mode and Sign out. There is no search box and no bell.
   `/place_holder#open:/desk/...` a page of the business system. The proxy sends a person's page visit to an
   application's own address there (P112, register PROXY-7).
 
+### The Desk's tab row for every application (P369 step 1)
+
+One tab row under the Desk bar for every application that has tabs, its own page the fixed first tab (owner,
+22 December 2026: "editor tabbed view we built for TC / pl make it default on pc too"; screens agreed 23 December
+2026). Step 1: Drive with its files, now on every computer, and on a PC "Open in its own window" on a file's tab (a new
+window of the same browser, Drive's page without the Desk bar: `/place_holder?own_window=1#drive:<file>`); Admin with
+the tabs Admin, Alerts, Devices and Thin clients (`/thin-clients`: Thin clients, Sessions, LocalSend transfers), each
+for those its page lets in, with badges. Ctrl+Tab moves between the tabs (see "The Desk's keys" below). Workflow, texts, rules
+and code: `docs/guides/desk-portal.md`, "The Desk's tab row for every application"; tests `tests/test_desk_tabs.py`.
+
 ### Files open at once: the file tabs (P277)
 
-On thin clients only (owner, 18 December 2026: "tabbed editor i asked only in thinstation. looks like miscommunication. on OS browser dont need it"; P219's thin-client mark decides). On a PC each file Drive
+~~On thin clients only (owner, 18 December 2026: "tabbed editor i asked only in thinstation. looks like miscommunication. on OS browser dont need it"; P219's thin-client mark decides). On a PC each file Drive
 opens goes to a new browser tab and Drive's page in the Desk stays where it was; no tab row, no ▦, and
-Alt+PageUp / Alt+PageDown do nothing in the Desk. On a thin client: with two or more files open in the editor, a row of file tabs under the Desk bar: ▦ (every open file as a tile),
+Alt+PageUp / Alt+PageDown do nothing in the Desk.~~ Replaced 22 December 2026 by P369 step 1: the same tabs on every
+computer. On a thin client: with two or more files open in the editor, a row of file tabs under the Desk bar: ▦ (every open file as a tile),
 then one tab per file; a click switches, × closes that file (after its changes are saved:
-"Saving… the file closes when it's saved."); Ctrl+PageUp / Ctrl+PageDown move between the tabs (Alt+PageUp / Alt+PageDown until 20 December 2026; see docs/guides/desk-portal.md for Drive as the fixed first tab and Alt+Tab). Each open file keeps
+"Saving… the file closes when it's saved."); Ctrl+Tab moves between the tabs (~~Ctrl+PageUp / Ctrl+PageDown~~ until 25 December 2026, P198). Each open file keeps
 its own Drive page and editor alive. At most `files_open_max` files are open at once (default 4); one more is refused
 with "Close a file first: up to 4 files can be open at once." (the number is the setting's). Workflow, rules, messages
 and code: `docs/guides/desk-portal.md`, "Files open at once"; tests `tests/test_desk_file_tabs.py`.
@@ -248,15 +271,129 @@ rules are in `portal/web_app.py`; the workflow, the helper's calls and the refus
 `docs/guides/thin-client-web.md`.
 
 Settings (Single doctype **Desk Web Settings**, System Manager; checked on save, refusals `web_setting_out_of_range` and
-`web_setting_not_a_number`; a stored value out of range falls back to its default):
+`web_setting_not_a_number`; a stored value out of range falls back to its default; the two for the name on the screen are changed
+only by the owner, refusal `owner_only`):
 
 | Setting | Default | Range | Meaning |
 |---|---|---|---|
 | `downloads_check_seconds` | 4 | 2 to 60 | How often the Desk looks for new downloads while the web window is open (also on every return to the front) |
 | `handover_max_mb` | 100 | 1 to 100 | The largest Drive file a person may add to the web browser |
+| `name_on_screen` | on | off, on | The name of the person signed in, the date and the time stand faintly over the whole Desk ([The Desk](../../docs/guides/desk-portal.md)) |
+| `name_on_screen_strength` | 2 | 1 to 3 | 1 faint, 2 middle, 3 strong |
 | `locale` | India | India, United Kingdom (refusal `locale_not_offered`) | The site's locale (owner, 22 December 2026): System Settings' date format, number format (India `#,##,###.##`) and first day of the week while untouched, and the office editor's region (India en-IN); `site_locale.py`, `tests/test_site_locale.py`, guide `docs/guides/office-editor.md` |
 
 `tests/test_desk_web_app.py`.
+
+### The Desk in the Windows client (P198, step 1)
+
+The Desk recognises the Windows client only by `window.desktopClient`, which that program sets in the Desk's top page
+before any script (`integrations/desktop-client/CONTRACT.md`, section 3). Elsewhere it is missing and nothing changes.
+The code is the marked block `P198-WC` at the end of `www/place_holder.html`, with small conditions at the shared parts:
+
+- **As on a thin client:** the tab row and the Desk's keys ("The Desk's keys" below), also from inside an
+  application's page and the office editor; no "Open in its own window". **Left out:** the calculator, clock, calendar,
+  volume, the Web app and the "Thin client v1.N" line; none of the thin client's helpers is called, also when the
+  address says `?thinclient=1`.
+- **LocalSend:** the same screens over `helper()` (`<base>/localsend/...`, the token in `X-Thinclient-Web-Token`), read again
+  at the event `helper`. An entry under `received` means that the helper has put the file in the PC's Downloads: the Desk
+  says "The file is in your downloads." once and answers `saved` with `{"result": "accepted"}`; an entry with
+  `"failed": true` shows "Could not save the file. Nothing was saved." and answers `failed`. No bytes are read here.
+- **The transfer record:** the page asks the server for a ticket (`thinclient_sessions.localsend_api.windows_ticket`) and
+  hands it to the helper (`/session/status`, `/session/begin`), when the helper comes and every 30 minutes; LocalSend
+  works only after that. See `thinclient_sessions/README.md`.
+- **Who sends or receives:** while the helper has a person and an address, the page hands it a statement of the ERP every 5
+  minutes (`/localsend/statement`). For a peer or an offer with a statement it asks `check_statement` with the address the
+  helper gives; only a yes shows the full name and the green tick, for 2 minutes, then it asks again. Until the answer is
+  there, on a no and on an error: the question mark. The question of an offer is shown at once and changes when the answer
+  comes.
+- **The approval's renewal:** at the sign-in and every 6 hours the page takes a challenge from the ERP to the helper
+  (`/renewal/proof`) and the proof back; it shows nothing. See `private_network/README.md`.
+- **File and sign-in notifications:** `notify('file', n)` when the number of waiting offers changes (0 first when another offer
+  took the place of one gone); `notify('signin', 1)` once from `session.js` when the sign-in ended while the window was put
+  away, not after the person's own sign-out. `open` with `file` shows the Accept / Decline question, with `signin` a page whose
+  sign-in ended goes to the sign-in.
+- **Counts:** `notify(kind, count)` for `approval`, `mail`, `chat` and `task` (overdue only), each time the Desk reads them;
+  while the window is put away too, once a minute as in front. `open` brings the place to the front.
+- **Unsaved work:** the open pages are asked every 5 seconds, between pages only, and `unsaved(names)` is called when the
+  answer changed. **Sign-out:** `signedOut()` from the Desk's sign-out, an application's, and `session.js` for a session
+  that ended elsewhere (also by a sign-in on another computer, P172), which it checks once a minute while put away.
+- **Without a connection:** `keepOffline(inbox, tasks)` after each reading of the Inbox; see `team_tasks/README.md`.
+- **Update:** the event `update` shows "An update is ready. Restart to finish it." with "Restart now"
+  (`restartForUpdate()`) and "Later" (hidden for 4 hours, the thin client's default).
+
+One computer session per person (P172) counts the Windows client without anything added: its sign-in carries no device
+claim, or `qr`, as any browser on a computer. No mark is sent or read, so none can be copied to get round a rule; a person
+in the "thin client only" group is refused by the sign-in service, as in any browser. No setting.
+
+`tests/test_desk_windows_client.py`.
+
+### The Desk's keys, the menu, the command box and links (P198, third build, 25 December 2026)
+
+The same on a thin client and in the Windows client; a plain browser keeps all its own keys. Interface with the two
+programs: `integrations/desktop-client/CONTRACT.md`, sections 9 and 10.
+
+| Keys | What they do | Replaced |
+|---|---|---|
+| Ctrl + the key above Tab, by its place (Shift: back) | the applications in rotation, most recent first; "User", the person's menu, is the last stop | ~~Ctrl+Tab~~ (24 December 2026) |
+| Ctrl+Tab (Shift: back) | the tabs of the application in front | ~~Ctrl+PageUp / Ctrl+PageDown~~ (20 December 2026) |
+| Alt+Space | the command box | new |
+| Alt+Home | the Desk's Home | new |
+| F5, Ctrl+R, Ctrl+F5, Ctrl+Shift+R, Ctrl+N, Alt+F4 | nothing | new |
+| Ctrl+PageUp / PageDown, Alt+PageUp / PageDown | not ours: the editor's own | |
+
+- **Wherever the focus is.** One function, `deskKey(event)`, stands in the same words in the Desk and in every page it
+  shows (between `DESK-KEYS-BEGIN` and `DESK-KEYS-END`; a test compares them). Our own pages read
+  `window.top.__cloudDeskKeys` (`session.js`), or the Desk listens in them itself; another site's page is told
+  `{source:'cloud-desk', type:'keys', on:true}` together with the look; Drive tells the office editor
+  `{source:'cloud-desk-tabs', keys:true}`. A page answers `window.top` with `{source:'cloud-desk-keys', type:'key', key}`,
+  `key` one of `app-next`, `app-previous`, `tab-next`, `tab-previous`, `commands`, `home`, or `ctrl-up`.
+- **Never twice.** The Windows client sends the same names as its event `key`. A press reported by both within 400 ms counts once
+  (`keyGate`). It may tell of a quick press after Ctrl was let go: the strip then switches at once; if the release is never
+  seen, after 5 seconds.
+- **Menu:** Commands; Lock (`desktopClient.lock()`, on a thin client the message `lock`); Sign out; Switch off (thin client,
+  message `switch-off`). Lock and Switch off show only when the program's list `can` names them. The
+  Desk posts `{type:'thinclient-lock-ask' | 'thinclient-switch-off-ask', id}` to its own window, as for the volume, and takes
+  `{type:'thinclient-lock' | 'thinclient-switch-off', id, ok, error?}` only from that window, its own origin and with that
+  `id`; no answer in 20 seconds is a failure. Switch off asks first when there is unsaved work, a file is saving, or a download of the Web browser could
+  not be saved; after the thin client's yes the Desk signs out as always, without a second question, and the PC powers off
+  once nobody is signed in.
+- **Command box:** every application and tab, the administrators' commands, Lock, Sign out, Switch off, light and dark
+  mode. It finds commands, not content. Arrows, Enter, Escape; for a screen reader a combobox with its list.
+- **Administrators' page "Commands"** (doctype `Commands`, rows `Desk Command`; only System Manager reads and writes it;
+  changes are in its history): Name, Page it opens, Who sees it (a role; "All" is everyone; a second role is a second row).
+  `portal/commands.py` accepts an address of the business system (`/desk/…`, `/insights`), Drive, Mail, DMS, Chat, Admin
+  and Cameras, written as the browser shows it. Refusal: `NotOurPage`, "Only pages of our own apps can be opened. Nothing
+  was saved." It is checked at saving, each time the Desk opens, and by the Desk. No scripts, and a command gives no right.
+- **Links to our own pages** open in the running Desk: the Windows client's event `open-link`, the thin client's message
+  `open-link`, a new address after the `#`. One rule for all of them (`deskLink`), also for `#open:`, `?open=` and the commands:
+  `/desk/../api` and the like are refused. An open page of the business system goes there through its own router, without
+  loading again. The thin client is answered at once, before unsaved work
+  is asked about: without an answer in 2 seconds it loads the Desk again. After the thin client's message `blocked` (it closed a window
+  whose page is not allowed) the Desk says "That page is not allowed on this thin client."
+- **`site` in `open-link`** is an application's id or the origin of one of our sites (`https://files.example.com`), as the
+  Windows app sends it. An origin counts only when it is exactly the origin of an application this person has; with several
+  on one origin, the one whose address or tab is the longest beginning of the path, else the first. A bare address (`/`)
+  brings the application to the front as it is. No match: nothing opens and nothing loads again.
+- **A link to the Desk's own address** (`/`, `/place_holder`) never loads it again: the Desk comes to the front as it is and
+  opens the place the address names (`#open:`, `?open=`, `#drive:…`) if that is one of ours.
+- **Only the person moves the keyboard.** The Desk gives an application's page the keyboard once that page can hand the Desk's
+  keys over, so Alt+Space works while a page is still loading. While a question, the command box, a menu or the strip of
+  applications is open, a page that takes the keyboard (as it finishes loading, for example) loses it again at once: nothing
+  typed lands in the page behind. After Alt+Space in an application's page the Desk hears of the key a moment later: until the
+  command box has the keyboard, the page sends the letters on to it (`type:` and the letter, `deskTyped` in the shared block of
+  the Desk's keys) and does nothing with any other key, for at most 1.5 seconds. When the last of them closes, or the
+  calculator, the page that had the keyboard before has it again. A click beside an open menu closes the menu and does nothing else.
+- **What counts as unsaved** at Sign out, Switch off and for the Windows client's `unsaved(names)`, each under its
+  application's name: the open form of the business system; a mail being written; a chat draft; a Drive file, in a tab or not,
+  whose changes ONLYOFFICE has not saved yet, with a cell still being typed in, or with text not saved; a file that is open
+  but does not answer in 1.5 seconds; and, in Admin's tabs, something typed or chosen and not saved. A page of ours says the
+  last one with `window.cloudUnsaved()` (asked by `session.js`; an error counts as unsaved). A page with something to type
+  must have it; a test checks that.
+- **Nothing unsaved is replaced.** A file opens in a tab of its own. An application with one place is asked first; with
+  unsaved work the link waits and opens once the work is saved (looked at every 2 seconds; the newest link counts). A
+  file for which there is no room waits until one is closed.
+
+`tests/test_desk_keys.py`, `tests/test_desk_keys_links.py` (real key presses in a headless browser), `tests/test_desk_commands.py`.
 
 ### Isolated test identity
 

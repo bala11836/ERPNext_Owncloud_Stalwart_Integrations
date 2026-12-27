@@ -164,6 +164,20 @@ class ServiceApproves(unittest.TestCase):
         self.assertEqual(refused.exception.code, 'key_mismatch')
         self.assertEqual([c[:2] for c in hs.calls], [('POST', 'auth/register'), ('DELETE', 'node/24')])
 
+    def test_a_desk_is_approved_by_its_own_code_only(self):
+        for real, asked, ok in (('tc-a1b2c3-d2', 'tc-a1b2c3-d2', True), ('tc-a1b2c3-weak-d1', 'tc-a1b2c3-weak-d1', True),
+                                ('tc-a1b2c3', 'tc-a1b2c3-d2', False), ('tc-a1b2c3-d2', 'tc-a1b2c3', False),
+                                ('tc-a1b2c3-d1', 'tc-a1b2c3-d2', False), ('tc-a1b2c3-d0', 'tc-a1b2c3-d0', False),
+                                ('laptop-d1', 'laptop-d1', False)):
+            hs = FakeHeadscale(node=dict(FakeHeadscale().node, name=real, tags=[]))
+            if ok:
+                self.assertEqual(svc.approve(self.config, hs, Counter(), CODE, MKEY, asked, NOW)['name'], real)
+                continue
+            with self.assertRaises(svc.Refused, msg=(real, asked)) as refused:
+                svc.approve(self.config, hs, Counter(), CODE, MKEY, asked, NOW)
+            self.assertEqual(refused.exception.code, 'not_a_thin_client')
+            self.assertFalse(any(c[1].endswith('/tags') for c in hs.calls), 'never tagged')
+
     def test_not_a_thin_client_is_refused_and_undone(self):
         for change in ({'name': 'laptop-7'}, {'name': 'tc-a1b2c4'}, {'tags': ['tag:admin']},
                        {'tags': ['tag:thinclient', 'tag:server']}):
@@ -419,12 +433,14 @@ class ErpCalls(unittest.TestCase):
         for name in ('frappe', 'frappe.rate_limiter'):
             self.addCleanup(sys.modules.pop, name, None)
         for name in ('erpnext_drive_integrations.private_network.waiting',
+                     'erpnext_drive_integrations.private_network.client_renewal',
                      'erpnext_drive_integrations.custom_hr.request_log'):
             sys.modules.pop(name, None)
             self.addCleanup(sys.modules.pop, name, None)
         import erpnext_drive_integrations.custom_hr as custom_hr
         import erpnext_drive_integrations.private_network as package
         package.__dict__.pop('waiting', None)
+        package.__dict__.pop('client_renewal', None)
         custom_hr.__dict__.pop('request_log', None)
         module = importlib.import_module('erpnext_drive_integrations.private_network.waiting')
         from erpnext_drive_integrations.custom_hr import app_settings
@@ -658,12 +674,14 @@ class AdminSetting(unittest.TestCase):
 class TypedCodeFallback(unittest.TestCase):
     """approve-thinclient.sh, the administrator's command on the control server, unchanged: run with a fake docker."""
 
-    def run_script(self, code):
+    def run_script(self, code, known=''):
         folder = Path(tempfile.mkdtemp())
         calls = folder / 'calls'
         fake = folder / 'docker'
+        refuse = (f'case "$*" in *"auth register"*) case "$*" in *"hskey-authreq-{known} "*) ;; *) exit 1 ;; esac ;; '
+                  'esac\n') if known else ''
         fake.write_text('#!/bin/sh\n'
-                        f'echo "$*" >> "{calls.as_posix()}"\n'
+                        f'echo "$*" >> "{calls.as_posix()}"\n' + refuse +
                         'case "$*" in *"auth register"*) echo \'{"node": {"id": "31"}}\' ;; esac\n', encoding='utf-8')
         fake.chmod(0o755)
         env = dict(os.environ, PATH=f'{folder.as_posix()}{os.pathsep}{os.environ.get("PATH", "")}')
@@ -677,9 +695,97 @@ class TypedCodeFallback(unittest.TestCase):
         self.assertIn('headscale auth register --auth-id hskey-authreq-LAzpnEyHxUd6DONg --user admin -o json', calls[0])
         self.assertIn('headscale nodes tag -i 31 -t tag:thinclient', calls[1])
 
+    def test_a_code_with_the_tpms_six_is_approved_by_its_control_server_part(self):
+        # P366: the PC's page adds its TPM's six characters; the control server knows only its own part
+        result, calls = self.run_script('LAzp nEyH xUd6 DONg ABCD EF', known='LAzpnEyHxUd6DONg')
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertIn('--auth-id hskey-authreq-LAzpnEyHxUd6DONgABCDEF ', calls[0])
+        self.assertIn('--auth-id hskey-authreq-LAzpnEyHxUd6DONg ', calls[1])
+        self.assertIn('headscale nodes tag -i 31 -t tag:thinclient', calls[2])
+
     def test_a_bad_code_changes_nothing(self):
         result, calls = self.run_script('bad code!')
         self.assertEqual((result.returncode, calls), (2, []))
+
+
+class ThinClientsTab(unittest.TestCase):
+    """P369 step 1: the Admin tab "Thin clients", section Thin clients: every PC and its desks, waiting, online or
+    offline, and the number on the tab."""
+
+    def test_a_desk_is_told_by_its_name(self):
+        self.assertEqual(rules.pc_of('office-7-d2'), ('office-7', 2))
+        self.assertEqual(rules.pc_of('office-7'), ('office-7', 0))
+        self.assertEqual(rules.pc_of('office-d10'), ('office-d10', 0))
+        self.assertEqual(rules.pc_of(None), ('', 0))
+
+    def test_waiting_and_approved_thin_clients_without_keys_or_addresses(self):
+        waiting = [{'id': 'e1', 'name': 'tc-a1-d1', 'code': 'X', 'asked': 1, 'address': '203.0.113.7',
+                    'minutes_left': 3}, 'junk', {'id': 'e2'}]
+        devices = [{'name': 'tc-b2', 'tags': ['tag:thinclient'], 'online': True, 'last_seen': '2026-12-24T10:00:00Z',
+                    'addresses': ['100.64.0.9'], 'key_id': '7'},
+                   {'name': 'tc-b2-d2', 'tags': ['tag:thinclient'], 'online': False, 'last_seen': '0001-01-01T00:00:00Z'},
+                   {'name': 'laptop', 'tags': [], 'online': True}, {'tags': ['tag:thinclient']}, None]
+        rows = rules.thin_client_rows(waiting, devices)
+        self.assertEqual([(r['name'], r['pc'], r['desk'], r['status'], r['last_seen']) for r in rows], [
+            ('tc-a1-d1', 'tc-a1', 1, 'waiting', ''), ('tc-b2', 'tc-b2', 0, 'online', '2026-12-24T10:00:00Z'),
+            ('tc-b2-d2', 'tc-b2', 2, 'offline', '')])
+        self.assertEqual(rows[0]['code'], 'X', 'a waiting one keeps what the approval needs')
+        for row in rows[1:]:
+            self.assertEqual(set(row), {'name', 'pc', 'desk', 'status', 'last_seen'})
+        self.assertEqual(rules.THIN_CLIENT_TAG, __import__(
+            'erpnext_drive_integrations.private_network.rules', fromlist=['APPROVE_TAG']).APPROVE_TAG)
+
+
+class ThinClientsTabCalls(unittest.TestCase):
+    """The calls behind the tab, on the same fake site as ErpCalls."""
+    load = ErpCalls.load
+    announce = ErpCalls.announce
+
+    def test_the_number_on_the_tab(self):
+        module = self.load()
+        self.assertEqual(module.waiting_count(), 0)
+        self.announce(module)
+        self.assertEqual(module.waiting_count(), 1)
+        self.clock[0] += 31 * 60
+        self.assertEqual(module.waiting_count(), 0, 'gone after the waiting time')
+        self.assertIsNone(self.load(roles=('HR Manager',)).waiting_count(), 'not the admin: no number')
+        self.assertIsNone(self.load(conf={}).waiting_count(), 'not set up: no number')
+
+    def test_the_list_with_or_without_the_control_server(self):
+        module = self.load()
+        from erpnext_drive_integrations.private_network import api as network, headscale
+        self.announce(module)
+        with mock.patch.object(network, 'config', lambda: None):
+            out = module.thin_clients()
+        self.assertEqual(out['devices'], 'none')
+        self.assertEqual([(r['name'], r['status']) for r in out['rows']], [('tc-a1b2c3', 'waiting')])
+        self.assertTrue(out['configured'])
+        self.assertEqual(out['typed'], rules.TYPED)
+
+        class Down:
+            def __init__(self, settings):
+                pass
+
+            def nodes(self):
+                raise headscale.HeadscaleError('down')
+
+        class Up(Down):
+            def nodes(self):
+                return [{'id': '1', 'givenName': 'tc-x', 'tags': ['tag:thinclient'], 'online': True}]
+        with mock.patch.object(network, 'config', lambda: {'base_url': 'x'}), \
+                mock.patch.object(network, 'allowed', lambda settings=None: True):
+            with mock.patch.object(headscale, 'Headscale', Down):
+                failed = module.thin_clients()
+            with mock.patch.object(headscale, 'Headscale', Up):
+                ok = module.thin_clients()
+        self.assertEqual((failed['devices'], len(failed['rows'])), ('failed', 1), 'the waiting ones are still listed')
+        self.assertEqual(ok['devices'], 'ok')
+        self.assertEqual([(r['name'], r['status']) for r in ok['rows']], [('tc-a1b2c3', 'waiting'), ('tc-x', 'online')])
+
+    def test_only_the_admin_reads_the_list(self):
+        module = self.load(roles=('HR Manager',))
+        with self.assertRaises(Refused):
+            module.thin_clients()
 
 
 if __name__ == '__main__':

@@ -11,6 +11,12 @@ admin finds it, types its last six characters as the person spells them, and app
 so the page never approves without that match. The ERP then asks the approval service next to the control server
 (`integrations/headscale/thinclient_approval.py`); the ERP never holds the control server's API key.
 
+P366 (owner, 23 December 2026: "steps 3 and 4 on from day 1"): a PC with a TPM 2.0 adds six characters made from its
+TPM's endorsement key to the code it shows (condition a), and sends them with its message (`tpm`). The admin types the
+last six characters as before, so the typed match is then on the TPM's six: the admin approves that exact TPM, and the
+ERP pins it (private_network/tpm.py) when the same PC proved that TPM a moment before. The control server still gets
+only its own code.
+
 Site config `cloud_thinclient_approval` (written by the deployment profile, never in Git):
   {"url": "http://100.64.0.10:8087", "token": "<the service's token, from the password manager>"}
 `enabled: false`, or no block, turns the page off (`not_available`); the typed-code command is not affected.
@@ -29,7 +35,16 @@ CODE = re.compile(r'[A-Za-z0-9_-]{8,64}')
 MACHINE_KEY = re.compile(r'[0-9a-f]{32}')
 # A thin client's node name: its prefix, six hexadecimal digits, `-weak` on a weak PC (the service checks the prefix).
 NAME = re.compile(r'[a-z][a-z0-9-]{0,40}-[0-9a-f]{6}(-weak)?')
+DESK_NAME = re.compile(r'^(.+)-d([1-9])$')   # a desk of a multi-desk PC is named <PC's node name>-d<N> (P281)
+# P198: a Windows client waits in the same list. Its node name (integrations/headscale/desktopclient_approval.py) makes
+# the row's kind and chooses the service's call; the service then checks that name on the control server itself.
+DESKTOP_NAME = re.compile(r'wc-[0-9a-f]{8}')
+DESKTOP_TAG = 'tag:desktopclient'
+DESKTOP_WORD = 'Windows client'
+DEVICE_MAX = 64           # the PC's own name, as it says it: only a hint for the list
+CONTROL = re.compile(r'[\x00-\x1f\x7f-\x9f\u200b-\u200f\u2028-\u202e\u2060-\u2069]')
 ENTRY_ID = re.compile(r'[0-9a-f]{16}')
+TPM_CODE = re.compile(r'[A-Z2-7]{6}')   # P366: the six characters from the PC's TPM (tpm_proof.tpm_code)
 TYPED = 6                 # the admin types the code's last six characters (owner's flow)
 FRESH_SECONDS = 180       # fixed: a waiting thin client says so every minute; one silent for three minutes is no
                           # longer waiting (approved with the command, restarted, switched off)
@@ -45,9 +60,31 @@ SERVICE_REFUSALS = {
                     'approved and that device was removed. Treat it as an incident.',
     'not_a_thin_client': 'The control server found a device that is not one of our thin clients behind this code. '
                          'Nothing was approved.',
+    'not_a_desktop_client': 'The control server found a device that is not one of our Windows clients behind this code. '
+                            'Nothing was approved.',
     'daily_limit': 'The approval service has approved as many thin clients as it may today. Use the typed-code '
                    'command on the control server.',
+    'unknown_node': 'The control server has no thin client with this machine key and name.',
+    'renewed_recently': 'This thin client was renewed a short time ago.',
+    # The owner's sentence (26 December 2026), as `worded` says it: "This Windows client was approved with another key. Approve it again."
+    'key_changed': 'This thin client was approved with another key. Approve it again.',
+    'node_expired': 'This thin client\'s time on the private network ran out: it is approved again, not renewed.',
 }
+
+
+def is_desktop(name):
+    """Whether a node name is a Windows client's (P198)."""
+    return bool(isinstance(name, str) and DESKTOP_NAME.fullmatch(name))
+
+
+def worded(text, name):
+    """A sentence of these pages for this device: "Windows client" where it says "thin client", for a Windows client, and
+    without the typed-code command, which makes thin clients only."""
+    if not is_desktop(name):
+        return text
+    for hint in (' Use the typed-code command on the control server.', ', or use the typed-code command on the control server'):
+        text = text.replace(hint, '')
+    return re.sub('[Tt]hin client', DESKTOP_WORD, text)
 
 
 class RuleError(ValueError):
@@ -85,15 +122,60 @@ def service_config(raw):
     return {'url': f'{parts.scheme}://{parts.netloc}', 'token': token}
 
 
-def announced(code, machine_key, name):
-    """The thin client's message, checked: {code, machine_key, name}. Refused `not_a_thin_client` otherwise."""
+def thin_client(name):
+    """Whether this is a thin client's node name: a PC's, or a desk's of such a PC. A desk is a thin client of its own, with
+    its own machine key, code, approval and signing key (owner, 19 December 2026: one approval per desk)."""
+    return isinstance(name, str) and bool(NAME.fullmatch(pc_of(name)[0]))
+
+
+# P198: the public half of a Windows client's own signing key (client_renewal): Ed25519, or ECDSA P-256 in the PC's security chip.
+RENEW_KEY = re.compile(r'[0-9a-f]{64}|p256:04[0-9a-f]{128}')
+THIN_KEY = re.compile(r'[0-9a-f]{64}')       # a thin client's is Ed25519 only (P394)
+CHIP_KEY, WINDOWS_KEY = 'Key in the security chip', 'Key in Windows'
+
+
+def key_kind(renew_key):
+    """Where a Windows client keeps its signing key, as it says itself: a key's form does not prove a chip. '' without a key."""
+    return '' if not renew_key else CHIP_KEY if renew_key.startswith('p256:') else WINDOWS_KEY
+
+
+def announced(code, machine_key, name, tpm=None, device=None, renew_key=None):
+    """The thin client's message, checked: {code, machine_key, name} and, from a PC with a TPM 2.0 (P366), tpm: the
+    six characters its screen adds to the code. A Windows client's (P198) may carry device, the PC's own name,
+    and no tpm; both a signing key (renew_key; a thin client's: P394). Refused `not_a_thin_client` otherwise."""
     code = re.sub(r'\s+', '', code) if isinstance(code, str) else ''
     if code.startswith('hskey-authreq-'):
         code = code[len('hskey-authreq-'):]
     if not (CODE.fullmatch(code) and isinstance(machine_key, str) and MACHINE_KEY.fullmatch(machine_key)
-            and isinstance(name, str) and NAME.fullmatch(name)):
+            and (thin_client(name) or is_desktop(name))):
         raise RuleError('This is not a thin client\'s message.', 'not_a_thin_client')
-    return {'code': code, 'machine_key': machine_key, 'name': name}
+    if is_desktop(name) and (tpm or not (device is None or isinstance(device, str) and len(device) <= DEVICE_MAX)):
+        raise RuleError('This is not a thin client\'s message.', 'not_a_thin_client')
+    if tpm and pc_of(name)[1]:     # a desk is a virtual machine without a TPM; its PC's letters are not its own
+        raise RuleError('This is not a thin client\'s message.', 'not_a_thin_client')
+    if tpm not in (None, '') and not (isinstance(tpm, str) and TPM_CODE.fullmatch(tpm)):
+        raise RuleError('This is not a thin client\'s message.', 'not_a_thin_client')
+    if renew_key not in (None, '') and not (
+            isinstance(renew_key, str) and (RENEW_KEY if is_desktop(name) else THIN_KEY).fullmatch(renew_key)):
+        raise RuleError('This is not a thin client\'s message.', 'not_a_thin_client')
+    out = {'code': code, 'machine_key': machine_key, 'name': name}
+    if renew_key:
+        out['renew_key'] = renew_key
+    if tpm:
+        out['tpm'] = tpm
+    device = CONTROL.sub('', device or '').strip() if is_desktop(name) else ''
+    if device:
+        out['device'] = device
+    return out
+
+
+def one_renew_key(entry, fields):
+    """The signing key an entry keeps after one more message of the same request: only one that every message carried. Two
+    different ones, or one beside a message without any, and it keeps none for good (someone else may be posting)."""
+    if entry.get('renew_mixed') or fields['machine_key'] != entry['machine_key'] \
+            or (fields.get('renew_key') or '') != (entry.get('renew_key') or ''):
+        entry.pop('renew_key', None)
+        entry['renew_mixed'] = True
 
 
 def entry_id(fields):
@@ -105,6 +187,11 @@ def entry_id(fields):
 def grouped(code):
     """The code as the thin client's screen shows it: groups of four."""
     return ' '.join(code[i:i + 4] for i in range(0, len(code), 4))
+
+
+def shown(entry):
+    """The whole code the PC's screen shows: the control server's, then (P366) its TPM's six."""
+    return entry['code'] + (entry.get('tpm') or '')
 
 
 def state(entry, now, minutes):
@@ -122,11 +209,51 @@ def pending(entries, now, minutes):
     return sorted(rows, key=lambda e: (e['first_seen'], e['name']))
 
 
+THIN_CLIENT_TAG = 'tag:thinclient'          # an approved thin client's tag (private_network.rules.APPROVE_TAG)
+
+
+def pc_of(name):
+    """(the PC's name, the desk's number or 0) for a node name: "office-7-d2" is desk 2 of "office-7"."""
+    found = DESK_NAME.fullmatch(name or '')
+    return (found.group(1), int(found.group(2))) if found else (name or '', 0)
+
+
+def thin_client_rows(waiting_rows, devices, keys=None):
+    """P369 step 1 (the Admin tab "Thin clients", section Thin clients): every thin client and its desks, the waiting ones
+    (rows of `row`) with status "waiting", the approved ones (the private network's devices with the thin-client tag)
+    "online" or "offline" with when they were last seen. A Windows client (P198) is in the same list with `kind`: an
+    approved one by its tag on the control server, a waiting one by the name it announced. A desk is told by its name: its PC's name and "-d<N>"; the page
+    shows it under its PC. keys: {device id: key_kind} of the approved Windows clients. No keys themselves, no addresses of
+    the approved ones."""
+    out = []
+    for entry in waiting_rows or []:
+        if isinstance(entry, dict) and entry.get('name'):
+            pc, desk = pc_of(entry['name'])
+            out.append(dict(entry, status='waiting', pc=pc, desk=desk, last_seen=''))
+    for device in devices or []:
+        if not isinstance(device, dict) or not device.get('name'):
+            continue
+        tags = device.get('tags') or []
+        if THIN_CLIENT_TAG not in tags and DESKTOP_TAG not in tags:
+            continue
+        pc, desk = pc_of(device['name'])
+        out.append({'name': device['name'], 'pc': pc, 'desk': desk,
+                    'status': 'online' if device.get('online') else 'offline',
+                    'last_seen': '' if str(device.get('last_seen') or '').startswith('0001-') else
+                    str(device.get('last_seen') or '')})
+        if THIN_CLIENT_TAG not in tags:
+            out[-1]['kind'] = DESKTOP_WORD
+            out[-1]['key'] = (keys or {}).get(str(device.get('id') or '')) or ''
+    return out
+
+
 def row(entry, now, minutes):
     """One entry for the page: never the machine key."""
     left = int((entry['first_seen'] + minutes * 60 - now) // 60)
-    return {'id': entry['id'], 'name': entry['name'], 'code': grouped(entry['code']),
-            'asked': int(entry['first_seen']), 'address': entry.get('address') or '', 'minutes_left': max(0, left)}
+    out = {'id': entry['id'], 'name': entry['name'], 'code': grouped(shown(entry)),
+           'asked': int(entry['first_seen']), 'address': entry.get('address') or '', 'minutes_left': max(0, left)}
+    return dict(out, kind=DESKTOP_WORD, device=entry.get('device') or '',
+                key=key_kind(entry.get('renew_key'))) if is_desktop(entry['name']) else out
 
 
 def matches(code, typed):
@@ -168,8 +295,12 @@ class Service:
         return data
 
     def approve(self, entry):
-        data = self._post('/approve', {'code': entry['code'], 'machine_key': entry['machine_key'],
-                                       'name': entry['name']})
+        # P198: a Windows client goes to its own path, so it gets its own tag; the service refuses the wrong kind.
+        path = '/approve-desktopclient' if is_desktop(entry['name']) else '/approve'
+        body = {'code': entry['code'], 'machine_key': entry['machine_key'], 'name': entry['name']}
+        if is_desktop(entry['name']) and entry.get('renew_key'):
+            body['renew_key'] = entry['renew_key']
+        data = self._post(path, body)
         if not re.fullmatch(r'[0-9]{1,12}', str(data.get('node_id') or '')):
             raise RuleError('The approval service sent an answer that cannot be read.', 'approval_service_error')
         return {'node_id': str(data['node_id']), 'name': str(data.get('name') or entry['name']),
@@ -189,6 +320,22 @@ class Service:
         """P241: expire a phone's join key the ERP will not hand out (by its id; by the key only when it has none)."""
         self._post('/phone-key-expire', {'id': key_id} if key_id else {'key': key})
 
+    def renew(self, machine_key, name):
+        """P366 step 4: a thin client proven by its TPM gets its expiry moved on (the service's `/renew`)."""
+        data = self._post('/renew', {'machine_key': machine_key, 'name': name})
+        if not re.fullmatch(r'[0-9]{1,12}', str(data.get('node_id') or '')):
+            raise RuleError('The approval service sent an answer that cannot be read.', 'approval_service_error')
+        return {'node_id': str(data['node_id']), 'name': str(data.get('name') or name),
+                'until': str(data.get('until') or '')}
+
+    def renew_desktopclient(self, node_id, machine_key, name, renew_key):
+        """P198: move an approved Windows client's expiry on (the service checks the node; `client_renewal` the person)."""
+        data = self._post('/renew-desktopclient', {'node_id': node_id, 'machine_key': machine_key, 'name': name,
+                                                   'renew_key': renew_key})
+        if str(data.get('node_id') or '') != node_id or data.get('name') != name:
+            raise RuleError('The approval service sent an answer that cannot be read.', 'approval_service_error')
+        return str(data.get('until') or '')
+
     def reject(self, entry):
         """Tell the control server to turn the waiting request down; one it no longer has is fine."""
         try:
@@ -199,4 +346,4 @@ class Service:
 
 
 def log_subject(result, name):
-    return f'{LOG_SUBJECT}: {result}: {name or "-"}'[:140]
+    return f'{worded(LOG_SUBJECT, name)}: {result}: {name or "-"}'[:140]

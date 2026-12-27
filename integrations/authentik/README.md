@@ -67,6 +67,20 @@ shell`: `plan`, `apply` with a receipt, `check`, `rollback`) sets them from a pr
 "Log in to continue to <app>." line with a marked style block (register AUTHENTIK-19). See
 [`signin-text/README.md`](signin-text/README.md).
 
+### The claim that a sign-in used a passkey (P198)
+
+authentik's `amr` says `mfa` for a passkey and for a code alike. `login-claim/login_claim.py` (run in `ak shell`: `plan`,
+`apply` with a receipt, `check`, `rollback`) gives the ERP's provider the claim `unformat_login`: `passkey`, from the session's
+own login event, and nothing when it is not certain (register AUTHENTIK-22). See
+[`login-claim/README.md`](login-claim/README.md).
+
+### The browser block (P198)
+
+While the owner's switch in the ERP is on, everybody signs in only on a thin client, in ERP Desktop or with the phone app.
+`browser-block/browser_block_signin.py` (run in `ak shell`: `plan`, `apply` with a receipt, `check`, `rollback`; way back `off`,
+`on_again`, `let_in`, `unmark`) checks it for every application (register AUTHENTIK-23). Off until then. See
+[`browser-block/README.md`](browser-block/README.md).
+
 ### The "thin client only" group (P193)
 
 Members sign in only on our thin clients. `thinclient-only/thinclient_only_access.py` (run in `ak shell`: `plan`,
@@ -88,7 +102,8 @@ a staff account. It signs in with a passkey like staff, but reaches only the mai
   used where every binding is a plain group binding, so it cannot weaken a policy binding. No other application
   binds the group, so the reader is refused everywhere else.
 - The reader is not in the test group either, so it does not reach the other test applications. Self-service
-  passkey recovery stays staff-only: an administrator re-enrols the reader's passkey by impersonating it.
+  passkey recovery stays staff-only: the reader's passkey is re-enrolled with a recovery key of 10 minutes from the server
+  (`docs/sop/admin-impersonation.md`). "Impersonate" is switched off by `content-guard/`, which also lets only a mailbox the owner approved open mail.
 - On a test client, `also_groups` in `configure_test_clients.py`'s profile admits the group (e.g. on the test
   webmail). A rerun keeps a group added earlier, so test mail never ends up requiring both groups.
 - On an existing instance use `archive-reader/archive_reader_access.py` in `ak shell`: `plan`, `apply` (writes the

@@ -19,6 +19,7 @@ import binascii
 import copy
 import ipaddress
 import json
+import os
 import re
 import shlex
 import sys
@@ -140,6 +141,7 @@ DEFAULTS = {
         'report_minutes': 60,            # how often the support report is sent (0 = never; see tcsettings)
     },
     'settings_interval_minutes': 5,  # how often the thin client fetches its settings file again
+    'settings_safety_minutes': 60,   # P374: the same with the LS_broadcast nudge (see tcsettings); 5 to 240
     # The first screen (owner, 7 December 2026). logo_file: the logo to publish with the signed settings (a path on the
     # signing computer, relative to the profile; an .svg or .png up to 2 MB); '' = the built-in logo. sign_settings.py
     # copies it next to settings.json and signs its SHA-256 into the file, so a new logo needs no new image.
@@ -182,7 +184,7 @@ DEFAULTS = {
     # The clock: how long each start waits for the internet time before it asks our server (5 to 600 s). Defaults in
     # tcsettings.
     'clock': copy.deepcopy(tcsettings.DEFAULTS['clock']),
-    # The session lock: Win+L, the lock after lock.idle_minutes without input (1 to 120, default 15), the time an
+    # The session lock: Lock in the menu, the lock after lock.idle_minutes without input (1 to 120, default 15), the time an
     # unlock may take, and the phone-app unlock switch (off). Defaults and ranges in tcsettings.
     'lock': copy.deepcopy(tcsettings.DEFAULTS['lock']),
     # The camera and the microphone without a question: the Desk's host and these hosts (each exactly, each one of
@@ -219,6 +221,9 @@ CORE_PACKAGES = [
     # P194 (owner, 7 December 2026): the stick's node state is encrypted and sealed to the PC's TPM 2.0.
     'cryptsetup-bin', 'systemd-cryptsetup', 'e2fsprogs', 'ethtool',   # ethtool: the card's permanent address (no TPM)
     'libtss2-esys-3.0.2-0t64', 'libtss2-rc0t64', 'libtss2-mu-4.0.1-0t64', 'libtss2-tcti-device0t64', 'libtss2-tctildr0t64',
+    # P366 (owner, 23 December 2026: "steps 3 and 4 on from day 1"): the thin client proves itself with the PC's TPM
+    # (its endorsement key, an attestation key, a quote, the credential's activation): tpm2-tools, BSD-3-Clause
+    'tpm2-tools',
     # P218: the stick's install mode (a GPT, an EFI partition, the firmware's boot entry) and its TC_INSTALL drive
     'gdisk', 'efibootmgr', 'dosfstools',
     # P287 (owner, 17 December 2026: "dont limit yourself. those are company owned computers"): the admins' SSH, on the
@@ -245,6 +250,40 @@ CORE_PACKAGES = [
 # against the SHA-256 the publisher lists beside it (https://pkgs.tailscale.com/stable/).
 TAILSCALE = {'version': '1.104.4', 'sha256': '624ea093d47d62cf56f17b8332d74b8decda4a1faa610ebc60a1de334b2b3dc9',
              'base': 'https://pkgs.tailscale.com/stable'}
+# Debian packages built by us (owner, 24 December 2026: "b", build the fixed tpm2-tss ourselves). Debian 13 has
+# tpm2-tss 4.1.3-1.2, with upstream advisories (three high) fixed in 4.1.4 and later, and no fixed trixie build. Our
+# 4.1.7 build (packages/tpm2-tss: Debian's own packaging on the signed upstream tag, by build-debs.sh) replaces every
+# installed package of that source in the base (customize-base.sh), each .deb checked against its SHA-256 here, and
+# the base refuses an image holding any other version of the source. Retire when Debian 13 ships 4.1.4 or later
+# (docs/upstream-customizations.md THINCLIENT-24).
+OWN_DEBS = {
+    'tpm2-tss': {'version': '4.1.7-0unformat1~deb13', 'folder': 'packages/tpm2-tss', 'files': {
+        'libtss2-esys-3.0.2-0t64_4.1.7-0unformat1~deb13_amd64.deb':
+            '00038f83922be845e712bd38f41eb6dc7703d9bbd10b2a25589e2fda59c753dc',
+        'libtss2-fapi1t64_4.1.7-0unformat1~deb13_amd64.deb':
+            'db03934c7383bdbf18e679cc78c27ce9fcf9f3c0ed25b25084ef530d3f6e4721',
+        'libtss2-mu-4.0.1-0t64_4.1.7-0unformat1~deb13_amd64.deb':
+            'e039ed4b5b3bb7f6be0d255cb6ea7d31a965a2c02d49bd9c6cdc581afb671be3',
+        'libtss2-rc0t64_4.1.7-0unformat1~deb13_amd64.deb':
+            '035d2e67bd3c6217682ac735bcfa4b951d187118a54de1b4d7e870a7ec8782c8',
+        'libtss2-sys1t64_4.1.7-0unformat1~deb13_amd64.deb':
+            '0112afa24a1958ebc11204217830f55379857026b482938bccda47b2ba20432f',
+        'libtss2-tcti-cmd0t64_4.1.7-0unformat1~deb13_amd64.deb':
+            'f0d7cb833d29f1fce77b733857b4ca3079641c5f2cee1e7bcfaab27bd685f24f',
+        'libtss2-tcti-device0t64_4.1.7-0unformat1~deb13_amd64.deb':
+            '10d0aff8ea69383a2a59200a15b79736562635b562317aa6f60cb22615451ce5',
+        'libtss2-tcti-libtpms0t64_4.1.7-0unformat1~deb13_amd64.deb':
+            '0de7062a8857a3c6898b1d209d18731d23e483f0f7ed8b695a661b0a6a70ed50',
+        'libtss2-tcti-mssim0t64_4.1.7-0unformat1~deb13_amd64.deb':
+            '760d4b7208cc74b0adcfe8fe8de3c6849f5eceef0fe2b9570314b3810cc7b4f0',
+        'libtss2-tcti-spi-helper0t64_4.1.7-0unformat1~deb13_amd64.deb':
+            '4e28601f9a4e713ee9786afff0c337589c0d85899cb9b6c8430bdc5b9bf7318b',
+        'libtss2-tcti-swtpm0t64_4.1.7-0unformat1~deb13_amd64.deb':
+            '2928e6e95bef125df0f01723b1bb5a51ea043ac6cbedcfe3623675886a0b6ff3',
+        'libtss2-tctildr0t64_4.1.7-0unformat1~deb13_amd64.deb':
+            '1cd2e2309d4d4841b997cbe9659ccf92cd2e0df4c08ee937c02655257746dcb9',
+    }},
+}
 TAILNET_RESERVED_PORTS = {41641}
 COMPOSITOR = 'sway'   # the kiosk's compositor (thinclient-kiosk.service; owner, 11 December 2026: sway replaces cage)
 HOSTNAME_PREFIX = re.compile(r'^[a-z][a-z0-9-]{0,30}$')
@@ -617,6 +656,7 @@ def operational(s):
         'update_url': s['update_url'], 'update_max_kbps': s['update_max_kbps'], 'boot_server': '',
         'tailnet': dict(s['tailnet']), 'support': dict(s['support']),
         'settings_interval_minutes': s['settings_interval_minutes'],
+        'settings_safety_minutes': s['settings_safety_minutes'],
         'start_screen': {'logo': '', 'logo_sha256': '', 'style': s['start_screen']['style'],
                          'grid': s['start_screen']['grid'], 'seconds': s['start_screen']['seconds'],
                          'repeat': s['start_screen']['repeat']},
@@ -696,6 +736,10 @@ def build_env(s, version):
         'TC_TIME_WAIT': s['time_wait_seconds'],
         'TC_TAILSCALE_URL': f"{TAILSCALE['base']}/tailscale_{TAILSCALE['version']}_amd64.tgz",
         'TC_TAILSCALE_SHA256': TAILSCALE['sha256'],
+        # Our own Debian packages (OWN_DEBS): "SHA-256  path" lines, and the version each source must have.
+        'TC_OWN_DEBS': '\n'.join(f"{sha}  {own['folder']}/{name}" for own in OWN_DEBS.values()
+                                 for name, sha in sorted(own['files'].items())),
+        'TC_OWN_DEBS_VERSIONS': ' '.join(f"{src}={own['version']}" for src, own in sorted(OWN_DEBS.items())),
         # Wi-Fi drivers left out: their firmware is dead weight (the network comes over the cable).
         'TC_DROP_WIFI_FIRMWARE': 'yes' if 'kernel/drivers/net/wireless' in s['drop_module_dirs'] else 'no',
     }
@@ -778,6 +822,10 @@ def leave_out_defaults(out):
             out['boot_menu'] = menu
         else:
             del out['boot_menu']
+    # P374 (24 December 2026): the safety fetch's interval only when it is not the default, so images built before it
+    # (and before P222, which refuse names they do not know) still take the file.
+    if out.get('settings_safety_minutes') == tcsettings.DEFAULTS['settings_safety_minutes']:
+        del out['settings_safety_minutes']
     # The Web app (P219, 10 December 2026): only the keys that are not at their defaults, and no group at all while
     # every key holds its default (no sites: the Web app is off), so images built before it still take the file.
     if 'web' in out:
@@ -897,9 +945,64 @@ def builtin_logo(profile, profile_path):
     raise ProfileError('start_screen.logo_file: an .svg or .png file')
 
 
+# P374 (owner, 26 December 2026; CONTRACT section 16): the never-allowed hosts, which the ERP writes and the image
+# carries (tcsettings.WEB_NEVER_FILE). TC_WEB_NEVER names another copy (build_in_container.sh mounts it, as the module
+# alone is mounted there).
+# In the build container the module sits alone at /module, so there is no repository above it: no default there.
+WEB_NEVER_SOURCE = (HERE.parents[1] / 'erpnext_drive_integrations' / 'thinclient_sessions' / 'web_never.json'
+                    if len(HERE.parents) > 1 else Path('/nonexistent/web_never.json'))
+
+
+# The coordinator, 26 December 2026: no image goes out without the list. A missing file, or one whose four lists are all
+# empty, stops the build; only a test build may go on, with TC_WEB_NEVER_ALLOW_EMPTY=1: a loud warning, and the image's
+# build info (etc/thinclient/build.json) says "web_never_empty": true.
+WEB_NEVER_ALLOW_EMPTY = 'TC_WEB_NEVER_ALLOW_EMPTY'
+EMPTY_NEVER_WARNING = ('WARNING: TEST BUILD: {name} is {what}; this image carries EMPTY never-allowed lists '
+                       '(TC_WEB_NEVER_ALLOW_EMPTY=1; build.json "web_never_empty": true). Never roll it out.')
+
+
+def web_never_text(path=None):
+    """(the file for the image, a warning or None). A file that is not {"version": 1, "hosts": {"mail": [...],
+    "transfer": [...], "storage": [...], "social": [...]}} with host names stops the build; so does a missing file or one
+    with every list empty, unless TC_WEB_NEVER_ALLOW_EMPTY=1 (then empty lists and a loud warning)."""
+    path = Path(path or os.environ.get('TC_WEB_NEVER') or WEB_NEVER_SOURCE)
+    groups = {g: [] for g in tcsettings.WEB_NEVER_GROUPS}
+    allow_empty = os.environ.get(WEB_NEVER_ALLOW_EMPTY) == '1'
+    empty = json.dumps({'version': 1, 'hosts': groups}, indent=2) + '\n'
+    if not path.is_file():
+        if allow_empty:
+            return empty, EMPTY_NEVER_WARNING.format(name=path.name, what='missing')
+        raise ProfileError(f'{path.name} was not found ({path}): the image needs the never-allowed hosts '
+                           f'(the ERP writes the file); a test build only: {WEB_NEVER_ALLOW_EMPTY}=1')
+    try:
+        data = json.loads(path.read_text(encoding='utf-8'))
+    except (OSError, ValueError) as exc:
+        raise ProfileError(f'{path.name}: not JSON ({exc})') from None
+    if not isinstance(data, dict) or data.get('version') != 1 or not isinstance(data.get('hosts'), dict) or \
+            set(data['hosts']) - set(groups):
+        raise ProfileError(f'{path.name}: {{"version": 1, "hosts": {{"mail": [], "transfer": [], "storage": [], '
+                           f'"social": []}}}} expected')
+    for group, hosts in data['hosts'].items():
+        if not isinstance(hosts, list):
+            raise ProfileError(f'{path.name}: hosts.{group} must be a list')
+        for h in hosts:
+            if not isinstance(h, str) or tcsettings.never_hosts({'version': 1, 'hosts': {group: [h]}}) != \
+                    [h.lower().rstrip('.')]:
+                raise ProfileError(f'{path.name}: hosts.{group}: {h!r} is not a host name')
+        groups[group] = sorted({h.lower().rstrip('.') for h in hosts})
+    if not any(groups.values()):
+        if allow_empty:
+            return empty, EMPTY_NEVER_WARNING.format(name=path.name, what='empty')
+        raise ProfileError(f'{path.name}: all four lists are empty: the image needs the never-allowed hosts; '
+                           f'a test build only: {WEB_NEVER_ALLOW_EMPTY}=1')
+    return json.dumps({'version': 1, 'hosts': groups}, indent=2) + '\n', None
+
+
 def render(s, out, version, logo=None):
     if not VERSION.match(version):
         raise ProfileError('version: letters, digits, dot, dash or underscore (up to 64)')
+    # P374: the never-allowed hosts first, so a build without them stops before anything is written
+    never, warning = web_never_text()
     out = Path(out)
     for rel, text in rootfs_files(s).items():
         path = out / 'rootfs' / rel
@@ -919,6 +1022,16 @@ def render(s, out, version, logo=None):
     shorts = out / 'rootfs' / 'usr/local/lib/thinclient/versions.txt'
     shorts.parent.mkdir(parents=True, exist_ok=True)
     shorts.write_bytes((HERE / 'versions.txt').read_bytes().replace(b'\r\n', b'\n'))
+    # P374: the never-allowed hosts (the Web window and thinclient-settings read them)
+    target = out / 'rootfs' / tcsettings.WEB_NEVER_IMAGE.lstrip('/')
+    target.parent.mkdir(parents=True, exist_ok=True)
+    target.write_text(never, encoding='utf-8', newline='\n')
+    if warning:     # a test build allowed to go on with empty lists: loud, and said in the image's build info
+        print('\n' + '!' * 78 + '\n' + warning + '\n' + '!' * 78 + '\n', file=sys.stderr)
+        info = out / 'rootfs' / 'etc/thinclient/build.json'
+        data = json.loads(info.read_text(encoding='utf-8'))
+        data['web_never_empty'] = True
+        info.write_text(json.dumps(data, indent=2) + '\n', encoding='utf-8', newline='\n')
     if logo:   # the deployment's own logo, shown until (or without) a signed one
         blob, name = logo
         pages = out / 'rootfs' / tcsettings.PAGES_DIR.lstrip('/')

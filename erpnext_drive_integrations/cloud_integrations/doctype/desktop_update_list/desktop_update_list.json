@@ -1,0 +1,185 @@
+{
+  "doctype": "DocType",
+  "name": "Desktop Update List",
+  "module": "Cloud Integrations",
+  "engine": "InnoDB",
+  "custom": 0,
+  "in_create": 1,
+  "sort_field": "creation",
+  "sort_order": "DESC",
+  "description": "P198: a list for the updates of one product, or of the phones that approve them: waiting, or approved with what the phone sent. Kept for good, because the PCs follow the phones from list to list. Written by desktop_updates/service.py only.",
+  "autoname": "hash",
+  "field_order": [
+    "product",
+    "channel",
+    "kind",
+    "state",
+    "serial",
+    "reason",
+    "approved_by",
+    "approved_on",
+    "based_on",
+    "list_text",
+    "approval",
+    "second_approval",
+    "stop_approval",
+    "approved_key",
+    "change_id",
+    "people",
+    "notice"
+  ],
+  "fields": [
+    {
+      "fieldname": "product",
+      "label": "Product",
+      "fieldtype": "Select",
+      "read_only": 1,
+      "reqd": 1,
+      "options": "windows\nthinclient",
+      "in_list_view": 1,
+      "in_standard_filter": 1
+    },
+    {
+      "fieldname": "channel",
+      "label": "Channel",
+      "fieldtype": "Data",
+      "read_only": 1,
+      "reqd": 1,
+      "length": 20,
+      "in_standard_filter": 1,
+      "search_index": 1,
+      "description": "`stable` on a real site, `test` on a test site. Each sees only its own, also in a copy of the other's database."
+    },
+    {
+      "fieldname": "kind",
+      "label": "Kind",
+      "fieldtype": "Select",
+      "read_only": 1,
+      "options": "Update\nPhones",
+      "reqd": 1,
+      "in_list_view": 1,
+      "in_standard_filter": 1
+    },
+    {
+      "fieldname": "state",
+      "label": "State",
+      "fieldtype": "Select",
+      "read_only": 1,
+      "options": "Waiting\nApproved by one\nApproved",
+      "reqd": 1,
+      "in_list_view": 1,
+      "in_standard_filter": 1,
+      "search_index": 1
+    },
+    {
+      "fieldname": "serial",
+      "label": "Serial",
+      "fieldtype": "Int",
+      "read_only": 1,
+      "reqd": 1,
+      "in_list_view": 1,
+      "length": 20
+    },
+    {
+      "fieldname": "reason",
+      "label": "Reason",
+      "fieldtype": "Small Text",
+      "read_only": 1,
+      "description": "As the administrator typed it. It is not in what the phone signs, because that lies on a public server."
+    },
+    {
+      "fieldname": "approved_by",
+      "label": "Approved by",
+      "fieldtype": "Link",
+      "read_only": 1,
+      "options": "User",
+      "in_list_view": 1
+    },
+    {
+      "fieldname": "approved_on",
+      "label": "Approved on",
+      "fieldtype": "Datetime",
+      "read_only": 1,
+      "in_list_view": 1
+    },
+    {
+      "fieldname": "based_on",
+      "label": "Follows",
+      "fieldtype": "Data",
+      "read_only": 1,
+      "length": 140
+    },
+    {
+      "fieldname": "list_text",
+      "label": "List",
+      "fieldtype": "Long Text",
+      "read_only": 1,
+      "reqd": 1
+    },
+    {
+      "fieldname": "approval",
+      "label": "Approval",
+      "fieldtype": "Long Text",
+      "read_only": 1,
+      "description": "The exact request, the signed document and the signature, as the phone sent them."
+    },
+    {
+      "fieldname": "second_approval",
+      "label": "Second approval",
+      "fieldtype": "Long Text",
+      "read_only": 1,
+      "description": "Only of the owner's new phone: Approval is the administrator's, this one the second administrator's."
+    },
+    {
+      "fieldname": "stop_approval",
+      "label": "Stopped",
+      "fieldtype": "Long Text",
+      "read_only": 1,
+      "description": "Only of the owner's new phone: the old phone stopped it. The PCs then never count it."
+    },
+    {
+      "fieldname": "approved_key",
+      "label": "Phone key",
+      "fieldtype": "Small Text",
+      "read_only": 1,
+      "description": "The public half of the key that signed it."
+    },
+    {
+      "fieldname": "change_id",
+      "label": "Change",
+      "fieldtype": "Data",
+      "read_only": 1,
+      "length": 40,
+      "search_index": 1,
+      "permlevel": 1,
+      "hidden": 1,
+      "description": "The one-time ID of the change on the computer while it waits."
+    },
+    {
+      "fieldname": "people",
+      "label": "Whose phones",
+      "fieldtype": "Long Text",
+      "read_only": 1,
+      "permlevel": 1,
+      "hidden": 1,
+      "description": "Of a list of phones: the person of each phone code, so that a phone keeps its name when the person has left. Read by the server only; not in what is published."
+    },
+    {
+      "fieldname": "notice",
+      "label": "Told to the owner",
+      "fieldtype": "Long Text",
+      "read_only": 1,
+      "permlevel": 1,
+      "hidden": 1,
+      "description": "What the owner is told of this change, and whether it was read."
+    }
+  ],
+  "permissions": [
+    {
+      "role": "System Manager",
+      "read": 1,
+      "report": 1,
+      "export": 1
+    }
+  ]
+}

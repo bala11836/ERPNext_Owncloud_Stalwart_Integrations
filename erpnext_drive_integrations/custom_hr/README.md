@@ -621,10 +621,14 @@ November 2026 (P95).
   reports it ([load test](../../docs/sop/load-test.md)). `load_test.make_accounts` makes up to 200 accounts on ten
   made-up sites (owner, 24 December 2026), refuses while mail is not muted or a notice rule of the site watches
   what it makes, and `remove_keys` closes accounts, workers, teams and sites again.
+- **Personal data** (owner, 27 December 2026): no administrator sees any; `personal_rules.py` has the one list of types and fields, `personal_people.py` who sees whose record, `personal_templates.py` and `personal_calls.py` what
+  text with template code may read, `personal_window.py`
+  the single record and the window ([guide](../../docs/guides/owner-and-administrators.md)).
+- **Full rights in the sign-in service** (owner, 27 December 2026): only for a while and only after the owner said yes; `full_rights.py`, its calls in
+  `full_rights_api.py` ([guide](../../docs/guides/full-rights.md)).
 - **Pay records** (decisions 13 and 26): payslips and every other pay record (`pay_privacy.PAY_DOCTYPES`) are listed,
-  opened, shared and assigned only for the person they are for, the HR Head (HR Manager) and the admin, never by HR
-  User or a manager through "reports to". The Employee record's pay fields are at permission level 1 (HR Head and
-  admin); a person reads their own with `pay_privacy.my_pay_details`. The hooks are in `pay_hooks.py`, loaded
+  opened, shared and assigned only for the person they are for and the HR Head (HR Manager), never by HR
+  User or a manager through "reports to". The Employee record's pay fields are at permission level 1 (HR Head); a person reads their own with `pay_privacy.my_pay_details`. The hooks are in `pay_hooks.py`, loaded
   whatever features a site runs.
 - **Since 30 November 2026** (follow-ups to #185): a failed live-face reading (no number) at enrolment is refused like
   a print; the engine's failure in identification leaves its Error Log row (written after the rolled-back request; on a
@@ -952,6 +956,7 @@ list.
 | `chat_archive_hours` | 72 | 1 to 720 | Hours before a quiet room is archived in the app. |
 | `chat_keep_days` | 7 | 1 to 30 | Days of chat kept on the phone. |
 | `chat_make_task` | managers | nobody, managers | Who may make a task from a message. |
+| `chat_calls_outside` | no | yes or no | Calls with people on other Matrix servers: Yes opens the call server to the internet. Changing it changes nothing by itself: the operator deploys it on the chat server ([calls in chat](../../docs/sop/chat-calls.md)). |
 | `mail_save_attachments` | no | yes or no | Attachments may be saved to the phone: a display choice the app applies; no server of ours enforces it. |
 | `mail_company_domains` |  | domain names | The company's mail domains: one per line; left out when empty, so the app uses its own default. |
 | `auto_check_out_hours` | 12 | 1 to 24 | Hours after a check-in before the automatic check-out: the server checks out at this time; fixed for each entry at its check-in. |
@@ -1004,14 +1009,36 @@ list.
 | `pay_resend_after_rollback` (owner) | no | yes or no | Third review: a pay whose RazorpayX payout may have gone out before the server failed is sent again by the app only when yes, and only while RazorpayX keys a payout by the Payment Entry's name (`presence.payout_key_is_entry_name`, PAYMENT-3); no: the person pays again. A pay carried out whose answer was lost gets its first answer either way (`request_log`). Not in `settings`. |
 | `decision_web_view_unsigned` (owner) | no | yes or no | P217, O3 (the owner, 11 December 2026: keep no): a web page on the key phone (a cookie session, not the app's token) cannot sign. `no`: only the app's own screens verify, approve and pay; signed approvals are on in production only when no decision is made from a web view, so every decision screen is native before production. `yes`: a web page on the key phone still may, unsigned. An Apple-exception sign-in follows `apple_signin_approvals` instead (O2). Not in `settings`. |
 | `late_signature_kinds` (owner) | correction, check_out, tasks | correction, check_out, tasks | P217 (S10), BG-S11: the saves kept on the phone that may go out on the signature the phone key made when they were saved (with the send-only token while the phone is locked, and a correction without its own check-in signature). One left out is refused `late_signature_off` and waits for the open app; with the open app's session and its own signature, late fields are ignored as before (BG-S12). Empty means all three. |
-| `phone_admin_roles` (owner) | Employee, Field Supervisor, Field Attendance Approver, Field Attendance Verifier, HR User | roles that exist | Needs 8 on #225 (P242; HR Manager not in the default, owner 14 December 2026): the roles the admin may give or take on the key phone (`admin_role_set`). System Manager only if the owner adds it; Administrator, Guest, All and Desk User never, whatever the list says. Not sent to the phone (`admin_users` answers `assignable`). |
-| `face_report_roles` (owner) | System Manager, HR Manager | System Manager, HR Manager | P355: the roles that may open the face check report (Desk report **Face Check Results**); the owner may narrow it to one, never add another role; the server refuses everyone else (`not_allowed`). Not sent to the phone. |
+| `phone_admin_roles` (owner) | Employee, Field Supervisor, Field Attendance Approver, Field Attendance Verifier, HR User | roles that exist | Needs 8 on #225 (P242; HR Manager not in the default, owner 14 December 2026): the roles the admin may give or take on the key phone (`admin_role_set`). System Manager is given and taken by the owner alone, whatever the list says (P398); Administrator, Guest, All and Desk User never. Not sent to the phone (`admin_users` answers `assignable`). |
+| `face_report_roles` (owner) | HR Manager | HR Manager | P355: the roles that may open the face check report (Desk report **Face Check Results**); no administrator since 27 December 2026 (the owner's own account keeps it), no other role can be added; the server refuses everyone else (`not_allowed`). Not sent to the phone. |
 | `signout_on_unauthorized_client` | no | yes or no | MDD-3 (10 December 2026): yes: a sign-in renewal answered `unauthorized_client` ends the sign-in on the phone, as an expired one does; the app applies it. |
 | `private_network` (owner) | no | yes or no | P241 (#225 B71): yes: the app on the key phone asks for a join key (`pn_join`, `private_network/phone.py`) and sends its own requests through the private network; it also needs the phones' values in the site config (`cloud_private_network.phones`) and the narrow key service (`cloud_thinclient_approval`); built ahead and merged off; the owner decides the switch-on date. No: exactly as before. |
 | `private_network_roles` | empty | roles that exist | P241: roles whose key phones may join; empty: every person with the app on their key phone. Not in `settings`. |
 | `private_network_key_minutes` (owner) | 10 | 1 to 60 | P241: minutes a phone's single-use join key stays valid. Not in `settings`. |
 | `private_network_joins_per_day` | 6 | 1 to 48 | P241: join keys a person may get in a day; more is refused `too_many_joins`. Not in `settings`. |
 | `thinclient_waiting_minutes` | 30 | 5 to 120 | P234 (owner, 13 December 2026): how long a waiting thin client stays on the admin's page "Thin clients waiting", from its first message; after it the entry has expired (`entry_expired`), and the person restarts the thin client for a new code. The admin. Not in `settings`. |
+| `thinclient_tpm_self_approve` | yes | yes or no | P366 (owner, 23 December 2026: "steps 3 and 4 on from day 1"): a thin client whose TPM the admin approved once approves itself after an update, a reinstall, an expired or moved stick or a Secure Boot update, when its TPM proof and start log pass (`private_network/tpm.py`); no: every one waits for the admin, its code ending in the TPM's six characters. The owner. Not in `settings`. |
+| `thinclient_tpm_renew` | yes | yes or no | P366 step 4: a proven thin client renews its private-network key at every start, so the person always meets the sign-in screen; no: the key runs out after its days. The owner. Not in `settings`. |
+| `support_help_minutes` (owner) | 60 | 5 to 60 | P198, P347 (owner, 26 December 2026): minutes a helper may see a screen; then the view ends and the person may ask again (`support_help/`). Not in `settings`. |
+| `support_help_answer_seconds` (owner) | 30 | 10 to 120 | P198, P347 (owner, 26 December 2026): seconds a person has to allow or decline; no answer shows nothing (`support_help/`). Not in `settings`. |
+| `support_help_wait_minutes` (owner) | 10 | 1 to 60 | P198, P347 (owner, 26 December 2026): minutes before the person hears that nobody answered (`support_help/`). Not in `settings`. |
+| `support_help_admin_minutes` (owner) | 10 | 1 to 60 | Owner, 27 December 2026: minutes before a request for help with work that nobody took also goes to the administrators (`support_help/`). Not in `settings`. |
+| `support_help_keep_days` (owner) | 365 | 30 to 3650 | P198, P347 (owner, 26 December 2026): days the record of a request is kept; it holds no picture and no page name (`support_help/`). Not in `settings`. |
+| `thinclient_ticket_proof` (owner) | off | off, watch, on | P394: whether a thin client must prove itself (TPM, or without one the key of its approval) before a session's ticket is given (`thinclient_sessions/ticket_proof.py`). Watch: the session's row says what was proven, nobody is refused. On: refused `tc_not_proven`. On only once every thin client runs an image that can. Not in `settings`. |
+| `thinclient_key_days` (owner) | 7 | 1 to 30 | P394: how long the signing key of a start that proved its TPM is good; every start and every later proof brings it anew. Not in `settings`. |
+| `browser_signin_block` (owner) | no | yes or no | P198 (owner, 27 December 2026): yes: **everybody** signs in on a computer only in our Windows client or on a thin client, and on a phone or tablet only with our phone app; also in Drive, mail and chat, through the sign-in service; a pass of at most 24 hours is the only other way (`portal/browser_block.py`, [guide](../../docs/guides/sign-in.md)). The owner must have signed in through a computer of ours first (`no_windows_client`). Not in `settings`. |
+| `browser_apple_phone` (owner) | yes | yes or no | P198 (owner, 27 December 2026): while the switch above is on, members of the Apple group keep the browser on an iPhone or iPad, with their Apple passkey, until the iPhone app is out; no: it ends at once, open sessions too. Not in `settings`. |
+| `browser_apple_mac` (owner) | yes | yes or no | The same on a Mac, until the Apple client is out. Not in `settings`. |
+| `screen_copies_blocked` (owner) | yes | yes or no | P198 (owner, 27 December 2026): yes: in our Windows client other programs get no picture of the window (`thinclient_sessions/desktop_client_api.py`, [guide](../../docs/guides/desktop-client.md)). A change is a settings version and the owner is told by notification and mail. Not in `settings`. |
+| `phone_key_only` (owner) | no | yes or no | P198 (owner, 27 December 2026): yes: a sign-in of the phone app without its own key counts as a computer. Look first at how many have none (`portal/browser_block.py` `phones_without_key`, [guide](../../docs/guides/sign-in.md)). Not in `settings`. |
+| `signin_person_check` (owner) | on | off, watch, on | P198 (owner, 27 December 2026): compares each session with the person the sign-in service let in (`portal/same_person.py`). On: a session of somebody else ends and the person signs in again; watch: only reported to the administrators, for a test site until its first clean run. Set below on, the owner and the administrators are told. Not in `settings`. |
+| `areas_by_top_person` (owner) | no | yes or no | Owner, 27 December 2026: yes: the level "Top management" opens no tasks and rooms by itself; the head, the project manager and the HR Head let people in on the phone (`team_tasks/areas.py`, [guide](../../docs/guides/team-tasks-and-inbox.md)). Not before the owner's phone app has the screen. A sealed record counts, not this field; each change is a line of the Monday report. Not in `settings`. |
+| `mailbox_approval` (owner) | watch | off, watch, on | Owner, 26 December 2026 (no administrator opens somebody's mail): on: a mailbox typed in the sign-in service or on the mail server opens only when the HR Head approved it for that person (since 27 December 2026; before: the owner); watch: it opens and the HR Head is told; off: nobody is told of it. The sign-in service gets it signed ([guide](../../docs/guides/content-privacy.md)). Not in `settings`. |
+| `mailbox_emergency_hours` (owner) | 24 | 1 to 72 | Owner, 27 December 2026: how long an emergency opens somebody's personal mailbox (`mailbox_access.py`, [guide](../../docs/guides/content-privacy.md)); then it closes by itself, and a longer time needs a new decision with a reason. Not in `settings`. |
+| `mailbox_left_days` (owner) | 90 | 14 to 365 | Owner, 27 December 2026: how long the mailbox of somebody who has left stays open for a reader (`mailbox_left.py`, [guide](../../docs/guides/content-privacy.md)). The HR Head is reminded a week before and may extend it with a reason. Not in `settings`. |
+| `mailbox_opened_message` | at_once | at_once, over | Owner, 27 December 2026 ("b or c keep it admin configurable item"; it starts as "at once", decided later that day): when a person hears that their mailbox was opened in an emergency (`mailbox_message.py`, [guide](../../docs/guides/content-privacy.md)): when it opens (and again only if it ended earlier), or when it is over. The administrator. Not in `settings`. |
+| `mailbox_hold_days` (owner) | 14 | 1 to 90 | Owner, 27 December 2026: only the owner holds that message back, for an investigation; after so many days the owner is asked again. Not in `settings`. |
+| `api_key_accounts` (owner) | (empty) | user accounts, one a line | P198: the programs' accounts that may have an API key (`api_keys.py`), made or renewed only by the owner or on the server's command line (`api_key_owner_only`; each new one is told to the owner, `api_key_made`). A key signs in with no passkey and no gate, so a person's, an administrator's and the owner's account can never have one (`api_key_person`); any other account that is not named here is refused too (`api_key_not_named`), when a key is made and when one is used, also an old one, and the owner is told. An account put on the list must be enabled (`user_unknown`). Not in `settings`. |
 | `boundary_corner_points` | yes | yes or no | P302 (owner and MD, 19 December 2026): yes: a site's edge (or a new zone) may be recorded by tapping its corners, with a typed distance and direction for a corner nobody can reach. No: the app offers only the walk along the edge and `site_boundary_service.start` with `way=corners` is refused `corner_points_off`. The admin. |
 | `boundary_corner_offset_max_m` | 50 | 5 to 100 | P302: the longest typed distance from where one stands to a corner nobody can reach; longer is refused `offset_too_far`. 50 m because the phone compass is good to a few degrees (5 degrees at 50 m is about 4 m sideways). The admin. |
 | `boundary_corner_offset_manual_max_m` | 15 | 5 to 30 | P302 (the owner's agent, 19 December 2026): the longest typed distance with a direction picked by hand (eight directions, about 22 degrees either way, so about 6 m sideways at 15 m); a longer one needs the compass, else `offset_too_far`. The admin. |
@@ -1026,6 +1053,14 @@ list.
 | `speed_record_people_off` | (empty) | user accounts | P336: people whose phones record no speed (their phone is told `speed_record` no); a name newly put on the list must be an enabled account (`user_unknown`). The owner only. Not in `settings`: the list never goes to a phone. |
 | `computer_change_minutes` (owner) | 5 | 2 to 10 | P364 (the owner's agent, 22 December 2026): minutes in which a settings change started on the admin's computer can be confirmed on the key phone; after that the QR code is dead (`change_gone`) and a new one is needed. Not in `settings`. |
 | `computer_change_keep_days` | 30 | 7 to 90 | P364 (a setting on the owner's agent's word, 22 December 2026; the limits 7 and 90 are the developer's choice): days a change started on a computer that nobody confirmed (run out, cancelled or replaced) is kept, then deleted by the daily job. Saved ones and those stopped with "Not me" stay as the record. The admin. Not in `settings`. |
+| `personal_case_minutes` (owner) | 60 | 5 to 60 | Owner, 27 December 2026: minutes one personal record stays open for an administrator; after the owner approved it; then it closes by itself (`personal_window.py`). Not in `settings`. |
+| `personal_window_days` (owner) | 7 | 1 to 14 | Owner, 27 December 2026: days a window for setting up or migration lasts; unless the owner chooses another number when opening it (`personal_window.py`). Not in `settings`. |
+| `personal_window_most_days` (owner) | 14 | 1 to 14 | Owner, 27 December 2026: most days a window for setting up or migration may last; it is never made longer; the owner opens a new one (`personal_window.py`). Not in `settings`. |
+| `full_rights_minutes` (owner) | 30 | 10 to 60 | Owner, 27 December 2026: minutes of full rights in the sign-in service after the owner approved them; they end by themselves; the administrator asks again (`full_rights.py`). Not in `settings`. |
+| `windows_update_alert_days` | 7 | 3 to 30 | P198 (owner, 24 December 2026: 7 days, a setting of the administrators; the limits 3 and 30 are the developer's choice: below 3 a weekend would raise it, above 30 half of an approval's 60 days are gone): days a Windows PC in use may go without a good update check before the administrators get an alert (`desktop_updates/pcs.py`). Not in `settings`. |
+| `update_approval_remind_days` | 15 | 7 to 30 | P198 (the page is the owner's, 26 December 2026; the number and its limits are the developer's choice: 15 days before the 60 end is day 45, when the release procedure approves again; below 7 a holiday is enough to miss it): days before an update's approval ends from which `/admin-updates` asks for it again (`desktop_updates/service.py`). The administrators. Not in `settings`. |
+| `problem_remind_minutes` | 60 | 10 to 1440 | Owner, 27 December 2026 (60 minutes, a setting; the limits are the developer's choice: below 10 it comes before anybody looked, above a day it is no reminder): a numbered problem nobody took is told to the administrators again, once (`admin_alerts/problems.py`). Not in `settings`. |
+| `windows_client_name` | ERP Desktop | up to 60 characters, no `<` or `>` | P198 (owner, 26 December 2026: the name on the page comes from a setting): the shown name of the Windows client on `/admin-updates`; give it the same value as `name` in its `config.json`. The administrators. Not in `settings`. |
 
 **The person's mailboxes** (M3, `mail_reach.py`): mailboxes are shared in the present setup (owner, 26 November 2026),
 so `bootstrap`'s `mailboxes` are the mailboxes the person reaches on the mail server: the account they sign in as (the
@@ -1034,7 +1069,8 @@ the mail alerts' account-listing login (`cloud_mail_alerts`, P149) and kept for 
 shown a mailbox. Nothing is set by hand in the ERP: access is given on the mail server only.
 
 **The person's chat name** (CH-T2, 10 December 2026): `bootstrap`'s `chat_name` is the User's `custom_chat_name` (made
-by the chat module), or null when they have none or the site has no chat; the app opens Chat only with one.
+by the chat module), or null when they have none; the app opens Chat only with one, and null takes chat off the phone. On a
+site without the field (no chat) `chat_name` is left out, which changes nothing on the phone (P392).
 
 **The download page** (P143): `/app-download` and `/app-download/app.apk` open without signing in (`app_release.py`);
 the release is the file `app-<latest_app_version>.apk` in the site's private folder `app-release/`, offered only
@@ -1080,6 +1116,58 @@ optionally the OS patch level (YYYYMM). Every failure code is listed at the top 
 fetching it, keeping the challenge one-time and choosing the package, digests and minimum levels are the caller's.
 Pure Python on `cryptography` (already a Frappe dependency); no Frappe imports. Attestation versions 3 (Keymaster
 4, Android 9) to 400 (KeyMint 4); older versions are refused. Not yet wired into the face functions.
+
+### The owner and the administrators (P398; owner, 25 December 2026)
+
+- **The owner** is a sealed record the system keeps itself (`ownership.py`, record **Owner Record**, one encrypted text
+  no role has a right on, with a copy in the sign-in registry): the ERP user and the verified sign-in subject. An
+  administrator names the owner once, the owner confirms on their own key phone with a master password, and only the
+  owner passes it on. The site config `custom_hr_owners` counts while the record names nobody; afterwards it is the
+  server's last resort (`bench --site <site> execute erpnext_drive_integrations.custom_hr.ownership.take_from_server`).
+- **An administrator** is a person with System Manager (`administrators.py`). Only the owner adds or removes one, on the
+  phone; administrators are equal and may step down; the owner becomes the administrator when the last one who can act
+  goes. Every other way inside Frappe is refused on the server (`owner_hooks.py`, always registered).
+- **The emergency pause:** one administrator stops another at once (never the owner); only the owner lifts it. A paused
+  account is refused at every request, whatever it is signed in with.
+- **Heads of departments, the HR Head and administrators** (`installed.py`, 27 December 2026) are installed by the owner, before the handover by the first
+  administrator; the new owner confirms the list once; an administrator is never the HR Head. No settings.
+- **Getting ownership back** (`owner_recovery.py`, kept for now only): on a new phone after the owner's own live face
+  check, by the old phone, the master password, a code to a recovery email outside our own domains, or 3 of 4 of the
+  other administrators; the last three after 24 hours (the password too since 26 December 2026) in which the old phone or any administrator stops it. What the old
+  phone accepted is stopped by the owner alone. Nobody refuses or undoes the owner's re-key, and
+  the day's numbers per person (requests, face checks) do not hold for it, so nobody uses them up. The last ten stops
+  are kept with who made them and shown to the owner and the administrators. It never changes who the owner is.
+- **The server itself** is a bench command only. No flag makes a request or a background job count as one, also not the
+  one Frappe's setup wizard sets; the wizard runs on a new site only. An OAuth client that asks nobody, and any change
+  of one, are made on the server; nobody sees another person's token, and no query of the System Console or a report
+  reads the tables of sessions and tokens. The owner's employee record and saved face are not renamed or merged.
+- **Setting up a new site, in this order:** (1) install the site and the apps; (2) run Frappe's setup wizard as the
+  built-in Administrator, which makes the first administrator and, once, signs in as that account; (3) only then
+  `operations/bootstrap.py configure`, which turns `cloud_sso_enforced` on and makes the profile's administrator; (4) that
+  person signs in with their key phone and names the owner. After step 3 the wizard is refused in the browser: with
+  single sign-on enforced no sign-in without the sign-in service is accepted, and a site with an administrator is in use.
+- **Backups never leave by the web:** every name under `/backups` answers `server_only`: the database (it holds usable
+  sessions and tokens), the site config and, since 26 December 2026, the archives of files (all private files at once), for everybody, also from a mailed
+  link; so do the host's backup links of Frappe's Cloud Settings. `bench backup`, Frappe's nightly backup and our own job
+  (`integrations/backup/backup.py`, a dump from the database container) are untouched. Insights' own database connections
+  refuse a query on the tables of sessions, tokens and passwords (`InsightsSource`), and no record type is called
+  `Sessions`, which would list that table. A copy Insights imported into its data store earlier stays until it is deleted.
+- **Fixed in the code, no setting** (security floors): master password 16 to 200 characters with a capital, a small
+  letter, a number and a sign, not a common one (zxcvbn, which Frappe brings) and without the person's or company's
+  name; 5 tries, then 1 hour; code 8 digits, 15 minutes, 5 tries, 5 a day; 24 hours; vote 3 of 4 rounded up; face check
+  not older than 60 minutes; a naming ends after 7 days.
+- **A record that cannot be read** (damaged, or sealed with another key) is never "no record yet": every call of an
+  administrator and every step about ownership answers `owner_record_unreadable`, nobody is the owner, and only the
+  server repairs it: name the owner in the site config, then `take_from_server`. Everybody else works on. A damaged row
+  beside a good copy (or the other way round) goes on with the good one and raises an alert. A site that never had a
+  record works as before.
+- **After a refresh of the test site** the restored record is production's, sealed with production's key. The
+  refresh's quarantine step drops it (`after_test_refresh`): the owner is the one of the test site's own config, else
+  nobody until one is named; the administrators are the restored holders of the role; pauses, the master password and
+  the recovery email of production, and the test site's own from before, are gone.
+- **After a repair on the server** (a restored database, roles changed by SQL):
+  `bench --site <site> execute erpnext_drive_integrations.custom_hr.ownership.accept_on_server` takes the administrators
+  as they are.
 
 ### Site boundary (P177)
 
@@ -1131,6 +1219,10 @@ reads the doctype on the Desk. Calls: API.md "Site entry and exit times"; guide 
 
 ## Tests
 
+- `tests/test_content_guard.py` (offline: `content_guard.py`, who may open which mailbox; guide `docs/guides/content-privacy.md`, with its calls and settings)
+- `tests/test_installed.py` (offline, P398: who installs whom, the owner's list, the two roles, the heads).
+- `tests/test_owner_and_administrators.py`, `tests/test_owner_recovery.py` (offline, P398: the sealed record, naming and
+  passing on, administrators, the pause, two people at the same moment, every way round, getting ownership back)
 - `tests/test_custom_hr_fence_times.py` (offline: P288 fence times: kept only from the key phone, own site, in the shift; once per request ID; deleted after the keep days; who reads a day; the missed check-in claim)
 - `tests/test_site_boundary_walk.py` (offline: the boundary walk's `seq` on `add_points` and `start`'s open session)
 - `tests/test_send_token.py` (offline: the send-only token: who may have one, what it is accepted by, what ends it,

@@ -39,7 +39,7 @@
     const h = Math.max(1, Math.ceil(row.getBoundingClientRect().height * (window.devicePixelRatio || 1)));
     const open = st.open && siteOf(st.open.site) ? `${st.open.site}:${st.open.seq}` : '-';
     const desk = st.desk && st.desk.path ? `${st.desk.seq}:${b64url(st.desk.path)}` : '-';
-    const sw = Number.isInteger(st.sw) && st.sw > 0 ? String(st.sw) : '-';   // Alt+Tab asked for the Desk (20 Dec 2026)
+    const sw = Number.isInteger(st.sw) && st.sw > 0 ? String(st.sw) : '-';   // Ctrl+` asked for the Desk (20 Dec 2026)
     const text = `tcweb-tabs ${st.active || '-'} ${h} ${open} ${desk} ${sw}`;
     if (document.title !== text) document.title = text;
   }
@@ -129,8 +129,24 @@
   });
   window.addEventListener('resize', title);
 
-  fetch(chrome.runtime.getURL('sites.json')).then((r) => r.json()).catch(() => ({})).then((d) => {
-    cfg = Object.assign(cfg, d || {});
+  // P374: the sites can change while the Web window is open; every 30 seconds the tiles and the strip are drawn again
+  // from sites.json when it changed (nothing is reloaded: the open sites and the strip's state stay).
+  let cfgText = '';
+  setInterval(() => {
+    fetch(chrome.runtime.getURL('sites.json'), {cache: 'no-store'}).then((r) => r.text()).then((text) => {
+      if (!text || text === cfgText) return;
+      cfgText = text;
+      cfg = Object.assign({sites: []}, JSON.parse(text) || {});
+      renderTiles();
+      render();
+    }).catch(() => {});
+  }, 30000);
+
+  fetch(chrome.runtime.getURL('sites.json'), {cache: 'no-store'}).then((r) => r.text()).catch(() => '{}').then((text) => {
+    cfgText = text;
+    let d = {};
+    try { d = JSON.parse(text) || {}; } catch (e) { /* none yet */ }
+    cfg = Object.assign(cfg, d);
     renderTiles();
     chrome.storage.session.get(['st'], (got) => {
       if (got && got.st) st = got.st;

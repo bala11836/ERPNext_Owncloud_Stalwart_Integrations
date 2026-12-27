@@ -51,11 +51,12 @@ LATE_SIGNATURE_KINDS = ('correction', 'check_out', 'tasks')  # P217 (S10): send_
 DATE_FORMATS = ('dd-MMM-yy', 'd MMM yyyy', 'dd-MM-yyyy', 'dd/MM/yyyy', 'yyyy-MM-dd')  # 22-Dec-26 (P363), 22 Dec 2026, ...
 VERSION_TEXT = re.compile(r'[0-9A-Za-z][0-9A-Za-z.+-]{0,39}')
 SHA256 = re.compile(r'[0-9a-f]{64}')
+SHOWN_NAME = re.compile(r'[^\x00-\x1f\x7f<>]{1,60}')
 DATETIME = re.compile(r'\d{4}-\d{2}-\d{2} \d{2}:\d{2}:\d{2}(\.\d{1,6})?')
 DOMAIN = re.compile(r'(?=.{1,253}$)([a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z]{2,63}')
 ROOM = re.compile(r'[#!][^\s:]{1,120}(:[A-Za-z0-9.-]{1,200})?')
 LIST_MAX = 30
-FACE_REPORT_ROLES = ('System Manager', 'HR Manager')  # P355: the admin and the HR Head, the only roles it may name
+FACE_REPORT_ROLES = ('HR Manager',)  # P355; since 27 December 2026 no administrator (the owner's account keeps it)
 # P311 (owner and MD, 20 December 2026: owner-only, within limits fixed in code, because these guard money): the kinds
 # of presence_rules.DECISION_KINDS, their default hours, the most hours the owner may set, and their words. Every kind
 # at most a day, payments at most 4 hours (owner, 21 December 2026); 0 is "only with signal".
@@ -94,6 +95,8 @@ class Setting:
         if self.kind == 'text':
             if self.pattern is DATETIME:
                 return 'a date and time, YYYY-MM-DD HH:MM:SS'
+            if self.pattern is SHOWN_NAME:
+                return 'up to 60 characters'
             return '64 hexadecimal characters' if self.pattern is SHA256 else 'up to 40 letters, digits, . + -'
         return {'roles': 'roles that exist', 'domains': 'domain names', 'rooms': 'room addresses',
                 'users': 'user accounts'}[self.kind]
@@ -135,6 +138,10 @@ SETTINGS = (
     Setting('chat_keep_days', 7, 'number', 'Days of chat kept on the phone', '', 1, 30),
     Setting('chat_make_task', 'managers', 'choice', 'Who may make a task from a message', '',
             choices=('nobody', 'managers')),
+    # P140 (owner, 25 December 2026): the choice only. The ERP cannot change the chat server: the operator deploys it there
+    # (docs/sop/chat-calls.md), and `integrations/chat/check_calls.py` shows what the server really does.
+    Setting('chat_calls_outside', 'no', 'yes_no', 'Calls with people on other Matrix servers',
+            'Yes opens the call server to the internet.', phone=False),
     Setting('mail_save_attachments', 'no', 'yes_no', 'Attachments may be saved to the phone', APP_ONLY),
     Setting('mail_company_domains', [], 'domains', 'The company\'s mail domains', 'one per line; left out when empty, '
             'so the app uses its own default'),
@@ -286,6 +293,63 @@ SETTINGS = (
     Setting('thinclient_waiting_minutes', 30, 'number', 'Minutes a waiting thin client stays on the admin\'s page',
             'from its first message; after it the entry has expired and the person restarts the thin '
             'client for a new code', 5, 120, phone=False),
+    # P366 (owner, 23 December 2026: "steps 3 and 4 on from day 1 / we do this way"): a thin client proves itself with
+    # its PC's TPM (private_network/tpm.py). Both on by default; a failed proof is always today's approval page.
+    Setting('thinclient_tpm_self_approve', 'yes', 'yes_no', 'Thin clients whose TPM the admin approved approve '
+            'themselves', 'after an update, a reinstall, an expired or moved stick or a Secure Boot update, when the '
+            'TPM proof and the start log pass; no: every one waits for the admin, with the TPM\'s code',
+            owner_only=True, phone=False),
+    Setting('thinclient_tpm_renew', 'yes', 'yes_no', 'Proven thin clients renew their private-network key at start',
+            'so the person always meets the sign-in screen; no: the key runs out after its days and the admin '
+            'approves again (or the TPM does, above)', owner_only=True, phone=False),
+    # P394: thinclient_sessions/ticket_proof.py; on only once every thin client runs an image that can prove itself.
+    Setting('thinclient_ticket_proof', 'off', 'choice', 'A thin client proves itself before a session starts on it',
+            'off: not asked; watch: the session list says which could not, nobody is refused; on: refused',
+            choices=('off', 'watch', 'on'), owner_only=True, phone=False),
+    Setting('thinclient_key_days', 7, 'number', 'Days a thin client\'s proof by its TPM lasts',
+            'each start of the thin client proves it anew; one that runs longer without a start must prove itself again',
+            1, 30, owner_only=True, phone=False),
+    # P198 (owner, 27 December 2026: for everybody): portal/browser_block.py; on only after our Windows client is in production.
+    Setting('browser_signin_block', 'no', 'yes_no', 'Everyone signs in on a computer only in ERP Desktop',
+            'or on a thin client, and on a phone only with our phone app; no: everyone may use any browser',
+            owner_only=True, phone=False),
+    # The Apple group's exception (owner, 27 December 2026): each ends when ours is out for that device.
+    Setting('browser_apple_phone', 'yes', 'yes_no', 'Apple group: browser on an iPhone or iPad', 'until the iPhone app is out; '
+            'with their Apple passkey; no: it ends at once', owner_only=True, phone=False),
+    Setting('browser_apple_mac', 'yes', 'yes_no', 'Apple group: browser on a Mac', 'until the Apple client is out; '
+            'with their Apple passkey; no: it ends at once', owner_only=True, phone=False),
+    # Owner, 27 December 2026: thinclient_sessions/desktop_client_api.py; the program itself blocks until it hears "no".
+    Setting('screen_copies_blocked', 'yes', 'yes_no', 'Block copies of the screen in ERP Desktop',
+            'a screenshot or a recording by another program does not show its window; it pauses only while the person '
+            'shares the whole screen or a helper looks. A program that is open follows within 10 minutes',
+            owner_only=True, phone=False),
+    Setting('phone_key_only', 'no', 'yes_no', 'Only the phone app\'s own key proves a phone', 'yes: a sign-in of the phone app '
+            'without its key counts as a computer; look first at how many have none',
+            owner_only=True, phone=False),
+    Setting('signin_person_check', 'on', 'choice', 'Compare each session with the person at the sign-in service',
+            'on: a session of somebody else ends and the person signs in again; watch: only reported to the administrators, for a '
+            'test site until its first clean run',
+            choices=('off', 'watch', 'on'), owner_only=True, phone=False),
+    # Owner, 27 December 2026: team_tasks/areas.py. What counts is that module's sealed record; this is how the owner changes it.
+    Setting('areas_by_top_person', 'no', 'yes_no', 'Only the top person of a department or project lets people in',
+            'yes: the level "Top management" opens nothing; the head, the project manager and the HR Head let people in on the phone; no: as before',
+            owner_only=True, phone=False),
+    Setting('mailbox_approval', 'watch', 'choice', 'A mailbox opens only when the HR Head approved it for that person',
+            'on: a mailbox typed in the sign-in service or on the mail server stays closed until then; watch: it opens and the HR Head is told; '
+            'off: nobody is told',
+            choices=('off', 'watch', 'on'), owner_only=True, phone=False),
+    Setting('mailbox_emergency_hours', 24, 'number', 'Hours an emergency opens a personal mailbox', 'then it closes by itself; a longer time needs a new decision with a reason',
+            1, 72, owner_only=True, phone=False),
+    Setting('mailbox_left_days', 90, 'number', 'Days the mailbox of somebody who has left stays open for a reader',
+            'then it closes by itself; the HR Head is reminded a week before and may extend it, with a reason. It counts for what is opened or extended after the change',
+            14, 365, owner_only=True, phone=False),
+    Setting('mailbox_opened_message', 'at_once', 'choice', 'When a person hears that their mailbox was opened in an emergency',
+            'at_once: when it opens, and again only if it ended earlier than said; over: when it is over. It counts for openings that start after the change',
+            choices=('at_once', 'over'), phone=False),
+    Setting('mailbox_hold_days', 14, 'number', 'Days the message about an opened mailbox may be held back', 'only the owner holds it back; then the owner is asked again',
+            1, 90, owner_only=True, phone=False),
+    Setting('api_key_accounts', [], 'users', 'Programs\' accounts that may have an API key',
+            'user accounts, one a line; empty: no account may have one. Never a person\'s', owner_only=True, phone=False),
     # P302 (owner and MD, 19 December 2026, #225): a site's edge recorded by tapping its corners, with a typed distance
     # and direction for a corner nobody can reach (site_boundary_service `start` with `way=corners`).
     Setting('boundary_corner_points', 'yes', 'yes_no', 'Site edges may be recorded by tapping the corners',
@@ -311,10 +375,10 @@ SETTINGS = (
     # 14 December 2026): HR Manager is not in the default either; the owner adds it here if wanted.
     Setting('phone_admin_roles', ['Employee', 'Field Supervisor', 'Field Attendance Approver',
                                   'Field Attendance Verifier', 'HR User'], 'roles',
-            'Roles the admin may give or take on the key phone', 'one per line; System Manager only if the owner adds '
-            'it here; Administrator, Guest, All and Desk User never', owner_only=True, phone=False),
-    # P355 (owner, 21 December 2026, #225): who may open the face check report on the computer: the admin and the HR
-    # Head, and the owner may narrow it to one of them; no other role can be named.
+            'Roles the admin may give or take on the key phone', 'one per line; System Manager never: only the owner '
+            'gives it; Administrator, Guest, All and Desk User never', owner_only=True, phone=False),
+    # P355 (owner, 21 December 2026, #225): who may open the face check report on the computer: the HR Head
+    # (27 December 2026: no administrator); no other role can be named.
     Setting('face_report_roles', list(FACE_REPORT_ROLES), 'choices', 'Roles that may open the face check report',
             'one per line; the server refuses everyone else; every view is written in the Access Log',
             choices=FACE_REPORT_ROLES, owner_only=True, phone=False),
@@ -361,12 +425,45 @@ SETTINGS = (
             'phone has kept is deleted at its next start', owner_only=True),
     Setting('speed_record_people_off', [], 'users', 'People whose phones record no speed',
             'user accounts, one a line; empty: nobody is left out', owner_only=True, phone=False),
+    # P198, P347 (owner, 26 December 2026): support_help/. The owner's: they say how long somebody may look at another
+    # person's screen. Who may look is no setting (support_help/people.py).
+    Setting('support_help_minutes', 60, 'number', 'Minutes a helper may see a screen',
+            'then the view ends and the person may ask again', 5, 60, owner_only=True, phone=False),
+    Setting('support_help_answer_seconds', 30, 'number', 'Seconds a person has to allow or decline a view',
+            'no answer: nothing is shown', 10, 120, owner_only=True, phone=False),
+    Setting('support_help_wait_minutes', 10, 'number', 'Minutes before a person hears that nobody answered their request for help',
+            'they may keep waiting or cancel', 1, 60, owner_only=True, phone=False),
+    Setting('support_help_admin_minutes', 10, 'number', 'Minutes before a request for help with work also goes to the administrators',
+            'when nobody of the department took it', 1, 60, owner_only=True, phone=False),
+    Setting('support_help_keep_days', 365, 'number', 'Days a request for help is kept',
+            'who asked, who helped, the answers and times; never a picture or a page', 30, 3650, owner_only=True, phone=False),
     # P364 (the owner's agent, #225, 22 December 2026: "our rule that times are settings"): custom_hr/computer_changes.py.
     Setting('computer_change_minutes', 5, 'number', 'Minutes a change started on a computer waits for the key phone',
             'after it the code on the computer no longer works and the admin starts again', 2, 10, owner_only=True,
             phone=False),
     Setting('computer_change_keep_days', 30, 'number', 'Days a change from a computer that nobody confirmed is kept',
             'then deleted; saved ones and those stopped with "Not me" stay as the record', 7, 90, phone=False),
+    # Owner, 27 December 2026: custom_hr/personal_window.py. The limits are the owner's (one hour; 7 days, 14 at most).
+    Setting('personal_case_minutes', 60, 'number', 'Minutes one personal record stays open for an administrator',
+            'after the owner approved it; then it closes by itself', 5, 60, owner_only=True, phone=False),
+    Setting('personal_window_days', 7, 'number', 'Days a window for setting up or migration lasts',
+            'unless the owner chooses another number when opening it', 1, 14, owner_only=True, phone=False),
+    Setting('personal_window_most_days', 14, 'number', 'Most days a window for setting up or migration may last',
+            'it is never made longer; the owner opens a new one', 1, 14, owner_only=True, phone=False),
+    # Owner, 27 December 2026 ("can we keep it 30min?"): custom_hr/full_rights.py. The sign-in service refuses less than 10 and more than 60.
+    Setting('full_rights_minutes', 30, 'number', 'Minutes of full rights in the sign-in service after the owner approved them',
+            'they end by themselves; the administrator asks again', 10, 60, owner_only=True, phone=False),
+    # P198 (owner, 24 December 2026: 7 days, the administrators' setting): desktop_updates/pcs.py.
+    Setting('windows_update_alert_days', 7, 'number', 'Days a Windows PC in use may go without an update check',
+            'after them the administrators get an alert', 3, 30, phone=False),
+    # P198 (owner, 26 December 2026: the page /admin-updates): desktop_updates/service.py.
+    Setting('update_approval_remind_days', 15, 'number', 'Days before the end of an update\'s approval the page asks for it again',
+            'an approval counts for 60 days', 7, 30, phone=False),
+    # Owner, 27 December 2026: a numbered problem nobody took within an hour is told again, once (admin_alerts/problems.py).
+    Setting('problem_remind_minutes', 60, 'number', 'Minutes before a problem nobody took is told to the administrators again',
+            'once; a problem is a fault with a number of its own, such as HELP-4', 10, 1440, phone=False),
+    Setting('windows_client_name', 'ERP Desktop', 'text', 'Name of the Windows client',
+            'as `name` in its config.json; shown on the page for its updates', pattern=SHOWN_NAME, phone=False),
 )
 BY_KEY = {s.key: s for s in SETTINGS}
 DEFAULTS = {s.key: s.default for s in SETTINGS}
@@ -751,22 +848,21 @@ HELD_SEEN = 'custom_hr_settings_held'  # the held keys the owner was last told a
 
 
 def tell_owners(title, detail):
-    """A notice to every owner named on the server (`custom_hr_owners`): in their ERP notifications and by mail, so
-    an admin who changed a security setting around the page cannot be the only one who hears of it. Answers how many
+    """A notice to the owner (P398, ownership.py; else every owner of `custom_hr_owners`): in their ERP
+    notifications and by mail, so an admin who changed a security setting around the page cannot be the only one who hears of it. Answers how many
     owners were told (0: none is named, none is enabled, or every notice failed)."""
+    import html
+
     import frappe
-    from erpnext_drive_integrations.custom_hr.access import OWNERS_KEY
-    owners = frappe.conf.get(OWNERS_KEY) or []
-    users = sorted({e.get('user') for e in owners if isinstance(e, dict) and e.get('user')}) \
-        if isinstance(owners, (list, tuple)) else []
-    told = 0
-    for user in users:
+    from erpnext_drive_integrations.custom_hr import owner_rules, ownership
+    told, words = 0, html.escape(detail)   # names and typed words among them, in a mail that is HTML
+    for user in ownership.users():
         if not frappe.db.get_value('User', user, 'enabled'):
             continue
         try:
-            frappe.get_doc({'doctype': 'Notification Log', 'subject': title, 'email_content': detail,
+            frappe.get_doc({'doctype': 'Notification Log', 'subject': owner_rules.bell(title), 'email_content': words,
                             'for_user': user, 'type': 'Alert'}).insert(ignore_permissions=True)
-            frappe.sendmail(recipients=[user], subject=title, message=detail, delayed=True)
+            frappe.sendmail(recipients=[user], subject=title, message=words, delayed=True)
             told += 1
         except Exception:  # noqa: BLE001 - the admin alert stands even when a notice fails
             frappe.log_error(title='The owner could not be told about a security setting')

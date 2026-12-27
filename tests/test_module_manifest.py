@@ -59,54 +59,89 @@ APP = 'erpnext_drive_integrations'
 PAGE = ['What it does for a person', 'Entry files', 'Server functions', 'Records', 'Kept on the phone', 'Roles',
         'Rules that must not be broken', 'What breaks if you change it']
 SHELL = 'the shell puts the modules together: it names their hooks and start functions'
+DECIDED = 'values the owner decided for the sites are set once, on the settings pages of these modules'
+THIN_PAGE = 'the page Thin clients is a tab of Admin and shows sections with the access rules of each'
 DESK_PAGE = 'the Desk page asks each application whether this person sees its entry'
 ALERT = "a problem is told to the admins in their alert inbox"
 FILL = "after an update the shell asks each module's own settings reader what applies now, and writes it into the empty boxes"
 # P390: the borders between modules that are crossed without a declared dependency: (from, to): (why, the files, relative
 # to the app's folder). Not a pattern to follow: a new file here needs a reason, and an entry that is no longer true fails.
 CROSSED = {
+    ('admin-alerts', 'custom-hr'): ("after how long a numbered problem is told again is a phone app setting", 'admin_alerts/problems.py'),
+    ('support-help', 'admin-alerts'): (ALERT, 'support_help/api.py'),
+    ('team-tasks', 'admin-record'): ("an administrator who tries to let somebody into an area is a line in the record of administrators", 'team_tasks/areas.py'),
+    ('team-tasks', 'chat-rooms'): ("the groups that only the HR Head opens are rooms of the chat, and its rooms follow at once when somebody is let in", 'team_tasks/areas.py'),
+    ('team-tasks', 'portal-sso'): ("who was let into an area stands sealed in the sign-in registry, out of the database's reach", 'team_tasks/areas.py'),
+    ('chat-rooms', 'portal-sso'): ("whose rooms still have to follow stands in the sign-in registry until it is done", 'chat_rooms/sync.py'),
+    ('team-tasks', 'admin-alerts'): ("the Inbox says who has a numbered problem in the words of the alert inbox", 'team_tasks/inbox.py'),
     ('chat-rooms', 'team-tasks'): ("the levels and projects that decide who is in which room are the team tasks' records", 'chat_rooms/sync.py'),
     ('custom-hr', 'admin-board'): (
         "the computer's list of settings shows the accounts in a security setting by name, never by address, with the admin "
         "console's own reader; the console builds on custom-hr, so declaring it here would make a circle",
         'custom_hr/computer_changes.py'),
     ('custom-hr', 'admin-alerts'): (ALERT, 'custom_hr/app_settings.py custom_hr/attendance_exception.py custom_hr/face_phone.py custom_hr/teams.py'),
-    ('custom-hr', 'mobile-push'): ("the wake message of the send-only token is a phone alert", 'custom_hr/send_token.py'),
+    ('custom-hr', 'admin-record'): (
+         "a read of one approved personal record, a try with the built-in account, a question for full rights, a new API key and a refused try are lines in the record of administrators; "
+         "the record builds on custom-hr, so declaring it here would make a circle",
+         'custom_hr/administrators.py custom_hr/api_keys.py custom_hr/full_rights.py custom_hr/mailbox_access.py custom_hr/personal_told.py custom_hr/personal_window.py'),
+    ('custom-hr', 'desktop-updates'): (
+        "an update is approved like a setting changed on a computer, and its signature may carry the mark of the phone's key; the updates build on custom-hr, so declaring it here would make a circle",
+        'custom_hr/computer_changes.py custom_hr/presence.py'),
+    ('custom-hr', 'team-tasks'): ("who heads a department before the owner installs the heads is read once with the levels of the team tasks, which build on custom-hr; the owner's setting switches the rule of areas.py", 'custom_hr/doctype/phone_app_settings/phone_app_settings.py custom_hr/installed.py'),
+    ('custom-hr', 'mobile-push'): ("the wake message of the send-only token is a phone alert; a head who was chosen or taken off hears of it through the "
+                                    "alert that their access changed", 'custom_hr/installed.py custom_hr/send_token.py'),
     ('custom-hr', 'notifications'): (
-        "a decision about attendance, a site or a phone is told to the people it concerns; the word the phone app knows the "
+        "a decision about attendance, a site, a phone or one personal record is told to the people it concerns; the word the phone app knows the "
         "notice of a cancelled day by stands with the notices' rules",
         'custom_hr/admin_phone.py custom_hr/admin_tools.py custom_hr/attendance_exception.py custom_hr/exception_rules.py '
-        'custom_hr/face_service.py custom_hr/hr_writes.py custom_hr/mail_reach.py custom_hr/patches/hr_confirm_waiting.py custom_hr/phone_requests.py '
+        'custom_hr/face_service.py custom_hr/hr_writes.py custom_hr/mail_reach.py custom_hr/patches/hr_confirm_waiting.py custom_hr/personal_window.py custom_hr/phone_requests.py '
         'custom_hr/presence.py custom_hr/real_database_integration_tests.py custom_hr/send_token.py custom_hr/site_boundary_service.py '
         'custom_hr/site_zones.py custom_hr/teams.py'),
     ('custom-hr', 'phone-app-server'): (
         "the client of the sign-in service is kept there; the admin's settings pages take their limits from its rules",
-        'custom_hr/admin_phone.py custom_hr/signin_service.py'),
+        'custom_hr/admin_phone.py custom_hr/content_guard.py custom_hr/full_rights.py custom_hr/owner_recovery.py custom_hr/signin_service.py'),
     ('custom-hr', 'portal-sso'): (
         "who is signed in, on which device and by which session is the portal's knowledge",
-        'custom_hr/access.py custom_hr/admin_tools.py custom_hr/api.py custom_hr/computer_changes.py custom_hr/kill_switch.py '
-        'custom_hr/mail_reach.py custom_hr/own_face.py custom_hr/presence.py custom_hr/real_database_integration_tests.py '
-        'custom_hr/send_token.py'),
+        'custom_hr/access.py custom_hr/admin_tools.py custom_hr/api.py custom_hr/api_keys.py custom_hr/computer_changes.py custom_hr/content_guard.py '
+        'custom_hr/installed.py custom_hr/kill_switch.py custom_hr/mail_reach.py custom_hr/mailbox_access.py custom_hr/own_face.py custom_hr/ownership.py custom_hr/presence.py custom_hr/real_database_integration_tests.py '
+        'custom_hr/send_token.py custom_hr/doctype/phone_app_settings/phone_app_settings.py'),
     ('custom-hr', 'private-network-devices'): (
         "the phone's call to join is offered here; a phone that is signed out leaves the private network too",
         'custom_hr/api.py custom_hr/app_settings.py custom_hr/send_token.py'),
     ('erp-addon-shell', 'custom-hr'): (f'{SHELL}; {FILL}', 'bootstrap.py hooks.py settings_fill.py'),
+    ('erp-addon-shell', 'admin-record'): (SHELL, 'hooks.py'),
+    ('erp-addon-shell', 'desktop-updates'): (SHELL, 'hooks.py'),
+    ('erp-addon-shell', 'file-archive'): (FILL, 'settings_fill.py'),
     ('erp-addon-shell', 'file-links'): (FILL, 'settings_fill.py'),
     ('erp-addon-shell', 'notifications'): (FILL, 'settings_fill.py'),
     ('erp-addon-shell', 'onboarding'): (f'{SHELL}; {FILL}', 'bootstrap.py settings_fill.py'),
     ('erp-addon-shell', 'outside-chat'): (FILL, 'settings_fill.py'),
     ('erp-addon-shell', 'phone-app-server'): (f'{SHELL}; {FILL}', 'hooks.py settings_fill.py'),
     ('erp-addon-shell', 'portal-sso'): (f'{SHELL}; {FILL}', 'hooks.py settings_fill.py'),
-    ('file-links', 'onboarding'): ("a test copy mails a code with the sender of the onboarding forms", 'file_links/service.py'),
+    ('erp-addon-shell', 'thinclient-sessions'): (FILL, 'settings_fill.py'),
+    ('file-links', 'onboarding'): ("a test copy mails a code with the sender of the onboarding forms",
+                                   'file_links/service.py file_links/request_mail.py'),
+    ('file-links', 'file-archive'): (
+        "a file that is deleted by its own rule is forgotten by the archive too, and the archive's word for a changed file is used; "
+        "the archive builds on file-links, so declaring it here would make a circle",
+        'file_links/kept_files.py file_links/old_files.py'),
+    ('mail', 'custom-hr'): (
+        "only the owner changes how the name stands on the screen; who the owner is, is the phone app settings' knowledge",
+        'cloud_integrations/doctype/desk_web_settings/desk_web_settings.py'),
     ('mail', 'portal-sso'): (
         "the settings records of the Desk stand in the folder of the mail settings, their rules in the portal",
+        'cloud_integrations/doctype/pc_browser_block/pc_browser_block.py '
         'cloud_integrations/doctype/desk_file_tab_settings/desk_file_tab_settings.py '
         'cloud_integrations/doctype/desk_web_settings/desk_web_settings.py'),
     ('mail', 'thinclient-sessions'): (
-        "the settings record of the thin clients stands in the folder of the mail settings",
-        'cloud_integrations/doctype/thin_client_profile_settings/thin_client_profile_settings.py'),
+        "the records of the thin clients (settings, websites, requests, log) stand in the folder of the mail settings",
+        'cloud_integrations/doctype/thin_client_profile_settings/thin_client_profile_settings.py '
+        'cloud_integrations/doctype/thin_client_web_log/thin_client_web_log.py '
+        'cloud_integrations/doctype/thin_client_web_request/thin_client_web_request.py '
+        'cloud_integrations/doctype/thin_client_web_sites/thin_client_web_sites.py'),
     ('mobile-push', 'admin-alerts'): (ALERT, 'mobile_push/alert_watch.py mobile_push/sender.py'),
-    ('mobile-push', 'custom-hr'): ("the request log answers a repeated save once", 'mobile_push/api.py'),
+    ('mobile-push', 'custom-hr'): ("the request log answers a repeated save once; no alert of a changed role while the site is being set up",
+                                    'mobile_push/api.py mobile_push/events.py'),
     ('mobile-push', 'notifications'): ("the sender tells the notice it belongs to that no phone was reached", 'mobile_push/sender.py'),
     ('notifications', 'admin-alerts'): (ALERT, 'notifications/mail.py'),
     ('notifications', 'phone-app-server'): ("the app's home counts what waits, so its kept answer is dropped", 'notifications/service.py'),
@@ -114,28 +149,49 @@ CROSSED = {
     ('onboarding', 'custom-hr'): ("an approval needs the key phone and the day's check-in", 'onboarding/amendment.py onboarding/vendor.py'),
     ('onboarding', 'phone-app-server'): ("a vendor's number is checked there", 'onboarding/mobile_check.py'),
     ('onboarding', 'portal-sso'): ("dates in the form the site's locale says", 'onboarding/respond.py'),
+    ('portal-sso', 'support-help'): (
+        'P347: a Windows client that proved itself at the sign-in is remembered for a request for help; a failure stops nothing.',
+        'portal/browser_block.py'),
+    ('portal-sso', 'admin-record'): (
+        "Monday's message in the Desk has the report's own words; the report builds on portal-sso, so declaring it here would make a circle",
+        'portal/report_notice.py'),
     ('portal-sso', 'admin-board'): (DESK_PAGE, 'www/place_holder.py'),
     ('portal-sso', 'cameras'): (DESK_PAGE, 'www/place_holder.py'),
     ('portal-sso', 'custom-hr'): (
-        "the trace of a request names its ID, device and role; the Desk page asks whether the person has a mailbox",
-        'portal/trace.py www/place_holder.py'),
-    ('portal-sso', 'private-network-devices'): (DESK_PAGE, 'www/place_holder.py'),
+        "the trace of a request names its ID, device and role; the Desk page asks whether the person has a mailbox; a phone's "
+        "sign-out ends the person's computer sessions; the browser block, the phone's own key and the second person check are phone app settings, and the owner is told of a refused sign-in",
+        'portal/browser_block.py portal/phone_signout.py portal/report_notice.py portal/same_person.py portal/sso.py portal/trace.py www/place_holder.py'),
+    ('portal-sso', 'private-network-devices'): (
+        "the browser block lets in a computer that is approved for the private network", 'portal/browser_block.py'),
     ('portal-sso', 'team-tasks'): ("the numbers on the Desk's top bar are the Inbox's and the tasks'", 'portal/desk.py'),
     ('portal-sso', 'test-refresh'): ("the Desk page shows the refresh button of the test site", 'www/place_holder.py'),
     ('portal-sso', 'thinclient-sessions'): (DESK_PAGE, 'www/place_holder.py'),
-    ('private-network-devices', 'admin-alerts'): (ALERT, 'private_network/api.py private_network/waiting.py'),
+    ('private-network-devices', 'admin-alerts'): (ALERT, 'private_network/api.py private_network/tpm.py private_network/waiting.py'),
     ('private-network-devices', 'custom-hr'): (
         "a change needs the key phone and the day's check-in; its limits are phone app settings",
-        'private_network/api.py private_network/phone.py private_network/waiting.py www/thinclient_approvals.py'),
+        'private_network/api.py private_network/phone.py '
+        'private_network/thinclient_keys.py private_network/tpm.py private_network/waiting.py www/thinclient_approvals.py'),
     ('team-tasks', 'notifications'): (
         "the notice of a cancelled day is known by its word and its record in the notices' rules: the worker may not open "
         "that record, so this one notice is kept for them",
-        'team_tasks/inbox.py'),
+        'team_tasks/inbox.py team_tasks/offline_copy.py'),
     ('team-tasks', 'phone-app-server'): ("the app's home counts the unread notices, so its kept answer is dropped", 'team_tasks/inbox.py'),
+    ('test-refresh', 'file-links'): (DECIDED, 'operations/patches/decided_settings_values.py'),
+    ('test-refresh', 'notifications'): (DECIDED, 'operations/patches/decided_settings_values.py'),
+    ('test-refresh', 'outside-chat'): (DECIDED, 'operations/patches/decided_settings_values.py'),
+    ('test-refresh', 'phone-app-server'): (DECIDED, 'operations/patches/decided_settings_values.py'),
     ('test-refresh', 'onboarding'): (
         "the check after a release asks the outgoing mail server through the onboarding monitor",
         'operations/release_checks.py'),
+    ('test-refresh', 'custom-hr'): ("a refreshed test site does not keep production's owner, pauses and master password", 'operations/quarantine.py'),
     ('test-refresh', 'portal-sso'): ("a refreshed test site gets the portal's sign-in and first page again", 'operations/bootstrap.py'),
+    ('thinclient-sessions', 'admin-alerts'): (ALERT, 'thinclient_sessions/web_sites_api.py'),
+    ('thinclient-sessions', 'admin-board'): (THIN_PAGE, 'www/thin_clients.py'),
+    ('thinclient-sessions', 'custom-hr'): (f'{THIN_PAGE}; the proof of a session and the copies of the screen are phone app settings',
+                                           'thinclient_sessions/desktop_client_api.py thinclient_sessions/ticket_proof.py www/thin_clients.py'),
+    ('thinclient-sessions', 'private-network-devices'): (
+        "a thin client is a device of the private network: its page and its rows show what that module knows of it",
+        'thinclient_sessions/hooks.py thinclient_sessions/ticket_proof.py www/thin_clients.py'),
 }
 
 

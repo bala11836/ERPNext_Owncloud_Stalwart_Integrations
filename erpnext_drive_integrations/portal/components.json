@@ -117,12 +117,12 @@
     },
     {
       "name": "LiveKit server",
-      "version": "1.13.11",
+      "version": "1.14.0",
       "repository": "https://github.com/livekit/livekit"
     },
     {
       "name": "lk-jwt-service",
-      "version": "0.10.0",
+      "version": "0.11.0",
       "repository": "https://github.com/element-hq/lk-jwt-service"
     },
     {
@@ -134,6 +134,10 @@
       "name": "ClamAV",
       "version": "1.5.5",
       "repository": "https://github.com/Cisco-Talos/clamav"
+    },
+    {
+      "name": "Go",
+      "version": "1.27.5"
     }
   ]
 }

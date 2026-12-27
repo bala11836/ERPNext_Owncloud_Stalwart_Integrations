@@ -24,6 +24,21 @@ def is_manager(user=None):
     return user == 'Administrator' or ADMIN_ROLE in set(frappe.get_roles(user))
 
 
+def sees_people(user=None):
+    """Who sees people's records, faces, pictures and places beyond their own work at a site (owner, 27 December 2026: no
+    administrator does): the owner while an administrator, as before the rule, and the server's own jobs and commands, which
+    run as the built-in Administrator. Nobody uses that account over the web once there is an owner (administrators)."""
+    user = user or frappe.session.user
+    if user == 'Administrator':
+        return True
+    if ADMIN_ROLE not in set(frappe.get_roles(user)):
+        return False
+    from erpnext_drive_integrations.custom_hr import ownership
+    if ownership.read() is ownership.UNREADABLE and not ownership._config():
+        return False   # who the owner is, is not known now
+    return bool(ownership.is_owner_account(user))
+
+
 def is_hr_or_admin(user=None):
     """HR (HR Manager, HR User) or the admin. Since P159 no right rests on this alone: faces are removed only when an
     employee leaves, and team changes are requests (teams.py)."""
@@ -44,17 +59,21 @@ def owner_subject(user, owners):
 
 
 def is_owner(user=None):
-    """The owner, who alone changes the security settings (P141 review): a user listed in the server's private site
-    config `custom_hr_owners` (entries {"user": ERP user, "sub": the sign-in service's subject}; set on the server,
-    never from the Desk), enabled, and signed in in this very session through the sign-in service as that subject.
+    """The owner, who alone changes the security settings (P141 review): the owner of the sealed record (P398,
+    ownership.py) or, while that names none, a user listed in the server's private site config `custom_hr_owners`
+    (entries {"user": ERP user, "sub": the sign-in service's subject}; set on the server, never from the Desk),
+    enabled, and signed in in this very session through the sign-in service as that subject.
     A password session, someone else's session, or an ERP account renamed or made again under the owner's name is not
     the owner: the subject comes from the verified sign-in, which the ERP's admin cannot set. The user Administrator
-    counts only while the site is installed, migrated or patched (the settings are written then)."""
+    counts only while the server itself installs, migrates or patches the site (the settings are written then), never in
+    a request or a background job, whatever flag is set there."""
     user = user or frappe.session.user
     if user == 'Administrator':
+        from erpnext_drive_integrations.custom_hr import ownership
         flags = getattr(frappe, 'flags', None)
-        return bool(flags and (flags.get('in_install') or flags.get('in_migrate') or flags.get('in_patch')))
-    subject = owner_subject(user, frappe.conf.get(OWNERS_KEY) or [])
+        return bool(ownership.console() and flags and (flags.get('in_install') or flags.get('in_migrate') or flags.get('in_patch')))
+    from erpnext_drive_integrations.custom_hr import ownership
+    subject = ownership.subject(user)
     if not subject or user != frappe.session.user or not frappe.db.get_value('User', user, 'enabled'):
         return False
     try:
@@ -110,11 +129,12 @@ def is_hr_head(user=None):
 
 
 def site_ids(user=None, role=None):
-    """The sites the person may open: the admin every enabled site; the HR Head too, but only for what any member
+    """The sites the person may open: the admin every enabled site, but as a project manager (who sees what the site's people
+    did) only where they are one; the HR Head too, but only for what any member
     may see (`role` None) or an HR Exec's work, never as a supervisor, engineer or project manager (P159); everyone
     else the sites where they are a member in that role."""
     user = user or require_user()
-    if is_manager(user) or (role in (None, 'HR Exec') and is_hr_head(user)):
+    if (is_manager(user) and (role != 'Approver' or sees_people(user))) or (role in (None, 'HR Exec') and is_hr_head(user)):
         return frappe.get_all('Field Site', filters={'enabled': 1}, pluck='name')
     return member_site_ids(user, role)
 
@@ -253,7 +273,7 @@ def entry_access(doc, user=None):
     user = user or frappe.session.user
     if user == 'Guest':
         return False
-    if is_manager(user):
+    if sees_people(user):
         return True
     if doc.captured_by == user and site_access(doc.site, 'Supervisor', user):
         return True

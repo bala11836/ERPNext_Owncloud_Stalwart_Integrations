@@ -19,8 +19,8 @@ Every settings page (Single) of the app is in `PAGES` or named here; tests/test_
 that is neither:
 * Field Face Settings and Thin Client Profile Settings have their own step (`custom_hr.face_settings.materialise`,
   `thinclient_sessions.setup.store_defaults`);
-* Desk App Access and Mailbox Administration have no setting with a default;
-* Cockpit Settings has one, the tick box `use_own_cards`, whose default is off: empty is off already, and saves.
+* Desk App Access, Commands and Mailbox Administration have no setting with a default;
+* Cockpit Settings has one, the tick box `use_own_cards`, off by default: empty is off already, and saves.
 
 Written with AI assistance (Claude Code).
 """
@@ -84,12 +84,23 @@ def _mail_check():
 
 def _desk_web():
     from erpnext_drive_integrations.portal import site_locale, web_app
-    return {**web_app.settings(), site_locale.FIELD: site_locale.settings()['name']}
+    return {**web_app.settings(), **web_app.settings(web_app.NAME_SETTINGS), site_locale.FIELD: site_locale.settings()['name']}
 
 
 def _file_tabs():
     from erpnext_drive_integrations.portal import file_tabs
     return file_tabs.settings()
+
+
+def _websites():
+    from erpnext_drive_integrations.thinclient_sessions import web_sites
+    # 0 and out of range count as the default there; the ticks are off when empty.
+    return {**web_sites.settings(frappe.db.get_singles_dict('Thin Client Web Sites') or {}), 'all_thin_clients_new': 0}
+
+
+def _file_archive():
+    from erpnext_drive_integrations.file_archive import service
+    return service.settings()
 
 
 # Each settings page and what applies on it now, {field: value}.
@@ -106,6 +117,8 @@ PAGES = {
     'Mail Check Settings': _mail_check,
     'Desk Web Settings': _desk_web,
     'Desk File Tab Settings': _file_tabs,
+    'Thin Client Web Sites': _websites,
+    'File Archive Settings': _file_archive,
 }
 
 

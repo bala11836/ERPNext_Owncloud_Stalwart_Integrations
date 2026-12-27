@@ -16,22 +16,39 @@
     "tag:builddev": ["group:admins"],
     "tag:signin-gate": ["group:admins"],
     "tag:admin-builder": ["group:admins"],
-    "tag:builder": ["group:admins"]
+    "tag:builder": ["group:admins"],
+    "tag:desktopclient": ["group:admins"],
+    "tag:support-relay": ["group:admins"],
+    "tag:signin-gate-desktop": ["group:admins"]
   },
   "acls": [
     // Administrators signed in through the sign-in service (group:admins; names from the profile) reach every node
-    // (owner, 7 December 2026: the admin approves and supports devices from their own computer).
-    {"action": "accept", "src": ["group:admins"], "dst": ["*:*"]},
-    // Administrators' devices reach every node (the admin desk's list of clients and its reach).
-    {"action": "accept", "src": ["tag:admin"], "dst": ["*:*"]},
+    // (owner, 7 December 2026: the admin approves and supports devices from their own computer), on every port but 5900:
+    // a screen is seen inside the Desk only, through the support relay below (P347; owner, 26 December 2026). Headscale has
+    // no "deny" rule, so the port is left out of the range, on every node.
+    {"action": "accept", "src": ["group:admins"], "dst": ["*:1-5899", "*:5901-65535"]},
+    // Administrators' devices reach every node (the admin desk's list of clients and its reach), but 5900 as above.
+    {"action": "accept", "src": ["tag:admin"], "dst": ["*:1-5899", "*:5901-65535"]},
     // Thin clients reach only the servers' web ports and, below, each other's LocalSend port; never the admin devices.
     {"action": "accept", "src": ["tag:thinclient"], "dst": ["tag:server:443"]},
+    // Calls in Chat on thin clients (P140; owner, 25 December 2026: calls only over the private network): sound and
+    // pictures to the call server's UDP port, which is on the ERP's node. One way, as every rule here: the server only
+    // answers. UDP only ("proto", Headscale 0.29).
+    {"action": "accept", "src": ["tag:thinclient"], "proto": "udp", "dst": ["tag:erp:7882"]},
     // LocalSend between thin clients only (owner, 20 December 2026): a thin client reaches another thin client's
     // LocalSend port (53317) and nothing else of it; phones, servers and other nodes have no rule for it (P308).
     {"action": "accept", "src": ["tag:thinclient"], "dst": ["tag:thinclient:53317"]},
+    // P374 (owner, 23 December 2026: LS_broadcast): the settings server tells the thin clients that new settings or an
+    // update are published, by one signed datagram to their LocalSend port; the thin client acts only on the settings
+    // key's signature and only fetches what is published. UDP only ("proto", Headscale 0.29): a server never reaches
+    // the thin client's LocalSend file server (TCP 53317) or anything else of it.
+    {"action": "accept", "src": ["tag:server"], "proto": "udp", "dst": ["tag:thinclient:53317"]},
     // Phones reach the ERP only, on 443 (P241; owner, 14 December 2026: "the ERP only, no other server"). Only the
     // ERP's node carries tag:erp (beside tag:server); phones never reach another server, each other or admin devices.
     {"action": "accept", "src": ["tag:phone"], "dst": ["tag:erp:443"]},
+    // Calls in Chat on phones (P140; owner, 25 December 2026: calls only over the private network): the call server's UDP
+    // port on the ERP's node, as for the thin clients and the Windows client. One way; still no other server.
+    {"action": "accept", "src": ["tag:phone"], "proto": "udp", "dst": ["tag:erp:7882"]},
     // A build VM for app test builds (owner, 8 December 2026): only the developer's PC reaches it, only on SSH. The VM
     // itself reaches nothing, and the developer's PC reaches nothing else.
     {"action": "accept", "src": ["tag:builddev"], "dst": ["tag:buildvm:22"]},
@@ -52,6 +69,28 @@
     // The build VMs themselves (P279): each joins as its own machine (tag:builder, from the single-use key the admin
     // makes for it; never the thin client's identity). Only the admin's build machines reach their SSH; a build VM
     // reaches no node (it has no rule as a source), so a VM is never a way into the private network.
-    {"action": "accept", "src": ["tag:admin-builder"], "dst": ["tag:builder:22"]}
+    {"action": "accept", "src": ["tag:admin-builder"], "dst": ["tag:builder:22"]},
+    // The Windows client (P198): its own node, one per Windows user, reaches the ERP on TCP 443 (without "proto" UDP 443
+    // would be open too: seen on the real Headscale, 25 December 2026). It has no
+    // rule to the sign-in gate, so "thin client only" stays (owner, 24 December 2026), nor to an admin device or
+    // another server.
+    {"action": "accept", "src": ["tag:desktopclient"], "proto": "tcp", "dst": ["tag:erp:443"]},
+    // Calls in Chat on the Windows client (P140, P198; owner, 25 December 2026): sound and pictures to the call server's
+    // UDP port, which is on the ERP's node; the node on the PC sends to this one address and port only (call_server).
+    // One way, as every rule here: the server only answers. A pause of the Windows client takes this line out too, or
+    // the ERP's node stays among the devices it knows (docs/sop/windows-client-late-browser-fix.md).
+    {"action": "accept", "src": ["tag:desktopclient"], "proto": "udp", "dst": ["tag:erp:7882"]},
+    // The Windows clients' own sign-in gate (signin-gate-desktop.compose.yml; owner, 26 December 2026): never the thin
+    // clients' gate, and no thin client reaches this one.
+    {"action": "accept", "src": ["tag:desktopclient"], "proto": "tcp", "dst": ["tag:signin-gate-desktop:443"]},
+    // LocalSend between Windows clients and thin clients, both ways (P198; owner, 24 December 2026): the LocalSend port
+    // (TCP 53317) and nothing else of either. Phones and servers have no rule for a Windows client.
+    {"action": "accept", "src": ["tag:desktopclient"], "proto": "tcp", "dst": ["tag:desktopclient:53317", "tag:thinclient:53317"]},
+    {"action": "accept", "src": ["tag:thinclient"], "proto": "tcp", "dst": ["tag:desktopclient:53317"]},
+    // Help inside the Desk (P198, P347; owner, 26 December 2026): only the support relay, one container of ours, reaches the
+    // viewing port (TCP 5900) of a thin client and of a Windows client, and nothing else of them or of any other node. No
+    // node has a rule to the relay: the helper's Desk reaches it by the site's own address. The device lets it in only while
+    // the person has allowed a view, and once for each attempt of that view.
+    {"action": "accept", "src": ["tag:support-relay"], "proto": "tcp", "dst": ["tag:thinclient:5900", "tag:desktopclient:5900"]}
   ]
 }

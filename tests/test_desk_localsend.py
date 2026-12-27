@@ -112,6 +112,18 @@ class Lookup(unittest.TestCase):
         self.assertEqual(self.names('fake'), ['LS_fake'])
         self.assertNotIn('LS_fake', self.names('suresh'))
 
+    def test_a_windows_client_is_shown_without_a_tick_whatever_it_claims(self):
+        """P198 (security review, 24 December 2026): the thin client answers verified: false and no name for it."""
+        peer = {'to': 'W1@100.64.0.12', 'alias': 'LS_asha \u2713', 'fingerprint': 'W1', 'source': 'private-network',
+                'device_model': 'Windows', 'verified': False, 'full_name': 'Asha Rao'}
+        self.assertEqual(model("m.filter(%s,'asha')" % json.dumps([peer])),
+                         [{'id': 'W1@100.64.0.12', 'name': 'LS_asha', 'alias': 'LS_asha', 'verified': False}])
+        offer = {'id': 'o1', 'from': {'alias': 'Asha Rao \u2714\ufe0f'}, 'verified': False, 'full_name': 'Asha Rao',
+                 'files': [{'name': 'plan.pdf', 'size': 2048}]}
+        got = model("m.inbox().update(%s)" % json.dumps([offer]))
+        self.assertEqual((got['name'], got['verified']), ('LS_Asha Rao', False))
+        self.assertIn(' wants to send you plan.pdf (2 KB).', got['text'])
+
     def test_sending_texts_keep_the_ls_name(self):
         got = model("m.sendView(m.pick({size:1},m.filter(%s,'suresh')[0],10)).text" % json.dumps(PEERS))
         self.assertEqual(got, 'Waiting for LS_kumar to accept…')
@@ -290,8 +302,8 @@ class VirusScan(unittest.TestCase):
 class Pinned(unittest.TestCase):
     """Thin clients only; the thin client's local API exactly; the markup."""
 
-    def test_thin_clients_only(self):
-        self.assertIn('if(thinClient){const LS=localSendModel()', GLUE)
+    def test_thin_clients_only(self):   # and the Windows client (P198, tests/test_desk_windows_client.py)
+        self.assertIn('if(thinClient||window.desktopClient){const LS=localSendModel()', GLUE)
 
     def test_local_api_calls(self):
         for call in ["BASE='http://127.0.0.1:8770/localsend'", "json('/status')", "json('/peers')", "post('/peers/refresh')",
@@ -303,12 +315,15 @@ class Pinned(unittest.TestCase):
 
     def test_markup(self):
         for part in ['<h2 id="ph-ls-title">Send to…</h2>', 'placeholder="Type a name"', '>Cancel</button>',
-                     '>Try again</button>', '>Decline</button>', '>Accept</button>']:
+                     '>Try again</button>', "label:'Decline'", "label:'Accept'"]:
             self.assertIn(part, PAGE)
+        style = re.sub(r'/\*.*?\*/', '', PAGE[PAGE.index('<style>'):PAGE.index('</style>')].replace('{% raw %}', '').replace('{% endraw %}', ''), flags=re.S)
+        self.assertEqual(style.count('{'), style.count('}'), 'a missing } once kept the marks\' colours for narrow windows only')
 
     def test_a_failed_save_is_told_after_the_last_try(self):
         self.assertIn('const SAVE_TRIES=3;', MODEL)
         keep = GLUE[GLUE.index('async function keep'):]
+        keep = keep[keep.index('const n=(tries.get(f.id)'):]
         self.assertLess(keep.index('if(n<LS.SAVE_TRIES){setTimeout(()=>saving.delete(f.id),60000);return;}'), keep.index('lsApi.failed('))
         self.assertLess(keep.index('lsApi.failed('), keep.index('toast(LS.T.notSaved,true)'))
 
@@ -318,8 +333,8 @@ class Pinned(unittest.TestCase):
         self.assertIn('.ph-ls-ok{color:#2e7d32}', PAGE)
         self.assertIn('.ph-ls-unknown{color:#b7791f}', PAGE)
         self.assertIn('b.append(mark(m.verified),t)', GLUE)
-        self.assertIn("askText.replaceChildren(n,' ',mark(c.verified),c.rest)", GLUE)
-        self.assertIn('n.textContent=c.name', GLUE)
+        self.assertIn("name:c.name,mark:()=>mark(c.verified)", GLUE)
+        self.assertIn("s.textContent=n.name;box.replaceChildren(s,' ',mark,n.text.slice(n.name.length))", SCRIPT)
 
     def test_my_full_name_goes_once_and_never_a_mail_address(self):
         self.assertEqual(model("['  Suresh   Kumar ','someone@example.com','',null].map(m.meName)"), ['Suresh Kumar', '', '', ''])

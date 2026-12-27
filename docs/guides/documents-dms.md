@@ -19,7 +19,7 @@ Receipts, bills and scanned documents go to the DMS first. Site work photos neve
 
 1. Deploy `deployment/stacks/dms.compose.json` (Paperless-ngx) with our Django app `cloud_session` mounted
    (`PAPERLESS_APPS`, `PYTHONPATH`), so the DMS follows the Desk's sign-in and sign-out.
-2. Run `integrations/dms/bootstrap.py` in Paperless's own Django shell with a private enrolment profile: approved
+2. The owner sets the password of the [emergency account](../sop/documents-emergency-account.md). Then run `integrations/dms/bootstrap.py` in Paperless's own Django shell with a private enrolment profile: approved
    roles, groups and the worker's enrolment. Returned tokens are captured privately, never shown.
 3. Deploy `deployment/stacks/processing.compose.json` (the worker, Tika, Gotenberg) with a configuration like
    `integrations/document-worker/config.example.json`.
@@ -75,6 +75,9 @@ Receipts, bills and scanned documents go to the DMS first. Site work photos neve
   closed network with Paperless and its own helpers, and cannot reach mail, ERP, Drive, chat, sign-in or the internet
   (GHSA-3v3v-7mvv-p8cw; register GOTENBERG-1 and -2). A render that puts it anywhere else is refused.
 
+- **Nobody sees every document** (owner, 26 December 2026): the environment makes no superuser any more, no person is one, and one
+  emergency account is off until the owner needs it ([content privacy](content-privacy.md); register DMS-7).
+
 ## 5. In the code
 
 | Part | Where |
@@ -92,6 +95,7 @@ Receipts, bills and scanned documents go to the DMS first. Site work photos neve
 | Setting | Default | Notes |
 |:--|:--|:--|
 | `files_url`, `paperless_url`, `paperless_public_url` | none | the addresses; private |
+| `files_api_url` | `files_url` | Drive's inner address (`http://drive-ocis:9200`), where the worker works: the public one refuses its app tokens (P198). Links in documents keep `files_url` |
 | `office_space_id` | none | the shared space processed as "Office" |
 | `office_processor` | the first enrolled user | whose enrolment processes the office space |
 | `max_bytes` | 41943040 (40 MiB) | larger files are skipped |

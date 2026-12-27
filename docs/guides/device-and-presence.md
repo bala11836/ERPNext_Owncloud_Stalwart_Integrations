@@ -27,12 +27,14 @@ Who: everyone who signs in; HR and the admin (incidents, promoters); the owner (
 
 1. **The sign-in service** sends the claim `unformat_device` (`phone`, `tablet`, `qr`, `apple`) and `auth_time` in the
    ERP's ID token, and `groups` (already mapped); the issuing account `erp-signup-issuer` runs the access check of the
-   application `app-keys-commands` (its CONTRACT.md 8.2; no extra right).
+   application `app-keys-commands` (its CONTRACT.md 8.2; no extra right). Beside them stands `unformat_login` (`passkey` or
+   absent; P198, AUTHENTIK-22): how the person signed in, not on which device. No rule of this guide uses it; the renewal of a
+   Windows client's approval does.
 2. **Site config** (from the private profile): `cloud_signup_authentik` (the issuing account the business system
    already uses for phone sign-up) and `cloud_apple_exception_group` (the Apple exception group's name, from the
    private companion).
 3. **Migrate**: the registry gets its new columns (the session's device, last use, address, the Apple group; the
-   phone's heartbeat), the site switches are removed (patch `photo_check_in_everywhere`, which logs the sites whose
+   phone's heartbeat; `login`, P198: `passkey` or empty), the site switches are removed (patch `photo_check_in_everywhere`, which logs the sites whose
    switches allowed less), and the new records exist: **Presence Incident** and **Promoter Exemption**.
 4. **Phone App Settings** (section 5): check the defaults; the owner checks the security ones.
 5. **Promoter Exemption:** the admin adds each promoter, exempt (the default), with the reason
@@ -197,9 +199,10 @@ undid half way is answered `in_progress`. The same request finishes it only with
 fingerprint (120 by default); later the server refuses it (`decision_too_old`) and the admin blocks the person again.
 Until a block is done, one critical alert without a name asks for that. Never for
 oneself. Another admin is blocked only while a second admin with an enrolled phone key is left (`last_admin`), and a
-sign-in service that cannot be read refuses rather than guess. An admin may block one of the owner's accounts; every
+sign-in service that cannot be read refuses rather than guess. **The owner cannot be blocked, and an administrator is paused instead**
+(owner, 25 December 2026, P398; from its release on, once an owner is set up: [the owner and the administrators](owner-and-administrators.md)). ~~An admin may block one of the owner's accounts; every
 owner is then told at once in their ERP notifications (a push, no names) and by mail (P242, owner, 14 December 2026);
-when no owner could be told, a critical alert says so and the Activity Log row reads "owners not told". Lifting stays as before. The lists are for the admin
+when no owner could be told, a critical alert says so and the Activity Log row reads "owners not told".~~ *Replaced.* Lifting stays as before. The lists are for the admin
 only (the face phones list also for the HR Head, who already removes and lifts a face phone; NP-14, 10 December
 2026) and from the key phone only (an Apple sign-in never counts), capped at 500, no names in any push. A tablet list
 that cannot be read is a refusal (`signin_service_error`), never an empty list. No operational setting: who may do
@@ -244,8 +247,9 @@ role and the account (`last_admin`; Administrator stays the fallback on the serv
 Switching an account off ends its sessions here at once but **not** at the sign-in service: the person's mail and
 files still work. Their phone is then answered `account_disabled` and wipes its faces and unsent work (DA-1); *block*
 wipes nothing on the phone. To cut a person off completely use *block* above. An account holding a role outside the
-owner's list (System Manager, for one) is switched back on by the owner only. An admin may block an owner's account,
-and every owner is told at once (above); role and on/off changes of the owner's accounts stay the owner's. In the app,
+owner's list (System Manager, for one) is switched back on by the owner only. ~~An admin may block an owner's account,
+and every owner is told at once~~ (replaced 25 December 2026, above); role and on/off changes of the owner's accounts stay the owner's, and
+the administrator role is given and taken by the owner only (P398). In the app,
 switching off is shown as "ERP access off" (P242, owner, 14 December 2026). A setting is changed through its page's own
 checks, as on the Desk; a security setting by the owner only (`owner_only`), and on the phone also who reviews and
 when (`no_location_review_count`, `reminder_days`, `away_check_in_approver`). Tables (modules by role, Cockpit
@@ -355,7 +359,9 @@ code, then the page "Change this setting?". The row is there for the admin on th
   sign-in, confirmed on which phone sign-in) and stays as a Computer Change Request; so does a "Not me". An attempt with
   another person's phone, or with other values than those started, is written there too (`computer-change: ...`),
   once an hour for the same person and change. A change nobody confirmed is deleted after
-  `computer_change_keep_days` (30, 7 to 90). The code in the QR and the computer's session are read by no role in the ERP.
+  `computer_change_keep_days` (30, 7 to 90). Its minutes are counted in real time (`ends_utc`; owner, 27 December 2026):
+  another time zone in System Settings makes no waiting change live longer or shorter. A change that waits while the
+  update is put in has ended, and so has one started between the deploy and `bench migrate`: start it again. The code in the QR and the computer's session are read by no role in the ERP.
 
 **Code.** `custom_hr/computer_changes.py` (everything above; `LISTS_ALLOWED` is the one place that says which lists the
 computer may read, today settings and people), `custom_hr/doctype/computer_change_request/`, `custom_hr/api.py`

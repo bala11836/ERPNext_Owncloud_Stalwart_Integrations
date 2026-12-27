@@ -36,6 +36,10 @@ ANSWERED = 'personal_record_answers'   # site config, set on the server once the
 WAITS_DAYS = 7           # a question nobody answered ends
 REMIND_DAYS = 7          # nobody has confirmed as the owner yet
 NO_OWNER_ALERT = 'owner-not-confirmed'
+STEP_ALERT = 'personal-data-job'
+STEP_FAILED = 'A step of the ten-minute job for personal data failed'   # the line in the Error Log, and the operator's alert after an hour
+FAILS_MINUTES = 60       # one step of the job failed at every run for so long
+FAILING = 'personal_data_failing'   # cache: {step: since when}; frappe.local: the steps that failed in this run
 ROLES = {kind: f'Records Window {kind.title()}' for kind in rules.KINDS}
 ALLOWED = ('read', 'write', 'create', 'submit', 'import')
 NOT_SHOWN = {'Password', 'Attach', 'Attach Image', 'Signature', 'Barcode', 'HTML', 'Button', 'Image', 'Geolocation',
@@ -478,8 +482,9 @@ def over(user=None):
 
 def tick():
     """Every ten minutes: what is over ends. Also a window role that no open window explains, and a question nobody answered. Each case, account and
-    question is a step by itself (`_alone`): one that fails stops no other."""
+    question is a step by itself (`_alone`): one that fails stops no other. The operator hears of one that fails for an hour."""
     from erpnext_drive_integrations.custom_hr import personal_told
+    setattr(frappe.local, FAILING, [])
     for case in list((ownership.readable() or {}).get('open') or {}):
         _alone(f'the end of case {case}', lambda: _end_when_over(case))
     for user in _alone('the accounts with a window role', _with_window_roles) or ():
@@ -488,11 +493,30 @@ def tick():
         _alone(f'the question of case {row.name}', lambda: _still_waits(row))
     personal_told.tidy()
     _alone('the reminder to confirm as the owner', _remind_to_confirm)
+    _alone('the look at what failed', _tell_what_keeps_failing)
+
+
+def _tell_what_keeps_failing():
+    """One alert in the inbox of alerts for all steps, closed by the first run without a failure. The cache forgets after three runs that did not
+    come, and when it is emptied: then the hour starts again."""
+    from erpnext_drive_integrations.custom_hr import app_settings
+    now, before = frappe.utils.now_datetime(), frappe.cache.get_value(FAILING) or {}
+    since = {what: before.get(what) or now.isoformat() for what in getattr(frappe.local, FAILING)}
+    frappe.cache.set_value(FAILING, since, expires_in_sec=1800)
+    if not since:
+        app_settings.alert(STEP_ALERT, STEP_FAILED, '', state='resolved')
+    elif now - frappe.utils.get_datetime(min(since.values())) >= datetime.timedelta(minutes=FAILS_MINUTES):
+        app_settings.alert(STEP_ALERT, STEP_FAILED, '')
 
 
 def _end_when_over(case):
     if case not in over():
         return
+    entry = ownership.readable()['open'][case]
+    if entry['kind'] == WINDOW:
+        # First, while nothing of the record is changed yet: when the save changes the user type, Frappe ends the sessions and commits, and the
+        # lock on the record is gone. What another call wrote then would be written over.
+        _right_roles(entry['user'])
     with ownership.change():   # around all of it, so that the record is written last (`_alone`)
         _end(case, 'time')
 
@@ -512,8 +536,10 @@ def _right_roles(user):
 
 def _still_waits(row):
     if frappe.utils.get_datetime(row.creation) < frappe.utils.now_datetime() - datetime.timedelta(days=WAITS_DAYS):
-        _close(row, ENDED, 'time')
-        _step('ended', row, 'time')
+        row = _locked(row.name)
+        if row.state == WAITING:   # else somebody has just answered
+            _close(row, ENDED, 'time')
+            _step('ended', row, 'time')
     elif row.kind == RECORD:
         _ring_who_answers(row)
 
@@ -527,8 +553,13 @@ def _alone(what, step):
     except Exception as error:  # noqa: BLE001 - tried again in ten minutes
         if _was_busy(error):
             raise   # the database has given up the whole transaction
-        frappe.db.rollback(save_point='personal_step')
-        frappe.log_error(title='A step of the ten-minute job for personal data failed', message=f'{what}: {type(error).__name__}')
+        try:
+            frappe.db.rollback(save_point='personal_step')
+        except Exception:  # noqa: BLE001 - something in the step committed (Frappe does when it ends sessions) and the savepoint went with it
+            frappe.db.rollback()   # what was written since; a copy of the record that waits for the commit goes too
+        ownership.forget()   # what the step read of its own changes
+        getattr(frappe.local, FAILING, []).append(what)
+        frappe.log_error(title=STEP_FAILED, message=f'{what}: {type(error).__name__}')
         return None
 
 

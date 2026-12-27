@@ -19,8 +19,10 @@ import java.time.LocalDate
  * |     |                        | `name`, so equal sort keys never repeat or skip a row;    |                                                     |
  * |     |                        | more when more came;                                      |                                                     |
  * |     |                        | only [PAGE] shown                                         |                                                     |
- * | L3  | a card list's row      | its ID; Draft, Submitted or Cancelled; the day it changed | not a list, a row without a name, a `docstatus` that |
- * |     |                        |                                                           | is no 0, 1 or 2: unreadable, never a shorter list   |
+ * | L3  | a card list's row      | its title, else its document number, else (a random code, | not a list, a row without a name, a `docstatus` that |
+ * |     |                        | Cockpit K9) the figure's name with the row's day and      | is no 0, 1 or 2: unreadable, never a shorter list   |
+ * |     |                        | time; Draft, Submitted or Cancelled only where documents  |                                                     |
+ * |     |                        | can be submitted; the day it changed                      |                                                     |
  * | L4  | people (HR, R29)       | Employee: ID, name, department, designation, status;      | a row without its ID: unreadable; the search's own   |
  * |     |                        | search by name or ID (`like`), at most [SEARCH_MAX]       | `%` and `_` are taken as letters, never wildcards    |
  * | L5  | a person's leave       | Leave Application of that employee, newest first: kind,  | a row of another employee, or without its dates or  |
@@ -74,11 +76,14 @@ object DocLists {
     /** L1, L3: a Cockpit card's list: its document type, its filters as the figure counts them. */
     fun card(card: NumberCard): DocList? {
         if (!Cockpit.listable(card)) return null
-        return DocList(card.doctype!!, listOf("name", "docstatus", "modified"), card.filters, "modified desc, name desc", { row ->
+        return DocList(card.doctype!!, listOf("name", "docstatus", "modified") + listOfNotNull(card.titleField), card.filters, "modified desc, name desc", { row ->
             val name = row.text("name") ?: return@DocList null
             val status = DOCSTATUS[docstatus(row["docstatus"]) ?: return@DocList null]!!
             val changed = row.text("modified")?.let { Attendance.time(it) ?: return@DocList null }
-            ListRow(name, Inbox.short(name), listOfNotNull(status, changed?.let { "changed ${Format.date(it.toLocalDate())}" }).joinToString(" · "))
+            val title = card.titleField?.let { row.text(it) } ?: name.takeIf { !card.codeNames }
+            val heading = title?.let(Inbox::short)
+                ?: listOfNotNull(Inbox.short(card.label), changed?.let { Format.date(it.toLocalDate()) }, changed?.let { Format.time(it) }).joinToString(", ")
+            ListRow(name, heading, listOfNotNull(status.takeIf { card.submittable }, changed?.let { "changed ${Format.date(it.toLocalDate())}" }).joinToString(" · "))
         })
     }
 

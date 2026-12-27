@@ -13,11 +13,12 @@
   row of `Team Task Scope` no longer makes one. Who was one before stays one (`setup`).
 
 Everything is kept in the sealed owner record, under `installed`: {role: {account: {by, at}}} for the administrators and HR Heads,
-{department: {account: {by, at}}} for the heads, `list` (it waits for the owner), `confirmed`, `log` (the last changes). Who holds one of the
+{department: {account: {by, at}}} for the heads, `list` (it waits for the owner), `confirmed`, `log` (the changes of the last 100 days). Who holds one of the
 two roles without standing there got it around the system (SQL on the server): the list shows them as `unknown`.
 Guide: docs/guides/owner-and-administrators.md, section 3a.
 """
 import contextlib
+import datetime
 import hashlib
 import json
 import re
@@ -30,7 +31,7 @@ from erpnext_drive_integrations.custom_hr import owner_rules as rules
 ADMIN, HR, HEAD = 'administrator', 'hr_head', 'department_head'
 HR_ROLE = 'HR Manager'
 TAKES_OVER = 'p398_owner_takes_over'
-KEPT = 200   # changes in the log
+KEPT_DAYS = 100   # how long a change stays in the log: by age only, never by number, so none is lost before the weekly report took it
 refuse = ownership.refuse
 
 
@@ -64,8 +65,10 @@ def _admins(state):
 
 
 def _log(book, act, role, user, by, department=None):
-    book['log'] = [*book.get('log', []), {'act': act, 'role': role, 'user': user, 'department': department, 'by': by,
-                                          'at': ownership.now().isoformat()}][-KEPT:]
+    now = ownership.now()
+    first = now - datetime.timedelta(days=KEPT_DAYS)
+    book['log'] = [*(row for row in book.get('log', []) if ownership.when(row['at']) >= first),
+                   {'act': act, 'role': role, 'user': user, 'department': department, 'by': by, 'at': now.isoformat()}]
 
 
 def stamp(state, before):
@@ -335,7 +338,7 @@ def waiting(state=None):
 
 
 def changes(first, until):
-    """For the weekly report: the changes between two moments (aware datetimes): act (on, off), role, user, department, by, at."""
+    """For the weekly report: the changes between two moments (aware datetimes), at most `KEPT_DAYS` back: act (on, off), role, user, department, by, at."""
     log = (ownership.readable() or {}).get('installed', {}).get('log', [])
     return [dict(row) for row in log if first <= ownership.when(row['at']) < until]
 

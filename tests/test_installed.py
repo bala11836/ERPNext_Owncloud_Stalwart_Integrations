@@ -222,6 +222,26 @@ class Installed(OwnerSite):
             ownership.accept_on_server()
         self.assertFalse(self.listed(A)['hr_head', 'second@x']['unknown'])
 
+    def test_many_changes_push_none_out_before_the_report_took_it(self):
+        self.done(A, installed.give, HR, 'department_head', 'Stores')
+        start = ownership.now()
+        with self.on_server():
+            self.world.rollback()
+            with ownership.change() as state:
+                for number in range(600):
+                    installed._log(installed._book(state), 'on' if number % 2 else 'off', 'department_head', PERSON, A, 'Accounts')
+            self.world.commit()
+        self.world.rollback()
+        day = datetime.timedelta(days=1)
+        found = installed.changes(start - day, start + day)
+        self.assertEqual((len(found), found[0]['user']), (601, HR))
+        for days, kept in ((99, 602), (101, 1)):   # by age only
+            with mock.patch.object(ownership, 'now', return_value=start + days * day):
+                self.world.rollback()
+                with ownership.change() as state:
+                    installed._log(installed._book(state), 'on', 'department_head', PERSON, A, 'Accounts')
+                    self.assertEqual(len(state['installed']['log']), kept)
+
     # ---------- one person, one of the two roles ----------
 
     def test_an_administrator_is_never_the_hr_head_nor_the_other_way(self):

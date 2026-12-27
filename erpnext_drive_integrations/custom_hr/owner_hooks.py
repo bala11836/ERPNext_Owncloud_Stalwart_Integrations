@@ -25,7 +25,7 @@ doc_events = {
     "Custom DocPerm": _all(A + "guard_permission", "validate", "on_trash"),
     "Custom Role": _all(A + "guard_custom_role", "validate", "on_trash"),
     "Property Setter": _all(A + "guard_property", "validate", "on_trash"),
-    "Custom Field": _all(A + "guard_custom_field", "validate", "on_trash"),
+    "Custom Field": {**_all(A + "guard_custom_field", "validate", "on_trash"), "before_validate": A + "keep_level"},
     "DocShare": _all(A + "guard_share", "validate"),
     "DocType": _all(A + "guard_doctype", "validate", "before_rename", "on_trash"),
     "OAuth Client": _all(A + "guard_oauth_client", "validate", "before_rename", "on_trash"),

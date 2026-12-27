@@ -4,7 +4,7 @@
   the rights stand now. Not the roles the system gives with an employee's record or an approver's work.
 * **Only the owner gives one**, with a signed call on the key phone (`set_role`, `administrators`' guards refuse every other
   way). An administrator may take one away, but not HR Manager.
-* **An administrator's own account** gets a role of accounting (`rules.ACCOUNTS`: bank accounts and salary bookings) or an
+* **An administrator's own account** gets a role of accounting (`rules.PAYING`: bank accounts and salary bookings) or an
   approver's role from the owner only, too; and an administrator gives a role for daily work with people only to the account of
   an active employee, so a second account of their own opens nothing.
 * **An administrator holds one only if the owner gave it.** The sealed owner record keeps what was given (`given`). At every
@@ -52,7 +52,7 @@ def opening_roles():
 
 def owner_gives():
     """The roles an administrator holds only from the owner."""
-    return opening_roles() | rules.ACCOUNTS
+    return opening_roles() | rules.PAYING
 
 
 def _administrator(user):
@@ -71,7 +71,7 @@ def _refuse_roles(user, gained, actor):
     if not _administrator(actor):
         return
     active = _active_employee(user)
-    if gained & (rules.EVERYDAY | rules.ACCOUNTS) and not active:
+    if gained & (rules.EVERYDAY | rules.PAYING) and not active:
         refuse('owner_phone_only')
     if gained & WITH_PEOPLE - ({'Employee', 'Employee Self Service'} if active else set()) and (
             owner_rules.one_account(user, actor) or rules.ADMIN_ROLE in set(frappe.get_roles(user))):
@@ -100,7 +100,7 @@ def guard_user(doc, before, actor):
     own = owner_rules.one_account(doc.name, actor)
     # Another administrator's account has its own guard, right after this one (administrator_protected).
     theirs = bool(before) and not own and administrators._protected(doc.name)
-    gained = (has - had) & (opening | rules.EVERYDAY if admin and own else opening) | ((has - had) & rules.ACCOUNTS if admin else set())
+    gained = (has - had) & (opening | rules.EVERYDAY if admin and own else opening) | ((has - had) & rules.PAYING if admin else set())
     if gained and not theirs and not (admin and rules.ADMIN_ROLE not in had) and not (before and administrators._from_profiles(doc, before, gained)):
         refuse('owner_phone_only')
     if before and not administrators._from_profiles(doc, before, has - had):
@@ -127,7 +127,8 @@ def strip(doc):
     has no owner nobody could give it back: what the account held already stays until then (`settle`)."""
     if rules.ADMIN_ROLE in _held(doc) and not ownership.is_owner_account(doc.name):
         from erpnext_drive_integrations.custom_hr import personal_window
-        extra = _held(doc) & owner_gives() - _given(ownership.readable(), doc.name) - personal_window.live_roles(doc.name)
+        gives = owner_gives() | (rules.EVERYDAY | {'Leave Approver', 'Expense Approver'} if doc.is_new() else set())   # the wizard hands out every role
+        extra = _held(doc) & gives - _given(ownership.readable(), doc.name) - personal_window.live_roles(doc.name)
         if extra and not doc.is_new() and not ownership.confirmed(ownership.readable()):
             extra -= set(frappe.get_all('Has Role', filters={'parent': doc.name, 'parenttype': 'User'}, pluck='role') or [])
         if extra:
@@ -169,7 +170,7 @@ def guard_role_row(row, method):
             own and method != 'on_trash' and role in rules.EVERYDAY and rules.ADMIN_ROLE in set(frappe.get_roles(frappe.session.user)):
         refuse('owner_phone_only')
     if method != 'on_trash' and row.get('parenttype') == 'User':
-        if role in rules.ACCOUNTS and rules.ADMIN_ROLE in set(frappe.get_roles(ownership.stored(row.get('parent')))):
+        if role in rules.PAYING and rules.ADMIN_ROLE in set(frappe.get_roles(ownership.stored(row.get('parent')))):
             refuse('owner_phone_only')
         _refuse_roles(row.get('parent'), {role}, frappe.session.user)
 
@@ -188,7 +189,7 @@ def give(user, role, add):
     from erpnext_drive_integrations.custom_hr import administrators, admin_phone, presence
     role = str(role or '').strip()
     # A role of accounting to anybody: an outside accountant or auditor has no employee record, and only the owner can say who that is.
-    if role not in opening_roles() - system_roles() | rules.ACCOUNTS | (WITH_PEOPLE - {'Request Approver'} if administrators.is_admin(user) else set()):
+    if role not in opening_roles() - system_roles() | rules.PAYING | (WITH_PEOPLE - {'Request Approver'} if administrators.is_admin(user) else set()):
         presence.refuse('This role cannot be given or taken on the phone.', 'role_not_allowed', frappe.PermissionError)
     with ownership.change() as state:
         person = ownership._person(user)

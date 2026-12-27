@@ -84,7 +84,7 @@ class Browser:
         self.http.headers['Host'] = SITE
         if user:
             answer = self.post('/api/method/login', usr=user, pwd=password)
-            check(f'{user.split("@")[0]} signs in', answer.status_code == 200, answer.text[-600:])
+            check(f'{user.split("@")[0]} signs in', answer.status_code == 200, answer.text[-3500:])
 
     def post(self, path, **values):
         return self.http.post(WEB + path, data=values, timeout=600, allow_redirects=False)
@@ -208,8 +208,8 @@ def over_the_web(stamp):
     first = Browser(FIRST, password)   # the step before signed this account out
     records.look_at(first, FIRST, check, in_the_site, Browser)
 
-    print('A first company in another country, over the web')
-    for country, currency, short in (('United Arab Emirates', 'AED', 'EU'), ('South Africa', 'ZAR', 'EZ'), ('Italy', 'EUR', 'EI')):
+    print('More companies, over the web: the first of another country, and a second in India')
+    for country, currency, short in (('United Arab Emirates', 'AED', 'EU'), ('South Africa', 'ZAR', 'EZ'), ('Italy', 'EUR', 'EI'), ('India', 'INR', 'E2')):
         answer = first.rest('POST', 'Company', company_name=f'Example {country}', abbr=short, country=country, default_currency=currency,
                             chart_of_accounts='Standard', create_chart_of_accounts_based_on='Standard Template')
         check(f'a company in {country}', answer.status_code == 200, (answer.status_code, answer.text[-1500:]))

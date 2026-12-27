@@ -22,12 +22,12 @@ TYPES = ("Additional Salary", "Appointment Letter", "Appraisal", "Arrear", "Atte
          "Employee Grievance", "Employee Incentive", "Employee Onboarding", "Employee Other Income", "Employee Performance Feedback",
          "Employee Promotion", "Employee Referral", "Employee Separation", "Employee Skill Map",
          "Employee Tax Exemption Declaration", "Employee Tax Exemption Proof Submission", "Employee Transfer",
-         "Exit Interview", "Expense Claim", "Full and Final Statement", "Goal", "Gratuity", "Interview", "Interview Feedback",
+         "Exit Interview", "Expense Claim", "Form 16", "Full and Final Statement", "Goal", "Gratuity", "Interview", "Interview Feedback",
          "Job Applicant", "Job Offer", "Leave Adjustment", "Leave Allocation", "Leave Application", "Leave Encashment", "Leave Ledger Entry",
          "Leave Policy Assignment",
          "Overtime Slip", "Payroll Correction", "Payroll Entry", "Retention Bonus", "Salary Slip",
          "Salary Structure Assignment", "Salary Withholding", "Shift Assignment", "Shift Request", "Shift Schedule Assignment",
-         "Training Feedback", "Travel Request")
+         "TDS Challan", "TDS Return", "Training Feedback", "Travel Request")
 # The other side may be an employee (the same names as personal_rules.OF_A_PARTY).
 PARTIES = ("Bank Account", "Bank Transaction", "Contract", "Subscription")
 

@@ -1,8 +1,8 @@
 """Which records and fields are personal, and who may never be given a right to them from a screen (owner, 27 December
 2026: no administrator sees personal data; it replaces decisions 13 and 26 of 1 December). It needs no database.
 
-The record types were read in Frappe HR 16.60.2 and ERPNext 16.62.0, the versions we pin (27 December 2026): look again at every upgrade
-(docs/upstream-customizations.md, HRMS-6).
+The record types were read in Frappe HR 16.60.2, ERPNext 16.62.0 and the other apps we install, at the versions we pin (27 December 2026): look
+again at every upgrade (docs/upstream-customizations.md, HRMS-6). tools/new_site/records.py asks a real site for those nobody has looked at.
 """
 import re
 
@@ -17,9 +17,11 @@ PAY_OF_A_PERSON = ('Salary Slip', 'Salary Structure Assignment', 'Additional Sal
                    'Employee Tax Exemption Proof Submission', 'Employee Benefit Application', 'Employee Benefit Claim',
                    'Employee Benefit Ledger', 'Salary Withholding', 'Employee Incentive', 'Retention Bonus', 'Leave Encashment',
                    'Employee Promotion', 'Employee Other Income', 'Payroll Correction', 'Bank Details Change Request')
+# India Payroll: a person's yearly tax paper, the return with everybody's PAN, pay and tax, and what was paid in for it.
+TAX_PAPERS = ('Form 16', 'TDS Return', 'TDS Challan')
 # ... and those only HR, an approver or payroll opens.
 PAY_MORE = ('Gratuity', 'Full and Final Statement', 'Arrear', 'Overtime Slip', 'Employee Advance', 'Payroll Entry',
-            'Expense Claim')
+            'Expense Claim', *TAX_PAPERS)
 KINDS = {
     'employees': ('Employee Grievance', 'Appraisal', 'Employee Performance Feedback', 'Goal', 'Exit Interview',
                   'Employee Separation', 'Employee Transfer', 'Employee Referral', 'Employee Skill Map', 'Job Applicant',
@@ -41,7 +43,7 @@ FACE_TYPES = ('Field Face Enrolment', 'Field Face Capture', 'Field Face Attempt'
 # Employee. Level 0 is what an administrator sees: name, department, designation, project, work phone and mail, account.
 PAY_LEVEL, PERSONAL_LEVEL = 1, 2
 EMPLOYEE_PAY_FIELDS = ('ctc', 'salary_mode', 'bank_name', 'bank_ac_no', 'iban', 'ifsc_code', 'micr_code', 'pan_number',
-                       'provident_fund_account')
+                       'provident_fund_account', 'uan_number', 'pf_name', 'esic_card_no', 'payment_mode', 'account_type')   # the last five: India Payroll's
 EMPLOYEE_PERSONAL_FIELDS = (
     'date_of_birth', 'marital_status', 'blood_group', 'health_details', 'health_insurance_provider', 'health_insurance_no',
     'family_background', 'passport_number', 'date_of_issue', 'valid_upto', 'place_of_issue', 'personal_email', 'prefered_email',
@@ -58,17 +60,21 @@ CHILDREN = ('Salary Detail', 'Payroll Employee Detail', 'Salary Slip Leave', 'Sa
             'Appraisal KRA', 'Appraisal Goal', 'Employee Skill', 'Employee Training', 'Job Offer Term', 'Job Offer Component',
             'Interview Detail', 'Skill Assessment', 'Travel Itinerary', 'Travel Request Costing', 'Expense Claim Detail',
             'Expense Claim Advance', 'Earned Leave Schedule', 'Employee Education', 'Employee External Work History', 'Employee Document',
-            'Employee Profile Section', 'Employee Boarding Activity', 'Timesheet Detail', 'Driving License Category')
+            'Employee Profile Section', 'Employee Boarding Activity', 'Timesheet Detail', 'Driving License Category',
+            'TDS Return Deductee', 'TDS Return Action')
 # Copies and logs about other records (personal_data.KEPT) and the papers.
 COPIES = ('Version', 'Deleted Document', 'Comment', 'Communication', 'Email Queue', 'Email Queue Recipient', 'Data Import',
           'Data Import Log', 'Activity Log', 'Document Share Key', 'Error Log', 'Submission Queue', 'Integration Request', 'Milestone',
-          'View Log', 'Prepared Report', 'File', 'Notification Log')
+          'View Log', 'Prepared Report', 'File', 'Notification Log', 'Access Log')
 # Bank accounts and bookings: the ones of employees show pay and bank details. Who works with payments has an Accounts role.
 MONEY = ('Bank Account', 'GL Entry', 'Payment Ledger Entry', 'Journal Entry', 'Journal Entry Account', 'Payment Entry', 'Payment Order',
          'Payment Order Reference', 'Payment Request')
 # Records that may name an employee as the other side (field `party_type`), and that others than Accounts read.
 OF_A_PARTY = {'Bank Account': 'party', 'Bank Transaction': 'party', 'Contract': 'party_name', 'Subscription': 'party'}
 ACCOUNTS = frozenset({'Accounts Manager', 'Accounts User', 'Auditor'})
+# ... and the roles of the two payment apps, which open bank accounts and payments, those to employees among them. An administrator holds
+# one of all these only from the owner.
+PAYING = ACCOUNTS | {'Online Payments Authorizer', 'Bank Account Manager', 'Bank Account User', 'RazorpayX Integration Manager'}
 # Who may open a payment is decided on the server only: these records, and the tools that list the same amounts by person.
 MONEY_RIGHTS = frozenset((*MONEY, *OF_A_PARTY, 'Advance Payment Ledger Entry', 'Payment Reconciliation', 'Process Payment Reconciliation',
                           'Unreconcile Payment', 'Bank Reconciliation Tool', 'Bank Clearance'))

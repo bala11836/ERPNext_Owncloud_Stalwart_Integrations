@@ -5,6 +5,7 @@ name, department, phone and account. The owner sees what the owner saw before th
 
 * `setup` (after every migrate): the personal fields of Employee stand on levels 1 (pay) and 2 (the rest), and every right that
   System Manager had on a personal record type moves to the role Owner Records, which only the owner's account holds.
+  The HR Head reads the tax papers of India Payroll too; making and filing them stays with its role Payroll Manager.
 * `kept_query`, `kept_permission`: Frappe keeps copies (versions, deleted records, comments, mails, logs). Those about personal
   records are shown to nobody who may not see them all.
 * `watch_forms`: Frappe sends every old and new value of a record with its form, whatever level the field has.
@@ -290,9 +291,14 @@ def setup():
     _role()
     _levels('Employee', rules.EMPLOYEE_LEVELS)
     _levels('User', {'birth_date': rules.PERSONAL_LEVEL})   # ERPNext copies the date of birth onto the account
+    _levels('Access Log', {'page': rules.PERSONAL_LEVEL})   # Frappe keeps the whole text of a report that is made into a PDF here
+    _right('Access Log', rules.OWNER_ROLE, rules.PERSONAL_LEVEL, ('read',))
     for doctype in (*rules.TYPES, *rules.WORK, 'Employee'):
         if frappe.db.exists('DocType', doctype):
             _to_the_owner(doctype)
+    for doctype in rules.TAX_PAPERS:
+        if frappe.db.exists('DocType', doctype) and not _rows_of(doctype, rules.HEAD):
+            _right(doctype, rules.HEAD, 0, ('read', 'report', 'export', 'print'))
     for role in (rules.HEAD, 'HR User', rules.OWNER_ROLE):
         for level in (rules.PAY_LEVEL, rules.PERSONAL_LEVEL):
             if role != 'HR User' or level == rules.PERSONAL_LEVEL:
@@ -303,7 +309,7 @@ def setup():
         _right('User', role, rules.PERSONAL_LEVEL, ('read',))
     _right('Email Queue', rules.HEAD, 0, ('read',))   # only mails about personal records: kept_query
     sync_owner()
-    for doctype in ('Employee', 'User'):
+    for doctype in ('Employee', 'User', 'Access Log'):
         frappe.clear_cache(doctype=doctype)
 
 
@@ -348,7 +354,8 @@ def way_back():
             _drop(row)
     for row in _rows_of('Email Queue', rules.HEAD):
         _drop(row)
-    for doctype, fields in (('Employee', rules.EMPLOYEE_LEVELS), ('User', {'birth_date': rules.PERSONAL_LEVEL})):
+    for doctype, fields in (('Employee', rules.EMPLOYEE_LEVELS), ('User', {'birth_date': rules.PERSONAL_LEVEL}),
+                            ('Access Log', {'page': rules.PERSONAL_LEVEL})):
         for row in frappe.get_all('Custom DocPerm', filters={'parent': doctype, 'permlevel': rules.PERSONAL_LEVEL}, fields=['name']) or []:
             _drop(row)
         for field, level in fields.items():
@@ -356,7 +363,9 @@ def way_back():
                 for row in frappe.get_all('Property Setter', filters={'doc_type': doctype, 'field_name': field, 'property': 'permlevel'},
                                           fields=['name']) or []:
                     frappe.delete_doc('Property Setter', row['name'], ignore_permissions=True, force=True)
-    for doctype in (*rules.TYPES, *rules.WORK, 'Employee', 'User', 'Email Queue'):
+                for row in frappe.get_all('Custom Field', filters={'dt': doctype, 'fieldname': field}, fields=['name']) or []:
+                    frappe.db.set_value('Custom Field', row['name'], 'permlevel', 0, update_modified=False)   # administrators.keep_level
+    for doctype in (*rules.TYPES, *rules.WORK, 'Employee', 'User', 'Email Queue', 'Access Log'):
         frappe.clear_cache(doctype=doctype)
     return state.get('waiting') or {} if isinstance(state, dict) else {}
 

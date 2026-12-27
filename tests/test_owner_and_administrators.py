@@ -859,6 +859,15 @@ class WaysRound(OwnerSite):
         self.act(A, 'qr')
         administrators.refuse_login(types.SimpleNamespace(user=A))
 
+    def test_a_sign_in_with_an_empty_cache_is_nobody_acting_as_somebody_else(self):
+        """`frappe.init` leaves Administrator in the session then, before any session of the request (New site, 27 December 2026)."""
+        self.act('Administrator', 'qr')
+        fake.local.session_obj = None
+        administrators.refuse_login(types.SimpleNamespace(user=PERSON))
+        for whom, code in ((PERSON, 'owner_only'), (B, 'administrator_protected')):   # signed in as Administrator, for example "Impersonate"
+            self.act('Administrator', 'qr')
+            self.assertEqual(self.code(administrators.refuse_login, types.SimpleNamespace(user=whom)), code)
+
     def test_the_site_config_among_the_backups_never_leaves_by_the_web(self):
         for path in ('/backups/20261225-site_config_backup.json', '/BACKUPS/x-Site_Config_backup-enc.json'):
             fake.local.request = types.SimpleNamespace(path=path)
@@ -944,7 +953,8 @@ class WaysRound(OwnerSite):
 
         self.assertEqual(owner_hooks.extend_doctype_class,
                          {'Insights Data Source v3': 'erpnext_drive_integrations.custom_hr.administrators.InsightsSource',
-                          'Employee Transfer': 'erpnext_drive_integrations.custom_hr.administrators.TransferKeepsAccount'})
+                          'Employee Transfer': 'erpnext_drive_integrations.custom_hr.administrators.TransferKeepsAccount',
+                          'Customize Form': 'erpnext_drive_integrations.custom_hr.administrators.CustomizeGuard'})
         for is_site_db in (1, 0):       # a second source may point at this same database
             Extended.is_site_db = is_site_db
             for query in (b'SELECT `t0`.`sid` FROM `tabSessions` AS `t0`', 'select * from `tabOAuth Bearer Token`',
@@ -1133,30 +1143,20 @@ class TheReview(OwnerSite):
         modules['frappe.desk.page.setup_wizard.setup_wizard'].setup_complete = setup_complete
         return mock.patch.dict('sys.modules', modules)
 
-    def test_the_wizard_makes_its_own_report_rights_and_nobody_else_does(self):
-        """P403: Frappe HR's step for India, in the wizard's request only; neither a flag nor the same call later opens it."""
-        self.new_site()
-        made = []
-
-        def rights(new=True):
-            self.world.event('Custom Role', 'validate', Row(report='Any', ref_doctype='Employee', is_new=lambda: new))
-            made.append(new)
-        with self.real_order(stages=[rights]):
-            self.act('Administrator', 'qr', app=False)
-            self.assertEqual(self.code(rights), 'server_only', 'before the wizard')
-            administrators.setup_complete(args='{}')
-            self.assertEqual(made, [True])
-            self.world.commit()
-            self.assertEqual(self.code(rights), 'server_only', 'after it, in the same request')
-            self.act('Administrator', 'qr', app=False)
-            fake.flags['in_setup_wizard'] = True
-            self.addCleanup(fake.flags.pop, 'in_setup_wizard', None)
-            self.assertEqual(self.code(rights), 'server_only', 'the flag alone')
-            self.assertEqual(self.code(administrators.setup_complete, args='{}'), 'server_only')
-        self.new_site()
-        with self.real_order(stages=[lambda: rights(new=False)]):
-            self.act('Administrator', 'qr', app=False)
-            self.assertEqual(self.code(administrators.setup_complete, args='{}'), 'server_only', 'a row that is there stays as it is')
+    def test_the_report_rights_of_a_country_are_made_as_the_apps_ship_them_and_no_others(self):
+        """P403: Frappe HR and ERPNext write these rows for the first company of a country, in the wizard or later over the web."""
+        def rights(report, roles, new=True, page=None):
+            self.act(A, 'qr')
+            self.world.event('Custom Role', 'validate', Row(report=report, page=page, ref_doctype='Salary Slip', roles=[Row(role=r) for r in roles], is_new=lambda: new))
+        shipped = {'Income Tax Deductions': ('HR User', 'HR Manager', 'Employee'), 'UAE VAT 201': ('Accounts User', 'Accounts Manager', 'Auditor'),
+                   'VAT Audit Report': ('Accounts User', 'Accounts Manager', 'Auditor'), 'Electronic Invoice Register': ('Accounts User', 'Accounts Manager')}
+        for report, roles in shipped.items():
+            rights(report, roles)
+            for wrong in ((*roles, 'System Manager'), roles[1:], ()):
+                self.assertEqual(self.code(rights, report, wrong), 'server_only', (report, wrong))
+            self.assertEqual(self.code(rights, report, roles, new=False), 'server_only', 'a row that is there stays as it is')
+        self.assertEqual(self.code(rights, 'Salary Register', shipped['Income Tax Deductions']), 'server_only')
+        self.assertEqual(self.code(rights, None, ()), 'server_only', 'no report named')
 
     def test_the_wizard_signs_in_as_the_account_it_made(self):
         self.new_site()

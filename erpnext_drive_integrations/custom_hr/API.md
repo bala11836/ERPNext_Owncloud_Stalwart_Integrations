@@ -3531,7 +3531,7 @@ These calls are not yet in the list the `contract` number is made of (`contract.
 | Call | Takes | Answers |
 |:--|:--|:--|
 | `installed_list` (GET) | nothing | the fields of the next table |
-| `installed_choices` (GET) | nothing | `code`, `people`: `user` (what `installed_give` takes), `full_name`, `department` (its record name, or null), `sign_in_name` (or null until the person has signed in once), enabled accounts only; `departments`: `name` (what `installed_give` takes) and `label` (what to show) |
+| `installed_choices` (GET) | nothing | `code`, `people`: `user` (what `installed_give` takes), `full_name`, `department` (its record name, or null), `sign_in_name` (or null until the person has signed in once), `head_until_handover` (new; true: chosen as head of a department now, by whoever asks, this person ends as one at the handover, as `until_handover` in the list says it afterwards: an administrator by whichever account, or only at the sign-in service; false once there is an owner, and for whoever the person already named as the owner chooses; missing means not known), enabled accounts only; `departments`: `name` (what `installed_give` takes) and `label` (what to show) |
 | `installed_give` (POST, signed) | `user`; `role`: `administrator`, `hr_head` or `department_head`; `department`: only for `department_head`; `request_id` | `code` `done`, `user`, `role` |
 | `installed_take` (POST, signed) | the same | the same; an administrator taken off by the owner: also what `administrator_remove` answers |
 | `installed_confirm` (POST, signed) | `mark` of the list that was shown; `request_id` | `code` `done`; `request_too_old`: the list changed since, read it again ("The list has changed. Please look again. Nothing was changed.") |
@@ -3558,6 +3558,7 @@ These calls are not yet in the list the `contract` number is made of (`contract.
 | `department` | the record name for a head, else null |
 | `by`, `by_name`, `at` | who chose them and when (the site's own time); null from before this rule; `by_name` also null when it was done on the server |
 | `enabled` | whether the account is on |
+| `left` | new; true: the account is on, but the staff record says that the person has left (its state, or a leaving date that has passed); never the owner. Show nothing yet: its words are not agreed |
 | `owner` | whether it is the owner's account |
 | `unknown` | true: holds the role, but the record does not know them (given in the database) |
 | `both_roles` | the account of the same person in the other role (their own when one account holds both), or null |

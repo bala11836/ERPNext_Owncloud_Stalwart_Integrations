@@ -104,6 +104,24 @@ A review of our own code by AI agents, not an outside audit. Found and changed b
   Everything is still recorded, and the owner is still told about tampering. The first list after the handover shows the counts.
 - **Where:** guide [the owner](guides/owner-and-administrators.md); SOP [personal data](sop/personal-data.md); `custom_hr/personal_window.py`, `personal_data.py`, `personal_told.py`, `installed.py`.
 
+### A new site starts by itself, and no app opens tax papers to an administrator (P403, P198, 27 December 2026)
+
+- **What was wrong** (found by installing on an empty site for the first time): the install stopped, because the site had no language yet; the setup wizard could not make its first user; the first migrate would have raised a false alarm; and the
+  signed-out page showed an error to a person still signed in. No unit test had shown it, so "New site" on GitHub now installs all our apps, runs the wizard and tries the ways around at every change of these parts.
+- **The first administrator holds only the technical roles** (design, after the owner's "admin takes care of technical aspects"). Frappe's wizard gives every role there is; the ones that open pay, payments, bank accounts or people's records are left out,
+  and the owner gives them. Alternative: take them off at the handover; dropped, because until then the first administrator would read everything.
+- **What a new site is:** nobody is administrator and no owner is recorded. Frappe's own mark "set-up complete" does not count, because an administrator could clear it. Nothing is let through because a site is new; roles are only taken away.
+- **Form 16, TDS Return and TDS Challan are pay** (design, same decision of the owner). The HR Head reads them; the role Payroll Manager makes and files them. Alternative: HR Head files too; left out, because nobody asked for it and the owner can give the role.
+- **Report rights for a country** pass only word for word as the apps ship them. Replaces: whatever the wizard wrote passed, and a first company in another country was refused later. Alternative: such companies on the server only; dropped, because it is ordinary work.
+- **No hidden field stands in the search** (design): Frappe's search index knows no levels, so a PAN ticked for it is shown to everybody who may read the employee. An existing personal field is changed on the server only; a new one passes without such a tick,
+  and so do Property Setter and Customize Form, which Frappe lets write past every check. Every migrate takes such ticks away and builds the employees' index again. ERPNext itself ships the private mail address in the index; it is taken out.
+- **Invoices in Italy** (design): ERPNext's fields there copy the number of any bank account, also a person's, into an invoice without asking who may read it. They are made without the copying, and lose it at the next migrate where they exist already; the number is typed.
+- **The first password sign-in after the cache was emptied** was refused with "Only the owner can do this", because Frappe has Administrator in the session at that moment. It passes now; sign-ins through the sign-in service were not affected.
+- **A list that must be complete:** the check asks the real site which records with pay, tax, bank, identity, health or family fields an administrator reads. One that is not on the reviewed list stops it, also when it comes with a new app version.
+- **Where:** guide [the owner](guides/owner-and-administrators.md); `tools/new_site/`, `.github/workflows/new-site.yml`; `custom_hr/personal_rules.py`, `personal_roles.py`, `administrators.py`.
+
+AI-assisted by Claude Code.
+
 ### The record of administrators, and the owner's report every Monday (owner, 27 December 2026, P398)
 
 - **Decided** (owner: "keep watching an admin's log, sumnmarize and build an integrity report"; "Is this the report you have in mind? / yes"): what administrators do is written to a record they can neither read nor change. Every Monday the owner

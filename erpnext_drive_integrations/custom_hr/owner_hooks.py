@@ -25,7 +25,7 @@ doc_events = {
     "Custom DocPerm": _all(A + "guard_permission", "validate", "on_trash"),
     "Custom Role": _all(A + "guard_custom_role", "validate", "on_trash"),
     "Property Setter": _all(A + "guard_property", "validate", "on_trash"),
-    "Custom Field": _all(A + "guard_custom_field", "validate", "on_trash"),
+    "Custom Field": {**_all(A + "guard_custom_field", "validate", "on_trash"), "before_validate": A + "keep_level"},
     "DocShare": _all(A + "guard_share", "validate"),
     "DocType": _all(A + "guard_doctype", "validate", "before_rename", "on_trash"),
     "OAuth Client": _all(A + "guard_oauth_client", "validate", "before_rename", "on_trash"),
@@ -69,7 +69,8 @@ override_whitelisted_methods = {"frappe.desk.doctype.system_console.system_conso
                                 **{U + call: A + call for call in ("clear_user_permissions", "add_user_permissions")},
                                 "frappe.integrations.frappe_providers.cloud_settings.pilot_request": A + "pilot_request",
                                 "erpnext.setup.doctype.employee.employee.create_user": A + "create_user"}
-extend_doctype_class = {"Insights Data Source v3": A + "InsightsSource", "Employee Transfer": A + "TransferKeepsAccount"}
+extend_doctype_class = {"Insights Data Source v3": A + "InsightsSource", "Employee Transfer": A + "TransferKeepsAccount",
+                        "Customize Form": A + "CustomizeGuard"}
 has_permission = {each: A + "may_see_token" for each in ("OAuth Bearer Token", "OAuth Authorization Code")}
 permission_query_conditions = {each: A + "tokens_shown" for each in has_permission}
 # Who installs the heads, the HR Head and the administrators (installed.py). Beside the rules above, never in their place.

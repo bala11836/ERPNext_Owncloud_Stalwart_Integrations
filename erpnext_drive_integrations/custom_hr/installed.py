@@ -389,10 +389,38 @@ def _ends(user, kept, owners, admins):
     """Whether this head ends when an owner confirms."""
     if _by_an_owner(kept, owners):
         return False
-    from erpnext_drive_integrations.custom_hr import personal_who
     chosen = kept.get('setup')   # `give` writes it before the handover only
     return bool(chosen == 'own' or chosen and same_person(user, [kept['by']])   # the second look: what tells it may have come later
-                or same_person(user, admins) or any(personal_who.same_person(user, each) for each in admins))
+                or _also_administrators([user], admins))
+
+
+def _also_administrators(users, admins):
+    """Which of these accounts belong to a person who is one of `admins`, by whichever account: by the marks of `same_person` here, or by the staff
+    records (`personal_who.same_person`). In a few reads for a whole list."""
+    from erpnext_drive_integrations.custom_hr import work_from_home
+    admins = [each for each in admins if each]
+    if not users or not admins:
+        return set()
+    marks = set().union(*map(_marks, admins))
+    found = {user for user in users if _mine(user, admins) or marks & _marks(user)}
+    staff = {}
+    for row in frappe.get_all('Employee', filters={'user_id': ['in', sorted({*users, *admins})]}, fields=['name', 'user_id']) or []:
+        staff.setdefault(row['user_id'], []).append(row['name'])
+    theirs, others = [name for each in admins for name in staff.get(each, ())], [user for user in users if user not in found]
+    ours = {name: user for user in others for name in staff.get(user, ())}
+    if theirs:
+        found |= {user for user in others if work_from_home.own_among(user, theirs)}
+    if ours:
+        found |= {ours[name] for each in admins for name in work_from_home.own_among(each, list(ours))}
+    return found
+
+
+def _would_end(users, state):
+    """Which of these people would end as a head at the handover if whoever asks chose them now: the rule of `_ends`. Once there is an owner, nobody."""
+    named = ownership._named(state)
+    if ownership.users() or _by_an_owner({'by': frappe.session.user}, [named['user']] if named else []):
+        return set()
+    return _also_administrators(users, _every_admin(state)[0])   # whoever asks is an administrator, so their own second account is one of them
 
 
 def _look_at_heads_again():
@@ -800,16 +828,19 @@ def done_quietly(state):
 
 def items(state):
     """Everybody installed: role, department, account, name, by whom and when (None: from before this rule); `unknown`: holds the role, but
-    the record does not know them."""
+    the record does not know them;
+    `left`: the account is on, but the staff record says that the person has left."""
+    from erpnext_drive_integrations.custom_hr import access
     book, owners, found = _book(state), ownership.users(), []
     hr, admins = holders(), _admins(state)
     ending, named = [] if owners else _every_admin(state)[0], ownership._named(state)   # what the one who is named chose stays
 
     def row(role, user, kept, department=None, unknown=False):
         by = (kept or {}).get('by')
+        on = bool(frappe.db.get_value('User', user, 'enabled'))
         found.append({'role': role, 'user': user, 'full_name': ownership.full_name(user), 'department': department,
                       'by': by, 'by_name': ownership.full_name(by) if by and by not in ownership.SERVER else None,
-                      'at': ownership.shown((kept or {}).get('at')), 'enabled': bool(frappe.db.get_value('User', user, 'enabled')),
+                      'at': ownership.shown((kept or {}).get('at')), 'enabled': on, 'left': on and access.gone_by_record(user),
                       'owner': rules.among(user, owners), 'unknown': unknown})
     for user in admins:
         row(ADMIN, user, book[ADMIN].get(_mine(user, book[ADMIN])), unknown=not rules.among(user, state['admins']))
@@ -866,10 +897,10 @@ def _page():
 
 @frappe.whitelist(methods=['GET'])
 def installed_choices():
-    """Whom and for which department one may choose, for whoever `installed_list` answers: `people` (`user`, `full_name`, `department`, `sign_in_name`;
-    enabled accounts only) and `departments` (`name`, which `installed_give` takes, and `label`). Refusals: phone_only, owner_only, admin_paused."""
+    """Whom and for which department one may choose, for whoever `installed_list` answers: `people` (`user`, `full_name`, `department`, `sign_in_name`,
+    `head_until_handover`: chosen as a head now, by whoever asks, they would end as one at the handover; enabled accounts only) and `departments` (`name`, which `installed_give` takes, and `label`). Refusals: phone_only, owner_only, admin_paused."""
     from erpnext_drive_integrations.portal.signin_name import PROVIDER
-    _page()
+    _user, state = _page()
     accounts = frappe.get_all('User', filters={'enabled': 1, 'user_type': 'System User'}, fields=['name', 'full_name']) or []
     works_in = {row['user_id']: row.get('department') for row in frappe.get_all(
         'Employee', filters={'status': 'Active'}, fields=['user_id', 'department']) or [] if row.get('user_id')}
@@ -877,6 +908,9 @@ def installed_choices():
         'User Social Login', filters={'parenttype': 'User', 'provider': PROVIDER}, fields=['parent', 'username']) or []}
     people = [{'user': row['name'], 'full_name': row.get('full_name') or row['name'], 'department': works_in.get(row['name']) or None,
                'sign_in_name': sign_in.get(row['name']) or None} for row in accounts if row['name'] not in administrators.BUILT_IN]
+    ending = _would_end([each['user'] for each in people], state)
+    for each in people:
+        each['head_until_handover'] = each['user'] in ending
     departments = [{'name': row['name'], 'label': row.get('department_name') or row['name']} for row in frappe.get_all(
         'Department', filters={'disabled': 0}, fields=['name', 'department_name', 'parent_department']) or []
         if row.get('parent_department')]   # not the root of the tree, "All Departments"
@@ -887,7 +921,7 @@ def installed_choices():
 @frappe.whitelist(methods=['GET'])
 def installed_list():
     """For the owner, and before the handover for the first administrator. `items` (`role`: administrator, hr_head, department_head; `user`,
-    `full_name`, `department`, `by`, `by_name`, `at`, `enabled`, `owner`, `unknown`, `both_roles`, `until_handover`, `same_name`, `was_hr_head`),
+    `full_name`, `department`, `by`, `by_name`, `at`, `enabled`, `left`, `owner`, `unknown`, `both_roles`, `until_handover`, `same_name`, `was_hr_head`),
     `to_confirm`, `mark`, `no_hr_head`, `both_until_handover`: the one account that may be chosen as HR Head although it is an administrator,
     until the handover only; `handover_done`: false until the first owner has confirmed (nobody is told anything meanwhile, `quiet`); `setup_line`: for the
     first owner until they confirm, what was done during set-up without a message (or that it could not be counted), or null; `merged_lines`: until the

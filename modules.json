@@ -1229,7 +1229,6 @@
         "tests/test_signin_settings.py",
         "tests/test_content_guard.py",
         "tests/test_full_rights.py",
-        ".github/workflows/full-rights-real.yml",
         "tests/test_archive_reader_signin.py",
         "tests/test_signin_text.py"
       ],

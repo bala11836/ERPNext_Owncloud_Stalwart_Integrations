@@ -61,7 +61,8 @@ administrator works and ends, the HR Head checks the result.
    the reason so that this person may read it. It closes by itself; the HR Head can end it earlier.
 4. The owner reads the opened records in the Monday report and asks the HR Head about one they do not expect.
 5. The person asks HR about the message: the HR Head explains. A record about several people (a payroll run) sends no message: the HR Head tells those people
-   where it is needed. No message goes out during set-up or inside a window (part C).
+   where it is needed. No message goes out during set-up, or about
+   work inside a window (part C). A single record that was approved is always told, also while a window is open.
 
 ### C. A window
 

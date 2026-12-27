@@ -207,8 +207,9 @@ It replaces decisions 13 and 26 of 1 December 2026 ("the HR Head and the admin")
     approved it. The read is written with `whose` and `by` (names) for that sentence.
   - **The person is told at once** (owner, 27 December 2026: "tell her at once"; `personal_told.py`), once for each approved case, at the first reading:
     "Ravi read your salary slip on Tuesday at 11:05. Priya approved it. Reason: wrong amount. Questions? Ask HR." In the Desk and on the phone, not by
-    mail; the alert on the locked screen names nobody. Not told: somebody without an account or who has left, who read their own record, everybody during
-    set-up, and what an administrator reads while their own window is open.
+    mail; the alert on the locked screen names nobody. Not told: somebody without an account or who has left, who read their own record, and everybody during
+    set-up, also not later. After the handover a single record that somebody approved is always told at once: an open window, whoever's it is, silences
+    only what is done inside it.
   - **A record about several people** (a payroll run, a training list) tells nobody: one look would write to the whole company, and the message says "your
     record". The Monday report still has the line. A record with a field `employee` is about that person, whoever else stands in it.
   - **Only the owner holds the message back,** for an investigation: the HR Head asks with the approval (`hold_back`) or before the first reading
@@ -226,7 +227,7 @@ It replaces decisions 13 and 26 of 1 December 2026 ("the HR Head and the admin")
     already and gets this update without a confirmed owner counts as set-up too. After that it never comes back (`handed` in the sealed record), also not
     after a server repair. A test copy that was just refreshed starts anew;
   - for one administrator, while a window the owner opened for that account is open. `actor` is who did or approved the act, so an HR Head who opens a
-    mailbox in an emergency is never made quiet by somebody's window.
+    mailbox in an emergency is never made quiet by somebody's window. A single record that was approved asks only for set-up (`set_up()`).
 
   Everything is still written down and sealed. Never quiet: warnings about tampering; the owner's own account, phone or access; full rights left behind;
   the start and end of a window, to the owner. An administrator cannot start or lengthen a window. Set-up lasts as long as nobody is named and confirmed as

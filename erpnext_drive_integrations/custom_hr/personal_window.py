@@ -64,6 +64,13 @@ def live(user, kind=None):
     return any(entry['kind'] == WINDOW and (kind is None or kind in entry['kinds']) for entry in _entries(user).values())
 
 
+def set_up():
+    """Whether the first owner has not confirmed yet: the first part of `quiet`, by itself. One record that somebody approved asks only
+    this: no window silences it, whoever's it is (personal_told.py)."""
+    state = ownership.readable()
+    return bool(state) and not (state['owner'] or state.get('handed'))
+
+
 def quiet(actor=None):
     """Whether people get no message about what `actor` does now (owner, 27 December 2026: "exempt all this ethic stuff from implementation
     and migration phase"). For every module that tells a person: their record was read, their mailbox opened, they were chosen or taken
@@ -78,10 +85,7 @@ def quiet(actor=None):
 
     It only leaves out messages to people. Everything is written down and sealed as always. Never ask it for: a warning about tampering;
     the owner's own account, phone or access; full rights left behind; the start and the end of a window, to the owner."""
-    state = ownership.readable()
-    if not state:
-        return False
-    return not (state['owner'] or state.get('handed')) or live(actor or frappe.session.user)
+    return set_up() or live(actor or frappe.session.user)
 
 
 def live_for(user, doctype):

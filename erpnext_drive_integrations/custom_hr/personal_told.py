@@ -3,7 +3,8 @@
 * **One message for each approved case,** at the first reading, in the Desk and on their phone. Not by mail: a mail program shows the subject on
   the locked screen, and this names people. The alert on the locked screen has a fixed text without a name (portal/push.py, phone_app/home.py).
 * **Nobody is told** when the record is about several people (a payroll run), when the person has no account or has left, when they
-  read it themselves, and during set-up or the reader's own window (`personal_window.quiet`).
+  read it themselves, and during set-up (`personal_window.set_up`; not told later either). An open window silences nothing here: the act
+  is that of who approved it.
 * **Only the owner holds it back,** as with a mailbox opened in an emergency (mailbox_message.py): the HR Head asks, with the approval or
   before the first reading, and the owner signs. While nobody answered it waits no longer than the case is open. After HOLD_DAYS the owner is asked again,
   every day. There is no setting.
@@ -50,7 +51,7 @@ def first_read(case, row, doc):
         if not one or one['read']:
             return
         account = _account(employee)
-        if not account or personal_who.same_person(account, row.administrator) or _window().quiet(row.administrator):
+        if not account or personal_who.same_person(account, row.administrator) or _window().set_up():
             del state['tell'][case]
             return
         one.update(employee=employee, read=ownership.now().isoformat())

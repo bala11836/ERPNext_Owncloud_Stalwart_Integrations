@@ -1073,13 +1073,34 @@ class Windows(OwnerSite):
         self.assertEqual([n[0] for n in self.looks(self.slip(None, kind='Payroll Entry', employees=rows[:1]))], [PERSON], 'a run for one')
         self.assertEqual(self.state()['tell'], {})
 
-    def test_nobody_is_told_of_what_happens_inside_the_readers_own_window(self):
+    def test_no_open_window_silences_a_record_that_was_approved(self):
         case = self.slip()
-        self.opened()
+        self.opened('leave')
+        self.done(OWNER, administrators.add, OWNER)   # an owner who is an administrator with a window of their own
+        self.opened('leave', user=OWNER)
         self.world.notices.clear()
+        self.act(A)
+        self.assertTrue(window.quiet(A), 'the reader is inside a window')
+        self.assertEqual([n[0] for n in self.looks(case)], [PERSON])
+        self.assertEqual([n[0] for n in self.looks(self.slip(f'EMP-{HR}', by=OWNER))], [HR], 'approved by an owner inside a window')
+
+    def test_during_set_up_nobody_is_told_and_not_later_either(self):
+        with ownership.change() as state:   # before the first owner confirmed
+            owner = state['owner']
+            state.update(owner=None, handed=None)
+        with ownership.change() as state:
+            state['handed'] = None
+        self.world.commit()
+        case = self.slip()
+        self.act(A)
+        self.assertTrue(window.set_up())
         self.assertEqual(self.looks(case), [])
-        self.assertEqual(self.ticks(days=8), [], 'nor later')
-        self.assertIn(('open',), {a[:1] for a, _k in self.pushed}, 'the reading is written down')
+        with ownership.change() as state:
+            state['owner'] = owner
+        self.world.commit()
+        self.assertEqual(self.looks(case), [], 'read again after the handover')
+        self.assertEqual(self.ticks(hours=2), [])
+        self.assertIn('open', {a[0] for a, _k in self.pushed}, 'the reading is written down')
 
     def test_the_owner_is_told_as_everybody_is(self):
         self.assertEqual([n[0] for n in self.looks(self.slip(f'EMP-{HR}', by=OWNER))], [HR])

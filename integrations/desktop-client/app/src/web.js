@@ -89,7 +89,7 @@ function askAddress(text) {
 const WORDS_MOST = 200;
 // Only after a dot or directly before a slash; by themselves they are everyday words, but for localhost.
 const PRIVATE = ['localhost', 'local', 'localdomain', 'internal', 'intranet', 'private', 'lan', 'home', 'corp', 'home.arpa', 'ts.net'];
-const MACHINES = ['server', 'nas', 'share', 'fileserver', 'printer', 'router', 'storage', 'backup', 'host', 'pc'];      // only before a slash: alone they are everyday words
+const MACHINES = ['server', 'nas', 'share', 'fileserver', 'printer', 'router', 'storage', 'backup', 'host', 'pc'];      // only before a slash, also with a number (nas-2/x): alone they are everyday words
 const SCHEMES = /^(?:javascript|vbscript|data|file|blob|about|mailto|tel|sms|ftp|ftps|sftp|smb|ssh|ws|wss|chrome|edge|view-source|ms-[a-z-]+|filesystem|jar|res|shell|search-ms|https?):/i;
 const QUOTES = /["'`\u00ab\u00bb\u2018-\u201f\u2032\u2033]/g;
 const UNSEEN = /[\p{Cf}\p{Default_Ignorable_Code_Point}]/gu;
@@ -97,7 +97,7 @@ const V4 = /(?<!\d)(?<!\d\.)(\d{1,3})\.(\d{1,3})\.(\d{1,3})\.(\d{1,3})(?!\.?\d)/
 // Something of ours or of a private network anywhere in the text.
 function hasInside(text, own) {
   const t = text.toLowerCase();
-  return own(t, 'in') || [...MACHINES, ...PRIVATE].some(m => has(t, m, '/')) || has(t, 'localhost') || PRIVATE.some(p => new RegExp(`[a-z0-9]\\.${p.replace('.', '\\.')}(?![a-z0-9])(?!\\.[a-z0-9])`).test(t)) ||
+  return own(t, 'in') || PRIVATE.some(p => has(t, p, '/')) || MACHINES.some(m => has(t, m, '-?\\d*/')) || has(t, 'localhost') || PRIVATE.some(p => new RegExp(`[a-z0-9]\\.${p.replace('.', '\\.')}(?![a-z0-9])(?!\\.[a-z0-9])`).test(t)) ||
     [...t.matchAll(V4)].some(m => m.slice(1).every(x => x <= 255)) || [...t.matchAll(V6)].some(([m]) => net.isIPv6(m.replace(/[.]+$/, '')) || net.isIPv6(m.replace(/^:(?!:)|[.]+$/g, '').replace(/(?<!:):$/, '')));
 }
 function typed(text, own) {
@@ -120,7 +120,7 @@ function typed(text, own) {
     if (hasInside(s, own)) return true;
     for (const part of s.split(' ')) {
       const word = part.replace(/^[("'<\u201c\u2018]+|[)"'>,;.!\u201d\u2019]+$/g, '');
-      if (SCHEMES.test(word) || /[a-z0-9]:\/\//i.test(word) || word.includes('\\') || /[^@]@[^@]/.test(word) || inside(hostOf(word), word.includes('/') || !s.includes(' '), word.includes('/'))) return true;
+      if (/^(?:\/.|[a-z]:\/)/i.test(word) || SCHEMES.test(word) || /[a-z0-9]:\/\//i.test(word) || word.includes('\\') || /[^@]@[^@]/.test(word) || inside(hostOf(word), word.includes('/') || !s.includes(' '), word.includes('/'))) return true;
     }
     return false;
   };

@@ -328,8 +328,8 @@ It replaces decisions 13 and 26 of 1 December 2026 ("the HR Head and the admin")
     record". The Monday report still has the line. A record with a field `employee` is about that person, whoever else stands in it.
   - **Only the owner holds the message back,** for an investigation: the HR Head asks with the approval (`hold_back`) or before the first reading
     (`message_hold`), the owner signs (`message_decide`). While the owner has not answered, it waits no longer than the case is open; then the person is told. After the owner's yes
-    it waits `mailbox_hold_days` (14; 1 to 90; the owner's setting, the same as for mailboxes); then the owner is asked again every day. Without an answer the person is told 7 days
-    after that first question. The question is on the owner's phone too (state `Hold`).
+    it waits `mailbox_hold_days` (14; 1 to 90; the owner's setting, the same as for mailboxes); then the owner is asked again every day. Without an answer the person is told
+    **7 days** after that first question, because nobody may be left untold for ever (our default, not the owner's words; `owner_rules.NO_ANSWER_DAYS`). The question is on the owner's phone too (state `Hold`).
   - Every step (asked, refused, opened, ended, told, and what the owner decided about the message) is a line with its reason in the owner's log and, sealed, in the record of what administrators do.
   - **Who made a record, and when, is never written again** (`custom_hr/record_maker.py`, every record type and its rows). A save that sends another `owner` or `creation` is
     not refused, the two are put back; so "who made it never approves it", "who linked this account" and "they may read it, they made it" cannot be got round. Only a command on

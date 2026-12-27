@@ -99,7 +99,12 @@ func (s *Store) check(ctx context.Context, f Fetcher, now time.Time, p pointer, 
 	if err != nil {
 		return "", err
 	}
-	l, phones, err := ReadList(data, c, s.phones(c), now)
+	boot := s.Host.Uptime()
+	known := s.trust(c).passed(now, boot)
+	l, phones, err := ReadList(data, c, known, now)
+	if !phones.Wait.Read.Equal(known.Wait.Read) {
+		phones.Wait.Boot = boot
+	}
 	if kept := s.keepPhones(c, phones); err == nil {
 		err = kept
 	}
@@ -121,6 +126,13 @@ func (s *Store) check(ctx context.Context, f Fetcher, now time.Time, p pointer, 
 			return l.Version, nil
 		}
 	}
+	// Only a setup file, which a person starts here, brings another beginning of the phones. An update cannot, whoever signed it.
+	ours := func(in Config) error {
+		if !phones.ancestor(in.Phones.Sum(), phones.now(c, now), chainOf(data)) {
+			return Error("package_phones")
+		}
+		return nil
+	}
 	if s.verify(l.Version, l.Package.SHA256) != nil {
 		if s.Host.Free(s.Root) < uint64(l.Package.Size)*4 {
 			return "", Error("disk_full")
@@ -130,11 +142,13 @@ func (s *Store) check(ctx context.Context, f Fetcher, now time.Time, p pointer, 
 		if err != nil {
 			return "", err
 		}
-		err = s.stage(file, l, c)
+		err = s.stage(file, l, c, ours)
 		file.Close()
 		if err != nil {
 			return "", err
 		}
+	} else if in, err := s.config(l.Version); err != nil || ours(in) != nil { // it lies here from a setup file that was not finished
+		return "", Error("package_phones")
 	}
 	unlock, err := s.lock(lockIn, 30*time.Second)
 	if err != nil {
@@ -151,25 +165,48 @@ func (s *Store) check(ctx context.Context, f Fetcher, now time.Time, p pointer, 
 	return l.Version, nil
 }
 
-// phones are those whose approval counts here: the newest list this PC has read, or the one its package came with.
-func (s *Store) phones(c Config) Phones {
-	var p Phones
-	if s.readJSON(phonesIn, &p) && p.valid(c) && p.Serial > c.Phones.Serial {
-		return p
+// trust is what this PC knows about the phones: what it has read or a setup file brought. The list of the package that runs counts only
+// where nothing is kept: an update may carry another one, and it must not bring other phones.
+func (s *Store) trust(c Config) Trust {
+	var t Trust
+	if !s.readJSON(phonesIn, &t) || !t.Phones.valid(c) {
+		return Trust{Phones: c.Phones}
 	}
-	return c.Phones
+	if t.Recovery != nil { // damaged on the disk: the next file brings it again
+		next, err := t.Recovery.phones(c)
+		if err == nil && next.valid(c) {
+			_, _, err = t.verify(*t.Recovery, next, time.Time{}, false)
+		}
+		if err != nil || !next.valid(c) {
+			t.Recovery, t.Wait = nil, Wait{}
+		}
+	}
+	return t
 }
 
-func (s *Store) keepPhones(c Config, p Phones) error {
+func (s *Store) keepPhones(c Config, t Trust) error {
 	free, err := s.lock(lockIn, 30*time.Second)
 	if err != nil {
 		return err
 	}
 	defer free()
-	if p.Serial <= s.phones(c).Serial {
+	if s.exists(phonesIn) && !t.newer(s.trust(c), c) {
 		return nil
 	}
-	return s.writeJSON(phonesIn, p)
+	return s.writeJSON(phonesIn, t) // also the first one: the next version's package may carry an older list
+}
+
+// adopt takes the phones of a setup file: a later list, or a new beginning, which is always later.
+func (s *Store) adopt(c Config) error {
+	free, err := s.lock(lockIn, 30*time.Second)
+	if err != nil {
+		return err
+	}
+	defer free()
+	if known := s.trust(c); s.exists(phonesIn) && (c.Phones.Serial < known.Phones.Serial || c.Phones.Sum() == known.Phones.Sum()) {
+		return nil
+	}
+	return s.writeJSON(phonesIn, Trust{Phones: c.Phones})
 }
 
 // offer says that a version waits, and keeps the list that named its package.
@@ -197,7 +234,7 @@ func (s *Store) offered(v string, setup bool) (string, error) {
 	if setup {
 		l, err = PlainList(data, c)
 	} else {
-		l, err = ReadKept(data, c, s.phones(c))
+		l, err = ReadKept(data, c, s.trust(c), time.Now())
 	}
 	if err != nil {
 		return "", err
@@ -484,7 +521,10 @@ func (s *Store) Setup(p Payload, c Config, l List) error {
 		}
 	}
 	if !had || Compare(l.Version, old.Current) >= 0 {
-		if err := s.stage(p.Zip, l, c); err != nil {
+		if err := s.stage(p.Zip, l, c, nil); err != nil {
+			return err
+		}
+		if err := s.adopt(c); err != nil {
 			return err
 		}
 		if err := s.install(l, p.List, had); err != nil {

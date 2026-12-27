@@ -546,6 +546,34 @@
       ]
     },
     {
+      "id": "admin-record",
+      "title": "Record of what administrators do",
+      "summary": "Every act of an administrator that matters is one sealed line, chained to the one before, with a copy on another server; the logs of the ERP cannot be deleted, shared or shortened; every Monday the owner alone has one page of facts for each administrator (P398).",
+      "readme": "erpnext_drive_integrations/admin_record/README.md",
+      "paths": [
+        "erpnext_drive_integrations/admin_record/**",
+        "erpnext_drive_integrations/www/admin_report.*",
+        "tools/admin_record_copy.py",
+        "tests/test_admin_record.py"
+      ],
+      "depends_on": [
+        "erp-addon-shell",
+        "custom-hr",
+        "portal-sso",
+        "deployment"
+      ],
+      "tests": [
+        "tests/test_admin_record.py"
+      ],
+      "upstream": [
+        {
+          "name": "Frappe Framework",
+          "license": "MIT",
+          "url": "https://github.com/frappe/frappe"
+        }
+      ]
+    },
+    {
       "id": "file-archive",
       "title": "Archive for old files",
       "summary": "Files older than three years move to slow storage and leave their entry (P397): sealed copies in two places, read back and compared before the original goes; a person asks for a file and has it within 24 hours. Every kind of file is off by default; mail and Drive have no adapter, with the trials that show why.",

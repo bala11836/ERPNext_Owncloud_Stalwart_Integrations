@@ -17,7 +17,7 @@ other keys apart from the one stored on the user phone". There is no key to keep
 ## Who
 
 - **Operator:** builds, puts files on the update server.
-- **Administrator** whose phone counts: compares and approves. Any one is enough. It may be the same person as the operator.
+- **Administrator** whose phone counts: compares and approves. The owner's phone or the administrator's, either one alone. It may be the same person as the operator.
 - **Owner:** says "go" to each release; their phone is the spare.
 
 ## When
@@ -28,12 +28,12 @@ other keys apart from the one stored on the user phone". There is no key to keep
 
 ## Before the first release
 
-1. The phones that count are set up: on a test site the owner's, in production two, either one approves alone ([SOP](update-approval-phones.md)), and `trusted_phones` is in the private `config.json`.
+1. The phones that count are set up: on a test site the owner's, in production the owner's and the administrator's, either one approves alone; without the second one nothing but a pause can be approved (`admin_needed`) ([SOP](update-approval-phones.md)), and `trusted_phones` is in the private `config.json`. A build for a test site has `"update_channel": "test"` there, one for production `"stable"`; each site refuses the other's (`release_channel`).
 2. **`update_url` is an address on the ordinary internet, at a name of its own:** not one of `hosts`, not a private address. A paused PC has lost the private
    way to the ERP and must still get the fix. Packing refuses the wrong kind; it cannot see what a name resolves to, so open it from a computer that is not
    on the private network.
 3. Only the operator and the business system's timer can write to that place: `desktop_updates_folder` and `write_published`, every 5 minutes (guide, section 5).
-4. **The approving person's sign-in name is in the public list** until the phone app is changed; the owner decides about that before the first real approval.
+4. **The approving person's sign-in name is in the public list** until the phone app puts the mark of its key there; the server reads that already.
 
 ## Steps
 
@@ -109,7 +109,8 @@ pauses, the advisories checked, the test PC's result, the previous version.
 - **`chain_broken` or `approval_unknown` on a PC:** its settings hold phones the present list does not come from. It needs the present setup file.
 - **A new version does not start:** the PC goes back to the previous one by itself after two starts. Release a higher version; the failed one is not offered again.
 - **A bad version starts but works badly:** the list never offers a lower version. Build the previous code with a higher version number and release that.
-- **`list_not_yet`, `approval_clock`:** the PC's clock is wrong.
+- **`list_not_yet`, `approval_clock`:** the PC's clock is wrong. `list_not_yet` also: the owner's new phone approved it and does not count on this PC yet (24 hours from its own first look). Nothing to do.
+- **`package_phones`:** the package holds phones the PC does not know: [SOP of the phones](update-approval-phones.md).
 - **"REFUSED: the browser engine is Chromium ...":** older than `chromium_min`. Take a newer Electron. Never lower the number to get a release out; the owner decides what
   happens until Electron has the fix ([late fix](windows-client-late-browser-fix.md)).
 - **`package_channel`, `other_channel`:** a trial build and a release were mixed.

@@ -42,6 +42,7 @@ type Host interface {
 	Register(c Config, root, version string, first bool) error
 	Unregister(c Config, last bool) error
 	Free(dir string) uint64
+	Uptime() time.Duration // since Windows started, sleep counted; nobody can set it
 }
 
 // Process is a started app: CameUp waits until its window has shown and stayed, or it ended, or the time is over.
@@ -290,7 +291,8 @@ func (s *Store) config(v string) (Config, error) {
 }
 
 // stage unpacks a checked package beside the running version and gives it its name at the end.
-func (s *Store) stage(file io.ReaderAt, l List, c Config) error {
+// ours, when given, says whether the package's phones are ones this PC knows.
+func (s *Store) stage(file io.ReaderAt, l List, c Config, ours func(Config) error) error {
 	z, total, err := CheckZip(file, l.Package.Size)
 	if err != nil {
 		return err
@@ -317,6 +319,8 @@ func (s *Store) stage(file io.ReaderAt, l List, c Config) error {
 			err = Error("package_product")
 		} else if err == nil && in.Channel != c.Channel { // a trial never comes to a PC of a release, whoever signed it
 			err = Error("package_channel")
+		} else if err == nil && ours != nil {
+			err = ours(in)
 		}
 	}
 	if err != nil {

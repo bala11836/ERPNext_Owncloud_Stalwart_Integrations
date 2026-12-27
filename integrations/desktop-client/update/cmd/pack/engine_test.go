@@ -193,7 +193,7 @@ func settingsFor(t *testing.T, c wcu.Phones) string {
 
 // The setup file is whole for a PC, says nothing of an approval, and is refused when a byte of it changed.
 func TestTheSetupFile(t *testing.T) {
-	c, err := wcu.ParseConfig([]byte(settingsFor(t, wcu.TrustedPhones("stand-in", "stable", 1, wcu.NewPhone()))))
+	c, err := wcu.ParseConfig([]byte(settingsFor(t, wcu.TrustedPhones("stand-in", "stable", 1, wcu.NewPhone(), wcu.NewPhone()))))
 	if err != nil {
 		t.Fatal(err)
 	}

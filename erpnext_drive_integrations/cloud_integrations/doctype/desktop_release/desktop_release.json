@@ -8,9 +8,10 @@
   "sort_field": "creation",
   "sort_order": "DESC",
   "description": "P198: a finished build of the Windows client or the thin client, from its release file. It changes nothing on any computer: that needs the approval on an administrator's phone. Written by desktop_updates/service.py only.",
-  "autoname": "format:{product}-{version}",
+  "autoname": "format:{product}-{channel}-{version}",
   "field_order": [
     "product",
+    "channel",
     "version",
     "code",
     "engine",
@@ -27,6 +28,17 @@
       "options": "windows\nthinclient",
       "in_list_view": 1,
       "in_standard_filter": 1
+    },
+    {
+      "fieldname": "channel",
+      "label": "Channel",
+      "fieldtype": "Data",
+      "read_only": 1,
+      "reqd": 1,
+      "length": 20,
+      "in_standard_filter": 1,
+      "search_index": 1,
+      "description": "`stable` on a real site, `test` on a test site. Each sees only its own, also in a copy of the other's database."
     },
     {
       "fieldname": "version",

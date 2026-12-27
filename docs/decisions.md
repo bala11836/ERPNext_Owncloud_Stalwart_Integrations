@@ -12,6 +12,31 @@ discussion that led to a decision is not repeated here.
 - **How it was checked:** each part by a reader who had not built it, then the places where two parts meet. The second look found what no part's own tests could, for example an address for the help picture that one side made and the other refused.
 - **Tests:** one check is red on purpose until the owner has answered whether approving a website also needs the phone.
 
+### The Windows client: who approves updates, and the owner's lost phone (P198, 27 December 2026)
+
+- **Three places on the list of phones.** The owner's and the administrator's phone each approve updates alone; the second administrator's approves none. Only the owner's phone changes the list. This replaces the list of 25 December 2026, on
+  which any phone could approve updates and add phones. Why: one phone in wrong hands could otherwise have added others.
+- **The owner's lost phone is replaced by two people, with 24 hours' wait** (owner: "yes, two admins with 24 hours"): the administrator and the second administrator each approve the new one, the owner is told, and it counts a day
+  later. Alternative, still there when the two cannot help: a new beginning, with a visit to every PC.
+- **Any one of the three phones stops the owner's new phone** (owner: "yes, either of them can stop it"): the owner's old phone, the administrator's or the second administrator's. One "no" is enough. Replaces: only the old phone. Why:
+  the old phone is the one that is lost.
+- **Each PC waits its own 24 hours, and then the change is final.** The hours run from when that PC first read the change, by the time since Windows started, so a changed clock does not shorten them. After them no stop counts any more.
+  Replaces: a stop that comes late still takes the change back. Why: the time in a stop is its signer's own word, so a lost phone could have signed "yesterday" at any later time and taken its place back. Alternative: the
+  phones' times alone; dropped, because two clocks set back would skip the wait.
+- **A stop can be held back by a server in wrong hands; accepted as a known limit** (owner: "yes, accept the limit for now"). Such a server cannot make up a stop or an approval, and cannot shorten the wait. It is looked at again after
+  the first release.
+- **Two people from the first setup file on.** On a real site the file for the setup file is given only after the administrator's phone was added, a PC refuses a first list with the owner alone, and the administrator's place is never left
+  empty again, only given to somebody else. Alternative: begin with the owner alone; dropped, because every PC set up that way would have hung on one phone.
+- **Only a setup file brings other phones.** An update whose own list of phones does not belong to the one the PC knows is refused, whoever approved it. Why: else one approved package could quietly swap the phones on every PC.
+- **Three people, not three phones.** Everybody on the list has an active employee record, and no two share one. Checked by the server whenever somebody is put on the list. Why: one person with two accounts would otherwise be two of the three.
+- **Test sites have their own channel, `test`.** A test site's builds and lists never count on the real site's PCs, nor the other way round, and only a test site may run on the owner's phone alone. The server decides this from its own
+  settings. Alternative: one channel for both; dropped, because a copy of the real site would have carried its lists.
+- **What an approval cannot prevent:** whoever approves a bad package lets it run on every PC. So the page asks for the package's code to be compared with the one on the build's page before approving. Open by design.
+- **Where:** guide `docs/guides/updates-approved-on-a-phone.md`; SOP `docs/sop/update-approval-phones.md`; `integrations/desktop-client/CONTRACT.md` section 11; code `erpnext_drive_integrations/desktop_updates/`,
+  `integrations/desktop-client/update/internal/wcu/`; cases `testdata/list-roles.json`. The thin client's reader does not know this form yet and stays switched off.
+
+AI-assisted by Claude Code.
+
 ### The fourth build's final security review: what changed (design, 27 December 2026, P198, P397, P398)
 
 A review of our own code by AI agents, not an outside audit. Found and changed before anything was released:

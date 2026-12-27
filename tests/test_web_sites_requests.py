@@ -227,7 +227,7 @@ class Guidelines(unittest.TestCase):
 
     def test_settings(self):
         self.assertEqual(W.settings({}), {'asks_per_day': 20, 'log_days': 365})
-        self.assertEqual(W.settings({'asks_per_day': '5', 'log_days': 29}), {'asks_per_day': 5, 'log_days': 365})
+        self.assertEqual(W.settings({'asks_per_day': '5', 'log_days': 179}), {'asks_per_day': 5, 'log_days': 365})
 
 
 # ---------- a small Frappe ----------
@@ -966,7 +966,7 @@ class OtherWays(Site):
             forged.save()
         tried(lambda d: d.update(asks_per_day=5, log_days='', all_thin_clients_new=1)).save()
         self.assertEqual(FAKE.single['asks_per_day'], 5)
-        for key, value in (('asks_per_day', 201), ('asks_per_day', 'x'), ('log_days', 29)):
+        for key, value in (('asks_per_day', 201), ('asks_per_day', 'x'), ('log_days', 179)):
             with self.assertRaisesRegex(ValueError, 'web_setting_out_of_range'):
                 tried(lambda d: d.set(key, value)).save()
 

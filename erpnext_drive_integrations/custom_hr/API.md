@@ -4200,6 +4200,12 @@ app on the key phone (`phone_only`, `not_allowed`). The same person must be sign
 | `computer_change` (GET) | phone | `change` | `change`, `page`, `key`, `label`, `default`, `range`, `before`, `value`, `reason`, `started_at`, `computer_signed_in_at` (both the site's time), `expires_in_s`. Also `change_gone` (used, cancelled, too old or unknown: one answer), `change_not_yours` (no values), `computer_signed_out`, `stale_decision`; `limit_reached` over 120 an hour. |
 | `computer_change_stop` (POST) | phone, "Not me" | `change`, `request_id` | `code` `done`. The change is cancelled, also when it had run out, and the owners and admins are told. No fingerprint. Also `change_gone` (saved or unknown), `change_not_yours`, `in_progress`; `limit_reached` over 120 an hour. |
 
+For a question of `personal_data` (one personal record, or the owner's window for data moving) `computer_change` also answers two fields; an app that does
+not know them leaves them out. `heading`: what to show in place of "Change this setting?"; `line`: for a window, one sentence on who, until when and what, to
+show in place of `label` and the values. Each is null while its text is not agreed, and `line` for a record. `label` is then an agreed text too, never the
+name of a record type. The owner's page `/data-window` starts a window with `personal_api.question` (POST: `user`, `kinds`, `days`, `reason`; answers as
+`computer_change_start`, `key` being the case) and reads `personal_api.window_choices` (GET: `administrators`, `kinds`, `days`, `most_days`, `open`).
+
 The QR code holds `ERP-CHANGE:1:<change>`. A change can be confirmed for `computer_change_minutes` (Phone App Settings,
 owner only, 5, 2 to 10); one nobody confirmed is deleted after `computer_change_keep_days` (30, 7 to 90).
 A try from another person's phone, or with other values, is written in the Activity Log once an hour for the same person

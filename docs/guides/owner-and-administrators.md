@@ -327,6 +327,11 @@ It replaces decisions 13 and 26 of 1 December 2026 ("the HR Head and the admin")
   the Accounts roles. Every other table, also one a new version brings, answers only to the HR Head, in their own request. It stops for charts of
   such data shown to others, alerts by mail and copies in the data store, which are cleared at every migrate.
 - **A new owner** is told of a window that is open, and can end it.
+- **The owner's page for a window** (`/data-window`, "Open a window for data moving"; owner, 27 December 2026): on the owner's own computer, an entry of
+  Admin in the Desk. Who, what (Employees, Leave and attendance, Pay), days and why; then a QR code for the key phone, which opens it. The page and its entry
+  exist for the owner alone; the server asks again at every call (`personal_api.window_choices`, `question`, `computer_change_status`,
+  `computer_change_cancel`). The page says that a window is open only after the server said so. No internal name reaches the phone: it is sent the page's title
+  and the kinds by their agreed names; `heading` and `line` (a sentence for a window) stay null until their texts are agreed.
 - **How a question is answered until the app has a screen:** on their own computer the owner, or the HR Head for one record, starts the answer and gets a QR
   code; the app's "Confirm a change from the computer" shows who, what and for how long, and signs it. The app shows that page to administrators only: the
   owner must be one for this way, and an HR Head can answer only once the app shows the page to them. The server is ready for it.

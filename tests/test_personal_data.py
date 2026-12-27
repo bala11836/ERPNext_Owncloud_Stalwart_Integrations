@@ -1026,11 +1026,11 @@ class Windows(OwnerSite):
             'hr_head_only': 'Only the HR Head can answer this. Nothing was changed.',
             'own_request': 'You cannot answer your own request. Nothing was changed.',
             'no_hr_head': 'There is no HR Head who can answer. Ask the owner to name one. Nothing was changed.'})
-        for code in ('administrator_no_approval', 'heading_case_read', 'case_closed'):
+        for code in ('administrator_no_approval', 'heading_case_read', 'heading_window_open', 'line_window_open', 'case_closed'):
             self.assertEqual(personal_texts.text(code), code, 'not agreed: the code')
         self.world.committed['User'][A]['full_name'] = 'Anna <b>'
         case = self.asked()
-        self.assertEqual(window.heading(types.SimpleNamespace(setting_key=case)), 'heading_case_read')
+        self.assertIsNone(window.heading(types.SimpleNamespace(setting_key=case)), 'not agreed: no code on the phone')
         self.assertNotIn('<', self.world.notices[-1][1])
 
     # ---------- the person is told (personal_told.py) ----------
@@ -1786,6 +1786,43 @@ class Windows(OwnerSite):
         self.assertEqual(self.code(window.approve, change, A, ''), 'owner_only')
         self.done(OWNER, window.approve, change, OWNER, '')
         self.assertIn(window.ROLES['pay'], self.roles())
+
+    def test_no_internal_name_reaches_the_phone(self):
+        from erpnext_drive_integrations.custom_hr import computer_changes, personal_texts
+        kept, case = [], self.asked()
+        with mock.patch.object(computer_changes, 'require_admin_computer', lambda **_: (fake.session.user, {})), \
+                mock.patch.object(computer_changes, 'keep', lambda *a: kept.append(a) or {'change': 'x'}):
+            self.done(HR, window.question, case)
+            self.done(OWNER, window.question, None, A, 'pay,leave', 1, self.WHY)
+        record, opening = (Row(setting_page=each[2], setting_key=each[3], new_value=each[5]) for each in kept)
+        self.assertEqual(window.about(record)[0], 'Anna asks to read one personal record.')
+        self.assertEqual(window.about(opening), ('Open a window for data moving', '', None))
+        self.assertEqual(opening.new_value, f'Anna ({A})\nLeave and attendance, Pay\n1 day')
+        self.assertEqual((window.heading(opening), window.line(opening), window.line(record)), (None, None, None))
+        with mock.patch.dict(personal_texts.TEXTS, heading_window_open='H', line_window_open='{name} until {day}: {kinds}.'):
+            until = gates.NOW[0] + datetime.timedelta(days=1)
+            self.assertEqual((window.heading(opening), window.line(opening), window.line(record)),
+                             ('H', f'Anna until {until.day} {until:%B}: Leave and attendance, Pay.', None))
+
+    def test_what_the_owner_can_choose_on_the_page(self):
+        from erpnext_drive_integrations.custom_hr import computer_changes
+        case = self.opened(user=B)
+        with mock.patch.object(computer_changes, 'require_admin_computer', lambda **_: (fake.session.user, {})):
+            for user in (A, HR):
+                self.act(user, 'qr')
+                self.assertEqual(self.code(window.choices), 'owner_only')
+            self.act(OWNER, 'qr')
+            found = window.choices()
+            self.assertEqual((found['kinds'], found['days'], found['most_days']), (['employees', 'leave', 'pay'], 7, 14))
+            self.assertEqual({A, B} - {each['user'] for each in found['administrators']}, set())
+            self.assertEqual([(each['case'], each['user']) for each in found['open']], [(case, B)])
+            self.world.committed['User'][A]['enabled'] = 0
+            self.world.rollback()
+            self.later(days=8)
+            self.act(OWNER, 'qr')
+            found = window.choices()
+            self.assertNotIn(A, [each['user'] for each in found['administrators']])
+            self.assertEqual(found['open'], [], 'over')
 
     def test_the_template_with_records_needs_the_right_to_export(self):
         with mock.patch.object(fake, 'has_permission', lambda doctype, right, **_: right != 'export', create=True), \

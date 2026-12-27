@@ -202,6 +202,18 @@ class Page(unittest.TestCase):
         with mock.patch.object(desk, 'sections', lambda: []):
             self.assertEqual([t['id'] for t in desk.entries()[0]['tabs']], ['admin', 'alerts', 'devices'])
 
+    def data_window(self, access):
+        """The page's own rule, with this test's `is_owner`."""
+        import importlib.util
+        from unittest import mock
+        path = Path(__file__).resolve().parents[1] / 'erpnext_drive_integrations/www/data_window.py'
+        custom_hr = types.SimpleNamespace(access=access, owner_rules=None)
+        with mock.patch.dict(sys.modules, {'erpnext_drive_integrations.custom_hr': custom_hr}):
+            spec = importlib.util.spec_from_file_location('data_window_page', path)
+            module = importlib.util.module_from_spec(spec)
+            spec.loader.exec_module(module)
+        return module
+
     def test_the_weekly_report_is_the_owners_alone(self):
         from unittest import mock
         import importlib
@@ -214,9 +226,10 @@ class Page(unittest.TestCase):
         for answer, shown in ((lambda: True, True), (lambda: False, False), (lambda: None, False), (broken, False)):
             access = types.SimpleNamespace(is_owner=answer)
             with mock.patch.object(desk, 'sections', lambda: []), mock.patch.object(package, 'access', access, create=True), \
-                    mock.patch.dict(sys.modules, {'erpnext_drive_integrations.custom_hr.access': access}):
+                    mock.patch.dict(sys.modules, {'erpnext_drive_integrations.custom_hr.access': access, 'erpnext_drive_integrations.www.data_window':
+                                                  self.data_window(access)}):
                 tabs = desk.entries()[0]['tabs']
-            self.assertEqual([t['id'] for t in tabs], ['admin', 'alerts'] + ['weekly-report'] * shown)
+            self.assertEqual([t['id'] for t in tabs], ['admin', 'alerts'] + ['weekly-report', 'data-window'] * shown)
         self.assertNotIn({'id': 'weekly-report', 'name': 'Weekly report', 'url': '/admin-report'}, tabs)
 
     def test_someone_with_only_some_tabs_sees_only_those(self):

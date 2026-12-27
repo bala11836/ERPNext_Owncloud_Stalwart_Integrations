@@ -2,7 +2,9 @@
 (P198). Only an account that the owner named in the setting `api_key_accounts` may have one; never a person's, an administrator's or the
 owner's. Refused, and told to the owner: a new key on any other account, whoever makes it and however it is saved (`guard`, User
 validate), and a request signed in with one, also with a key from before this rule or one written around the account's record
-(`check_request`, after Frappe signed the caller in). Taking a key away is always allowed.
+(`check_request`, after Frappe signed the caller in). Taking a key away is always allowed. A new or renewed key of a named account
+comes from the owner or the server's command line only: whoever makes it holds it. Refused tries and new keys stand in the record of
+administrators, and the owner is told of both.
 
 Outside the list: the test-report reader, whom the server's own configuration names (phone_app/test_reports.py guards that account), and
 the load test's made-up accounts on a marked test copy. `with_a_key` lists who has one, before a release. Written with AI assistance
@@ -12,6 +14,7 @@ import frappe
 
 SETTING = 'api_key_accounts'
 PERSON, NOT_NAMED = 'api_key_person', 'api_key_not_named'
+OWNER_ONLY, MADE = 'api_key_owner_only', 'api_key_made'
 SCHEMES = ('basic', 'token')          # what Frappe takes for an API key (v16.63.1, auth.py); the phone app's is `bearer`
 JOB = 'erpnext_drive_integrations.custom_hr.api_keys.report'
 READER = 'phone_report_reader'          # site config: test_reports.READER_KEY
@@ -67,9 +70,15 @@ def guard(doc, method=None):
     if not (_new(doc, before, 'api_key') or _new(doc, before, 'api_secret')):
         return
     user = doc.name or doc.get('email')
-    code = why_not(user)
+    from erpnext_drive_integrations.admin_record import service
+    from erpnext_drive_integrations.custom_hr import access, ownership
+    code = why_not(user) or (None if ownership.console() or access.is_owner() else OWNER_ONLY)
     if code:
+        service.refused('owner', 'User', user, code=code, call='api_key')
         refuse(code, user, frappe.PermissionError)
+    if not ownership.console():
+        service.note('change', 'other', 'api_key', 'User', user, code=MADE)
+    frappe.enqueue(JOB, queue='short', enqueue_after_commit=True, code=MADE, user=user, by=frappe.session.user)
 
 
 def check_request():

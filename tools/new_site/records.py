@@ -162,6 +162,7 @@ def look_at(first, user, check, in_the_site, browser):
     check('the HR Head sees them on the employee', PAN in answer.text and AMOUNT in answer.text, answer.text[-600:])
     EMPLOYEE.append(made['Employee'])
     tick(first, made['Employee'], check, in_the_site)
+    doors(first, head, made['Employee'], check)
 
 
 TICKED = '''
@@ -174,15 +175,68 @@ if %(tick)r:      # as a site may have them from before: two ticks, and the fiel
     frappe.db.set_value("Custom Field", "Employee-pan_number", {"in_global_search": 1, "in_preview": 1})
     for field, path in (("bank_account_no", "bank_account.bank_account_no"), ("bank_account_iban", "bank_account.iban")):
         frappe.db.set_value("Custom Field", "Payment Schedule-" + field, {"fetch_from": path, "read_only": 1})
+    make_property_setter("User", None, "search_fields", "full_name, birth_date", "Data", for_doctype=True)
     frappe.db.set_value("Employee", %(employee)r, "personal_email", "marked.private@example.com")
     frappe.clear_cache()
     sync_global_search(); rebuild_for_doctype("Employee")
 frappe.db.commit()
 meta = frappe.get_meta("Employee")
-print("LOOK" + json.dumps({"index": "".join(str(r[0]) for r in frappe.db.sql("select content from __global_search where doctype='Employee'")),
+from erpnext_drive_integrations.custom_hr import personal_doors
+print("LOOK" + json.dumps({"stored": personal_doors.stored(), "told": frappe.db.count("Activity Log", {"subject": ["like", "%%settings from before show hidden%%"]}), "index": "".join(str(r[0]) for r in frappe.db.sql("select content from __global_search where doctype='Employee'")),
     "ticks": [f.fieldname for f in meta.fields if f.in_global_search], "pan": frappe.db.get_value("Custom Field", "Employee-pan_number", ["in_global_search", "in_preview", "permlevel"]),
     "italy": frappe.get_all("Custom Field", filters={"dt": "Payment Schedule", "fetch_from": ["like", "bank_account.%%"], "fieldname": ["in", ["bank_account_no", "bank_account_iban"]]}, pluck="name")}))
 '''
+
+
+def doors(first, head, employee, check):
+    """Frappe's own forms that read a whole record on their own (custom_hr/personal_doors.py)."""
+    def refused(what, answer):
+        check(f'{what}: refused to the administrator', answer.status_code == 403 and 'server_only' in answer.text, (answer.status_code, answer.text[-500:]))
+
+    def of_a_form(doc, method, b=first, **args):
+        return b.post('/api/method/run_doc_method', docs=json.dumps(doc), method=method, args=json.dumps(args))
+
+    series = 'X.-.pan_number.-.####'
+    answer = of_a_form({'doctype': 'Document Naming Settings', 'name': 'Document Naming Settings', '__unsaved': 1, 'transaction_type': 'Employee', 'try_naming_series': series}, 'preview_series')
+    check('the preview of a series works and shows no record', answer.status_code == 200 and '0001' in answer.text and PAN not in answer.text, (answer.status_code, answer.text[-500:]))
+    refused('a name made of the PAN', first.rest('POST', 'Property Setter', doctype_or_field='DocType', doc_type='Employee', property='autoname', value=series, property_type='Data'))
+    refused('a series with the PAN', first.rest('POST', 'Property Setter', doctype_or_field='DocField', doc_type='Employee', field_name='naming_series', property='options',
+                                                 value=series, property_type='Text'))
+    refused('a naming rule for employees', first.rest('POST', 'Document Naming Rule', document_type='Employee', prefix='E-.pan_number.-', prefix_digits=5))
+    answer = first.rest('POST', 'Document Naming Rule', document_type='ToDo', prefix='T-', prefix_digits=5)
+    check('a naming rule for ordinary records is still made', answer.status_code == 200, (answer.status_code, answer.text[-500:]))
+    note = {'doctype': 'Notification', 'name': 'new', '__islocal': 1, '__unsaved': 1, 'subject': '{{ doc.pan_number }}', 'message': '{{ doc.pan_number }}', 'channel': 'Email',
+            'condition_type': 'Python', 'condition': "doc.pan_number > 'A'", 'document_type': 'Employee', 'event': 'New'}
+    for call in ('preview_message', 'preview_subject', 'preview_meets_condition'):
+        refused(f'a notification never saved, {call}', of_a_form(note, call, preview_document=employee))
+    hook = {'doctype': 'Webhook', 'name': 'new', '__islocal': 1, '__unsaved': 1, 'webhook_doctype': 'Employee', 'webhook_docevent': 'on_update', 'request_url': 'https://example.com',
+            'request_structure': 'JSON', 'webhook_json': '{"x": "{{ doc.pan_number }}"}', 'condition': "doc.pan_number > 'A'"}
+    for call in ('preview_request_body', 'preview_meets_condition'):
+        refused(f'a web hook never saved, {call}', of_a_form(hook, call, preview_document=employee))
+    refused('Audit Trail', of_a_form({'doctype': 'Audit Trail', 'name': 'Audit Trail', '__unsaved': 1, 'doctype_name': 'Employee', 'document': employee}, 'compare_document'))
+    call = '/api/method/frappe.desk.doctype.dashboard_chart.dashboard_chart.get'
+    heat = {'name': 'x', 'chart_name': 'x', 'type': 'Heatmap', 'chart_type': 'Sum', 'document_type': 'Employee', 'based_on': 'creation', 'value_based_on': 'ctc', 'filters_json': '[]'}
+    refused('a heatmap over the pay of employees', first.post(call, chart=json.dumps(heat)))
+    answer = first.post(call, chart=json.dumps(dict(heat, chart_type='Count', document_type='ToDo', value_based_on='')))
+    check('a heatmap of ordinary records still works', answer.status_code == 200, (answer.status_code, answer.text[-500:]))
+    after = {'doctype': 'Employee', 'value': employee, 'prev': 0}
+    refused('the next employee by PAN', first.post('/api/method/frappe.desk.form.utils.get_next', sort_field='pan_number', **after))
+    answer = first.post('/api/method/frappe.desk.form.utils.get_next', **after)
+    check('the next employee still opens', answer.status_code == 200, (answer.status_code, answer.text[-500:]))
+    refused('the data of somebody else', first.rest('POST', 'Personal Data Download Request', user=HEAD))
+    answer = first.post('/api/method/frappe.desk.reportview.get', doctype='RQ Job', fields=json.dumps(['name', 'arguments']))
+    jobs = answer.json().get('message') or {}
+    print('    jobs listed:', len(jobs.get('values') or []) if isinstance(jobs, dict) else jobs)
+    check('the list of jobs opens and shows no arguments', answer.status_code == 200 and 'kwargs' not in answer.text
+          and all(None in row for row in (jobs.get('values') or [] if isinstance(jobs, dict) else [])), (answer.status_code, answer.text[-500:]))
+    answer = first.rest('POST', 'Letter Head', letter_head_name='Trial', source='HTML', content='<p>PRINTED {{ doc.employee_name }} {{ doc.pan_number }}</p>')
+    check('the administrator writes a letter head', answer.status_code == 200, (answer.status_code, answer.text[-500:]))
+    sheet = lambda b: b.post('/api/method/frappe.www.printview.get_html_and_style', doc='Employee', name=employee, letterhead='Trial', no_letterhead=0)
+    answer = sheet(first)
+    check('an employee printed by the administrator: the name, not the PAN', answer.status_code == 200 and 'PRINTED Marked' in answer.text and PAN not in answer.text
+          and AMOUNT not in answer.text, (answer.status_code, answer.text[-800:]))
+    answer = sheet(head)
+    check('printed by the HR Head: with the PAN', 'PRINTED Marked ' + PAN in answer.text, (answer.status_code, answer.text[-800:]))
 
 
 EMPLOYEE = []
@@ -200,6 +254,8 @@ def gone_after(check, in_the_site):
           and 'Marked' in now['index'], now)
     check('no hidden field is ticked, and the PAN has its level', not {'uan_number', 'pan_number', 'personal_email'} & set(now['ticks']) and list(now['pan']) == [0, 0, 1], now)
     check('the fields of Italy copy no account number any more', now['italy'] == [], now['italy'])
+    check('the one setting from before is still there, nothing of the apps is taken for one, and the record was told once',
+          now['stored'] == ['Property Setter User-main-search_fields'] and now['told'] == 1, (now['stored'], now['told']))
 
 
 def tick(first, employee, check, in_the_site):

@@ -30,8 +30,10 @@ KEPT = {'Version': 'ref_doctype', 'Deleted Document': 'deleted_doctype', 'Commen
 SENDS = {'Notification': 'document_type', 'Webhook': 'webhook_doctype', 'Print Format': 'doc_type', 'Auto Repeat': 'reference_doctype',
          'Web Form': 'doc_type', 'Assignment Rule': 'document_type', 'Milestone Tracker': 'document_type'}
 # These send on their own: also copies, accounts, bank accounts and bookings stay in.
-SENT = rules.RIGHTS | {*rules.COPIES, *rules.MONEY, *rules.OF_A_PARTY, 'User'}
+SENT = rules.RIGHTS | {*rules.HIDDEN, *rules.COPIES, *rules.MONEY, *rules.OF_A_PARTY, 'User'}
 ALONE = ('Notification', 'Webhook', 'Auto Email Report')
+# These look at each record themselves, hidden fields too.
+LOOK = ('Auto Repeat', 'Assignment Rule', 'Milestone Tracker')
 
 
 def sees_all(user=None):
@@ -272,7 +274,7 @@ def guard_about(doc, method=None):
         return
     kind = doc.get('doctype')
     about = frappe.db.get_value('Report', doc.get('report'), 'ref_doctype') if kind == 'Auto Email Report' else doc.get(SENDS.get(kind))
-    if about in (SENT if kind in ALONE else rules.RIGHTS):
+    if about in (SENT if kind in ALONE else rules.RIGHTS | set(rules.HIDDEN) if kind in LOOK else rules.RIGHTS):
         administrators.refuse('server_only')
 
 
@@ -431,9 +433,24 @@ def _show_nowhere():
         if row['fetch_from'] == administrators.ITALY.get(row['fieldname']):
             frappe.db.set_value('Custom Field', row['name'], {'fetch_from': None, 'read_only': 0}, update_modified=False)
             frappe.clear_cache(doctype='Payment Schedule')
-    global_search.sync_global_search()             # what waits to be written would come after the new index
-    for doctype in again:
-        global_search.rebuild_for_doctype(doctype)
+    _index_again(global_search, again)
+
+
+def _index_again(search, doctypes):
+    """The old index goes first: when the new one cannot be built, nobody is found by the search until the next migrate, instead of by a hidden
+    value."""
+    try:
+        search.sync_global_search()                # what waits to be written would come after the new index
+    except Exception:  # noqa: BLE001
+        frappe.cache.delete_value('global_search_queue')
+        frappe.log_error(title='Personal data: what waited for the search could not be written and was dropped')
+    for doctype in doctypes:
+        search.delete_global_search_records_for_doctype(doctype)
+        try:
+            search.rebuild_for_doctype(doctype)
+        except Exception:  # noqa: BLE001
+            search.delete_global_search_records_for_doctype(doctype)
+            frappe.log_error(title=f'Personal data: the search index of {doctype} could not be built and is empty')
 
 
 def _to_the_owner(doctype):

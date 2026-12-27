@@ -115,10 +115,13 @@ A review of our own code by AI agents, not an outside audit. Found and changed b
 - **Report rights for a country** pass only word for word as the apps ship them. Replaces: whatever the wizard wrote passed, and a first company in another country was refused later. Alternative: such companies on the server only; dropped, because it is ordinary work.
 - **No hidden field stands in the search** (design): Frappe's search index knows no levels, so a PAN ticked for it is shown to everybody who may read the employee. An existing personal field is changed on the server only; a new one passes without such a tick,
   and so do Property Setter and Customize Form, which Frappe lets write past every check. Every migrate takes such ticks away and builds the employees' index again. ERPNext itself ships the private mail address in the index; it is taken out.
+- **Frappe's own forms that read a whole record** (design): no hidden value goes into the name of a record (series, naming rule, `autoname`), and naming rules for personal records are made on the server only. The preview of a series shows no record. Previews of
+  notifications and web hooks, Audit Trail, heatmaps, workflow conditions on employees and accounts, and the next record by a hidden field ask for the right first or are refused; a letter head prints what the person who prints may read; the list of jobs shows
+  no arguments; a personal data download is for oneself. Settings from before stay and stand in the owner's record, for a person to decide.
 - **Invoices in Italy** (design): ERPNext's fields there copy the number of any bank account, also a person's, into an invoice without asking who may read it. They are made without the copying, and lose it at the next migrate where they exist already; the number is typed.
 - **The first password sign-in after the cache was emptied** was refused with "Only the owner can do this", because Frappe has Administrator in the session at that moment. It passes now; sign-ins through the sign-in service were not affected.
 - **A list that must be complete:** the check asks the real site which records with pay, tax, bank, identity, health or family fields an administrator reads. One that is not on the reviewed list stops it, also when it comes with a new app version.
-- **Where:** guide [the owner](guides/owner-and-administrators.md); `tools/new_site/`, `.github/workflows/new-site.yml`; `custom_hr/personal_rules.py`, `personal_roles.py`, `administrators.py`.
+- **Where:** guide [the owner](guides/owner-and-administrators.md); `tools/new_site/`, `.github/workflows/new-site.yml`; `custom_hr/personal_rules.py`, `personal_roles.py`, `personal_doors.py`, `administrators.py`.
 
 AI-assisted by Claude Code.
 

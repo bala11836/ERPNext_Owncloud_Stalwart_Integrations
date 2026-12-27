@@ -238,20 +238,40 @@ def functions():
     return dict(out)
 
 
+def without_hidden(given):
+    """What a foreign text gets, with a record that people read in part (Employee, an account) as this person may read it: a letter head
+    would otherwise print the PAN for whoever may open the employee. A copy; the record itself stays whole."""
+    out = dict(given)
+    for name, value in given.items():
+        about = value.get('doctype') if isinstance(value, dict) else getattr(value, 'doctype', None)
+        if not isinstance(about, str) or about not in rules.HIDDEN:
+            continue
+        if hasattr(value, 'apply_fieldlevel_read_permissions'):
+            shown = object.__new__(type(value))
+            shown.__dict__.update(value.__dict__)
+            shown.apply_fieldlevel_read_permissions()
+        else:
+            shown = frappe.get_doc(dict(value))
+            shown.apply_fieldlevel_read_permissions()
+            shown = shown.as_dict()
+        out[name] = shown
+    return out
+
+
 def _guarded(kind):
     """The class of Frappe's template environment, whose `from_string` knows whose text it gets. An overlay keeps the class."""
 
     class Foreign(kind.template_class):
         def render(self, *args, **kwargs):
             with _Foreign():
-                return super().render(*args, **kwargs)
+                return super().render(without_hidden(dict(*args, **kwargs)))
 
         def generate(self, *args, **kwargs):
             yield self.render(*args, **kwargs)
 
-        def make_module(self, *args, **kwargs):
+        def make_module(self, vars=None, *args, **kwargs):
             with _Foreign():
-                return super().make_module(*args, **kwargs)
+                return super().make_module(without_hidden(vars) if vars else vars, *args, **kwargs)
 
     class Guarded(kind):
         personal = True

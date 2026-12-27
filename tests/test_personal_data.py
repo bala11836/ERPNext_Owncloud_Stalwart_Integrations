@@ -2274,7 +2274,8 @@ class TheOtherApps(OwnerSite):
 
         class Meta:
             get_field = staticmethod(lambda field: shipped if field == 'personal_email' else None)
-        search = types.SimpleNamespace(sync_global_search=lambda: built.append('waiting ones'), rebuild_for_doctype=built.append)
+        search = types.SimpleNamespace(sync_global_search=lambda: built.append('waiting ones'), rebuild_for_doctype=built.append,
+                                       delete_global_search_records_for_doctype=lambda doctype: None)
         with mock.patch.object(fake, 'get_all', get_all), mock.patch.object(fake, 'get_meta', lambda *a, **k: Meta, create=True), \
                 mock.patch.object(fake.db, 'set_value', lambda kind, name, values, **k: wrote.append((name, values))), \
                 mock.patch.object(fake, 'delete_doc', lambda kind, name, **k: gone.append(name), create=True), \

@@ -36,6 +36,8 @@ administrator works and ends, the HR Head checks the result.
 5. The order on the day: the release and its migrate; the owner confirms on the phone (one who does not stand in the site config is named first), and the
    roles settle by themselves. If the migrate prints "Roles
    of administrators were left as they are", the site has no confirmed owner yet: do that step, nothing else is needed.
+   If it prints "settings from before show hidden personal values elsewhere", it changed none of them; the list also stands in the owner's record. For each one
+   ask the person who made it what it is for, then remove it on the server.
 6. **Before the release,** on the test site with this release and a fresh copy of production's data, list the company's own print formats, letter heads,
    notifications, mail templates and web pages that stop, by name and with the reason:
    `bench --site <site> execute erpnext_drive_integrations.custom_hr.personal_data.formats_that_stop`. It changes nothing.

@@ -23,7 +23,7 @@ import re
 import frappe
 
 from erpnext_drive_integrations.custom_hr import owner_rules as rules
-from erpnext_drive_integrations.custom_hr import ownership, personal_insights, personal_roles, personal_rules
+from erpnext_drive_integrations.custom_hr import ownership, personal_doors, personal_insights, personal_roles, personal_rules
 
 ADMIN_ROLE = rules.ADMIN_ROLE
 BUILT_IN = ('Administrator', 'Guest')
@@ -776,6 +776,7 @@ def guard_property(doc, method=None):
     if about == 'Employee' and (field in personal_rules.EMPLOYEE_LEVELS or what in ('permlevel', 'fetch_from', *personal_rules.SHOWING)) \
             or field in personal_rules.HIDDEN.get(about, ()) or about in personal_rules.RIGHTS | {'Access Log'} and what == 'permlevel' \
             or what in personal_rules.SHOWING and set(re.split(r'[\s,]+', str(value or ''))) & set(personal_rules.HIDDEN.get(about, ())) \
+            or personal_doors.names_with(about, field, what, value) \
             or about in _WHOLE and (what == 'is_virtual' or what == 'options' and getattr(_link(about, field), 'is_virtual', 0)) \
             or what == 'fetch_from' and _fetches(about, value) or what in ('options', 'fieldtype') and _feeds(about, field, **{what: value}):
         refuse('server_only')
@@ -804,6 +805,7 @@ def guard_custom_field(doc, method=None):
             or any(doc.get(each) for each in personal_rules.SHOWN) or not doc.is_new() and _field_changed(doc)) \
             or method != 'on_trash' and (
             doc.get('is_virtual') and about in _WHOLE
+            or any(personal_doors.names_with(about, field, what, doc.get(what)) for what in ('options', 'default'))
             or _fetches(about, doc.get('fetch_from'), {field: doc}) or _feeds(about, field, fieldtype=doc.get('fieldtype'), options=doc.get('options'))):
         refuse('server_only')
 

@@ -219,9 +219,8 @@ class App {
     return !!said;
   }
   makeMark() {
-    this.markDrawn = false;
     if (this.markWindow && !this.markWindow.isDestroyed()) this.markWindow.destroy();
-    if (this.slots.mark && !lives(this.slots.mark.view)) delete this.slots.mark;
+    if (this.slots.mark && !lives(this.slots.mark.view)) { delete this.slots.mark; this.markDrawn = false; }      // one that lives has its line still, and does not say so again
     const m = this.markWindow = new BaseWindow({ parent: this.window, show: false, frame: false, transparent: true, backgroundColor: '#00000000', focusable: false, resizable: false, movable: false, minimizable: false, maximizable: false, fullscreenable: false,
       skipTaskbar: true, hasShadow: false, roundedCorners: false, thickFrame: false });
     m.setIgnoreMouseEvents(true);

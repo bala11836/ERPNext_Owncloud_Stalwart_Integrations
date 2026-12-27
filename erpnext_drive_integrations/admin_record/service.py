@@ -6,14 +6,17 @@ each line carries a keyed mark over the line before, so a line changed, taken ou
 mark, what was told) is one sealed row with a copy in the sign-in registry outside the database, so lines cut off at the end or
 a database put back to an earlier day show too.
 
-Other modules call `refused` and `note`; the hook `admin_record_window` names functions that say whether a migration window is
+An act that takes something away, gives rights or takes data out is written before it starts too, so one whose request was killed
+is not lost. Other modules call `refused` and `note`; the hook `admin_record_window` names functions that say whether a migration window is
 open for a person.
 """
 import base64
 import contextlib
+import functools
 import hashlib
 import hmac
 import json
+import secrets
 from datetime import date, datetime, timedelta, timezone
 
 import frappe
@@ -22,9 +25,10 @@ from erpnext_drive_integrations.admin_record import rules
 from erpnext_drive_integrations.custom_hr import owner_recovery, owner_rules, ownership
 
 HELD = 'admin_record_acts'
+WHO, ASKED, BEGUN = 'admin_record_who', 'admin_record_asked', 'admin_record_begun'
 ROW = 'state'
 FIRST = {'rev': 0, 'seq': 0, 'chain': '', 'anchor': [0, ''], 'began': None, 'closed': None, 'first_day': None, 'verified': None,
-         'told': [], 'untold': [], 'mailed_week': None, 'on_week': None, 'report_on': False}
+         'series': None, 'told': [], 'untold': [], 'mailed_week': None, 'on_week': None, 'report_on': False}
 STAMP = '%Y-%m-%d %H:%M:%S'
 
 
@@ -88,8 +92,9 @@ def _keep_copy(state):
 def _state(lock=False):
     """The newer of the row and its copy: a row put back older, emptied or taken away does not count. With neither, the numbers
     go on after the last line, and the check says what does not fit."""
+    copy = _copy()   # first: a slow registry must not hold the row that everybody's next line waits for
     found = frappe.db.sql(f'SELECT `sealed` FROM `tab{rules.STATE}` WHERE name=%s' + (' FOR UPDATE' if lock else ''), (ROW,))
-    states = [s for s in (_open(found[0][0]) if found else None, _copy()) if s]
+    states = [s for s in (_open(found[0][0]) if found else None, copy) if s]
     if states:
         return dict(json.loads(json.dumps(FIRST)), **max(states, key=lambda s: s['rev']))
     state = json.loads(json.dumps(FIRST))
@@ -106,6 +111,22 @@ def setup():
         frappe.db.sql(f'INSERT INTO `tab{rules.STATE}` (name, creation, modified, owner, modified_by, `sealed`) '
                       'VALUES (%s, %s, %s, %s, %s, %s)', (ROW, now, now, 'Administrator', 'Administrator', _seal(_state())))
     frappe.get_doc('Log Settings').save(ignore_permissions=True)   # guards.log_settings lifts what is too short
+
+
+def start_again():
+    """On the server only, on a test site whose data was just replaced (tools/restore_test_data.py): the lines and both states are
+    of another site or another day. Production has no such call: a restore there is told to the owner."""
+    if not ownership.console() or frappe.conf.get('cloud_test_copy') is not True:
+        raise frappe.PermissionError
+    from erpnext_drive_integrations.portal import sso
+    if sso.enabled():
+        with _registry() as db:
+            for table in ('admin_record', 'admin_record_waiting'):
+                db.execute(f'DELETE FROM {table} WHERE site=?', (frappe.local.site,))
+    for table in (rules.LINE, rules.STATE):
+        frappe.db.sql(f'DELETE FROM `tab{table}`')
+    setup()
+    frappe.db.commit()
 
 
 @contextlib.contextmanager
@@ -140,27 +161,41 @@ def _line(state, content, day=None):
     frappe.db.sql(f'INSERT INTO `tab{rules.LINE}` (name, creation, modified, owner, modified_by, `seq`, `at`, `day`, `sealed`, `chain`) '
                   'VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s)',
                   (f'{seq:012d}', at, at, 'Administrator', 'Administrator', seq, at, day, sealed, chain))
-    state.update(seq=seq, chain=chain, began=state['began'] or at[:10])
+    state.update(seq=seq, chain=chain, began=state['began'] or at[:10], series=state['series'] or secrets.token_hex(8))
 
 
 # ---------- what other modules and the hooks call ----------
+
+def _behind():
+    data = getattr(frappe.session, 'data', None)
+    return data.get('impersonated_by') if hasattr(data, 'get') else None
+
+
+def _who():
+    """(account, who is behind it) as the request or job began: code that goes on as `Administrator` hides nobody. Somebody who
+    signed in during the request counts as themselves."""
+    user, behind = getattr(frappe.local, WHO, None) or (None, None)
+    return (user, behind) if user not in (None, '', 'Guest') else (frappe.session.user, _behind())
+
+
+def _began():
+    setattr(frappe.local, WHO, (frappe.session.user, _behind()))
+    setattr(frappe.local, ASKED, None)
+    setattr(frappe.local, BEGUN, None)
+
 
 def watched(user=None):
     """Whether this session's acts are written down: an administrator's (by the owner's record; by the role while that cannot be
     read), the built-in account's, and those of a session opened as somebody else."""
     from erpnext_drive_integrations.custom_hr import administrators
-    user = user or frappe.session.user
+    who, behind = _who()
+    user = user or who
     if not user or user == 'Guest':
         return False
-    if user == 'Administrator' or _behind():
+    if user == 'Administrator' or behind:
         return True
     state = ownership.readable()
     return owner_rules.among(user, state['admins']) if state else administrators.ADMIN_ROLE in set(frappe.get_roles(user))
-
-
-def _behind():
-    data = getattr(frappe.session, 'data', None)
-    return data.get('impersonated_by') if hasattr(data, 'get') else None
 
 
 def _held():
@@ -171,11 +206,11 @@ def _held():
     return held
 
 
-def note(kind, what='other', call='', doctype=None, name=None, rows=None, code=None, case=None, user=None):
+def note(kind, what='other', call='', doctype=None, name=None, rows=None, code=None, case=None, user=None, **more):
     """Keep one act; it is written when the request or job has ended, also when that was refused and rolled back."""
     word = lambda value: str(value)[:140] if value not in (None, '') else None
     _held().append({'kind': kind, 'what': what if what in rules.WHATS else 'other', 'call': word(call), 'type': word(doctype),
-                    'name': word(name), 'rows': rows, 'code': word(code), 'case': word(case), 'user': user or frappe.session.user})
+                    'name': word(name), 'rows': rows, 'code': word(code), 'case': word(case), 'user': user or _who()[0], **more})
 
 
 def refused(what=None, doctype=None, name=None, code=None, call=None):
@@ -197,30 +232,99 @@ def _window(user):
     return None
 
 
+def before_request():
+    """The last of auth_hooks: the caller is known and the act has not begun. Kept for everybody: who it is. For an administrator:
+    what was asked, and a line now where the act takes away, gives rights or takes out."""
+    try:
+        _began()
+        if not getattr(frappe.local, 'db', None) or not watched():
+            return
+        request = frappe.local.request
+        asked = (request.method, request.path, dict(frappe.local.form_dict or {}))   # the call may change its own copy
+        setattr(frappe.local, ASKED, asked)
+        act = _act(asked, 200)
+        if act and act['kind'] in rules.BEFORE:
+            begun = secrets.token_hex(8)
+            _store([dict(act, user=_who()[0], begun=begun, intent=True)])
+            setattr(frappe.local, BEGUN, begun)
+        _follow_jobs()
+    except Exception:  # noqa: BLE001 - the record never stops the work; after_request writes the act all the same
+        frappe.log_error(title='An act of an administrator was not written before it began')
+
+
+def _act(asked, status):
+    return rules.act(*asked, status, _single, _personal_report)
+
+
 def after_request(response=None, request=None):
     """Every answer. Costs next to nothing for people who are not administrators."""
     if not getattr(frappe.local, 'db', None):
         return
     if request is not None and watched():
         status = getattr(response, 'status_code', 200)
-        act = rules.act(request.method, request.path, frappe.local.form_dict or {}, status, _single)
-        if act and act['what'] == 'other' and (getattr(frappe.local, 'response', None) or {}).get('code') == 'owner_only':
+        asked = getattr(frappe.local, ASKED, None) or (request.method, request.path, frappe.local.form_dict or {})
+        act = _act(asked, status)
+        answer = getattr(frappe.local, 'response', None) or {}
+        if act and act['what'] == 'other' and answer.get('code') == 'owner_only':
             act['what'] = 'owner'
         if act and not (act['kind'] == 'refused' and any(a['kind'] in ('refused', 'tamper') for a in _held())):
-            answer = getattr(frappe.local, 'response', None) or {}
             if act['rows'] is None and act['kind'] in ('open', 'list', 'export'):
                 act['rows'] = rules.rows(answer)
-            note(act['kind'], act['what'], act['call'], act['type'], act['name'], act['rows'], answer.get('code') or status)
+            kind = act.pop('kind')
+            note(kind, act.pop('what'), act.pop('call'), act.pop('type'), act.pop('name'), act.pop('rows'),
+                 answer.get('code') or status, **act, asked=asked if kind in ('open', 'list') else None)
     flush()
+
+
+def before_job(method=None, kwargs=None, transaction_type=None, **_):
+    """Whose job it is, before its code goes on as somebody else."""
+    _began()
+    try:
+        if frappe.session.user != 'Administrator' and watched():
+            _follow_jobs()
+    except Exception:  # noqa: BLE001
+        frappe.log_error(title='The jobs an administrator starts are not followed')
 
 
 def after_job(method=None, kwargs=None, result=None, **_):
     """A job somebody asked for runs as that person; the scheduler's own work is nobody's."""
-    if frappe.session.user != 'Administrator' and watched():
-        act = rules.act('POST', f'/api/method/{method}', {}, 200)
-        if act:
-            note(act['kind'], act['what'], act['call'])
+    if _who()[0] != 'Administrator' and watched():
+        _note_job(method, kwargs)
     flush()
+
+
+def _note_job(method, kwargs, **more):
+    form = {key: value for key, value in (kwargs if isinstance(kwargs, dict) else {}).items() if key != 'cmd'}
+    act = rules.act('POST', f'/api/method/{method}', form, 200, _single, _personal_report)
+    if act:
+        note(act['kind'], act['what'], act['call'], act['type'], act['name'], act['rows'], **more)
+
+
+def _follow_jobs():
+    """Frappe does not keep who queued a job that runs as `Administrator`. So the queue says it to this record, from the first
+    request of an administrator in this process on; for everybody else that is one comparison."""
+    from rq import Queue
+    plain = Queue.enqueue_call
+    if getattr(plain, 'follows', False):
+        return
+
+    @functools.wraps(plain)
+    def enqueue_call(self, *args, **more):
+        try:
+            _queued(more.get('kwargs'))
+        except Exception:  # noqa: BLE001 - the job goes on
+            pass
+        return plain(self, *args, **more)
+    enqueue_call.follows = True
+    Queue.enqueue_call = enqueue_call
+
+
+def _queued(job):
+    if isinstance(job, dict) and job.get('user') == 'Administrator' and \
+            (getattr(frappe.local, WHO, None) or (None,))[0] not in (None, '', 'Guest', 'Administrator') and watched():
+        method = job.get('method')
+        _note_job(method if isinstance(method, str) else f'{method.__module__}.{method.__qualname__}', job.get('kwargs'),
+                  runs_as='Administrator')
 
 
 def _single(doctype):
@@ -230,41 +334,120 @@ def _single(doctype):
         return False
 
 
-def _again(act):
-    """The same refused try, or the same record opened again, within a minute (a page that asks by itself)."""
-    if act['kind'] not in ('refused', 'open', 'list', 'tamper'):
+def _personal_report(name):
+    """A report over a kind of record that is personal, by the list of custom_hr/personal_rules.py."""
+    try:
+        return frappe.db.get_value('Report', name, 'ref_doctype') in rules.PRIVATE
+    except Exception:  # noqa: BLE001 - no such report
         return False
-    same = json.dumps([act[k] for k in ('user', 'kind', 'call', 'type', 'name', 'code')])
-    key = 'admin_record:' + hashlib.sha256(same.encode()).hexdigest()
-    if frappe.cache.get_value(key):
+
+
+def _key(*parts):
+    return 'admin_record:' + hashlib.sha256(json.dumps(parts, default=str).encode()).hexdigest()
+
+
+def _again(act, asked):
+    """The same refused try, or the same record opened again, within a minute (a page that asks by itself). One with more rows
+    than the line that stands is written, with what that line had."""
+    if act['kind'] not in ('refused', 'open', 'list', 'tamper') or act.get('begun'):
+        return False
+    key = _key('again', _who(), asked, *(act[k] for k in ('user', 'kind', 'call', 'type', 'name', 'code')))
+    had, rows = frappe.cache.get_value(key), act.get('rows') or 0
+    if had is not None and rows <= had:
         return True
-    frappe.cache.set_value(key, 1, expires_in_sec=rules.AGAIN_SECONDS)
+    frappe.cache.set_value(key, rows, expires_in_sec=rules.AGAIN_SECONDS)
+    if had is not None:
+        act['had'] = had or 1
     return False
+
+
+def _up(key):
+    key = frappe.cache.make_key(key)
+    number = frappe.cache.incrby(key, 1)
+    if number == 1:
+        frappe.cache.expire(key, 6 * rules.FLOOD_SECONDS)
+    return number
+
+
+def _slot():
+    return int(ownership.now().timestamp()) // rules.FLOOD_SECONDS
+
+
+def _counted(act):
+    """Above rules.FLOOD lines of one person in ten minutes: True when a repeat is only counted. Its 1st, 2nd, 4th, 8th ... is a
+    line with how many it stands for, the rest comes with `_floods`. A deletion, a right, an export or a try to change the
+    records is always a line of its own."""
+    try:
+        slot, who = _slot(), _who()
+        if _up(f'admin_record:lines:{slot}:{_key(who)}') <= rules.FLOOD:
+            return False
+        act['flood'] = True
+        if act.get('begun') or act['kind'] in rules.WHOLE and not act.get('failed'):
+            return False
+        same = {k: act.get(k) for k in ('user', 'kind', 'what', 'call', 'type', 'failed')}
+        key = f'admin_record:repeats:{slot}:{_key(who, same)}'
+        number = _up(key)
+        if number == 1:
+            frappe.cache.sadd('admin_record:floods', json.dumps({'slot': slot, 'key': key, 'act': dict(same, flood=True, behind=who[1])}))
+        if number & (number - 1):
+            return True
+        act['times'] = max(1, number // 2)
+    except Exception:  # noqa: BLE001 - no cache: every line is written
+        pass
+    return False
+
+
+def _floods():
+    """What was counted after the last line of a repeat, once its ten minutes are over."""
+    try:
+        for found in frappe.cache.smembers('admin_record:floods') or []:
+            each = json.loads(found)
+            if each['slot'] < _slot():
+                number = int(frappe.cache.get(frappe.cache.make_key(each['key'])) or 0)
+                left = number - (1 << number.bit_length() >> 1)
+                if left > 0:
+                    at = datetime.fromtimestamp((each['slot'] + 1) * rules.FLOOD_SECONDS - 1, timezone.utc).strftime(STAMP)
+                    _write([{k: v for k, v in dict(each['act'], times=left, happened=at).items() if v is not None}])
+                frappe.cache.srem('admin_record:floods', found)
+    except Exception:  # noqa: BLE001 - the days are closed all the same
+        frappe.db.rollback()
+        frappe.log_error(title='What was counted in a flood was not written')
 
 
 def flush():
     """Write what was kept. The work it tells of has ended (done or rolled back); this is a transaction of its own."""
     held = getattr(frappe.local, HELD, None) or []
     setattr(frappe.local, HELD, None)
-    acts = [a for a in held if not _again(a)]
-    if not acts:
+    if not held:
         return
-    now = _utc().strftime(STAMP)
-    whole = [{k: v for k, v in dict(a, address=getattr(frappe.local, 'request_ip', None), behind=_behind(), happened=now,
-                                    window=_window(a['user'])).items() if v not in (None, '')} for a in acts]
-    if frappe.flags.get('read_only'):   # maintenance: the database takes nothing
-        _wait(whole)
-    else:
-        try:
-            _write(whole)
-        except Exception:  # noqa: BLE001 - never lost: kept outside the database until the next job
-            frappe.db.rollback()
-            _wait(whole)
+    begun, acts = getattr(frappe.local, BEGUN, None), []
+    for act in held:
+        asked = act.pop('asked', None)
+        if begun:
+            act['begun'] = begun
+        if not _again(act, asked) and not _counted(act):
+            acts.append(act)
+    if acts:
+        _store(acts)
     # Every try is a line; the owner's mail is one in ten minutes for each person, so a program that tries does not flood it.
-    for user in sorted({a['user'] for a in acts if a['kind'] == 'tamper'}):
+    for user in sorted({_who()[1] or a['user'] for a in acts if a['kind'] == 'tamper'}):
         if not frappe.cache.get_value(f'admin_record:alarm:{user}'):
             frappe.cache.set_value(f'admin_record:alarm:{user}', 1, expires_in_sec=600)
             tell_owner([rules.text('tamper', name=ownership.full_name(user), moment=rules.moment(_local()))])
+
+
+def _store(acts):
+    now, behind = _utc().strftime(STAMP), _who()[1]
+    whole = [{k: v for k, v in dict(a, address=getattr(frappe.local, 'request_ip', None), behind=behind, happened=now,
+                                    window=_window(behind or a['user'])).items() if v not in (None, '')} for a in acts]
+    if frappe.flags.get('read_only'):   # maintenance: the database takes nothing
+        _wait(whole)
+        return
+    try:
+        _write(whole)
+    except Exception:  # noqa: BLE001 - never lost: kept outside the database until the next job
+        frappe.db.rollback()
+        _wait(whole)
 
 
 def _write(acts):
@@ -331,21 +514,26 @@ def tick():
     """Every ten minutes, a job of the scheduler."""
     frappe.db.commit()
     _waiting()
-    today, one = _utc().date(), timedelta(days=1)
+    _floods()
+    today, one, late = _utc().date(), timedelta(days=1), []
     with _change() as state:
         untold, state['untold'] = state['untold'], []
         began = date.fromisoformat(state['began']) if state['began'] else today
         last = date.fromisoformat(state['closed']) if state['closed'] else began - one
         while last < today - one:
             last += one
-            count = frappe.db.sql(f'SELECT COUNT(*) FROM `tab{rules.LINE}` WHERE `at`>=%s AND `at`<%s AND `day` IS NULL',
-                                  (f'{last} 00:00:00', f'{last + one} 00:00:00'))[0][0]
+            found = frappe.db.sql(f'SELECT `sealed` FROM `tab{rules.LINE}` WHERE `at`>=%s AND `at`<%s AND `day` IS NULL',
+                                  (f'{last} 00:00:00', f'{last + one} 00:00:00'))
+            count = len(rules.settle([_open(sealed) or {} for sealed, in found]))
+            late += [last] if last < today - one else []
             # The number in the mail is the start of the last mark before the closing line.
             _line(state, {'kind': 'day', 'count': count, 'number': state['chain'][:12]}, day=str(last))
             state.update(closed=str(last), first_day=state['first_day'] or str(last))
         state['began'] = str(began)
     for sentences in untold:
         tell_owner(sentences, bell=False)
+    if late:   # this job stood still
+        tell_owner([rules.text('late', day=rules.day_text(day)) for day in late[-7:]])
     if state['verified'] != str(today):
         _daily(today)
     if state['report_on'] and state['mailed_week'] != str(rules.monday(_local().date())):
@@ -355,8 +543,8 @@ def tick():
 def _daily(today):
     problems = verify()
     with _change() as state:
-        new = [p for p in problems if p not in state['told']]
-        state['told'] = (state['told'] + new)[-400:]
+        new = rules.not_told(problems, state['told'])
+        state['told'] = problems   # one that is gone and comes back is news
         state['verified'] = str(today)
     missing = [p.partition(':')[2] for p in new if p.startswith('missing:')]
     if new:
@@ -377,20 +565,21 @@ def _lines(after, until, size=2000):
 
 
 def verify():
-    """What does not fit: 'missing:<day>' for a day without its closing line, 'changed:<number>' for the first line of a break.
+    """What does not fit: 'missing:<day>' for a day without its closing line, 'changed:<first>:<last>' for the lines of one break.
     Reads every line. Nobody can make a fitting mark without the server's key."""
     with _change() as state:   # locked for a moment, so the copy is not ahead of the lines read next
         pass
-    problems, days = [], set()
+    broken, days = [], set()
     seq, chain = state['anchor']
     for each, at, day, sealed, found in _lines(seq, state['seq']):
         if each != seq + 1 or found != mark(chain, each, at, day, sealed):
-            problems.append(f'changed:{seq + 1}')
+            broken += [seq + 1, each]
         if day:
             days.add(day)
         seq, chain = each, found
     if (seq, chain) != (state['seq'], state['chain']):
-        problems.append(f'changed:{seq + 1}')
+        broken.append(seq + 1)
+    problems = rules.runs(broken)
     if state['first_day'] and state['closed']:
         day = date.fromisoformat(state['first_day'])
         while str(day) <= state['closed']:
@@ -436,7 +625,7 @@ def report(first):
     from erpnext_drive_integrations.custom_hr import administrators
     state, by = _state(), {}
     for each in acts(first - timedelta(weeks=rules.EARLIER_WEEKS), first + timedelta(weeks=1)):
-        by.setdefault(each['user'], []).append(each)
+        by.setdefault(each.get('behind') or each['user'], []).append(each)   # an act as somebody else is the doer's
     people = {u for u, found in by.items() if any(a['at'].date() >= first for a in found)} | set(administrators.holders())
     since = date.fromisoformat(state['began']) if state['began'] else None
     pages = []
@@ -494,7 +683,7 @@ def lines_after(seq, size=1000):
     state = _state()
     return {'lines': [dict(zip(('seq', 'at', 'day', 'sealed', 'chain'), each)) for each, _ in
                       zip(_lines(seq, state['seq'], size), range(size))],
-            'last': state['seq'], 'first': state['anchor'][0] + 1, 'closed': state['closed'], 'keep_days': keep_days()}
+            'last': state['seq'], 'series': state['series'], 'first': state['anchor'][0] + 1, 'closed': state['closed'], 'keep_days': keep_days()}
 
 
 def read_copy(path):

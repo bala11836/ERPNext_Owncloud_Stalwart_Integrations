@@ -13,6 +13,7 @@ the owner reads the report. How it works and why: [the guide](../../docs/guides/
 ## Contents
 
 - `rules.py`: what is written down, the week's comparison, the agreed texts. No Frappe.
+- `quiet_calls.txt`: the calls that only read, by their exact names. Every other POST of an administrator is written as a change.
 - `service.py`: the lines, the chain, the days, the check, the report; `refused` and `note` for other modules.
 - `guards.py`, `hooks.py`: the logs stay as they are. The app's root `hooks.py` loads them always.
 - `api.py`: `report` and `switch` (owner only), `copy` (a server with the token).
@@ -26,8 +27,9 @@ Frappe on MariaDB with its scheduler, and `custom-hr`: who the owner is, the sea
 ## Reuse
 
 - A guard that says no calls `admin_record.service.refused(what, doctype, name, code)` just before it refuses. `what` is
-  `salary`, `bank`, `id_paper`, `personnel`, `report`, `owner` or `other`; `None` finds it from the kind of record. It is written
+  `salary`, `bank`, `id_paper`, `personnel`, `report`, `owner`, `records` or `other`; `None` finds it from the kind of record. It is written
   although the request is undone. It writes nothing for people who are not administrators.
+- A new call that only reads and is sent as a POST: add its full name to `quiet_calls.txt`.
 - Something the owner approved for one record: `service.note('open', what, call, doctype, name, case=<id>)`.
 - A migration window: name a function in the hook `admin_record_window`; it gets the user and answers the window's id or `None`.
 

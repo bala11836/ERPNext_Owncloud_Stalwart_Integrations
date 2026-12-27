@@ -4,6 +4,8 @@ job, an administrator neither; only the server itself (install, migrate, bench) 
 from erpnext_drive_integrations.admin_record import rules, service
 from erpnext_drive_integrations.custom_hr import administrators, ownership
 
+JOB = service.__name__ + '.tick'
+
 
 def _no(call, doc):
     service.tampering(call, doc.doctype, doc.get('name'))
@@ -44,6 +46,20 @@ def history_stays_on(doc, method=None, *_args, **_kwargs):
         off = bool(before and _flag(before.get('track_changes')) and not _flag(doc.get('track_changes')))
     if off and not administrators._may():
         _no('history', doc)
+
+
+def scheduled_job(doc, method=None, *_args, **_kwargs):
+    """The job that closes the days, checks the record and mails the owner is not stopped, put off, renamed or deleted."""
+    before = doc.get_doc_before_save() if method == 'validate' else None
+    if JOB in (doc.get('method'), before.get('method') if before else None) and not administrators._may():
+        _no('job', doc)
+
+
+def scheduler_stays_on(doc, method=None, *_args, **_kwargs):
+    """System Settings: the scheduler, which runs that job, is switched off on the server only."""
+    before = doc.get_doc_before_save()
+    if before and _flag(before.get('enable_scheduler')) and not _flag(doc.get('enable_scheduler')) and not administrators._may():
+        _no('scheduler', doc)
 
 
 def log_settings(doc, method=None):

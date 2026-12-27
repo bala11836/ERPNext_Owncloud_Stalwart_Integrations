@@ -12,8 +12,12 @@ doc_events = {
     'Property Setter': {event: [G + 'about_a_log', G + 'history_stays_on'] for event in ('validate', 'on_trash')},
     'DocType': {'validate': [G + 'about_a_log', G + 'history_stays_on'],
                 **{event: G + 'about_a_log' for event in ('before_rename', 'on_trash')}},
+    'Scheduled Job Type': {event: G + 'scheduled_job' for event in ('validate', 'before_rename', 'on_trash')},
+    'System Settings': {'validate': G + 'scheduler_stays_on'},
 }
+# The root hooks.py puts `after_request` before every other one and `before_request` after every other auth hook.
 after_request = [S + 'after_request']
+before_job = [S + 'before_job']
 after_job = [S + 'after_job']
 after_install = [S + 'setup']
 after_migrate = [S + 'setup']

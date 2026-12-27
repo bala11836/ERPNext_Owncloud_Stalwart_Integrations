@@ -465,6 +465,24 @@ def person_changed(doc, method=None):
         frappe.log_error(title='Who was let into a department or project was not looked at after a change')
 
 
+def locked(user):
+    """The hook `person_locked`: an administrator blocked or paused this person. The key is suspended at the sign-in service then, which no
+    record here says, so it ends now and not by `_here`."""
+    for _try in range(3):
+        state = read()
+        inside = [] if state is ownership.UNREADABLE else [key for key, people in state['open'].items() if user in people]
+        for key in inside:
+            _out(state, key, user, 'over')
+        try:
+            if inside:
+                _keep(state)
+                _rooms([user])
+            return
+        except Changed:
+            continue
+    raise Changed()
+
+
 def account_gone(doc, method=None, old=None, *_more):
     """User after_delete and after_rename: a new account of the same name was never let in."""
     name, state = old or doc.name, read()

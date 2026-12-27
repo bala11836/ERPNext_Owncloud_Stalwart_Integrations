@@ -217,12 +217,20 @@ def _end_sessions(user, reason):
     from erpnext_drive_integrations.portal import phone_signout
     if not phone_signout.safely(phone_signout.end_everything, user):
         unavailable = True
+    phone_signout.safely(_tell_modules, user)
     left = _send_token_left(user)
     if unavailable:
         return {'outcome': FAILED, 'code': 'signin_service_error', 'ended_here': not left}
     if left:
         return {'outcome': FAILED, 'code': 'send_token_not_ended', 'ended_here': False}
     return {'outcome': DONE, 'ended_here': True}
+
+
+def _tell_modules(user):
+    """The hook `person_locked`: function(user). Owner, 27 December 2026: who is blocked is no longer let into other departments,
+    projects and groups. It never fails the block."""
+    for path in frappe.get_hooks('person_locked') or []:
+        frappe.get_attr(path)(user)
 
 
 def _send_token_left(user):

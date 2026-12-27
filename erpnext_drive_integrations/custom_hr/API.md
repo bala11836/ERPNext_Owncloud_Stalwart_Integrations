@@ -3531,6 +3531,19 @@ not away). The owner's own calls do not hang on them, so nobody can lock the own
 They stand in `custom_hr/installed.py`. `owner_state` answers `list_to_confirm` to the owner while the list waits; it blocks nothing. Refusals beside those of
 `administrator_add` and `administrator_remove`: `two_roles` (an administrator is never the HR Head, with a second account neither).
 
+### Who can see a department, a project or a group (27 December 2026; the phone app has no screen for it yet)
+
+| What | Call | Sends | Answers |
+|:--|:--|:--|:--|
+| My areas, for a head, a project manager, the HR Head (groups) and the owner (groups, only the HR Heads in them) | `team_tasks.areas.areas_list` (GET) | | `areas`: `kind` (`department`, `project`, `group`), `area`, `label`, `people` (`user`, `name`, `by`, `at`), `waiting` (`user`, `name`: the first day's list), `history` (`act`: `in`, `off`, `no`, `over`; `name`, `by`, `at`); `people`: whom one may let in (`user`, `name`, `owner_decides`). `at` in seconds. Empty `areas`: show nothing |
+| Let somebody in | `team_tasks.areas.area_let_in` | `kind`, `area`, `user`, `request_id` | `code`: `done` |
+| Take somebody out | `team_tasks.areas.area_take_back` | the same | the same |
+| Answer the first day's list | `team_tasks.areas.area_answer` | `kind`, `area`, `yes` and `no` (lists of `user` from `waiting`), `request_id` | the same; all or nothing |
+
+The three POST calls are signed decisions and need signal. Refusals beside those of a signed decision: `area_head_only`, `area_manager_only`,
+`area_hr_head_only` (with their sentences), `owner_only`, `area_not_for_yourself`, `area_already`, `area_not_in`, `person_inactive`, `not_found`,
+`request_too_old` (read the list again), `server_only`.
+
 ### Refusals
 
 Each has its agreed text as the message, beside the `code` (`owner_rules.TEXTS`; the texts and their groups are in the guide "The owner and
@@ -3638,6 +3651,7 @@ the phone's own list with it): `custom_hr.api.admin_role_set`, `custom_hr.api.ad
 `custom_hr.site_zones.decide_zone`, `custom_hr.site_zones.propose_circle`, `custom_hr.site_zones.retire_zone`,
 `custom_hr.site_zones.zone_settings`, `phone_app.api.number_check_in_person`,
 `phone_app.api.number_check_receiver_add`, `phone_app.api.number_check_receiver_remove`,
+`team_tasks.areas.area_answer`, `team_tasks.areas.area_let_in`, `team_tasks.areas.area_take_back`,
 `private_network.api.approve`, `private_network.api.expire`, `private_network.api.one_time_key`,
 `private_network.api.remove`, `private_network.waiting.approve`, `private_network.waiting.refuse`; and bulk pay.
 

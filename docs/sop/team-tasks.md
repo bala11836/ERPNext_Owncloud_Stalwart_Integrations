@@ -18,7 +18,7 @@ whether a designation's people sign in: people tell it, at the moments below.
 
 - **HR Manager** (with the System Manager as stand-in): keeps the levels of the designations, and gives each
   person their projects and departments at onboarding.
-- **Managers** (top management, department heads, project managers) and **site supervisors and engineers**: give
+- **Managers** (department heads, project managers) and **site supervisors and engineers**: give
   tasks, follow them, confirm finished ones.
 - **Everyone with a login:** works their own tasks.
 
@@ -31,7 +31,8 @@ whether a designation's people sign in: people tell it, at the moments below.
    Team member, No login.
 3. A designation whose people do not sign in (workers recorded by a supervisor) gets **No login**. Such people
    cannot be given tasks.
-4. A designation without a row counts as Team member. Check the list against the designations once a quarter.
+4. "Top management" opens nothing by itself (27 December 2026); the top person of an area lets such people in (section 7).
+5. A designation without a row counts as Team member. Check the list against the designations once a quarter.
 
 ### 2. When a person is onboarded, or moves (HR Manager)
 
@@ -74,7 +75,20 @@ Part of onboarding, after the employee record exists ([Invite a user](invite-a-u
 1. Before the account is closed, their manager reassigns every open task of theirs.
 2. The HR Manager removes the person's Team Task Scope.
 
+### 7. Letting somebody look into a department, a project or a group
+
+Who: the **head** for their department in every project, the **project manager** for their project, the **HR Head** for the company-wide and
+closed groups. Nobody else can, and nobody stands in while the post is empty.
+
+1. Check that the person needs to read there: they see all its tasks and chat rooms, with earlier messages. Then let them in on the key phone.
+2. **Take them out** the same day the need ends. It ends by itself only when they leave or are locked.
+3. **The first day:** answer the list of people who could see your area until now. Until you answer they see nothing.
+4. **When you take over** a department or a project: read who is let in, and take out who should not be.
+5. **HR Head:** your own entry into a group needs the owner's yes.
+
 ## What is recorded, and where
+
+Each letting in and taking out stands on the area's list and in the owner's Monday report.
 
 Every action is on the task's trail (who, what, when, why). Changes to Team Task Level and Team Task Scope are
 kept in their own change history.
@@ -84,5 +98,5 @@ kept in their own change history.
 - **A person sees too much or too little:** check their designation's level, their Team Task Scope rows and who
   reports to them; correct the record, not the task.
 - **A task belongs to nobody who can act** (its person left, or lost their login): the department head or project
-  manager reassigns it; top management can reassign any task.
+  manager reassigns it.
 - **A task was finished wrongly:** reopen it with the reason; do not add a second task for the same thing.

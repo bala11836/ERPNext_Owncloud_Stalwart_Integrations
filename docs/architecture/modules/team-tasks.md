@@ -9,6 +9,7 @@ They see what they have to do and what waits for them in one place, the same on 
 ## Entry files
 
 `team_tasks/rules.py` (who sees and does what; no Frappe), `team_tasks/service.py`, `team_tasks/permissions.py`,
+`team_tasks/areas.py` (who was let into a department, project or group),
 `team_tasks/inbox.py` with `team_tasks/inbox_rules.py`; in the app `Tasks.kt` and `Inbox.kt` (core), `TasksScreen.kt`,
 `ServerTasks.kt`, `InboxScreen.kt`.
 
@@ -16,12 +17,13 @@ They see what they have to do and what waits for them in one place, the same on 
 
 `team_tasks.api.mine`, `team_tasks.api.board`, `team_tasks.api.task`, `team_tasks.api.finished`, `team_tasks.api.people`,
 `team_tasks.api.add`, `team_tasks.api.act`; `team_tasks.inbox.home` (the Desk), `team_tasks.inbox.items`,
-`team_tasks.inbox.read`.
+`team_tasks.inbox.read`;
+`team_tasks.areas.areas_list`, `team_tasks.areas.area_let_in`, `team_tasks.areas.area_take_back`, `team_tasks.areas.area_answer`.
 
 ## Records
 
 `Team Task`, `Team Task Step` (the trail), `Team Task Level` (a designation's level), `Team Task Scope`,
-`Team Task Scope Item`.
+`Team Task Scope Item`. Who was let in stands sealed in the sign-in registry, not in a record.
 
 ## Kept on the phone
 
@@ -33,6 +35,7 @@ The level comes from the designation, the slice from what onboarding gave the pe
 
 ## Rules that must not be broken
 
+- A level opens no area by itself; only its top person lets somebody in, signed (27 December 2026).
 - One Inbox for the Desk and the phone, from the same calls (P121).
 - The task is our own record, not ERPNext's project task (P121).
 - What a person may not open is left out of the Inbox. The one exception is a worker's notice that HR cancelled their own approved

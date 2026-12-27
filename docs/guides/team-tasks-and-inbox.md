@@ -8,7 +8,7 @@ decisions, my work, notices and dashboards in one place.
 
 | Level (from the designation) | Sees, besides their own tasks and the ones they gave |
 |:--|:--|
-| Top management | everything |
+| Top management | nothing by itself since 27 December 2026: their own place, and what its top person lets them into (section 3a). ~~everything~~ |
 | Department head | their departments, in every project |
 | Project manager | every department, in their projects |
 | Site supervisor or engineer | the tasks of the people who report to them |
@@ -69,6 +69,26 @@ Each thing appears once.
   refuses it after that (`too_old_to_save`): the person does it again. A checker's `confirm` or `reopen` is never kept
   for later (`online_only`).
 
+## 3a. Who may look into a department, a project or a group
+
+Projects and departments are two dimensions: the project manager is top in their projects, the head in their department across all projects.
+
+1. **Somebody else looks in only when the top person lets them in**, signed on the key phone: the head for the department, the project
+   manager for the project. A department's room in a project's space opens by either.
+2. **Groups** are chat rooms of no project and no single department (company-wide, management), and rooms the company's list marks `closed`
+   (pay, one person's record, an investigation). Only the HR Head lets people in there. The HR Head's own entry needs the owner's yes.
+   Letting somebody into a department or a project never opens a closed room.
+3. **It opens reading:** the tasks, and the chat rooms with their earlier messages. Directing tasks stays with the top person; documents,
+   approvals and amounts are untouched.
+4. **It ends** when the top person of that moment takes the person out, and by itself when they leave, are locked or are blocked by an
+   administrator. Coming back does not open it again. It has no end date. When the top person changes, people stay and the new one sees them.
+5. **Tasks close at once.** The chat rooms follow by a job that starts at once; when the chat server does not answer it is tried every five
+   minutes for a day, and by the hourly run.
+6. **The first day** nobody is let in by the old level. Each top person sees who could look into their area through it and
+   keeps them or not. The question stays until it is answered; until then they are out.
+7. **No top person, no entry:** nobody stands in. `areas.without_top()` names such projects and departments for the first owner's list.
+8. During implementation and migration nobody gets a message about it; it is recorded and listed all the same.
+
 ## 4. The rules
 
 - **Team tasks are built inside ERPNext; Vikunja and Gameplan were considered and set aside for now** (owner,
@@ -80,7 +100,7 @@ Each thing appears once.
   - a supervisor sees the people who report to them, not a whole site;
   - team members don't see each other's tasks;
   - a person without an employee record counts as team member;
-  - only `Administrator` is top management without a designation;
+  - only the server's own `Administrator` sees everything (27 December 2026; ~~and top management~~);
   - scope rows count only for the three management levels;
   - child departments are not followed.
 - **One Inbox is the home of the Desk and the phone** (owner, 29 November 2026; decision "One Inbox is the home").
@@ -102,6 +122,13 @@ Each thing appears once.
 - **Only approvals ring;** given and overdue work arrives with the normal sound (owner, 29 November 2026; see
   [notifications-and-phone-alerts.md](notifications-and-phone-alerts.md)).
 - **"Make a task" on a chat message,** for managers, once per message (owner, 29 November 2026).
+- **A title opens nothing; the top person of a project or a department lets people in** (owner, 27 December 2026: "projects and functions
+  are two dimensions. pm is the top person of that project. function heads are usually top persons of that dept. across the projects"; it is
+  "not owner's job. neither it is administrator's job"; "some high level groups those are not project specific, only hr head can add"). Why:
+  administrators and HR set designations and levels, so the level "Top management" let them open everything. Replaces: top management sees
+  everything (29 November 2026).
+- **Known gap:** who manages a project is still the designation's level and a `Team Task Scope` row, which administrators and HR write. Whoever
+  holds one of those roles, by any account the system recognises as theirs, lets nobody into a project, but sees a project they gave themselves.
 - **Not built yet** (P121 steps 3 to 6): picking tasks up from other records, reminders, escalation, follow-ups,
   and the real mail and chat card figures.
 
@@ -112,8 +139,9 @@ Each thing appears once.
 | The rules, without Frappe | `erpnext_drive_integrations/team_tasks/rules.py`, `inbox_rules.py` |
 | Records | `service.py` (`who`, `add`, `act`, `assignable`), `permissions.py` |
 | Calls | `api.py`: `mine`, `board`, `task`, `people`, `finished` (GET); `add`, `act` (POST). `inbox.py`: `home`, `items` (GET) |
+| Who was let in | `areas.py`: `areas_list` (GET), `area_let_in`, `area_take_back`, `area_answer` (signed); sealed in the sign-in registry, so no form, import, REST call or role reaches it |
 | The Desk's home | `erpnext_drive_integrations/public/team_tasks/inbox.js`, `inbox.css` |
-| Tests | `tests/test_team_tasks.py`, `tests/test_team_tasks_inbox.py` |
+| Tests | `tests/test_team_areas.py`, `tests/test_team_tasks.py`, `tests/test_team_tasks_inbox.py` |
 | Upstream register | ERPNEXT-4, FRAPPE-28, FRAPPE-31 |
 
 **Actions** (`act`): `start`, `wait`, `done`, `confirm`, `reopen`, `cancel`, `assign`, `move_due`. Each task carries
@@ -124,6 +152,9 @@ changed since the screen showed it), `wrong_state`, `unknown_action`, `reason_ne
 `date_needed`, `title_needed`, `place_needed`, `bad_value`; a late save's `too_old_to_save`, `time_future`,
 `time_invalid`, `clock_invalid`, and `online_only` (a `confirm` or `reopen` sent with `made_at`). The same
 `request_id` sent with other content is refused.
+
+**Refusal codes of letting in** (raised, with the signed decision's own): `area_head_only`, `area_manager_only`, `area_hr_head_only`,
+`owner_only`, `area_not_for_yourself`, `area_already`, `area_not_in`, `person_inactive`, `not_found`, `request_too_old`, `server_only`.
 
 **Late saves** (`custom_hr/late_save.py`, called by `api._late`): `add` and `act` take `made_at` (the phone's clock,
 ISO 8601) and `clock_offset_s` (server minus phone, seconds). The corrected time is `made_at + clock_offset_s`; it is
@@ -136,6 +167,8 @@ answer is kept gets that answer, whatever its age now.
 |:--|:--|:--|
 | Team Task Level rows | none (Team member) | HR Manager |
 | Team Task Scope rows | none | HR Manager, at onboarding |
+| The first day's list | at most 200 names in one answer | fixed in code |
+| Lines kept for the weekly report | 100 days, at most 2,000 | fixed in code |
 | `cloud_inbox_dashboards` | neutral names | admin, site config (private) |
 | `cloud_features.team_tasks` | on | admin |
 | Proof photo | at most about 3 MB; re-encoded as JPEG, at most 1280 px a side | fixed in code |

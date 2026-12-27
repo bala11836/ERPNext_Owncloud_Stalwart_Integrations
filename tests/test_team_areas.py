@@ -420,6 +420,24 @@ class Areas(OwnerSite):
             self.assertEqual(self.in_rooms(server, 'boss.d'), left, record)
             back()
 
+    def test_who_an_administrator_blocks_is_out_at_once_and_the_block_never_fails_for_it(self):
+        from erpnext_drive_integrations.custom_hr import admin_tools, send_token, signin_service
+        from erpnext_drive_integrations.portal import phone_signout
+        server = self.chat()
+        self.let(HEAD, BOSS)
+        self.follows(BOSS)
+        self.act(A)
+        with mock.patch.object(presence, 'end_all_sessions'), mock.patch.object(signin_service, 'end_other_sessions'), \
+                mock.patch.object(phone_signout, 'end_everything', return_value=True), mock.patch.object(send_token, '_live', return_value=None), \
+                mock.patch.object(fake, 'get_hooks', return_value=hooks.person_locked, create=True), \
+                mock.patch.object(fake, 'get_attr', return_value=areas.locked, create=True):
+            with mock.patch.object(areas, 'read', side_effect=OSError('no registry')):
+                self.assertEqual(admin_tools._end_sessions(BOSS, 'lost phone')['outcome'], admin_tools.DONE)
+            self.assertEqual(admin_tools._end_sessions(BOSS, 'lost phone')['outcome'], admin_tools.DONE)
+        self.assertEqual(areas.read()['open'], {})
+        self.follows(BOSS)
+        self.assertEqual(self.in_rooms(server, 'boss.d'), ['room-head-office-notices'])
+
     def test_a_chat_server_that_does_not_answer_stops_no_lock_and_is_asked_again(self):
         server = self.chat()
         self.let(HEAD, BOSS)
@@ -490,7 +508,7 @@ class Areas(OwnerSite):
         self.assertNotIn('@', str(self.lines()), 'names, no accounts')
 
     def test_the_hooks_name_what_exists(self):
-        named = [*hooks.after_migrate, *hooks.admin_record_told, *hooks.scheduler_events['hourly'],
+        named = [*hooks.after_migrate, *hooks.admin_record_told, *hooks.person_locked, *hooks.scheduler_events['hourly'],
                  *(name for events in hooks.doc_events.values() for name in events.values())]
         for path in named:
             self.assertTrue(callable(getattr(areas, path.rpartition('.')[2])), path)

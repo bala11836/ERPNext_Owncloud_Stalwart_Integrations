@@ -1,4 +1,4 @@
-"""P403: our app on a brand-new site, with the real Frappe, ERPNext and Frappe HR of the versions we pin.
+"""P403: our app on a brand-new site, with the real Frappe, ERPNext, Frappe HR and the two apps for India of the versions we pin.
 
 Run by .github/workflows/new-site.yml inside a throwaway container, from the folder `sites`. It installs, migrates twice, runs the setup
 wizard over the web as the built-in Administrator and then tries to bring the set-up about again. Made-up names only.
@@ -182,8 +182,9 @@ def over_the_web(stamp):
     answer = first.rest('PUT', f'User/{FIRST}', first_name='Priya')
     check('the first user changes their own name', answer.status_code == 200, (answer.status_code, answer.text[-900:]))
     now = look()
+    # Every new account gets the profile role of the thin clients; it opens nothing of others.
     check('which gives nobody a role', now['holders'] == [FIRST] and 'Phone Report Reader' not in now['roles'][FIRST]
-          and not set(now['roles'].get(THIRD) or []) - {'All', 'Guest', 'Desk User'}, now['roles'].get(THIRD))
+          and not set(now['roles'].get(THIRD) or []) - {'All', 'Guest', 'Desk User', 'Personal profile on thin clients'}, now['roles'].get(THIRD))
 
     print('The signed-out page')
     for path in ('/signed_out', '/signed-out'):

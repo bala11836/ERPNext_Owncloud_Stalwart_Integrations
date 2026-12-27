@@ -260,7 +260,9 @@ Made against: v16.60.2 (`2df0425`).
   Frappe's own `Redirect` (`frappe/website/serve.py`), every other exception becomes the error page.
 - **How:** `portal/site_locale.py` `apply` saves System Settings without its mandatory fields while the language is empty;
   `custom_hr/hr_writes.py` `install` records the time stamp as a settings version itself; `phone_app/test_reports.py` `_leave_out` takes the
-  report reader role off the first administrator; `www/signed_out.py` raises `frappe.Redirect(302)`.
+  report reader role off the first administrator; `www/signed_out.py` raises `frappe.Redirect(302)`. In `custom_hr/administrators.py`,
+  `guard_share` lets through the row by which Frappe shares an account with its own person at every save (`User.share_with_self`), and
+  `guard_custom_role` the report rights Frappe HR makes for the company's country, only inside the wizard's own request.
 - **Upgrade:** **re-check:** "New site" (`.github/workflows/new-site.yml`) runs by itself when a pin changes and must pass.
 - **Made against:** Frappe 16.63.1, ERPNext 16.62.0, Frappe HR 16.60.2.
 

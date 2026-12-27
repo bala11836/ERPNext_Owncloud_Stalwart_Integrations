@@ -32,7 +32,7 @@ jobs:
             --character-set-server=utf8mb4 --collation-server=utf8mb4_unicode_ci --skip-character-set-client-handshake
           docker run -d --name redis --network site "$(image redis-cache)"
           docker run -d --name erp --network site -v "$PWD:/src:ro" "$(python3 -c "import json;print(json.load(open('deployment/build-lock.json'))['python_image'])")" sleep infinity
-      - name: Frappe, ERPNext, Frappe HR and our app
+      - name: Frappe, ERPNext, Frappe HR, the two apps for India and our app
         run: docker exec erp bash /src/tools/new_site/prepare.sh
       - name: Install, migrate, wizard, migrate, and the ways around
         run: docker exec -w /bench/sites erp /bench/env/bin/python -u /src/tools/new_site/trial.py

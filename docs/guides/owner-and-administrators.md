@@ -138,6 +138,7 @@ handover the message about a missing HR Head goes out once, if it is true. Alarm
 Set-up lasts as long as no owner is named and confirmed, and there is no time limit yet: an administrator could put it off. So the list says that the handover has not happened (`handover_done`).
 The first owner's list carries one line without names until they confirm it (agreed with the MD's agent, 27 December 2026): "During set-up, 3 mailboxes were opened in an emergency and 5 personal records were read." It is
 left out when both are 0. The numbers come from `during_setup()` of `mailbox_access.py` and `personal_window.py`; if one cannot be read there is no line and `setup_uncounted` names it, never a 0.
+A second line (proposed) names the departments without a head and the projects without a project manager: "Nobody can let people in here yet: project A, Stores." (`areas.without_top()` of Team Tasks). It blocks nothing.
 
 **The person hears of it** after that: the phone app's own alert "Your access in the app has changed." (`access_changed`), its kind only, for all three roles; an administrator also gets the messages agreed before.
 

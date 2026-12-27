@@ -598,16 +598,39 @@ def take(user, role, department=None):
 
 # ---------- the list ----------
 
-def _done_in_setup(module):
-    """How often the other part did its quiet thing during set-up, by its own `during_setup()`; None: it has no such function. It raises
-    when its lines cannot be read."""
-    path = f'erpnext_drive_integrations.custom_hr.{module}'
+def _asked(module, name):
+    """A function of another part, or None while that part or the function is not there yet."""
+    path = f'erpnext_drive_integrations.{module}'
     try:
-        asked = getattr(importlib.import_module(path), 'during_setup', None)
+        return getattr(importlib.import_module(path), name, None)
     except ModuleNotFoundError as error:
         if error.name != path:
             raise
-        asked = None
+        return None
+
+
+def _first_owner_reads(state):
+    return bool(waiting(state)) and rules.one_account(_book(state).get('first_owner'), state['owner']['user'])
+
+
+def without_top(state):
+    """For the first owner, until they confirm the list: (one line naming the departments without a head and the projects without a project
+    manager, as `areas.without_top()` names them; whether they could be read). It blocks nothing."""
+    if not _first_owner_reads(state):
+        return None, True
+    try:
+        asked = _asked('team_tasks.areas', 'without_top')
+        names = [str(name) for name in asked()] if asked else []
+    except Exception:  # noqa: BLE001 - the list itself is always shown
+        frappe.log_error(title='P398: departments and projects without a top person could not be read')
+        return None, False
+    return (f"Nobody can let people in here yet: {', '.join(names)}." if names else None), True
+
+
+def _done_in_setup(module):
+    """How often the other part did its quiet thing during set-up, by its own `during_setup()`; None: it has no such function. It raises
+    when its lines cannot be read."""
+    asked = _asked(f'custom_hr.{module}', 'during_setup')
     if asked is None:
         return None
     count = asked()
@@ -619,7 +642,7 @@ def _done_in_setup(module):
 def done_quietly(state):
     """For the first owner, until they confirm the list: (one line about what was done during set-up without a message, the parts that could
     not be counted). No line when nothing was done, when a part does not count yet, or when one could not be counted: never a wrong 0."""
-    if not waiting(state) or not rules.one_account(_book(state).get('first_owner'), state['owner']['user']):
+    if not _first_owner_reads(state):
         return None, []
     found, failed = {}, []
     for module in ('mailbox_access', 'personal_window'):
@@ -681,7 +704,8 @@ def installed_list():
     `full_name`, `department`, `by`, `by_name`, `at`, `enabled`, `owner`, `unknown`, `both_roles`, `until_handover`, `same_name`, `was_hr_head`),
     `to_confirm`, `mark`, `no_hr_head`, `both_until_handover`: the one account that may be chosen as HR Head although it is an administrator,
     until the handover only; `handover_done`: false until the first owner has confirmed (nobody is told anything meanwhile, `quiet`); `setup_line`: for the
-    first owner until they confirm, what was done during set-up without a message, or null; `setup_uncounted`: what could not be counted. Refusals: phone_only, owner_only."""
+    first owner until they confirm, what was done during set-up without a message, or null; `setup_uncounted`: what could not be counted or
+    read; `no_top_line`: for the first owner too, the departments and projects nobody is the top person of, or null. Refusals: phone_only, owner_only."""
     from erpnext_drive_integrations.custom_hr import access
     user, state = ownership.require_app(), ownership.current()
     owner = access.is_owner(user)
@@ -689,10 +713,11 @@ def installed_list():
         refuse('owner_only')
     found = items(state)
     line, uncounted = done_quietly(state) if owner else (None, [])
+    no_top, read = without_top(state) if owner else (None, True)
     return {'code': 'done', 'items': found, 'to_confirm': owner and bool(waiting(state)), 'mark': _mark(found),
             'no_hr_head': not any(each['role'] == HR and each['enabled'] for each in found),
             'handover_done': bool(state['owner'] or state.get('handed')),
-            'setup_line': line, 'setup_uncounted': uncounted,
+            'setup_line': line, 'setup_uncounted': uncounted + ([] if read else ['areas']), 'no_top_line': no_top,
             'both_until_handover': user if _sets_up(user, state) else None}
 
 

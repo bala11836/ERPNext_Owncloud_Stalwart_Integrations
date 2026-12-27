@@ -17,10 +17,15 @@ from owner_site import (A, B, C, OWNER, PASSWORD, PERSON, Account, OwnerSite, Ro
 from erpnext_drive_integrations.custom_hr import installed, personal_roles, personal_window  # noqa: E402
 
 HR = 'hr@x'
+ASKED = installed._asked
 
 
 class Installed(OwnerSite):
     def setUp(self):
+        # The parts of others that the first owner's list asks count nothing here; two tests put them in place.
+        patch = mock.patch.object(installed, '_asked', return_value=None)
+        patch.start()
+        self.addCleanup(patch.stop)
         # `personal_window.quiet` as it is during set-up: until the first owner has confirmed.
         patch = mock.patch.object(personal_window, 'quiet', lambda actor=None: not ownership.readable()['owner'], create=True)
         patch.start()
@@ -599,6 +604,7 @@ class Installed(OwnerSite):
             stack.enter_context(mock.patch.dict(sys.modules, {path: part} if mailboxes else {path: types.ModuleType('mailbox_access')}))
             stack.enter_context(mock.patch.object(personal_window, 'during_setup', records, create=True))
             stack.enter_context(mock.patch.object(fake, 'log_error', create=True))
+            stack.enter_context(mock.patch.object(installed, '_asked', ASKED))
             return stack
         def line(user=OWNER):
             answer = self.done(user, installed.installed_list)
@@ -626,6 +632,28 @@ class Installed(OwnerSite):
             self.done(PERSON, ownership.confirm, PASSWORD)
             self.assertTrue(self.done(PERSON, installed.installed_list)['to_confirm'])
             self.assertEqual(line(PERSON), (None, []), 'only for the first owner')
+
+    def test_the_first_owner_reads_where_nobody_is_the_top_person(self):
+        path = 'erpnext_drive_integrations.team_tasks.areas'
+        def line(answer=None, user=OWNER):
+            part = types.ModuleType('areas')
+            if answer:
+                part.without_top = answer
+            with mock.patch.dict(sys.modules, {path: part}), mock.patch.object(fake, 'log_error', create=True), \
+                    mock.patch.object(installed, '_asked', ASKED):
+                found = self.done(user, installed.installed_list)
+            return found['no_top_line'], found['setup_uncounted']
+        def broken():
+            raise OSError('the registry')
+        two = lambda: ['project A', 'Stores']
+        self.assertEqual(line(two, A), (None, []), 'not for the administrator')
+        self.make_owner()
+        self.assertEqual(line(two), ('Nobody can let people in here yet: project A, Stores.', []))
+        self.assertEqual((line(), line(lambda: [])), ((None, []), (None, [])), 'no such function yet, and none missing')
+        self.assertEqual(line(broken), (None, ['areas']))
+        self.assertIsNone(ASKED('team_tasks.no_such_part', 'without_top'), 'before the branches are joined')
+        self.done(OWNER, installed.confirm, self.done(OWNER, installed.installed_list)['mark'])   # it blocks nothing
+        self.assertEqual(line(two), (None, []), 'confirmed')
 
     def test_whether_it_is_quiet_is_asked_in_one_place_and_a_missing_function_is_no(self):
         with mock.patch.object(personal_window, 'quiet', return_value=True, create=True) as asked:

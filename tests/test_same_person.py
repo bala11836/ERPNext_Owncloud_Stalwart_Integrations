@@ -404,5 +404,67 @@ class TheRoutes(unittest.TestCase):
         self.assertGreater(self.look(http['routers'], http['middlewares'], lambda service: service == 'workspace-erp'), 25)
 
 
+class TheSignInOfAThinClientsSession(gates.Site):
+    """`sso.computer_session_current` (P198): a thin client's session opens again only while its own sign-in stands and
+    the person signed in on no other computer since."""
+
+    def setUp(self):
+        super().setUp()
+        self.keys = 'no'
+        patch = mock.patch.object(app_settings, 'value', side_effect=lambda key: self.keys if key == 'phone_key_only' else 'no')
+        patch.start()
+        self.addCleanup(patch.stop)
+        self.sign_in(None, sid='one')
+        self.mark = sso.digest('one')
+
+    def ask(self):
+        return sso.computer_session_current(self.mark, 'pm@x')
+
+    def another(self, sid='two', user='pm@x', device=None, way='browser', revoked=0, more=60):
+        """Straight into the registry: also what `end_computers` leaves alone."""
+        with sso.registry() as db:
+            db.execute("INSERT INTO browsers(id,user,revoked,created) VALUES(?,?,?,1)", (sid, user, revoked))
+            created = db.execute("SELECT created FROM sessions WHERE hash=?", (self.mark,)).fetchone()['created'] + more
+            db.execute("INSERT INTO sessions(site,hash,browser,oidc_sid,user,created,device,way) VALUES('site1',?,?,?,?,?,?,?)",
+                       (sid, sid, 'o' + sid, user, created, device, way))
+
+    def test_it_stands(self):
+        self.assertIs(self.ask(), True)
+        self.assertIs(sso.computer_session_current(self.mark, 'hr@x'), False)
+        self.assertIs(sso.computer_session_current('unknown', 'pm@x'), False)
+
+    def test_a_newer_computer_sign_in_ends_it(self):
+        self.sign_in('qr', sid='two')
+        self.assertIs(self.ask(), False)
+
+    def test_a_newer_one_counts_also_where_the_browser_was_left_alone_and_when_it_is_over(self):
+        for more, revoked in ((60, 0), (0, 0), (60, 1)):
+            with self.subTest(more=more, revoked=revoked):
+                self.another(sid=f'x{more}{revoked}', more=more, revoked=revoked)
+                self.assertIs(self.ask(), False)
+                with sso.registry() as db:
+                    db.execute("DELETE FROM sessions WHERE hash<>?", (self.mark,))
+                self.assertIs(self.ask(), True)
+
+    def test_what_is_no_newer_computer(self):
+        self.another('older', more=-60)
+        self.another('colleague', user='hr@x')
+        self.another('phone', device='phone', way='phone')
+        self.another('app', way='app')
+        self.another('elsewhere', way='app-not-a-phone')
+        self.assertIs(self.ask(), True)
+        self.keys = 'yes'                                      # only the phone app's own key proves a phone
+        self.assertIs(self.ask(), False)
+
+    def test_ended_by_an_administrator_or_the_phone(self):
+        sso.end_sessions('pm@x')
+        self.assertIs(self.ask(), False)
+
+    def test_ended_at_the_sign_in_service(self):
+        with sso.registry() as db:
+            db.execute("INSERT INTO revoked_oidc VALUES('oidc-one', 1)")
+        self.assertIs(self.ask(), False)
+
+
 if __name__ == '__main__':
     unittest.main()

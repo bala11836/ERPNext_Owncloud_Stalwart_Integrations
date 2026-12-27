@@ -145,8 +145,8 @@ minute apart), also after the stop.
   told at once. A blueprint can write flows and rules anew, and the event log does not have what it wrote: only that the blueprint itself was changed.
 - **A warning names people as the business system knows them:** by the full name of the account here with the sign-in name or address their account there was approved with;
   without one, by that sign-in name. The full name is kept sealed as it was when the person was first seen: a later change here gives nobody a colleague's name. For an administrator of the
-  sign-in service such a change, or an account here that they did not have, waits in the owner's list and is told like a change of their account; for others the kept name stays. Two with the
-  same full name: the later one is called by the sign-in name. Never by the name shown in the sign-in service, which everybody can write. A new account with a name or address that is or was
+  sign-in service such a change, or an account here that they did not have, waits in the owner's list and is told like a change of their account; for others the kept name stays. People with
+  the same full name are all called by their sign-in names, also after the owner agreed to such a name; the list says who else has it. Never by the name shown in the sign-in service, which everybody can write. A new account with a name or address that is or was
   somebody else's is "Somebody". An administrator's changed shown name is told like any other change of their account.
 - **Nobody writes into a warning about themselves.** Names and values from the sign-in service, the mail server and the accounts stand on one line, without
   invisible characters and double quotes, cut at 60 characters (addresses and lists of names at 120). The whole value stands in the owner's list.

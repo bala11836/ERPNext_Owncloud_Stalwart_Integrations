@@ -50,7 +50,7 @@ Copy this folder with `custom_hr`; add `drive_store` to the feature list in `hoo
 
 ## Configuration
 
-Private site config (never in Git) `drive_store`: `url` (internal Drive address), `account` (the store
+Private site config (never in Git) `drive_store`: `url` (Drive's **inner** address, `http://drive-ocis:9200`, never the public one: since P198 the front door refuses app tokens there, so a public address stops the photo store), `account` (the store
 account's e-mail), `account_id` (its Drive user id), `token` (the first app token, from the CLI enrollment:
 `ocis auth-app create --user-name=<account> --expiration=720h`). The token is renewed daily when it ends within
 five days; renewed tokens are kept in `sites/<site>/private/drive_store/credential.json` (mode 600). The

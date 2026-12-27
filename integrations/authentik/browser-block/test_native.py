@@ -175,6 +175,7 @@ try:
         check(refused_at_application(to_app, person, DESKTOP, DESKTOP, client='drive', owner=admin), 'an administrator acting as somebody opens no Drive')
         check([one['as'] for one in User.objects.get(pk=admin.pk).attributes['unformat_acted_as']] == [person.username], 'and it is kept for the owner')
         check(not call(app, erp, person, 'mine', sessions=str(uuid4())), 'a session that is not there')
+        check(not call(app, erp, person, 'gate', gate='nothing', used='0'), 'a gate that is none')
 
         check(refused_at_login(ours, person, OUTSIDE, IPHONE, 'apple')[0], 'an iPhone of somebody who is not in the Apple group')
         person.groups.add(apples)

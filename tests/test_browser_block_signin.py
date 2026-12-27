@@ -147,7 +147,7 @@ class Authentik(unittest.TestCase):
             User=Rows(), Group=Rows(attributes={}), Application=Rows(provider=None, policy_engine_mode='any'), Provider=Rows(), Session=Rows(), Flow=Rows(policy_engine_mode='any'),
             Bound=Rows(evaluate_on_plan=False, re_evaluate_policies=True, policy_engine_mode='any'), Policy=Rows(execution_logging=False),
             PolicyBinding=Rows(enabled=True, negate=False, failure_result=False), Deny=Rows(), Login=Rows(), Other=Rows(),
-            OAuth=Rows(logout_uri=''), Access=Rows(session=None), Refresh=Rows(session=None), Device=Rows(session=None))
+            OAuth=Rows(logout_uri='', grant_types=['authorization_code', 'refresh_token']), Access=Rows(session=None), Refresh=Rows(session=None), Device=Rows(session=None))
         cascade = lambda table, key: lambda gone: [r.delete() for r in list(table) if getattr(r, key, None) is gone]
         t.Bound.gone.append(cascade(t.PolicyBinding, 'target'))
         t.Policy.gone.append(cascade(t.PolicyBinding, 'policy'))
@@ -283,6 +283,20 @@ class Authentik(unittest.TestCase):
         http = self.http(path=path, user=caller or self.erp, auth=auth, **{'person': str(getattr(person, 'pk', person)), 'action': action, 'until': str(until), 'reason': reason, **over})
         done, said = self.run_policy('command', types.SimpleNamespace(user=http.user, http_request=http, context={}, obj=app))
         return done, (said or [''])[0].rpartition(' ')[2]
+
+
+class AnAppPassword(Authentik):
+    def test_an_application_that_gives_a_token_without_a_sign_in_is_named(self):
+        bb.apply(PROFILE, self.receipt)
+        before = bb.check(PROFILE)
+        for grants in (['authorization_code', 'password'], ['something new'], [], None):
+            self.t.OAuth.get(client_id='mail').grant_types = grants
+            (found,) = [line for line in bb.check(PROFILE) if line not in before]
+            self.assertTrue(found.startswith('mail (mail): may give a token without a sign-in'), found)
+            self.assertEqual(bb.plan(PROFILE)['no_sign_in'], [found])
+            self.assertEqual(bb.check({**PROFILE, 'no_sign_in': {'mail': 'why'}}), before)
+        with self.assertRaisesRegex(ValueError, 'no_sign_in'):
+            bb.checked({**PROFILE, 'no_sign_in': {'mail': ''}})
 
 
 class WhileItIsOff(Authentik):
@@ -512,6 +526,26 @@ class ActingAsSomebody(Authentik):
         self.modules['authentik.core.models'].User = None
         self.assertTrue(self.application(self.staff, self.event(), client='drive', owner=self.anna), 'refused all the same')
 
+    def test_planted_entries_do_not_silence_it(self):
+        now = int(time.time())
+        noted = lambda: [one['as'] for one in self.anna.attributes['unformat_acted_as'] if abs(one['at'] - now) < 60]
+        for planted in ([{'as': 'staff', 'at': 'x'}], [{'as': 'staff', 'at': now + 3600}], [{'as': 'staff', 'at': True}], [{'as': 'staff'}], 'x', {'as': 'staff'},
+                        [{'as': ['staff'], 'at': now}], [{'as': f'decoy{n}', 'at': now + 10 ** 6} for n in range(20)]):
+            self.anna.attributes = {'unformat_acted_as': planted}
+            self.assertTrue(self.application(self.staff, self.event(), client='drive', owner=self.anna))
+            self.assertEqual(noted(), ['staff'], planted)
+            self.assertEqual(len(self.anna.attributes['unformat_acted_as']), 1, 'what is odd is dropped')
+
+    def test_it_holds_one_entry_for_each_person_and_far_more_than_twenty(self):
+        now = int(time.time())
+        self.anna.attributes = {'unformat_acted_as': [{'as': f'p{n}', 'at': now - 5000 + n} for n in range(499)] + [{'as': 'staff', 'at': now - 700}, {'as': 'staff', 'at': now - 900}]}
+        self.application(self.staff, self.event(), client='drive', owner=self.anna)
+        kept = self.anna.attributes['unformat_acted_as']
+        self.assertEqual((len(kept), kept[0]['as'], [one['as'] for one in kept].count('staff'), kept[-1]['as']), (500, 'p0', 1, 'staff'))
+        self.application(self.bina, self.event(), client='drive', owner=self.anna)
+        kept = self.anna.attributes['unformat_acted_as']
+        self.assertEqual((len(kept), kept[0]['as'], kept[-1]['as'] in ('bina', 'staff')), (500, 'p1', True), 'the oldest goes, never the newest')
+
 
 class TheErpsCall(Authentik):
     def test_the_owner_asks_beforehand_whether_their_own_session_would_be_let_in(self):
@@ -523,6 +557,25 @@ class TheErpsCall(Authentik):
             self.assertFalse(self.call(self.anna, 'mine', sessions=sessions)[0], sessions)
         self.assertFalse(self.call(self.staff, 'mine', sessions=uuid(1))[0], "somebody else's")
         self.assertEqual(len(self.t.Session), 5)
+
+    def test_the_owner_asks_beforehand_whether_each_gate_was_used_lately(self):
+        gate = lambda name, **kw: self.call(0, 'gate', gate=name, **kw)[0]
+        now = datetime.datetime.now(datetime.timezone.utc)
+        self.assertEqual((gate('desktop'), gate('thin', used='0'), gate('thin', used='1')), (False, False, False), 'nobody came through')
+        self.logins.create(**{**vars(self.event(DESKTOP)), 'created': now - datetime.timedelta(days=8)})
+        self.logins.create(**{**vars(self.event(DESKTOP)), 'action': 'login_failed', 'created': now})
+        self.logins.create(**{**vars(self.event(OUTSIDE)), 'created': now})
+        self.assertFalse(gate('desktop'), 'too long ago, no login, another address')
+        self.logins.create(**{**vars(self.event(DESKTOP)), 'created': now - datetime.timedelta(days=6)})
+        self.assertEqual((gate('desktop'), gate('thin', used='1'), gate('thin', used='0')), (True, False, False), 'one gate says nothing of the other')
+        self.logins.create(**{**vars(self.event(THIN)), 'created': now})
+        self.assertTrue(gate('thin', used='1'))
+        for name in ('', 'exempt', 'texts', 'erp_clients'):
+            self.assertFalse(gate(name, used='0'), name)
+        call = lambda used: self.run_policy('command', types.SimpleNamespace(user=self.erp, context={}, obj=self.app_class(self.t.Application, slug='browser-block-commands'), http_request=self.http(
+            path='/api/v3/core/applications/browser-block-commands/check_access/', user=self.erp, auth='Bearer t', person='', action='gate', gate='thin', used=used, reason='x')),
+            {**PROFILE, 'thin_gate_addresses': []})[0]
+        self.assertEqual((call('0'), call('1')), (True, False), 'without thin clients no gate for them is needed')
 
     def test_a_passs_end_ends_what_is_not_allowed(self):
         self.staff.attributes['app_keys'] = {'1': 'kept'}

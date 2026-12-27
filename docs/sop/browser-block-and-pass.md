@@ -20,8 +20,9 @@ Before the switch is turned on; somebody has no PC for a day; all our clients fa
 1. **Before the switch (owner and operator):** read `report` in the business system and `browser_only` at the sign-in service: nobody may be left who has only a browser. People with only an
    Apple device must be in the Apple group. Tell everybody that ordinary browsers, a phone's too, and Drive's own programs stop, and that chat, and perhaps mail, on their phone will ask for a
    sign-in once. The owner signs in once through ERP Desktop or a thin client, stays there, then turns `browser_signin_block` on.
-   **API keys (operator, before the release):** `bench --site <site> execute erpnext_drive_integrations.custom_hr.api_keys.with_a_key` names every account with a key. A program that still needs one gets an
-   account of its own, which the owner names in `api_key_accounts`; every other key stops working with the release.
+   **API keys (operator and owner, at the release that brings this rule):** on the test site, just refreshed from production, `bench --site <site> execute erpnext_drive_integrations.custom_hr.api_keys.with_a_key`
+   names every account with a key. A program that still needs one gets an account of its own. In production the owner names these accounts in `api_key_accounts` right after `bench migrate`, before anything
+   else: from the release on every other key is refused. A new key is made by the owner, or on the server.
    **Old Drive app tokens (operator, at the switch, in a quiet moment):** the front door must refuse them already (`https://<Drive>/auth-app/tokens` answers 403). Stop Drive, move `appauth.json` out of its data
    folder (`/var/lib/ocis` in the container), start Drive. This deletes everybody's, ours too: make the photo store's anew ([SOP](photo-store-drive-account.md)), enrol the document worker's people again
    ([SOP](document-worker-enrolment.md)) and run `host_check.py editor-setup`. Then delete the old file. (Read from Drive's code; not tried yet.)
@@ -48,7 +49,8 @@ The system keeps each pass with who, when and why for two years, where only the 
   chat does not answer. The operator looks at `check` there and at chat's sign-in service.
 - **"... has not used ERP Desktop yet" when the owner turns it on:** the owner signs in through ERP Desktop or a thin client first. Do not work round it.
 - **"They would be locked out. Nothing was changed." when the owner turns it on:** the sign-in service would refuse the owner's own computer, or did not answer. The operator compares the gate addresses in
-  its profile with the login event of the owner's last sign-in there.
+  its profile with the login event of the owner's last sign-in there. With the code `gate_windows_not_seen` or `gate_thin_not_seen`: somebody signs in through that gate, and the client address of
+  that login event must stand in the profile. Never switch on around it.
 - **The owner reads that an administrator tried to open something as somebody else:** [acting as somebody](admin-impersonation.md). For Drive, mail and chat the notice comes within the hour.
 - **`signin_person_check_day_limit`:** ten people's sessions were ended in 24 hours because they differed from the sign-in service. No more end that day. It is a fault in the set-up or an attack: the operator looks at once.
 - **"This PC could not be confirmed":** ERP Desktop closed and opened again; then the PC's approval in the waiting list.

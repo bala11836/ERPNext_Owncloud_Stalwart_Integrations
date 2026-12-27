@@ -92,6 +92,8 @@ ATTRIBUTE = "unformat_browser_block"
 ACTED = "unformat_acted_as"       # on an administrator: the last refusals below, for the ERP to tell the owner
 OWN_KEY = ("phone", "tablet")     # the phone app signed in with its own key on that device (P173)
 PASS_SECONDS = 24 * 3600 + 300    # five minutes for two clocks
+ACTED_PEOPLE = 500                # one entry for each person
+GATE_DAYS = 7                     # before the switch: a gate counts as working when a login came through it in these days
 
 
 def everybody():
@@ -224,11 +226,17 @@ def note_acting(owner, user):
         from authentik.core.models import User
         with transaction.atomic():
             row = User.objects.select_for_update().filter(pk=owner.pk).first()
-            found = (row.attributes or {}).get(ACTED)
-            now, found = int(time.time()), [one for one in found if isinstance(one, dict)] if isinstance(found, list) else []
-            if any(one.get("as") == user.username and now - one.get("at", 0) < 600 for one in found):
+            now, before, last = int(time.time()), (row.attributes or {}).get(ACTED), {}
+            for one in before if isinstance(before, list) else []:
+                # Only what this rule itself could have written: a planted entry must not silence the owner's notice.
+                who, at = (one.get("as"), one.get("at")) if isinstance(one, dict) else (None, None)
+                if isinstance(who, str) and type(at) is int and 0 < at <= now:
+                    last[who] = max(at, last.get(who, 0))
+            if now - last.get(user.username, 0) < 600:
                 return
-            row.attributes = {**(row.attributes or {}), ACTED: [*found, {"as": user.username, "at": now}][-20:]}
+            last[user.username] = now
+            found = [{"as": who, "at": at} for who, at in sorted(last.items(), key=lambda pair: (pair[1], pair[0] == user.username))]
+            row.attributes = {**(row.attributes or {}), ACTED: found[-ACTED_PEOPLE:]}
             row.save(update_fields=["attributes"])
     except Exception:
         pass
@@ -695,7 +703,7 @@ def command(request, message):
     number = str(query.get("person", ""))
     sessions, at = str(query.get("sessions", "")), str(query.get("at", ""))
     code, ended, person, now = None, 0, None, int(time.time())
-    if action not in ("everybody", "nobody", "pass", "end", "mine"):
+    if action not in ("everybody", "nobody", "pass", "end", "mine", "gate"):
         code = "action"
     elif not reason or len(reason) > 280:
         code = "reason"
@@ -703,6 +711,16 @@ def command(request, message):
         code = "until"
     elif action in ("everybody", "nobody"):
         code, ended = for_everybody(action == "everybody", caller.username, [k for k in ("phone", "mac") if k in str(query.get("apple", "")).split(",")])
+    elif action == "gate":
+        # Before the switch: did a login come through this gate lately, by the addresses kept here? One wrong address would shut out
+        # everybody behind it. `used`: whether the ERP saw thin clients; without any, no gate for them is needed.
+        from datetime import timedelta
+        from authentik.events.models import Event
+        gate = str(query.get("gate", ""))
+        addresses = SETTINGS[gate] if gate in ("thin", "desktop") else []
+        seen = bool(addresses) and Event.objects.filter(action="login", client_ip__in=addresses,
+                                                        created__gte=datetime.now(timezone.utc) - timedelta(days=GATE_DAYS)).exists()
+        code = None if ACTIVE and (seen or gate == "thin" and not addresses and query.get("used") == "0") else "gate"
     elif not (number.isascii() and number.isdigit() and len(number) < 12):
         code = "person"
     elif action == "mine":
@@ -782,7 +800,7 @@ def expression(profile, kind, active=True):
 
 def checked(profile):
     """The profile, or ValueError naming every problem."""
-    problems, p = [], {'name': 'browser-block', 'chat': None, 'ends_otherwise': {}, 'exempt': {}, 'apple_group': '', **profile}
+    problems, p = [], {'name': 'browser-block', 'chat': None, 'ends_otherwise': {}, 'no_sign_in': {}, 'exempt': {}, 'apple_group': '', **profile}
     if not isinstance(p.get('expect_base_url'), str) or not p['expect_base_url'].startswith('https://'):
         problems.append('expect_base_url: the https address of the sign-in service this profile is for')
     for key in ('thin_gate_addresses', 'desktop_gate_addresses'):
@@ -812,6 +830,8 @@ def checked(profile):
         problems.append('chat: client_id, issuer and logout_uri (https://<chat-auth host>/upstream/backchannel-logout/<UPSTREAM_ID>)')
     if not isinstance(p['ends_otherwise'], dict) or not all(isinstance(v, str) and v.strip() for v in p['ends_otherwise'].values()):
         problems.append('ends_otherwise: {client id: why}')
+    if not isinstance(p['no_sign_in'], dict) or not all(isinstance(v, str) and v.strip() for v in p['no_sign_in'].values()):
+        problems.append('no_sign_in: {client id: why}')
     if not isinstance(p['exempt'], dict) or not all(isinstance(v, str) and v.strip() for v in p['exempt'].values()):
         problems.append('exempt: {user name: why}')
     if not isinstance(p['apple_group'], str):
@@ -959,6 +979,23 @@ def _keeps_its_own_session(profile):
     return out
 
 
+# The ways to a token that run an authorization flow, and with it our check, or that only renew what one gave.
+THROUGH_A_SIGN_IN = {'authorization_code', 'implicit', 'hybrid', 'refresh_token', 'urn:ietf:params:oauth:grant-type:device_code'}
+
+
+def _opens_without_a_sign_in(profile):
+    """The applications that may give a token for a user name and an app password, which any account can make for itself in this
+    service: no flow is known to run then, so our check would not either. Take those grant types away, or say in `no_sign_in` why
+    it does no harm."""
+    from authentik.providers.oauth2.models import OAuth2Provider
+    out = []
+    for provider in OAuth2Provider.objects.all():
+        grants = set(getattr(provider, 'grant_types', None) or [])
+        if (not grants or grants - THROUGH_A_SIGN_IN) and provider.client_id not in profile['no_sign_in']:
+            out.append(f'{provider.name} ({provider.client_id}): may give a token without a sign-in ({", ".join(sorted(grants - THROUGH_A_SIGN_IN)) or "it names no grant types"})')
+    return out
+
+
 def _policy_cache_seconds():
     from authentik.lib.config import CONFIG
     return CONFIG.get_int('cache.timeout_policies')
@@ -979,14 +1016,14 @@ def _flow_binding_ok(policy, flow):
 def plan(profile):
     profile = checked(profile)
     problems, changes = _look(profile)
-    return {'problems': problems, 'changes': changes, 'stay_signed_in': _keeps_its_own_session(profile)}
+    return {'problems': problems, 'changes': changes, 'stay_signed_in': _keeps_its_own_session(profile), 'no_sign_in': _opens_without_a_sign_in(profile)}
 
 
 def check(profile):
     """[] when everything is in place. Run it after every change of a flow, a provider or authentik's version."""
     profile = checked(profile)
     problems, changes = _look(profile)
-    return problems + changes + _keeps_its_own_session(profile)
+    return problems + changes + _keeps_its_own_session(profile) + _opens_without_a_sign_in(profile)
 
 
 # ---------- changing it ----------

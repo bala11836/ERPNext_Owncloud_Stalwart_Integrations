@@ -118,7 +118,9 @@ class Rules(unittest.TestCase):
             'notice_acting_refused': '{by} tried to open the Desk as {name} on {day} at {time}. It was refused.',
             'notice_time_zone': '{by} changed the time zone from {before} to {after}.'})
         self.assertEqual(owner_rules.TEXTS, agreed)
-        self.assertEqual(owner_rules.NO_TEXT_YET, (), 'every situation has its agreed text, and stays so')
+        waiting = ['notice_content_' + kind for kind in ('username', 'email', 'mailbox', 'chat', 'groups', 'drive_admin', 'rules', 'impersonate', 'silent', 'unreadable',
+                                                      'account', 'setup', 'secret', 'recovery', 'log', 'more')]
+        self.assertEqual(list(owner_rules.NO_TEXT_YET), waiting, 'content_guard.py: they wait for the owner; every other one has its text')
         with self.assertRaises(KeyError):
             owner_rules.text('a_code_nobody_knows')
 
@@ -130,7 +132,7 @@ class Rules(unittest.TestCase):
             code = (folder / f'{name}.py').read_text(encoding='utf-8')
             for used in re.findall(r"(?<![.\w])(?:ownership\.)?refuse\('(\w+)'", code) + re.findall(r"rules\.text\('(\w+)'", code) \
                     + re.findall(r"'(notice_\w+)'", code):
-                self.assertIn(used, owner_rules.TEXTS)
+                self.assertIn(used, {**owner_rules.TEXTS, **dict.fromkeys(owner_rules.NO_TEXT_YET)})
 
 
 class TheRecord(OwnerSite):

@@ -93,7 +93,8 @@ and a daily summary. The admin (by default the System Manager role) reads it and
 Anything else is refused, and control characters are removed.
 
 **Check keys:** `boot-check`, `restart-watch`, `https-probe`, `backup` (critical), `restore-drill` (warning),
-`drift`, `editor-safety`, `upstream-watch`; also the office editor check (P80) and the upstream copies job (P124).
+`drift`, `editor-safety`, `upstream-watch`; also the office editor check (P80), the upstream copies job (P124)
+and identical files in Drive (P397: `drive-duplicates`, `drive-duplicates-run`).
 
 **Settings** (`cloud_alerts`, private):
 

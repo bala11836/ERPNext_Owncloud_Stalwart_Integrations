@@ -118,6 +118,15 @@ timer again brings it back by itself.
   more than 2 hours. If the maintenance is over, switch it back on (`bench --site <site> scheduler resume` or
   `enable`, and `bench --site <site> set-maintenance-mode off`); it resolves at the next run.
 
+## Identical files in Drive (P397)
+
+- **`drive-duplicates`** (warning): identical copies take 10 GB or more. Nothing is broken and nothing is urgent. Delete
+  nothing: every copy is somebody's own file. Give the four totals to the owner, who decides on the next step
+  ([guide](../guides/drive-identical-files.md), section 3). It closes by itself when a later count is below the limit.
+- **`drive-duplicates-run`** (warning): the monthly count did not finish or did not run. The alert names the reason;
+  `time_limit`: raise `hours`; `store_missing`: the folder in the settings is not Drive's store. Then
+  `systemctl start cloud-drive-duplicates.service` and, when it has ended, `cloud-drive-duplicates-monitor.service`.
+
 ## When it goes wrong
 
 - **A site or service is down:** tell the operator and the owner at once; after a restart follow the after-restart

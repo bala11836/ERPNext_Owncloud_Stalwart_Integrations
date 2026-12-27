@@ -152,6 +152,8 @@ Each check's unit runs the check's own command, unchanged, after
 | Office editor registered (P80) | `cloud-editor-check.service` (`tools/render_host_checks.py`, hosts with Drive) | `editor-check` | critical |
 | Upstream copies (P124) | `deployment/upstream-copies.service.example`, step 1 | `upstream-copies` | warning |
 | Upstream copies, RustFS copy (P124) | `deployment/upstream-copies.service.example`, step 2 | `upstream-copies-sync` | warning |
+| Identical files in Drive (P397) | `integrations/monitoring/cloud-drive-duplicates-monitor.service`, step 2 | `drive-duplicates` | warning |
+| The monthly count of them did not run (P397) | the same unit, step 1 | `drive-duplicates-run` | warning |
 | Phone alert watch could not run (P351) | `deployment/alert-watch.service.example` (sender required, no `--if-configured`) | `alert-watch-run` | critical |
 
 A check passing resolves its alert; a failure opens it with the check's DOWN / ALERT / FAIL / ERROR / DRIFT /

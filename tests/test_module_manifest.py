@@ -180,8 +180,8 @@ CROSSED = {
     ('test-refresh', 'portal-sso'): ("a refreshed test site gets the portal's sign-in and first page again", 'operations/bootstrap.py'),
     ('thinclient-sessions', 'admin-alerts'): (ALERT, 'thinclient_sessions/web_sites_api.py'),
     ('thinclient-sessions', 'admin-board'): (THIN_PAGE, 'www/thin_clients.py'),
-    ('thinclient-sessions', 'custom-hr'): (f'{THIN_PAGE}; the proof of a session is a phone app setting',
-                                           'thinclient_sessions/ticket_proof.py www/thin_clients.py'),
+    ('thinclient-sessions', 'custom-hr'): (f'{THIN_PAGE}; the proof of a session and the copies of the screen are phone app settings',
+                                           'thinclient_sessions/desktop_client_api.py thinclient_sessions/ticket_proof.py www/thin_clients.py'),
     ('thinclient-sessions', 'private-network-devices'): (
         "a thin client is a device of the private network: its page and its rows show what that module knows of it",
         'thinclient_sessions/hooks.py thinclient_sessions/ticket_proof.py www/thin_clients.py'),

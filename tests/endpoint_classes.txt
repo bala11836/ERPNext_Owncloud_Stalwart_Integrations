@@ -283,6 +283,7 @@ thinclient_sessions.api.offer
 thinclient_sessions.api.sessions
 thinclient_sessions.api.ticket
 thinclient_sessions.api.totals
+thinclient_sessions.desktop_client_api.settings
 thinclient_sessions.localsend_api.check_statement
 thinclient_sessions.localsend_api.peer_statement
 thinclient_sessions.localsend_api.report

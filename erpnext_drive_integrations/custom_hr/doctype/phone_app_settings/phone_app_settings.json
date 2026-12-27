@@ -110,6 +110,7 @@
   "browser_signin_block",
   "browser_apple_phone",
   "browser_apple_mac",
+  "screen_copies_blocked",
   "phone_key_only",
   "signin_person_check",
   "mailbox_approval",
@@ -922,6 +923,15 @@
    "default": "yes",
    "permlevel": 1,
    "description": "Default yes; allowed yes or no. Until the Apple client is out; with their Apple passkey; no: it ends at once. The owner."
+  },
+  {
+   "fieldname": "screen_copies_blocked",
+   "label": "Block copies of the screen in ERP Desktop",
+   "fieldtype": "Select",
+   "options": "yes\nno",
+   "default": "yes",
+   "permlevel": 1,
+   "description": "Default yes; allowed yes or no. A screenshot or a recording by another program does not show its window; it pauses only while the person shares the whole screen or a helper looks. A program that is open follows within 10 minutes. The owner."
   },
   {
    "fieldname": "phone_key_only",

@@ -67,6 +67,11 @@ class App {
     this.leftAt = this.wipedTo = 0;      // when a person's page went away; and what was set before this went with the last wipe
     this.began = new Map();     // requests on their way, but not of a whole page: id -> when
     this.leftover = this.waits = false;      // cookies that the last wipe could not remove; the Desk waits for a wipe
+    this.unfinished = false;      // the last wipe could not clear something else
+    // This start could not delete what a sign-out left: the engine has to clear it before the Desk comes, and another start would not help.
+    this.restarts = !this.stuck;
+    if (this.stuck) this.due = { told: true, since: null, seen: false };
+    this.veiled = false;      // the Desk's page may be the one of somebody who has left
   }
   log(text) { this.logger.write(text); }
 
@@ -142,6 +147,7 @@ class App {
     if (on('support')) { put(slots.support.view, 0, top, width, BAR); top += BAR; }
     if (on('note')) { bottom -= BAR; put(slots.note.view, 0, bottom, width, BAR); }
     put(this.desk, 0, top, width, (whole ? height : bottom) - top);
+    if (lives(this.desk)) this.desk.setVisible(!this.veiled);
     this.deskTop = top;
     put(slots.page && slots.page.view, 0, top, width, bottom - top);
     const out = this.outside, front = out && this.deskInFront() ? out.front : null, shown = !!out && out.shown && this.deskInFront(), from = top + this.state.bar;
@@ -279,7 +285,7 @@ class App {
     s.cookies.on('changed', (e, cookie, cause, removed) => { if (removed && cookie.name === core.CLIENT_COOKIE && cause !== 'overwrite') this.nameUs(); });
     // The second lock on where a page goes: the first (will-frame-navigate) says no before the page is left.
     s.webRequest.onBeforeRequest((d, answer) => {
-      if (d.resourceType !== 'mainFrame' && !this.began.has(d.id)) this.began.set(d.id, up());
+      if (d.resourceType !== 'mainFrame' && !this.began.has(d.id)) this.began.set(d.id, this.goesOn(d.url) ? -1 : up());
       if (d.resourceType !== 'mainFrame' && d.resourceType !== 'subFrame') return answer({});
       const ok = core.decide(config, { address: d.url, frame: d.resourceType === 'subFrame' }) === 'load';
       if (ok) this.requests.asked(d.url); else this.log('site: a page load was refused, ' + core.kindOf(config, d.url));
@@ -547,20 +553,31 @@ class App {
     const of = async name => { const [c] = await this.session.cookies.get({ url: this.config.deskOrigin, name }).catch(() => []); return c ? c.value : ''; };
     return { sid: await of('sid'), user: await of('user_id') };
   }
+  // While no page with a person in it is there, an app's site is asked only by what is still going away with the last one: a frame has a process of
+  // its own, and ends later than the Desk. The sign-in needs the Desk's site and its own.
+  goesOn(address) {
+    const o = core.originOf(address);
+    let at = '';
+    try { at = lives(this.desk) ? this.desk.webContents.mainFrame.url : ''; } catch { /* its process has just ended: no page is there */ }
+    return lives(this.desk) && !core.keepsThings(this.config, at) && o !== this.config.deskOrigin && o !== this.config.sign_in_site;
+  }
+  veil(on) { if (this.veiled === on) return; this.veiled = on; this.layout(); if (!on) this.focus(); }
   // A page with a person in it is there. It can keep things from now on, long before it has finished loading, and a sign-out, a pause or the end of
   // Windows can come before that. Who it is, is settled when it has finished (arrived).
   committed(status, address) {
     const page = ++this.page, at = this.navAt;
-    if (status !== 200 || !core.keepsThings(this.config, address)) return;
+    const ours = status === 200 && core.keepsThings(this.config, address);
+    this.veil(ours && !!(this.past.size || this.leftover || this.unfinished));
+    if (!ours) return;
     this.deskCame = true;
     if (this.due) this.due.seen = true;
     const first = !this.holds;
     if (first) { this.holds = true; this.first = page; this.who = {}; }
     this.person().then(who => {
       // It may have come with the sign-in of somebody who has left, or beside what a wipe could not remove.
-      const past = this.past.has(who.sid) || this.pastAt >= at || this.leftover;
-      if (first && !past) { if (this.first === page) this.who = who; return; }
-      if (!this.holds || this.mixed || (!past && core.samePerson(this.who, who))) return;
+      const past = this.past.has(who.sid) || this.pastAt >= at || this.leftover || this.unfinished, seen = () => { if (this.page === page) this.veil(false); };
+      if (first && !past) { if (this.first === page) this.who = who; return seen(); }
+      if (!this.holds || this.mixed || (!past && core.samePerson(this.who, who))) return seen();
       this.mixed = true;
       win.markOut(this.data);
       if (this.page !== page) { if (this.due) this.due.told = true; return; }
@@ -625,7 +642,7 @@ class App {
     this.first = 0;
     if (this.who.sid && this.who.sid !== 'Guest') this.past.add(this.who.sid);
     this.who = {};
-    this.incomplete = this.leftover = true;      // until it is known
+    this.incomplete = this.leftover = this.unfinished = true;      // until it is known
     this.wipedTo = due.since === null ? up() : due.since;
     if (again) { await this.emptied().catch(() => { this.empties = false; }); this.leftAt = up(); }
     const since = due.since === null ? up() : due.since, at = lives(this.desk) ? this.desk.webContents.getURL() : '';
@@ -639,11 +656,13 @@ class App {
     if (lives(this.desk)) this.desk.webContents.navigationHistory.clear();
     await soon(this.cookiesOut()).catch(() => { this.leftover = true; });      // one may have come meanwhile
     clearTimeout(late);
-    this.incomplete = this.leftover || done.some(d => d.status !== 'fulfilled');
+    this.unfinished = done.some(d => d.status !== 'fulfilled');
+    this.incomplete = this.leftover || this.unfinished;
+    if (!this.unfinished) this.restarts = true;
     this.log('sign-out: what our sites kept is wiped' + (this.incomplete ? ', not all of it' : ''));
     // The sign-in page in front had begun with a cookie of before: it begins again, but never under somebody's hands.
     const here = lives(this.desk) ? this.desk.webContents.getURL() : '';
-    if (!this.state.ending && !this.touched && !this.passkeys && at && here === at && core.atSignIn(this.config, at) && go.some(c => core.reaches(c, at))) this.loadDesk();
+    if (!this.state.ending && !this.touched && !this.passkeys && at && here === at && core.atSignIn(this.config, at) && (this.unfinished || go.some(c => core.reaches(c, at)))) this.loadDesk();
   }
 
   async lock() {
@@ -801,6 +820,17 @@ class App {
       return ok;
     };
     const go = async () => {
+      // Something of the last person is still there, and the engine may clear it later, with the next one's things: a new start deletes it before the
+      // engine opens it. Without the mark on the disk it would not, and one that could not is not followed by another: then the Desk stays closed, and
+      // each try begins with a wipe.
+      if (this.unfinished) {
+        if (!may()) return;
+        if (this.restarts && win.markOut(this.data)) { this.restart(); return; }
+        this.due ??= { told: true, since: this.wipedTo, seen: false };
+        this.log('sign-out: what is left could not be cleared');
+        this.loadFailed(0, '');
+        return;
+      }
       // A second page in a row with one: not again and again, but as when the Desk cannot be reached, with longer and longer pauses.
       const ok = await clean() && this.pasts < 2;
       if (!may()) return;
@@ -809,6 +839,13 @@ class App {
     };
     if (fresh) wc.files.start(true).catch(() => this.log('download: files cannot be watched')).then(go); else go();
     this.layout();
+  }
+
+  restart() {
+    if (this.state.ending) return;
+    this.log('sign-out: a new start clears what is left');
+    app.relaunch({ args: this.away ? ['--autostart'] : [] });
+    this.end(true);
   }
 
   makeDesk() {

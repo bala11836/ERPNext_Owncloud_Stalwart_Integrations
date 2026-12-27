@@ -581,6 +581,59 @@ class AppUpdateTest {
     }
 
     @Test
+    fun u42_aPagesOwnSaveIsAnsweredBeforeAndroidGetsTheFile() {
+        part(apk.size)
+        var left = 3
+        val phone = Phone()
+        assertNull(run(null, phone, UnsentWork({ 0 }, {}, { false }, page = { left > 0 })) {
+            assertFalse("not while it is on its way", "stage" in phone.did)
+            left--
+        })
+        assertEquals(0, left)
+        assertTrue(phone.installed)
+        // No clear answer, and the outbox kept it: it counts only then, and the person is asked.
+        var saving = true
+        val asked = Phone()
+        assertEquals(UpdateNow(UpdateStep.UNSENT, waiting = 1), run(null, asked, UnsentWork({ if (saving) 0 else 1 }, {}, { false }, page = { saving })) { saving = false })
+        assertFalse(asked.installed)
+        // Begun while the kept work was sent: waited for as well.
+        var kept = 1
+        var later = false
+        val second = Phone()
+        assertNull(run(null, second, UnsentWork({ kept }, {}, { false }, page = { later })) {
+            assertFalse("stage" in second.did)
+            later = kept == 1
+            kept = 0
+        })
+        assertFalse(later)
+        assertTrue(second.installed)
+    }
+
+    /** Still on its way after the wait: nothing is handed over, also after "Update now" to the question; the file stays. */
+    @Test
+    fun u42_aSaveThatDoesNotEndHoldsTheUpdateBack() {
+        part(apk.size)
+        for (anyway in listOf(false, true)) {
+            val phone = Phone()
+            assertEquals(UpdateNow(UpdateStep.OFFER), run(null, phone, UnsentWork({ 0 }, {}, { false }, page = { true }), anyway = anyway))
+            assertEquals("anyway=$anyway", listOf("abandon"), phone.did)
+            assertTrue(file.exists())
+        }
+    }
+
+    /** A sign-out during the wait: nothing is sent or handed over. */
+    @Test
+    fun u42_aWipeEndsTheWaitForAPagesSave() {
+        part(apk.size)
+        val phone = Phone()
+        var sent = 0
+        assertEquals(UpdateNow(UpdateStep.OFFER), run(null, phone, UnsentWork({ 1 }, { sent++ }, { false }, page = { true })) { waits += it; AppUpdate.wipe(app) })
+        assertEquals(1, waits.size)
+        assertEquals(0, sent)
+        assertFalse(phone.installed)
+    }
+
+    @Test
     fun u21_onlyTheCheckedBytesAreInstalled() {
         part(apk.size)
         val phone = Phone(changes = true)

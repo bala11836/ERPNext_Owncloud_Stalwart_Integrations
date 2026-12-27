@@ -67,6 +67,10 @@ class UpdateCardTest {
     private val line = "A newer version of the app is ready (1.0.2). Download it in the phone's browser from $page"
     private var day = 100L
     private var metered = false
+
+    /** What happens while the app looks at the connection, and whether each begin held the lock of a wipe (U36). */
+    private var meanwhile: () -> Unit = {}
+    private val underLock = mutableListOf<Boolean>()
     private var opens = true
 
     /** What was begun ("mobile", "anyway"), and what the phone was asked to open. */
@@ -77,8 +81,9 @@ class UpdateCardTest {
     /** The questions to the company system on their way (U40): called with its answer. */
     private val asked = mutableListOf<(Boolean) -> Unit>()
 
-    private fun desk(news: UpdateNews? = UpdateNews(offer, line, page)) = UpdateDesk(app, { pages -> opens.also { if (it) opened += pages.first() } }, { day }, { metered }, ask = { then -> asked += then }) { given, mobile, anyway ->
+    private fun desk(news: UpdateNews? = UpdateNews(offer, line, page)) = UpdateDesk(app, { pages -> opens.also { if (it) opened += pages.first() } }, { day }, { meanwhile(); metered }, ask = { then -> asked += then }) { given, mobile, anyway ->
         beganWith = given
+        underLock += Thread.holdsLock(AppUpdate)
         begun += listOfNotNull("begun", "mobile".takeIf { mobile }, "anyway".takeIf { anyway }).joinToString(" ")
     }.also { it.news = news }
 
@@ -227,6 +232,25 @@ class UpdateCardTest {
         assertEquals("after a sign-out it is asked again", "begun", begun.last())
     }
 
+    /** A sign-out between the look at what the person asked for and the start: the start would take it back. */
+    @Test
+    fun u36_aSignOutJustBeforeTheAppGoesOnByItselfBeginsNothing() {
+        val desk = desk()
+        wanted()
+        step(UpdateStep.ASK_DATA, 0, 162_000_000)
+        meanwhile = { assertTrue(AppUpdate.wipe(app)) }
+        desk.goOn()
+        assertTrue("nothing begins after it", begun.isEmpty())
+        assertFalse(AppUpdate.wanted(app, offer))
+        // Without one it goes on, and no wipe can come between the last look and the start.
+        meanwhile = {}
+        wanted()
+        step(UpdateStep.ASK_DATA, 0, 162_000_000)
+        desk.goOn()
+        assertEquals(listOf("begun"), begun)
+        assertEquals(listOf(true), underLock)
+    }
+
     @Test
     fun whenAndroidSaysNothingForThreeMinutesUpdateNowComesBack() {
         val desk = desk()
@@ -361,6 +385,7 @@ class UpdateCardTest {
         asked.removeAt(0)(true)
         assertEquals(listOf("begun"), begun)
         assertEquals(replaced, beganWith)
+        assertEquals("no wipe comes between the look and the start (U36)", listOf(true), underLock)
         // It names none any more: the card goes.
         step(UpdateStep.NOT_THE_RELEASE)
         desk.tap(UpdateTap.AGAIN)

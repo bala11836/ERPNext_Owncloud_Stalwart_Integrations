@@ -36,8 +36,8 @@ import kotlinx.coroutines.flow.MutableStateFlow
  */
 data class UpdateNow(val step: UpdateStep, val done: Long = 0, val total: Long = 0, val waiting: Int = 0, val confirm: Intent? = null)
 
-/** The person's work on this phone that is not sent yet: how much, start sending it, whether it is being sent now, and whether it can be sent at all ([open]: not while the app is locked). */
-class UnsentWork(val count: () -> Int, val send: () -> Unit, val sending: () -> Boolean, val open: () -> Boolean = { true })
+/** The person's work on this phone that is not sent yet: how much, start sending it, whether it is being sent now, whether it can be sent at all ([open]: not while the app is locked), and whether a page's own save is on its way ([page], U42). */
+class UnsentWork(val count: () -> Int, val send: () -> Unit, val sending: () -> Boolean, val open: () -> Boolean = { true }, val page: () -> Boolean = { false })
 
 /** What the self-update needs from Android besides the space and the connection. The tests give their own. */
 internal interface UpdatePhone : FilesEnv {
@@ -259,8 +259,12 @@ internal object AppUpdate {
         SelfUpdate.problem(sum(), offer, phone.installed(app)) { phone.read(app, file) }?.let { return UpdateNow(it) }
         // U41: it passed every check after all: an earlier refusal of this release holds no longer.
         if (displaySettings(app).getString(REFUSED, null)?.startsWith(offer.sha256) == true) displaySettings(app).edit { remove(REFUSED) }
-        if (!anyway) unsent(work, pause)?.let { return it }
+        // U42: a page's own save ends first, so that what the outbox keeps of it counts as unsent.
+        pageSaved(work, pause)
         if (stopped) return UpdateNow(UpdateStep.OFFER)
+        if (!anyway) unsent(work, pause)?.let { return it }
+        // Also one begun meanwhile. Not ended in its time: the file stays, and the app or a tap tries again.
+        if (!pageSaved(work, pause) || stopped) return UpdateNow(UpdateStep.OFFER)
         if (!phone.mayInstall(app)) return UpdateNow(UpdateStep.ALLOW)
         SelfUpdate.spaceNeeded(0, file.length()).let { if (phone.free(dir(app)) < it) return UpdateNow(UpdateStep.NO_ROOM, total = it) }
         now.value = UpdateNow(UpdateStep.HANDED)
@@ -343,6 +347,14 @@ internal object AppUpdate {
         work.send()
         wait(SelfUpdate.SEND_WAIT_MS, pause) { !stopped && work.open() && work.count() > 0 }
         return work.count().takeIf { it > 0 && !stopped }?.let { UpdateNow(UpdateStep.UNSENT, waiting = it) }
+    }
+
+    /** U42: waits for a page's own save; false: it is still on its way. */
+    private fun pageSaved(work: UnsentWork, pause: (Long) -> Unit): Boolean {
+        if (!work.page()) return true
+        now.value = UpdateNow(UpdateStep.CHECKING)
+        wait(SelfUpdate.SEND_WAIT_MS, pause) { !stopped && work.page() }
+        return !work.page()
     }
 
     private inline fun wait(ms: Long, pause: (Long) -> Unit, on: () -> Boolean) {

@@ -729,7 +729,7 @@ class MainActivity : FragmentActivity() {
 
     /** P384: the update's card and page. */
     private val updates by lazy {
-        val waiting = UnsentWork(::unsentNow, { runOnUiThread { sendWaiting(); drawnPass() } }, { outbox.sending }, { Session.isOpen })
+        val waiting = UnsentWork(::unsentNow, { runOnUiThread { sendWaiting(); drawnPass() } }, { outbox.sending }, { Session.isOpen }, { OPEN_WORK.busy })
         UpdateDesk(this, { pages -> AlertCenter.openFirst(pages, ::startActivity) }, ask = ::askUpdate) { offer, mobileData, anyway -> account.updateApp(offer, waiting, mobileData, anyway) }
     }
 

@@ -113,9 +113,11 @@ class UpdateDesk(
         val asking = UpdateNow(UpdateStep.CHECKING)
         AppUpdate.now.value = asking
         ask { goOn ->
-            if (AppUpdate.now.value === asking) {
-                AppUpdate.now.value = if (goOn) UpdateNow(UpdateStep.OFFER) else before
-                if (goOn) go()
+            synchronized(AppUpdate) { // U36, as in [goOn]
+                if (AppUpdate.now.value === asking) {
+                    AppUpdate.now.value = if (goOn) UpdateNow(UpdateStep.OFFER) else before
+                    if (goOn) go()
+                }
             }
         }
     }
@@ -150,7 +152,8 @@ class UpdateDesk(
         // A signal that came back since the last try is a reason to try at once.
         val signalAgain = step == UpdateStep.LOST && (Recover.returnedAt ?: 0) > beganAt
         if (!signalAgain && SystemClock.elapsedRealtime() - beganAt < SelfUpdate.restMs(step)) return
-        go()
+        // U36: looked at again under the lock of [AppUpdate.wipe]: a sign-out since the look above is not taken back.
+        synchronized(AppUpdate) { if (AppUpdate.wanted(context, offer)) go() }
     }
 
     companion object {

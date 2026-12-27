@@ -275,6 +275,19 @@ discussion that led to a decision is not repeated here.
   `UpdateCard.kt` and `HttpTransport.kt`; no server change;
   guide `docs/guides/phone-app.md`; SOPs `docs/sop/app-release.md` and `docs/sop/field-phones.md`.
 
+### Phone app: a page's own save, and a sign-out, before the app updates itself (follow-up of P384, 27 December 2026)
+
+- **Status:** proposed by the developer; not agreed by the owner yet.
+- **A page's own save goes first.** While a save, a fingerprint question or a face capture is open (what P396 already waits
+  for), Android does not get the file. What the outbox kept of a save without a clear answer is then asked about with the
+  existing question. If a save is still on its way after the wait, the offer comes back, the file stays and the app tries again.
+- **Not covered:** a save that ended without an answer and is not kept in the outbox. Only its page knows of it, and "It stays
+  on this phone after the update." would not be true of it, so it needs a sentence of its own.
+- **A sign-out is not taken back.** The app looks whether the update is still wanted, and starts it, under the lock of the
+  wipe. Before, a sign-out between the two could be followed by a new download. No step of the wipe is changed.
+- **Where:** `mobile-native` `core` `SelfUpdate.kt` (rows U36, U42), `app` `AppUpdate.kt`, `UpdateCard.kt` and `MainActivity.kt`;
+  no manual step: the app does it by itself.
+
 ### Phone app: a file without readable certificates, and the order of a release (follow-up of P384, 27 December 2026)
 
 - **Decided:** agreed: owner, 27 December 2026.

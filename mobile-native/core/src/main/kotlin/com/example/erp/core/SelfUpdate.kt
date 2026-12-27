@@ -63,7 +63,8 @@ package com.example.erp.core
  * | U34 | Android has the file and does not answer ([ANSWER_MS])     | OFFER again, for the person's tap; a late answer still counts |
  * | U35 | another file waits for the app's one place for big files   | given up at the next megabyte, then on from there; while the |
  * |     | (core Lanes L12), or has it                                | update waits itself, the download's own row, with "Stop"    |
- * | U36 | sign-out, another person, every other wipe                 | the download stops; the folder and what is kept of it go    |
+ * | U36 | sign-out, another person, every other wipe; also one just  | the download stops; the folder and what is kept of it go;   |
+ * |     | as the app goes on by itself (U30, U40)                    | nothing begins again by itself (UpdateCardTest)             |
  * | U37 | a start answer that offers nothing, no run on its way      | a left-over folder is deleted                               |
  * | U38 | a test build named to a release, or the other way round    | nothing offered                                             |
  * | U39 | the private network holds the app's calls until the phone  | the file is loaded all the same, over the public address:   |
@@ -78,6 +79,9 @@ package com.example.erp.core
  * |     |                                                            | A required one after UNREADABLE (U16), NOT_FOR_PHONE: offered |
  * |     |                                                            | again after OK, loaded only after a tap. A file that passes |
  * |     |                                                            | every check after all: the refusal is forgotten             |
+ * | U42 | a page's own save is on its way when the file is ready     | its answer is waited for ([SEND_WAIT_MS]) before Android gets |
+ * |     | (also a fingerprint question or a face capture: app        | the file; what the outbox keeps of it is then unsent work   |
+ * |     | OPEN_WORK)                                                 | (U20). Still on its way: OFFER, and tried again by itself   |
  */
 
 /** A release the app may install: its [version], and the [sha256] the owner entered. [required]: the app is too old to go on. */

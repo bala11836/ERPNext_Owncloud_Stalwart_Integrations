@@ -576,8 +576,8 @@ Calls (`support_help/api.py`, POST unless named, the ERP session of the Desk; re
 | `ask` | the person, on a proven thin client or Windows client | `kind` | `{ok, id}`; `already`, `device_unknown`, `nobody`, `too_many` |
 | `cancel`, `keep_waiting`, `end` | the person | `id` | `{ok}` |
 | `mine` GET | the person | - | `{request: {id, kind, state, helper, asked_at, reason} or null}` |
-| `list` GET | a helper | - | `{requests: [{id, name, kind, state}]}` (here `id` is good for `take` only), only to a computer's session, only those this person may take, and those another took a moment ago (`taken_by_other`) |
-| `take`, `drop`, `end` | a helper | `id` | `take`: `{ok, id}` (the view's id, for all other calls) or `taken_by_other`, `not_allowed` (with `problem`, such as `HELP-4`, when it is a fault of ours); `drop`: back to `waiting` |
+| `list` GET | a helper | - | `{requests: [{id, name, kind, state}]}` (here `id` is good for `take` only), only to a computer's session, only those this person may take, and those another took a moment ago (`taken_by_other`). The helper's own rows also carry `view`, the view's id, for after a reload |
+| `take`, `drop`, `end` | a helper | `id` | `take`: `{ok, id}` (the view's id, for all other calls) or `taken_by_other`, `too_many` (five refused tries count together), `not_allowed` (with `problem`, such as `HELP-4`, when it is a fault of ours); `drop`: back to `waiting` |
 | `viewer` | the helper, after Allow | `id` | `{ok, url, ticket}`: the relay's address on this site and a ticket good once, for 30 seconds |
 | `may_show` | the person's Desk, before it draws a page | `id`, `app`, `route` | `{ok, show: true or false}`; anything unsure is false |
 

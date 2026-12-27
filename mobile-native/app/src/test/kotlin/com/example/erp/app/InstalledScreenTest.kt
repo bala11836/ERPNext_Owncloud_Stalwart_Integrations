@@ -346,7 +346,7 @@ class InstalledScreenTest {
     @Test
     fun untilTheHandoverOnlyForAnAdministratorAsAHead() {
         read = list(more = arrayOf("handover_done" to "false", "both_until_handover" to "anita@example.com"))
-        choose = choices(people = listOf(anita, asha, anita + mapOf("user" to "ravi@example.com", "full_name" to "Ravi", "sign_in_name" to "ravi")))
+        choose = choices(people = listOf(anita, asha, anita + mapOf("user" to "ravi@example.com", "full_name" to "Ravi", "sign_in_name" to "ravi", "head_until_handover" to true)))
         open()
         chooseHead(person = "Ravi")
         shown("Until the handover only.")

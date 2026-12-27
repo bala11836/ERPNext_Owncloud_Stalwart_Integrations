@@ -969,7 +969,7 @@ tap leads to a finished screen. This folder currently holds the foundation every
   the same without it. A refusal is the server's agreed sentence for the codes the app
   knows, else one general sentence; a refusal also drops the older list. Above the list stands that the handover has not happened (`handover_done`
   false) and that an administrator and an HR Head have one name. Before the handover "Until the handover only." stands before the
-  yes for the first administrator themselves and for any administrator as a head. `setup_line` is shown as sent;
+  yes for the first administrator themselves as HR Head, and for a head where the server says so (`head_until_handover`). `setup_line` is shown as sent;
   `no_top_line` (words not agreed) and `setup_uncounted` are not shown. An `ended` that cannot be read keeps the list from being
   confirmed. No screenshot, no picture with an error report. On a server without the calls there is no row and
   no page.

@@ -23,8 +23,8 @@ import java.time.LocalDateTime
  * | IN4  | times             | with a "T" or a blank                                      | none: from before the list; damaged: IN1            |
  * | IN5  | the marks of a row| each in its own words                                      | "take one off" never while it is allowed            |
  * | IN6  | the question      | person, role and department; the HR Head's what they see;  |                                                     |
- * |      |                   | "Until the handover only." for the caller themselves, and  | nobody else; what tells two apart stands before the |
- * |      |                   | for another administrator as a head                        | explanation: some phones show the first lines only  |
+ * |      |                   | "Until the handover only." for the caller as HR Head, and  | nobody else; what tells two apart stands before the |
+ * |      |                   | for a head where the server says so                        | explanation: some phones show the first lines only  |
  * | IN7  | what is sent      | `department` only for a head; the `mark` of the list shown |                                                     |
  * | IN8  | a refusal         | the server's agreed sentence for the codes of [SAID]       | any other: one general sentence, never the code     |
  * |      | too late          |                                                            | never "nothing was changed" (as in Mailboxes); the  |
@@ -48,8 +48,8 @@ data class InstalledRow(
 /** What ended by itself at the handover. */
 data class InstalledEnd(val name: String, val department: String)
 
-/** [department]: the record name of where they work. */
-data class InstalledPerson(val user: String, val name: String, val department: String?, val signIn: String?)
+/** [department]: the record name of where they work; [headUntilHandover]: chosen as a head now, it ends at the handover (an older server does not say it). */
+data class InstalledPerson(val user: String, val name: String, val department: String?, val signIn: String?, val headUntilHandover: Boolean = false)
 
 data class InstalledDepartment(val name: String, val label: String)
 
@@ -228,13 +228,15 @@ object Installed {
     }
 
     /**
-     * IN6: what ends at the handover: what the first administrator chooses for themselves, and any administrator as a head (the
-     * server's `_ends`). [InstalledLists.self] is there only while nobody is the owner: what an owner chooses stays.
+     * IN6: what ends at the handover: what the first administrator chooses for themselves as HR Head, and as a head whom the server
+     * names ([InstalledPerson.headUntilHandover], its rule `_ends`): the app cannot know a second account or who is named as the owner.
      */
     fun untilHandover(lists: InstalledLists, person: InstalledPerson, role: InstalledRole): String? = UNTIL_HANDOVER.takeIf {
-        fun same(user: String?) = person.user.equals(user, ignoreCase = true)
-        role != InstalledRole.ADMINISTRATOR && same(lists.self) ||
-            role == InstalledRole.HEAD && lists.self != null && lists.rows.any { it.role == InstalledRole.ADMINISTRATOR && same(it.user) }
+        when (role) {
+            InstalledRole.HR_HEAD -> person.user.equals(lists.self, ignoreCase = true)
+            InstalledRole.HEAD -> person.headUntilHandover
+            InstalledRole.ADMINISTRATOR -> false
+        }
     }
 
     /** The fingerprint's question: all that the page says, in its order. Android 9 cuts it after a few lines and says nothing of it. */
@@ -418,7 +420,7 @@ object Installed {
 
     private fun person(item: Any?): InstalledPerson? {
         val row = item as? Map<*, *> ?: return null
-        return InstalledPerson(row.text("user") ?: return null, row.named() ?: return null, row.text("department"), row.text("sign_in_name"))
+        return InstalledPerson(row.text("user") ?: return null, row.named() ?: return null, row.text("department"), row.text("sign_in_name"), row["head_until_handover"] == true)
     }
 
     private fun place(item: Any?): InstalledDepartment? {

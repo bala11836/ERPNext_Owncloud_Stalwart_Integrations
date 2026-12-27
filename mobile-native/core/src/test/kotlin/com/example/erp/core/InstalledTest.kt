@@ -186,16 +186,16 @@ class InstalledTest {
 
     /** As the server's `_ends`: an administrator who is a head ends at the handover, whoever they are; what an owner chose stays. */
     @Test
-    fun in6_anotherAdministratorAsAHeadEndsAtTheHandover() {
-        val ravi = priya + mapOf("user" to "Ravi@example.com", "full_name" to "Ravi")
-        fun lists(self: String?) = read(people = listOf(ravi, priya), fields = arrayOf("both_until_handover" to self))!!
-        val before = lists("anita@example.com")
-        val (admin, other) = before.people
-        assertEquals("Until the handover only.", Installed.untilHandover(before, admin, InstalledRole.HEAD))
-        assertTrue(Installed.signs(before, admin, InstalledRole.HEAD, "Accounts - X").endsWith("\nUntil the handover only."))
-        for (role in listOf(InstalledRole.HR_HEAD, InstalledRole.ADMINISTRATOR)) assertNull("$role", Installed.untilHandover(before, admin, role))
-        assertNull("no administrator", Installed.untilHandover(before, other, InstalledRole.HEAD))
-        assertNull("chosen by an owner", Installed.untilHandover(lists(null), admin, InstalledRole.HEAD))
+    fun in6_theServerSaysWhoIsAHeadUntilTheHandoverOnly() {
+        // Whoever the server names, an administrator here or not; nobody else, the caller neither.
+        val ravi = priya + mapOf("user" to "Ravi@example.com", "full_name" to "Ravi", "head_until_handover" to true)
+        val lists = read(people = listOf(ravi, priya + ("head_until_handover" to false), priya + ("user" to "anita@example.com")), fields = arrayOf("both_until_handover" to "anita@example.com"))!!
+        val (ends, stays, self) = lists.people
+        assertEquals("Until the handover only.", Installed.untilHandover(lists, ends, InstalledRole.HEAD))
+        assertTrue(Installed.signs(lists, ends, InstalledRole.HEAD, "Accounts - X").endsWith("\nUntil the handover only."))
+        for (role in listOf(InstalledRole.HR_HEAD, InstalledRole.ADMINISTRATOR)) assertNull("$role", Installed.untilHandover(lists, ends, role))
+        for (person in listOf(stays, self)) assertNull(person.user, Installed.untilHandover(lists, person, InstalledRole.HEAD))
+        assertEquals("Until the handover only.", Installed.untilHandover(lists, self, InstalledRole.HR_HEAD))
     }
 
     @Test
@@ -209,7 +209,6 @@ class InstalledTest {
         assertEquals(listOf("This person sees everybody's pay and personal records.", "This person can change settings and accounts.", null), InstalledRole.entries.map(Installed::explained))
         for (role in InstalledRole.entries) assertNull("nobody but the caller", Installed.untilHandover(lists, who, role))
         assertEquals("Until the handover only.", Installed.untilHandover(lists, self, InstalledRole.HR_HEAD))
-        assertEquals("Until the handover only.", Installed.untilHandover(lists, self, InstalledRole.HEAD))
         assertNull(Installed.untilHandover(lists, self, InstalledRole.ADMINISTRATOR))
         assertNull("after the handover", Installed.untilHandover(read()!!, self, InstalledRole.HR_HEAD))
         // The fingerprint's line says all that the page says.
@@ -227,7 +226,7 @@ class InstalledTest {
     @Test
     fun in6_whatTellsTwoApartStandsBeforeTheExplanation() {
         val new = priya + ("sign_in_name" to null)
-        val lists = read(people = listOf(new, new + ("user" to "priya2@example.com")), fields = arrayOf("both_until_handover" to "priya2@example.com"))!!
+        val lists = read(people = listOf(new, new + mapOf("user" to "priya2@example.com", "head_until_handover" to true)), fields = arrayOf("both_until_handover" to "priya2@example.com"))!!
         val who = listOf("Account: priya2@example.com", "Has not signed in yet.", "Works in: Accounts")
         fun asked(role: InstalledRole) = Installed.signs(lists, lists.people[1], role, "Accounts - X").split("\n")
         assertEquals(listOf("Priya will be the HR Head.") + who + "This person sees everybody's pay and personal records." + "Until the handover only.", asked(InstalledRole.HR_HEAD))

@@ -895,6 +895,39 @@ class ServerFilesTest {
         assertTrue(kept().isEmpty())
     }
 
+    /** Try again after a failed fetch found no connection: the reading by itself later offers "Open" and fetches nothing without a new tap. */
+    @Test
+    fun aFileIsNotFetchedByItselfAfterATryAgainWithoutAConnection() {
+        val good = details("site.png", "image/png", 5000, image = true)
+        saidSha = "0".repeat(64)
+        replies[DriveFiles.DETAILS] = good
+        showFiles()
+        tap("Site A")
+        tap("site.png")
+        tap("Open")
+        shown(DriveFiles.DAMAGED)
+        replies[DriveFiles.DETAILS] = Reply.NoConnection("UnknownHostException")
+        tap("Try again")
+        waitOffline()
+        compose.waitForIdle()
+        replies[DriveFiles.DETAILS] = good
+        passNow()
+        waitFor("Open")
+        passes()
+        assertEquals(3, times(DriveFiles.DETAILS))
+        assertEquals("only the tap on Open fetched", 1, fetched.size)
+        assertTrue(kept().isEmpty())
+        tap("Open")
+        shown(DriveFiles.DAMAGED)
+        assertEquals(2, fetched.size)
+        // With a connection, Try again reads the details and fetches the file, as before.
+        saidSha = null
+        tap("Try again")
+        compose.waitUntil(WAIT_MS) { fetched.size == 3 }
+        waitFor("Close")
+        assertEquals(4, times(DriveFiles.DETAILS))
+    }
+
     /** DF21: a refused certificate is not "no signal", and a busy Drive is not either: only the person's own tap reads again. */
     @Test
     fun aRefusedCertificateIsNotReadAgainByItself() {

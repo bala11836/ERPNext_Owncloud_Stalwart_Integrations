@@ -57,9 +57,11 @@ private class ReceiverOpened(val step: ReceiverStep, val row: ReceiverRow?)
 fun ReceiversScreen(server: ServerAdminLists, sign: (String, (Boolean, String?) -> Unit) -> Unit, onLeave: () -> Unit, hears: Boolean = false) {
     val scope = rememberCoroutineScope()
     var version by remember { mutableIntStateOf(0) }
-    val read = rememberListed(version) { server.receivers() }
     // The receiver whose test message is being asked for; the answer of the last one in words.
     var asking by remember { mutableStateOf<String?>(null) }
+    // Read again by itself without a connection, not while a test message is asked for; no step is open then (one opens
+    // only from a list just read). The last answer in words stays.
+    val read = rememberListed(version, byItself = asking == null) { server.receivers() }
     var answer by remember { mutableStateOf<Pair<StatusKind, String>?>(null) }
     var opened by remember { mutableStateOf(false) }
     var step by remember { mutableStateOf<ReceiverOpened?>(null) }
@@ -69,9 +71,6 @@ fun ReceiversScreen(server: ServerAdminLists, sign: (String, (Boolean, String?) 
         ReceiverPage(server, open, sign, hears, onBack = { step = null }, onFresh = { step = null; again() })
         return
     }
-    // Only here, with no step open, and not while a test message is asked for: read again by itself once the connection is
-    // back. Never [again]: the last answer in words stays.
-    AutoRecover(read?.offline == true && asking == null && !AdminListIds.sending) { version++ }
 
     fun test(row: ReceiverRow) {
         if (asking != null) return

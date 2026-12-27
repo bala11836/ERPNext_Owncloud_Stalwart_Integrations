@@ -217,21 +217,33 @@ internal fun asOf(at: LocalDateTime) = "As of ${Format.time(at)}, no connection.
 
 /**
  * Reads a list with [read] each time [version] changes; a reading without signal keeps the list read before on this
- * screen (memory only), with its time. Answers what to show, or null while the first reading runs.
+ * screen (memory only), with its time. Answers what to show, or null while a reading asked for by [version] runs.
+ *
+ * [byItself]: what found no connection is also read again at a recovery pass, never while a step is on its way. What
+ * is on the screen stays drawn meanwhile (an "as of" list, closed to every step as before, with what was typed beside it).
  */
 @Composable
-internal fun <T> rememberListed(version: Int, read: () -> Listed<T>): Listed<T>? {
+internal fun <T> rememberListed(version: Int, byItself: Boolean = false, read: () -> Listed<T>): Listed<T>? {
     var shown by remember { mutableStateOf<Listed<T>?>(null) }
     var last by remember { mutableStateOf<Listed<T>?>(null) }
-    LaunchedEffect(version) {
-        // Nothing read before this reading is offered while it runs: it may be from before a step landed.
-        shown = null
+    var pass by remember { mutableIntStateOf(0) }
+    // A pass's reading runs: no other pass starts, or it would cut a slow reading off again and again.
+    var passing by remember { mutableStateOf(false) }
+    var readFor by remember { mutableStateOf<Int?>(null) }
+    LaunchedEffect(version, pass) {
+        // A tap or a step asked for this reading: nothing read before is offered while it runs, it may be from before a step landed.
+        if (readFor != version) shown = null
+        readFor = version
         // b80 (cleanup 3.44b a): a read that hangs ends after OfflineReads.LIMIT_MS with the no-connection words.
         val now = OfflineReads.within({ Listed<T>(null, com.example.erp.core.Why.NO_CONNECTION.sentence, offline = true) }) { read() }
         val before = last
         shown = if (now.offline && before != null) Listed(before.value, asOf(before.at), offline = true, at = before.at) else now
-        if (now.value != null) last = now
+        // Any other answer without a list ends the one before: it may be a refusal. A busy server ends it too, on the safe
+        // side: [Listed] does not tell the two apart for sure (a refusal in a 417 has the same [Listed.why]).
+        if (!now.offline) last = now.takeIf { it.value != null }
+        passing = false
     }
+    AutoRecover(byItself && shown?.offline == true && !passing && !AdminListIds.sending) { passing = true; pass++ }
     return shown
 }
 
@@ -250,7 +262,8 @@ private class KeptStep(val step: PhoneStep, val key: String, val args: Map<Strin
 @Composable
 fun PhonesScreen(server: ServerAdminLists, sign: (String, (Boolean, String?) -> Unit) -> Unit, onLeave: () -> Unit, /** SD22: this phone first. */ open: String? = null) {
     var version by remember { mutableIntStateOf(0) }
-    val read = rememberListed(version) { server.phones() }
+    // Read again by itself without a connection; no phone is open then (one opens only from a list just read), and no step is ever sent by it.
+    val read = rememberListed(version, byItself = true) { server.phones() }
     var opened by remember { mutableStateOf(open) }
     val again: () -> Unit = { version++ }
     // A step ended that the page on screen did not send (the screen was left and opened again meanwhile): what was read
@@ -268,8 +281,6 @@ fun PhonesScreen(server: ServerAdminLists, sign: (String, (Boolean, String?) -> 
         PhonePage(server, phone, sign, onBack = { opened = null }, onFresh = { opened = null; again() }, onSent = { sentHere = true })
         return
     }
-    // Only here, with no phone open: without a connection the list is read again by itself once it is back; no step is ever sent by it.
-    AutoRecover(read?.offline == true && !AdminListIds.sending) { version++ }
     AdminPage(onLeave, "Phones") {
         when {
             read == null -> Status(StatusKind.WAIT, "Reading the phones.")

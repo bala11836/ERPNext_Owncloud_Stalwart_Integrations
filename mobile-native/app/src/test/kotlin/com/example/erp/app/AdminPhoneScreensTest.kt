@@ -932,6 +932,49 @@ class AdminPhoneScreensTest {
         assertEquals("nothing is ever sent by a reading", 1, writes().size)
     }
 
+    /** While a pass reads, the settings "as of" their time and the search field stay drawn, closed to every step; one reading at a time. */
+    @Test
+    fun theSettingsAndTheirSearchStayDrawnWhileAPassReadsThem() {
+        val held = java.util.concurrent.CountDownLatch(1)
+        val holding = java.util.concurrent.atomic.AtomicBoolean(false)
+        val slow = Transport { method, args, id ->
+            weakReader.call(method, args, id).also { if (method == AdminPhone.SETTINGS && holding.get()) held.await(20, java.util.concurrent.TimeUnit.SECONDS) }
+        }
+        val own = ServerAdminLists(slow, writer, Tracer(), openSms = { _, _ -> true }, user = { "me@example.com" })
+        fun opens() = compose.onAllNodes(hasText("Grace minutes", substring = true) and hasClickAction()).fetchSemanticsNodes().isNotEmpty()
+        compose.setContent { ErpTheme(Palettes.LIGHT) { AdminSettingsScreen(own, sign, onLeave = {}) } }
+        try {
+            tap("Grace minutes")
+            reach(compose.onNode(hasSetTextAction() and hasText("New value", substring = true))).performTextReplacement("20")
+            tap("Next")
+            type("Reason", "Traffic in the rains")
+            tap("Change it with your fingerprint")
+            shown("Saved. Grace minutes: 15 -> 20.")
+            instead = noConnection
+            tap("Back to settings")
+            shown(", no connection.")
+            type("Search: lock", "grace")
+            instead = null
+            holding.set(true)
+            passNow()
+            compose.waitUntil(WAIT_MS) { times(AdminPhone.SETTINGS) == 3 }
+            passes()
+            assertEquals("one reading at a time", 3, times(AdminPhone.SETTINGS))
+            shown(", no connection.")
+            shown("Grace minutes")
+            typed("grace")
+            absent("Reading the settings.")
+            assertTrue("nothing opens meanwhile", !opens())
+            held.countDown()
+            gone(", no connection.")
+            typed("grace")
+            assertTrue(opens())
+            assertEquals("nothing is ever sent by a reading", 1, writes().size)
+        } finally {
+            held.countDown()
+        }
+    }
+
     /** A changed, unsaved setting: nothing is read beside it, and its value and reason stay. */
     @Test
     fun anOpenSettingIsNotReadAgainByItself() {

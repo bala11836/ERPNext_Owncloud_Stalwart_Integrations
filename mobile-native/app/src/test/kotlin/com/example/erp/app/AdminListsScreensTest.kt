@@ -816,6 +816,90 @@ class AdminListsScreensTest {
         assertEquals("nothing is ever sent by a reading", 1, sent.size)
     }
 
+    /** The phones list "as of" its time, after a refused step (the only step sent). */
+    private fun phonesAsOf() {
+        answers += Reply.Answer(417, fields = mapOf("code" to "refused"))
+        showPhones()
+        tap("Engineer Two")
+        reason("Found it in the site office")
+        tap("Lift the removal with your fingerprint")
+        shown("Read the list again")
+        phones = noConnection
+        tap("Read the list again")
+        shown(", no connection.")
+    }
+
+    private fun phoneOpens() = compose.onAllNodes(hasText("Supervisor One", substring = true) and hasClickAction()).fetchSemanticsNodes().isNotEmpty()
+
+    /** While a pass reads, the list "as of" its time stays drawn and closed; no second pass starts beside a slow reading. */
+    @Test
+    fun thePhonesListAsOfItsTimeStaysDrawnWhileAPassReadsIt() {
+        val good = phones
+        phonesAsOf()
+        val before = reads.get()
+        val first = CountDownLatch(1)
+        val second = CountDownLatch(1)
+        try {
+            for ((round, held) in listOf(first, second).withIndex()) {
+                hang = held
+                if (round == 1) phones = good
+                // Asked until it starts: the pass before may still be putting its answer on the screen.
+                compose.waitUntil(WAIT_MS) { passNow(); compose.waitForIdle(); reads.get() > before + round }
+                shown(", no connection.")
+                shown("Supervisor One")
+                absent("Reading the phones.")
+                assertTrue("nothing opens meanwhile", !phoneOpens())
+                passes()
+                assertEquals("one reading at a time", before + round + 1, reads.get())
+                held.countDown()
+            }
+            compose.waitUntil(WAIT_MS) { phoneOpens() }
+            absent(", no connection.")
+            assertEquals("nothing is ever sent by a reading", 1, sent.size)
+        } finally {
+            first.countDown()
+            second.countDown()
+        }
+    }
+
+    /** The person's own tap, also while a pass reads: nothing read before is offered until its answer. */
+    @Test
+    fun aTapOnTryAgainShowsNothingReadBeforeWhileItRuns() {
+        val good = phones
+        phonesAsOf()
+        val before = reads.get()
+        val held = CountDownLatch(1)
+        hang = held
+        phones = good
+        try {
+            passNow()
+            compose.waitUntil(WAIT_MS) { reads.get() == before + 1 }
+            shown("Supervisor One")
+            tap("Try again")
+            compose.waitUntil(WAIT_MS) { reads.get() == before + 2 }
+            shown("Reading the phones.")
+            absent("Supervisor One")
+            held.countDown()
+            compose.waitUntil(WAIT_MS) { phoneOpens() }
+        } finally {
+            held.countDown()
+        }
+    }
+
+    /** After a refusal the list read before it is gone: a later tap without a connection never shows it again. */
+    @Test
+    fun aRefusalEndsTheListReadBefore() {
+        phonesAsOf()
+        phones = Reply.Answer(403)
+        tap("Try again")
+        shown(com.example.erp.core.Why.NOT_ALLOWED.sentence)
+        phones = noConnection
+        tap("Try again")
+        shown(com.example.erp.core.Why.NO_CONNECTION.sentence)
+        absent("Supervisor One")
+        absent(", no connection.")
+    }
+
     /** A refused certificate or a refusal is not "no connection": only the person's own tap reads again. */
     @Test
     fun aRefusedPhonesListIsNotReadAgainByItself() {

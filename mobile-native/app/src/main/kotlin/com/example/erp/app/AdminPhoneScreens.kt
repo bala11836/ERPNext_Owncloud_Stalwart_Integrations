@@ -271,7 +271,8 @@ fun PeopleScreen(server: ServerAdminLists, sign: Sign, onLeave: () -> Unit, /** 
     // Searched by the sign-in name, so the person is found however long the list is.
     var asked by remember { mutableStateOf(open.orEmpty()) }
     var version by remember { mutableIntStateOf(0) }
-    val read = rememberListed(version) { server.users(asked) }
+    // Read again by itself without a connection; no person is open then (one opens only from a list just read). Who is searched for stays.
+    val read = rememberListed(version, byItself = true) { server.users(asked) }
     var opened by remember { mutableStateOf(open) }
     var step by remember { mutableStateOf<PeopleStep?>(null) }
     var filter by remember { mutableStateOf<PeopleFilter?>(null) }
@@ -303,8 +304,6 @@ fun PeopleScreen(server: ServerAdminLists, sign: Sign, onLeave: () -> Unit, /** 
         }
         return
     }
-    // Only here, with no person open: read again by itself once the connection is back. Never [again]: that also changes who is searched for.
-    AutoRecover(read?.offline == true && !AdminListIds.sending) { version++ }
     AdminPage(onLeave, "People") {
         Field("Search by name", search, { search = it.take(100) })
         MainButton("Search", { asked = search; again() })
@@ -383,7 +382,8 @@ fun AdminSettingsScreen(
     more: @Composable ColumnScope.() -> Unit = {},
 ) {
     var version by remember { mutableIntStateOf(0) }
-    val read = rememberListed(version) { server.settings() }
+    // Read again by itself without a connection; no setting is open then (one opens only from a list just read).
+    val read = rememberListed(version, byItself = true) { server.settings() }
     var opened by remember { mutableStateOf(open?.let { it.substringBefore("\n") to it.substringAfter("\n") }) }
     var typed by remember { mutableStateOf("") }
     var filters by remember { mutableStateOf<Set<SettingFilter>>(emptySet()) }
@@ -395,8 +395,6 @@ fun AdminSettingsScreen(
         SettingPage(server, sign, item, onBack = { opened = null }, onFresh = { opened = null; again() })
         return
     }
-    // Only here, with no setting open: read again by itself once the connection is back.
-    AutoRecover(read?.offline == true && !AdminListIds.sending) { version++ }
     AdminPage(onLeave, title) {
         AdminPhone.versionLine(settingsVersion, page)?.let { words -> Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
             Icon(painterResource(R.drawable.ic_rollout_pulse), contentDescription = null, modifier = Modifier.size(20.dp), tint = Look.Accent)
@@ -601,7 +599,8 @@ private sealed interface SiteOpen {
 @Composable
 fun SiteSetupScreen(server: ServerAdminLists, sign: Sign, onLeave: () -> Unit, /** SD22: this site first (its name on the server). */ first: String? = null) {
     var version by remember { mutableIntStateOf(0) }
-    val read = rememberListed(version) { server.siteSetup() }
+    // Read again by itself without a connection; no site's form and no shifts page is open then (they open only from a list just read).
+    val read = rememberListed(version, byItself = true) { server.siteSetup() }
     var open by remember { mutableStateOf<SiteOpen?>(first?.let { SiteOpen.Site(it) }) }
     val again: () -> Unit = { version++ }
     val setup = read?.value
@@ -625,8 +624,6 @@ fun SiteSetupScreen(server: ServerAdminLists, sign: Sign, onLeave: () -> Unit, /
         }
         null -> Unit
     }
-    // Only here, with no site's form and no shifts page open: read again by itself once the connection is back.
-    AutoRecover(read?.offline == true && !AdminListIds.sending) { version++ }
     AdminPage(onLeave, "Site setup", test = TestPage.SITE_SETUP) {
         when {
             read == null -> Status(StatusKind.WAIT, "Reading the sites.")
@@ -652,11 +649,10 @@ fun SiteSetupScreen(server: ServerAdminLists, sign: Sign, onLeave: () -> Unit, /
 @Composable
 private fun SitePage(server: ServerAdminLists, sign: Sign, name: String?, options: SetupOptions, held: Boolean, onBack: () -> Unit, onFresh: () -> Unit) {
     var version by remember { mutableIntStateOf(0) }
-    val read = if (name != null) rememberListed(version) { server.site(name) } else null
+    // Read again by itself only where no connection was found, so no form is there yet: a reading while the form stands would start it anew and lose what was typed.
+    val read = if (name != null) rememberListed(version, byItself = true) { server.site(name) } else null
     val start = if (name == null) SiteForm() else read?.value
     if (start == null || (read != null && read.problem != null)) {
-        // Only in here, where no form is yet: a reading while the form stands would start it anew and lose what was typed.
-        AutoRecover(read?.offline == true && !AdminListIds.sending) { version++ }
         AdminPage(onBack, "Site") {
             if (read == null) Status(StatusKind.WAIT, "Reading the site.")
             else ActionMessage(if (read.offline) StatusKind.NONE else StatusKind.BAD, read.problem ?: "", "Try again", onAct = { version++ })

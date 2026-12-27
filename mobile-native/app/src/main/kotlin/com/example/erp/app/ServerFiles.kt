@@ -578,6 +578,8 @@ private fun FilePage(server: ServerFiles, page: FilesPage.OneFile, back: () -> U
     }
 
     LaunchedEffect(reads) {
+        // The tap on Try again ended with this reading: a later one, by itself, never fetches the file (null: one still runs).
+        if (got is DriveGot.No) refetch = false
         val details = (got as? DriveGot.Yes)?.value ?: return@LaunchedEffect
         if (!refetch) return@LaunchedEffect
         refetch = false

@@ -31,8 +31,13 @@ The owner opens. The administrator asks, works and ends. The HR Head checks the 
 4. Make sure at least one HR Head is not an administrator, or the owner gives that role back the same day: only an HR Head links accounts to employees.
 5. The order on the day: the release and its migrate; the owner is named and confirms on the phone; the roles settle by themselves. If the migrate prints "Roles
    of administrators were left as they are", the site has no confirmed owner yet: do that step, nothing else is needed.
-6. Print one record with every format the company made itself. A format that looks up personal data, a bank account or a booking while it prints stops with
-   "no personal data"; it may print the record it is given.
+6. **Before the release,** on the test site with this release and a fresh copy of production's data, list the company's own print formats, letter heads,
+   notifications, mail templates and web pages that stop, by name and with the reason:
+   `bench --site <site> execute erpnext_drive_integrations.custom_hr.personal_data.formats_that_stop`. It changes nothing.
+   - `stops`: the text looks up personal data, a bank account or a booking while it prints, or uses a function it no longer has. Change it so that it
+     prints the record it is given, or take it out of use, before production.
+   - `print_one`: the command cannot tell. Print one record with it.
+   Show the list to the people who use them.
 7. Count the public files of personal records: `bench --site <site> execute erpnext_drive_integrations.custom_hr.personal_data.public_papers`. The HR Head
    makes them private one by one (tick "Is Private" on the file).
 
@@ -72,7 +77,8 @@ Not covered by the tests in the repository; do them before the first release and
 7. Sign in as the built-in Administrator with a password, a reset link and an API key: each is refused, and the owner hears.
 8. An Insights query of the HR Head on payslips answers; the same query of an administrator is refused.
 
-9. An administrator who is also an employee opens Attendance, Leave Application and Expense Claim: only their own. An approver sees those they decide.
+9. An administrator who is also an employee opens Attendance, Leave Application, Expense Claim, Driver, Activity Cost and Timesheet: only their own, also
+   with the role Fleet Manager or Projects User. A person of the fleet or a project without administrator rights sees them as before. An approver sees those they decide.
 10. An administrator opens Bank Account: no employee's. A person with Accounts User pays an employee as before.
 11. The reports Employee Birthday, Shift Attendance and Salary Register: refused for an administrator, shown to the HR Head.
 12. A person opens their own profile: birth date, address and pay details show.

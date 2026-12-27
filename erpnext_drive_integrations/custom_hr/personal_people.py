@@ -10,6 +10,8 @@ So the system gives these roles to an administrator like to everybody, and here 
   feedback).
 
 Whoever reads the type through a role that the owner gives (HR User, Interviewer ...) reads as Frappe and its User Permissions say.
+Drivers, activity costs and timesheets (`rules.WORK`) stay with whoever works with them; an administrator opens their own only, whatever
+other role they hold.
 Pay records have their own, stricter rule (pay_privacy.py). `party_*`: employees' bank accounts, contracts and the like.
 """
 import frappe
@@ -24,7 +26,7 @@ OWN = {'Employee Grievance': 'raised_by', 'Employee Referral': 'referrer', 'Job 
 # Who else is named: (field, what it holds).
 NAMED = {'Leave Application': ('leave_approver', 'user'), 'Expense Claim': ('expense_approver', 'user'), 'Shift Request': ('approver', 'user'),
          'Interview Feedback': ('interviewer', 'user'), 'Employee Performance Feedback': ('reviewer', 'employee'),
-         'Employee Grievance': ('resolved_by', 'user')}
+         'Employee Grievance': ('resolved_by', 'user'), 'Driver': ('user', 'user')}
 TEAM = frozenset({*rules.KINDS['leave'], 'Goal', 'Appraisal', 'Overtime Slip', 'Expense Claim', 'Travel Request', 'Employee Advance'})
 BY_ROW = ('Compensatory Leave Request', 'Attendance Request')   # approver_role.py keeps who decides about whom
 
@@ -41,8 +43,10 @@ def _wide(user, doctype):
 
 
 def reads_all(user, doctype):
-    from erpnext_drive_integrations.custom_hr import personal_data
-    return personal_data.sees_all(user) or personal_window.live_for(user, doctype) or _wide(user, doctype)
+    from erpnext_drive_integrations.custom_hr import access, personal_data
+    if personal_data.sees_all(user) or personal_window.live_for(user, doctype):
+        return True
+    return not access.is_manager(user) if doctype in rules.WORK else _wide(user, doctype)
 
 
 def _below(user, employees):
@@ -75,7 +79,7 @@ def _is_own(user):
 
 def query(user=None, doctype=None):
     user = user or frappe.session.user
-    if doctype not in TYPES or reads_all(user, doctype):
+    if doctype not in (*TYPES, *rules.WORK) or reads_all(user, doctype):
         return ''
     own, admin = _is_own(user)
     people, parts, table = _people(user, doctype, own), [], f'`tab{doctype}`'
@@ -94,7 +98,7 @@ def query(user=None, doctype=None):
 def has_permission(doc, ptype=None, user=None, **_kwargs):
     """Answers True where it does not object: Frappe asks every hook, and any other answer refuses."""
     user, doctype = user or frappe.session.user, doc.get('doctype')
-    if doctype not in TYPES or reads_all(user, doctype):
+    if doctype not in (*TYPES, *rules.WORK) or reads_all(user, doctype):
         return True
     own, admin = _is_own(user)
     where = OWN.get(doctype, 'employee')

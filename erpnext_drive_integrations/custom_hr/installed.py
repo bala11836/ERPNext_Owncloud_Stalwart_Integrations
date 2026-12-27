@@ -518,8 +518,9 @@ def items(state):
 
 
 def _mark(found):
-    """What the owner confirms is what they saw."""
-    seen = sorted([each['role'], each['user'], each['department'] or '', each['unknown']] for each in found)
+    """What the owner confirms is what they saw: who, as what, under which name, whether the account is on, and what the list says about them."""
+    seen = sorted([each['role'], each['user'], each['department'] or '', each['full_name'] or '', each['enabled'], each['unknown'],
+                   each['both_roles'] or ''] for each in found)
     return hashlib.sha256(json.dumps(seen).encode()).hexdigest()[:16]
 
 

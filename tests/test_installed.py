@@ -179,6 +179,21 @@ class Installed(OwnerSite):
         self.done(OWNER, installed.give, HR, 'hr_head')   # chosen by the owner: known
         self.assertEqual((self.listed()['hr_head', HR]['unknown'], self.listed()['hr_head', HR]['by']), (False, OWNER))
 
+    def test_a_new_name_an_account_switched_on_and_a_second_role_ask_the_owner_to_look_again(self):
+        self.done(A, installed.give, HR, 'hr_head')
+        self.make_owner()
+        users = self.world.committed['User']
+        for user, field, value in ((HR, 'full_name', 'Somebody Else'), (B, 'enabled', 0), (B, 'enabled', 1)):
+            seen = self.done(OWNER, installed.installed_list)['mark']
+            users[user][field] = value
+            self.act(OWNER)
+            self.assertEqual(self.code(installed.confirm, seen), 'request_too_old', field)
+        seen = self.done(OWNER, installed.installed_list)['mark']
+        users[HR]['mobile_no'] = users[B]['mobile_no'] = '9845012345'   # now they are one person
+        self.act(OWNER)
+        self.assertEqual(self.code(installed.confirm, seen), 'request_too_old', 'both roles')
+        self.done(OWNER, installed.confirm, self.done(OWNER, installed.installed_list)['mark'])
+
     def test_the_first_administrator_sees_and_takes_off_such_a_one_too(self):
         self.around('second@x', 'System Manager')
         self.assertTrue(self.listed(A)['administrator', 'second@x']['unknown'])

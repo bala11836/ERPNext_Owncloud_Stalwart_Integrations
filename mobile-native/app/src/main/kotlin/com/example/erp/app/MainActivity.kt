@@ -574,6 +574,8 @@ class MainActivity : FragmentActivity() {
                     // The chat name was taken away while chat ran ([Account.start] took chat off this phone): its page says so now.
                     if (chatName() == null && chatLink.gate == ChatGate.RUN) chatVersion++
                 }
+                // R25: the quiet call, after every start answer (an unlock, a changed access): on a thread of its own, so the start waits for nothing.
+                work { serverAreas.look { account.signInNumber } }
             }
             traces = tracer.all()
             if (!asking) readLock()

@@ -1259,9 +1259,10 @@ affected. The points are design, not the owner's words.
 - **Left out on purpose:** people whom a record puts into an area (`placed`), rooms that a record would open (`rooms`), and the kinds
   `manager` and `level`: the owner gave a new rule for placing people the same day (HR places and confirms, the head or the project
   manager accepts), so their calls and words change. The app passes over them. `history` has no agreed words and is not shown.
-- **The row waits for the call at the app's start.** Nothing but the server's list says who has an area, and the first time the
-  owner's phone asks for it the owner can switch the rule on. Without the parts above that would be too early, so without the
-  call nobody sees the row, and the page asks nothing.
+- **One quiet call after each start answer.** Nothing but the server's list says who has an area, so the app asks for it by itself and
+  keeps only yes or no, in memory. The start does not wait for it, and a failure shows nothing. The server learns by it that this
+  phone has the screen: once the owner's phone has asked, the owner can switch the rule on. So the call belongs in no release
+  before the parts above have their calls and words.
 - **Open:** lines that the owner and the MD have not agreed yet are marked in `Areas.kt` (`needs both words`). (P198, P398)
 - **Where:** `mobile-native` core `Areas.kt` (path table AR1 to AR11), `Access.kt` (R25), app `AreasScreen.kt`, `SignedStep.kt`
   (shared with Mailboxes); tests `AreasTest`, `AreasScreenTest`; guides `docs/guides/phone-app.md`,

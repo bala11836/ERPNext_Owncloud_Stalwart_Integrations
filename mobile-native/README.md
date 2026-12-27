@@ -936,7 +936,8 @@ tap leads to a finished screen. This folder currently holds the foundation every
   no page.
 - **Who can see an area** (owner and MD, 27 December 2026; `core` `Areas` AR1 to AR11, `app` `AreasScreen.kt`): under More (group
   Work), "Who can see my areas", only for the sign-in to whom `areas_list` named an area (`ServerAreas.yes`, R25): no field of the
-  start answer says it. The list is read live and never kept. One page for each area: whom somebody let in, by whom and on which day
+  start answer says it. So `ServerAreas.look` asks once after each start answer, on a thread of its own; only the server's own answer
+  changes the row, a failure says nothing, and an answer for an earlier sign-in is dropped. The list is read live and never kept. One page for each area: whom somebody let in, by whom and on which day
   at the site; "Let somebody in" (person, then the question); "Take out". While `waiting` holds names, the area's page asks "Who may
   stay?"; only the tapped names go, as JSON text in `yes` and `no`, and `of` is not sent. The three steps are signed decisions (outbox
   C80 to C82, never kept) through the same step as Mailboxes (`SignedStep.kt`): the list once more before the fingerprint, nothing

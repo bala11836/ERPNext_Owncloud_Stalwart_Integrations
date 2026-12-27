@@ -36,8 +36,7 @@ class ServerAreas(private val reader: Transport, internal val writes: ServerAdmi
 
     /**
      * The number of the sign-in ([Account.signInNumber]) to whom the server named an area: the row under More is theirs only,
-     * so an earlier person's never shows. Only this is kept of the answer, in memory. Null: no row. Nothing sets it yet: the
-     * call at the app's start does, and it waits for its words (docs/decisions.md).
+     * so an earlier person's never shows. Only this is kept of the answer, in memory ([look]). Null: no row.
      */
     var yes by mutableStateOf<Int?>(null)
         private set
@@ -45,6 +44,26 @@ class ServerAreas(private val reader: Transport, internal val writes: ServerAdmi
     /** The server names no area any more, or refuses the list: the row goes. */
     internal fun over() {
         yes = null
+    }
+
+    /**
+     * The quiet call after a start answer (API.md, "Who can see a department, a project or a group"): the server learns from it that this
+     * phone has the screen, and the app whether there is a row. Only the server's own answer changes anything: without one all
+     * stays as it was, and nothing is said. One at a time, so an earlier answer never stands over a later one. [signIn]: the
+     * number of the sign-in; an answer for an earlier one is dropped.
+     */
+    @Synchronized
+    internal fun look(signIn: () -> Int) {
+        val mine = signIn()
+        val got = try {
+            list()
+        } catch (e: RuntimeException) {
+            return
+        }
+        if (signIn() != mine) return
+        val areas = got.value?.areas
+        if (areas != null) yes = mine.takeIf { areas.isNotEmpty() }
+        else if (got.refused && got.why != Why.SIGNED_OUT) over()
     }
 
     fun list(): Listed<AreaLists> {

@@ -2446,6 +2446,11 @@ class MobileNativeTests(unittest.TestCase):
         activity = (KOTLIN / 'MainActivity.kt').read_text(encoding='utf-8')
         self.assertIn('ServerAreas(account.reader, serverAdminLists, account::siteZone, ', activity)
         self.assertIn('areas = if (now is Door.In && serverAreas.yes == account.signInNumber) serverAreas else null,', activity)
+        # The quiet call: once for each new start answer, on a thread of its own, never as a part of the start (nobody waits for it).
+        self.assertEqual(activity.count('serverAreas.look'), 1)
+        seen = activity.split('?.takeIf { it !== startSeen }?.let {')[1].split('traces = tracer.all()')[0]
+        self.assertIn('work { serverAreas.look { account.signInNumber } }', seen)
+        self.assertNotIn('areas_list', (KOTLIN / 'Account.kt').read_text(encoding='utf-8'))
         screen = (KOTLIN / 'AreasScreen.kt').read_text(encoding='utf-8')
         # One mark covers every page: each of them is drawn from the one function that carries it, after it.
         page = screen[screen.index('internal fun AreasScreen('):screen.index('private fun AreaRows(')]

@@ -98,6 +98,7 @@ class AreasScreenTest {
     private val asked = CopyOnWriteArrayList<String>()
     private var gone = 0
     private var owner = false
+    private var failing = false
     private var view: android.view.View? = null
     private val tracer = Tracer()
 
@@ -114,6 +115,7 @@ class AreasScreenTest {
         Transport { method, args, _ ->
             assertEquals("asked for without any field", emptyMap<String, String?>(), args)
             reads += method
+            if (failing) error("the connection broke")
             read
         },
         writes, zone = { ZoneId.of("Asia/Kolkata") }, owner = { owner },
@@ -724,6 +726,77 @@ class AreasScreenTest {
         compose.waitForIdle()
         for (text in listOf(WILL_SEE, "Asha", Areas.ROW)) absent(text)
         nothingSent()
+    }
+
+    // ---------- the quiet call after a start answer ----------
+
+    private var signedIn = 7
+    private fun look() = server.look { signedIn }
+
+    @Test
+    fun theQuietCallAsksOnceAndKeepsOnlyAYes() {
+        assertEquals(null, server.yes)
+        look()
+        assertEquals(listOf(Areas.LIST), reads)
+        assertEquals("for this sign-in", 7, server.yes)
+        // Asked too while the rule is off: the server counts who has the screen.
+        read = list(accounts, on = "false")
+        look()
+        assertEquals(2, reads.size)
+        assertEquals("the right ended", null, server.yes)
+        for (none in listOf(list(), list(accounts + ("kind" to "manager")), list(accounts + ("kind" to "level")), list(group + ("area" to "site:North")))) {
+            read = none
+            look()
+            assertEquals("nothing to draw: no row", null, server.yes)
+        }
+        nothingSent()
+    }
+
+    /** 8124338343 no. 3: a failure shows nothing; what the server said before stands until it says something else. */
+    @Test
+    fun aFailureOfTheQuietCallChangesNothing() {
+        val lost = listOf(Reply.NoConnection("no signal"), Reply.Answer(500, null), Reply.Answer(502, null), Reply.Answer(401, null), Reply.Answer(404, null), Reply.Answer(200, fields = mapOf("code" to "done", "on" to "true")))
+        for (answer in lost) {
+            read = answer
+            look()
+            assertEquals("$answer: no row", null, server.yes)
+        }
+        read = list(accounts)
+        look()
+        for (answer in lost) {
+            read = answer
+            look()
+            assertEquals("$answer: as before", 7, server.yes)
+        }
+        failing = true
+        look()
+        assertEquals("nothing is thrown", 7, server.yes)
+        failing = false
+        read = refusal("phone_only")
+        look()
+        assertEquals("the server says no", null, server.yes)
+        assertFalse(server.notThere)
+        read = noCall
+        look()
+        assertTrue(server.notThere)
+    }
+
+    /** Signed out, or somebody else signed in, while the call ran: the answer is nobody's. */
+    @Test
+    fun aLateAnswerOfAnEarlierSignInIsDropped() {
+        var asks = 0
+        server.look { if (asks++ == 0) 7 else 8 }
+        assertEquals(null, server.yes)
+        look()
+        assertEquals("the row is for sign-in 7 only", 7, server.yes)
+    }
+
+    /** The page reads for itself that the right ended: the row goes too. */
+    @Test
+    fun theRowGoesWithThePage() {
+        look()
+        thePageGoes(list())
+        assertEquals(null, server.yes)
     }
 
     // ---------- private, and readable ----------

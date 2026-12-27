@@ -90,6 +90,7 @@ class Sites:
         self.cookies = {}      # host -> every Cookie header it got
         self.jobs, self.loads, self.answers, self.number, self.status = {}, {}, {}, itertools.count(1), 200
         self.posted = []
+        self.same = ""      # a server that gives everybody the same sign-in
         self.opened = []      # the Cookie header of each time the Desk's page was asked for
         self.user = "one"      # who is signed in, as the ERP's own cookie says
         self.slow = False      # the Desk has a frame that takes 15 seconds, so its page does not finish before
@@ -174,7 +175,7 @@ class Sites:
                 else:
                     who = "desk" if url.path == "/app" else url.path[1:]
                     self.give(sites.status if who == "desk" else 200, ("<!doctype html>" + AGENT % who + PAGES.get(who, "") + ("<iframe src=/slow></iframe>" if who == "desk" and sites.slow else "")).encode(),
-                              **({"Set_Cookie": [f"user_id={sites.user}; Path=/", f"sid=of-{sites.user}; Path=/; Max-Age=9999; HttpOnly"]} if who == "desk" else {"Cross_Origin_Opener_Policy": "same-origin-allow-popups"} if who == "alone" else {}))
+                              **({"Set_Cookie": [f"user_id={sites.user}; Path=/", f"sid={sites.sid(self.headers.get('Cookie') or '')}; Path=/; Max-Age=9999; HttpOnly"]} if who == "desk" else {"Cross_Origin_Opener_Policy": "same-origin-allow-popups"} if who == "alone" else {}))
 
             def do_POST(self):
                 body = self.rfile.read(int(self.headers["Content-Length"]))
@@ -197,6 +198,11 @@ class Sites:
         self.server.socket = context.wrap_socket(self.server.socket, server_side=True, do_handshake_on_connect=False)
         self.port = self.server.server_port
         threading.Thread(target=self.server.serve_forever, daemon=True).start()
+
+    def sid(self, cookies):
+        """As the ERP does it: the sign-in that came is set again with every answer, and a new one has a value that never was."""
+        own = f"of-{self.user}-"
+        return self.same or next((c[4:] for c in cookies.split("; ") if c.startswith("sid=" + own)), None) or own + str(next(self.number))
 
     def fresh(self):
         """The way to the pages broke: what waits on it may no longer take a job."""

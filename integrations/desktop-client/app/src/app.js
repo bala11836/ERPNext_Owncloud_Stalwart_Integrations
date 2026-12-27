@@ -62,6 +62,7 @@ class App {
     this.mixed = this.deskCame = this.empties = false;
     this.cookieAt = new Map();
     this.past = new Set();      // the ERP's sign-ins of those who have left, only in memory
+    this.pasts = 0;             // Desk pages in a row that came with one
     this.pastAt = -1;           // when one of them came back last
     this.leftAt = this.wipedTo = 0;      // when a person's page went away; and what was set before this went with the last wipe
     this.began = new Map();     // requests on their way, but not of a whole page: id -> when
@@ -566,6 +567,7 @@ class App {
       // At once: with a slow frame in it the page could take long to finish, and the person would be at work.
       this.due ??= { told: true, since: past ? this.wipedTo : at, seen: false };
       this.due.told = true;
+      if (past) this.pasts++;
       this.loadDesk();
     });
   }
@@ -584,7 +586,7 @@ class App {
     // The engine writes cookies every 30 seconds. When Windows ends, or the power goes, before that, the next start would not know this person.
     this.session.cookies.flushStore().catch(() => {});
     this.due = null;
-    this.first = 0;
+    this.first = this.pasts = 0;
     this.mixed = false;
     clearTimeout(this.settling);
     this.holds = true;
@@ -799,8 +801,10 @@ class App {
       return ok;
     };
     const go = async () => {
-      const ok = await clean();
+      // A second page in a row with one: not again and again, but as when the Desk cannot be reached, with longer and longer pauses.
+      const ok = await clean() && this.pasts < 2;
       if (!may()) return;
+      if (this.pasts > 1) this.pasts = 1;
       if (ok) wc.loadURL(this.config.desk).catch(() => {}); else { this.log('sign-out: a sign-in could not be removed'); this.loadFailed(0, ''); }
     };
     if (fresh) wc.files.start(true).catch(() => this.log('download: files cannot be watched')).then(go); else go();

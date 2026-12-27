@@ -844,6 +844,17 @@ def leaves_nothing(wc):
     nothing, got = finds(None)
     check("and only once, without anything of the first one", nothing and len(sites.opened) == 2, (got, len(sites.opened)))
 
+    # A server that gives the next one the sign-in of the one who left: the Desk does not open as them, and does not load without end.
+    sites.same = value("sid")
+    desk("desktopClient.signedOut(); 0")
+    sites.opened.clear()
+    main.run("(() => { it.loadDesk() })()")
+    time.sleep(12)
+    check("a server that gives out an old sign-in again: the Desk does not load without end", 2 <= len(sites.opened) <= 5, len(sites.opened))
+    sites.same = ""
+    check("and it comes when the server has a new one", until(lambda: main.run(SETTLED) is True, 45), log()[-300:])
+    time.sleep(1)
+
     # The engine never answers a clearing; and it does not let go of the cookies.
     desk("desktopClient.signedOut(); 0")
     main.run("(() => { it.session.clearStorageData = () => new Promise(() => {}); it.loadDesk() })()")

@@ -794,14 +794,14 @@ class MailboxesScreenTest {
     @Test
     fun refusedAtTheSecondLookTheOldListIsGone() {
         read = list(open = listOf(left))
-        notSigned(refusal("mailbox_hr_head_only"), "Only the HR Head decides this. Nothing was changed.")
+        notSigned(refusal("mailbox_hr_head_only"), "Only the HR Head decides this.")
         fun gone() {
-            for (text in listOf("As of ", LEFT_ROW, ASK_READ, "Her open orders", "mailbox_hr_head_only")) absent(text)
+            for (text in listOf("As of ", LEFT_ROW, ASK_READ, "Her open orders", "mailbox_hr_head_only", "Nothing was changed")) absent(text)
             for (none in listOf("Open", "Open a mailbox", "Extend", "Close")) noButton(none)
         }
         waitFor("Try again")
         assertEquals("the list was read again", 3, reads.size)
-        assertEquals("said once", 1, count(says(Mailboxes.NOT_DONE)))
+        assertEquals("said once", 1, count(says("Only the HR Head decides this.")))
         gone()
         read = Reply.NoConnection("no signal")
         tap("Try again")

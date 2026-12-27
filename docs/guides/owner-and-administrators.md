@@ -173,7 +173,8 @@ settings; OAuth clients except a new one that asks the person; reports and Insig
 
 **The times of the record** (the 24 hours, the lock after wrong passwords, a code, the hour of a face check, a naming) are kept in UTC and compared with the server's real time, never
 with the site's time zone: an administrator can change that zone, and nothing gets shorter or longer by it (security review, 27 December 2026). The phone is still shown the site's own
-time. Times stored before are converted at the migrate. A changed zone is written in the Activity Log (`owner: the time zone of the site was changed ...`).
+time. Times stored before are converted at the migrate. A changed zone is written in the Activity Log (`owner: the time zone of the site was changed ...`),
+and the alert inbox and the owner read "Ravi changed the time zone from Kolkata to London." (owner, 27 December 2026, P198).
 
 **A record that cannot be read** is never taken as "no record yet". Administrators' calls answer `owner_record_unreadable`, nobody is the owner, everybody
 else works on, and only the server repairs it.

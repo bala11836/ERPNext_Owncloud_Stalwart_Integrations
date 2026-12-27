@@ -14,6 +14,8 @@ Run inside `ak shell` on an existing authentik (written for 2026.8.7). Load this
     marked()                       # who is marked now
     off()                          # THE WAY BACK: the check does nothing for anybody, at once, whatever the ERP says
     on_again()                     # the check works again
+    logins_missing()               # counts only: sessions and tokens whose login event is missing (the kill switch keeps them)
+    end_old_chats(profile)         # optional, once after the first set-up: ends everybody's chat sign-ins, the phones' too
     let_in(username, hours=4)      # a pass for one person (the ERP may write its own state over it later)
     unmark(username)               # takes one person's mark away (the ERP may set it again)
 
@@ -39,7 +41,7 @@ What apply makes:
    to anyone. The last active administrator who is
    not marked can never be marked.
    `&action=end&sessions=<uuid,uuid or all>&at=<epoch>` ends these sessions of anybody, marked or not, also after off(): the
-   phone's sign-out and "end all sessions" of the ERP. Not `passing` means: ask again.
+   phone's sign-out, a newer sign-in and "end all sessions" of the ERP. Not `passing` means: ask again.
 
 The mark is `attributes.unformat_browser_block` on the person: {since, until, by, reason, ended, chat}; the last two: what
 was open at the listing or at a pass's end is ended here, and in chat. How a login was made is read from
@@ -131,6 +133,7 @@ def login_allowed(event):
 
 
 LATER_SECONDS = 60     # the ERP's clock and this one
+CHAT_SECONDS = 90 * 86400     # how long a session is remembered for chat
 
 
 def made_later(moment, at):
@@ -186,89 +189,192 @@ def end_session(auth):
     return key
 
 
+def chats_of(user):
+    """{uuid of a session: [its key, whether it is the phone's own (None: not known), when it was signed in, when this was kept]}: under these keys
+    chat knows what this person signed in to. In the cache, which holds the sessions' own data too; never in an answer."""
+    from django.core.cache import cache
+    return dict(cache.get(f"unformat-chats-{user.pk}") or {})
+
+
+def keep_chats(user, add=None, drop=()):
+    import time
+    from authentik.core.models import User
+    from django.core.cache import cache
+    from django.db import transaction
+    with transaction.atomic():
+        User.objects.select_for_update().filter(pk=user.pk).first()      # one after the other: none is lost
+        rows = {name: row for name, row in chats_of(user).items() if name not in drop and row[3] > time.time() - CHAT_SECONDS}
+        rows.update(add or {})
+        cache.set(f"unformat-chats-{user.pk}", rows, CHAT_SECONDS)
+
+
+def remembering_since(known=False):
+    """When remember_chat began here. A chat sign-in from before is not known, so for CHAT_SECONDS end_others cannot say that all
+    is done. A cache that was emptied begins again. `known`: every older chat sign-in was ended by hand (end_old_chats)."""
+    import time
+    from django.core.cache import cache
+    if known:
+        cache.set("unformat-chat-since", time.time() - CHAT_SECONDS, None)
+    else:
+        cache.add("unformat-chat-since", time.time(), None)
+    return cache.get("unformat-chat-since") or time.time()
+
+
+def remember_chat(http, user):
+    """At an application's sign-in, for everybody, also where chat is not set up (end_unlocks reads it too): the key by which chat knows this session. The session may end elsewhere first
+    (signed out, run out, ended by the app-keys rule), and then nobody could tell chat any more."""
+    try:
+        import time
+        from authentik.events.signals import get_login_event
+        auth = http.session["authenticatedsession"]
+        remembering_since()
+        if str(auth.uuid) in chats_of(user):
+            return
+        event = get_login_event(http)
+        created = getattr(event, "created", None)
+        keep_chats(user, {str(auth.uuid): [http.session.session_key, on_the_phone(event) if event is not None else None,
+                                           created.timestamp() if created is not None else time.time(), time.time()]})
+    except Exception:
+        pass
+
+
+def tell_chats(user, names):
+    """Chat ends what these sessions opened, each by its own key. After one failure the rest waits for the next call."""
+    rows, done = chats_of(user), []
+    names = [name for name in names if name in rows]
+    for name in names:
+        if rows[name][0] and not tell_chat(user, rows[name][0]):
+            break
+        done.append(name)
+    if done:
+        keep_chats(user, drop=done)
+    return len(done) == len(names)
+
+
+def session_row(auth, at=0):
+    """What chats_of keeps of a session that ends now, not the phone's."""
+    import time
+    return {str(auth.uuid): [getattr(getattr(auth, "session", None), "session_key", None), False, float(at or 0) or time.time(), time.time()]}
+
+
+def end_unlocks(user, _at=None):
+    """The sign-ins the thin clients' lock left behind: each unlock signs in here, through the gate, and opens nothing. They end
+    with the Desk. One that has opened an application, is not two minutes old (somebody may be signing in), or is from before anything was remembered
+    (it may be a Desk), stays."""
+    import time
+    from authentik.core.models import AuthenticatedSession
+    from authentik.events.signals import get_login_event
+    from authentik.providers.oauth2.models import AccessToken, DeviceToken, RefreshToken
+    ended, opened, since = 0, chats_of(user), remembering_since()
+    for auth in list(AuthenticatedSession.objects.filter(user=user).select_related("session")):
+        try:
+            event = get_login_event(auth)
+            if (gate_of(getattr(event, "client_ip", None)) != "thin" or not since <= event.created.timestamp() <= time.time() - 120 or str(auth.uuid) in opened
+                    or any(model.objects.filter(session=auth).exists() for model in (AccessToken, RefreshToken, DeviceToken))):
+                continue
+        except Exception:
+            continue
+        end_session(auth)
+        ended += 1
+    return ended, True
+
+
 def end_named(user, names):
     """End these sessions of the person, and what each opened in chat. (how many, whether chat was told of all of them.) The key
-    of an ended session, worth nothing any more, waits a day in the cache until chat has answered: asking again is enough."""
+    of an ended session, worth nothing any more, is kept until chat has answered: asking again is enough. With a thin client's
+    Desk go the sign-ins its lock left."""
     from authentik.core.models import AuthenticatedSession
-    from django.core.cache import cache
-    ended, told = 0, True
-    slots = {name: f"unformat-chat-{user.pk}-{name}" for name in names}
-    for name, slot in slots.items():
+    from authentik.events.signals import get_login_event
+    ended, thin = 0, False
+    for name in names:
         auth = AuthenticatedSession.objects.filter(user=user, uuid=name).select_related("session").first()
         if auth is not None:
-            cache.set(slot, getattr(getattr(auth, "session", None), "session_key", None), 86400)
+            try:
+                thin = thin or gate_of(getattr(get_login_event(auth), "client_ip", None)) == "thin"
+            except Exception:
+                pass
+            keep_chats(user, session_row(auth))
             end_session(auth)
             ended += 1
-    for slot in slots.values():
-        key = cache.get(slot)
-        if key and told:                      # after one failure the rest waits for the next call
-            told = tell_chat(user, key)
-            if told:
-                cache.delete(slot)
-    return ended, told
+    if thin:
+        ended += end_unlocks(user)[0]
+    return ended, tell_chats(user, names)
 
 
 def end_everything(user, at):
-    """Every session and token of the person, the phone's too, and all their chat sign-ins. Asked again with the same `at`, only
-    chat is told; a sign-in made since then stays here."""
+    """Every session and token of the person, the phone's too, and all their chat sign-ins; nothing is kept because it cannot be
+    read. A sign-in made after `at` stays, and once there is one, chat is told only of the sessions before it, by their keys."""
     from authentik.core.models import AuthenticatedSession
     from authentik.events.signals import get_login_event
     from authentik.providers.oauth2.models import AccessToken, DeviceToken, RefreshToken
     from django.core.cache import cache
-    ended, slot = 0, f"unformat-all-{user.pk}-{at}"
+    ended, newer, slot = 0, False, f"unformat-all-{user.pk}-{at}"
+    for auth in list(AuthenticatedSession.objects.filter(user=user).select_related("session")):
+        try:
+            moment = getattr(get_login_event(auth), "created", None)
+            if made_later(moment, at) or (cache.get(slot) and moment is None):
+                newer = True
+                continue
+        except Exception:
+            pass
+        keep_chats(user, session_row(auth, at))
+        end_session(auth)
+        ended += 1
     if not cache.get(slot):
-        for auth in list(AuthenticatedSession.objects.filter(user=user).select_related("session")):
-            try:
-                if made_later(getattr(get_login_event(auth), "created", None), at):
-                    continue
-            except Exception:
-                pass
-            end_session(auth)
-            ended += 1
         for model in (RefreshToken, DeviceToken, AccessToken):
             for token in list(model.objects.filter(user=user)):
                 if not made_later(getattr(token, "auth_time", None), at):
                     token.delete()
         cache.set(slot, True, 2 * 86400)
-    return ended, tell_chat(user)
+    names = [name for name, row in chats_of(user).items() if row[2] <= int(at) + LATER_SECONDS]
+    if newer or len(names) < len(chats_of(user)):       # also where that newer session is over by now: its chat may go on
+        return ended, tell_chats(user, names)
+    told = tell_chat(user)
+    if told:
+        keep_chats(user, drop=names)
+    return ended, told
 
 
 def end_others(user, at):
-    """Every session of the person but those made with the phone's key on the phone, and what each opened; also the tokens whose
-    session is over: authentik keeps the time of the login in a token, so its login event says which device it was. (how many,
-    whether that is all.) A sign-in that cannot be read is left and said, never guessed: it could be the phone's."""
+    """Every session of the person but those made with the phone's key on the phone, and what each opened; also the tokens and the
+    chat sign-ins whose session is over: authentik keeps the time of the login in a token, so its login event says which device
+    it was. (how many, whether that is all.) A sign-in whose event is missing or cannot be read is kept and said, never guessed:
+    it could be the phone's."""
+    import time
     from authentik.core.models import AuthenticatedSession
     from authentik.events.models import Event
     from authentik.events.signals import get_login_event
     from authentik.providers.oauth2.models import AccessToken, DeviceToken, RefreshToken
-    from django.core.cache import cache
-    ended, whole, slot = 0, True, f"unformat-others-{user.pk}-{at}"
-    keys = list(cache.get(slot) or [])        # chat was not told of these yet
+    ended, whole = 0, True
     for auth in list(AuthenticatedSession.objects.filter(user=user).select_related("session")):
         try:
             event = get_login_event(auth)
         except Exception:
+            event = None
+        if event is None:
             whole = False
             continue
         if on_the_phone(event) or made_later(getattr(event, "created", None), at):
             continue
-        key = getattr(getattr(auth, "session", None), "session_key", None)
-        if key:
-            keys.append(key)
-            cache.set(slot, keys, 86400)
+        keep_chats(user, session_row(auth, at))
         end_session(auth)
         ended += 1
     for model in (RefreshToken, DeviceToken, AccessToken):
         for token in list(model.objects.filter(user=user, session__isnull=True)):
             moment = getattr(token, "auth_time", None)
-            if made_later(moment, at) or (moment is not None and on_the_phone(
-                    Event.objects.filter(action="login", user__pk=user.pk, created=moment).first())):
+            if made_later(moment, at):
                 continue
-            token.delete()
-    while keys and tell_chat(user, keys[0]):
-        keys.pop(0)
-        cache.set(slot, keys, 86400)
-    return ended, whole and not keys
+            event = Event.objects.filter(action="login", user__pk=user.pk, created=moment).first() if moment is not None else None
+            if event is None:
+                whole = False
+            elif not on_the_phone(event):
+                token.delete()
+    live = {str(auth.uuid) for auth in AuthenticatedSession.objects.filter(user=user)}
+    over = {name: row for name, row in chats_of(user).items() if name not in live and row[2] <= int(at) + LATER_SECONDS}
+    whole = whole and all(row[1] is not None for row in over.values())
+    if SETTINGS["chat"] and remembering_since() > time.time() - CHAT_SECONDS:
+        whole = False       # a chat sign-in from before this was remembered may still be open
+    return ended, tell_chats(user, [name for name, row in over.items() if row[1] is False]) and whole
 
 
 def end_what_is_not_allowed(user, everything=False):
@@ -338,6 +444,7 @@ def refuse_application(request, message):
     import time
     from authentik.root.middleware import ClientIPMiddleware
     http, user = request.http_request, request.user
+    remember_chat(http, user)
     mark = mark_of(user)
     if not mark:
         return False
@@ -411,7 +518,7 @@ def command(request, message):
         code = "person"
     elif action == "end":
         one = "[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}"
-        whole = {"all": end_everything, "others": end_others}.get(sessions) if at.isascii() and at.isdigit() and len(at) < 12 else None
+        whole = {"all": end_everything, "others": end_others, "unlocks": end_unlocks}.get(sessions) if at.isascii() and at.isdigit() and len(at) < 12 else None
         person = User.objects.filter(pk=int(number)).first()
         if person is None or person.type not in ("internal", "external"):
             code = "person"
@@ -777,6 +884,33 @@ def rollback(receipt_path):
 def marked():
     from authentik.core.models import User
     return sorted(u.username for u in User.objects.all() if (u.attributes or {}).get(ATTRIBUTE))
+
+
+def end_old_chats(profile):
+    """Optional, by the operator, never by itself: every person's chat sign-ins end once, the phones' too, so none is left that
+    nobody remembers. Answers the people whose chat did not answer: run it again until there are none."""
+    from authentik.core.models import User
+    profile, space = checked(profile), {}
+    if not profile['chat']:
+        return []
+    exec(compile('SETTINGS = ' + repr({'chat': profile['chat']}) + '\n' + RULE, 'rule', 'exec'), space)
+    left = [user.username for user in User.objects.filter(is_active=True) if user.type in ('internal', 'external') and not space['tell_chat'](user)]
+    if not left:
+        space['remembering_since'](known=True)
+    return left
+
+
+def logins_missing():
+    """Read-only, for the test site and after an update of authentik: how many sessions have no login event, and how many tokens
+    whose session is over match none. Both must be 0: the kill switch keeps such a sign-in and says that it is not done."""
+    from authentik.core.models import AuthenticatedSession
+    from authentik.events.models import Event
+    from authentik.events.signals import get_login_event
+    from authentik.providers.oauth2.models import DeviceToken, RefreshToken
+    sessions = list(AuthenticatedSession.objects.all().select_related('session'))
+    tokens = [t for model in (RefreshToken, DeviceToken) for t in model.objects.filter(session__isnull=True)]
+    return {'sessions': len(sessions), 'sessions_without': sum(get_login_event(a) is None for a in sessions), 'tokens': len(tokens),
+            'tokens_without': sum(not Event.objects.filter(action='login', user__pk=t.user.pk, created=t.auth_time).exists() for t in tokens)}
 
 
 def _switch(active):

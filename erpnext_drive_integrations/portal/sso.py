@@ -90,7 +90,8 @@ def init_state():
         # use and address (idle time, hard cap, the network rule).
         for column in ('sub TEXT', 'device TEXT', 'last_seen INTEGER', 'last_address TEXT', 'apple_group INTEGER',
                        'auth_time INTEGER', 'amr TEXT', 'login TEXT', 'login_at INTEGER', 'idp TEXT', 'way TEXT', 'gate INTEGER',
-                       'client TEXT'):      # P347: which of our Windows clients it proved to be (support_help.devices)
+                       'client TEXT',      # P347: which of our Windows clients it proved to be (support_help.devices)
+                       'signin_name TEXT', 'acting INTEGER'):      # same_person.py; acting: 0, or empty when the claim did not come
             add_column(db, 'sessions', column)
         # P172 (one computer session per person): why a browser was ended (ENDED_BY_NEWER_SIGNIN), so the computer it
         # was on can say so on its sign-in page.
@@ -191,6 +192,8 @@ def callback(code, state):
     email = str(info.get("email", "")).lower()
     if not is_approved(claims) or not email or info.get("sub") != claims["sub"]:
         raise frappe.AuthenticationError("This identity is not approved")
+    from . import same_person
+    same_person.refuse_acting(email, claims)       # an administrator acting as this person: nothing of it is stored
     bid = browser_id()
     if bid:
         with registry() as db:
@@ -343,6 +346,9 @@ def on_session_creation(login_manager):
     claims = frappe.flags.get("cloud_oidc_claims")
     if not enabled() or not claims or login_manager.user == "Guest":
         return
+    if claims.get(ACTING_CLAIM) is True:        # refused in `callback` already (same_person.refuse_acting)
+        raise frappe.AuthenticationError("This identity is not approved")
+    ended = []
     raw = "" if frappe.flags.get("cloud_reset_local_browser") else frappe.request.cookies.get(BROWSER_COOKIE, "")
     if len(raw) != 64:
         raw = secrets.token_hex(32)
@@ -383,6 +389,8 @@ def on_session_creation(login_manager):
                        (claim_session(claims), frappe.flags.get("cloud_signin_way"), *row[:2]))
             if claims.get("unformat_desktop_gate") is True:   # browser_block.DESKTOP_GATE_CLAIM
                 db.execute("UPDATE sessions SET gate=1 WHERE site=? AND hash=?", row[:2])
+            db.execute("UPDATE sessions SET signin_name=?, acting=? WHERE site=? AND hash=?",   # same_person
+                       (signin_username(claims), None if claims.get(ACTING_CLAIM) is None else 0, *row[:2]))
         except sqlite3.OperationalError as error:
             if "no such column" not in str(error).lower():
                 raise
@@ -390,6 +398,10 @@ def on_session_creation(login_manager):
         # second-device browsers here (the sign-in service ends its own); the phone's sign-in is never pushed out.
         if claim_device(claims) in SECOND_DEVICES:
             try:
+                found = db.execute("SELECT DISTINCT b.id FROM browsers b JOIN sessions s ON s.browser=b.id WHERE s.site=? AND"
+                                   " s.user=? AND s.device IN ('tablet','qr') AND b.id!=? AND b.revoked=0",
+                                   (frappe.local.site, login_manager.user, bid)).fetchall()
+                ended += [r["id"] for r in found]
                 db.execute("UPDATE browsers SET revoked=1 WHERE id IN (SELECT browser FROM sessions WHERE site=? AND"
                            " user=? AND device IN ('tablet','qr') AND browser!=?)",
                            (frappe.local.site, login_manager.user, bid))
@@ -398,7 +410,10 @@ def on_session_creation(login_manager):
                     raise
         # P172 (owner, 24 December 2026): one computer session per person; the phone app is not counted.
         if computer_signin(claims):
-            end_older_computers(db, login_manager.user, bid)
+            ended += end_older_computers(db, login_manager.user, bid)
+    if ended:       # P198: also what they opened (Drive, mail, chat), by a job: this sign-in does not wait for it
+        from . import phone_signout
+        phone_signout.safely(phone_signout.end_older, login_manager.user, ended)
     cookie(BROWSER_COOKIE, raw)
     cookie(PENDING_COOKIE, "", httponly=False, max_age=0)
     cookie(ELSEWHERE_COOKIE, "", httponly=False, max_age=0)   # the next sign-in here: the line goes
@@ -458,7 +473,20 @@ def claim_device(claims):
 
 def computer_signin(claims):
     """P172: whether this verified sign-in is on a computer (COMPUTER_DEVICES) and not the phone app's own."""
-    return claim_device(claims) in COMPUTER_DEVICES and not frappe.flags.get("cloud_app_signin")
+    return claim_device(claims) in COMPUTER_DEVICES and not (frappe.flags.get("cloud_app_signin") and not phone_key_only())
+
+
+PHONE_KEY_SETTING = "phone_key_only"
+
+
+def phone_key_only():
+    """P198 (owner, 27 December 2026): only the phone app's own key proves a phone; a sign-in of the app without it counts as a
+    computer. Off by default; a setting that cannot be read is off. browser_block.phones_without_key counts whom it would meet."""
+    try:
+        from erpnext_drive_integrations.custom_hr import app_settings
+        return app_settings.value(PHONE_KEY_SETTING) == "yes"
+    except Exception:  # noqa: BLE001
+        return False
 
 
 def end_older_computers(db, user, keep):
@@ -475,12 +503,14 @@ def phones_own(db, rows):
     """Of these app tokens or codes (`mobile_tokens`, `mobile_codes`), those of a phone or tablet, not of a computer. Proof is the
     device the sign-in service names, by the app's own key. Without it: `by_phone`, who fetched the token (the app itself, whatever
     its browser showed), then how its browser signed in. These two rest on the name a program gives itself, which can be faked. A
-    code nobody has fetched yet counts, for its minute."""
-    out = []
+    code nobody has fetched yet counts, for its minute. With `phone_key_only` on, only the first counts."""
+    out, key_only = [], phone_key_only()
     for row in rows:
         keys = row.keys()
         if "device" in keys and row["device"] in ("phone", "tablet"):
             out.append(row)
+            continue
+        if key_only:
             continue
         seen = db.execute("SELECT * FROM sessions WHERE site=? AND user=? AND browser=?", (row["site"], row["user"], row["browser"])).fetchall()
         ways = {s["way"] for s in seen if "way" in s.keys()}
@@ -736,6 +766,7 @@ def claim_login(claims):
 
 
 SESSION_CLAIM = "unformat_session"
+ACTING_CLAIM = "unformat_acting"      # an administrator of the sign-in service acts as this person: true or false (portal/same_person.py)
 
 
 def claim_session(claims):
@@ -1005,13 +1036,19 @@ def before_request():
             with registry() as db:
                 db.execute("UPDATE browsers SET revoked=1, ended=?, ended_at=? WHERE id=?",
                            (ENDED_BY_BLOCK, int(time.time()), record["browser"]))
-        if stopped or revoked(record):
+        from . import same_person
+        other = not stopped and not revoked(record) and same_person.ends(record)
+        if other:       # also at the sign-in service and its gateway (FINISH), or the same two names would meet again
+            with registry() as db:
+                db.execute("UPDATE browsers SET revoked=1 WHERE id=?", (record["browser"],))
+            cookie(PENDING_COOKIE, "1", httponly=False, max_age=600)
+        if stopped or other or revoked(record):
             frappe.flags.cloud_local_clear = True
             frappe.flags.cloud_logout_cleanup = True
             frappe.local.login_manager.logout()
             frappe.db.commit()
             if not path.startswith("/api/") and frappe.request.method == "GET":
-                redirect("/login")
+                redirect(FINISH if other else "/login")
             raise frappe.AuthenticationError("Your SSO session has ended. Sign in again.")
 
 
@@ -1029,6 +1066,9 @@ def on_logout(login_manager):
         with registry() as db:
             db.execute("UPDATE browsers SET revoked=1 WHERE id=?", (record["browser"],))
         phone_browser_over(browser=record["browser"])
+        if "way" in record.keys() and record["way"] == PROVEN_COMPUTERS[0]:     # a thin client: the sign-ins its lock left
+            from . import phone_signout
+            phone_signout.safely(phone_signout.end_unlocks, record["user"])
     frappe.flags.cloud_logout_cleanup = True
     cookie(PENDING_COOKIE, "1", httponly=False, max_age=600)
     cookie("cloud_logout_epoch", secrets.token_hex(16), httponly=False, max_age=604800)

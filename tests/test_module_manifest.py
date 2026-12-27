@@ -141,8 +141,8 @@ CROSSED = {
     ('portal-sso', 'cameras'): (DESK_PAGE, 'www/place_holder.py'),
     ('portal-sso', 'custom-hr'): (
         "the trace of a request names its ID, device and role; the Desk page asks whether the person has a mailbox; a phone's "
-        "sign-out ends the person's computer sessions; the browser block is a phone app setting",
-        'portal/browser_block.py portal/phone_signout.py portal/trace.py www/place_holder.py'),
+        "sign-out ends the person's computer sessions; the browser block, the phone's own key and the second person check are phone app settings, and the owner is told of a refused sign-in",
+        'portal/browser_block.py portal/phone_signout.py portal/same_person.py portal/sso.py portal/trace.py www/place_holder.py'),
     ('portal-sso', 'private-network-devices'): (
         "the browser block lets in a computer that is approved for the private network", 'portal/browser_block.py'),
     ('portal-sso', 'team-tasks'): ("the numbers on the Desk's top bar are the Inbox's and the tasks'", 'portal/desk.py'),

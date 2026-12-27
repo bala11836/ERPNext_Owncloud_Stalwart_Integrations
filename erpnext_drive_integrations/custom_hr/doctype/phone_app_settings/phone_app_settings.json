@@ -108,6 +108,8 @@
   "thinclient_ticket_proof",
   "thinclient_key_days",
   "browser_signin_block",
+  "phone_key_only",
+  "signin_person_check",
   "section_fence",
   "fence_times",
   "fence_shift_margin_minutes",
@@ -895,6 +897,24 @@
    "default": "no",
    "permlevel": 1,
    "description": "Default no; allowed yes or no. Or on a thin client, and on a phone only with our phone app. Look at the report of who would be refused first. The owner."
+  },
+  {
+   "fieldname": "phone_key_only",
+   "label": "Only the phone app's own key proves a phone",
+   "fieldtype": "Select",
+   "options": "yes\nno",
+   "default": "no",
+   "permlevel": 1,
+   "description": "Default no; allowed yes or no. Yes: a sign-in of the phone app without its key counts as a computer; look first at how many have none. The owner."
+  },
+  {
+   "fieldname": "signin_person_check",
+   "label": "Compare each session with the person at the sign-in service",
+   "fieldtype": "Select",
+   "options": "off\nwatch\non",
+   "default": "watch",
+   "permlevel": 1,
+   "description": "Default watch; allowed off, watch, on. Watch: a difference is only reported to the administrators; on: that session ends and the person signs in again. The owner."
   },
   {
    "fieldname": "section_fence",

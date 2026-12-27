@@ -1,5 +1,5 @@
 // The outside websites: a part of the window below the Desk's bar, with a row of tabs of our own (CONTRACT.md 16). A session of its
-// own in memory, wiped at the sign-out; its only way out is the filter (web.js). It tells the Desk what happened and decides no text.
+// own in memory, and a new one for the next person; its only way out is the filter (web.js). It tells the Desk what happened and decides no text.
 'use strict';
 const path = require('node:path');
 const { WebContentsView, dialog, session, ipcMain } = require('electron');
@@ -13,7 +13,7 @@ const GIVEN_FOR = 10 * 60000;      // milliseconds a file picked from Drive wait
 
 // app: {config, tell(event, bytes), log, layout(), front(view), onKey(wc, e, input), hasClick(wc)}
 class Outside {
-  #tabs = []; #active = ''; #given = null; #wants = null; #file = Promise.resolve();
+  #tabs = []; #active = ''; #given = null; #wants = null; #used = false; #old = new Set(); #number = 0; #way = null;
   shown = false;
   #talk = null;
   constructor(app, { never, dropFolder }) {
@@ -25,9 +25,19 @@ class Outside {
   }
 
   async start() {
-    const s = this.session = session.fromPartition('wc-web', { cache: false });      // no "persist:": memory only
     await this.filter.start();
-    await s.setProxy(this.filter.rules);
+    this.#fresh();
+    ipcMain.on('wc-dialog', (e, kind, text) => { this.#ask(e.sender, e.senderFrame, kind === 'confirm', String(text)).then(yes => { try { e.returnValue = yes; } catch { /* the page has gone */ } }); });
+    ipcMain.on('wc-upload-stopped', e => { if (e.senderFrame && this.#has(e.sender)) this.#uploadOff(this.sites.of(e.senderFrame.url)); });
+    await this.#way;
+  }
+
+  // The websites' session: each person gets one that nobody had before.
+  #fresh() {
+    const s = this.session = session.fromPartition('wc-web-' + ++this.#number, { cache: false });      // no "persist:": memory only
+    this.#used = false;
+    this.#way = s.setProxy(this.filter.rules);
+    this.#way.catch(() => this.app.log('web: the filter could not be set, so nothing opens'));
     s.setSpellCheckerEnabled(false);
     s.setDownloadPath(this.dropFolder);
     for (const f of ['preload-common.js', 'preload-web.js']) s.registerPreloadScript({ type: 'frame', filePath: path.join(__dirname, f) });
@@ -78,8 +88,6 @@ class Outside {
       if (!/^blob:/i.test(address) && !this.sites.of(address)) return this.#downloadOff(site);
       again(s, address, wc).then(f => { if (f && this.#tabs.includes(tab)) this.#took(site, name, f.bytes); }, () => {});
     });
-    ipcMain.on('wc-dialog', (e, kind, text) => { this.#ask(e.sender, e.senderFrame, kind === 'confirm', String(text)).then(yes => { try { e.returnValue = yes; } catch { /* the page has gone */ } }); });
-    ipcMain.on('wc-upload-stopped', e => { if (e.senderFrame && this.#has(e.sender)) this.#uploadOff(this.sites.of(e.senderFrame.url)); });
   }
 
   // alert and confirm of the page in front, as the engine shows them: its text, OK, Cancel. The title says which website speaks: the host of the
@@ -146,13 +154,14 @@ class Outside {
       this.#tabs.push(tab);
       const view = this.#view(tab);
       const wc = view.webContents;
-      this.#ready(wc, true).then(() => { if (!wc.isDestroyed()) wc.loadURL(site.url).catch(() => {}); });
+      Promise.all([this.#way, this.#ready(wc, true)]).then(() => { if (!wc.isDestroyed()) wc.loadURL(site.url).catch(() => {}); }, () => {});
     }
     this.activate(id);
     return '';
   }
 
   #view(tab, given) {
+    this.#used = true;
     const view = new WebContentsView({ ...(given || {}), webPreferences: { ...((given && given.webPreferences) || {}), session: this.session, sandbox: true, contextIsolation: true, nodeIntegration: false, nodeIntegrationInSubFrames: true,
       webSecurity: true, focusOnNavigation: false, plugins: false, safeDialogs: true, disableBlinkFeatures: 'FileSystemAccess,FileSystemAccessLocal,DocumentPictureInPictureAPI' } });
     tab.views.push(view);
@@ -254,17 +263,21 @@ class Outside {
     if (now !== this.#said) { this.#said = now; this.app.tell({ type: 'tabs', tabs }); }
   }
 
-  // The sign-out, a pause, the end: every page goes, then every trace in memory.
-  async wipe() {
+  // The sign-out and a pause: every page goes, and what comes next has a new session, so nothing waits for the old one. What that kept is cleared
+  // too: this ends when it is, also what an earlier call could not clear, and fails when the engine does not do it.
+  wipe() {
     this.shown = false;
     this.#given = this.#wants = null;
     for (const v of this.views) this.#drop(v);
     this.sites.clear();
     this.filter.closeAll();
-    const s = this.session;
-    if (!s) return;
-    this.#file = this.#file.then(() => Promise.allSettled([s.clearData(), s.clearStorageData(), s.clearCache(), s.clearAuthCache(), s.clearHostResolverCache(), s.closeAllConnections()]));
-    await this.#file;
+    if (this.#used) { this.#old.add(this.session); this.#fresh(); }
+    return Promise.all([...this.#old].map(async s => {
+      try {
+        await Promise.all([s.clearData(), s.clearStorageData(), s.clearCache(), s.clearAuthCache(), s.clearHostResolverCache(), s.closeAllConnections()]);
+        this.#old.delete(s);
+      } catch (e) { this.app.log('web: what the websites kept is not cleared'); throw e; }
+    }));
   }
   answer(info) { return this.filter.answer(info); }
 }

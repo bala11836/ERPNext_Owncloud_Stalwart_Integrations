@@ -1,7 +1,11 @@
 """The Windows client (P198): what must hold for every file of the module, whatever part it belongs to.
 Written with AI assistance (Claude)."""
+import importlib.util
+import json
 import re
 import subprocess
+import sys
+import tempfile
 import unittest
 from pathlib import Path
 
@@ -34,6 +38,27 @@ class DesktopClient(unittest.TestCase):
         self.assertEqual(problems('<PackageReference Include="Microsoft.Web.WebView2" />'), ['WebView2'])
         self.assertEqual(problems('hskey-auth-' + 'a' * 20), ['a key'])
         self.assertEqual(problems('WebView2 was set aside'), [])
+
+    def test_no_package_of_a_real_channel_trusts_the_example_s_keys(self):
+        tool = ROOT / MODULE / 'app/tools/package.py'
+        spec = importlib.util.spec_from_file_location('wc_package', tool)
+        package = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(package)
+        example = json.loads((ROOT / MODULE / 'app/config.example.json').read_text(encoding='utf-8'))
+        phones = example['trusted_phones']
+        own = {**phones, 'owner': 'one', 'admin': 'two'}
+        for name, more, refused in (
+                ('as it is', {}, True), ('stable by name', {'update_channel': 'stable'}, True), ('another real one', {'update_channel': 'early'}, True),
+                ('only the owner replaced', {'trusted_phones': {**phones, 'owner': 'one'}}, True), ('only the administrator replaced', {'trusted_phones': {**phones, 'admin': 'two'}}, True),
+                ('a test site with a real list', {'update_channel': 'test'}, True), ('own keys', {'trusted_phones': own}, False), ('no list', {'trusted_phones': None}, False),
+                ('a test site', {'update_channel': 'test', 'trusted_phones': {**phones, 'channel': 'test'}}, False), ('a trial', {'update_channel': 'trial', 'trusted_phones': {**phones, 'channel': 'trial'}}, False)):
+            with self.subTest(name):
+                self.assertEqual('example_keys' in package.own_keys({**example, **more}), refused)
+        with tempfile.TemporaryDirectory() as work:      # before anything is downloaded or written
+            said = subprocess.run([sys.executable, str(tool), '--work', work + '/w', '--config', str(ROOT / MODULE / 'app/config.example.json')], capture_output=True, text=True, timeout=60)
+            self.assertNotEqual(said.returncode, 0)
+            self.assertIn('example_keys', said.stderr)
+            self.assertFalse(Path(work, 'w').exists())
 
 
 if __name__ == '__main__':

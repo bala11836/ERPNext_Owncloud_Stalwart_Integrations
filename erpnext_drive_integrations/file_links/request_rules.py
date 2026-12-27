@@ -18,6 +18,7 @@ import hmac
 import html
 import json
 import re
+import unicodedata
 from collections import Counter, namedtuple
 from email import message_from_bytes
 from email.errors import MessageError
@@ -31,8 +32,9 @@ from erpnext_drive_integrations.file_links import rules
 
 DOCTYPE, EVENT, KEPT, WRITTEN = 'File Request', 'File Request Event', 'Kept Mail File', 'Mail Written To'
 PAGE_PATH = '/file-request'
-NOTICED, ASKED, RECEIVED, ENDED, LOCKED, DECLINED = 'Noticed', 'Asked', 'Received', 'Ended', 'Locked', 'Declined'
-STATES = (NOTICED, ASKED, RECEIVED, ENDED, LOCKED, DECLINED)
+NOTICED, ASKED, RECEIVED, ENDED, LOCKED = 'Noticed', 'Asked', 'Received', 'Ended', 'Locked'
+DECLINED, REFUSED = 'Declined', 'Refused'      # refused: what came had to wait for the scanner and was then not kept
+STATES = (NOTICED, ASKED, RECEIVED, ENDED, LOCKED, DECLINED, REFUSED)
 KINDS = ('Mail noticed', 'Not asked', 'Request sent', 'Link opened', 'Code sent', 'Code right', 'Wrong code', 'Uploaded',
          'Attached to an answer', 'Kept', 'Virus', 'Refused', 'Told', 'Opened', 'Ended',
          'Reminder sent', 'Declined')
@@ -91,6 +93,10 @@ REASONS = {
     'answer_to_us': 'it answers a request of ours (two automatic systems must not go on answering each other)',
 }
 NEVER_ASKED = ('automatic_mail', 'own_address')
+
+# The administrators' alerts (owner, 27 December 2026).
+UNREACHABLE = 'Files from senders are waiting for the virus check. The virus scanner cannot be reached.'
+NO_ROOM = 'There is no more room for files waiting for the virus check. New ones are not accepted.'
 
 
 # ---------- the link in the mail ----------
@@ -296,7 +302,7 @@ def _text(part):
 
 
 Attached = namedtuple('Attached', 'name content')
-Mail = namedtuple('Mail', 'id sender subject references answers to cc links new_links automatic attached')
+Mail = namedtuple('Mail', 'id sender subject references answers to cc links new_links automatic attached sender_name')
 _NOT_FILES = ('application/pkcs7-signature', 'application/x-pkcs7-signature', 'application/pgp-signature',
               'application/ms-tnef', 'text/calendar')
 
@@ -329,7 +335,23 @@ def read_mail(raw, hosts):
                 and len(senders) == 1 else None, _header(message, 'Subject')[:300],
                 (mail_ids(message.get('References')) + mail_ids(message.get('In-Reply-To')))[-40:],
                 mail_ids(message.get('In-Reply-To'))[:5],
-                _addresses(message, 'To'), _addresses(message, 'Cc'), links, new, is_automatic(message, senders), attached)
+                _addresses(message, 'To'), _addresses(message, 'Cc'), links, new, is_automatic(message, senders), attached,
+                _name(message))
+
+
+def plain(value, most):
+    """Words from outside on our own screens: one line, without control, invisible or direction characters, shortened."""
+    value = ''.join(' ' if c.isspace() else c for c in unicodedata.normalize('NFC', str(value or ''))
+                    if c.isspace() or unicodedata.category(c)[0] != 'C')
+    value = re.sub(r'\s+', ' ', value).strip()
+    return value if len(value) <= most else value[:most - 1].rstrip() + '\u2026'
+
+
+def _name(message):
+    """The name the sender gives themselves, or ''. One that looks like an address would hide the true one."""
+    found = getaddresses([str(message.get('From') or '')])
+    name = plain(_decoded(found[0][0]), 80) if found else ''
+    return '' if '@' in name else name
 
 
 def _file_name(part):
@@ -560,3 +582,7 @@ def virus_text(file_name):
 def checking_text(file_names):
     return _paragraphs(*(f'The sender uploaded {html.escape(name)}. We are still checking it for viruses. '
                          'You will get it when the check is done.' for name in file_names))
+
+
+def refused_text(file_name):
+    return _paragraphs(f'We could not accept {html.escape(file_name)}. Please ask the sender for another file.')

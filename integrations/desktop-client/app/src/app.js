@@ -1094,7 +1094,8 @@ class App {
 
   // An address of ours, typed in the box of the outside websites: as a link to it. false: the Desk has no place for it.
   ownLink(address) {
-    const link = core.linkOf(this.config, address);
+    // The Desk's host alone, as people type it, is the Desk too, whatever the path of its page.
+    const link = address === this.config.deskOrigin + '/' ? { site: '', path: '' } : core.linkOf(this.config, address);
     if (!link || !this.deskRuns()) return false;
     if (link.path) this.newWindow(this.desk.webContents, null, address, true);
     else { this.log('site: a link for the Desk, desk'); this.tellDesk('open-link', { path: '/' }); }      // the Desk's page itself: it comes to the front

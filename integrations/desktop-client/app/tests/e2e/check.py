@@ -1865,6 +1865,7 @@ def typed_address(wc):
     ddg = {"id": "ddg", "name": "Search", "url": "https://html.duckduckgo.com/html/", "hosts": ["html.duckduckgo.com"], "media": False, "upload": True, "download": True}
     desk(f"desktopClient.web.sites({json.dumps([BANK, ddg])}); 0")
     plus()
+    quiet = len(log())      # the tab whose site just left the list had its last connection refused
     paste("gst portal")
     win.press("enter")
     found = until(lambda: "html/" in sites.jobs, 30)
@@ -1872,7 +1873,7 @@ def typed_address(wc):
         area = strip(wc) + round((main.run("it.state.bar") + 44) * main.run("electron.screen.getPrimaryDisplay().scaleFactor"))
         check("it has its look, from its own host", until(lambda: sites.run("html/", "getComputedStyle(document.body).backgroundColor") == "rgb(1, 2, 3)", 10))
         check("its pictures and its counter from other hosts stay away, and nobody is told", until(lambda: sites.run("html/", "[icon, count].every((x) => x.complete && !x.naturalWidth)"), 10)
-              and "refused" not in log()[at:] and "blocked" not in log()[at:] and "duck" not in json.dumps(desk("got")), (log()[at:], desk("got")))
+              and log()[quiet:] == "" and "duck" not in json.dumps(desk("got")), (log()[quiet:], desk("got")))
         number, load = len(sites.posted), sites.loads.get("html/")
         win.click(300, area + 40)
         win.press("g")

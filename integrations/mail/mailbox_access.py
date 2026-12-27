@@ -4,18 +4,21 @@
 Runs on the mail server's host every minute (deployment/mailbox-access.*.example). The business system never gets a right on the mail server;
 this program asks it (`custom_hr.mailbox_access.openings`, with a token) and does only what it answers:
 
-* a shared mailbox of type Group: the person's account becomes a member (they read and send, as members do today);
-* somebody's own mailbox, and every mailbox of type User: each of its folders is shared with the person's account, read only.
+* a shared mailbox, a plain group: the person's account becomes a member (they read and send, as members do today);
+* one person's own mailbox: each of its folders is shared with the reader's account, read only.
+
+Nothing else opens, whatever the answer says: not the archive, its reader, a program's account, an administrator's, or a group that gives rights.
 
 Both show up beside the person's own mailbox in our webmail and our phone app. No password, no other sign-in.
 **When the business system does not answer** the last answer counts, and an emergency still ends at its time. The file `state` names what
-this program gave, before it gives it; it removes only that, and what the business system names.
+this program gave, before it gives it. If it is lost nothing stays open: the business system names what has ended until this program has looked
+at the memberships and folders themselves and says it is gone.
 
     python3 mailbox_access.py run   --profile <private profile, JSON>
     python3 mailbox_access.py plan  --profile ...     # says what it would do
     python3 mailbox_access.py close --profile ...     # the way back: takes away everything it gave
 
-Profile: erp_url, token_file, admin_url, recovery_credential, state. Not tried on a real mail server yet. Written with AI assistance (Claude).
+Profile: erp_url, token_file, admin_url, recovery_credential, state; optional `never`: more accounts that are nobody's mailbox. Not tried on a real mail server yet. Written with AI assistance (Claude).
 """
 import argparse
 import json
@@ -26,11 +29,12 @@ import urllib.request
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
-from retention import READ_ONLY, SHARING  # noqa: E402
+from retention import ARCHIVE_PERMISSIONS, READ_ONLY, SHARING  # noqa: E402
 from stalwart_bootstrap import Client  # noqa: E402
 
 CALL = '/api/method/erpnext_drive_integrations.custom_hr.mailbox_access.openings'
-EMPTY = {'open': [], 'members': [], 'shares': [], 'ids': {}}      # members and shares: [login, address] given; ids: by "login address"
+# open: the last answer; given: what this program gave; gone: what it took away and has not told yet
+EMPTY = {'open': [], 'given': [], 'gone': []}
 
 
 def address(row):
@@ -43,7 +47,7 @@ def address(row):
 
 def load(path):
     try:
-        return dict(EMPTY, **json.loads(Path(path).read_text(encoding='utf-8')))
+        return dict(json.loads(json.dumps(EMPTY)), **json.loads(Path(path).read_text(encoding='utf-8')))
     except FileNotFoundError:
         return json.loads(json.dumps(EMPTY))
 
@@ -56,10 +60,10 @@ def store(path, state):
     os.replace(tmp, path)
 
 
-def ask(profile, accounts, members):
+def ask(profile, accounts, members, gone):
     if not profile['erp_url'].startswith('https://') and not profile['erp_url'].startswith('http://127.0.0.1'):
         raise ValueError('erp_url must be https')
-    request = urllib.request.Request(profile['erp_url'].rstrip('/') + CALL, data=json.dumps({'accounts': accounts, 'members': members}).encode(), headers={
+    request = urllib.request.Request(profile['erp_url'].rstrip('/') + CALL, data=json.dumps({'accounts': accounts, 'members': members, 'gone': gone}).encode(), headers={
         'Content-Type': 'application/json', 'X-Mailbox-Access-Token': Path(profile['token_file']).read_text(encoding='utf-8').strip()})
     with urllib.request.urlopen(request, timeout=30) as response:
         answer = json.loads(response.read())['message']
@@ -68,21 +72,46 @@ def ask(profile, accounts, members):
     return answer
 
 
+def own_password(row):
+    """A person signs in through the sign-in service; app passwords for a mail program are theirs. A password on the account itself is a program's."""
+    kept = row.get('credentials') or []
+    return any((one or {}).get('@type') != 'AppPassword' for one in (kept.values() if isinstance(kept, dict) else kept))
+
+
+def ordinary(row):
+    """'shared': a group with the built-in Group role; 'person': an account with the built-in User role, which signs in only through the sign-in service.
+    Neither has a permission of its own. Everything else is 'other': the archive, a program's account, an administrator, a group that gives rights."""
+    if (row.get('permissions') or {'@type': 'Inherit'}).get('@type') != 'Inherit':
+        return 'other'
+    role = (row.get('roles') or {}).get('@type')
+    if row.get('@type') == 'Group':
+        return 'shared' if role == 'Default' else 'other'
+    return 'person' if row.get('@type') == 'User' and role == 'User' and not own_password(row) else 'other'
+
+
 class Run:
     def __init__(self, profile, client, state, now=None, dry=False):
         self.profile, self.client, self.state, self.dry = profile, client, state, dry
         self.now, self.done, self.failed = now or time.time(), [], []
         self.rows = client.call('x:Account/get', {})['list']
         self.by_id = {row['id']: row for row in self.rows}
-        self.by_name = {}
-        for row in self.rows:
-            for name in {address(row), str(row.get('name') or '').strip().lower()}:
-                self.by_name.setdefault(name, []).append(row)
-
-    def account(self, name):
-        """Exactly one, or none: two of one name are left alone."""
-        found = {row['id']: row for row in self.by_name.get(name, [])}
-        return next(iter(found.values())) if len(found) == 1 else None
+        self.kinds = {row['id']: ordinary(row) for row in self.rows}
+        for name in profile.get('never') or []:
+            for row in self.rows:
+                if name.strip().lower() in (address(row), str(row.get('name') or '').strip().lower()):
+                    self.kinds[row['id']] = 'other'
+        self.unsure = None
+        for row in self.rows:       # whoever reads the archive is no ordinary person either
+            if row.get('@type') == 'User' and row.get('permissions') == ARCHIVE_PERMISSIONS:
+                try:
+                    for folder in self.folders(row):
+                        self.kinds.update(dict.fromkeys(folder.get('shareWith') or {}, 'other'))
+                except Exception as error:  # noqa: BLE001 - nothing is given then, and what is over still ends
+                    self.unsure = error
+        names = [address(row) for row in self.rows]
+        for row in self.rows:       # two of one name: neither can be meant
+            if names.count(address(row)) > 1:
+                self.kinds[row['id']] = 'other'
 
     def members(self):
         return sorted([address(row), address(self.by_id[group])] for row in self.rows if row.get('@type') == 'User'
@@ -115,12 +144,6 @@ class Run:
     def folders(self, box):
         return self.client.call('Mailbox/get', {'accountId': box['id'], 'properties': ['id', 'shareWith']}, SHARING)['list']
 
-    def missing(self, reader, box):
-        try:
-            return any(reader['id'] not in (folder.get('shareWith') or {}) for folder in self.folders(box))
-        except Exception:  # noqa: BLE001 - the step says what is wrong
-            return True
-
     def share(self, reader, box, give):
         """Every folder, also one that was made since the last run."""
         update = {}
@@ -132,65 +155,81 @@ class Run:
                 update[folder['id']] = {'shareWith': {k: v for k, v in shares.items() if k != reader['id']}}
         if update:
             self.client.call('Mailbox/set', {'accountId': box['id'], 'update': update}, SHARING)
-        return bool(update)
+            self.done.append(f'shares: {len(update)} folders')
 
-    def take(self, login, name):
-        """Away, whichever way it was given. A mailbox or a reader that is gone needs nothing."""
-        pair, kept = [login, name], self.state['ids'].get(f'{login} {name}')
-        # By the number it was given to: an account may have another name now, and one name may stand for two accounts.
-        reader, box = (self.by_id.get(i) for i in kept) if kept else (self.account(login), self.account(name))
+    def take(self, one):
+        """Away, whichever way it was given and whatever `state` says: the membership and the folders themselves are looked at. Then it is looked at
+        again, and only what is really gone is told to the business system."""
+        pair, what = [one['login_id'], one['mailbox_id']], f'{one["login"]} {one["mailbox"]}'
+        reader, box = (self.by_id.get(i) for i in pair)
         good = True
-        if not kept and (not reader or not box):
-            self.failed.append(f'not taken away, no single account: {login} {name}')
-            return
-        if reader and box and (reader.get('memberGroupIds') or {}).get(box['id']):
-            good = self.step(f'member off: {login} {name}', lambda: self.member(reader, box, False))
-        if reader and box and pair in self.state['shares']:
-            good = self.step(f'share off: {login} {name}', lambda: self.share(reader, box, False)) and good
+        if reader and box:
+            if (reader.get('memberGroupIds') or {}).get(box['id']):
+                good = self.step(f'member off: {what}', lambda: self.member(reader, box, False))
+            good = self.step(f'share off: {what}', lambda: self.share(reader, box, False)) and good
+            if good and not self.dry:
+                good = self.step(f'looked again: {what}', lambda: self.nothing_left(reader, box))
         if good and not self.dry:
-            for kind in ('members', 'shares'):
-                self.state[kind] = [p for p in self.state[kind] if p != pair]
-            self.state['ids'].pop(f'{login} {name}', None)
+            self.state['given'] = [g for g in self.state['given'] if [g['login_id'], g['mailbox_id']] != pair]
+            if reader and box and pair not in self.state['gone']:
+                self.state['gone'].append(pair)
             self.keep()
 
-    def give(self, login, name, read_only):
-        reader, box, pair = self.account(login), self.account(name), [login, name]
-        if not reader or not box or reader.get('@type') != 'User' or reader['id'] == box['id']:
-            self.failed.append(f'not there: {login} {name}')
-            return
-        if box.get('@type') == 'Group' and not read_only:
-            if (reader.get('memberGroupIds') or {}).get(box['id']):
-                return
-            kind, act = 'members', lambda: self.member(reader, box, True)
+    def nothing_left(self, reader, box):
+        row = next(r for r in self.client.call('x:Account/get', {})['list'] if r['id'] == reader['id'])
+        if (row.get('memberGroupIds') or {}).get(box['id']) or any(reader['id'] in (f.get('shareWith') or {}) for f in self.folders(box)):
+            raise RuntimeError('still there')
+
+    def give(self, one):
+        """Refused here too, whatever the business system says: only a person's own mailbox and a plain shared one open, and only for a person."""
+        what, pair = f'{one["login"]} {one["mailbox"]}', [one['login_id'], one['mailbox_id']]
+        reader, box = (self.by_id.get(i) for i in pair)
+        read_only = one.get('read_only') is not False
+        if not reader or not box or reader is box or address(reader) != one['login'] or address(box) != one['mailbox']:
+            self.failed.append(f'not there: {what}')
+        elif self.kinds[reader['id']] != 'person' or self.kinds[box['id']] != ('person' if read_only else 'shared'):
+            self.failed.append(f'refused, no ordinary mailbox: {what}')
+            self.take(one)
         else:
-            kind, act = 'shares', lambda: self.share(reader, box, True)
-        if pair not in self.state[kind] and not self.dry:
-            self.state[kind].append(pair)
-            self.state['ids'][f'{login} {name}'] = [reader['id'], box['id']]
-            self.keep()       # written first: what is given and forgotten would never be taken away
-        if kind == 'members' or self.dry or self.missing(reader, box):
-            self.step(f'{kind}: {login} {name}', act)
+            self.state['gone'] = [g for g in self.state['gone'] if g != pair]
+            if not any([g['login_id'], g['mailbox_id']] == pair for g in self.state['given']):
+                self.state['given'].append({k: one[k] for k in ('login', 'mailbox', 'login_id', 'mailbox_id')})
+                self.keep()       # written first: what is given and forgotten would never be taken away
+            if read_only:
+                self.step(f'share: {what}', lambda: self.share(reader, box, True))
+            elif not (reader.get('memberGroupIds') or {}).get(box['id']):
+                self.step(f'member: {what}', lambda: self.member(reader, box, True))
 
     def everything(self):
         answered = True
         try:
-            answer = ask(self.profile, {address(row): row.get('@type') for row in self.rows}, self.members())
+            if self.unsure:
+                raise self.unsure
+            answer = ask(self.profile, {address(row): {'id': row['id'], 'kind': self.kinds[row['id']]} for row in self.rows}, self.members(), self.state['gone'])
         except Exception as error:  # noqa: BLE001 - the last answer counts
-            self.failed.append(f'the business system did not answer: {type(error).__name__}')
+            self.failed.append(f'no new answer: {type(error).__name__}')
             answered, answer = False, {'open': self.state['open'], 'remove': []}
-        wanted = [o for o in answer['open'] if not o.get('until') or self.now < o['until']]
-        pairs = [[o['login'], o['mailbox']] for o in wanted]
-        for login, name in [p for p in self.state['members'] + self.state['shares'] if p not in pairs] + [p for p in answer['remove'] if p not in pairs]:
-            self.take(login, name)
+        if answer.get('refused'):
+            self.failed.append(f'the business system did not believe the list of accounts: {answer["refused"]}')
+        over = [one for one in answer['open'] if one.get('until') and self.now >= one['until']]
+        wanted = [one for one in answer['open'] if one not in over]
+        pair = lambda one: (one['login_id'], one['mailbox_id'])
+        pairs = {pair(one) for one in wanted}
+        away = {pair(one): one for one in [*self.state['given'], *over, *answer['remove']] if pair(one) not in pairs}
         if answered:
+            asked = {pair(one) for one in answer['remove']}
+            self.state['gone'] = [g for g in self.state['gone'] if tuple(g) in asked]      # the rest was understood
             self.state['open'] = wanted
             self.keep()
+        for one in away.values():
+            self.take(one)
         for one in wanted:
-            self.give(one['login'], one['mailbox'], one.get('read_only') is not False)
+            if not one.get('found') and not self.unsure:       # was there before us: it stays as it is
+                self.give(one)
 
     def close(self):
-        for login, name in self.state['members'] + self.state['shares']:
-            self.take(login, name)
+        for one in list(self.state['given']):
+            self.take(one)
         self.state['open'] = []
         self.keep()
 

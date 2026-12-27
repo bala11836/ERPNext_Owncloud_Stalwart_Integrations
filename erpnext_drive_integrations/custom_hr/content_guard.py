@@ -605,18 +605,18 @@ def _store(pk, uuid, kind, value):
         raise signin_service.Refused('refused')
 
 
-def _owner_may(user):
+def _owner_may(user, approve):
     """The owner decides everything but a mailbox; that only for an HR Head."""
-    def may(change, people):
+    def may(change, approved, people):
         from erpnext_drive_integrations.custom_hr import mailbox_access
         if change['kind'] == 'mailbox':
-            mailbox_access.may_change(user, change, None, people)
+            mailbox_access.may_change(user, change, approve, approved, people)
     return may
 
 
 def _server_may(approve):
     """Whoever has access to the server takes a mailbox back, and never gives one: that is the HR Head's."""
-    def may(change, people):
+    def may(change, approved, people):
         if change['kind'] == 'mailbox' and approve:
             ownership.refuse('mailbox_hr_head_only')
     return may
@@ -632,7 +632,7 @@ def _decide(ids, approve, may):
     if len(chosen) != len(set(ids)):
         ownership.refuse('not_found')
     for change in chosen:
-        may(change, people)
+        may(change, state, people)
     stays = []
     for change in chosen:
         who, kind = change['person'], change['kind']
@@ -677,9 +677,9 @@ def content_changes():
         ownership.refuse('owner_only')
     if read() is None:
         return {'code': 'done', 'started': False, 'items': []}
-    _, people, found = _open()
+    state, people, found = _open()
     from erpnext_drive_integrations.custom_hr import mailbox_access
-    found = [c for c in found if c['kind'] != 'mailbox' or mailbox_access.whose_answer(c, people) == 'owner']
+    found = [c for c in found if c['kind'] != 'mailbox' or mailbox_access.whose_answer(c, state, people) == 'owner']
     return {'code': 'done', 'started': True, 'items': [
         {'id': c['id'], 'kind': c['kind'], 'name': c['name'], 'by': c.get('by', ''), 'others': c['others'],
          'before': '' if c['kind'] == 'rules' else shown(c['before']), 'after': '' if c['kind'] == 'rules' else shown(c['after'])} for c in found]}
@@ -692,7 +692,7 @@ def content_change_decide(ids, approve, request_id=None):
     yes = str(approve).lower() in ('1', 'true')
 
     def decide():
-        return _decide(ids, yes, _owner_may(ownership.signed_owner()))
+        return _decide(ids, yes, _owner_may(ownership.signed_owner(), yes))
     return request_log.once('content_change_decide', request_id, decide, content={'ids': ids, 'approve': yes})
 
 

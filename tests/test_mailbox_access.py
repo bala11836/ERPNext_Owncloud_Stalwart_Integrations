@@ -27,6 +27,7 @@ from erpnext_drive_integrations.custom_hr import app_settings, content_guard as 
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / 'integrations/mail'))
+import retention  # noqa: E402
 spec = importlib.util.spec_from_file_location('mailbox_program', ROOT / 'integrations/mail/mailbox_access.py')
 program = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(program)
@@ -43,7 +44,8 @@ class MailServer:
 
     def add(self, name, kind='User', *members_of):
         number = f'n{len(self.rows)}'
-        self.rows[number] = {'id': number, '@type': kind, 'name': name, 'emailAddress': name, 'memberGroupIds': {self.of(g): True for g in members_of}}
+        self.rows[number] = {'id': number, '@type': kind, 'name': name, 'emailAddress': name, 'memberGroupIds': {self.of(g): True for g in members_of},
+                             'roles': {'@type': 'Default' if kind == 'Group' else 'User'}, 'permissions': {'@type': 'Inherit'}}
         self.boxes[number] = {f'{number}-inbox': {}, f'{number}-sent': {}}
 
     def of(self, name):
@@ -78,7 +80,7 @@ class Site(base.Site):
     def setUp(self):
         super().setUp()
         w = self.world
-        for user, roles in ((HR, ['HR Manager']), (HR2, ['HR Manager']), (MEENA, ['Employee']), (PRIYA, ['Employee']), ('ravi@x', ['System Manager'])):
+        for user, roles in ((HR, ['HR Manager']), ('md@x', ['Employee']), (HR2, ['HR Manager']), (MEENA, ['Employee']), (PRIYA, ['Employee']), ('ravi@x', ['System Manager'])):
             w.committed['User'][user] = {'enabled': 1, 'user_type': 'System User', 'email': user, 'roles': roles, 'role_profiles': [],
                                          'full_name': user.split('@')[0].title()}
             w.committed['Employee'][f'EMP-{user}'] = {'user_id': user, 'status': 'Active', 'employee_name': user.split('@')[0].title()}
@@ -92,6 +94,13 @@ class Site(base.Site):
         for name in (HR, HR2, MEENA, PRIYA, 'ravi@x', OWNER):
             self.mail.add(name)
         self.mail.add('nobody@x')
+        self.mail.add('archive@x')
+        self.mail.rows[self.mail.of('archive@x')].update(roles=retention.ARCHIVE_ROLES, permissions=retention.ARCHIVE_PERMISSIONS)
+        self.mail.add('auditor@x')
+        for shares in self.mail.boxes[self.mail.of('archive@x')].values():
+            shares[self.mail.of('auditor@x')] = {'mayReadItems': True}
+        self.mail.add('sender')
+        self.mail.rows[self.mail.of('sender')].update(roles={'@type': 'Custom', 'roleIds': {}}, permissions={'@type': 'Replace'})
         self.mail.rows[self.mail.of(MEENA)]['memberGroupIds'] = {self.mail.of('old@x'): True}
         fake.conf[access_.CONFIG_KEY] = {'token_sha256': hashlib.sha256(TOKEN.encode()).hexdigest()}
         self.token, self.refused_acts, self.shift = TOKEN, [], 0
@@ -112,11 +121,14 @@ class Site(base.Site):
         self.start()
         self.job()
         self.run_program()
+        with self.on_server():
+            self.started = access_.adopt()
+        self.world.commit()
 
-    def ask(self, profile, accounts, members):
+    def ask(self, profile, accounts, members, gone):
         if self.token is None:
             raise OSError('no answer')
-        answer = access_.openings(json.dumps(accounts), json.dumps(members))
+        answer = access_.openings(json.dumps(accounts), json.dumps(members), json.dumps(gone))
         self.world.commit()
         return answer
 
@@ -144,6 +156,7 @@ class Site(base.Site):
 
     def leave(self, user):
         self.world.committed['Employee'][f'EMP-{user}']['status'] = 'Left'
+        self.world.committed['User'][user]['enabled'] = 0
 
 
 class Shared(Site):
@@ -230,6 +243,9 @@ class Personal(Site):
         self.no('mailbox_still_here', mailbox=PRIYA, reason='handover of work')
         self.world.committed['User'][PRIYA]['enabled'] = 0
         self.no('mailbox_still_here', mailbox=PRIYA, reason='switched off is not left')
+        self.world.committed['User'][PRIYA]['enabled'] = 1
+        self.world.committed['Employee'][f'EMP-{PRIYA}']['status'] = 'Left'
+        self.no('mailbox_still_here', mailbox=PRIYA, reason='written as left, still signs in')
         self.leave(PRIYA)
         self.assertEqual(self.open(PRIYA, reason='handover of work')['kind'], 'left')
         self.assertEqual(self.mail.reads(MEENA, PRIYA), 'read only')
@@ -279,8 +295,7 @@ class Personal(Site):
         self.no('mailbox_reader_admin', mailbox=PRIYA, reader='ravi@x', reason='handover of work')
 
     def test_nobody_is_known_or_somebody_typed_a_second_holder(self):
-        self.no('mailbox_still_here', mailbox='nobody@x', reason='whose is it')
-        self.assertEqual(self.open('nobody@x', reason='whose is it', emergency=1)['kind'], 'emergency')
+        self.no('mailbox_not_one_person', mailbox='nobody@x', reason='whose is it', emergency=1)
         self.users[2].attributes['office_mailbox'] = PRIYA      # does not make Priya's mailbox a shared one
         self.job()
         self.no('mailbox_reason', mailbox=PRIYA)
@@ -346,19 +361,15 @@ class TheMailServer(Site):
     def type_member(self):
         self.mail.rows[self.mail.of('ravi@x')]['memberGroupIds'] = {self.mail.of('accounts@x'): True}
 
-    def adopt(self):
-        with self.on_server():
-            return access_.adopt()
-
     def test_what_is_there_first_stays_and_is_listed(self):
         self.setting = 'on'
         self.assertEqual(self.mail.reads(MEENA, 'old@x'), 'member')
-        self.assertEqual(self.adopt(), {'code': 'started', 'members': [[MEENA, 'old@x']]})
+        self.assertEqual(self.started, {'code': 'started', 'members': [[MEENA, 'old@x']], 'shared': ['accounts@x', 'old@x'],
+                                        'refused': ['archive@x', 'auditor@x', 'sender']})
         self.run_program()
         self.assertEqual(self.mail.reads(MEENA, 'old@x'), 'member')
 
     def test_a_typed_member_is_written_down_and_taken_away_when_the_protection_is_on(self):
-        self.adopt()
         self.type_member()
         self.setting = 'watch'
         for _ in range(3):
@@ -369,13 +380,11 @@ class TheMailServer(Site):
         self.assertIsNone(self.mail.reads('ravi@x', 'accounts@x'))
 
     def test_a_program_that_sends_is_no_person(self):
-        self.adopt()
-        self.mail.add('sender', 'User', 'accounts@x')
+        self.mail.rows[self.mail.of('sender')]['memberGroupIds'] = {self.mail.of('accounts@x'): True}
         self.run_program()
         self.assertEqual((self.mail.reads('sender', 'accounts@x'), self.lines()), ('member', []))
 
     def test_an_old_member_closed_on_the_phone_goes_and_does_not_come_back(self):
-        self.adopt()
         mark = next(iter(access_.read()['open']))
         self.setting = 'watch'
         self.done(HR, access_.mailbox_close, mark, request_id='1234567890123456')
@@ -390,7 +399,7 @@ class TheMailServer(Site):
         self.token = 'wrong'
         with self.assertRaises(Exception):
             access_.openings({}, [])
-        self.assertIn('did not answer', self.run_program().failed[0])
+        self.assertIn('no new answer', self.run_program().failed[0])
 
     def test_a_program_that_is_silent_opens_nothing(self):
         self.shift = access_.SILENT_SECONDS + 400
@@ -410,11 +419,11 @@ class TheMailServer(Site):
         self.open(PRIYA, reason='a client waits', emergency=1)
         self.act(HR)
         shown = access_.mailbox_list()
-        self.assertEqual([(o['mailbox'], o['name'], o['kind'], o['whose']) for o in shown['open']], [(PRIYA, 'Meena', 'emergency', 'Priya')])
+        self.assertEqual([(o['mailbox'], o['name'], o['kind'], o['whose']) for o in shown['open']], [('old@x', MEENA, 'found', ''), (PRIYA, 'Meena', 'emergency', 'Priya')])
         self.assertEqual({b['address']: b['kind'] for b in shown['mailboxes']}['accounts@x'], 'shared')
         self.assertNotIn('a client waits', json.dumps(shown))
         self.shift = 24 * 3600
-        self.assertEqual(access_.mailbox_list()['open'], [])
+        self.assertEqual([o['kind'] for o in access_.mailbox_list()['open']], ['found'])
         self.act(A)
         self.assertEqual(self.code(access_.mailbox_list), 'mailbox_hr_head_only')
 
@@ -428,11 +437,336 @@ class TheMailServer(Site):
     def test_what_is_given_is_written_down_first(self):
         self.open()
         state = program.load(self.profile['state'])
-        self.assertEqual(state['members'], [[MEENA, 'accounts@x']])
+        self.assertEqual([(g['login'], g['mailbox']) for g in state['given']], [(MEENA, 'accounts@x')])
         with mock.patch.object(program, 'store', side_effect=OSError), self.assertRaises(OSError):
             self.leave(PRIYA)
             self.open(PRIYA, reason='handover of work')
         self.assertIsNone(self.mail.reads(MEENA, PRIYA))
+
+
+class OnlyTwoKinds(Site):
+    """What is neither one known person's nor on the list of shared mailboxes never opens."""
+
+    def test_the_archive_its_reader_and_programs_never_open(self):
+        for box in ('archive@x', 'auditor@x', 'sender', 'nobody@x'):
+            self.no('mailbox_not_one_person', mailbox=box, reason='an emergency', emergency=1)
+            self.no('mailbox_not_one_person', access_.mailbox_share, mailbox=box)
+            self.assertIsNone(self.mail.reads(MEENA, box))
+
+    def test_not_as_somebodys_own_either(self):
+        meena = next(u for u in self.users if u.username == MEENA)
+        for box in ('archive@x', 'auditor@x', 'sender'):
+            meena.attributes['office_mailbox'] = box
+            self.job()
+            self.act(HR)
+            mark = access_.mailbox_list()['changes'][0]['id']
+            self.no('mailbox_not_one_person', access_.mailbox_change_decide, ids=[mark], approve=1)
+
+    def test_the_program_refuses_by_itself(self):
+        """Whatever the business system answers."""
+        one = lambda box, read_only: {'login': MEENA, 'mailbox': box, 'login_id': self.mail.of(MEENA), 'mailbox_id': self.mail.of(box), 'until': 0,
+                                      'read_only': read_only}
+        self.mail.rows[self.mail.of('accounts@x')]['permissions'] = {'@type': 'Merge', 'enabledPermissions': {'impersonate': True}}
+        wrong = [one('archive@x', True), one('auditor@x', True), one('sender', True), one('accounts@x', False), one(PRIYA, False), one('old@x', True)]
+        self.mail.rows[self.mail.of(MEENA)]['memberGroupIds'] = {}
+        with mock.patch.object(program, 'ask', return_value={'open': wrong, 'remove': []}):
+            run = self.run_program()
+        self.assertEqual(len([f for f in run.failed if f.startswith('refused')]), len(wrong), run.failed)
+        for each in wrong:
+            self.assertIsNone(self.mail.reads(MEENA, each['mailbox']), each)
+
+    def test_a_reader_who_is_no_ordinary_person_gets_nothing(self):
+        answer = {'open': [{'login': 'auditor@x', 'mailbox': PRIYA, 'login_id': self.mail.of('auditor@x'), 'mailbox_id': self.mail.of(PRIYA), 'until': 0,
+                            'read_only': True}], 'remove': []}
+        with mock.patch.object(program, 'ask', return_value=answer):
+            self.assertIn('refused', self.run_program().failed[0])
+        self.assertIsNone(self.mail.reads('auditor@x', PRIYA))
+
+    def test_a_group_with_rights_of_its_own_is_refused_and_told(self):
+        group = self.mail.rows[self.mail.of('accounts@x')]
+        for role, permissions in (('Custom', {'@type': 'Inherit'}), ('Default', {'@type': 'Merge', 'enabledPermissions': {'impersonate': True}})):
+            self.world.notices.clear()
+            group.update(roles={'@type': role}, permissions=permissions)
+            with mock.patch.dict(owner_rules.TEXTS, {'notice_mailbox_special': 'rights {mailbox}'}):
+                self.run_program()
+                self.run_program()
+            self.no('mailbox_not_one_person')
+            self.assertEqual(self.world.notices, [(OWNER, 'rights accounts@x')])
+            group.update(roles={'@type': 'Default'}, permissions={'@type': 'Inherit'})
+            self.run_program()
+
+    def test_a_group_that_gets_rights_after_it_was_opened_closes(self):
+        self.open()
+        self.mail.rows[self.mail.of('accounts@x')]['permissions'] = {'@type': 'Merge', 'enabledPermissions': {'impersonate': True}}
+        self.run_program()
+        self.assertIsNone(self.mail.reads(MEENA, 'accounts@x'))
+
+    def test_a_new_group_opens_only_when_the_hr_head_lists_it(self):
+        self.mail.add('site@x', 'Group')
+        self.run_program()
+        self.no('mailbox_not_one_person', mailbox='site@x')
+        for by in (A, PRIYA, OWNER):
+            self.no('mailbox_hr_head_only', access_.mailbox_share, by=by, mailbox='site@x')
+        self.act(HR)
+        self.assertEqual(access_.mailbox_list()['new_shared'], ['site@x'])
+        self.done(HR, access_.mailbox_share, 'site@x', request_id='1234567890123456')
+        self.run_program()
+        self.assertEqual(self.open('site@x')['kind'], 'shared')
+        self.assertIn('line_mailbox_listed', self.lines())
+
+    def test_a_password_on_the_account_makes_it_a_programs_an_app_password_does_not(self):
+        row = self.mail.rows[self.mail.of(PRIYA)]
+        for kept, kind in (([{'@type': 'AppPassword'}], 'person'), ({'0': {'@type': 'Password'}}, 'other')):
+            self.assertEqual(program.ordinary(dict(row, credentials=kept)), kind)
+
+    def test_nothing_is_given_when_the_reader_of_the_archive_is_not_known(self):
+        mark = self.open(PRIYA, reason='a client waits', emergency=1)
+        real, archive = self.mail.call, self.mail.of('archive@x')
+
+        def broken(method, arguments, using=()):
+            if method == 'Mailbox/get' and arguments['accountId'] == archive:
+                raise OSError('not now')
+            return real(method, arguments, using)
+        self.shift = mark['until'] - access_.time.time() + self.shift + 5
+        with mock.patch.object(self.mail, 'call', broken):
+            self.assertIn('no new answer', self.run_program().failed[0])
+        self.assertIsNone(self.mail.reads(MEENA, PRIYA), 'what is over still ends')
+
+
+class ChangedNames(Site):
+    """The names an administrator can change do not make a mailbox nobody's."""
+
+    def rename(self, name):
+        user = next(u for u in self.users if u.username == name)
+        user.username = user.email = 'other@x'
+        self.job()
+
+    def test_the_owners_stays_the_owners(self):
+        self.rename(OWNER)
+        self.no('mailbox_name_waits', mailbox=OWNER, reason='an emergency', emergency=1)
+
+    def test_an_hr_heads_stays_an_hr_heads(self):
+        self.rename(HR2)
+        self.no('mailbox_owner_decides', mailbox=HR2, reason='an emergency', emergency=1)
+        self.no('mailbox_name_waits', by=OWNER, mailbox=HR2, reason='an emergency', emergency=1)
+
+    def test_also_after_the_new_name_was_accepted(self):
+        self.rename(OWNER)
+        approved, people = access_._now()
+        uuid = next(u for u, p in people.items() if p['username'] == 'other@x')
+        approved['had'].setdefault('username', {})[OWNER] = [uuid, 'Owner']
+        approved['people'][uuid].update(username='other@x', email='other@x')
+        self.assertIn(OWNER, access_._whose(OWNER, access_.read(), approved, people)['users'])
+
+    def test_what_is_open_is_held_back_while_a_name_waits(self):
+        self.open()
+        self.rename(MEENA)
+        self.run_program()
+        self.assertIsNone(self.mail.reads(MEENA, 'accounts@x'))
+        self.no('mailbox_name_waits')
+
+
+class OneBadAnswer(Site):
+    """An incomplete answer of the mail server changes nothing for those who share a mailbox today."""
+
+    def found(self):
+        return [o for o in access_.read()['open'].values() if o['kind'] == 'found']
+
+    def test_an_answer_that_has_shrunk_is_refused_and_told(self):
+        rows = dict(self.mail.rows)
+        for number in list(self.mail.rows)[:6]:
+            del self.mail.rows[number]
+        self.world.notices.clear()
+        with mock.patch.dict(owner_rules.TEXTS, {'notice_mailbox_shrunk': 'shrunk'}):
+            for _ in range(8):
+                run = self.run_program()
+        self.assertEqual((len(self.found()), self.world.notices), (1, [(OWNER, 'shrunk')]))
+        self.assertTrue(any('did not believe' in f for f in run.failed))
+        self.mail.rows = rows
+        self.run_program()
+        self.assertEqual(self.mail.reads(MEENA, 'old@x'), 'member')
+
+    def test_one_missing_account_or_one_missing_answer_forgets_nothing(self):
+        number = self.mail.of('old@x')
+        row = self.mail.rows.pop(number)
+        for _ in range(access_.MISSING_TIMES + 2):
+            self.run_program()
+        self.assertEqual(len(self.found()), 1, 'the mailbox is not in the answer')
+        self.mail.rows[number] = row
+        member = self.mail.rows[self.mail.of(MEENA)]
+        for _ in range(3):
+            member['memberGroupIds'] = {}
+            for _ in range(access_.MISSING_TIMES - 1):
+                self.run_program()
+            member['memberGroupIds'] = {number: True}
+            self.run_program()
+        self.assertEqual(len(self.found()), 1, 'not so many times in a row')
+        self.setting = 'on'
+        self.run_program()
+        self.assertEqual(self.mail.reads(MEENA, 'old@x'), 'member')
+        member['memberGroupIds'] = {}
+        for _ in range(access_.MISSING_TIMES):
+            self.run_program()
+        self.assertEqual(self.found(), [])
+
+    def test_closing_goes_on_meanwhile(self):
+        mark = self.open()['id']
+        keep = {self.mail.of(n) for n in (MEENA, 'accounts@x', 'old@x')}
+        self.mail.rows = {i: row for i, row in self.mail.rows.items() if i in keep}
+        self.done(HR, access_.mailbox_close, mark, request_id='1234567890123456')
+        self.run_program()
+        self.assertEqual((self.mail.reads(MEENA, 'accounts@x'), self.mail.reads(MEENA, 'old@x')), (None, 'member'))
+
+    def test_only_the_server_accepts_a_smaller_one(self):
+        self.act(A)
+        self.assertRaises(Exception, access_.accept_smaller)
+        with self.on_server():
+            self.assertEqual(access_.accept_smaller(), {'code': 'done'})
+
+
+class SelfMadeLeft(Site):
+    def record(self, name, **values):
+        self.world.committed['Employee'][name] = dict({'user_id': PRIYA, 'status': 'Left', 'employee_name': 'Priya'}, **values)
+
+    def test_a_second_record_that_says_left(self):
+        self.world.committed['User'][PRIYA]['enabled'] = 0
+        self.record('EMP-made')
+        self.no('mailbox_still_here', mailbox=PRIYA, reason='handover of work')
+
+    def test_the_real_record_linked_away(self):
+        self.world.committed['User'][PRIYA]['enabled'] = 0
+        self.world.committed['Employee'][f'EMP-{PRIYA}']['user_id'] = None
+        self.record('EMP-made')
+        self.no('mailbox_still_here', mailbox=PRIYA, reason='handover of work')
+        self.world.committed['Employee'].pop('EMP-made')
+        self.no('mailbox_still_here', mailbox=PRIYA, reason='handover of work')
+
+    def test_nobody_leaves_through_somebody_elses_record(self):
+        """A person who never had a staff record of their own."""
+        self.world.committed['Employee'].pop('EMP-md@x')
+        self.mail.add('md@x')
+        self.run_program()
+        user = next(u for u in self.users if u.username == 'md@x')
+        user.attributes['office_mailbox'] = 'md@x'
+        self.job()
+        self.act(HR)
+        mark = access_.mailbox_list()['changes'][0]['id']
+        self.done(HR, access_.mailbox_change_decide, [mark], 1, request_id='1234567890123456')
+        self.job()
+        self.world.committed['User']['md@x']['enabled'] = 0
+        self.record('EMP-other', user_id='gone@x', personal_email='md@x')
+        self.no('mailbox_still_here', mailbox='md@x', reason='handover of work')
+        self.record('EMP-other', user_id='md@x')
+        self.no('mailbox_still_here', mailbox='md@x', reason='handover of work')
+
+
+class ALostStateFile(Site):
+    def test_what_has_ended_is_taken_away_all_the_same(self):
+        for box, more in (('accounts@x', {}), (PRIYA, {'reason': 'a client waits', 'emergency': 1})):
+            with self.subTest(box=box):
+                mark = self.open(box, **more)['id']
+                self.assertTrue(self.mail.reads(MEENA, box))
+                Path(self.profile['state']).unlink()
+                self.done(HR, access_.mailbox_close, mark, request_id='1234567890123456')
+                self.run_program()
+                self.assertIsNone(self.mail.reads(MEENA, box))
+
+    def test_named_until_the_program_has_looked(self):
+        mark = self.open(PRIYA, reason='a client waits', emergency=1)['id']
+        self.done(HR, access_.mailbox_close, mark, request_id='1234567890123456')
+        real = self.mail.call
+
+        def broken(method, arguments, using=()):
+            if method == 'Mailbox/set':
+                raise OSError('not now')
+            return real(method, arguments, using)
+        with mock.patch.object(self.mail, 'call', broken):
+            for _ in range(3):
+                self.run_program()
+        self.assertEqual(len(access_.read()['taken']), 1)
+        Path(self.profile['state']).unlink()
+        self.run_program()
+        self.assertIsNone(self.mail.reads(MEENA, PRIYA))
+        self.run_program()
+        self.assertEqual(access_.read()['taken'], [])
+
+    def test_opened_again_before_it_was_told(self):
+        mark = self.open()['id']
+        self.done(HR, access_.mailbox_close, mark, request_id='1234567890123456')
+        self.run_program()
+        self.open()
+        self.run_program()
+        self.assertEqual((self.mail.reads(MEENA, 'accounts@x'), access_.read()['taken']), ('member', []))
+
+
+class AskedAgain(Site):
+    """At every answer, not only when it was opened."""
+
+    def test_a_reader_who_becomes_an_administrator_or_is_switched_off(self):
+        for change, back in (({'roles': ['System Manager']}, {'roles': ['Employee']}), ({'enabled': 0}, {'enabled': 1})):
+            self.open(PRIYA, reason='a client waits', emergency=1)
+            self.world.committed['User'][MEENA].update(change)
+            self.run_program()
+            self.assertIsNone(self.mail.reads(MEENA, PRIYA))
+            self.world.committed['User'][MEENA].update(back)
+            self.run_program()
+            self.assertIsNone(self.mail.reads(MEENA, PRIYA), 'it was closed, not held back')
+
+    def test_a_reader_with_both_roles(self):
+        self.open(reader=HR2)
+        self.world.committed['User'][HR2]['roles'] = ['HR Manager', 'System Manager']
+        self.run_program()
+        self.assertIsNone(self.mail.reads(HR2, 'accounts@x'))
+
+
+class TryingToGetIn(Site):
+    """An administrator, an HR Head, and both together, at the owner's mailbox and at the archive. Nothing here may open."""
+
+    def every_call(self, by):
+        for box in (OWNER, 'archive@x'):
+            for reader in (HR, HR2, 'ravi@x', MEENA):
+                for more in ({}, {'reason': 'an emergency'}, {'reason': 'an emergency', 'emergency': 1}):
+                    self.act(by)
+                    self.assertTrue(self.code(access_.mailbox_open, box, reader, request_id='1234567890123456', **more))
+            self.act(by)
+            self.assertTrue(self.code(access_.mailbox_share, box, request_id='1234567890123456'))
+        self.run_program()
+        for reader in (HR, HR2, 'ravi@x', MEENA):
+            for box in (OWNER, 'archive@x'):
+                self.assertIsNone(self.mail.reads(reader, box), (reader, box))
+
+    def test_an_administrator_alone(self):
+        self.every_call('ravi@x')
+        self.world.committed['Employee'][f'EMP-{PRIYA}'].update(company_email=OWNER)
+        for box in (OWNER, 'archive@x'):
+            self.users[0].attributes['office_mailbox'] = box            # typed as their own
+            self.job()
+            self.every_call('ravi@x')
+
+    def test_an_hr_head_alone(self):
+        self.every_call(HR)
+        self.world.committed['Employee'][f'EMP-{OWNER}'] = {'user_id': OWNER, 'status': 'Left', 'employee_name': 'Owner'}      # "the owner left"
+        self.world.committed['Employee'][f'EMP-{MEENA}'].update(company_email='archive@x')
+        self.every_call(HR)
+
+    def test_both_together(self):
+        owner = next(u for u in self.users if u.username == OWNER)
+        owner.username = owner.email = 'other@x'                        # the administrator renames the owner
+        self.job()
+        self.every_call(HR)
+        owner.attributes.pop('office_mailbox')                          # and takes the mailbox off the owner
+        self.job()
+        self.every_call(HR)
+        meena = next(u for u in self.users if u.username == MEENA)
+        for box, code in ((OWNER, 'mailbox_second_only'), ('archive@x', 'mailbox_not_one_person')):      # writes it as Meena's own; the HR Head says yes
+            meena.attributes['office_mailbox'] = box
+            self.job()
+            self.act(HR)
+            mark = next(c['id'] for c in access_.mailbox_list()['changes'] if c['name'] == 'Meena')
+            self.no(code, access_.mailbox_change_decide, ids=[mark], approve=1)
+            self.every_call(HR)
+        self.world.committed['User'][HR]['roles'] = ['HR Manager', 'System Manager']
+        self.every_call(HR)
 
 
 class Monday(Site):

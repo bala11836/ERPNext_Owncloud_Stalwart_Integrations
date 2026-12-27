@@ -24,7 +24,8 @@ rights: it is off, and its password is with the owner. The operator can open it 
 All commands run in the documents app's container. `manage.py shell -c "from cloud_session import emergency as e; print(<command>)"` is written as `<command>`.
 
 **Once, on an installation that already runs:**
-1. Take `CI_DMS_PAPERLESS_PAPERLESS_ADMIN_USER`, `_PASSWORD` and `_MAIL` out of the private deployment profile. The renderer stops while they are there.
+1. Take `CI_DMS_PAPERLESS_PAPERLESS_ADMIN_USER`, `_PASSWORD` and `_MAIL` out of the private deployment profile. The renderer leaves them out and
+   warns while they are there.
 2. Deploy. The account is made by itself, off and without a password. The named administrators still have their rights.
 3. The owner sets the password, at the operator's screen or over a shared terminal, typing it themselves:
    `manage.py changepassword emergency-access`. At least 16 characters, kept in the owner's password manager.
@@ -52,6 +53,7 @@ The date, the task, who opened it and when it was closed: in the private operati
 ## When it goes wrong
 
 - **The way back to the old rights:** `e.rollback('<receipt>')`.
+- **The password works only on that page,** not in another program (Basic). A session from an earlier opening does not come back.
 - **Five wrong passwords:** it closes. Open it again; it needs a new address.
 - **The owner lost the password:** the owner sets a new one, as in step 3.
 - **"Refused: ... was to become a superuser" in the log:** somebody tried it. Tell the owner.

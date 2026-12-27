@@ -2,12 +2,12 @@
 
 Run in `ak shell` with a private profile (README.md): plan, apply (with a receipt), check, rollback. It
 1. switches "impersonate" off, for the whole sign-in service;
-2. lets the mail claim name a mailbox only when the business system signed "this person, this mailbox" (Ed25519; the private
+2. when the owner's setting says so (`on`), lets the mail claim name a mailbox only when the business system signed "this person, this mailbox" (Ed25519; the private
    key never leaves the business system). A field somebody typed, a renamed account or a copied proof gives no mail;
 3. refuses the mail and the chat claim to a session that acts as somebody else, should "impersonate" ever be on again;
 4. offers Drive a claim `roles`: Admin only for the person the business system signed for;
 5. makes the application through which the business system stores its signatures (`check_access`, as browser-block), and lets
-   that account read, not change, the claims' rules, so it notices when one is altered.
+   that account read, not change, the claims' rules and the event log, so it notices what is altered.
 Whoever may edit the claims' rules can still change them: that is noticed, not prevented. Written with AI assistance (Claude).
 """
 import base64
@@ -20,7 +20,7 @@ HEAD = '# Made by integrations/authentik/content-guard/content_guard.py; do not 
 MAIL, CHAT, DRIVE = 'Office mail identity mapping', 'Chat name', 'unformat-drive-roles'
 APP = POLICY = 'content-guard-commands'
 READER = 'content-guard-reader'
-VIEW = 'authentik_providers_oauth2.view_scopemapping'
+VIEW = ['authentik_providers_oauth2.view_scopemapping', 'authentik_events.view_event']
 
 # One text for the claims and the command: they run the same check. No name outside of it is used.
 PROOF = '''
@@ -44,6 +44,18 @@ def acting(token, user):
     return owner is not None and owner.pk != user.pk
 '''
 
+MODE = '''
+def mailbox_mode():
+    """The owner's setting, as the business system signed it on its own account: "off", "watch" or "on". Missing or altered is "on"."""
+    from authentik.core.models import User
+    said = set()
+    for account in User.objects.filter(type="service_account", is_active=True):
+        value = (account.attributes or {}).get("unformat_content_mode")
+        if value in ("off", "watch", "on") and account.all_groups().filter(name=GROUP).exists() and proven(account, "mode", value):
+            said.add(value)
+    return "on" if not said or "on" in said else "watch" if "watch" in said else "off"
+'''
+
 NOBODY = '''
 # Discovery evaluates the mappings for the anonymous user to list the claims: no claim instead of an error there.
 user = request.user
@@ -53,10 +65,10 @@ if acting(token, user):
     raise ValueError("Nobody opens this as somebody else")
 '''
 
-MAIL_RULE = NOBODY + '''mailbox = user.attributes.get("office_mailbox")
+MAIL_RULE = MODE + NOBODY + '''mailbox = user.attributes.get("office_mailbox")
 if not mailbox:
     raise ValueError("No office mailbox assigned to this identity")
-if KEY and not proven(user, "mailbox", mailbox):
+if KEY and not proven(user, "mailbox", mailbox) and mailbox_mode() == "on":
     raise ValueError("The business system has not approved this mailbox for this identity")
 return {"office_mailbox": mailbox}
 '''
@@ -87,7 +99,7 @@ def command(request, message):
         message("CONTENT_GUARD_REFUSED caller")
         return False
     kind, value, proof, number = (str(query.get(key, "")) for key in ("kind", "value", "proof", "person"))
-    if kind not in ("mailbox", "drive_admin") or not (number.isascii() and number.isdigit() and len(number) < 12) or len(value) > 254:
+    if kind not in ("mailbox", "drive_admin", "mode") or (kind == "mode" and number != str(caller.pk)) or not (number.isascii() and number.isdigit() and len(number) < 12) or len(value) > 254:
         message("CONTENT_GUARD_REFUSED request")
         return False
     with transaction.atomic():
@@ -100,6 +112,8 @@ def command(request, message):
         attributes["unformat_content_proof"] = {**(kept if isinstance(kept, dict) else {}), kind: proof}
         if kind == "mailbox":
             attributes["office_mailbox"] = value
+        if kind == "mode":
+            attributes["unformat_content_mode"] = value
         person.attributes = attributes
         # Not only the caller's word: what is stored is what the signature says. An empty mailbox is signed too.
         if not proven(person, kind, value):
@@ -122,9 +136,9 @@ def _text(rule, key, group=None):
 
 
 def expressions(profile):
-    """{mapping: (scope, expression)}. While `signed_only` is false the mailbox is not checked yet (README, step 3)."""
+    """{mapping: (scope, expression)}. With `signed_only` the owner's setting decides; without it no mailbox is checked."""
     key = profile['public_key']
-    out = {MAIL: ('office_mail', _text(MAIL_RULE, key if profile['signed_only'] else ''))}
+    out = {MAIL: ('office_mail', _text(MAIL_RULE, key if profile['signed_only'] else '', profile['caller_group']))}
     if profile['chat']:
         out[CHAT] = ('chat', _text(CHAT_RULE, ''))
     if profile['drive_providers']:
@@ -176,13 +190,13 @@ def _others(provider, claim, ours):
             if m.name != ours and (claim in (m.expression or '') or SPREADS.search(re.sub(r'(?m)^\s*#.*$', '', m.expression or '')))]
 
 
-def unproven(profile):
-    """Active people whose mailbox the business system has not signed. They would be refused at mail."""
+def setting_said(profile):
+    """Whether the business system has signed the owner's setting here. Without it every mailbox would need a signature."""
     from authentik.core.models import User
     space = {}
     exec(compile(f'KEY = {profile["public_key"]!r}\n{PROOF}', 'proof', 'exec'), space)
-    return sorted(u.username for u in User.objects.filter(is_active=True)
-                  if (u.attributes or {}).get('office_mailbox') and not space['proven'](u, 'mailbox', u.attributes['office_mailbox']))
+    return any(space['proven'](u, 'mode', (u.attributes or {}).get('unformat_content_mode')) and u.all_groups().filter(name=profile['caller_group']).exists()
+               for u in User.objects.filter(is_active=True, type='service_account'))
 
 
 def _look(p):
@@ -203,7 +217,7 @@ def _look(p):
                  for u in User.objects.filter(is_active=True, type='service_account')):
         problems.append(f'nobody in {p["caller_group"]!r} may call: it needs an active service account that is no administrator')
     elif not group.roles.filter(name=READER).exists():
-        changes.append(f'let {p["caller_group"]!r} read the claims\' rules')
+        changes.append(f'let {p["caller_group"]!r} read the claims\' rules and the event log')
     wanted = expressions(p)
     for name, (scope, text) in wanted.items():
         found = ScopeMapping.objects.filter(name=name).first()
@@ -221,8 +235,8 @@ def _look(p):
                 problems.append(f'other mappings of {name!r} could give {claim}: ' + ', '.join(_others(provider, claim, mapping)))
             if not provider.property_mappings.filter(name=mapping).exists():
                 changes.append(f'give {mapping!r} to {name!r}')
-    if p['signed_only'] and unproven(p):
-        problems.append('not approved by the business system yet, they would lose their mail: ' + ', '.join(unproven(p)))
+    if p['signed_only'] and not setting_said(p):
+        problems.append('the business system has not stored the owner\'s setting yet (content_guard.start there)')
     policy = ExpressionPolicy.objects.filter(name=POLICY).first()
     text = _text(COMMAND_RULE, p['public_key'], p['caller_group'])
     if policy is not None and not policy.expression.startswith(HEAD):
@@ -245,12 +259,21 @@ def check(profile):
     return sum(_look(checked(profile)), [])
 
 
-def _before(p):
-    from authentik.providers.oauth2.models import OAuth2Provider, ScopeMapping
+def _before():
+    from authentik.providers.oauth2.models import ScopeMapping
     found = {m.name: {'expression': m.expression, 'scope_name': m.scope_name} for m in ScopeMapping.objects.filter(name__in=[MAIL, CHAT, DRIVE])}
-    given = [[name, mapping] for name in p['mail_providers'] + p['drive_providers'] for mapping in (MAIL, DRIVE)
-             if OAuth2Provider.objects.filter(name=name, property_mappings__name=mapping).exists()]
-    return {'impersonation': bool(_tenant().impersonation), 'mappings': found, 'given': given}
+    return {'impersonation': bool(_tenant().impersonation), 'mappings': found, 'given': []}
+
+
+def _follow(said, p):
+    """The receipt with what a provider had that it does not know yet; what it already says stays."""
+    from authentik.providers.oauth2.models import OAuth2Provider
+    for name in dict.fromkeys(p['mail_providers'] + p['drive_providers']):
+        if name not in said['providers']:
+            said['providers'].append(name)
+            said['before']['given'] += [[name, mapping] for mapping in (MAIL, DRIVE)
+                                        if OAuth2Provider.objects.filter(name=name, property_mappings__name=mapping).exists()]
+    return said
 
 
 def apply(profile, receipt_path):
@@ -265,12 +288,12 @@ def apply(profile, receipt_path):
     if problems:
         raise RuntimeError('; '.join(problems))
     receipt = Path(receipt_path)
-    if not receipt.exists():                      # a rerun keeps the first before-state
-        receipt.touch(mode=0o600)
-        receipt.write_text(json.dumps({'for': p['expect_base_url'], 'group': p['caller_group'],
-                                       'providers': p['mail_providers'] + p['drive_providers'], 'before': _before(p)}, indent=2) + '\n', encoding='utf-8')
-    elif json.loads(receipt.read_text(encoding='utf-8'))['for'] != p['expect_base_url']:
+    said = json.loads(receipt.read_text(encoding='utf-8')) if receipt.exists() else {
+        'for': p['expect_base_url'], 'group': p['caller_group'], 'providers': [], 'before': _before()}
+    if said['for'] != p['expect_base_url']:
         raise RuntimeError('the receipt was written for another sign-in service')
+    receipt.touch(mode=0o600)                     # a rerun keeps the first before-state and adds only new providers
+    receipt.write_text(json.dumps(_follow(said, p), indent=2) + '\n', encoding='utf-8')
     with transaction.atomic():
         tenant = _tenant()
         tenant.impersonation = False
@@ -310,8 +333,9 @@ def rollback(receipt_path):
         for name in said['providers']:
             for mapping in (MAIL, DRIVE):
                 found = ScopeMapping.objects.filter(name=mapping).first()
-                if found is not None and [name, mapping] not in before['given']:
-                    OAuth2Provider.objects.get(name=name).property_mappings.remove(found)
+                provider = OAuth2Provider.objects.filter(name=name).first()
+                if found is not None and provider is not None and [name, mapping] not in before['given']:
+                    provider.property_mappings.remove(found)
         for name in (MAIL, CHAT, DRIVE):
             if name in before['mappings']:
                 ScopeMapping.objects.update_or_create(name=name, defaults=before['mappings'][name])

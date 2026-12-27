@@ -5,6 +5,7 @@ On 20 November 2026 production's ERP provider sent a legacy approval claim while
 the one the provider's scope mapping sends. No live authentik or ERP: the real modules with a small fake frappe.
 """
 import importlib.util
+import io
 import json
 import re
 import shutil
@@ -13,6 +14,7 @@ import tempfile
 import types
 import unittest
 from pathlib import Path
+from unittest import mock
 
 ROOT = Path(__file__).resolve().parents[1]
 
@@ -117,6 +119,21 @@ class IdentityProxyRender(unittest.TestCase):
             self.assertIn('proxy_set_header Host sso.example.net;', invitations)
             self.assertIn(f'{certificates}:/cert:ro', spec['services']['gateway']['volumes'])
             self.assertEqual(list(certificates.iterdir()), [])
+
+    def test_settings_that_are_no_longer_used_are_left_out_with_a_warning(self):
+        names = ['CI_DMS_PAPERLESS_PAPERLESS_ADMIN_' + name for name in ('USER', 'PASSWORD', 'MAIL')]
+        profile = {'instance': 'identity-fixture', 'tier': 'production', 'domain': 'example.net', 'network': 'identity-fixture', 'network_subnet': '192.0.2.0/24',
+                   'hosts': {key: f'{key}.example.net' for key in ('erp', 'sso', 'drive', 'office', 'mail', 'dms', 'respond')},
+                   'erp_image': 'erp:fixture', 'mail_image': 'mail:fixture', 'projects': ['dms'], 'settings': dict.fromkeys(names, 'old-value')}
+        with tempfile.TemporaryDirectory() as work, mock.patch('sys.stderr', new_callable=io.StringIO) as said:
+            root = prepare_runtime.prepare(ROOT, Path(work) / 'runtime', profile)
+            for path in (p for p in root.rglob('*') if p.is_file()):
+                self.assertNotIn(b'old-value', path.read_bytes(), path.name)
+            self.assertFalse(set(names) & set(json.loads((root / 'inputs.private.json').read_text())))
+            with self.assertRaisesRegex(ValueError, 'Unknown setting'):
+                prepare_runtime.prepare(ROOT, Path(work) / 'other', {**profile, 'settings': {'CI_NO_SUCH': 'x'}})
+        self.assertTrue(all(name in said.getvalue() for name in names))
+        self.assertNotIn('old-value', said.getvalue())
 
 
 class InvitationBranding(unittest.TestCase):

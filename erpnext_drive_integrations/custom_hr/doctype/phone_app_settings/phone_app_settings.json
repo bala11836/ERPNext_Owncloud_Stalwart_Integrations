@@ -112,6 +112,7 @@
   "browser_apple_mac",
   "phone_key_only",
   "signin_person_check",
+  "mailbox_approval",
   "section_fence",
   "fence_times",
   "fence_shift_margin_minutes",
@@ -935,6 +936,15 @@
    "default": "on",
    "permlevel": 1,
    "description": "Default on; allowed off, watch, on. On: a session of somebody else ends and the person signs in again; watch: only reported to the administrators, for a test site until its first clean run. The owner."
+  },
+  {
+   "fieldname": "mailbox_approval",
+   "label": "A mailbox opens only when the owner approved it for that person",
+   "fieldtype": "Select",
+   "options": "off\nwatch\non",
+   "default": "watch",
+   "permlevel": 1,
+   "description": "Default watch; allowed off, watch, on. On: a mailbox typed in the sign-in service stays closed until then; watch: it opens and the owner is told; off: nobody is told. The owner."
   },
   {
    "fieldname": "section_fence",

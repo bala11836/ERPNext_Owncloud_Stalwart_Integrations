@@ -10,6 +10,7 @@ import sys
 import tempfile
 import types
 import unittest
+from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 from unittest import mock
 
@@ -32,6 +33,7 @@ urls = types.ModuleType('native_urls')
 sys.modules['native_urls'] = urls
 django.setup()
 
+from django.contrib.auth import authenticate  # noqa: E402
 from django.contrib.auth.models import Group, Permission, User  # noqa: E402
 from django.core.exceptions import PermissionDenied  # noqa: E402
 from django.core.management import call_command  # noqa: E402
@@ -84,6 +86,8 @@ class Emergency(TestCase):
         self.assertEqual(client.post(address, {'password': 'wrong'}).status_code, 403)
         self.assertEqual(client.post(address, {'password': PASSWORD}).status_code, 302)
         self.assertEqual(self.who(client), e.NAME)
+        self.assertEqual(self.who(**basic), '', 'the password works on the page only')
+        self.assertIsNone(authenticate(username=e.NAME, password=PASSWORD))
         self.assertEqual(Client().get(address).status_code, 404, 'once')
         token = {'HTTP_AUTHORIZATION': 'Token ' + Token.objects.create(user=self.account).key}
         self.assertEqual(self.who(**token), e.NAME)
@@ -92,6 +96,25 @@ class Emergency(TestCase):
             self.assertEqual([self.who(client), self.who(**token), self.who(**basic)], ['', '', ''])
         self.account.refresh_from_db()
         self.assertEqual((self.account.is_active, Token.objects.count(), e._file().exists()), (False, 0, False))
+
+    def test_an_old_session_does_not_come_back_at_the_next_opening(self):
+        self.owner_sets_the_password()
+        old, new, meena = Client(), Client(), Client()
+        old.post(e.open_for(), {'password': PASSWORD})
+        self.assertEqual(self.who(old), e.NAME)
+        meena.force_login(User.objects.create_user('meena'), backend='django.contrib.auth.backends.ModelBackend')
+        e.close()
+        new.post(e.open_for(), {'password': PASSWORD})
+        self.assertEqual([self.who(c) for c in (old, new, meena)], ['', e.NAME, 'meena'])
+
+    def test_tries_at_once_are_counted_one_by_one(self):
+        self.owner_sets_the_password()
+        e.open_for()
+        with ThreadPoolExecutor(8) as pool:
+            tries = list(pool.map(e._try, [e._window()] * 40))
+        self.assertEqual(sorted(t for t in tries if t), [1, 2, 3, 4, 5])
+        e.close()
+        self.assertEqual(list(e._file().parent.glob('cloud-emergency*')), [])
 
     def test_wrong_addresses_and_five_wrong_passwords(self):
         with self.assertRaises(RuntimeError):

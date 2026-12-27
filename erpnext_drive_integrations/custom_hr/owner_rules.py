@@ -91,7 +91,8 @@ TEXTS.update({
 # (proposals in docs/guides/content-privacy.md, section 8).
 NO_TEXT_YET = ('notice_content_username', 'notice_content_email', 'notice_content_mailbox', 'notice_content_chat', 'notice_content_groups',
                'notice_content_drive_admin', 'notice_content_rules', 'notice_content_impersonate', 'notice_content_silent',
-               'notice_content_unreadable', 'content_not_read')
+               'notice_content_unreadable', 'notice_content_account', 'notice_content_setup', 'notice_content_secret',
+               'notice_content_recovery', 'notice_content_log', 'notice_content_more')
 
 
 def text(code, /, **values):

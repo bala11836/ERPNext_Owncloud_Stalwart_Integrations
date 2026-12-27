@@ -118,8 +118,9 @@ class Rules(unittest.TestCase):
             'notice_acting_refused': '{by} tried to open the Desk as {name} on {day} at {time}. It was refused.',
             'notice_time_zone': '{by} changed the time zone from {before} to {after}.'})
         self.assertEqual(owner_rules.TEXTS, agreed)
-        waiting = ['notice_content_' + kind for kind in ('username', 'email', 'mailbox', 'chat', 'groups', 'drive_admin', 'rules', 'impersonate', 'silent', 'unreadable')]
-        self.assertEqual(list(owner_rules.NO_TEXT_YET), waiting + ['content_not_read'], 'content_guard.py: they wait for the owner; every other one has its text')
+        waiting = ['notice_content_' + kind for kind in ('username', 'email', 'mailbox', 'chat', 'groups', 'drive_admin', 'rules', 'impersonate', 'silent', 'unreadable',
+                                                      'account', 'setup', 'secret', 'recovery', 'log', 'more')]
+        self.assertEqual(list(owner_rules.NO_TEXT_YET), waiting, 'content_guard.py: they wait for the owner; every other one has its text')
         with self.assertRaises(KeyError):
             owner_rules.text('a_code_nobody_knows')
 

@@ -5,10 +5,12 @@ with the owner, and it opens only from the server, for a limited time, through a
 * makes that account, off and without a password, after every migrate (`apps.py`). So there is always a superuser and a user:
   Paperless then makes neither one of its own at a restart nor the first person who signs in to a new installation;
 * refuses to save anybody else as a superuser, and refuses the account itself outside its time;
+* takes the password only on that page, at most five times, and ties the session to its opening: no Basic sign-in, no old session;
 * is run by the operator in Paperless's own shell: `state`, `plan`, `apply`, `rollback`, `open_for`, `close` (README.md).
 Written with AI assistance (Claude).
 """
 import contextlib
+import contextvars
 import hashlib
 import hmac
 import html
@@ -27,6 +29,7 @@ USER_RIGHTS = ('add_user', 'change_user', 'add_group', 'change_group')     # wit
 TEXTS = {'title': 'Emergency sign-in', 'label': 'Password', 'button': 'Sign in', 'wrong': 'This password is not right. Try again.'}
 log = logging.getLogger('paperless.auth')
 _restoring = []
+_ours = contextvars.ContextVar('cloud_emergency', default=False)     # our own page asks, or a session made by it
 
 
 def _users():
@@ -90,6 +93,7 @@ def guard(sender, instance, **_):
 def install():
     """Called once, when Paperless starts."""
     from django.contrib.auth.backends import ModelBackend
+    from django.contrib.auth.base_user import AbstractBaseUser
     from django.contrib.auth.models import User
     from django.db.models.signals import post_migrate, pre_save
     from django.apps import apps
@@ -98,11 +102,41 @@ def install():
     before = ModelBackend.user_can_authenticate
     if not getattr(before, 'cloud', False):
         def user_can_authenticate(self, user):
-            if getattr(user, 'username', None) == NAME and not is_open():
+            if getattr(user, 'username', None) == NAME and not (_ours.get() and is_open()):
                 return False
             return before(self, user)
         user_can_authenticate.cloud = True
         ModelBackend.user_can_authenticate = user_can_authenticate
+        ModelBackend.get_user = _as_ours(ModelBackend.get_user)
+        made = AbstractBaseUser._get_session_auth_hash
+
+        def session_hash(self, secret=None):
+            found = made(self, secret=secret)
+            if getattr(self, 'username', None) != NAME:
+                return found
+            return hashlib.sha256(f'{found}:{_window().get("id", secrets.token_hex(16))}'.encode()).hexdigest()
+        AbstractBaseUser._get_session_auth_hash = session_hash
+
+
+def _as_ours(call):
+    def wrapped(*args, **more):
+        before = _ours.set(True)
+        try:
+            return call(*args, **more)
+        finally:
+            _ours.reset(before)
+    return wrapped
+
+
+def _try(window):
+    """Which try this is, or None after the last. Each is a file of its own that only one request can make, so tries at once count too."""
+    for number in range(1, TRIES + 1):
+        try:
+            _file().with_name(f'cloud-emergency-{window["id"]}.{number}').open('x').close()
+            return number
+        except FileExistsError:
+            continue
+    return None
 
 
 # ---------- opening it ----------
@@ -115,7 +149,7 @@ def open_for(minutes=MINUTES):
     if not user.has_usable_password():
         raise RuntimeError('The account has no password yet: manage.py changepassword ' + NAME)
     token = secrets.token_urlsafe(32)
-    _write({'until': time.time() + minutes * 60, 'token': hashlib.sha256(token.encode()).hexdigest(), 'tries': 0})
+    _write({'until': time.time() + minutes * 60, 'token': hashlib.sha256(token.encode()).hexdigest(), 'id': secrets.token_hex(16)})
     _users().filter(pk=user.pk).update(is_active=True)
     log.critical('The emergency account is open for %s minutes', minutes)
     return PAGE + token
@@ -128,6 +162,8 @@ def close():
     Token.objects.filter(user__username=NAME).delete()
     _users().filter(username=NAME).update(is_active=False)
     _file().unlink(missing_ok=True)
+    for tried in _file().parent.glob('cloud-emergency-*.[0-9]'):
+        tried.unlink(missing_ok=True)
     if opened:
         log.critical('The emergency account is closed')
     return 'closed'
@@ -164,16 +200,17 @@ def respond(request):
     if request.method != 'POST':
         return _page(token)
     # Counted before the password is looked at, so two tries at once are two tries.
-    window['tries'] = int(window.get('tries') or 0) + 1
-    _write(window)
-    user = authenticate(request, username=NAME, password=str(request.POST.get('password', '')))
+    tried = _try(window)
+    if tried is None:
+        return HttpResponseNotFound()
+    user = _as_ours(authenticate)(request, username=NAME, password=str(request.POST.get('password', '')))
     if user is None or user.username != NAME:
         log.critical('The emergency account: a wrong password')
-        if window['tries'] >= TRIES:
+        if tried >= TRIES:
             close()
             return HttpResponseNotFound()
         return _page(token, wrong=True, status=403)
-    _write({'until': window['until']})      # the address worked once
+    _write({'until': window['until'], 'id': window['id']})      # the address worked once
     login(request, user)
     log.critical('The emergency account signed in')
     return HttpResponseRedirect('/')

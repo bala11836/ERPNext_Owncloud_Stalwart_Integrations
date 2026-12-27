@@ -2642,13 +2642,14 @@ every authentik upgrade.**
 
 - **What and why:** whoever administers authentik could act as anybody or write another person's `office_mailbox` on their own account.
   `integrations/authentik/content-guard/content_guard.py` switches the tenant's `impersonation` off, replaces the mappings "Office mail identity
-  mapping" and "Chat name" (an Ed25519 signature over the account's `uuid` and the mailbox; no claim to an acting session), offers Drive's `roles`,
-  makes the application `content-guard-commands` and gives the business system's group the right to read scope mappings. Live objects, with a
+  mapping" and "Chat name" (an Ed25519 signature over the account's `uuid` and the mailbox, asked for when the owner's signed setting says `on`; no claim to an acting session), offers Drive's `roles`,
+  makes the application `content-guard-commands` and gives the business system's group the right to read scope mappings and events. Live objects, with a
   receipt and a rollback. The business system (`custom_hr/content_guard.py`) signs, compares every five minutes and tells the owner.
 - **Relies on (2026.8.7):** `Tenant.impersonation` and the capability `can_impersonate` in `root/config/`; `User.uuid`, read only in the API;
   `token.session.user` staying the administrator's in an impersonation; an exception in a mapping leaving the claim out; `check_access`; the
-  user list's `groups_obj` and `is_superuser`; `Role.assign_perms` and `Group.roles`; the package `cryptography` in the server's image.
-- **Upgrade:** **re-check:** `check(profile)` is `[]`; a made-up person with a typed mailbox is refused at webmail, one with an approved mailbox gets in. The owner is told
+  user list's `groups_obj` and `is_superuser`; `Role.assign_perms` and `Group.roles`; the package `cryptography` in the server's image; `events/events/` (filter `actions`, `ordering`, `context.http_request.path` and
+  `request_id`, `context.model`), no event for a recovery link's `FlowToken` or the tenant; `core/users/me/` and `core/brands/current/`.
+- **Upgrade:** **re-check:** `check(profile)` is `[]`; a made-up person with a typed mailbox is refused at webmail (`mailbox_approval` at `on`), a flow edited and put back is listed, one with an approved mailbox gets in. The owner is told
   once when the update changes authentik's own mappings. A renamed field is loud (`not_read`, told after an hour) or refuses mail; it never gives a mailbox.
 - **Workaround to retire:** when authentik can keep one attribute from its administrators.
 - **Tests:** `tests/test_content_guard.py` (the real texts, authentik as a stand-in).
@@ -3853,7 +3854,8 @@ Made against: 3.4.2.
 - **What and why:** a superuser sees every document. `cloud_session/emergency.py` makes `emergency-access` after every migrate, off; refuses to save another superuser;
   answers `/cloud-emergency/<address that works once>` while the operator has opened it. `PAPERLESS_ADMIN_USER`, `_PASSWORD` and `_MAIL` are no longer set.
 - **Relies on:** `manage_superuser` running only with `PAPERLESS_ADMIN_USER`; `migrate` at every start; `CustomAccountAdapter.save_user` making the first person a superuser only while there
-  is no user; Django's `ModelBackend.user_can_authenticate` (wrapped), `post_migrate` and `pre_save`; `settings.DATA_DIR`; our middleware running after Django's authentication.
+  is no user; Django's `ModelBackend.user_can_authenticate`, `ModelBackend.get_user` and
+  `AbstractBaseUser._get_session_auth_hash` (wrapped: the password only on our page, the session only for its opening), `post_migrate` and `pre_save`; `settings.DATA_DIR`; our middleware running after Django's authentication.
 - **Upgrade:** **re-check:** `integrations/dms/test_native.py` with the Django Paperless then uses; on the test site `e.state()`, one opening, and that a restart leaves exactly one superuser.
   **Silent** if Paperless makes a superuser by a direct database update.
 - **Tests:** `integrations/dms/test_native.py`, `tests/test_content_privacy_setup.py`.

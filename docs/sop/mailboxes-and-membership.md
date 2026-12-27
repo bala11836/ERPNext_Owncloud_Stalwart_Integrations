@@ -39,8 +39,8 @@ mail meant for others, so the steps are written here.
 3. **Give the person the mailbox in the sign-in service** (one list, owner, 18 December 2026): in its admin screens,
    Directory, Users, the person, edit, Attributes, add the line `office_mailbox: <their mail login>` (the mail
    server account they sign in as, for example a shared mailbox's address) and save. That one field lets them into
-   webmail (the `office_mail` scope mapping reads it), **once the owner has approved it** (with the release of
-   [content privacy](../guides/content-privacy.md): the owner is told within five minutes; until the yes, webmail refuses the person), and tells the ERP they have a mailbox: the Desk's Mail opens
+   webmail (the `office_mail` scope mapping reads it), and the owner is told within five minutes (with the release of
+   [content privacy](../guides/content-privacy.md); with the owner's setting `mailbox_approval` at `on`, webmail refuses the person until the owner's yes), and tells the ERP they have a mailbox: the Desk's Mail opens
    webmail and the phone app offers Mail, within five minutes. **Taking a mailbox away** is removing that line. A
    person without it is refused at webmail and sees "You don't have a mailbox yet. Ask your administrator." in the
    Desk's Mail. Only on a site whose ERP has no sign-in service account (`cloud_signup_authentik`) does the ERP fall

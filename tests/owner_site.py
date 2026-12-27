@@ -40,6 +40,13 @@ ownership._clock = lambda: gates.NOW[0].replace(tzinfo=__import__('datetime').ti
 ownership.zone = lambda: __import__('datetime').timezone.utc
 
 
+# Rights as Frappe HR ships them, for a few of the personal record types, and one role somebody made.
+PERSONAL_RIGHTS = [('Salary Slip', 0, 'HR Manager'), ('Salary Slip', 0, 'HR User'), ('Salary Slip', 0, 'Employee'),
+                   ('Additional Salary', 0, 'System Manager'), ('Interview', 0, 'Interviewer'),
+                   ('Leave Application', 0, 'Leave Approver'), ('Leave Application', 0, 'All'), ('Appraisal', 0, 'Made Up'),
+                   ('Employee', 1, 'HR Manager'), ('Employee', 0, 'Stock Manager')]
+
+
 class Row(Bag):
     pass
 
@@ -179,8 +186,8 @@ class World:
             return Row({f: row.get(f) for f in field})
         return row.get(field)
 
-    def set_value(self, doctype, name, field, value, **_):
-        self.write(doctype, name, dict(self.rows(doctype).get(name) or {}, **{field: value}))
+    def set_value(self, doctype, name, field, value=None, **_):
+        self.write(doctype, name, dict(self.rows(doctype).get(name) or {}, **(field if isinstance(field, dict) else {field: value})))
 
     def get_all(self, doctype, filters=None, fields=None, pluck=None, **_):
         filters = filters or {}
@@ -192,9 +199,10 @@ class World:
             rows = [Row(parent=u, parenttype='User', role_profile=p) for u, d in self.rows('User').items()
                     for p in d.get('role_profiles', ())]
         elif doctype in ('DocPerm', 'Custom DocPerm'):
-            rows = [Row(role=r, write=1, create=1, parent='User', if_owner=0) for r in ('System Manager', 'User Maker')] \
-                if doctype == 'DocPerm' else []
-            return rows
+            rows = [Row(role=r, read=1, write=1, create=1, parent='User', if_owner=0, permlevel=0) for r in ('System Manager', 'User Maker')]
+            rows += [Row(role=r, read=1, parent=p, if_owner=0, permlevel=level) for p, level, r in PERSONAL_RIGHTS]
+            wanted = filters.get('parent')
+            return [r for r in rows if doctype == 'DocPerm' and (not isinstance(wanted, list) or r.parent in wanted[1])]
         else:
             rows = [Row(r, name=n) for n, r in self.rows(doctype).items()]
         rows = [r for r in rows if all(isinstance(v, list) or r.get(k) == v for k, v in filters.items())]
@@ -203,19 +211,24 @@ class World:
     def get_doc(self, *args, **_):
         if isinstance(args[0], dict):
             row = args[0]
+            if row['doctype'] == 'Personal Data Case':
+                row = dict(row, name=f"CASE-{len(self.rows('Personal Data Case')) + 1}", creation=gates.NOW[0])
+                return types.SimpleNamespace(insert=lambda **_: self.write('Personal Data Case', row['name'], row), flags=Bag(), name=row['name'])
             keep = {'Notification Log': lambda: self.notices.append((row['for_user'], row['subject'])),
                     'Activity Log': lambda: self.logs.append(row)}.get(row['doctype'], lambda: self.write(
                         row['doctype'], row['name'], {k: v for k, v in row.items() if k not in ('doctype', '__newname')}))
             return types.SimpleNamespace(insert=lambda **_: keep(), flags=Bag())
-        assert args[0] == 'User', args
+        if args[0] != 'User':
+            return Row(self.rows(args[0])[args[1]], doctype=args[0], name=args[1])
         return Account(self, args[1])
 
     def event(self, doctype, event, doc, **more):
         """The registered hooks of one event, as Frappe calls them: `handler(doc, method, ...)`."""
-        handler = owner_hooks.doc_events.get(doctype, {}).get(event)
-        if handler:
-            module, name = handler.rsplit('.', 1)
-            getattr(importlib.import_module(module), name)(doc, event, **more)
+        for kind in (doctype, '*'):
+            handler = owner_hooks.doc_events.get(kind, {}).get(event)
+            for each in [handler] if isinstance(handler, str) else handler or []:
+                module, name = each.rsplit('.', 1)
+                getattr(importlib.import_module(module), name)(doc, event, **more)
 
     def exists(self, doctype, filters=None):
         if doctype == 'DocType':
@@ -262,7 +275,10 @@ class OwnerSite(gates.Site):
         self.enrolled = {A, B, C, OWNER, PERSON}
         self.signatures, self.mails = [], w.mails
         db = types.SimpleNamespace(
+            get_tables=lambda cached=True: [f'tab{each}' for each in (
+                'Singles', 'Sessions', 'User', 'Employee', 'Customer', 'File', 'Communication', *w.rows('DocType'))],
             sql=w.sql, get_value=w.get_value, set_value=w.set_value, exists=w.exists, commit=w.commit, rollback=w.rollback,
+            escape=lambda value: "'" + str(value).replace("'", "''") + "'",
             after_commit=types.SimpleNamespace(add=lambda call: w.tx().after.append(call)), is_table_missing=lambda e: False)
         fake.local = Each(site='site1', response={}, request=None, request_ip='203.0.113.7', headers={})
         fake.flags = Bag()
@@ -314,7 +330,7 @@ class OwnerSite(gates.Site):
     def act(self, user, claim='phone', app=True):
         """This person's next request: a new transaction, signed in as they are."""
         self.world.rollback()
-        for name in ('p398_authority', 'p398_power_roles', 'p398_wizard'):
+        for name in ('p398_authority', 'p398_power_roles', 'p398_wizard', 'personal_opening_roles'):
             if hasattr(fake.local, name):
                 delattr(fake.local, name)
         self.sign_in(claim, user=user, sid=f'{claim}-{user}')

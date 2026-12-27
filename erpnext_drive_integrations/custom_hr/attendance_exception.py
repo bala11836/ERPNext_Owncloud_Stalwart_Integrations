@@ -75,11 +75,11 @@ def settings():
 
 
 def _sites_of(user):
-    """The sites whose exceptions this person sees: the admin and the HR Head every one (None), otherwise where they
+    """The sites whose exceptions this person sees: the HR Head (and `access.sees_people`) every one (None), otherwise where they
     are the project manager or the HR Exec (P159)."""
     from erpnext_drive_integrations.custom_hr import teams
-    from erpnext_drive_integrations.custom_hr.access import is_hr_head, is_manager, member_site_ids
-    if is_manager(user) or is_hr_head(user):
+    from erpnext_drive_integrations.custom_hr.access import is_hr_head, member_site_ids, sees_people
+    if sees_people(user) or is_hr_head(user):
         return None
     return set(member_site_ids(user, 'Approver')) | set(teams.hr_exec_sites(user))
 

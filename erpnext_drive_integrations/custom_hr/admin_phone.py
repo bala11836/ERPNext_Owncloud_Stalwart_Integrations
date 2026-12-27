@@ -121,8 +121,15 @@ def read_users(actor, search=None):
 def _assignable():
     """The roles this person may give: the owner's list, and for the owner the administrator's role too (P398)."""
     from erpnext_drive_integrations.custom_hr import access
-    mine = [r for r in allowed_roles() if r != ADMIN_ROLE]
-    return mine + ([ADMIN_ROLE] if access.is_owner() else [])
+    return _may_give(access.is_owner())
+
+
+def _may_give(owner):
+    """Since 27 December 2026 the roles that open personal data (personal_roles) are the owner's to give, whatever the list says."""
+    from erpnext_drive_integrations.custom_hr import personal_roles
+    opening = personal_roles.opening_roles()
+    mine = [r for r in allowed_roles() if r != ADMIN_ROLE and r not in opening]
+    return mine + ([ADMIN_ROLE, *sorted(opening - personal_roles.system_roles())] if owner else [])
 
 
 def _same(a, b):
@@ -173,14 +180,17 @@ def set_role(user, role, action, reason):
     from erpnext_drive_integrations.custom_hr import access
     owner = access.is_owner(actor)
     # P398: the administrator's role is given and taken by the owner alone, whatever the list says.
-    may_give = [r for r in allowed_roles() if r != ADMIN_ROLE] + ([ADMIN_ROLE] if owner else [])
-    if role not in may_give or not frappe.db.exists('Role', role) or frappe.db.get_value('Role', role, 'disabled'):
+    if role not in _may_give(owner) or not frappe.db.exists('Role', role) or frappe.db.get_value('Role', role, 'disabled'):
         _refuse(_('This role cannot be given or taken on the phone.'), 'role_not_allowed', frappe.PermissionError)
     doc = frappe.get_doc('User', user)
     if doc.get('user_type') != 'System User':
         # OWNER-AGENT: allow website (portal) users here if their roles should be changed on the phone too.
         _refuse(_('Roles are changed on the phone for desk users only.'), 'not_desk_user')
     held = {r.role for r in doc.get('roles') or []}
+    from erpnext_drive_integrations.custom_hr import personal_roles
+    if owner and role in personal_roles.opening_roles():
+        answer = personal_roles.give(user, role, action == 'add')
+        return dict(answer, action=action, code='nothing_to_do' if (role in held) == (action == 'add') else 'done')
     beyond_before = _beyond(doc)
     if (role in held) == (action == 'add'):
         return {'code': 'nothing_to_do', 'user': user, 'role': role, 'action': action, 'roles': sorted(held)}

@@ -37,7 +37,9 @@ RECORD = 'owner'   # the Activity Log's subject
 PAD = 8192         # the sealed text's length tells nobody what is in it
 OPEN_LOCAL, READ_LOCAL = 'p398_open', 'p398_read'
 UNREADABLE = object()
-EMPTY = {'v': 0, 'owner': None, 'private': {}, 'next': None, 'admins': [], 'paused': {}, 'recovery': None}
+EMPTY = {'v': 0, 'owner': None, 'private': {}, 'next': None, 'admins': [], 'paused': {}, 'recovery': None,
+         'given': {}, 'waiting': {},   # personal_roles: the roles that open personal data, by account
+         'open': {}}                   # personal_window: the single cases and windows that are open now
 SERVER = ('Administrator', 'Guest')
 
 
@@ -320,7 +322,7 @@ def console():
 def _config():
     from erpnext_drive_integrations.custom_hr import access
     owners = frappe.conf.get(access.OWNERS_KEY) or []
-    return [e for e in owners if isinstance(e, dict) and e.get('user')] if isinstance(owners, (list, tuple)) else []
+    return [e for e in owners if isinstance(e, dict) and e.get('user') and not rules.one_account(e['user'], 'Administrator')] if isinstance(owners, (list, tuple)) else []
 
 
 def users():
@@ -539,7 +541,7 @@ def new_password(user, master_password):
 def confirm(master_password):
     """The person named (or the owner of the site config) becomes the owner: in the app on their own key phone, signed
     by its key, with a master password. Bound to the subject of this verified sign-in, never to what was typed."""
-    from erpnext_drive_integrations.custom_hr import access, administrators, owner_recovery
+    from erpnext_drive_integrations.custom_hr import access, administrators, owner_recovery, personal_roles, personal_window
     from erpnext_drive_integrations.portal import sso
     user = signed()
     sub = sso.session_subject()
@@ -565,12 +567,21 @@ def confirm(master_password):
                      private={'password': kept})
         owner_recovery.keep_face(state)
         admins = administrators.active(state, but=user)
+    _owner_records()
+    personal_roles.settle_now()   # before there was an owner nothing was taken from the administrators
+    personal_window.tell_new_owner(user)
     record(f'{user} is the owner' + (f', after {before["user"]}' if before else ''))
     tell(admins if not before else [u for u in admins if not rules.one_account(u, before['user'])],
          'notice_owner_changed', name=full_name(user))
     if before:
         tell([before['user']], 'notice_owner_was')
     return dict({'code': 'done'}, **view())
+
+
+def _owner_records():
+    """What the owner's account may open (personal_data.py) goes with the owner."""
+    from erpnext_drive_integrations.custom_hr import personal_data
+    personal_data.sync_owner()
 
 
 def view():
@@ -612,6 +623,7 @@ def take_from_server():
         before = state['owner']
         state.update(owner=None, private={}, next=None, recovery=None)
         admins = administrators.active(state)
+    _owner_records()
     record('taken back on the server' + (f', from {before["user"]}' if before else ''))
     now_owner, was = users(), [before['user']] if before and not is_owner_account(before['user']) else []
     tell([u for u in admins + now_owner if not rules.among(u, was)], 'notice_owner_changed', name=full_name(now_owner[0]))
@@ -650,6 +662,8 @@ def after_test_refresh():
         return None
     found = administrators.holders()
     _afresh(found)
+    from erpnext_drive_integrations.custom_hr import personal_roles
+    personal_roles.settle(copy=True)
     return found
 
 

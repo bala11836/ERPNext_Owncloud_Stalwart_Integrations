@@ -130,7 +130,7 @@ second account with that role could otherwise decide its holder's own request).
 record's link to its user (the Employee's "User ID") is **stamped by the server** at every save that changes it
 (`hr_writes.stamp_link`, Employee validate): two read-only fields, "User link as set" and "User link set by", which only
 the server writes. The link counts only when the stamp equals today's User ID **and** the stamper is trusted: the
-Administrator, or an account the owner named in `hr_link_trusted_users` (Phone App Settings, owner only; **named
+owner (since 27 December 2026), the Administrator (since that day only a command on the server), or an account the owner named in `hr_link_trusted_users` (Phone App Settings, owner only; **named
 accounts, never roles**: empty by default, the owner adds the HR Head's account; every change is a settings version)
 that is **enabled** now. A write that skips the save's rules (history switched off and on, a server `db_set`, SQL)
 leaves a stale stamp, so the link does not count (fail closed). A link the person stamped on their own record never
@@ -156,8 +156,11 @@ runs again). **Who may link again on the phone: both** an account the owner name
 HR role (HR Manager or HR User); a named account without an HR role is refused "Only HR does this." and links on the
 computer instead (the review of b615fc88: chosen over widening the phone's call, which every other HR call keeps to
 HR). On the computer, saving the same User ID again changes nothing (the server stamps only a change of it):
-link again on the phone, or clear the User ID, save, set it again and save. Any account with Frappe's write permission
-on the Employee can do that, but the link counts only when the one who saved it is a trusted account.
+link again on the phone, or clear the User ID, save, set it again and save. **Only the HR Head, the
+owner and a command on the server set or change it** (owner, 27 December 2026; `administrators.guard_employee`, `owner_only`), also through
+"Create User"; and the link counts only when the one who saved it is a trusted account. An administrator's record is linked by the owner:
+ERPNext lets only an administrator link an account that holds such a role. *Replaced on 27 December 2026: "Any account with Frappe's write
+permission on the Employee can do that".*
 
 **The first day after release** (the review of b615fc88, 2). `maker_has_employee` and the link check hold on every path,
 the Desk too: anyone whose own staff record's link does not count is refused on their own requests (`link_untrusted`)
@@ -165,19 +168,22 @@ until a trusted account links it again, one signed phone action per record. In t
 
 1. **Before release, the owner names the HR Head's account** in `hr_link_trusted_users` (Phone App Settings).
 2. **The owner's agent runs `release_report`** on the site (command above) and gives the HR Head the lists, by id.
-3. **The admin links the HR Head's own record**, working as the Administrator (or with another account the owner
-   named): a link to one's own record never counts, so the HR Head cannot do their own. Without it the HR Head is
+3. **The owner links the HR Head's own record**, on the computer, as themselves (*replaced on 27 December 2026: "the admin, working as
+   the Administrator"*, which is closed for everyone once the site has an owner). The owner's link always counts. While they are an
+   administrator the role Owner Records lets them save an employee; otherwise, and before there is an owner, the operator sets it on the
+   server (SOP below). A link to one's own record never counts, so the HR Head cannot do their own. Without it the HR Head is
    refused on their own requests; their relinking of others is not affected.
 4. **The HR Head links again, on the phone ("Link to this user again"), in this order:** first `approvers_refused`
    (the approvers on record: until they count, their people's requests go to HR or wait), then the HR people and
    admins in `untrusted_links` and `without_employee` (an account with no record first gets an Employee record, its
-   User ID set by the HR Head or the admin), then the remaining `untrusted_links` and `unstamped_links` (ordinary
+   User ID set by the HR Head, an administrator's by the owner), then the remaining `untrusted_links` and `unstamped_links` (ordinary
    staff; `staff_untrusted_count` says how many).
 5. **The report is run again** until `untrusted_links`, `unstamped_links`, `approvers_refused` and `without_employee` are
    empty, or each remaining id has a reason (a Left record nobody uses).
-6. **From then on, every new joiner's record is linked by the HR Head or the admin** (SOP
-   [onboarding](../sop/onboarding-identity-and-biometrics.md)): a User ID set by an ordinary HR user does not count, and
-   that joiner is refused on their own requests until the HR Head links it again.
+6. **From then on, every new joiner's record is linked by the HR Head** (until 27 December 2026 also by the admin; SOP
+   [onboarding](../sop/onboarding-identity-and-biometrics.md)): an ordinary HR user can no longer set a User ID; one
+   set before that day does not count until the HR Head links it again. **Many at once:** the HR Head updates the employees with Data Import,
+   with only the columns ID and User ID; each row is saved and stamped under their name.
 
 **Open (owner's decision): a bulk way.** For a site with many people, one signed action that lists several records,
 for the HR Head only, could replace one signed action per record. It is not built; the pull request describes it as an
@@ -188,9 +194,9 @@ every link they stamped stops counting; the new HR Head links them again (the re
 Managers count as fully trusted is not decided:** the question is with the owner (asked on #391) and has no answer
 yet. What the code does today: the System Manager role itself makes no link count (only the Administrator user and
 named accounts do), but a System Manager can make API keys for other accounts (the HR Head's too) and change most
-records; until the owner decides, keep that role to the owner and the admin. Jobs, integrations and anyone working
-as the Administrator or with the HR Head's API key stamp trusted links too; only the owner's admin and the HR Head
-hold those. **Accepted risk (the owner's):** a trusted HR Head can
+records; until the owner decides, keep that role to the owner and the admin. Commands on the server stamp trusted links too. *Replaced on 27 December 2026: "anyone working as
+the Administrator or with the HR Head's API key": nobody signs in as the Administrator, and a person's account has no API key.* When
+ownership passes on, the links the former owner set stop counting; the new owner sets them again. **Accepted risk (the owner's):** a trusted HR Head can
 link a second account of their own to another staff record; the owner holds that trust when naming the account.
 
 **Before release (the owner's release condition, 17 December 2026):** "before #391 reaches production, we list every
@@ -335,7 +341,7 @@ Not yet (19 December 2026): the branch is merged with the owner's main b75b0c49 
 checks only. The test-site round is recorded in the pull request before the owner merges:
 
 1. ask, approve, reject, withdraw and cancel one request of each kind, with the leave-days setting at 0 and on;
-2. `release_report` on the test site, then the first-day order of section 4 (the admin links the HR Head's record, the
+2. `release_report` on the test site, then the first-day order of section 4 (the owner links the HR Head's record, the
    HR Head links the rest on the phone) until the report is empty;
 3. a staff record linked by an ordinary HR user: its person is refused `link_untrusted` on the phone and on the Desk,
    and counts after the HR Head links it again;

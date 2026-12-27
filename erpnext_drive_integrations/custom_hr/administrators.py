@@ -22,10 +22,11 @@ import contextlib
 import frappe
 
 from erpnext_drive_integrations.custom_hr import owner_rules as rules
-from erpnext_drive_integrations.custom_hr import ownership
+from erpnext_drive_integrations.custom_hr import ownership, personal_insights, personal_roles, personal_rules
 
 ADMIN_ROLE = rules.ADMIN_ROLE
 BUILT_IN = ('Administrator', 'Guest')
+BUILT_IN_TOLD = 'built_in_account_told'
 AUTHORITY_LOCAL = 'p398_authority'
 WIZARD_LOCAL = 'p398_wizard'
 refuse = ownership.refuse
@@ -93,6 +94,7 @@ def _set_role(user, give):
         doc.append('roles', {'role': ADMIN_ROLE})
     else:
         doc.set('roles', [row for row in doc.get('roles') or [] if row.role != ADMIN_ROLE])
+    personal_roles.owner_role(doc, give)
     with _authority():
         admin_phone._save_account(doc)
     if (ADMIN_ROLE in {row.role for row in doc.get('roles') or []}) != give:
@@ -153,6 +155,8 @@ def add(user):
             refuse('already_paused', frappe.ValidationError)
         _set_role(person, True)
         state['admins'] = sorted({*state['admins'], person})
+        if not ownership.is_owner_account(person) and (extra := personal_roles.affected(dict(state, admins=[person])).get(person)):
+            personal_roles.take(state, person, extra)   # what the owner did not give them waits for the owner
         others = active(state, but=actor)
     ownership.record(f'{person} made an administrator')
     ownership.tell([person], 'notice_you_are_admin')
@@ -319,6 +323,9 @@ def check_request():
     """After Frappe signed the caller in (auth_hooks), whatever they came with: a paused administrator does nothing, and
     neither does an account that holds the administrator's role without being in the sealed record."""
     user = frappe.session.user
+    if rules.one_account(user, 'Administrator'):
+        header = bool(str(frappe.get_request_header('Authorization', '') or ''))
+        return refuse_built_in('a key or a token' if header else 'an open session')
     if user in (None, '', *BUILT_IN):
         return
     state = ownership.read()
@@ -335,13 +342,55 @@ def check_request():
         refuse('admin_not_confirmed')
 
 
+def built_in_closed():
+    """The built-in Administrator is no person's account: nobody uses it over the web once the site has an owner (owner, 25 and
+    27 December 2026: "keep it locked for everyone"). Before that it runs the setup wizard. A record that cannot be read
+    belongs to a site in use. Jobs and commands on the server are no requests and go on."""
+    return ownership.read() is ownership.UNREADABLE or bool(ownership.users())
+
+
+def refuse_built_in(way):
+    """Refused, whatever it came with. The owner is told at once by a background job: the refusal undoes everything this request
+    wrote, and what it wrote must go (a password set by a reset link)."""
+    if getattr(frappe.local, 'request', None) is None or not built_in_closed():
+        return
+    _to_the_record('User', 'Administrator', 'server_only', way, 'Administrator')
+    try:
+        # One notice an hour for each way: a browser with an old session asks many times. The record has every one.
+        if frappe.cache.set(frappe.cache.make_key(f'{BUILT_IN_TOLD}:{way}'), 1, ex=3600, nx=True):
+            frappe.enqueue('erpnext_drive_integrations.custom_hr.administrators.tell_built_in', queue='short', way=way,
+                           address=str(getattr(frappe.local, 'request_ip', '') or ''), enqueue_after_commit=False)
+    except Exception:  # noqa: BLE001 - refused all the same
+        frappe.logger('custom_hr').error('The owner could not be told that the built-in account was tried')
+    refuse('server_only', frappe.AuthenticationError)
+
+
+def tell_built_in(way, address=''):
+    """The background job of `refuse_built_in`."""
+    ownership.tampering(f'the built-in Administrator account was tried with {way}' + (f' from {address}' if address else ''))
+    ownership.tell(ownership.users(), 'notice_tampering')
+
+
+def _to_the_record(doctype, name, code, call=None, user=None):
+    """One line in the record of what administrators do (admin_record), which keeps it although the request is undone."""
+    try:
+        from erpnext_drive_integrations.admin_record import service
+    except ImportError:
+        return
+    if user:   # nobody is signed in yet: the line is about the account that was tried
+        service.note('refused', 'other', call, doctype, name, code=code, user=user)
+    else:
+        service.refused(None, doctype, name, code=code, call=call)
+
+
 def refuse_login(login_manager):
-    """on_login: a signed-in person who takes on another account (Frappe's "Impersonate" and `login_as`) never gets an
-    administrator's, the owner's or the built-in one; and nobody signs in as a paused person. The one exception is the
-    setup wizard of a new site, whose last step signs in as the administrator it just made (`_made_by_wizard`)."""
+    """on_login: a signed-in person never takes on another account (Frappe's "Impersonate" and `login_as`); and nobody
+    signs in as a paused person. The one exception is the setup wizard of a new site, whose last step signs in as the administrator it just made (`_made_by_wizard`)."""
     target, user = ownership.stored(login_manager.user), frappe.session.user
     if target == 'Guest' or getattr(frappe.local, 'request', None) is None:
         return
+    if rules.one_account(target, 'Administrator'):
+        refuse_built_in('a sign-in')
     state = ownership.read()
     if state is ownership.UNREADABLE:
         if target not in BUILT_IN and ADMIN_ROLE in set(frappe.get_roles(target)):
@@ -349,8 +398,12 @@ def refuse_login(login_manager):
     elif state and rules.among(target, state['paused']):
         refuse('admin_paused', frappe.AuthenticationError)
     if user not in (None, '', 'Guest') and not rules.one_account(user, target) and not frappe.flags.get('cloud_oidc_claims') \
-            and _protected(target) and not _made_by_wizard(target):
-        refuse('administrator_protected')
+            and not _made_by_wizard(target):
+        # Whoever acts as somebody else sees what that person sees of themselves.
+        if _protected(target):
+            refuse('administrator_protected')
+        if not getattr(frappe.local, WIZARD_LOCAL, None):   # the wizard of a new site signs in as the account it was given
+            refuse('owner_only')
 
 
 def refuse_backup_download():
@@ -371,9 +424,26 @@ def pilot_request(method='', path='', data=None):
     return cloud_settings.pilot_request(method=method, path=path, data=data)
 
 
+class TransferKeepsAccount:
+    """Mixed into Frappe HR's Employee Transfer (`extend_doctype_class`). A move to another company makes a new employee record and
+    takes the person's account along. That is the same person with the same account, so whoever may submit the transfer may do it, and
+    the link counts as much as it did before."""
+
+    def on_submit(self):
+        from erpnext_drive_integrations.custom_hr import hr_writes
+        user = frappe.db.get_value('Employee', self.employee, 'user_id') if self.get('create_new_employee_id') else None
+        frappe.local.personal_transfer = {'employee': self.employee, 'user': user,
+                                          'by': hr_writes.link_setter(self.employee)[0] if user else None}
+        try:
+            return super().on_submit()
+        finally:
+            frappe.local.personal_transfer = None
+
+
 class InsightsSource:
     """Mixed into Insights' data source (`extend_doctype_class`), whose queries run on a connection of their own, past
-    every rule of Frappe: no query it sends reads what signs somebody in. Every way it asks (a chart, a query, native
+    every rule of Frappe: no query it sends reads what signs somebody in, and only the HR Head's own reads a personal
+    table (personal_insights). Every way it asks (a chart, a query, native
     SQL, a preview, an import into its data store) sends its text through this connection's `query` (mysqlclient)."""
 
     def _get_ibis_backend(self):
@@ -386,11 +456,14 @@ class InsightsSource:
             return db
         if not getattr(send, 'p398', False):
             def query(text):
-                if rules.SIGN_IN_TABLES.search(_text(text)) and not ownership.console():
-                    refuse('server_only')
+                if not ownership.console():
+                    asked = _text(text)
+                    if rules.SIGN_IN_TABLES.search(asked) or not personal_insights.allowed(asked):
+                        refuse('server_only')
                 return send(text)
             query.p398 = True
             connection.query = query
+            personal_insights.own_cache(db)
         return db
 
 
@@ -406,8 +479,9 @@ def check():
     if state is ownership.UNREADABLE:
         ownership.tampering('the owner record cannot be read')
         return ['unreadable']
+    ownership._owner_records()
     found, kept = set(holders()), set(state['admins'])
-    wrong = sorted(found ^ kept)
+    wrong = sorted(found ^ kept | set(personal_roles.affected(state)))
     if wrong:
         ownership.tampering('the administrators differ from the record')
         ownership.tell(ownership.users(), 'notice_tampering')
@@ -477,10 +551,19 @@ def guard_user(doc, method=None, old=None, new=None, merge=False):
     """User validate, before_rename and on_trash: every way an account is saved, renamed or deleted."""
     if _may():
         return
+    _guard_user(doc, method, old, new)
+    if method not in ('on_trash', 'before_rename'):
+        personal_roles.strip(doc)
+
+
+def _guard_user(doc, method, old, new):
     actor = _acting(doc)
     if method in ('on_trash', 'before_rename'):
         if any(_protected(u) for u in (doc.name, old, new) if u) or _roles(doc.get('roles')) & power_roles():
             refuse('administrator_protected')
+        # A renamed or merged account takes the employee along (Employee.user_id), and a deleted one's name could be made again.
+        if any(personal_roles.is_person(u) for u in (doc.name, old, new) if u):
+            refuse('owner_only')
         return
     before = None if doc.is_new() else (doc.get_doc_before_save() or frappe.get_doc('User', doc.name))
     has, had = _roles(doc.get('roles')), _roles(before.get('roles')) if before else set()
@@ -492,6 +575,7 @@ def guard_user(doc, method=None, old=None, new=None, merge=False):
         wizard = getattr(frappe.local, WIZARD_LOCAL, None)
         if wizard and not before and wizard['made'] is None:
             wizard['made'] = doc.name
+    personal_roles.guard_user(doc, before, actor)
     own = rules.one_account(doc.name, actor)
     if not before or own or not _protected(doc.name):
         if before and own and bool(doc.get('enabled')) != bool(before.get('enabled')) and _protected(actor):
@@ -558,8 +642,10 @@ def guard_role_row(doc, method=None):
             continue
         if row.get('role') in power_roles():
             refuse('owner_phone_only')
-        if row.get('parenttype') == 'User' and _protected(row.get('parent')) and row.get('role') not in rules.SYSTEM_GIVEN:
+        if row.get('parenttype') == 'User' and _protected(row.get('parent')) and row.get('role') not in rules.SYSTEM_GIVEN \
+                and not rules.one_account(row.get('parent'), frappe.session.user):
             refuse('administrator_protected')
+        personal_roles.guard_role_row(row, method)
 
 
 def guard_profile_row(doc, method=None):
@@ -568,15 +654,21 @@ def guard_profile_row(doc, method=None):
         return
     if _protected(doc.get('parent')):
         refuse('administrator_protected')
-    if _stored_roles(doc.get('role_profile'), 'Role Profile') & power_roles():
+    given = _stored_roles(doc.get('role_profile'), 'Role Profile')
+    if given & power_roles() or given & personal_roles.opening_roles() and method != 'on_trash':
         refuse('owner_phone_only')
+    if method != 'on_trash':
+        personal_roles._refuse_roles(doc.get('parent'), given, frappe.session.user)
 
 
 def guard_account_row(doc, method=None):
     """User Social Login, Block Module and User Email rows on their own: an administrator's sign-in is their own."""
-    if not _may() and doc.get('parenttype') == 'User' and not rules.one_account(doc.get('parent'), frappe.session.user) \
-            and _protected(doc.get('parent')):
+    if _may() or doc.get('parenttype') != 'User' or rules.one_account(doc.get('parent'), frappe.session.user):
+        return
+    if _protected(doc.get('parent')):
         refuse('administrator_protected')
+    if doc.get('doctype') in (None, 'User Social Login') and personal_roles.is_person(doc.get('parent')):
+        refuse('owner_only')
 
 
 def guard_profile(doc, method=None, old=None, new=None, merge=False):
@@ -588,24 +680,113 @@ def guard_profile(doc, method=None, old=None, new=None, merge=False):
     had = _stored_roles(doc.name, 'Role Profile') if method == 'on_trash' or not doc.is_new() else set()
     if (has | had) & power_roles():
         refuse('server_only')
-    if merge and _stored_roles(new, 'Role Profile') & power_roles():
+    if merge and _stored_roles(new, 'Role Profile') & (power_roles() | personal_roles.opening_roles()):
         refuse('server_only')
-    if has != had and any(_protected(u) for u in frappe.get_all(
-            'User Role Profile', filters={'role_profile': doc.name, 'parenttype': 'User'}, pluck='parent') or []):
+    if (has - had) & personal_roles.opening_roles():
+        refuse('owner_phone_only')
+    gained = _stored_roles(new, 'Role Profile') - had if merge else has - had
+    if has == had and not gained:
+        return
+    holders = frappe.get_all('User Role Profile', filters={'role_profile': doc.name, 'parenttype': 'User'}, pluck='parent') or []
+    if any(_protected(user) for user in holders):
         refuse('administrator_protected')
+    for user in holders:   # their accounts are saved by a job of Frappe later, as nobody's doing
+        personal_roles._refuse_roles(user, gained, frappe.session.user)
 
 
 def guard_role(doc, method=None, old=None, new=None, merge=False):
-    """Role: an administrator's role is never changed, renamed, merged, switched off or deleted from a screen."""
-    if not _may() and ({doc.name, old, new} - {None}) & power_roles():
+    """Role: an administrator's role is never changed, renamed, switched off or deleted from a screen, and none that opens records of
+    people is renamed. No role at all is merged there: Frappe writes the new name into every account by a query, so whoever holds the
+    emptiest role would hold the other one, and no rule about giving a role is asked."""
+    if _may():
+        return
+    named = {str(each).strip().casefold() for each in (doc.name, old, new) if each}
+    kept = power_roles()
+    if method == 'before_rename':
+        kept = kept | personal_roles.opening_roles() | personal_rules.ACCOUNTS | personal_rules.EVERYDAY | personal_roles.WITH_PEOPLE
+    if merge or named & {each.casefold() for each in kept if each}:
         refuse('server_only')
+
+
+# Merging one of these moves what is known about a person to somebody else: Frappe writes the other name into every record.
+_OF_PEOPLE = personal_rules.RIGHTS | frozenset((*personal_rules.COPIES, *personal_rules.CHILDREN, 'User', 'Department'))
+
+
+def guard_merge(doc, method=None, old=None, new=None, merge=False):
+    """Every record type, before_rename: two employees, accounts, departments (their approvers), personal records or employees' bank
+    accounts become one only by the HR Head, the owner or the server."""
+    if not merge or _links_accounts(frappe.session.user):
+        return
+    about = doc.get('doctype')
+    if about in _OF_PEOPLE or about in personal_rules.OF_A_PARTY and any(
+            frappe.db.get_value(about, each, 'party_type') == 'Employee' for each in (old or doc.name, new)):
+        refuse('owner_only')
 
 
 def guard_permission(doc, method=None):
     """Custom DocPerm (the permission editors, their resets and copies): who may write accounts, roles, permissions,
-    server code, sign-ins or the owner record is not changed from a screen."""
-    if not _may() and doc.get('parent') in rules.POWER_DOCTYPES:
+    server code, sign-ins or the owner record, or open personal records or payments, is not changed from a screen."""
+    if not _may() and doc.get('parent') in rules.POWER_DOCTYPES | personal_rules.RIGHTS | personal_rules.MONEY_RIGHTS:
         refuse('server_only')
+
+
+def guard_custom_role(doc, method=None):
+    """Custom Role (the roles that may open a report): not for one over personal records or payments."""
+    about = doc.get('ref_doctype') or doc.get('report') and frappe.db.get_value('Report', doc.get('report'), 'ref_doctype')
+    if not _may() and about in personal_rules.RIGHTS | personal_rules.MONEY_RIGHTS:
+        refuse('server_only')
+
+
+def guard_property(doc, method=None):
+    """Property Setter (Customize Form too): no personal field leaves its level, and none is shown or copied elsewhere."""
+    if _may():
+        return
+    about, field, what, value = doc.get('doc_type'), doc.get('field_name'), doc.get('property'), doc.get('value')
+    if about == 'Employee' and (field in personal_rules.EMPLOYEE_LEVELS or what in ('permlevel', 'fetch_from', *personal_rules.SHOWING)) \
+            or about == 'User' and field == 'birth_date' or about in personal_rules.RIGHTS and what == 'permlevel' \
+            or what == 'fetch_from' and _fetches(about, value) or what in ('options', 'fieldtype') and _feeds(about, field, **{what: value}):
+        refuse('server_only')
+
+
+def guard_custom_field(doc, method=None):
+    if _may():
+        return
+    about, field = doc.get('dt'), doc.get('fieldname')
+    if about == 'Employee' and field in personal_rules.EMPLOYEE_LEVELS or method != 'on_trash' and (
+            _fetches(about, doc.get('fetch_from'), {field: doc}) or _feeds(about, field, fieldtype=doc.get('fieldtype'), options=doc.get('options'))):
+        refuse('server_only')
+
+
+def _link(doctype, name, also=None):
+    if also and name in also:
+        return also[name]
+    try:
+        return frappe.get_meta(doctype).get_field(name)
+    except Exception:  # noqa: BLE001
+        return None
+
+
+def _fetches(doctype, path, also=None):
+    """Whether this "fetch from" copies personal data. `also`: {fieldname: field} not stored yet."""
+    return bool(path) and personal_rules.fetches_personal(path, _link(doctype, str(path).strip().split('.')[0], also))
+
+
+def _feeds(doctype, name, **changed):
+    """Whether another field of this record type fetches through the link `name`, and would copy personal data once the link is
+    `changed`."""
+    try:
+        fields = list(frappe.get_meta(doctype).fields)
+    except Exception:  # noqa: BLE001
+        return False
+    link = dict({key: getattr(_link(doctype, name), key, None) for key in ('fieldtype', 'options')}, **changed)
+    return any(personal_rules.fetches_personal(field.get('fetch_from'), link) for field in fields
+               if str(field.get('fetch_from') or '').strip().startswith(f'{name}.'))
+
+
+def _copies_people(doc):
+    """Whether a field of this record type fetches personal data, or names a table that does."""
+    fields = {field.get('fieldname'): field for field in doc.get('fields') or []}
+    return any(_fetches(doc.name, field.get('fetch_from'), fields) for field in fields.values())
 
 
 def guard_share(doc, method=None):
@@ -617,8 +798,9 @@ def guard_share(doc, method=None):
 def guard_doctype(doc, method=None, old=None, new=None, merge=False):
     """DocType: the rights written in the record types themselves. A new one named as a table that is there already takes
     that table, so none is ever called Sessions."""
-    if not _may() and ({doc.name, old, new} & rules.POWER_DOCTYPES
-                       or any(str(n or '').strip().casefold() == 'sessions' for n in (doc.name, old, new))):
+    if not _may() and ({doc.name, old, new} & (rules.POWER_DOCTYPES | personal_rules.RIGHTS | personal_rules.MONEY_RIGHTS)
+                       or any(str(n or '').strip().casefold() == 'sessions' for n in (doc.name, old, new))
+                       or method == 'validate' and _copies_people(doc)):
         refuse('server_only')
 
 
@@ -638,8 +820,11 @@ def guard_oauth_client(doc, method=None, old=None, new=None, merge=False):
 
 
 def guard_report(doc, method=None):
-    """Report: no query reads what signs somebody in (sessions, tokens, the table of passwords)."""
-    if not _may() and rules.SIGN_IN_TABLES.search(str(doc.get('query') or '')):
+    """Report: no query reads what signs somebody in (sessions, tokens, the table of passwords), nor a personal table (a
+    report runs past the record rights, for every role on it)."""
+    query = str(doc.get('query') or '')
+    if not _may() and (rules.SIGN_IN_TABLES.search(query) or personal_rules.reads_personal(query) or personal_rules.reads_money(query)
+                         or personal_rules.reads_inside(query) or not personal_insights.only_open(query, personal_rules.OPEN_REPORTS)):
         refuse('server_only')
 
 
@@ -704,19 +889,102 @@ def complete_app_setup(country=None, currency=None, timezone=None, language=None
 def guard_user_permission(doc, method=None):
     """User Permission: another person's rows narrow what an administrator or the owner can open. Only rows by employee
     and company, which the system itself keeps, are left to others."""
-    if _may() or rules.one_account(doc.get('user'), frappe.session.user) or doc.get('allow') in ('Employee', 'Company'):
+    if _may():
+        return
+    own, by_person = rules.one_account(doc.get('user'), frappe.session.user), doc.get('allow') in ('Employee', 'Company')
+    if own and by_person and personal_roles._administrator(frappe.session.user) and not (getattr(doc, 'flags', None) or {}).get('ignore_permissions'):
+        refuse('owner_only')   # the rows that keep an administrator to their own employee record are not theirs to change
+    if own or by_person:
         return
     if _protected(doc.get('user')):
         refuse('administrator_protected')
+    if personal_roles.is_head(doc.get('user')):
+        refuse('owner_only')
+
+
+@frappe.whitelist()
+def clear_user_permissions(user, for_doctype):
+    """Frappe's button deletes the rows of an account past every document rule. Here each row is asked for."""
+    frappe.only_for('System Manager')
+    rows = frappe.get_all('User Permission', filters={'user': user, 'allow': for_doctype}, pluck='name') or []
+    for name in rows:
+        frappe.delete_doc('User Permission', name)
+    return len(rows)
+
+
+@frappe.whitelist()
+def add_user_permissions(data):
+    """Frappe's button removes and replaces rows directly in the table."""
+    values = frappe.parse_json(data) or {}
+    guard_user_permission({'user': values.get('user'), 'allow': values.get('doctype')})
+    from frappe.core.doctype.user_permission import user_permission
+    return user_permission.add_user_permissions(data)
+
+
+@frappe.whitelist(methods=['POST'])
+def create_user(employee, email=None, create_user_permission=0):
+    """ERPNext's button on an employee writes the link straight into the table, before any rule is asked."""
+    if not _links_accounts(frappe.session.user):
+        refuse('owner_only')
+    from erpnext.setup.doctype.employee import employee as original
+    return original.create_user(employee, email, create_user_permission)
+
+
+def _to_an_administrator(value, actor):
+    """Whether this account is an administrator's or belongs to no employee."""
+    return bool(value) and (rules.one_account(value, actor) or _protected(value) or not personal_roles._active_employee(value))
+
+
+def _links_accounts(actor):
+    """The HR Head, the owner (also one who is no administrator) and the server."""
+    return _may() or personal_data_sees_all(actor) or rules.among(actor, ownership.users())
+
+
+def guard_employee(doc, method=None):
+    """Employee validate: only the HR Head, the owner and the server link an account to an employee or change such a link (whoever holds
+    the account sees that person's records); and an administrator puts no administrator above others."""
+    actor = frappe.session.user
+    from erpnext_drive_integrations.custom_hr import hr_writes
+    moved = hr_writes.moved_from(doc)
+    if _links_accounts(actor) or moved and doc.get('user_id') and doc.get('user_id') == moved['user']:
+        return
+    before = None if doc.is_new() else (doc.get_doc_before_save() or frappe.get_doc('Employee', doc.name))
+
+    def changed(field):
+        return (doc.get(field) or None) != ((before.get(field) if before else None) or None)
+    if changed('user_id') or before is None and doc.get('create_user_automatically'):
+        refuse('owner_only')
+    if not personal_roles._administrator(actor):
+        return
+    if any(changed(field) and _to_an_administrator(doc.get(field), actor) for field in ('leave_approver', 'expense_approver', 'shift_request_approver')):
+        refuse('owner_only')
+    if changed('reports_to') and doc.get('reports_to') and _to_an_administrator(
+            frappe.db.get_value('Employee', doc.get('reports_to'), 'user_id'), actor):
+        refuse('owner_only')
+
+
+def guard_department(doc, method=None):
+    """Department validate: nor does an administrator name an administrator as the approver of a department."""
+    actor = frappe.session.user
+    if _may() or not personal_roles._administrator(actor) or personal_data_sees_all(actor):
+        return
+    before = None if doc.is_new() else (doc.get_doc_before_save() or frappe.get_doc('Department', doc.name))
+    for table in ('leave_approvers', 'expense_approvers', 'shift_request_approver'):
+        was = {row.get('approver') for row in (before.get(table) if before else None) or []}
+        if any(_to_an_administrator(row.get('approver'), actor) for row in doc.get(table) or [] if row.get('approver') not in was):
+            refuse('owner_only')
+
+
+def personal_data_sees_all(user):
+    from erpnext_drive_integrations.custom_hr import personal_data
+    return personal_data.sees_all(user)
 
 
 @frappe.whitelist(methods=['POST'])
 def console_execute(doc):
-    """In the place of the System Console's own call (override_whitelisted_methods): code runs on the server only; an
-    SQL query, which Frappe lets only read, works as before (the owner record reads as a sealed text), but for the tables
-    that hold what signs somebody in."""
-    from frappe.desk.doctype.system_console import system_console
-    asked = frappe.parse_json(doc) or {}
-    if asked.get('type') != 'SQL' or rules.SIGN_IN_TABLES.search(str(asked.get('console') or '')):
+    """In the place of the System Console's own call (override_whitelisted_methods): it runs code and reads every table
+    past every right, personal records too, so it works on the server only."""
+    if not ownership.console():
         refuse('server_only')
+    from frappe.desk.doctype.system_console import system_console
     return system_console.execute_code(doc)

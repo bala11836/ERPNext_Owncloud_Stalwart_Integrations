@@ -137,6 +137,9 @@
   "section_computer_changes",
   "computer_change_minutes",
   "computer_change_keep_days",
+  "personal_case_minutes",
+  "personal_window_days",
+  "personal_window_most_days",
   "windows_update_alert_days",
   "update_approval_remind_days",
   "problem_remind_minutes",
@@ -761,8 +764,8 @@
    "label": "Roles that may open the face check report",
    "fieldtype": "Small Text",
    "permlevel": 1,
-   "default": "System Manager\nHR Manager",
-   "description": "Default System Manager, HR Manager; allowed System Manager, HR Manager. One per line; the server refuses everyone else; every view is written in the Access Log. Empty means the default. Security setting (owner only)."
+   "default": "HR Manager",
+   "description": "Default HR Manager; allowed HR Manager. One per line; the server refuses everyone else; every view is written in the Access Log. Empty means the default. Security setting (owner only)."
   },
   {
    "fieldname": "signout_on_unauthorized_client",
@@ -1119,6 +1122,30 @@
    "fieldtype": "Int",
    "default": "30",
    "description": "Default 30; allowed 7 to 90. Then deleted; saved ones and those stopped with \"Not me\" stay as the record."
+  },
+  {
+   "fieldname": "personal_case_minutes",
+   "label": "Minutes one personal record stays open for an administrator",
+   "fieldtype": "Int",
+   "default": "60",
+   "description": "Default 60; allowed 5 to 60. After the owner approved it; then it closes by itself. Security setting (owner only).",
+   "permlevel": 1
+  },
+  {
+   "fieldname": "personal_window_days",
+   "label": "Days a window for setting up or migration lasts",
+   "fieldtype": "Int",
+   "default": "7",
+   "description": "Default 7; allowed 1 to 14. Unless the owner chooses another number when opening it. Security setting (owner only).",
+   "permlevel": 1
+  },
+  {
+   "fieldname": "personal_window_most_days",
+   "label": "Most days a window for setting up or migration may last",
+   "fieldtype": "Int",
+   "default": "14",
+   "description": "Default 14; allowed 1 to 14. It is never made longer; the owner opens a new one. Security setting (owner only).",
+   "permlevel": 1
   },
   {
    "fieldname": "windows_update_alert_days",

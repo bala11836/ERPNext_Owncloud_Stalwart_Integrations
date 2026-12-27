@@ -1,9 +1,9 @@
 import frappe
-from erpnext_drive_integrations.custom_hr.access import is_manager, site_ids, entry_access, supervised_users
+from erpnext_drive_integrations.custom_hr.access import is_manager, sees_people, site_ids, entry_access, supervised_users
 
 
 def _site_clause(doctype, user, role=None):
-    if is_manager(user):
+    if sees_people(user) or (is_manager(user) and role is None):   # a site, its teams and shifts: no pictures, no places
         return ''
     sites=site_ids(user, role)
     if not sites:
@@ -14,7 +14,7 @@ def _site_clause(doctype, user, role=None):
 
 def entry_query(user=None):
     user=user or frappe.session.user
-    if is_manager(user):return ''
+    if sees_people(user):return ''
     own=frappe.db.escape(user)
     sup=_site_clause('Field Attendance Entry',user,'Supervisor') or '1=1'
     app=_site_clause('Field Attendance Entry',user,'Approver') or '1=1'
@@ -33,13 +33,13 @@ def entry_query(user=None):
 
 def face_capture_query(user=None):
     user=user or frappe.session.user
-    if is_manager(user):return ''
+    if sees_people(user):return ''
     approver=_site_clause('Field Face Capture',user,'Approver')
     return f"(`tabField Face Capture`.captured_by={frappe.db.escape(user)} OR ({approver}))"
 
 
 def face_capture_access(doc,user):
-    return is_manager(user) or doc.captured_by==user or doc.site in site_ids(user,'Approver')
+    return sees_people(user) or doc.captured_by==user or doc.site in site_ids(user,'Approver')
 
 
 def assignment_query(user=None):return _site_clause('Field Worker Assignment',user or frappe.session.user)
@@ -70,3 +70,20 @@ def has_permission(doc, ptype=None, user=None, permission_type=None, **kwargs):
     if doc.doctype=='Field Face Capture':return face_capture_access(doc,user)
     site=doc.name if doc.doctype=='Field Site' else doc.site
     return is_manager(user) or site in site_ids(user)
+
+
+# ---------- faces, consents and places: no administrator sees them (owner, 27 December 2026) ----------
+
+def record_query(user=None, doctype=None):
+    """The other records with a face, a score or a place: refused to an administrator who does not see people."""
+    user = user or frappe.session.user
+    return '1=0' if _administrator_only(user) else ''
+
+
+def record_permission(doc, ptype=None, user=None, **kwargs):
+    return not _administrator_only(user or frappe.session.user)
+
+
+def _administrator_only(user):
+    from erpnext_drive_integrations.custom_hr.access import is_hr_head
+    return is_manager(user) and not sees_people(user) and not is_hr_head(user)

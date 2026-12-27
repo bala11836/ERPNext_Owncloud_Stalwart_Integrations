@@ -681,7 +681,7 @@ class WaysRound(OwnerSite):
         self.act(A, 'qr')
         self.assertEqual(self.code(new.save), 'owner_phone_only', 'a new account made with it')
         self.act(A, 'qr')
-        self.account(roles=roles('Employee', 'HR User')).save()   # everything else works as before
+        self.account(roles=roles('Employee', 'Sales User')).save()   # everything else works as before
 
     def test_a_background_job_and_a_scheduled_one_are_held_too(self):
         self.act(A, 'qr')
@@ -742,13 +742,30 @@ class WaysRound(OwnerSite):
         self.refused('server_only', 'Role', ('before_rename',), Row(name='HR User'), old='HR User', new='System Manager')
         self.act(A, 'qr')
         self.world.event('Role', 'validate', Row(name='HR User'))
+        # Frappe writes a merged or renamed role into every account by a query: no rule about giving a role is asked.
+        for role in ('Accounts User', 'Auditor', 'accounts user', 'Field Supervisor', 'Leave Approver', 'Employee', 'HR User', 'Sales User'):
+            self.refused('server_only', 'Role', ('before_rename',), Row(name='Empty'), old='Empty', new=role, merge=True)
+        for role in ('Accounts Manager', 'Field Attendance Approver', 'Expense Approver', 'HR User'):
+            self.refused('server_only', 'Role', ('before_rename',), Row(name='Empty'), old='Empty', new=role)
+            self.refused('server_only', 'Role', ('before_rename',), Row(name=role), old=role, new='Other')
+        self.act(A, 'qr')
+        self.world.event('Role', 'before_rename', Row(name='Empty'), old='Empty', new='Better Name')
+        with self.on_server():
+            self.world.event('Role', 'before_rename', Row(name='Empty'), old='Empty', new='Sales User', merge=True)
 
     def test_permissions_shares_and_record_types(self):
         for doctype in ('User', 'Has Role', 'Role', 'Owner Record', 'Field Face Enrolment', 'OAuth Client'):
             self.refused('server_only', 'Custom DocPerm', ('validate', 'on_trash'), Row(parent=doctype, role='HR User'))
             self.refused('server_only', 'DocType', ('validate', 'before_rename', 'on_trash'), Row(name=doctype))
             self.refused('server_only', 'DocShare', ('validate',), Row(share_doctype=doctype, write=1))
+        for doctype in ('Journal Entry', 'GL Entry', 'Payment Entry', 'Bank Account', 'Bank Transaction', 'Payment Ledger Entry', 'Contract',
+                        'Advance Payment Ledger Entry', 'Payment Reconciliation'):   # what an employee is paid stands there too
+            self.refused('server_only', 'Custom DocPerm', ('validate', 'on_trash'), Row(parent=doctype, role='Employee'))
+            self.refused('server_only', 'Custom Role', ('validate', 'on_trash'), Row(report='Any', ref_doctype=doctype))
+            self.refused('server_only', 'DocType', ('validate',), Row(name=doctype))
         self.act(A, 'qr')
+        self.world.event('Custom DocPerm', 'validate', Row(parent='Sales Invoice', role='HR User'))
+        self.world.event('Custom Role', 'validate', Row(report='Sales Register', ref_doctype='Sales Invoice'))
         self.world.event('Custom DocPerm', 'validate', Row(parent='ToDo', role='HR User'))
         self.world.event('DocShare', 'validate', Row(share_doctype='User', read=1))
 
@@ -761,8 +778,10 @@ class WaysRound(OwnerSite):
         with mock.patch.dict('sys.modules', self.console()):
             self.assertEqual(self.code(administrators.console_execute, json.dumps({'type': 'Python', 'console': 'x'})), 'server_only')
             self.assertEqual(self.code(administrators.console_execute, json.dumps({'console': 'x'})), 'server_only')
-            self.act(A, 'qr')
-            self.assertEqual(administrators.console_execute(json.dumps({'type': 'SQL'})), 'ran')
+            self.act(A, 'qr')   # a query reads every table past every right (27 December 2026)
+            self.assertEqual(self.code(administrators.console_execute, json.dumps({'type': 'SQL'})), 'server_only')
+            with self.on_server():
+                self.assertEqual(administrators.console_execute(json.dumps({'type': 'SQL'})), 'ran')
 
     def console(self):
         module = types.ModuleType('system_console')
@@ -776,10 +795,11 @@ class WaysRound(OwnerSite):
     def test_user_permissions_and_other_peoples_sign_ins(self):
         self.refused('administrator_protected', 'User Permission', ('validate', 'on_trash'), Row(user=B, allow='Branch'), users=(A,))
         self.act(A, 'qr')
-        for whom in (B, OWNER, 'Administrator'):
-            self.assertEqual(self.code(administrators.refuse_login, types.SimpleNamespace(user=whom)), 'administrator_protected')
+        for whom, code in ((B, 'administrator_protected'), (OWNER, 'administrator_protected'), ('Administrator', 'server_only')):
+            self.assertEqual(self.code(administrators.refuse_login, types.SimpleNamespace(user=whom)), code)
             self.act(A, 'qr')
-        administrators.refuse_login(types.SimpleNamespace(user=PERSON))
+        self.assertEqual(self.code(administrators.refuse_login, types.SimpleNamespace(user=PERSON)), 'owner_only')   # nobody, since 27 December
+        self.act(A, 'qr')
         administrators.refuse_login(types.SimpleNamespace(user=A))
 
     def test_the_site_config_among_the_backups_never_leaves_by_the_web(self):
@@ -866,7 +886,8 @@ class WaysRound(OwnerSite):
             pass
 
         self.assertEqual(owner_hooks.extend_doctype_class,
-                         {'Insights Data Source v3': 'erpnext_drive_integrations.custom_hr.administrators.InsightsSource'})
+                         {'Insights Data Source v3': 'erpnext_drive_integrations.custom_hr.administrators.InsightsSource',
+                          'Employee Transfer': 'erpnext_drive_integrations.custom_hr.administrators.TransferKeepsAccount'})
         for is_site_db in (1, 0):       # a second source may point at this same database
             Extended.is_site_db = is_site_db
             for query in (b'SELECT `t0`.`sid` FROM `tabSessions` AS `t0`', 'select * from `tabOAuth Bearer Token`',
@@ -875,6 +896,7 @@ class WaysRound(OwnerSite):
                 db = Extended()._get_ibis_backend()
                 self.assertEqual(self.code(db.con.query, query), 'server_only')
         self.assertEqual(sent, [])
+        self.world.committed['DocType'] = {'Customer': {}}
         self.act(A, 'qr', app=False)
         Extended()._get_ibis_backend().con.query(b'SELECT 1 FROM `tabCustomer`')
         self.assertEqual(sent, [b'SELECT 1 FROM `tabCustomer`'], 'once, however often the connection was asked for')
@@ -1116,7 +1138,7 @@ class TheReview(OwnerSite):
         for whom in (B.upper(), OWNER.upper(), 'ADMINISTRATOR'):
             self.act(A, 'qr')
             self.assertEqual(self.code(administrators.refuse_login, types.SimpleNamespace(user=whom)),
-                             'administrator_protected', whom)
+                             'server_only' if whom == 'ADMINISTRATOR' else 'administrator_protected', whom)
             self.act(A, 'qr')
             self.assertEqual(self.code(self.world.event, 'User Social Login', 'before_insert',
                                        Row(parent=whom, parenttype='User')), 'administrator_protected', whom)
@@ -1170,13 +1192,14 @@ class TheReview(OwnerSite):
         queries = ('select sid from tabSessions', 'select password from __Auth', 'SELECT * FROM `tabOAuth Bearer Token`',
                    'select 1 from `TABOAUTH AUTHORIZATION CODE`', 'select sid from tabsessions s')
         with mock.patch.dict('sys.modules', WaysRound.console(self)):
+            self.world.committed['DocType'] = {'Customer': {}}
+            self.world.rollback()
             for query in queries:
                 self.act(A, 'qr', app=False)
                 self.assertEqual(self.code(administrators.console_execute, json.dumps({'type': 'SQL', 'console': query})), 'server_only')
                 self.act(A, 'qr', app=False)
                 self.assertEqual(self.code(self.world.event, 'Report', 'validate', Row(query=query)), 'server_only')
             self.act(A, 'qr', app=False)
-            self.assertEqual(administrators.console_execute(json.dumps({'type': 'SQL', 'console': 'select 1'})), 'ran')
             self.world.event('Report', 'validate', Row(query='select name from tabCustomer'))
 
     def test_a_personal_data_request_neither_switches_off_nor_renames_an_administrator(self):
@@ -1201,7 +1224,8 @@ class Wiring(unittest.TestCase):
     def test_every_registered_handler_exists_and_loads_always(self):
         import importlib
         from pathlib import Path
-        paths = [p for events in owner_hooks.doc_events.values() for p in events.values()]
+        paths = [p for events in owner_hooks.doc_events.values() for each in events.values()
+                 for p in ([each] if isinstance(each, str) else each)]
         paths += owner_hooks.auth_hooks + owner_hooks.before_request + owner_hooks.on_login + owner_hooks.after_install
         paths += list(owner_hooks.has_permission.values()) + list(owner_hooks.permission_query_conditions.values())
         paths += owner_hooks.scheduler_events['hourly'] + list(owner_hooks.override_whitelisted_methods.values())

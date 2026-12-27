@@ -1,0 +1,119 @@
+# Personal data: one record for an administrator, a window for setting up or migration
+
+**Status:** draft, applies when released (the server's part is built; the screens wait for their texts) · **Owner of this SOP:** owner ·
+**Last reviewed:** 27 December 2026
+
+The rules are in the guide [the owner and the administrators](../guides/owner-and-administrators.md), "Personal data".
+
+## Purpose
+
+No administrator sees personal data. Sometimes one has to: to repair one record, or to set a company up and bring its data in. The system
+cannot see whether the reason is good, whether the right records came in, or whether a file with personal data still lies on somebody's computer.
+
+## Who
+
+The owner opens. The administrator asks, works and ends. The HR Head checks the result.
+
+## When
+
+- **One record:** something is wrong with one person's record and the HR Head cannot repair it.
+- **A window:** the first setting up of a company with real data, or a migration.
+
+## Steps
+
+### A. Before the release that brings these rules
+
+1. On the server, list the administrators who would lose a role that opens personal data:
+   `bench --site <site> execute erpnext_drive_integrations.custom_hr.personal_roles.affected`. It changes nothing.
+2. Show the owner the list **before** the migrate. When the roles come off depends on the site:
+   - its owner already stands in the site config (`custom_hr_owners`): at the migrate of this release;
+   - no owner yet: the moment the named owner confirms.
+   They then wait for the owner, who gives back on the phone the ones that are needed.
+3. Tell the person who runs Insights which reports stop (guide, "Personal data").
+4. Make sure at least one HR Head is not an administrator, or the owner gives that role back the same day: only an HR Head links accounts to employees. The owner links the
+   HR Head's own record and the administrators' ([first day](hr-requests-for-someone.md)); the HR Head's account stands in Phone App Settings before that.
+5. The order on the day: the release and its migrate; with the owner in the site config the roles come off there and then. Without one, the owner is
+   named and confirms on the phone, and the roles settle by themselves. If the migrate prints "Roles
+   of administrators were left as they are", the site has no confirmed owner yet: do that step, nothing else is needed.
+6. **Before the release,** on the test site with this release and a fresh copy of production's data, list the company's own print formats, letter heads,
+   notifications, mail templates and web pages that stop, by name and with the reason:
+   `bench --site <site> execute erpnext_drive_integrations.custom_hr.personal_data.formats_that_stop`. It changes nothing.
+   - `stops`: the text looks up personal data, a bank account or a booking while it prints, or uses a function it no longer has. Change it so that it
+     prints the record it is given, or take it out of use, before production.
+   - `print_one`: the command cannot tell. Print one record with it.
+   A record type that is not on the list of what a text may read (`personal_rules.OPEN_MODULES`, `OPEN_TYPES`, `OPEN_TEXT`) stops it too.
+   Show the list to the people who use them.
+7. Count the public files of personal records: `bench --site <site> execute erpnext_drive_integrations.custom_hr.personal_data.public_papers`. The HR Head
+   makes them private one by one (tick "Is Private" on the file).
+
+### B. One record
+
+1. Ask the HR Head first. Only if that does not help, the administrator asks for the one record and writes the reason.
+2. The owner speaks to the administrator, then says yes with the fingerprint, or no.
+3. The administrator reads the record within the hour. It closes by itself.
+
+### C. A window
+
+1. Agree with the owner: which administrator, which kinds of records (employees, leave, pay), how many days (7; 14 at most).
+2. The owner opens it.
+3. Bring the data in with Data Import. **Leave the columns "User ID" and "Create User Automatically" out:** a row with one is refused
+   (`owner_only`). Afterwards the HR Head links the accounts, many at once with Data Import (update; columns ID and User ID). Keep the source files in one folder on one computer.
+4. When finished, the administrator or the owner ends it the same day. Do not wait for the last day.
+5. **Delete the source files** from the computer, the download folder and the recycle bin. The system cannot do this.
+6. The HR Head is asked to check: open ten people and compare names, pay and bank accounts with the source.
+7. If more time is needed, the owner opens a new window.
+
+## Checks
+
+- After the end the administrator opens the list of employees and one payslip: name, department, phone and account show; the payslip is refused.
+- The owner reads the week's report: the lines of the window carry its number.
+
+### Checks on the test site
+
+Not covered by the tests in the repository; do them before the first release and after every upgrade of Frappe, ERPNext, Frappe HR or Insights:
+
+1. An administrator opens an employee: no date of birth, address, bank or pay, also not in the list's columns, a report, an export, the history at
+   the bottom of the form and the attached files.
+2. The HR Head sees all of that, saves an employee and runs a payslip. The HR Exec sees the personal part and no pay. The person sees their own.
+3. The owner, while an administrator, sees what they saw before.
+4. The administrator who sets up faces registers one face: only the picture just taken shows.
+5. A window for pay: import two payslips, end it during a larger import, and see the import stop.
+6. **An administrator with an employee record of their own:** Frappe limits such an account to that one employee (User Permissions). If the
+   window shows them nobody else, the HR Head takes that User Permission off for the time of the window.
+7. Sign in as the built-in Administrator with a password, a reset link and an API key: each is refused, and the owner hears.
+8. An Insights query of the HR Head on payslips answers; the same query of an administrator is refused.
+
+9. An administrator who is also an employee opens Attendance, Leave Application, Expense Claim, Driver, Activity Cost and Timesheet: only their own, also
+   with the role Fleet Manager or Projects User. A person of the fleet or a project without administrator rights sees them as before. An approver sees those they decide.
+10. An administrator opens Bank Account: no employee's. A person with Accounts User pays an employee as before.
+11. The reports Employee Birthday, Shift Attendance and Salary Register: refused for an administrator, shown to the HR Head. A stock and a project report run.
+    An HR Exec changes "User ID" on an employee, and uses "Create User": both refused; the HR Head does both. An outside auditor gets the role Auditor from the owner.
+12. A person opens their own profile: birth date, address and pay details show.
+13. Print a payslip, an invoice and an offer letter with the standard formats and with the company's own; send one of each by mail.
+    A format with `frappe.get_all('Bank Account', 'party,iban')` in it is refused.
+14. A workflow with a condition, an assignment rule and a notification about a business record still work.
+15. The owner, as an administrator, opens the HR Head's employee record, clears "User ID", saves, sets it and saves; then `release_report` no longer lists
+    it. The HR Head links two employees with Data Import (update), and both count.
+16. The way back, once, on a copy: "If it goes wrong", last point.
+17. An administrator merges a new, empty role into Accounts User, and two employees into one: both refused; two items merge. The HR Head merges two test employees.
+18. A person with Purchase User only runs Accounts Payable: suppliers, no employees; with the party type Employee it is refused.
+19. An HR Exec saves an office worker as Inactive without an account, and submits an Employee Transfer to another company ("Create New Employee Id") for a person
+    with an account: the new record has the account, and `release_report` does not list it.
+
+## If it goes wrong
+
+- **The wrong kinds or person:** the owner ends it and opens a new one.
+- **The administrator saw more than was needed, or a file is lost:** tell the owner and the HR Head the same day; note who and what.
+- **A payslip mail was not sent:** the HR Head opens Email Queue, which shows them only mails about personal records, and presses "Retry Sending" (or "Send Now").
+- **Back to the release before:** a migrate of the older release alone leaves administrators without rights it expects.
+  1. End every open window.
+  2. With this release still running: `bench --site <site> execute erpnext_drive_integrations.custom_hr.personal_data.way_back`. The rights of the
+     administrators return, the personal fields open again, and it prints which roles wait for the owner. No migrate of this release after that.
+  3. Put the older release on and migrate. Give the printed roles back by hand. The roles Owner Records and Records Window stay, without rights.
+  4. From that moment administrators see personal data again: tell the owner and the HR Head before you start.
+- **Wrong data came in:** what was imported stays. The HR Head corrects it; many wrong records need a new window.
+
+## Records
+
+Each question and window with its reason, person, times and end stays in Personal Data Case; what was opened stands in the record of what
+administrators do.

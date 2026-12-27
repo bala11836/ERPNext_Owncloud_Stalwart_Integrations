@@ -148,7 +148,7 @@ class PublicSuffixes(unittest.TestCase):
         for bad in (site('All', 'co.in'), site('All', 'https://GitHub.io./'), site(addresses=['co.uk'])):
             with self.assertRaises(W.Invalid) as got:
                 W.clean([bad])
-            self.assertEqual(got.exception.code, 'not_address')
+            self.assertEqual(got.exception.code, 'whole_ending')
         rows = W.from_signed({'sites': [{'id': 'all', 'name': 'All', 'url': 'https://co.in/', 'hosts': ['co.in', 'github.io']}]})
         self.assertEqual(W.listing(rows)[0]['hosts'], ['co.in', 'github.io'])
 
@@ -530,7 +530,7 @@ class Page(Site):
             got = self.save(*bad)
             self.assertEqual((got['error'], got['message']), ('never', W.TEXT_NEVER))
         for own in ('erp.example.com', 'example.com', 'x.erp.example.com'):
-            self.assertEqual(self.save(site('Own', own, **YES))['message'], f'This is not a web address: {own}.')
+            self.assertEqual(self.save(site('Own', own, **YES))['message'], W.TEXT_OWN)
 
     def test_an_older_page_does_not_undo_a_decision(self):
         old = self.api.get()
@@ -592,23 +592,55 @@ class Page(Site):
         self.add()
         FAKE.committed, FAKE.publisher = FAKE.state(), self.REFUSED
         got = self.save(self.listed()['tax'], site('Bank', 'bank.example', **YES), site('Files', 'files.example.com', **YES))
-        self.assertEqual((got['error'], got['message']), ('not_address', 'This is not a web address: files.example.com.'))
+        self.assertEqual((got['error'], got['message']), ('own_site', 'This is our own site. It does not need to be on this list.'))
         self.assertEqual(list(self.listed()), ['tax'])
+        two = [site(n, f'{n}.example.com', **YES) for n in ('drive', 'www')]
+        self.assertEqual(self.save(self.listed()['tax'], *two)['message'], 'This is not a web address: drive.example.com, www.example.com.',
+                         'one of the two, and not known which')
         self.assertEqual(self.save(self.listed()['tax'], site('Bank', 'bank.example', **YES))['message'], W.TEXT_NOT_SAVED,
                          'not known which: no address is blamed')
         FAKE.publisher = (400, {'code': 'refused', 'message': "web.sites[1].hosts: bank.example is the Desk's own domain"})
         self.assertEqual(self.save(self.listed()['tax'], site('Bank', 'bank.example', **YES))['message'],
-                         'This is not a web address: bank.example.')
+                         W.TEXT_OWN, 'the publisher named it')
 
     def test_a_stored_site_the_publisher_refuses_later_is_named(self):
         self.add(address='files.example.com')
         FAKE.single['published'], FAKE.publisher = '', self.REFUSED
         self.api.publish_if_behind()
         [line] = FAKE.alerts.values()
-        self.assertEqual((line['state'], line['title'], line['detail']), ('open', 'Websites: list_refused', 'files.example.com'))
+        self.assertEqual((line['state'], line['title'], line['link']), ('open', 'The list of websites has an entry that is not allowed: '
+                         'files.example.com. Remove it, so that the list works again.', '/thin-client-web-sites#ws-sites'))
         FAKE.publisher = (200, {'ok': True})
+        self.assertTrue(self.save()['ok'], 'the entry is removed')
+        self.assertEqual([a['state'] for a in FAKE.alerts.values()], ['resolved'], 'the list works again')
+
+    def test_no_entry_is_blamed_when_it_is_not_known_which(self):
+        self.add(address='bank.example')
+        FAKE.single['published'], FAKE.publisher = '', self.REFUSED
         self.api.publish_if_behind()
-        self.assertEqual([a['state'] for a in FAKE.alerts.values()], ['resolved'])
+        [line] = FAKE.alerts.values()
+        self.assertEqual((line['title'], line['detail'], line['link']), ('Websites: list_refused', '', '/thin-client-web-sites'))
+
+    def test_a_long_entry_is_whole_in_the_alert(self):
+        host = '.'.join(['a' * 60] * 4) + '.example.com'
+        line = W.entry_alert(host)
+        self.assertLessEqual(len(line['title']), 140)
+        self.assertEqual(line['detail'], W.TEXT_ENTRY.format(host=host))
+        self.assertEqual(W.entry_alert('a.example')['detail'], '')
+        self.assertEqual(W.entry_alert('a.example')['key'], line['key'], 'one line, whatever entry it is about')
+
+    def test_the_alert_inbox_says_open_the_list(self):
+        page = (ROOT / APP / 'www/admin_alerts.html').read_text(encoding='utf-8')
+        self.assertIn("{{ 'Open the list' if a.link == '/thin-client-web-sites#ws-sites' else 'Where to act' }}", page)
+        self.assertIn('id="ws-sites"', (ROOT / APP / 'www/thin-client-web-sites.html').read_text(encoding='utf-8'))
+
+    def test_the_person_who_asks_gets_the_answers_the_desk_knows(self):
+        known = {'sent', 'waiting', 'allowed', 'never', 'not_address', 'no_reason', 'too_many'}
+        for host in ('co.in', 'erp.example.com', 'gmail.com', 'x', 'shop.example'):
+            got = self.ask(host, '')
+            self.assertIn(got.get('state') or got.get('error'), known)
+        self.assertEqual(self.ask('co.in', ''), {'ok': False, 'error': 'not_address'})
+        self.assertEqual(FAKE.tables[REQUEST], {}, 'no request without a reason')
 
     def test_a_stored_address_from_before_is_named_at_the_next_save(self):
         self.add()
@@ -635,11 +667,12 @@ class Page(Site):
 
     def test_a_public_suffix(self):
         got = self.save(site('All', 'co.in', **YES))
-        self.assertEqual((got['error'], got['message']), ('not_address', 'This is not a web address: co.in.'))
+        self.assertEqual((got['error'], got['message']), ('whole_ending', 'co.in is not one website. It would allow thousands of sites. Enter the full address.'))
+        self.assertIn('github.io is not one website.', self.save(site(addresses=['https://GitHub.io/x'], **YES))['message'])
         self.assertEqual(self.ask('gov.in'), {'ok': False, 'error': 'not_address'})
         rid = self.request()
         FAKE.tables[REQUEST][rid]['host'] = 'github.io'         # asked before this rule
-        self.assertEqual(self.api.decide(rid, True, **YES)['error'], 'not_address')
+        self.assertEqual(self.api.decide(rid, True, **YES)['error'], 'whole_ending')
         self.assertEqual(FAKE.sent, [])
 
     def test_a_public_suffix_in_force_stays_and_the_administrators_are_told(self):
@@ -1067,6 +1100,23 @@ class InABrowser(unittest.TestCase):
         said = 'This is not a web address: https://b.example:8443/.'
         page = self.page({'get': [{'version': 'v0', 'sites': [], 'message': said}], 'requests': [{'requests': []}]})
         self.assertEqual(page.inner_text('#ws-status'), said)
+
+    def test_our_own_site_and_a_whole_ending_are_said_in_front(self):
+        ending = 'co.in is not one website. It would allow thousands of sites. Enter the full address.'
+        page = self.page({'get': [self.LIST], 'requests': [self.ASKED],
+                          'save': [{'ok': False, 'error': 'whole_ending', 'message': ending}],
+                          'decide': [{'ok': False, 'error': 'own_site', 'message': W.TEXT_OWN}]})
+        page.click('#ws-save')
+        page.wait_for_selector('#ws-say')
+        self.assertEqual(page.inner_text('#ws-say-text'), ending)
+        page.click('#ws-say >> text=OK')
+        for row in range(3):
+            page.locator('#ws-requests .ws-ask').nth(row).locator('text=No').click()
+        page.locator('#ws-requests >> text=Approve').click()
+        page.wait_for_selector('#ws-say')
+        self.assertEqual(page.inner_text('#ws-say-text'), 'This is our own site. It does not need to be on this list.')
+        page.click('#ws-say >> text=OK')
+        self.assertEqual(page.locator('#ws-say').count(), 0)
 
     def test_refuse_and_never(self):
         page = self.page({'get': [self.LIST], 'requests': [self.ASKED],

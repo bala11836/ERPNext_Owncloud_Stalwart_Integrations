@@ -25,7 +25,7 @@ ul.tools{padding-left:20px}
 {% for a in open_alerts %}<li class="alert {{ a.severity | e }}"><h3><span class="sev">{{ a.severity | e }}</span>{{ a.title | e }}{% if a.unread %}<span class="new">New</span>{% endif %}</h3>
 <p class="muted">{{ a.source | e }}{% if a.host %} · {{ a.host | e }}{% endif %} · since {{ (a.first_seen | string)[:16] | e }} · last {{ (a.last_seen | string)[:16] | e }} · reported {{ a.repeat_count or 1 }} time{% if (a.repeat_count or 1) != 1 %}s{% endif %}</p>
 {% if a.detail %}<pre>{{ a.detail | e }}</pre>{% endif %}
-{% if a.link %}<p><a href="{{ a.link | e }}"{% if not a.link.startswith('/') %} target="_blank" rel="noopener"{% endif %}>Where to act</a></p>{% endif %}</li>
+{% if a.link %}<p><a href="{{ a.link | e }}"{% if not a.link.startswith('/') %} target="_blank" rel="noopener"{% endif %}>{{ 'Open the list' if a.link == '/thin-client-web-sites#ws-sites' else 'Where to act' }}</a></p>{% endif %}</li>
 {% endfor %}</ol>{% else %}<p class="empty">Nothing open. All checks that report here are passing.</p>{% endif %}
 
 <h2 id="resolved">Resolved in the last 7 days ({{ resolved_alerts | length }})</h2>

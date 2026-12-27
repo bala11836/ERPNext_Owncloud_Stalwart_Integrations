@@ -13,6 +13,8 @@ personal storage and social media by itself. Whether a site is really for our wo
 
 - **Anybody at the Desk** asks for a site and writes why.
 - **An administrator** (System Manager) decides on the page **Websites**.
+- It is done on the page only, without the phone (owner, 27 December 2026; an exception to the rule for approvals). So never leave the page open on a
+  computer you walk away from.
 - **The other administrators** read each approval that breaks a guideline.
 
 ## When
@@ -58,6 +60,10 @@ file. Both can only be read, and are kept `log_days` (365) days.
 
 - **"This site cannot be approved. It is for private mail, file sharing or social media."**: it is on the never list. Offer Drive, our mail or Chat. If work truly
   needs the site, bring it to the owner; the list changes only with a release.
+- **"This is our own site. It does not need to be on this list."**: Drive, the ERP and our other sites open in the Desk. Remove it from the page.
+- **"co.in is not one website. ..."**: enter the full address of the one site.
+- **An alert "The list of websites has an entry that is not allowed: ..."**: until it is removed, no change of the list reaches the clients. Open the list, **Remove**
+  the entry and **Save**.
 - **"Not saved. Nothing was changed. Try again."**: somebody else changed the list meanwhile (the page shows it anew), the list is full, or the settings server
   did not answer. After the second time, tell the operator.
 - **A site was approved by mistake:** press **Remove** and **Save** at once; the thin clients follow within a minute. Then look in the log which files went up.

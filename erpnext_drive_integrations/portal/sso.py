@@ -775,6 +775,20 @@ def computer_session_live(key, user):
     return bool(record and "device" in record.keys() and record["device"] in COMPUTER_DEVICES and not revoked(record))
 
 
+def computer_session_current(key, user):
+    """P198: whether that sign-in still stands and the person signed in on no other computer since, also where that did not end
+    this one (`end_computers` leaves some browsers alone) or is over by now. The phone app's own sign-ins are no computers,
+    as in `computer_signin`."""
+    if not computer_session_live(key, user):
+        return False
+    with registry() as db:
+        newer = db.execute("SELECT n.* FROM sessions n JOIN sessions m ON m.site=n.site AND m.user=n.user WHERE m.site=? AND m.hash=?"
+                           " AND n.browser<>m.browser AND (n.created>m.created OR n.created=m.created AND n.rowid>m.rowid)",
+                           (frappe.local.site, key)).fetchall()
+    apps = () if phone_key_only() else ("app", "app-not-a-phone")      # browser_block.way
+    return not any(row["device"] in COMPUTER_DEVICES and row["way"] not in apps for row in newer)
+
+
 LOGIN_CLAIM = "unformat_login"
 
 

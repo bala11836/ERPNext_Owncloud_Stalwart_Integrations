@@ -770,15 +770,16 @@ class TryingToGetIn(Site):
 
 
 class Monday(Site):
-    def test_the_page_has_only_agreed_sentences(self):
+    def test_the_report_gets_the_lines_of_the_week_and_hears_when_they_cannot_be_read(self):
         self.open()
-        first = datetime.datetime.now(datetime.timezone.utc).date()
-        first -= datetime.timedelta(days=first.weekday())
-        self.assertEqual(access_.report_pages(first), [])
-        with mock.patch.dict(owner_rules.TEXTS, {'line_mailbox_title': 'Mailboxes', 'line_mailbox_shared': '{by}: {name} {mailbox}'}):
-            page = access_.report_pages(first)
-            self.assertEqual((page[0]['title'], page[0]['parts'][0]['lines']), ('Mailboxes', ['Hr: Meena accounts@x']))
-            self.assertEqual(access_.report_pages(first - datetime.timedelta(days=7)), [])
+        now = datetime.datetime.now(datetime.timezone.utc)
+        week = datetime.timedelta(days=7)
+        (_, code, values), = access_.report_lines(now - week, now + week)
+        self.assertEqual((code, values['by'], values['name'], values['mailbox']), ('line_mailbox_shared', 'Hr', 'Meena', 'accounts@x'))
+        self.assertEqual(access_.report_lines(now - 2 * week, now - week), [])
+        for module in (access_, access_.guard):
+            with mock.patch.object(module, 'read', return_value=access_.ownership.UNREADABLE), self.assertRaises(ValueError):
+                access_.report_lines(now - week, now + week)
 
     def test_the_guide_has_every_code(self):
         text = (ROOT / 'docs/guides/content-privacy.md').read_text(encoding='utf-8')

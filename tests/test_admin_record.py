@@ -967,6 +967,54 @@ class TheReport(Site):
         self.assertEqual(sorted(pages), ['Anna', 'Bina', 'Carl'], 'the administrators, and nobody else')
         self.assertEqual(pages['Anna']['parts'], [{'heading': 'Normal', 'lines': ['1 record changed.']}])
 
+    def told(self, events, agreed=True):
+        """The page of what others decided, from modules that answer `events` (one that is an error fails)."""
+        def source(events):
+            def answer(first, until):
+                if isinstance(events, Exception):
+                    raise events
+                self.assertEqual((first.isoformat(), until.isoformat()), ('2026-12-14T00:00:00+00:00', '2026-12-21T00:00:00+00:00'))
+                return events
+            return answer
+        with mock.patch.object(rules, 'SAID_AGREED', agreed), mock.patch.object(service, 'report_on', return_value=True), \
+                mock.patch.object(fake, 'get_hooks', side_effect=lambda name: range(len(events)) if name == 'admin_record_told' else []), \
+                mock.patch.object(fake, 'get_attr', side_effect=lambda n: source(events[n])):
+            pages = self.owner(api.report)['pages']
+        return {p['heading']: p['lines'] for page in pages if page['title'].startswith('Who was let in') for p in page['parts']}
+
+    def test_what_the_hr_head_decided_says_whose_act_it_was(self):
+        when = int(datetime.datetime(2026, 12, 17, 10, 15, tzinfo=datetime.timezone.utc).timestamp())
+        owner = ownership.full_name(OWNER)
+        events = [[when + 60, 'line_mailbox_closed', {'by': owner, 'name': 'Meena', 'mailbox': 'accounts@x'}],
+                  [when, 'line_mailbox_emergency', {'by': 'Anita', 'name': 'Meena', 'mailbox': 'priya@x', 'whose': 'Priya', 'hours': 24, 'reason': 'a client\nwaits {by}'}],
+                  [when + 120, 'line_mailbox_shared', {'by': 'Anita', 'name': 'Meena', 'mailbox': 'accounts@x', 'whose': '', 'hours': 24, 'reason': ''}]]
+        changed = [[when, 'notice_content_email', {'by': 'Ravi', 'name': 'Priya', 'value': 'p@x', 'others': 'Carl'}]]
+        self.assertEqual(self.told([events, changed]), {
+            'Mailboxes': ['Thursday at 10:15: Anita (HR Head) let Meena read the mailbox priya@x of Priya, as an emergency, until Friday at 10:15. Reason: a client waits {by}',
+                          f'Thursday at 10:16: {owner} (owner) closed the mailbox accounts@x for Meena.',
+                          'Thursday at 10:17: Anita (HR Head) let Meena open the shared mailbox accounts@x.'],
+            'Sign-in service': ['Thursday at 10:15: Ravi gave Priya the mail address p@x. Also used by: Carl.']})
+        self.assertEqual(self.told([[], []]), {}, 'no page for an empty week')
+        self.assertEqual(self.told([events], agreed=rules.SAID_AGREED), {}, 'nothing before the owner agreed the sentences')
+
+    def test_a_part_that_cannot_be_read_is_said_and_the_rest_stands(self):
+        when = int(datetime.datetime(2026, 12, 17, 10, 15, tzinfo=datetime.timezone.utc).timestamp())
+        line = [when, 'line_mailbox_ended', {'name': 'Meena', 'mailbox': 'priya@x'}]
+        lost = {'Not complete': [rules.SAID_LOST]}
+        self.assertEqual(self.told([ValueError('x'), [line]]), {'Mailboxes': ['Thursday at 10:15: Meena can no longer open priya@x. It ended by itself.'], **lost})
+        self.assertEqual(self.told([[[when, 'line_nobody_knows', {}]]]), lost)
+
+    def test_every_event_kept_for_monday_has_a_sentence_and_the_app_loads_the_hook(self):
+        from erpnext_drive_integrations import hooks as root
+        from erpnext_drive_integrations.custom_hr import content_guard, owner_hooks
+        self.assertEqual(root.admin_record_told, owner_hooks.admin_record_told)
+        folder = ROOT / 'erpnext_drive_integrations/custom_hr'
+        source = ''.join((folder / name).read_text(encoding='utf-8') for name in ('mailbox_access.py', 'content_guard.py'))
+        codes = set(re.findall(r"'(line_mailbox_[a-z]+)'", source)) | {'line_mailbox_' + kind for kind in ('shared', 'left', 'emergency')}
+        kinds = {code[len('notice_content_'):] for code in owner_rules.NO_TEXT_YET if code.startswith('notice_content_')}
+        codes |= {'notice_content_' + kind for kind in kinds - set(content_guard.AT_ONCE) - {'silent', 'unreadable', 'more', 'lowered'}}
+        self.assertEqual(codes, set(rules.SAID))
+
     def test_a_week_that_is_no_week(self):
         with mock.patch.object(service, 'report_on', return_value=True):
             for asked in ('x', '9999-01-01', '2026-12-16'):

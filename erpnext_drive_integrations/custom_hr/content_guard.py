@@ -435,7 +435,7 @@ def unsaid(code, values):
 
 
 def _line(state, code, **values):
-    """One line of Monday's report (mailbox_access.report_pages)."""
+    """One line of Monday's report (mailbox_access.report_lines)."""
     now = int(time.time())
     state['lines'] = [one for one in state.get('lines', []) if now - one[0] < KEEP_SECONDS][1 - LINES:] + [[now, code, values]]
     unsaid(code, values)

@@ -1197,15 +1197,16 @@ affected. The points are design, not the owner's words.
   an emergency at once (the setting starts so); a leaver's opening closes by itself and is made longer with
   a reason. The texts of the steps are agreed.
 - **What:** under More, only for who the server names in its start answer. Who opens what, "Open a mailbox", "Extend" and
-  "Close"; each step is signed with the fingerprint. While opening a leaver's mailbox one tick says who takes over.
+  "Close"; each step is signed with the fingerprint. Who takes over from a leaver is one tick while opening, or a step of its own:
+  a person or nobody.
 - **Why online only:** each step opens or closes somebody's mail at that moment. So nothing of the page is kept on the phone,
   nobody decides from an older list, and a step the server did not confirm is never sent later: only the open page repeats it,
   with the same request ID, while the server still takes the signature.
 - **Left out:** a changed own mailbox, a new group, holding back the message to the person, readers without a staff record, and
-  naming who takes over as a step of its own. No text is agreed for them yet.
+  who takes over at present. No text is agreed for them yet.
 - **Open:** the 17 refusals of the server say "This could not be done. Nothing was changed." until their own words are agreed.
   Lines that the owner and the MD have not agreed yet are marked in `Mailboxes.kt` (`needs both words`). (P398)
-- **Where:** `mobile-native` core `Mailboxes.kt` (path table MA1 to MA10), `Access.kt` (R23), app `MailboxesScreen.kt`; tests
+- **Where:** `mobile-native` core `Mailboxes.kt` (path table MA1 to MA11), `Access.kt` (R23), app `MailboxesScreen.kt`; tests
   `MailboxesTest`, `MailboxesScreenTest`; guides `docs/guides/phone-app.md`, `docs/guides/content-privacy.md`. No server change
   here. AI-assisted by Claude Code.
 

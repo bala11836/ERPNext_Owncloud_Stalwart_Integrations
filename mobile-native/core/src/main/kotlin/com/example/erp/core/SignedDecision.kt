@@ -87,7 +87,7 @@ object SignedDecision {
         PrivateNetwork.JOIN_CALL,
         PersonalRecords.DECIDE,
         // By name, not as a set of Mailboxes: that object reads this one while it is made.
-        Mailboxes.OPEN, Mailboxes.CLOSE, Mailboxes.EXTEND,
+        Mailboxes.OPEN, Mailboxes.CLOSE, Mailboxes.EXTEND, Mailboxes.SUCCESSOR,
     ) + AdminPhone.CHANGES + HrWrites.CHANGES + HrRequests.CHANGES
 
     /**
@@ -97,7 +97,7 @@ object SignedDecision {
      */
     private val NOT_RESENT = setOf(
         Zones.SETTINGS, Zones.DECIDE, Zones.RETIRE, Zones.CIRCLE, PrivateNetwork.JOIN_CALL,
-        PersonalRecords.DECIDE, Mailboxes.OPEN, Mailboxes.CLOSE, Mailboxes.EXTEND,
+        PersonalRecords.DECIDE, Mailboxes.OPEN, Mailboxes.CLOSE, Mailboxes.EXTEND, Mailboxes.SUCCESSOR,
     )
 
     /**

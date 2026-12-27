@@ -276,6 +276,7 @@ object Outbox {
         Route("C73", Mailboxes.OPEN, null, SendClass.NEVER, false, "a signed decision (a mailbox opens for another person): never kept, sent again only by its open page within the signature's seconds"),
         Route("C74", Mailboxes.CLOSE, null, SendClass.NEVER, false, "a signed decision (a mailbox closes for that person): as C73"),
         Route("C75", Mailboxes.EXTEND, null, SendClass.NEVER, false, "a signed decision (a leaver's mailbox stays open longer): as C73"),
+        Route("C76", Mailboxes.SUCCESSOR, null, SendClass.NEVER, false, "a signed decision (whom to write to instead of somebody who has left): as C73"),
     )
 
     /**

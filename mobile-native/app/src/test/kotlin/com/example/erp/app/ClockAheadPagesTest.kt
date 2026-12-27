@@ -112,6 +112,7 @@ class ClockAheadPagesTest {
         PrivateNetwork.JOIN_CALL to Page(PrivateNetwork.REFUSED_SIGN_AGAIN) { send -> PrivateNetwork.refusal(send.call(PrivateNetwork.JOIN_CALL, noArgs, ID)) },
         change(PersonalRecords.DECIDE, PersonalRecords.TOO_LATE) { code, said -> PersonalRecords.refusal(code, said) },
         change(Mailboxes.OPEN, Mailboxes.TOO_LATE) { code, said -> Mailboxes.refusal(code, said) },
+        change(Mailboxes.SUCCESSOR, Mailboxes.TOO_LATE) { code, said -> Mailboxes.refusal(code, said) },
         change(Mailboxes.CLOSE, Mailboxes.TOO_LATE) { code, said -> Mailboxes.refusal(code, said, running = true) },
         change(Mailboxes.EXTEND, Mailboxes.TOO_LATE) { code, said -> Mailboxes.refusal(code, said, running = true) },
         change(ApprovedDays.CANCEL, ApprovedDays.refusal(SignedDecision.EXPIRED_CODE)!!) { code, _ -> ApprovedDays.refusal(code) },

@@ -43,7 +43,7 @@ import kotlinx.coroutines.launch
 
 /**
  * Who opens which mailbox against the server (rules in core Mailboxes): [reader] for the list, read live and never kept;
- * [writes] for the three signed steps (the admin lists' one path with its trace and request ID); [zone]: the site's time
+ * [writes] for the four signed steps (the admin lists' one path with its trace and request ID); [zone]: the site's time
  * zone, null while not known; [now]: the server's time in milliseconds. Blocks: off the main thread.
  */
 class ServerMailboxes(private val reader: Transport, internal val writes: ServerAdminLists, internal val zone: () -> ZoneId?, internal val now: () -> Long) {
@@ -164,13 +164,16 @@ private fun OpenPages(steps: MailboxSteps, list: MailboxLists) {
     var written by remember { mutableStateOf(false) }
     // For whom the reason and the tick were given: another mailbox or another reader starts without them.
     var lastBox by remember { mutableStateOf<MailboxChoice?>(null) }
+    // "Who takes over" was tapped for the mailbox chosen.
+    var follow by remember { mutableStateOf(false) }
     var lastReader by remember { mutableStateOf<MailboxReader?>(null) }
     val empty: () -> Unit = { reason = ""; follows = false }
     val which = box
     val who = reader
     when {
         which == null -> ChooseMailbox(list, steps.onBack) { if (it != lastBox) empty(); lastBox = it; box = it }
-        who == null -> ChooseReader(list, which, onBack = { box = null }) { if (it != lastReader) empty(); lastReader = it; reader = it }
+        which.left && follow -> SuccessorPages(steps, list, which, onBack = { follow = false })
+        who == null -> ChooseReader(list, which, onBack = { box = null }, onSuccessor = { follow = true }) { if (it != lastReader) empty(); lastReader = it; reader = it }
         which.whose != null && !which.left && !urgent -> AdminPage({ reader = null }, Mailboxes.OPEN_ONE) {
             Notice(StatusKind.WARN, Mailboxes.emergency(which, list.hours))
             MainButton(Mailboxes.IS_EMERGENCY, { urgent = true })
@@ -231,18 +234,52 @@ private fun ChooseMailbox(list: MailboxLists, onBack: () -> Unit, onChoose: (Mai
 }
 
 @Composable
-private fun ChooseReader(list: MailboxLists, box: MailboxChoice, onBack: () -> Unit, onChoose: (MailboxReader) -> Unit) {
-    var typed by remember { mutableStateOf("") }
+private fun ChooseReader(list: MailboxLists, box: MailboxChoice, onBack: () -> Unit, onSuccessor: () -> Unit, onChoose: (MailboxReader) -> Unit) {
     AdminPage(onBack, Mailboxes.WHO) {
         Text(Mailboxes.mailbox(box.address), style = MaterialTheme.typography.bodyLarge, color = Look.Ink)
-        val people = Mailboxes.readers(list, box)
-        if (people.isEmpty()) Notice(StatusKind.INFO, Mailboxes.NOBODY)
-        else {
-            SearchField(typed, Mailboxes.SEARCH) { typed = it }
-            val found = Mailboxes.findReader(people, typed)
-            if (found.isEmpty()) Notice(StatusKind.INFO, Mailboxes.NO_PERSON)
-            for (person in found) RowCard(R.drawable.ic_person, Mailboxes.address(person.name), Mailboxes.address(person.user), chevron = true, onClick = { onChoose(person) })
+        // Nobody has to read the mailbox for that.
+        if (box.left && (box.mayDecide || Mailboxes.successors(list, box).isNotEmpty())) OutlineButton(Mailboxes.whoTakesOver(box), onSuccessor)
+        People(Mailboxes.readers(list, box), onChoose)
+    }
+}
+
+@Composable
+private fun People(people: List<MailboxReader>, onChoose: (MailboxReader) -> Unit) {
+    var typed by remember { mutableStateOf("") }
+    if (people.isEmpty()) return Notice(StatusKind.INFO, Mailboxes.NOBODY)
+    SearchField(typed, Mailboxes.SEARCH) { typed = it }
+    val found = Mailboxes.findReader(people, typed)
+    if (found.isEmpty()) Notice(StatusKind.INFO, Mailboxes.NO_PERSON)
+    for (person in found) RowCard(R.drawable.ic_person, Mailboxes.address(person.name), Mailboxes.address(person.user), chevron = true, onClick = { onChoose(person) })
+}
+
+/** "Who takes over from ...?": whom senders are told to write to, or nobody. It opens nothing. */
+@Composable
+private fun SuccessorPages(steps: MailboxSteps, list: MailboxLists, box: MailboxChoice, onBack: () -> Unit) {
+    var picked by remember { mutableStateOf(false) }
+    // Null with [picked]: nobody.
+    var who by remember { mutableStateOf<MailboxReader?>(null) }
+    val title = Mailboxes.whoTakesOver(box)
+    if (!picked) {
+        AdminPage(onBack, title) {
+            Text(Mailboxes.mailbox(box.address), style = MaterialTheme.typography.bodyLarge, color = Look.Ink)
+            val people = Mailboxes.successors(list, box)
+            if (people.isNotEmpty()) People(people) { who = it; picked = true }
+            if (box.mayDecide) RowCard(R.drawable.ic_person, Mailboxes.NOBODY_TAKES_OVER, "", chevron = true, onClick = { who = null; picked = true })
         }
+        return
+    }
+    val chosen = who
+    val args = Mailboxes.successorArgs(box, chosen)
+    SignedStep(
+        steps, title, Mailboxes.key(Mailboxes.SUCCESSOR, args), moved = { Mailboxes.successorMoved(it, box, chosen) },
+        result = { Mailboxes.successorSet(box, chosen, it) }, running = false, onBack = { picked = false },
+    ) { key, submit ->
+        Text(Mailboxes.successorLine(box, chosen), style = MaterialTheme.typography.titleMedium, color = Look.Ink)
+        Text(Mailboxes.mailbox(box.address), style = MaterialTheme.typography.bodyLarge, color = Look.Ink)
+        if (chosen != null) Text(Mailboxes.address(chosen.user), style = MaterialTheme.typography.bodyLarge, color = Look.Ink)
+        MainButton(Mailboxes.CONFIRM, { submit(AdminChange(key, Mailboxes.SUCCESSOR, Mailboxes.CONFIRM, args, Mailboxes.successorSigns(box, chosen)), null) }, icon = R.drawable.ic_fingerprint)
+        OutlineButton(Mailboxes.CANCEL, steps.onFresh)
     }
 }
 

@@ -32,8 +32,10 @@ import java.time.ZoneId
  * |      |                   |                                                            | goes into a test build's report)                    |
  * |      | an opening done   | the answer's own end (`kind`, `until`)                     | none in the answer: no end is promised              |
  * |      | too late          |                                                            | an earlier try may stand: never "nothing changed"   |
+ * | MA11 | who takes over    | for a leaver's mailbox: any reader marked `shared` whom    | "Nobody takes over" only where `may_decide` says     |
+ * |      |                   | the caller may name, or nobody; it opens nothing           | yes; never the caller                               |
  * | MA9  | the second look   | the same mailbox, reader and lengths                       | anything else: nothing is signed                    |
- * | MA10 | never kept        | the three calls are signed and only sent while their page  | the list is not signed; none is kept on the phone   |
+ * | MA10 | never kept        | the four calls are signed and only sent while their page  | the list is not signed; none is kept on the phone   |
  * |      |                   | is open (SignedDecision.NOT_RESENT)                        |                                                     |
  */
 
@@ -71,6 +73,7 @@ object Mailboxes {
     const val OPEN = ACCESS + "mailbox_open"
     const val CLOSE = ACCESS + "mailbox_close"
     const val EXTEND = AFTER_LEAVING + "mailbox_extend"
+    const val SUCCESSOR = AFTER_LEAVING + "mailbox_successor"
 
     /** Agreed (owner and MD, 27 December 2026), as every sentence below without a mark. */
     const val TITLE = "Mailboxes"
@@ -84,6 +87,8 @@ object Mailboxes {
     const val EXTEND_IT = "Extend"
     const val CANCEL = "Cancel"
     const val DONE = "Done"
+    const val CONFIRM = "Confirm" // agreed on the thread, needs both words
+    const val NOBODY_TAKES_OVER = "Nobody takes over" // agreed on the thread, needs both words
 
     const val ROW = "See who can open another mailbox, and open or close one." // NEW TEXT, needs both words
     const val READING = "Reading the list." // NEW TEXT, needs both words
@@ -165,8 +170,14 @@ object Mailboxes {
 
     /** MA5. */
     fun readers(list: MailboxLists, box: MailboxChoice): List<MailboxReader> = list.readers.filter {
-        fits(it, box) && (box.mayDecide || (list.owner && !box.ownerDecides && it.ownerMay)) && !it.user.equals(box.address, ignoreCase = true)
+        fits(it, box) && mayBe(list, box, it)
     }
+
+    private fun mayBe(list: MailboxLists, box: MailboxChoice, reader: MailboxReader) =
+        (box.mayDecide || (list.owner && !box.ownerDecides && reader.ownerMay)) && !reader.user.equals(box.address, ignoreCase = true)
+
+    /** MA11: whose address senders may be told. They read nothing, so an administrator may be named too (marked `shared`); never the caller (unmarked). */
+    fun successors(list: MailboxLists, box: MailboxChoice): List<MailboxReader> = if (box.left) list.readers.filter { it.shared && mayBe(list, box, it) } else emptyList()
 
     /** MA4: nobody decides about their own mailbox. [me]: the signed-in person's user name; null while not known: the server refuses it. */
     fun withoutOwn(list: MailboxLists, me: String?): MailboxLists = if (me == null) list else list.copy(boxes = list.boxes.filterNot { it.address.equals(me.trim(), ignoreCase = true) })
@@ -190,6 +201,21 @@ object Mailboxes {
 
     fun takesOver(box: MailboxChoice, reader: MailboxReader): String = name(box.whose.orEmpty()).let {
         "${name(reader.name)} takes over from $it. People who write to $it are told ${name(reader.name)}'s address."
+    }
+
+    // ---------- MA11: who takes over, as a step of its own; [who] null: nobody ----------
+
+    fun whoTakesOver(box: MailboxChoice): String = "Who takes over from ${name(box.whose.orEmpty())}?" // agreed on the thread, needs both words
+
+    fun successorLine(box: MailboxChoice, who: MailboxReader?): String =
+        if (who == null) NOBODY_TAKES_OVER else "People who write to ${name(box.whose.orEmpty())} will be told to write to ${name(who.name)}." // agreed on the thread, needs both words
+
+    /** The fingerprint question's line: whose mailbox it is, for "nobody" too. */
+    fun successorSigns(box: MailboxChoice, who: MailboxReader?): String = signs(if (who == null) "${whoTakesOver(box)} $NOBODY_TAKES_OVER" else successorLine(box, who))
+
+    fun successorArgs(box: MailboxChoice, who: MailboxReader?): Map<String, String?> = buildMap {
+        put("mailbox", box.address)
+        if (who != null) put("successor", who.user)
     }
 
     /** MA6: when a personal one closes, said before the fingerprint; null for a shared one, which stays open. [nowMs]: the server's time. */
@@ -237,6 +263,9 @@ object Mailboxes {
     fun openMoved(was: MailboxLists, now: MailboxLists, box: MailboxChoice, reader: MailboxReader): String? =
         if (box in now.boxes && reader in readers(now, box) && now.hours == was.hours && now.leftDays == was.leftDays) null else CHANGED
 
+    fun successorMoved(now: MailboxLists, box: MailboxChoice, who: MailboxReader?): String? =
+        if (box in now.boxes && (if (who == null) box.mayDecide else who in successors(now, box))) null else CHANGED
+
     fun closeMoved(now: MailboxLists, row: OpenMailbox): String? {
         val same = now.open.firstOrNull { it.id == row.id } ?: return GONE
         return if (same.address == row.address && same.reader == row.reader && same.kind == row.kind) null else CHANGED
@@ -258,6 +287,9 @@ object Mailboxes {
         val end = if (!ends) "" else time(until, zone)?.let { " ${name(reader.name)} can read it until $it." } ?: " $BY_ITSELF"
         return done(fields, "Done. ${name(reader.name)} sees it next to their own mailbox in about a minute.$end")
     }
+
+    fun successorSet(box: MailboxChoice, who: MailboxReader?, fields: Map<String, String?>): Pair<Boolean, String> =
+        done(fields, "Done. ${successorLine(box, who)}${if (who == null) "." else ""}") // NEW TEXT, needs both words
 
     fun closed(row: OpenMailbox, fields: Map<String, String?>): Pair<Boolean, String> = done(fields, "Closed. ${name(row.reader)} can no longer open it.")
 

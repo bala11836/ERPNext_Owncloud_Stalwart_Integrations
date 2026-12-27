@@ -243,14 +243,43 @@ class MailboxesTest {
     }
 
     @Test
+    fun ma11_whoTakesOverAsAStepOfItsOwn() {
+        val self = meena + mapOf("user" to "anita@example.com", "name" to "Anita", "shared" to false, "personal" to false)
+        val admin = meena + mapOf("user" to "admin@example.com", "name" to "Asha", "personal" to false)
+        val list = read(readers = listOf(meena, self, admin))!!
+        val (group, gone, here) = list.boxes
+        assertEquals("not the caller; an administrator reads nothing here", listOf("Meena", "Asha"), Mailboxes.successors(list, gone).map { it.name })
+        for (box in listOf(group, here)) assertEquals("only for somebody who has left", emptyList<MailboxReader>(), Mailboxes.successors(list, box))
+        val owners = read(boxes = listOf(priya + ("may_decide" to false)), readers = listOf(meena, meena + mapOf("user" to "head@example.com", "name" to "Head", "owner_may" to true)), decides = "owner")!!
+        assertEquals("the owner names only an HR Head there", listOf("Head"), Mailboxes.successors(owners, owners.boxes.single()).map { it.name })
+
+        assertEquals("Who takes over from Priya?", Mailboxes.whoTakesOver(gone))
+        assertEquals("People who write to Priya will be told to write to Meena.", Mailboxes.successorLine(gone, who))
+        assertEquals("Nobody takes over", Mailboxes.successorLine(gone, null))
+        assertEquals("People who write to Priya will be told to write to Meena.", Mailboxes.successorSigns(gone, who))
+        assertEquals("Who takes over from Priya? Nobody takes over", Mailboxes.successorSigns(gone, null))
+        assertEquals(mapOf("mailbox" to "priya@example.com", "successor" to "meena@example.com"), Mailboxes.successorArgs(gone, who))
+        assertEquals("nobody: no such field", mapOf("mailbox" to "priya@example.com"), Mailboxes.successorArgs(gone, null))
+        assertEquals(true to "Done. People who write to Priya will be told to write to Meena.", Mailboxes.successorSet(gone, who, mapOf("code" to "done")))
+        assertEquals(true to "Done. Nobody takes over.", Mailboxes.successorSet(gone, null, mapOf("code" to "done")))
+        assertFalse(Mailboxes.successorSet(gone, who, emptyMap()).first)
+
+        for (each in listOf(who, null)) {
+            assertNull(Mailboxes.successorMoved(list, gone, each))
+            assertEquals("back at work", Mailboxes.CHANGED, Mailboxes.successorMoved(read(boxes = listOf(priya + ("left" to false)))!!, gone, each))
+        }
+        assertEquals("cannot be named any more", Mailboxes.CHANGED, Mailboxes.successorMoved(read(readers = listOf(admin))!!, gone, who))
+    }
+
+    @Test
     fun ma10_signedAndNeverKept() {
-        val steps = listOf(Mailboxes.OPEN, Mailboxes.CLOSE, Mailboxes.EXTEND)
+        val steps = listOf(Mailboxes.OPEN, Mailboxes.CLOSE, Mailboxes.EXTEND, Mailboxes.SUCCESSOR)
         for (method in steps) {
             assertTrue(method, SignedDecision.signs(method))
             assertFalse("$method: only its open page sends it again", SignedDecision.resends(method))
         }
         assertFalse("the list only reads", SignedDecision.signs(Mailboxes.LIST))
-        assertEquals(listOf("C73", "C74", "C75"), Outbox.ROUTES.filter { it.method in steps }.map { it.row })
+        assertEquals(listOf("C73", "C74", "C75", "C76"), Outbox.ROUTES.filter { it.method in steps }.map { it.row })
         for (method in steps + Mailboxes.LIST) {
             assertFalse(method, Outbox.keeps(method))
             assertFalse(method, OfflineCopies.keeps(method, emptyMap()))

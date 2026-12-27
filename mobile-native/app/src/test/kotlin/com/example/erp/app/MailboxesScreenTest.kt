@@ -403,6 +403,103 @@ class MailboxesScreenTest {
         assertEquals(0, asked.size + sent.size)
     }
 
+    // ---------- who takes over, as a step of its own ----------
+
+    /** From the list to "Who takes over from Priya?"; nobody has to read her mailbox for it. */
+    private fun successor(row: String) {
+        tap("Open a mailbox")
+        tap("Priya's mailbox")
+        tap("Who takes over from Priya?")
+        waitFor("Nobody takes over")
+        tap(row)
+        waitFor("Confirm")
+    }
+
+    @Test
+    fun whoTakesOverIsNamedAndSignedOnce() {
+        open()
+        tap("Open a mailbox")
+        tap("Priya's mailbox")
+        tap("Who takes over from Priya?")
+        shown("Nobody takes over")
+        absent("Anita")
+        type("mee", Mailboxes.SEARCH)
+        absent("Asha")
+        tap("Meena")
+        val line = "People who write to Priya will be told to write to Meena."
+        for (words in listOf(line, "Mailbox: priya@example.com", "meena@example.com")) shown(words)
+        assertEquals("nothing is asked or sent before it", 0, asked.size + sent.size)
+        tap("Confirm")
+        shown("Done. $line")
+        assertEquals(listOf(line), asked)
+        assertEquals("looked at once more before the fingerprint", 2, reads.size)
+        val one = sent.single()
+        assertEquals(Mailboxes.SUCCESSOR, one.method)
+        assertEquals("""{"mailbox":"priya@example.com","request_id":"${one.id}","successor":"meena@example.com"}""", SignedDecision.body(one.args))
+        assertFalse("no name or address in the trace", tracer.all().toString().let { "@" in it || "Priya" in it || "Meena" in it })
+        tap("Back to the list")
+        shown("Nobody opens another mailbox.")
+    }
+
+    /** Back and another choice: nothing of the first one is left. */
+    @Test
+    fun nobodyTakesOver() {
+        open()
+        successor("Meena")
+        back()
+        tap("Nobody takes over")
+        shown("Nobody takes over")
+        for (none in listOf("will be told", "meena@example.com")) absent(none)
+        tap("Confirm")
+        shown("Done. Nobody takes over.")
+        assertEquals(listOf("Who takes over from Priya? Nobody takes over"), asked)
+        assertEquals("""{"mailbox":"priya@example.com","request_id":"${sent.single().id}"}""", SignedDecision.body(sent.single().args))
+    }
+
+    /** Only for somebody who has left. */
+    @Test
+    fun whoTakesOverIsNotAskedForOthers() {
+        open()
+        for (box in listOf("Ravi's mailbox", "Shared mailbox")) {
+            tap("Open a mailbox")
+            tap(box)
+            waitFor("Who should open it?")
+            absent("takes over")
+            back()
+            back()
+        }
+    }
+
+    @Test
+    fun aSuccessorRefusedOrChangedIsSaidInWords() {
+        open()
+        successor("Meena")
+        read = list(readers = listOf(asha))
+        tap("Confirm")
+        shown("This has changed. Nothing was decided. Look at it again.")
+        assertEquals(0, asked.size + sent.size)
+        answers += refusal("mailbox_reader_own")
+        successor("Asha")
+        tap("Confirm")
+        shown(Mailboxes.NOT_DONE)
+        absent("mailbox_reader_own")
+        assertTrue("its request ID is not used again", AdminListIds.isEmpty())
+    }
+
+    /** One request ID and one fingerprint while the open page asks again. */
+    @Test
+    fun aLostSuccessorAnswerIsAskedAgainWithTheSameRequestId() {
+        answers += Reply.NoConnection("lost", sent = true)
+        open()
+        successor("Meena")
+        tap("Confirm")
+        shown("No answer yet. The app asks again by itself.")
+        nextTry()
+        shown("Done. ")
+        assertEquals("one fingerprint, two tries", 1 to 2, asked.size to sent.size)
+        assertEquals(1, sent.map { it.id }.toSet().size)
+    }
+
     /** The signed-in person's own mailbox is not in the list, however its address is written. */
     @Test
     fun onesOwnMailboxIsNotThere() {
@@ -839,6 +936,13 @@ class MailboxesScreenTest {
         tap("Priya's mailbox")
         waitFor("Who should open it?")
         check("who")
+        tap("Who takes over from Priya?")
+        check("who takes over")
+        tap("Nobody takes over")
+        waitFor("Confirm")
+        check("nobody takes over")
+        back()
+        back()
         tap("Meena")
         type("Her open orders")
         check("the reason")

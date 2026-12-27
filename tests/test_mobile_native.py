@@ -2363,7 +2363,7 @@ class MobileNativeTests(unittest.TestCase):
             if path.name not in ('AppFrame.kt', 'MailboxesScreen.kt'):
                 self.assertNotRegex(text, r'\bMailboxes\.', path.name)
         for path in (ROOT / 'erpnext_drive_integrations/mobile_push').rglob('*.py'):
-            self.assertNotRegex(path.read_text(encoding='utf-8'), r'mailbox_(access|left|open|extend)', path.name)
+            self.assertNotRegex(path.read_text(encoding='utf-8'), r'mailbox_(access|left|open|extend|successor)', path.name)
         # Read live, not through the reader that keeps copies; the times are the site's; only for who the start answer names.
         activity = (KOTLIN / 'MainActivity.kt').read_text(encoding='utf-8')
         self.assertIn('ServerMailboxes(account.reader, serverAdminLists, account::siteZone, account::serverNow)', activity)

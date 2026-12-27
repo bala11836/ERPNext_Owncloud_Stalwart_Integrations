@@ -332,7 +332,7 @@ class WholeWordsTest {
             val who = all.readers.single()
             listOf(ROW, READING, UNREAD_ROW, NOTHING_OPEN, NO_MAILBOX, NO_PERSON, NOBODY, ONLY_OWNER, NOT_HERE, BY_ITSELF, CHANGED, GONE, NOT_FOUND, TOO_LATE, NOT_DONE, SIGN_IN_SERVICE, SERVER_PERSON) +
                 all.open.flatMap { listOf(rowText(it, zone), rowText(it, null), closeQuestion(it), extendQuestion(it)) } +
-                all.boxes.flatMap { listOf(choiceTitle(it), choiceText(all, it), emergency(it, 24), why(it, who), takesOver(it, who), question(it, who)) }
+                all.boxes.flatMap { listOf(choiceTitle(it), choiceText(all, it), emergency(it, 24), why(it, who), takesOver(it, who), question(it, who), whoTakesOver(it), successorLine(it, who), successorLine(it, null)) }
         }
         val lists = Transport { _, _, _ -> Reply.Answer(200, fields = fields) }
         val sends = Transport { _, _, _ -> Reply.Answer(200, fields = mapOf("code" to "done", "until" to "$until")) }
@@ -397,6 +397,15 @@ class WholeWordsTest {
             tap("Cancel")
             tap("Close")
             waitFor("Close Priya's mailbox")
+            everyWord(look)
+            tap("Cancel")
+            tap("Open a mailbox")
+            tap("Priya's mailbox")
+            tap("Who takes over from Priya?")
+            waitFor("Nobody takes over")
+            everyWord(look)
+            tap("Meena")
+            waitFor("will be told to write to")
             everyWord(look)
         }
     }

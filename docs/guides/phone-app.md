@@ -84,11 +84,11 @@ colleague signs the app and we exchange the keys after the development", 1 Decem
 - **Mailboxes** (owner and MD, 27 December 2026): the HR Head (and the owner, for the mailbox of an HR Head) sees in the app
   under More, "Mailboxes", who may open a mailbox that is not their own. "Open a mailbox" asks which one, who should open it
   and, for somebody's personal mailbox, why. Three kinds: a shared one stays open until somebody closes it; the one of somebody
-  who has left closes by itself after the days of the setting `mailbox_left_days`, and one tick says who takes over; the one of
+  who has left closes by itself after the days of the setting `mailbox_left_days`, and one tick says who takes over (also without opening it: "Who takes over from ...?", a person or nobody); the one of
   somebody who still works here opens only in an emergency, closes by itself after `mailbox_emergency_hours`, and that person
   reads the reason. "Extend" makes a leaver's opening longer, with a reason; "Close" ends any of them. Every step needs the
   fingerprint and signal. The page shows no mail. Not in the app yet: a changed own mailbox, a new group for the list of shared
-  ones, holding back the message to the person, and naming who takes over later than while opening. The rules are in
+  ones, holding back the message to the person, and who takes over at present. The rules are in
   [content privacy](content-privacy.md).
 - **HR's requests for other people** (P283; Q6 on #383, 15 December 2026; decided by the owner, 16 December 2026): in "People in HR", HR asks for a day off for
   holiday work (compensatory leave), on-duty or work-from-home days (attendance request) or a shift for a person, each

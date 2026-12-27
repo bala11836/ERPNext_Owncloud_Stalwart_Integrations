@@ -412,7 +412,7 @@ tap leads to a finished screen. This folder currently holds the foundation every
   deleted with its record (b109). Only the signed-in person's items are shown or sent; the sign-out question lists them before
   they are erased, with what waits outside the outbox (P370, `otherUnsent`: a kept site walk, the signed
   fences drawn on the map (read from the safe when the question opens), a sealed leave draft, site
-  entry and exit times, the receiver's messages, how many chat messages (`ChatStore.unsentCount`; while chat is closed the number in `noBackupFilesDir/chat/unsent`, a count only), team marks and drawn fences refused for good; past the offline hours only how many); a key erase and another person erase them too, and so does `no_access`. An outbox that
+  entry and exit times, the receiver's messages, how many chat messages (`ChatStore.unsentCount`; while chat is closed the number in `noBackupFilesDir/chat/unsent`, a count only; a chat sign-in that made a new, empty store notes 0 there), team marks and drawn fences refused for good; past the offline hours only how many); a key erase and another person erase them too, and so does `no_access`. An outbox that
   cannot be read (`Safe.read`: stored, but not opened by the open key; never a locked app) is never written over: a line over
   the app and the sign-out question say so, and `no_access` or `account_disabled` erases it uncounted; both take the kept site walk, the sealed leave draft and the signed drawn fences too (`Account.forgetUnsent`; a fence the server had refused goes uncounted), counted with the site times and the unsent chat messages that go at the same moment; the same person let in again before they read the count reads it once in the app (`OutboxStore.tellErased`). The question is read off the main thread (`unsentParts`, at most 5 s); until then "Sign out" cannot be tapped. **Not yet:** team face marking without
   signal (the next piece), sending while the app is closed, an offline check-out without the offline copies (b34),
@@ -564,8 +564,9 @@ tap leads to a finished screen. This folder currently holds the foundation every
   name (`screen`, for example `COCKPIT` or `MORE.ATTENDANCE`). Low-memory and other ends are passed over: the server
   takes no kind for them.
 
-- **Sign-in** (`core` `SignIn`, `app` `Account.kt`): the person signs in with their passkey in the **phone's own
-  browser** (never a page inside the app), through the server's OAuth with PKCE S256 (a public client, no secret,
+- **Sign-in** (`core` `SignIn`, `app` `Account.kt`): the person signs in with the phone's own sign-in key inside the app
+  (P82, below) or, in test builds, with their passkey in the **phone's own browser** (never a page shown inside the app),
+  through the server's OAuth with PKCE S256 (a public client, no secret,
   scopes `all openid`). The browser hands back a one-time code through an **https App Link** (one host, one path,
   `autoVerify`; no private scheme). The link is believed only as the answer to the attempt this phone started: its
   `state` is compared first, it is used once, within 10 minutes (the server's code lives that long), and for one
@@ -576,10 +577,10 @@ tap leads to a finished screen. This folder currently holds the foundation every
   our server PR S4 every other person a row names too, from `<field>_name` and `<field>_role_word`, `core`
   `Format.person`: "Meena (HR Exec)", the name alone without a word, today's words without a name: faces to check,
   captures, approvals' "Marked by", exceptions, face phones),
-  `latest_app_version` and `app_download_url` (a newer release: one line on This phone with the download address as
-  text, never opened by the app), `has_mailbox` and `mailboxes` (Mail only with a mailbox), `contract` and
+  `latest_app_version`, `latest_app_sha256` and `app_download_url` (a newer release: the app updates itself, P384; without
+  the SHA-256 one line on This phone with the download address as text, never opened by the app), `has_mailbox` and `mailboxes` (Mail only with a mailbox), `contract` and
   `minimum_app_version`. An app older
-  than the minimum shows "Update the app" and nothing else; an unknown `contract` lets the person in with one line
+  than the minimum shows "Update the app" (P384) and nothing else; an unknown `contract` lets the person in with one line
   that the server is newer. The three lock numbers are kept unsealed (the door needs them before the fingerprint),
   each the **stricter** of the kept and the sent value. Without a connection the app opens from the last start
   answer, kept in the safe.
@@ -638,6 +639,39 @@ tap leads to a finished screen. This folder currently holds the foundation every
     the App Link's verification on a phone (Chrome and Samsung Internet), the gateway with the app's own token,
     revoke, and how long the server's tokens and the browser session last.
 
+- **The app updates itself** (P384; `core` `SelfUpdate`, whose path table lists every way in and out, and `UpdateWords`, the
+  owner's agreed sentences; `app` `AppUpdate.kt` the download, the checks and Android's installer, `UpdateCard.kt` the card,
+  its buttons and what goes on by itself). When `latest_app_version` is newer and `latest_app_sha256` is there, a card on
+  Cockpit and on This phone offers "Update now" and "Later" (back the next day; This phone keeps it). Below
+  `minimum_app_version` the page "Update the app" has the same update, without a way around. Without a SHA-256 the old line
+  with the page's address stays.
+  - **The file** comes from `/app-download/app.apk` on the build's own server only (never an address from an answer, no
+    sign-in token, no redirect, the app's certificate rules), into the app's own no-backup folder, going on where it stopped
+    after a lost signal or a closed app. On mobile data only after a yes.
+  - **Before Android gets it:** the owner's SHA-256, the same package, the same signing certificates, a higher versionCode; a
+    file that fails one is deleted. The bytes given to Android's installer are hashed once more while they are given.
+  - **Work not sent yet** goes first; after a minute the person is told that at least so many things wait, and decides
+    (`unsentForUpdate`: the outbox's items and each kind of `otherUnsent`, P370, so one of them may stand for several).
+    While the app is locked most of it cannot be read: then the last count seen, or the send copies with what is known
+    without the key if that is more; nothing can be sent either, so the question comes at once.
+  - **A release refused for good** (`SelfUpdate.FOR_GOOD`) is remembered by its SHA-256 (with the reason and the Android version,
+    beside the display settings, gone with a wipe) and not loaded again; its sentence stays, without a button. A required
+    release that was unreadable or did not work on the phone is offered again after OK (`SelfUpdate.forGood`): that may have
+    been a passing problem, and the page "Update the app" has no other way on. A release that passes every check after all is no
+    longer called refused. After a file that was not the owner's,
+    "Try again" asks for the start answer first (`Account.askUpdate`).
+  - **Nothing opens by itself:** Android's settings page and Android's question come only after a tap. An update erases
+    nothing. The app downloads only while Android lets it run (no background permission); it goes on when it is opened again.
+  - **One big file at a time** (lane 4): the update gives the place up at the next megabyte when another file waits, and goes
+    on from there; while it waits itself, its row and "Stop" stay. A sign-out or another wipe ends it and deletes its folder.
+  - **The private network:** a phone that has not joined it loads the file all the same: exactly GET `/app-download/app.apk` is
+    exempt from the hold (`PrivateNetwork.publicFile`, core row PN25; decision P384), with no sign-in token and every check of
+    the file unchanged. Every other address and method stays held. A joined phone loads it through the node; after the app's lock, or before the join is done, over the public address.
+  - **Limits:** a locked app cannot ask for the start answer again; with the Cockpit module off the card is only on This phone; a locked app on the page "Update the app" with no
+    release to offer asks the server again only after it was closed and unlocked.
+  - **Never tried on a phone:** the install itself, Android 9 to 12 reading the file's certificates, the makers' own
+    installers, a phone that closes the app when "Allow from this source" is switched on.
+
 - **Chat screens** (`core` `Chat`, `app` `ChatScreen.kt`), to the owner's layout (P73, draft #171): spaces, then
   the department rooms of a space, then conversations (open first; archived after 72 hours without a message, by
   the clock; a reply brings one back), then a conversation's messages with the writing line. Spaces and rooms come
@@ -660,7 +694,7 @@ tap leads to a finished screen. This folder currently holds the foundation every
   PKCE round (`MatrixSignIn`), then reading only (phase 1, cleanup 2.86); its own TLS with the four roots; a refused
   certificate says "Chat cannot connect safely. Update the app." (or the wrong-clock sentence, C22). The chat server,
   issuer and client ID are private build values (`erpChatServer`, `erpChatIssuer`, `erpChatClientId`), empty by
-  default: chat shut. **Wired** (b60, P1b): while someone is signed in, the Chat place is `ServerChatScreen.kt` on `ChatLink` (the gate's sentence, "Sign in to chat" through the library's round, or the chat screen); it is drawn again when the library says spaces, rooms or messages changed (no timer asks the server); a read that failed is tried again after 30 to 60 s only while Chat is in front; chat's client closes with the lock. **Sending text** (P1b phase 3): through the library's own send queue (kept in the sealed store, sent by itself when the signal is back), where the room's power levels let the person write; "Waiting to send" while queued, "Not sent: the message did not go through." when the library gave up, with "Try again" (the same transaction) and "Delete". The person's chat name is the start answer's `chat_name` (S3, CH-T2; `ChatConnect.chatName`, C23): none from a server without it; Chat is still a place of test builds (`Place.CHAT` test-only) and of the phone test's release (P387), not of a production release; test builds use a stand-in name when the server sends none (cleanup 2.87), the phone test's release says "Your chat name is not set yet. Ask the admin." **Chat alerts** (P73, phase 4): while chat runs, the phone's Google address is registered with the chat server as its pusher (kind `http`, format `event_id_only`: the alert carries IDs, never a name or a text), each time chat starts (the person opens Chat after an unlock) and when Google gives a new address while it runs; a call that fails is made again up to 5 times over about 15 to 30 minutes while chat runs; a new round begins when the network is back (after the 2 s and the random 0 to 60 s of everything that waits), at "Try again" on the Alerts screen and at chat's next start. The alert gateway's address and the app's ID there are private build values (`erpChatAlertsUrl`, `erpChatAlertsApp`), empty by default: no pusher, chat works as before. The chat server calls the gateway, the phone never does. Every wipe of chat with the app unlocked (sign-out, another person, the ERP or the chat server ending the sign-in) reads the session first and afterwards, best effort and on a thread of its own, removes the pusher and ends the chat sign-in (`ChatStore.goodbye`, C24); without signal, or locked, the server is not told and what still arrives is dropped. Nor is it told when the key is erased, after five misses or for a new fingerprint on the phone (`PhoneLock.erase` empties the safe first), when Android clears the app's data, or when the sign-in ended because it was unused too long (chat is not wiped then: the pusher stays, and what arrives is dropped). The safe is never read while the chat store's lock is held: the app's lock takes the two the other way round. How a chat push is read and shown: "The normal alerts" below. **Must-fixes before wiring** (b60, P1b phase 1): a read that fails (one space, one room, the whole hierarchy) is skipped and the last structure kept; one job makes and takes down everything of the library, so closing while it opens leaves no sync running, and the next client opens the store only after the last one closed it; every wipe (also `no_access`) deletes the store folder only once the client closed it; the store's key exists before the chat sign-in opens the store; every native object handed over is closed; the library's certificate refusal is read from its own error class (cleanup 2.87).
+  default: chat shut. **Wired** (b60, P1b): while someone is signed in, the Chat place is `ServerChatScreen.kt` on `ChatLink` (the gate's sentence, "Sign in to chat" through the library's round, walked inside the app (P392, below), or the chat screen); it is drawn again when the library says spaces, rooms or messages changed (no timer asks the server); a read that failed is tried again after 30 to 60 s only while Chat is in front; chat's client closes with the lock. **Sending text** (P1b phase 3): through the library's own send queue (kept in the sealed store, sent by itself when the signal is back), where the room's power levels let the person write; "Waiting to send" while queued, "Not sent: the message did not go through." when the library gave up, with "Try again" (the same transaction) and "Delete". The person's chat name is the start answer's `chat_name` (S3, CH-T2; `ChatConnect.chatName`, C23): none from a server without it; Chat is still a place of test builds (`Place.CHAT` test-only) and of the phone test's release (P387), not of a production release; without a name every build says "Your chat name is not set yet. Ask the admin." (P392) **Chat alerts** (P73, phase 4): while chat runs, the phone's Google address is registered with the chat server as its pusher (kind `http`, format `event_id_only`: the alert carries IDs, never a name or a text), each time chat starts (the person opens Chat after an unlock) and when Google gives a new address while it runs; a call that fails is made again up to 5 times over about 15 to 30 minutes while chat runs; a new round begins when the network is back (after the 2 s and the random 0 to 60 s of everything that waits), at "Try again" on the Alerts screen and at chat's next start. The alert gateway's address and the app's ID there are private build values (`erpChatAlertsUrl`, `erpChatAlertsApp`), empty by default: no pusher, chat works as before. The chat server calls the gateway, the phone never does. Every wipe of chat with the app unlocked (sign-out, another person, the ERP or the chat server ending the sign-in) reads the session first and afterwards, best effort and on a thread of its own, removes the pusher and ends the chat sign-in (`ChatStore.goodbye`, C24); without signal, or locked, the server is not told and what still arrives is dropped. Nor is it told when the key is erased, after five misses or for a new fingerprint on the phone (`PhoneLock.erase` empties the safe first), when Android clears the app's data, or when the sign-in ended because it was unused too long (chat is not wiped then: the pusher stays, and what arrives is dropped). The safe is never read while the chat store's lock is held: the app's lock takes the two the other way round. How a chat push is read and shown: "The normal alerts" below. **Must-fixes before wiring** (b60, P1b phase 1): a read that fails (one space, one room, the whole hierarchy) is skipped and the last structure kept; one job makes and takes down everything of the library, so closing while it opens leaves no sync running, and the next client opens the store only after the last one closed it; every wipe (also `no_access`) deletes the store folder only once the client closed it; the store's key exists before the chat sign-in opens the store; every native object handed over is closed; the library's certificate refusal is read from its own error class (cleanup 2.87).
 
 - **Tasks** (`core` `Tasks`, `app` `TasksScreen.kt`, `ServerTasks.kt`), the owner's team tasks (`team_tasks`, #218 ead47fb,
   which the test site runs): Mine (overdue, today, this week, later, to confirm, given by me) and Team (the board, for
@@ -787,8 +821,8 @@ tap leads to a finished screen. This folder currently holds the foundation every
   view, nothing loaded); attachment names are cleaned; an answer past 2 MiB says to try again, then tell the admin; the mail
   types never print their contents in a log. The mail sign-in's rules (`MailSignIn`): the webmail's own client, PKCE S256, scopes `openid email profile
   offline_access office_mail`, return `/mail-signed-in` on the ERP's host.
-  **The mail sign-in** (b61 phase 2, `app` `MailLink.kt`): a second sign-in in the phone's browser with the same sign-in
-  service as the ERP's, back through its own App Link path; it is finished only for the person who started it, within
+  **The mail sign-in** (b61 phase 2, `app` `MailLink.kt`): a second sign-in with the same sign-in service as the ERP's,
+  walked inside the app (P392, below), its return read and never opened; it is finished only for the person who started it, within
   10 minutes, and only while the app is open. The pair, the session and the kept recent mail live in their own sealed
   file (`Safe.MAIL`), renewed one at a time with the new renewal stored before it is used; a refused renewal or a second
   refused access ends mail only. Mail is emptied with every wipe (sign-out, another person, the key erased or made
@@ -1470,7 +1504,7 @@ tap leads to a finished screen. This folder currently holds the foundation every
 - **The app's own sign-in key (P82, the owner's contract d6097fb):** `core` `WebAuthn` writes the WebAuthn bytes (client
   data, authenticator data with user present and verified and never backed up, counter 0, the COSE P-256 key, the
   `android-key` attestation object, strict canonical CBOR); `AppKey` makes one key per account in the phone's chip
-  under the lock's rules. **Enrolment** (`core` `AuthFlow`, `app` `KeyFlow.kt`, path table FL1-FL20): on the first
+  under the lock's rules. **Enrolment** (`core` `AuthFlow`, `app` `KeyFlow.kt`, path table FL1-FL21): on the first
   `approved` answer with `invitation_url` (or the verified App Link `/erp-mobile-invite` on the ERP host, only for a
   request this phone sent), the token is read from the link's fragment and the flow `erp-mobile-enrollment` runs at
   the app's own sign-in address through the flow API, in its own cookie jar (`X-authentik-CSRF` on every POST, no
@@ -1492,6 +1526,15 @@ tap leads to a finished screen. This folder currently holds the foundation every
   the re-key ("your key is gone" offers the re-key only when an enrolled key went with the lock's key). Besides a sign-in the key signs only a payload under one of two fixed first lines (PK35). Test
   builds keep "Sign in in the browser" beside it (`TestParts.browserSignIn`; cleanup list). **Open:** the ERP's
   token for the app's own sign-in (see the handbook, P82 point Q1).
+
+- **One sign-in for the ERP, Chat and Mail** (P392, `app` `OneSignIn.kt`; 24 December 2026): after the app's own sign-in its
+  cookies wait in memory (`SignInJar`) for the start answer; then mail and chat sign in with them by themselves, once, one
+  after the other, 60 seconds in all, each with its own code, PKCE proof and client; then the cookies go. A tap on "Sign in
+  to chat" or "Sign in to mail" is a round of its own with fresh cookies and one signature, whose question names the
+  service. The lock, a sign-out, a wipe, any ending of the ERP's sign-in and 10 minutes end every round at once
+  (`SignInJar.endAll`). A round never touches the sign-in key, `SignupStore`, the ERP's tokens or the door. A round walks to
+  two hosts only, the service's own and the sign-in service, and stops at anything it does not know (`KeyFlow.Round`).
+  Not in a production release (`CHAT_AND_MAIL`).
 
 - **Verify my number** (`core` `NumberCheck`, `app` `NumberCheckScreen.kt`; P184, owner 4 Dec 2026), under More, "This
   phone and the app", while someone is signed in (never a stand-in): the person's own phone sends one text message with
@@ -1630,7 +1673,7 @@ check it, a signed step means the phone asked for the fingerprint, nothing more.
   none from the default or a change on this phone; no pins: never joined; no match: "unsafe",
   never a fallback); while the node is not joined, the server's calls use the normal route only when
   `private_network_fallback` (B73, yes by default) allows it, otherwise they are held as "no connection" (sign-in, the
-  start answer and the join excepted; the rule read at every call, and kept on the phone for a background send and the
+  start answer, the join and exactly GET `/app-download/app.apk` (PN25) excepted; the rule read at every call, and kept on the phone for a background send and the
   time before the start answer), unsent work stays and goes by itself once joined. More → This phone shows
   "Company network: Off / Joining / On / Not joined" (mark and words, with the reason) and "Background running" (the
   maker's steps and the settings button, as under Alerts). Waiting for the owner (`OWNER-AGENT` in the code, #225
@@ -1653,7 +1696,7 @@ check it, a signed step means the phone asked for the fingerprint, nothing more.
   ours moves to another certificate authority, the app cannot reach it until it is updated.
   A refused certificate (or one for another name) is its own reply, `Reply.Unsafe`: "This app cannot connect
   safely. Update the app.", never "no signal", so the offline copies and offline rules never see it (sign-in steps:
-  cleanup 2.84).
+  cleanup 2.84). Only the app's own update says it in words of its own (P384, `UpdateWords`).
 
 ## Requirements
 
@@ -1716,7 +1759,7 @@ Decided by Claude under the project rule "decide tooling yourself":
   number and the name `1.0.0-test.<number>`, "TEST" after the app's name and on its icon (`app/src/testRelease/res`). It
   also shows the real Chat and the real Mail (`CHAT_AND_MAIL`, false in a production release and in a release without a
   number), never their stand-ins; `checkReleaseContents` stops when either page is missing from its file, or is in the
-  file of another release, and when a sign-in's return link is missing. **One command makes the file:**
+  file of another release, and when the ERP sign-in's return link is missing or any link but it and an invitation's is there. **One command makes the file:**
   `gradle :app:checkReleaseContents -PerpVersionCode=<number>`, with the private values set; it builds
   `app/build/outputs/apk/release/app-release-unsigned.apk` and checks it. `assembleRelease` alone skips these checks of the file. It is
   signed after the build with the test certificate, so it updates the test app on a phone; a production release has the
@@ -1805,6 +1848,7 @@ service, also not from a library: Google Play Protect then blocks the install fr
 | `android.permission.BLUETOOTH` | Signing in on a computer: the phone announces itself nearby (Android 11 and older) |
 | `android.permission.BLUETOOTH_ADMIN` | The same (Android 11 and older) |
 | `android.permission.BLUETOOTH_ADVERTISE` | The same (Android 12 and newer, "Nearby devices") |
+| `android.permission.REQUEST_INSTALL_PACKAGES` | The app's own update (P384): a newer version of itself, from its own server and checked, given to Android's installer; Android asks the person to allow it once |
 | `android.permission.WAKE_LOCK` | Google's alerts library: an alert is handled while the phone sleeps |
 | `com.google.android.c2dm.permission.RECEIVE` | Google's alerts library: receiving alerts |
 | `APP.DYNAMIC_RECEIVER_NOT_EXPORTED_PERMISSION` | AndroidX: the app's own in-app receivers stay closed to other apps |
@@ -1844,7 +1888,7 @@ cb0); one signed check-in makes 4 (step, check-in, then the start answer and the
 when the signal returns are sent one at a time. Verify my number and a sign-up's waiting screen ask again only while
 shown, every 20 s +-20 % (core `PollSpread`), and the tasks are no longer read at midnight by a timer.
 
-**The lanes and the busy hold** (core `Lanes`, b58; path table L1-L10): attendance and the outbox (lane 1) pass no
+**The lanes and the busy hold** (core `Lanes`, b58; path table L1-L12): attendance and the outbox (lane 1) pass no
 lane and wait only for their own call's "slow down"; the person's tap (lane 2: a screen opened, Try again there) waits
 in no lane either, one try (both take their turn among the 4 ordinary calls, P333; a signed decision has the 2 kept ones); background reads (lane 3: Cockpit's readings and the bar's numbers, marked by `OfflineReads.background`
 and decided in `KeptCopies.around`, where every screen read passes) go at most two at a time, are not sent during the

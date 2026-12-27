@@ -228,7 +228,9 @@ class SigningOutTest {
         assertTrue("no answer past the offline hours: still there", shows("typed-and-not-kept"))
         for ((closes, says) in listOf(
             Reply.Answer(403, "No access.", mapOf("code" to "no_access")) to com.example.erp.core.SignInFailure.NOT_ALLOWED.sentence,
-            answer("minimum_app_version" to "0.2.0") to "0.2.0",
+            answer("minimum_app_version" to "0.2.0") to "the new one is not ready yet",
+            // P384: with a release the app can check, its own update.
+            answer("minimum_app_version" to "0.2.0", "latest_app_version" to "0.2.0", "latest_app_sha256" to "a".repeat(64)) to "Update it to go on.",
         )) {
             asked(closes)
             assertFalse("$says: the form is closed", shows("typed-and-not-kept"))
@@ -250,7 +252,7 @@ class SigningOutTest {
         signInAndOpen()
         val made = Robolectric.buildActivity(MainActivity::class.java)
         fun put(name: String, value: Any) = MainActivity::class.java.getDeclaredField("$name\$delegate").apply { isAccessible = true }.set(made.get(), lazyOf(value))
-        put("chatLink", ChatLink(app, com.example.erp.core.ChatSignInConfig("https:" + "//sso.example.com", "chat-app-client", "https:" + "//app.example.com/chat-signed-in"), connect = { error("no chat client here") }, abis = listOf("arm64-v8a")))
+        put("chatLink", ChatLink(app, com.example.erp.core.ChatSignInConfig("https:" + "//sso.example.com", "chat-app-client", "https:" + "//app.example.com/chat-signed-in"), who = { null }, connect = { error("no chat client here") }, abis = listOf("arm64-v8a")))
         put("mail", MailLink(app, com.example.erp.core.MailSignInConfig("https:" + "//sso.example.com", "office-mail", "app.example.com", "/mail-signed-in", "https:" + "//mail.example.com/.well-known/jmap"), HttpTransport(base, "0.1.0", base), android.os.SystemClock::elapsedRealtime, { "a@example.com" }))
         screens += made.setup()
         compose.waitForIdle()

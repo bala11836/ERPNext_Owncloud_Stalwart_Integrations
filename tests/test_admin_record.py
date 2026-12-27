@@ -1117,7 +1117,7 @@ class TheReport(Site):
         kinds = {code[len('notice_content_'):] for code in owner_rules.NO_TEXT_YET if code.startswith('notice_content_')}
         codes |= {'notice_content_' + kind for kind in kinds - set(content_guard.AT_ONCE) - {'silent', 'unreadable', 'more', 'lowered'}}
         codes |= {'line_pass'} | {f'line_installed_{act}_{role}' for act in ('on', 'off') for role in ('administrator', 'hr_head', 'department_head')}
-        codes |= {f'line_area_{act}_{kind}' for act in ('in', 'off', 'no', 'over') for kind in ('department', 'project', 'group')}   # team_tasks/areas.py
+        codes |= {f'line_area_{act}_{kind}' for act in ('in', 'off', 'no', 'over') for kind in ('department', 'project', 'group')} | {'line_area_switch_on', 'line_area_switch_off'}   # team_tasks/areas.py
         self.assertEqual(codes, set(rules.SAID))
 
     def test_a_week_that_is_no_week(self):

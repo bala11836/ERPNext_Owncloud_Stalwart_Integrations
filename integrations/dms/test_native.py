@@ -37,6 +37,7 @@ from django.contrib.auth import authenticate  # noqa: E402
 from django.contrib.auth.models import Group, Permission, User  # noqa: E402
 from django.core.exceptions import PermissionDenied  # noqa: E402
 from django.core.management import call_command  # noqa: E402
+from django.db import transaction  # noqa: E402
 from django.test import Client, TestCase  # noqa: E402
 from django.urls import path  # noqa: E402
 from rest_framework.authtoken.models import Token  # noqa: E402
@@ -106,6 +107,35 @@ class Emergency(TestCase):
         e.close()
         new.post(e.open_for(), {'password': PASSWORD})
         self.assertEqual([self.who(c) for c in (old, new, meena)], ['', e.NAME, 'meena'])
+
+    def test_its_name_and_number_stay_and_nobody_outlives_the_hour(self):
+        self.owner_sets_the_password()
+        with e._restore():
+            named = User.objects.create_superuser('meena', 'meena@example.com', 'x')     # from before `apply`
+        ravi = User.objects.create_user('ravi')
+        e.open_for(30)
+        account = User.objects.get(username=e.NAME)
+        for change in (dict(username='helper'), dict(pk=99, username='helper'), dict(pk=99)):
+            other = User.objects.get(pk=account.pk)
+            vars(other).update({'id' if k == 'pk' else k: v for k, v in change.items()})
+            with self.assertRaises(PermissionDenied), transaction.atomic():
+                other.save()
+        with self.assertRaises(PermissionDenied), transaction.atomic():
+            account.delete()
+        with self.assertRaises(PermissionDenied), transaction.atomic():
+            User(username=e.NAME + 'x', is_superuser=True).save()
+        # Past the locks, straight in the table.
+        User.objects.filter(pk=account.pk).update(username='helper')
+        User.objects.create_user('second')
+        User.objects.filter(username='second').update(username=e.NAME)
+        User.objects.filter(pk=ravi.pk).update(is_superuser=True)
+        Token.objects.create(user=ravi)
+        with mock.patch.object(e.time, 'time', return_value=e.time.time() + 1801), self.assertLogs('paperless.auth', 'CRITICAL') as said:
+            Client().get('/who/')
+        account.refresh_from_db(), ravi.refresh_from_db(), named.refresh_from_db()
+        self.assertEqual((account.username, account.is_active, ravi.is_superuser, named.is_superuser, Token.objects.count()), (e.NAME, False, False, True, 0))
+        self.assertIn('ravi became a superuser', str(said.output))
+        self.assertEqual(User.objects.filter(is_superuser=True).count(), 2)
 
     def test_tries_at_once_are_counted_one_by_one(self):
         self.owner_sets_the_password()

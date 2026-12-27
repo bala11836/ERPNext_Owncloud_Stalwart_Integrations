@@ -665,7 +665,8 @@ class TheRecord(Site):
         self.assertEqual([a['name'] for a in self.lines()], ['S1', 'S2'])
 
     def test_one_who_does_far_more_than_usual_in_a_day_is_told_once(self):
-        for among, seen in ((rules.MANY_LINES, [2000, 2000, 200, 10000]), (rules.MANY_TIMES, [5, 5, 2, 20]), (rules.MANY_LEAST, [200, 200, 50, 2000]), (rules.MANY_NEW, [500, 500, 200, 2000])):
+        for among, seen in ((rules.MANY_LINES, [2000, 2000, 200, 10000]), (rules.MANY_TIMES, [5, 5, 2, 20]), (rules.MANY_LEAST, [200, 200, 50, 2000]), (rules.MANY_NEW, [500, 500, 200, 2000]),
+                            (rules.ROWS_LEAST, [1000, 1000, 200, 5000]), (rules.ROWS_NEW, [2000, 2000, 500, 5000]), (rules.ROWS_LINES, [5000, 5000, 1000, 20000])):
             self.assertEqual([rules.keep_days(v, among) for v in (None, 'x', 1, 10 ** 9)], seen)
         self.assertEqual(rules.text('many_lines', name='MD', n=f'{2000:,}', day='Thursday'), 'MD did 2,000 things on Thursday, far more than usual. Please ask why.')
         with mock.patch.object(rules, 'MANY_LINES', (4, 4, 4)):   # from here on always, whatever the usual is
@@ -699,12 +700,17 @@ class TheRecord(Site):
             self.assertEqual([m[1] for m in self.mails][2:], ['Anna did 5 things on Thursday, far more than usual. Please ask why.'])
 
     def test_far_more_is_measured_by_the_persons_own_usual_day(self):
-        few = (5, 200, 500, 2000)
-        self.assertEqual([rules.many_from(days, *few) for days in ([], [50] * 4, [50] * 4 + [0, None], [50] * 5, [300] * 5, [900] * 9, [50, 50, 50, 90000, 90000])],
-                         [500, 500, 500, 250, 1500, 2000, 250])
-        self.assertEqual(rules.done([did('rights', window='W1', user=A), did('console', window='W1', user=A), did('change', window='W1', user=A)]), {A: 2},
+        few, day = (5, 200, 500, 2000), lambda n: MONDAY + datetime.timedelta(days=n)
+        self.assertEqual([rules.many_from(rules.usual({day(n): each for n, each in enumerate(days)}), *few)
+                          for days in ([], [50] * 4, [50] * 4 + [0, None], [50] * 5, [300] * 5, [900] * 9, [50, 50, 50, 90000, 90000], [5] * 9)],
+                         [500, 500, 500, 250, 1500, 2000, 250, 200])
+        before = {day(n): 60 for n in range(5)}
+        self.assertEqual(rules.usual({**before, day(90): 700, day(91): 700}), 60, 'after a pause the last known one')
+        self.assertEqual(rules.usual({**before, **{day(90 + n): 700 for n in range(5)}}), 700)
+        self.assertEqual(rules.done([did(kind, window='W1', user=A) for kind in ('rights', 'console', 'refused', 'tamper', 'change')]), {A: 4},
                          'a window is for moving data')
-        self.assertEqual(rules.many_from([5] * 9, *few), 200, 'the floor')
+        self.assertEqual(rules.touched([did('export', rows=9000, user=A), did('list', rows=500, had=400, user=A), did('delete', user=A), did('change', rows=70, user=A),
+                                        did('export', rows=9000, user=B, window='W1')]), {A: 9101})
         with mock.patch.object(rules, 'MANY_LEAST', (4, 4, 4)), mock.patch.object(rules, 'MANY_NEW', (50, 50, 50)), \
                 mock.patch.object(rules, 'MANY_TIMES', (3, 3, 3)):
             for _ in range(5):
@@ -731,6 +737,43 @@ class TheRecord(Site):
             self.assertEqual([m[1] for m in self.mails], ['Anna did 6 things on Monday, far more than usual. Please ask why.'], 'eleven are not three times four')
             self.assertEqual(service.verify(), [])
 
+    def test_one_export_of_many_records_is_told_with_their_number(self):
+        def export(user, rows):
+            self.request(user, path='/api/method/frappe.desk.reportview.export_query', form={'doctype': 'Item'},
+                         call=lambda: fake.local.response.update(filename='Item.csv', filecontent=b'Name' + b'\nx' * rows))
+        export(A, 1999)
+        self.tick()
+        self.assertEqual(self.mails, [], 'nobody knows yet what is usual')
+        self.windows[B] = 'W1'
+        export(B, 9000)
+        self.windows.clear()
+        export(A, 7001)
+        self.tick()
+        self.tick()
+        self.assertEqual([m[1] for m in self.mails], ['Anna did 9,000 things on Wednesday, far more than usual. Please ask why.'])
+        self.later(days=1)
+        self.tick()
+        day = [a for a in self.lines() if a['kind'] == 'day'][-1]
+        self.assertEqual((day['by'], day['rows']), ({A: 2}, {A: 9000}))
+
+    def test_the_accounts_of_one_person_count_together(self):
+        with mock.patch.object(rules, 'MANY_LINES', (6, 6, 6)):
+            for user in (A, A, A, A, B, B):
+                self.request(user)
+            self.tick()
+            self.assertEqual(self.mails, [])
+            from erpnext_drive_integrations.custom_hr import installed
+            with mock.patch.object(installed, 'same_person', lambda user, others: others[0] if {user, *others} == {A, B} else None):
+                self.tick()
+                self.tick()
+                self.assertEqual([m[1] for m in self.mails], ['Anna did 6 things on Wednesday, far more than usual. Please ask why.'])
+                for _ in range(5):
+                    self.request(B)       # now the other account did the most: still one person who was told
+                self.tick()
+                self.assertEqual(len(self.mails), 1)
+            with mock.patch.object(installed, 'same_person', side_effect=ValueError):
+                self.assertEqual(service._one_person(A, [B]), set())
+
     def test_an_error_there_stops_neither_the_daily_check_nor_mondays_mail(self):
         service.switch(True)
         self.mails.clear()
@@ -747,6 +790,7 @@ class TheRecord(Site):
         self.assertEqual(name(), 'Anna')
         with mock.patch.object(fake, 'get_all', return_value=[A, B]):
             self.assertEqual(name(), f'Anna ({A})')
+            self.assertEqual(service.sources.called(A, {A, B}), 'Anna', 'both are hers')
 
     def test_the_closing_lines_are_read_only_for_somebody_above_the_floor(self):
         self.request(A)
@@ -756,7 +800,7 @@ class TheRecord(Site):
             self.assertFalse([q for q in read if '`day`>=' in q])
             with mock.patch.object(rules, 'MANY_LEAST', (1, 1, 1)):
                 service._many()
-            self.assertEqual(len([q for q in read if '`day`>=' in q]), 1)
+            self.assertEqual(len([q for q in read if '`day`>=' in q]), 2, 'the last 28 days, and all of them for somebody without a usual day')
 
     def test_nobody_waits_for_more_than_the_writing(self):
         self.request(A, form={'doctype': 'Item', 'name': 'I'}, path='/api/method/frappe.client.delete')
@@ -1302,6 +1346,10 @@ class TheReport(Site):
             "Monday at 10:00: Anna's full rights have ended. 4 changes were made.",
             "Tuesday at 10:00: Anna's full rights have ended. 1 change was made.",
             "Wednesday at 10:00: Anna's full rights have ended. Nothing was changed."]}])
+        still = [(at(0), 'line_full_rights_ended', {'name': 'Anna', 'count': 4, 'links': 'Priya, Meena'})]
+        self.assertNotIn('invitations', str(rules.said(still)), 'not agreed yet')
+        with mock.patch.object(rules, 'LINKS_SHOWN', True):
+            self.assertEqual(rules.said(still)[0]['lines'], ["Monday at 10:00: Anna's full rights have ended. 4 changes were made. Open invitations for: Priya, Meena."])
         self.assertEqual(rules.said([(at(0), 'line_full_rights_ended', {'name': 'Anna'})]), [{'heading': 'Not complete', 'lines': [rules.SAID_LOST]}])
 
     def test_every_event_kept_for_monday_has_a_sentence_and_the_app_loads_the_hook(self):

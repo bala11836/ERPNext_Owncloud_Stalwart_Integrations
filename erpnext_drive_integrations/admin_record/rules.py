@@ -20,6 +20,8 @@ KEEP_DAYS = (365, 180, 3650)   # default, least, most; the least is the shortest
 # Far more than usual: so many times the person's usual day, never below the floor, and from the upper limit on always. NEW is for
 # somebody with too few earlier days. Each: default, least, most.
 MANY_TIMES, MANY_LEAST, MANY_NEW, MANY_LINES = (5, 2, 20), (200, 50, 2000), (500, 200, 2000), (2000, 200, 10000)
+# The same for the records opened, exported or deleted.
+ROWS_LEAST, ROWS_NEW, ROWS_LINES = (1000, 200, 5000), (2000, 500, 5000), (5000, 1000, 20000)
 USUAL_DAYS, USUAL_NEEDS = 28, 5   # the days looked back, and on how many of them the person must have done something
 LEAST_DAYS = KEEP_DAYS[1]
 AGAIN_SECONDS = 60             # the same refused try, or the same record opened again, within this time is one
@@ -434,21 +436,39 @@ def _sums(acts):
     return found
 
 
-def done(acts):
-    """{person: acts}, without what other parts told and the data moving in a window the owner opened."""
+def _people(acts, number):
     by = {}
     for each in acts:
         who = each.get('behind') or each.get('user')
-        if who and each.get('kind') != 'told' and (not each.get('window') or each['kind'] in NOT_MOVING):
-            by[who] = by.get(who, 0) + (each.get('times') or 1)
-    return by
+        if who and each.get('kind') != 'told' and (not each.get('window') or each['kind'] in NOT_MOVING + ('refused', 'tamper')):
+            by[who] = by.get(who, 0) + number(each)
+    return {who: n for who, n in by.items() if n}
 
 
-def many_from(days, times, least, new, most):
-    """From how many acts a day is far more than usual, `days` being the person's earlier days. The usual day is the middle one of those
-    with any act, the busiest fifth left out."""
-    days = sorted(n for n in days if n)
-    return min(most, max(least, times * median(days[:-ceil(len(days) / 5)]) if len(days) >= USUAL_NEEDS else new))
+def done(acts):
+    """{account: acts}, without what other parts told and the data moving in a window the owner opened. A refused try counts there too."""
+    return _people(acts, _times_done)
+
+
+def touched(acts):
+    """{account: records opened, exported or deleted}: one export of 9,000 rows is one act and 9,000 records."""
+    return _people(acts, lambda each: _rows_done(each) if each['kind'] in ('open', 'list', 'export', 'delete') else 0)
+
+
+def usual(days):
+    """The usual day of {day: number}: the middle one of the days with any, the busiest fifth left out, in the 28 days up to the last
+    one. With too few there, as after a pause, the 28 days before count: the last usual day that was known. None when there is none."""
+    days = {day: n for day, n in days.items() if n}
+    for last in sorted(days, reverse=True):
+        near = sorted(n for day, n in days.items() if last - timedelta(days=USUAL_DAYS) < day <= last)
+        if len(near) >= USUAL_NEEDS:
+            return median(near[:-ceil(len(near) / 5)])
+    return None
+
+
+def many_from(known, times, least, new, most):
+    """From which number a day is far more than usual, `known` being the usual day."""
+    return min(most, max(least, new if known is None else times * known))
 
 
 def settle(acts):
@@ -586,6 +606,8 @@ SAID_TITLE = 'Who was let in, {week}'
 SAID_LOST = 'This page is not complete. Call the person who runs the server.'
 MAILBOXES, SIGN_IN, SETTINGS = 'Mailboxes', 'Sign-in service', 'Settings'
 PASSES, INSTALLED = 'Browser passes', 'Administrators and heads'
+LINKS = ' Open invitations for: {links}.'
+LINKS_SHOWN = False   # a proposal the owner has not seen: not shown before it is agreed
 SAID = {
     'line_mailbox_shared': (MAILBOXES, '{by} let {name} open the shared mailbox {mailbox}.{why}'),
     'line_mailbox_left': (MAILBOXES, '{by} let {name} read {box}, who has left, until {until}.{why}'),
@@ -615,7 +637,7 @@ SAID = {
     'notice_content_account': (SIGN_IN, '{by} changed the account of {name}, or its password.'),
     'notice_content_setup': (SIGN_IN, '{by} changed the sign-in service: {name}.'),
     'notice_content_secret': (SIGN_IN, '{by} looked at or renewed a secret key of the sign-in service.'),
-    'line_full_rights_ended': (SIGN_IN, "{name}'s full rights have ended. {changes}"),
+    'line_full_rights_ended': (SIGN_IN, "{name}'s full rights have ended. {changes}{open}"),
     'line_late': (NOT_COMPLETE, 'The record of {day} was closed more than a day late.'),
     'line_pass': (PASSES, '{by} gave {name} a pass for normal browsers until {until}.{why}'),
     'line_installed_on_administrator': (INSTALLED, '{by} chose {name} as administrator.'),
@@ -646,6 +668,7 @@ def _sentence(at, code, values):
     if 'count' in given:
         n = int(given['count'])
         given['changes'] = 'Nothing was changed.' if n == 0 else '1 change was made.' if n == 1 else f'{n:,} changes were made.'
+    given['open'] = LINKS.format(links=given['links']) if LINKS_SHOWN and 'links' in given else ''
     words = dict.fromkeys(('name', 'mailbox', 'value', 'department', 'whose'), 'not known')
     words.update(given, by=doer(given), why=f' Reason: {given["reason"]}' if 'reason' in given else '',
                  used=f' Also used by: {given["others"]}.' if 'others' in given else '',

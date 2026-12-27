@@ -140,10 +140,13 @@ minute apart), also after the stop.
   is no difference but a fault (nothing could be read, the list is missing, the mail server names too few) is told again every day it lasts.
 - **A warning counts as told only when somebody got it.** When the owner's account is switched off or the notice could not be made, it is tried again every five minutes. A
   trouble that lasts has a mark of its own, which goes when it has ended: it never silences another one.
-- **How people sign in** is every flow, stage (the second factor, who somebody is), sign-in from outside (a source, and its links to accounts here), policy, prompt and brand of the
-  sign-in service: known by the ending of its kind, so a new kind counts too. All of it is told at once.
+- **How people sign in** is every flow, stage (the second factor, who somebody is), sign-in from outside (a source, and its links to accounts here), policy, prompt, brand and blueprint of the
+  sign-in service, known by the ending of its kind, so a new kind counts too; and who may sign in to which app with which key: OAuth and SAML providers, certificates. All of it is
+  told at once. A blueprint can write flows and rules anew, and the event log does not have what it wrote: only that the blueprint itself was changed.
 - **A warning names people as the business system knows them:** by the full name of the account here with the sign-in name or address their account there was approved with;
-  without one, by that sign-in name. Never by the name shown in the sign-in service, which everybody can write. A new account with a name or address that is or was
+  without one, by that sign-in name. The full name is kept sealed as it was when the person was first seen: a later change here gives nobody a colleague's name. For an administrator of the
+  sign-in service such a change, or an account here that they did not have, waits in the owner's list and is told like a change of their account; for others the kept name stays. Two with the
+  same full name: the later one is called by the sign-in name. Never by the name shown in the sign-in service, which everybody can write. A new account with a name or address that is or was
   somebody else's is "Somebody". An administrator's changed shown name is told like any other change of their account.
 - **Nobody writes into a warning about themselves.** Names and values from the sign-in service, the mail server and the accounts stand on one line, without
   invisible characters and double quotes, cut at 60 characters (addresses and lists of names at 120). The whole value stands in the owner's list.
@@ -158,7 +161,7 @@ minute apart), also after the stop.
 - **The gravest first, and one of each kind in turn.** Of what is told at once, at most ten notices at one comparison: "impersonate", rules and administrators first, then
   one of each other kind in turn, the oldest accounts first. So no flood of made-up changes holds back a real one. "More changes wait" says so, at most
   once an hour. Of made-up or set-up things 200 of a kind stand in the list, and one line says there were more. Changed sign-in
-  flows and rules are counted apart from apps and keys, and their line is told at once too, so 200 harmless changes hide no grave one; accounts that exist always stand in it.
+  flows and rules are counted apart from apps and keys, and their line is told at once too, so 200 harmless changes hide no grave one, and the error log has each that the list leaves out; accounts that exist always stand in it.
 - **A lost signature** of an approved mailbox is stored again at the next comparison.
 - **A missing, altered or old setting at the sign-in service counts as `on`,** and is put back within five minutes. `off` and `watch` are signed
   for one hour and renewed every half hour, because every site begins at `watch`: without an end, an administrator could keep that signature and put it back for

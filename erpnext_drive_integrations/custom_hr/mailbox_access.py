@@ -828,7 +828,8 @@ def tidy():
     from erpnext_drive_integrations.custom_hr import mailbox_left, mailbox_message
     mailbox_message.setting_seen(state)
     if people:
-        guard.apart(None, lambda: _news(state, approved, 'two_roles', sorted(heads(approved, people)[1]), lambda user, mail: guard._say('notice_mailbox_two_roles', mail=mail, name=ownership.full_name(user))))
+        guard.apart(None, lambda: _news(state, approved, 'two_roles', sorted(heads(approved, people)[1]), lambda user, mail: guard._say('notice_mailbox_two_roles', mail=mail,
+                          name=guard._called(approved, people)(_person(user, approved, people) or '') or ownership.full_name(user))))
         guard.apart(None, mailbox_message.tidy, state, approved, people)
         guard.apart(None, mailbox_left.remind, state, approved, people)
     _troubles(state)

@@ -155,13 +155,13 @@ def ask(record_type, record_name, reason):
     return {'code': 'done', 'case': case}
 
 
-def _ring(case, people):
+def _ring(case, people, state=WAITING):
     """The alert on the phone of who answers, with its reminders, as for every other approval (notifications/service.py): it carries no name and
     says not what waits. Set-up does not silence it: it is the question itself. It never stops the question."""
     try:
         from erpnext_drive_integrations.notifications import rules as theirs
         from erpnext_drive_integrations.notifications import service
-        service.notify(people, theirs.DECIDE, DOCTYPE, case, reason='approval', state=WAITING)
+        service.notify(people, theirs.DECIDE, DOCTYPE, case, reason='approval', state=state)
     except Exception:  # noqa: BLE001
         frappe.log_error(title='The phones were not told of a question about a personal record')
 
@@ -299,7 +299,8 @@ def _decide(case, approve, hold_back=None):
     if not approve:
         _close(row, REFUSED, 'refused')
         _step('refused', row)
-        _tell([row.administrator], 'notice_case_refused')
+        if not set_up():
+            _tell([row.administrator], 'notice_case_refused')
         return {'code': 'done', 'case': row.name, 'state': REFUSED}
     return _open(row, {'user': _administrator(row.administrator), 'kind': RECORD, 'type': row.record_type, 'name': row.record_name,
                        'by': 'owner' if access.is_owner() else 'hr_head', 'approver': frappe.session.user},
@@ -373,7 +374,12 @@ def _open(row, entry, lasts, notice, hold_back=None):
     if row.kind == RECORD:
         _ring_no_more(row.name)
     _step('opened', row, ownership.shown(until.isoformat()))
-    _tell([entry['user']], notice, **(_window_words(row, until, entry['kinds']) if row.kind == WINDOW else {}))
+    if hold_back:
+        personal_told.ring(row.name)
+    if row.kind == WINDOW:
+        _tell([entry['user']], notice, **_window_words(row, until, entry['kinds']))
+    elif not set_up():
+        _tell([entry['user']], notice, minutes=int(lasts.total_seconds() // 60))
     return {'code': 'done', 'case': row.name, 'state': OPEN, 'until': ownership.shown(until.isoformat())}
 
 
@@ -431,6 +437,8 @@ def _end(case, because):
         if entry and entry['kind'] == WINDOW:
             _put_roles(entry['user'], live_roles(entry['user'], state))
     row = _row(case)
+    if entry and entry['kind'] == RECORD:
+        personal_told.ring(case)
     if row and row.state == OPEN:
         _close(row, ENDED, because)
     if entry:

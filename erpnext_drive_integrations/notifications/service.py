@@ -352,7 +352,10 @@ def state_now(doctype, name):
     if doctype == FACE_ENROLMENT:  # P290: 'first' while a first registration waits; None once decided or gone
         row = frappe.db.get_value(doctype, name, ['awaiting_confirmation', 'pending_kind'], as_dict=True)
         return 'first' if row and row.awaiting_confirmation and row.pending_kind == 'first' else None
-    if doctype == PERSONAL_CASE:   # P398: 'Waiting' until somebody answers, else what became of it
+    if doctype == PERSONAL_CASE:   # P398: 'Waiting' until somebody answers, 'Hold' while the owner is asked about the message to the person, else what became of it
+        from erpnext_drive_integrations.custom_hr import personal_told
+        if personal_told.asks(name):
+            return personal_told.HOLD
         return frappe.db.get_value(doctype, name, 'state')
     if doctype == rules.ATTENDANCE:
         row = frappe.db.get_value(doctype, name, ['state', 'hr_confirmation_required', 'hr_confirmed_at'], as_dict=True)

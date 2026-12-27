@@ -305,8 +305,9 @@ It replaces decisions 13 and 26 of 1 December 2026 ("the HR Head and the admin")
   - **A record about several people** (a payroll run, a training list) tells nobody: one look would write to the whole company, and the message says "your
     record". The Monday report still has the line. A record with a field `employee` is about that person, whoever else stands in it.
   - **Only the owner holds the message back,** for an investigation: the HR Head asks with the approval (`hold_back`) or before the first reading
-    (`message_hold`), the owner signs (`message_decide`). Unanswered, it waits no longer than the case is open. After 14 days the owner is asked again,
-    every day. There is no setting. It works once the sentences to the owner are agreed (`hold_not_ready` until then).
+    (`message_hold`), the owner signs (`message_decide`). While the owner has not answered, it waits no longer than the case is open; then the person is told. After the owner's yes
+    it waits `mailbox_hold_days` (14; 1 to 90; the owner's setting, the same as for mailboxes); then the owner is asked again every day. Without an answer the person is told 7 days
+    after that first question. The question is on the owner's phone too (state `Hold`).
   - Every step (asked, refused, opened, ended, told, and what the owner decided about the message) is a line with its reason in the owner's log and, sealed, in the record of what administrators do.
   - The phone app shows the entry only where `bootstrap` says `answers_personal_records`: the owner, and an HR Head who is no administrator.
   - **Until the phone app has the page on which an HR Head answers,** nobody gets a single record: the question is refused at once (`answers_not_ready`),
@@ -387,11 +388,12 @@ else works on, and only the server repairs it.
 
 **Full rights in the sign-in service** follow the same way of asking: [their guide](full-rights.md).
 **Refusal codes of personal data:** `reason_needed`, `record_type_not_personal`, `record_not_found`, `case_unknown`, `case_waits_already`, `case_closed`,
-`administrator_unknown`, `hr_head_only`, `no_hr_head`, `administrator_no_approval`, `kinds_needed`, `days_not_allowed`, `window_open_already`, `window_closed`, `owner_needed`, `hold_not_ready`, `answers_not_ready`, `export_not_allowed`,
+`administrator_unknown`, `hr_head_only`, `no_hr_head`, `administrator_no_approval`, `kinds_needed`, `days_not_allowed`, `window_open_already`, `window_closed`, `owner_needed`, `answers_not_ready`, `export_not_allowed`,
 `role_not_allowed`, `own_request`. Agreed texts (owner, 27 December 2026) are in `personal_texts.py`: `notice_case_asked`, `hr_head_only`, `own_request`,
 `no_hr_head`, `window_open_already`, `administrator_unknown`, `days_not_allowed`, `kinds_needed`, the two sentences on the owner's phone and the three
-messages about a window, and what is said around the owner's confirmation. Nobody reads a code: until its own words are agreed a refusal says the nearest agreed sentence
-(`personal_texts.refusal`; the code stays in the answer) and a message to a person is not sent: who asked for one record is not told yet that it was opened or refused.
+messages about a window, what is said around the owner's confirmation, the two messages to who asked for one record (opened, refused; none during set-up)
+and the two to the owner about holding a message back. Nobody reads a code: until its own words are agreed a refusal says the nearest agreed sentence
+(`personal_texts.refusal`; the code stays in the answer) and a message to a person is not sent.
 
 **Refusal codes:** `owner_only`, `not_allowed`, `phone_only`, `signature_needed`, `phone_not_confirmed`, `owner_exists`, `owner_named_already`,
 `not_named`, `no_owner`, `several_owners`, `own_request`, `two_roles`, `not_found`, `person_inactive`, `already_admin`, `not_admin`, `last_admin`, `role_profile`,

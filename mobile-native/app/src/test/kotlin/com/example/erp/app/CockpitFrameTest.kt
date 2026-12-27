@@ -481,7 +481,7 @@ class CockpitFrameTest {
         val tablet = com.example.erp.app.hybrid.ComputerWords.TABLET
         compose.setContent {
             ErpTheme(Palettes.LIGHT) {
-                TodayScreen("Site A", TodayFacts(), LocalDateTime.now(), onOpen = {}, onRefresh = {}, onComputer = if (offered) ({ opened++ }) else null, computerNote = tablet)
+                TodayScreen("Site A", TodayFacts(online = true), LocalDateTime.now(), onOpen = {}, onRefresh = {}, onComputer = if (offered) ({ opened++ }) else null, computerNote = tablet)
             }
         }
         compose.onNodeWithContentDescription("Computer sign-in").performClick()
@@ -502,7 +502,7 @@ class CockpitFrameTest {
         compose.setContent {
             ErpTheme(Palettes.LIGHT) {
                 androidx.compose.runtime.CompositionLocalProvider(androidx.compose.ui.platform.LocalDensity provides androidx.compose.ui.unit.Density(androidx.compose.ui.platform.LocalDensity.current.density, scale)) {
-                    TodayScreen("A long site name, Another site", TodayFacts(), LocalDateTime.of(2026, 12, 25, 9, 0), onOpen = {}, onRefresh = {}, person = "Vasu Dev", onAccount = {})
+                    TodayScreen("A long site name, Another site", TodayFacts(online = true), LocalDateTime.of(2026, 12, 25, 9, 0), onOpen = {}, onRefresh = {}, person = "Vasu Dev", onAccount = {})
                 }
             }
         }
@@ -585,7 +585,7 @@ class CockpitFrameTest {
         compose.setContent {
             ErpTheme(Palettes.LIGHT) {
                 androidx.compose.runtime.CompositionLocalProvider(androidx.compose.ui.platform.LocalDensity provides androidx.compose.ui.unit.Density(androidx.compose.ui.platform.LocalDensity.current.density, scale)) {
-                    TodayScreen(who, TodayFacts(), LocalDateTime.of(2026, 12, 25, 9, 0), onOpen = {}, onRefresh = {}, person = "Vasu Dev", onAccount = {})
+                    TodayScreen(who, TodayFacts(online = true), LocalDateTime.of(2026, 12, 25, 9, 0), onOpen = {}, onRefresh = {}, person = "Vasu Dev", onAccount = {})
                 }
             }
         }
@@ -626,7 +626,7 @@ class CockpitFrameTest {
         compose.setContent {
             ErpTheme(Palettes.LIGHT) {
                 androidx.compose.runtime.CompositionLocalProvider(androidx.compose.ui.platform.LocalDensity provides androidx.compose.ui.unit.Density(androidx.compose.ui.platform.LocalDensity.current.density, scale)) {
-                    TodayScreen(who, TodayFacts(), LocalDateTime.of(2026, 12, 25, 9, 0), onOpen = {}, onRefresh = {}, person = "Vasu Dev", onAccount = {})
+                    TodayScreen(who, TodayFacts(online = true), LocalDateTime.of(2026, 12, 25, 9, 0), onOpen = {}, onRefresh = {}, person = "Vasu Dev", onAccount = {})
                 }
             }
         }
@@ -663,7 +663,7 @@ class CockpitFrameTest {
         compose.setContent {
             ErpTheme(Palettes.LIGHT) {
                 androidx.compose.runtime.CompositionLocalProvider(androidx.compose.ui.platform.LocalDensity provides androidx.compose.ui.unit.Density(androidx.compose.ui.platform.LocalDensity.current.density, 2f)) {
-                    TodayScreen("A long site name, Another site", TodayFacts(), LocalDateTime.now(), onOpen = {}, onRefresh = {}, person = name, onAccount = {})
+                    TodayScreen("A long site name, Another site", TodayFacts(online = true), LocalDateTime.now(), onOpen = {}, onRefresh = {}, person = name, onAccount = {})
                 }
             }
         }

@@ -45,13 +45,23 @@ def acting(token, user):
 '''
 
 MODE = '''
+def signed_mode(account):
+    """The setting the business system signed on this account, "" for none. "off" and "watch" name when they end; "on" never does."""
+    import time
+    text = (account.attributes or {}).get("unformat_content_mode")
+    word, _, until = str(text).partition(" ")
+    if word not in ("off", "watch", "on") or not (until.isascii() and until.isdigit() and len(until) < 12) or not proven(account, "mode", text):
+        return ""
+    return word if word == "on" or int(until) > time.time() else ""
+
+
 def mailbox_mode():
-    """The owner's setting, as the business system signed it on its own account: "off", "watch" or "on". Missing or altered is "on"."""
+    """The owner's setting: "off", "watch" or "on". Missing, altered or old is "on", so an old signature put back opens nothing for long."""
     from authentik.core.models import User
     said = set()
     for account in User.objects.filter(type="service_account", is_active=True):
-        value = (account.attributes or {}).get("unformat_content_mode")
-        if value in ("off", "watch", "on") and account.all_groups().filter(name=GROUP).exists() and proven(account, "mode", value):
+        value = signed_mode(account)
+        if value and account.all_groups().filter(name=GROUP).exists():
             said.add(value)
     return "on" if not said or "on" in said else "watch" if "watch" in said else "off"
 '''
@@ -194,8 +204,8 @@ def setting_said(profile):
     """Whether the business system has signed the owner's setting here. Without it every mailbox would need a signature."""
     from authentik.core.models import User
     space = {}
-    exec(compile(f'KEY = {profile["public_key"]!r}\n{PROOF}', 'proof', 'exec'), space)
-    return any(space['proven'](u, 'mode', (u.attributes or {}).get('unformat_content_mode')) and u.all_groups().filter(name=profile['caller_group']).exists()
+    exec(compile(f'KEY = {profile["public_key"]!r}\n{PROOF}{MODE}', 'proof', 'exec'), space)
+    return any(space['signed_mode'](u) and u.all_groups().filter(name=profile['caller_group']).exists()
                for u in User.objects.filter(is_active=True, type='service_account'))
 
 
@@ -236,7 +246,7 @@ def _look(p):
             if not provider.property_mappings.filter(name=mapping).exists():
                 changes.append(f'give {mapping!r} to {name!r}')
     if p['signed_only'] and not setting_said(p):
-        problems.append('the business system has not stored the owner\'s setting yet (content_guard.start there)')
+        problems.append('the business system has not stored the owner\'s setting, or not for an hour (content_guard.start there; is its job running?)')
     policy = ExpressionPolicy.objects.filter(name=POLICY).first()
     text = _text(COMMAND_RULE, p['public_key'], p['caller_group'])
     if policy is not None and not policy.expression.startswith(HEAD):

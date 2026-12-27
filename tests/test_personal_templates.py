@@ -44,6 +44,9 @@ class Database:
 
     count = exists
 
+    def get_tables(self, cached=True):
+        return [f'tab{each}' for each in ('Company', 'Employee', 'User', 'Salary Slip', 'Singles')]
+
 
 class Templates(OwnerSite):
     def setUp(self):
@@ -83,6 +86,13 @@ class Templates(OwnerSite):
             'get_value': db.get_value, 'get_list': db.get_list}}})
         self.page = types.SimpleNamespace(TemplatePage=Page)
         self.search = types.SimpleNamespace(sanitize_searchfield=lambda field: None)
+        def get_all(doctype, **more):   # Frappe's own reading of the record types
+            return ['Company', 'Project'] if doctype == 'DocType' else []
+
+        def get_meta(doctype):
+            return types.SimpleNamespace(get_field=lambda name: {'person': Row(options='Employee'), 'sign_up': Row(options='Phone Sign-up Request'),
+                                                                 'company': Row(options='Company')}.get(name))
+        fake.cache.data.clear()
         names = {'frappe.desk': types.SimpleNamespace(search=self.search), 'frappe.desk.search': self.search, 'frappe.utils.jinja': self.jinja, 'frappe.model.workflow': self.workflow,
                  'frappe.utils.safe_exec': types.SimpleNamespace(render_safe_globals=restricted, get_safe_globals=every),
                  'frappe.database.database': types.SimpleNamespace(Database=kind),
@@ -102,6 +112,7 @@ class Templates(OwnerSite):
                       mock.patch.object(fake.utils, 'safe_exec', names['frappe.utils.safe_exec'], create=True),
                       mock.patch.object(fake, 'db', db), mock.patch.object(templates, '_own', None),
                       mock.patch.dict(templates._classes, clear=True), mock.patch.object(fake, 'get_jenv', get_jenv, create=True),
+                      mock.patch.object(fake, 'get_all', get_all, create=True), mock.patch.object(fake, 'get_meta', get_meta, create=True),
                       mock.patch.object(fake, 'get_installed_apps', lambda: ['a'], create=True),
                       mock.patch.object(fake, 'get_app_path', lambda app: self.app.name, create=True)):
             patch.start()
@@ -128,6 +139,43 @@ class Templates(OwnerSite):
                      "{{ frappe.db.get_value('Bank Account', 'THEIRS', 'iban') }}", "{{ app_method() }}",
                      "{{ frappe.render_template(\"{{ app_method() }}\") }}", "{% set f = frappe.db.sql %}{{ f('SELECT net_pay FROM `tabSalary Slip`') }}"):
             self.refused(text)
+
+    def test_no_filter_or_order_tells_what_is_hidden(self):
+        for text in ("frappe.get_last_doc('Employee', {'name': 'X', 'ctc': ['>', 50000]})", "frappe.get_last_doc('Employee', order_by='ctc desc')",
+                     "frappe.get_doc('Employee', {'name': 'X', 'ctc': ['>', 5]})", "frappe.get_cached_doc('Employee', {'date_of_birth': '1990-01-01'})",
+                     "frappe.get_doc('User', {'birth_date': '1990-01-01'})", "frappe.get_last_doc('User', {'BIRTH_DATE': '1990-01-01'})",
+                     "frappe.get_last_doc('Bank Account', {'iban': ['like', 'DE%']})", "frappe.get_doc('Bank Account', {'iban': 'x'})",
+                     "frappe.get_last_doc('Employee', {'user_id.birth_date': 'x'})", "frappe.get_doc('Employee', name={'ctc': 5})",
+                     "frappe.get_all('Company', filters={'person.ctc': 5})", "frappe.get_all('Company', filters={'sign_up.score': ['>', 0.4]})",
+                     "frappe.db.sql('select * from tabUser')", "frappe.get_all('Employee', filters=[['Employee Education', 'school_univ', 'like', 'a%']])",
+                     "frappe.db.get_value('Employee', 'X', 'pas\u017fport_number')",   # MariaDB takes the long s for an s
+                     "frappe.db.sql('select u.* from `tabUser` u')"):
+            self.refused('{{ ' + text + ' }}')
+        self.db.seen.clear()
+        for text in ("frappe.get_last_doc('Employee', {'name': 'X'}).employee_name", "frappe.get_last_doc('Company').name",
+                     "frappe.get_all('Company', filters={'company.phone_no': 5})", "frappe.db.sql('select count(*) from tabUser')"):
+            self.render('{{ ' + text + ' }}')
+        self.assertTrue(self.db.seen)
+
+    def test_every_type_that_is_not_on_the_list_is_closed(self):
+        for doctype in ('Phone Sign-up Request', 'Presence Incident', 'PWA Notification', 'SMS Log', 'Outside Chat Consent', 'Of The Next Version', 'company'):
+            for call in ("frappe.get_doc('%s', 'x')", "frappe.db.get_value('%s', 'x', 'y')", "frappe.get_all('%s')", "frappe.db.sql('select 1 from `tab%s`')"):
+                if doctype != 'company' or 'sql' not in call:
+                    self.refused('{{ ' + call % doctype + ' }}')
+        self.render("{{ frappe.get_doc('Address', 'x').name }}{{ frappe.db.get_value('Leave Type', 'x', 'name') }}")
+
+    def test_the_files_are_read_once_per_release(self):
+        self.render(self.standard)
+        kept = [value for key, value in fake.cache.data.items() if key.startswith('personal_own_texts:')]
+        self.assertEqual([len(each) for each in kept], [1])
+        self.assertRegex(kept[0][0], '^[0-9a-f]{64}$')
+        with mock.patch.object(templates, '_own', None), mock.patch.object(templates, '_collect', side_effect=AssertionError('read again')):
+            self.assertTrue(self.render(self.standard).endswith('-PAY'), 'another process')
+        with open(os.path.join(self.app.name, 'hooks.py'), 'w', encoding='utf-8') as file:   # another release
+            file.write('x')
+        with mock.patch.object(templates, '_own', None), mock.patch.object(templates, '_collect', return_value=frozenset({'0'})) as again:
+            self.refused(self.standard)
+        again.assert_called_once()
 
     def test_a_document_given_to_the_text_opens_nothing_and_writes_nothing(self):
         doc = types.SimpleNamespace(title='T', db_set=lambda *a: self.db.set_value('User', 'a', 'x', 1),
@@ -170,12 +218,16 @@ class Templates(OwnerSite):
             'Builder': '[{"html": "{{ frappe.get_doc(\'Salary Slip\', doc.x).net_pay }}"}]', 'Runs': "{{ run_script('x') }}",
             'Any': "{{ frappe.get_doc(doc.doctype, doc.name) }}", 'App': "{{ app_method() }}", 'Broken': '{% if %}',
             'Fine': "{{ doc.name }} {{ frappe.db.get_value('Company', doc.company, 'name') }} {% macro row(x) %}{{ x }}{% endmacro %}{{ row(1) }}",
-            'Name': "{{ frappe.db.get_value('Employee', doc.e, 'employee_name') }}", 'Standard': self.standard, 'Plain': 'Dear all'}
+            'Sorted': "{{ frappe.get_last_doc('Employee', order_by='ctc desc').name }}", 'Filter': "{{ frappe.get_doc('Employee', {'ctc': 5}).name }}",
+            'Last': "{{ frappe.get_last_doc('Company', {'name': 'x'}).name }}", 'Name': "{{ frappe.db.get_value('Employee', doc.e, 'employee_name') }}", 'Standard': self.standard, 'Plain': 'Dear all'}
 
         def get_all(kind, **_):
-            return sorted(texts) if kind == 'Print Format' else []
+            return ['Company'] if kind == 'DocType' else sorted(texts) if kind == 'Print Format' else ['Leave'] if kind == 'Workflow' else []
 
         def get_doc(kind, name):
+            if kind == 'Workflow':
+                return types.SimpleNamespace(as_dict=lambda: {'doctype': kind, 'name': name, 'transitions': [
+                    {'condition': None}, {'condition': "doc.x and\n frappe.db.get_value('Salary Slip', doc.x, 'net_pay') > 5"}]})
             return types.SimpleNamespace(as_dict=lambda: {'doctype': kind, 'name': name, 'html': texts[name]})
         with mock.patch.multiple(fake, get_all=get_all, get_doc=get_doc, create=True), \
                 mock.patch.object(type(self.db), 'exists', lambda *a: True):
@@ -186,9 +238,9 @@ class Templates(OwnerSite):
 
         def names(part):
             return {line.split('"')[1] for line in found[part]}
-        self.assertEqual(names('stops'), {'Sums', 'Booked', 'Licence', 'Born', 'Builder', 'Runs'}, found)
+        self.assertEqual(names('stops'), {'Sums', 'Booked', 'Licence', 'Born', 'Builder', 'Runs', 'Sorted', 'Filter', 'Leave'}, found)
         self.assertEqual(names('print_one'), {'Any', 'App', 'Broken'}, found)
-        for name in names('stops') - {'Builder'}:   # and they do
+        for name in names('stops') - {'Builder', 'Leave'}:   # and they do
             with self.assertRaises(Exception, msg=name):
                 self.render(texts[name], doc=Row(driver='D', e='E'))
         self.render(texts['Fine'], doc=Row(name='N', company='C'))

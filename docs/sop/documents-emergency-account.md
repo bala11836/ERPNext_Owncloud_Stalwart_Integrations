@@ -54,6 +54,8 @@ The date, the task, who opened it and when it was closed: in the private operati
 
 - **The way back to the old rights:** `e.rollback('<receipt>')`.
 - **The password works only on that page,** not in another program (Basic). A session from an earlier opening does not come back.
+- **"Ended: ... became a superuser" or "had another name" in the log:** somebody tried to keep the rights beyond the hour. They are gone; tell the owner. Lines
+  "After the emergency account was open" name what is still to be put right.
 - **Five wrong passwords:** it closes. Open it again; it needs a new address.
 - **The owner lost the password:** the owner sets a new one, as in step 3.
 - **"Refused: ... was to become a superuser" in the log:** somebody tried it. Tell the owner.

@@ -77,9 +77,9 @@ CROSSED = {
         'custom_hr/computer_changes.py'),
     ('custom-hr', 'admin-alerts'): (ALERT, 'custom_hr/app_settings.py custom_hr/attendance_exception.py custom_hr/face_phone.py custom_hr/teams.py'),
     ('custom-hr', 'admin-record'): (
-        "a read of one approved personal record and a try with the built-in account are lines in the record of administrators; "
+        "a read of one approved personal record, a try with the built-in account, a new API key and a refused try are lines in the record of administrators; "
         "the record builds on custom-hr, so declaring it here would make a circle",
-        'custom_hr/administrators.py custom_hr/personal_window.py'),
+        'custom_hr/administrators.py custom_hr/api_keys.py custom_hr/personal_window.py'),
     ('custom-hr', 'desktop-updates'): (
         "an update is approved like a setting changed on a computer, and its signature may carry the mark of the phone's key; the updates build on custom-hr, so declaring it here would make a circle",
         'custom_hr/computer_changes.py custom_hr/presence.py'),
@@ -99,7 +99,6 @@ CROSSED = {
         'custom_hr/access.py custom_hr/admin_tools.py custom_hr/api.py custom_hr/api_keys.py custom_hr/computer_changes.py custom_hr/content_guard.py '
         'custom_hr/kill_switch.py custom_hr/mail_reach.py custom_hr/own_face.py custom_hr/ownership.py custom_hr/presence.py custom_hr/real_database_integration_tests.py '
         'custom_hr/send_token.py custom_hr/doctype/phone_app_settings/phone_app_settings.py'),
-    ('custom-hr', 'admin-record'): ('a new API key and a refused try stand in the record of administrators', 'custom_hr/api_keys.py'),
     ('custom-hr', 'private-network-devices'): (
         "the phone's call to join is offered here; a phone that is signed out leaves the private network too",
         'custom_hr/api.py custom_hr/app_settings.py custom_hr/send_token.py'),

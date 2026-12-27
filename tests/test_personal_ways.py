@@ -104,9 +104,48 @@ class Accounts(Ways):
         administrators.guard_employee(self.employee({}, leave_approver=PERSON, reports_to=f'EMP-{PERSON}'))
         self.act(A, 'qr')
         self.assertEqual(self.code(administrators.guard_department, Row(name='D', is_new=lambda: True, leave_approvers=[Row(approver=A)])), 'owner_only')
-        self.world.committed['User'][PERSON]['roles'].append(HEAD)
-        self.act(PERSON, 'qr')
+        self.world.committed['User'][C]['roles'] = [EXEC]
+        for doc in (self.employee({'user_id': LEAVER}, user_id=C), Row(name='NEW', user_id=C, is_new=lambda: True),
+                    Row(name='NEW', create_user_automatically=1, is_new=lambda: True)):
+            self.act(C, 'qr')
+            self.assertEqual(self.code(administrators.guard_employee, doc), 'owner_only', 'nor the HR Exec')
+        self.act(C, 'qr')
+        administrators.guard_employee(self.employee({'user_id': LEAVER}, cell_number='2', leave_approver=C))
+        original = types.SimpleNamespace(create_user=lambda *a: 'made')
+        with mock.patch.dict(sys.modules, {name: original if name.endswith('.employee') else types.ModuleType(name) for name in (
+                'erpnext', 'erpnext.setup', 'erpnext.setup.doctype', 'erpnext.setup.doctype.employee')}):
+            sys.modules['erpnext.setup.doctype.employee'].employee = original
+            for user, answer in ((A, 'owner_only'), (C, 'owner_only')):
+                self.act(user, 'qr')
+                self.assertEqual(self.code(administrators.create_user, 'EMP-1', 'second@x'), answer)
+            self.world.committed['User'][PERSON]['roles'].append(HEAD)
+            self.act(PERSON, 'qr')
+            self.assertEqual(administrators.create_user('EMP-1', 'new@x'), 'made')
         administrators.guard_employee(self.employee({}, user_id='second@x'))
+
+    def test_no_role_comes_through_a_profile(self):
+        self.world.committed['User']['second@x'] = dict(self.world.committed['User'][PERSON], email='second@x', roles=[])
+        self.world.committed['User']['second@x']['role_profiles'] = self.world.committed['User'][LEAVER]['role_profiles'] = ['Empty']
+        self.world.profiles.update(Empty=[], Staff=['Accounts User'])
+
+        def profile(*roles):
+            return Row(name='Empty', roles=[Row(role=role) for role in roles], is_new=lambda: False)
+        for role in ('Accounts User', 'Field Supervisor'):
+            self.act(A, 'qr')
+            self.assertEqual(self.code(self.world.event, 'Role Profile', 'validate', profile(role)), 'owner_phone_only', role)
+        self.act(A, 'qr')
+        self.assertEqual(self.code(self.world.event, 'Role Profile', 'before_rename', profile(), old='Empty', new='Staff', merge=True), 'owner_phone_only')
+        self.act(A, 'qr')
+        self.assertEqual(self.code(self.world.event, 'User Role Profile', 'validate', Row(role_profile='Staff', parent='second@x')), 'owner_phone_only')
+        self.world.committed['User']['second@x']['role_profiles'] = []
+        self.act(A, 'qr')
+        self.world.event('User Role Profile', 'validate', Row(role_profile='Staff', parent=LEAVER))
+        self.world.event('Role Profile', 'validate', profile('Accounts User'))
+
+    def test_the_owner_lets_an_outside_accountant_in(self):
+        self.world.committed['User']['auditor@x'] = dict(self.world.committed['User'][PERSON], email='auditor@x', roles=[])
+        self.done(OWNER, personal_roles.set_role, 'auditor@x', 'Auditor', 'add')
+        self.assertIn('Auditor', self.roles('auditor@x'))
 
     def test_roles_that_read_people_or_accounts(self):
         def gives(user, role, by=A):
@@ -241,6 +280,8 @@ class ByPerson(Ways):
         class Guarded(people.ReportGuard, Report):
             pass
         self.world.committed['User'][C]['roles'] = [EXEC]
+        self.world.committed['DocType'] = {'Sales Invoice': {}}
+        self.world.rollback()
         for user, name, about, runs in (
                 (A, 'Employee Birthday', 'Employee', False), (A, 'Shift Attendance', 'Attendance', False), (A, 'Salary Register', 'Salary Slip', False),
                 (A, 'Audit Trail', 'Version', False), (A, 'Sales Register', 'Sales Invoice', True), (C, 'Salary Register', 'Salary Slip', False),
@@ -253,6 +294,15 @@ class ByPerson(Ways):
         self.world.committed['User'][PERSON]['roles'].append(HEAD)
         self.act(PERSON, 'qr')
         self.assertEqual(Guarded('Salary Register', 'Salary Slip').execute_script_report({}), 'rows')
+
+    def test_reports_about_a_type_that_is_not_on_the_list(self):
+        self.world.committed['DocType'] = {'Sales Invoice': {}}
+        self.world.rollback()
+        for about, query, runs in (('Phone Sign-up Request', None, False), ('Of The Next Version', None, False), ('Sales Invoice', None, True), ('Address', None, True),
+                                   ('Sales Invoice', 'select 1 from `tabPresence Incident`', False), ('Sales Invoice', 'select 1 from `tabSales Invoice`', True)):
+            self.assertIs(people.may_run({'name': 'x', 'ref_doctype': about, 'query': query}, A), runs, (about, query))
+        self.act(A, 'qr')
+        self.assertEqual(self.code(administrators.guard_report, Row(query='select 1 from `tabSMS Log`')), 'server_only')
 
     def test_papers_of_every_personal_record(self):
         paper = Row(doctype='File', attached_to_doctype='Leave Application', attached_to_name='L', owner='hr@x', file_url='/private/files/x')

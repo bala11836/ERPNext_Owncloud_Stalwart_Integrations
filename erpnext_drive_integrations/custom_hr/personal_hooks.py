@@ -55,7 +55,7 @@ doc_events = {**{kind: _on(D + "guard_about", "validate") for kind in ("Notifica
               "Data Import": {"before_insert": W + "guard_new_site"}}
 auth_hooks = [T + "install", W + "before_work", D + "watch_forms"]
 before_job = [T + "before_job", W + "before_job"]
-after_migrate = [D + "setup", W + "setup"]
+after_migrate = [D + "setup", W + "setup", T + "remember"]
 scheduler_events = {"cron": {"*/10 * * * *": [W + "tick"]}}
 admin_record_window = [W + "window_of"]
 override_whitelisted_methods = {"frappe.core.doctype.data_import.data_import.download_template": W + "download_template"}

@@ -349,7 +349,7 @@ const app={__vue_app__:{config:{globalProperties:{$router:router}}}};
 const editorWin={},editorFrame={contentWindow:editorWin},inner={parent:editorWin};
 const document={getElementById:id=>id==='owncloud'?app:null,body:{children:[]},documentElement:{},querySelector:()=>null,querySelectorAll:q=>q==='iframe'?[editorFrame]:[],addEventListener:(t,f)=>{docListeners[t]=f;}};
 const parent={postMessage:(m,o)=>sent.push([m.type,Object.assign({},m,{source:undefined,type:undefined}),o])};
-const opened=[];const window={top:{},parent,__ufFileTabs:false,open:(u,t)=>{opened.push(String(u));return {};}};window.self=window;
+const opened=[];const window={navigator:{},top:{},parent,__ufFileTabs:false,open:(u,t)=>{opened.push(String(u));return {};}};window.self=window;
 window.addEventListener=()=>{};const addEventListener=(t,f)=>{listeners[t]=f;};
 const history={back:()=>sent.push(['back'])};
 class MutationObserver{observe(){}}const requestAnimationFrame=f=>f();

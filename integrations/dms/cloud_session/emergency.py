@@ -70,11 +70,14 @@ def is_open():
 def ensure():
     """The account, off. It never changes a password; a restart ends an open time."""
     from django.contrib.auth.models import User
+    if _window():
+        close()      # first, by its number: it may have another name now
     user = _users().filter(username=NAME).first()
     if user is None:
         user = User(username=NAME, is_superuser=True, is_staff=True, is_active=False)
         user.set_unusable_password()
-        user.save()
+        with _restore():
+            user.save()
         log.warning('The emergency account was made; it is off and has no password')
     else:
         close()
@@ -84,10 +87,22 @@ def ensure():
 def guard(sender, instance, **_):
     """Nobody but the emergency account becomes a superuser. Whoever is one already is left alone here: `apply` ends that."""
     from django.core.exceptions import PermissionDenied
+    account = _users().filter(username=NAME).first()
+    if account is not None and (instance.pk == account.pk) != (instance.username == NAME) or account is None and instance.username == NAME and not _restoring:
+        log.critical('Refused: another name or number for the emergency account')
+        raise PermissionDenied('The emergency account keeps its name and number')
     if instance.is_superuser and instance.username != NAME and not _restoring \
             and not _users().filter(pk=instance.pk, is_superuser=True).exists():
         log.critical('Refused: %s was to become a superuser', instance.username)
         raise PermissionDenied('Only the emergency account is a superuser')
+
+
+def keep(sender, instance, **_):
+    """The account stays: another one under its name could have somebody else's password."""
+    from django.core.exceptions import PermissionDenied
+    if instance.username == NAME:
+        log.critical('Refused: the emergency account was to be deleted')
+        raise PermissionDenied('The emergency account stays')
 
 
 def install():
@@ -95,9 +110,10 @@ def install():
     from django.contrib.auth.backends import ModelBackend
     from django.contrib.auth.base_user import AbstractBaseUser
     from django.contrib.auth.models import User
-    from django.db.models.signals import post_migrate, pre_save
+    from django.db.models.signals import post_migrate, pre_delete, pre_save
     from django.apps import apps
     pre_save.connect(guard, sender=User, weak=False, dispatch_uid='cloud-emergency')
+    pre_delete.connect(keep, sender=User, weak=False, dispatch_uid='cloud-emergency')
     post_migrate.connect(lambda **_: ensure(), sender=apps.get_app_config('auth'), weak=False, dispatch_uid='cloud-emergency')
     before = ModelBackend.user_can_authenticate
     if not getattr(before, 'cloud', False):
@@ -149,7 +165,8 @@ def open_for(minutes=MINUTES):
     if not user.has_usable_password():
         raise RuntimeError('The account has no password yet: manage.py changepassword ' + NAME)
     token = secrets.token_urlsafe(32)
-    _write({'until': time.time() + minutes * 60, 'token': hashlib.sha256(token.encode()).hexdigest(), 'id': secrets.token_hex(16)})
+    _write({'until': time.time() + minutes * 60, 'token': hashlib.sha256(token.encode()).hexdigest(), 'id': secrets.token_hex(16),
+            'account': user.pk, 'superusers': [u.pk for u in _others()]})
     _users().filter(pk=user.pk).update(is_active=True)
     log.critical('The emergency account is open for %s minutes', minutes)
     return PAGE + token
@@ -158,7 +175,19 @@ def open_for(minutes=MINUTES):
 def close():
     """Off, whatever it opened for itself included."""
     from rest_framework.authtoken.models import Token
-    opened = bool(_window())
+    window = _window()
+    opened = bool(window)
+    if window.get('account'):
+        # Whatever got past the locks above, by a direct change of the table: nobody keeps the rights beyond the hour.
+        if _users().filter(pk=window['account']).exclude(username=NAME).exists():
+            log.critical('The emergency account had another name; it has its own again')
+            _users().filter(username=NAME).exclude(pk=window['account']).update(username=f'{NAME}-{secrets.token_hex(4)}', is_superuser=False, is_active=False)
+            _users().filter(pk=window['account']).update(username=NAME)
+        for made in _others():
+            if made.pk not in window['superusers']:
+                log.critical('Ended: %s became a superuser while the emergency account was open', made.username)
+                Token.objects.filter(user=made).delete()
+                _users().filter(pk=made.pk).update(is_superuser=False, is_staff=False)
     Token.objects.filter(user__username=NAME).delete()
     _users().filter(username=NAME).update(is_active=False)
     _file().unlink(missing_ok=True)
@@ -166,6 +195,8 @@ def close():
         tried.unlink(missing_ok=True)
     if opened:
         log.critical('The emergency account is closed')
+        for line in check():
+            log.critical('After the emergency account was open: %s', line)
     return 'closed'
 
 
@@ -210,7 +241,7 @@ def respond(request):
             close()
             return HttpResponseNotFound()
         return _page(token, wrong=True, status=403)
-    _write({'until': window['until'], 'id': window['id']})      # the address worked once
+    _write({k: v for k, v in window.items() if k != 'token'})      # the address worked once
     login(request, user)
     log.critical('The emergency account signed in')
     return HttpResponseRedirect('/')

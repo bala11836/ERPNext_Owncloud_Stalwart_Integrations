@@ -57,7 +57,8 @@ override_whitelisted_methods = {"frappe.desk.doctype.system_console.system_conso
                                 **{W + call: A + call for call in ("setup_complete", "complete_app_setup",
                                                                    "initialize_system_settings_and_user")},
                                 **{U + call: A + call for call in ("clear_user_permissions", "add_user_permissions")},
-                                "frappe.integrations.frappe_providers.cloud_settings.pilot_request": A + "pilot_request"}
+                                "frappe.integrations.frappe_providers.cloud_settings.pilot_request": A + "pilot_request",
+                                "erpnext.setup.doctype.employee.employee.create_user": A + "create_user"}
 extend_doctype_class = {"Insights Data Source v3": A + "InsightsSource"}
 has_permission = {each: A + "may_see_token" for each in ("OAuth Bearer Token", "OAuth Authorization Code")}
 permission_query_conditions = {each: A + "tokens_shown" for each in has_permission}

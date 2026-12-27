@@ -1114,16 +1114,19 @@ const siteNote=(host,text,actions)=>notices.put({key:'blocked:'+host,text,stay:'
 function askAnswer(a,host){const st=a&&a.ok===true?a.state:a&&a.error;if(st==='sent'||st==='waiting')siteNote(host,'Sent to your administrator.');else if(st==='allowed'){notices.drop('blocked:'+host);void openHost(host,askFront);}else if(st==='never'||st==='not_address'){if(st==='never')neverHosts.add(host);notAllowed(host);}else if(st!=='no_reason')siteNote(host,st==='too_many'?TOO_MANY:NOT_SENT);return st;}
 function askBoxFor(host){askHost=host;askedOnce.set(host,Date.now());notices.drop('blocked:'+host);askWhy.value='';askGo.disabled=true;askBox.returnValue='';askBox.showModal();askWhy.focus();}
 /* front: Web itself was in front, so a page there may ask over and over without a click; a link in our own applications is a click. */
-async function askSite(host,front){if(askHost||askBox.open){if(!front&&host!==askHost)askNext=host;return;}if(front&&Date.now()-askLast<1500)return;askHost=host;askFront=front;
+/* At most three questions in a row that the person did not type for, whatever the hosts; a request that is sent, or ten minutes, begin a new row. */
+let inARow=[];
+async function askSite(host,front,typed){if(askHost||askBox.open){if(!front&&host!==askHost)askNext=host;return;}if(front&&Date.now()-askLast<1500)return;askHost=host;askFront=front;
 /* Without a reason first: a site that is never allowed, asked for already or allowed by now needs no question. */
 const a=await webErp('ask',{host,reason:''}),id=a&&(a.ok===true||a.error)?'':webSiteOf(host,webSites);
 /* no answer from the ERP: the list this page has stands */
 if(id){if(neverHosts.has(host))notAllowed(host);else openListed(id,host,front);askFree();return;}
 const st=askAnswer(a,host);if(st!=='no_reason'){askFree();return;}
-if(Date.now()-(askedOnce.get(host)||-1e9)<600000){siteNote(host,$('ph-web-ask-text').textContent,[{label:'Cancel',run(){}},{label:'Ask',main:true,run:()=>{if(!askHost&&!askBox.open){askFront=false;askBoxFor(host);}}}]);askFree();return;}askBoxFor(host);}
+if(Date.now()-(askedOnce.get(host)||-1e9)<600000){siteNote(host,$('ph-web-ask-text').textContent,[{label:'Cancel',run(){}},{label:'Ask',main:true,run:()=>{if(!askHost&&!askBox.open){askFront=false;askBoxFor(host);}}}]);askFree();return;}
+if(!typed){inARow=inARow.filter(t=>Date.now()-t<600000);if(inARow.length>2){notAllowed('');askFree();return;}inARow.push(Date.now());}askBoxFor(host);}
 askWhy.addEventListener('input',()=>{askGo.disabled=!askWhy.value.trim();});$('ph-web-ask-cancel').addEventListener('click',()=>askBox.close(''));
 askBox.addEventListener('cancel',()=>{askBox.returnValue='';});
-askBox.addEventListener('close',async()=>{const host=askHost,reason=askWhy.value.trim().slice(0,300);if(askBox.returnValue!=='ask'||!reason||!host){askFree();return;}const st=askAnswer(await webErp('ask',{host,reason}),host);if(st==='no_reason')siteNote(host,NOT_SENT);askFree();});
+askBox.addEventListener('close',async()=>{const host=askHost,reason=askWhy.value.trim().slice(0,300);if(askBox.returnValue!=='ask'||!reason||!host){askFree();return;}const st=askAnswer(await webErp('ask',{host,reason}),host);if(st==='no_reason')siteNote(host,NOT_SENT);if(st==='sent')inARow=[];askFree();});
 const openedHosts=new Map();/* a site that is refused again right after it was opened is not opened over and over */
 function openListed(id,host,front){const again=front&&Date.now()-(openedHosts.get(host)||0)<60000;openedHosts.set(host,Date.now());if(id&&!again)void openWeb(id);else say(notOpen({}),true);}
 async function openHost(host,front){await loadSites(true);openListed(webSiteOf(host,webSites),host,front);}
@@ -1134,10 +1137,12 @@ if(x.state==='approved')notices.put({key,stay:'seen',gone,text:'You can open '+h
 else if(x.state==='refused')notices.put({key,stay:'seen',gone,text:'Your request for '+host+' was refused. Reason: '+String(x.reason||'').slice(0,300),actions:[{label:'OK',run(){}}]});}}
 const askedSeen=new Set();
 /* A link clicked in one of our applications on a thin client: its page tells the host at the click, the thin client a moment later that
-   a page was refused, without an address. Only the two together ask for the site; the host is used once, within 10 seconds. Only from
-   the applications' own frames, each at its own address. */
-let clickedOn='',clickedAt=0;const clickedHost=()=>{const h=Date.now()-clickedAt<10000?clickedOn:'';clickedOn='';return h;};
-if(thinClient)addEventListener('message',e=>{const d=e.data;if(d?.source!=='cloud-session'||d.type!=='outside-link')return;const f=[...frames.values(),...openFileFrames()].find(f=>f.contentWindow===e.source);if(!f||e.origin!==originOf(f)||!trusted.has(e.origin))return;clickedOn=webHost(d.host);clickedAt=Date.now();});
+   a page was refused, without an address and without the page it came from. Only the two together ask for the site; the host is used
+   once, within 10 seconds, and only while the application it was clicked in is the one on the screen, from the click to the refusal.
+   Only from the applications' own frames, each at its own address. */
+let clickedOn='',clickedAt=0,clickedIn=null;const onScreen=f=>!current&&f.isConnected&&f.getClientRects().length>0,
+clickedHost=()=>{const h=clickedIn&&onScreen(clickedIn)&&Date.now()-clickedAt<10000?clickedOn:'';clickedOn='';clickedIn=null;return h;};
+if(thinClient)addEventListener('message',e=>{const d=e.data;if(d?.source!=='cloud-session'||d.type!=='outside-link')return;const f=[...frames.values(),...openFileFrames()].find(f=>f.contentWindow===e.source);if(!f||e.origin!==originOf(f)||!trusted.has(e.origin)||!onScreen(f))return;clickedOn=webHost(d.host);clickedAt=Date.now();clickedIn=f;});
 function webEvent(d){if(!d||typeof d!=='object')return;
 if(d.type==='blocked'){/* the ERP first, for a host of a listed site too: it may be one that is never allowed */const told=webHost(d.host),host=told||clickedHost();if(host)void askSite(host,!!told&&current);else notAllowed('');}
 else if(d.type==='upload-off')sayIt(OFF_UP);else if(d.type==='download-off')sayIt(OFF_DOWN);
@@ -1148,7 +1153,7 @@ else if(d.type==='download'){if(!wc)void record(d.site,'down',d.name,d.size);els
 /* An address typed into the command box: what the ERP says of it (nothing is sent), and the line once chosen. The person chose it,
    so the question opens at once, also a second time. */
 webForSwitch.site={state:async host=>{const a=await webErp('ask',{host,reason:''}),st=a&&(a.ok===true?a.state:a.error);if(!st)return webSiteOf(host,webSites)&&!neverHosts.has(host)?'open':'';return st==='allowed'?'open':st==='never'?'never':st==='no_reason'||st==='waiting'?'ask':'';},
-go:host=>{askedOnce.delete(host);void askSite(host,false);}};
+go:host=>{askedOnce.delete(host);void askSite(host,false,true);}};
 webForSwitch.event=webEvent;webForSwitch.waiting=()=>wcFilesKept.size>0;
 if(wcWeb)try{wcWeb.on('web',webEvent);}catch(_){}
 /* Our own applications' downloads in the Windows client: into Drive. A kind of file that is never allowed comes without bytes. */

@@ -2316,6 +2316,32 @@ class MobileNativeTests(unittest.TestCase):
         for other in ('hybrid', 'FIDO', 'SharedPreferences', 'OutboxStore', 'Log.', 'rememberSaveable'):
             self.assertNotIn(other, screen, other)
 
+    def test_one_personal_record_is_opened_by_its_row_only(self):
+        # The owner and the MD, 27 Dec 2026: the questions about one personal record open from their row under More and
+        # nothing else: no alert, no link, no other app. No lock-screen text is added, so none can carry a name.
+        frame = (KOTLIN / 'AppFrame.kt').read_text(encoding='utf-8')
+        self.assertIn('(it != Tool.READ_RECORD || state.personalRecords?.notThere == false)', frame)
+        for path in KOTLIN.rglob('*.kt'):
+            text = path.read_text(encoding='utf-8')
+            if path.name != 'AppFrame.kt':
+                self.assertNotIn('Tool.READ_RECORD', text, path.name)
+            if path.name not in ('AppFrame.kt', 'PersonalRecordsScreen.kt'):
+                self.assertNotIn('PersonalRecords.', text.replace('Access.personalRecords(', ''), path.name)
+        self.assertNotIn('personal_record', (NATIVE / 'app/src/main/AndroidManifest.xml').read_text(encoding='utf-8'))
+        for path in (ROOT / 'erpnext_drive_integrations/mobile_push').rglob('*.py'):
+            self.assertNotRegex(path.read_text(encoding='utf-8'), r'owner_data|personal_record', path.name)
+        # Read live, not through the reader that keeps copies; signed as every other decision (act).
+        self.assertIn('ServerPersonalRecords(account.reader, serverAdminLists)', (KOTLIN / 'MainActivity.kt').read_text(encoding='utf-8'))
+        self.assertIn('state.personalRecords?.let { PersonalRecordsScreen(it, act, onLeave = { onTool(null) }) }', frame)
+        screen = (KOTLIN / 'PersonalRecordsScreen.kt').read_text(encoding='utf-8')
+        self.assertLess(screen.index('KeepOffScreenshots()\n'), screen.index('AdminPage('))
+        self.assertEqual(screen.count('NoErrorPicture()'), 2)
+        for other in ('SharedPreferences', 'OutboxStore', 'Log.', 'rememberSaveable', 'Notification', 'File('):
+            self.assertNotIn(other, screen, other)
+        # What the owner's answer also carries is not sent from here.
+        rules = (NATIVE / 'core/src/main/kotlin/com/example/erp/core/PersonalRecords.kt').read_text(encoding='utf-8')
+        self.assertNotIn('"hold_back"', rules + screen)
+
     def test_calm_camera_only_for_the_self_check_in(self):
         # P318 (owner and MD 20 Dec): calm hints and the check-in voice only where the self check-in asks for the camera.
         senses = (KOTLIN / 'PhoneSenses.kt').read_text(encoding='utf-8')

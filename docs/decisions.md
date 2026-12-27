@@ -89,6 +89,23 @@ discussion that led to a decision is not repeated here.
   `docs/guides/device-and-presence.md`; the pages `docs/architecture/modules/mobile-push.md` and `sign-in-and-keys.md`.
   AI-assisted by Claude Code.
 
+### Phone app: "Read one personal record" (27 December 2026)
+
+- **Decided:** the owner and the MD, 27 December 2026: the HR Head answers on the phone who may read one personal record; the
+  heading and the refusals of the HR Head, one's own request, the owner, the phone and the missing HR Head are the agreed
+  texts. The HR Head sees whose record it is inside the app before the fingerprint, never on a lock screen.
+- **What:** under More, only for who the server names in its start answer. The question shows who asks, which record, whose
+  it is, why and, when the server says it, for how many minutes. Yes and no are signed with the fingerprint; ending a
+  running one is not, since it only takes something away.
+- **Why online only:** the answer opens a personal record at that moment. So nothing of the page is kept on the phone, nobody
+  decides from an older list, and an answer the server did not confirm is never sent later: only the open page repeats it,
+  with the same request ID, while the server still takes the signature.
+- **Left out:** the owner's windows and the administrators' roles (they stay on the computer); an alert for a new question
+  (it would add a text to the lock screen).
+- **Where:** `mobile-native` core `PersonalRecords.kt` (path table OR1 to OR10), `Access.kt` (R22), app
+  `PersonalRecordsScreen.kt`; tests `PersonalRecordsTest`, `PersonalRecordsScreenTest`; guide `docs/guides/phone-app.md`. No
+  server change here. AI-assisted by Claude Code.
+
 ### The load test plays a morning of 200 phones on ten made-up sites, from another computer (P144, 24 December 2026)
 
 - **Decided:** the owner's side, 24 December 2026, on #225 (comment 8039322051): up to 200 made-up accounts on ten made-up

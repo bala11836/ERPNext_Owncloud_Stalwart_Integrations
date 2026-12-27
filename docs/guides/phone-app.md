@@ -72,6 +72,11 @@ colleague signs the app and we exchange the keys after the development", 1 Decem
   tries again by itself.
 - **Sign-in** (owner, 30 November 2026; P134): the app's OAuth client is made by code, public, PKCE S256 required;
   a native sign-in lasts at most 30 days from the passkey (owner, 1 December 2026; setting 1 to 90).
+- **Read one personal record** (owner and MD, 27 December 2026): when an administrator asks on the computer to read one
+  personal record, the HR Head (or the owner) finds the question in the app under More, "Read one personal record". The page
+  shows who asks, which record, whose it is and why. "Yes" and "No" need the fingerprint and signal. A yes is for this one
+  record, read only, and ends by itself; "End it now" ends it at once, without a fingerprint. Nobody answers their own
+  request. The phone gives no alert for a new question. Windows and roles are handled on the computer only.
 - **HR's requests for other people** (P283; Q6 on #383, 15 December 2026; decided by the owner, 16 December 2026): in "People in HR", HR asks for a day off for
   holiday work (compensatory leave), on-duty or work-from-home days (attendance request) or a shift for a person, each
   with the fingerprint and a reason; the person's approver on record who is HR (HR when none, and for a shift) approves or rejects it under "Requests waiting for a decision" on HR's home (an approver without an HR role cannot yet: open for the owner); a waiting request HR does not decide says why, without buttons;

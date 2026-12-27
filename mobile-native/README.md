@@ -889,6 +889,18 @@ tap leads to a finished screen. This folder currently holds the foundation every
   (ERPNext's permissions decide every row; a row of another employee makes the list unreadable), never kept, every page
   off screenshots. HR's decisions are the approvals already in Inbox (one tap) and Attendance exceptions; HR's other
   changes to these records are not in the app yet (cleanup list).
+- **Read one personal record** (owner and MD, 27 December 2026; `core` `PersonalRecords` OR1 to OR10, `app`
+  `PersonalRecordsScreen.kt`): under More (group Work) only for who the start answer names (`answers_personal_records`: the
+  owner, and an HR Head who is no administrator; `Access.personalRecords`), never worked out from a role. The page lists the
+  administrators' questions about one record (`personal_api.owner_data_list`, read live, never kept). A question's page
+  shows who asks, which record, whose it is (or that the name is not shown), why, and for how long, all before the
+  fingerprint; the app reads the list once more and signs nothing when the question changed or went. Yes and no are the
+  signed decision `owner_data_decide` (outbox C71, never kept): without a clear answer the open page sends the same request again by
+  itself, only while the server takes the signature (`signal_seconds`). "End it now" (`owner_data_end`, C72) is asked once and
+  needs no fingerprint. From an older list without signal nothing can be decided. A refusal is said in words, never as
+  its code. On a server without the calls there is no row and no page. No screenshot, no picture with an error report,
+  and no alert: a new question is seen when the page is opened. The owner's windows and the administrators' roles stay
+  on the computer.
 - **HR's requests for other people** (Q6 on #383; `core` `HrRequests` HQ1 to HQ11, `app` `HrRequestsScreen.kt`): in
   People in HR, only on a server with `hr_request_make` (contract `fedeecfdd66f` or newer; `no_employee`, `link_untrusted` and "Link to this user again" (`hr_employee_relink`) from `ca564738c547`). A person's page lists their
   days off for holiday work (Compensatory Leave Request), on-duty or work-from-home days (Attendance Request) and

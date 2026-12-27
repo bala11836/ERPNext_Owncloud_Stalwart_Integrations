@@ -28,7 +28,8 @@ Rules that follow from this:
 the room of the department they concern; there is no incidents room or button. Which spaces and rooms exist is the
 company's own list, in the private site setting `chat_spaces` (below), never in this code. The bot makes each
 space (`#space-<name>`) and each of its rooms (`#room-<space>-<room>`), lists the room in its space, and lets only
-members of the space join the room (Matrix's "restricted" rule). A space or room taken out of the list is not
+whom it invites into the room: being in the space opens nothing. Only a room marked "everyone" may be joined by the space's members
+themselves. A closed room is not listed in the space. The next run brings rooms made before 27 December 2026 into line; who belongs stays. A space or room taken out of the list is not
 deleted.
 
 **Who is in which space and room (owner, 29 November 2026):**

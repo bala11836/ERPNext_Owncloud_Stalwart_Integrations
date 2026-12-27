@@ -75,14 +75,18 @@ class Bot:
             'creation_content': dict(self.LOCAL, type='m.space'),
             'power_level_content_override': dict(levels)})['room_id']
 
-    def create_child(self, alias, name, topic, levels, space_id):
-        """A room inside a space, which only the space's members may join (Matrix's "restricted" rule)."""
+    INVITED = {'join_rule': 'invite'}
+
+    def create_child(self, alias, name, topic, levels, space_id, everyone=False):
+        """A room inside a space. Only who is invited gets in, so being in the space opens no room; `everyone`: the space's members may join by
+        themselves (Matrix's "restricted" rule)."""
+        rule = {'join_rule': 'restricted', 'allow': [{'type': 'm.room_membership', 'room_id': space_id}]} if everyone else dict(self.INVITED)
         return self.call('POST', '/_matrix/client/v3/createRoom', {
             'room_alias_name': alias, 'name': name, 'topic': topic, 'preset': 'private_chat',
             'creation_content': dict(self.LOCAL), 'power_level_content_override': dict(levels),
             'initial_state': [
                 {'type': 'm.room.join_rules', 'state_key': '',
-                 'content': {'join_rule': 'restricted', 'allow': [{'type': 'm.room_membership', 'room_id': space_id}]}},
+                 'content': rule},
                 {'type': 'm.space.parent', 'state_key': space_id, 'content': {'via': [self.server], 'canonical': True}}],
         })['room_id']
 
@@ -95,6 +99,17 @@ class Bot:
     def add_child(self, space_id, room_id):
         self.call('PUT', self._room(space_id, '/state/m.space.child/' + urllib.parse.quote(room_id, safe='')),
                   {'via': [self.server]})
+
+    def remove_child(self, space_id, room_id):
+        self.call('PUT', self._room(space_id, '/state/m.space.child/' + urllib.parse.quote(room_id, safe='')), {})
+
+    def only_invited(self, room_id):
+        """Nobody joins this room by themselves any more. Who is in it stays. Returns whether it had to be changed."""
+        path = self._room(room_id, '/state/m.room.join_rules/')
+        if (self.call('GET', path, missing_ok=True) or {}).get('join_rule') == 'invite':
+            return False
+        self.call('PUT', path, dict(self.INVITED))
+        return True
 
     def allow_calls(self, room_id, event_type, level=0):
         """Let members take part in calls in a room made before calls existed (P140): the one entry type a call

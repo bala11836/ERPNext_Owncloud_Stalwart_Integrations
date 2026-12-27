@@ -152,7 +152,7 @@ def apply_spaces(chat, spaces, members=None):
     from `rules.space_members`), put people in and take out those no longer wanted. Returns counts; one failure does
     not stop the others."""
     done = {'spaces_created': 0, 'rooms_created': 0, 'linked': 0, 'renamed': 0, 'invited': 0, 'removed': 0,
-            'calls_allowed': 0, 'failed': 0, 'not_signed_in_yet': 0}
+            'calls_allowed': 0, 'closed': 0, 'failed': 0, 'not_signed_in_yet': 0}
     known, waiting = {}, set()
 
     def has_account(name):
@@ -190,31 +190,37 @@ def apply_spaces(chat, spaces, members=None):
                 space_id = chat.create_space(space['alias'], space['name'], rules.SPACE_TOPIC, rules.MEMBER_LEVELS)
                 done['spaces_created'] += 1
             listed = chat.children(space_id)
-            # People join the space first: its rooms admit only its members.
             people(space_id, space['alias'])
         except (ChatError, rules.RuleError) as error:
             done['failed'] += 1
             frappe.log_error(title='Chat space not updated', message='%s: %s' % (space['alias'], error))
             continue
         for room in space['rooms']:
+            by_themselves = room['everyone'] and not room['closed']
             try:
                 room_id = chat.room_id(room['alias'])
                 if room_id:
+                    # Rooms made before 27 December 2026 let every member of the space in. First, whatever else fails.
+                    if not by_themselves and chat.only_invited(room_id):
+                        done['closed'] += 1
                     named(room_id, room['name'])
                     # P140: a room made before calls existed lets its members take part in calls.
                     if chat.allow_calls(room_id, rules.CALL_MEMBER):
                         done['calls_allowed'] += 1
                 else:
                     room_id = chat.create_child(room['alias'], room['name'], rules.department_topic(space['name']),
-                                                rules.MEMBER_LEVELS, space_id)
+                                                rules.MEMBER_LEVELS, space_id, everyone=by_themselves)
                     done['rooms_created'] += 1
-                if room_id not in listed:
+                if room['closed']:      # nor does the space say that there is one
+                    if room_id in listed:
+                        chat.remove_child(space_id, room_id)
+                elif room_id not in listed:
                     chat.add_child(space_id, room_id)
                     done['linked'] += 1
                 people(room_id, room['alias'])
             except (ChatError, rules.RuleError) as error:
                 done['failed'] += 1
-                frappe.log_error(title='Chat room not updated', message='%s: %s' % (room['alias'], error))
+                frappe.log_error(title='Chat room not updated', message='%s: %s' % ('a closed room' if room['closed'] else room['alias'], error))
     done['not_signed_in_yet'] = len(waiting)
     return done
 
@@ -334,7 +340,7 @@ def sync_person(user):
 
 
 def _rooms_of(user):
-    """[(alias, whether the person belongs in it, their chat name)]: the spaces before their rooms, which admit only a space's members."""
+    """[(alias, whether the person belongs in it, their chat name)]: the spaces before their rooms."""
     name = frappe.db.get_value('User', user, CHAT_NAME_FIELD)
     if not rules.valid_chat_name(name):
         return []

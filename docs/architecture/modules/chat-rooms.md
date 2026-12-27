@@ -30,6 +30,7 @@ A site's members, a team's lead and workers, a department's people; levels come 
 
 ## Rules that must not be broken
 
+- Nobody joins a room by being in its space: only the bot's invitation lets in, except into a room marked "everyone".
 - Once the owner switched `areas_by_top_person` on, a closed room holds only whom the HR Head let in; no level opens a room by itself (27 December 2026).
 - A lock never waits for the chat server.
 - Only the bot invites, removes and changes rooms; nothing holds an admin token (P73).

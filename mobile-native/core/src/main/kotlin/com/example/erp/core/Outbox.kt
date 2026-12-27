@@ -277,6 +277,10 @@ object Outbox {
         Route("C74", Mailboxes.CLOSE, null, SendClass.NEVER, false, "a signed decision (a mailbox closes for that person): as C73"),
         Route("C75", Mailboxes.EXTEND, null, SendClass.NEVER, false, "a signed decision (a leaver's mailbox stays open longer): as C73"),
         Route("C76", Mailboxes.SUCCESSOR, null, SendClass.NEVER, false, "a signed decision (whom to write to instead of somebody who has left): as C73"),
+        // Who is HR Head, administrator or head of a department (core Installed): decided now or not at all; only the open page asks again.
+        Route("C77", Installed.GIVE, null, SendClass.NEVER, false, "a signed decision (a person becomes HR Head, administrator or head of a department): never kept, sent again only by its open page within the signature's seconds"),
+        Route("C78", Installed.TAKE, null, SendClass.NEVER, false, "a signed decision (a person is taken off again): as C77"),
+        Route("C79", Installed.CONFIRM, null, SendClass.NEVER, false, "a signed decision (the new owner confirms the list that was shown): as C77"),
     )
 
     /**

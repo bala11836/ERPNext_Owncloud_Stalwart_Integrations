@@ -2,8 +2,9 @@
 # Inside the throwaway container of .github/workflows/new-site.yml only: the apps at the commits we pin, without their web pages' build.
 set -euo pipefail
 apt-get update -qq
-apt-get install -y -qq --no-install-recommends git gcc g++ pkg-config libmariadb-dev mariadb-client libffi-dev >/dev/null
+apt-get install -y -qq --no-install-recommends git gcc g++ pkg-config libmariadb-dev mariadb-client libffi-dev procps >/dev/null
 mkdir -p /bench/apps /bench/sites /bench/logs /bench/config
+mkdir -p /var/lib/cloud-integration   # the folder our containers mount (deployment/stacks/erp.compose.json)
 python - <<'P' > /bench/pins
 import json
 pins = json.load(open('/src/deployment/upstream-lock.json'))

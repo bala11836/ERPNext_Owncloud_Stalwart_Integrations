@@ -69,7 +69,7 @@ func TestOverThePrivateNetwork(t *testing.T) {
 		t.Cleanup(func() { c.Close() })
 		return &viewer{c: c}
 	}
-	erp := &fakeERP{s: State{Allowed: true, State: "taken", Helper: "Priya", SecretSHA256: hashOf(secret)}}
+	erp := &fakeERP{s: State{Allowed: true, State: "taken", Helper: "Priya", Attempt: 1}}
 	r := &rig{t: t, win: &fakeWindow{ok: true}, erp: erp, msgs: make(chan Message, 100)}
 	r.win.size(300, 200)
 	s, err := newSupport(Options{ERP: erp, WhoIs: lc.WhoIs,
@@ -85,7 +85,7 @@ func TestOverThePrivateNetwork(t *testing.T) {
 	go s.Serve(ln)
 	r.allowed()
 	s.Bar(viewID, true)
-	line := "support-v1 " + viewID + " " + secret + "\n"
+	line := "support-v1 " + viewID + " " + attempt + "\n"
 	v := dial()
 	io.WriteString(v.c, line)
 	v.closed(t) // on the network, but without the relay's tag

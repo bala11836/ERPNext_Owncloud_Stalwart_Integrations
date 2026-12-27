@@ -1,7 +1,9 @@
 """Who may help a person (P198, P347; owner, 26 December 2026; integrations/desktop-client/CONTRACT.md, section 17).
 
-* "Help with my work": everyone above the person by `Employee.reports_to`, up the line. The walk ends at a loop, at a person
-  who left or at a switched-off account; someone without an account is passed over. Nobody above: the administrators.
+* "Help with my work": everyone who works in the person's department, on any project and at any level, at the same time. Nobody else in
+  it, or no department in the person's staff record: everyone above the person by `Employee.reports_to`, up the line. Nobody above: the
+  administrators. A request nobody took within `support_help_admin_minutes` goes to the administrators as well (`late`).
+  The walk up ends at a loop, at a person who left or at a switched-off account; someone without an account is passed over.
 * "Problem with the computer": the administrators.
 
 Nobody is kept on a list: every question reads the records anew, so who left, was switched off or paused is out at once. Never
@@ -95,19 +97,58 @@ def above(person):
     return out
 
 
-def helpers(person, kind):
-    """Everyone who may help this person now."""
-    if kind == WORK:
-        up = [user for user in above(person) if counts(user)]
-        if up:
-            return up
-    elif kind != COMPUTER:
-        return []
-    return [user for user in administrators() if not same(user, person)]
+def _departments(user):
+    return {row for row in frappe.get_all('Employee', filters={'user_id': user, 'status': 'Active'}, pluck='department') if row}
 
 
-def may_help(user, person, kind):
-    return any(same(user, each) for each in helpers(person, kind))
+def colleagues(person):
+    """The accounts in the person's department, one after the other: whoever only asks whether there is one stops at the first."""
+    seen = set()
+    for department in sorted(_departments(person)):
+        for user in frappe.get_all('Employee', filters={'department': department, 'status': 'Active', 'user_id': ['is', 'set']}, pluck='user_id'):
+            name = None if same(user, person) else account(user)
+            if name and name not in seen:
+                seen.add(name)
+                yield name
+
+
+def _some(users):
+    return any(counts(user) for user in users)
+
+
+def helpers(person, kind, late=False):
+    """Everyone who may help this person now, one after the other. late: nobody took the request in time."""
+    if kind not in (WORK, COMPUTER):
+        return
+    first = [colleagues, above] if kind == WORK else []
+    given = []
+    for find in first:
+        for user in find(person):
+            if counts(user):
+                given.append(user)
+                yield user
+        if given:
+            break
+    if late or not given:
+        yield from (user for user in administrators() if not same(user, person) and user not in given)
+
+
+def may_help(user, person, kind, late=False):
+    """Whether this one is among `helpers`, without going through a large department: every Desk asks this every 20 seconds."""
+    if kind not in (WORK, COMPUTER) or same(user, person):
+        return False
+    if kind == COMPUTER:
+        return administrator_now(user) and counts(user)
+    if _departments(user) & _departments(person):
+        return counts(user)
+    administrator = administrator_now(user)
+    if administrator and late:
+        return counts(user)
+    up = above(person)
+    over = any(same(user, each) for each in up)
+    if not (over or administrator) or not counts(user) or _some(colleagues(person)):
+        return False
+    return over or not _some(up)
 
 
 def full_name(user):

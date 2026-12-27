@@ -2,6 +2,10 @@
 # in order. Read by tests/test_atlas_parity.py: a new server function gets its line here, or its call in the app.
 
 admin_alerts.api.report
+admin_alerts.problems.give_back
+admin_alerts.problems.report
+admin_alerts.problems.solve
+admin_alerts.problems.take
 admin_board.api.badges
 admin_board.api.board
 admin_board.console.job_map

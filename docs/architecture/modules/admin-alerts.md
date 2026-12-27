@@ -8,17 +8,18 @@ The admin sees every problem of every server and module in one list, once each, 
 
 ## Entry files
 
-`admin_alerts/api.py` (taking, closing and mailing alerts), `admin_alerts/hooks.py`, `www/admin_alerts.py`; on the servers
+`admin_alerts/api.py` (taking, closing and mailing alerts), `admin_alerts/problems.py` (numbered problems), `admin_alerts/hooks.py`, `www/admin_alerts.py`; on the servers
 `tools/send_alert.py`.
 
 ## Server functions
 
 `admin_alerts.api.report`: one check's result, from a server with its own token. Our own modules raise theirs through
 `admin_alerts.api.upsert`; the phone alert watch asks there for its mail at once, past the mail queue (P351).
+`admin_alerts.problems`: `report` (the Desk, for the signed-in person), `take`, `give_back` and `solve` (administrators).
 
 ## Records
 
-`System Alert`, one per problem.
+`System Alert`, one per problem; a numbered one also keeps its number, who took it and the cause.
 
 ## Kept on the phone
 
@@ -32,6 +33,7 @@ The admin's role, set per site; System Manager by default.
 
 - One record per problem: a repeat counts up, a passing check closes it, a new failure opens it again (P72).
 - Each server has its own token, and the business system keeps only its digest (P72).
+- A problem's number is never given twice, and a person never reads one that was not written.
 - A server's token is never written in a file of the repository, a message or an output.
 
 ## Tests

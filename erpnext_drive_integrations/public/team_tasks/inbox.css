@@ -55,3 +55,12 @@ small.ph-ib-quiet{margin:0;display:block}
 .ph-ib-left,.ph-ib-right{display:grid;gap:16px;min-width:0}
 .ph-ib-left .ph-ib-tiles{grid-template-columns:1fr}
 @media (max-width:900px){.ph-ib{grid-template-columns:1fr}.ph-ib-right{order:1}.ph-ib-left{order:2}}
+
+/* A numbered problem: its line, then "Take it", or the cause and "Solved". */
+.ph-ib-problem{display:flex;flex-wrap:wrap;align-items:center;gap:6px;padding-right:8px}
+.ph-ib-problem .ph-ib-line{flex:1 1 240px;width:auto}
+.ph-ib-problem .ph-ib-title{white-space:normal}
+.ph-ib-do,.ph-ib-cause{padding:4px 10px;border:1px solid var(--ph-line,#d5dee8);border-radius:8px;background:transparent;color:inherit;font:inherit}
+.ph-ib-do{cursor:pointer}
+.ph-ib-do:hover{background:var(--ph-hover,#dbe7f5)}
+.ph-ib-cause{flex:1 1 160px}

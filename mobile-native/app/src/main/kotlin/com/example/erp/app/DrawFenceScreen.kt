@@ -84,6 +84,7 @@ import com.example.erp.core.Zones
 import java.time.LocalDateTime
 import java.util.UUID
 import kotlin.coroutines.resume
+import kotlin.math.ceil
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
@@ -603,7 +604,8 @@ internal fun DrawFencePage(server: ServerWalk, site: String, label: String, plac
             // On a low map there is no room for "Map data" too: at least one whole line of the credit, and the tap opens all of it in
             // a window. Beside two columns of map buttons large words need every dp: "Copernicus" stays whole.
             val small = MaterialTheme.typography.bodySmall
-            val line = with(LocalDensity.current) { small.lineHeight.toDp() }
+            // A line is drawn on whole pixels, rounded up.
+            val line = with(LocalDensity.current) { ceil(small.lineHeight.toPx()).toDp() }
             val tight = room < line * 2 + 20.dp
             // Closed again when the map gets low, or high: no window opens that nobody asked for.
             var sources by remember(tight) { mutableStateOf(false) }
@@ -648,13 +650,14 @@ internal fun DrawFencePage(server: ServerWalk, site: String, label: String, plac
         val page = maxHeight
         // Large text on a low page: no room for the site's name over the map. It stands after the words, lying down in the title.
         val nameBelow = big && page < if (wide) 312.dp else 780.dp
-        // "Use this building" stands on a row of its own while the map keeps its least height and three lines of the words stay in
-        // sight (at the side twice that: the title is among them); else it scrolls with them. Large words take two rows of buttons.
+        // "Use this building" stands on a row of its own while the map keeps its least height and the row's 64 dp more (the credit's
+        // sentence needs them) and three lines of the words stay in sight (at the side twice that: the title is among them); else
+        // it scrolls with them. Large words take two rows of buttons.
         val (threeLines, row) = with(LocalDensity.current) {
             MaterialTheme.typography.bodyMedium.lineHeight.toDp() * 3 to maxOf(Look.Touch, MaterialTheme.typography.labelLarge.lineHeight.toDp() + 16.dp)
         }
         val buttonRows = if (wide || big) row * 2 + 8.dp else row
-        val others = if (wide) 48.dp + Look.Gap * 2 + 12.dp * 3 else LEAST_MAP + 12.dp * 2 + 8.dp * 2
+        val others = if (wide) 48.dp + Look.Gap * 2 + 12.dp * 3 else LEAST_MAP + 64.dp + 12.dp * 2 + 8.dp * 2
         val ownRow = offered && page - others - buttonRows - row >= threeLines * if (wide) 2 else 1
         val between = useBuilding.takeIf { offered && !ownRow }
         if (wide) {
@@ -690,9 +693,8 @@ internal fun DrawFencePage(server: ServerWalk, site: String, label: String, plac
                     } else Column(Modifier.heightIn(max = page - minOf(LEAST_MAP, page * 0.6f)).padding(horizontal = Look.Gap, vertical = 12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                         val empty = run.drawing.corners.isEmpty()
                         if (ownRow) useBuilding()
-                        // At the start the words give the row its room, not the map; large words need theirs.
-                        val share = page * if (empty) 0.25f else 0.4f
-                        val words = if (ownRow && empty && !big) maxOf(share - row - 8.dp, threeLines) else share
+                        // The words give the row its room, not the map: the credit's sentence needs that.
+                        val words = if (ownRow) maxOf(page * 0.25f - row - 8.dp, threeLines) else page * if (empty) 0.25f else 0.4f
                         Column(Modifier.weight(1f, fill = false).heightIn(max = words).verticalScroll(reading), verticalArrangement = Arrangement.spacedBy(4.dp)) {
                             DrawWords(run, notes, guide = empty, offered, between)
                             if (nameBelow) Text(label, style = MaterialTheme.typography.titleMedium, color = Look.Ink)

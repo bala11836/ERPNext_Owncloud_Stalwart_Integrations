@@ -3,12 +3,14 @@
 **Status:** draft, applies when built (P134) · **Owner of this SOP:** operator · **Last reviewed:** 30 November 2026
 
 ## Purpose
-The native Android app signs in through the ERP site's own OAuth and comes back through an https App Link. Two things
-only a person can supply make that work: the client ID the app build carries, and the SHA-256 fingerprint of the key
-the app is signed with. The site makes its OAuth client and its `/.well-known/assetlinks.json` from them. Without the
-fingerprint Android opens the return link in the browser, not in the app, and nobody can finish signing in. A wrong
-fingerprint looks exactly the same. The same file also verifies the app's mail and chat return links on the ERP's
-host, `/mail-signed-in` (P148) and `/chat-signed-in` (P147), so a missing or wrong fingerprint stops those sign-ins too.
+The native Android app signs in through the ERP site's own OAuth. It walks that sign-in itself with the phone's own
+sign-in key and reads the return inside the app; no browser opens. An https App Link still opens the app for an
+invitation (`/erp-mobile-invite`, P82) and, in debug builds only, for the return of a sign-in in the phone's browser.
+Two things only a person can supply make this work: the client ID the app build carries, and the SHA-256 fingerprint of
+the key the app is signed with. The site makes its OAuth client and its `/.well-known/assetlinks.json` from them. Without
+the fingerprint Android opens such a link in the browser, not in the app. A wrong fingerprint looks exactly the same.
+The app's mail and chat sign-ins do not need the file (P392): the app walks them itself too. Their return addresses on
+the ERP's host, `/mail-signed-in` (P148) and `/chat-signed-in` (P147), stay registered at the sign-in services.
 
 ## Who
 - **Owner:** holds the app's signing key and gives the fingerprint (it is not secret, but it must be the right one).
@@ -52,7 +54,7 @@ host, `/mail-signed-in` (P148) and `/chat-signed-in` (P147), so a missing or wro
 - In the Desk, OAuth Client `<client_id>`: Authorization Code, scopes `all openid`, token endpoint authentication
   "None"; where the app is live, Skip Authorization ticked and one redirect URI `https://<site host><link_path>`;
   where it is under test or native sign-in is off, an `urn:blocked:` redirect URI and Skip Authorization unticked.
-- On a phone with the build: signing in returns to the app (not to a browser page), `bootstrap` answers, and an
+- On a phone with the build: signing in stays in the app (no browser opens), `bootstrap` answers, and an
   account without access gets the "may not use the app" message.
 - The chat stack's `CI_CHAT_CONFIGURE_APP_REDIRECT` is `https://<site host>/chat-signed-in` on the same host, and
   `office-mail` lists `https://<site host>/mail-signed-in` (SOP [mail in the phone app](mail-in-the-phone-app.md)).
@@ -64,8 +66,9 @@ The client ID, the app ID and the fingerprints (with which key and build each be
 the private release record of the deployment that set them. Never the key itself.
 
 ## When it goes wrong
-- The link opens in the browser (the page says "Open the app"): compare the fingerprint in `assetlinks.json` with the
-  key the build was signed with; Android rechecks after the app is reinstalled.
+- An invitation opens in the browser (the page says "Open ERP Mobile"), or a debug build's browser sign-in ends there
+  (the page says "Open the app"): compare the fingerprint in `assetlinks.json` with the key the build was signed with;
+  Android rechecks after the app is reinstalled.
 - **Moving a site from the old `/app/signed-in` (1 December 2026):** set the profile's `link_path` to `/signed-in`
   (or remove it), deploy, and check the OAuth client's redirect URI; give the build `erpAppLinkPath` `/signed-in` in
   the same round. A build still sending the old path gets "redirect_uri mismatch" until it is updated.

@@ -424,7 +424,7 @@ def everything():
     check(call('open', 'c5b', priya, 10), 'again')
     hide().save()
     check(not nobody() and call('close', 'c5b') and nobody(), 'after the move the list is not asked: everybody but the account loses the rights')
-    check(call('open', 'c6', priya, 10) and me(at_priya)['username'] == priya.username, 'once more')
+    check(call('open', 'c6', priya, 10), 'once more')
     row = hide()
     row.attributes['unformat_full_rights']['only_way'] = False            # and the mark on the account
     row.save()

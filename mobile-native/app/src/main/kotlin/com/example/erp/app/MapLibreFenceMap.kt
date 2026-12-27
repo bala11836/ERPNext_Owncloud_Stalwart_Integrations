@@ -395,6 +395,8 @@ internal object MapLibreFenceMap : FenceMap {
             }
             view.addOnDidFinishRenderingFrameListener { full, _, _ ->
                 whole = full
+                // The engine can drop the last word of a move by hand; the finished frame has the tilt that is shown.
+                if (full) map?.cameraPosition?.tilt?.let { flat = isFlat(it); up = risen(it) }
                 if (whole && waits?.isEmpty() == true) middle.drawn = true
             }
             view.getMapAsync { m ->
@@ -488,6 +490,7 @@ internal object MapLibreFenceMap : FenceMap {
             val alpha = MapLook.of(look).blockAlpha.toFloat()
             // Read here, not by the page: it is not drawn again at every step of the move.
             snapshotFlow { up }.collect {
+                if (!s.isFullyLoaded) return@collect // a new look is loading: touching the old style would stop the app
                 s.getLayer("outlines")?.setProperties(PropertyFactory.fillOpacity(alpha * (1 - it)))
                 s.getLayer("blocks")?.setProperties(PropertyFactory.fillExtrusionOpacity(alpha * it))
                 show(s, layersOn(photo, it))

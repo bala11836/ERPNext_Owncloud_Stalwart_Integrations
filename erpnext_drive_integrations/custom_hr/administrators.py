@@ -18,6 +18,7 @@
   (`admin_not_confirmed`) while the owner is alerted (`check`, hourly).
 """
 import contextlib
+import re
 
 import frappe
 
@@ -29,6 +30,11 @@ BUILT_IN = ('Administrator', 'Guest')
 BUILT_IN_TOLD = 'built_in_account_told'
 AUTHORITY_LOCAL = 'p398_authority'
 WIZARD_LOCAL = 'p398_wizard'
+_BOOKS = frozenset({'Accounts User', 'Accounts Manager'})
+# The rows ERPNext and Frappe HR write themselves for the first company of a country (their `regional/*/setup.py`), role by role.
+COUNTRY_REPORTS = {'Income Tax Deductions': {'HR User', 'HR Manager', 'Employee'}, 'UAE VAT 201': _BOOKS | {'Auditor'},
+                   'VAT Audit Report': _BOOKS | {'Auditor'}, 'Electronic Invoice Register': _BOOKS}
+ITALY = {'bank_account_no': 'bank_account.bank_account_no', 'bank_account_iban': 'bank_account.iban'}
 refuse = ownership.refuse
 
 
@@ -398,6 +404,10 @@ def refuse_login(login_manager):
     """on_login: a signed-in person never takes on another account (Frappe's "Impersonate" and `login_as`); and nobody
     signs in as a paused person. The one exception is the setup wizard of a new site, whose last step signs in as the administrator it just made (`_made_by_wizard`)."""
     target, user = ownership.stored(login_manager.user), frappe.session.user
+    if user == 'Administrator' and getattr(frappe.local, 'session_obj', None) is None:
+        # Nobody is signed in: with an empty cache `frappe.init` connects as Administrator (`get_installed_apps`), and a sign-in is the
+        # one request that begins no session of its own first. Impersonation and `login_as` come from a request that has one.
+        user = 'Guest'
     if target == 'Guest' or getattr(frappe.local, 'request', None) is None:
         return
     if rules.one_account(target, 'Administrator'):
@@ -720,7 +730,7 @@ def guard_role(doc, method=None, old=None, new=None, merge=False):
     named = {str(each).strip().casefold() for each in (doc.name, old, new) if each}
     kept = power_roles()
     if method == 'before_rename':
-        kept = kept | personal_roles.opening_roles() | personal_rules.ACCOUNTS | personal_rules.EVERYDAY | personal_roles.WITH_PEOPLE
+        kept = kept | personal_roles.opening_roles() | personal_rules.PAYING | personal_rules.EVERYDAY | personal_roles.WITH_PEOPLE
     if merge or named & {each.casefold() for each in kept if each}:
         refuse('server_only')
 
@@ -743,14 +753,15 @@ def guard_merge(doc, method=None, old=None, new=None, merge=False):
 def guard_permission(doc, method=None):
     """Custom DocPerm (the permission editors, their resets and copies): who may write accounts, roles, permissions,
     server code, sign-ins or the owner record, or open personal records or payments, is not changed from a screen."""
-    if not _may() and doc.get('parent') in rules.POWER_DOCTYPES | personal_rules.RIGHTS | personal_rules.MONEY_RIGHTS:
+    if not _may() and doc.get('parent') in rules.POWER_DOCTYPES | personal_rules.RIGHTS | personal_rules.MONEY_RIGHTS | {'Access Log'}:
         refuse('server_only')
 
 
 def guard_custom_role(doc, method=None):
     """Custom Role (the roles that may open a report): not for one over personal records or payments. The setup wizard of a new site makes
-    such rows itself for the company's country (Frappe HR's `add_custom_roles_for_reports`); only while ours runs it, in that request (`_wizard`)."""
-    if method == 'validate' and getattr(frappe.local, WIZARD_LOCAL, None) and doc.is_new():
+    such rows, and so does the first company of a country later (`COUNTRY_REPORTS`): a new row passes when it is exactly one of those."""
+    if method == 'validate' and doc.get('report') in COUNTRY_REPORTS and not doc.get('page') and doc.is_new() \
+            and COUNTRY_REPORTS[doc.get('report')] == {row.get('role') for row in doc.get('roles') or []}:
         return
     about = doc.get('ref_doctype') or doc.get('report') and frappe.db.get_value('Report', doc.get('report'), 'ref_doctype')
     if not _may() and about in personal_rules.RIGHTS | personal_rules.MONEY_RIGHTS:
@@ -763,18 +774,78 @@ def guard_property(doc, method=None):
         return
     about, field, what, value = doc.get('doc_type'), doc.get('field_name'), doc.get('property'), doc.get('value')
     if about == 'Employee' and (field in personal_rules.EMPLOYEE_LEVELS or what in ('permlevel', 'fetch_from', *personal_rules.SHOWING)) \
-            or about == 'User' and field == 'birth_date' or about in personal_rules.RIGHTS and what == 'permlevel' \
+            or field in personal_rules.HIDDEN.get(about, ()) or about in personal_rules.RIGHTS | {'Access Log'} and what == 'permlevel' \
+            or what in personal_rules.SHOWING and set(re.split(r'[\s,]+', str(value or ''))) & set(personal_rules.HIDDEN.get(about, ())) \
+            or about in _WHOLE and (what == 'is_virtual' or what == 'options' and getattr(_link(about, field), 'is_virtual', 0)) \
             or what == 'fetch_from' and _fetches(about, value) or what in ('options', 'fieldtype') and _feeds(about, field, **{what: value}):
         refuse('server_only')
 
 
+def keep_level(doc, method=None):
+    """Custom Field, before_validate (Frappe asks it also while the wizard skips `validate`): Frappe HR makes PAN and the like on Employee with the
+    first company in India, so they have their level from the first moment and not only after the next migrate."""
+    if doc.get('dt') == 'Employee' and doc.get('fieldname') in personal_rules.EMPLOYEE_LEVELS:
+        doc.set('permlevel', personal_rules.EMPLOYEE_LEVELS[doc.get('fieldname')])
+    # ERPNext's fields for Italy copy the number of any bank account, also a person's, into an invoice without asking who may read
+    # it. They are made without the copying, and whoever writes the invoice types the number.
+    elif doc.get('dt') == 'Payment Schedule' and doc.get('fetch_from') and ITALY.get(doc.get('fieldname')) == doc.get('fetch_from'):
+        doc.set('fetch_from', None)
+        doc.set('read_only', 0)
+
+
 def guard_custom_field(doc, method=None):
+    """A personal field of Employee is never deleted or changed. A new one passes with its level (`keep_level`) when it shows its value
+    nowhere else; so does the second company of a country, which writes the same fields again and changes nothing."""
     if _may():
         return
     about, field = doc.get('dt'), doc.get('fieldname')
-    if about == 'Employee' and field in personal_rules.EMPLOYEE_LEVELS or method != 'on_trash' and (
-            _fetches(about, doc.get('fetch_from'), {field: doc}) or _feeds(about, field, fieldtype=doc.get('fieldtype'), options=doc.get('options'))):
+    if about == 'Employee' and field in personal_rules.EMPLOYEE_LEVELS and (
+            method == 'on_trash' or int(doc.get('permlevel') or 0) != personal_rules.EMPLOYEE_LEVELS[field]
+            or any(doc.get(each) for each in personal_rules.SHOWN) or not doc.is_new() and _field_changed(doc)) \
+            or method != 'on_trash' and (
+            doc.get('is_virtual') and about in _WHOLE
+            or _fetches(about, doc.get('fetch_from'), {field: doc}) or _feeds(about, field, fieldtype=doc.get('fieldtype'), options=doc.get('options'))):
         refuse('server_only')
+
+
+# Frappe computes a virtual field from its options with the whole record in hand, hidden fields too: not on a record that has any.
+_WHOLE = personal_rules.RIGHTS | {*personal_rules.HIDDEN, 'Bank Account'}
+
+
+def _field_changed(doc):
+    """Whether a stored Custom Field gets another setting. Its level is `keep_level`'s; what cannot be compared has changed."""
+    before = doc.get_doc_before_save()
+    if not before:
+        return True
+    said = lambda each, key: '' if each.get(key) in (None, 0, '0') else str(each.get(key))
+    keys = {key for each in (before, doc) for key in (each if isinstance(each, dict) else each.as_dict())}
+    return any(said(before, key) != said(doc, key) for key in keys - _NO_SETTING if not key.startswith('__'))
+
+
+_NO_SETTING = {'permlevel', 'modified', 'modified_by', 'creation', 'owner', 'idx', 'docstatus', 'doctype', 'name'}
+
+
+class CustomizeGuard:
+    """Mixed into Frappe's Customize Form (`extend_doctype_class`), which writes a changed custom field with `db_update`, past every hook. It
+    asks the same guard; standard fields go by way of Property Setter, and new and deleted ones have their hooks."""
+
+    def update_in_custom_field(self, df, i):
+        from frappe.custom.doctype.customize_form.customize_form import docfield_properties
+        name = frappe.db.exists('Custom Field', {'dt': self.doc_type, 'fieldname': df.get('fieldname')})
+        if name and not _may():
+            keys = [key for key in docfield_properties if key != 'idx']
+            differs = lambda other: [key for key in keys if (df.get(key) or None) != (other.get(key) or None)]
+            if self.doc_type == 'Employee' and df.get('fieldname') in personal_rules.EMPLOYEE_LEVELS:
+                # Against what the form showed: its level may stand in a Property Setter and not in the field itself.
+                if differs(frappe.get_meta('Employee', cached=False).get_field(df.get('fieldname'))):
+                    refuse('server_only')
+            else:
+                field = frappe.get_doc('Custom Field', name)
+                if changed := differs(field):
+                    for key in changed:
+                        field.set(key, df.get(key))
+                    guard_custom_field(field, 'validate')
+        return super().update_in_custom_field(df, i)
 
 
 def _link(doctype, name, also=None):

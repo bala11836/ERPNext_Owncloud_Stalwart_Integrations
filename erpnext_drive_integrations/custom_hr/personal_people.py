@@ -22,7 +22,8 @@ from erpnext_drive_integrations.custom_hr import personal_window
 TYPES = tuple(each for each in rules.TYPES if each not in rules.PAY_OF_A_PERSON)
 # Where the person stands in another field than `employee`; None: no field names one, so nothing is one's own.
 OWN = {'Employee Grievance': 'raised_by', 'Employee Referral': 'referrer', 'Job Applicant': None, 'Job Offer': None,
-       'Appointment Letter': None, 'Interview': None, 'Interview Feedback': None, 'Payroll Entry': None}
+       'Appointment Letter': None, 'Interview': None, 'Interview Feedback': None, 'Payroll Entry': None,
+       'TDS Return': None, 'TDS Challan': None}
 # Who else is named: (field, what it holds).
 NAMED = {'Leave Application': ('leave_approver', 'user'), 'Expense Claim': ('expense_approver', 'user'), 'Shift Request': ('approver', 'user'),
          'Interview Feedback': ('interviewer', 'user'), 'Employee Performance Feedback': ('reviewer', 'employee'),

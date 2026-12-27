@@ -7,13 +7,12 @@
   the owner is told. Without an HR Head nobody decides.
 * **It opens beside the person's own mailbox:** a small program on the mail server (integrations/mail/mailbox_access.py) asks here every
   minute and gives the person's own mail account access to the second mailbox, or takes it away. No password, no other sign-in.
-* **The owner reads it on Monday** (`report_pages`); only the two roles in one person are told at once.
+* **The owner reads it on Monday** (`report_lines`); only the two roles in one person are told at once.
 
 What was decided stands sealed in the sign-in registry, outside the database, as in content_guard.py.
 Guide: docs/guides/content-privacy.md. Written with AI assistance (Claude).
 """
 import contextlib
-import datetime
 import hashlib
 import hmac
 import json
@@ -484,19 +483,15 @@ def tidy():
 
 # ---------- Monday ----------
 
-def report_pages(first):
-    """The hook `admin_record_pages`: what was opened in the week from the Monday `first`, and what the comparison found. Only agreed texts."""
-    begin = datetime.datetime(first.year, first.month, first.day, tzinfo=ownership.zone())
-    until = (begin + datetime.timedelta(days=7)).replace(hour=0)
+def report_lines(first, until):
+    """The hook `admin_record_told`: what was opened between two moments (aware datetimes), and what the comparison found, as
+    [seconds, code, values]. The sentences are those of admin_record/rules.py. Unreadable is said, never an empty week."""
     lines = []
     for state in (read(), guard.read()):
-        if isinstance(state, dict):
-            lines += state.get('lines', [])
-    said = [rules.text(code, **values) for at, code, values in sorted(lines, key=lambda one: one[0])
-            if begin.timestamp() <= at < until.timestamp() and code in rules.TEXTS]
-    if not said or 'line_mailbox_title' not in rules.TEXTS:
-        return []
-    return [{'title': rules.text('line_mailbox_title'), 'parts': [{'heading': '', 'lines': list(dict.fromkeys(said))}], 'nothing': None, 'too_little': None}]
+        if state is ownership.UNREADABLE:
+            raise ValueError('the lines about mailboxes cannot be read')
+        lines += (state or {}).get('lines', [])
+    return [line for line in lines if first.timestamp() <= line[0] < until.timestamp()]
 
 
 # ---------- on the server ----------

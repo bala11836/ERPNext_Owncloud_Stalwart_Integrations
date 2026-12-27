@@ -749,9 +749,25 @@ def report(first):
         pages.append({'title': f'{name}, {rules.week_text(first)}', 'parts': [{'heading': h, 'lines': t} for h, t in found.items()],
                       'nothing': None if found else rules.text('nothing', name=name),
                       'too_little': rules.text('too_little') if rules.whole_weeks(first, since) < rules.ENOUGH_WEEKS else None})
-    for path in frappe.get_hooks('admin_record_pages') or []:      # another module's page of the same form
-        pages += frappe.get_attr(path)(first)
-    return pages
+    return pages + told(first)
+
+
+def told(first):
+    """The week's page of what others decided, the HR Head above all, whom this record does not watch: [] or one page. The modules keep
+    these events themselves, sealed, and hand them over by the hook `admin_record_told`: function(first, until), two aware
+    datetimes, answers [seconds, code, values]. One that fails is said on the page and does not take the report away."""
+    if not rules.SAID_AGREED:
+        return []
+    bounds = [datetime(d.year, d.month, d.day, tzinfo=ownership.zone()) for d in (first, first + timedelta(weeks=1))]
+    found, whole = [], True
+    for path in frappe.get_hooks('admin_record_told') or []:
+        try:
+            found += [(_local(datetime.fromtimestamp(at, timezone.utc)), code, dict(values)) for at, code, values in frappe.get_attr(path)(*bounds)]
+        except Exception:  # noqa: BLE001
+            whole = False
+            frappe.log_error(title='A part of the weekly report could not be read')
+    parts = rules.said(found, {ownership.full_name(user) for user in ownership.users()}, whole)
+    return [{'title': rules.SAID_TITLE.format(week=rules.week_text(first)), 'parts': parts, 'nothing': None, 'too_little': None}] if parts else []
 
 
 def report_on():

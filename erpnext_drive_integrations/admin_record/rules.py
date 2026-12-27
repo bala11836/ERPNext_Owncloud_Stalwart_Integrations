@@ -498,6 +498,56 @@ def text(code, **values):
     return TEXTS[code].format(**values)
 
 
+# ---------- what others decided ----------
+
+# Proposals for the owner; the page is not shown before they are agreed. The code of an event: under which heading, and the sentence.
+SAID_AGREED = False
+SAID_TITLE = 'Who was let in, {week}'
+SAID_LOST = 'This page is not complete. Call the person who runs the server.'
+MAILBOXES, SIGN_IN = 'Mailboxes', 'Sign-in service'
+SAID = {
+    'line_mailbox_shared': (MAILBOXES, '{by} let {name} open the shared mailbox {mailbox}.{why}'),
+    'line_mailbox_left': (MAILBOXES, '{by} let {name} read {box}, who has left. It stays open until it is closed.{why}'),
+    'line_mailbox_emergency': (MAILBOXES, '{by} let {name} read {box}, as an emergency, until {until}.{why}'),
+    'line_mailbox_ended': (MAILBOXES, '{name} can no longer open {mailbox}. It ended by itself.'),
+    'line_mailbox_closed': (MAILBOXES, '{by} closed the mailbox {mailbox} for {name}.'),
+    'line_mailbox_own': (MAILBOXES, '{by} approved {mailbox} as the own mailbox of {name}.'),
+    'line_mailbox_unknown': (MAILBOXES, '{name} was given the mailbox {mailbox} on the mail server. The HR Head did not decide this.'),
+    'notice_content_mailbox': (SIGN_IN, '{by} gave {name} the mailbox {value} as their own.{used}'),
+    'notice_content_username': (SIGN_IN, '{by} gave {name} the sign-in name {value}.{used}'),
+    'notice_content_email': (SIGN_IN, '{by} gave {name} the mail address {value}.{used}'),
+    'notice_content_chat': (SIGN_IN, '{by} gave {name} the chat name {value}.{used}'),
+    'notice_content_groups': (SIGN_IN, '{by} changed the groups of {name}. They are now: {value}.'),
+    'notice_content_account': (SIGN_IN, '{by} changed the account of {name}, or its password.'),
+    'notice_content_setup': (SIGN_IN, '{by} changed the sign-in service: {name}.'),
+    'notice_content_secret': (SIGN_IN, '{by} looked at or renewed a secret key of the sign-in service.'),
+}
+HR_HEAD, THE_OWNER = '{} (HR Head)', '{} (owner)'
+
+
+def said(events, owners, whole=True):
+    """[{heading, lines}] of (local moment, code, values), each line with its moment and whose act it was. Only the HR Head and the
+    owner decide about a mailbox, so whoever is not the owner acted as HR Head."""
+    parts, one_line = {}, lambda value: ' '.join(str(value).split())
+    for at, code, values in sorted(events, key=lambda each: each[0]):
+        if code not in SAID:
+            whole = False
+            continue
+        heading, sentence = SAID[code]
+        given = {key: one_line(value) for key, value in values.items() if value not in (None, '')}
+        by = given.get('by') or 'Somebody'
+        if heading == MAILBOXES:
+            by = (THE_OWNER if by in owners else HR_HEAD).format(by)
+        words = dict.fromkeys(('name', 'mailbox', 'value'), 'not known')
+        words.update(given, by=by, why=f' Reason: {given["reason"]}' if 'reason' in given else '',
+                     used=f' Also used by: {given["others"]}.' if 'others' in given else '',
+                     box=f'the mailbox {given.get("mailbox")} of {given.get("whose") or "somebody not known"}',
+                     until=moment(at + timedelta(hours=int(given.get('hours') or 0))))
+        parts.setdefault(heading, []).append(f'{moment(at)}: {sentence.format(**words)}')
+    found = [{'heading': heading, 'lines': parts[heading]} for heading in dict.fromkeys(h for h, _ in SAID.values()) if heading in parts]
+    return found + ([] if whole else [{'heading': 'Not complete', 'lines': [SAID_LOST]}])
+
+
 def keep_days(value, among=KEEP_DAYS):
     """The site config's number, never below the least; anything that is no number is the default."""
     default, least, most = among

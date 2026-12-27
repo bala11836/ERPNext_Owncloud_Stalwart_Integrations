@@ -2,11 +2,13 @@
 
 * **One message for each approved case,** at the first reading, in the Desk and on their phone. Not by mail: a mail program shows the subject on
   the locked screen, and this names people. The alert on the locked screen has a fixed text without a name (portal/push.py, phone_app/home.py).
-* **Nobody is told** when the record is about several people (a payroll run), when the person has left (their staff record says so), when they
-  read it themselves, and during set-up (`personal_window.set_up`; not told later either). An account that is off or not there is no such
-  reason, because an administrator can arrange that: the message waits, and the owner reads every week that it does (`report_lines`). For somebody who
-  never had an account it waits too, but the owner reads it once. An open window silences nothing here: the act
-  is that of who approved it.
+* **Nobody is told** when the record is about several people (a payroll run), when the person had left or is the reader, and during set-up
+  (`personal_window.set_up`; not told later either). **Who the person is, their account, whether they had left and whether they are the reader is
+  sealed with the yes** (`begins`): an administrator who changes the staff record or the account after it changes nothing of that.
+* **After such a change** the message goes to the account they had, else to the one on their staff record now, but never to the reader's. While
+  neither is there it waits. Either way the owner reads it on Monday (`report_lines`): once when the person was told although something changed
+  (CHANGED), every week while an account is off or was taken away (UNTOLD), once for somebody who has left since or never had an account (NO_ACCOUNT).
+  An open window silences nothing here: the act is that of who approved it.
 * **Only the owner holds it back,** as with a mailbox opened in an emergency (mailbox_message.py): the HR Head asks, with the approval or
   before the first reading, and the owner signs. While nobody answered it waits no longer than the case is open. After HOLD_DAYS the owner is asked again,
   every day. There is no setting.
@@ -20,8 +22,10 @@ import frappe
 from erpnext_drive_integrations.custom_hr import ownership, personal_texts
 
 HOLD_DAYS = 14   # as `mailbox_hold_days` starts with
-# Their sentences are not agreed yet: no line until they stand in admin_record.rules.SAID. The account is off or was taken away; there never was one.
-UNTOLD, NO_ACCOUNT = 'line_record_untold', 'line_record_no_account'
+# Their sentences are not agreed yet: no line until they stand in admin_record.rules.SAID.
+UNTOLD, NO_ACCOUNT, CHANGED = 'line_record_untold', 'line_record_no_account', 'line_record_changed'
+TOLD = 'erpnext_drive_integrations.custom_hr.personal_told.report_lines'
+LEFT_DAYS = 90   # so long the message still waits for somebody who left after the yes: they may be back
 AGAIN_DAYS = 7
 
 
@@ -31,11 +35,27 @@ def _window():
 
 
 def begins(state, row, until, whose):
-    from erpnext_drive_integrations.custom_hr import personal_who
-    employee = personal_who.subject(frappe.get_doc(row.record_type, row.record_name))
-    state.setdefault('tell', {})[row.name] = {'whose': whose, 'employee': None, 'approver': frappe.session.user, 'until': until, 'read': None,
+    state.setdefault('tell', {})[row.name] = {'whose': whose, 'approver': frappe.session.user, 'until': until, 'read': None,
                                               'hold': '', 'hold_by': '', 'hold_reason': '', 'hold_until': None, 'asked': None, 'untold': None,
-                                              'account': bool(employee and _account(employee))}
+                                              **_who(row, frappe.get_doc(row.record_type, row.record_name))}
+
+
+def _who(row, doc):
+    """Whom the record is about, as sealed with the yes. `nobody`: they had left, or are the reader."""
+    from erpnext_drive_integrations.custom_hr import personal_who
+    employee = personal_who.subject(doc)
+    now = _staff(employee)
+    return {'employee': employee if now else None, 'account': (now or {}).get('user_id') or None,
+            'nobody': bool(now) and (now.status == 'Left' or _reads_own(row, employee))}
+
+
+def _staff(employee):
+    return frappe.db.get_value('Employee', employee, ['user_id', 'status'], as_dict=True) if employee else None
+
+
+def _reads_own(row, employee):
+    from erpnext_drive_integrations.custom_hr import work_from_home
+    return bool(work_from_home.own_among(row.administrator, {employee}))
 
 
 def ends(state, case):
@@ -52,30 +72,34 @@ def first_read(case, row, doc):
     one = ((ownership.readable() or {}).get('tell') or {}).get(case)
     if not one or one['read']:
         return
-    from erpnext_drive_integrations.custom_hr import personal_who, work_from_home
-    employee = personal_who.subject(doc)
     with ownership.change() as state:
         one = (state.get('tell') or {}).get(case)
         if not one or one['read']:
             return
-        if _gone(employee) or work_from_home.own_among(row.administrator, {employee}) or _window().set_up():
+        if not one['employee']:   # about several people or nobody known at the yes: as it is now
+            one.update(_who(row, doc))
+        if not one['employee'] or one['nobody'] or _window().set_up():
             del state['tell'][case]
             return
-        one.update(employee=employee, read=ownership.now().isoformat())
-        if not one['hold'] and _told(row, one):
+        one['read'] = ownership.now().isoformat()
+        if not one['hold'] and _told(state, row, one):
             del state['tell'][case]
 
 
-def _gone(employee):
-    """Nobody to tell: several people, somebody unknown, or their staff record says that they left."""
-    found = frappe.db.get_value('Employee', employee, ['name', 'status'], as_dict=True) if employee else None
-    return not found or found.status == 'Left'
+def _reach(row, one):
+    """The account to tell: the one they had at the yes, else the one of their staff record now, but never the reader's."""
+    from erpnext_drive_integrations.custom_hr import personal_who
+    now = (_staff(one['employee']) or {}).get('user_id')
+    for user in (one['account'], None if not now or personal_who.same_person(now, row.administrator) else now):
+        if user and frappe.db.get_value('User', user, 'enabled'):
+            return user
+    return None
 
 
-def _account(employee):
-    """The account of an employee, while it is there and switched on."""
-    user = frappe.db.get_value('Employee', employee, 'user_id')
-    return user if user and frappe.db.get_value('User', user, 'enabled') else None
+def _changed(row, one):
+    """Whether the staff record says something else than at the yes."""
+    now = _staff(one['employee'])
+    return not now or now.status == 'Left' or (now.user_id or None) != one['account'] or _reads_own(row, one['employee'])
 
 
 def _had_account(one):
@@ -93,18 +117,30 @@ def _had_account(one):
         'Deleted Document', {'deleted_doctype': 'User', 'deleted_name': mail}, 'name') for mail in mails)
 
 
-def _told(row, one):
-    """`_tell`; what could not be told is kept with the moment for the owner's weekly report: anew every AGAIN_DAYS, once for somebody who
-    never had an account."""
+def _told(state, row, one):
+    """Tells the person, and the owner's weekly report where that did not simply work. True when nothing is left to do."""
+    changed, now = _changed(row, one), ownership.now()
     if _tell(row, one):
+        if changed and not one['untold']:
+            _line(state, row, one, CHANGED)
         return True
-    now = ownership.now()
+    staff = _staff(one['employee'])
+    left = not staff or staff.status == 'Left'
     if not one.get('looked') or now - ownership.when(one['looked']) >= datetime.timedelta(days=AGAIN_DAYS):
         had = _had_account(one)
-        if had or not one.get('untold'):
-            one.update(untold=now.isoformat(), account=had)
+        if not one['untold'] or had and not left:   # anew every AGAIN_DAYS, once for who left or never had an account
+            _line(state, row, one, UNTOLD if had else NO_ACCOUNT)
+            one['untold'] = now.isoformat()
         one['looked'] = now.isoformat()
-    return False
+    return left and now - ownership.when(one['read']) >= datetime.timedelta(days=LEFT_DAYS)
+
+
+def _line(state, row, one, code):
+    """Kept by itself, so that nothing that happens to the message later takes it away before the report has it."""
+    from erpnext_drive_integrations.custom_hr import mailbox_access
+    values = {'whose': one['whose'], 'name': ownership.full_name(row.administrator)}
+    state['tell_lines'] = [*mailbox_access.still_needed(state.get('tell_lines') or [], TOLD), [int(ownership.now().timestamp()), code, values,
+                                                                                                  [row.name, ownership.now().isoformat()]]]
 
 
 def _moment(read):
@@ -114,15 +150,10 @@ def _moment(read):
 
 
 def _tell(row, one):
-    """True when the message is written, or nobody is left to tell."""
-    from erpnext_drive_integrations.custom_hr import personal_who
-    if _gone(one['employee']):
-        return True
-    account = _account(one['employee'])
+    """Whether the message is written."""
+    account = _reach(row, one)
     if not account:
         return False
-    if personal_who.same_person(account, row.administrator):
-        return True
     from erpnext_drive_integrations.admin_record import rules
     what = rules.TRIED.get(rules.PRIVATE.get(row.record_type), rules.TRIED['personnel'])[0]
     line = personal_texts.text('notice_record_read', name=ownership.full_name(row.administrator), record=what.removeprefix('a ').removeprefix('an '),
@@ -187,7 +218,7 @@ def decide(case, hold):
         else:
             one.update(hold='', hold_until=None, asked=None)
         _window()._step('held' if hold else 'released', row, reason=one['hold_reason'])
-        if not hold and one['read'] and _told(row, one):
+        if not hold and one['read'] and _told(state, row, one):
             del state['tell'][row.name]
     return {'code': 'done', 'case': row.name, 'until': ownership.shown(one['hold_until'])}
 
@@ -224,23 +255,15 @@ def tidy():
             if one['hold'] == 'held':
                 one['asked'] = now.isoformat()
                 _window()._tell(ownership.users(), 'notice_record_hold_again', whose=one['whose'] or case)
-            elif not row or _told(row, one):
+            elif not row or _told(state, row, one):
                 del state['tell'][case]
 
 
 def report_lines(first, until):
-    """The hook `admin_record_told`: who could not be told yet that their record was opened, once a week for each case while it lasts, or
-    once in all (NO_ACCOUNT).
-    `whose` and `name` (who read it). Fails when it cannot be read: then it is asked again."""
+    """The hook `admin_record_told`: whose message did not simply arrive (UNTOLD, NO_ACCOUNT, CHANGED). `whose` and `name` (who read it). Fails when
+    it cannot be read: then it is asked again."""
     from erpnext_drive_integrations.admin_record import rules
     state = ownership.read()
     if state is ownership.UNREADABLE:
         raise ValueError('who was not told cannot be read')
-    found = []
-    for case, one in sorted(((state or {}).get('tell') or {}).items()):
-        code = UNTOLD if one.get('account') else NO_ACCOUNT
-        if code in rules.SAID and one.get('untold') and first <= ownership.when(one['untold']) < until:
-            row = _window()._row(case)
-            found.append([int(ownership.when(one['untold']).timestamp()), code,
-                          {'whose': one['whose'], 'name': ownership.full_name(row.administrator) if row else None}, [case, one['untold']]])
-    return found
+    return [line for line in (state or {}).get('tell_lines') or [] if line[1] in rules.SAID and first.timestamp() <= line[0] < until.timestamp()]

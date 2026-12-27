@@ -244,10 +244,12 @@ It replaces decisions 13 and 26 of 1 December 2026 ("the HR Head and the admin")
     approved it. The read is written with `whose` and `by` (names) for that sentence.
   - **The person is told at once** (owner, 27 December 2026: "tell her at once"; `personal_told.py`), once for each approved case, at the first reading:
     "Ravi read your salary slip on Tuesday at 11:05. Priya approved it. Reason: wrong amount. Questions? Ask HR." In the Desk and on the phone, not by
-    mail; the alert on the locked screen names nobody. Not told: somebody whose staff record says that they left, who read their own record, and everybody during
-    set-up, also not later. While the person's account is off or missing the message waits, because an administrator can arrange that; it goes out as soon as the account is on. The
-    owner's Monday report names it once a week while it lasts (`line_record_untold`), and somebody who
-    never had an account only once, in the week of the reading (`line_record_no_account`). Both are printed once their sentences are agreed. After the handover a single record that somebody approved is always told at once: an open window, whoever's it is, silences
+    mail; the alert on the locked screen names nobody. Not told: somebody who had left when the yes was given, who read their own record, and everybody during
+    set-up, also not later. Who the person is, their account, whether they
+    had left and whether they are the reader is sealed with the yes: what an administrator changes on the staff record or the account later takes no message away. It
+    goes to the account they had, else to the one on the staff record, never to the reader's; while neither is there it waits (after leaving, 90 days). The
+    owner's Monday report then has a line: every week while an account is off or was taken away (`line_record_untold`), once for somebody who never had one
+    (`line_record_no_account`) or has left since, and once when the person was told although their staff record had changed (`line_record_changed`). They are printed once their sentences are agreed. After the handover a single record that somebody approved is always told at once: an open window, whoever's it is, silences
     only what is done inside it.
   - **A record about several people** (a payroll run, a training list) tells nobody: one look would write to the whole company, and the message says "your
     record". The Monday report still has the line. A record with a field `employee` is about that person, whoever else stands in it.

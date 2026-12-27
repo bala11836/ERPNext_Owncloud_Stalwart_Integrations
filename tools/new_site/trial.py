@@ -57,7 +57,12 @@ frappe.db.commit()
 
 
 def look():
-    done = subprocess.run([sys.executable, '-c', LOOK % SITE], capture_output=True, text=True)
+    return in_the_site(LOOK % SITE)
+
+
+def in_the_site(code):
+    """Runs this in the site as the server does, and answers what it prints after LOOK."""
+    done = subprocess.run([sys.executable, '-c', code], capture_output=True, text=True)
     line = next((line for line in done.stdout.splitlines() if line.startswith('LOOK')), None)
     if not line:
         sys.exit(f'STOPPED: the site cannot be read\n{done.stderr[-4000:]}')
@@ -75,7 +80,7 @@ def settings_are_well(when, now, stamp=None):
 
 class Browser:
     def __init__(self, user=None, password=None):
-        self.http = requests.Session()
+        self.http, self.web = requests.Session(), WEB
         self.http.headers['Host'] = SITE
         if user:
             answer = self.post('/api/method/login', usr=user, pwd=password)
@@ -105,7 +110,7 @@ def main():
     print('A new site')
     frappe_command('new-site', SITE, '--db-root-password', os.environ.get('DB_ROOT', 'throwaway'), '--admin-password', BUILT_IN,
                    '--mariadb-user-host-login-scope=%')
-    for app in ('erpnext', 'hrms', 'india_compliance', 'india_payroll'):
+    for app in ('erpnext', 'hrms', 'india_compliance', 'india_payroll', 'payment_integration_utils', 'razorpayx_integration', 'insights'):
         frappe_command('--site', SITE, 'install-app', app)
     done = frappe_command('--site', SITE, 'install-app', 'erpnext_drive_integrations', fine=False)
     check('our app installs before the wizard', done.returncode == 0, (done.stdout + done.stderr)[-3000:])
@@ -197,6 +202,16 @@ def over_the_web(stamp):
     check('/signed_out, signed out: the page', answer.status_code == 200 and 'You’re signed out' in answer.content.decode(), answer.status_code)
     first.get('/api/method/erpnext_drive_integrations.portal.sso.finish_logout')
     check('the end of the sign-out signs out, so nothing goes round', first.get('/signed_out').status_code == 200)
+
+    print('Personal records in the other apps')
+    import records
+    records.look_at(first, FIRST, check, in_the_site, Browser)
+
+    print('A first company in another country, over the web')
+    for country, currency, short in (('United Arab Emirates', 'AED', 'EU'), ('South Africa', 'ZAR', 'EZ'), ('Italy', 'EUR', 'EI')):
+        answer = first.rest('POST', 'Company', company_name=f'Example {country}', abbr=short, country=country, default_currency=currency,
+                            chart_of_accounts='Standard', create_chart_of_accounts_based_on='Standard Template')
+        check(f'a company in {country}', answer.status_code == 200, (answer.status_code, answer.text[-1500:]))
 
     print('Two more migrates')
     for turn in ('second', 'third'):

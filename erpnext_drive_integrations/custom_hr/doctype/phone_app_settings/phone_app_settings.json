@@ -986,7 +986,7 @@
    "fieldtype": "Select",
    "options": "at_once\nover",
    "default": "at_once",
-   "description": "Default at_once; allowed at_once, over. At_once: when it opens, and again only if it ended earlier than said; over: when it is over. It counts for openings that start after the change. The administrator."
+   "description": "Default at_once; allowed at_once, over. With at_once: when it opens, and again only if it ended earlier than said; over: when it is over. It counts for openings that start after the change. The administrator."
   },
   {
    "fieldname": "mailbox_hold_days",

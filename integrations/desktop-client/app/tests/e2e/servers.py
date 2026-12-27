@@ -90,6 +90,7 @@ class Sites:
         self.cookies = {}      # host -> every Cookie header it got
         self.jobs, self.loads, self.answers, self.number, self.status = {}, {}, {}, itertools.count(1), 200
         self.posted = []
+        self.opened = []      # the Cookie header of each time the Desk's page was asked for
         self.user = "one"      # who is signed in, as the ERP's own cookie says
         self.slow = False      # the Desk has a frame that takes 15 seconds, so its page does not finish before
         self.signs_in = False      # the Desk's address leads to the sign-in
@@ -113,6 +114,8 @@ class Sites:
                 sites.cookies.setdefault(self.headers.get("Host", "").split(":")[0], set()).add(self.headers.get("Cookie") or "")
                 url = urllib.parse.urlsplit(self.path)
                 ask = dict(urllib.parse.parse_qsl(url.query))
+                if url.path == "/app":
+                    sites.opened.append(self.headers.get("Cookie") or "")
                 if url.path == "/next":
                     who = ask["who"]
                     if sites.loads.get(who) != ask["load"]:
@@ -143,6 +146,9 @@ class Sites:
                 elif url.path == "/slow":
                     time.sleep(15)
                     self.give(200, b"slow", "text/plain")
+                elif url.path == "/late":      # an answer that takes its time and sets a sign-in's cookie again
+                    time.sleep(float(ask["after"]))
+                    self.give(200, b"late", "text/plain", Set_Cookie=f"{ask['name']}={ask['value']}; Path=/; Max-Age=9999; HttpOnly")
                 elif url.path == "/away":
                     self.give(302, Location="https://other.example.com/")
                 elif url.path.endswith("-slow.csv"):      # 16 seconds long

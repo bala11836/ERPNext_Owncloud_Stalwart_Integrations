@@ -233,7 +233,7 @@ class Calls(shared.Site):
         self.fake.alerts.clear()
         items = [{'site': sid, 'host': 'result.example', 'count': 1} for sid in ids]
         self.assertEqual(self.call('blocked', user='Guest', ticket=self.ticket(), items=items), {'ok': True, 'new': 1})
-        self.assertEqual([(a['site_id'], a['host']) for a in self.fake.single['addresses']], [(ids[1], 'result.example')])
+        self.assertEqual([(a['site_id'], a['host']) for a in self.fake.single['addresses'] if a['state'] == 'Blocked'], [(ids[1], 'result.example')])
         self.assertEqual(len(self.fake.alerts), 1)
 
     def test_failed_means_that_nothing_was_kept_wherever_it_broke(self):

@@ -952,7 +952,7 @@ class OpenedAgain(CallsBase):
         row = self.row()
         self.assertEqual((row['status'], row['ended'], row['reason'], row['closed_by_server'], row['duration'],
                           row['last_seen']), ('open', None, '', False, 0, self.now))
-        self.assertEqual(self.asked, [('key-1', 'ann@example.com')])
+        self.assertEqual(self.asked, [('key-1', 'ann@example.com')] * 2, 'also behind the lock')
         self.assertEqual(api.close_stale(), 0)
         self.now += 600                                                   # it can end, as any other
         self.event(self.t, 'end', self.now, 'sign-out')
@@ -1065,7 +1065,7 @@ class OpenedAgain(CallsBase):
         self.signin = None
         self.ticket()
         self.beat()
-        self.assertEqual(self.asked, [('key-2', 'ann@example.com')])
+        self.assertEqual(set(self.asked), {('key-2', 'ann@example.com')})
 
     def test_a_site_without_the_sign_in_service_has_only_its_own_rows(self):
         self.enforced = False

@@ -125,7 +125,8 @@ def _full_name(user):
 
 def _close_others(device, keep, now):
     """A new session on a thin client closes any other still open there as "unknown", at its last word."""
-    for doc in frappe.get_all(SESSION, filters={'device': device, 'status': 'open'}, fields=FIELDS):
+    # A locking read: one a beat opened a moment ago (`_open_again`) is seen too, or waited for.
+    for doc in frappe.db.get_values(SESSION, {'device': device, 'status': 'open'}, FIELDS, as_dict=True, for_update=True, order_by=None):
         if doc['name'] != keep:
             for row in rules.stale([_row(doc)], now, minutes_=0):
                 _save(row)
@@ -208,11 +209,11 @@ def _keep_signin(session_id):
         pass
 
 
-def _goes_on(row, claim):
+def _goes_on(row, claim, lock=False):
     """P198: whether a session closed for silence may open again: the account is active, no newer session was opened on that
     thin client (under either of its names) or by that person anywhere, and the person's sign-in still stands and is their
     newest on a computer. "Newer" goes by the server's own time of writing the row, never by a PC's clock. What cannot be read
-    is no."""
+    is no. lock: a locking read, which also sees a session written since this request began and waits for one being written."""
     if not frappe.db.get_value('User', row['user'], 'enabled'):
         return False
     kept = frappe.db.get_value(SESSION, row['session_id'], ['creation', 'signin'], as_dict=True)
@@ -220,8 +221,8 @@ def _goes_on(row, claim):
         return False
     names = [name for name in {row['device'], claim['d'], claim.get('w')} if name]
     for whose in ({'device': ['in', names]}, {'user': row['user']}):
-        if frappe.get_all(SESSION, filters={**whose, 'name': ['!=', row['session_id']], 'creation': ['>=', kept['creation']]},
-                          fields=['name'], limit=1):
+        if frappe.db.get_values(SESSION, {**whose, 'name': ['!=', row['session_id']], 'creation': ['>=', kept['creation']]}, 'name',
+                                for_update=lock, order_by=None, limit=1):
             return False
     try:
         from erpnext_drive_integrations.portal import sso
@@ -231,17 +232,23 @@ def _goes_on(row, claim):
 
 
 def _open_again(row, claim):
-    """Opened once: of two beats the second finds it open behind the lock; an end that came first stays."""
+    """Opened once: of two beats the second finds it open behind the lock; an end that came first stays. Everything is asked
+    again behind the lock. A beat and a new session's ticket that block each other: the database stops the beat, which wrote
+    nothing yet, and the next one finds the newer session."""
     if not _goes_on(row, claim):
         return row
-    doc = frappe.db.get_value(SESSION, row['session_id'], FIELDS, as_dict=True, for_update=True)
-    if not doc:
+    try:
+        doc = frappe.db.get_value(SESSION, row['session_id'], FIELDS, as_dict=True, for_update=True)
+        if not doc:
+            return row
+        now = _row(doc)
+        if rules.silent(now) and _goes_on(now, claim, lock=True):
+            now = rules.opened(now)
+            _save(now)
+        return now
+    except Exception:  # noqa: BLE001 - a deadlock or a wait too long: closed as before
+        frappe.db.rollback()
         return row
-    row = _row(doc)
-    if rules.silent(row):
-        row = rules.opened(row)
-        _save(row)
-    return row
 
 
 def _shorts(user, now):

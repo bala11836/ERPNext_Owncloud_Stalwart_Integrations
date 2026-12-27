@@ -340,6 +340,8 @@ def _change(doc, old, blocked_, new, given):
         return None, {'ok': False, 'error': exc.code, 'index': exc.index, 'broken': exc.broken, 'hosts': exc.hosts}
     now = int(sessions.clock())
     doc.seeded = '1'
+    if web_sites.searches(old) != web_sites.searches(rows):       # an administrator decided about it: `_search_once` does not
+        doc.search = 'set'
     _store(doc, rows, blocked_)
     for action, site, host, detail in web_sites.changes(old, rows):
         _log(action, host, site, detail)

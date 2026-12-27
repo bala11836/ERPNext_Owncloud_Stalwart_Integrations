@@ -378,6 +378,11 @@ def clean(sites, most=FORMER_LIMITS, had=(), own='', had_own=()):
     return rows
 
 
+def searches(rows):
+    """The hosts on the list that are the search site's."""
+    return {h for r in rows for h in [r['host'], *r['addresses']] if _under(h, SEARCHES)}
+
+
 def with_search(rows, most, own=''):
     """The list with SEARCH at its end, or as it is when the host is covered already. Invalid while there is no room."""
     host = parse_address(SEARCH['address'])[1]
@@ -580,7 +585,7 @@ def merge_blocked(blocked, items, rows, now):
     """A thin client's report, added to the blocked rows ({(site_id, host): {state, times, last_seen}}, state Blocked or
     Ignored). Entries for a site that is not listed, for the search site, or an address the site already has, are left out. Returns the
     (site_id, host) pairs that are new (one alert line each). Ignored ones are counted, never shown again."""
-    ids = {r['id'] for r in rows if not _under(r['host'], SEARCHES)}       # where a search led says what was searched for
+    ids = {r['id'] for r in rows if not searches([r])}       # where a search led says what was searched for
     new = []
     per_site = {}
     for (sid, _host) in blocked:

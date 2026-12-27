@@ -1387,7 +1387,7 @@ discussion that led to a decision is not repeated here.
 - **"Use this building" (P379; agreed with its texts: owner, 24 December 2026 (#225, 8029565549, 8030625296)):** the building at
   the cross, on it or at most 10 m from its edge, has a thick edge, and one tap makes its outer edge the corners of the drawing;
   corners already there only after a question, and one "Undo" brings them back. It is never simplified: a limit it breaks is said
-  and nothing changes. Our own choices, to be tried on a phone: "equally near" is less than 1 m apart, and on a page too low for one
+  and nothing changes. Our own choices, to be tried on a phone: "equally near" is less than 1 m apart when the cross is beside both (on a building it is that one), and on a page too low for one
   more row the button scrolls with the words. No change on the server; it checks the sent fence as any other.
 - **The map can be turned (agreed: owner, 24 December 2026 (#225, 8032846936)):** two fingers turn it; while it is turned a
   button, "Turn the map back to north", shows where north is and turns it back. Two fingers never change a corner.

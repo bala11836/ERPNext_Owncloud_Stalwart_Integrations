@@ -69,8 +69,8 @@ import kotlin.math.cos
  * |     |                                                            | picked; let go outside the map in view, nothing moves; two |
  * |     |                                                            | fingers turn and zoom, and never change a corner           |
  * | F24 | which building is at the cross ([Building.near])           | the one the cross is on, else the nearest at most 10 m     |
- * |     |                                                            | from its edge; every one less than 1 m farther counts as   |
- * |     |                                                            | equally near; in an open yard its edge is the nearest one  |
+ * |     |                                                            | from its edge; beside them, every one less than 1 m farther |
+ * |     |                                                            | is equally near; in an open yard its edge is the nearest   |
  * | F25 | "Use this building" ([DrawnFence.noUse])                   | its outer edge as the corners, never simplified; none, two |
  * |     |                                                            | equally near, the same corners already, too many, too      |
  * |     |                                                            | small, too large, crossing or damaged: said, nothing       |
@@ -244,7 +244,7 @@ class Building(val outline: List<FenceShape.Corner>, val yards: List<List<FenceS
         /** F24: this far from its edge a building still counts as at the cross. */
         const val AT_CROSS_M = 10.0
 
-        /** F24: two that differ by less are equally near (our own number; to be tried on a phone). */
+        /** F24: with the cross beside them, two that differ by less are equally near (our own number; to be tried on a phone). */
         const val SAME_M = 1.0
 
         /** F24: the building at the cross [at]; none: empty; several: equally near, or one drawn over the other. */
@@ -254,7 +254,8 @@ class Building(val outline: List<FenceShape.Corner>, val yards: List<List<FenceS
             val found = all.filter { at.latitude in it.south - up..it.north + up && at.longitude in it.west - aside..it.east + aside }
                 .map { it to it.metresFrom(at) }.filter { it.second <= AT_CROSS_M }
             val nearest = found.minOfOrNull { it.second } ?: return emptyList()
-            return found.filter { it.second - nearest < SAME_M }.map { it.first }
+            // On one building it is that one, however near the next wall is; both only where one is drawn over the other.
+            return found.filter { if (nearest == 0.0) it.second == 0.0 else it.second - nearest < SAME_M }.map { it.first }
         }
 
         /** Metres from [at] to the line of the ring [corners], and whether [at] is inside it; on a flat map around [at]. */

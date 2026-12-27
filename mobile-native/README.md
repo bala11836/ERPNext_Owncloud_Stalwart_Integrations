@@ -1109,7 +1109,7 @@ tap leads to a finished screen. This folder currently holds the foundation every
   or at most 10 m from its edge) has a thick edge; one tap makes its outer edge the corners and zooms to it, and from there it is an
   ordinary drawing: moved, undone in one step, signed and sent the same way. Corners already there are replaced only after a question. An
   outline is never simplified: too many corners, too small, too large, crossing or damaged is refused in words, and so are no building and
-  two less than 1 m apart in distance. On a tilted map the first tap turns it flat. Nothing new is asked of the server.
+  two equally near (the cross beside them, less than 1 m apart in distance). On a tilted map the first tap turns it flat. Nothing new is asked of the server.
   "Done" opens the name, the reason and the signature under the closed shape; Back leads to the same corners. From 840 dp, and on a
   phone lying down, the same words and buttons stand at the left (40 %; on such a phone with large text, half). The phone's place is a
   blue dot in a ring as wide as its accuracy, read again about every 2 s after each answer while the page is open and in front (never kept

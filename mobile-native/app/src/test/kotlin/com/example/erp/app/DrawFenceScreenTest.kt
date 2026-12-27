@@ -256,6 +256,8 @@ class DrawFenceScreenTest {
 
         /** The place under the cross. */
         var middleAt by mutableStateOf(MIDDLE)
+        /** While the map glides: the place it has reached, ahead of the cross it last told. */
+        var glidedTo: Pair<Double, Double>? = null
 
         override fun ready(context: Context) = true
 
@@ -266,7 +268,7 @@ class DrawFenceScreenTest {
         ) {
             if (draws) SideEffect { middle.drawn = true }
             DisposableEffect(Unit) { onDispose { middle.gone() } }
-            middle.at = { use -> MapLibreFenceMap.onFlat(tilt, { tilt = 0.0 }) { use(middleAt.first, middleAt.second) } }
+            middle.at = { use -> MapLibreFenceMap.onFlat(tilt, { tilt = 0.0 }) { (glidedTo ?: middleAt).let { use(it.first, it.second) } } }
             var zoomed by remember { mutableIntStateOf(0) }
             middle.show = { zoomed = it.size }
             val (latitude, longitude) = middleAt
@@ -1013,6 +1015,20 @@ class DrawFenceScreenTest {
         shown(DrawnFence.USE_BUILDING)
     }
 
+    /** What has the thick edge is taken, also when the map has glided on to a neighbour by the time of the tap. */
+    @Test
+    fun whileTheMapGlidesTheMarkedBuildingIsTaken() {
+        village()
+        val map = StandIn(square)
+        show(map)
+        map.crossOn(onHouse)
+        shown("Marked: 5")
+        map.glidedTo = onYard
+        use()
+        shown("The fence now follows this building: 4 corners. Check them, and move a corner where needed.")
+        assertEquals("not the neighbour", 0, compose.onAllNodesWithText(DrawnFence.USE_YARD).fetchSemanticsNodes().size)
+    }
+
     /** No signal, the map kept on the phone: its outlines are in it. */
     @Test
     fun aBuildingOfTheSavedMapIsUsedWithoutSignal() {
@@ -1047,18 +1063,21 @@ class DrawFenceScreenTest {
             } }
         }
         val large = listOf(1f, 1.3f, 2f)
-        for ((size, scales) in listOf(IntSize(360, 775) to large, IntSize(360, 640) to large, IntSize(320, 568) to listOf(1f))) for (scale in scales) for (look in listOf(Palettes.LIGHT, Palettes.OUTDOOR)) {
+        for ((size, scales) in listOf(IntSize(360, 775) to large, IntSize(360, 640) to large, IntSize(320, 568) to listOf(1f),
+            // Lying down, also less the phone's own bars; the narrower phone has two rows of buttons under it.
+            IntSize(775, 360) to listOf(1f), IntSize(775, 336) to listOf(1f), IntSize(775, 312) to listOf(1f), IntSize(640, 360) to listOf(1f), IntSize(640, 340) to listOf(1f))) for (scale in scales) for (look in listOf(Palettes.LIGHT, Palettes.OUTDOOR)) {
             compose.runOnIdle { phone = Triple(size, scale, look) }
             val where = "$size at $scale, ${look.name}:"
+            val lying = size.width > size.height
             fun stands(state: String) {
                 compose.waitForIdle()
                 for (word in listOf(DrawnFence.USE_BUILDING, "Undo", "Add corner", "Done")) {
                     val button = compose.onNodeWithText(word).assertIsDisplayed().fetchSemanticsNode()
                     val page = bounds("page")
-                    assertTrue("$where $state: $word whole", button.boundsInRoot.height >= button.size.height - 1 && button.boundsInRoot.bottom <= page.bottom + 1 && button.boundsInRoot.top >= bounds("map").bottom - 1)
+                    assertTrue("$where $state: $word whole", button.boundsInRoot.height >= button.size.height - 1 && button.boundsInRoot.bottom <= page.bottom + 1 && (if (lying) button.boundsInRoot.right <= bounds("map").left + 1 else button.boundsInRoot.top >= bounds("map").bottom - 1))
                 }
                 // Less the dock's own line (at most 2 dp).
-                assertTrue("$where $state: the map is ${bounds("map").height / dense} dp", bounds("map").height >= 210 * dense - 1)
+                if (!lying) assertTrue("$where $state: the map is ${bounds("map").height / dense} dp", bounds("map").height >= 210 * dense - 1)
             }
             waitFor("Corners: 0")
             stands("at the start")

@@ -272,6 +272,10 @@ object Outbox {
         // One personal record (core PersonalRecords): a person's data, answered now or not at all; only the open page asks again.
         Route("C71", PersonalRecords.DECIDE, null, SendClass.NEVER, false, "a signed decision (the HR Head lets an administrator read one record, or not): never kept, sent again only by its open page within the signature's seconds"),
         Route("C72", PersonalRecords.END, null, SendClass.NEVER, false, "ends the reading of one record now; sent again only by its open page"),
+        // Who opens somebody else's mailbox (core Mailboxes): decided now or not at all; only the open page asks again.
+        Route("C73", Mailboxes.OPEN, null, SendClass.NEVER, false, "a signed decision (a mailbox opens for another person): never kept, sent again only by its open page within the signature's seconds"),
+        Route("C74", Mailboxes.CLOSE, null, SendClass.NEVER, false, "a signed decision (a mailbox closes for that person): as C73"),
+        Route("C75", Mailboxes.EXTEND, null, SendClass.NEVER, false, "a signed decision (a leaver's mailbox stays open longer): as C73"),
     )
 
     /**

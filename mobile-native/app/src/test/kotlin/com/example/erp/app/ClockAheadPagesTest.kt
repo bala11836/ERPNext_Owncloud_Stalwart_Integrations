@@ -12,6 +12,7 @@ import com.example.erp.core.FaceRegistration
 import com.example.erp.core.HrRequests
 import com.example.erp.core.HrWrites
 import com.example.erp.core.IncidentDecision
+import com.example.erp.core.Mailboxes
 import com.example.erp.core.NumberCheck
 import com.example.erp.core.OtherApprovals
 import com.example.erp.core.OtherDecision
@@ -110,6 +111,9 @@ class ClockAheadPagesTest {
         zone(Zones.SETTINGS), zone(Zones.DECIDE), zone(Zones.RETIRE), zone(Zones.CIRCLE),
         PrivateNetwork.JOIN_CALL to Page(PrivateNetwork.REFUSED_SIGN_AGAIN) { send -> PrivateNetwork.refusal(send.call(PrivateNetwork.JOIN_CALL, noArgs, ID)) },
         change(PersonalRecords.DECIDE, PersonalRecords.TOO_LATE) { code, said -> PersonalRecords.refusal(code, said) },
+        change(Mailboxes.OPEN, Mailboxes.TOO_LATE) { code, said -> Mailboxes.refusal(code, said) },
+        change(Mailboxes.CLOSE, Mailboxes.TOO_LATE) { code, said -> Mailboxes.refusal(code, said, running = true) },
+        change(Mailboxes.EXTEND, Mailboxes.TOO_LATE) { code, said -> Mailboxes.refusal(code, said, running = true) },
         change(ApprovedDays.CANCEL, ApprovedDays.refusal(SignedDecision.EXPIRED_CODE)!!) { code, _ -> ApprovedDays.refusal(code) },
         change(AdminPhone.SETTING_SET, words = AdminPhone::settingRefusal), change(HrWrites.DECIDE_ALLOCATION) { code, _ -> HrWrites.decideRefusal(code) },
     ) + SignupDecision.entries.associate { d -> d.method to Page { send -> ServerSignups(none, send, Tracer()) { null }.decide(d, ID, noArgs).sentence } } +

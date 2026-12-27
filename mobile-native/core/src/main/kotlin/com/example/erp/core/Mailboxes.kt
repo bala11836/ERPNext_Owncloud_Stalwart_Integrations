@@ -1,0 +1,352 @@
+package com.example.erp.core
+
+import java.time.Instant
+import java.time.LocalDateTime
+import java.time.ZoneId
+
+/*
+ * "Mailboxes" (owner and MD, 27 December 2026; the server's `custom_hr/mailbox_access.py` and `mailbox_left.py`): the HR Head
+ * sees who may open a mailbox that is not their own, opens one for a person (a shared one, one of somebody who has left, or
+ * one in an emergency), makes a leaver's opening longer, and closes. Of the mail itself nothing is shown. The server decides
+ * everything again at each call; what it offers here (`may_decide`, `may_extend`, the readers' marks) is its own rule.
+ * Not read here: changed own mailboxes, new groups, and the message to the person (`changes`, `new_shared`, `messages`).
+ *
+ * Path table (one test per row in MailboxesTest, named by its number):
+ *
+ * | #    | Part              | Valid row                                                  | Invalid row / edge                                  |
+ * |------|-------------------|------------------------------------------------------------|-----------------------------------------------------|
+ * | MA1  | the list          | `open`, `mailboxes`, `readers`                             | one of them missing: null; a row without what it    |
+ * |      |                   |                                                            | must have, or of an unknown kind: left out and said |
+ * | MA2  | times             | seconds, shown in the site's time zone                     | no zone or no time: "It closes by itself."          |
+ * | MA3  | a row's words     | the agreed sentence of its kind; one week before the end   | "Extend it" is only said where it can be done       |
+ * |      |                   | the longer one                                             |                                                     |
+ * | MA4  | which mailbox     | one this person decides about (`may_decide`); for the      | shown with the reason, and cannot be chosen         |
+ * |      |                   | owner also one an HR Head may read (`owner_may`)           |                                                     |
+ * | MA5  | who opens it      | only a reader marked for that kind (`shared`, `personal`)  | the caller and administrators come unmarked; the    |
+ * |      |                   |                                                            | mailbox's own person is left out                    |
+ * | MA6  | how long          | the list's `hours` and `left_days`, never a fixed number   | a damaged number: "It closes by itself."            |
+ * | MA7  | what is sent      | shared: no reason; left: reason and the tick; emergency:   | `hold_back` is never sent                           |
+ * |      |                   | reason and `emergency` 1, never the tick                   |                                                     |
+ * | MA8  | a refusal         | words for each of the server's codes                       | an unknown code: a general sentence, never the      |
+ * |      |                   |                                                            | code; no name or address in any (a red sentence     |
+ * |      |                   |                                                            | goes into a test build's report)                    |
+ * |      | too late          |                                                            | an earlier try may stand: never "nothing changed"   |
+ * | MA9  | the second look   | the same mailbox, reader and lengths                       | anything else: nothing is signed                    |
+ * | MA10 | never kept        | the three calls are signed and only sent while their page  | the list is not signed; none is kept on the phone   |
+ * |      |                   | is open (SignedDecision.NOT_RESENT)                        |                                                     |
+ */
+
+/** `found`: it was so before the rule. */
+enum class MailboxKind(val server: String) { SHARED("shared"), LEFT("left"), EMERGENCY("emergency"), FOUND("found") }
+
+/** Who opens what now. [reader]: a name, for `found` perhaps a mail address; [until] in seconds. */
+data class OpenMailbox(
+    val id: String, val address: String, val kind: MailboxKind, val whose: String?, val reader: String,
+    val until: Long?, val mayExtend: Boolean, val endsSoon: Boolean,
+) {
+    /** Opened from one person's own mailbox. */
+    val personal: Boolean get() = kind == MailboxKind.LEFT || kind == MailboxKind.EMERGENCY
+}
+
+/** A mailbox that could be opened. [whose]: the person, null for a shared one. */
+data class MailboxChoice(val address: String, val whose: String?, val left: Boolean, val mayDecide: Boolean, val ownerDecides: Boolean) {
+    /** What an opening of it is, by the list; the server decides it again. */
+    val kind: MailboxKind get() = if (whose == null) MailboxKind.SHARED else if (left) MailboxKind.LEFT else MailboxKind.EMERGENCY
+}
+
+/** Who has a mailbox of their own. [shared], [personal]: may be chosen for that kind; [ownerMay]: an HR Head, whom the owner may choose for any. */
+data class MailboxReader(val user: String, val name: String, val shared: Boolean, val personal: Boolean, val ownerMay: Boolean)
+
+/** [owner]: the caller sees it as the owner; [hours], [leftDays]: null when not known; [unread]: a row could not be read. */
+data class MailboxLists(
+    val open: List<OpenMailbox>, val boxes: List<MailboxChoice>, val readers: List<MailboxReader>,
+    val owner: Boolean, val hours: Int?, val leftDays: Int?, val unread: Boolean = false,
+)
+
+object Mailboxes {
+    private const val ACCESS = "erpnext_drive_integrations.custom_hr.mailbox_access."
+    private const val AFTER_LEAVING = "erpnext_drive_integrations.custom_hr.mailbox_left."
+    const val LIST = ACCESS + "mailbox_list"
+    const val OPEN = ACCESS + "mailbox_open"
+    const val CLOSE = ACCESS + "mailbox_close"
+    const val EXTEND = AFTER_LEAVING + "mailbox_extend"
+
+    /** Agreed (owner and MD, 27 December 2026), as every sentence below without a mark. */
+    const val TITLE = "Mailboxes"
+    const val NOTHING_OPEN = "Nobody opens another mailbox."
+    const val OPEN_ONE = "Open a mailbox"
+    const val WHICH = "Which mailbox?"
+    const val WHO = "Who should open it?"
+    const val IS_EMERGENCY = "It is an emergency"
+    const val OPEN_IT = "Open"
+    const val CLOSE_IT = "Close"
+    const val EXTEND_IT = "Extend"
+    const val CANCEL = "Cancel"
+    const val DONE = "Done"
+
+    const val ROW = "See who can open another mailbox, and open or close one." // NEW TEXT, needs both words
+    const val READING = "Reading the list." // NEW TEXT, needs both words
+    const val UNREAD_ROW = "A part of the list could not be read." // NEW TEXT, needs both words
+    const val SHARED = "Shared mailbox" // NEW TEXT, needs both words
+    const val SEARCH = "Search a name or address" // NEW TEXT, needs both words
+    const val NO_MAILBOX = "No mailbox with this name." // NEW TEXT, needs both words
+    const val NO_PERSON = "No person with this name." // NEW TEXT, needs both words
+    const val NOBODY = "Nobody can be chosen for this mailbox." // NEW TEXT, needs both words
+    const val ONLY_OWNER = "Only the owner decides about this mailbox." // NEW TEXT, needs both words
+    const val NOT_HERE = "This mailbox is not opened here." // NEW TEXT, needs both words
+    const val BY_ITSELF = "It closes by itself." // NEW TEXT, needs both words
+    const val CHANGED = "This has changed. Nothing was decided. Look at it again." // NEW TEXT, needs both words
+    const val GONE = "This mailbox is not open any more." // NEW TEXT, needs both words
+    const val NOT_FOUND = "This mailbox or this person was not found. Nothing was changed." // NEW TEXT, needs both words
+    const val TOO_LATE = "The time for this is over. The list shows what counts now." // NEW TEXT, needs both words
+    const val NOT_DONE = "This could not be done. Nothing was changed." // NEW TEXT, needs both words
+    const val SIGN_IN_SERVICE = "The login service could not be checked." // NEW TEXT, needs both words
+    const val SERVER_PERSON = "This needs the person who looks after the company system." // NEW TEXT, needs both words
+
+    /** The words while an open page asks again by itself, as on the other pages. */
+    const val NO_ANSWER_YET = PersonalRecords.NO_ANSWER_YET
+
+    private const val UNREADABLE = "The answer could not be read. Read the list again."
+
+    /** Whole on a page: a name is never cut. */
+    private fun name(text: String) = address(text)
+
+    /** An address made safe, with places where a long one may go on in the next line: after the "@" and before a dot. */
+    fun address(text: String): String = Inbox.clean(text).let { if ('@' in it) it.replace("@", "@\u200B").replace(".", "\u200B.") else it }
+
+    /** MA2: "28-Dec-26, 10:15" at the site, wherever the phone is. */
+    fun time(seconds: Long?, zone: ZoneId?): String? = at(seconds, zone)?.let { "${Format.date(it.toLocalDate())}, ${Format.time(it)}" }
+
+    private fun at(seconds: Long?, zone: ZoneId?): LocalDateTime? =
+        if (seconds == null || seconds <= 0 || zone == null) null else runCatching { LocalDateTime.ofInstant(Instant.ofEpochSecond(seconds), zone) }.getOrNull()
+
+    /** MA3. */
+    fun rowText(row: OpenMailbox, zone: ZoneId?): String {
+        val reader = name(row.reader)
+        val whose = name(row.whose.orEmpty())
+        val until = time(row.until, zone)
+        return when (row.kind) {
+            MailboxKind.SHARED -> "$reader opens ${address(row.address)}"
+            MailboxKind.FOUND -> "$reader opens ${address(row.address)}. It was so before." // NEW TEXT, needs both words
+            MailboxKind.EMERGENCY ->
+                if (until != null) "$reader reads $whose's mailbox until $until (emergency)"
+                else "$reader reads $whose's mailbox (emergency). $BY_ITSELF" // NEW TEXT, needs both words
+            MailboxKind.LEFT -> when {
+                until == null -> "$whose (left): $reader can read it. $BY_ITSELF" // NEW TEXT, needs both words
+                reminds(row) -> "$reader can read the mailbox of $whose, who has left, until $until. Extend it if $reader still needs it."
+                else -> "$whose (left): $reader can read it until $until."
+            }
+        }
+    }
+
+    fun reminds(row: OpenMailbox): Boolean = row.kind == MailboxKind.LEFT && row.endsSoon && row.mayExtend
+
+    /** Which mailbox it is, where the sentence only has the person's name: two people may have the same one. */
+    fun mailbox(address: String): String = "Mailbox: ${address(address)}" // NEW TEXT, needs both words
+
+    fun reader(reader: MailboxReader): String = "For: ${address(reader.user)}" // NEW TEXT, needs both words
+
+    // ---------- choosing ----------
+
+    fun choiceTitle(box: MailboxChoice): String = box.whose?.let { "${name(it)}'s mailbox" } ?: SHARED // NEW TEXT, needs both words
+
+    /** The address, that the person has left, and why it cannot be chosen. */
+    fun choiceText(list: MailboxLists, box: MailboxChoice): String = listOfNotNull(
+        address(box.address), box.whose?.takeIf { box.left }?.let { "${name(it)} has left." }, // NEW TEXT, needs both words
+        if (offered(list, box)) null else if (box.ownerDecides && !list.owner) ONLY_OWNER else NOT_HERE,
+    ).joinToString("\n")
+
+    /** MA4. */
+    fun offered(list: MailboxLists, box: MailboxChoice): Boolean = box.mayDecide || (list.owner && !box.ownerDecides && list.readers.any { it.ownerMay && fits(it, box) })
+
+    private fun fits(reader: MailboxReader, box: MailboxChoice) = if (box.whose == null) reader.shared else reader.personal
+
+    /** MA5. */
+    fun readers(list: MailboxLists, box: MailboxChoice): List<MailboxReader> = list.readers.filter {
+        fits(it, box) && (box.mayDecide || (list.owner && !box.ownerDecides && it.ownerMay)) && !it.user.equals(box.address, ignoreCase = true)
+    }
+
+    fun findMailbox(list: MailboxLists, typed: String): List<MailboxChoice> = list.boxes.filter { has(typed, it.address, it.whose) }
+
+    fun findReader(readers: List<MailboxReader>, typed: String): List<MailboxReader> = readers.filter { has(typed, it.name, it.user) }
+
+    private fun has(typed: String, vararg texts: String?) = typed.trim().let { word -> texts.any { it != null && it.contains(word, ignoreCase = true) } }
+
+    // ---------- opening ----------
+
+    /** MA6. */
+    fun emergency(box: MailboxChoice, hours: Int?): String = "${name(box.whose.orEmpty())} still works here. Open it only in an emergency. ${after(hours)}"
+
+    private fun after(hours: Int?) = if (hours == null) BY_ITSELF else "It closes by itself after ${if (hours == 1) "1 hour" else "$hours hours"}."
+
+    fun why(box: MailboxChoice, reader: MailboxReader): String = name(box.whose.orEmpty()).let {
+        if (box.left) "$it has left. Why does ${name(reader.name)} need this mailbox?" else "Why is it an emergency? $it will read this reason."
+    }
+
+    fun takesOver(box: MailboxChoice, reader: MailboxReader): String = name(box.whose.orEmpty()).let {
+        "${name(reader.name)} takes over from $it. People who write to $it are told ${name(reader.name)}'s address."
+    }
+
+    /** MA6: when a personal one closes, said before the fingerprint; null for a shared one, which stays open. [nowMs]: the server's time. */
+    fun closes(box: MailboxChoice, list: MailboxLists, nowMs: Long, zone: ZoneId?): String? = when (box.kind) {
+        MailboxKind.LEFT -> list.leftDays?.let { at(nowMs / 1000 + it * 86_400L, zone) }?.let { "It closes by itself on ${Format.date(it.toLocalDate())}." } ?: BY_ITSELF
+        MailboxKind.EMERGENCY -> after(list.hours)
+        else -> null
+    }
+
+    fun question(box: MailboxChoice, reader: MailboxReader): String =
+        if (box.whose == null) "Let ${name(reader.name)} open ${address(box.address)} next to their own mailbox?"
+        else "Let ${name(reader.name)} read ${name(box.whose)}'s mailbox?"
+
+    fun closeQuestion(row: OpenMailbox): String = when (row.kind) {
+        MailboxKind.SHARED, MailboxKind.FOUND -> "Close ${address(row.address)} for ${name(row.reader)}?"
+        else -> "Close ${name(row.whose.orEmpty())}'s mailbox for ${name(row.reader)}?" // NEW TEXT, needs both words
+    }
+
+    fun extendQuestion(row: OpenMailbox): String = "Why does ${name(row.reader)} still need this mailbox?"
+
+    /** The fingerprint question's line: the page's question on one line, with the reason typed. */
+    fun signs(question: String, reason: String? = null): String =
+        question.replace("\u200B", "") + reason?.let { " Reason: ${Inbox.short(it)}" }.orEmpty()
+
+    fun reason(text: String): String = "Reason: ${text.trim()}"
+
+    /** MA7. */
+    fun openArgs(box: MailboxChoice, reader: MailboxReader, reason: String, successor: Boolean): Map<String, String?> = buildMap {
+        put("mailbox", box.address)
+        put("reader", reader.user)
+        if (box.whose != null) put("reason", reason.trim())
+        put("emergency", if (box.kind == MailboxKind.EMERGENCY) "1" else "0")
+        put("successor", if (box.kind == MailboxKind.LEFT && successor) "1" else "0")
+    }
+
+    fun closeArgs(row: OpenMailbox): Map<String, String?> = mapOf("id" to row.id)
+
+    fun extendArgs(row: OpenMailbox, reason: String): Map<String, String?> = mapOf("id" to row.id, "reason" to reason.trim())
+
+    /** One request ID for one decision: another person, another reason or another tick is another one. */
+    fun key(method: String, args: Map<String, String?>): String = method + args.toSortedMap().entries.joinToString("") { "\n${it.key}\n${it.value}" }
+
+    // ---------- MA9: the list read once more before the fingerprint; null: as it was ----------
+
+    fun openMoved(was: MailboxLists, now: MailboxLists, box: MailboxChoice, reader: MailboxReader): String? =
+        if (box in now.boxes && reader in readers(now, box) && now.hours == was.hours && now.leftDays == was.leftDays) null else CHANGED
+
+    fun closeMoved(now: MailboxLists, row: OpenMailbox): String? {
+        val same = now.open.firstOrNull { it.id == row.id } ?: return GONE
+        return if (same.address == row.address && same.reader == row.reader && same.kind == row.kind) null else CHANGED
+    }
+
+    fun extendMoved(now: MailboxLists, row: OpenMailbox): String? {
+        val same = now.open.firstOrNull { it.id == row.id } ?: return GONE
+        return if (same.copy(endsSoon = row.endsSoon) == row) null else CHANGED
+    }
+
+    // ---------- answers ----------
+
+    private fun done(fields: Map<String, String?>, words: String) = if (fields["code"] == "done") true to words else false to UNREADABLE
+
+    fun opened(reader: MailboxReader, fields: Map<String, String?>): Pair<Boolean, String> =
+        done(fields, "Done. ${name(reader.name)} sees it next to their own mailbox in about a minute.")
+
+    fun closed(row: OpenMailbox, fields: Map<String, String?>): Pair<Boolean, String> = done(fields, "Closed. ${name(row.reader)} can no longer open it.")
+
+    fun extended(row: OpenMailbox, fields: Map<String, String?>, zone: ZoneId?): Pair<Boolean, String> = done(
+        fields, time(fields["until"]?.trim()?.toLongOrNull(), zone)?.let { "${name(row.reader)} can read it until $it." }
+            ?: "${name(row.reader)} can read it. $BY_ITSELF", // NEW TEXT, needs both words
+    )
+
+    /** MA8: the server sends these as the bare code. All: NEW TEXT, needs both words (from the guide content-privacy, section 8). */
+    internal val WORDS: Map<String, String> = mapOf(
+        "mailbox_hr_head_only" to "Only the HR Head decides this.",
+        "mailbox_no_hr_head" to "There is no HR Head yet. Ask the owner.",
+        "mailbox_two_roles" to "You are HR Head and administrator. Ask the owner to change one of the two.",
+        "mailbox_owner_decides" to "This is the mailbox of an HR Head. Only the owner decides.",
+        "mailbox_not_for_yourself" to "You cannot decide this for yourself. Ask another HR Head or the owner.",
+        "mailbox_reason" to "Please write why.",
+        "mailbox_still_here" to "This person still works here. It opens only in an emergency.",
+        "mailbox_open_already" to "This mailbox is already open for this person.",
+        "mailbox_own_already" to "This is already the person's own mailbox.",
+        "mailbox_reader_own" to "This person needs a mailbox of their own first.",
+        "mailbox_reader_admin" to "An administrator cannot open somebody's personal mailbox.",
+        "mailbox_second_only" to "This mailbox belongs to others. Refuse this, then open it as a second mailbox.",
+        "mailbox_of_the_owner" to "The owner's mailbox is not opened here.",
+        "mailbox_not_one_person" to "This mailbox cannot be opened for anybody.",
+        "mailbox_name_waits" to "A name or mail address was changed and the owner has not answered yet. Try again after that.",
+        "mailbox_not_longer" to "Only the mailbox of somebody who has left can stay open longer.",
+        "mailbox_not_ready" to "This does not work at the moment. Try again in a few minutes.",
+    )
+
+    /** Refused only for its time: an earlier try of the same decision, whose answer was lost, may have been carried out. */
+    private val LATE = SignedDecision.STALE_CODES + SignedDecision.EXPIRED_CODE
+
+    /** The refusals of every approval that the app words as on its other pages. */
+    private val AS_ELSEWHERE = setOf("no_check_in", "away_today", "key_suspended", "signin_service_error")
+
+    /** Nothing is wrong with what was chosen, only the time: the page stays for another try. After every other refusal the list is read again. */
+    fun stays(code: String?): Boolean = code == "mailbox_not_ready" || code == "signin_service_error"
+
+    /** MA8: a refused step in words. [said]: the server's own sentence; [running]: the step was about one that is open. */
+    fun refusal(code: String?, said: String?, running: Boolean = false): String {
+        val words = said?.takeIf { ' ' in it.trim() }
+        return when (code) {
+            null, "server_only", "not_signed_in", "request_too_old", "phone_only", "phone_not_confirmed" -> words
+            in WORDS.keys -> "${WORDS[code]} Nothing was changed."
+            "not_found" -> if (running) GONE else NOT_FOUND
+            in LATE -> TOO_LATE
+            in AS_ELSEWHERE -> AdminPhone.refusal(code)
+            else -> SignedDecision.sentence(code)?.let { words ?: it } ?: Requests.sentence(code)
+        } ?: NOT_DONE
+    }
+
+    /** MA8: why the list is not shown; null: no refusal with words of its own. */
+    fun listRefusal(code: String?): String? = when (code) {
+        "phone_only" -> "Open this on your key phone."
+        "server_only" -> SERVER_PERSON
+        "signin_service_error" -> SIGN_IN_SERVICE
+        else -> code?.let { WORDS[it] }
+    }
+
+    // ---------- MA1: the answer ----------
+
+    /** `mailbox_list`'s lists as plain values; null when it is no such answer. */
+    fun read(open: Any?, mailboxes: Any?, readers: Any?, decides: String?, hours: String?, leftDays: String?): MailboxLists? {
+        val opened = open as? List<*> ?: return null
+        val boxes = mailboxes as? List<*> ?: return null
+        val people = readers as? List<*> ?: return null
+        val list = MailboxLists(
+            opened.mapNotNull(::openRow), boxes.mapNotNull(::choice), people.mapNotNull(::person), decides == "owner",
+            // The settings' own limits.
+            hours?.trim()?.toIntOrNull()?.takeIf { it in 1..72 }, leftDays?.trim()?.toIntOrNull()?.takeIf { it in 14..365 },
+        )
+        return list.copy(unread = list.open.size + list.boxes.size + list.readers.size < opened.size + boxes.size + people.size)
+    }
+
+    private fun Map<*, *>.text(key: String): String? = (this[key] as? String)?.trim()?.takeIf { it.isNotEmpty() }
+
+    private fun openRow(item: Any?): OpenMailbox? {
+        val row = item as? Map<*, *> ?: return null
+        val kind = MailboxKind.entries.firstOrNull { it.server == row["kind"] } ?: return null
+        val whose = row.text("whose")
+        if (whose == null && (kind == MailboxKind.LEFT || kind == MailboxKind.EMERGENCY)) return null
+        return OpenMailbox(
+            row.text("id") ?: return null, row.text("mailbox") ?: return null, kind, whose, row.text("name") ?: return null,
+            (row["until"] as? Number)?.toLong(), mayExtend = kind == MailboxKind.LEFT && row["may_extend"] == true, endsSoon = row["ends_soon"] == true,
+        )
+    }
+
+    private fun choice(item: Any?): MailboxChoice? {
+        val row = item as? Map<*, *> ?: return null
+        val whose = when (row["kind"]) {
+            "shared" -> null
+            "personal" -> row.text("whose") ?: return null
+            else -> return null
+        }
+        return MailboxChoice(row.text("address") ?: return null, whose, whose != null && row["left"] == true, row["may_decide"] == true, row["owner_decides"] == true)
+    }
+
+    private fun person(item: Any?): MailboxReader? {
+        val row = item as? Map<*, *> ?: return null
+        return MailboxReader(row.text("user") ?: return null, row.text("name") ?: return null, row["shared"] == true, row["personal"] == true, row["owner_may"] == true)
+    }
+}

@@ -86,16 +86,18 @@ object SignedDecision {
         // request ID and a new fingerprint instead, core PrivateNetwork.asks).
         PrivateNetwork.JOIN_CALL,
         PersonalRecords.DECIDE,
+        // By name, not as a set of Mailboxes: that object reads this one while it is made.
+        Mailboxes.OPEN, Mailboxes.CLOSE, Mailboxes.EXTEND,
     ) + AdminPhone.CHANGES + HrWrites.CHANGES + HrRequests.CHANGES
 
     /**
      * SD6: the zone calls keep no request ID on the server (a resend could do them twice): signed, never kept to send
      * again; their own screen says what to do. The answer about one personal record is for that moment: only its open page
-     * sends it again (core PersonalRecords OR10).
+     * sends it again (core PersonalRecords OR10). So is what is decided about a mailbox (core Mailboxes MA10).
      */
     private val NOT_RESENT = setOf(
         Zones.SETTINGS, Zones.DECIDE, Zones.RETIRE, Zones.CIRCLE, PrivateNetwork.JOIN_CALL,
-        PersonalRecords.DECIDE,
+        PersonalRecords.DECIDE, Mailboxes.OPEN, Mailboxes.CLOSE, Mailboxes.EXTEND,
     )
 
     /**

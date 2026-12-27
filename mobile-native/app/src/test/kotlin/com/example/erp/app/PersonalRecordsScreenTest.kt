@@ -642,7 +642,7 @@ class PersonalRecordsScreenTest {
     @Test
     fun anAlertWithoutThePageSaysSo() {
         inbox(null)
-        shown("If that is not there, you cannot answer it now.")
+        shown("Answer this under More, Read one personal record.")
         noButton(YES)
         assertEquals(0, asked.size + sent.size)
     }

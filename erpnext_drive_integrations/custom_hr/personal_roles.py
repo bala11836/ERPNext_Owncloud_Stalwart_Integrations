@@ -257,16 +257,21 @@ def settle_now(copy=False):
         found = affected(state, copy)
         for user, roles in found.items():
             take(state, user, roles)
-    for user, roles in found.items():
+    # What a role profile put back at once was not taken: else every update would say so again.
+    gone = {user: [role for role in roles if role not in set(frappe.get_all('Has Role', filters={'parent': user, 'parenttype': 'User'}, pluck='role') or [])]
+            for user, roles in found.items()}
+    for user, roles in gone.items():
+        if not roles:
+            continue
         waits = [role for role in roles if role != rules.HEAD]
         ownership.record(f'{user} is an administrator: taken {", ".join(roles)}' + (f'; {", ".join(waits)} waits for the owner' if waits else ''))
     if not copy:
-        tell_taken(found)
+        tell_taken(gone)
     return found
 
 
 def tell_taken(found):
-    """Who lost a role by the rule hears of it; HR Manager by itself, because nobody can give that one back. Not sent before its text is agreed."""
+    """Who lost a role by the rule hears of it; HR Manager by itself, because nobody can give that one back."""
     from erpnext_drive_integrations.custom_hr import personal_window
     for user, roles in found.items():
         others = [role for role in roles if role != rules.HEAD]
@@ -282,8 +287,11 @@ def before_confirming(user, state):
     lose = {each: roles for each, roles in affected(state, unconfirmed=True).items() if not owner_rules.one_account(each, user)}
     if owner_rules.among(user, state['admins']) and owner_rules.among(user, heads()):
         lose[user] = [rules.HEAD]
-    return {'roles_to_go': [{'user': each, 'full_name': ownership.full_name(each), 'roles': roles} for each, roles in sorted(lose.items())],
-            'no_hr_head_then': not heads(but={each for each, roles in lose.items() if rules.HEAD in roles})}
+    from erpnext_drive_integrations.custom_hr import personal_texts
+    nobody = not heads(but={each for each, roles in lose.items() if rules.HEAD in roles})
+    return {'roles_to_go': [{'user': each, 'full_name': ownership.full_name(each), 'roles': roles,
+                             'line': personal_texts.text('roles_to_go', name=ownership.full_name(each), roles=', '.join(roles))} for each, roles in sorted(lose.items())],
+            'no_hr_head_then': nobody, 'no_hr_head_line': personal_texts.text('no_hr_head_then') if nobody else None}
 
 
 def heads(but=()):

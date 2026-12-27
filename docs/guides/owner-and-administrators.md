@@ -239,10 +239,11 @@ It replaces decisions 13 and 26 of 1 December 2026 ("the HR Head and the admin")
   *Known limit:* somebody who answers and has no phone with the app gets the usual mail "Something waits for your decision". Its link opens a record they may not
   read on the computer: they answer in the app only. Before the app has the page nobody can ask (`answers_not_ready`), so no such mail goes out.
 - **What the confirmation takes is shown before it and told after it.** The person who is about to confirm sees which administrators lose which roles, and
-  whether nobody is HR Head afterwards (`owner_state`: `roles_to_go`, `no_hr_head_then`). Whoever loses a role hears of it; that no HR Head is left, the owner and the administrators hear (`installed.look_for_hr_head`).
+  whether nobody is HR Head afterwards (`owner_state`: `roles_to_go` with a `line` each, `no_hr_head_then` with `no_hr_head_line`). Whoever loses a role hears of it; that no HR Head is left, the owner and the administrators hear (`installed.look_for_hr_head`).
 - **Set-up has a reminder.** While nobody has confirmed as the owner, the person who is named (or stands in the site config) hears of it every 7 days, and the
   operator in the inbox of alerts, until the owner confirms.
-  All of these messages go out once their texts are agreed (`personal_texts.TEXTS`); until then nothing is sent, and the two fields are in the answer.
+  Agreed words: `personal_texts.TEXTS` (owner, 27 December 2026). Each message goes once for each time a role was really taken off; before the handover nobody
+  hears of roles.
 - **Attendance, check-ins, leave, shifts, expense claims, appraisals, grievances and the like open by person** (`personal_people.py`), not by the role
   Employee: one's own, those of the people below one, and those one is named to decide. An administrator gets one's own and what they are named for.
 - **Drivers (licence, address), Activity Cost and Timesheet (what an hour of a person costs)** are closed to administrators but their own, whatever other role
@@ -334,7 +335,9 @@ It replaces decisions 13 and 26 of 1 December 2026 ("the HR Head and the admin")
 - **Insights** asks only a list of tables: those of the business modules, accounts and employees without the personal fields; bookings and bank accounts for
   the Accounts roles. Every other table, also one a new version brings, answers only to the HR Head, in their own request. It stops for charts of
   such data shown to others, alerts by mail and copies in the data store, which are cleared at every migrate.
-- **A new owner** is told of a window that is open, and can end it.
+- **Who gets a message about a window** (owner, 27 December 2026), each once: its administrator when it opens and when it ends; at the end every HR Head who
+  still works here, to check ten people. The owner gets none, the weekly report shows it. A new owner gets none either: a window that runs on stands in
+  their list of what is open (phone) and on the page "Open a window for data moving", and they can end it. *Replaced:* a new owner was to be told.
 - **The owner's page for a window** (`/data-window`, "Open a window for data moving"; owner, 27 December 2026): on the owner's own computer, an entry of
   Admin in the Desk. Who, what (Employees, Leave and attendance, Pay), days and why; then a QR code for the key phone, which opens it. The page and its entry
   exist for the owner alone; the server asks again at every call (`personal_api.window_choices`, `question`, `computer_change_status`,
@@ -386,9 +389,9 @@ else works on, and only the server repairs it.
 **Refusal codes of personal data:** `reason_needed`, `record_type_not_personal`, `record_not_found`, `case_unknown`, `case_waits_already`, `case_closed`,
 `administrator_unknown`, `hr_head_only`, `no_hr_head`, `administrator_no_approval`, `kinds_needed`, `days_not_allowed`, `window_open_already`, `window_closed`, `owner_needed`, `hold_not_ready`, `answers_not_ready`, `export_not_allowed`,
 `role_not_allowed`, `own_request`. Agreed texts (owner, 27 December 2026) are in `personal_texts.py`: `notice_case_asked`, `hr_head_only`, `own_request`,
-`no_hr_head`, `window_open_already`. Nobody reads a code: until its own words are agreed a refusal says the nearest agreed sentence
-(`personal_texts.refusal`; the code stays in the answer) and a message to a person is not sent: nobody is told yet that a record or a window was opened, refused or ended. So the HR Head gets no message yet to check what came in
-through a window: the owner tells them (SOP, part C).
+`no_hr_head`, `window_open_already`, `administrator_unknown`, `days_not_allowed`, `kinds_needed`, the two sentences on the owner's phone and the three
+messages about a window, and what is said around the owner's confirmation. Nobody reads a code: until its own words are agreed a refusal says the nearest agreed sentence
+(`personal_texts.refusal`; the code stays in the answer) and a message to a person is not sent: who asked for one record is not told yet that it was opened or refused.
 
 **Refusal codes:** `owner_only`, `not_allowed`, `phone_only`, `signature_needed`, `phone_not_confirmed`, `owner_exists`, `owner_named_already`,
 `not_named`, `no_owner`, `several_owners`, `own_request`, `two_roles`, `not_found`, `person_inactive`, `already_admin`, `not_admin`, `last_admin`, `role_profile`,

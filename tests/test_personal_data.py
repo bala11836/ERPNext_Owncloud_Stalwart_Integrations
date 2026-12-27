@@ -801,6 +801,9 @@ class TheBuiltInAccount(OwnerSite):
             self.assertEqual(self.code(administrators.check_request), 'server_only')
 
 
+CHECK = 'The window for Anna is closed. Please open ten people and check what came in.'
+
+
 class Windows(OwnerSite):
     """A single case and the window (owner, 27 December 2026; personal_window.py)."""
     WHY = 'Payslip shows the wrong bank'
@@ -1026,14 +1029,29 @@ class Windows(OwnerSite):
     def test_the_agreed_texts_and_the_codes_that_wait(self):
         from erpnext_drive_integrations.custom_hr import personal_texts
         self.assertEqual({code: personal_texts.text(
-                code, name='Ravi', record='salary slip', moment='Tuesday at 11:05', by='Priya', reason='wrong amount', day='3 January', kinds='Pay') for code in personal_texts.TEXTS}, {
+                code, name='Ravi', record='salary slip', moment='Tuesday at 11:05', by='Priya', reason='wrong amount', day='3 January', kinds='Pay', most=14, roles='HR User, Accounts Manager') for code in personal_texts.TEXTS}, {
+            'roles_to_go': 'When you confirm, these roles are taken off, because administrators do not hold them: Ravi: HR User, Accounts Manager.',
+            'no_hr_head_then': 'After this, nobody is HR Head. Choose one right after you confirm.',
+            'notice_roles_taken': 'You are an administrator, so these roles were taken off your account: HR User, Accounts Manager. Ask the owner if you still need them.',
+            'notice_hr_head_taken': 'You are an administrator, so you are no longer HR Head. One person cannot be both.',
+            'notice_owner_confirm': 'You are named as the owner of the system but have not confirmed yet. Open the app on your phone and confirm.',
+            'alert_no_owner': 'Nobody has confirmed as owner yet.',
+            'alert_no_owner_detail': 'Set-up ends only when the owner confirms on the phone.',
+            'heading_window_open': 'Open this window?',
+            'line_window_open': 'Ravi may work with personal records until 3 January: Pay.',
+            'notice_window_opened': 'The window is open for you until 3 January: Pay.',
+            'notice_window_ended': 'Your window is closed.',
+            'notice_window_check': 'The window for Ravi is closed. Please open ten people and check what came in.',
+            'days_not_allowed': 'At most 14 days are allowed. Nothing was changed.',
+            'kinds_needed': 'Choose at least one kind of records. Nothing was changed.',
+            'administrator_unknown': 'Ravi is not an active administrator any more. Nothing was changed.',
             'window_open_already': 'Ravi already has an open window. Nothing was changed.',
             'notice_record_read': 'Ravi read your salary slip on Tuesday at 11:05. Priya approved it. Reason: wrong amount. Questions? Ask HR.',
             'notice_case_asked': 'Ravi asks to read one personal record. Open the request to see which one and why.',
             'hr_head_only': 'Only the HR Head can answer this. Nothing was changed.',
             'own_request': 'You cannot answer your own request. Nothing was changed.',
             'no_hr_head': 'There is no HR Head who can answer. Ask the owner to name one. Nothing was changed.'})
-        for code in ('administrator_no_approval', 'heading_case_read', 'heading_window_open', 'line_window_open', 'case_closed'):
+        for code in ('administrator_no_approval', 'heading_case_read', 'notice_case_opened', 'notice_case_refused', 'case_closed'):
             self.assertEqual(personal_texts.text(code), code, 'not agreed: the code')
         self.world.committed['User'][A]['full_name'] = 'Anna <b>'
         case = self.asked()
@@ -1683,10 +1701,33 @@ class Windows(OwnerSite):
         window.finish(case)
         self.world.commit()
         self.assertEqual(self.roles(), {'System Manager'})
-        self.assertNotIn('notice_', str(self.world.notices), 'nobody reads a code')
+        told = [each for each in self.world.notices if 'window' in each[1]]
+        self.assertEqual([told[0][0], *told[1:]], [A, (A, 'Your window is closed.'), *((head, CHECK) for head in sorted((HR, PERSON)))], 'the owner gets none')
+        self.assertRegex(told[0][1], r'^The window is open for you until \d+ \w+: Pay\.$')
         self.assertEqual(self.world.committed['Personal Data Case'][case]['state'], 'Ended')
         self.act(A, 'qr')
         self.assertFalse(window.live(A))
+
+    def test_each_message_about_a_window_goes_once_and_to_no_head_who_left(self):
+        for user, staff in (('gone@x', {'status': 'Left'}), ('off@x', {'status': 'Active', 'relieving_date': '2020-01-31'})):
+            self.make_head(user)
+            self.world.committed['Employee'][f'EMP-{user}'] = {'name': f'EMP-{user}', 'user_id': user, **staff}
+        case = self.opened()
+        self.act(OWNER)
+        self.assertEqual(self.code(window.open_window, A, 'pay', 7, self.WHY), 'window_open_already')
+        self.world.rollback()
+        for time in ({'days': 8}, {}, {'minutes': 10}):   # the job, again at once, and the next one
+            self.ticks(**time)
+        self.act(A, 'qr')
+        window.before_work()
+        self.done(OWNER, window.finish, case)
+        self.assertEqual([each for each in self.world.notices if 'closed' in each[1]], [(A, 'Your window is closed.'), (HR, CHECK)])
+        self.assertEqual(len([each for each in self.world.notices if 'is open' in each[1]]), 1)
+        self.world.notices.clear()
+        with mock.patch.object(access, 'works_here', lambda user: user == 'gone@x', create=True):   # the one rule for everybody, once it is there
+            self.assertEqual(window._heads(), ['gone@x'])
+        with mock.patch.object(access, 'works_here', side_effect=ValueError, create=True):
+            self.assertEqual(sorted(window._heads()), sorted((HR, 'gone@x', 'off@x')), 'a fault does not stop the end, and nobody is missed')
 
     def test_the_first_request_after_the_end_takes_the_role_before_anything_runs(self):
         self.opened()
@@ -1806,7 +1847,7 @@ class Windows(OwnerSite):
             source = (folder / name).read_text(encoding='utf-8')
             for whose, code in re.findall(r"(\w+(?:\(\))?\.)?refuse\('(\w+)'", source):
                 theirs = whose in ('ownership.', 'administrators.')
-                said = owner_rules.text(code) if theirs else personal_texts.refusal(code, name='Ravi')
+                said = owner_rules.text(code) if theirs else personal_texts.refusal(code, name='Ravi', most=14)
                 self.assertRegex(said, r'^[A-Z].* .*\.$', (name, code))
                 seen.add(code)
         self.assertLessEqual({'administrator_unknown', 'days_not_allowed', 'window_open_already', 'kinds_needed', 'case_closed', 'owner_only', 'server_only'}, seen)
@@ -1823,10 +1864,9 @@ class Windows(OwnerSite):
                 self.world.rollback()
             self.act(PERSON)
             self.assertRaises(fake.PermissionError, window.mine)
-        changed = 'It was changed by someone else since you opened it, so nothing was saved. Open it again and decide again.'
-        self.assertEqual(said, [('window_open_already', 'Anna already has an open window. Nothing was changed.'), ('administrator_unknown', changed),
-                                ('days_not_allowed', changed), ('administrator_unknown', 'Only the admin can do this.')])
-        self.assertNotRegex(str(self.world.notices), 'window|notice_', 'no message while its words are not agreed')
+        self.assertEqual(said, [('window_open_already', 'Anna already has an open window. Nothing was changed.'), ('administrator_unknown', f"{self.world.committed['User'][PERSON].get('full_name') or PERSON} is not an active administrator any more. Nothing was changed."),
+                                ('days_not_allowed', 'At most 14 days are allowed. Nothing was changed.'), ('administrator_unknown', 'Only the admin can do this.')])
+        self.assertNotIn('notice_', str(self.world.notices))
 
     def test_the_phone_shows_exactly_the_kinds_that_are_opened(self):
         from erpnext_drive_integrations.custom_hr import computer_changes
@@ -1896,11 +1936,9 @@ class Windows(OwnerSite):
         self.assertEqual(window.about(record)[0], 'Anna asks to read one personal record.')
         self.assertEqual(window.about(opening), ('Open a window for data moving', '', None))
         self.assertEqual(opening.new_value, f'Anna ({A})\nLeave and attendance, Pay\n1 day')
-        self.assertEqual((window.heading(opening), window.line(opening), window.line(record)), (None, None, None))
-        with mock.patch.dict(personal_texts.TEXTS, heading_window_open='H', line_window_open='{name} until {day}: {kinds}.'):
-            until = gates.NOW[0] + datetime.timedelta(days=1)
-            self.assertEqual((window.heading(opening), window.line(opening), window.line(record)),
-                             ('H', f'Anna until {until.day} {until:%B}: Leave and attendance, Pay.', None))
+        until = gates.NOW[0] + datetime.timedelta(days=1)
+        self.assertEqual((window.heading(opening), window.line(opening), window.heading(record), window.line(record)),
+                         ('Open this window?', f'Anna may work with personal records until {until.day} {until:%B}: Leave and attendance, Pay.', None, None))
 
     def test_what_the_owner_can_choose_on_the_page(self):
         from erpnext_drive_integrations.custom_hr import computer_changes

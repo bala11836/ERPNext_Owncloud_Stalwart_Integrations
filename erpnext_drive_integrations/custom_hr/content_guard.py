@@ -298,9 +298,12 @@ def content_changes():
 def content_change_decide(ids, approve, request_id=None):
     """The owner accepts or refuses differences by their `id`. `stays`: those only the sign-in service can put back.
     Refusals: those of every owner decision, not_found, server_only, content_not_read."""
-    ownership.signed_owner()
     yes = str(approve).lower() in ('1', 'true')
-    return request_log.once('content_change_decide', request_id, lambda: _decide(ids, yes), content={'ids': ids, 'approve': yes})
+
+    def decide():
+        ownership.signed_owner()
+        return _decide(ids, yes)
+    return request_log.once('content_change_decide', request_id, decide, content={'ids': ids, 'approve': yes})
 
 
 # ---------- on the server ----------
@@ -326,8 +329,7 @@ def start():
             except signin_service.Unavailable:
                 unsigned.append(one['username'])
     _keep({'v': 0, 'people': people, 'rules': digests, 'told': [], 'silent': 0, 'silent_told': False, 'drive_admin': ''})
-    frappe.db.set_global(STARTED, '1')
-    frappe.db.commit()
+    frappe.db.set_global(STARTED, '1')     # `bench execute` commits
     return {'code': 'started', 'impersonate': impersonate, 'without_signature': unsigned,
             'mailboxes': sorted([p['username'], p['mailbox']] for p in people.values() if p['mailbox']),
             'groups': sorted([p['username'], shown(p['groups'])] for p in people.values() if p['groups'])}
@@ -369,5 +371,4 @@ def stop():
     with _registry() as db:
         db.execute('DELETE FROM content_guard WHERE site=?', (frappe.local.site,))
     frappe.db.set_global(STARTED, None)
-    frappe.db.commit()
     return {'code': 'stopped'}

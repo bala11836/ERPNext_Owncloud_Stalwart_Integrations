@@ -1141,7 +1141,6 @@ DocType:check_pending_migration
 Document Naming Settings:get_current
 Document Naming Settings:get_options
 Document Naming Settings:get_transactions_and_prefixes
-Document Naming Settings:preview_series
 Email Account:get_domain_values
 Email Group:preview_welcome_url
 Employee Benefit Claim:get_benefit_details

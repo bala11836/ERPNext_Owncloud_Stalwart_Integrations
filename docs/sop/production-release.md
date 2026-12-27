@@ -60,6 +60,9 @@ when nothing that runs changed: owner, 26 November 2026, P91); never on the oper
    (`deployment/production/*.traefik.yaml`, `deployment/config/proxy/`) from main with the production hosts, compare
    them with the files installed on the proxy, and install every difference; a route on test that production lacks is
    part of this release (owner, 8 December 2026).
+   **ERP: put the new code on every web and worker container before its migrate begins, and restart the workers once more when it has ended.** A worker with the old
+   code or an old copy of the settings would write hidden values into the search index the migrate has just built (P403). An entry
+   "Personal data: ..." in the error log about the search means the index is empty or incomplete: migrate again.
 8. **Check what test could not cover**, right after promotion: a browser and protocol check of the affected apps
    (production-only route files, sign-in). **Every ERP release:** `python3 tools/check_erp_mail.py --site <site>
    --suffix <ERP stack suffix>` on the ERP host must end in `SUMMARY 4 of 4 roles reach the outgoing mail server`

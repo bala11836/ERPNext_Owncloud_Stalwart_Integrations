@@ -269,6 +269,10 @@ Made against: v16.60.2 (`2df0425`).
   `CustomizeGuard` is mixed into Customize Form, because `update_in_custom_field` writes with `db_update` past every hook; virtual fields on
   record types with hidden fields are refused (`Document.get_valid_dict` computes them with the whole record). `personal_data._show_nowhere`
   takes the hidden fields out of the search index (`frappe.utils.global_search` asks no level; ERPNext ships `Employee.personal_email` in it).
+  `personal_doors.py`: classes mixed into Document Naming Settings, Notification, Webhook, Audit Trail and RQ Job; `dashboard_chart.get` and
+  `form.utils.get_next` replaced by ours, which ask first and then call theirs; checks on Document Naming Rule, Workflow and Personal Data
+  Download Request. Read again: every whitelisted function or form of a new version that calls `get_doc`, `get_last_doc` or `get_query`
+  without a right (`get_query` ignores all rights unless told otherwise).
 - **Upgrade:** **re-check:** "New site" (`.github/workflows/new-site.yml`) runs by itself when a pin changes and must pass.
 - **Made against:** Frappe 16.63.1, ERPNext 16.62.0, Frappe HR 16.60.2.
 

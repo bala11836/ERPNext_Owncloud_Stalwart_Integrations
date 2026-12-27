@@ -671,7 +671,7 @@ internal fun DrawFencePage(server: ServerWalk, site: String, label: String, plac
                     TopBar(onBack = back)
                     Column(Modifier.weight(1f).verticalScroll(reading), verticalArrangement = Arrangement.spacedBy(12.dp)) {
                         if (!titleLast) heading()
-                        if (closed) signing() else DrawWords(run, notes, guide = true, offered, between)
+                        if (closed) signing() else DrawWords(run, notes, guide = true, offered, ownRow, between)
                         if (titleLast) heading()
                     }
                     if (ownRow) useBuilding()
@@ -696,7 +696,7 @@ internal fun DrawFencePage(server: ServerWalk, site: String, label: String, plac
                         // The words give the row its room, not the map: the credit's sentence needs that.
                         val words = if (ownRow) maxOf(page * 0.25f - row - 8.dp, threeLines) else page * if (empty) 0.25f else 0.4f
                         Column(Modifier.weight(1f, fill = false).heightIn(max = words).verticalScroll(reading), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                            DrawWords(run, notes, guide = empty, offered, between)
+                            DrawWords(run, notes, guide = empty, offered, ownRow, between)
                             if (nameBelow) Text(label, style = MaterialTheme.typography.titleMedium, color = Look.Ink)
                         }
                         DrawButtons(run, middle)
@@ -832,21 +832,22 @@ private fun Counts(drawing: Drawing) = FlowRow(horizontalArrangement = Arrangeme
 
 internal const val DRAW_MORE = "A fence needs at least 3 corners before it can be closed."
 
-/** What is said while the corners are drawn: first what is wrong or picked (why "Done" waits; with large text also that corners are missing), then how many, the lines about the map ([notes]), and with [guide] how to draw. [offered]: "Use this building" is there, [use] among these words when it has no row of its own. */
+/** What is said while the corners are drawn: first what is wrong or picked (why "Done" waits; with large text and no [ownRow] also that corners are missing), then how many, the lines about the map ([notes]), and with [guide] how to draw. [offered]: "Use this building" is there, [use] among these words when it has no row of its own. */
 @Composable
-private fun DrawWords(run: DrawRun, notes: List<String>, guide: Boolean, offered: Boolean, use: (@Composable () -> Unit)?) {
+private fun DrawWords(run: DrawRun, notes: List<String>, guide: Boolean, offered: Boolean, ownRow: Boolean, use: (@Composable () -> Unit)?) {
+    run.problem?.let { Status(StatusKind.BAD, it, style = MaterialTheme.typography.bodyMedium) }
     run.told?.let { Notice(StatusKind.WARN, it) }
     run.said?.let { (kind, words) ->
         Status(kind, words.first(), style = MaterialTheme.typography.bodyMedium)
         for (line in words.drop(1)) Text(line, style = MaterialTheme.typography.bodyMedium, color = Look.Ink)
     }
-    run.problem?.let { Status(StatusKind.BAD, it, style = MaterialTheme.typography.bodyMedium) }
     run.picked?.let { Text(drawMove(it + 1), style = MaterialTheme.typography.bodyMedium, color = Look.Ink) }
     val missing = @Composable { if (run.drawing.corners.size < 3) Text(DRAW_MORE, style = MaterialTheme.typography.bodyMedium, color = Look.Muted) }
-    val big = bigText()
-    if (big) missing()
+    // Beside the button's own row at least three lines are in sight: the count, then this.
+    val first = bigText() && !ownRow
+    if (first) missing()
     Counts(run.drawing)
-    if (!big) missing()
+    if (!first) missing()
     use?.invoke()
     for (note in notes) Text(note, style = MaterialTheme.typography.bodyMedium, color = Look.Ink)
     val words = if (!guide) emptyList() else listOfNotNull(DRAW_HOW, DRAW_CROSS, DrawnFence.USE_HOW.takeIf { offered && run.drawing.corners.isEmpty() }, DrawnFence.ROUGH.takeIf { run.said?.first != StatusKind.OK }, run.saved?.let(DrawnFence::savedLine), DrawnFence.marginWords(run.limits))

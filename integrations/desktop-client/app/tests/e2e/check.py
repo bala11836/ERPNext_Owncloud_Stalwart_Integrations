@@ -725,6 +725,11 @@ def leaves_nothing(wc):
         sites.slow = False
         return still
 
+    def wiped():
+        """Whoever comes while the wipe still runs gets the Desk a second time, and what a check asked the first page is lost with it."""
+        time.sleep(1)
+        until(lambda: main.run("!it.due && !it.wiping && !it.holds") is True, 20)
+
     def signs_out(js):
         sites.jobs.pop("login", None)
         desk("setTimeout(() => { %s }, 100); 0" % js)
@@ -746,7 +751,7 @@ def leaves_nothing(wc):
     word = "desktopClient.signedOut(); location.href = '/login'"
     for name, js, rest in (("the next one is quick", word, 0), ("the next one comes later", word, 6), ("nobody said so", "location.href = '/login'", 0)):
         signs_out(word)
-        time.sleep(6)
+        wiped()
         check(f"a sign-out before the Desk has finished, {name}: it had not", slowly("slow") and main.run("!it.due && !it.wiping") is True)
         signs_out(js)
         time.sleep(rest)
@@ -755,7 +760,7 @@ def leaves_nothing(wc):
     pauses = "(() => { it.state.paused = %s; it.stop(); it.state.retryAt = 0; it.refresh() })()"
     for user in ("slow", "after"):
         signs_out(word)
-        time.sleep(6)
+        wiped()
         slowly("slow")
         main.run(pauses % "true")
         time.sleep(1)
@@ -1798,13 +1803,14 @@ CAMERA = "navigator.mediaDevices.getUserMedia({audio: true, video: true}).then((
 
 
 def open_chat():
-    desk("""for (const [src, left, sandbox] of [['https://chat.example.com/chat', 450, 1], ['https://app.example.com/mail', 960, 0]]) {
+    before = len(sites.opened), sites.loads.get("desk")
+    said = desk("""for (const [src, left, sandbox] of [['https://chat.example.com/chat', 450, 1], ['https://app.example.com/mail', 960, 0]]) {
       const f = document.createElement('iframe'); f.src = src; f.style = `position:fixed;left:${left}px;top:200px;width:500px;height:350px;border:0`;
       f.allow = 'fullscreen; clipboard-read; clipboard-write; camera; microphone; display-capture; autoplay';
       if (sandbox) f.sandbox = 'allow-same-origin allow-scripts allow-forms allow-popups allow-popups-to-escape-sandbox allow-downloads allow-modals allow-top-navigation-by-user-activation';
       document.body.append(f); } 0""")
     return check("Chat, a call in it and another site are there", until(lambda: {"chat", "call", "mail"} <= set(sites.jobs)),
-                 lambda: (sorted(sites.jobs), main.run("[it.page, it.veiled, it.desk.webContents.isLoading(), it.state.deskReady, ...it.desk.webContents.mainFrame.framesInSubtree.map((f) => f.url)]"), log()[-600:]))
+                 lambda: (said, before, (len(sites.opened), sites.loads.get("desk")), sorted(sites.jobs), main.run("[it.page, it.veiled, it.desk.webContents.isLoading(), it.state.deskReady, ...it.desk.webContents.mainFrame.framesInSubtree.map((f) => f.url)]"), log()[-600:]))
 
 
 def calls(wc):
@@ -2498,10 +2504,10 @@ def shield(wc):
     until(lambda: main.run(SETTLED + " && it.state.deskReady") is True, 60)
     for value, name, is_blocked in ((False, "copies are allowed", False), (True, "copies are blocked", True), (False, "allowed once more", False), ("no", "nonsense changes nothing", False)):
         sites.copies = value
-        until(lambda: main.run("it.session.fetch('https://desk.example.com/sw.js', {cache: 'no-store'}).then((r) => r.ok, () => false)") is True)      # the way there is back
+        asked = lambda: main.run("it.session.fetch('https://desk.example.com/api/method/erpnext_drive_integrations.thinclient_sessions.desktop_client_api.settings', {cache: 'no-store', signal: AbortSignal.timeout(3000)}).then((r) => r.json()).catch(() => null)")
+        until(lambda: asked() == {"message": {"screen_copies_blocked": value}}, 40)      # the way there may still be coming back
         main.run("it.askCopies().then(() => 0)")
-        time.sleep(1)
-        check(f"the server says: {name}", blocked() is is_blocked, win.affinity(wc.window))
+        check(f"the server says: {name}", until(lambda: blocked() is is_blocked, 5), lambda: (win.affinity(wc.window), log()[-400:]))
     desk("desktopClient.signedOut(); 0")
     check("a sign-out: blocked until the next person's server says something else", shuts())
     sites.copies = None

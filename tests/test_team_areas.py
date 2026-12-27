@@ -453,6 +453,33 @@ class Areas(OwnerSite):
         self.follows(BOSS)
         self.assertEqual(self.in_rooms(server, 'boss.d'), ['room-head-office-notices'])
 
+    def test_rooms_no_run_looks_after_are_an_alert_until_it_is_settled(self):
+        from erpnext_drive_integrations.custom_hr import app_settings
+        from erpnext_drive_integrations.chat_rooms.matrix import ChatError
+        server, told = self.chat(), []
+        patch = mock.patch.object(app_settings, 'alert', side_effect=lambda key, title, detail, state='open', **_: told.append((title, detail.split('\n'), state)))
+        patch.start()
+        self.addCleanup(patch.stop)
+
+        def run(layout=LAYOUT):
+            with mock.patch.dict(fake.conf, {'chat_spaces': layout}):
+                self.act(A)
+                sync.sync_spaces()
+            return told[-1]
+        self.assertEqual(run()[2], 'resolved')
+        server.rooms['old'] = {'name': 'Older', 'members': set()}
+        server.rooms['space-north']['children'].add('!old')
+        fewer = [LAYOUT[0], dict(LAYOUT[1], rooms=['Accounts'])]
+        self.assertEqual(run(fewer), ('Chat room not updated', ['North: Older', 'North: Site talk', 'North: Stores', 'a group'], 'open'), 'a closed room is not named')
+        with mock.patch.object(server, 'only_invited', side_effect=ChatError('no', 403, 'M_FORBIDDEN')):
+            self.assertIn('Head Office: Accounts', run()[1])
+        with mock.patch.object(server, 'only_invited', side_effect=ChatError('down', 500)):
+            self.assertNotIn('Head Office: Accounts', run()[1], 'the next run does it')
+        with mock.patch.object(areas, 'old_rooms', side_effect=ValueError('x')):
+            run(fewer)      # it fails no run
+        server.rooms['space-north']['children'].discard('!old')
+        self.assertEqual(run()[2], 'resolved')
+
     def test_a_chat_server_that_does_not_answer_stops_no_lock_and_is_asked_again(self):
         server = self.chat()
         self.let(HEAD, BOSS)
@@ -680,6 +707,44 @@ class Areas(OwnerSite):
         self.act(HR)
         self.assertNotIn(MANAGEMENT, sync.groups())
         self.assertEqual(self.rooms(A), before, 'the own place there still waits for its head')
+
+    def test_the_hr_head_opens_no_room_to_themselves(self):
+        self.with_groups()
+        self.make_owner()
+        w = self.world.committed
+        w['Employee'][f'EMP-{MEENA}']['cell_number'] = w['Employee'][f'EMP-{HR}']['cell_number'] = '9876500001'    # a second account of the HR Head
+        self.settle()
+        w['Department']['Management - X'] = {'department_name': 'Management', 'is_group': 0, 'disabled': 0}
+        for user in (HR, MEENA):
+            w['Employee'][f'EMP-{HR}']['department'] = w['Employee'][f'EMP-{MEENA}']['department'] = None
+            w['Employee'][f'EMP-{user}']['department'] = 'Management - X'
+            mark = next(one['mark'] for one in self.done(HR, areas.areas_list)['rooms'] if one['area'] == MANAGEMENT)
+            self.assertEqual(self.refusal(HR, areas.area_room, MANAGEMENT, mark), 'owner_only', user)
+        self.done(OWNER, areas.area_room, MANAGEMENT, mark)
+
+    def test_the_first_day_asks_about_administrators_and_hr(self):
+        """They may have written it the day before."""
+        w = self.world.committed
+        w['Team Task Level']['Lead'] = {'designation': 'Lead', 'level': 'Supervisor'}
+        w['Field Site'] = {'S-1': {'site_name': 'North 1', 'project': 'P-1', 'enabled': 1}}
+        for user in (A, HR, BOSS):
+            w['Employee'][f'EMP-{user}'].update(department='Accounts - X', designation='Lead')
+            w.setdefault('Field Site Member', {})[user] = {'parent': 'S-1', 'parenttype': 'Field Site', 'enabled': 1, 'user': user, 'team_role': 'Verifier'}
+        with areas._registry() as db:
+            db.execute('DELETE FROM team_areas')
+        for way in ('begin again', 'switch'):
+            self.act(A)
+            if way == 'switch':
+                self.switch('no')
+                self.switch('yes')
+            else:
+                with mock.patch.object(ownership, 'console', return_value=True):
+                    areas.begin_again()
+            for kind, area, top in (('department', 'Accounts - X', HEAD), ('project', 'P-1', PM)):
+                waiting = {p['user'] for p in self.mine(top)[area]['placed']}
+                self.assertEqual((waiting & {A, HR, BOSS}), {A, HR}, (way, area))
+            self.act(A)
+            self.assertEqual([sync.collect_people({user: 'x.y'})[0]['department'] for user in (A, HR, BOSS)], [None, None, 'Accounts - X'])
 
     def test_a_change_by_an_administrator_or_hr_is_a_line_on_monday(self):
         class Doc(dict):

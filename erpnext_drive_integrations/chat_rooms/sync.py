@@ -148,13 +148,13 @@ def apply(chat, wanted):
     return done
 
 
-def apply_spaces(chat, spaces, members=None):
+def apply_spaces(chat, spaces, members=None, left=None):
     """Make each space and its rooms real, list each room in its space, and, given `members` ({alias: chat names},
     from `rules.space_members`), put people in and take out those no longer wanted. Returns counts; one failure does
-    not stop the others."""
+    not stop the others. `left` (a dict) is filled with what `_tell_left_alone` needs."""
     done = {'spaces_created': 0, 'rooms_created': 0, 'linked': 0, 'renamed': 0, 'invited': 0, 'removed': 0,
             'calls_allowed': 0, 'closed': 0, 'failed': 0, 'not_signed_in_yet': 0}
-    known, waiting = {}, set()
+    known, waiting, stuck, seen, inside = {}, set(), [], set(), {}
 
     def has_account(name):
         if name not in known:
@@ -191,15 +191,20 @@ def apply_spaces(chat, spaces, members=None):
                 space_id = chat.create_space(space['alias'], space['name'], rules.SPACE_TOPIC, rules.MEMBER_LEVELS)
                 done['spaces_created'] += 1
             listed = chat.children(space_id)
+            seen.add(space_id)
+            inside.update({room_id: space['name'] for room_id in listed})
             people(space_id, space['alias'])
         except (ChatError, rules.RuleError) as error:
             done['failed'] += 1
             frappe.log_error(title='Chat space not updated', message='%s: %s' % (space['alias'], error))
+            if getattr(error, 'status', None) == 403:
+                stuck.append(space['name'])
             continue
         for room in space['rooms']:
             by_themselves = room['everyone'] and not room['closed']
             try:
                 room_id = chat.room_id(room['alias'])
+                seen.add(room_id)
                 if room_id:
                     # Rooms made before 27 December 2026 let every member of the space in. First, whatever else fails.
                     if not by_themselves and chat.only_invited(room_id):
@@ -222,8 +227,32 @@ def apply_spaces(chat, spaces, members=None):
             except (ChatError, rules.RuleError) as error:
                 done['failed'] += 1
                 frappe.log_error(title='Chat room not updated', message='%s: %s' % ('a closed room' if room['closed'] else room['alias'], error))
+                if getattr(error, 'status', None) == 403:
+                    stuck.append('a group' if room['closed'] else '%s: %s' % (space['name'], room['name']))
+    if left is not None:
+        left.update(seen=seen, inside=inside, stuck=stuck)
     done['not_signed_in_yet'] = len(waiting)
     return done
+
+
+def _tell_left_alone(chat, spaces, seen, inside, stuck):
+    """One alert for the administrators, open as long as it is so: the rooms taken off the server's list, which no run visits, so they keep their
+    people, their join rule and their place in the space; and those the bot may not change (`stuck`). It never fails the run."""
+    from erpnext_drive_integrations.custom_hr import app_settings
+    from erpnext_drive_integrations.team_tasks import areas
+    try:
+        found = {}
+        for alias, name in areas.old_rooms({alias for space in spaces for alias in (space['alias'], *(room['alias'] for room in space['rooms']))}).items():
+            room_id = chat.room_id(alias)
+            if room_id:
+                found[room_id] = '%s: %s' % (inside[room_id], name) if room_id in inside else name
+        for room_id, space in inside.items():     # listed there before anybody wrote the rooms down
+            if room_id not in seen and room_id not in found:
+                found[room_id] = '%s: %s' % (space, chat.name(room_id) or 'a room without a name')
+        names = sorted({*stuck, *found.values()})
+        app_settings.alert('chat-rooms-left-alone', 'Chat room not updated', '\n'.join(names)[:2000], state='open' if names else 'resolved')
+    except Exception as error:  # noqa: BLE001
+        frappe.log_error(title='Chat room not updated', message=type(error).__name__)
 
 
 def collect_people(chat_names):
@@ -313,7 +342,10 @@ def sync_spaces():
     areas.keep_rooms()
     sites, chat_names = collect()
     members = rules.space_members(spaces, collect_people(chat_names), sites, _departments(), _ruled(), areas.kept_rooms())
-    return apply_spaces(chat, spaces, members)
+    left = {}
+    done = apply_spaces(chat, spaces, members, left)
+    _tell_left_alone(chat, spaces, **left)
+    return done
 
 
 # ---------- one person, at once ----------

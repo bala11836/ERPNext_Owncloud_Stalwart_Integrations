@@ -633,11 +633,12 @@ def _given_at_the_signin_service(user, until):
 
 
 def tell_owner_code(code):
-    """The owner, and the administrators' alert inbox, hear of something for which no text is agreed yet: its code."""
-    from erpnext_drive_integrations.custom_hr import app_settings, ownership
-    app_settings.alert(code.replace('_', '-'), code, '')
+    """The owner, and the administrators' alert inbox, hear of it at once: the agreed text, or the code while there is none."""
+    from erpnext_drive_integrations.custom_hr import app_settings, owner_rules, ownership
+    said = owner_rules.TEXTS.get(code, code)
+    app_settings.alert(code.replace('_', '-'), said[:140], '')
     try:
-        return ownership.tell(ownership.users(), code, line=code)
+        return ownership.tell(ownership.users(), code, line=said)
     except Exception:  # noqa: BLE001 - the way back never fails because of a notice
         frappe.log_error(title='P198: the owner was not told: ' + code)
         return 0

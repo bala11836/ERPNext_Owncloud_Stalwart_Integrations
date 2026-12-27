@@ -604,9 +604,11 @@ class TheAdministrator(Case):
         installer, wrote = types.ModuleType('frappe.installer'), []
         installer.update_site_config = lambda key, value: wrote.append((key, value))
         with mock.patch.dict(sys.modules, {'frappe.installer': installer}), mock.patch.object(ownership, 'users', return_value=['owner@x']), \
-                mock.patch.object(ownership, 'tell', return_value=1) as told, mock.patch.object(gates.app_settings, 'alert'), mock.patch.object(fake.db, 'commit', create=True):
+                mock.patch.object(ownership, 'tell', return_value=1) as told, mock.patch.object(gates.app_settings, 'alert') as inbox, mock.patch.object(fake.db, 'commit', create=True):
             block.off(), block.on_again()
-        told.assert_called_once_with(['owner@x'], 'browser_block_off', line='browser_block_off')
+        said = 'Normal browsers are open again for everybody. This was done on the server. Did you know about this?'
+        told.assert_called_once_with(['owner@x'], 'browser_block_off', line=said)
+        inbox.assert_called_once_with('browser-block-off', said, '')
         self.assertEqual(wrote, [('cloud_browser_block_off', 1), ('cloud_browser_block_off', 'None')])
 
     def test_the_agreed_refusals(self):

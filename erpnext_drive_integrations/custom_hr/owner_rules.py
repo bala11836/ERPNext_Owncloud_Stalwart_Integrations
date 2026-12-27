@@ -83,6 +83,7 @@ TEXTS.update({
     # A pass for normal browsers (portal/browser_block.py): the owner is told.
     'notice_browser_pass': '{by} gave {name} a pass for normal browsers until {until}. Reason: {reason}.',
     # Agreed on 27 December 2026, also for the administrators' alert inbox.
+    'browser_block_off': 'Normal browsers are open again for everybody. This was done on the server. Did you know about this?',
     'notice_pass_untold': "{name}'s pass works, but the owner could not be told. Please tell them.",
     # An administrator of the sign-in service who opens the Desk as somebody else (portal/same_person.py): to them, and to the owner.
     'acting_refused': 'You cannot open the Desk as {name}. Sign in as yourself.',

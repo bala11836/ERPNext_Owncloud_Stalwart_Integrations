@@ -7,8 +7,8 @@ the front and every few minutes while it is in use; never with a call of its own
 start answer: the app reads the start answer again.
 
 The number is a fingerprint of the person's own access: their roles, their places in the teams of the switched-on sites
-(with the departments they mark for), where supervisors are assigned to them as engineer, the teams they lead, their
-Employee record, and their chat name on a site with chat (P392: the app opens Chat only with one). It names nothing and
+(with the departments they mark for), where supervisors are assigned to them as engineer, the teams they lead, the
+departments they head, their Employee record, and their chat name on a site with chat (P392: the app opens Chat only with one). It names nothing and
 nobody, it is answered only to the person themselves, and it gives no permission: every call checks for itself, as
 before. Not in it: what the admin gave beyond the roles (`granted`) and the settings.
 """
@@ -22,7 +22,7 @@ HEADER = 'X-Unformat-Access'
 
 def number(user):
     """The person's access as one whole number (below 2^48). The same access always gives the same number."""
-    from erpnext_drive_integrations.custom_hr import app_start, teams
+    from erpnext_drive_integrations.custom_hr import app_start, installed, teams
     places = frappe.db.sql('''SELECT m.parent, m.team_role, COALESCE(m.department, '') FROM `tabField Site Member` m
         JOIN `tabField Site` s ON s.name=m.parent WHERE m.user=%s AND m.enabled=1 AND s.enabled=1''', (user,))
     engineer = frappe.db.sql('''SELECT DISTINCT m.parent FROM `tabField Site Member` m
@@ -33,6 +33,8 @@ def number(user):
     access = [sorted(set(frappe.get_roles(user))), sorted(map(list, places)), sorted(map(list, engineer)),
               sorted(teams.led_sites(user)), employee or '', managed,
               *app_start.chat_name(user).values()]  # null: has none; a site without chat adds nothing
+    if (headed := installed.headed(user)):   # added only for a head: everybody else's number stays as it was
+        access.append(headed)
     return int(hashlib.sha256(json.dumps(access).encode()).hexdigest()[:12], 16)
 
 

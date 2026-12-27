@@ -591,6 +591,7 @@ def _passes_table(db):
 def pass_given(user, until, at, reason, by=None):
     """A pass was given: it stands in the owner's list and in the weekly report (`passes_between`). Since 27 December 2026 the owner is told
     at once only of a pass for an administrator, the HR Head or the owner: that account opens everything, and a week is too long there.
+    Nobody is told during set-up and in a window the owner opened (`installed.quiet`).
     until: seconds of the real time; at: the site's own time of day, for the text."""
     from erpnext_drive_integrations.custom_hr import installed, ownership
     by = by or frappe.session.user
@@ -600,7 +601,7 @@ def pass_given(user, until, at, reason, by=None):
         if not db.execute('INSERT OR IGNORE INTO browser_passes(site,user,given_by,reason,given,until) VALUES(?,?,?,?,?,?)',
                           (frappe.local.site, user, by, reason, clock(), int(until))).rowcount:
             return
-    if installed.holds_power(user) and not ownership.tell(ownership.users(), 'notice_browser_pass', by=ownership.full_name(by), name=ownership.full_name(user), until=at, reason=reason):
+    if installed.holds_power(user) and not installed.quiet(by) and not ownership.tell(ownership.users(), 'notice_browser_pass', by=ownership.full_name(by), name=ownership.full_name(user), until=at, reason=reason):
         # No owner is named, or no notice could be sent: whoever did it must know, and the administrators.
         frappe.local.response['code'] = 'owner_not_told'
         from erpnext_drive_integrations.custom_hr import app_settings, owner_rules
@@ -632,11 +633,12 @@ def _given_at_the_signin_service(user, until):
 
 
 def tell_owner_code(code):
-    """The owner, and the administrators' alert inbox, hear of something for which no text is agreed yet: its code."""
-    from erpnext_drive_integrations.custom_hr import app_settings, ownership
-    app_settings.alert(code.replace('_', '-'), code, '')
+    """The owner, and the administrators' alert inbox, hear of it at once: the agreed text, or the code while there is none."""
+    from erpnext_drive_integrations.custom_hr import app_settings, owner_rules, ownership
+    said = owner_rules.TEXTS.get(code, code)
+    app_settings.alert(code.replace('_', '-'), said[:140], '')
     try:
-        return ownership.tell(ownership.users(), code, line=code)
+        return ownership.tell(ownership.users(), code, line=said)
     except Exception:  # noqa: BLE001 - the way back never fails because of a notice
         frappe.log_error(title='P198: the owner was not told: ' + code)
         return 0

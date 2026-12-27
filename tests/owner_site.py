@@ -154,7 +154,14 @@ class World:
         for call in self._end():
             call()
 
+    def savepoint(self, name):
+        tx = self.tx()
+        tx.points = dict(getattr(tx, 'points', {}), **{name: copy.deepcopy(tx.writes)})
+
     def rollback(self, save_point=None):
+        if save_point:   # the lock stays, as in InnoDB
+            self.tx().writes = copy.deepcopy(self.tx().points[save_point])
+            return
         self._end()
 
     def newest(self, doctype, name):
@@ -282,7 +289,7 @@ class OwnerSite(gates.Site):
         db = types.SimpleNamespace(
             get_tables=lambda cached=True: [f'tab{each}' for each in (
                 'Singles', 'Sessions', 'User', 'Employee', 'Customer', 'File', 'Communication', *w.rows('DocType'))],
-            sql=w.sql, get_value=w.get_value, set_value=w.set_value, get_global=lambda key: None, exists=w.exists, commit=w.commit, rollback=w.rollback,
+            sql=w.sql, get_value=w.get_value, set_value=w.set_value, get_global=lambda key: None, exists=w.exists, commit=w.commit, rollback=w.rollback, savepoint=w.savepoint,
             escape=lambda value: "'" + str(value).replace("'", "''") + "'",
             after_commit=types.SimpleNamespace(add=lambda call: w.tx().after.append(call)), is_table_missing=lambda e: False)
         fake.local = Each(site='site1', response={}, request=None, request_ip='203.0.113.7', headers={})

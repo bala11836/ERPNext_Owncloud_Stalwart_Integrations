@@ -426,6 +426,10 @@ def tell(people, code, link=None, mail=True, line=None, **values):
     `line`: shown in place of the code's agreed text, while there is none. `mail=False`: only in the ERP, for what administrators must not read in the list of sent mails. Answers how many
     were told."""
     title, told = line or rules.text(code, **values), 0
+    if code in rules.QUIET_IN_SETUP:
+        from erpnext_drive_integrations.custom_hr import installed
+        if installed.quiet():
+            return 0
     for user in sorted({str(u) for u in people if u and u not in SERVER}):
         try:
             if not frappe.db.get_value('User', user, 'enabled'):
@@ -655,13 +659,14 @@ def accept_on_server():
     administrators as they are now. A record that cannot be read starts afresh, on the site config's owner."""
     if not console():
         refuse('server_only')
-    from erpnext_drive_integrations.custom_hr import administrators
+    from erpnext_drive_integrations.custom_hr import administrators, installed
     found = administrators.holders()
     if read() is UNREADABLE:
         _afresh(found)
     else:
         with change() as state:
             state['admins'] = found
+            installed.accept(state)
     record('administrators taken over as they are on the server')
     frappe.db.commit()
     return found
@@ -702,6 +707,8 @@ def _afresh(admins, handed=''):
             row = db.execute('SELECT v FROM owner_record WHERE site=?', (frappe.local.site,)).fetchone()
             version = row['v'] if row else 0
     state = dict(json.loads(json.dumps(EMPTY)), v=version + 1, admins=list(admins), handed=now().isoformat() if handed == '' else handed)
+    from erpnext_drive_integrations.custom_hr import installed
+    installed.accept(state)
     sealed = seal(state)
     if frappe.db.exists(DOCTYPE, ROW):
         frappe.db.set_value(DOCTYPE, ROW, FIELD, sealed)

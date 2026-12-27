@@ -74,6 +74,7 @@ permission_query_conditions = {each: A + "tokens_shown" for each in has_permissi
 # Who installs the heads, the HR Head and the administrators (installed.py). Beside the rules above, never in their place.
 I = "erpnext_drive_integrations.custom_hr.installed."
 doc_events["User"]["before_save"] = I + "guard_two_roles"
+doc_events["User"]["on_update"] = [A + "after_user", I + "after_account"]
 doc_events["Role Profile"]["before_save"] = I + "guard_profile"
 doc_events["Has Role"].update(on_update=I + "guard_role_row", after_delete=I + "guard_role_row")
 doc_events.setdefault("Department", {})["after_rename"] = I + "department_renamed"

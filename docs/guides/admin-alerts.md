@@ -47,7 +47,49 @@ and a daily summary. The admin (by default the System Manager role) reads it and
 **Daily checks the admin walks through:** the SOP
 [admin-alerts-and-daily-checks.md](../sop/admin-alerts-and-daily-checks.md).
 
-## 4. The rules
+## 4. Numbered problems
+
+A fault that should never happen gets a number of its own application: HELP-4, DRIVE-12 (owner, 27 December 2026: "a prefix
+indicating glitches to a function or app or a program are numbered in a unique series").
+
+**Workflow**
+
+1. **A fault happens.** The person reads: "Something went wrong. We reported it as problem HELP-4. You do not need to do anything."
+2. **Every administrator** sees it in the Desk's Inbox and on `/admin-alerts`: "Problem HELP-4: Meena could not help Ravi." with
+   **Take it**. The first has it; the others read "MD is working on problem HELP-4."
+3. **Nobody took it within an hour** (setting): it comes first and unread again, once: "Nobody has taken problem HELP-4 yet."
+4. **Solved:** who has it writes one line on the cause. The person who got the number is told: "Problem HELP-4 is solved."
+
+**Logic**
+
+| Rule | Who and when |
+|:--|:--|
+| One series for each application: DRIVE, MAIL, CHAT, HELP, DESK, ERP, WINDOWS, THIN, SIGNIN, PHONE. Never P or PP, our work lists | owner, 27 December 2026 |
+| A number is never used twice, also with two reports at the same moment or after the alert is deleted | owner, 27 December 2026 |
+| The same fault (application, what failed, error code) counts on its open number; a file not saved also whoever meets it, and the line names the first person. A fault between two persons, a helper and who asked, has a number for each pair, so "solved" goes only to the helper it concerned. After "Solved" it gets a new number that names the earlier one | owner, 27 December 2026; the pair: review of the same day |
+| Kept: application, what failed, error code, persons, times. Never a file name, a mail text, a reason or screen content | owner, 27 December 2026 |
+| The first to press Take it has it, and may give it back; the time until the reminder then starts anew | owner; the new start is the agent's design, 27 December 2026 |
+| Who is no administrator any more does not keep a problem: it goes back to all | agent design, 27 December 2026 |
+| Two sources so far: a helper refused although the request was open and shown to them and they may help ([support help](support-help.md)), and a file not saved to Drive after three tries. Every other check keeps its alert without a number | owner, 27 December 2026 |
+| A report that fails gives no number: the person reads the text of before | owner, 27 December 2026 |
+| A problem is a warning: it is in the daily summary mail, no mail at once. The phone app leaves administrators' alerts out | as for every other warning |
+
+**Code:** `admin_alerts/problems.py`. `raise_problem` (our own modules), `report` (the Desk), `take`, `give_back`, `solve` (administrators), all POST;
+`remind` runs every 5 minutes.
+
+| Call | Refusal codes |
+|:--|:--|
+| `report(kind, code)`: `kind` is `drive_not_saved`; an unknown `code` is kept as `other`; answers `problem`, the number | `not_signed_in`, `bad_request`, `too_many` (5 an hour for each person, fixed in code), `not_available` |
+| `take(problem)` | `not_allowed`, `not_known`, `solved`, `taken_by_other` (with `text`) |
+| `give_back(problem)` | the same without `taken_by_other`, and `not_yours` |
+| `solve(problem, cause)`: one line, up to 140 characters | the same as `give_back`, and `cause_missing`, `cause_too_long` |
+
+**Setting:** `problem_remind_minutes` (Phone App Settings), default 60, 10 to 1440 minutes, the administrators'.
+
+**Ways around it, and what closes them:** somebody floods the inbox (fixed kinds, a limit for each person, one open number for each fault, one report of a helper for each request);
+somebody asks about a request they were never shown (they get no number and learn nothing); a false number (it is in the answer only when it was written).
+
+## 5. The rules
 
 - **The admin receives the alerts and sees them on the Desk** (owner, 26 November 2026: alerts nobody watches are
   no alerts; decision "The admin receives the alerts", P72, P53).
@@ -66,7 +108,7 @@ and a daily summary. The admin (by default the System Manager role) reads it and
 - **The token travels in `X-Alert-Token`,** because Frappe refuses an unknown two-part `Authorization` header before
   a guest method runs.
 
-## 5. In the code
+## 6. In the code
 
 | Part | Where |
 |:--|:--|
@@ -93,7 +135,8 @@ and a daily summary. The admin (by default the System Manager role) reads it and
 Anything else is refused, and control characters are removed.
 
 **Check keys:** `boot-check`, `restart-watch`, `https-probe`, `backup` (critical), `restore-drill` (warning),
-`drift`, `editor-safety`, `upstream-watch`; also the office editor check (P80) and the upstream copies job (P124).
+`drift`, `editor-safety`, `upstream-watch`; also the office editor check (P80), the upstream copies job (P124)
+and identical files in Drive (P397: `drive-duplicates`, `drive-duplicates-run`).
 
 **Settings** (`cloud_alerts`, private):
 
@@ -105,7 +148,7 @@ Anything else is refused, and control characters are removed.
 | `cloud_features.admin_alerts` | on |
 | Repeat mail per alert | at most once an hour (fixed in code) |
 
-## 6. SOPs and related guides
+## 7. SOPs and related guides
 
 - SOPs: [admin-alerts-and-daily-checks.md](../sop/admin-alerts-and-daily-checks.md) (with "Network lost on a
   server"; a certificate is renewed at 21 days, owner, 1 December 2026),

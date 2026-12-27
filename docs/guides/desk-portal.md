@@ -200,7 +200,7 @@ There is no full-screen button, no bell and no search box. Each application keep
 ## Downloads on a thin client (P190; owner, 5 December 2026)
 
 - **What a person sees:** they download as usual (an Excel report, a PDF, a mail attachment). A few seconds later a
-  note says "Saved to Drive, Personal, Downloads: <file>". The file is in their own Drive folder `Downloads`; a name
+  note says "Saved to Drive → Downloads: <file>". The file is in their own Drive folder `Downloads`; a name
   already there gets " (2)".
 - **If it fails:** after three tries the note says it could not be saved and the file stays in the PC's memory until the
   next start. Open Drive once (it signs in) and download again.
@@ -556,6 +556,34 @@ the lower / upper header) in documents.
   (`stepSwitch`, `finishSwitch`, `#ph-switcher`), run only when `thinClient` is set. Tests:
   `tests/test_desk_app_switch.py`. No setting.
 
+## The name and the time over the Desk (P198, fourth build)
+
+**State:** built 27 December 2026, **off** until the owner has seen it; on no server yet. Tried in a headless browser only.
+
+**Why:** a photo of the screen taken with a phone cannot be prevented. It then shows whose screen it was, and when: "Ravi Kumar · 27 Dec 2026 · 14:30".
+
+**What it does.** The line is repeated at a slant over the whole Desk: Home, every application, boxes, menus, the command box, a video or a file on
+the whole screen, and a file in its own window; on each screen where a Desk is open. It takes no click and no key, is not read out, not found by a
+search and not selected, and is never printed. Dark letters with a light edge, so it shows on light and on dark pages. It goes on every minute
+without loading anything; the time is the server's, shown in the computer's time zone.
+
+**Who switches it on** (System Manager): **Desk Web Settings**, "Name on the screen". Changes are in the screen's history. An open Desk takes a
+change when it is loaded again.
+
+| Setting | Default | Allowed |
+| --- | --- | --- |
+| `name_on_screen` | off | off, on |
+| `name_on_screen_strength` | 2 | 1 faint, 2 middle, 3 strong; else `web_setting_out_of_range`, `web_setting_not_a_number` |
+
+**What it does not cover:**
+- **The Web window** with the outside websites: on both clients it lies above the Desk. So do the Windows client's own pages and boxes (the offline page, the find bar, "Choose what to share").
+- **Windows of their own** that an application opens (a print view, a sign-in), the browser's print preview and file box, an open choice list.
+- **Our applications opened without the Desk**, in a browser of any computer.
+- **An ordinary browser:** a person who knows the developer tools can take it away there. The two clients have none.
+- It names who was signed in, not who held the phone.
+
+**Code:** `www/place_holder.html` (`NAME-ON-SCREEN`), `portal/web_app.py` (`NAME_SETTINGS`, `name_for_desk`). **Tests:** `tests/test_desk_notices.py`, `tests/test_desk_web_app.py`.
+
 ## The Desk's keys, the menu, the command box and links (P198, third build)
 
 **State:** built 25 December 2026, not released. Tried with real key presses in a headless browser; not on a thin client. The Windows
@@ -576,6 +604,9 @@ client's side is built and was tried with a stand-in Desk; the thin client's sid
 | --- | --- | --- |
 | The person's menu, at the bottom | "Commands", "Lock", "Sign out"; on a thin client also "Switch off" | |
 | The command box | "Type a command"; nothing fits: "No command found." | Arrows, Enter, Escape |
+| The command box, a web address on the list of websites | "Open icegate.gov.in" | Opens it in Web, at the site's own address |
+| The command box, one that is not on the list | "Ask for icegate.gov.in" | The question "This site is not on our list. Why do you need it?", "Ask", "Cancel"; asked for already: "Sent to your administrator." |
+| The command box, one that is never allowed | "This site is not allowed." | Nothing to press |
 | Lock did not work | "It did not work. The screen is not locked. Try again." | "OK" |
 | Switch off with unsaved work | "You have unsaved work in Mail. If you switch off now, it will be lost." | "Keep working", "Switch off anyway" |
 | Switch off, another desk is in use | "Someone else is still signed in on this thin client. It was not switched off." | "OK" |
@@ -583,6 +614,13 @@ client's side is built and was tried with a stand-in Desk; the thin client's sid
 | Switch off did not work | "It did not work. The thin client is still on. Try again." | "OK" |
 | Administrator's page "Commands", a wrong address | "Only pages of our own apps can be opened. Nothing was saved." | Correct it |
 
+- **A web address in the command box** (owner, 27 December 2026; thin client and Windows client only, where the person has Web). The address is whole,
+  with or without `https://`. The line comes last, below the commands found by the same letters. The ERP says which line it is, as for a clicked link
+  (`web_sites_api.ask` without a reason), 0.6 seconds after the last key and once per address while the box is open; it gets the host only and
+  writes nothing down. Nothing opens and nothing is asked for before the person chooses the line. **It is no address bar:** what is not on the list
+  never opens. Offered nothing: our own sites (the site's registered domain and every application's host), an ending such as `co.in`, an IP address,
+  `http://`, a port, a user name, and any address when the ERP does not answer (a site of the list the page has is still offered). **The path is
+  not used yet:** neither client can be told more than which site to open, so `https://icegate.gov.in/x` opens the site's own address.
 - **Adding a command** (administrator): the page "Commands", with "Name", "Page it opens" and "Who sees it" (a role; "All" is everyone; a second role is a second row).
   It shows in the box the next time a person's Desk opens.
 - **A link to one of our own pages** opens in the running Desk, in its application, without a reload and without a question. On a thin client the Desk opens no other
@@ -646,7 +684,7 @@ the message gets a second line of the bar and the applications start below it. I
 | Message | How long it stays |
 |---|---|
 | A request for help, a file somebody offers with LocalSend | until answered, cancelled or ended |
-| A website approved or refused; a file not saved; a file back from the archive | until opened in the list, answered or closed (×) |
+| A website approved or refused; a file not saved; a file back from the archive; a sender who will not send a file; a problem with a number; for the owner, a phone that may or may no longer approve updates | until opened in the list, answered or closed (×) |
 | A file saved | 6 seconds |
 
 **Help, for the person.** "Get help" is first in the person's menu. It shows only where the screen can be viewed: on a thin client whose
@@ -669,7 +707,9 @@ the address: then the Desk only says "This site is not allowed." The same site n
 question opens by itself once in ten minutes, after that it waits in the fixed place with "Ask" (a page may be refused without a click).
 
 **Files.** A download of our own applications, a file from a website and a file received with LocalSend go into the person's Drive, folder
-Downloads, on both clients: "Saved to Drive → Downloads: <file>". A file already in Drive is not saved twice. (Replaced on 26 December
+Downloads, on both clients: "Saved to Drive → Downloads: <file>". A file already in Drive is not saved twice; in the Windows client "This file is already in Drive." says so. One text for every saved file since
+27 December 2026 (before, the thin client's own downloads said "Saved to Drive, Personal, Downloads: …"). Only a file whose virus scan is not
+finished has "(still being checked for viruses)" after it. (Replaced on 26 December
 2026: on the Windows client a received file went to the PC's own Downloads folder.)
 
 **The archive.** In "Add a file from Drive" a file in the archive says "In the archive" with "Ask for it", then "Coming from the archive".
@@ -677,8 +717,11 @@ Downloads, on both clients: "Saved to Drive → Downloads: <file>". A file alrea
 same, on both clients: a file goes to Drive and the person stays where they are; the page of an archived file ("Ask for it") opens in the
 business system's place, after the work there is saved. On a thin client the page first goes to the Desk's own address (`session.js`).
 
-**File requests in mail.** The Desk shows nothing itself. It hands Mail's question about a file link to the ERP and the answer back
-([file requests](file-requests.md)); without an answer the mail looks as before.
+**File requests in mail.** The Desk hands Mail's question about a file link to the ERP and the answer back
+([file requests](file-requests.md)); without an answer the mail looks as before. When the sender will not send the file, the fixed place says
+"Kumar will not send the file you were waiting for: Drawings for gate 4." (sender and subject of the mail, words from outside: shown as plain text, at most
+80 and 100 characters, without signs that hide or turn text), once for each request, until the person has seen it (`file_requests.news`, asked 10 seconds after the start and every 5 minutes; `seen`). While
+file requests are switched off (`ok: false`) the page does not ask again until it is loaded again.
 
 **Links.** "This link opens when your work in Mail is saved." and "You do not have the app for this link. Nothing was opened."
 
@@ -698,6 +741,7 @@ business system's place, after the work there is saved. On a thin client the pag
 | Also covered: the tab row, the fixed place unless it holds only the help's own messages, and every menu or box that could name something | names of files and people |
 | More than 32 boxes: everything stays covered | the contract's limit |
 | After a reload a running view is ended | the new page did not cover it from its start |
+| The id in the helper's list is used for `take` only; `drop`, `viewer` and `end` use the one `take` answers | the view's id is known to those concerned only |
 | The relay's address must be this site's own, `/support-relay/<id>` | an answer from elsewhere opens nothing |
 | A file from a website is kept only when the ERP's list, read again when in doubt, lets that site hand files out | the tick may have been taken away meanwhile |
 | A site is opened by its message or link at most once a minute after a refusal | no going round in circles |
@@ -712,17 +756,31 @@ and downloads), `P198-ARCHIVE`, `P347-MODEL` (boxes, the covering, texts) and th
 picture is `public/support_help/viewer.js`, loaded only when a view opens.
 
 Calls to the ERP: `support_help.api` (`ask`, `cancel`, `keep_waiting`, `mine`, `end`, `list`, `take`, `drop`, `viewer`, `may_show`),
-`file_links.file_requests` (`state`, `ask`, for Mail), `thinclient_sessions.web_sites_api` (`sites`, `ask`, `answers`, `seen`, `record`), `file_archive.api` (`state`, `ask`, `news`, `seen`).
+`file_links.file_requests` (`state`, `ask`, for Mail; `news`, `seen`), `desktop_updates.api` and `portal.same_person` (`news`, `seen`: the ERP's own texts for the owner, asked as
+rarely as the file requests' news and stopped the same way), `thinclient_sessions.web_sites_api` (`sites`, `ask`, `answers`, `seen`, `record`), `file_archive.api` (`state`, `ask`, `news`, `seen`).
 
 | Refusal | What the person reads |
 |---|---|
 | `device_unknown` | "This PC could not be confirmed. …" or "This thin client could not be confirmed. …" |
 | `tc_not_proven` (sign-in on a thin client) | "This thin client could not be confirmed. …" with "Try again" |
 | `already` | nothing: the open request shows |
-| `nobody`, `too_many`, `not_signed_in`, `bad_request`, no answer | "Could not send. Nothing was sent." |
+| `nobody` (help) | "There is nobody here who can help you. Please call a colleague." |
+| `too_many` (help) | "You have asked for help many times. Please call a colleague, or try again in an hour." |
+| `not_signed_in`, `bad_request`, no answer (help); `not_available`, `not_found` (the archive) | "Could not send. Nothing was sent." |
+| `too_many` (the archive) | "You have asked for many files today. Try again tomorrow, or talk to your administrator." |
+| `not_reached`, no answer (the archive) | "The archive cannot be reached now. Try again later." |
 | `taken_by_other` | "Someone else is already helping <name>." |
-| `not_allowed` for a helper | "The help has ended." |
+| `not_allowed`, `too_many` for a helper | "The help has ended."; with a `problem` in the answer the sentence below, and this request is not offered to this helper again |
+| `too_many` (a website) | "You have asked for many sites today. Try again tomorrow, or talk to your administrator." |
 | `never`, `not_address` (a website) | "This site is not allowed." |
+
+**Problems with a number** (owner, 27 December 2026). A fault of ours is reported to the administrators' alert inbox, and the person reads
+"Something went wrong. We reported it as problem DRIVE-12. You do not need to do anything." with "OK", until seen. The number always comes from the
+ERP (`problem`, like `HELP-4`); without one the text is the one from before. Two places:
+- a helper is refused by `support_help.api.take` and the answer has a `problem`;
+- a file could not be saved into Drive three times in a row: `admin_alerts.problems.report` with `kind: "drive_not_saved"` and Drive's code, never the
+  file's name; at most 10 seconds are waited for the number. **Not reported,** because the person can do something about it or it passes:
+  `too-large`, `signed-out` (Drive is still signing in), `infected`, `upload-507` (their Drive is full). The Desk goes on trying to save, and the question before the sign-out stays.
 
 The Desk has no setting of its own here. How long until "Nobody has answered yet.", how long a view lasts and how many requests are
 allowed are the ERP's settings (`support_help/README.md`); the websites and their ticks are on the administrators' page.

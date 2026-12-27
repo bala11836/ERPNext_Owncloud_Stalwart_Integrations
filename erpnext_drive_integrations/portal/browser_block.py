@@ -159,7 +159,7 @@ def way(claims, app):
 
 def refuses(way, user):
     """Whether this sign-in needs a proof first: an ordinary browser, a phone's too, of a person on the list."""
-    return way in (BROWSER, PHONE_BROWSER) and blocked(user)
+    return way in ((BROWSER, PHONE_BROWSER, APP, APP_ELSEWHERE) if sso.phone_key_only() else (BROWSER, PHONE_BROWSER)) and blocked(user)
 
 
 def stops(record, path):
@@ -175,7 +175,7 @@ def stops(record, path):
     if made in (THIN, WINDOWS):
         return False
     with sso.registry() as db:
-        app = made in (APP, APP_ELSEWHERE) or record['browser'] in sso.app_browsers(db, record['user'])
+        app = made in (APP, APP_ELSEWHERE) and not sso.phone_key_only() or record['browser'] in sso.app_browsers(db, record['user'])
     if not app:
         return END
     # guard.refuse_rpc_cmd refuses `cmd` everywhere before this; here again, because one kept path must not carry another call
@@ -506,9 +506,15 @@ def tell_owner(code, user, **values):
     """The owner hears at once who let whom use any browser, and why."""
     from erpnext_drive_integrations.custom_hr import ownership
     if not ownership.tell(ownership.users(), code, by=ownership.full_name(frappe.session.user), name=ownership.full_name(user), **values):
-        # No owner is named, or no notice could be sent: whoever did it must know. No text is agreed yet, so the code.
+        # No owner is named, or no notice could be sent: whoever did it must know, and the administrators.
         frappe.local.response['code'] = 'owner_not_told'
-        frappe.msgprint('owner_not_told')
+        if code != 'notice_browser_pass':       # taken off the list: no text is agreed, so the code
+            frappe.msgprint('owner_not_told')
+            return
+        from erpnext_drive_integrations.custom_hr import app_settings, owner_rules
+        said = owner_rules.text('notice_pass_untold', name=ownership.full_name(user))
+        frappe.msgprint(html.escape(said))
+        app_settings.alert('browser-pass-untold-' + sso.digest(user)[:16], said[:140], '')
 
 
 def refuse_admin(code, user):
@@ -574,6 +580,25 @@ def report(everyone=0):
                     'not_known': count.get('not_known', 0), 'may_be_listed': why_not(user) or 'yes',
                     'windows_clients': len(frappe.get_all(client_renewal.RECORD, filters={'person': user}, pluck='name'))})
     return {'on': switched_on(), 'days': REPORT_DAYS, 'people': out}
+
+
+@frappe.whitelist(methods=['GET'])
+def phones_without_key():
+    """For the owner, before `phone_key_only` is switched on; read only, numbers without names. Of the phone app's sign-ins of the
+    last days: how many had no key of their own, of how many people, and how many of those are still signed in."""
+    from erpnext_drive_integrations.custom_hr import access, ownership
+    if not access.is_owner(frappe.session.user):
+        ownership.refuse('owner_only')
+    from . import mobile
+    mobile.init_state()
+    with sso.registry() as db:
+        rows = db.execute('SELECT * FROM mobile_tokens WHERE site=? AND parent IS NULL AND created>?',
+                          (frappe.local.site, int(time.time()) - REPORT_DAYS * 86400)).fetchall()
+        live = {row['user'] for row in db.execute('SELECT * FROM mobile_tokens WHERE site=? AND out_at IS NULL', (frappe.local.site,)).fetchall()
+                if row['device'] not in OWN_KEY and mobile.active(row)}
+    without = [row for row in rows if row['device'] not in OWN_KEY]
+    return {'on': sso.phone_key_only(), 'days': REPORT_DAYS, 'sign_ins': len(rows), 'without_key': len(without),
+            'people_without_key': len({row['user'] for row in without}), 'people_signed_in_without_key': len(live)}
 
 
 def off():

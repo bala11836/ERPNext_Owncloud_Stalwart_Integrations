@@ -67,6 +67,9 @@ FILL = "after an update the shell asks each module's own settings reader what ap
 # P390: the borders between modules that are crossed without a declared dependency: (from, to): (why, the files, relative
 # to the app's folder). Not a pattern to follow: a new file here needs a reason, and an entry that is no longer true fails.
 CROSSED = {
+    ('admin-alerts', 'custom-hr'): ("after how long a numbered problem is told again is a phone app setting", 'admin_alerts/problems.py'),
+    ('support-help', 'admin-alerts'): (ALERT, 'support_help/api.py'),
+    ('team-tasks', 'admin-alerts'): ("the Inbox says who has a numbered problem in the words of the alert inbox", 'team_tasks/inbox.py'),
     ('chat-rooms', 'team-tasks'): ("the levels and projects that decide who is in which room are the team tasks' records", 'chat_rooms/sync.py'),
     ('custom-hr', 'admin-board'): (
         "the computer's list of settings shows the accounts in a security setting by name, never by address, with the admin "
@@ -138,8 +141,8 @@ CROSSED = {
     ('portal-sso', 'cameras'): (DESK_PAGE, 'www/place_holder.py'),
     ('portal-sso', 'custom-hr'): (
         "the trace of a request names its ID, device and role; the Desk page asks whether the person has a mailbox; a phone's "
-        "sign-out ends the person's computer sessions; the browser block is a phone app setting",
-        'portal/browser_block.py portal/phone_signout.py portal/trace.py www/place_holder.py'),
+        "sign-out ends the person's computer sessions; the browser block, the phone's own key and the second person check are phone app settings, and the owner is told of a refused sign-in",
+        'portal/browser_block.py portal/phone_signout.py portal/same_person.py portal/sso.py portal/trace.py www/place_holder.py'),
     ('portal-sso', 'private-network-devices'): (
         "the browser block lets in a computer that is approved for the private network", 'portal/browser_block.py'),
     ('portal-sso', 'team-tasks'): ("the numbers on the Desk's top bar are the Inbox's and the tasks'", 'portal/desk.py'),

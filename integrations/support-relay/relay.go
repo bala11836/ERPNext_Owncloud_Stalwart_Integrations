@@ -13,6 +13,7 @@ import (
 	"net"
 	"net/http"
 	"regexp"
+	"strconv"
 	"strings"
 	"sync"
 	"time"
@@ -45,16 +46,16 @@ var reasons = map[string]bool{"cancelled": true, "declined": true, "no_answer": 
 	"time_limit": true, "not_allowed": true, "cover_failed": true, "signed_out": true}
 
 var (
-	passForm   = regexp.MustCompile(`^(([0-9a-f]{32})/([0-9]{1,9})-([0-9a-f]{64}))-([0-9a-f]{64})$`)
+	passForm   = regexp.MustCompile(`^(([0-9a-f]{32})/([1-9][0-9]{0,3})-([0-9a-f]{64}))-([0-9a-f]{64})$`)
 	wordForm   = regexp.MustCompile(`^[0-9a-f]{64}$`)
 	deviceForm = regexp.MustCompile(`^[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?$`)
 	tags       = map[string]bool{"tag:thinclient": true, "tag:desktopclient": true}
 )
 
-// entry is one line of the log: which view, how long, how it ended. Never a picture, a ticket, a secret or a name.
+// entry is one line of the log: which view, how long, how it ended. Never a picture, a ticket or a name.
 type entry struct {
 	Time    time.Time `json:"time"`
-	View    string    `json:"view"`
+	View    string    `json:"view"` // its beginning only: the whole id helps to reach a device
 	Seconds int       `json:"seconds"`
 	Ended   string    `json:"ended"`
 }
@@ -164,7 +165,7 @@ func (l *relay) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	}
 	defer c.CloseNow()
 	c.SetReadLimit(64 << 10) // one message of the helper's; a clipboard of theirs comes in pieces or not at all
-	l.view(c, view, hash, free)
+	l.view(c, view, strings.TrimPrefix(attempt, view+"/"), hash, free)
 }
 
 // say is a word to the helper's Desk. Nothing on the connection hangs on the view's own context: the library closes the
@@ -181,8 +182,9 @@ func (l *relay) over(c *websocket.Conn, reason string) {
 	c.Close(websocket.StatusNormalClosure, "")
 }
 
-// view is one connection from its ticket to its end. free gives back its waiting place.
-func (l *relay) view(c *websocket.Conn, id, hash string, free func()) {
+// view is one connection from its ticket to its end. attempt is the one of the signed address: the ERP must name the same. free gives
+// back its waiting place.
+func (l *relay) view(c *websocket.Conn, id, attempt, hash string, free func()) {
 	ctx, cancel := context.WithTimeout(l.ctx, l.time.ticket)
 	kind, raw, err := c.Read(ctx)
 	cancel()
@@ -202,20 +204,19 @@ func (l *relay) view(c *websocket.Conn, id, hash string, free func()) {
 	defer func() { <-l.views }()
 	asked := time.Now()
 	var pass struct {
-		OK      bool        `json:"ok"`
-		Code    string      `json:"code"`
-		Device  string      `json:"device"`
-		Tag     string      `json:"tag"`
-		Secret  string      `json:"secret"`
-		Seconds int         `json:"seconds"`
-		Attempt json.Number `json:"attempt"`
+		OK      bool   `json:"ok"`
+		Code    string `json:"code"`
+		Device  string `json:"device"`
+		Tag     string `json:"tag"`
+		Seconds int    `json:"seconds"`
+		Attempt int    `json:"attempt"`
 	}
 	if err := l.erp("redeem", map[string]any{"ticket": first.Ticket, "view": id}, &pass); err != nil || pass.Code == "not_available" {
 		l.over(c, "lost") // no answer of the ERP is no word about anybody's rights
 		return
 	}
 	if !pass.OK || pass.Seconds <= 0 ||
-		!deviceForm.MatchString(pass.Device) || !tags[pass.Tag] || !wordForm.MatchString(pass.Secret) {
+		!deviceForm.MatchString(pass.Device) || !tags[pass.Tag] || strconv.Itoa(pass.Attempt) != attempt {
 		l.over(c, "not_allowed")
 		return
 	}
@@ -224,7 +225,7 @@ func (l *relay) view(c *websocket.Conn, id, hash string, free func()) {
 	ctx, end := context.WithCancelCause(l.ctx)
 	defer end(nil)
 	go l.keepAsking(ctx, end, id, pass.Attempt, asked, time.Duration(pass.Seconds)*time.Second)
-	err = l.pass(ctx, c, pass.Device, pass.Tag, "support-v1 "+id+" "+pass.Secret+"\n")
+	err = l.pass(ctx, c, pass.Device, pass.Tag, "support-v1 "+id+" "+attempt+"\n")
 	reason := ""
 	var known ended
 	var gone helperGone
@@ -247,7 +248,7 @@ func (l *relay) view(c *websocket.Conn, id, hash string, free func()) {
 			reason = l.settled(id, pass.Attempt, "lost")
 		}
 	}
-	l.log(entry{time.Now().UTC(), id, int(time.Since(asked).Seconds()), reason})
+	l.log(entry{time.Now().UTC(), id[:8], int(time.Since(asked).Seconds()), reason})
 	l.over(c, reason)
 }
 
@@ -361,7 +362,7 @@ func (t *toHelper) Write(b []byte) (int, error) {
 // ---- the ERP ----
 
 // keepAsking ends the view when the ERP says no, at its time, or when the last yes is too old.
-func (l *relay) keepAsking(ctx context.Context, end context.CancelCauseFunc, id string, attempt json.Number, yes time.Time, left time.Duration) {
+func (l *relay) keepAsking(ctx context.Context, end context.CancelCauseFunc, id string, attempt int, yes time.Time, left time.Duration) {
 	limit := time.AfterFunc(min(left, l.time.last), func() { end(ended("time_limit")) })
 	defer limit.Stop()
 	late := time.AfterFunc(time.Until(yes.Add(l.time.yes)), func() { end(ended("lost")) })
@@ -390,7 +391,7 @@ type answer struct {
 	reason  string
 }
 
-func (l *relay) still(id string, attempt json.Number, over string) (answer, error) {
+func (l *relay) still(id string, attempt int, over string) (answer, error) {
 	ask := map[string]any{"view": id, "attempt": attempt}
 	if over != "" {
 		ask["over"] = over
@@ -413,7 +414,7 @@ func (l *relay) still(id string, attempt json.Number, over string) (answer, erro
 }
 
 // settled tells the ERP that the view is over and why; what the ERP had before counts more.
-func (l *relay) settled(id string, attempt json.Number, why string) string {
+func (l *relay) settled(id string, attempt int, why string) string {
 	if a, err := l.still(id, attempt, why); err == nil && !a.allowed {
 		return a.reason
 	}

@@ -37,6 +37,8 @@ http:
       - https
       priority: 250
       service: public-erp
+      middlewares:
+      - public-no-name
       tls: {}
     erp-public-http:
       rule: Host(`erp.example.com`)
@@ -53,8 +55,21 @@ http:
       - https
       priority: 250
       service: public-erp
+      middlewares:
+      - public-no-name
       tls: {}
   middlewares:
+    # The pages before the sign-in: nobody asked the sign-in service, so a name sent by the browser is removed
+    # (portal/same_person.py).
+    public-no-name:
+      headers:
+        customRequestHeaders:
+          X-authentik-username: ''
+          X-authentik-email: ''
+          X-authentik-groups: ''
+          X-authentik-uid: ''
+          X-authentik-jwt: ''
+          X-authentik-meta-jwks: ''
     public-app-auth:
       forwardAuth:
         address: http://cloud-authentik:9000/outpost.goauthentik.io/auth/traefik

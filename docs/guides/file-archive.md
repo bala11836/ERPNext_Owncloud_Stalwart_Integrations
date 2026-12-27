@@ -115,8 +115,38 @@ read in its source (7.2.0), not tried.
 `open` is the path on our own host where this person opens the file (a file that came in through a file request:
 `/received-file?id=…`, with an id that works for this person only), or empty when it is not here or its kind has none.
 
+**What a person is told when `ask` refuses** (the Desk shows it; owner, 27 December 2026):
+
+| Code of `ask` | Text | True when |
+|:--|:--|:--|
+| `too_many` | "You have asked for many files today. Try again tomorrow, or talk to your administrator." | they asked for `archive_asks_per_day` files since midnight |
+| `not_reached` | "The archive cannot be reached now. Try again later." | the server has no usable places or key; nothing was noted |
+
+A place that merely does not answer now is no reason to refuse: the request is noted and tried until it works, and after 24
+hours the person and the administrators are told.
+
+**What the administrators read** (alert inbox, source `erp`, keys `file-archive-…`; words of the owner, 26 and 27 December 2026).
+Each closes by itself when it is no longer true:
+
+| Key | Text | Said only when |
+|:--|:--|:--|
+| `move` | "Some files could not be moved to the archive. Nothing was lost; they are still where they were." | a move failed; the original is here |
+| `deliver` | "A file from the archive could not be delivered in time." | somebody has waited more than 24 hours |
+| `place` | "One of the two archive places cannot be reached. Nothing is lost." | the other place answers, and no copy is known to be wrong, missing or still to be proven |
+| `mended` | "One archive copy was damaged. It was replaced from the good one." | that happened within the last 7 days; not for copies made for a place that was replaced |
+| `single` | "Some archived files have only one good copy. We keep trying to make the second one." | the good copy was read, and the second could not be made |
+| `broken` | "An archived file is damaged in both places. Get it from the backup now." | both places answered, neither copy is right, and the file is not here; mailed at once |
+| `setup` | "The archive cannot be switched on yet: the two storage places are not set up." | an administrator tried to switch a kind on; also shown at the switch; closes when the set-up has run |
+| `unread` | "Some archive copies cannot be read right now. Check both storage places today." | `store_missing`: both places are silent, or one is and a copy is in doubt; `copies_unread` |
+| `profile` | "The archive's storage places or its key are not set up correctly on the server. Correct the set-up; until then archived files may not come back." | `same_place`, `key_missing`, `no_profile`, `stores_wrong`, `keys_wrong`; also shown when a switch is refused for `keys_wrong` |
+| `missing` | "A file is missing, and the archive has no right copy of it. Get it from the backup now." | `original_missing`; mailed at once |
+| `damaged` | "A file on the server was found damaged. Check that it opens; if not, get it from the backup." | `damaged_here`; the archive may already have made it whole from a good copy |
+| `unfinished` | "Part of the archive's nightly work did not finish. It is tried again by itself. If this message is still here in two days, look at the error log." | `not_deleted`: copies of a deleted file are still in a store; or a part of the work that moves no files ended with an error (the log's `failed`) |
+
+The inbox never shows a code: the codes are in the list of archived files and in the error log.
+
 **Refusals:** `not_available` (this kind has no archive), `not_found` (no such file, or not theirs to open: one answer for
-both), `too_many`, `not_allowed`.
+both), `too_many`, `not_reached`, `not_allowed`. (`state` answers `too_many` for more than 100 files at once; the Desk never asks that.)
 
 **Settings** (File Archive Settings, administrators):
 
@@ -152,7 +182,9 @@ where it is.
 | `gone_here` | the file had disappeared here; the copies are right, and it is "In the archive" again |
 | `key_missing` | a copy was sealed with a key the deployment profile does not hold |
 | `copy_mended`, `one_copy_only` | one copy was wrong and was made anew, or could not be yet |
-| `both_copies_wrong` | neither copy is right |
+| `copy_remade` | there was no copy in one store (it was replaced), and it was made anew |
+| `copies_unread` | the regular check could not read a copy, although its store answers; tried again the next night |
+| `both_copies_wrong` | neither copy is right, or there is none, and the file is not here |
 | `put_back_wrong` | the file was not the same after it was put back; the copies stay |
 | `original_missing` | the file has its record, but no bytes here and no right copy the archive knows of |
 | `not_deleted` | a copy could not be deleted yet |
@@ -169,8 +201,7 @@ where it is.
 
 ## 6. Open
 
-- Texts that nobody has agreed yet are codes: why a switch is refused, one good copy left, too many files asked for, a
-  damaged file (`damaged_here`), copies that could not be deleted (`not_deleted`).
+- A text that nobody has agreed yet is a code: a switch refused because of `module_missing` or `no_safe_way`.
 - One machine with several addresses, or two virtual machines on one computer, look like two places; the SOP asks.
 - After a deletion at the end of the keeping time, a bucket with versions or a NAS with snapshots holds the sealed copy
   until its own time is over.

@@ -95,6 +95,9 @@ admin's incident notes, with the link's name.
 - They pressed "I will not send it" by mistake: the request has ended. Ask them to send a new mail with the link.
 - They get reminders: at most two, a day apart, until the file came or they press "I will not send it".
 
+**"We could not accept ...", "... had a virus", "The upload link was locked ..."** Write to the sender and ask for a new mail
+with another file or link.
+
 **"The sender will not send the file."** Nothing more comes by itself. Write to the sender if you need the file.
 
 **"We are still checking it for viruses."** Wait. You get the mail with the file when the check is done; nobody can open
@@ -116,12 +119,12 @@ it before.
 5. The alert "File requests: the mailbox could not be emptied" (key `file-requests-mailbox`) comes after 30 minutes and
    ends by itself. Look whether the mail server runs and whether the credential file is this site's own. Mails wait
    meanwhile, in the mailbox or at the mail server.
-6. The alert "File requests: the virus scanner has not answered for an hour; files wait" (key `file-requests-scanner`):
+6. The alert "Files from senders are waiting for the virus check. The virus scanner cannot be reached." (key `file-requests-scanner`):
    the scanner's own alert is not open, so look first whether the ERP reaches the scanner over the scanner network
    ([virus scanning](../guides/virus-scanning.md)). Nothing is lost: the files are locked and are checked when it answers.
-   The alert ends by itself. If it stays although the scanner works, one file gets no answer: tell the developers its
-   File Request.
-7. The alert "File requests: no more room for files that wait for the virus scanner" (key `file-requests-waiting-full`):
+   The alert ends by itself. "The virus scanner answers but did not check a waiting file" in the error log is another
+   fault: look at the scanner's memory and log; if only one file stays, tell the developers its File Request.
+7. The alert "There is no more room for files waiting for the virus check. New ones are not accepted." (key `file-requests-waiting-full`):
    bring the scanner back. Until then senders cannot upload and are asked to try again. Raise `file_request_waiting_max_mb`
    only after checking the free disk space.
 8. "A mail could not be read or handled; it is dropped" in the error log: nothing to do. The person has the mail.

@@ -8,6 +8,7 @@ import datetime
 import hashlib
 import importlib
 import json
+import random
 import re
 import shutil
 import sqlite3
@@ -29,8 +30,8 @@ KEY = Ed25519PrivateKey.from_private_bytes(b'\x07' * 32)
 SITE = 'https://desk.example.com'
 MKEY, WC, TC = 'b' * 32, 'wc-0123abcd', 'thinclient-a1b2c3'
 ASKER, LEAD, HEAD, ADMIN, ADMIN2 = (f'{name}@example.com' for name in ('asker', 'lead', 'head', 'admin', 'second'))
-SESSION, RELAY_KEY = 'session-1', 'r' * 40
-MODULES = ('support_help.people', 'support_help.devices', 'support_help.requests', 'support_help.pages', 'support_help.device_api',
+SESSION, RELAY_KEY, NODE = 'session-1', 'r' * 40, 'support-relay.nodes.example.net'
+MODULES = ('admin_alerts.api', 'admin_alerts.problems', 'support_help.people', 'support_help.devices', 'support_help.requests', 'support_help.pages', 'support_help.device_api',
            'support_help.relay_api', 'support_help.api', 'private_network.client_renewal', 'private_network.once',
            'private_network.thinclient_keys', 'custom_hr.access', 'custom_hr.pay_privacy', 'custom_hr.app_settings')
 
@@ -48,7 +49,7 @@ def matches(row, filters):
         have = row.get(field)
         op, value = want if isinstance(want, (list, tuple)) else ('=', want)
         if op == '=' and have != value or op == 'in' and have not in value or op == '>' and not (have and have > value) \
-                or op == '<' and not (have and have < value):
+                or op == '<' and not (have and have < value) or op == 'is' and value == 'set' and not have:
             return False
     return True
 
@@ -58,7 +59,7 @@ class Site(unittest.TestCase):
         self.at = datetime.datetime(2026, 12, 26, 9, 0)
         self.clock = 1_800_000_000.0
         self.cache, self.errors, self.live, self.administrators, self.paused = {}, [], {(self.session(user), user) for user in (ASKER, LEAD, HEAD, ADMIN, ADMIN2)}, {ADMIN, ADMIN2}, set()
-        self.settings, self.header = {}, RELAY_KEY
+        self.settings, self.header, self.until = {}, RELAY_KEY, {}
         self.way = 'windows-client'
         self.db = {
             'User': [Row(name=user, enabled=1, full_name=user.split('@')[0].title()) for user in (ASKER, LEAD, HEAD, ADMIN, ADMIN2)],
@@ -69,7 +70,7 @@ class Site(unittest.TestCase):
             'Windows Client': [Row(name=MKEY, machine_key=MKEY, node_name=WC, renew_key=KEY.public_key().public_bytes_raw().hex(),
                                    until='2026-12-31', person=ASKER)]}
         f = self.frappe = types.ModuleType('frappe')
-        f.conf = {'host_name': SITE, 'cloud_support_relay': {'key': RELAY_KEY}}
+        f.conf = {'host_name': SITE, 'cloud_support_relay': {'key': RELAY_KEY, 'node': NODE}}
         f.session = types.SimpleNamespace(user=ASKER)
         f.local = types.SimpleNamespace(site='site1', flags=types.SimpleNamespace(), response={})
         f.whitelist = lambda **_: lambda fn: fn
@@ -83,12 +84,13 @@ class Site(unittest.TestCase):
         f.db = types.SimpleNamespace(get_value=self.get_value, get_values=self.get_values, set_value=self.set_value, commit=lambda: None, rollback=lambda: None,
                                      exists=lambda doctype, filters: False)
         f.cache = types.SimpleNamespace(
-            make_key=lambda key: key, set_value=lambda key, value, expires_in_sec=None: self.cache.__setitem__(key, value),
-            get_value=lambda key: self.cache.get(key), delete_value=lambda key: self.cache.pop(key, None),
-            incr=lambda key: self.cache.__setitem__(key, self.cache.get(key, 0) + 1) or self.cache[key], expire=lambda *_: None,
-            set=lambda key, value, nx=False, ex=None: None if nx and key in self.cache else (self.cache.__setitem__(key, value) or True))
+            make_key=lambda key: key, set_value=lambda key, value, expires_in_sec=None: self.keep(key, value, expires_in_sec),
+            get_value=lambda key: self.kept(key), delete_value=lambda key: self.cache.pop(key, None),
+            incr=lambda key: self.cache.__setitem__(key, (self.kept(key) or 0) + 1) or self.cache[key], expire=lambda key, seconds: self.until.__setitem__(key, self.clock + seconds),
+            set=lambda key, value, nx=False, ex=None: None if nx and self.kept(key) is not None else (self.keep(key, value, ex) or True))
         utils = types.ModuleType('frappe.utils')
         utils.now_datetime = lambda: self.at
+        utils.add_days = utils.escape_html = utils.get_url = lambda *_: None
         f.utils = utils
         limiter = types.ModuleType('frappe.rate_limiter')
         limiter.rate_limit = lambda **_: lambda fn: fn
@@ -143,6 +145,15 @@ class Site(unittest.TestCase):
         return SESSION if user == ASKER else 'session-' + user
 
     # ---- the fake site ----
+    def keep(self, key, value, seconds=None):
+        self.cache[key] = value
+        self.until[key] = self.clock + (seconds or 10 ** 9)
+
+    def kept(self, key):
+        if self.until.get(key, self.clock + 1) <= self.clock:
+            self.cache.pop(key, None)
+        return self.cache.get(key)
+
     def get_values(self, doctype, filters, field, for_update=False, pluck=False):
         self.assertTrue(for_update and pluck)
         return [row[field] for row in self.db.get(doctype, ()) if matches(row, filters)]
@@ -158,7 +169,8 @@ class Site(unittest.TestCase):
         return [row.get(pluck) for row in rows] if pluck else rows
 
     def get_value(self, doctype, name, fields, as_dict=False, for_update=False):
-        row = next((row for row in self.db.get(doctype, ()) if str(row['name']).lower() == str(name).lower()), None)
+        row = next((row for row in self.db.get(doctype, ()) if (matches(row, name) if isinstance(name, dict) else
+                                                                str(row['name']).lower() == str(name).lower())), None)
         if not row:
             return None
         if isinstance(fields, str):
@@ -190,6 +202,9 @@ class Site(unittest.TestCase):
     def row(self, id_):
         return next(row for row in self.db['Help Request'] if row['name'] == id_)
 
+    def offer(self, id_):
+        return self.row(id_)['offer']
+
     def lines(self, id_):
         return [(row['helper'], row.get('reason'), bool(row.get('allowed_at')), row.get('ended_at')) for row in self.db['Help Attempt']
                 if row['request'] == id_]
@@ -207,7 +222,7 @@ class Site(unittest.TestCase):
 
     def allowed(self, helper=LEAD):
         id_ = self.ask()
-        self.assertEqual(self.as_(helper, self.api.take, id_), {'ok': True})
+        self.assertEqual(self.as_(helper, self.api.take, self.offer(id_)), {'ok': True, 'id': id_})
         self.assertEqual(self.answer(id_), {'ok': True})
         return id_
 
@@ -217,43 +232,121 @@ class Site(unittest.TestCase):
 
 class Who(Site):
     def test_everyone_up_the_line_and_only_them(self):
-        self.assertEqual(self.people.helpers(ASKER, 'work'), [LEAD, HEAD])
-        self.assertEqual(self.people.helpers(ASKER, 'computer'), [ADMIN, ADMIN2])
-        self.assertEqual(self.people.helpers(ASKER, 'anything'), [])
+        self.assertEqual(list(self.people.helpers(ASKER, 'work')), [LEAD, HEAD])
+        self.assertEqual(list(self.people.helpers(ASKER, 'computer')), [ADMIN, ADMIN2])
+        self.assertEqual(list(self.people.helpers(ASKER, 'anything')), [])
+
+    # ---- the department first (owner, 27 December 2026)
+    def department(self, *users, name='Accounts'):
+        """The asker and these people work in one department, on other projects and at other levels."""
+        self.db['Employee'][0]['department'] = name
+        for n, user in enumerate(users):
+            if not any(row['name'] == user for row in self.db['User']):
+                self.db['User'].append(Row(name=user, enabled=1, full_name=user.split('@')[0].title()))
+            self.db['Employee'].append(Row(name=f'D{n}', user_id=user, status='Active', reports_to=None, department=name))
+
+    def agree(self, *more):
+        """`may_help` says of everybody what the list of `helpers` says."""
+        for late in (False, True):
+            for person in (ASKER, HEAD, ADMIN):
+                for kind in ('work', 'computer', 'anything'):
+                    found = list(self.people.helpers(person, kind, late))
+                    self.assertEqual(len(found), len(set(found)))
+                    for user in [row['name'] for row in self.db['User']]:
+                        self.assertEqual(self.people.may_help(user, person, kind, late), user in found, (user, person, kind, late))
+
+    def test_the_department_comes_first_then_the_administrators(self):
+        self.department(*(peers := ['site2@example.com', 'office@example.com']))
+        self.assertEqual(list(self.people.helpers(ASKER, 'work')), peers, 'not those above, who are in another department')
+        self.assertEqual(list(self.people.helpers(ASKER, 'work', late=True)), peers + [ADMIN, ADMIN2])
+        self.assertEqual(list(self.people.helpers(ASKER, 'computer')), [ADMIN, ADMIN2])
+        self.agree()
+
+    def test_nobody_else_in_the_department_means_those_above(self):
+        self.department('peer@example.com')
+        for change in (lambda: self.db['Employee'][-1].update(status='Left'), lambda: self.db['User'][-1].update(enabled=0),
+                       lambda: self.paused.add('peer@example.com'), lambda: self.db['Employee'][-1].update(user_id=None),
+                       lambda: self.db['Employee'][-1].update(department='Stores'), lambda: self.db['Employee'][0].update(department=None)):
+            before = copy.deepcopy(self.db), set(self.paused)
+            change()
+            self.assertEqual(list(self.people.helpers(ASKER, 'work')), [LEAD, HEAD])
+            self.assertEqual(list(self.people.helpers(ASKER, 'work', late=True)), [LEAD, HEAD, ADMIN, ADMIN2])
+            self.agree()
+            self.db, self.paused = before
+            self.people._administrators = lambda: types.SimpleNamespace(paused=lambda user: user in self.paused,
+                                                                       is_admin=lambda user: user in self.administrators)
+
+    def test_two_without_a_department_are_not_in_the_same_one(self):
+        self.db['Employee'].append(Row(name='D9', user_id=ADMIN, status='Active', reports_to=None, department=None))
+        self.assertFalse(self.people.may_help(ADMIN, ASKER, 'work'))
+
+    def test_the_quick_answer_is_that_of_the_list_for_any_staff_record(self):
+        dice = random.Random(27)
+        users = [row['name'] for row in self.db['User']]
+        for _ in range(150):
+            self.db['Employee'] = [Row(name=f'E{n}', user_id=dice.choice([*users, None]), status=dice.choice(['Active', 'Active', 'Left']),
+                                       department=dice.choice([None, 'A', 'B']), reports_to=dice.choice([None, 'E0', 'E1', 'E2', 'E3', 'E4'])) for n in range(6)]
+            for row in self.db['User']:
+                row['enabled'] = int(dice.random() > .2)
+            self.paused.clear()
+            self.paused.update(user for user in users if dice.random() < .2)
+            self.agree()
+
+    def test_a_large_department_costs_no_more(self):
+        asked = []
+        for name in ('get_all', 'get_value'):
+            real = getattr(self, name)
+            for place in (self.frappe, self.frappe.db):
+                if hasattr(place, name):
+                    setattr(place, name, lambda *a, _real=real, **k: asked.append(a) or _real(*a, **k))
+
+        def cost(user):
+            asked.clear()
+            self.people.may_help(user, ASKER, 'work')
+            return len(asked)
+        self.department('peer0@example.com')
+        small = [cost(user) for user in ('peer0@example.com', LEAD, ADMIN)]
+        self.db['Employee'].pop()
+        self.department(*(f'peer{n}@example.com' for n in range(500)))
+        self.assertEqual([cost(user) for user in ('peer0@example.com', LEAD, ADMIN)], small)
+        self.assertLess(max(small), 25)
+        asked.clear()
+        self.as_(ASKER, self.api.ask, 'work')
+        self.assertLess(len(asked), 25)
 
     def test_nobody_above_means_the_administrators(self):
-        self.assertEqual(self.people.helpers(HEAD, 'work'), [ADMIN, ADMIN2])
+        self.assertEqual(list(self.people.helpers(HEAD, 'work')), [ADMIN, ADMIN2])
         self.db['Employee'] = []
-        self.assertEqual(self.people.helpers(ASKER, 'work'), [ADMIN, ADMIN2])
-        self.assertEqual(self.people.helpers(ADMIN, 'work'), [ADMIN2], 'never the person themselves')
+        self.assertEqual(list(self.people.helpers(ASKER, 'work')), [ADMIN, ADMIN2])
+        self.assertEqual(list(self.people.helpers(ADMIN, 'work')), [ADMIN2], 'never the person themselves')
 
     def test_a_loop_ends(self):
         self.db['Employee'][2]['reports_to'] = 'E2'
-        self.assertEqual(self.people.helpers(ASKER, 'work'), [LEAD, HEAD])
+        self.assertEqual(list(self.people.helpers(ASKER, 'work')), [LEAD, HEAD])
         self.db['Employee'][2]['reports_to'] = 'E1'
-        self.assertEqual(self.people.helpers(ASKER, 'work'), [LEAD, HEAD], 'never the person themselves')
+        self.assertEqual(list(self.people.helpers(ASKER, 'work')), [LEAD, HEAD], 'never the person themselves')
         self.db['Employee'][0]['reports_to'] = 'E1'
-        self.assertEqual(self.people.helpers(ASKER, 'work'), [ADMIN, ADMIN2])
+        self.assertEqual(list(self.people.helpers(ASKER, 'work')), [ADMIN, ADMIN2])
 
     def test_the_walk_ends_at_who_left_or_is_switched_off(self):
         self.db['Employee'][1]['status'] = 'Left'
-        self.assertEqual(self.people.helpers(ASKER, 'work'), [ADMIN, ADMIN2])
+        self.assertEqual(list(self.people.helpers(ASKER, 'work')), [ADMIN, ADMIN2])
         self.db['Employee'][1]['status'] = 'Active'
         self.db['User'][1]['enabled'] = 0
-        self.assertEqual(self.people.helpers(ASKER, 'work'), [ADMIN, ADMIN2])
+        self.assertEqual(list(self.people.helpers(ASKER, 'work')), [ADMIN, ADMIN2])
 
     def test_someone_without_an_account_is_passed_over_and_a_paused_one_does_not_count(self):
         self.db['Employee'][1]['user_id'] = None
-        self.assertEqual(self.people.helpers(ASKER, 'work'), [HEAD])
+        self.assertEqual(list(self.people.helpers(ASKER, 'work')), [HEAD])
         self.db['Employee'][1]['user_id'] = LEAD
         self.paused.add(LEAD)
-        self.assertEqual(self.people.helpers(ASKER, 'work'), [HEAD])
+        self.assertEqual(list(self.people.helpers(ASKER, 'work')), [HEAD])
 
     def test_administrators_by_role_and_by_the_sealed_record(self):
         self.administrators.discard(ADMIN)
-        self.assertEqual(self.people.helpers(ASKER, 'computer'), [ADMIN2])
+        self.assertEqual(list(self.people.helpers(ASKER, 'computer')), [ADMIN2])
         self.db['Has Role'].clear()
-        self.assertEqual(self.people.helpers(ASKER, 'computer'), [])
+        self.assertEqual(list(self.people.helpers(ASKER, 'computer')), [])
         self.assertEqual(self.as_(ASKER, self.api.ask, 'computer')['code'], 'nobody')
 
 
@@ -263,9 +356,9 @@ class Requests(Site):
         mine = self.as_(ASKER, self.api.mine)['request']
         self.assertEqual((mine['state'], mine['asked_at'], mine['remind_minutes'], mine['attempt']), ('waiting', int(self.clock), 10, 0))
         self.assertEqual([(each['id'], each['name'], each['state']) for each in self.as_(HEAD, self.api.list)['requests']],
-                         [(id_, 'Asker', 'waiting')])
+                         [(self.offer(id_), 'Asker', 'waiting')])
         self.assertEqual(self.as_(ADMIN, self.api.list)['requests'], [], 'work goes to the line, not to administrators')
-        self.assertEqual(self.as_(LEAD, self.api.take, id_), {'ok': True})
+        self.assertEqual(self.as_(LEAD, self.api.take, self.offer(id_)), {'ok': True, 'id': id_})
         self.assertEqual(self.as_(HEAD, self.api.list)['requests'][0]['state'], 'taken_by_other')
         seen = self.view(id_)
         self.assertEqual((seen['allowed'], seen['state'], seen['helper'], seen['kind'], seen['until']), (True, 'taken', 'Lead', 'work', 0))
@@ -276,12 +369,13 @@ class Requests(Site):
         self.assertNotIn(ticket['ticket'], ticket['url'])
         got = self.relay_api.redeem(ticket['ticket'], id_)
         self.assertEqual((got['device'], got['tag'], got['seconds']), (WC, 'tag:desktopclient', 3600))
-        self.assertEqual(hashlib.sha256(got['secret'].encode()).hexdigest(), seen['secret_sha256'])
+        self.assertEqual((seen['attempt'], got['attempt'], self.view(id_)['attempt']), (1, 1, 1))
+        self.assertNotIn('secret', repr((seen, got, self.db)))
         self.assertTrue(self.relay_api.still(id_, got['attempt'])['allowed'])
         self.assertEqual(self.as_(ASKER, self.api.end, id_), {'ok': True})
         self.assertEqual((self.view(id_)['allowed'], self.relay_api.still(id_, 1)['allowed']), (False, False))
         self.assertEqual(self.as_(ASKER, self.api.mine)['request']['reason'], 'ended_person')
-        self.assertNotIn(got['secret'], repr(self.db), 'the secret itself is never in the database')
+        self.assertEqual(self.view(id_)['attempt'], 0)
 
     def test_one_request_of_a_person_at_a_time_and_ten_an_hour(self):
         for _ in range(self.api.ASKS_PER_HOUR):
@@ -293,13 +387,14 @@ class Requests(Site):
 
     def test_two_helpers_take_at_the_same_moment(self):
         id_ = self.ask()
-        self.assertEqual(self.as_(LEAD, self.api.take, id_), {'ok': True})
-        self.assertEqual(self.as_(HEAD, self.api.take, id_), {'ok': False, 'code': 'taken_by_other'})
+        self.assertEqual(self.as_(LEAD, self.api.take, self.offer(id_)), {'ok': True, 'id': id_})
+        self.assertEqual(self.as_(HEAD, self.api.take, self.offer(id_)), {'ok': False, 'code': 'taken_by_other'})
         source = (ROOT / APP / 'support_help/requests.py').read_text(encoding='utf-8')
         self.assertIn('for_update=True', source.partition('def locked')[2].partition('\ndef ')[0], 'the row is locked before it is read')
         for name in ('take', 'drop', 'end', 'cancel', 'keep_waiting', 'viewer'):
             body = (ROOT / APP / 'support_help/api.py').read_text(encoding='utf-8').partition(f'def {name}(')[2].partition('\n@')[0]
-            self.assertTrue('locked(' in body or '_own(' in body, name)
+            self.assertTrue(any(word in body for word in ('locked(', 'offered(', '_own(')), name)
+        self.assertIn('return locked(', source.partition('def offered')[2].partition('\ndef ')[0])
 
     def at_once(self, calls):
         """The calls in threads of their own, as MariaDB runs them: an ordinary read sees the tables as they were when the call
@@ -350,7 +445,7 @@ class Requests(Site):
         for _ in range(20):
             self.db.pop('Help Request', None), self.db.pop('Help Attempt', None)
             id_ = self.ask()
-            self.assertEqual(self.at_once([(LEAD, self.api.take, (id_,)), (HEAD, self.api.take, (id_,))]), ['ok', 'taken_by_other'])
+            self.assertEqual(self.at_once([(LEAD, self.api.take, (self.offer(id_),)), (HEAD, self.api.take, (self.offer(id_),))]), ['ok', 'taken_by_other'])
             self.assertEqual((len(self.db['Help Attempt']), self.db['Help Attempt'][0]['helper']), (1, self.row(id_)['helper']))
             self.later(hours=2)
 
@@ -368,16 +463,16 @@ class Requests(Site):
             self.view(id_)
         seen = self.at
         self.later(minutes=5)
-        self.assertEqual(self.as_(LEAD, self.api.take, id_), {'ok': True}, 'asked again after it was lost')
+        self.assertEqual(self.as_(LEAD, self.api.take, self.offer(id_)), {'ok': True, 'id': id_}, 'asked again after it was lost')
         lost = seen + datetime.timedelta(seconds=75)
         self.assertEqual(self.lines(id_), [(LEAD, 'lost', True, lost), (LEAD, None, False, None)])
         self.assertEqual(self.db['Help Attempt'][0]['allowed_at'], start, 'a view of 40 minutes stays in the record')
         self.as_(LEAD, self.api.drop, id_)
-        self.as_(HEAD, self.api.take, id_)
+        self.as_(HEAD, self.api.take, self.offer(id_))
         self.answer(id_, 'no_answer')
         over = self.at
         self.later(minutes=1)
-        self.as_(HEAD, self.api.take, id_)
+        self.as_(HEAD, self.api.take, self.offer(id_))
         self.answer(id_, 'decline')
         self.assertEqual(self.lines(id_), [(LEAD, 'lost', True, lost), (LEAD, 'ended_helper', False, over), (HEAD, 'no_answer', False, over),
                                            (HEAD, 'declined', False, self.at)])
@@ -385,7 +480,7 @@ class Requests(Site):
 
     def test_a_question_nobody_saw_through_has_its_time(self):
         id_ = self.ask()
-        self.as_(LEAD, self.api.take, id_)
+        self.as_(LEAD, self.api.take, self.offer(id_))
         at = self.at
         self.later(minutes=30)
         self.requests.sweep()
@@ -398,8 +493,8 @@ class Requests(Site):
         self.assertFalse(self.view(id_)['allowed'])
         self.assertEqual((self.row(id_)['reason'], self.lines(id_)[0][1]), ('not_allowed', 'not_allowed'))
         id_ = self.ask()
-        self.assertEqual(self.as_(LEAD, self.api.take, id_)['code'], 'not_allowed', 'no sign-in on a computer')
-        self.as_(HEAD, self.api.take, id_)
+        self.assertEqual(self.as_(LEAD, self.api.take, self.offer(id_))['code'], 'not_allowed', 'no sign-in on a computer')
+        self.as_(HEAD, self.api.take, self.offer(id_))
         self.live.discard((self.session(HEAD), HEAD))
         self.requests.sweep()
         self.assertEqual(self.row(id_)['state'], 'waiting')
@@ -447,30 +542,244 @@ class Requests(Site):
     def test_only_who_may_help_takes(self):
         id_ = self.ask()
         for user in (ASKER, ADMIN, 'Guest', 'nobody@example.com'):
-            self.assertEqual(self.as_(user, self.api.take, id_)['code'], 'not_allowed', user)
+            self.assertEqual(self.as_(user, self.api.take, self.offer(id_))['code'], 'not_allowed', user)
         for bad in (None, '', 'x' * 32, [id_], {'name': id_}):
             self.assertEqual(self.as_(LEAD, self.api.take, bad)['code'], 'not_allowed')
 
+    def test_who_sees_and_takes_a_request_for_work_and_when(self):   # owner, 27 December 2026
+        self.db['Employee'][0]['department'] = 'Accounts'
+        self.db['Employee'].append(Row(name='E9', user_id=HEAD, status='Active', reports_to=None, department='Accounts'))
+        id_ = self.ask()
+        sees = lambda: [user for user in (ASKER, LEAD, HEAD, ADMIN) if self.as_(user, self.api.list)['requests']]
+        self.assertEqual(sees(), [HEAD])
+        self.assertEqual(self.as_(ADMIN, self.api.take, self.offer(id_))['code'], 'not_allowed', 'not yet')
+        self.later(minutes=9, seconds=59)
+        self.assertEqual(sees(), [HEAD])
+        self.later(seconds=2)
+        self.assertEqual(sees(), [HEAD, ADMIN])
+        self.as_(ASKER, self.api.keep_waiting, id_)
+        self.assertEqual(sees(), [HEAD, ADMIN], 'waiting on takes it from nobody')
+        self.assertEqual(self.as_(ASKER, self.api.take, self.offer(id_))['code'], 'not_allowed', 'never their own')
+        self.assertEqual(self.as_(ADMIN, self.api.take, self.offer(id_)), {'ok': True, 'id': id_})
+        self.assertEqual(self.answer(id_), {'ok': True})
+        self.assertEqual(self.as_(ADMIN, self.api.list)['requests'][0]['state'], 'allowed')
+
+    def test_the_time_until_the_administrators_is_a_setting(self):
+        self.settings['support_help_admin_minutes'] = 1
+        self.ask()
+        self.later(seconds=61)
+        self.assertEqual(len(self.as_(ADMIN, self.api.list)['requests']), 1)
+
+    def test_a_department_change_in_between(self):
+        self.db['Employee'][0]['department'] = 'Accounts'
+        peer = Row(name='E9', user_id=HEAD, status='Active', reports_to=None, department='Accounts')
+        self.db['Employee'].append(peer)
+        id_ = self.ask()
+        self.as_(HEAD, self.api.list)
+        peer['department'] = 'Stores'
+        self.db['Employee'][2]['status'] = 'Left'     # nor above any more
+        self.assertEqual(self.as_(HEAD, self.api.take, self.offer(id_)), {'ok': False, 'code': 'not_allowed'})
+        peer['department'] = 'Accounts'
+        self.assertEqual(self.as_(HEAD, self.api.take, self.offer(id_)), {'ok': True, 'id': id_})
+        self.assertEqual(self.answer(id_), {'ok': True})
+        peer['department'] = 'Stores'
+        self.assertEqual(self.ticket(id_, HEAD)['code'], 'not_allowed', 'the view ends')
+
+    def refused_after_the_list(self):
+        """The lead is shown the request; then the ERP does not know their sign-in any more."""
+        id_ = self.ask()
+        self.assertEqual([r['id'] for r in self.as_(LEAD, self.api.list)['requests']], [self.offer(id_)])
+        self.live.discard((self.session(LEAD), LEAD))
+        return id_
+
+    def numbered(self, number='HELP-4'):
+        raised = sys.modules[f'{APP}.admin_alerts.problems'].raise_problem = mock.Mock(return_value=number)
+        return raised
+
+    def test_a_refusal_after_the_list_showed_it_is_a_numbered_problem(self):   # owner, 27 December 2026
+        raised, id_ = self.numbered(), self.refused_after_the_list()
+        self.assertEqual(self.as_(LEAD, self.api.take, self.offer(id_)), {'ok': False, 'code': 'not_allowed', 'problem': 'HELP-4'})
+        raised.assert_called_once_with('HELP', 'take', 'no_session', LEAD, 'Lead could not help Asker.', about=ASKER)
+        self.assertEqual(self.as_(LEAD, self.api.take, self.offer(id_))['problem'], 'HELP-4', 'the same number, no second report')
+        raised.assert_called_once()
+        self.assertEqual(self.row(id_)['state'], 'waiting', 'the others may still take it')
+
+    def test_a_record_that_changed_in_between_is_no_problem(self):   # the review of 27 December 2026
+        raised = self.numbered()
+
+        def department():
+            self.db['Employee'][0]['department'] = self.db['Employee'][2]['department'] = 'Accounts'
+        for what, change in {'line': lambda: self.db['Employee'][0].update(reports_to='E3'), 'department': department,
+                             'left': lambda: self.db['Employee'][1].update(status='Left'), 'account': lambda: self.db['User'][1].update(enabled=0),
+                             'pause': lambda: self.paused.add(LEAD)}.items():
+            with self.subTest(what):
+                before, id_ = copy.deepcopy(self.db), self.ask()
+                self.assertEqual(len(self.as_(LEAD, self.api.list)['requests']), 1)
+                change()
+                self.assertEqual(self.as_(LEAD, self.api.take, self.offer(id_)), {'ok': False, 'code': 'not_allowed'})
+                self.db, _ = before, self.paused.clear()
+                self.cache.clear()
+        raised.assert_not_called()
+
+    def test_a_session_that_is_no_computers_sees_no_request(self):
+        self.ask()
+        self.live.discard((self.session(LEAD), LEAD))
+        self.assertEqual(self.as_(LEAD, self.api.list), {'requests': []})
+        self.assertEqual(len(self.as_(HEAD, self.api.list)['requests']), 1)
+
+    def test_five_takes_in_ten_minutes(self):
+        id_ = self.ask()
+        for _ in range(5):
+            self.assertTrue(self.as_(LEAD, self.api.take, self.offer(id_))['ok'])
+            self.as_(LEAD, self.api.drop, id_)
+        self.assertEqual(self.as_(LEAD, self.api.take, self.offer(id_)), {'ok': False, 'code': 'too_many'})
+        self.assertEqual((self.row(id_)['state'], self.row(id_)['attempt']), ('waiting', 5))
+        self.assertTrue(self.as_(HEAD, self.api.take, self.offer(id_))['ok'], 'the count is of each helper')
+        self.as_(HEAD, self.api.drop, id_)
+        self.later(minutes=10)
+        self.assertTrue(self.as_(LEAD, self.api.take, self.offer(id_))['ok'])
+
+    def test_the_views_id_is_given_to_the_two_concerned_only(self):
+        id_ = self.ask()
+        seen = self.as_(HEAD, self.api.list)['requests'][0]
+        self.assertNotIn(id_, repr(seen))
+        self.assertNotIn('view', seen)
+        self.assertEqual(self.as_(LEAD, self.api.take, id_)['code'], 'not_allowed', "the view's id takes nothing")
+        self.assertEqual(self.as_(LEAD, self.api.take, self.offer(id_)), {'ok': True, 'id': id_})
+        self.assertNotIn(id_, repr(self.as_(HEAD, self.api.list)))
+        self.assertEqual(self.as_(LEAD, self.api.list)['requests'][0]['view'], id_, 'the helper after a new page')
+        for call in (self.api.drop, self.api.end, self.api.viewer):
+            self.assertEqual(self.as_(LEAD, call, self.offer(id_))['code'], 'not_allowed', "the list's id opens nothing else")
+        self.assertEqual(self.view(self.offer(id_))['code'], 'not_known')
+        for bad in (None, '', '%', ['like', '%'], {'name': id_}, self.offer(id_).upper()):
+            self.assertEqual(self.as_(LEAD, self.api.take, bad)['code'], 'not_allowed')
+
+    def test_an_error_says_its_kind_and_no_id(self):
+        id_ = self.allowed()
+        ticket = self.ticket(id_)['ticket']
+        challenge = self.view(id_)['challenge']
+        calls = [lambda: self.as_(LEAD, self.api.take, self.offer(id_)), lambda: self.as_(LEAD, self.api.list), lambda: self.as_(ASKER, self.api.mine),
+                 *(lambda call=call: self.as_(LEAD, call, id_) for call in (self.api.drop, self.api.end, self.api.viewer, self.api.cancel, self.api.keep_waiting)),
+                 lambda: self.view(id_), lambda: self.answer(id_, challenge=challenge), lambda: self.relay_api.redeem(ticket, id_), lambda: self.relay_api.still(id_, 1)]
+        with mock.patch.multiple(self.requests, locked=mock.Mock(side_effect=OSError(id_)), offered=mock.Mock(side_effect=OSError(id_)), rows=mock.Mock(side_effect=OSError(id_))):
+            for call in calls:
+                self.assertEqual(call(), {'ok': False, 'code': 'not_available'})
+        self.assertEqual(len(self.errors), len(calls))
+        self.assertEqual({message for _, message in self.errors}, {'OSError'}, 'with no message Frappe writes the values of the variables')
+        self.assertNotIn(id_, repr(self.errors))
+
+    def test_five_hundred_desks_ask_little(self):
+        users = [f'peer{n}@example.com' for n in range(500)]
+        for n, user in enumerate(users):
+            self.db['User'].append(Row(name=user, enabled=1, full_name=user))
+            self.db['Employee'].append(Row(name=f'P{n}', user_id=user, status='Active', reports_to=None, department='Accounts'))
+            self.live.add((self.session(user), user))
+        for n in range(5):
+            self.requests.create('work', users[n], self.session(users[n]), {'device': f'wc-0000000{n}', 'machine_key': str(n) * 32})
+        asked = []
+        for name in ('get_all', 'get_value'):
+            real = getattr(self, name)
+            for place in (self.frappe, self.frappe.db):
+                if hasattr(place, name):
+                    setattr(place, name, lambda *a, _real=real, **k: asked.append(a) or _real(*a, **k))
+        self.assertEqual({len(self.as_(user, self.api.list)['requests']) for user in users[5:]}, {5})
+        self.assertLess(len(asked) / 495, 9)
+        offer = self.db['Help Request'][0]['offer']
+        self.assertTrue(self.as_(users[9], self.api.take, offer)['ok'])
+        self.later(seconds=61)
+        asked.clear()
+        self.assertEqual(len(self.as_(users[10], self.api.list)['requests']), 4, 'long taken by somebody else')
+        self.later(seconds=5)
+        self.assertEqual(len(self.as_(users[499], self.api.list)['requests']), 4)
+        self.db['Employee'][-1]['department'] = 'Stores'
+        self.assertEqual(len(self.as_(users[499], self.api.list)['requests']), 4, 'kept for ten seconds')
+        self.assertEqual(self.as_(users[499], self.api.take, self.db['Help Request'][1]['offer'])['code'], 'not_allowed', 'taking reads the records anew')
+
+    def test_without_a_number_the_answer_is_as_before(self):
+        id_ = self.refused_after_the_list()
+        self.numbered(None)
+        self.assertEqual(self.as_(LEAD, self.api.take, self.offer(id_)), {'ok': False, 'code': 'not_allowed'})
+        self.numbered().side_effect = RuntimeError('private text')
+        self.assertEqual(self.as_(LEAD, self.api.take, self.offer(id_)), {'ok': False, 'code': 'not_allowed'})
+        self.assertNotIn('private', str(self.errors))
+
+    def test_ended_withdrawn_taken_and_never_shown_are_no_problem(self):
+        raised, id_ = self.numbered(), self.ask()
+        for user in (LEAD, HEAD):
+            self.as_(user, self.api.list)
+        self.assertEqual(self.as_(ADMIN, self.api.take, self.offer(id_)), {'ok': False, 'code': 'not_allowed'}, 'never shown to them')
+        self.as_(LEAD, self.api.take, self.offer(id_))
+        self.assertEqual(self.as_(LEAD, self.api.take, self.offer(id_)), {'ok': False, 'code': 'not_allowed'}, 'pressed twice')
+        self.assertEqual(self.as_(HEAD, self.api.take, self.offer(id_)), {'ok': False, 'code': 'taken_by_other'})
+        self.as_(ASKER, self.api.cancel, id_)
+        for user in (LEAD, HEAD):
+            self.assertEqual(self.as_(user, self.api.take, self.offer(id_)), {'ok': False, 'code': 'not_allowed'})
+        raised.assert_not_called()
+
     def test_no_answer_ask_again_and_back_to_the_others(self):
         id_ = self.ask()
-        self.as_(LEAD, self.api.take, id_)
+        self.as_(LEAD, self.api.take, self.offer(id_))
         old = self.view(id_)
-        self.assertEqual(self.as_(LEAD, self.api.take, id_)['code'], 'not_allowed', 'the question is still open')
+        self.assertEqual(self.as_(LEAD, self.api.take, self.offer(id_))['code'], 'not_allowed', 'the question is still open')
         self.assertEqual(self.answer(id_, 'no_answer', old['challenge']), {'ok': True})
         own = self.as_(LEAD, self.api.list)['requests'][0]
         self.assertEqual((own['mine'], own['state'], own['reason']), (True, 'taken', 'no_answer'))
         self.assertEqual(self.ticket(id_)['code'], 'no_answer')
         self.assertFalse(self.view(id_)['allowed'])
         self.assertEqual(self.answer(id_)['code'], 'not_known', 'a late Allow opens nothing')
-        self.assertEqual(self.as_(LEAD, self.api.take, id_), {'ok': True})
-        self.assertNotEqual(self.view(id_)['secret_sha256'], old['secret_sha256'], 'a new secret for each question')
+        self.assertEqual(self.as_(LEAD, self.api.take, self.offer(id_)), {'ok': True, 'id': id_})
+        self.assertEqual((old['attempt'], self.view(id_)['attempt']), (1, 2), 'the next attempt for each question')
         self.assertEqual(self.as_(LEAD, self.api.drop, id_), {'ok': True})
         self.assertEqual(self.as_(HEAD, self.api.list)['requests'][0]['state'], 'waiting')
         self.assertEqual(self.answer(id_)['code'], 'not_known')
 
+    def test_dropped_and_taken_by_another_of_the_same_name(self):   # owner, 27 December 2026: a counter, no secret
+        for row in self.db['User']:
+            row['full_name'] = 'Priya'
+        id_ = self.ask()
+        self.as_(LEAD, self.api.take, self.offer(id_))
+        old = self.view(id_)
+        self.assertEqual(self.as_(LEAD, self.api.drop, id_), {'ok': True})
+        self.assertEqual((self.view(id_)['allowed'], self.view(id_)['attempt']), (False, 0))
+        self.assertEqual(self.as_(HEAD, self.api.take, self.offer(id_)), {'ok': True, 'id': id_})
+        new = self.view(id_)
+        self.assertEqual((old['helper'], old['attempt'], new['helper'], new['attempt']), ('Priya', 1, 'Priya', 2))
+        for n, word in enumerate(('allow', 'decline', 'no_answer', 'ended:ended_person', 'ended:lost')):
+            self.as_(LEAD if n % 2 else HEAD, self.api.drop, id_)
+            self.as_(HEAD if n % 2 else LEAD, self.api.take, self.offer(id_))
+            before = dict(self.row(id_))
+            self.assertEqual(self.answer(id_, word, new['challenge'])['code'], 'not_known', f'{word}: it was about the helper before')
+            self.assertEqual(self.row(id_), before)
+            new = self.view(id_)
+
+    def test_no_attempt_over_9999(self):
+        id_ = self.ask()
+        self.row(id_)['attempt'] = 9998
+        self.assertEqual(self.as_(LEAD, self.api.take, self.offer(id_)), {'ok': True, 'id': id_})
+        self.assertEqual(self.view(id_)['attempt'], 9999)
+        self.as_(LEAD, self.api.drop, id_)
+        self.assertEqual(self.as_(LEAD, self.api.take, self.offer(id_)), {'ok': False, 'code': 'not_allowed'})
+        self.assertEqual((self.row(id_)['state'], self.row(id_)['attempt']), ('waiting', 9999))
+
+    def test_the_old_column_and_the_kept_secrets_go(self):
+        patch, done = importlib.import_module(f'{APP}.support_help.patches.no_secret'), []
+        there = [True]
+        self.frappe.db.has_column = lambda doctype, column: there[0] and (doctype, column) == ('Help Request', 'secret_sha256')
+        self.frappe.db.sql_ddl = done.append
+        self.frappe.cache.delete_keys = done.append
+        with mock.patch.object(patch, 'frappe', self.frappe):
+            patch.execute()
+            there[0] = False
+            patch.execute()
+        self.assertEqual(done, ['ALTER TABLE `tabHelp Request` DROP COLUMN `secret_sha256`', 'support-help:secret:', 'support-help:secret:'])
+        kept = json.loads((ROOT / APP / 'support_help/doctype/help_request/help_request.json').read_text(encoding='utf-8'))
+        self.assertEqual(kept['field_order'], [field['fieldname'] for field in kept['fields']])
+        self.assertEqual([name for name in self.requests.FIELDS if name != 'name' and name not in kept['field_order']], [])
+        self.assertIn(f'{APP}.support_help.patches.no_secret', (ROOT / APP / 'patches.txt').read_text(encoding='utf-8'))
+
     def test_a_device_that_says_nothing(self):
         id_ = self.ask()
-        self.as_(LEAD, self.api.take, id_)
+        self.as_(LEAD, self.api.take, self.offer(id_))
         self.later(seconds=91)
         self.assertEqual(self.as_(LEAD, self.api.list)['requests'][0]['reason'], 'no_answer')
         self.later(minutes=10)
@@ -478,11 +787,11 @@ class Requests(Site):
 
     def test_declined_ends_it(self):
         id_ = self.ask()
-        self.as_(LEAD, self.api.take, id_)
+        self.as_(LEAD, self.api.take, self.offer(id_))
         self.answer(id_, 'decline')
         self.assertEqual((self.row(id_)['state'], self.row(id_)['reason']), ('ended', 'declined'))
         self.assertEqual(self.ticket(id_)['code'], 'declined')
-        self.assertEqual(self.as_(LEAD, self.api.take, id_)['code'], 'not_allowed')
+        self.assertEqual(self.as_(LEAD, self.api.take, self.offer(id_))['code'], 'not_allowed')
 
     def test_time_limit_lost_and_take_again(self):
         id_ = self.allowed()
@@ -492,8 +801,8 @@ class Requests(Site):
         self.later(seconds=80)
         self.assertEqual(self.as_(LEAD, self.api.list)['requests'][0]['reason'], 'lost')
         self.assertFalse(self.view(id_)['allowed'])
-        self.assertEqual(self.as_(HEAD, self.api.take, id_)['code'], 'not_allowed')
-        self.assertEqual(self.as_(LEAD, self.api.take, id_), {'ok': True}, 'the same helper asks again')
+        self.assertEqual(self.as_(HEAD, self.api.take, self.offer(id_))['code'], 'not_allowed')
+        self.assertEqual(self.as_(LEAD, self.api.take, self.offer(id_)), {'ok': True, 'id': id_}, 'the same helper asks again')
         self.assertEqual(self.ticket(id_)['code'], 'waiting', 'the person is asked anew')
         self.assertEqual(self.answer(id_), {'ok': True})
         for _ in range(60):
@@ -515,7 +824,7 @@ class Requests(Site):
 
     def test_the_sweep_writes_and_the_purge_deletes_only_old_ones(self):
         id_ = self.ask()
-        self.as_(LEAD, self.api.take, id_)
+        self.as_(LEAD, self.api.take, self.offer(id_))
         self.as_(LEAD, self.api.drop, id_)
         self.later(hours=13)
         self.requests.sweep()
@@ -578,7 +887,7 @@ class Devices(Site):
     def test_a_thin_client_only_with_its_proof(self):
         self.thin(self.thinclient_keys.TPM)
         id_ = self.ask()
-        self.as_(LEAD, self.api.take, id_)
+        self.as_(LEAD, self.api.take, self.offer(id_))
         self.assertTrue(self.view(id_, name=TC)['allowed'])
         self.assertEqual(self.answer(id_, name=TC), {'ok': True})
         self.assertEqual(self.relay_api.redeem(self.ticket(id_)['ticket'], id_)['tag'], 'tag:thinclient')
@@ -587,7 +896,7 @@ class Devices(Site):
 
     def test_signatures(self):
         id_ = self.ask()
-        self.as_(LEAD, self.api.take, id_)
+        self.as_(LEAD, self.api.take, self.offer(id_))
         other = Ed25519PrivateKey.from_private_bytes(b'\x01' * 32)
         challenge = self.view(id_)['challenge']
         for why, signature in {'another key': self.sign('view', id_, key=other), 'another site': self.sign('view', id_, site='https://x.example.com'),
@@ -604,10 +913,10 @@ class Devices(Site):
 
     def test_a_challenge_of_the_question_before(self):
         id_ = self.ask()
-        self.as_(LEAD, self.api.take, id_)
+        self.as_(LEAD, self.api.take, self.offer(id_))
         old = self.view(id_)['challenge']
         self.as_(LEAD, self.api.drop, id_)
-        self.as_(HEAD, self.api.take, id_)
+        self.as_(HEAD, self.api.take, self.offer(id_))
         self.assertEqual(self.answer(id_, 'allow', old)['code'], 'not_known', 'an Allow for one helper is none for another')
         self.assertEqual(self.row(id_)['state'], 'taken')
 
@@ -658,7 +967,7 @@ class Relay(Site):
         self.view(id_)
         one, two = self.ticket(id_)['ticket'], self.ticket(id_)['ticket']
         self.assertTrue(self.relay_api.redeem(one, id_)['ok'])
-        self.assertEqual(self.relay_api.redeem(two, id_)['code'], 'not_allowed', 'the secret leaves once')
+        self.assertEqual(self.relay_api.redeem(two, id_)['code'], 'not_allowed', 'once for each attempt')
         self.assertEqual(self.ticket(id_)['code'], 'not_allowed')
 
     @unittest.skipUnless(shutil.which('node'), 'node is not installed')
@@ -716,6 +1025,23 @@ class Relay(Site):
             out = subprocess.run(['node', '-e', check + f'console.log(JSON.stringify({json.dumps(pairs)}.map(x=>!!helpRelay(x[0],x[1]))))'],
                                  capture_output=True, text=True, timeout=60)
             self.assertEqual(json.loads(out.stdout), [each[2] for each in pairs], out.stderr)
+
+    def test_the_relays_node(self):   # the review of 27 December 2026
+        id_ = self.ask()
+        self.as_(LEAD, self.api.take, self.offer(id_))
+        self.assertEqual(self.view(id_)['relay'], NODE)
+        conf = self.frappe.conf['cloud_support_relay']
+        for bad in (None, '', 'support-relay', NODE + '.', NODE.upper(), 'https://' + NODE, NODE + ':5900', '100.64.0.9:1', 'a..b', NODE + '\n', [NODE], 'a.' * 130 + 'b'):
+            conf['node'] = bad
+            self.assertEqual(self.view(id_), {'ok': False, 'code': 'not_available'}, bad)
+        self.assertEqual(len(self.errors), 1, 'one entry an hour')
+        conf['node'] = NODE
+        self.assertEqual(self.answer(id_), {'ok': True})
+        conf.pop('node')
+        self.assertEqual((self.ticket(id_)['code'], self.view(id_)['code']), ('not_available', 'not_available'))
+        self.as_(ASKER, self.api.end, id_)
+        over = self.view(id_)
+        self.assertEqual((over['ok'], over['allowed'], over['reason'], over['relay']), (True, False, 'ended_person', ''), 'an end is told all the same')
 
     def test_the_relays_own_key(self):
         id_ = self.allowed()
@@ -800,7 +1126,7 @@ class Pages(Site):
         self.pay_privacy.may_see = lambda employee, user=None: user in self.see_pay or bool(employee) and any(
             row['name'] == employee and row['user_id'] == user for row in self.db['Employee'])
         self.id = self.ask()
-        self.as_(LEAD, self.api.take, self.id)
+        self.as_(LEAD, self.api.take, self.offer(self.id))
 
     def shows(self, route, app='erpnext'):
         answer = self.as_(ASKER, self.api.may_show, self.id, app, route)

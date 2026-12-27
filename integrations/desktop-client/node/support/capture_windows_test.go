@@ -288,7 +288,7 @@ func TestSessionWithARealWindow(t *testing.T) {
 	msgs := make(chan Message, 10)
 	s, err := New(Options{AppPID: uint32(os.Getpid()), Send: func(m Message) { msgs <- m },
 		WhoIs: func(context.Context, string) (*apitype.WhoIsResponse, error) { return relay(RelayTag), nil },
-		ERP:   &fakeERP{s: State{Allowed: true, State: "taken", Helper: "Priya", SecretSHA256: hashOf(secret)}}})
+		ERP:   &fakeERP{s: State{Allowed: true, State: "taken", Helper: "Priya", Relay: relayName, Attempt: 1}}})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -309,7 +309,7 @@ func TestSessionWithARealWindow(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer c.Close()
-	c.Write([]byte("support-v1 " + viewID + " " + secret + "\n"))
+	c.Write([]byte("support-v1 " + viewID + " " + attempt + "\n"))
 	v := &viewer{c: c}
 	if err := v.handshake(); err != nil {
 		t.Fatal(err)

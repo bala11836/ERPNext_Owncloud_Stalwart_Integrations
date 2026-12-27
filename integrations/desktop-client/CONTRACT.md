@@ -565,8 +565,9 @@ direct viewer go: administrators' devices no longer reach the viewing port.
 **The request.** ERP module `support_help/` (record "Help Request"). `kind` is `work` or `computer`. States: `waiting`, `taken`, `allowed`, then `ended` with
 a `reason`: `cancelled`, `declined`, `no_answer`, `ended_person`, `ended_helper`, `lost`, `time_limit`, `not_allowed`, `cover_failed`, `signed_out`.
 
-Who may help, checked at every step and every 20 seconds of a view: `work`: everyone above the person by `Employee.reports_to`, up the line (a loop or a switched-off
-account ends the walk), none: the administrators; `computer`: administrators. A paused administrator does not count. Never the person themselves.
+Who may help, checked at every step and every 20 seconds of a view: `work`: at once everyone active in the person's own department (any project, any level; exactly this
+department); after `support_help_admin_minutes` (10; 1 to 60) without anybody taking it the administrators too. No department, or nobody else in it: everyone above the person by `Employee.reports_to`, then the
+administrators. `computer`: administrators. A paused administrator does not count. Never the person themselves.
 
 Calls (`support_help/api.py`, POST unless named, the ERP session of the Desk; refusals `{ok: false, code}`):
 
@@ -575,8 +576,8 @@ Calls (`support_help/api.py`, POST unless named, the ERP session of the Desk; re
 | `ask` | the person, on a proven thin client or Windows client | `kind` | `{ok, id}`; `already`, `device_unknown`, `nobody`, `too_many` |
 | `cancel`, `keep_waiting`, `end` | the person | `id` | `{ok}` |
 | `mine` GET | the person | - | `{request: {id, kind, state, helper, asked_at, reason} or null}` |
-| `list` GET | a helper | - | `{requests: [{id, name, kind, state}]}`, only those this person may take, and those another took a moment ago (`taken_by_other`) |
-| `take`, `drop`, `end` | a helper | `id` | `take`: `{ok}` or `taken_by_other`, `not_allowed`; `drop`: back to `waiting` |
+| `list` GET | a helper | - | `{requests: [{id, name, kind, state}]}` (here `id` is good for `take` only), only to a computer's session, only those this person may take, and those another took a moment ago (`taken_by_other`). The helper's own rows also carry `view`, the view's id, for after a reload |
+| `take`, `drop`, `end` | a helper | `id` | `take`: `{ok, id}` (the view's id, for all other calls) or `taken_by_other`, `too_many` (five refused tries count together), `not_allowed` (with `problem`, such as `HELP-4`, when it is a fault of ours); `drop`: back to `waiting` |
 | `viewer` | the helper, after Allow | `id` | `{ok, url, ticket}`: the relay's address on this site and a ticket good once, for 30 seconds |
 | `may_show` | the person's Desk, before it draws a page | `id`, `app`, `route` | `{ok, show: true or false}`; anything unsure is false |
 
@@ -588,7 +589,7 @@ payroll rights and everything unknown are always false.
 section 15 describes the road (same site, TLS, no cookie, no redirects, 10 seconds, the key of section 13 or 14). Without that key: no view.
 Module `support_help/device_api.py`:
 - `view` `{machine_key, name, view, signature}`. Signed: five lines joined by `\n`: `tc-support-view-v1` or `wc-support-view-v1`, the site, `machine_key`, `name`, `view`.
-  In `message`: `{ok: true, allowed, state, helper, kind, until, attempt, challenge}` or `{ok: false, code}` with section 15's codes. Only for this device's
+  In `message`: `{ok: true, allowed, state, helper, kind, until, attempt, relay, challenge}` or `{ok: false, code}` with section 15's codes. Only for this device's
   own view. `challenge` is fresh at each answer, good once, for 60 seconds.
 - `answer` `{machine_key, name, view, challenge, answer, signature}`. Signed: seven lines: `tc-support-answer-v1` or `wc-support-answer-v1`, the site, `machine_key`, `name`,
   `view`, `challenge`, `answer`. `answer`: `allow`, `decline`, `no_answer`, or `ended:<reason>`. `{ok: true}` or a code; a used or old challenge is `bad_proof`.
@@ -639,7 +640,10 @@ with `{type: "state", state, helper}` and `{type: "ended", reason}`. App and nod
 
 **A counter, no secret (owner, 27 December 2026: "no, in this build only").** It replaces the one-time secret of 26 December. `attempt` is a whole number, 1 to 9999, written without a leading zero;
 it rises by one whenever a helper takes the request or asks again. The device takes exactly one connection for each attempt, and the relay gets a device's name from the ERP once for each attempt (`redeem`).
-What guards the port: the network's policy, the relay's tag, an allowed view that is open now, its id and attempt, and the ERP's yes every 20 seconds. No person ever sees, gets or types a password.
+`relay` is the relay's own full name on the private network (lower case, no dot at the end; the site config's `cloud_support_relay.node`): the device takes a connection only from the node that the network
+itself gives this name (`whois`, `Node.Name`) and that has the tag; without a usable `relay` in the answer there is no view, and without the setting the ERP offers none (`not_available`).
+The view's id is given to the two Desks concerned, the device and the relay only: `list` names a request by another id, `take` gives the view's.
+What guards the port: the network's policy, the relay's tag and name, an allowed view that is open now, its id and attempt, and the ERP's yes every 20 seconds. No person ever sees, gets or types a password.
 
 **Who sees "Get help".** Only where the device can be viewed: a thin client whose `tc-info` lists `support` in `can`, or a Windows client whose `desktopClient.can` has it. An older image and a plain browser do not
 show it. Taking a request and seeing the picture needs neither: every helper's Desk has that.
@@ -667,11 +671,12 @@ ERP module `file_links/` (`file_requests.py`, `incoming.py`, `request_rules.py`)
 - **Reminders** (owner, 27 December 2026; replaces "one mail for each request"): up to `file_request_reminders` (2; 0 to 2), `file_request_reminder_hours` (24; 12 to 168) apart, in the same thread, to the
   sender only; they stop when the file came, the sender said no or the request ended. The link is the same one, made again from the site's key; only its hash is stored.
 - **The sender may say no**, after the code, with the button "I will not send it" (`request_public.decline`, POST): the request ends (`declined`) and every recipient of ours is told in the Desk:
-  `file_requests.news()` gives `{ok, news: [{id, event: 'declined'}]}`, `file_requests.seen(id)` puts it away; `ok: false`: switched off.
+  `file_requests.news()` gives `{ok, news: [{id, event: 'declined', sender, subject}]}` (made plain, cut to 80 and 100 characters; still text from outside), `file_requests.seen(id)` puts it away; `ok: false`: switched off.
 - **A file waits for the virus scanner without a time limit**, locked, within `file_request_waiting_max_mb` (5000; 500 to 100000) for all together. After an hour the recipients get one mail and the
-  administrators one alert.
+  administrators one alert. When such a file is then not accepted, each recipient who had been told that we were still checking gets one mail ("We could not accept Plan.pdf. Please ask the sender for
+  another file."). Two alerts for administrators: the scanner does not answer; no more room for waiting files (from then on uploads are refused).
 - **In the webmail.** The mail's frame posts `{source: "cloud-session", type: "file-request", id, call: "state"|"ask", message_id, link, confirmed}` to the Desk's page, which relays it to `file_links.file_requests.state` or `.ask` and answers
-  `{source: "cloud-desk", type: "file-request", id, state}`: `not_a_file_link`, `not_asked`, `asked`, `received`, `ended`, `declined`, or null when it failed. Only from the webmail's own frame and origin. The guide: `docs/guides/file-requests.md`.
+  `{source: "cloud-desk", type: "file-request", id, state}`: `not_a_file_link`, `not_asked`, `asked`, `received`, `ended`, `declined`, `virus`, `locked` (too many wrong codes), `refused` (not kept after the wait for the scanner, no virus; or lost), or null when it failed. Only from the webmail's own frame and origin. The guide: `docs/guides/file-requests.md`.
 
 ## 20. The archive for old files
 

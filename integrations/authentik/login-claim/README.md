@@ -10,6 +10,8 @@ difference before it renews a Windows client's approval. `login_claim.py` adds o
 | `"unformat_session": "<uuid>"` | always: the name under which authentik lists this session (`core/authenticated_sessions`), not its key; the ERP ends exactly this one when the phone signs out |
 | `"unformat_gate": true` | this session's own login came from an address in the profile's `gate_addresses` (the thin clients' gate node, `../thinclient-only/`); without that list never |
 | `"unformat_desktop_gate": true` | the same for the profile's `desktop_gate_addresses` (the Windows clients' own gate, `../browser-block/`); an address in both lists is refused |
+| `"unformat_acting": true` or `false` | always: true when the session is an administrator's who acts as this person ("impersonate"); the ERP refuses that sign-in and tells the owner (`portal/same_person.py`) |
+| `"unformat_acting_by": {"name", "username"}` | only with `true`: that administrator |
 | absent | everything else, and whenever it is not certain |
 
 **Absent for:** a code, a static token, SMS, mail or Duo; a password, also with a passkey after it; a recovery link; a
@@ -52,7 +54,10 @@ The profile (private; no secret):
 4. `check(profile)` must be `[]`.
 5. **Try it:** sign in to the ERP with a passkey; the ERP's sign-in registry has `login` = `passkey` for that session.
    Then once with a remembered step, if the instance has one, and through a recovery invitation: `login` stays empty.
-6. **Undo:** `rollback('/tmp/login-claim-receipt.json')`. New sign-ins then have no claim; nothing else changes.
+   **Then look that nobody can open the Desk as somebody else.** `check(profile)` here says "renew the scope mapping" while an older text of the mapping is installed. After a sign-in or two, on the
+   business system's server: `bench --site <site> execute erpnext_drive_integrations.portal.same_person.check`; `without_the_claim` must not grow with a new sign-in (it counts the last day, so
+   a day later it must be 0). Then impersonate a made-up test person and open the Desk: refused, and the owner is told.
+6. **Undo:** `rollback('/tmp/login-claim-receipt.json')`. New sign-ins then have no claim, and an administrator acting as somebody else is no longer refused.
 
 The order with the ERP does not matter: without the claim the ERP works as before and renews nothing (`not_by_passkey`).
 

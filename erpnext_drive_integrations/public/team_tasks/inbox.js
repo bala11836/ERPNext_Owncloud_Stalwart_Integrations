@@ -20,7 +20,7 @@
   const GROUPS = [['overdue', 'Overdue'], ['today', 'Today'], ['this_week', 'This week'], ['later', 'Later']];
   const KIND = {approval: 'Approval', verify: 'To check', returned: 'Returned to me',
                 confirm: 'Done, waiting for my confirmation', unassigned: 'No person yet'};
-  let box = null, view = 'mine', last = null, loading = false, wasHome = true, token = null;
+  let box = null, view = 'mine', last = null, loading = false, wasHome = true, token = null, typing = false;
 
   const el = (tag, cls, text) => {
     const node = document.createElement(tag);
@@ -226,6 +226,37 @@
     } catch (_) { /* it stays unread and shows again next time */ }
   }
 
+  // A fault with a number of its own (admin_alerts/problems.py): "Take it", and for who has it "Solved" with one line on the cause.
+  const PROBLEMS = '/api/method/erpnext_drive_integrations.admin_alerts.problems.';
+  async function onProblem(call, body) {
+    try {
+      await fetch(PROBLEMS + call, {method: 'POST', credentials: 'same-origin',
+                                    headers: {Accept: 'application/json', 'Content-Type': 'application/json', 'X-Frappe-CSRF-Token': token},
+                                    body: JSON.stringify(body)});
+    } catch (_) { /* the list below says how it is */ }
+    typing = false;
+    load();
+  }
+  function problemLine(n, b) {
+    const box_ = el('div', 'ph-ib-problem'), button = (name, run) => {
+      const x = el('button', 'ph-ib-do', name);
+      x.type = 'button';
+      x.addEventListener('click', run);
+      return x;
+    };
+    box_.append(b);
+    const number = n.problem.number;
+    if (n.problem.state === 'open') box_.append(button('Take it', () => onProblem('take', {problem: number})));
+    if (n.problem.state === 'mine') {
+      const cause = el('input', 'ph-ib-cause');
+      cause.maxLength = 140;
+      cause.setAttribute('aria-label', 'Solved');
+      cause.addEventListener('input', () => { typing = !!cause.value; });
+      box_.append(cause, button('Solved', () => { if (cause.value.trim()) onProblem('solve', {problem: number, cause: cause.value}); else cause.focus(); }));
+    }
+    return box_;
+  }
+
   function drawInform(data) {
     const body = part('inform');
     body.replaceChildren();
@@ -242,7 +273,7 @@
         ? ((n.path || n.url) ? () => open(n.path, n.url) : null)
         : () => { markRead([n.key]); b.remove(); if (n.path) open(n.path); };
       const b = line(n.subject || n.title || n.name, detail, act, mark);
-      body.append(b);
+      body.append(n.problem ? problemLine(n, b) : b);
     }
   }
 
@@ -266,7 +297,7 @@
     drawCards(data);
     drawDecide(data);
     drawWork(data);
-    drawInform(data);
+    if (!typing) drawInform(data);  // a cause being typed is not wiped by the refresh
     drawDashboards(data);
   }
 

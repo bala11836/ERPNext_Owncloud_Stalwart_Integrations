@@ -37,7 +37,10 @@ MODULE = Path(__file__).resolve().parents[1]
 PAUSE = ('"src": ["tag:desktopclient"], "proto": "tcp", "dst": ["tag:erp:443"]',
          '"src": ["tag:desktopclient"], "proto": "udp", "dst": ["tag:erp:7882"]')
 WC, OTHER, ERP, RELAY, ADMIN = 'wc-0a1b2c3d', 'wc-1a2b3c4d', 'erp', 'support-relay', 'admin-pc'
-TAGS = {ERP: ['tag:server', 'tag:erp'], RELAY: ['tag:support-relay'], ADMIN: ['tag:admin']}
+SECOND, SAME = 'other-relay', 'same-name'    # two more with the relay's tag; SAME asks to be called as the relay is
+DOMAIN = 'nodes.example.net'
+TAGS = {ERP: ['tag:server', 'tag:erp'], RELAY: ['tag:support-relay'], ADMIN: ['tag:admin'],
+        SECOND: ['tag:support-relay'], SAME: ['tag:support-relay']}
 DAYS = 30
 KEY = 'p256:04' + 'cd' * 64                 # a signing key's public half; the service only compares it
 TCP, UDP = 6, 17
@@ -122,7 +125,7 @@ class RealHeadscale(unittest.TestCase):
 
         # Our own template, with this machine's paths and nothing outside it.
         text = (MODULE / 'config.yaml.template').read_text(encoding='utf-8')
-        config = yaml.safe_load(text.replace('__SERVER_URL__', cls.url).replace('__BASE_DOMAIN__', 'nodes.example.net'))
+        config = yaml.safe_load(text.replace('__SERVER_URL__', cls.url).replace('__BASE_DOMAIN__', DOMAIN))
         cls.policy = cls.dir / 'policy.hujson'
         cls.policy.write_text((MODULE / 'policy.hujson').read_text(encoding='utf-8'), encoding='utf-8')
         config.update(listen_addr=f'127.0.0.1:{cls.api_port}', metrics_listen_addr=f'127.0.0.1:{cls.debug_port}',
@@ -230,7 +233,7 @@ class RealHeadscale(unittest.TestCase):
     @classmethod
     def join(cls, name):
         """A new node that asks to be let in: its code, as the Windows client shows it."""
-        cls.node(name, 'start')
+        cls.node(name, 'start', hostname=RELAY if name == SAME else name)
         cls.node(name, 'login')
         state = until(name + ' has a code', lambda: (lambda s: s if s['auth_url'] else None)(cls.node(name)))
         cls.machine[name] = state['machine_key']
@@ -387,6 +390,26 @@ class RealHeadscale(unittest.TestCase):
         self.node(WC, 'listen', ports=[{'proto': 'tcp', 'port': str(port)} for port in (5900, 5901)])
         self.assertEqual([self.reach(RELAY, WC, 'tcp', port) for port in (5900, 5901)], [True, False])
         self.assertEqual([self.reach(ADMIN, WC, 'tcp', port) for port in (5900, 5901)], [False, True])
+
+    def test_3c_the_device_knows_the_relay_by_the_networks_own_name(self):
+        """Three nodes with the relay's tag, all let through by the policy; the device takes the one the ERP names (owner's build, 27
+        December 2026). `relay` is the node's own function (support.RelayName)."""
+        said = {name: until(name + ' is known', lambda name=name: (lambda w: w if w['name'] and w['tags'] == TAGS[name] else None)(
+            self.node(WC, 'whois', address=f'{self.address[name]}:1234'))) for name in (RELAY, SECOND, SAME)}
+        said[OTHER] = until('the other client is known', lambda: (lambda w: w if w['name'] else None)(
+            self.node(WC, 'whois', address=f'{self.address[OTHER]}:1234')))
+        for name, who in said.items():
+            print(f'Node.Name of {name}: {who["name"]!r}; the device reads {who["relay"]!r}; Headscale lists {self.get(name)["givenName"]!r}')
+        self.assertEqual(said[RELAY]['name'], f'{RELAY}.{DOMAIN}.')
+        setting = f'{RELAY}.{DOMAIN}'
+        self.assertEqual([name for name, who in said.items() if who['relay'] == setting], [RELAY])
+        self.assertEqual((said[SECOND]['relay'], said[OTHER]['relay']), (f'{SECOND}.{DOMAIN}', ''))
+        self.assertTrue(said[SAME]['relay'].startswith(RELAY + '-'), said[SAME])
+        # The setting's own rule in the ERP takes this form.
+        rule = re.search(r"^NODE = re\.compile\(r'(.+)'\)$", (MODULE.parents[1] / 'erpnext_drive_integrations/support_help/relay_api.py').read_text(
+            encoding='utf-8'), re.M).group(1)
+        self.assertTrue(re.fullmatch(rule, setting))
+        self.assertFalse(re.fullmatch(rule, said[RELAY]['name']))
 
     # ---------- 2. an administrator between the service's check and its write ----------
 

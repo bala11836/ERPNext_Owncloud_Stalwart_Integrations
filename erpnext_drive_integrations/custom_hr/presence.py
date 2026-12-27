@@ -1339,22 +1339,28 @@ def _session():
 
 def end_this_session(kind, row):
     """This second device's session ends at once: its browser in the registry is revoked (for a tablet's app token,
-    the browser sign-in it came from), so this and every later request of it is refused; a job revokes its tokens."""
-    from erpnext_drive_integrations.portal import sso
+    the browser sign-in it came from), so this and every later request of it is refused; a job revokes its tokens. Answers the
+    sign-in service's names of what ended."""
+    from erpnext_drive_integrations.portal import phone_signout, sso
     if row is not None:
         with sso.registry() as db:
             db.execute('UPDATE browsers SET revoked=1 WHERE id=?', (row['browser'],))
     _enqueue('end_sessions_job', user=frappe.session.user, devices=list(rules.SECOND_DEVICES))
+    return phone_signout.safely(phone_signout.names_of, frappe.session.user, [row['browser']]) or set() if row is not None else set()
 
 
-def end_second_devices(user, why):
+def end_second_devices(user, why, names=()):
     """End the person's second-device sessions: here and at the sign-in service (`why`: its reason, for example
-    `network-mismatch` or `idle`)."""
+    `network-mismatch` or `idle`), with what they opened there (Drive, mail, chat). `names`: sessions ended here a moment ago."""
     from erpnext_drive_integrations.custom_hr import signin_service
-    from erpnext_drive_integrations.portal import sso
+    from erpnext_drive_integrations.portal import phone_signout, sso
+    names = set(names) | (phone_signout.safely(phone_signout.names_of, user, None, rules.SECOND_DEVICES) or set())
     ended = sso.end_sessions(user, rules.SECOND_DEVICES)
     _enqueue('end_sessions_job', user=user, devices=list(rules.SECOND_DEVICES))
+    reached = phone_signout.safely(phone_signout.end_now, user, names)     # first: afterwards chat could not be told
     try:
+        if reached is None:
+            raise signin_service.Unavailable('not reached')     # not a second wait in this request; `retry` asks again
         signin_service.end_second_device_sessions(user, why)
     except signin_service.Unavailable:
         frappe.log_error(title=f'Second-device sessions not ended at the sign-in service ({why})')
@@ -1376,9 +1382,9 @@ def second_device(user, device):
     problem = rules.session_problem(created, last_seen, now, setting('second_device_idle_minutes'),
                                     setting('second_device_max_hours'))
     if problem:
-        end_this_session(kind, row)
+        names = end_this_session(kind, row)
         # So a silent sign-in at the sign-in service cannot bring the session back without the phone (its CONTRACT 8.4).
-        end_second_devices(user, 'idle' if problem == rules.SESSION_IDLE else 'expired')
+        end_second_devices(user, 'idle' if problem == rules.SESSION_IDLE else 'expired', names)
         refuse(_('This device was signed out after a time without use, or after its longest sign-in. Sign in again '
                  'with your phone.'), problem, frappe.AuthenticationError)
     address = str(_local('request_ip') or '')

@@ -18,7 +18,7 @@ class FileArchiveSettings(Document):
             if values[spec['key']] and not before[spec['key']]:
                 why = service.why_not(spec['kind'])
                 if why:
-                    frappe.throw(f'This kind cannot be switched on here ({why}).')
+                    frappe.throw(service.cannot_switch_on(why))
         for key, value in values.items():
             self.set(key, value)
         for field, stored in zip(service.STORE_FIELDS, service.store_ids()):

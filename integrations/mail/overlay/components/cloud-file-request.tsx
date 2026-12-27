@@ -14,6 +14,9 @@ const BESIDE: Partial<Record<FileState, string>> = {
   received: 'The sender has uploaded the file.',
   ended: 'The sender did not upload the file in time.',
   declined: 'The sender will not send the file.',
+  virus: 'The sender\'s file had a virus. We did not keep it.',
+  refused: 'We could not accept the file. Please ask the sender for another one.',
+  locked: 'The upload link was locked after too many wrong codes. Please write to the sender.',
 };
 const UNKNOWN = 'You have not written to this sender before. Ask them to upload the file to us?';
 

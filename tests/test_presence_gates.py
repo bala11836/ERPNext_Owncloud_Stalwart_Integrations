@@ -795,6 +795,27 @@ class SecondDevices(Site):
         self.refused('session_idle', presence.check_request)
         self.assertIn(('end_second', 'pm@x'), self.calls)
 
+    def test_what_a_second_device_opened_ends_before_the_sign_in_services_own_command(self):
+        """Idle time and the network rule: afterwards nobody could tell chat. A service that is down is not waited for twice."""
+        from erpnext_drive_integrations.portal import phone_signout
+        name = 'aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa'
+        for answer, command in ((phone_signout.DONE, True), (phone_signout.OPEN, True), (signin_service.Unavailable('down'), False)):
+            for idle in (True, False):
+                self.calls.clear()
+                self.sign_in('qr', sid=f'{command}{idle}{answer}')
+                with sso.registry() as db:
+                    db.execute('UPDATE sessions SET last_seen=?, idp=? WHERE hash=?', (int(time.time()) - 31 * 60 * idle, name, sso.digest(fake.session.sid)))
+
+                def there(user, sessions, at, plainly=True):
+                    self.calls.append(('opened', user, sessions, plainly))
+                    if isinstance(answer, Exception):
+                        raise answer
+                    return answer
+                with mock.patch.object(phone_signout, 'end_there', side_effect=there):
+                    self.refused('session_idle', presence.check_request) if idle else presence.end_second_devices('pm@x', 'network-mismatch')
+                self.assertEqual([c for c in self.calls if c[0] in ('opened', 'end_second')],
+                                 [('opened', 'pm@x', name, False)] + [('end_second', 'pm@x')] * command)
+
     def test_the_cap_counts_from_the_sign_in_time(self):
         self.assertEqual(sso.auth_time({'auth_time': 100}, 500), 100)
         self.assertEqual(sso.auth_time({'auth_time': 900}, 500), 500, 'never later than now')

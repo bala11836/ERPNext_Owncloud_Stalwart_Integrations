@@ -27,11 +27,11 @@ and whether a view may go on; the device itself asks the person. The whole workf
    whole, whatever name leads here; no cookie is read). The signature is HMAC-SHA256 with the relay's key over `support-relay-v1 <id>/<attempt>-<hash>`. Anything
    else is 403 or 404 before it takes a place; a third waiting connection of one attempt is 503.
 2. The first message, within 10 seconds, is `{"ticket": "..."}`: the one the address was made for, not shown before, or the ERP is not asked. The ERP takes it once (`relay_api.redeem`) and names the
-   device, its tag and the one-time word for it.
+   device, its tag and the attempt, which must be the one of the address.
 3. The device is looked up by the control server's name, never by what a device calls itself. It must be the only one of that
    name and have exactly the tag the ERP named, `tag:thinclient` or `tag:desktopclient`. TCP 5900 is dialled and no other
    port; the network's policy allows no other either.
-4. The relay writes `support-v1 <id> <one-time word>` to the device and `{"ok": true}` to the Desk. From then on pictures are
+4. The relay writes `support-v1 <id> <attempt>` to the device and `{"ok": true}` to the Desk. From then on pictures are
    binary messages.
 5. Text messages to the Desk: `{"covered": "all" | "part" | "none"}` before the picture it is about, and one
    `{"ended": "<reason>"}` at the end.
@@ -45,12 +45,12 @@ view (`lost`).
 seconds after the last yes. The time limit is the ERP's. The ERP not reachable is `lost` from the start. When the device leaves, the relay waits up to 4 seconds for the
 reason the device gives the ERP. The Desk closing the connection is `ended_helper`, a connection that breaks is `lost`.
 
-**What it keeps.** No picture. One line of log for each view: time, id, seconds, reason. No name and no ticket.
+**What it keeps.** No picture. One line of log for each view: time, the first 8 characters of its id, seconds, reason. No name and no ticket.
 
 ## Requirements
 
 - The private network's control server with the tag `tag:support-relay` in its policy (`integrations/headscale/policy.hujson`).
-- The business system with `support_help`, and its site configuration `cloud_support_relay` with a `key` of 32 characters or more.
+- The business system with `support_help`, and its site configuration `cloud_support_relay` with a `key` of 32 characters or more and the relay's `node` name.
 - A proxy that ends TLS, passes WebSocket and sees the caller's own address.
 - **Helpers on the private network.** The proxy's route takes private-network addresses only. A helper elsewhere can take a request but gets
   no picture (`lost`). Who comes through:
@@ -90,7 +90,10 @@ Nothing is counted by network address: all thin clients share the gate's. The ga
    site configuration, never through a chat or a mail.
 3. The policy with `tag:support-relay` is on the control server. Make a single-use key with exactly this tag, write it into
    `authkey`, start the stack.
-4. The container is healthy once it has joined with its own tag. Empty `authkey`. Install the proxy's route
+4. The container is healthy once it has joined with its own tag. Empty `authkey`. **Write the node's full name into the ERP's site configuration**,
+   beside `key`: `"node": "support-relay.<the private network's domain>"`, lower case, no dot at the end. Take the name from the control server's
+   list (`headscale nodes list`, the column of the name, followed by `base_domain`), not from habit: a second node that asks for the same name gets
+   another one. The devices take only this node; without the setting there is no picture. After a new join or a rename, look again. Install the proxy's route
    (`deployment/config/proxy/cloud-support-relay.yaml`) with the private network's address range (`prefix_v4` of the Headscale profile) in place of the
    placeholder; a relay or router that forwards public visitors must not lie inside it. On the test site: `"support_relay": true` in the profile, which
    uses `admin_networks`.

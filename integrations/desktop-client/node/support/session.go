@@ -11,7 +11,7 @@ import (
 	"time"
 )
 
-// The view-only server side of RFB 3.8 (RFC 6143): security type None (the person and the one-time secret are the lock),
+// The view-only server side of RFB 3.8 (RFC 6143): security type None (the person, the relay's tag and the attempt are the lock),
 // raw and ZRLE pictures, the DesktopSize change. Boxes are painted into the raw picture before either packs it. Nothing else
 // is offered, so a viewer has no reason to send more.
 

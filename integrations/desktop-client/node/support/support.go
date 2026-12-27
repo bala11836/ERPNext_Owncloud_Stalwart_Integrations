@@ -5,7 +5,7 @@
 //     program itself with the approval's key;
 //   - the person is asked each time, on the app's own window, with the ERP's name of the helper; no answer in time is a no;
 //   - only after Allow one connection is taken, only from the relay's own tag on the private network, and only with this
-//     view's one-time secret;
+//     view's id and its present attempt, once for each attempt;
 //   - and no picture before the app says that the bar with End now is on the screen; when the bar goes while the window is
 //     shown, or is not back in time after the window is, the view ends;
 //   - a view starts covered: the picture is flat grey until the Desk's page says what may be seen, and the boxes it names are
@@ -21,14 +21,13 @@ package support
 import (
 	"bytes"
 	"context"
-	"crypto/sha256"
-	"crypto/subtle"
-	"encoding/hex"
 	"errors"
 	"io"
 	"net"
 	"net/netip"
 	"regexp"
+	"slices"
+	"strconv"
 	"strings"
 	"sync"
 	"time"
@@ -42,7 +41,9 @@ const (
 	Port     = 5900
 	RelayTag = "tag:support-relay"
 
-	hello = "support-v1" // the relay's one line before the picture's protocol: hello, the view, its secret
+	hello = "support-v1" // the relay's one line before the picture's protocol: hello, the view, its attempt
+	most  = 9999         // attempts of one view
+	kept  = 64           // attempts that had their connection, remembered
 )
 
 const (
@@ -58,7 +59,8 @@ const (
 )
 
 var idForm = regexp.MustCompile(`^[0-9a-f]{32}$`)
-var hashForm = regexp.MustCompile(`^[0-9a-f]{64}$`)
+var nodeForm = regexp.MustCompile(`^[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?(\.[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?)+$`)
+var lineForm = regexp.MustCompile(`^` + hello + ` ([0-9a-f]{32} [1-9][0-9]{0,3})\n$`)
 
 // How a view ended: the words of CONTRACT.md, section 17.
 var (
@@ -106,7 +108,8 @@ type State struct {
 	Allowed       bool
 	State         string // taken: the person is to be asked; allowed: the view runs
 	Helper        string
-	SecretSHA256  string
+	Relay         string // the relay's full name on the private network, lower case, no dot at the end
+	Attempt       int    // 1 to most; it rises whenever a helper takes the request or asks again
 	Challenge     string
 	Reason        string
 	Seconds       int // left of a running view, by the ERP's clock
@@ -154,6 +157,7 @@ type Support struct {
 	visible bool
 	changed chan struct{} // closed and replaced when hwnd, visible, the bar or the cover changes
 	cur     *request
+	used    []string   // the views and attempts the relay came for, the last 64: none is asked about or shown again
 	leaving sync.Mutex // held while a piece of the picture is packed and written
 }
 
@@ -165,7 +169,8 @@ type request struct {
 
 	// under Support.mu
 	started, bar bool          // support_started was sent; the person sees the bar
-	hash         string        // of the one-time secret; "" before Allow and once it was used
+	relay        string        // the name of the node that may come, as the ERP gave it
+	expected     string        // the view and attempt the relay may come for; "" before Allow and once it came
 	conn         chan net.Conn // the relay's connection, handed over once
 	cover        cover
 }
@@ -176,15 +181,6 @@ type cover struct {
 	all   bool
 	boxes []rect
 	w, h  int
-}
-
-// New checks the options and takes hold of the app's process. Nothing listens before Serve.
-func New(o Options) (*Support, error) {
-	open, err := windowSource(o.AppPID)
-	if err != nil {
-		return nil, err
-	}
-	return newSupport(o, open, windowSize)
 }
 
 func newSupport(o Options, open func() (source, error), sizeOf func(uintptr) (int, int)) (*Support, error) {
@@ -404,13 +400,16 @@ func (s *Support) handle(r *request) {
 	switch {
 	case err != nil:
 		record("refused: the ERP gave no answer")
-	case !first.Allowed || first.State != "taken" || !hashForm.MatchString(first.SecretSHA256):
+	case !first.Allowed || first.State != "taken" || first.Attempt < 1 || first.Attempt > most || !nodeForm.MatchString(first.Relay) || len(first.Relay) > 253:
 		record("refused: not allowed by the ERP")
 		why = reasonOf(first.Reason)
 		if first.State == "allowed" { // a view of before this program started: nobody can take it over
 			s.tellERP(r.id, "ended:lost")
 			why = errLost
 		}
+	case s.wasUsed(r.id, first.Attempt):
+		record("refused: the attempt was used")
+		why = errNotAllowed
 	case clean(first.Helper) == "":
 		record("refused: the helper has no name")
 		why = errNotAllowed
@@ -433,14 +432,25 @@ func (s *Support) handle(r *request) {
 
 // run asks the person, and shows the window after Allow. It returns why it is over, which the ERP knows by then.
 func (s *Support) run(r *request, first State, name string, record func(string)) error {
+	s.mu.Lock()
+	r.relay = first.Relay
+	s.mu.Unlock()
 	s.o.Send(Message{T: "support_ask", ID: r.id, Name: name})
-	answered := s.consent(r, first)
+	answered, withdrawn := s.consent(r, first)
+	if withdrawn { // the question is no longer this one: whatever was clicked, the ERP hears nothing
+		record(answered.Error())
+		return answered
+	}
 	now, err := s.ask(context.WithoutCancel(r.ctx), r.id) // a fresh challenge; and the question may be over by now
 	if err != nil {
 		record("no answer from the ERP")
 		return errLost
 	}
 	open := now.Allowed && now.State == "taken" && same(first, now) // another attempt is not told about this one's end
+	if now.Allowed && !same(first, now) && (answered == errDeclined || answered == errNoAnswer) {
+		record("refused: the question was over") // it was about another helper or attempt
+		return errNotAllowed
+	}
 	if answered != nil {
 		word := answered.Error()
 		record(word)
@@ -460,8 +470,8 @@ func (s *Support) run(r *request, first State, name string, record func(string))
 		return reasonOf(now.Reason)
 	}
 	asked := time.Now()
-	expect := func(hash string) { s.mu.Lock(); r.hash = hash; s.mu.Unlock() }
-	expect(first.SecretSHA256) // before the ERP lets the relay come, which may be faster than its answer to us
+	expect := func(what string) { s.mu.Lock(); r.expected = what; s.mu.Unlock() }
+	expect(r.id + " " + strconv.Itoa(first.Attempt)) // before the ERP lets the relay come, which may be faster than its answer to us
 	if ok, err := s.answer(r.id, now.Challenge, "allow"); err != nil || !ok {
 		expect("")
 		record("refused: the ERP did not take the answer")
@@ -479,9 +489,9 @@ func (s *Support) run(r *request, first State, name string, record func(string))
 	return s.report(r.id, why)
 }
 
-// consent waits for the person. nil means Allow and nothing else does. Meanwhile the ERP is asked now and then, so the
-// question goes when the helper lets go of it.
-func (s *Support) consent(r *request, first State) error {
+// consent waits for the person. nil means Allow and nothing else does. Meanwhile the ERP is asked now and then: withdrawn is
+// true when it says no, or names another helper or attempt.
+func (s *Support) consent(r *request, first State) (why error, withdrawn bool) {
 	wait := time.Duration(first.AnswerSeconds) * time.Second
 	if wait < minConsent || wait > maxConsent {
 		wait = defaultConsent
@@ -498,21 +508,21 @@ func (s *Support) consent(r *request, first State) error {
 	for {
 		select {
 		case <-r.ctx.Done():
-			return context.Cause(r.ctx)
+			return context.Cause(r.ctx), false
 		case <-late.C:
-			return errNoAnswer
+			return errNoAnswer, false
 		case allow := <-r.answer:
 			if r.ctx.Err() != nil { // ended or signed out at the same moment: that wins
-				return context.Cause(r.ctx)
+				return context.Cause(r.ctx), false
 			}
 			if !allow {
-				return errDeclined
+				return errDeclined, false
 			}
-			return nil
+			return nil, false
 		case why := <-gone:
 			busy = false
 			if why != nil {
-				return why
+				return why, true
 			}
 		case <-look.C:
 			if busy {
@@ -614,10 +624,9 @@ func (s *Support) answer(id, challenge, word string) (bool, error) {
 	return s.o.ERP.Answer(ctx, id, challenge, word)
 }
 
-// same: still the helper and the attempt of `first`. The ERP makes a new secret for each attempt and none in between; no hash
-// says nothing.
+// same: still the helper, the attempt and the relay of `first`, for an answer that allows. Two helpers may have one name; the attempt differs.
 func same(first, now State) bool {
-	return now.Helper == first.Helper && (now.SecretSHA256 == "" || now.SecretSHA256 == first.SecretSHA256)
+	return now.Helper == first.Helper && now.Attempt == first.Attempt && now.Relay == first.Relay
 }
 
 func reasonOf(word string) error {
@@ -627,7 +636,7 @@ func reasonOf(word string) error {
 	return errNotAllowed
 }
 
-// meet is one connection: only the relay is heard, and only with the secret of a view the person has allowed.
+// meet is one connection: only the relay is heard, and only for the attempt of the view the person has allowed.
 func (s *Support) meet(c net.Conn) {
 	keep := false
 	defer func() {
@@ -642,43 +651,76 @@ func (s *Support) meet(c net.Conn) {
 		}
 		s.o.Record(Entry{Time: time.Now(), Address: address, Answer: "refused: " + why})
 	}
-	if !s.isRelay(address) {
+	relay := s.relayOf(address)
+	if relay == "" {
 		refused("not the relay")
 		return
 	}
-	// Read to the byte: what follows is the picture's protocol. The length is always the same.
-	line := make([]byte, len(hello)+1+32+1+64+1)
-	c.SetReadDeadline(time.Now().Add(helloWait))
-	if _, err := io.ReadFull(c, line); err != nil {
-		refused("no secret")
+	s.mu.Lock()
+	open, known := s.cur != nil, s.cur != nil && s.cur.relay == relay
+	s.mu.Unlock()
+	if !known { // before a byte is read
+		why := "no such view"
+		if open {
+			why = "another node with the relay's tag"
+		}
+		refused(why)
 		return
 	}
+	// Read to the byte: what follows is the picture's protocol.
+	line := make([]byte, 0, len(hello)+1+32+1+4+1)
+	c.SetReadDeadline(time.Now().Add(helloWait))
+	for len(line) < cap(line) && !bytes.HasSuffix(line, []byte("\n")) {
+		if _, err := io.ReadFull(c, line[len(line):len(line)+1]); err != nil {
+			refused("no line")
+			return
+		}
+		line = line[:len(line)+1]
+	}
 	c.SetReadDeadline(time.Time{})
-	part := bytes.Split(bytes.TrimSuffix(line, []byte("\n")), []byte(" "))
-	if line[len(line)-1] != '\n' || len(part) != 3 || string(part[0]) != hello || !idForm.Match(part[1]) || !hashForm.Match(part[2]) {
+	m := lineForm.FindSubmatch(line)
+	if m == nil {
 		refused("not our line")
 		return
 	}
-	sum := sha256.Sum256(part[2])
+	what := string(m[1])
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	r := s.cur
-	if r == nil || r.id != string(part[1]) || r.hash == "" || r.ctx.Err() != nil ||
-		subtle.ConstantTimeCompare([]byte(hex.EncodeToString(sum[:])), []byte(r.hash)) != 1 {
+	if r == nil || r.relay != relay || r.expected != what || slices.Contains(s.used, what) || r.ctx.Err() != nil {
 		go refused("no such view")
 		return
 	}
-	r.hash = "" // good once
+	r.expected, s.used = "", append(s.used[max(0, len(s.used)-kept+1):], what) // only the right line counts: another connection takes nobody's place
 	keep = true
 	r.conn <- c
 }
 
-// isRelay: the private network's own word, never the other side's. Exactly the relay's tag and no other.
-func (s *Support) isRelay(address string) bool {
+// wasUsed: the relay came for this attempt before. The person is not asked for what could not be shown.
+func (s *Support) wasUsed(id string, attempt int) bool {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return slices.Contains(s.used, id+" "+strconv.Itoa(attempt))
+}
+
+// relayOf asks the private network, never the other side, who calls: RelayName of that node.
+func (s *Support) relayOf(address string) string {
 	ctx, cancel := context.WithTimeout(s.ctx, whoisWait)
 	defer cancel()
 	w, err := s.o.WhoIs(ctx, address)
-	return err == nil && w != nil && w.Node != nil && len(w.Node.Tags) == 1 && w.Node.Tags[0] == RelayTag
+	if err != nil {
+		return ""
+	}
+	return RelayName(w)
+}
+
+// RelayName is the name the network gives a node that has exactly the relay's tag and no other, in the form of State.Relay; "" for
+// every other node.
+func RelayName(w *apitype.WhoIsResponse) string {
+	if w == nil || w.Node == nil || len(w.Node.Tags) != 1 || w.Node.Tags[0] != RelayTag {
+		return ""
+	}
+	return strings.TrimSuffix(strings.ToLower(w.Node.Name), ".")
 }
 
 // clean keeps a name to one short line of visible characters (no line breaks, no direction marks).

@@ -22,3 +22,4 @@ erpnext_drive_integrations.thinclient_sessions.patches.web_ticks
 erpnext_drive_integrations.file_links.patches.link_digests
 erpnext_drive_integrations.file_links.patches.real_times
 erpnext_drive_integrations.file_links.patches.link_times
+erpnext_drive_integrations.support_help.patches.no_secret

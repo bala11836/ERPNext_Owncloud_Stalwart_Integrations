@@ -46,6 +46,7 @@ class Report:
     undeleted: list = field(default_factory=list)    # entries whose copies could not be deleted yet
     mended: list = field(default_factory=list)       # entries whose one bad copy was made anew
     single: list = field(default_factory=list)       # entries with one good copy only, for now
+    unread: list = field(default_factory=list)       # copies the regular check could not read: (entry, code)
     stores: list = field(default_factory=list)       # what is wrong with a store: (1 or 0, code)
     failed: list = field(default_factory=list)       # a part of the step that ended with an error: (part, code)
     finished: bool = True       # False: the time or the night's limit ended the step
@@ -270,7 +271,7 @@ class Engine:
         if entry['state'] == rules.LEAVING:     # cut off after the original had gone; both copies were read back before
             adapter.leave_entry(entry['item'], entry['sha256'], entry['size'])      # its own mark may be missing
             return self.ledger.move(entry, rules.AWAY, away_at=self.clock(), here_until=None, problem='')
-        why = []
+        why, refused = [], False
         for version in self._versions(entry):
             good, reasons = self._good(version)
             if not good:
@@ -279,13 +280,15 @@ class Engine:
             try:
                 adapter.leave_entry(entry['item'], version['sha256'], version['size'])
             except Changed:         # copies of bytes the kind's own record does not know
+                refused = True
                 continue
             if self._use(entry, version) and self.ledger.move(
                     entry, rules.AWAY, away_at=self.clock(), here_until=None, checked_at=LONG_AGO, problem='gone_here'):
                 self.report.gone.append((entry['name'], 'gone_here'))
                 return True
             return False
-        code, lost = self._reason(why, 'original_missing')
+        code, lost = self._reason(why, 'both_copies_wrong' if why and not refused else 'original_missing')
+        self._doubt(entry, why)
         self._undelivered(entry, code, asked and lost)
         return False
 
@@ -295,6 +298,11 @@ class Engine:
         if all(isinstance(error, WRONG) for error in why):
             return code, True
         return 'key_missing' if any(isinstance(error, sealing.NoKey) for error in why) else 'store_missing', False
+
+    def _doubt(self, entry, why):
+        """A wrong copy was seen: nobody says "nothing is lost" of this entry until the next check, which begins with it."""
+        if any(isinstance(error, WRONG) for error in why):
+            self.ledger.checked(entry, LONG_AGO, problem=entry['problem'] or '')
 
     def _make_copies(self, entry, adapter):
         """Both stores hold a copy that opens and is the file. A copy that is there and right is not sent again."""
@@ -377,7 +385,9 @@ class Engine:
                 return
             good, why = self._good(entry)
             if good is None:
-                code, lost = self._reason(why, 'both_copies_wrong')     # lost: the person is told at once
+                # Lost: the person is told at once. Broken bytes that are still here are no "original gone".
+                code, lost = self._reason(why, 'damaged_here' if broken else 'both_copies_wrong')
+                self._doubt(entry, why)
                 self._undelivered(entry, code, lost and not broken)
                 return
             self._room(entry['size'])
@@ -391,7 +401,7 @@ class Engine:
             if broken:
                 self.ledger.later(entry, 'damaged_here', hours=0)
             if why and isinstance(why[0], WRONG):
-                self._mend(entry, self.stores[0], self.stores[1])
+                self._mend(entry, self.stores[0], self.stores[1], isinstance(why[0], places.NoCopy))
         except Gone:
             return
         except NoRoom:
@@ -426,31 +436,38 @@ class Engine:
             if file['here']:        # the database was put back to an earlier day, or somebody put the file back by hand
                 self._bring_back(entry)
                 return
-            right = [self._right(store, entry) for store in self.stores]
+            found = [self._look(store, entry) for store in self.stores]
+            right, code = [one == 'right' for one in found], 'copy_remade' if 'missing' in found else 'copy_mended'
             if not any(right):
+                self.ledger.checked(entry, LONG_AGO)        # nobody says "nothing is lost" now
                 self.report.undelivered.append((entry['name'], 'both_copies_wrong'))
                 self.ledger.later(entry, 'both_copies_wrong', hours=24)
                 return
             for index in (0, 1):
-                if not right[index] and not self._mend(entry, self.stores[index], self.stores[1 - index]):
+                if not right[index] and not self._mend(entry, self.stores[index], self.stores[1 - index],
+                                                          found[index] == 'missing'):
                     return
             self.report.checked += 1
             self.report.bytes += entry['size']
-            self.ledger.checked(entry, self.clock(), problem='' if all(right) else 'copy_mended')
+            self.ledger.checked(entry, self.clock(), problem='' if all(right) else code)
         except sealing.NoKey:
             self.report.undelivered.append((entry['name'], 'key_missing'))
             self.ledger.later(entry, 'key_missing', hours=24)
+        except places.StoreError:       # the store is there, and this copy cannot be read: neither right nor wrong
+            self.report.unread.append((entry['name'], 'copies_unread'))
+            self.ledger.later(entry, 'copies_unread')
         except Exception as error:  # noqa: BLE001 - tried again the next night
             self.ledger.later(entry, f'failed_{type(error).__name__}'[:40])
 
-    def _mend(self, entry, bad, good):
-        """Send the good copy, as it is, over the bad one, and read it back. False: there is still only one good copy."""
+    def _mend(self, entry, bad, good, missing):
+        """Send the good copy, as it is, over the bad one, and read it back. False: there is still only one good copy.
+        `missing`: there was no copy (a store that was replaced), so none was damaged."""
         try:
             with self._spooled(good.get(entry['copy_name']), entry) as (source, size):
                 bad.put(entry['copy_name'], source, size)
             self._verify(bad, entry)
             self.report.mended.append(entry['name'])
-            self.ledger.later(entry, 'copy_mended', hours=0)
+            self.ledger.later(entry, 'copy_remade' if missing else 'copy_mended', hours=0)
             return True
         except (places.StoreError, sealing.Damaged, sealing.NoKey, Mismatch, NoRoom):
             self.report.single.append(entry['name'])
@@ -525,13 +542,18 @@ class Engine:
         if (digest.hexdigest(), size) != (entry['sha256'], entry['size']):
             raise Mismatch(entry['copy_name'])
 
-    def _right(self, store, entry):
-        """Whether the store holds a right copy. A store that does not answer raises."""
+    def _look(self, store, entry):
+        """The store's copy: `right`, `missing` or `wrong`. A store that does not answer raises."""
         try:
             self._verify(store, entry)
-            return True
-        except (places.NoCopy, sealing.Damaged, Mismatch):
-            return False
+            return 'right'
+        except places.NoCopy:
+            return 'missing'
+        except (sealing.Damaged, Mismatch):
+            return 'wrong'
+
+    def _right(self, store, entry):
+        return self._look(store, entry) == 'right'
 
     # ---------- the sealed copy on its way (never the file in clear) ----------
 

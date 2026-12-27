@@ -162,8 +162,9 @@ private fun QuestionPage(
     ChangePage(
         server.writes, lookThenSign, PersonalRecords.TITLE, held = false, onBack = onBack, onFresh = onFresh,
         result = { PersonalRecords.result(row, it) }, refusal = { code, said -> PersonalRecords.refusal(code, said) },
-        onRefused = { code, words -> PersonalRecords.leaves(code).also { if (it) onRefused(words) } },
-        askAgain = PersonalRecords.NO_ANSWER_YET, askedOut = SignedDecision.noAnswer(), asksItself = { Recover.clock() < until[0] }, leavesWhenOver = true,
+        // After TOO_LATE only the list, read again, says what counts.
+        onRefused = { code, words -> (PersonalRecords.leaves(code) || words == PersonalRecords.TOO_LATE).also { if (it) onRefused(words) } },
+        askAgain = PersonalRecords.NO_ANSWER_YET, askedOut = SignedDecision.noAnswer(), asksItself = { Recover.clock() < until[0] }, leavesWhenOver = true, unsureWords = PersonalRecords.TOO_LATE,
     ) { submit ->
         Text(PersonalRecords.question(row), style = MaterialTheme.typography.titleMedium, color = Look.Ink)
         Text(PersonalRecords.about(row), style = MaterialTheme.typography.titleMedium, color = Look.Ink)
@@ -184,6 +185,7 @@ private fun EndPage(writes: ServerAdminLists, row: RecordRequest, onBack: () -> 
     // 0: not said yet; then the number of the try.
     var version by remember { mutableIntStateOf(0) }
     var said by remember { mutableStateOf<NotMeSaid?>(null) }
+    var lostOne by remember { mutableStateOf(false) }
     val key = PersonalRecords.endKey(row)
     DisposableEffect(key) { onDispose { AdminListIds.forget(key) } }
     LaunchedEffect(version) {
@@ -191,7 +193,7 @@ private fun EndPage(writes: ServerAdminLists, row: RecordRequest, onBack: () -> 
         said = null
         val request = AdminListIds.of(key)
         val (got, code) = withContext(Dispatchers.IO) { writes.change(request, PersonalRecords.END_NOW, PersonalRecords.END, PersonalRecords.endArgs(row) + ("request_id" to request)) }
-        said = PersonalRecords.ended(row, got, code)
+        said = PersonalRecords.ended(row, got, code, lostOne).also { if (it.again) lostOne = true }
     }
     val answer = said
     AdminPage({ if (version == 0) onBack() else if (answer != null) onFresh() }, PersonalRecords.TITLE) {

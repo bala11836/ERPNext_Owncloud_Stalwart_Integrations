@@ -169,11 +169,12 @@ object PersonalRecords {
         }
     }
 
-    /** OR9: what "End it now" came to ([NotMeSaid]: also a step that only takes away). */
-    fun ended(row: RecordRequest, result: SaveResult, code: String?): NotMeSaid = when {
+    /** OR9: what "End it now" came to ([NotMeSaid]: also a step that only takes away). [lostOne]: the answer of an earlier try was lost. */
+    fun ended(row: RecordRequest, result: SaveResult, code: String?, lostOne: Boolean = false): NotMeSaid = when {
         result.outcome == Outcome.SAVED && result.fields["code"] == "done" && result.fields["state"] in setOf("Ended", "Refused") ->
             NotMeSaid(true, "Ended. ${asker(row)} can no longer read this record.") // NEW TEXT, needs both words
         result.outcome == Outcome.SAVED || ComputerChanges.lost(result, code) -> NotMeSaid(false, NO_ANSWER_YET, again = true)
+        lostOne && ComputerChanges.unsure(result, code) -> NotMeSaid(false, TOO_LATE)
         code == "case_unknown" -> NotMeSaid(false, CANNOT_END)
         else -> NotMeSaid(false, refusal(code, result.said ?: result.sentence))
     }

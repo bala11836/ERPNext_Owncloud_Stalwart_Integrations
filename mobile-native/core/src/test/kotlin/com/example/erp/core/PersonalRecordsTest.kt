@@ -157,6 +157,9 @@ class PersonalRecordsTest {
         assertEquals("still open", again, PersonalRecords.ended(one(), answer(Outcome.SAVED, "code" to "done", "state" to "Open"), null))
         assertEquals(NotMeSaid(false, PersonalRecords.CANNOT_END), PersonalRecords.ended(one(), answer(Outcome.NOT_ALLOWED), "case_unknown"))
         assertEquals(NotMeSaid(false, "The app's words."), PersonalRecords.ended(one(), answer(Outcome.NOT_SIGNED_IN), null))
+        // After a lost try only a refusal of the call itself tells that nothing was ended.
+        assertEquals(NotMeSaid(false, PersonalRecords.TOO_LATE), PersonalRecords.ended(one(), answer(Outcome.NOT_SIGNED_IN), null, lostOne = true))
+        assertEquals(NotMeSaid(false, PersonalRecords.CANNOT_END), PersonalRecords.ended(one(), answer(Outcome.NOT_ALLOWED).copy(coded = true), "case_unknown", lostOne = true))
         assertTrue(PersonalRecords.ends(one()))
         assertFalse("somebody else answers it", PersonalRecords.ends(one("whose" to null)))
         assertTrue("the server says it: about several people", PersonalRecords.ends(one("whose" to null, "may_end" to true)))

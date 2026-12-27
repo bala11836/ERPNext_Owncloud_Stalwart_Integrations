@@ -123,7 +123,9 @@ object ComputerChanges {
         (result.outcome == Outcome.NO_CONNECTION || result.outcome == Outcome.SERVER_FAILED || result.slowDown || code in setOf("in_progress", SignedDecision.BUSY, SignedDecision.USED))
 
     /** Given before the server looks at the request ID (its checks of every request), or by the phone itself. `key_suspended` too, whose words say nothing of the change. */
-    private val BEFORE_THE_CALL = setOf("not_signed_in", "admin_paused", "admin_not_confirmed", "owner_record_unreadable", SignedDecision.NOT_SIGNED_CODE)
+    private val BEFORE_THE_CALL = setOf("not_signed_in", "admin_paused", "admin_not_confirmed", "owner_record_unreadable", SignedDecision.NOT_SIGNED_CODE) +
+        // Some calls (personal records) check the phone and its signature first too (presence.py `guard`).
+        setOf("server_only", "phone_only", "phone_not_confirmed", "signature_needed", "signature_invalid", "signature_mismatch")
 
     /**
      * CC6: after a try whose answer was lost, this refusal does not tell whether that try was carried out. A refusal of the call

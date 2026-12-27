@@ -2504,8 +2504,8 @@ def shield(wc):
     until(lambda: main.run(SETTLED + " && it.state.deskReady") is True, 60)
     for value, name, is_blocked in ((False, "copies are allowed", False), (True, "copies are blocked", True), (False, "allowed once more", False), ("no", "nonsense changes nothing", False)):
         sites.copies = value
-        asked = lambda: main.run("it.session.fetch('https://desk.example.com/api/method/erpnext_drive_integrations.thinclient_sessions.desktop_client_api.settings', {cache: 'no-store'}).then((r) => r.json(), () => null)")
-        until(lambda: (asked() or {}).get("message") == {"screen_copies_blocked": value})      # the way there may still be coming back
+        asked = lambda: main.run("it.session.fetch('https://desk.example.com/api/method/erpnext_drive_integrations.thinclient_sessions.desktop_client_api.settings', {cache: 'no-store', signal: AbortSignal.timeout(3000)}).then((r) => r.json()).catch(() => null)")
+        until(lambda: asked() == {"message": {"screen_copies_blocked": value}}, 40)      # the way there may still be coming back
         main.run("it.askCopies().then(() => 0)")
         check(f"the server says: {name}", until(lambda: blocked() is is_blocked, 5), lambda: (win.affinity(wc.window), log()[-400:]))
     desk("desktopClient.signedOut(); 0")

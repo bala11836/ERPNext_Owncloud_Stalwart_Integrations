@@ -30,6 +30,18 @@ http:
       - mail-alert-source
       - cloud-alert-report-clean
       tls: {}
+    # P398: the copy of the record of what administrators do is fetched by another server, on the same private entry point
+    # and with the same header cleaning. The method checks its own token and answers sealed lines only.
+    admin-record-copy:
+      rule: Host(`erp.example.com`) && Path(`/api/method/erpnext_drive_integrations.admin_record.api.copy`)
+        && Method(`GET`)
+      entryPoints:
+      - mailprivate
+      priority: 340
+      service: public-erp@file
+      middlewares:
+      - cloud-alert-report-clean
+      tls: {}
   middlewares:
     # Only the mail server may call it. 192.0.2.10 is a placeholder (documentation range, reaches nothing): replace it
     # with the mail server's source address on the private entry point when installing (private companion); left as

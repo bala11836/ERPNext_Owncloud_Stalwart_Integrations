@@ -1,0 +1,54 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="robots" content="noindex,nofollow"><title>Weekly report</title>
+<style>
+body{margin:0;background:#f8fafc;color:#1e293b;font:15px/1.5 system-ui,sans-serif}
+main{max-width:760px;margin:0 auto;padding:24px 16px 48px}
+section{background:#fff;border:1px solid #e2e8f0;border-radius:10px;padding:14px 18px;margin:0 0 14px}
+h2{font-size:18px;font-weight:600;margin:0 0 8px}h3{font-size:15px;font-weight:600;margin:12px 0 2px}
+h3.ask{color:#7f1d1d}h3.unusual{color:#78350f}p{margin:2px 0}.muted{color:#64748b}
+button{font:inherit;padding:6px 14px;margin:10px 8px 0 0;border:1px solid #94a3b8;border-radius:8px;background:#fff;color:inherit;cursor:pointer}
+button:focus-visible{outline:3px solid #7dd3fc;outline-offset:2px}
+</style></head>
+<body><main id="report" aria-live="polite"></main>
+<script>
+(() => {
+  const root = document.getElementById('report'), token = {{ csrf_token | tojson }}, failed = {{ failed | tojson }};
+  const el = (tag, text, cls) => { const e = document.createElement(tag); if (text) e.textContent = text; if (cls) e.className = cls; return e; };
+  const button = (text, act) => { const b = el('button', text); b.type = 'button'; b.addEventListener('click', act); return b; };
+  const show = (...parts) => root.replaceChildren(...parts.filter(Boolean));
+  // Every text comes from the server as text, never as HTML.
+  const ask = async (name, options) => {
+    const r = await fetch('/api/method/erpnext_drive_integrations.admin_record.api.' + name,
+      Object.assign({credentials: 'same-origin', headers: {Accept: 'application/json', 'Content-Type': 'application/json', 'X-Frappe-CSRF-Token': token}}, options));
+    const body = await r.json();
+    if (r.ok) return body.message;
+    let said = '';
+    try { said = body.code && JSON.parse(JSON.parse(body._server_messages)[0]).message; } catch (e) { /* no words in it */ }
+    throw Object.assign(new Error(), {said});
+  };
+  const wrong = again => e => show(el('p', e.said || failed), e.said ? null : button('Try again', again));
+  const turn = on => ask('switch', {method: 'POST', body: JSON.stringify({on: on ? 1 : 0})}).then(() => load(), wrong(() => load()));
+  const page = p => {
+    const s = el('section');
+    s.append(el('h2', p.title));
+    if (p.nothing) s.append(el('p', p.nothing));
+    for (const part of p.parts) {
+      s.append(el('h3', part.heading, {'Please ask': 'ask', Unusual: 'unusual'}[part.heading]));
+      for (const line of part.lines) s.append(el('p', line));
+    }
+    if (p.too_little) s.append(el('p', p.too_little, 'muted'));
+    return s;
+  };
+  const draw = r => {
+    if (!r.on) {
+      const off = () => show(el('p', r.text), button('Turn on', () => show(el('p', r.ask), button('Yes, turn on', () => turn(true)), button('Go back', off))));
+      return off();
+    }
+    const earlier = el('div');
+    if (r.weeks.length && !r.text) earlier.append(el('h3', 'Earlier weeks'), ...r.weeks.map(w => button(w.title, () => load(w.week))));
+    show(r.text && el('p', r.text), ...r.pages.map(page), earlier, button('Turn off', () => turn(false)));
+  };
+  const load = week => ask('report' + (week ? '?week=' + encodeURIComponent(week) : ''), {}).then(draw).catch(wrong(() => load(week)));
+  load();
+})();
+</script></body></html>

@@ -256,5 +256,6 @@ def among(user, names):
     return any(one_account(user, each) for each in names or ())
 
 
-# What signs somebody in: read from these tables, it makes the reader that person.
-SIGN_IN_TABLES = re.compile(r'tab\W*(sessions|oauth\s+(bearer|authorization))|__auth', re.IGNORECASE)
+# What signs somebody in: read from these tables, it makes the reader that person. And the record of what administrators do
+# (admin_record), which only the owner's report reads.
+SIGN_IN_TABLES = re.compile(r'tab\W*(sessions|oauth\s+(bearer|authorization)|admin\s+record)|__auth', re.IGNORECASE)

@@ -66,6 +66,15 @@ func (h standin) Stop(_ string, grace time.Duration) bool {
 }
 func (h standin) Free(string) uint64 { return 1 << 40 }
 
+// Uptime is what a test wrote into the file "uptime"; an hour without one.
+func (h standin) Uptime() time.Duration {
+	data, _ := os.ReadFile(filepath.Join(h.dir, "uptime"))
+	if d, err := time.ParseDuration(string(data)); err == nil {
+		return d
+	}
+	return time.Hour
+}
+
 func (h standin) Register(c Config, root, version string, first bool) error {
 	return os.WriteFile(filepath.Join(h.dir, "entry"), []byte(version), 0o600)
 }

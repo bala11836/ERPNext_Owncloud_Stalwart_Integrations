@@ -11,6 +11,7 @@
   "autoname": "hash",
   "field_order": [
     "product",
+    "channel",
     "kind",
     "state",
     "serial",
@@ -37,6 +38,17 @@
       "options": "windows\nthinclient",
       "in_list_view": 1,
       "in_standard_filter": 1
+    },
+    {
+      "fieldname": "channel",
+      "label": "Channel",
+      "fieldtype": "Data",
+      "read_only": 1,
+      "reqd": 1,
+      "length": 20,
+      "in_standard_filter": 1,
+      "search_index": 1,
+      "description": "`stable` on a real site, `test` on a test site. Each sees only its own, also in a copy of the other's database."
     },
     {
       "fieldname": "kind",

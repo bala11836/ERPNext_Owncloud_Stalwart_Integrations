@@ -8,7 +8,7 @@
   const SIGN_IN = '/api/method/erpnext_drive_integrations.portal.sso.start_signin'; // asks for the passkey again
   const PRODUCT = 'windows', ASK_MS = 4000, ANSWER_MS = 15000;
   const FILE_MAX = 4096; // bytes of a release file, as the server; a real one has about 500
-  const NOT_OURS = ['release_invalid', 'release_trial', 'product_invalid']; // refusals of a file that is no release file of this product
+  const NOT_OURS = ['release_invalid', 'release_trial', 'release_channel', 'product_invalid']; // refusals of a file that is no release file of this product
   const LAST_SECOND_MS = 15000; // an approval sent in the code's last second may still be on its way
   const CLOSED = ['computer_only', 'not_allowed', 'sign_in_again', 'admin_paused', 'account_disabled']; // every call would get them
   // The agreed sentences (owner, 26 December 2026).
@@ -227,7 +227,6 @@
     // Nobody is offered in both places, and another second administrator only when the one before is off: no sentence says that one leaves.
     return [...others.filter((each) => !is(each, helper)).map((each) => button(SAY.addName(each.name), () => add(each))),
       ...(admin ? others.filter((each) => !is(each, admin) && (!helper || is(each, helper))).map((each) => button(SAY.helperName(each.name), () => addHelper(each))) : []),
-      ...(admin ? [button(SAY.removeName(whose(admin)), () => remove(admin))] : []),
       ...(helper ? [button(SAY.helperRemoveName(whose(helper)), () => removeHelper(helper))] : [])];
   }
 
@@ -259,7 +258,7 @@
   const again = () => ({method: 'restart_phones', args: {}, done: load,
     fits: (lines) => lines.includes('Owner ' + seen.you.phone) && !lines.some((line) => /^(Administrator|Second) /.test(line)),
     holds: () => mine('owner')});
-  /** Each of the three on the list can: the old phone, the administrator and the second one. */
+  /** Shown to each phone on the list. The owner's old phone can only where its person still signs in with it, so no text promises that. */
   function stop() {
     const until = seen.new_owner_phone, name = seen.owner.name;
     draw('ask', list(ask([SAY.stopName(name) + ' ' + SAY.stop], {method: 'stop_owner_phone', args: {}, done: () => closing(SAY.stopped(name)),
@@ -300,7 +299,7 @@
   }
   const whose = (phone) => phone.name || phone.code; // a code where nobody knows whose phone it is
   const counts = (key, what) => seen.phones.some((phone) => phone.code === key && phone.role === what);
-  /** The administrator who signs updates too. There is one, so a new one takes the place of the one before, and the page says both. */
+  /** The administrator who signs updates too. There is one, always: a new one takes the place of the one before, and the page says both. */
   function add(person) {
     const before = role('admin'), leaves = before && !is(person, before) ? before : null;
     draw('ask', list(ask([[SAY.addName(person.name), SAY.add, ...(leaves ? [SAY.removeName(whose(leaves)), SAY.remove] : [])].join(' ')],
@@ -308,11 +307,6 @@
         fits: (lines) => lines.includes('Administrator ' + person.code) && lines.includes('Owner ' + role('owner').code) && !(before && lines.some((line) => line.endsWith(' ' + before.code))),
         holds: () => counts(person.code, 'admin'),
         done: () => closing([SAY.added(person.name), ...(leaves ? [SAY.removed(whose(leaves))] : [])].join(' '))}, load, code(person.code))));
-  }
-  function remove(phone) {
-    draw('ask', list(ask([SAY.removeName(whose(phone)) + ' ' + SAY.remove], {method: 'start_phones', args: {remove: phone.code},
-      fits: (lines) => without(lines, phone), holds: () => !counts(phone.code, 'admin'), done: () => closing(SAY.removed(whose(phone)))},
-    load, code(phone.code))));
   }
   function addHelper(person) {
     const before = role('helper');

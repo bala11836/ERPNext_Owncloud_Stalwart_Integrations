@@ -22,8 +22,9 @@ func TestTheExamplesOfTheList(t *testing.T) {
 			LastSerial                   int64  `json:"last_serial"`
 			Known                        Phones `json:"known_phones"`
 			KnownNew                     *Link  `json:"known_recovery"`
-			After                        string `json:"phones_after"` // the list that an owner's phone signed
-			Counts                       string `json:"counts_after"` // the one that counts at that moment
+			WaitedS                      int64  `json:"known_waited_s"` // for how long the reader knows it, by its own count
+			After                        string `json:"phones_after"`   // the list that an owner's phone signed
+			Counts                       string `json:"counts_after"`   // the one that counts at that moment
 		}
 	}
 	if err := json.Unmarshal(data, &all); err != nil {
@@ -36,7 +37,7 @@ func TestTheExamplesOfTheList(t *testing.T) {
 			file = make([]byte, c.ZeroBytes)
 		}
 		conf := Config{Product: c.Product, Channel: c.Channel, Phones: c.Known}
-		l, trust, err := ReadList(file, conf, Trust{c.Known, c.KnownNew}, c.Now)
+		l, trust, err := ReadList(file, conf, Trust{c.Known, c.KnownNew, Wait{Read: c.Now.Add(-time.Duration(c.WaitedS) * time.Second), Waited: time.Duration(c.WaitedS) * time.Second}}, c.Now)
 		if err == nil && l.Serial < c.LastSerial {
 			err = Error("list_serial") // as Store.note does
 		}

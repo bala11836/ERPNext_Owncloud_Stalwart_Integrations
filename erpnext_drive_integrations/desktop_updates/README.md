@@ -39,7 +39,7 @@ for the other: the product's name is in the first line on the phone and in the s
 |:--|:--|
 | `WindowsClient 1.2.3` | product and version |
 | `Code 7F3K-92QM-4T6P-XW2H` | the package's; the same on GitHub, and the same when it is approved again |
-| `Channel stable` | |
+| `Channel stable` | `test` on a test site |
 | `Pause: none` | or `every version`, `every version older than 1.2.0`, or both |
 | `Older versions stop after 2027-01-31` | only when a last day is given |
 | `List ...` | the SHA-256 of the whole list, 64 digits; it binds the rest and need not be compared |
@@ -53,20 +53,23 @@ An approval counts for 60 days. Approve the same version again before; the code 
 - **Three roles** (owner, 27 December 2026): `owner` signs updates and alone changes the list; `admin`, one, signs updates; `helper`, the second administrator, signs no update. Every PC checks that itself.
 - **The administrator** counts after the owner approved `start_phones(add=...)`, and takes the place of the one before in the same step; `helper=...` puts in the second one. A new key phone of the same person is a new
   phone too. A test site has the owner alone (`test_site`); a real one gets no update approved without `admin` (`admin_needed`), only a pause.
-- **A lost phone** of these two goes with `start_phones(remove=<its code>)`. The PCs read that with their next check. If the update that is out was approved on that phone, `overview` says `phone_removed`: approve it
+- **The administrator's place is never empty again** (`admin_needed`; every PC refuses such a list): a lost phone goes when another administrator is added. The second one's goes with `start_phones(remove=<its code>)`. The PCs read that with their next check. If the update that is out was approved on that phone, `overview` says `phone_removed`: approve it
   again on another.
 - **The owner's phone** is never removed, only replaced: by the owner while it works (`start_phones(owner=1)`, when the ownership is passed on), else by `admin` and `helper` together (below).
 - **The person counts too, not only the phone.** Someone who is no longer an administrator, is disabled or is paused can neither start nor approve,
   also while their phone is still in the list. `overview` says for each phone whose it is and whether that person can act now (`administrator`:
   true, false, or null while the sign-in service does not answer). The daily job tells the administrators of each phone with false
-  (texts in the guide), so that the owner takes it off with `start_phones(remove=...)`.
+  (texts in the guide), so that the owner changes the list.
+- **Different people:** whoever is put in as `admin` or `helper` needs an active employee record (`person_unknown`), and nobody on the list may share one (`person_same`). Checked again when the two help.
+- **A test site has its own channel, `test`.** Every record carries its channel, and a site reads, signs and publishes only its own. So a copy of the real database shows none of the real lists there, and no real PC takes
+  a list signed there.
 - An owner who is not an administrator approves no updates; they may make themselves one first.
 - **The owner is told** by mail and by `news` of each phone that can or can no longer approve updates. The Desk shows `news` and calls `seen` when it was read.
 
 ### When the owner's phone is lost
 
 `start_owner_phone` by `admin` and by `helper`, each on their own computer and phone, in any order, within 3 days. The list with the owner's present key phone counts 24 hours after the later signature. Until then the old list holds
-and nobody changes it (`recovery_waiting`). `stop_owner_phone` on the old phone stops it within that time. The published chain carries both signatures, and the stop, so every PC decides by itself.
+and nobody changes it (`recovery_waiting`). `stop_owner_phone` by any one of the three phones on the old list stops it within that time. Each PC counts 24 hours from its own first reading as well. The published chain carries both signatures, and the stop, so every PC decides by itself.
 
 ### When the two cannot help either
 
@@ -74,13 +77,13 @@ and nobody changes it (`recovery_waiting`). `stop_owner_phone` on the old phone 
    `admin` and `helper` can act. A paused one cannot act; if the pause is to end anyway, lift it first and spare the visits.
 2. The owner approves it on the new phone. The list begins again with that phone only; its serial is higher than any before. The old lists stay in the
    records. From then on `published` and `overview` have no update that is out; the file on the update server stays as it is until the next approval.
-3. The new `trusted_phones` (the answer of step 1, later `config` of `overview`) goes into `config.json`. Build a **higher version** and approve it. A build
+3. On a real site the owner adds an administrator now: no update is approved without one. The new `trusted_phones` (the answer of step 1, later `config` of `overview`) goes into `config.json`. Build a **higher version** and approve it. A build
    made for the old phones is refused (`release_phones`). A pause and the lowest good version live on.
 4. **The visit:** start the new setup file on each PC, as its own Windows user. It installs over the old version, and what the app has kept stays. From
    then on that PC trusts the new list and gets its updates by itself again.
 
 **No PC takes the new list by itself**, and none can be made to: it refuses with `approval_unknown` or `chain_broken` and goes on with the version it has. It never
-stops because of that, except for a last day it had read already. If the new version does not come up on a PC, the old one comes back with the old phones: that PC needs another visit.
+stops because of that, except for a last day it had read already. If the new version does not come up on a PC, the old one comes back, and the new phones stay.
 
 ## Calls (`api.py`)
 
@@ -93,14 +96,14 @@ stops because of that, except for a last day it had read already. If the new ver
 | `start_release(product, version, reason, paused, false_alarm, too_old_after, paused_below)` | the same, whose phone counts | asks for an approval |
 | `start_phones(product, reason, add, remove, helper, owner)` | the owner's phone on the list | asks for another list of phones; one change in one call |
 | `start_owner_phone(product, reason)` | `admin` and `helper`, each once | the owner's new phone |
-| `stop_owner_phone(product, reason)` | the old owner's phone | stops that within 24 hours |
-| `news()`, `seen(id)` | the owner | the notices not read yet: `{ok, news: [{id, event, text}]}`; ends one |
+| `stop_owner_phone(product, reason)` | any one phone on the list | stops that within 24 hours |
+| `news()`, `seen(id)` | the owner; of a stop also `admin` and `helper` | the notices not read yet: `{ok, news: [{id, event, text}]}`; ends one |
 | `published(product)` | an administrator's computer | the list, exactly as the PCs read it; 404 while there is none. No guest call: it names the approver |
 | `pc_told(machine_key, version, last_good, reason)` | the Desk on a Windows PC | how its updater is doing |
 
 Status and "Cancel" on the computer, the screen and "Not me" on the phone are P364's own calls.
 
-**Refusal codes:** `release_invalid`, `release_trial`, `release_exists`, `release_unknown`, `release_older`, `release_phones` (the
+**Refusal codes:** `release_invalid`, `release_trial`, `release_channel`, `person_unknown`, `person_same`, `release_exists`, `release_unknown`, `release_older`, `release_phones` (the
 build trusts phones that are not known here), `pause_invalid`, `day_invalid`, `product_invalid`, `product_unknown`,
 `product_off`, `field_not_possible`, `phones_invalid`, `phones_exist`,
 `phones_missing`, `phone_not_trusted`, `person_invalid`, `approval_other`, `nothing_to_change`, `owner_only`, `admin_paused`,
@@ -148,6 +151,7 @@ what a foreign list calls itself. Only the **code** cannot lie, and only when it
 - The server can hold back updates, pauses and removals, and say that all PCs are well. An approval's 60 days are the limit of that for updates;
   a PC keeps running the version it has.
 - What the Desk itself shows in the window is the ERP's anyway.
+- **A stop that this server holds back:** no PC can know of it.
 - A build that is already bad on GitHub: the code matches it.
 
 ## Which PCs get no updates

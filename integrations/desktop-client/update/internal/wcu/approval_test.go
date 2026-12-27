@@ -197,7 +197,7 @@ func TestTheChainOfPhones(t *testing.T) {
 	at := func(h int) time.Time { return day.Add(time.Duration(h-20) * time.Hour) }
 	first := w.c.Phones
 	both := first.Next(at(1).Unix(), a, b)
-	onlyB := both.Next(at(2).Unix(), b)
+	onlyB := both.Next(at(2).Unix(), b, NewPhone()) // the ownership passed on, and another administrator
 	link := func(p Phones, by *Phone, h int) Link { return NewLink(p, by.ApprovePhones(p, at(h))) }
 	l1, l2 := link(both, a, 1), link(onlyB, a, 2)
 	code(t, "a second phone", w.read(b.Approve(w.l, day), l1), "ok")
@@ -210,7 +210,7 @@ func TestTheChainOfPhones(t *testing.T) {
 	code(t, "the administrator changes the second one", w.read(a.Approve(w.l, day), l1, link(both.Next(at(2).Unix(), a, b, thief), b, 2)), "approval_unknown")
 	withHelper := both.Next(at(2).Unix(), a, b, thief)
 	code(t, "the second administrator signs no update", w.read(thief.Approve(w.l, day), l1, link(withHelper, a, 2)), "approval_unknown")
-	code(t, "nor a list of phones", w.read(a.Approve(w.l, day), l1, link(withHelper, a, 2), link(withHelper.Next(at(3).Unix(), thief), thief, 3)), "approval_unknown")
+	code(t, "nor a list of phones", w.read(a.Approve(w.l, day), l1, link(withHelper, a, 2), link(withHelper.Next(at(3).Unix(), thief, b), thief, 3)), "approval_unknown")
 	code(t, "a phone lets itself in", w.read(thief.Approve(w.l, day), link(first.Next(at(1).Unix(), a, thief), thief, 1)), "approval_unknown")
 	code(t, "an update's approval for phones", w.read(b.Approve(w.l, day), NewLink(both, a.Send(keyRelease, both.Shown(), at(1)))), "approval_other")
 	code(t, "an approval for another list of phones", w.read(b.Approve(w.l, day), NewLink(both, a.ApprovePhones(first.Next(at(1).Unix(), a, thief), at(1)))), "approval_other")
@@ -264,7 +264,7 @@ func TestALostPhoneOnAPC(t *testing.T) {
 	}
 	lost, next := w.phone, NewPhone()
 	both := c.Phones.Next(day.Add(-3*time.Hour).Unix(), lost, next)
-	after := both.Next(day.Add(-2*time.Hour).Unix(), next)
+	after := both.Next(day.Add(-2*time.Hour).Unix(), next, NewPhone())
 	chain := []Link{NewLink(both, lost.ApprovePhones(both, day.Add(-3*time.Hour))), NewLink(after, lost.ApprovePhones(after, day.Add(-2*time.Hour)))}
 	l := w.list("1.1.0", w.files["wc-1.1.0.zip"])
 	w.files["updates.list"] = Publish(l, lost.Approve(l, l.Issued), chain)

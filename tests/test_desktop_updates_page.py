@@ -339,23 +339,14 @@ class TheScript(unittest.TestCase):
         self.assertEqual(self.calls[1]['args'], {'product': 'windows', 'add': 'ravi@example.com', 'reason': 'she asked me'})
         self.assertEqual((seen[4]['all'], seen[4]['buttons']), (ADDED + 'Close', ['Close']))
         self.is_out(seen[5])
-        self.assertEqual(seen[5]['buttons'][2:], ["Remove Ravi's phone?"])
+        self.assertEqual(seen[5]['buttons'][2:], [], 'an administrator only makes room for another one')
         self.is_out(self.last([('press', "Add Ravi's phone?"), ('press', 'Cancel')], before, IS_OUT))
         self.assertEqual({call['method'] for call in self.calls}, {'overview'}, 'Cancel asks for nothing')
 
-    def test_a_phone_is_removed(self):
-        ask = [('press', "Remove Ravi's phone?")]
-        go = ask + [('type', 'he has left'), ('press', APPROVE)]
-        seen = self.run_page(go + [('wait', 4), ('press', 'Close')], WITH_RAVI, IS_OUT, computer_change_status=[state('done')])
-        self.assertEqual((seen[1]['texts'], seen[1]['buttons']), ([REMOVE, RAVI['code']], [APPROVE, 'Cancel']))
-        self.assertEqual(self.calls[1]['args'], {'product': 'windows', 'remove': RAVI['code'], 'reason': 'he has left'})
-        self.assertEqual((seen[4]['all'], seen[4]['buttons']), (REMOVED + 'Close', ['Close']))
-        self.assertEqual(seen[5]['buttons'], ['Pause', CHOOSE])
-        self.last(ask + [('press', 'Cancel')], WITH_RAVI)
-        self.assertEqual({call['method'] for call in self.calls}, {'overview'})
-        self.assertEqual(self.last(go + [('wait', 320)], WITH_RAVI, IS_OUT, computer_change_status=[state('expired')])['texts'], [REMOVED])
-        # nobody knows whose it is: its code is its name
-        self.assertIn("Remove 9999-X's phone?", self.last([], view({}, phones=('P1', '9999-X'), **OWNER))['buttons'])
+    def test_the_administrator_is_never_only_removed(self):
+        """The PCs take no list without an administrator after one with."""
+        for page in (WITH_RAVI, view({}, phones=('P1', '9999-X'), **OWNER), view({}, phones=('P1', RAVI['code'], 'P7'), **OWNER)):
+            self.assertFalse([b for b in self.last([], page)['buttons'] if b.startswith('Remove') and 'phone' in b])
 
     def test_an_administrator_takes_the_place_of_the_one_before(self):
         meena = {'user': 'meena@example.com', 'name': 'Meena', 'code': 'P7'}
@@ -374,7 +365,7 @@ class TheScript(unittest.TestCase):
 
     def test_only_the_owner_gets_the_buttons_of_the_list(self):
         names = lambda **more: [b for b in self.last([], view({}, others=[RAVI], phones=('P1', 'P7'), **more))['buttons'] if 'phone' in b or 'helper' in b]
-        self.assertEqual(names(**OWNER), ["Add Ravi's phone?", 'helper_add: Ravi', "Remove Meena's phone?"])
+        self.assertEqual(names(**OWNER), ["Add Ravi's phone?", 'helper_add: Ravi'])
         self.assertEqual(names(), [])
         self.assertEqual(names(you={'owner': False, 'phone': 'P7'}), [], 'the administrator')
         self.assertEqual(names(you={'owner': True, 'phone': 'NEW'}), [], "the owner's new phone, which does not count yet")
@@ -435,6 +426,8 @@ class TheScript(unittest.TestCase):
         seen = self.run_page(GO + [('wait', 4)], before, view({}, phones=(RAVI['code'], 'P5')), computer_change_status=[state('done')])
         self.assertEqual((seen[0]['texts'][:2], self.calls[1]['args']['owner']), (['owner_pass_on: Ravi', RAVI['code']], 1))
         self.assertEqual(seen[3]['texts'], [ADDED])
+        # it goes to the present administrator: another one has to come first
+        self.assertEqual(self.last(GO, before, start_phones=[{'code': 'admin_needed', 'says': 'x'}])['texts'], [TWO])
 
     def test_the_owners_phone_is_lost_and_the_two_cannot_help(self):
         lost = view({}, phones=('P8', RAVI['code']), owner_phone='visit', **OWNER)
@@ -457,7 +450,7 @@ class TheScript(unittest.TestCase):
         priya2 = {'user': RAVI['code'], 'name': 'Ravi', 'code': 'NEW-1'}
         names = lambda page: [b for b in self.last([], page)['buttons'] if b not in ('Pause', CHOOSE)]
         self.assertEqual(names(dict(three, others=[priya2, {'user': 'P7', 'name': 'Meena', 'code': 'NEW-2'}, dict(meena, user='x', name='Asha')])),
-                         ["Add Ravi's phone?", "Add Asha's phone?", 'helper_add: Meena', "Remove Ravi's phone?", 'Remove Meena?'])
+                         ["Add Ravi's phone?", "Add Asha's phone?", 'helper_add: Meena', 'Remove Meena?'])
         # the administrator is not on the list that would be signed any more
         self.is_failed(self.last([('press', 'helper_add: Meena'), ('type', 'for the worst'), ('press', APPROVE)], two, start_phones=[
             dict(STARTED, value='x\nOwner P1\nSecond administrator, signs no updates P7')]))
@@ -561,8 +554,8 @@ class TheScript(unittest.TestCase):
         phones = 'Phones that approve updates of x\nChannel stable\nOwner P1'
         self.is_failed(self.last([('press', "Add Ravi's phone?"), ('type', 'he asked'), ('press', APPROVE)], view({}, others=[RAVI], **OWNER),
                                  start_phones=[dict(STARTED, value=phones + '\nAdministrator 5555')]))
-        self.is_failed(self.last([('press', "Remove Ravi's phone?"), ('type', 'he left'), ('press', APPROVE)], WITH_RAVI,
-                                 start_phones=[dict(STARTED, value=phones + '\nAdministrator ' + RAVI['code'])]))
+        self.is_failed(self.last([('press', 'Remove Meena?'), ('type', 'she left'), ('press', APPROVE)], view({}, phones=('P1', RAVI['code'], 'P7'), **OWNER),
+                                 start_phones=[dict(STARTED, value=phones + '\nAdministrator ' + RAVI['code'] + '\nSecond administrator, signs no updates P7')]))
 
     def test_the_page_reads_the_servers_own_words(self):
         package = {'url': 'https://updates.example.com/a.zip', 'size': 5, 'sha256': 'ab' * 32}

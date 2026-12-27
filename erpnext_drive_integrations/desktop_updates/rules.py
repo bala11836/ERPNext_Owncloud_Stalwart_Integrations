@@ -23,6 +23,7 @@ OWNER, ADMIN, HELPER = 'owner', 'admin', 'helper'
 ROLES = {OWNER: 'Owner', ADMIN: 'Administrator', HELPER: 'Second administrator, signs no updates'}   # on the phone
 RECOVERY_HOURS = 24      # as in Go: so long after the later of the two signatures the owner's new phone counts
 CHANNEL = 'stable'       # trial builds are approved with a throw-away key and never come here
+TEST = 'test'             # a test site's: the same phones approve there, so no real PC may ever take what they sign for it
 DAYS = 60                # as in Go: an approval counts for so long
 ENGINE = re.compile(r'(?:[0-9.]{1,20}/)?[0-9.]{1,24}')      # "45.8.2/156.0.8078.159": Electron's version, then Chromium's
 RELEASE_MAX = 4096       # characters of a release file; a real one has about 500
@@ -70,7 +71,7 @@ def numbers(version):
 
 # ---------- a build that is ready ----------
 
-def read_release(text, product):
+def read_release(text, product, channel=CHANNEL):
     """The release file of a finished build of this product, strictly read: it comes from a person's computer."""
     try:
         if not isinstance(text, str) or len(text) > RELEASE_MAX:
@@ -86,7 +87,9 @@ def read_release(text, product):
         good = False
     if not good:
         raise RuleError('This is not the release file of a finished build.', 'release_invalid')
-    if data['channel'] != CHANNEL:
+    if data['channel'] != channel:
+        if data['channel'] in (CHANNEL, TEST):
+            raise RuleError('This build is for the other site: a test site and a real one have their own.', 'release_channel')
         raise RuleError('This is a trial build. It is not for the PCs in use.', 'release_trial')
     if not product.takes_name(data['product']):
         raise RuleError('This build is for another product.', 'product_invalid')
@@ -103,7 +106,7 @@ def _once(pairs):
 # ---------- the lists ----------
 
 def release_list(release, serial, now, too_old_after=None, paused=False, paused_below=None):
-    data = {'v': 2, 'product': release['product'], 'channel': CHANNEL, 'serial': serial, 'version': release['version'],
+    data = {'v': 2, 'product': release['product'], 'channel': release['channel'], 'serial': serial, 'version': release['version'],
             'issued': _time(now), 'expires': _time(now + datetime.timedelta(days=DAYS))}
     if too_old_after:
         data['too_old_after'] = datetime.date.fromisoformat(str(too_old_after)).isoformat()
@@ -131,7 +134,7 @@ def shown_release(data):
     return '\n'.join([*lines, f'List {digest(written(data))}'])
 
 
-def phones_list(product, serial, owner, admin=None, helper=None, before=None):
+def phones_list(product, serial, owner, admin=None, helper=None, before=None, channel=CHANNEL):
     """Whose approval counts, and for what: the owner's phone, the administrator's who signs updates too, and the second
     administrator's, who signs none. `before`: the list it follows; none for the first one, which lies in the package's
     config.json. No phone stands in two places."""
@@ -140,7 +143,11 @@ def phones_list(product, serial, owner, admin=None, helper=None, before=None):
     keys = {role: plain_key(key) for role, key in ((OWNER, owner), (ADMIN, admin), (HELPER, helper)) if key}
     if OWNER not in keys or len(set(keys.values())) != len(keys):
         raise RuleError('The list needs the owner\'s phone, and no phone can stand twice on it.', 'phones_invalid')
-    data = {'v': 2, 'product': product, 'channel': CHANNEL, 'serial': serial}
+    if before:
+        channel = before['channel']
+        if before.get(ADMIN) and ADMIN not in keys:
+            raise RuleError('Two people stay on the list. Put another administrator in this place.', 'admin_needed')
+    data = {'v': 2, 'product': product, 'channel': channel, 'serial': serial}
     if before:
         data['prev'] = digest(written(before))
     return dict(data, **keys)

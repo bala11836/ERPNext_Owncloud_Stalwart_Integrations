@@ -162,7 +162,8 @@ func readList(data []byte, c Config, known Trust, now time.Time, fresh bool) (Li
 		return l, known, Error("list_damaged")
 	}
 	trust, err := follow(known, e.Chain, c, now, fresh)
-	if err != nil {
+	waits := err == notHere
+	if err != nil && !waits {
 		return l, trust, err
 	}
 	if l, err = PlainList(body, c); err != nil {
@@ -173,6 +174,8 @@ func readList(data []byte, c Config, known Trust, now time.Time, fresh bool) (Li
 		err = inTime(when.at, l.Serial, now, fresh)
 	}
 	switch {
+	case waits && err == Error("approval_unknown"): // perhaps by a phone that came after the owner's new one: again at the next check
+		err = Error("list_not_yet")
 	case err != nil:
 	case !fresh:
 	case now.After(l.Expires) || now.After(when.at.AddDate(0, 0, approvalDays)):

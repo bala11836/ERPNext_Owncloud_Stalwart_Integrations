@@ -48,6 +48,7 @@ NEWS_DAYS = 30       # so long the owner's notice stands in the Desk's fixed pla
 CAN = ("{person}'s phone can now approve updates. {by} approved this on {day} at {time}. If this is not right, open the updates page and "
        'take the phone off the list.')
 CANNOT = "{person}'s phone can no longer approve updates. {by} approved this on {day} at {time}."
+ONE_OF_TWO = 'owner_phone_first: {by}'      # no text is agreed yet
 NEW_OWNER = ('{admin} and {helper} put in a new phone for you to approve updates. It counts from {day} at {time}. If this is not right, call '
              '{helper} or {admin} now. Either of them can stop it.')
 STOPPED = "{person}'s new phone for updates was stopped. The old one stays on the list."
@@ -108,9 +109,41 @@ def _new_beginning_needed(phones):
     present = _phones_of_administrators()
     if phones['owner'] in present:
         _refuse(rules.RuleError('There is a list of phones already. Add a phone to it.', 'phones_exist'))
-    pair = _pair(phones)
-    if pair and all(key in present for key in pair):
+    if _can_help(phones, present):
         _refuse(rules.RuleError('The two administrators can put in the new phone.', 'recovery_possible'))
+
+
+def _can_help(phones, present):
+    """Whether the administrator and the second one can put in the owner's new phone now: both can act, and they are two people."""
+    pair = _pair(phones)
+    return bool(pair) and all(key in present for key in pair) and not _one_person({role: present[phones[role]] for role in (rules.ADMIN, rules.HELPER)})
+
+
+def _one_person(users, placed=(rules.ADMIN, rules.HELPER)):
+    """Why these accounts, {role: account}, are not as many people: a refusal code, or None. An employee has one account, so whoever is
+    `placed` as administrator or second one needs an employee record; without it nobody knows whose second account it is."""
+    who = {role: user and presence.employee_of(user) for role, user in users.items()}
+    if any(role in users and not who[role] for role in placed if role != rules.OWNER):
+        return 'person_unknown'
+    known = [name for name in who.values() if name]
+    return 'person_same' if len(set(known)) != len(known) else None
+
+
+def _two_people(users, placed=(rules.ADMIN, rules.HELPER)):
+    code = _one_person(users, placed) if placed else None
+    if code:
+        _refuse(rules.RuleError('Each phone on the list belongs to another person, with an employee record.', code))
+
+
+def _placed(phones, data):
+    """The roles that have another phone in `data`. Only a change that puts somebody in is looked at: a phone can always be taken off."""
+    was = rules.phones_of(phones)
+    return [role for role, key in rules.phones_of(data).items() if was.get(role) != key]
+
+
+def _users(people, phones):
+    """{role: account} of a list of phones, by the names kept with it."""
+    return {role: people.get(rules.phone_code(key)) for role, key in rules.phones_of(phones).items()}
 
 
 def _pair(phones):
@@ -123,6 +156,17 @@ def _test_site():
     """A test site's list holds the owner's phone alone (owner, 27 December 2026)."""
     return bool(frappe.conf.get('cloud_test_copy') or frappe.conf.get('onboarding_test_copy')
                 or os.environ.get('CLOUD_DEPLOYMENT_TIER') == 'test')
+
+
+def _channel():
+    """Whose lists and builds these are. The database of a test site is a copy of the real one and the same phones approve on both, so
+    each sees, signs and publishes only its own: a real PC refuses every list of the test channel."""
+    return rules.TEST if _test_site() else rules.CHANNEL
+
+
+def _here(product=None, **more):
+    """The filter for this site's own records."""
+    return dict(more, channel=_channel(), **({'product': product.key} if product else {}))
 
 
 def _two_needed(phones, paused):
@@ -155,7 +199,7 @@ def _newest(product, key, lock=False):
     request ends, so that two approvals at the same moment cannot both follow the same list."""
     from erpnext_drive_integrations.custom_hr import request_log
     try:
-        name = frappe.db.get_value(LISTS, {'product': product.key, 'kind': KINDS[key], 'state': APPROVED}, 'name', order_by='serial desc',
+        name = frappe.db.get_value(LISTS, _here(product, kind=KINDS[key], state=APPROVED), 'name', order_by='serial desc',
                                    for_update=lock)
         return frappe.db.get_value(LISTS, name, ROW, as_dict=True, for_update=lock) if name else None
     except request_log._busy():
@@ -247,10 +291,10 @@ def first_phones(product, name=None):
     if before and (before.approval or _newest(product, rules.RELEASE)):
         _refuse(rules.RuleError('There is a list of phones already. Add a phone to it.', 'phones_exist'))
     try:
-        data = rules.phones_list(name, _serial(before), _own_key(user))
+        data = rules.phones_list(name, _serial(before), _own_key(user), channel=_channel())
     except rules.RuleError as error:
         _refuse(error)
-    _write(LISTS, product=product.key, kind=KINDS[rules.PHONES], state=APPROVED, serial=data['serial'], list_text=rules.written(data).decode(),
+    _write(LISTS, **_here(product), kind=KINDS[rules.PHONES], state=APPROVED, serial=data['serial'], list_text=rules.written(data).decode(),
            approved_by=user, approved_on=frappe.utils.now_datetime(), people=_named(None, data, {data['owner']: user}))
     admin_phone.record(user, f'first phone for updates of {product.called}: {rules.phone_code(data["owner"])}', '')
     return {'trusted_phones': data, 'code': rules.phone_code(data['owner'])}
@@ -270,7 +314,7 @@ def restart_phones(product, reason):
     _new_beginning_needed(phones)
     try:
         data = rules.phones_list(phones['product'], _serial(_newest(product, rules.PHONES), _newest(product, rules.RELEASE)),
-                                 _own_key(user))
+                                 _own_key(user), channel=_channel())
     except rules.RuleError as error:
         _refuse(error)
     reason = computer_changes.typed_reason(reason)
@@ -286,18 +330,18 @@ def add_release(product, text):
     user, _record = _computer()
     product = _product(product)
     try:
-        data = rules.read_release(text, product)
+        data = rules.read_release(text, product, _channel())
     except rules.RuleError as error:
         _refuse(error)
     _row, phones = _phones(product)
     if data['product'] != phones['product']:
         _refuse(rules.RuleError('This build is for another product.', 'product_invalid'))
     _known_phones(product, data)
-    kept = frappe.db.get_value(RELEASES, {'product': product.key, 'version': data['version']}, ['name', 'release_text'], as_dict=True)
+    kept = frappe.db.get_value(RELEASES, _here(product, version=data['version']), ['name', 'release_text'], as_dict=True)
     if kept and json.loads(kept.release_text)['package'] != data['package']:
         _refuse(rules.RuleError('This version is here already, as another package.', 'release_exists'))
     if not kept:
-        _write(RELEASES, product=product.key, version=data['version'], code=rules.code(data['package']['sha256']), engine=data['engine'],
+        _write(RELEASES, **_here(product), version=data['version'], code=rules.code(data['package']['sha256']), engine=data['engine'],
                release_text=json.dumps(data, sort_keys=True), added_by=user)
     return {'product': product.key, 'version': data['version'], 'code': rules.code(data['package']['sha256'])}
 
@@ -324,7 +368,7 @@ def start_release(product, version, reason, paused=0, false_alarm=0, too_old_aft
     _row, phones = _phones(product)
     _require_trusted(user, phones)
     _two_needed(phones, frappe.utils.cint(paused) == 1)
-    kept = frappe.db.get_value(RELEASES, {'product': product.key, 'version': str(version or '')}, 'release_text')
+    kept = frappe.db.get_value(RELEASES, _here(product, version=str(version or '')), 'release_text')
     if not kept:
         _refuse(rules.RuleError('This version is not here. Add its release file first.', 'release_unknown'))
     before = _newest(product, rules.RELEASE)
@@ -388,10 +432,12 @@ def start_phones(product, reason, add=None, remove=None, helper=None, owner=0):
         data = rules.phones_list(phones['product'], _serial(_newest(product, rules.PHONES)), before=phones, **keys)
     except rules.RuleError as error:
         _refuse(error)
+    people = _named(before, data, new)
+    _two_people(_users(json.loads(people), data), _placed(phones, data))
     reason = computer_changes.typed_reason(reason)
     return computer_changes.keep(user, record, rules.PAGE, rules.PHONES, _short(rules.shown_phones(phones)),
                                  rules.shown_phones(data), REASON,
-                                 lambda change: _wait(product, rules.PHONES, data, before, reason, change, _named(before, data, new)))
+                                 lambda change: _wait(product, rules.PHONES, data, before, reason, change, people))
 
 
 def start_owner_phone(product, reason):
@@ -410,6 +456,7 @@ def start_owner_phone(product, reason):
         _refuse(rules.RuleError('Two administrators on the list are needed for this.', 'recovery_not_possible'))
     _none_waits(_new_owner(product))
     owner = _owner()
+    _two_people(dict(_users(_people(before), phones), owner=owner))
     if owner not in _administrators():
         _refuse(rules.RuleError('Only an administrator\'s phone can count.', 'person_invalid'))
     key = _own_key(owner)
@@ -438,7 +485,7 @@ def start_owner_phone(product, reason):
 
 def _half(product, before, key=None):
     """The owner's new phone that one of the two has approved, for the list that counts now, and still fresh; or None."""
-    rows = frappe.get_all(LISTS, filters={'product': product.key, 'kind': KINDS[rules.RECOVERY], 'state': HALF, 'based_on': before.name},
+    rows = frappe.get_all(LISTS, filters=_here(product, kind=KINDS[rules.RECOVERY], state=HALF, based_on=before.name),
                           fields=ROW, order_by='serial desc')
     fresh = frappe.utils.now_datetime() - datetime.timedelta(days=HALF_DAYS)
     return next((row for row in rows if frappe.utils.get_datetime(row.approved_on) > fresh and key in (None, _data(row)['owner'])), None)
@@ -495,7 +542,7 @@ def _require_trusted(user, phones):
 
 
 def _wait(product, key, data, before, reason, change, people=None):
-    _write(LISTS, product=product.key, kind=KINDS[key], reason=reason, state=WAITING, serial=data['serial'], based_on=before.name if before else None,
+    _write(LISTS, **_here(product), kind=KINDS[key], reason=reason, state=WAITING, serial=data['serial'], based_on=before.name if before else None,
            list_text=rules.written(data).decode(), change_id=change, people=people)
 
 
@@ -516,7 +563,7 @@ def overview(product):
     def whose(key):
         return (present or {}).get(key) or people.get(rules.phone_code(key))
     builds = [(json.loads(row.release_text), row) for row in frappe.get_all(
-        RELEASES, filters={'product': product.key}, order_by='creation desc', limit=50, fields=['engine', 'creation', 'release_text'])]
+        RELEASES, filters=_here(product), order_by='creation desc', limit=50, fields=['engine', 'creation', 'release_text'])]
     return {
         'product': product.key,
         'you': {'owner': bool(access.is_owner()),
@@ -558,8 +605,7 @@ def _owner_phone(listed, present):
         return None
     if listed['owner'] in present:
         return 'counts'
-    pair = _pair(listed)
-    return 'pair' if pair and all(key in present for key in pair) else 'visit'
+    return 'pair' if _can_help(listed, present) else 'visit'
 
 
 def _owner_now(present):
@@ -594,7 +640,7 @@ def _ending(expires):
 # ---------- the phone, through custom_hr.computer_changes ----------
 
 def _waiting(change):
-    return frappe.db.get_value(LISTS, {'change_id': change}, ROW, as_dict=True) if change else None
+    return frappe.db.get_value(LISTS, _here(change_id=change), ROW, as_dict=True) if change else None
 
 
 def about(row):
@@ -633,6 +679,7 @@ def approve(row, user, note):
         values['second_approval' if key == rules.RECOVERY and by == phones[rules.HELPER] else 'approval'] = said
         if key == rules.RECOVERY and waiting.state == WAITING:
             values['state'] = HALF
+            values['notice'] = _tell(product, [ONE_OF_TWO.format(by=ownership.full_name(user))])     # the first sign of it, before any hour counts
         if key == rules.PHONES and not _begins(waiting):
             values['notice'] = _notice(product, user, phones_row, phones, waiting, data, now)
         if key == rules.RECOVERY and values['state'] == APPROVED:
@@ -667,12 +714,14 @@ def _may_sign(key, product, phones_row, phones, waiting, data, new):
     if key == rules.RECOVERY:
         if data['owner'] != _own_key(_owner()):     # the owner has yet another phone meanwhile
             admin_phone.refuse_changed()
+        _two_people(dict(_users(_people(phones_row), phones), owner=_owner()))
         return [each for each in _pair(phones) or [] if waiting.state == WAITING or each != waiting.approved_key]
     if not access.is_owner() and (_begins(waiting) or data['owner'] == phones['owner'] or data['owner'] != _own_key(_owner())):
         presence.refuse(_('Only the owner can change this list.'), 'owner_only', frappe.PermissionError)
     if _begins(waiting):
         _new_beginning_needed(phones)
         return [data['owner']]      # the owner's own new phone: it proves that the key in the list is this phone's
+    _two_people(_users(_people(waiting), data), _placed(phones, data))
     return [phones['owner']]
 
 
@@ -740,7 +789,7 @@ def _mail(subject, text, others=()):
 def _told():
     """[(row, its notices)] of the last NEWS_DAYS, oldest first."""
     since = frappe.utils.now_datetime() - datetime.timedelta(days=NEWS_DAYS)
-    rows = frappe.get_all(LISTS, filters={'kind': KINDS[rules.PHONES], 'state': APPROVED}, fields=['name', 'notice', 'approved_on'],
+    rows = frappe.get_all(LISTS, filters=_here(kind=KINDS[rules.PHONES], state=['in', [APPROVED, HALF]]), fields=['name', 'notice', 'approved_on'],
                           order_by='serial asc')
     return [(row, json.loads(row.notice)) for row in rows if row.notice and frappe.utils.get_datetime(row.approved_on) > since]
 
@@ -771,7 +820,7 @@ def seen(notice_id):
 
 def _chain(product, first=False):
     """The approved lists of phones of a product, oldest first; `first`: with the one that lies in config.json."""
-    rows = frappe.get_all(LISTS, filters={'product': product.key, 'kind': KINDS[rules.PHONES], 'state': APPROVED}, fields=ROW, order_by='serial asc')
+    rows = frappe.get_all(LISTS, filters=_here(product, kind=KINDS[rules.PHONES], state=APPROVED), fields=ROW, order_by='serial asc')
     # Only the last list that follows none begins the chain; those before it lead nowhere.
     begin = max((i for i, row in enumerate(rows) if _begins(row)), default=0)
     return rows[begin if first else begin + 1:]

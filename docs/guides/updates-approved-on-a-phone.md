@@ -64,8 +64,7 @@ Check at the end: `overview` shows the phones of step 1 and the version that is 
 | Add a phone (the owner) | "Add Ravi's phone? Call them first and compare the code on their phone." and the code | Approve on my phone, Cancel |
 | Phone added | "Ravi's phone can approve updates now." | Close |
 | Another administrator in the place of the present one (the owner) | the text for adding, then the text for removing the one before, with their names | Approve on my phone, Cancel |
-| Remove a phone (not the owner's) | "Remove Ravi's phone? It can no longer approve updates." and the code | Approve on my phone, Cancel |
-| Removed | "Ravi's phone can no longer approve updates." | Close |
+| ~~Remove the administrator's phone~~ | *no button any more (27 December 2026):* the place is never empty, so another administrator is added instead | |
 | Choose the second administrator (the owner) | "If Ravi's phone is lost, Meena and MD can put in the new one together. Meena cannot approve updates. Call Meena first and compare the code on their phone." and the code | Approve on my phone, Cancel |
 | Chosen | "Meena can help now if your phone is lost." | Close |
 | Take the second administrator off (the owner) | "Remove Meena? Then only MD is left if your phone is lost, and every PC needs a visit." and the code | Approve on my phone, Cancel |
@@ -76,6 +75,12 @@ Check at the end: `overview` shows the phones of step 1 and the version that is 
 | Paused | "ERP Desktop is paused. PCs stop at their next check." | End the pause |
 | End the pause | "End the pause? Do this only if version 1.4 is safe after all." | Approve on my phone, Cancel |
 | Ended | "The pause has ended. PCs start again at their next check." | Close |
+| The owner's new phone, for the administrator and the second one | "Priya has a new phone. Call Priya first and compare the code on their phone. Then approve it. MD and Meena must both approve." and the code | Approve on my phone |
+| One of the two approved | "You approved Priya's new phone. Meena has to approve it too." | |
+| Both approved | "Priya's new phone counts from 11 February at 14:30. Until then it can be stopped." | Stop Priya's new phone? |
+| Stop it (each phone on the list) | "Stop Priya's new phone? The old one stays on the list." and the code | Approve on my phone, Cancel |
+| Stopped | "Priya's new phone for updates was stopped. The old one stays on the list." | Close |
+| The two cannot help (the owner) | "MD and a second administrator cannot put in your new phone. Start again with your phone? Every PC then needs a visit with a new setup file." | Approve on my phone, Cancel |
 | All phones lost (the owner) | "No phone on the list can approve any more. Start again with your phone? Every PC then needs a visit with a new setup file." | Approve on my phone, Cancel |
 | Failure, and a request that ended without the phone | "It did not work. Nothing was changed. Try again." | Try again, Close |
 
@@ -88,8 +93,8 @@ Check at the end: `overview` shows the phones of step 1 and the version that is 
   it takes the request back and says that it did not work. The server makes version and code out of the stored release file, never out of a field beside it. This does not replace the comparison with GitHub.
 - **A release file is untrusted:** at most 4,096 characters, one exact form, every name once, of this product and channel. Anything else changes nothing. It gives no right by itself.
 - **A person nobody knows any more** stands there with their phone's code instead of a name.
-- **Still codes on the page, because no text is agreed:** `helper_add` (the button that chooses the second administrator), `helper_remove` (taking them off while no administrator is on the list), `owner_phone_new`,
-  `owner_phone_one`, `owner_phone_waits`, `owner_phone_stop`, `owner_phone_stopped`, `owner_phone_visit` (the owner's phone is lost) and `owner_pass_on` (somebody else is the owner now).
+- **Still codes on the page, because no text is agreed:** `helper_add` (the button that chooses the second administrator), `helper_remove` (taking them off while no administrator is on the list) and `owner_pass_on`
+  (somebody else is the owner now).
 - **Another second administrator** can be chosen only after the one before was taken off, and nobody is offered for both places.
 - **Only the owner, on the phone that is on the list, sees the buttons that change it.** The server and every PC check the same.
 - **Not on the page, because no text is agreed:** a last day for older versions (`too_old_after`) and the PCs without a good check. These are calls.
@@ -107,7 +112,7 @@ Check at the end: `overview` shows the phones of step 1 and the version that is 
 | `List ...` | the mark of the whole list; it binds the rest and need not be compared |
 
 For a list of phones the lines are `Phones that approve updates of ...`, the channel, `Owner <code>`, `Administrator <code>`, `Second administrator, signs no updates <code>` and `List ...`. For the owner's new phone the
-first line is `New phone of the owner for ..., counts after 24 hours`, for its stop `Stop the owner's new phone for ...`. The three role names are agreed (owner, 27 December 2026), the two first lines not yet.
+first line is `New phone of the owner, counts after 24 hours`, for its stop `Stop the owner's new phone` (all agreed: owner, 27 December 2026).
 
 **Pausing** goes the same way: the approval says that every version stops ([late browser fix](../sop/windows-client-late-browser-fix.md)). It ends with the approval
 of a newer version, or of the same one as a false alarm ("End the pause"). After a pause every later list names the lowest good version by itself.
@@ -124,7 +129,9 @@ a false alarm for another version, one without a pause, and one that also asks f
 
 **The owner's phone is lost** ([SOP](../sop/update-approval-phones.md), D). First the owner gets their account back and sets up a new key phone ([owner and administrators](owner-and-administrators.md)). Then the administrator
 and the second one each open `/admin-updates` on their own computer and approve the owner's new phone on their own. It counts 24 hours after the second approval. Until then the old list holds, nobody changes it
-(`recovery_waiting`), and the administrator goes on approving updates. The old phone can stop it within that time. A first approval that nobody joins ends after 3 days.
+(`recovery_waiting`), and the administrator goes on approving updates. Within that time the administrator, the second one or the owner's old phone can each stop it alone. A first approval that nobody joins ends after 3 days.
+
+The owner is told by mail and on the Desk: at the first approval (still the code `owner_phone_first`), and when both have approved, with the time from which it counts. When it is stopped, all three are told.
 
 **Without a second administrator, or when one of the two cannot act,** the owner starts a new beginning on the page and approves it on the new phone. It is refused with `recovery_possible` while the two can help, and
 with `phones_exist` while the owner's phone on the list works. A paused administrator counts as one who cannot act. **After a new beginning every PC needs a visit** with a new setup file; until then it goes on with the
@@ -173,36 +180,53 @@ The list of phones says who is who, and every PC reads it that way:
 | `helper`, the second administrator | **no** | no | together with `admin` |
 
 No phone stands in two places. A real site has an owner and an administrator, and should have a helper; a test site has the owner alone. A new administrator takes the place of the old
-one in the same step. That a real site has two is the server's rule: it asks for no approval of an update without an administrator (`admin_needed`), except for a pause.
+one in the same step. The first administrator is the server's rule: a real site asks for no approval of an update without one (`admin_needed`), except for a pause. **Once a list has an administrator, no PC takes a later one without**
+(`chain_broken`), whoever signed it. So nobody is only taken off: another administrator takes the place in the same step.
 
-**A change of the list counts** when the owner's phone of the list before signed exactly the new one. That covers a new administrator or helper, one taken off, and an owner who passes the
+**They are different people:** the server compares the employee records, when they are put on the list and again when the two help. A second account has no employee record of its own, so an administrator without one
+is refused (`person_unknown`), and so are two with the same (`person_same`). A PC sees phones only and cannot check this.
+
+**A test site has its own channel.** Its lists and builds say `test`, a real site's say `stable`, and each PC takes only what its `update_channel` says. A test site is a copy of the real database with the same
+phones, so without this its owner could sign there, alone, what real PCs would take. In a copy the real lists, builds and waiting requests stay unseen: the owner begins with "Use my phone" again.
+
+**A change of the list counts** when the owner's phone of the list before signed exactly the new one. That covers a new administrator or helper, the helper taken off, and an owner who passes the
 ownership on while the old phone still works. **One other change counts:** the owner's phone replaced and nothing else, signed by `admin` **and** `helper`. It counts 24 hours after the later
-of the two signatures, and never when a stop is in the file that the old owner's phone signed within those hours. Until it counts, the old list holds, so updates go on.
+of the two signatures **and 24 hours after this PC first read it**, and never when a stop is in the file that `owner`, `admin` or `helper` of the old list signed within those hours. One "no" is enough. Until it
+counts, the old list holds, so updates go on.
 
 **What each PC does, whatever the server says**
 
 - It keeps the last list that an owner's phone signed, and beside it a replacement and its stop, once read. A file that leaves out the stop later does not undo it, and a stop that comes late in
   a later file still takes the new phone back, until that new phone has signed a list of its own or a second replacement follows.
-- The time is the phones' own. Each says how wrong its clock is, by the server's word; the PC takes the later of the two readings, so a lying server cannot make a signature older.
+- **Each PC counts the 24 hours itself too.** The phones' own times are not enough: two clocks set back, or a server that lies about how wrong they are, would skip them. So the PC keeps in `phones.json` when it first
+  read the replacement and how long that is ago. It goes by the time since Windows started, sleep counted, which nobody can change; only over a restart it uses the clock, and never counts backwards. A restart or an
+  update of the client begins nothing anew. ~~"A lying server cannot make a signature older"~~ (wrong, corrected 27 December 2026).
+- **Only a setup file brings other phones.** A person starts it at the PC. An update may carry an older list of the same chain, which changes nothing; one with any other list is refused (`package_phones`), whoever approved it.
 - One replacement at a time; a second one counts only after the first was stopped or counts itself. A signature is for one list and one purpose (`phones`, `recovery`, `recovery_stop`).
 
 | Case | What happens |
 |:--|:--|
-| A PC was off for weeks | the file has every step since the beginning; it reads them in order, and a replacement of long ago counts at once, unless stopped |
+| A PC was off for weeks | the file has every step since the beginning; it reads them in order. A replacement of long ago counts 24 hours after this PC read it. Till then the administrator's updates go on there; one that the new phone signed waits (`list_not_yet`) |
 | The PC's clock is behind | the new phone counts later there; the administrator's updates go on. Over a day behind: `list_not_yet`, as before |
-| The PC's clock is ahead | the new phone can count too early there. A stop takes it back at the next check |
+| The PC's clock is ahead, or is moved | nothing is shortened while Windows runs. Moved ahead and then restarted, that PC can count too early; a stop takes the phone back at the next check |
 | The owner changes the phone as planned | the account's new key phone ends the old one on the server, so it goes the way of a lost phone: two signatures, 24 hours, no visit |
 | Ownership is passed on | the old owner's phone signs the new owner in; if it does not, the two do |
-| One person would be both `admin` and `helper` | refused: one phone cannot stand twice, and the server takes two different people |
+| One person would be both `admin` and `helper` | refused: one phone cannot stand twice, and the server compares the people |
 | The owner's phone is lost and there is no helper, or one of the two cannot sign | a new beginning, and a visit to every PC. The administrator goes on signing updates until then |
 | A list in the older form, without roles | refused (`config_phones`, `chain_broken`). No version was ever released, so no Windows PC has one |
 
-**What a hacked update server can still do:** hold things back. It can keep a new list, a replacement **or its stop** from a PC. If `admin` and `helper` act together against the owner *and* the server hides the stop,
-that PC takes their phone after 24 hours, until it reads the stop. It cannot do it with one of the two, and it can invent nothing. **What a thief with the owner's old phone and its unlocked fingerprint can do:**
-stop each replacement; then only the visit is left. **Not enforceable by a PC:** that the two signing phones belong to two people.
+**Open by design:**
 
-**The old phone's stop today:** the server signs the old phone out as soon as the owner's account has its new key phone. Before that, getting ownership back has its own 24 hours, in which the old phone stops everything
-([owner and administrators](owner-and-administrators.md)). After that the stop works only where the old phone still belongs to a working account. A stop from a signed-out phone needs a change of the phone app.
+- **A hacked server can withhold a stop.** It can keep a new list, a replacement or its stop from a PC; the PC cannot know. If `admin` and `helper` act together against the owner *and* the stop is hidden, that PC takes
+  their phone after 24 hours, until it reads the stop. It cannot do it with one of the two, and it can invent nothing. The notices come from the same server.
+- **One approved bad package controls a PC.** The package has no signature of its own. The phone signs its SHA-256, and nothing else says that it is ours. So one approving phone, the owner's or the administrator's, and
+  a file on the update server are enough. Such a program can change anything in the client's folder, the list of phones too. What stands against it is the code, compared on GitHub's own page.
+- **Each of the three can stop every replacement,** also a thief with the owner's old phone and its unlocked fingerprint. Then only the visit is left.
+- **The administrator's lost phone** counts until another administrator is added. When nobody is there for that, pause the updates.
+
+**Who can stop it from which phone:** the administrator and the second one from their normal signed-in phones. The old phone is signed out by the server as soon as the owner's account has its new key phone, so it can only
+where it still belongs to a working account (the ownership was passed on). No text promises that it can. Before that, getting ownership back has its own 24 hours, in which the old phone stops everything
+([owner and administrators](owner-and-administrators.md)).
 
 ### All rules
 
@@ -210,13 +234,14 @@ stop each replacement; then only the visit is left. **Not enforceable by a PC:**
 |:--|:--|
 | An administrator approves each update with the fingerprint, once for all PCs; the owner's phone or the administrator's is enough | Owner, 25 and 27 December 2026 |
 | Only the owner's phone changes the list; one administrator beside it, and a new one takes the place of the old in one step | Owner, 27 December 2026. *Replaced* "any phone on the list" |
-| The owner's lost phone: administrator and second administrator together, after 24 hours, and the old phone can stop it | Owner, 27 December 2026. *Replaced* "another phone on the list adds it" |
+| The owner's lost phone: administrator and second administrator together, after 24 hours, and each of the three phones can stop it alone | Owner, 27 December 2026. *Replaced* "another phone on the list adds it" |
 | The owner is told of each phone that comes or goes | Owner, 27 December 2026 |
 | A mark of the phone's own key may stand in place of the sign-in name, for the approval of updates only | Owner, 27 December 2026: the list is public |
 | A test site's list holds only the owner's phone; production has two, and either one approves alone. The server enforces both | Owner, 26 and 27 December 2026. *Replaced* "two at least" everywhere |
 | The page asks for an approval again 15 days before its end; the number is the administrators' (design) | Day 45, when the release procedure approves again |
 | No key outside a phone. ~~An Ed25519 key and a spare, kept by the operator~~ | Owner, 25 December 2026: "i dont want any other keys apart from the one stored on the user phone". *Replaced* the key of 24 December 2026 |
 | A new administrator's phone counts only after the owner's phone has approved it; the owner's counts from the start | Owner, 25 December 2026: nobody lets themselves in |
+| Each PC counts the 24 hours from its own first reading; only a setup file brings other phones; no list without an administrator after one with; a test site has its own channel (design) | 27 December 2026, after a review: each was a way round the rules above |
 | A pause can be asked for whenever a version is out; a false alarm can be ended on the page, on a phone | Owner, 26 December 2026. *Replaced* "only when nothing is new" |
 | An ended false alarm frees only the paused version (design) | An older version with a known flaw must not come back by the way of another version's false alarm |
 | A list counts for 60 days | Owner, 25 December 2026. A list held back by somebody else ends by itself |
@@ -256,6 +281,7 @@ rights, so such a program can change its files, the updater and the phones it tr
 | `windows_client_name` (Phone App Settings) | ERP Desktop | up to 60 characters; the same as `name` in `config.json` | the administrators |
 | `desktop_updates_folder` (site config) | none: nothing is written | a whole path that exists and that only the business system can write to | the operator |
 | `desktop_updates_product` (site config) | none: `windows_client_name` without spaces and signs | 2 to 40 letters, digits, `.`, `_`, `-`; the same as `product` in `config.json`. Set it before the first phone | the operator |
+| `update_channel` (`config.json`) | `stable` | `stable` for a real site, `test` for a test site | the operator |
 | `trusted_phones` (`config.json`) | none, needed | the owner, the administrator and the second one, each at most once, as `first_phones` gives them |
 | `cloud_test_copy`, `onboarding_test_copy` (site config), `CLOUD_DEPLOYMENT_TIER` | not a test site | on or off; `test` | the operator, with a new setup file |
 | the product `thinclient` (`products.py`) | off | on or off | the developer, after the owner's decision |
@@ -266,7 +292,7 @@ never takes one away. It answers `off`, or for each product `written`, `the same
 **What the public can read in the list:** what the phone signed, because the PCs check exactly that. The reason is always "Approval of updates"; what the administrator typed stays in the business
 system. Also there: times, a one-time ID, the phones' public keys, and **the approving person's sign-in name**, until the phone app puts the mark of its key there (section 6).
 
-**Refusal codes, server:** `release_invalid`, `release_trial`, `release_exists`, `release_unknown`, `release_older`, `release_phones` (the build trusts phones that are not
+**Refusal codes, server:** `release_invalid`, `release_trial`, `release_channel` (a build of the other site: test or real), `person_unknown` (no employee record), `person_same` (one person in two places), `release_exists`, `release_unknown`, `release_older`, `release_phones` (the build trusts phones that are not
 known here), `pause_invalid`, `day_invalid`, `product_invalid`, `product_unknown`, `product_off`, `field_not_possible`, `phones_invalid`, `phones_exist`,
 `phones_missing`, `phone_not_trusted`, `person_invalid`, `approval_other`, `nothing_to_change`, `owner_only`, `admin_paused`, `test_site` (a test site has the owner alone), `admin_needed`, `recovery_waiting`
 (the owner's new phone is on its way), `recovery_possible` (the two can help, no new beginning), `recovery_not_possible` (no second administrator), `recovery_second` (the same person twice), `recovery_over` (nothing left to
@@ -274,7 +300,8 @@ stop), `owner_phone_counts` (the owner's phone is on the list already), and thos
 (`not_allowed`, `computer_only`, `sign_in_again` among them).
 
 **On the PC** (`update.log`): `list_missing`, `list_too_large`, `list_damaged`, `list_invalid`, `list_product`, `list_channel`, `list_serial`, `list_expired`, `list_not_yet`,
-`chain_broken`, `approval_unknown`, `approval_other`, `approval_damaged`, `approval_clock`; the others are in the updater's README.
+`chain_broken`, `approval_unknown`, `approval_other`, `approval_damaged`, `approval_clock`,
+`package_phones` (an update with other phones); the others are in the updater's README.
 
 ## 6. Differences between what was agreed and what is built
 
@@ -295,7 +322,7 @@ These wait for the owner's decision (P198):
 
 ## 7. Not tried yet
 
-The page on a real site, in the Windows client and with a real phone; the approval's text on a real phone; the migrate; a real update server and the timer that fills its folder.
+The page on a real site, in the Windows client and with a real phone; the approval's text on a real phone; the stop on a real phone; a restart of Windows within the 24 hours; the migrate; a real update server and the timer that fills its folder.
 
 ## 8. SOPs and related guides
 

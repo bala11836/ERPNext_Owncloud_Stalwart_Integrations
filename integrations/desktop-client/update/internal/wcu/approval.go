@@ -34,7 +34,7 @@ const (
 	keyRecovery  = "recovery"      // the owner's new phone, put in by the other two
 	keyStop      = "recovery_stop" // one of the three on the list before stops that
 
-	recoveryWait = 24 * time.Hour // so long after the later of the two signatures the owner's new phone counts
+	recoveryWait = 24 * time.Hour // so long the owner's new phone waits: after the later signature, and on each PC after it was first read
 	approvalDays = 60             // an approval counts for so long, whatever the list says
 	offsetMax    = 24 * time.Hour // how far the phone's own clock may be from the server's
 	serialAhead  = 24 * time.Hour // a serial is the clock's seconds: one from far ahead would block every later list
@@ -89,7 +89,38 @@ type Link struct {
 type Trust struct {
 	Phones   Phones `json:"phones"`
 	Recovery *Link  `json:"recovery,omitempty"`
+	Wait     Wait   `json:"wait"` // of Recovery
 }
+
+// Wait is what this PC itself knows about the 24 hours. The phones' own times are not enough: two clocks set back, or a server in
+// wrong hands, would skip them.
+type Wait struct {
+	Read   time.Time     `json:"read"`   // when this PC first read the replacement, by its clock
+	Waited time.Duration `json:"waited"` // how long ago that is, as far as this PC can prove it
+	Seen   time.Time     `json:"seen"`   // the latest time its clock has shown at a check; it never goes back
+	Boot   time.Duration `json:"boot"`   // since Windows' start, at the last check
+}
+
+// passed adds what went by since the last check. boot counts on by itself and in sleep, so a clock that is set in between shortens
+// nothing. Only over a new start of Windows the clock decides, and never by less than Windows runs since.
+func (t Trust) passed(now time.Time, boot time.Duration) Trust {
+	if t.Recovery == nil || t.Recovery.Stop != nil || t.Wait.Waited >= recoveryWait {
+		return t
+	}
+	gone := boot - t.Wait.Boot
+	if gone < 0 {
+		gone = max(boot, now.Sub(t.Wait.Seen))
+	}
+	t.Wait.Waited += gone
+	t.Wait.Boot = boot
+	if now.After(t.Wait.Seen) {
+		t.Wait.Seen = now
+	}
+	return t
+}
+
+// notHere: the chain goes on after the owner's new phone, which does not count on this PC yet. What comes before it holds.
+const notHere = Error("phones_wait")
 
 // envelope is the second line of an update list.
 type envelope struct {
@@ -323,7 +354,7 @@ func (a Approval) check(phones []string, key, shown string) (signedAt, error) {
 }
 
 // follow goes along the chain from what this PC knows. A removed phone cannot add anything to a PC that has read its removal.
-// fresh: the file comes from the network, so nothing in it may be from the future.
+// fresh: the file comes from the network, so nothing in it may be from the future. The error notHere comes with what holds till then.
 func follow(t Trust, chain []Link, c Config, now time.Time, fresh bool) (Trust, error) {
 	if len(chain) > chainMax {
 		return t, Error("chain_broken")
@@ -349,7 +380,7 @@ func follow(t Trust, chain []Link, c Config, now time.Time, fresh bool) (Trust, 
 		if err != nil {
 			return t, err
 		}
-		if link.Stop != nil {
+		if link.Stop != nil || (before.Admin != "" && next.Admin == "") { // two people, once there were two; a swap is one step
 			return t, Error("chain_broken")
 		}
 		when, err := link.Approval.check([]string{before.Owner}, keyPhones, next.Shown())
@@ -365,6 +396,29 @@ func follow(t Trust, chain []Link, c Config, now time.Time, fresh bool) (Trust, 
 		t = Trust{Phones: next}
 	}
 	return t, nil
+}
+
+// ancestor says whether this list is one that this PC's own list comes from, or is that one. Each list names the SHA-256 of the one
+// before it, so nobody can slip in another. now: the one that counts.
+func (t Trust) ancestor(sum string, now Phones, chain []Link) bool {
+	if sum == now.Sum() || sum == t.Phones.Sum() {
+		return true
+	}
+	lists := map[string]string{} // each list's sum, and the one it names
+	for _, link := range chain {
+		data, _ := decode(base64.StdEncoding, link.List)
+		var p Phones
+		if readExact(data, &p) {
+			lists[hexSum(data)] = p.Prev
+		}
+	}
+	for at, steps := t.Phones.Prev, 0; at != "" && steps <= chainMax; steps++ {
+		if at == sum {
+			return true
+		}
+		at = lists[at]
+	}
+	return false
 }
 
 func (l Link) phones(c Config) (Phones, error) {
@@ -383,8 +437,8 @@ func (t Trust) before(next Phones, c Config, now time.Time) (Phones, time.Time, 
 		switch {
 		case next.Prev != p.Sum():
 			return p, from, Error("chain_broken")
-		case now.Before(from):
-			return p, from, Error("list_not_yet")
+		case !t.waited(from, now):
+			return p, from, notHere
 		}
 		return p, from, nil
 	}
@@ -394,8 +448,14 @@ func (t Trust) before(next Phones, c Config, now time.Time) (Phones, time.Time, 
 	return t.Phones, time.Time{}, nil
 }
 
+// waited: 24 hours after the phones signed, and 24 hours after this PC read it.
+func (t Trust) waited(from, now time.Time) bool {
+	return t.Wait.Waited >= recoveryWait && !now.Before(from)
+}
+
 // replaceOwner reads the owner's new phone: signed by the administrator and the second one, nothing else changed.
 func (t Trust) replaceOwner(link Link, next Phones, c Config, now time.Time, fresh bool) (Trust, error) {
+	begins := Wait{Read: now, Seen: now}
 	if known := t.Recovery; known != nil {
 		was, err := known.phones(c)
 		switch {
@@ -404,6 +464,19 @@ func (t Trust) replaceOwner(link Link, next Phones, c Config, now time.Time, fre
 		case link.List == known.List && link.Stop == nil: // a file that leaves the stop out takes none back
 			return t, nil
 		case link.List == known.List:
+			from, stop, err := t.verify(link, next, now, fresh)
+			if err != nil {
+				return t, err
+			}
+			// Once the new phone counts here, only a stop that was signed in time takes it back, by the phones' hours or by this PC's.
+			if own := t.Wait.Read.Add(recoveryWait); own.After(from) {
+				from = own
+			}
+			if known.Stop == nil && t.waited(from, now) && !stop.Before(from) {
+				return t, Error("chain_broken")
+			}
+			t.Recovery = &link
+			return t, nil
 		case next.Serial <= was.Serial:
 			return t, nil
 		case known.Stop == nil: // on top of one that stands
@@ -412,62 +485,57 @@ func (t Trust) replaceOwner(link Link, next Phones, c Config, now time.Time, fre
 				return t, err
 			}
 			after := Trust{Phones: before}
-			from, err := after.verify(link, next, now, fresh)
+			from, _, err := after.verify(link, next, now, fresh)
 			if err != nil {
 				return t, err
 			}
 			if from.Add(-recoveryWait).Before(since) {
 				return t, Error("chain_broken")
 			}
-			after.Recovery = &link
+			after.Recovery, after.Wait = &link, begins
 			return after, nil
 		}
 	}
-	if _, err := t.verify(link, next, now, fresh); err != nil {
+	if _, _, err := t.verify(link, next, now, fresh); err != nil {
 		return t, err
 	}
-	t.Recovery = &link
+	t.Recovery, t.Wait = &link, begins
 	return t, nil
 }
 
-// verify gives the time from which next counts after t.Phones. It checks the stop too when there is one: any of the three phones of
-// t.Phones may sign it, so nobody who was taken off before, and not the new phone. One that was signed
-// after that time is an error, because the ERP takes none then.
-func (t Trust) verify(link Link, next Phones, now time.Time, fresh bool) (time.Time, error) {
-	var none time.Time
+// verify gives the time from which next counts after t.Phones by the phones' own times, and when it was stopped. Any of the three
+// phones of t.Phones may sign the stop, so nobody who was taken off before, and not the new phone.
+func (t Trust) verify(link Link, next Phones, now time.Time, fresh bool) (from, stopped time.Time, err error) {
 	p := t.Phones
 	if p.Admin == "" || p.Helper == "" || next.Admin != p.Admin || next.Helper != p.Helper || next.Owner == p.Owner ||
 		next.Prev != p.Sum() || link.Second == nil {
-		return none, Error("chain_broken")
+		return from, stopped, Error("chain_broken")
 	}
 	one, err := link.Approval.check([]string{p.Admin}, keyRecovery, next.shownRecovery())
 	if err != nil {
-		return none, err
+		return from, stopped, err
 	}
 	two, err := link.Second.check([]string{p.Helper}, keyRecovery, next.shownRecovery())
 	if err != nil {
-		return none, err
+		return from, stopped, err
 	}
 	for _, each := range []signedAt{one, two} {
 		if err := inTime(each.at, next.Serial, now, fresh); err != nil {
-			return none, err
+			return from, stopped, err
 		}
 	}
-	from := one.late
+	from = one.late
 	if two.late.After(from) {
 		from = two.late
 	}
-	from = from.Add(recoveryWait)
 	if link.Stop != nil {
 		stop, err := link.Stop.check([]string{p.Owner, p.Admin, p.Helper}, keyStop, next.shownStop())
 		if err != nil {
-			return none, err
+			return from, stopped, err
 		}
-		if !stop.early.Before(from) {
-			return none, Error("chain_broken")
-		}
+		stopped = stop.early
 	}
-	return from, nil
+	return from.Add(recoveryWait), stopped, nil
 }
 
 // newOwner gives the list with the owner's new phone and the time it counts from; false when there is none, or it was stopped.
@@ -479,13 +547,13 @@ func (t Trust) newOwner(c Config) (Phones, time.Time, bool) {
 	if err != nil || !next.valid(c) {
 		return Phones{}, time.Time{}, false
 	}
-	from, err := t.verify(*t.Recovery, next, time.Time{}, false)
+	from, _, err := t.verify(*t.Recovery, next, time.Time{}, false)
 	return next, from, err == nil
 }
 
 // now is the list of phones that counts at this time.
 func (t Trust) now(c Config, now time.Time) Phones {
-	if p, from, stands := t.newOwner(c); stands && !now.Before(from) {
+	if p, from, stands := t.newOwner(c); stands && t.waited(from, now) {
 		return p
 	}
 	return t.Phones
@@ -502,7 +570,7 @@ func (t Trust) newer(o Trust, c Config) bool {
 	}
 	a, b, stopped := rank(t)
 	x, y, was := rank(o)
-	return a > x || (a == x && (b > y || (b == y && stopped && !was)))
+	return a > x || (a == x && (b > y || (b == y && ((stopped && !was) || (stopped == was && t.Wait.Waited > o.Wait.Waited)))))
 }
 
 // inTime: nothing from the future, neither by the phone's clock nor by the serial.
@@ -522,6 +590,15 @@ func Publish(l List, a Approval, chain []Link) []byte {
 		chain = []Link{}
 	}
 	return bytes.Join([][]byte{[]byte(listHead), written(envelope{chain, a}), written(l)}, []byte("\n"))
+}
+
+// chainOf gives the chain of a file that was read already.
+func chainOf(data []byte) []Link {
+	var e envelope
+	if parts := bytes.SplitN(data, []byte("\n"), 3); len(parts) == 3 {
+		readExact(parts[1], &e)
+	}
+	return e.Chain
 }
 
 // NewLink is one approved list of phones, ready for the chain.

@@ -23,7 +23,7 @@ HOUR, DAY = datetime.timedelta(hours=1), datetime.timedelta(days=1)
 A, B, C, STRANGE, FRESH = Phone(), Phone(), Phone(), Phone(), Phone()     # A the owner, B the administrator, C the second one
 FIRST = rules.phones_list('stand-in', SERIAL - 400000, A.spki)
 BOTH = rules.phones_list('stand-in', SERIAL - 300000, A.spki, B.spki, before=FIRST)
-ONLY_B = rules.phones_list('stand-in', SERIAL - 1800, B.spki, before=BOTH)      # the ownership passed on
+ONLY_B = rules.phones_list('stand-in', SERIAL - 1800, B.spki, C.spki, before=BOTH)      # the ownership passed on
 ALL = rules.phones_list('stand-in', SERIAL - 200000, A.spki, B.spki, C.spki, BOTH)
 NEW = rules.phones_list('stand-in', SERIAL - 100000, FRESH.spki, B.spki, C.spki, ALL)
 CASES = []
@@ -65,14 +65,14 @@ def step_of(link_):
     return json.loads(rules.publish(b'', None, [link_]).split(b'\n')[1])['chain'][0]
 
 
-def case(name, want, file, now=NOW, known=FIRST, last_serial=0, phones=None, counts=None, recovery=None, **reader):
+def case(name, want, file, now=NOW, known=FIRST, last_serial=0, phones=None, counts=None, recovery=None, waited=0, **reader):
     """`phones`: the list of phones the reader keeps afterwards, also when the update list is refused; `counts`: the one that
-    counts then, when it is the one with the owner's new phone; `recovery`: such a step the reader knows already."""
+    counts then, when it is the one with the owner's new phone; `recovery`: such a step the reader knows already, for `waited` seconds by its own count: it waits 24 hours from its own first reading."""
     entry = {'name': name, 'want': want, 'now': now.strftime('%Y-%m-%dT%H:%M:%SZ'), 'last_serial': last_serial,
              'product': 'stand-in', 'channel': 'stable', 'known_phones': known,
              'phones_after': rules.digest(rules.written(phones or known)), 'counts_after': rules.digest(rules.written(counts or phones or known))}
     if recovery:
-        entry['known_recovery'] = step_of(recovery)
+        entry['known_recovery'], entry['known_waited_s'] = step_of(recovery), waited
     entry.update(reader)
     if isinstance(file, int):
         entry['zero_bytes'] = file      # a file of so many zero bytes, not written out here
@@ -202,19 +202,32 @@ def main():
     start = [link(BOTH, A), link(ALL, A)]
     case('the second administrator approves an update', 'approval_unknown', file(phone=C, chain=start), phones=ALL)
     minute = datetime.timedelta(minutes=1)
-    case("the owner's new phone after 24 hours", 'ok', file(phone=FRESH, chain=[*start, new_owner()]), phones=ALL, counts=NEW)
-    case("the owner's new phone a minute before", 'approval_unknown', file(phone=FRESH, chain=[*start, new_owner(at=NOW - DAY + minute)]), phones=ALL)
+    day_s, new = 86400, new_owner()
+    known = dict(known=ALL, recovery=new)
+    case("the owner's new phone after 24 hours", 'ok', file(phone=FRESH, chain=[*start, new]), counts=NEW, waited=day_s, **known)
+    case("the owner's new phone, signed a day ago and read now", 'approval_unknown', file(phone=FRESH, chain=[*start, new]), phones=ALL)
+    case("the owner's new phone, a second less than 24 hours here", 'approval_unknown', file(phone=FRESH, chain=[*start, new]), waited=day_s - 1, **known)
+    fresh = new_owner(at=NOW - DAY + minute)
+    case("the owner's new phone a minute before", 'approval_unknown', file(phone=FRESH, chain=[*start, fresh]), known=ALL, recovery=fresh, waited=day_s)
+    gone_on = rules.phones_list('stand-in', SERIAL - 60, FRESH.spki, STRANGE.spki, C.spki, NEW)
+    follows = link(gone_on, FRESH, at=NOW - minute)
+    case("the new phone's own list, before it counts here", 'list_not_yet', file(phone=FRESH, chain=[*start, new, follows]), phones=ALL)
+    case("the same, approved by the administrator of before", 'ok', file(phone=B, chain=[*start, new, follows]), phones=ALL)
+    case("the new phone's own list, once it counts here", 'ok', file(phone=FRESH, chain=[*start, new, follows]), phones=gone_on, waited=day_s, **known)
+    alone = rules.phones_list('stand-in', SERIAL - 1800, A.spki, before=BOTH)
+    case('a list without an administrator after one with', 'chain_broken', file(chain=[link(BOTH, A), link(alone, A)]), phones=BOTH)
     case('the administrator goes on in the 24 hours', 'ok', file(phone=B, chain=[*start, new_owner(at=NOW - HOUR)]), phones=ALL)
     case("the owner's new phone, stopped", 'approval_unknown', file(phone=FRESH, chain=[*start, new_owner(stop=stop())]), phones=ALL)
     case('a stop that was read before and is left out now', 'approval_unknown', file(phone=FRESH, chain=[*start, new_owner()]), known=ALL,
          recovery=new_owner(stop=stop()))
     case('a stop that comes late', 'ok', file(phone=A, chain=[*start, new_owner(stop=stop())]), known=ALL, recovery=new_owner())
-    case('a stop after the 24 hours', 'chain_broken', file(phone=B, chain=[*start, new_owner(stop=stop(at=NOW))]), phones=ALL)
+    case('a stop after the 24 hours', 'chain_broken', file(phone=B, chain=[*start, (*new[:3], stop(at=NOW))]), counts=NEW, waited=day_s, **known)
     case('a stop by the administrator', 'ok', file(phone=A, chain=[*start, new_owner(stop=stop(B))]), phones=ALL)
     case('a stop by the second administrator', 'ok', file(phone=A, chain=[*start, new_owner(stop=stop(C))]), phones=ALL)
     case('a stop by the administrator that comes late', 'ok', file(phone=A, chain=[*start, new_owner(stop=stop(B))]), known=ALL, recovery=new_owner())
     case('a stop by the new phone', 'approval_unknown', file(phone=B, chain=[*start, new_owner(stop=stop(FRESH))]), phones=ALL)
-    case('a stop by the administrator after the 24 hours', 'chain_broken', file(phone=B, chain=[*start, new_owner(stop=stop(B, at=NOW))]), phones=ALL)
+    case('a stop by the administrator after the 24 hours', 'chain_broken', file(phone=B, chain=[*start, (*new[:3], stop(B, at=NOW))]), counts=NEW, waited=day_s, **known)
+    case('a stop after the hours of the phones, but within those of this reader', 'ok', file(phone=A, chain=[*start, (*new[:3], stop(at=NOW))]), waited=3600, **known)
     case("the owner's new phone by the administrator twice", 'approval_unknown', file(phone=B, chain=[*start, new_owner(two=B)]), phones=ALL)
     more_changed = rules.phones_list('stand-in', SERIAL - 100000, FRESH.spki, B.spki, STRANGE.spki, ALL)
     case("the owner's new phone and another helper", 'chain_broken', file(phone=B, chain=[*start, new_owner(more_changed)]), phones=ALL)

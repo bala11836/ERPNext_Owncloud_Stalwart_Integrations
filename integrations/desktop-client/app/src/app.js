@@ -12,6 +12,7 @@ const { Node } = require('./node.js');
 const { Outside } = require('./outside.js');
 const win = require('./win.js');
 
+const LEAVES = 2000, UNLOADS = 800;      // a page's time to give way before a wipe; the engine ends what is left of it 500 ms after the next one is there
 const SETTLED = 3000;      // milliseconds a page of a sign-out or a sign-in has been there: nothing of the sign-out is on its way any more
 const STRIP = 22, BAR = 44, FIND = 340, NOTE_SECONDS = 20, MINUTE = 60000, CLICK = 5000;
 const { up } = win;
@@ -57,7 +58,7 @@ class App {
     // Which document the Desk's view shows; the one that was the first with a person in it since the last wipe, until it is accepted; and whether a page
     // of somebody else, or of nobody knows whom, was there and never got that far.
     this.page = this.first = 0;
-    this.mixed = this.deskCame = false;
+    this.mixed = this.deskCame = this.empties = false;
     this.cookieAt = new Map();
   }
   log(text) { this.logger.write(text); }
@@ -569,8 +570,20 @@ class App {
     if (!this.oldGone) fs.rm(path.join(this.data, 'profile'), { recursive: true, force: true, maxRetries: 3 }, e => { if (e) this.log(`files: the old profile stays, ${e.code}`); });
     this.oldGone = true;
   }
-  wipe() { return this.wiping ??= this.wipeNow().finally(() => { this.wiping = null; }); }
-  async wipeNow() {
+  // `again`: the Desk comes next, so the page that still stands there goes first. Else a sign-in page is there, for some seconds already.
+  wipe(again) { return this.wiping ??= this.wipeNow(again).finally(() => { this.wiping = null; }); }
+  // No page of before may write after the wipe. One that does not give way is ended, and none is asked about unsaved work: the Desk did that.
+  async emptied() {
+    const view = this.desk, there = () => lives(view) && !['', 'about:blank'].includes(view.webContents.mainFrame.url), wait = ms => new Promise(d => setTimeout(d, ms));
+    if (!there()) return;
+    this.empties = true;
+    view.webContents.loadURL('about:blank').catch(() => {});
+    for (const end = up() + LEAVES; there() && up() < end;) await wait(50);
+    if (there()) { this.log('sign-out: a page did not give way'); view.webContents.forcefullyCrashRenderer(); }
+    await wait(UNLOADS);
+    this.empties = false;
+  }
+  async wipeNow(again) {
     const due = this.due, s = this.session;
     clearTimeout(this.settling);
     if (!due) return;
@@ -578,11 +591,13 @@ class App {
     this.holds = this.mixed = false;
     this.first = 0;
     this.who = {};
+    if (again) await this.emptied().catch(() => { this.empties = false; });
     const since = due.since === null ? up() : due.since, at = lives(this.desk) ? this.desk.webContents.getURL() : '';
     const kept = async () => core.cookiesToGo((await s.cookies.get({})).map(c => ({ ...c, at: this.cookieAt.get(core.cookieKey(c)) || 0 })), since);
     const go = await kept().catch(() => []);
     for (const c of go) await s.cookies.remove(`https://${c.domain.replace(/^\./, '')}${c.path}`, c.name).catch(() => {});
-    const done = await Promise.allSettled([s.clearStorageData({ storages: ['filesystem', 'indexdb', 'localstorage', 'shadercache', 'websql', 'serviceworkers', 'cachestorage'] }), s.clearCache(), s.clearCodeCaches({}), s.clearHostResolverCache(), s.cookies.flushStore()]);
+    const workers = await Promise.allSettled([s.clearStorageData({ storages: ['serviceworkers'] })]);      // before what they could write to
+    const done = await Promise.allSettled([...workers.map(w => w.status === 'fulfilled' ? 0 : Promise.reject(w.reason)), s.clearStorageData({ storages: ['filesystem', 'indexdb', 'localstorage', 'shadercache', 'websql', 'cachestorage'] }), s.clearCache(), s.clearCodeCaches({}), s.clearHostResolverCache(), s.cookies.flushStore()]);
     if (lives(this.desk)) this.desk.webContents.navigationHistory.clear();
     const left = await kept().catch(() => [1]);
     this.incomplete = !!left.length || done.some(d => d.status !== 'fulfilled');
@@ -725,7 +740,7 @@ class App {
     const s = this.state;
     if (s.ending || this.stopped) return;      // whoever asks, also after waiting for something
     s.deskTrying = true;
-    if (this.wiping || (this.due && this.due.told)) { this.wipe().then(() => { if (!s.ending) this.loadDesk(); }); return; }
+    if (this.wiping || (this.due && this.due.told)) { this.wipe(true).then(() => { if (!s.ending) this.loadDesk(); }); return; }
     s.deskFailed = s.signInFailed = false;
     s.retryAt = 0;
     const fresh = !this.desk;
@@ -770,8 +785,8 @@ class App {
     wc.on('did-finish-load', () => this.loaded(this.status, wc.getURL()));
     wc.on('did-fail-load', (e, code, text, address, main) => { if (main) { if (code === -3) { stays(); this.stayed(); } else { this.pageGone(); this.watch.stays(); this.loadFailed(code, address); } } });
     wc.on('page-title-updated', (e, title) => this.window.setTitle(title));
-    wc.on('will-prevent-unload', e => { if (this.leaving || this.askLeave()) e.preventDefault(); });
-    wc.on('render-process-gone', () => { this.pageGone(); this.log('page: its process ended by itself'); this.loadFailed(0, ''); });
+    wc.on('will-prevent-unload', e => { if (this.leaving || this.empties || this.askLeave()) e.preventDefault(); });
+    wc.on('render-process-gone', () => { this.pageGone(); if (this.empties) return; this.log('page: its process ended by itself'); this.loadFailed(0, ''); });
     wc.on('unresponsive', () => { this.watch.slow(); this.coverAgain(); this.log('page: slow to answer'); });
     wc.on('context-menu', (e, p) => this.menu(wc, p));
     wc.on('zoom-changed', (e, way) => this.zoom(wc, way === 'in' ? 1 : -1));

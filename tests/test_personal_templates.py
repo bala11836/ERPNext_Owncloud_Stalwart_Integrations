@@ -162,6 +162,37 @@ class Templates(OwnerSite):
         with self.assertRaises(Exception):
             ''.join(self.jinja.get_jenv().from_string('{{ app_method() }}').generate())
 
+    def test_the_list_of_texts_that_stop(self):
+        from erpnext_drive_integrations.custom_hr import personal_data
+        texts = {
+            'Sums': "{{ frappe.db.sql('select sum(net_pay) from `tabSalary Slip`') }}", 'Booked': "{% set x = frappe.get_all('GL Entry') %}",
+            'Licence': "{{ frappe.db.get_value('Driver', doc.driver, 'license_number') }}", 'Born': "{{ frappe.db.get_value('Employee', doc.e, 'date_of_birth') }}",
+            'Builder': '[{"html": "{{ frappe.get_doc(\'Salary Slip\', doc.x).net_pay }}"}]', 'Runs': "{{ run_script('x') }}",
+            'Any': "{{ frappe.get_doc(doc.doctype, doc.name) }}", 'App': "{{ app_method() }}", 'Broken': '{% if %}',
+            'Fine': "{{ doc.name }} {{ frappe.db.get_value('Company', doc.company, 'name') }} {% macro row(x) %}{{ x }}{% endmacro %}{{ row(1) }}",
+            'Name': "{{ frappe.db.get_value('Employee', doc.e, 'employee_name') }}", 'Standard': self.standard, 'Plain': 'Dear all'}
+
+        def get_all(kind, **_):
+            return sorted(texts) if kind == 'Print Format' else []
+
+        def get_doc(kind, name):
+            return types.SimpleNamespace(as_dict=lambda: {'doctype': kind, 'name': name, 'html': texts[name]})
+        with mock.patch.multiple(fake, get_all=get_all, get_doc=get_doc, create=True), \
+                mock.patch.object(type(self.db), 'exists', lambda *a: True):
+            self.act(A, 'qr')
+            self.assertEqual(self.code(personal_data.formats_that_stop), 'server_only')
+            with self.on_server():
+                found = personal_data.formats_that_stop()
+
+        def names(part):
+            return {line.split('"')[1] for line in found[part]}
+        self.assertEqual(names('stops'), {'Sums', 'Booked', 'Licence', 'Born', 'Builder', 'Runs'}, found)
+        self.assertEqual(names('print_one'), {'Any', 'App', 'Broken'}, found)
+        for name in names('stops') - {'Builder'}:   # and they do
+            with self.assertRaises(Exception, msg=name):
+                self.render(texts[name], doc=Row(driver='D', e='E'))
+        self.render(texts['Fine'], doc=Row(name='N', company='C'))
+
     def test_no_search_by_a_hidden_field(self):
         from erpnext_drive_integrations.custom_hr import personal_data
         self.act(A, 'qr')

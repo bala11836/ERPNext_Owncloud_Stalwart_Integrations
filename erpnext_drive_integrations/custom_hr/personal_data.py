@@ -61,9 +61,10 @@ def _reads(user):
     """The personal types this person reads through a role the owner or HR gave (HR User: leave, applicants, not pay): their comments and
     mails too. Not through what the system gives everybody (personal_people.py)."""
     from erpnext_drive_integrations.custom_hr import personal_people
+    work = {each for each in rules.WORK if personal_people.reads_all(user, each)}
     if not set(frappe.get_roles(user)) & _opening():
-        return set()
-    return {each for each in (*rules.TYPES, 'Employee') if each not in rules.PAY_OF_A_PERSON and personal_people._wide(user, each)
+        return work
+    return work | {each for each in (*rules.TYPES, 'Employee') if each not in rules.PAY_OF_A_PERSON and personal_people._wide(user, each)
             and (each != 'Employee' or 'HR User' in set(frappe.get_roles(user)))}
 
 
@@ -91,7 +92,7 @@ def kept_query(user=None, doctype=None):
         return (f"({mine} OR `tabPrepared Report`.`report_name` NOT IN (SELECT `name` FROM `tabReport` "
                 f"WHERE `ref_doctype` IN ({_personal()})))")
     if doctype == 'Data Import' and personal_window.live(user):   # their own, for the kinds that are open
-        opened = ', '.join(frappe.db.escape(each) for each in sorted((*rules.TYPES, 'Employee')) if personal_window.live_for(user, each))
+        opened = ', '.join(frappe.db.escape(each) for each in sorted((*rules.TYPES, *rules.WORK, 'Employee')) if personal_window.live_for(user, each))
         return (f"(IFNULL(`tabData Import`.`reference_doctype`, '') NOT IN ({_personal()}) "
                 f"OR {mine} AND `tabData Import`.`reference_doctype` IN ({opened}))")
     but = _reads(user) if doctype in ('Comment', 'Communication') else ()
@@ -209,7 +210,7 @@ def file_query(user=None, doctype=None):
         parts.append(f"{table}`attached_to_doctype` = 'Employee' AND ({table}`attached_to_field` = 'image' OR {table}`attached_to_name` IN ({mine}))")
     if not _administrator(user):
         parts.append(f'{table}`owner` = {frappe.db.escape(user)}')
-    elif opened := {each for each in (*rules.TYPES, 'Employee') if personal_window.live_for(user, each)}:
+    elif opened := {each for each in (*rules.TYPES, *rules.WORK, 'Employee') if personal_window.live_for(user, each)}:
         parts.append(f"{table}`attached_to_doctype` IN ({_names(opened)})")
     return '(' + ' OR '.join(f'({part})' for part in parts) + ')'
 
@@ -289,7 +290,7 @@ def setup():
     _role()
     _levels('Employee', rules.EMPLOYEE_LEVELS)
     _levels('User', {'birth_date': rules.PERSONAL_LEVEL})   # ERPNext copies the date of birth onto the account
-    for doctype in (*rules.TYPES, 'Employee'):
+    for doctype in (*rules.TYPES, *rules.WORK, 'Employee'):
         if frappe.db.exists('DocType', doctype):
             _to_the_owner(doctype)
     for role in (rules.HEAD, 'HR User', rules.OWNER_ROLE):
@@ -306,6 +307,26 @@ def setup():
         frappe.clear_cache(doctype=doctype)
 
 
+def formats_that_stop():
+    """For the operator, on the server, before the release (on the test site with production's data): the company's own texts with
+    template code that this release stops, by name and with the reason. `stops`: certain. `print_one`: what it reads depends on the
+    record, or a function of another app does it, so one has to be printed. Changes nothing."""
+    from erpnext_drive_integrations.custom_hr import administrators, personal_templates
+    if not administrators._may():
+        administrators.refuse('server_only')
+    found = {'stops': [], 'print_one': []}
+    for kind, off in personal_templates.KEPT_TEXTS.items():
+        if not frappe.db.exists('DocType', kind):
+            continue
+        for name in sorted(frappe.get_all(kind, filters=off, pluck='name') or []):
+            certain, open_ = personal_templates.why_it_stops(frappe.get_doc(kind, name).as_dict())
+            if certain:
+                found['stops'].append(f'{kind} "{name}": {"; ".join(sorted(certain))}')
+            elif open_:
+                found['print_one'].append(f'{kind} "{name}": {"; ".join(sorted(open_))}')
+    return found
+
+
 def way_back():
     """For the operator, on the server, right before an older release goes back on (docs/sop/personal-data.md): what `setup` moved
     returns to System Manager, the personal fields open again, and the roles of a window lose their rights. Answers the roles that
@@ -316,7 +337,7 @@ def way_back():
     state = ownership.read()
     if isinstance(state, dict) and state.get('open'):
         personal_window.refuse('window_open_already')   # end it first: what it opened is closed by this release only
-    for doctype in (*rules.TYPES, 'Employee'):
+    for doctype in (*rules.TYPES, *rules.WORK, 'Employee'):
         for row in _rows_of(doctype, rules.OWNER_ROLE):
             for other in _rows_of(doctype, rules.ADMIN_ROLE):
                 if other['permlevel'] == row['permlevel']:   # Employee: the narrow right `setup` gave
@@ -335,7 +356,7 @@ def way_back():
                 for row in frappe.get_all('Property Setter', filters={'doc_type': doctype, 'field_name': field, 'property': 'permlevel'},
                                           fields=['name']) or []:
                     frappe.delete_doc('Property Setter', row['name'], ignore_permissions=True, force=True)
-    for doctype in (*rules.TYPES, 'Employee', 'User', 'Email Queue'):
+    for doctype in (*rules.TYPES, *rules.WORK, 'Employee', 'User', 'Email Queue'):
         frappe.clear_cache(doctype=doctype)
     return state.get('waiting') or {} if isinstance(state, dict) else {}
 

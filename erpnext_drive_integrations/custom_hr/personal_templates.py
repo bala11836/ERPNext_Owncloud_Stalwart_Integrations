@@ -298,3 +298,102 @@ def install():
 
 def before_job(method=None, kwargs=None, transaction_type=None, **_more):
     install()
+
+
+# ---------- which texts of the company stop ----------
+
+# Records with template code: which are in use.
+KEPT_TEXTS = {'Print Format': {'disabled': 0}, 'Letter Head': {'disabled': 0}, 'Notification': {'enabled': 1}, 'Email Template': {},
+              'Web Page': {'published': 1}, 'Address Template': {}, 'Auto Email Report': {'enabled': 1}, 'Terms and Conditions': {'disabled': 0},
+              'Contract Template': {}, 'Web Template': {}, 'Assignment Rule': {'disabled': 0}, 'Auto Repeat': {'disabled': 0}, 'Webhook': {'enabled': 1}}
+_READS = {f'frappe.{name}' for name in ('get_doc', 'get_cached_doc', 'get_last_doc', 'get_list', 'get_all')} \
+    | {f'frappe.db.{name}' for name in ('get_list', 'get_all', 'get_value', 'exists', 'count')}
+
+
+def why_it_stops(record):
+    """(reasons that are certain, reasons to print one) for every text with template code in a record that no app brought."""
+    certain, unsure = set(), set()
+    for text in _leaves({key: value for key, value in record.items() if key != 'doctype'}):
+        if ('{{' in text or '{%' in text) and text[:1] not in ('[', '{') or text[:2] in ('{{', '{%'):
+            if not is_own(text):
+                one, two = _read(text)
+                certain |= one
+                unsure |= two
+    return certain, unsure
+
+
+def _read(text):
+    import jinja2
+    from jinja2 import nodes
+    try:
+        tree = jinja2.Environment(extensions=['jinja2.ext.do', 'jinja2.ext.loopcontrols']).parse(text)
+    except jinja2.TemplateSyntaxError as error:
+        return set(), {f'cannot be read: {error.message}'}
+    ours, certain, unsure = functions(), set(), set()
+    from frappe.utils import safe_exec
+    every = safe_exec.get_safe_globals()
+    named = {node.name for node in tree.find_all(nodes.Name) if node.ctx in ('store', 'param')} | {
+        macro.name for macro in tree.find_all(nodes.Macro)}
+    called = {id(call.node) for call in tree.find_all(nodes.Call)}
+    for call in tree.find_all(nodes.Call):
+        path = _path(call.node)
+        first = path.partition('.')[0]
+        if not path or first in named:
+            continue
+        what = _at(ours, path)
+        if path in _READS:
+            says, detail = _of_a_read(path, call)
+            (certain if says == 'stops' else unsure if says else set()).add(detail)
+        elif path == 'frappe.db.sql':
+            query = call.args[0].value if call.args and isinstance(call.args[0], nodes.Const) else None
+            if query is None:
+                unsure.add('frappe.db.sql with a query put together')
+            elif _WRITES.search(query) or rules.reads_personal(query) or rules.reads_money(query) or owner_rules.SIGN_IN_TABLES.search(query):
+                certain.add('frappe.db.sql reads personal data, bank accounts or bookings, or writes')
+        elif what is None and _at(every, path) is not None:
+            certain.add(f'{path} is not there for such a text')
+        elif what is None and '.' not in path and path not in ('range', 'dict', 'lipsum', 'cycler', 'joiner', 'namespace', 'super', 'caller'):
+            unsure.add(f'{path} is a function of another app')
+        elif path.startswith(('frappe.call', 'frappe.render_template')):
+            unsure.add(f'{path} runs something else')
+    for node in tree.find_all(nodes.Getattr):
+        if id(node) not in called and _path(node).startswith('frappe.qb'):
+            certain.add('frappe.qb is not there for such a text')
+    if any(tree.find_all((nodes.Include, nodes.Import, nodes.FromImport, nodes.Extends))):
+        unsure.add('it brings in another text')
+    return certain, unsure
+
+
+def _path(node):
+    """`frappe.db.get_value` of a call; empty when it is anything but names."""
+    from jinja2 import nodes
+    if isinstance(node, nodes.Name):
+        return node.name
+    if isinstance(node, nodes.Getattr):
+        before = _path(node.node)
+        return f'{before}.{node.attr}' if before else ''
+    return ''
+
+
+def _at(found, path):
+    for name in path.split('.'):
+        found = found.get(name) if isinstance(found, dict) else getattr(found, name, None)
+        if found is None:
+            return None
+    return found
+
+
+def _of_a_read(path, call):
+    from jinja2 import nodes
+    given = [*call.args, *(each.value for each in call.kwargs if each.key in ('doctype', 'dt'))]
+    if not given or not isinstance(given[0], nodes.Const):
+        return 'print', f'{path} of a record type that is not written in the text'
+    doctype = given[0].value
+    rest = repr([*call.args[1:], *call.kwargs])
+    whole = path.endswith(('get_doc', 'get_cached_doc', 'get_last_doc'))
+    if _closed(doctype) or not whole and (doctype == 'Employee' and rules.names_personal_field(rest)
+                                          or doctype == 'User' and ('*' in rest or 'birth_date' in rest)):
+        return 'stops', f'{path} reads {doctype}'
+    if doctype in ('Bank Account', 'Employee', 'User') and (whole or doctype == 'Bank Account'):
+        return 'print', f'{path} reads {doctype}: the parts about a person are left out or refused'
+    return '', ''

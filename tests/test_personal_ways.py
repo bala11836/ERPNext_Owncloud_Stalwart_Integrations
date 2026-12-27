@@ -204,6 +204,28 @@ class ByPerson(Ways):
             self.assertTrue(people.party_permission(row, 'read', C))
             self.assertEqual(people.party_query(C, doctype), '')
 
+    def test_drivers_and_the_cost_of_an_hour(self):
+        self.world.committed['User'][A]['roles'] += ['Fleet Manager', 'Projects User']
+        self.world.committed['User'][C]['roles'] = ['Fleet Manager']
+        self.world.rollback()
+        for doctype in rules.WORK:
+            self.assertFalse(self.sees(A, doctype, employee='EMP-1'), doctype)
+            self.assertFalse(self.sees(A, doctype, employee='EMP-1', owner=A), doctype)
+            self.assertTrue(self.sees(A, doctype, employee=f'EMP-{A}'))
+            self.assertIn(f"'EMP-{A}'", people.query(A, doctype))
+            self.assertTrue(self.sees(C, doctype, employee='EMP-1'), 'who works with them keeps them')
+            self.assertEqual(people.query(C, doctype), '')
+            self.assertIn(doctype, rules.RIGHTS)
+            self.assertIn(people.__name__ + '.query', personal_hooks.joined_query_conditions[doctype])
+            for user, hidden in ((A, True), (C, False)):
+                self.assertIs(f"'{doctype}'" in personal_data.kept_query(user, 'Comment'), hidden)
+                self.assertIs(f"'{doctype}'" in personal_data.file_query(user), hidden)
+        self.assertTrue(people.has_permission(Row(doctype='Driver', creation='x', user=A), 'read', A))
+        self.act(A, 'qr')
+        self.assertFalse(people.may_run({'name': 'Employee Hours Utilization Based On Timesheet', 'ref_doctype': 'Timesheet'}, A))
+        self.assertTrue(people.may_run({'name': 'x', 'ref_doctype': 'Timesheet'}, C))
+        self.assertNotIn('Fleet Manager', personal_roles.opening_roles(), 'an administrator still gives it')
+
     def test_reports_that_read_past_the_rights(self):
         class Report:
             def __init__(self, name, about):
@@ -330,7 +352,8 @@ class BeforeAndAfterAnOwner(OwnerSite):
 class Lists(unittest.TestCase):
     def test_every_type_has_its_rule(self):
         self.assertEqual(set(personal_hooks.TYPES), {*rules.TYPES, 'Employee'})
-        self.assertEqual(set(personal_hooks.BY_PERSON), set(people.TYPES))
+        self.assertEqual(set(personal_hooks.BY_PERSON), {*people.TYPES, *rules.WORK})
+        self.assertEqual(personal_hooks.WORK, rules.WORK)
         self.assertEqual(set(personal_hooks.PARTIES), set(rules.OF_A_PARTY))
         self.assertLessEqual({'date_of_retirement', 'education', 'bio'}, set(rules.EMPLOYEE_LEVELS))
         self.assertLessEqual({'Employee Onboarding', 'Leave Policy Assignment', 'Expense Claim', 'Shift Assignment', 'Training Feedback'}, set(rules.TYPES))

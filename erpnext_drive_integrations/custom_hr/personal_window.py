@@ -435,7 +435,7 @@ def setup():
     for role in ROLES.values():
         if not frappe.db.exists('Role', role):
             frappe.get_doc({'doctype': 'Role', 'role_name': role, 'desk_access': 1}).insert(ignore_permissions=True)
-    for kind, types in rules.KINDS.items():
+    for kind, types in {**rules.KINDS, 'employees': rules.KINDS['employees'] + rules.WORK}.items():
         for doctype in types:
             if frappe.db.exists('DocType', doctype):
                 meta = frappe.get_meta(doctype)

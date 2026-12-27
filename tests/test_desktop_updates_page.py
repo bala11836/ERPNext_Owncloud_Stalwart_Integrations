@@ -55,6 +55,14 @@ END = 'End the pause? Do this only if version 1.4 is safe after all.'
 ENDED = 'The pause has ended. PCs start again at their next check.'
 LOST = 'No phone on the list can approve any more. Start again with your phone? Every PC then needs a visit with a new setup file.'
 CHOOSE = 'Choose file'
+# Owner, 27 December 2026.
+HELPER = ("If Priya's phone is lost, Meena and Ravi can put in the new one together. Meena cannot approve updates. "
+          'Call Meena first and compare the code on their phone.')
+HELPER_ADDED = 'Meena can help now if your phone is lost.'
+HELPER_REMOVE = 'Remove Meena? Then only Ravi is left if your phone is lost, and every PC needs a visit.'
+HELPER_REMOVED = 'Meena can no longer help if your phone is lost.'
+TWO = "Add an administrator's phone first. Updates need two people here."
+OWNER_ONLY = 'Only the owner can change this list.'
 # Agreed for other pages, used here where the table has no word.
 REASON = 'Reason (5 to 1,000 characters)'
 WHY = 'Write why, in at least 5 characters.'
@@ -369,7 +377,17 @@ class TheScript(unittest.TestCase):
 
     def test_two_people_are_needed(self):
         seen = self.last([], view({}, [V14, V15], others=[RAVI], admin_needed=True, **OWNER))
-        self.assertEqual((seen['texts'], seen['buttons']), (['admin_needed', FILE], ['Pause', CHOOSE, "Add Ravi's phone?"]))
+        self.assertEqual((seen['texts'], seen['buttons']), ([TWO, FILE], ['Pause', CHOOSE, "Add Ravi's phone?"]))
+        self.assertNotIn(TWO, self.last([], view({}, admin_needed=True, **OWNER))['all'], 'nothing waits for an approval')
+        for more in ({'over': True}, {'ending': True}, {'phone_removed': True}):
+            self.assertIn(TWO, self.last([], view(more, admin_needed=True, **OWNER))['texts'])
+        self.assertEqual(self.last(GO, IS_READY, start_release=[{'code': 'admin_needed', 'says': 'x'}])['texts'], [TWO])
+
+    def test_somebody_else_reads_who_changes_the_list(self):
+        self.assertEqual(self.last([], view({}, phones=('P5', 'P1'), you={'owner': False, 'phone': 'P1'}))['texts'], [OUT, FILE, OWNER_ONLY])
+        self.assertNotIn(OWNER_ONLY, self.last([], view({}, test_site=True, you={'owner': False, 'phone': 'P5'}))['texts'])
+        self.assertEqual(self.last([('press', "Add Ravi's phone?"), ('type', 'she asked'), ('press', APPROVE)], view({}, others=[RAVI], **OWNER),
+                                   start_phones=[{'code': 'owner_only', 'says': 'x'}])['texts'], [OWNER_ONLY])
 
     def test_the_owners_new_phone(self):
         all_three, new = ('P1', RAVI['code'], 'P7'), {'name': 'Priya', 'code': 'NEW-1'}
@@ -415,10 +433,18 @@ class TheScript(unittest.TestCase):
         done = dict(computer_change_status=[state('done')])
         seen = self.run_page([('press', 'helper_add: Meena'), ('type', 'for the worst'), ('press', APPROVE), ('wait', 4)], two, three, **done)
         self.assertEqual((seen[1]['texts'], self.calls[1]['args']['helper'], seen[4]['texts']),
-                         (['helper_add: Meena, Ravi, Priya', 'P7'], 'meena@example.com', ['helper_added: Meena']))
-        seen = self.run_page([('press', 'helper_remove: Meena'), ('type', 'she left'), ('press', APPROVE), ('wait', 4)], three, two, **done)
+                         ([HELPER, 'P7'], 'meena@example.com', [HELPER_ADDED]))
+        seen = self.run_page([('press', 'Remove Meena?'), ('type', 'she left'), ('press', APPROVE), ('wait', 4)], three, two, **done)
         self.assertEqual((seen[1]['texts'], self.calls[1]['args']['remove'], seen[4]['texts']),
-                         (['helper_remove: Meena, Ravi', 'P7'], 'P7', ['helper_removed: Meena']))
+                         ([HELPER_REMOVE, 'P7'], 'P7', [HELPER_REMOVED]))
+        # nobody is offered twice, and another one only when the place is free
+        priya2 = {'user': RAVI['code'], 'name': 'Ravi', 'code': 'NEW-1'}
+        names = lambda page: [b for b in self.last([], page)['buttons'] if b not in ('Pause', CHOOSE)]
+        self.assertEqual(names(dict(three, others=[priya2, {'user': 'P7', 'name': 'Meena', 'code': 'NEW-2'}, dict(meena, user='x', name='Asha')])),
+                         ["Add Ravi's phone?", "Add Asha's phone?", 'helper_add: Meena', "Remove Ravi's phone?", 'Remove Meena?'])
+        # the administrator is not on the list that would be signed any more
+        self.is_failed(self.last([('press', 'helper_add: Meena'), ('type', 'for the worst'), ('press', APPROVE)], two, start_phones=[
+            dict(STARTED, value='x\nOwner P1\nSecond administrator, signs no updates P7')]))
 
     def test_a_pause(self):
         paused = PAUSED_14
@@ -500,7 +526,7 @@ class TheScript(unittest.TestCase):
         self.assertEqual((self.calls[1]['method'], self.calls[1]['args']), ('restart_phones', {'product': 'windows', 'reason': 'both are gone'}))
         self.assertEqual((seen[3]['texts'], seen[3]['buttons']), ([SET_UP, NONE], ['Download', CHOOSE]))
         self.is_out(self.last([('press', 'Cancel')], lost))
-        self.is_out(self.last([], dict(lost, you={'owner': False, 'phone': 'P1'})))
+        self.assertEqual(self.last([], dict(lost, you={'owner': False, 'phone': 'P1'}))['texts'], [OUT, FILE, OWNER_ONLY])
 
     def test_only_what_the_page_showed_goes_to_the_phone(self):
         """The text that will be signed is the server's; when it is not about what the person read here, its code is never shown."""

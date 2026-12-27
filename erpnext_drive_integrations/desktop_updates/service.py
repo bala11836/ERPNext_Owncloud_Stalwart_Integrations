@@ -125,7 +125,7 @@ def _test_site():
 def _two_needed(phones, paused):
     """A real site always has two people for the updates. A pause is asked for by whoever is there."""
     if not paused and not phones.get(rules.ADMIN) and not _test_site():
-        _refuse(rules.RuleError('Two people are needed for updates. The owner adds an administrator first.', 'admin_needed'))
+        _refuse(rules.RuleError('Add an administrator\'s phone first. Updates need two people here.', 'admin_needed'))
 
 
 def _owner():
@@ -358,7 +358,7 @@ def start_phones(product, reason, add=None, remove=None, helper=None, owner=0):
     before, phones = _phones(product)
     passed_on = frappe.utils.cint(owner) == 1
     if not (passed_on or access.is_owner()):
-        presence.refuse(_('Only the owner can do this.'), 'owner_only', frappe.PermissionError)
+        presence.refuse(_('Only the owner can change this list.'), 'owner_only', frappe.PermissionError)
     if _own_key(user) != phones['owner']:
         _not_this_phone()
     _none_waits(_new_owner(product))
@@ -538,7 +538,7 @@ def overview(product):
                             phone_removed=now.approved_key not in rules.signers(listed), **_ending(data['expires'])),
         # administrator: whether it belongs to an administrator who can act; None: not known now
         # name: None when nobody knows whose it is
-        'phones': [{'code': rules.phone_code(key), 'role': role, 'user': (present or {}).get(key), 'name': whose(key) and ownership.full_name(whose(key)),
+        'phones': [{'code': rules.phone_code(key), 'role': role, 'user': whose(key), 'name': whose(key) and ownership.full_name(whose(key)),
                     'administrator': None if present is None else key in present} for role, key in on_list.items()],
         # the administrators whose key phone does not count yet, without the person who asks
         'others': [{'user': who, 'name': ownership.full_name(who), 'code': rules.phone_code(key)}
@@ -658,7 +658,7 @@ def _may_sign(key, product, phones_row, phones, waiting, data, new):
             admin_phone.refuse_changed()
         return [each for each in _pair(phones) or [] if waiting.state == WAITING or each != waiting.approved_key]
     if not access.is_owner() and (_begins(waiting) or data['owner'] == phones['owner'] or data['owner'] != _own_key(_owner())):
-        presence.refuse(_('Only the owner can do this.'), 'owner_only', frappe.PermissionError)
+        presence.refuse(_('Only the owner can change this list.'), 'owner_only', frappe.PermissionError)
     if _begins(waiting):
         _new_beginning_needed(phones)
         return [data['owner']]      # the owner's own new phone: it proves that the key in the list is this phone's

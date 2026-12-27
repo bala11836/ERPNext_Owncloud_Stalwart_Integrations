@@ -37,13 +37,18 @@
     ended: 'The pause has ended. PCs start again at their next check.',
     pause: (name) => `Pause ${name} on all PCs? People have to stop working in it.`,
     failed: 'It did not work. Nothing was changed. Try again.',
-    // Not agreed yet, so codes: the second administrator, the owner's lost phone, who may do what (27 December 2026).
+    // The second administrator, and who may do what (owner, 27 December 2026).
+    helperAdd: (name, admin, owner) => `If ${owner}'s phone is lost, ${name} and ${admin} can put in the new one together. ${name} cannot approve updates. `
+      + `Call ${name} first and compare the code on their phone.`,
+    helperAdded: (name) => `${name} can help now if your phone is lost.`,
+    helperRemoveName: (name) => `Remove ${name}?`,
+    helperRemove: (name, admin) => `Remove ${name}? Then only ${admin} is left if your phone is lost, and every PC needs a visit.`,
+    helperRemoved: (name) => `${name} can no longer help if your phone is lost.`,
+    adminNeeded: 'Add an administrator\'s phone first. Updates need two people here.',
+    ownerOnly: 'Only the owner can change this list.',
+    // Not agreed yet, so codes: the button that chooses the second administrator, and the owner's lost phone.
     helperName: (name) => `helper_add: ${name}`,
-    helperAdd: (name, admin, owner) => `helper_add: ${name}, ${admin}, ${owner}`,
-    helperAdded: (name) => `helper_added: ${name}`,
-    helperRemoveName: (name) => `helper_remove: ${name}`,
-    helperRemove: (name, admin) => `helper_remove: ${name}, ${admin}`,
-    helperRemoved: (name) => `helper_removed: ${name}`,
+    helperAlone: (name) => `helper_remove: ${name}`, // no administrator is on the list, so the sentence above would name nobody
     ownerPhone: (owner, admin, helper) => `owner_phone_new: ${owner}, ${admin}, ${helper}`,
     ownerPhoneOne: (owner, other) => `owner_phone_one: ${owner}, ${other}`,
     ownerPhoneWaits: (owner, when) => `owner_phone_waits: ${owner}, ${when}`,
@@ -51,7 +56,6 @@
     stopped: 'owner_phone_stopped',
     visit: (admin) => `owner_phone_visit: ${admin}`,
     passOn: (owner) => `owner_pass_on: ${owner}`,
-    adminNeeded: 'admin_needed',
     // Agreed for other pages and used here where the table above has no word.
     scan: 'Nothing is saved yet. Open the app on your key phone, go to Admin, tap Confirm a change from the computer, and scan this code.', // /admin-computer
     offline: 'No connection. Look on your phone to see if it was saved. This page looks again by itself.', // /admin-computer
@@ -183,8 +187,9 @@
     // The new list of phones is in no setup file yet, so it is offered until a version is here that knows it.
     if (seen.config && you.owner && !out && !next.length) cards.push(text(SAY.setUp), row(download()));
     // A real site needs two people: without the second one nothing can be approved but a pause.
-    if (seen.admin_needed) cards.push(text(SAY.adminNeeded));
-    else next.forEach((each) => forms.push(ready(each.version, each.code, {version: each.version})));
+    if (seen.admin_needed) {
+      if (next.length || out && (out.phone_removed || out.over || out.ending)) cards.push(text(SAY.adminNeeded));
+    } else next.forEach((each) => forms.push(ready(each.version, each.code, {version: each.version})));
     // PCs take this list no more (its phone was removed, or its days are over), so it needs an approval like a new one.
     const refused = out && (out.phone_removed || out.over);
     if (refused && !seen.admin_needed) forms.push(ready(out.version, out.code, same()));
@@ -200,6 +205,7 @@
       cards.push(text(out || next.length ? SAY.file : SAY.none), choose(out || next.length ? '' : 'ac-main'));
       const people = changes();
       if (people.length) cards.push(row(...people));
+      else if (!you.owner && !mine('owner') && !seen.test_site && !coming()) cards.push(text(SAY.ownerOnly));
     }
     return draw('main', ...cards);
   }
@@ -207,12 +213,16 @@
   const mine = (what) => Boolean(seen.you.phone && role(what) && role(what).code === seen.you.phone);
   const named = (what) => (role(what) ? whose(role(what)) : '');
 
+  const coming = () => Boolean(seen.new_owner_phone && seen.new_owner_phone.state === 'waits');
+  const is = (person, phone) => Boolean(phone && phone.user === person.user);
+
   /** The buttons that change the list. Only the owner's phone on the list approves one, and none while a new one is on its way. */
   function changes() {
-    if (!seen.you.owner || !mine('owner') || seen.new_owner_phone && seen.new_owner_phone.state === 'waits' || seen.test_site) return [];
+    if (!seen.you.owner || !mine('owner') || coming() || seen.test_site) return [];
     const {others} = seen, admin = role('admin'), helper = role('helper');
-    return [...others.map((each) => button(SAY.addName(each.name), () => add(each))),
-      ...(admin ? others.map((each) => button(SAY.helperName(each.name), () => addHelper(each))) : []),
+    // Nobody is offered in both places, and another second administrator only when the one before is off: no sentence says that one leaves.
+    return [...others.filter((each) => !is(each, helper)).map((each) => button(SAY.addName(each.name), () => add(each))),
+      ...(admin ? others.filter((each) => !is(each, admin) && (!helper || is(each, helper))).map((each) => button(SAY.helperName(each.name), () => addHelper(each))) : []),
       ...(admin ? [button(SAY.removeName(whose(admin)), () => remove(admin))] : []),
       ...(helper ? [button(SAY.helperRemoveName(whose(helper)), () => removeHelper(helper))] : [])];
   }
@@ -283,10 +293,10 @@
   const counts = (key, what) => seen.phones.some((phone) => phone.code === key && phone.role === what);
   /** The administrator who signs updates too. There is one, so a new one takes the place of the one before, and the page says both. */
   function add(person) {
-    const before = role('admin'), leaves = before && before.user !== person.user ? before : null;
+    const before = role('admin'), leaves = before && !is(person, before) ? before : null;
     draw('ask', list(ask([[SAY.addName(person.name), SAY.add, ...(leaves ? [SAY.removeName(whose(leaves)), SAY.remove] : [])].join(' ')],
       {method: 'start_phones', args: {add: person.user},
-        fits: (lines) => lines.includes('Administrator ' + person.code) && !(before && lines.some((line) => line.endsWith(' ' + before.code))),
+        fits: (lines) => lines.includes('Administrator ' + person.code) && lines.includes('Owner ' + role('owner').code) && !(before && lines.some((line) => line.endsWith(' ' + before.code))),
         holds: () => counts(person.code, 'admin'),
         done: () => closing([SAY.added(person.name), ...(leaves ? [SAY.removed(whose(leaves))] : [])].join(' '))}, load, code(person.code))));
   }
@@ -298,11 +308,12 @@
   function addHelper(person) {
     const before = role('helper');
     draw('ask', list(ask([SAY.helperAdd(person.name, named('admin'), named('owner'))], {method: 'start_phones', args: {helper: person.user},
-      fits: (lines) => lines.includes('Second administrator, signs no updates ' + person.code) && !(before && !without(lines, before)),
+      fits: (lines) => lines.includes('Second administrator, signs no updates ' + person.code) && lines.includes('Administrator ' + role('admin').code)
+        && lines.includes('Owner ' + role('owner').code) && !(before && !without(lines, before)),
       holds: () => counts(person.code, 'helper'), done: () => closing(SAY.helperAdded(person.name))}, load, code(person.code))));
   }
   function removeHelper(phone) {
-    draw('ask', list(ask([SAY.helperRemove(whose(phone), named('admin'))], {method: 'start_phones', args: {remove: phone.code},
+    draw('ask', list(ask([role('admin') ? SAY.helperRemove(whose(phone), named('admin')) : SAY.helperAlone(whose(phone))], {method: 'start_phones', args: {remove: phone.code},
       fits: (lines) => without(lines, phone), holds: () => !counts(phone.code, 'helper'), done: () => closing(SAY.helperRemoved(whose(phone)))},
     load, code(phone.code))));
   }
@@ -389,7 +400,9 @@
       if (now !== turn) return;
       if (CLOSED.includes(error.code)) closed(error);
       else if (error.code === 'phone_not_trusted') screen('end', SAY.notTrusted, row(button('Close', load, 'ac-main')));
-      else if (error.code === 'text_not_allowed' && view !== 'end') say(error.message); // hidden characters: what was typed stays
+      else if (error.code === 'owner_only' || error.code === 'admin_needed') {
+        screen('end', error.code === 'owner_only' ? SAY.ownerOnly : SAY.adminNeeded, row(button('Close', load, 'ac-main')));
+      } else if (error.code === 'text_not_allowed' && view !== 'end') say(error.message); // hidden characters: what was typed stays
       else if (error.lost) settle();
       else failed();
     } finally { sending = false; }

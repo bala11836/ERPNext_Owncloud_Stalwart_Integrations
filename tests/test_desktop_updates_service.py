@@ -655,7 +655,7 @@ class WhoCounts(Site):
         self.assertEqual(seen(), {ADMIN: True, ADMIN2: True})
         self.assertEqual(night(), [])
         self.role_gone()
-        self.assertEqual(seen(), {ADMIN: True, None: False})
+        self.assertEqual(seen(), {ADMIN: True, ADMIN2: False}, 'whose it was is still known')
         (args, state), = night()
         who = ownership.full_name(ADMIN2)
         self.assertEqual((args[1:], state), (('Updates of the Windows client', f"{who}'s phone still approves updates, but {who} is no longer an "

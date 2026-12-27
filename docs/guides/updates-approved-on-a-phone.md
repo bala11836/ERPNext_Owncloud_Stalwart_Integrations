@@ -46,7 +46,7 @@ Check at the end: `overview` shows the phones of step 1 and the version that is 
 6. Every PC checks everything again by itself before it installs.
 7. **Before 60 days are over** the version that is out is approved again. The code stays the same.
 
-**On the computer, `/admin-updates`** (texts: owner, 26 December 2026; versions, codes, names and dates are examples; the name is the setting `windows_client_name`):
+**On the computer, `/admin-updates`** (texts: owner, 26 and 27 December 2026; versions, codes, names and dates are examples; the name is the setting `windows_client_name`):
 
 | Situation | Text | Buttons |
 |:--|:--|:--|
@@ -66,6 +66,12 @@ Check at the end: `overview` shows the phones of step 1 and the version that is 
 | Another administrator in the place of the present one (the owner) | the text for adding, then the text for removing the one before, with their names | Approve on my phone, Cancel |
 | Remove a phone (not the owner's) | "Remove Ravi's phone? It can no longer approve updates." and the code | Approve on my phone, Cancel |
 | Removed | "Ravi's phone can no longer approve updates." | Close |
+| Choose the second administrator (the owner) | "If Ravi's phone is lost, Meena and MD can put in the new one together. Meena cannot approve updates. Call Meena first and compare the code on their phone." and the code | Approve on my phone, Cancel |
+| Chosen | "Meena can help now if your phone is lost." | Close |
+| Take the second administrator off (the owner) | "Remove Meena? Then only MD is left if your phone is lost, and every PC needs a visit." and the code | Approve on my phone, Cancel |
+| Taken off | "Meena can no longer help if your phone is lost." | Close |
+| An update waits for an approval, and production has only the owner on the list | "Add an administrator's phone first. Updates need two people here." | |
+| Anybody but the owner | "Only the owner can change this list." | |
 | Pause | "Pause ERP Desktop on all PCs? People have to stop working in it." | Approve on my phone, Cancel |
 | Paused | "ERP Desktop is paused. PCs stop at their next check." | End the pause |
 | End the pause | "End the pause? Do this only if version 1.4 is safe after all." | Approve on my phone, Cancel |
@@ -82,8 +88,9 @@ Check at the end: `overview` shows the phones of step 1 and the version that is 
   it takes the request back and says that it did not work. The server makes version and code out of the stored release file, never out of a field beside it. This does not replace the comparison with GitHub.
 - **A release file is untrusted:** at most 4,096 characters, one exact form, every name once, of this product and channel. Anything else changes nothing. It gives no right by itself.
 - **A person nobody knows any more** stands there with their phone's code instead of a name.
-- **Still codes on the page, because no text is agreed:** `helper_add`, `helper_added`, `helper_remove`, `helper_removed` (the second administrator), `owner_phone_new`, `owner_phone_one`, `owner_phone_waits`,
-  `owner_phone_stop`, `owner_phone_stopped`, `owner_phone_visit` (the owner's phone is lost), `owner_pass_on` (somebody else is the owner now) and `admin_needed`.
+- **Still codes on the page, because no text is agreed:** `helper_add` (the button that chooses the second administrator), `helper_remove` (taking them off while no administrator is on the list), `owner_phone_new`,
+  `owner_phone_one`, `owner_phone_waits`, `owner_phone_stop`, `owner_phone_stopped`, `owner_phone_visit` (the owner's phone is lost) and `owner_pass_on` (somebody else is the owner now).
+- **Another second administrator** can be chosen only after the one before was taken off, and nobody is offered for both places.
 - **Only the owner, on the phone that is on the list, sees the buttons that change it.** The server and every PC check the same.
 - **Not on the page, because no text is agreed:** a last day for older versions (`too_old_after`) and the PCs without a good check. These are calls.
 - **The phone app shows no code of its own phone yet,** so "compare the code on their phone" cannot be done until it does.
@@ -100,7 +107,7 @@ Check at the end: `overview` shows the phones of step 1 and the version that is 
 | `List ...` | the mark of the whole list; it binds the rest and need not be compared |
 
 For a list of phones the lines are `Phones that approve updates of ...`, the channel, `Owner <code>`, `Administrator <code>`, `Second administrator, signs no updates <code>` and `List ...`. For the owner's new phone the
-first line is `New phone of the owner for ..., counts after 24 hours`, for its stop `Stop the owner's new phone for ...`. These lines are not agreed yet.
+first line is `New phone of the owner for ..., counts after 24 hours`, for its stop `Stop the owner's new phone for ...`. The three role names are agreed (owner, 27 December 2026), the two first lines not yet.
 
 **Pausing** goes the same way: the approval says that every version stops ([late browser fix](../sop/windows-client-late-browser-fix.md)). It ends with the approval
 of a newer version, or of the same one as a false alarm ("End the pause"). After a pause every later list names the lowest good version by itself.

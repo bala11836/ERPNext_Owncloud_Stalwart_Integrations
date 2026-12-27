@@ -35,6 +35,7 @@ The owner, signed in on their own computer, opens `/admin-updates` and chooses "
 2. The owner opens `/admin-updates` on their own computer, chooses the person, and approves on their phone with the fingerprint. **A request on your phone that you did not start just now: "Not me".**
 3. There is one administrator who signs updates. A new one takes the place of the one before in the same step; the page names both.
 4. The second administrator signs no updates. Choose somebody who is not close to the first: the two together can put in a new phone for the owner.
+   For somebody else in this place, take the one before off first.
 5. Never approve a phone for somebody who asked by mail or chat.
 6. The owner gets a notice by mail and on the Desk. **A notice you do not expect:** take the phone off (C) and tell the operator.
 

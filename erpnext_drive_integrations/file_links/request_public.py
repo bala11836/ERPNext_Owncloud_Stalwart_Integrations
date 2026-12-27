@@ -37,3 +37,9 @@ def part(token=None, ticket=None, offset=None):
 def finish(token=None, ticket=None, name=None, size=None):
     """The whole file has been sent: {ok: true} when it is taken."""
     return file_requests.finish(token, ticket, name, size)
+
+
+@frappe.whitelist(allow_guest=True, methods=['POST'])
+def decline(token=None, ticket=None):
+    """The sender's "I will not send it", after the right code: the request ends. {ok: true, person}."""
+    return file_requests.decline(token, ticket)

@@ -266,6 +266,16 @@ def content_problem(path):
             return 'locked_archive', 'damaged'
 
 
+def answers(timeout=5):
+    """Whether the scanner's daemon is there (`PING`), so that a dead one is not asked once for each waiting file."""
+    try:
+        with socket.create_connection((SCANNER_HOST, SCANNER_PORT), timeout=timeout) as conn:
+            conn.sendall(b'zPING\0')
+            return conn.recv(16).startswith(b'PONG')
+    except OSError:
+        return False
+
+
 def scan(path, host=None, port=None, timeout=SCAN_SECONDS):
     """(`clean`, ''), (`infected`, the virus's name), (`locked_archive`, the limit) or (`not_scanned`, why). Never raises for the scanner."""
     reply = b''
@@ -300,6 +310,8 @@ def read_answer(reply):
         return ('locked_archive' if name.startswith('Heuristics.Limits.Exceeded') else INFECTED), name
     if text.endswith(': OK'):
         return CLEAN, ''
+    if 'size limit exceeded' in text:       # an answer about this file, and the same one every time
+        return 'locked_archive', text[:120]
     return NOT_SCANNED, text[:120] or 'no answer'
 
 

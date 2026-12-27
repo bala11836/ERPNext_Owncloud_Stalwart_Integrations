@@ -51,7 +51,30 @@ class Sites {
     return this.list.find(s => s.hosts.some(x => under(h, x))) || null;
   }
   of(address) { const a = parseAddress(address); return a && a.scheme === 'https' && a.port === 443 ? this.ofHost(a.host) : null; }
+  // The address to load for one that may open, or ''. Plain http is never loaded: the same place by https is.
+  listed(address) { const a = parseAddress(address); return a && a.port === (a.scheme === 'https' ? 443 : 80) && this.ofHost(a.host) ? address.replace(/^http:/i, 'https:') : ''; }
+  // Whether an administrator could allow it at all: not what is never allowed, our own sites, a bare number, a name of the office, another port.
+  mayAsk(address) {
+    const a = parseAddress(address), h = a ? a.host.replace(/\.$/, '') : '';
+    return !!a && !!this.never && isHost(h) && a.port === (a.scheme === 'https' ? 443 : 80) && !this.never.some(n => under(h, n)) && !this.#ours.some(o => under(h, o));
+  }
 }
+
+// What a person typed, or where a link leads -> the address as it is asked for, or ''. Without the part after #, at most 2,000 characters, no name or
+// password in it. typed: an address without https:// gets it; words with spaces are no address, and nothing is ever searched for.
+const ADDRESS_MOST = 2000;
+function askAddress(text, typed) {
+  let s = String(text).trim();
+  if (!s || s.length > 65536 || /[\s\u0000-\u001f\u007f]/.test(s)) return '';
+  if (typed && !/^[a-z][a-z0-9+.-]*:\/\//i.test(s)) s = 'https://' + s;
+  let u;
+  try { u = new URL(s); } catch { return ''; }
+  if (!/^https?:$/.test(u.protocol) || u.username || u.password) return '';
+  u.hash = '';
+  return u.href.length <= ADDRESS_MOST && parseAddress(u.href) ? u.href : '';
+}
+// The page whose link led there: without what stands after the ?.
+function fromAddress(address) { const a = askAddress(address); return a ? a.split('?')[0] : ''; }
 
 // The PC itself, its home or office network, the private network, and everything that is no ordinary internet address.
 function isInside(address) {
@@ -168,4 +191,4 @@ class Questions {
   clicked() { this.#number = 0; }
 }
 
-module.exports = { Questions, LOCKS, LIMITS, readNever, readSites, Sites, isInside, Filter, SANDBOX, headerOf, isFileAnswer, carried, under };
+module.exports = { askAddress, fromAddress, Questions, LOCKS, LIMITS, readNever, readSites, Sites, isInside, Filter, SANDBOX, headerOf, isFileAnswer, carried, under };

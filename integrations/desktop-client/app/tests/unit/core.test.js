@@ -485,3 +485,16 @@ test('the sign-in service learns which program asks, at its own host only', () =
   const outside = fs.readFileSync(path.join(__dirname, '../../src/outside.js'), 'utf8');
   assert.ok(!/clientCookie|CLIENT_COOKIE|unformat_client|cookies\.set/.test(outside), 'never in the outside websites');
 });
+
+test('the outside window: the answer to a question, the name over it, and what its page may say', () => {
+  const said = (name, ...a) => c.parseDeskCall(name, a), page = (...a) => c.parsePageCall('web', 'act', a);
+  assert.deepEqual(said('web.answered', 'a-1', 'sent'), { what: 'web.answered', id: 'a-1', state: 'sent' });
+  for (const bad of [['a-1', 'open'], ['', 'sent'], ['a-1'], [1, 'sent']]) assert.equal(said('web.answered', ...bad), null);
+  assert.deepEqual(said('web.mark', { name: 'A. Person', strength: 2, now: 1700000000, more: 1 }), { what: 'web.mark', mark: { name: 'A. Person', strength: 2, now: 1700000000 } });
+  assert.deepEqual(said('web.mark', null), { what: 'web.mark', mark: null });
+  for (const bad of [{}, { name: ' ', strength: 2, now: 1 }, { name: 'x', strength: 4, now: 1 }, { name: 'x', strength: 1, now: 'now' }, 'x', undefined]) assert.equal(said('web.mark', bad), null);
+  assert.ok(page('new_tab') && page('ask_cancel') && page('go', 'example.org').id === 'example.org' && page('ask', 'why') && page('show_site', 'new.1'));
+  assert.equal(page('go'), null);
+  assert.equal(c.parsePageCall('mark', 'act', ['new_tab']), null);
+  assert.equal(c.nameText('A. Person', new Date(2026, 11, 27, 9, 5).getTime()), 'A. Person \u00b7 27 Dec 2026 \u00b7 09:05');
+});

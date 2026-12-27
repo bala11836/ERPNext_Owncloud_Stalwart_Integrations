@@ -35,7 +35,7 @@ personal storage and social media by itself. Whether a site is really for our wo
    - **Can files be sent out through it?** Yes when it has an upload, an attachment, a chat or a form that takes files. Not sure: Yes.
 5. Set the ticks. **Upload files** only when the work is to hand files in there (a tax return, a tender). **Download files** when people need papers from
    it. **Camera and microphone** only for calls.
-6. Give it a name people know, and press **Approve**, or **Refuse** with a reason the person can use ("Use Drive to share this").
+6. Give it a name people know, and press **Allow**, or **Deny** with a reason the person can use ("Use Drive to share this").
 7. The page warns that it does not follow the guidelines: go back, unless there is no other way to do the work. Then write which work, for whom and until
    when.
 8. **Addresses it needs** (marked "blocked" beneath a site): add one only when the site does not work without it and you know whose it is. This asks no

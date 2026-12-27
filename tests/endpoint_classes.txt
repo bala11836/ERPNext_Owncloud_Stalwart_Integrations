@@ -105,6 +105,7 @@ custom_hr.personal_api.owner_window_open
 custom_hr.personal_api.question
 custom_hr.personal_api.read
 custom_hr.personal_api.waiting
+custom_hr.personal_api.window_choices
 custom_hr.personal_window.download_template
 custom_hr.presence.bulk_submit_cancel_or_update
 custom_hr.presence.bulk_workflow_approval

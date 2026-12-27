@@ -588,8 +588,8 @@ Both: the owner only, else `owner_only`.
 **Over the outside window.** It lies above the Desk, so the client draws the same line over it, in a layer of its own above the pages: a website can neither read nor
 remove it, and no click goes to it. It stands over the client's own pages in that window too, and not on printouts. The **Windows client** gets the values from the Desk
 when it opens (`desktopClient.web.mark({name, strength, now})`, `null` while it is off; an older client without that call shows nothing there). The **thin client** asks the ERP with the Work
-session's ticket (`web_sites_api.mark_for_pc`) and gets the name of the ticket's own person only; nothing is written down. Somebody without an Employee record has their account's ID
-beside the name there, because a ticket does not hold the sign-in name.
+session's ticket (`web_sites_api.mark_for_pc`) and gets the name of the ticket's own person only; nothing is written down. For somebody without an Employee record it takes the sign-in name of their newest sign-in,
+so both windows show the same.
 
 **What it does not cover:**
 - ~~The Web window with the outside websites~~: covered since 27 December 2026 (owner), see below. The Windows client's own boxes (the find bar, "Choose what to share") are not.

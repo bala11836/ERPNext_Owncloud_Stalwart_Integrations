@@ -62,6 +62,8 @@ const web = freeze({
   open: (id) => answered((n) => say('web.open', n, String(id).slice(0, 200))),
   show: () => say('web.show'),
   hide: () => say('web.hide'),
+  answered: (what) => { const {id, state} = what || {}; say('web.answered', String(id), String(state)); },
+  mark: (what) => { const {name, strength, now} = what || {}; say('web.mark', what ? {name, strength, now} : null); },
   give: (file) => {
     const {name, blob} = file || {}, no = freeze({ok: false, code: 'no_file'});
     return blob instanceof Blob ? blob.arrayBuffer().then((bytes) => answered((n) => give(n, String(name || ''), bytes)), () => no) : P.resolve(no);

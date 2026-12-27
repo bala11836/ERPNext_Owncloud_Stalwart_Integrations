@@ -271,22 +271,18 @@ def separate(state, only=None):
 
 def look_for_hr_head():
     """The administrators and the owner hear at once that no HR Head is left, once until there is one again: what needs one waits. Not
-    before the handover, which looks itself."""
+    before the handover, which looks itself. While nobody could be told it is tried again (`ownership.tell_once`)."""
     from erpnext_drive_integrations.custom_hr import access
     state = ownership.readable()
     if state is None or quiet():
         return
-    here, book = any(access.works_here(user) for user in holders()), state.get('installed') or {}
-    if here is not bool(book.get('no_hr_head')):
+    missing = [] if any(access.works_here(user) for user in holders()) else [HR]
+    if missing == (((state.get('installed') or {}).get('no_hr_head') or {}).get('told') or []):
         return
-    with ownership.change() as state:
-        book = _book(state)
-        if here is not bool(book.get('no_hr_head')):
-            return   # another request was first
-        book['no_hr_head'] = None if here else ownership.now().isoformat()
-        people = [*administrators.told(state), *ownership.users()]
-    if not here:
-        ownership.tell(people, 'notice_no_hr_head')
+    with ownership.change() as state:   # locked: another request may have been first
+        book, people = _book(state), [*administrators.told(state), *ownership.users()]
+        book['no_hr_head'] = book.get('no_hr_head') or {}
+        ownership.tell_once(book['no_hr_head'], missing, lambda _key, mail: ownership.tell(people, 'notice_no_hr_head', mail=mail))
 
 
 def look_again():

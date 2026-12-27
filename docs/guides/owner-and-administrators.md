@@ -141,7 +141,7 @@ delegate ownership to the real owner) installs heads of each dept", then "build 
    never fails, and an HR Head's role of theirs comes off in the same step; a second account of theirs is only shown. ~~The owner's own account may hold both~~ (*replaced the same day,* 27 December 2026).
 7. **A head of a department** sees the department's tasks and chat rooms in every project. Who was one before the update by designation or `Team Task Scope` stays one; afterwards neither makes one.
 
-**No HR Head left** (taken off, the account switched off or deleted, their leaving date passed or the staff record says Left, the handover): the administrators and the owner hear it at once, "There is no HR Head. Choose one.", once for each case; the list goes on saying
+**No HR Head left** (taken off, the account switched off or deleted, their leaving date passed or the staff record says Left, the handover): the administrators and the owner hear it at once, "There is no HR Head. Choose one.", once for each case (told again at the next hourly look while nobody could be told, by mail at most once in 24 hours); the list goes on saying
 it. A role taken in the database is seen within the hour, and so is a last day that is over. Whoever has left stays on the list, to be taken off, and cannot be chosen (`person_inactive`). The same look (`access.works_here`) decides which administrators can act:
 who has left is not counted as the last one and does not vote. They go on hearing every warning while their account is on (`administrators.told`), and may stop a request for the owner's new phone: others write the staff records. No staff record does this to the owner,
 and only the owner or the server changes the state or the leaving date in the owner's own (`owner_only`).

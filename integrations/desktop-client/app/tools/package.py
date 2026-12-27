@@ -23,6 +23,16 @@ FUSES, SENTINEL = b"010011001", b"dL7pKGdnNz796PbbjQWNKmHXBZaB9tsX"
 ICON, GROUP, VERSION = 3, 14, 16
 
 
+def own_keys(config):
+    """'' or why this config.json makes no package: the example's keys sign for nobody, so only a test site's or a trial package may trust them."""
+    keys = lambda c: {str(v) for k, v in (c.get("trusted_phones") or {}).items() if k in ("owner", "admin")}
+    example = json.loads((APP / "config.example.json").read_text("utf-8"))
+    channels = {config.get("update_channel") or "stable", (config.get("trusted_phones") or {}).get("channel") or "stable"}
+    if all(c == "test" or c.startswith("trial") for c in channels) or not keys(config) & keys(example):
+        return ""
+    return "config.json: trusted_phones holds the example's keys (example_keys). Put in the phones of the owner and the administrator."
+
+
 def fetch(work):
     zip_ = work / f"electron-{LOCK['version']}.zip"
     if not zip_.exists():
@@ -154,6 +164,9 @@ def main():
     a = p.parse_args()
     if not re.fullmatch(r"\d{1,5}\.\d{1,5}\.\d{1,5}(-[0-9a-z.-]+)?", a.version):
         sys.exit("--version is 1.2.3")
+    wrong = a.config and own_keys(json.loads(a.config.read_text("utf-8-sig")))
+    if wrong:
+        sys.exit(wrong)
     a.work.mkdir(parents=True, exist_ok=True)
     out = a.work / ("package-checks" if a.checks else "package")
     if out.exists():
@@ -208,4 +221,5 @@ def main():
     print(out)
 
 
-main()
+if __name__ == "__main__":
+    main()

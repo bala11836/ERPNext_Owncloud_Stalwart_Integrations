@@ -1064,8 +1064,8 @@ class DrawFenceScreenTest {
         }
         val large = listOf(1f, 1.3f, 2f)
         for ((size, scales) in listOf(IntSize(360, 775) to large, IntSize(360, 640) to large, IntSize(320, 568) to listOf(1f),
-            // Lying down: with and without the phone's own bars.
-            IntSize(775, 360) to listOf(1f), IntSize(775, 336) to listOf(1f), IntSize(775, 312) to listOf(1f), IntSize(640, 360) to listOf(1f))) for (scale in scales) for (look in listOf(Palettes.LIGHT, Palettes.OUTDOOR)) {
+            // Lying down, also less the phone's own bars; the narrower phone has two rows of buttons under it.
+            IntSize(775, 360) to listOf(1f), IntSize(775, 336) to listOf(1f), IntSize(775, 312) to listOf(1f), IntSize(640, 360) to listOf(1f), IntSize(640, 340) to listOf(1f))) for (scale in scales) for (look in listOf(Palettes.LIGHT, Palettes.OUTDOOR)) {
             compose.runOnIdle { phone = Triple(size, scale, look) }
             val where = "$size at $scale, ${look.name}:"
             val lying = size.width > size.height

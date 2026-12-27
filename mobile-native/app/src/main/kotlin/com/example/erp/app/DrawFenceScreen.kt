@@ -659,7 +659,9 @@ internal fun DrawFencePage(server: ServerWalk, site: String, label: String, plac
             MaterialTheme.typography.bodyMedium.lineHeight.toDp() * 3 to maxOf(Look.Touch, MaterialTheme.typography.labelLarge.lineHeight.toDp() + 16.dp)
         }
         val rows = if (wide) buttonRows(DRAW_BUTTONS, with(LocalDensity.current) { (maxWidth * left - Look.Gap * 2).roundToPx() }).second.size else if (big) 2 else 1
-        val others = if (wide) 48.dp + Look.Gap * 2 + 12.dp * 3 else LEAST_MAP + 64.dp + 12.dp * 2 + 8.dp * 2
+        // A phone lying down has no height to give away: less space around and between the parts at the side.
+        val (edge, apart) = if (page < 480.dp) 8.dp to 8.dp else Look.Gap to 12.dp
+        val others = if (wide) 48.dp + edge * 2 + apart * 3 else LEAST_MAP + 64.dp + 12.dp * 2 + 8.dp * 2
         val room = page - others - (row + 8.dp) * rows + 8.dp - row
         val ownRow = offered && room >= threeLines
         val between = useBuilding.takeIf { offered && !ownRow }
@@ -668,7 +670,7 @@ internal fun DrawFencePage(server: ServerWalk, site: String, label: String, plac
             val titleLast = big || page < 360.dp || room < threeLines * 2
             val heading = @Composable { Text(title, style = MaterialTheme.typography.headlineMedium, color = Look.Ink) }
             Row(Modifier.fillMaxSize()) {
-                Column(Modifier.weight(left).fillMaxHeight().imePadding().padding(Look.Gap), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                Column(Modifier.weight(left).fillMaxHeight().imePadding().padding(horizontal = Look.Gap, vertical = edge), verticalArrangement = Arrangement.spacedBy(apart)) {
                     TopBar(onBack = back)
                     Column(Modifier.weight(1f).verticalScroll(reading), verticalArrangement = Arrangement.spacedBy(12.dp)) {
                         if (!titleLast) heading()

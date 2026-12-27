@@ -192,8 +192,8 @@ colleague signs the app and we exchange the keys after the development", 1 Decem
 - **The approvals in the app** (owner, 28 November 2026): Approve and Reject, the workflow's own actions for other
   ERPNext approvals; delegation is a work item of its own (P110); proof that a fingerprint was used, for every
   decision, waits for P82.
-- **What an approval is for** is written on its row and its page: project, site, department, cost centre and party, by
-  the names the person may see in ERPNext. "Multiple projects (N)" stands for several, "(some lines)" after a name that
+- **What an approval is for** is written on its row (project, department, party) and on its page (the site and the cost
+  centre too), by the names the person may see in ERPNext. "Multiple projects (N)" stands for several, "(some lines)" after a name that
   is not for every line, "Not tied to a project" only when the document has none. A name the person may not see, or one on
   which the document's header and lines disagree, is left out. An alert never carries these names.
 - **Faces on the phone** only on an attested company phone, only the person's own sites' faces, sealed to its key

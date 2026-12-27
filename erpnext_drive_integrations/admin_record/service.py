@@ -471,7 +471,7 @@ def flush():
     for user in sorted({_who()[1] or a['user'] for a in acts if a['kind'] == 'tamper'}):
         if not frappe.cache.get_value(f'admin_record:alarm:{user}'):
             frappe.cache.set_value(f'admin_record:alarm:{user}', 1, expires_in_sec=600)
-            tell_owner([rules.text('tamper', name=ownership.full_name(user), moment=rules.moment(_local()))])
+            tell_owner([rules.text('tamper', name=sources.called(user), moment=rules.moment(_local()))])
 
 
 def _store(acts):
@@ -609,7 +609,13 @@ def tick():
             _line(state, {'kind': 'told', 'what': 'other', 'code': 'line_late', 'values': {'day': str(day)}, 'happened': _utc().strftime(STAMP)})
     for sentences in untold:
         tell_owner(sentences, bell=False)
-    _many()
+    try:
+        _many()
+    except Exception:  # noqa: BLE001 - neither the daily check nor Monday's mail waits for it
+        frappe.db.rollback()
+        if not frappe.cache.get_value('admin_record:many'):
+            frappe.cache.set_value('admin_record:many', 1, expires_in_sec=86400)
+            frappe.log_error(title='Whether an administrator did far more than usual could not be seen')
     if state['verified'] != str(today):
         _daily(today)
     if state['report_on'] and state['mailed_week'] != str(rules.monday(_local().date())):
@@ -636,31 +642,32 @@ def _counts(today):
 
 
 def _many():
-    """Somebody who did far more in a day than usual: the owner hears of each once a day. What was done in a window the owner opened does
-    not count. Just after midnight the day before is looked at once more. The usual day comes from the closing lines, one for each day,
-    and they are read only for somebody above the floor."""
+    """Somebody who did far more in a day than usual: the owner hears it, and again each time the number has doubled. Data moving in a
+    window the owner opened does not count. Just after midnight the day before is looked at once more. The usual day comes from the
+    closing lines, one for each day, and they are read only for somebody above the floor."""
     now, days = _local(), {}
     today = now.date()
-    times, least, fixed = (rules.keep_days(frappe.conf.get(f'admin_record_{name}'), among) for name, among in (
-        ('many_times', rules.MANY_TIMES), ('many_least', rules.MANY_LEAST), ('many_lines', rules.MANY_LINES)))
+    times, least, new, most = (rules.keep_days(frappe.conf.get(f'admin_record_{name}'), among) for name, among in (
+        ('many_times', rules.MANY_TIMES), ('many_least', rules.MANY_LEAST), ('many_new', rules.MANY_NEW), ('many_lines', rules.MANY_LINES)))
     for each in rules.settle(list(acts(today - timedelta(days=1) if now.hour == 0 else today, today + timedelta(days=1)))):
         days.setdefault(each['at'].date(), []).append(each)
-    warned = _state()['warned']
+    warned = {(day, who): n for day, who, n in _state()['warned']}
     high = {(str(day), who): n for day, found in days.items() for who, n in rules.done(found).items()
-            if n >= min(least, fixed) and [str(day), who] not in warned}
+            if n >= max(min(least, most), 2 * warned.get((str(day), who), 0))}
     if not high:
         return
     since = date.fromisoformat(min(day for day, _ in high)) - timedelta(days=rules.USUAL_DAYS)
     earlier = [(str(day), (_open(sealed) or {}).get('by') or {}) for day, sealed in frappe.db.sql(
         f'SELECT `day`, `sealed` FROM `tab{rules.LINE}` WHERE `day`>=%s', (str(since),))]
-    new = sorted((day, who) for (day, who), n in high.items()
-                 if n >= rules.many_from([by.get(who) for before, by in earlier if before < day], times, least, fixed))
-    if not new:
+    found = sorted((day, who) for (day, who), n in high.items()
+                   if n >= rules.many_from([by.get(who) for before, by in earlier if before < day], times, least, new, most))
+    if not found:
         return
     with _change() as state:
-        state['warned'] = [each for each in state['warned'] if each[0] >= str(today - timedelta(days=2))] + [list(key) for key in new]
-    for day, who in new:
-        tell_owner([rules.text('many_lines', name=ownership.full_name(who), n=f'{high[day, who]:,}', day=f'{date.fromisoformat(day):%A}')])
+        state['warned'] = [each for each in state['warned'] if each[0] >= str(today - timedelta(days=2)) and (each[0], each[1]) not in found] + [
+            [day, who, high[day, who]] for day, who in found]
+    for day, who in found:
+        tell_owner([rules.text('many_lines', name=sources.called(who), n=f'{high[day, who]:,}', day=f'{date.fromisoformat(day):%A}')])
 
 
 def _daily(today):
@@ -756,7 +763,7 @@ def report(first):
     people = {u for u, found in by.items() if any(a['at'].date() >= first for a in found)} | set(administrators.holders())
     since = date.fromisoformat(state['began']) if state['began'] else None
     pages = []
-    for name, user in sorted((ownership.full_name(u), u) for u in people):
+    for name, user in sorted((sources.called(u), u) for u in people):
         try:
             found = rules.page(by.get(user, []), first, since, name, _windows(by.get(user, []), first))
         except Exception:  # noqa: BLE001 - one page that fails takes no other away, and says so

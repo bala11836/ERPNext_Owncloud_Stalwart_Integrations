@@ -72,12 +72,13 @@ passes, the console, opened personal records and tries to change the records alw
 stand in the sign-in registry, so a cleared cache loses none. Names
 the server does not know are counted together, so nobody fills the registry with made-up ones. The page shows the flood.
 
-**Far more than usual.** The owner is told once a day for each person: "MD did 2,140 things on Thursday, far more than usual. Please ask
-why." It takes `admin_record_many_times` (5) times the person's usual day, and at least `admin_record_many_least` (200) acts. The usual day
-is the middle one of the days with any act in the last 28; one wild day does not move it. With fewer than 5 such days the fixed number
-`admin_record_many_lines` (2000) counts instead. What is done in a window the owner opened counts neither way. Each day's closing line
-keeps the number for each person, sealed like the rest, so no old lines are read again; its day is the day in UTC. **Limit:** somebody
-who does a little more every week raises the usual day with it; the weekly report still shows the work.
+**Far more than usual.** The owner is told: "MD did 2,140 things on Thursday, far more than usual. Please ask why.", and again on the
+same day each time the number has doubled. It takes `admin_record_many_times` (5) times the person's usual day, and at least
+`admin_record_many_least` (200) acts; from `admin_record_many_lines` (2000) on it is always told. The usual day is the middle one of the
+days with any act in the last 28, the busiest fifth left out. With fewer than 5 such days `admin_record_many_new` (500) counts instead.
+Data moving in a window the owner opened counts neither way; rights, approvals, passes and the console count there too. Each day's
+closing line keeps the number for each person, sealed like the rest, so no old lines are read again; its day is the day in UTC.
+**Limit:** somebody who does a little more every week raises the usual day with it, up to the upper limit.
 
 **What others decided.** The HR Head is no administrator, so this record does not watch them. The module that carries the decision out
 keeps it, and every ten minutes the job takes what is new by the hook `admin_record_told` and writes it as sealed lines of this record:
@@ -102,7 +103,7 @@ salary slip on Tuesday at 11:05. Priya approved it." (owner, 27 December 2026). 
 | "Unusual": 5 reports, 10 deletions, 10 settings or 50 files at least, **and** more than three times this person's highest week of the last eight, the busiest one left out; night work on 2 days at least and more than in any of them, the busiest one left out | a few more than usual is no news, and one busy week does not hide the eight after it | default of the build |
 | Under four whole weeks of records nothing is called unusual; the page says so | no comparison is possible | default of the build |
 | Three refused tries of one kind in a week move from "Refused" to "Please ask" | once is a mistake | default of the build |
-| Work inside a set-up or migration window stands apart and is never unusual (night work, many files, many changes); refusals inside it are shown as always. It is one line for each window with its days in that week and the number of actions; changes of rights, approvals, passes and the console are still counted as always. Every line stays in the sealed record | the owner opened the window, and nobody should get too many messages | owner, 27 December 2026 |
+| Work inside a set-up or migration window stands apart and is never unusual (night work, many files, many changes); refusals inside it are shown as always. It is one line for each window with its days in that week and the number of actions, each record of a list and each row of an exported file counted (an export made in the background counts as one, and above the flood limit the number is near, not exact); changes of rights, approvals, passes and the console are still counted as always. Every line stays in the sealed record | the owner opened the window, and nobody should get too many messages | owner, 27 December 2026 |
 | Mail once a week, with a check number for each day; no daily mail. A missing day is told at once | fewer mails | owner, 27 December 2026 |
 | One year; never under 180 days | the time the law asks for logs | owner, 27 December 2026 |
 | The report starts only when the owner turns it on, after the notice | people must know first | owner, 27 December 2026 |

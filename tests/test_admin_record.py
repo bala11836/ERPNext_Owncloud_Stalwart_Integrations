@@ -6,6 +6,7 @@ or shortened by anybody but the server, if anybody but the owner sees the report
 """
 import datetime
 import importlib
+import io
 import json
 import os
 import re
@@ -16,6 +17,7 @@ import sys
 import tempfile
 import types
 import unittest
+import zipfile
 from pathlib import Path
 from unittest import mock
 
@@ -339,6 +341,19 @@ class TheWeek(unittest.TestCase):
         found = self.page(*[did('change', window='W1')] * 500, *[did('open', what='salary', window='W1')] * 9, did('refused', what='bank', window='W1'))
         self.assertEqual(found, {'Normal': ['Set-up and data moving, 21 to 27 December: 509 actions.'], 'Refused': ['tried once to open bank details.']})
 
+    def test_the_line_of_a_window_counts_the_records(self):
+        acts = [did('list', window='W1', rows=400), did('list', window='W1', rows=500, had=400), did('export', window='W1', rows=9000), did('open', window='W1')]
+        self.assertEqual(self.page(*acts), {'Normal': ['Set-up and data moving, 21 to 27 December: 9501 actions.']})
+        self.assertEqual(rules.rows({'filename': 'Item.csv', 'filecontent': b'Sr,Text\r\n1,"two\r\nlines"\r\n2,x\r\n'}), 2)
+        self.assertEqual(rules.rows({'type': 'csv', 'result': 'a\nb\nc'}), 2)
+        sheet = b'<worksheet><cols/><sheetData>' + b'<row r="1"><c/></row>' * 90001 + b'</sheetData></worksheet>'   # more than one part
+        for kind, seen in (('xl/worksheets/sheet1.xml', 90000), ('other.xml', None)):
+            book = io.BytesIO()
+            with zipfile.ZipFile(book, 'w', zipfile.ZIP_DEFLATED) as made:
+                made.writestr(kind, sheet)
+            self.assertEqual(rules.rows({'filename': 'Item.xlsx', 'filecontent': book.getvalue()}), seen)
+        self.assertEqual([rules.rows({'filename': name, 'filecontent': v}) for name, v in (('a.csv', b''), ('a.csv', None), ('a.pdf', b'1\n2\n3'))], [None] * 3)
+
     def test_what_was_done_in_a_window_is_one_line(self):
         acts = [*(did('file', d, hour=23, window='W1') for d in range(5) for _ in range(40)), *(did('change', 1, window='W1', times=7) for _ in range(2)),
                 did('rights', 2, window='W1'), did('refused', 2, 'salary', window='W1'), did('tamper', 3, hour=10, window='W1'), did('change', 4)]
@@ -649,10 +664,10 @@ class TheRecord(Site):
         self.assertEqual([a['name'] for a in self.lines()], ['S1', 'S2'])
 
     def test_one_who_does_far_more_than_usual_in_a_day_is_told_once(self):
-        for among, seen in ((rules.MANY_LINES, [2000, 2000, 200, 10000]), (rules.MANY_TIMES, [5, 5, 2, 20]), (rules.MANY_LEAST, [200, 200, 50, 2000])):
+        for among, seen in ((rules.MANY_LINES, [2000, 2000, 200, 10000]), (rules.MANY_TIMES, [5, 5, 2, 20]), (rules.MANY_LEAST, [200, 200, 50, 2000]), (rules.MANY_NEW, [500, 500, 200, 2000])):
             self.assertEqual([rules.keep_days(v, among) for v in (None, 'x', 1, 10 ** 9)], seen)
         self.assertEqual(rules.text('many_lines', name='MD', n=f'{2000:,}', day='Thursday'), 'MD did 2,000 things on Thursday, far more than usual. Please ask why.')
-        with mock.patch.object(rules, 'MANY_LINES', (4, 4, 4)):
+        with mock.patch.object(rules, 'MANY_LINES', (4, 4, 4)):   # from here on always, whatever the usual is
             for _ in range(3):
                 self.request(A)
                 self.request(B)
@@ -665,6 +680,14 @@ class TheRecord(Site):
             self.tick()
             self.tick()
             self.assertEqual([m[1] for m in self.mails], ['Anna did 4 things on Wednesday, far more than usual. Please ask why.'], 'once, and nothing of a window')
+            for _ in range(3):
+                self.request(A)
+            self.tick()
+            self.assertEqual(len(self.mails), 1, 'seven are not twice four')
+            self.request(A)
+            self.tick()
+            self.tick()
+            self.assertEqual([m[1] for m in self.mails][1:], ['Anna did 8 things on Wednesday, far more than usual. Please ask why.'], 'doubled')
             self.later(days=1)
             for _ in range(4):
                 self.request(A)
@@ -672,14 +695,16 @@ class TheRecord(Site):
             self.request(A)
             self.later(minutes=10)
             self.tick()
-            self.assertEqual([m[1] for m in self.mails][1:], ['Anna did 5 things on Thursday, far more than usual. Please ask why.'])
+            self.assertEqual([m[1] for m in self.mails][2:], ['Anna did 5 things on Thursday, far more than usual. Please ask why.'])
 
     def test_far_more_is_measured_by_the_persons_own_usual_day(self):
-        few = (5, 200, 2000)
-        self.assertEqual([rules.many_from(days, *few) for days in ([], [50] * 4, [50] * 4 + [0, None], [50] * 5, [400] * 5, [50] * 5 + [90000])],
-                         [2000, 2000, 2000, 250, 2000, 250])
+        few = (5, 200, 500, 2000)
+        self.assertEqual([rules.many_from(days, *few) for days in ([], [50] * 4, [50] * 4 + [0, None], [50] * 5, [300] * 5, [900] * 9, [50, 50, 50, 90000, 90000])],
+                         [500, 500, 500, 250, 1500, 2000, 250])
+        self.assertEqual(rules.done([did('rights', window='W1', user=A), did('console', window='W1', user=A), did('change', window='W1', user=A)]), {A: 2},
+                         'a window is for moving data')
         self.assertEqual(rules.many_from([5] * 9, *few), 200, 'the floor')
-        with mock.patch.object(rules, 'MANY_LEAST', (4, 4, 4)), mock.patch.object(rules, 'MANY_LINES', (50, 50, 50)), \
+        with mock.patch.object(rules, 'MANY_LEAST', (4, 4, 4)), mock.patch.object(rules, 'MANY_NEW', (50, 50, 50)), \
                 mock.patch.object(rules, 'MANY_TIMES', (3, 3, 3)):
             for _ in range(5):
                 for user, n in ((A, 2), (B, 4)):
@@ -704,6 +729,23 @@ class TheRecord(Site):
             self.tick()
             self.assertEqual([m[1] for m in self.mails], ['Anna did 6 things on Monday, far more than usual. Please ask why.'], 'eleven are not three times four')
             self.assertEqual(service.verify(), [])
+
+    def test_an_error_there_stops_neither_the_daily_check_nor_mondays_mail(self):
+        service.switch(True)
+        self.mails.clear()
+        self.later(days=7)
+        with mock.patch.object(service, '_many', side_effect=ValueError), mock.patch.object(fake, 'log_error', create=True) as said:
+            self.tick()
+            self.tick()
+        self.assertEqual(len([c for c in said.call_args_list if 'far more' in c.kwargs.get('title', '')]), 1)
+        self.assertEqual(service._state()['verified'], str(service._utc().date()))
+        self.assertIn(rules.TEXTS['monday'], [m[1] for m in self.mails] + [m[2].split('\n')[0] for m in self.mails])
+
+    def test_two_with_the_same_name_are_told_apart(self):
+        name = lambda: service.sources.called(A)
+        self.assertEqual(name(), 'Anna')
+        with mock.patch.object(fake, 'get_all', return_value=[A, B]):
+            self.assertEqual(name(), f'Anna ({A})')
 
     def test_the_closing_lines_are_read_only_for_somebody_above_the_floor(self):
         self.request(A)
@@ -1183,6 +1225,9 @@ class TheReport(Site):
         patch.start()
         self.addCleanup(patch.stop)
         self.assertEqual(codes(at(0)), {'line_installed_on_department_head', 'line_lost'})
+        lost = [[row for row in service.sources.installed_changes(at(day), at(9)) if row[1] == 'line_lost'] for day in (0, 1)]
+        self.assertEqual(lost[0], lost[1], 'the same on every run, so it is written once')
+        self.assertEqual(len(lost[0]), 1)
         self.assertNotIn('line_lost', rules.SAID)
         self.assertEqual(codes(at(2, 23)), set(), 'nothing of these days is gone')
 

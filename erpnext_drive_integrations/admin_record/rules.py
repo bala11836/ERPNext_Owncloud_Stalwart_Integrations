@@ -2,9 +2,13 @@
 
 No Frappe here. The texts are the owner's agreed ones (27 December 2026), word for word.
 """
+import csv
+import io
 import json
 import re
+import zipfile
 from datetime import date, datetime, timedelta
+from math import ceil
 from pathlib import Path
 from statistics import median
 from urllib.parse import unquote
@@ -13,9 +17,9 @@ from erpnext_drive_integrations.custom_hr import personal_rules
 
 LINE, STATE = 'Admin Record Line', 'Admin Record State'
 KEEP_DAYS = (365, 180, 3650)   # default, least, most; the least is the shortest time the law allows for logs
-# Far more than usual: so many times the person's usual day, and never below the floor. The fixed number is for somebody with too few
-# earlier days. Each: default, least, most.
-MANY_TIMES, MANY_LEAST, MANY_LINES = (5, 2, 20), (200, 50, 2000), (2000, 200, 10000)
+# Far more than usual: so many times the person's usual day, never below the floor, and from the upper limit on always. NEW is for
+# somebody with too few earlier days. Each: default, least, most.
+MANY_TIMES, MANY_LEAST, MANY_NEW, MANY_LINES = (5, 2, 20), (200, 50, 2000), (500, 200, 2000), (2000, 200, 10000)
 USUAL_DAYS, USUAL_NEEDS = 28, 5   # the days looked back, and on how many of them the person must have done something
 LEAST_DAYS = KEEP_DAYS[1]
 AGAIN_SECONDS = 60             # the same refused try, or the same record opened again, within this time is one
@@ -334,7 +338,27 @@ def rows(answer):
             found = next((found[k] for k in ('values', 'result', 'data') if isinstance(found.get(k), (list, tuple))), None)
         if isinstance(found, (list, tuple)):
             return len(found)
+    if answer.get('type') == 'csv' or str(answer.get('filename')).endswith(('.csv', '.xlsx')):
+        return _file_rows(answer.get('filecontent') or answer.get('result'))
     return None
+
+
+def _file_rows(content):
+    """The rows of an exported file, without its heading: Frappe answers an Excel or a CSV file."""
+    try:
+        if isinstance(content, bytes) and content[:2] == b'PK':
+            number, end = 0, b''
+            with zipfile.ZipFile(io.BytesIO(content)) as book, book.open('xl/worksheets/sheet1.xml') as sheet:
+                while part := sheet.read(1 << 20):
+                    number += len(re.findall(rb'<row[ >]', end + part))
+                    end = part[-4:]   # shorter than what is looked for
+        elif isinstance(content, (bytes, str)) and content:
+            number = sum(1 for _ in csv.reader(io.StringIO(content if isinstance(content, str) else content.decode('utf-8', 'replace'), newline='')))
+        else:
+            return None
+    except Exception:  # noqa: BLE001 - another kind of file
+        return None
+    return max(0, number - 1)
 
 
 # ---------- the week ----------
@@ -396,6 +420,11 @@ def _times_done(each):
     return each.get('times') or 1
 
 
+def _rows_done(each):
+    """The records an act touched: a list of 400 is 400."""
+    return ((each.get('rows') or 1) - each.get('had', 0)) * _times_done(each)
+
+
 def _sums(acts):
     found = {}
     for each in acts:
@@ -406,20 +435,20 @@ def _sums(acts):
 
 
 def done(acts):
-    """{person: acts}, without what was done in a window the owner opened and what other parts told."""
+    """{person: acts}, without what other parts told and the data moving in a window the owner opened."""
     by = {}
     for each in acts:
         who = each.get('behind') or each.get('user')
-        if who and each.get('kind') != 'told' and not each.get('window'):
+        if who and each.get('kind') != 'told' and (not each.get('window') or each['kind'] in NOT_MOVING):
             by[who] = by.get(who, 0) + (each.get('times') or 1)
     return by
 
 
-def many_from(days, times, least, fixed):
+def many_from(days, times, least, new, most):
     """From how many acts a day is far more than usual, `days` being the person's earlier days. The usual day is the middle one of those
-    with any act, so one wild day does not move it."""
-    days = [n for n in days if n]
-    return max(least, times * median(days)) if len(days) >= USUAL_NEEDS else fixed
+    with any act, the busiest fifth left out."""
+    days = sorted(n for n in days if n)
+    return min(most, max(least, times * median(days[:-ceil(len(days) / 5)]) if len(days) >= USUAL_NEEDS else new))
 
 
 def settle(acts):
@@ -480,7 +509,7 @@ def page(acts, first, since, name='', windows=None):
         if each['kind'] in ('open', 'list', 'export') and each['what'] in PERSONAL and not each.get('case'):
             opened.setdefault((each['what'], each['at'].date()), []).append(each)
     for (what, _day), found in opened.items():
-        n, (one, many) = sum(((a.get('rows') or 1) - a.get('had', 0)) * _times_done(a) for a in found), TRIED[what]
+        n, (one, many) = sum(_rows_done(a) for a in found), TRIED[what]
         ask.append(f'opened {one if n == 1 or one == many else f"{n} {many}"} on {moment(found[0]["at"])}.')
     for what, (one, many) in TRIED.items():
         n = sum(_times_done(a) for a in week if a['kind'] == 'refused' and a['what'] == what)
@@ -517,7 +546,7 @@ def page(acts, first, since, name='', windows=None):
     moved = {}
     for each in inside:
         if each['kind'] not in NOT_MOVING and not each.get('case'):
-            moved[each['window']] = moved.get(each['window'], 0) + _times_done(each)
+            moved[each['window']] = moved.get(each['window'], 0) + _rows_done(each)
     normal = _counted(week + [a for a in inside if a['kind'] in NOT_MOVING]) + [
         MOVING.format(days=_days_of((windows or {}).get(window), first), n='1 action' if n == 1 else f'{n} actions') for window, n in moved.items()]
     found = {'Please ask': ask, 'Unusual': unusual, 'Normal': normal + [_approved(a, name) for a in cases.values()], 'Refused': refused}

@@ -85,12 +85,12 @@ function askAddress(text) {
 // name of ours (own) or of a private network, a path of this PC. tests/unit/typed.json is the table that both clients keep to.
 const WORDS_MOST = 200;
 const PRIVATE = ['localhost', 'local', 'localdomain', 'internal', 'intranet', 'private', 'lan', 'home', 'corp', 'home.arpa', 'ts.net'];
-const SHORT = ['server', 'fileserver', 'nas', 'router', 'printer'];      // names of an office, alone or before a slash
+const MACHINES = ['server', 'nas', 'share', 'fileserver', 'printer', 'router', 'storage', 'backup', 'host', 'pc'];      // only before a slash: alone they are everyday words
 const SCHEMES = /^(?:javascript|vbscript|data|file|blob|about|mailto|tel|sms|ftp|ftps|sftp|smb|ssh|ws|wss|chrome|edge|view-source|ms-[a-z-]+|filesystem|jar|res|shell|search-ms|https?):/i;
 function typed(text, own) {
   const s = String(text).normalize('NFKC').replace(/[\u3002\uff61]/g, '.').replace(/\s+/g, ' ').trim(), said = String(text).replace(/\s+/g, ' ').trim();
   if (!s || /[\u0000-\u001f\u007f]/.test(s)) return {};
-  const inside = (host, short) => { const h = host.toLowerCase().replace(/^\[|\]$/g, '').replace(/\.$/, ''); return !!net.isIP(h) || own(h, short ? 'short' : '') || (short && SHORT.includes(h)) || PRIVATE.some(p => under(h, p)); };
+  const inside = (host, short, path) => { const h = host.toLowerCase().replace(/^\[|\]$/g, '').replace(/\.$/, ''); return !!net.isIP(h) || own(h, short ? 'short' : '') || (path && MACHINES.includes(h)) || PRIVATE.some(p => under(h, p)); };
   const hostOf = x => { const h = x.split(/[/?#]/)[0]; return net.isIPv6(h) ? h : h.replace(/:\d*$/, ''); };
   if (!s.includes(' ')) {
     const web = /^https?:\/\//i.test(s), rest = web ? s.replace(/^https?:\/\//i, '') : s, host = hostOf(rest);
@@ -104,7 +104,7 @@ function typed(text, own) {
   if (/^[/\\]/.test(s)) return {};
   for (const part of s.split(' ')) {
     const word = part.replace(/^[("'<\u201c\u2018]+|[)"'>,;.!\u201d\u2019]+$/g, '');
-    if (SCHEMES.test(word) || /[a-z0-9]:\/\//i.test(word) || word.includes('\\') || /[^@]@[^@]/.test(word) || inside(hostOf(word), word.includes('/') || !s.includes(' '))) return {};
+    if (SCHEMES.test(word) || /[a-z0-9]:\/\//i.test(word) || word.includes('\\') || /[^@]@[^@]/.test(word) || inside(hostOf(word), word.includes('/') || !s.includes(' '), word.includes('/'))) return {};
   }
   return said.length <= WORDS_MOST ? { words: said } : {};
 }
@@ -246,4 +246,4 @@ class Questions {
   clicked() { this.#number = 0; }
 }
 
-module.exports = { typed, resultOf, noSearch, styleOf, askAddress, fromAddress, Questions, LOCKS, LIMITS, readNever, readSites, Sites, isInside, Filter, SANDBOX, headerOf, isFileAnswer, carried, under };
+module.exports = { typed, MACHINES, resultOf, noSearch, styleOf, askAddress, fromAddress, Questions, LOCKS, LIMITS, readNever, readSites, Sites, isInside, Filter, SANDBOX, headerOf, isFileAnswer, carried, under };

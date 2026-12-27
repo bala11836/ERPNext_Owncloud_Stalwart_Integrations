@@ -10,8 +10,8 @@ Built for P398; nothing released yet. By hand: [the SOP](../sop/admin-record.md)
    opens `/admin-report` and turns the report on.
 3. **Every Monday** the owner gets a mail without any name or detail. The page has one part for each administrator: "Please ask",
    "Unusual", "Normal", "Refused", and "During the migration" for work inside a window the owner opened.
-4. **At once** the owner is told when somebody tries to change the records, when a day is missing and when the records do not fit
-   together: by mail to the owner's own address and in the Desk.
+4. **At once** the owner is told when somebody tries to change the records, when a day is missing or was closed more than a day
+   late, and when the records do not fit together: by mail to the owner's own address and in the Desk.
 5. **Every hour** another server fetches a copy, compares it and tells the owner by itself, also when the ERP is silent.
 
 ## What a line holds
@@ -19,19 +19,34 @@ Built for P398; nothing released yet. By hand: [the SOP](../sop/admin-record.md)
 Who, when (UTC), the network address, the call, the kind and name of the record or report, the answer's code, the number of
 rows. **Never what was in the record.** Written down are:
 
-- every refusal; changes, deletions, approvals, settings, passes; exported reports; private files; the console;
-- opening or listing personal records and logs. Opening an Employee is daily work and is not a line; a refusal there is;
-- jobs an administrator started, and what is done in a session opened as somebody else.
+- every refusal; changes, deletions, approvals, settings, passes, accounts and rights; exported reports; private files; the console;
+- opening or listing personal records, reports about them, and logs. Which kinds are personal is the one list of
+  `custom_hr/personal_rules.py`. Opening an Employee is daily work and is not a line; a refusal there is;
+- jobs an administrator started, also one that then runs as `Administrator`, and what is done in a session opened as somebody
+  else: it stands on the page of the person who did it;
+- a request that ended with an error, with its code: something may have been done before the error.
 
 Not written: ordinary reading, and requests of people who are not administrators. The same refused try or the same record opened
-again within a minute is one line. A call nobody has classified counts as a change, so nothing new is missed.
+again within a minute is one line; a list with more rows than before is a line again.
+
+**What counts as reading.** A POST is a change unless its exact name stands in `admin_record/quiet_calls.txt`. So a new or renamed call
+shows up as a change until somebody has read it; it is not lost, but it may be counted under the wrong word. What this does **not**
+see: reading by GET through a call of another app that nobody has put into `rules.OPEN` or `rules.MANY` (the rule on personal data
+refuses that separately), and work done on the server itself with bench or in the database.
+
+**Written twice.** A deletion, a change of rights and an export get a line before they start and one after. If the request is killed in
+between, the first line stays and counts as done. The page and the check numbers count the two as one.
+
+**A flood.** Above 600 lines of one person in ten minutes, repeats of the same call are counted: the 1st, 2nd, 4th, 8th ... is a line
+that says for how many it stands. Deletions, rights, exports, the console and tries to change the records always get their own line.
+The page shows the flood.
 
 ## Logic
 
 | Rule | Why | Decided |
 |:--|:--|:--|
 | Facts only, compared with the same person's earlier weeks. No verdict on a person. | the owner judges, not a program | owner, 27 December 2026 |
-| "Unusual": 5 reports, 10 deletions, 10 settings or 50 files at least, **and** more than three times this person's highest week of the last eight; night work on 2 days at least and more than in any of them | a few more than usual is no news | default of the build |
+| "Unusual": 5 reports, 10 deletions, 10 settings or 50 files at least, **and** more than three times this person's highest week of the last eight, the busiest one left out; night work on 2 days at least and more than in any of them, the busiest one left out | a few more than usual is no news, and one busy week does not hide the eight after it | default of the build |
 | Under four whole weeks of records nothing is called unusual; the page says so | no comparison is possible | default of the build |
 | Three refused tries of one kind in a week move from "Refused" to "Please ask" | once is a mistake | default of the build |
 | Work inside a migration window stands apart and is never unusual; refusals inside it are shown as always | the owner opened the window | owner, 27 December 2026 |
@@ -44,7 +59,10 @@ again within a minute is one line. A call nobody has classified counts as a chan
 - Each line is encrypted and carries a keyed mark over the line before it. A line changed, removed or put in breaks the chain.
 - The last number and mark stand in the database and in the sign-in registry outside it. Lines cut off at the end, or a database
   put back to an earlier day, show too.
-- Every day gets a closing line, also when nothing happened. The daily check reads the whole chain and looks for each day.
+- Every day gets a closing line, also when nothing happened. The daily check reads the whole chain and looks for each day. Lines
+  broken one after the other are one break and are told once.
+- The job that does this cannot be stopped, put off, renamed or deleted, and the scheduler not switched off, except on the server.
+- The record never stops the work: if it cannot be written, the request goes on and the line waits.
 - What the database cannot take (maintenance) waits in the registry and is written later.
 - No role may read the two records; the console, Insights and query reports refuse them.
 - **The logs of the ERP** (Version, Activity Log, Permission Log, Access Log, Deleted Document, Console Log, API Request Log, Route
@@ -54,7 +72,9 @@ again within a minute is one line. A call nobody has classified counts as a chan
 - Frappe's Error Log is left alone: it holds faults of programs and can hold personal data, so it stays short.
 
 **What stays open.** Who has root on the server and its key can write a fitting chain. They cannot change the copy on the other
-server, and that comparison shows it. Whoever has root on both is not stopped by any of this. When a record is deleted, its earlier
+server, and that comparison shows it. Whoever has root on both is not stopped by any of this.
+When the ERP is put back to an earlier day, the owner is told, and the other server starts a new copy beside the old one
+(`before-<time>`), which it keeps as long as any other. When a record is deleted, its earlier
 history goes with it; the deletion is a line here and the last version stays in Deleted Document.
 
 ## Code
@@ -78,6 +98,9 @@ history goes with it; the deletion is a line here and the last version stays in 
 5. Send the notice; then the owner turns the report on.
 
 The nightly backup of the ERP holds the lines too, sealed.
+
+A refreshed **test** site starts its record again by itself (`tools/restore_test_data.py` calls `service.start_again`, which refuses on
+any site that is not a test copy).
 
 ## Later: Drive, mail and chat
 

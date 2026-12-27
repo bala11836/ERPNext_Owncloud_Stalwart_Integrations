@@ -29,11 +29,12 @@ How it works: [the guide](../guides/admin-record.md).
 1. Open the page from the mail. Read "Please ask" first and **ask the person**; there is often a plain reason.
 2. Keep the mail: its check numbers prove later that no day was changed.
 
-## 3. "The record of ... is missing" or "The records about administrators were changed"
+## 3. "The record of ... is missing", "... was closed more than a day late" or "The records about administrators were changed"
 
 1. The owner calls the person who runs the server, not the administrators.
 2. That person checks, and writes down with the time:
-   - was the ERP or its scheduler off, or its database put back from a backup? Then this is the reason; note it and stop here;
+   - was the ERP or its scheduler off, or its database put back from a backup? Then this is the reason; note it and stop here. After a
+     backup was put back, the copy on the second server from before stands in `before-<time>`: keep it;
    - otherwise keep everything as it is: save the database, the registry and the copy on the second server; compare the check
      numbers of the Monday mails with the copy;
    - on the ERP server, `bench execute erpnext_drive_integrations.admin_record.service.read_copy --args '["<file of the copy>"]'`

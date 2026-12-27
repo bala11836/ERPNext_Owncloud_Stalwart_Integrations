@@ -528,7 +528,7 @@ class AdminListsScreensTest {
         answers += Reply.Answer(401, fields = mapOf("code" to "away_today"))
         showPhones()
         startBlock()
-        shown("Your own key is suspended. Ask HR or the admin.")
+        shown("Your sign-in key is suspended. HR will contact you.")
         tap("Block Supervisor One now with your fingerprint")
         shown("You are absent or on leave today, so you cannot do this.")
     }

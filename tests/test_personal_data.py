@@ -78,17 +78,19 @@ class Roles(OwnerSite):
     def test_the_owner_gives_it_on_the_phone_and_it_counts(self):
         self.done(OWNER, personal_roles.set_role, PERSON, HEAD, 'add')
         self.assertIn(HEAD, self.roles(PERSON))
-        self.done(OWNER, personal_roles.set_role, A, HEAD, 'add')
-        self.assertIn(HEAD, self.roles(A))
-        self.assertEqual(self.state()['given'][A], [HEAD])
+        self.act(OWNER)
+        self.assertEqual(self.code(personal_roles.set_role, A, HEAD, 'add'), 'two_roles')   # an administrator is never the HR Head (27 December 2026)
+        self.done(OWNER, personal_roles.set_role, A, EXEC, 'add')
+        self.assertIn(EXEC, self.roles(A))
+        self.assertEqual(self.state()['given'][A], [EXEC])
         self.act(A, 'qr')
         self.account(A, full_name='Anna New').save()
         self.world.commit()
-        self.assertIn(HEAD, self.roles(A), 'given by the owner, so it stays')
+        self.assertIn(EXEC, self.roles(A), 'given by the owner, so it stays')
         self.act(A)
         self.assertEqual(self.code(personal_roles.set_role, PERSON, EXEC, 'add'), 'owner_only')
-        self.done(OWNER, personal_roles.set_role, A, HEAD, 'remove')
-        self.assertNotIn(HEAD, self.roles(A))
+        self.done(OWNER, personal_roles.set_role, A, EXEC, 'remove')
+        self.assertNotIn(EXEC, self.roles(A))
         self.assertNotIn(A, self.state()['given'])
 
     def test_the_owner_gives_only_these_roles_here(self):
@@ -116,13 +118,12 @@ class Roles(OwnerSite):
         with self.on_server():
             self.world.rollback()
             self.assertEqual(personal_roles.settle(), {}, 'once')
-        self.done(OWNER, personal_roles.set_role, A, HEAD, 'add')
-        self.assertIn(HEAD, self.roles(A))
-        self.assertEqual(self.state()['waiting'], {})
+        self.act(OWNER)
+        self.assertEqual(self.code(personal_roles.set_role, A, HEAD, 'add'), 'two_roles', 'an administrator is never the HR Head (27 December 2026)')
         with self.on_server():
             self.world.rollback()
             self.assertEqual(personal_roles.settle(), {}, 'and the next migrate leaves it')
-        self.assertIn(HEAD, self.roles(A))
+        self.assertNotIn(HEAD, self.roles(A))
 
     def test_a_migrate_takes_a_role_and_nobody_is_told_of_an_attack(self):
         from erpnext_drive_integrations.custom_hr import owner_hooks
@@ -157,14 +158,14 @@ class Roles(OwnerSite):
         self.assertNotIn(HEAD, self.roles(A))
 
     def test_an_hr_head_made_administrator_keeps_only_what_the_owner_gave(self):
-        self.world.committed['User'][PERSON]['roles'].append(HEAD)
+        self.world.committed['User'][PERSON]['roles'].append(EXEC)
         self.done(OWNER, administrators.add, PERSON)
-        self.assertNotIn(HEAD, self.roles(PERSON), 'given by nobody known')
-        self.assertEqual(self.state()['waiting'], {})
+        self.assertNotIn(EXEC, self.roles(PERSON), 'given by nobody known: it waits')
+        self.assertEqual(self.state()['waiting'], {PERSON: [EXEC]})
         self.done(OWNER, administrators.remove, PERSON)
-        self.done(OWNER, personal_roles.set_role, PERSON, HEAD, 'add')
+        self.done(OWNER, personal_roles.set_role, PERSON, EXEC, 'add')
         self.done(OWNER, administrators.add, PERSON)
-        self.assertIn(HEAD, self.roles(PERSON))
+        self.assertIn(EXEC, self.roles(PERSON))
 
     def test_the_first_administrator_of_a_new_site_opens_nothing(self):
         for each in (A, B, C, OWNER):

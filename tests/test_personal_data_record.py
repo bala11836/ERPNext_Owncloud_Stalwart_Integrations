@@ -54,7 +54,7 @@ class Both(RecordSite):
 
     def page(self):
         found = list(service.acts(rules.monday(gates.NOW[0].date()), gates.NOW[0].date() + datetime.timedelta(days=1)))
-        return rules.page([a for a in found if a['user'] == A], rules.monday(gates.NOW[0].date()), None)
+        return rules.page([a for a in found if a['user'] == A], rules.monday(gates.NOW[0].date()), None, 'Ravi')
 
     def test_an_approved_record_is_one_line_with_its_case_and_no_reproach(self):
         head = self.make_head('hema@x')
@@ -62,19 +62,19 @@ class Both(RecordSite):
         case = self.done(A, window.ask, 'Salary Slip', 'SLIP-1', WHY)['case']
         self.assertEqual(self.request(A, path=READ, form={'case': case}, call=lambda: window.read(case)), 'case_closed')
         self.assertEqual(self.told(), [(A, 'refused', 'other', None, 'case_closed', case, None)], 'before the HR Head said yes')
-        self.assertNotIn('opened a salary slip', str(self.page()))
+        self.assertNotIn(' read ', str(self.page()))
         self.done(head, window.decide, case, True)
         self.assertIsNone(self.request(A, path=READ, form={'case': case}, call=lambda: window.read(case)))
         self.assertEqual(self.told()[1:], [(A, 'open', 'salary', 'SLIP-1', None, case, None)], 'one line, not a second from the request')
         line = next(a for a in self.lines() if a['kind'] == 'open')
         self.assertEqual((line['whose'], line['by']), ('Some One', ownership.full_name(head)), "for the owner's Monday line")
         self.assertNotIn('Please ask', self.page())
-        opened = [each for each in self.page()['Normal'] if each.startswith('opened ')]
+        opened = [each for each in self.page()['Normal'] if ' read ' in each]
         self.assertEqual(len(opened), 1, 'the owner reads it in the Monday report')
-        self.assertRegex(opened[0], r'^opened a salary slip on \w+day at \d\d:\d\d\.$')
+        self.assertRegex(opened[0], rf"^Ravi read Some One's salary slip on \w+day at \d\d:\d\d\. {ownership.full_name(head)} approved it\.$")
         self.later(minutes=5)
         self.request(A, path=READ, form={'case': case}, call=lambda: window.read(case))
-        self.assertEqual([each for each in self.page()['Normal'] if each.startswith('opened ')], opened, 'one line for each case')
+        self.assertEqual([each for each in self.page()['Normal'] if ' read ' in each], opened, 'one line for each case')
         self.later(minutes=61)
         self.assertEqual(self.request(A, path=READ, form={'case': case}, call=lambda: window.read(case)), 'case_closed')
         self.assertEqual(self.told()[-1][:5], (A, 'refused', 'other', None, 'case_closed'))
@@ -106,7 +106,11 @@ class Both(RecordSite):
         self.request(A, form={'doctype': 'Item', 'name': 'I1'})
         self.assertEqual([a[1:] for a in self.told() if a[0] == A][-2:],
                          [('open', 'salary', 'SLIP-1', '200', None, case), ('change', 'other', 'I1', '200', None, case)])
-        self.assertIn('During the migration', self.page())
+        self.assertIn('Set-up and data moving', str(self.page().get('Normal')))
+        acts = [dict(a, at=gates.NOW[0]) for a in self.lines() if a.get('window')]
+        (begin, end), = service._windows(acts, rules.monday(gates.NOW[0].date())).values()
+        self.assertEqual(begin, gates.NOW[0].date(), "the window's own days")
+        self.assertGreater(end, begin)
         self.assertNotIn('Please ask', self.page())
         self.later(days=8)
         self.request(A, 'GET', path, form, call=window.before_work)

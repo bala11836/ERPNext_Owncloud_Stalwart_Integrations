@@ -9,7 +9,7 @@ for one person for at most 24 hours. Given to the wrong person, it opens what th
 
 ## Who
 
-An administrator gives a pass, never to themselves: another administrator or the owner does, and with one administrator only the owner or the operator. The owner switches the block on and off, decides who is in the Apple group, and is told of every pass. The operator has the way back on the server.
+An administrator gives a pass, never to themselves: another administrator or the owner does, and with one administrator only the owner or the operator. The owner switches the block on and off, decides who is in the Apple group, and reads every pass in the weekly report (27 December 2026; until then at once), at once only one for an administrator, the HR Head or the owner. The operator has the way back on the server.
 
 ## When
 
@@ -29,7 +29,7 @@ Before the switch is turned on; somebody has no PC for a day; all our clients fa
 2. **Give a pass (administrator):** make sure it is really that person who asks (see or call them; a mail or a chat message is not enough). In "PC Browser Block" add a row for them, or open the
    one they had, and write until when (at most 24 hours) and why. A longer pass needs a new reason. It ends by itself; deleting the row ends it at once. At its end the phone's chat, and
    perhaps its mail, ask for a sign-in once more: tell the person.
-3. **All our clients fail (operator, on the server):** `let_in` for one administrator, or `off` for everybody (guide, point 6 of the closed browser). The owner is told by the system; call them too.
+3. **All our clients fail (operator, on the server):** `let_in` for one administrator, or `off` for everybody (guide, point 6 of the closed browser). The owner is told by the system at once of `off` and of a pass for an administrator; call them too.
 4. **Our app for an Apple device is out (owner):** turn `browser_apple_phone` or `browser_apple_mac` off. Open browser sign-ins on that kind of device end at once.
 5. **Every month (owner):** read `browser_block.passes` (how often each administrator gave a pass, to whom and why) and `browser_block.apple_sign_ins`.
 
@@ -39,7 +39,7 @@ Before the switch is turned on; somebody has no PC for a day; all our clients fa
 
 ## Record
 
-The system keeps each pass with who, when and why for two years, where only the owner sees it. The owner has the notice.
+The system keeps each pass with who, when and why for two years, where only the owner sees it. The owner has the weekly report.
 
 ## When it goes wrong
 

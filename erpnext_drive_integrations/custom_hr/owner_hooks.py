@@ -48,7 +48,11 @@ auth_hooks = ["erpnext_drive_integrations.custom_hr.personal_insights.remember_c
 before_request = [A + "refuse_backup_download"]
 on_login = [A + "refuse_login"]
 scheduler_events = {"hourly": [A + "check"],
-                    "cron": {"*/5 * * * *": ["erpnext_drive_integrations.custom_hr.content_guard.compare"]}}
+                    "cron": {"*/5 * * * *": ["erpnext_drive_integrations.custom_hr.content_guard.compare",
+                                             "erpnext_drive_integrations.custom_hr.mailbox_access.tidy"]}}
+# What the owner reads on Monday beside the administrators' own pages (admin_record).
+admin_record_told = ["erpnext_drive_integrations.custom_hr.mailbox_access.report_lines",
+                     "erpnext_drive_integrations.custom_hr.content_guard.report_lines"]
 after_install = [O + "setup"]
 after_migrate = [O + "setup", "erpnext_drive_integrations.custom_hr.personal_roles.settle",
                  A + "check",   # after settle: what a migrate takes is nobody's attack
@@ -64,3 +68,9 @@ override_whitelisted_methods = {"frappe.desk.doctype.system_console.system_conso
 extend_doctype_class = {"Insights Data Source v3": A + "InsightsSource", "Employee Transfer": A + "TransferKeepsAccount"}
 has_permission = {each: A + "may_see_token" for each in ("OAuth Bearer Token", "OAuth Authorization Code")}
 permission_query_conditions = {each: A + "tokens_shown" for each in has_permission}
+# Who installs the heads, the HR Head and the administrators (installed.py). Beside the rules above, never in their place.
+I = "erpnext_drive_integrations.custom_hr.installed."
+doc_events["User"]["before_save"] = I + "guard_two_roles"
+doc_events["Role Profile"]["before_save"] = I + "guard_profile"
+doc_events["Has Role"].update(on_update=I + "guard_role_row", after_delete=I + "guard_role_row")
+doc_events.setdefault("Department", {})["after_rename"] = I + "department_renamed"

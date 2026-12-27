@@ -33,6 +33,14 @@ function writeWhole(file, text) {
   try { fs.writeFileSync(file + '.new', text); fs.renameSync(file + '.new', file); return true; } catch { return false; }
 }
 
+// Each on its own: one that something holds keeps no other. Gives how many stay.
+function emptyFolder(folder, remove = f => fs.rmSync(f, { force: true, recursive: true })) {
+  let names = [], stay = 0;
+  try { names = fs.readdirSync(folder); } catch { /* it is not there */ }
+  for (const n of names) try { remove(path.join(folder, n)); } catch { stay++; }
+  return stay;
+}
+
 // A program of ours without a window. done(code) once; -1 when it did not start. It lives on when we end: the updater waits for that.
 function runQuietly(program, args, done) {
   let over = false;
@@ -80,4 +88,4 @@ function clearLeft(data, log = () => {}) {
   return fs.existsSync(kept);
 }
 
-module.exports = { markOut, markIn, marked, clearLeft, up, cleanEnv, Log, readWhole, writeWhole, runQuietly, bluetooth, lock, today };
+module.exports = { markOut, markIn, marked, clearLeft, up, cleanEnv, Log, readWhole, writeWhole, emptyFolder, runQuietly, bluetooth, lock, today };

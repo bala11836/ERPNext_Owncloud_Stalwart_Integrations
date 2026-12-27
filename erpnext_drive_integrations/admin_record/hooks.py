@@ -19,6 +19,7 @@ doc_events = {
 after_request = [S + 'after_request']
 before_job = [S + 'before_job']
 after_job = [S + 'after_job']
+admin_record_told = ['erpnext_drive_integrations.admin_record.sources.passes', 'erpnext_drive_integrations.admin_record.sources.installed_changes']
 after_install = [S + 'setup']
 after_migrate = [S + 'setup']
 scheduler_events = {'cron': {'*/10 * * * *': [S + 'tick']}}

@@ -12,8 +12,7 @@ from erpnext_drive_integrations.custom_hr import personal_rules
 
 LINE, STATE = 'Admin Record Line', 'Admin Record State'
 KEEP_DAYS = (365, 180, 3650)   # default, least, most; the least is the shortest time the law allows for logs
-MANY_LINES = (20000, 1000, 1000000)   # lines a day that call for a look: default, least, most
-WARN_OWNER = False             # the sentence `many_lines` waits for the owner's word; until then only the server's log says it
+MANY_LINES = (2000, 200, 1000000)   # acts of one person in a day that call for a look: default, least, most
 LEAST_DAYS = KEEP_DAYS[1]
 AGAIN_SECONDS = 60             # the same refused try, or the same record opened again, within this time is one
 FLOOD, FLOOD_SECONDS = 600, 600   # more lines than this of one person in ten minutes: repeats are counted, not written one by one
@@ -42,7 +41,7 @@ READING = frozenset({'GET', 'HEAD', 'OPTIONS', 'QUERY'})
 QUIET = frozenset(line for line in Path(__file__).with_name('quiet_calls.txt').read_text(encoding='utf-8').splitlines()
                   if line and not line.startswith('#'))
 RIGHTS = re.compile(r'^frappe\.(core\.(page\.permission_manager|doctype\.(user|role|role_profile|user_permission|user_invitation)|api\.user_invitation)|'
-                    r'share|twofactor)\.|\.(admin_role_set|admin_user_enable|administrator_\w+|owner_role_set|person_block|end_other_sessions)$')
+                    r'share|twofactor)\.|\.(admin_role_set|admin_user_enable|administrator_\w+|installed_(give|take|confirm)|owner_role_set|person_block|end_other_sessions)$')
 APPROVE = re.compile(r'(^|_)(approve|decide|reject|apply_workflow)(_|$)')
 PASS_RECORD = 'PC Browser Block'   # a 24-hour pass is saved on this record, with its end
 SETTING = re.compile(r'(^|_)settings?_(set|save|change)|(^|_)(set|save|change|update)_\w*settings?($|_)')
@@ -344,8 +343,20 @@ def moment(at):
     return f'{at:%A} at {at:%H:%M}'
 
 
+def _days_of(window, first):
+    """The days of this week on which a window was open, `window` being its first and last day; the week when they are not known."""
+    begin, end = window or (first, first + timedelta(days=6))
+    begin, end = max(begin, first), min(end, first + timedelta(days=6))
+    return days_text(begin, end) if begin <= end else week_text(first)
+
+
 def week_text(first):
-    last = first + timedelta(days=6)
+    return days_text(first, first + timedelta(days=6))
+
+
+def days_text(first, last):
+    if first == last:
+        return day_text(first)
     return f'{first.day}{"" if first.month == last.month else f" {first:%B}"} to {last.day} {last:%B}'
 
 
@@ -415,12 +426,20 @@ def _highest(numbers):
     return sorted(numbers)[-2] if len(numbers) > 1 else max(numbers)
 
 
+def _approved(act, name):
+    """One personal record that was approved for this administrator (agreed by the owner, 27 December 2026)."""
+    record = TRIED.get(act['what'], TRIED['personnel'])[0]
+    if act.get('whose'):
+        record = f"{act['whose']}'s {re.sub('^an? ', '', record)}"
+    return f'{name} read {record} on {moment(act["at"])}.'.strip() + (f' {act["by"]} approved it.' if act.get('by') else '')
+
+
 def whole_weeks(first, since):
     """How many whole weeks were recorded before the week of `first`, the record having begun on the day `since`."""
     return max(0, (first - monday(since + timedelta(days=6))).days // 7) if since else 0
 
 
-def page(acts, first, since):
+def page(acts, first, since, name='', windows=None):
     """One administrator's week: {heading: [sentence, ...]}, only facts. `acts`: this person's lines with `at` in the site's
     time; `first`: the Monday; `since`: the day the record began."""
     weeks = {}
@@ -474,8 +493,14 @@ def page(acts, first, since):
         if n >= 2 and n > _highest(others):
             usual = _usual(others)
             unusual.append(f'worked at night on {n} days, between 22:00 and 05:00. Usually {f"on {usual}" if usual else "never"}.')
-    approved = [f'opened {TRIED.get(a["what"], TRIED["personnel"])[0]} on {moment(a["at"])}.' for a in cases.values()]
-    found = {'Please ask': ask, 'Unusual': unusual, 'Normal': _counted(week) + approved, 'Refused': refused, 'During the migration': _counted(inside)}
+    # Data moving is one line. Rights, approvals, passes and the console are no data moving: they are counted as always.
+    moved = {}
+    for each in inside:
+        if each['kind'] not in NOT_MOVING and not each.get('case'):
+            moved[each['window']] = moved.get(each['window'], 0) + _times_done(each)
+    normal = _counted(week + [a for a in inside if a['kind'] in NOT_MOVING]) + [
+        MOVING.format(days=_days_of((windows or {}).get(window), first), n='1 action' if n == 1 else f'{n} actions') for window, n in moved.items()]
+    found = {'Please ask': ask, 'Unusual': unusual, 'Normal': normal + [_approved(a, name) for a in cases.values()], 'Refused': refused}
     return {heading: lines for heading, lines in found.items() if lines}
 
 
@@ -490,9 +515,8 @@ TEXTS = {
     'numbers': 'Record of {day}: {count} actions. Check number {number}.',
     'tamper': '{name} tried to change the records about administrators on {moment}. It was refused.',
     'missing': 'The record of {day} is missing. Call the person who runs the server.',
-    'late': 'The record of {day} was closed more than a day late.',
     'lost': 'Something administrators did could not be recorded. Call the person who runs the server.',
-    'many_lines': '{name} did {n} things on {day}, far more than usual. Call the person who runs the server.',   # not sent yet: WARN_OWNER
+    'many_lines': '{name} did {n} things on {day}, far more than usual. Please ask why.',
     'changed': 'The records about administrators were changed. Call the person who runs the server.',
     'turned_on': 'The weekly report was turned on.',
     'turned_off': 'The weekly report was turned off.',
@@ -501,6 +525,101 @@ TEXTS = {
 
 def text(code, **values):
     return TEXTS[code].format(**values)
+
+
+# ---------- what others decided ----------
+
+# Agreed by the owner on 27 December 2026: the page with its headings and this pattern of sentences. The code of an event: under which
+# heading, and the sentence.
+NOT_COMPLETE = 'Not complete'
+SAID_TITLE = 'Who was let in, {week}'
+SAID_LOST = 'This page is not complete. Call the person who runs the server.'
+MAILBOXES, SIGN_IN, SETTINGS = 'Mailboxes', 'Sign-in service', 'Settings'
+PASSES, INSTALLED = 'Browser passes', 'Administrators and heads'
+SAID = {
+    'line_mailbox_shared': (MAILBOXES, '{by} let {name} open the shared mailbox {mailbox}.{why}'),
+    'line_mailbox_left': (MAILBOXES, '{by} let {name} read {box}, who has left, until {until}.{why}'),
+    'line_mailbox_emergency': (MAILBOXES, '{by} let {name} read {box}, as an emergency, until {until}.{why}'),
+    'line_mailbox_ended': (MAILBOXES, '{name} can no longer open {box}. It ended by itself.'),
+    'line_mailbox_listed': (MAILBOXES, '{by} put {mailbox} on the list of shared mailboxes.'),
+    'line_mailbox_closed': (MAILBOXES, '{by} closed the mailbox {mailbox} for {name}.'),
+    'line_mailbox_own': (MAILBOXES, '{by} approved {mailbox} as the own mailbox of {name}.'),
+    'line_mailbox_unknown': (MAILBOXES, '{name} was given the mailbox {mailbox} on the mail server. The HR Head did not decide this.'),
+    'line_mailbox_asked': (MAILBOXES, '{by} asked the owner not to tell {whose} yet that {name} opened the mailbox.{why}'),
+    'line_mailbox_held': (MAILBOXES, '{by} decided that {whose} is not told until {value} that {name} opened the mailbox.{why}'),
+    'line_mailbox_again': (MAILBOXES, '{whose} still does not know that {name} opened the mailbox. The time is over, and the owner was asked again.'),
+    'line_mailbox_released': (MAILBOXES, '{by} decided that {whose} is told that {name} opened the mailbox.'),
+    'line_mailbox_untold': (MAILBOXES, '{whose} could not be told yet that {name} opened the mailbox. We keep trying.'),
+    'line_mailbox_gone': (MAILBOXES, '{whose} has left and was not told that {name} opened the mailbox.'),
+    'line_mailbox_extended': (MAILBOXES, '{by} let {name} read {box}, who has left, longer, until {until}.{why}'),
+    'line_mailbox_successor': (MAILBOXES, '{by} decided that people who write to {whose}, who has left, are told to write to {name}.'),
+    'line_mailbox_nobody': (MAILBOXES, '{by} decided that people who write to {whose}, who has left, are told no other address.'),
+    'line_mailbox_off': (MAILBOXES, '{whose} has left. {mailbox} takes no mail and sends none.'),
+    'line_mailbox_back': (MAILBOXES, '{whose} is back. {mailbox} takes mail and sends again.'),
+    'line_mailbox_when': (SETTINGS, '{by} changed when people hear that their mailbox was opened in an emergency: {value}.'),
+    'notice_content_mailbox': (SIGN_IN, '{by} gave {name} the mailbox {value} as their own.{used}'),
+    'notice_content_username': (SIGN_IN, '{by} gave {name} the sign-in name {value}.{used}'),
+    'notice_content_email': (SIGN_IN, '{by} gave {name} the mail address {value}.{used}'),
+    'notice_content_chat': (SIGN_IN, '{by} gave {name} the chat name {value}.{used}'),
+    'notice_content_groups': (SIGN_IN, '{by} changed the groups of {name}. They are now: {value}.'),
+    'notice_content_account': (SIGN_IN, '{by} changed the account of {name}, or its password.'),
+    'notice_content_setup': (SIGN_IN, '{by} changed the sign-in service: {name}.'),
+    'notice_content_secret': (SIGN_IN, '{by} looked at or renewed a secret key of the sign-in service.'),
+    'line_late': (NOT_COMPLETE, 'The record of {day} was closed more than a day late.'),
+    'line_pass': (PASSES, '{by} gave {name} a pass for normal browsers until {until}.{why}'),
+    'line_installed_on_administrator': (INSTALLED, '{by} chose {name} as administrator.'),
+    'line_installed_on_hr_head': (INSTALLED, '{by} chose {name} as HR Head.'),
+    'line_installed_on_department_head': (INSTALLED, '{by} chose {name} as head of {department}.'),
+    'line_installed_off_administrator': (INSTALLED, '{by}: {name} is no longer administrator.'),
+    'line_installed_off_hr_head': (INSTALLED, '{by}: {name} is no longer HR Head.'),
+    'line_installed_off_department_head': (INSTALLED, '{by}: {name} is no longer head of {department}.'),
+}
+ROLES = {'hr_head': 'HR Head', 'owner': 'owner', 'administrator': 'administrator', 'server': 'on the server'}
+MOVING = 'Set-up and data moving, {days}: {n}.'   # what an administrator did in a window the owner opened
+NOT_MOVING = ('rights', 'approve', 'pass', 'console')
+LIST_WAITS = 'You have not confirmed the list of heads and administrators yet. Open it on your phone.'
+
+
+def doer(values):
+    """Whose act it was: the name, and as what (`role`, which the part that kept the event says)."""
+    role = ROLES.get(values.get('role'))
+    return (values.get('by') or 'Somebody') + (f' ({role})' if role else '')
+
+
+def _sentence(at, code, values):
+    (heading, sentence), one_line = SAID[code], lambda value: ' '.join(str(value).split())
+    given = {key: one_line(value) for key, value in values.items() if value not in (None, '')}
+    end = datetime.fromtimestamp(int(given['until']), at.tzinfo) if 'until' in given else at + timedelta(hours=int(given.get('hours') or 0))
+    if 'day' in given:
+        given['day'] = day_text(given['day'])
+    words = dict.fromkeys(('name', 'mailbox', 'value', 'department', 'whose'), 'not known')
+    words.update(given, by=doer(given), why=f' Reason: {given["reason"]}' if 'reason' in given else '',
+                 used=f' Also used by: {given["others"]}.' if 'others' in given else '',
+                 box='the mailbox ' + (f'of {given["whose"]}' if 'whose' in given else given.get('mailbox', 'not known')),
+                 until=moment(end) if end - at < timedelta(days=7) else day_text(end.date()))
+    return heading, sentence.format(**words)
+
+
+def said(events, whole=True, waits=False):
+    """[{heading, lines}] of (local moment, code, values), each line with its moment and whose act it was. `waits`: the owner
+    has not confirmed the list of heads and administrators."""
+    parts = {}
+    for at, code, values in sorted(events, key=lambda each: each[0]):
+        if code not in SAID:
+            whole = False
+            continue
+        try:
+            heading, line = _sentence(at, code, values)
+        except (KeyError, TypeError, ValueError, OverflowError, OSError):   # one that is damaged takes no other away
+            whole = False
+            continue
+        parts.setdefault(heading, []).append(f'{moment(at)}: {line}')
+    if not whole:
+        parts.setdefault(NOT_COMPLETE, []).append(SAID_LOST)
+    if waits:
+        parts.setdefault(INSTALLED, []).append(LIST_WAITS)
+    order = [h for h in dict.fromkeys(h for h, _ in SAID.values()) if h != NOT_COMPLETE] + [NOT_COMPLETE]
+    return [{'heading': heading, 'lines': parts[heading]} for heading in order if heading in parts]
 
 
 def keep_days(value, among=KEEP_DAYS):

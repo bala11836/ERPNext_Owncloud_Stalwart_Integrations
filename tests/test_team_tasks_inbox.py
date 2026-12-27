@@ -169,6 +169,15 @@ HEAD, MECH, OTHER, ADMIN, SUP = ('head@example.net', 'mech@example.net', 'other@
 def stamp(days_ago=0, hours=0):
     return NOW - D(days=days_ago, hours=hours)
 
+def setUpModule():
+    """Who heads a department stands in the owner record (custom_hr/installed.py); this site has none, so the designations decide."""
+    from unittest import mock
+
+    from erpnext_drive_integrations.custom_hr import installed
+    patch = mock.patch.object(installed, 'heads', return_value=None)
+    patch.start()
+    unittest.addModuleCleanup(patch.stop)
+
 
 class Grouping(unittest.TestCase):
     """The rules: what goes where, once each."""

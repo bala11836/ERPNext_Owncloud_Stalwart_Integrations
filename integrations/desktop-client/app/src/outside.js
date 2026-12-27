@@ -184,7 +184,7 @@ class Outside {
     wc.setWindowOpenHandler(d => {
       // A payment or sign-in page the site opens: over its own page, in its tab.
       if (d.url && d.url !== 'about:blank' && !this.sites.of(d.url)) { this.#blocked(d.url, true); return { action: 'deny' }; }
-      if (tab.views.length >= 5) return { action: 'deny' };
+      if (!tab.views.includes(view) || tab.views.length >= 5) return { action: 'deny' };
       return { action: 'allow', createWindow: options => { const v = this.#view(tab, options); this.#ready(v.webContents); this.#changed(); return v.webContents; } };
     });
     wc.on('before-input-event', (e, input) => this.app.onKey(wc, e, input));

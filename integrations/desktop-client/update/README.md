@@ -134,6 +134,7 @@ its serial is higher. An update's `config.json` never changes the phones, and on
    path) on the Desk's own origin, and `hosts` without the Desk's name and port, and a
    `sign_in_site` that is missing, not `https://name`, or not in `hosts`. `chat_site` (one of `sites`) and `call_server`
    (`100.x.y.z:port`, from 100.64.0.0/10) come together, or not at all for a release without calls.
+   It refuses the keys of `../app/config.example.json` in `trusted_phones` (`example_keys`), but for the channel `test` and a trial build.
    It writes `name`, `publisher` and the version into the file properties of our own three programs, and reads them again.
    **It refuses a browser engine older than `chromium_min` in `../app/electron.lock.json`**. What counts is
    the version inside `wc.exe`. Raise `chromium_min` whenever Chrome fixes a critical or an exploited flaw.

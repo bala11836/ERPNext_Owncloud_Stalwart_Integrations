@@ -507,7 +507,7 @@ class BeforeAndAfterAnOwner(OwnerSite):
         self.assertIn(HEAD, self.roles(A), 'nor by saving the account')
         self.make_owner()
         self.assertNotIn(HEAD, self.roles(A))
-        self.assertEqual(self.state()['waiting'], {}, 'nobody can give it back to an administrator')
+        self.assertEqual(self.state()['waiting'], {}, 'nobody can give it back to an administrator: installed.separate (27 December 2026)')
 
     def quiet(self, actor=None):
         self.act(actor or PERSON)

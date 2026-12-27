@@ -283,6 +283,8 @@ def change():
         state['handed'] = now().isoformat()
     if json.dumps(state, sort_keys=True, default=str) == before:
         return
+    from erpnext_drive_integrations.custom_hr import installed
+    installed.stamp(state, json.loads(before))
     state['v'] += 1
     sealed = seal(state)
     frappe.db.set_value(DOCTYPE, ROW, FIELD, sealed)
@@ -295,7 +297,7 @@ def setup():
     """At every install and migrate: the row, and with the first one the list of the administrators as they are."""
     if not frappe.db.exists('DocType', DOCTYPE):
         return
-    from erpnext_drive_integrations.custom_hr import administrators
+    from erpnext_drive_integrations.custom_hr import administrators, installed
     if not frappe.db.exists(DOCTYPE, ROW) and _mirror() is not UNREADABLE:   # that is damage: repaired by a server step
         # A copy of an earlier record wins over this first one (`_newer`), so a deleted row is no way to start again.
         _insert(seal(dict(json.loads(json.dumps(EMPTY)), admins=administrators.holders())))
@@ -304,6 +306,7 @@ def setup():
             state['made'] = state.get('made') or now().isoformat()
     with contextlib.suppress(frappe.PermissionError), change() as state:   # one that cannot be read waits for its repair
         _in_utc(state)
+        installed.setup(state)
 
 
 def _insert(sealed):
@@ -573,6 +576,8 @@ def confirm(master_password):
         state.update(owner={'user': user, 'sub': sub, 'employee': None, 'since': now().isoformat()}, next=None,
                      private={'password': kept})
         owner_recovery.keep_face(state)
+        from erpnext_drive_integrations.custom_hr import installed
+        installed.handover(state)
         admins = administrators.active(state, but=user)
     _owner_records()
     personal_roles.settle_now()   # before there was an owner nothing was taken from the administrators
@@ -607,6 +612,8 @@ def view():
         private = state['private'] if state and state['owner'] else {}
         answer.update(to_confirm=not (state and state['owner']), master_password=bool(private.get('password')),
                       recovery_mail=private.get('mail'), face_ready=owner_recovery.face_ready(state))
+        from erpnext_drive_integrations.custom_hr import installed
+        answer['list_to_confirm'] = bool(installed.waiting(state))
     return answer
 
 

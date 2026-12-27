@@ -14,7 +14,7 @@ const makeSession = name => Object.assign(new EventEmitter(), {
 class View {
   constructor({ webPreferences }) {
     this.session = webPreferences.session;
-    this.webContents = Object.assign(new EventEmitter(), { loaded: [], gone: false, isDestroyed() { return this.gone; }, close() { this.gone = true; this.emit('destroyed'); }, async loadURL(a) { this.loaded.push(a); }, setWebRTCIPHandlingPolicy: nothing, setWindowOpenHandler: nothing });
+    this.webContents = Object.assign(new EventEmitter(), { loaded: [], gone: false, isDestroyed() { return this.gone; }, close() { this.gone = true; this.emit('destroyed'); }, async loadURL(a) { this.loaded.push(a); }, setWebRTCIPHandlingPolicy: nothing, setWindowOpenHandler(h) { this.asks = h; } });
     views.push(this);
   }
 }
@@ -74,6 +74,16 @@ test('one that never ends does not say that it is done', async t => {
   await opens();
   clears = () => new Promise(() => {});
   assert.equal(await Promise.race([o.wipe().then(() => 'done'), wait(100).then(() => 'waits')]), 'waits');
+});
+
+test('a page that is being closed opens no window', async t => {
+  const { o, opens } = await make(t);
+  const { webContents } = await opens(), asks = () => webContents.asks({ url: 'https://bank.example.net/more' }).action;
+  assert.equal(asks(), 'allow');
+  o.close('bank');
+  assert.equal(asks(), 'deny');
+  await opens();
+  assert.equal(asks(), 'deny', 'also when the site is open again');
 });
 
 test('a session that nobody used stays, and a website waits for its way out', async t => {

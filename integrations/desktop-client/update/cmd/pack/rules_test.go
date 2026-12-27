@@ -1,12 +1,66 @@
 package main
 
 import (
+	"crypto/ecdsa"
+	"crypto/elliptic"
+	"crypto/rand"
+	"crypto/x509"
+	"encoding/base64"
 	"encoding/json"
+	"flag"
 	"os"
 	"os/exec"
 	"path/filepath"
+	"strings"
 	"testing"
 )
+
+// The app's package.py refuses them too; a release is put together here, with a config.json that package.py may never have seen.
+func TestTheExamplesKeysMakeNoRelease(t *testing.T) {
+	const app = "../../../app/"
+	example, err := os.ReadFile(app + "config.example.json")
+	if err != nil {
+		t.Fatal(err)
+	}
+	pair, _ := ecdsa.GenerateKey(elliptic.P256(), rand.Reader)
+	der, _ := x509.MarshalPKIXPublicKey(&pair.PublicKey)
+	other := base64.StdEncoding.EncodeToString(der) // one key of the example is enough to be refused
+	said := func(channel, owner, admin string) string {
+		all := map[string]any{}
+		if err := json.Unmarshal(example, &all); err != nil {
+			t.Fatal(err)
+		}
+		phones := all["trusted_phones"].(map[string]any)
+		all["update_channel"], phones["channel"] = channel, channel
+		if owner != "" {
+			phones["owner"] = owner
+		}
+		if admin != "" {
+			phones["admin"] = admin
+		}
+		data, _ := json.Marshal(all)
+		config := filepath.Join(t.TempDir(), "config.json")
+		if err := os.WriteFile(config, data, 0o600); err != nil {
+			t.Fatal(err)
+		}
+		err := build(flag.NewFlagSet("build", flag.ContinueOnError), []string{"--app", t.TempDir(), "--pages", app + "pages", "--node", "none", "--node-tags", "x", "--update", "none",
+			"--config", config, "--version", "1.2.3", "--out", t.TempDir(), "--engine", app + "electron.lock.json"})
+		if err == nil {
+			t.Fatal("a build without programs")
+		}
+		return err.Error()
+	}
+	for _, channel := range []string{"stable", "early", "tests", "test-2"} {
+		for what, keys := range map[string][2]string{"both": {"", ""}, "the owner's": {"", other}, "the administrator's": {other, ""}} {
+			if got := said(channel, keys[0], keys[1]); !strings.Contains(got, "example_keys") {
+				t.Errorf("%s, %s: %s", channel, what, got)
+			}
+		}
+	}
+	if got := said("test", "", ""); strings.Contains(got, "example_keys") || !strings.Contains(got, "wc-node.exe") {
+		t.Errorf("a test site may have them: %s", got)
+	}
+}
 
 func TestSettingsForTheNode(t *testing.T) {
 	const method = "https://erp.example.com/api/method/x.y"

@@ -1176,7 +1176,7 @@ class ChatLinkTest {
         assertFalse(shows("Site A"))
     }
 
-    /** P406: "No connection" only when the phone says so and the library's sync does not run; the room's text follows the same. */
+    /** P406: "No connection" at once with no network at all, whatever the sync says; on one the phone does not call good only when the sync does not run. */
     @Test
     fun p406ChatThatRunsNeverSaysNoConnection() {
         val chat = link()
@@ -1186,22 +1186,36 @@ class ChatLinkTest {
             showChat(chat)
             compose.waitUntil(5_000) { shows("Site A") }
             val notice = "No connection. You can read the last 7 days and write; your messages are sent when you are back online."
-            for (network in listOf(null, true, false)) for (running in listOf(false, true)) {
-                compose.runOnIdle {
-                    if (network == null) Recover.reset() else Recover.known(network)
-                    made.single().syncing = running
-                    made.single().changes.value++
-                }
+            fun check(what: String, connected: Boolean) {
                 compose.waitForIdle()
-                val expected = network != false || running
-                assertEquals("network $network, sync $running", expected, chat.online(network))
-                assertEquals("shown: network $network, sync $running", !expected, shows(notice))
+                assertEquals(what, connected, chat.online(Recover.online, Recover.anyNetwork))
+                assertEquals("shown: $what", !connected, shows(notice))
             }
+            fun sync(runs: Boolean) = compose.runOnIdle {
+                made.single().syncing = runs
+                made.single().changes.value++
+            }
+            check("not known yet", true)
+            sync(true)
+            // Only the network changes from here: the open page follows it without a word from the library.
+            compose.runOnIdle { Recover.known(false) }
+            check("no network, the sync says it runs", false)
+            compose.runOnIdle { Recover.network(false, any = true) }
+            check("a network not called good, the sync runs", true)
+            compose.runOnIdle { Recover.network(false) }
+            check("the network went", false)
+            compose.runOnIdle { Recover.network(false, any = true) }
+            sync(false)
+            check("a network not called good, no sync", false)
+            compose.runOnIdle { Recover.network(true) }
+            check("a good network, no sync", true)
+            sync(true)
+            check("a good network, the sync runs", true)
         } finally {
             Recover.reset()
         }
         chat.stop()
-        assertFalse("chat closed", chat.online(false))
+        assertFalse("chat closed", chat.online(false, any = true))
     }
 
     /** Review SF2: a renewal the safe could not keep pauses chat, and the place says so at once. */

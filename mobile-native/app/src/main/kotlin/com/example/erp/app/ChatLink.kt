@@ -477,10 +477,12 @@ class ChatLink(
     fun changes(): StateFlow<Long>? = if (gate == ChatGate.RUN) ChatStore.client()?.changes else null
 
     /**
-     * P406: whether the screen counts chat as connected: the phone's word on its network ([Recover.online]; null: not known),
-     * or the library's sync running. Some networks are never marked good by the phone (core `Recovery` R12) and chat works there.
+     * P406: whether the screen counts chat as connected: the phone calls its network good ([Recover.online];
+     * null: not known), or it has one it does not call good ([any], [Recover.anyNetwork]) and the library's sync runs: some
+     * networks are never marked good (core `Recovery` R12) and chat works there. With no network at all the sync is not
+     * asked: it says it runs at every start, before any answer.
      */
-    fun online(network: Boolean?): Boolean = network != false || (gate == ChatGate.RUN && ChatStore.client()?.syncing == true)
+    fun online(network: Boolean?, any: Boolean): Boolean = network != false || (any && gate == ChatGate.RUN && ChatStore.client()?.syncing == true)
 
     fun trouble(): String? = if (gate == ChatGate.RUN) ChatStore.client()?.trouble else null
 

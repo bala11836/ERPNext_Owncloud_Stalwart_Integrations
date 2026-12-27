@@ -58,7 +58,7 @@ class Site(OwnerSite):
         fake.conf.custom_hr_owners = [{'user': OWNER, 'sub': 'sub-' + OWNER}]
         self.users = [make(1, RAVI, 'Ravi', chat_name='ravi'), make(2, PRIYA, 'Priya', office_mailbox='priya@x', chat_name='priya'), make(3, MD, 'MD')]
         self.users.append(User(**dict(vars(make(50, ERP, 'ERP')), type='service_account', groups=['ERP'])))
-        self.setting, self.events, self.page_size = 'on', [], 100
+        self.setting, self.events, self.page_size, self.log_closed = 'on', [], 100, False
         self.log(0, 'login', path='/api/v3/flows/executor/default/')
         self.rules = {tool.MAIL: 'a', 'other': 'b'}
         self.caps, self.down, self.asked, self.key_in_place = copy.deepcopy(CAPS), False, [], True
@@ -108,6 +108,8 @@ class Site(OwnerSite):
         lists = {'core/users/': lambda: [dict(copy.deepcopy(vars(u)), groups_obj=[{'name': g} for g in u.groups]) for u in self.users],
                  'propertymappings/provider/scope/': lambda: [{'name': n, 'scope_name': 's', 'expression': t} for n, t in self.rules.items()],
                  'events/events/': lambda: sorted((e for e in self.events if e['action'] in query['actions']), key=lambda e: e['created'], reverse=True)}
+        if name == 'events/events/' and self.log_closed:
+            raise signup_authentik.SigninServiceError('refused')
         if name in lists:
             rows, page = lists[name](), int(query['page'][0])
             return {'results': rows[(page - 1) * self.page_size:page * self.page_size], 'pagination': {'next': page + 1 if len(rows) > page * self.page_size else 0}}
@@ -214,16 +216,49 @@ class Prevention(Site):
                 self.refused(self.md)
             else:
                 self.assertTrue(self.claim(self.md))
-        old = self.erp.attributes['unformat_content_mode'], copy.deepcopy(self.erp.attributes['unformat_content_proof'])
         self.erp.attributes['unformat_content_mode'] = 'off'       # typed by an administrator
         self.refused(self.md)
         del self.erp.attributes['unformat_content_mode']
         self.refused(self.md)
-        self.ravi.attributes.update(unformat_content_mode='off', unformat_content_proof={'mode': guard.proof('mode', RAVI, 'off')})
+        self.ravi.attributes.update(unformat_content_mode='off 9999999999', unformat_content_proof={'mode': guard.proof('mode', RAVI, 'off 9999999999')})
         self.refused(self.md)                                      # another account's word
         self.job()
-        self.assertEqual((self.erp.attributes['unformat_content_mode'], self.erp.attributes['unformat_content_proof']), old, 'put back')
+        self.assertEqual(self.erp.attributes['unformat_content_mode'].split(' ')[0], 'on', 'put back')
         self.assertIn((OWNER, 'notice_content_rules mailbox_approval'), self.world.notices)
+
+    def test_an_old_signed_watch_opens_nothing_for_long(self):
+        """Every site begins at `watch`, so an administrator can have kept one."""
+        self.md.attributes['office_mailbox'] = 'priya@x'
+        now, self.setting = guard.time.time(), 'watch'
+        self.job()
+        kept = copy.deepcopy(self.erp.attributes)
+        self.assertTrue(self.claim(self.md))
+        self.setting = 'on'
+        self.job()
+        self.refused(self.md)
+        self.erp.attributes = copy.deepcopy(kept)
+        self.log_closed = True                                     # and the right to read the event log taken away
+        self.assertEqual((self.job()['code'], [t for _, t in self.world.notices]), ('no_log', ['notice_content_rules mailbox_approval']))
+        self.refused(self.md)
+        self.erp.attributes = kept
+        with mock.patch('time.time', return_value=now + guard.LASTS + 60):
+            self.refused(self.md)                                  # by itself, without the business system
+            self.assertEqual(self.claim(self.priya), {'office_mailbox': 'priya@x'}, 'an approved one stays open however long it is away')
+
+    def test_the_setting_is_renewed_before_it_ends(self):
+        self.setting, now = 'watch', 1_800_000_000
+        self.md.attributes['office_mailbox'] = 'priya@x'
+        for minute in range(0, 200, 5):
+            with mock.patch('time.time', return_value=now + minute * 60):
+                self.job()
+                self.assertTrue(self.claim(self.md), minute)
+
+    def test_a_setting_that_cannot_be_put_back_is_told_once(self):
+        self.erp.attributes['unformat_content_mode'] = 'off'
+        self.key_in_place = False
+        self.assertEqual([self.job()['told'] for _ in range(5)], [1, 0, 0, 0, 0])
+        self.decide(True)
+        self.assertEqual(self.job()['open'], 1, 'it cannot be approved away')
 
     def test_a_lost_signature_is_stored_again_only_for_an_approved_mailbox(self):
         self.md.attributes['office_mailbox'] = 'priya@x'
@@ -275,7 +310,7 @@ class Prevention(Site):
         good = {'person': '1', 'kind': 'mailbox', 'value': 'x@x', 'proof': guard.proof('mailbox', RAVI, 'x@x')}
         for over in ({'header': ''}, {'header': 'Bearer '}, {'header': 'Basic x'}, {'is_superuser': True}, {'type': 'internal'}, {'is_active': False}, {'slug': 'x'}):
             self.assertFalse(self.command(good, **over), over)
-        for wrong in ({'person': '3'}, {'person': 'x'}, {'person': '77'}, {'value': 'y@x'}, {'kind': 'drive_admin'}, {'kind': 'chat'}, {'kind': 'mode', 'value': 'off', 'proof': guard.proof('mode', RAVI, 'off')}, {'proof': ''}, {'value': 'x' * 255}):
+        for wrong in ({'person': '3'}, {'person': 'x'}, {'person': '77'}, {'value': 'y@x'}, {'kind': 'drive_admin'}, {'kind': 'chat'}, {'kind': 'mode', 'value': 'off 9999999999', 'proof': guard.proof('mode', RAVI, 'off 9999999999')}, {'proof': ''}, {'value': 'x' * 255}):
             self.assertFalse(self.command({**good, **wrong}), wrong)
         self.assertNotIn('office_mailbox', self.ravi.attributes)
         self.assertFalse(hasattr(self.ravi, 'saved'))
@@ -399,6 +434,9 @@ class Comparison(Site):
         with mock.patch.object(guard.time, 'time', return_value=guard.time.time() + 3601):
             self.assertEqual((self.job()['told'], self.world.notices), (1, [(OWNER, 'notice_content_silent')]))
             self.assertEqual(self.job()['told'], 0)
+        for day in (1, 2):
+            with mock.patch.object(guard.time, 'time', return_value=guard.time.time() + 3700 + day * 86400):
+                self.assertEqual((self.job()['told'], self.job()['told']), (1, 0), 'every day it lasts')
         self.down = False
         self.assertEqual(self.job()['code'], 'compared')
         self.caps = {}
@@ -496,9 +534,37 @@ class TheEventLog(Site):
         self.changed(2, 3)
         self.assertEqual(self.kinds(), ['account'])
 
-    def test_a_log_that_cannot_be_read_is_not_read(self):
+    def test_without_the_log_the_people_are_still_compared_and_the_silence_is_told(self):
         self.events.append({'pk': 'x', 'action': 'login', 'created': 'soon'})
-        self.assertEqual(self.job()['code'], 'not_read')
+        self.assertEqual(self.job()['code'], 'no_log')
+        self.log_closed = True
+        self.users[2].attributes['office_mailbox'] = 'priya@x'
+        self.assertEqual(self.kinds(), ['mailbox'])
+        with mock.patch.object(guard.time, 'time', return_value=guard.time.time() + 3700):
+            self.assertEqual(self.kinds(), ['silent'])
+        self.events.pop()
+        self.log_closed = False
+        self.changed(1, 1)
+        self.assertEqual(self.kinds(), ['account'], 'and what happened meanwhile follows')
+
+    def test_a_flood_holds_nothing_back(self):
+        for n in range(600):
+            self.log(1, 'model_created', 3, '/api/v3/x/', ('flow', n, f'made up {n}'))
+            self.changed(1, 1000 + n)                              # accounts that are gone again
+        self.log(2, 'model_updated', 3, '/api/v3/core/users/2/', ('user', 2, 'priya'))
+        self.changed(2, 3)                                         # MD is an administrator
+        self.rules[tool.MAIL] = 'x'
+        self.users[0].attributes['office_mailbox'] = 'priya@x'
+        self.assertEqual(self.job()['told'], 10)
+        said = [t.removeprefix('notice_content_') for _, t in self.world.notices]
+        self.assertEqual(said[:4], ['rules ' + tool.MAIL, 'account MD', 'mailbox Ravi', 'account Priya'])
+        self.assertEqual(said[-1], 'more')
+        with self.on_server():
+            found = guard.changes_on_server()
+        self.assertIn(f'more than {guard.KEPT} changes', [c['name'] for c in found])
+        self.assertLess(len(found), 2 * guard.KEPT + 20)
+        self.job()
+        self.assertNotIn('notice_content_more', [t for _, t in self.world.notices], 'not at every comparison')
 
 
 class TheOwnerDecides(Site):
@@ -681,8 +747,8 @@ class TheTool(unittest.TestCase):
         strict = {**self.profile, 'signed_only': True}
         with self.assertRaisesRegex(RuntimeError, 'setting'):
             tool.apply(strict, self.receipt)
-        text = json.dumps(['unformat-content-1', 'mode', '1', 'watch'], separators=(',', ':')).encode()
-        self.caller.attributes['unformat_content_mode'] = 'watch'
+        text = json.dumps(['unformat-content-1', 'mode', '1', 'watch 9999999999'], separators=(',', ':')).encode()
+        self.caller.attributes['unformat_content_mode'] = 'watch 9999999999'
         self.caller.attributes['unformat_content_proof'] = {'mode': base64.b64encode(self.private.sign(text)).decode()}
         tool.apply(strict, self.receipt)
         self.assertEqual(tool.check(strict), [])

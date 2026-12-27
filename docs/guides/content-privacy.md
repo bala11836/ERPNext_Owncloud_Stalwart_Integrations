@@ -59,13 +59,18 @@ write Priya's mailbox on their own account.
 - **Acting as somebody else gives no mail and no chat,** even if "impersonate" is on again. The Desk refuses it too (`portal/same_person.py`).
 - **Taking away is free, giving is a decision.** Names people have or had stay theirs: somebody else with one of them is told. A first
   chat name, sign-in name or mail address nobody has or had is not. A first mailbox always is: it may hold mail without having a person.
-- **The gravest first.** At most ten notices at one comparison: the event log, "impersonate", rules and administrators before people. The
-  notice "more changes wait" says that others wait, and they follow at the next comparisons.
+- **The gravest first, and one of each kind in turn.** At most ten notices at one comparison: "impersonate", rules and administrators first, then
+  one of each other kind in turn, the oldest accounts first. So no flood of made-up changes holds back a real one. "More changes wait" says so, at most
+  once an hour. Of made-up or set-up things 200 of a kind stand in the list, and one line says there were more; accounts that exist always stand in it.
 - **A lost signature** of an approved mailbox is stored again at the next comparison.
-- **A missing or altered setting at the sign-in service counts as `on`,** and is put back within five minutes.
+- **A missing, altered or old setting at the sign-in service counts as `on`,** and is put back within five minutes. `off` and `watch` are signed
+  for one hour and renewed every half hour, because every site begins at `watch`: without an end, an administrator could keep that signature and put it back for
+  good. **When the business system is away for days,** the setting therefore becomes `on` after at most an hour. The signatures of approved mailboxes have no end: they
+  stay open. Closed is only a mailbox that the owner has not approved, until the business system is back.
+- **Without the event log the comparison goes on:** people, rules and the setting. That the log cannot be read is told after an hour and every day.
 - **Until a text is agreed the owner sees nothing,** never a bare code; the administrators' error log has it, and it is told as soon as the
   text is there.
-- **A sign-in service that does not answer** is no difference. After an hour the owner is told once that nothing could be compared.
+- **A sign-in service that does not answer** is no difference. After an hour the owner is told that nothing could be compared, and again every day it lasts.
 - **Chat has no administrator** and no address that leads to Synapse's admin interface. **Drive's Admin is only the owner's.**
 - **The documents app has one superuser,** the emergency account: off, for at most four hours at a time, at an address that works once.
 
@@ -79,7 +84,7 @@ write Priya's mailbox on their own account.
   events within five minutes is not seen.
 - What is changed on the server itself (`ak shell`, blueprints, the database) is not in the event log. What the business system's own account
   does is not told; looking at its key is.
-- An old signature of the setting `watch` can be put back while it is `on`: up to five minutes, and the owner is told.
+- A signature of the setting `watch` from the last hour can be put back after the owner chose `on`: up to five minutes, and the owner is told.
 - They can rewrite the claims' rules. The owner is told within five minutes.
 - A mailbox a person had, with the owner's approval, and lost can be put back with its old signature. The owner is told within five minutes.
 - A changed chat name or sign-in name counts at once in chat and Drive. The owner is told within five minutes; it is not prevented.
@@ -109,8 +114,9 @@ or refused), `request_too_old` (a comparison was faster: ask again).
 | `mailbox_approval` (Phone App Settings) | watch | off: nobody is told of a mailbox; watch: it opens, the owner is told; on: it stays closed until the owner approved it | owner |
 | `cloud_content_guard.recovery_flows` (site config) | our own recovery flow and the brand's | more slugs; the two always count | operator |
 | How often | every 5 minutes | fixed in code | - |
-| Silence before the owner is told | 1 hour | fixed in code | - |
-| Emergency account | 60 minutes, 5 tries, only on its own page; a session ends with its opening | 1 to 240 minutes, for each opening | operator |
+| How long a signed `off` or `watch` counts | 1 hour, renewed at half | fixed in code | - |
+| Silence before the owner is told | 1 hour, then daily | fixed in code | - |
+| Emergency account | 60 minutes, 5 tries, only on its own page; a session ends with its opening; it keeps its name and number, and whoever became a superuser meanwhile is none afterwards | 1 to 240 minutes, for each opening | operator |
 
 **What a comparison costs:** four requests up to 100 accounts and 100 events and one more for each further 100, every five minutes; one more
 when somebody signed in. The number of accounts has no limit.

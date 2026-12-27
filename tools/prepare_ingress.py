@@ -309,7 +309,9 @@ def prepare(source, profile):
                   middleware=['desk-only-'+name])
         for name,label,pages,unless in DESK_ONLY:desk_only(name,hosts[name],label,pages,unless)
         # The chat screen keeps its place after "#", which a server never sees: its own address opens the Desk's chat.
-        if 'chat-web' in hosts and 'chat' in hosts:desk_only('chat-web',hosts['chat-web'],'chat',['Path(`/`)'])
+        # Every page of it (P198), `/index.html` too: a phone's browser holds a chat sign-in of our app, and chat's sign-in
+        # service cannot tell the two apart. In the Desk the screen is a frame, never a page.
+        if 'chat-web' in hosts and 'chat' in hosts:desk_only('chat-web',hosts['chat-web'],'chat',['PathPrefix(`/`)'])
         # The business system's own pages, opened on their own, open inside the Desk too ("#open:/desk/...").
         desk_only('erp',hosts['erp'],'open',['PathRegexp(`^/(desk|insights)(/|$)`)'])
     middlewares['office-home']={'redirectRegex':{'regex':'^https://'+re.escape(hosts['office'])+'/?$',

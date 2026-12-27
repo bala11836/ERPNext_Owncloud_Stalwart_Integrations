@@ -40,7 +40,8 @@ REFUSALS = {
     ('admin_paused',): 'This administrator is paused. Only the owner can lift it.',
     ('admin_not_confirmed',): 'The owner has not confirmed this administrator.',
     ('already_admin', 'not_admin', 'already_paused', 'not_paused', 'owner_exists'): 'This is already done.',
-    ('own_request',): 'Choose another person.',
+    # `two_roles` (27 December 2026): the nearest agreed text; its own is proposed.
+    ('own_request', 'two_roles'): 'Choose another person.',
     ('not_found', 'person_inactive'): 'This person was not found or cannot sign in.',
     ('role_profile',): "This person's roles come from a role profile. Change the profile first.",
     ('last_admin',): 'This is the last administrator who can sign in.',
@@ -86,13 +87,29 @@ TEXTS.update({
     'acting_refused': 'You cannot open the Desk as {name}. Sign in as yourself.',
     'notice_acting_refused': '{by} tried to open the Desk as {name} on {day} at {time}. It was refused.',
     'notice_time_zone': '{by} changed the time zone from {before} to {after}.',
+    # To the person whose mailbox was opened in an emergency (mailbox_message.py): at once, or when it is over.
+    'notice_mailbox_opened': 'Your mailbox was opened for {name} from {start} to {end}. Reason: {reason}. Questions? Ask HR.',
+    'notice_mailbox_open_now': 'Your mailbox is open for {name} until {end}. Reason: {reason}. Questions? Ask HR.',
+    # To the HR Head, a week before the mailbox of somebody who has left closes (mailbox_left.py; owner, 27 December 2026).
+    'notice_mailbox_left_ends': '{name} can read the mailbox of {whose}, who has left, until {until}. Extend it if {name} still needs it.',
 })
 # Codes shown without a sentence; tests/test_owner_and_administrators.py names each. Those of content_guard.py wait for the owner's texts
-# (proposals in docs/guides/content-privacy.md, section 8).
+# and those of mailbox_access.py too (proposals in docs/guides/content-privacy.md, section 8).
 NO_TEXT_YET = ('notice_content_username', 'notice_content_email', 'notice_content_mailbox', 'notice_content_chat', 'notice_content_groups',
                'notice_content_drive_admin', 'notice_content_rules', 'notice_content_impersonate', 'notice_content_silent',
                'notice_content_unreadable', 'notice_content_account', 'notice_content_setup', 'notice_content_secret',
-               'notice_content_recovery', 'notice_content_log', 'notice_content_more')
+               'notice_content_recovery', 'notice_content_log', 'notice_content_more', 'notice_content_lowered',
+               'notice_mailbox_waits', 'notice_mailbox_two_roles', 'notice_mailbox_shrunk', 'notice_mailbox_special',
+               'notice_mailbox_hold_asked', 'notice_mailbox_hold_again',
+               # mailbox_access.py: the lines of Monday's report (those for somebody who has left are agreed, 27 December 2026), then what the phone app is refused with
+               'line_mailbox_title', 'line_mailbox_shared', 'line_mailbox_emergency', 'line_mailbox_ended',
+               'line_mailbox_closed', 'line_mailbox_own', 'line_mailbox_unknown', 'line_mailbox_listed',
+               'line_mailbox_asked', 'line_mailbox_held', 'line_mailbox_again', 'line_mailbox_released', 'line_mailbox_untold',
+               'line_mailbox_gone', 'line_mailbox_when') + (MAILBOX_CODES := (
+               'mailbox_hr_head_only', 'mailbox_no_hr_head', 'mailbox_two_roles', 'mailbox_owner_decides', 'mailbox_not_for_yourself',
+               'mailbox_reason', 'mailbox_still_here', 'mailbox_open_already', 'mailbox_own_already', 'mailbox_reader_own',
+               'mailbox_reader_admin', 'mailbox_second_only', 'mailbox_of_the_owner', 'mailbox_not_ready', 'mailbox_not_one_person', 'mailbox_name_waits',
+               'mailbox_not_longer'))
 
 
 def text(code, /, **values):

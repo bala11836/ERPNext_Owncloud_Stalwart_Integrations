@@ -92,6 +92,7 @@ class Account:
         for profile in self.data['role_profiles']:   # as Frappe: a profile sets the account's roles at every save
             self.data['roles'] = [Row(role=r) for r in self.world.profiles[profile.role_profile]]
         self.world.event('User', 'validate', self)
+        self.world.event('User', 'before_save', self)
         self.world.write('User', self.name, dict({k: v for k, v in self.data.items() if k not in ('roles', 'role_profiles')},
                                                  roles=[r.role for r in self.data['roles']],
                                                  role_profiles=[r.role_profile for r in self.data['role_profiles']]))

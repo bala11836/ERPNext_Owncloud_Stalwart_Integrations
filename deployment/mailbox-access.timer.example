@@ -1,0 +1,10 @@
+[Unit]
+Description=Ask every minute who may open a second mailbox (P198)
+
+[Timer]
+OnCalendar=*-*-* *:*:00
+AccuracySec=5s
+Unit=mailbox-access.service
+
+[Install]
+WantedBy=timers.target

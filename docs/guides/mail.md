@@ -125,7 +125,8 @@ through sender-only service accounts. Every message is kept in an archive.
   ([mailboxes-and-membership.md](../sop/mailboxes-and-membership.md)).
 - **The domain move: mail only, DNS with its current provider during the move, paused until sign-up and
   enrolment are ready** (owner, 27 November 2026; P19).
-- **After a person leaves, only the owner opens their mail** (owner, 1 December 2026; the leaver SOP).
+- **After a person leaves, the HR Head decides who may read their mailbox** (owner, 27 December 2026; replaces ~~only the owner~~, 1 December 2026;
+  the leaver SOP). It opens beside the reader's own mailbox, read only ([content privacy](content-privacy.md)).
 - **Stalwart 1.2.3** (owner, 4 December 2026, P163): two high-severity flaws open to anyone on the internet are fixed
   only there. Moving from 1.1 needs one start with the role-permission update; the Exchange protocols that 1.2 adds
   stay off (people use mail only in our webmail and phone app).
@@ -163,8 +164,8 @@ through sender-only service accounts. Every message is kept in an archive.
   ERP, after the archive's copy. The webmail shows beside the mail whether the sender was asked. Set-up, rules and
   limits: [file requests](file-requests.md).
 
-- **A mailbox opens only when the owner approved it for that person** (built 27 December 2026, not released): with the owner's setting
-  `mailbox_approval` at `on`, a mailbox typed in the sign-in service is refused until then; at `watch`, the default, the owner is told. Nobody opens mail as somebody else ([content privacy](content-privacy.md)).
+- **A mailbox opens only when the HR Head approved it for that person** (27 December 2026; before: the owner) (built 27 December 2026, not released): with the owner's setting
+  `mailbox_approval` at `on`, a mailbox typed in the sign-in service is refused until then; at `watch`, the default, the HR Head is told. Nobody opens mail as somebody else ([content privacy](content-privacy.md)).
 
 ## 5. In the code
 

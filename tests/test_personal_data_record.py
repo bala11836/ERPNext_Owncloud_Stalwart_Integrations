@@ -73,7 +73,11 @@ class Both(RecordSite):
         self.request(A, form={'doctype': 'Item', 'name': 'I1'})
         self.assertEqual([a[1:] for a in self.told() if a[0] == A][-2:],
                          [('open', 'salary', 'SLIP-1', '200', None, case), ('change', 'other', 'I1', '200', None, case)])
-        self.assertIn('During the migration', self.page())
+        self.assertIn('Set-up and data moving', str(self.page().get('Normal')))
+        acts = [dict(a, at=gates.NOW[0]) for a in self.lines() if a.get('window')]
+        (begin, end), = service._windows(acts, rules.monday(gates.NOW[0].date())).values()
+        self.assertEqual(begin, gates.NOW[0].date(), "the window's own days")
+        self.assertGreater(end, begin)
         self.assertNotIn('Please ask', self.page())
         self.later(days=8)
         self.request(A, 'GET', path, form, call=window.before_work)

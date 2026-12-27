@@ -171,7 +171,7 @@ class NobodyElse(Site):
     def test_another_phone_cannot_use_the_request(self):
         signup_id = self.phone()
         self.assertEqual(self.refused(owner_api.owner_recover_password, PASSWORD, install=OTHER_INSTALL), 'not_found')
-        self.assertEqual(self.refused(owner_api.owner_recover_password, PASSWORD, signup_id=signup_id[:-2] + 'zz'), 'not_found')
+        self.assertEqual(self.refused(owner_api.owner_recover_password, PASSWORD, signup_id=signup_id[:-2] + ('yy' if signup_id.endswith('zz') else 'zz')), 'not_found')
 
     def test_no_step_ever_changes_who_the_owner_is(self):
         before = dict(ownership.current()['owner'])

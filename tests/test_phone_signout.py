@@ -530,6 +530,31 @@ class AtTheSignInService(Case):
         self.answers = [None]
         self.assertFalse(phone_signout.end_everything('pm@x'), 'not reached')
 
+    def test_all_but_the_phone(self):
+        for answers, done, left in (([True], True, []), ([False], False, ['others']), ([None], False, ['others']), ([404], False, [])):
+            with self.subTest(answers):
+                self.asked.clear()
+                self.answers = list(answers)
+                self.assertEqual(phone_signout.end_others('pm@x'), done)
+                rows = phone_signout._ends('SELECT sessions FROM signin_ends')
+                self.assertEqual(([r['sessions'] for r in rows], self.gone), (left, []), 'never by the plain call: it knows no phone')
+                self.assertEqual(self.left(later=60), [], 'asked again')
+                self.assertTrue(set(self.asked) <= {'others'})
+
+    def test_everything_later_is_kept_before_the_job(self):
+        with mock.patch.object(signin_service, 'config', return_value=('x', 'y')):
+            phone_signout.end_everything_later('pm@x')
+        (method, kwargs), = self.jobs
+        self.assertEqual((method, self.asked), (phone_signout.ALL_JOB, []), 'nothing slow in the request')
+        self.assertEqual([r['sessions'] for r in phone_signout._ends('SELECT sessions FROM signin_ends')], ['all'], 'a lost job is made up for')
+        kwargs = {k: v for k, v in kwargs.items() if k in ('user', 'at')}
+        self.assertTrue(phone_signout.end_everything(**kwargs))
+        self.assertEqual((self.asked, self.left()), (['all'], []))
+        self.jobs.clear()
+        with mock.patch.object(signin_service, 'config', side_effect=signin_service.Unavailable('no')):
+            phone_signout.end_everything_later('pm@x')
+        self.assertEqual((self.jobs, self.left()), ([], []), 'no sign-in service here')
+
     def test_the_documents_follow_once_the_computer_shows_its_way_out(self):
         pc = self.computer('pc', uuid=UUIDS['a'])
         sso.cookie.reset_mock()

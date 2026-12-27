@@ -122,7 +122,12 @@ server ended it, the person's thin-client, Windows-client and browser sessions e
 - **Not covered:** a session that ended at the sign-in service before (it ran out, or somebody deleted it there) may have left a refresh token nobody can assign to a computer; and a computer
   signed in before the sign-in service named its sessions is found by its browser's system (every session that is not on a phone or tablet system ends).
 - **"End all sessions"** (an administrator [blocks a person](../sop/block-a-person-now.md) or pauses an administrator) ends everything of the person in the same way: every session and token, all their chat
-  sign-ins, the phone's and a tablet's too.
+  sign-ins, the phone's and a tablet's too. So do a new phone that is undone, an incident (somebody away today acted), a suspension and an account switched off on the phone.
+- **"End all other sessions"** on the phone ends every session that was not signed in with the phone's key on the phone itself, with what each opened. The phone stays signed in, its mail,
+  chat and Drive too. A sign-in made more than a minute after the tap is left alone when the call is repeated. What is left at that moment is said on the phone (`other_apps`) and asked
+  again every minute.
+- **Not covered yet:** a second device ended by its idle time, its 4 hours or the network rule, and an older computer ended by a newer computer sign-in: their chat, and with the newer
+  computer sign-in also Drive and mail, may stay open.
 - The phone's own question at the sign-out, a tablet's, and a phone without signal are the phone app's side and not agreed yet.
 
 **An ordinary browser can be blocked for a person** (owner, 25 and 26 December 2026, P198; built and **off**; not tried with a real sign-in service yet): a person on the list signs in

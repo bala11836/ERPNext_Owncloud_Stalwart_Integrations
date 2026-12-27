@@ -28,7 +28,8 @@ made behind a gate works only behind that gate.
   at it and write how it ends into `ends_otherwise`.
 
 **The same part ends sessions for anybody, listed or not,** when the ERP asks (`action=end`), also after `off()`: a phone's sign-out names the computers' sessions, and each ends with its
-refresh tokens and with the chat sign-in made through it; "end all sessions" ends everything of the person. So this tool is applied also where nobody is to be blocked.
+refresh tokens and with the chat sign-in made through it; "end all sessions" (`sessions=all`) ends everything of the person; the kill switch on the
+phone (`sessions=others`) everything but what was signed in with the phone's key on the phone (the login event says so, also for a token whose session is over). So this tool is applied also where nobody is to be blocked.
 
 So a new sign-in at Drive, mail, chat and the ERP is covered, and Drive's desktop and phone programs stop for
 people on the list: they sign in through an ordinary browser. The QR sign-in works in ERP Desktop and on a thin client, not in another browser.

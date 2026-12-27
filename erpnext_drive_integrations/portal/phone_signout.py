@@ -4,8 +4,10 @@ When the sign-in of the phone app ends, wanted or by the server, every computer 
 client, our Windows client, a PC browser) is signed out too: here on its next request, and at the sign-in service by a
 job queued at once, which also ends what those sessions opened: the refresh tokens of Drive and mail, and chat's own
 session (`end_there`; the work is done by integrations/authentik/browser-block, one piece for the browser block, this and
-"end all sessions"). What could not be ended is asked for again every minute (`retry`). The app needs no change: it already
-revokes its token when a person signs out.
+"end all sessions"). The other places that end a person's sessions use it too: `end_everything` (an administrator's block, an
+undone new phone), `end_everything_later` (an incident, a suspension, an account switched off) and `end_others` (the kill
+switch: the phone itself stays signed in, its mail, chat and Drive too). What could not be ended is asked for again every
+minute (`retry`). The app needs no change: it already revokes its token when a person signs out.
 
 What counts as a sign-out (`ended`), and what does not:
 
@@ -33,6 +35,8 @@ NOT_THE_PHONE = ('tablet', 'qr')
 JOB = 'erpnext_drive_integrations.portal.phone_signout.end_signin_sessions'
 WAITS = (0, 2, 8)          # seconds before each try at the sign-in service
 EVERYTHING = 'all'
+OTHERS = 'others'          # everything but what was signed in with the phone's key on the phone
+ALL_JOB = 'erpnext_drive_integrations.portal.phone_signout.end_everything'
 DONE, OPEN, ABSENT = 'done', 'open', 'absent'
 KEEP_TRYING = 86400        # `retry`: every minute for an hour, then every hour, for a day
 PHONE_SYSTEMS = ('android', 'ios', 'ipados')
@@ -146,7 +150,7 @@ def end_later(user, sessions, unknown=False):
 
 
 def end_there(user, sessions, at, plainly=True):
-    """One try. `sessions`: uuids with commas, or EVERYTHING. DONE; OPEN: ask again (chat did not answer, or it was refused);
+    """One try. `sessions`: uuids with commas, EVERYTHING or OTHERS. DONE; OPEN: ask again (chat did not answer, or it was refused);
     ABSENT: that part of the sign-in service is not set up, so the sessions ended but not what they opened. `plainly`: where
     it cannot be done in full, at least the sessions end through authentik's own call."""
     from erpnext_drive_integrations.custom_hr import signin_service
@@ -163,7 +167,7 @@ def end_there(user, sessions, at, plainly=True):
         result = ABSENT
         browser_block._once_an_hour('Sessions were ended, but Drive, mail and chat may stay open: the sign-in service has no '
                                     'application ' + browser_block.COMMANDS)
-    if plainly:
+    if plainly and sessions != OTHERS:      # those the kill switch's own command ends (`signin_service.end_other_sessions`)
         signin_service.end_sessions(user, None if sessions == EVERYTHING else set(names))
     return result
 
@@ -199,11 +203,11 @@ def end_signin_sessions(user, sessions=(), unknown=False, at=None):
     return False
 
 
-def end_everything(user):
+def end_everything(user, at=None):
     """"End all sessions": every session and token of the person at the sign-in service, the phone's and a tablet's too, and all
     their chat sign-ins. One try now; False: not all of it yet, and `retry` goes on."""
     from erpnext_drive_integrations.custom_hr import signin_service
-    at = _remember(user, EVERYTHING)
+    at = at or _remember(user, EVERYTHING)
     try:
         if end_there(user, EVERYTHING, at) == OPEN:
             return False
@@ -211,6 +215,31 @@ def end_everything(user):
         return False
     _forget(user, EVERYTHING, at)
     return True
+
+
+def end_everything_later(user):
+    """The same by a job, for a request that must not wait. Remembered first, so a job that is lost is made up for by `retry`."""
+    from erpnext_drive_integrations.custom_hr import signin_service
+    try:
+        signin_service.config()
+    except signin_service.Unavailable:
+        return          # no sign-in service on this site: nothing was opened there
+    frappe.enqueue(ALL_JOB, queue='short', enqueue_after_commit=False, user=user, at=_remember(user, EVERYTHING))
+
+
+def end_others(user):
+    """The kill switch: every session of the person but the phone's ends at the sign-in service with what it opened. One try now:
+    asked before that service's own `end_other_sessions`, after which nobody could tell what a session had opened. False: not
+    all of it; `retry` goes on, unless that part is not set up there."""
+    from erpnext_drive_integrations.custom_hr import signin_service
+    at = _remember(user, OTHERS)
+    try:
+        result = end_there(user, OTHERS, at)
+    except signin_service.Unavailable:
+        return False
+    if result != OPEN:
+        _forget(user, OTHERS, at)
+    return result == DONE
 
 
 def retry():

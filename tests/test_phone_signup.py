@@ -2143,9 +2143,19 @@ class AutoAccept(Rekey):
         super().setUp()
         from unittest import mock
         from erpnext_drive_integrations.custom_hr import presence
+        from erpnext_drive_integrations.custom_hr import signin_service
+        from erpnext_drive_integrations.portal import phone_signout
         self.signin = [int(time.time()) - 60, ['hybrid']]
         self.ended = []
-        for patch in (mock.patch.object(signup, '_sign_in', side_effect=lambda: tuple(self.signin)),
+
+        def everything(user):       # its own tests: test_phone_signout
+            try:
+                signin_service.end_sessions(user)
+                return True
+            except signin_service.Unavailable:
+                return False
+        for patch in (mock.patch.object(phone_signout, 'end_everything', side_effect=everything),
+                      mock.patch.object(signup, '_sign_in', side_effect=lambda: tuple(self.signin)),
                       mock.patch.object(presence, 'end_all_sessions', side_effect=self.ended.append)):
             patch.start()
             self.addCleanup(patch.stop)
@@ -2730,6 +2740,21 @@ class AutoAccept(Rekey):
         undone = datetime(2026, 12, 2, 9, 0)
         doc = types.SimpleNamespace(get={'undone_at': undone}.get)
         self.assertEqual(signup.watch_until(doc, {'rekey_undo_watch_hours': 24}), undone + timedelta(hours=24))
+
+    def test_an_undo_ends_what_the_sessions_opened_too_p198(self):
+        from erpnext_drive_integrations.portal import phone_signout
+        for done in (True, False):
+            with self.subTest(done):
+                self.tearDown(), self.doCleanups(), self.setUp()
+                everything = phone_signout.end_everything
+                everything.side_effect = lambda user: done
+                raised = self.alerts()
+                _, name = self.handed()
+                SERVICE[0].sessions = [{'uuid': 'sess-ravi-1', 'user': 7}]
+                self.assertEqual(self.undo(name)['signin_sessions_ended'], done)
+                everything.assert_called_once_with('ravi@example.com')
+                self.assertEqual(SERVICE[0].sessions == [], not done, 'not done: the sessions end by the plain call')
+                self.assertEqual(bool([t for t, _ in raised if 'did not end' in t]), not done)
 
     def test_no_session_listed_is_not_taken_as_ended_Q2(self):
         raised = self.alerts()

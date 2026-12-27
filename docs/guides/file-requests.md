@@ -99,12 +99,14 @@ unread every minute. Leave `cloud_file_requests` in the site config until the ro
 4. **The page.** Opening the address mails a six-digit code to the sender's address. The right code opens the upload
    for two hours. The file comes in pieces of 4 MB, so a bad connection costs one piece.
    Beside **Choose file** stands **I will not send it**: the request ends, no mail goes out, and each of our recipients
-   reads "The sender will not send the file." beside the mail and in the Desk's fixed place.
+   reads "The sender will not send the file." beside the mail, and in the Desk's fixed place "Kumar will not send the file
+   you were waiting for: Drawings for gate 4."
 5. **The check.** The trail first notes the upload: name, SHA-256, size, network address and browser, whatever becomes of
    the file. Then name, kind and content are checked and the virus scanner reads it. If the scanner does not answer,
    the file waits, nobody can open it, and it is tried again every minute for as long as that takes. After an hour
    our recipients read once, in the thread: "The sender uploaded Plan.pdf. We are still checking it for viruses. You will
-   get it when the check is done.", and administrators get an alert that ends by itself.
+   get it when the check is done.", and administrators get an alert that ends by itself. If that file is then refused, the
+   same people read once: "We could not accept Plan.pdf. Please ask the sender for another file." (a virus has its own mail).
 6. **All of our recipients of the first mail are told**, each in a mail of their own in the same thread: "The file you
    were sent is ready" with an address, or that it had a virus and was not kept.
 7. **Opening it.** Any signed-in colleague with the address may download the file. Each opening is recorded. The address
@@ -125,6 +127,9 @@ unread every minute. Leave `cloud_file_requests` in the site config until the ro
 | `received` | The sender has uploaded the file. |
 | `declined` | The sender will not send the file. |
 | `ended` | The sender did not upload the file in time. |
+| `virus` | The sender's file had a virus. We did not keep it. (until a clean file came) |
+| `locked` | The upload link was locked after too many wrong codes. Please write to the sender. |
+| `refused` | nothing yet: no text was agreed. What came had to wait for the scanner and was then not kept, or was lost |
 | `not_asked`, `not_a_file_link` | nothing |
 
 ## 4. The rules
@@ -147,8 +152,7 @@ Decided by the owner on 26 December 2026 unless noted.
 | The sender may say no, by a button and only after the code (owner, 27 December 2026) | our mail may be forwarded; whoever has only the address must not say no for the sender, and mail filters open addresses by themselves |
 | A file waits for the scanner without a time limit, by upload or by mail (owner, 27 December 2026; replaces "dropped after a day") | a file that was sent must not be lost because our scanner is away |
 | Files that wait take at most 5,000 MB together (`file_request_waiting_max_mb`). Then the page takes no more ("Something went wrong. Try again in a few minutes."), a mail with a file waits in the ERP's mailbox, and its request stays open | the disk must not fill |
-| One fault, one alert: while the scanner's own monitor has its alert `virus-scanner` open, ours (`file-requests-scanner`) stays silent. Ours is for what that monitor cannot see: the scanner runs and the ERP does not reach it (builder) | owner: not both |
-| A link locked by wrong codes shows "We asked the sender ..." until its time is over, then "... in time." (builder; no text was agreed for it) | both sentences are true |
+| One fault, one alert: while the scanner's own monitor has its alert `virus-scanner` open, ours (`file-requests-scanner`) stays silent. Ours is for what that monitor cannot see: the scanner runs and the ERP does not reach it. It is open only while the scanner really gives no sign of life; when it answers and fails on a file, only the error log says so (builder) | owner: not both |
 | The same link a second time (a quoted mail) asks nobody again; an answer to our request asks nobody (builder, for "once" and "no loops") | two automatic systems must not go on answering each other |
 | The sender gets no receipt by mail; the page says that the file was sent | owner |
 | A virus is not named to the sender; the page says "We do not accept this kind of file." (builder) | our mail tells our people; a stranger learns nothing about the scanner |
@@ -230,13 +234,15 @@ The webmail cannot call the ERP itself. Inside the Desk it asks the page around 
   names, and answers that frame, at the webmail's origin: `{source: 'cloud-desk', type: 'file-request', id, state}`.
   When the call fails: `state: null`.
 
-`state` answers `not_a_file_link`, `not_asked`, `asked`, `received`, `declined` or `ended`. `ask` answers `asked`, `asked_before`,
+`state` answers `not_a_file_link`, `not_asked`, `asked`, `received`, `declined`, `virus`, `locked`, `refused` or `ended`. `ask` answers `asked`, `asked_before`,
 `confirm` (ask the person, then call again with `confirmed: true`) or `not_a_file_link`. Neither answers anything about the
 sender or the other recipients. Without an answer the webmail behaves as before this feature: nothing is shown and the
 link opens as any outside link does. The sites a computer may open are the business of the thin and Windows clients.
 
-**The Desk's fixed place.** `file_requests.news` (GET) answers `{ok: true, news: [{id, event: 'declined'}]}` for the
-signed-in person until `file_requests.seen` (POST, `id`) was called: "The sender will not send the file." Each of our
+**The Desk's fixed place.** `file_requests.news` (GET) answers `{ok: true, news: [{id, event: 'declined', sender, subject}]}` for the
+signed-in person until `file_requests.seen` (POST, `id`) was called. `sender` (the name in the mail, else the
+address; at most 80 characters) and `subject` (100) are words from outside: one line, without control or direction
+characters, to be shown as text only. A name with an @ is not used, because it would hide the true address. Each of our
 recipients reads it for themselves; for a shared address, which is nobody's account, it stands beside the mail only. While
 the switch is off `news` answers `{ok: false, code: 'not_available'}`; for somebody else's `id` `seen` answers `not_found`.
 
@@ -260,7 +266,8 @@ Settings lets nothing live longer; people read `expires_at`, the site's time.
 Fixed in the code: the upload may take 120 minutes after the code; one person asks at most 50 senders a day; no second
 code within 60 seconds; a copy waits 15 minutes for its slip; ten files from one answer; a mail nobody was asked for is
 forgotten after 30 days; the mailbox holds 2 GB; an alert after 30 minutes without emptying it;
-our people and the administrators are told after 60 minutes without an answer of the scanner.
+our people and the administrators are told after 60 minutes without an answer of the scanner; one run of the
+job asks the scanner once whether it is there and scans for at most 60 seconds and the file it is at.
 
 ### Refusal codes
 
@@ -318,9 +325,10 @@ our people and the administrators are told after 60 minutes without an answer of
 - A very large mail text (text size times number of listed hosts above 192 MB) is not searched by the mail server.
 - An address that ended is not renewed for the same mail; the page asks the sender to write to the person.
 - When all our recipients were blind copies, the first of them is named to the sender.
-- A file the scanner refuses only after it waited (it would not read it whole) goes, and nobody is told: only the trail
-  says so. No text was agreed for it.
-- A file the scanner never answers about, while it answers about others, waits for ever; the alert stays open.
+- A file that waited for less than an hour and is then refused goes, and nobody is told by mail: only the state `refused`
+  and the trail say so.
+- After a late refusal the sender's link has ended; the page asks them to write to the person.
+- A file the scanner never answers about, while it answers about others, waits for ever; the error log says so every hour.
 - Reminders go on when the sender sends the file in a new mail, or as an answer to another mail than ours.
 - **I will not send it** cannot be taken back; the sender writes to the person.
 - A mail no program can take apart (thousands of parts in parts) is dropped from the ERP's mailbox with a line in the

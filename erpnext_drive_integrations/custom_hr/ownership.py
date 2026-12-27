@@ -278,6 +278,8 @@ def change():
         forget()
     if json.dumps(state, sort_keys=True, default=str) == before:
         return
+    from erpnext_drive_integrations.custom_hr import installed
+    installed.stamp(state, json.loads(before))
     state['v'] += 1
     sealed = seal(state)
     frappe.db.set_value(DOCTYPE, ROW, FIELD, sealed)
@@ -290,7 +292,7 @@ def setup():
     """At every install and migrate: the row, and with the first one the list of the administrators as they are."""
     if not frappe.db.exists('DocType', DOCTYPE):
         return
-    from erpnext_drive_integrations.custom_hr import administrators
+    from erpnext_drive_integrations.custom_hr import administrators, installed
     if not frappe.db.exists(DOCTYPE, ROW) and _mirror() is not UNREADABLE:   # that is damage: repaired by a server step
         # A copy of an earlier record wins over this first one (`_newer`), so a deleted row is no way to start again.
         _insert(seal(dict(json.loads(json.dumps(EMPTY)), admins=administrators.holders())))
@@ -299,6 +301,7 @@ def setup():
             state['made'] = state.get('made') or now().isoformat()
     with contextlib.suppress(frappe.PermissionError), change() as state:   # one that cannot be read waits for its repair
         _in_utc(state)
+        installed.setup(state)
     administrators.check()
 
 
@@ -540,6 +543,7 @@ def confirm(master_password):
     """The person named (or the owner of the site config) becomes the owner: in the app on their own key phone, signed
     by its key, with a master password. Bound to the subject of this verified sign-in, never to what was typed."""
     from erpnext_drive_integrations.custom_hr import access, administrators, owner_recovery
+    from erpnext_drive_integrations.custom_hr import installed
     from erpnext_drive_integrations.portal import sso
     user = signed()
     sub = sso.session_subject()
@@ -564,6 +568,7 @@ def confirm(master_password):
         state.update(owner={'user': user, 'sub': sub, 'employee': None, 'since': now().isoformat()}, next=None,
                      private={'password': kept})
         owner_recovery.keep_face(state)
+        installed.handover(state)
         admins = administrators.active(state, but=user)
     record(f'{user} is the owner' + (f', after {before["user"]}' if before else ''))
     tell(admins if not before else [u for u in admins if not rules.one_account(u, before['user'])],
@@ -589,6 +594,8 @@ def view():
         private = state['private'] if state and state['owner'] else {}
         answer.update(to_confirm=not (state and state['owner']), master_password=bool(private.get('password')),
                       recovery_mail=private.get('mail'), face_ready=owner_recovery.face_ready(state))
+        from erpnext_drive_integrations.custom_hr import installed
+        answer['list_to_confirm'] = bool(installed.waiting(state))
     return answer
 
 

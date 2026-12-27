@@ -167,6 +167,15 @@ EVERYONE = {CEO, HEAD, PM, SUP, MECH, CLERK, OTHER}
 def seen(user):
     return sorted(t['name'] for t in rules.visible(PEOPLE[user], TASKS))
 
+def setUpModule():
+    """Who heads a department stands in the owner record (custom_hr/installed.py); this site has none, so the designations decide."""
+    from unittest import mock
+
+    from erpnext_drive_integrations.custom_hr import installed
+    patch = mock.patch.object(installed, 'heads', return_value=None)
+    patch.start()
+    unittest.addModuleCleanup(patch.stop)
+
 
 class Levels(unittest.TestCase):
     """One test per level: each sees exactly its slice and nothing else."""
@@ -403,6 +412,16 @@ class Service(unittest.TestCase):
 
     def as_user(self, user):
         SITE.user = user
+
+    def test_whom_the_owner_installed_heads_a_department_whatever_the_designation_says(self):
+        from unittest import mock
+
+        from erpnext_drive_integrations.custom_hr import installed
+        with mock.patch.object(installed, 'heads', return_value={CLERK: {'Assets'}, 'gone@x': {'Assets'}}):
+            head, clerk = service.who(HEAD), service.who(CLERK)
+            self.assertEqual((head['level'], head['departments'], head['team']), (rules.SUPERVISOR, set(), {SUP, CLERK}))
+            self.assertEqual((clerk['level'], clerk['departments']), (rules.HEAD, {'Assets'}))
+            self.assertEqual(service.who('gone@x')['level'], rules.MEMBER, 'without an active employee record nobody heads anything')
 
     def test_the_level_comes_from_the_designation_and_the_slice_from_onboarding(self):
         self.assertEqual(service.who(CEO)['level'], rules.TOP)

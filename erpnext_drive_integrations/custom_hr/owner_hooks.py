@@ -50,3 +50,7 @@ override_whitelisted_methods = {"frappe.desk.doctype.system_console.system_conso
 extend_doctype_class = {"Insights Data Source v3": A + "InsightsSource"}
 has_permission = {each: A + "may_see_token" for each in ("OAuth Bearer Token", "OAuth Authorization Code")}
 permission_query_conditions = {each: A + "tokens_shown" for each in has_permission}
+# Who installs the heads, the HR Head and the administrators (installed.py). Beside the rules above, never in their place.
+I = "erpnext_drive_integrations.custom_hr.installed."
+doc_events["User"]["before_save"] = I + "guard_two_roles"
+doc_events.setdefault("Department", {})["after_rename"] = I + "department_renamed"

@@ -546,6 +546,8 @@ def after_rename(doc, method=None, old=None, new=None, merge=False):
         state['paused'] = {new if rules.one_account(u, old) else u: kept for u, kept in state['paused'].items()}
         if state['owner'] and rules.one_account(state['owner']['user'], old):
             state['owner']['user'] = new
+        from erpnext_drive_integrations.custom_hr import installed
+        installed.renamed(state, old, new)
 
 
 def guard_role_row(doc, method=None):

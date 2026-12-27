@@ -40,9 +40,10 @@ Part of onboarding, after the employee record exists ([Invite a user](invite-a-u
 1. On the employee record: the user, the designation, the department and **who they report to**. A supervisor's
    team is the people who report to them.
 2. For a **project manager:** open **Team Task Scope** for the person and add one row per project they run.
-3. For a **department head:** add one row per department they head. With no row, they head the department on
-   their own employee record.
-4. For someone who runs a project **and** heads a department: add both kinds of rows.
+3. A **department head** is installed by the owner on the phone, with the department
+   ([SOP](owner-setup-and-passing-on.md), E). ~~Add one row per department they head; with no row, the department of
+   their own employee record.~~ *Replaced 27 December 2026: neither a row nor the designation makes a head.*
+4. For someone who runs a project **and** heads a department: the project rows here, the department by the owner.
 5. Nobody else gets rows: for other levels they open nothing.
 6. When the person changes project, department or designation, correct the rows the same day.
 

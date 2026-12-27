@@ -1,7 +1,7 @@
 # Setting up the owner, passing ownership on, adding and removing administrators
 
 **Status:** draft, applies when built (P398: the server's part is built; the phone app's screens are not) · **Owner of this SOP:** owner ·
-**Last reviewed:** 25 December 2026
+**Last reviewed:** 27 December 2026
 
 The rules are in the guide [the owner and the administrators](../guides/owner-and-administrators.md).
 
@@ -32,6 +32,11 @@ A: once per system. B: when ownership changes hands. C: when an administrator jo
 5. The owner adds a recovery email **outside the company's own mail** and enters the code sent there. It must be a mailbox only the owner opens.
 6. The owner accepts their registered face.
 7. If the owner will also do administration, they add themselves as an administrator.
+8. **The owner goes through the list of installed people** (name, role, by whom, when), alone, not over the shoulder of the first administrator. Whoever they do not know or
+   want is taken off. Then they confirm. Until then the list comes back and stands in the weekly report; nobody's work waits for it.
+9. **If the list says that there is no HR Head,** the owner installs one the same day: one person who set everything up loses that role at the handover, and approvals of the HR Head wait until then.
+
+**Before step 3 the first administrator installs** the heads of the departments, the HR Head and any further administrator (section E). After step 4 they can install nobody.
 
 **A system that already names its owner on the server** starts at step 4 after the update. If several people are named there, the operator leaves
 one first.
@@ -57,9 +62,17 @@ one first.
 
 A new master password or recovery email: the owner, on their own phone, at any time. Destroy the old paper.
 
+### E. Heads of departments and the HR Head
+
+1. **Who:** the owner; before the handover the first administrator. On the phone; until the app has its screen nobody can (the server's calls exist).
+2. The person needs an account and an active employee record. For the HR Head choose somebody who is no administrator; a second account of an administrator is refused as well.
+3. Speak to the person first. Install them, for a head with the department. One person may head several departments.
+4. When the person leaves or changes work: take them off the same day, and install the next one.
+5. A designation or a row in Team Task Scope no longer makes a head (until 27 December 2026 it did).
+
 ## Checks
 
-- The list of administrators holds exactly the people expected.
+- The list of administrators, HR Head and heads holds exactly the people expected, and one HR Head.
 - The owner's page shows that a master password, a recovery email and an accepted face are there.
 - Once a year the owner looks whether the paper is still where it should be and the recovery mailbox still opens.
 
@@ -72,6 +85,7 @@ Date, who named whom, who confirmed, in the private records. **Never** the maste
 - **The wrong person was named:** the administrator takes the naming back before it is confirmed. After that only the new owner can pass it on.
 - **"The owner's phone is not set up yet. Set it up first, then you can leave.":** do that first.
 - **The server says that the record cannot be read** (`owner_record_unreadable`): [the last resort on the server](ownership-last-resort-on-the-server.md).
+- **"Choose another person." when installing (`two_roles`):** the person is an administrator already, or the HR Head, perhaps with another account. If two people really share a mobile number, correct their records first.
 - **`role_profile`:** the person has the administrator role through a role profile. Take the profile from them first.
 
 ## Private companion

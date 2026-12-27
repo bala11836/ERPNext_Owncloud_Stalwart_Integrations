@@ -1115,6 +1115,8 @@ Pure Python on `cryptography` (already a Frappe dependency); no Frappe imports. 
   goes. Every other way inside Frappe is refused on the server (`owner_hooks.py`, always registered).
 - **The emergency pause:** one administrator stops another at once (never the owner); only the owner lifts it. A paused
   account is refused at every request, whatever it is signed in with.
+- **Heads of departments, the HR Head and administrators** (`installed.py`, 27 December 2026) are installed by the owner, before the handover by the first
+  administrator; the new owner confirms the list once; an administrator is never the HR Head. No settings.
 - **Getting ownership back** (`owner_recovery.py`, kept for now only): on a new phone after the owner's own live face
   check, by the old phone, the master password, a code to a recovery email outside our own domains, or 3 of 4 of the
   other administrators; the last three after 24 hours (the password too since 26 December 2026) in which the old phone or any administrator stops it. What the old
@@ -1204,6 +1206,7 @@ reads the doctype on the Desk. Calls: API.md "Site entry and exit times"; guide 
 ## Tests
 
 - `tests/test_content_guard.py` (offline: `content_guard.py`, who may open which mailbox; guide `docs/guides/content-privacy.md`, with its calls and settings)
+- `tests/test_installed.py` (offline, P398: who installs whom, the owner's list, the two roles, the heads).
 - `tests/test_owner_and_administrators.py`, `tests/test_owner_recovery.py` (offline, P398: the sealed record, naming and
   passing on, administrators, the pause, two people at the same moment, every way round, getting ownership back)
 - `tests/test_custom_hr_fence_times.py` (offline: P288 fence times: kept only from the key phone, own site, in the shift; once per request ID; deleted after the keep days; who reads a day; the missed check-in claim)

@@ -77,7 +77,7 @@ class Rules(unittest.TestCase):
                 ('admin_paused', 'This administrator is paused. Only the owner can lift it.'),
                 ('admin_not_confirmed', 'The owner has not confirmed this administrator.'),
                 ('already_admin not_admin already_paused not_paused owner_exists', 'This is already done.'),
-                ('own_request', 'Choose another person.'),
+                ('own_request two_roles', 'Choose another person.'),
                 ('not_found person_inactive', 'This person was not found or cannot sign in.'),
                 ('role_profile', "This person's roles come from a role profile. Change the profile first."),
                 ('last_admin', 'This is the last administrator who can sign in.'),
@@ -128,7 +128,7 @@ class Rules(unittest.TestCase):
         import re
         from pathlib import Path
         folder = Path(owner_rules.__file__).parent
-        for name in ('ownership', 'administrators', 'owner_recovery', 'owner_rules'):
+        for name in ('ownership', 'administrators', 'installed', 'owner_recovery', 'owner_rules'):
             code = (folder / f'{name}.py').read_text(encoding='utf-8')
             for used in re.findall(r"(?<![.\w])(?:ownership\.)?refuse\('(\w+)'", code) + re.findall(r"rules\.text\('(\w+)'", code) \
                     + re.findall(r"'(notice_\w+)'", code):

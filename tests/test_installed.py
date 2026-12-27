@@ -1,0 +1,285 @@
+"""Who installs the heads of the departments, the HR Head and the administrators (P398; owner, 27 December 2026): custom_hr/installed.py.
+
+Offline, over the stand-in site of `owner_site.py`: its rows, locks and the registered hooks. The live part is the test site.
+"""
+import datetime
+import json
+import sys
+import types
+import unittest
+from pathlib import Path
+from unittest import mock
+
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+from owner_site import (A, B, C, OWNER, PASSWORD, PERSON, Account, OwnerSite, administrators, fake, gates, owner_hooks,  # noqa: E402
+                        owner_rules, ownership, presence)
+from erpnext_drive_integrations.custom_hr import installed  # noqa: E402
+
+HR = 'hr@x'
+
+
+class Installed(OwnerSite):
+    def setUp(self):
+        super().setUp()
+        w = self.world
+        for user, roles in ((HR, ['Employee']), ('second@x', ['Employee'])):
+            w.committed['User'][user] = {'enabled': 1, 'user_type': 'System User', 'email': user, 'roles': roles, 'role_profiles': [],
+                                         'full_name': user.split('@')[0].title()}
+            w.committed['Employee'][f'EMP-{user}'] = {'user_id': user, 'status': 'Active', 'employee_name': user}
+        for user in w.committed['User']:
+            w.committed['Employee'][f'EMP-{user}']['employee_name'] = user
+        w.committed['Department'] = {'Accounts': {}, 'Stores': {}}
+        patch = mock.patch.object(presence, 'guard')
+        self.guard = patch.start()
+        self.addCleanup(patch.stop)
+
+    def rows(self, user=OWNER):
+        return [(r['role'], r['user'], r['department'], r['by']) for r in self.done(user, installed.installed_list)['items'] if r['by'] not in (None, 'Administrator')]
+
+    # ---------- before the handover ----------
+
+    def test_the_first_administrator_installs_until_the_handover_and_nobody_after_it(self):
+        self.done(A, installed.give, PERSON, 'department_head', 'Accounts')
+        self.done(A, installed.give, HR, 'hr_head')
+        self.done(A, installed.give, 'second@x', 'administrator')
+        self.assertEqual((self.roles(HR), self.roles('second@x')), (['Employee', 'HR Manager'], ['Employee', 'System Manager']))
+        self.assertEqual(self.rows(A), [('administrator', 'second@x', None, A), ('hr_head', HR, None, A), ('department_head', PERSON, 'Accounts', A)])
+        self.make_owner()
+        for call in (lambda: installed.give(PERSON, 'department_head', 'Stores'), lambda: installed.give(PERSON, 'hr_head'),
+                     lambda: installed.give(PERSON, 'administrator'), lambda: installed.take(PERSON, 'department_head', 'Accounts'),
+                     installed.installed_list):
+            self.act(A)
+            self.assertEqual(self.code(call), 'owner_only')
+        self.done(OWNER, installed.give, PERSON, 'department_head', 'Stores')
+        self.assertIn(('department_head', PERSON, 'Stores', OWNER), self.rows())
+
+    def test_an_administrator_who_was_installed_installs_nobody(self):
+        self.done(A, installed.give, 'second@x', 'administrator')
+        self.enrolled.add('second@x')
+        self.act('second@x')
+        self.assertEqual(self.code(installed.give, PERSON, 'department_head', 'Accounts'), 'owner_only')
+        self.act('second@x')
+        self.assertEqual(self.code(installed.take, A, 'administrator'), 'owner_only')
+        self.act(PERSON)
+        self.assertEqual(self.code(installed.give, HR, 'hr_head'), 'not_allowed')
+
+    def test_a_handover_in_between_counts(self):
+        """The first administrator's call passed its first look and the owner confirms before it has the lock."""
+        self.act(A)
+        with mock.patch.object(installed, '_actor', return_value=(A, False)):
+            self.make_owner()
+            self.act(A)
+            self.assertEqual(self.code(installed.give, HR, 'hr_head'), 'owner_only')
+
+    def test_before_the_handover_somebody_is_taken_off_again_but_no_first_administrator(self):
+        self.done(A, installed.give, 'second@x', 'administrator')
+        self.done(A, installed.give, HR, 'hr_head')
+        self.done(A, installed.take, 'second@x', 'administrator')
+        self.done(A, installed.take, HR, 'hr_head')
+        self.assertEqual((self.roles('second@x'), self.roles(HR), self.state()['admins']), (['Employee'], ['Employee'], [A, B, C]))
+        for user in (A, B):
+            self.act(A)
+            self.assertEqual(self.code(installed.take, user, 'administrator'), 'administrator_protected')
+
+    def test_what_is_refused(self):
+        for args, code in ((('nobody@x', 'hr_head'), 'not_found'), ((HR, 'king'), 'not_found'), ((HR, 'department_head'), 'not_found'),
+                           ((HR, 'department_head', 'No such'), 'not_found'), ((HR, 'hr_head', 'Accounts'), 'not_found'), ((B, 'administrator'), 'already_admin')):
+            self.act(A)
+            self.assertEqual(self.code(installed.give, *args), code, args)
+        self.world.committed['Employee'].pop(f'EMP-{HR}')
+        for role in (('hr_head',), ('department_head', 'Accounts')):
+            self.act(A)
+            self.assertEqual(self.code(installed.give, HR, *role), 'person_inactive', 'no employee record, no head')
+        self.act(A)
+        self.assertEqual(self.code(installed.take, HR, 'hr_head'), 'not_admin')
+
+    # ---------- the handover ----------
+
+    def test_the_owner_sees_the_list_until_they_confirm_what_they_saw(self):
+        self.done(A, installed.give, PERSON, 'department_head', 'Accounts')
+        self.assertIsNone(installed.waiting(self.state()))
+        self.make_owner()
+        since = installed.waiting(self.state())
+        self.assertTrue(since)
+        self.act(OWNER)
+        self.assertTrue(ownership.view()['list_to_confirm'])
+        first = self.done(OWNER, installed.installed_list)
+        self.assertEqual((first['to_confirm'], first['no_hr_head']), (True, True))
+        # Unconfirmed it blocks nobody: administrators work, a head is a head.
+        self.act(A)
+        self.assertIsNone(administrators.check_request())
+        self.assertEqual(installed.heads(), {PERSON: {'Accounts'}})
+        # Somebody comes or goes meanwhile: what was seen no longer counts.
+        self.done(OWNER, installed.take, PERSON, 'department_head', 'Accounts')
+        self.act(OWNER)
+        self.assertEqual(self.code(installed.confirm, first['mark']), 'request_too_old')
+        self.act(A)
+        self.assertEqual(self.code(installed.confirm, first['mark']), 'owner_only')
+        self.done(OWNER, installed.confirm, self.done(OWNER, installed.installed_list)['mark'])
+        self.assertIsNone(installed.waiting(self.state()))
+        self.assertFalse(self.done(OWNER, installed.installed_list)['to_confirm'])
+        with self.on_server():
+            self.world.rollback()
+            ownership.setup()
+            self.world.commit()
+        self.assertIsNone(installed.waiting(self.state()), 'an update asks nothing again')
+
+    def test_the_next_owner_sees_it_once_too_and_an_owner_from_before_this_rule(self):
+        self.make_owner()
+        self.done(OWNER, installed.confirm, self.done(OWNER, installed.installed_list)['mark'])
+        self.done(OWNER, ownership.pass_on, PERSON)
+        self.done(PERSON, ownership.confirm, PASSWORD)
+        self.assertTrue(installed.waiting(self.state()))
+        with self.on_server():   # the record as it was before this rule
+            self.world.rollback()
+            with ownership.change() as state:
+                state.pop('installed')
+            self.world.commit()
+            ownership.setup()
+            self.world.commit()
+        self.assertTrue(installed.waiting(self.state()))
+
+    def test_who_and_when_is_kept_whatever_way_somebody_became_an_administrator(self):
+        self.make_owner()
+        self.done(OWNER, administrators.add, 'second@x')
+        self.assertIn(('administrator', 'second@x', None, OWNER), self.rows())
+        self.done(OWNER, administrators.remove, 'second@x')
+        self.assertEqual(self.rows(), [])
+        now = ownership.now()
+        day = datetime.timedelta(days=1)
+        self.world.rollback()
+        self.assertEqual([(c['act'], c['role'], c['user'], c['by']) for c in installed.changes(now - day, now + day)],
+                         [('on', 'administrator', 'second@x', OWNER), ('off', 'administrator', 'second@x', OWNER)])
+        self.assertEqual(installed.changes(now + day, now + 2 * day), [])
+
+    # ---------- one person, one of the two roles ----------
+
+    def test_an_administrator_is_never_the_hr_head_nor_the_other_way(self):
+        self.done(A, installed.give, HR, 'hr_head')
+        for args in ((B, 'hr_head'), (HR, 'administrator'), (A, 'hr_head')):
+            self.act(A)
+            self.assertEqual(self.code(installed.give, *args), 'two_roles', args)
+        self.make_owner()
+        self.act(OWNER)
+        self.assertEqual(self.code(administrators.add, HR), 'two_roles')
+
+    def test_a_second_account_does_not_help(self):
+        second = self.world.committed['Employee']['EMP-second@x']
+        account, admin = self.world.committed['User']['second@x'], self.world.committed['User'][A]
+        own = self.world.committed['Employee'][f'EMP-{A}']
+        for where, mine, field, theirs in ((second, own, 'cell_number', ('+91 98450 12345', '9845012345')), (second, own, 'personal_email', ('Anna@home.example', 'anna@home.example')),
+                                           (second, own, 'passport_number', ('Z1', 'z1')), (account, admin, 'mobile_no', ('09845012345', '+91-9845012345'))):
+            where[field], mine[field] = theirs
+            self.act(A)
+            self.assertEqual(self.code(installed.give, 'second@x', 'hr_head'), 'two_roles', field)
+            where.pop(field), mine.pop(field)
+        for row in (second, own):
+            row.update(employee_name='Anna Example', date_of_birth='1990-01-01')
+        self.act(A)
+        self.assertEqual(self.code(installed.give, 'second@x', 'hr_head'), 'two_roles', 'the same name and day of birth')
+        own['date_of_birth'] = '1991-01-01'
+        self.done(A, installed.give, 'second@x', 'hr_head')   # two people of one name
+        own['date_of_birth'] = '1990-01-01'
+        found = {(r['role'], r['user']): r for r in self.done(A, installed.installed_list)['items']}
+        self.assertEqual(found['hr_head', 'second@x']['both_roles'], A, 'found out later, it stands on the list')
+        self.assertEqual(found['administrator', A]['both_roles'], 'second@x')
+
+    def test_the_same_name_alone_is_only_shown(self):
+        self.world.committed['User'][HR]['full_name'] = 'Anna'
+        self.done(A, installed.give, HR, 'hr_head')
+        found = {r['user']: r['same_name'] for r in self.done(A, installed.installed_list)['items']}
+        self.assertEqual((found[HR], found[A], found[B]), (True, True, False))
+
+    def test_every_way_an_account_is_saved_goes_by_the_rule(self):
+        """The Desk, an import, the phone's older call, a role profile: `guard_two_roles` stands before every save."""
+        self.assertEqual(owner_hooks.doc_events['User']['before_save'], 'erpnext_drive_integrations.custom_hr.installed.guard_two_roles')
+        self.make_owner()
+        self.act(OWNER)
+        doc = Account(self.world, B)
+        doc.append('roles', {'role': 'HR Manager'})
+        self.assertEqual(self.code(installed.guard_two_roles, doc), 'two_roles')
+
+    def test_one_person_may_set_up_everything_and_keeps_only_one_role_at_the_handover(self):
+        with self.on_server():
+            self.world.rollback()
+            fake.session.user = 'Administrator'
+            doc = Account(self.world, A)
+            doc.append('roles', {'role': 'HR Manager'})
+            installed.guard_two_roles(doc)   # the setup wizard gives every role
+            self.world.write('User', A, dict(self.world.rows('User')[A], roles=['System Manager', 'HR Manager']))
+            self.world.commit()
+            ownership.setup()
+            self.world.commit()
+        self.assertIn('HR Manager', self.roles(A), 'nothing is taken while the site has no owner')
+        self.make_owner()
+        self.assertEqual(self.roles(A), ['System Manager'])
+        found = self.done(OWNER, installed.installed_list)
+        self.assertEqual([r['user'] for r in found['items'] if r['was_hr_head']], [A])
+        self.assertTrue(found['no_hr_head'])
+
+    def test_the_handover_goes_on_when_the_role_cannot_be_taken(self):
+        self.world.committed['User'][A].update(roles=['System Manager', 'HR Manager'])
+        with mock.patch.object(installed, '_role', side_effect=fake.ValidationError('a role profile')), mock.patch.object(fake, 'log_error', create=True):
+            self.make_owner()
+        found = self.done(OWNER, installed.installed_list)
+        self.assertEqual({r['user']: r['both_roles'] for r in found['items'] if r['both_roles']}, {A: A})
+
+    def test_the_owner_may_hold_both(self):
+        """The owner becomes the administrator when the last one goes: that must work for an owner who is the HR Head too."""
+        self.world.committed['User'][OWNER]['roles'] = ['Employee', 'HR Manager']
+        self.make_owner()
+        self.done(OWNER, administrators.add, OWNER)
+        self.assertIn('System Manager', self.roles(OWNER))
+        self.assertIn('HR Manager', self.roles(OWNER))
+
+    # ---------- the heads ----------
+
+    def test_who_heads_a_department_before_the_update_stays_its_head_and_a_designation_makes_none_after_it(self):
+        w = self.world
+        w.committed['Team Task Level'] = {'Lead': {'designation': 'Lead', 'level': 'Department head'}}
+        w.committed['Employee'][f'EMP-{PERSON}'].update(designation='Lead', department='Stores')
+        with self.on_server():
+            w.rollback()
+            with ownership.change() as state:
+                state.pop('installed')
+            w.commit()
+            self.assertIsNone(installed.heads())
+            w.rollback()
+            ownership.setup()
+            w.commit()
+        self.assertEqual(installed.heads(), {PERSON: {'Stores'}})
+        words = ('top', 'head', 'pm', 'supervisor')
+        for level, user, answer in (('head', PERSON, ('head', {'Stores'})), ('head', HR, ('supervisor', set())), ('member', PERSON, ('head', {'Stores'})),
+                                    ('pm', PERSON, ('pm', {'Stores'})), ('pm', HR, ('pm', set())), ('top', HR, ('top', set()))):
+            self.assertEqual(installed.level(user, level, {'Accounts'}, installed.heads(), *words), answer)
+        self.assertEqual(installed.level(HR, 'head', {'Accounts'}, None, *words), ('head', {'Accounts'}), 'before the first migrate: as it was')
+
+    def test_a_renamed_department_and_account_keep_their_head(self):
+        self.done(A, installed.give, PERSON, 'department_head', 'Accounts')
+        self.act(A)
+        installed.department_renamed(None, 'after_rename', 'Accounts', 'Finance')
+        self.world.commit()
+        self.assertEqual(installed.heads(), {PERSON: {'Finance'}})
+        with self.on_server():
+            self.world.rollback()
+            administrators.after_rename(None, 'after_rename', PERSON, 'pm2@x')
+            self.world.commit()
+        self.assertEqual(installed.heads(), {'pm2@x': {'Finance'}})
+
+    def test_the_calls_are_signed_and_once(self):
+        self.done(A, installed.give, PERSON, 'department_head', 'Accounts')
+        self.guard.assert_called_with('approve')
+        self.make_owner()
+        self.signatures.clear()
+        self.done(OWNER, installed.take, PERSON, 'department_head', 'Accounts')
+        self.assertEqual(self.signatures, [OWNER])
+        page = (Path(installed.__file__).parent / 'API.md').read_text(encoding='utf-8')
+        for name in ('installed_list', 'installed_give', 'installed_take', 'installed_confirm'):
+            self.assertIn(f'`{name}`', page)
+        for code in ('two_roles', 'request_too_old', 'owner_only'):
+            self.assertIn(code, owner_rules.TEXTS)
+        self.assertNotIn('installed', json.dumps(owner_rules.NO_TEXT_YET))
+
+
+if __name__ == '__main__':
+    unittest.main()

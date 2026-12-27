@@ -2638,6 +2638,21 @@ every authentik upgrade.**
 - **Files:** `integrations/authentik/browser-block/`, `erpnext_drive_integrations/portal/browser_block.py` (`sync`, `compare`),
   `tests/test_browser_block_signin.py`. The profile is in the private companion.
 
+### AUTHENTIK-24 Mail only with a mailbox the business system signed; "impersonate" off
+
+- **What and why:** whoever administers authentik could act as anybody or write another person's `office_mailbox` on their own account.
+  `integrations/authentik/content-guard/content_guard.py` switches the tenant's `impersonation` off, replaces the mappings "Office mail identity
+  mapping" and "Chat name" (an Ed25519 signature over the account's `uuid` and the mailbox; no claim to an acting session), offers Drive's `roles`,
+  makes the application `content-guard-commands` and gives the business system's group the right to read scope mappings. Live objects, with a
+  receipt and a rollback. The business system (`custom_hr/content_guard.py`) signs, compares every five minutes and tells the owner.
+- **Relies on (2026.8.7):** `Tenant.impersonation` and the capability `can_impersonate` in `root/config/`; `User.uuid`, read only in the API;
+  `token.session.user` staying the administrator's in an impersonation; an exception in a mapping leaving the claim out; `check_access`; the
+  user list's `groups_obj` and `is_superuser`; `Role.assign_perms` and `Group.roles`; the package `cryptography` in the server's image.
+- **Upgrade:** **re-check:** `check(profile)` is `[]`; a made-up person with a typed mailbox is refused at webmail, one with an approved mailbox gets in. The owner is told
+  once when the update changes authentik's own mappings. A renamed field is loud (`not_read`, told after an hour) or refuses mail; it never gives a mailbox.
+- **Workaround to retire:** when authentik can keep one attribute from its administrators.
+- **Tests:** `tests/test_content_guard.py` (the real texts, authentik as a stand-in).
+
 ## ownCloud oCIS and ownCloud Web (Drive)
 
 Made against: oCIS 8.2.3, ownCloud Web 12.5.0. Being moved to 9.0 (P126): checked from the source of
@@ -3832,6 +3847,16 @@ Made against: 3.4.2.
 - **Upgrade:** **re-check** on the test site with the EICAR test file and a clean PDF. **Silent** if the variable
   names change (the script then refuses everything: loud for people, so noticed).
 - **Tests:** `tests/test_virus_scanning.py`.
+
+### DMS-7 One emergency account, no other superuser (made against Paperless-ngx 3.4.2)
+
+- **What and why:** a superuser sees every document. `cloud_session/emergency.py` makes `emergency-access` after every migrate, off; refuses to save another superuser;
+  answers `/cloud-emergency/<address that works once>` while the operator has opened it. `PAPERLESS_ADMIN_USER`, `_PASSWORD` and `_MAIL` are no longer set.
+- **Relies on:** `manage_superuser` running only with `PAPERLESS_ADMIN_USER`; `migrate` at every start; `CustomAccountAdapter.save_user` making the first person a superuser only while there
+  is no user; Django's `ModelBackend.user_can_authenticate` (wrapped), `post_migrate` and `pre_save`; `settings.DATA_DIR`; our middleware running after Django's authentication.
+- **Upgrade:** **re-check:** `integrations/dms/test_native.py` with the Django Paperless then uses; on the test site `e.state()`, one opening, and that a restart leaves exactly one superuser.
+  **Silent** if Paperless makes a superuser by a direct database update.
+- **Tests:** `integrations/dms/test_native.py`, `tests/test_content_privacy_setup.py`.
 
 ## Processing, databases and small components
 

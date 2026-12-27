@@ -163,6 +163,9 @@ through sender-only service accounts. Every message is kept in an archive.
   ERP, after the archive's copy. The webmail shows beside the mail whether the sender was asked. Set-up, rules and
   limits: [file requests](file-requests.md).
 
+- **A mailbox opens only when the owner approved it for that person** (built 27 December 2026, not released): a mailbox typed in the sign-in service is refused
+  until then, and nobody opens mail as somebody else ([content privacy](content-privacy.md)).
+
 ## 5. In the code
 
 | Part | Where |

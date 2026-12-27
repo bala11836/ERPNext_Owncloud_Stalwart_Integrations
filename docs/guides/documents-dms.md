@@ -19,7 +19,7 @@ Receipts, bills and scanned documents go to the DMS first. Site work photos neve
 
 1. Deploy `deployment/stacks/dms.compose.json` (Paperless-ngx) with our Django app `cloud_session` mounted
    (`PAPERLESS_APPS`, `PYTHONPATH`), so the DMS follows the Desk's sign-in and sign-out.
-2. Run `integrations/dms/bootstrap.py` in Paperless's own Django shell with a private enrolment profile: approved
+2. The owner sets the password of the [emergency account](../sop/documents-emergency-account.md). Then run `integrations/dms/bootstrap.py` in Paperless's own Django shell with a private enrolment profile: approved
    roles, groups and the worker's enrolment. Returned tokens are captured privately, never shown.
 3. Deploy `deployment/stacks/processing.compose.json` (the worker, Tika, Gotenberg) with a configuration like
    `integrations/document-worker/config.example.json`.
@@ -74,6 +74,9 @@ Receipts, bills and scanned documents go to the DMS first. Site work photos neve
 - **The document converter reaches the document system only** (P164; owner, 2 December 2026): Gotenberg shares a
   closed network with Paperless and its own helpers, and cannot reach mail, ERP, Drive, chat, sign-in or the internet
   (GHSA-3v3v-7mvv-p8cw; register GOTENBERG-1 and -2). A render that puts it anywhere else is refused.
+
+- **Nobody sees every document** (owner, 26 December 2026): the environment makes no superuser any more, no person is one, and one
+  emergency account is off until the owner needs it ([content privacy](content-privacy.md); register DMS-7).
 
 ## 5. In the code
 

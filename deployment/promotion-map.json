@@ -117,7 +117,7 @@
       "name": "DMS",
       "paths": ["integrations/dms/**", "deployment/stacks/dms.compose.json"],
       "stacks": ["dms"],
-      "steps": ["render the DMS stack and redeploy it"],
+      "steps": ["first release of the emergency account: take the three CI_DMS_PAPERLESS_PAPERLESS_ADMIN_ settings out of the private profile, and follow docs/sop/documents-emergency-account.md after the deploy", "render the DMS stack and redeploy it"],
       "restart": ["Paperless"]
     },
     {
@@ -212,6 +212,13 @@
       "stacks": [],
       "live": ["run browser-block/browser_block_signin.py in ak shell with the deployment's private profile (plan, apply with a receipt, check) on the sign-in service, after the Windows clients' gate runs and login-claim has its address; then the list 'Before the switch is turned on' in its README"],
       "not_covered": "Not run on any authentik yet. Until the ERP's switch browser_signin_block is on, nobody is marked and it changes nothing."
+    },
+    {
+      "name": "Content guard at the sign-in service (operator tool)",
+      "paths": ["integrations/authentik/content-guard/**", "erpnext_drive_integrations/custom_hr/content_guard.py"],
+      "stacks": [],
+      "live": ["in the order of docs/guides/content-privacy.md, section 2: public_key on the ERP, content-guard/content_guard.py in ak shell with the private profile (plan, apply with a receipt, check) and signed_only false, content_guard.start on the ERP, the owner reads its list, then signed_only true, apply and check"],
+      "not_covered": "Not run on any authentik yet. Until start ran the ERP compares nothing and mail works as before."
     },
     {
       "name": "Sign-in text and the deployment's name (operator tool, P206)",

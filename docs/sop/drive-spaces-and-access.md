@@ -49,6 +49,8 @@ see, so the steps and the record are written here.
 
 - Each space has the members the owner named, with the rights named, and no one else.
 - No site person has write rights in a project photo space.
+- **Only the owner holds Admin:** once a quarter the owner looks at the roles in Drive (Admin settings, Users). With Drive's roles taken from the sign-in
+  service ([content privacy](../guides/content-privacy.md), not tried yet) nobody else can get it.
 
 ## Record
 

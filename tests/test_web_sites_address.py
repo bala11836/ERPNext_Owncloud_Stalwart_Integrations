@@ -216,11 +216,24 @@ class Calls(shared.Site):
                 self.assertEqual(W.page_before(url), f'https://{host}/', url)
         self.assertEqual(W.asked_address(f'https://notduckduckgo.com/?q={MARK}', None)[0], f'https://notduckduckgo.com/?q={MARK}')
         search = f'https://html.duckduckgo.com/html/?q={MARK}'
+        self.fake.enabled['ann@example.com'] = 1
         for name, fields in (('ask', {}), ('ask_from_pc', {'user': 'Guest', 'ticket': self.ticket(user='ann@example.com')})):
             self.assertEqual(self.call(name, url=search, from_url=search, reason='For the order', **fields)['state'], 'sent')
             self.assertEqual(self.call(name, url='https://shop.example/', from_url=search, reason='For the order', **fields)['state'], 'sent')
         self.assertEqual({(r['url'], r['from_url']) for r in self.stored()}, {('https://html.duckduckgo.com/', 'https://html.duckduckgo.com/'), ('https://shop.example/', 'https://html.duckduckgo.com/')})
         self.assertNotIn(MARK, json.dumps([self.fake.tables, self.fake.alerts, self.fake.errors, self.fake.versions, self.fake.sent], default=str))
+
+    def test_where_a_search_led_is_not_reported(self):
+        """A result that is not on the list is refused on the thin client; its host, told for the search site, would say what was
+        searched for, and give the administrators a line for every result somebody clicks."""
+        self.add(address='html.duckduckgo.com', name='DuckDuckGo')
+        self.add()
+        ids = [s['id'] for s in self.api.get()['sites']]
+        self.fake.alerts.clear()
+        items = [{'site': sid, 'host': 'result.example', 'count': 1} for sid in ids]
+        self.assertEqual(self.call('blocked', user='Guest', ticket=self.ticket(), items=items), {'ok': True, 'new': 1})
+        self.assertEqual([(a['site_id'], a['host']) for a in self.fake.single['addresses']], [(ids[1], 'result.example')])
+        self.assertEqual(len(self.fake.alerts), 1)
 
     def test_failed_means_that_nothing_was_kept_wherever_it_broke(self):
         """The person reads "Nothing was sent. Please try again." for it; an ask that was kept says `sent`."""

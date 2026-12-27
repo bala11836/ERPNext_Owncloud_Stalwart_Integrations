@@ -1146,7 +1146,9 @@ else if(d.type==='uploaded')void record(d.site,'up',d.name,d.size);
 else if(d.type==='download'){if(!wc)void record(d.site,'down',d.name,d.size);else if(d.blob instanceof Blob)void fromSite(d);}}
 /* The Windows client's own page in a tab asks (a typed address, or a link to a site that is not on the list): the ERP's answer goes back to
    it, and it says the words. Allowed by now: it gets the new list first. The address is passed on and kept nowhere here. */
-async function askForTab(d){const text=x=>typeof x==='string'?x:'',a=await webAsk({url:text(d.url),from_url:text(d.from_url),client:'windows',reason:text(d.reason)}),st=a&&(a.ok===true?a.state:a.error);
+/* What people search for is received by nobody: an address of DuckDuckGo is cut to its host (owner, 27 December 2026). */
+const noSearch=u=>{let h='';try{h=new URL(u).hostname.replace(/\.$/,'');}catch(_){}return/(^|\.)duckduckgo\.com$/.test(h)?'https://'+h+'/':u;};
+async function askForTab(d){const text=x=>typeof x==='string'?x:'',a=await webAsk({url:noSearch(text(d.url)),from_url:noSearch(text(d.from_url)),client:'windows',reason:text(d.reason)}),st=a&&(a.ok===true?a.state:a.error);
 if(!a&&text(d.reason))return;/* it may have been sent: no answer, and the page puts its question again */
 if(st==='allowed')await loadSites(true);try{wcWeb.answered({id:d.id,state:['sent','waiting','allowed','never','no_reason','too_many','not_address'].includes(st)?st:'failed'});}catch(_){}}
 webForSwitch.event=webEvent;webForSwitch.waiting=()=>wcFilesKept.size>0;

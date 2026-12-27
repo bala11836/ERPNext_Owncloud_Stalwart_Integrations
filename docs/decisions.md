@@ -1392,8 +1392,11 @@ discussion that led to a decision is not repeated here.
   - The button stands fixed on its own row while the map keeps 276 dp (its least height, 212 dp, and the row's own 64) and three lines
     of the words stay in sight. The words give the row its room, not the map, so that at the start the credit's sentence stays as whole as without it;
     the words that no longer fit scroll. Upright that is from about 495 dp of page at normal text, 580 dp at 1.3 and 625 dp at double
-    size, so on common phones at normal and larger text (a page of 640 dp and more at every size); lying down, or on a tablet, from about 425, 465 and 560 dp. On a lower page, so on
-    common phones lying down (up to about 410 dp), the button scrolls with the words.
+    size, so on common phones at normal and larger text (a page of 640 dp and more at every size); on a phone
+    lying down the title goes last on a low page, and it is from about 266, 286 and 332 dp where "Undo", "Add corner" and "Done" fit in one row,
+    and from about 330, 350 and 396 dp where they need two (a narrow phone, or double size; up to 8 dp more in Outdoor). On a lower page,
+    so at double size on common phones lying down, the button scrolls with the words.
+  - The tap takes the building with the thick edge, also while the map still glides.
   - After the tap the map zooms so that the whole building is in view, its middle under the cross. In a U-shaped building that middle may lie
     outside the walls, and then the building is marked only when the cross is near one of them.
 - **Gaps and guessed heights in the tilted view (agreed: owner, 24 December 2026 (#225, 8030625296)):** a tilted block is drawn a little

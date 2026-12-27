@@ -546,9 +546,10 @@ internal fun DrawFencePage(server: ServerWalk, site: String, label: String, plac
     val useBuilding: @Composable () -> Unit = {
         OutlineButton(DrawnFence.USE_BUILDING, {
             var flat = false
-            middle.at { latitude, longitude ->
+            // The building with the thick edge, not what the cross reached while the map still glides.
+            middle.at { _, _ ->
                 flat = true
-                if (run.useBuilding(Building.near(outlines, FenceShape.Corner(latitude, longitude)))) middle.show(run.drawing.corners)
+                if (run.useBuilding(near)) middle.show(run.drawing.corners)
             }
             if (!flat) run.say(DrawnFence.USE_FLAT_NOW)
         }, enabled = middle.drawn, inside = PaddingValues(horizontal = 12.dp, vertical = 8.dp))
@@ -650,24 +651,26 @@ internal fun DrawFencePage(server: ServerWalk, site: String, label: String, plac
         val page = maxHeight
         // Large text on a low page: no room for the site's name over the map. It stands after the words, lying down in the title.
         val nameBelow = big && page < if (wide) 312.dp else 780.dp
+        // Large words need half of a phone lying down.
+        val left = if (big && with(LocalDensity.current) { window.width.toDp() } < 840.dp) 0.5f else 0.4f
         // "Use this building" stands on a row of its own while the map keeps its least height and the row's 64 dp more (the credit's
-        // sentence needs them) and three lines of the words stay in sight (at the side twice that: the title is among them); else
-        // it scrolls with them. Large words take two rows of buttons.
+        // sentence needs them) and three lines of the words stay in sight; else it scrolls with them.
         val (threeLines, row) = with(LocalDensity.current) {
             MaterialTheme.typography.bodyMedium.lineHeight.toDp() * 3 to maxOf(Look.Touch, MaterialTheme.typography.labelLarge.lineHeight.toDp() + 16.dp)
         }
-        val buttonRows = if (wide || big) row * 2 + 8.dp else row
-        val others = if (wide) 48.dp + Look.Gap * 2 + 12.dp * 3 else LEAST_MAP + 64.dp + 12.dp * 2 + 8.dp * 2
-        val ownRow = offered && page - others - buttonRows - row >= threeLines * if (wide) 2 else 1
+        val rows = if (wide) buttonRows(DRAW_BUTTONS, with(LocalDensity.current) { (maxWidth * left - Look.Gap * 2).roundToPx() }).second.size else if (big) 2 else 1
+        // A phone lying down has no height to give away: less space around and between the parts at the side.
+        val (edge, apart) = if (page < 480.dp) 8.dp to 8.dp else Look.Gap to 12.dp
+        val others = if (wide) 48.dp + edge * 2 + apart * 3 else LEAST_MAP + 64.dp + 12.dp * 2 + 8.dp * 2
+        val room = page - others - (row + 8.dp) * rows + 8.dp - row
+        val ownRow = offered && room >= threeLines
         val between = useBuilding.takeIf { offered && !ownRow }
         if (wide) {
-            // Large words need half of a phone lying down.
-            val left = if (big && with(LocalDensity.current) { window.width.toDp() } < 840.dp) 0.5f else 0.4f
             // On a low page the title comes last: why "Done" waits must be in sight.
-            val titleLast = big || page < 360.dp
+            val titleLast = big || page < 360.dp || room < threeLines * 2
             val heading = @Composable { Text(title, style = MaterialTheme.typography.headlineMedium, color = Look.Ink) }
             Row(Modifier.fillMaxSize()) {
-                Column(Modifier.weight(left).fillMaxHeight().imePadding().padding(Look.Gap), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                Column(Modifier.weight(left).fillMaxHeight().imePadding().padding(horizontal = Look.Gap, vertical = edge), verticalArrangement = Arrangement.spacedBy(apart)) {
                     TopBar(onBack = back)
                     Column(Modifier.weight(1f).verticalScroll(reading), verticalArrangement = Arrangement.spacedBy(12.dp)) {
                         if (!titleLast) heading()
@@ -856,6 +859,24 @@ private fun DrawWords(run: DrawRun, notes: List<String>, guide: Boolean, offered
     for (line in words) Text(line, style = MaterialTheme.typography.bodyMedium, color = Look.Muted)
 }
 
+private val DRAW_BUTTONS = listOf("Undo", "Add corner", "Done")
+
+/** The width each of three [words] needs as a button, and which of them stand together in each row of [width] pixels. */
+@Composable
+private fun buttonRows(words: List<String>, width: Int): Pair<List<Int>, List<List<Int>>> {
+    val measurer = rememberTextMeasurer()
+    val style = MaterialTheme.typography.labelLarge
+    val edges = with(LocalDensity.current) { 24.dp.roundToPx() } + 2 // and a pixel each side for rounding
+    val gap = with(LocalDensity.current) { 8.dp.roundToPx() }
+    val needs = words.map { measurer.measure(it, style, maxLines = 1).size.width + edges }
+    val widest = needs.indexOf(needs.max())
+    return needs to when {
+        needs.sum() + 2 * gap <= width -> listOf(listOf(0, 1, 2))
+        needs.sum() - needs[widest] + gap <= width -> listOf(listOf(widest), listOf(0, 1, 2) - widest)
+        else -> listOf(listOf(0), listOf(1), listOf(2))
+    }
+}
+
 /**
  * Undo, Add corner, Done, once the map was drawn; with a corner picked, what can be done with it. Each word stays whole on one line:
  * all in one row where they fit (measured, as [Segmented]), else the widest over the two others, else one under the other.
@@ -865,26 +886,16 @@ private fun DrawButtons(run: DrawRun, middle: MapMiddle) {
     val i = run.picked
     val inside = PaddingValues(horizontal = 12.dp, vertical = 8.dp)
     val buttons: List<Pair<String, @Composable (String, Modifier) -> Unit>> = if (i == null) listOf(
-        "Undo" to { word, m -> OutlineButton(word, run::undo, m, enabled = middle.drawn && run.drawing.canUndo, inside = inside) },
-        "Add corner" to { word, m -> MainButton(word, { middle.at(run::tap) }, m, enabled = middle.drawn, inside = inside) },
-        "Done" to { word, m -> MainButton(word, run::close, m, enabled = middle.drawn && run.drawing.corners.size >= 3 && run.problem == null, inside = inside) },
+        DRAW_BUTTONS[0] to { word, m -> OutlineButton(word, run::undo, m, enabled = middle.drawn && run.drawing.canUndo, inside = inside) },
+        DRAW_BUTTONS[1] to { word, m -> MainButton(word, { middle.at(run::tap) }, m, enabled = middle.drawn, inside = inside) },
+        DRAW_BUTTONS[2] to { word, m -> MainButton(word, run::close, m, enabled = middle.drawn && run.drawing.corners.size >= 3 && run.problem == null, inside = inside) },
     ) else listOf(
         "Delete corner ${i + 1}" to { word, m -> OutlineButton(word, { run.remove(i) }, m, danger = true, enabled = middle.drawn, inside = inside) },
         "Move" to { word, m -> OutlineButton(word, { middle.at { latitude, longitude -> run.move(i, latitude, longitude) } }, m, enabled = middle.drawn, inside = inside) },
         "Cancel" to { word, m -> OutlineButton(word, run::unpick, m, inside = inside) },
     )
-    val measurer = rememberTextMeasurer()
-    val style = MaterialTheme.typography.labelLarge
     BoxWithConstraints {
-        val edges = with(LocalDensity.current) { 24.dp.roundToPx() } + 2 // and a pixel each side for rounding
-        val gap = with(LocalDensity.current) { 8.dp.roundToPx() }
-        val needs = buttons.map { (word, _) -> measurer.measure(word, style, maxLines = 1).size.width + edges }
-        val widest = needs.indexOf(needs.max())
-        val rows = when {
-            needs.sum() + 2 * gap <= constraints.maxWidth -> listOf(listOf(0, 1, 2))
-            needs.sum() - needs[widest] + gap <= constraints.maxWidth -> listOf(listOf(widest), listOf(0, 1, 2) - widest)
-            else -> listOf(listOf(0), listOf(1), listOf(2))
-        }
+        val (needs, rows) = buttonRows(buttons.map { it.first }, constraints.maxWidth)
         // Three rows of large words on the lowest page scroll, never cut.
         Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(8.dp)) {
             for (row in rows) Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {

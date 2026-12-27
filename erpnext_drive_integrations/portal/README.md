@@ -271,7 +271,8 @@ rules are in `portal/web_app.py`; the workflow, the helper's calls and the refus
 `docs/guides/thin-client-web.md`.
 
 Settings (Single doctype **Desk Web Settings**, System Manager; checked on save, refusals `web_setting_out_of_range` and
-`web_setting_not_a_number`; a stored value out of range falls back to its default):
+`web_setting_not_a_number`; a stored value out of range falls back to its default; the two for the name on the screen are changed
+only by the owner, refusal `owner_only`):
 
 | Setting | Default | Range | Meaning |
 |---|---|---|---|

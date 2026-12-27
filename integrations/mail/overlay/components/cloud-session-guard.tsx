@@ -3,6 +3,8 @@ import { useEffect } from 'react';
 import { useAuthStore } from '@/stores/auth-store';
 import { useThemeStore } from '@/stores/theme-store';
 import { DESK, logoutEpoch, markRemoteCleanup } from '@/lib/cloud-session';
+import { uiHooks } from '@/lib/plugin-hooks';
+import type { ExternalLinkContext } from '@/lib/plugin-types';
 // The Desk's keys (P198), the same text in every page the Desk shows (tests/test_desk_keys.py).
 /* DESK-KEYS-BEGIN */
 function deskKey(e: KeyboardEvent): string {const c=e.ctrlKey,a=e.altKey,s=e.shiftKey,k=e.key||'',code=e.code||'',l=k.length===1&&k<'\u0080'?k.toLowerCase():code.replace(/^Key/,'').toLowerCase();if(e.metaKey)return'';
@@ -22,6 +24,13 @@ function deskField(w: Window, on: () => boolean): void {let left: HTMLElement | 
  w.addEventListener('pointerdown',()=>{left=null;},true);
  w.addEventListener('focus',e=>{if(e.target!==w){left=null;return;}here=true;setTimeout(()=>{const a=w.document.activeElement as HTMLElement,frame=!!a&&a.tagName==='IFRAME',t=frame?a:left;if(!here||!on()||!t||!t.isConnected||(a&&a!==w.document.body&&!frame))return;if(frame)t.blur();t.focus({preventScroll:true});},0);},true);}
 /* DESK-KEYS-END */
+/* DESK-LINKS-BEGIN */
+/* A link to another website, clicked in this page: on a thin client the browser refuses it without telling the Desk the address, so the
+   page tells the Desk which host it was. Only the host leaves, never the rest of the address. A click the page keeps for itself is not told. The same
+   text in Mail, Chat, Drive and the editor (tests/test_desk_outside_links.py); answers a function for addresses opened by a program. */
+function deskLinks(w: Window, on: () => boolean, tell: (host: string) => void): (u: string) => void {const say=(u: string)=>{if(!on())return;try{const x=new URL(u,w.location.href);if(/^https?:$/.test(x.protocol)&&x.host!==w.location.host)tell(x.hostname);}catch(_){}};
+ for(const t of['click','auxclick'] as const)w.addEventListener(t,e=>{const a=e.button<2?(e.target as Element).closest?.('a[href],area[href]'):null;if(a)setTimeout(()=>{if(!e.defaultPrevented)say(a.getAttribute('href')||'');},0);},true);return say;}
+/* DESK-LINKS-END */
 export function CloudSessionGuard() {
   useEffect(() => {
     const initial = logoutEpoch(); let busy = false;
@@ -48,6 +57,21 @@ export function CloudSessionGuard() {
     const up = (e: KeyboardEvent) => { if (on && e.key === 'Control') toDesk('ctrl-up'); };
     window.addEventListener('message', told); window.addEventListener('keydown', down, true); window.addEventListener('keyup', up, true);
     return () => { window.removeEventListener('message', told); window.removeEventListener('keydown', down, true); window.removeEventListener('keyup', up, true); };
+  }, []);
+  // P198: links to other websites, once the Desk says that it wants to hear of them (a thin client). A mail's own text stands in a
+  // frame whose clicks this page does not hear; every link there goes through upstream's hook for outside links. After the file
+  // requests' own handler (order 100): a link that became a request to the sender is not told.
+  useEffect(() => {
+    if (window.self === window.top) return;
+    let on = false; let hook: { dispose: () => void } | null = null;
+    const say = deskLinks(window, () => on, (host) => window.parent.postMessage({ source: 'cloud-session', type: 'outside-link', host }, DESK));
+    const told = (e: MessageEvent) => {
+      if (e.origin !== DESK || e.source !== window.parent || e.data?.source !== 'cloud-desk' || e.data.type !== 'links') return;
+      on = e.data.on === true;
+      if (on && !hook) hook = uiHooks.onBeforeExternalLink.register('cloud-outside-link', (ctx: ExternalLinkContext) => { say(ctx.href); }, 200);
+    };
+    window.addEventListener('message', told);
+    return () => { on = false; hook?.dispose(); window.removeEventListener('message', told); };
   }, []);
   // P53: sign-out lives on the Desk. Inside the Desk every sign-out control of this app is hidden and the
   // Desk's two questions are answered; opened on its own, the control becomes the way back to the Desk.

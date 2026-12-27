@@ -114,7 +114,10 @@ class Settings(unittest.TestCase):
         frappe = types.ModuleType('frappe')
         thrown = []
         frappe.throw = lambda message, title=None: thrown.append(title) or (_ for _ in ()).throw(ValueError(message))
-        frappe.db = types.SimpleNamespace(get_singles_dict=lambda doctype: {})
+        stored, owner = {}, [False]
+        frappe.db = types.SimpleNamespace(get_singles_dict=lambda doctype, cast=True: dict(stored))
+        access = types.ModuleType('access')
+        access.is_owner = lambda: owner[0]
         model = types.ModuleType('frappe.model')
         document = types.ModuleType('frappe.model.document')
 
@@ -136,6 +139,9 @@ class Settings(unittest.TestCase):
                                            'erpnext_drive_integrations.portal.web_app': web_app,
                                            'erpnext_drive_integrations.portal.site_locale': site_locale}):
             spec.loader.exec_module(module)
+        patch = mock.patch.dict(sys.modules, {'erpnext_drive_integrations.custom_hr.access': access})
+        patch.start()
+        self.addCleanup(patch.stop)
         doc = module.DeskWebSettings()
         doc.downloads_check_seconds, doc.handover_max_mb = 4, 100
         doc.validate()
@@ -143,6 +149,25 @@ class Settings(unittest.TestCase):
         with self.assertRaises(ValueError):
             doc.validate()
         self.assertEqual(thrown, ['web_setting_out_of_range'])
+        # the name on the screen: the owner alone, compared with what the database holds
+        doc.handover_max_mb = 50
+        for held, sent, changes in (({}, (0, 2), True), ({}, (1, 3), True), ({}, (1, 2), False), ({'name_on_screen': '0'}, (1, 2), True),
+                                    ({'name_on_screen': '0'}, (0, 2), False), ({'name_on_screen_strength': '3'}, (1, 2), True),
+                                    ({'name_on_screen_strength': '3'}, (1, 3), False), ({'name_on_screen_strength': '3'}, (1, None), True)):
+            stored.clear()
+            stored.update(held)
+            doc.name_on_screen, doc.name_on_screen_strength = sent
+            owner[0] = True
+            doc.validate()
+            owner[0], thrown[:] = False, []
+            if changes:
+                with self.assertRaisesRegex(ValueError, 'Only the owner can change this security setting.'):
+                    doc.validate()
+            else:
+                doc.validate()
+            self.assertEqual(thrown, ['owner_only'] * changes, (held, sent))
+        screen = json.loads((SETTINGS_DIR / 'desk_web_settings.json').read_text(encoding='utf-8'))
+        self.assertEqual(screen['track_changes'], 1, 'every change is kept: who, when, what')
 
 
 class TheMark(unittest.TestCase):

@@ -56,7 +56,7 @@ Firebase Cloud Messaging (FCM) as data-only messages; the app writes every word 
 1. **Something waits** (any ERPNext Workflow Action, or an attendance entry to approve, verify or correct). The
    service writes one Notification Record per person and thing and, after the save commits, sends the phone a
    message with:
-   - the reason (`approval`, `verify`, `returned`, `hr_confirm`: a day only HR confirms);
+   - the reason (`approval`, `verify`, `returned`, `hr_confirm`: a project manager's own day, confirmed by the HR Head unless the admin chose otherwise);
    - `needs` and `sound`;
    - the sort (`about`);
    - a **mark**.

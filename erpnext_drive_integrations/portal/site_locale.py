@@ -150,6 +150,8 @@ def apply(previous=None, name=None):
     doc = frappe.get_single('System Settings')
     out = changes({key: doc.get(key) for key in (*FOLLOWS, *FILLS)}, name, previous)
     if out:
+        if not doc.get('language'):   # a new site: Frappe asks for the language in its setup wizard, after our install
+            doc.flags.ignore_mandatory = True
         doc.update(out)
         doc.save(ignore_permissions=True)  # System Settings' own save also refreshes the site defaults Frappe reads
     return out

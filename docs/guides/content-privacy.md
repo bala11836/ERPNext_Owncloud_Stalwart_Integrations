@@ -267,9 +267,21 @@ The program on a real mail server: membership and folder shares given and taken,
 for somebody who has left the list in MAIL-12 of the [register](../upstream-customizations.md); the tool on a real authentik; a webmail sign-in with a refused and an approved mailbox; a real update of authentik (its own
 mappings may change: the owner is then asked once); Drive with the role driver `oidc`; Paperless itself starting with the emergency account.
 
-## 8. Texts that wait for the owner
+## 8. Texts
 
-Until they are agreed the owner sees none of these, and no code either: they stand in the administrators' error log.
+**Agreed by the owner on 27 December 2026,** for a person who follows another. The first goes to the HR Head; the others are lines of Monday's page.
+
+| Code | Text |
+|:--|:--|
+| `notice_mailbox_left_ends` | {name} can read the mailbox of {whose}, who has left, until {until}. Extend it if {name} still needs it. |
+| `line_mailbox_extended` | {by} let {name} read the mailbox of {whose}, who has left, longer, until {until}. Reason: {reason} |
+| `line_mailbox_successor` | {by} decided that people who write to {whose}, who has left, are told to write to {name}. |
+| `line_mailbox_nobody` | {by} decided that people who write to {whose}, who has left, are told no other address. |
+| `line_mailbox_off` | {whose} has left. {mailbox} takes no mail and sends none. |
+| `line_mailbox_back` | {whose} is back. {mailbox} takes mail and sends again. |
+| `line_mailbox_left` | {by} let {name} read the mailbox of {whose}, who has left, until {until}. Reason: {reason} |
+
+**These still wait for the owner.** Until they are agreed the owner sees none of these, and no code either: they stand in the administrators' error log.
 
 | Code | Proposal |
 |:--|:--|
@@ -296,12 +308,6 @@ Until they are agreed the owner sees none of these, and no code either: they sta
 | `notice_mailbox_special` | The shared mailbox {mailbox} gives its members other rights too. It is not opened for anybody. Call the person who runs the server. |
 | `notice_mailbox_hold_asked` | {by} asks not to tell {whose} yet that the mailbox was opened. Do you agree? |
 | `notice_mailbox_hold_again` | {whose} still does not know that the mailbox was opened. Hold the message back longer? |
-| `notice_mailbox_left_ends` | {name} can read the mailbox of {whose}, who has left, until {until}. Extend it if {name} still needs it. |
-| `line_mailbox_extended` | {by} let {name} read the mailbox of {whose}, who has left, longer, until {until}. Reason: {reason} |
-| `line_mailbox_successor` | {by} decided that people who write to {whose}, who has left, are told to write to {name}. |
-| `line_mailbox_nobody` | {by} decided that people who write to {whose}, who has left, are told no other address. |
-| `line_mailbox_off` | {whose} has left. {mailbox} takes no mail and sends none. |
-| `line_mailbox_back` | {whose} is back. {mailbox} takes mail and sends again. |
 | `line_mailbox_asked` | {by} asked the owner not to tell {whose} yet that {name} opened the mailbox. Reason: {reason} |
 | `line_mailbox_held` | {by} decided that {whose} is not told until {value} that {name} opened the mailbox. Reason: {reason} |
 | `line_mailbox_again` | {whose} still does not know that {name} opened the mailbox. The time is over, and the owner was asked again. |
@@ -312,7 +318,6 @@ Until they are agreed the owner sees none of these, and no code either: they sta
 | `line_mailbox_listed` | {by} put {mailbox} on the list of shared mailboxes. |
 | `line_mailbox_title` | Who may open mail and files |
 | `line_mailbox_shared` | {by} let {name} open the shared mailbox {mailbox}. |
-| `line_mailbox_left` | {by} let {name} read the mailbox of {whose}, who has left, until {until}. Reason: {reason} |
 | `line_mailbox_emergency` | {by} let {name} read the mailbox of {whose} for {hours} hours, as an emergency. Reason: {reason} |
 | `line_mailbox_ended` | {name} can no longer open {mailbox}. It ended by itself. |
 | `line_mailbox_closed` | {by} closed the mailbox {mailbox} for {name}. |

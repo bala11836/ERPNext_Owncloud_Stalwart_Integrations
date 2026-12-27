@@ -63,11 +63,6 @@ def remind(state, approved, people):
         if one['kind'] != 'left' or one.get('told') or one['until'] - time.time() > REMIND_SECONDS:
             continue
         values = {'name': ownership.full_name(one['reader']), 'whose': one['whose_name'], 'until': day(one['until'])}
-        if code not in rules.TEXTS:
-            if not frappe.cache.get_value('mailbox:ends:' + one['id']):
-                frappe.cache.set_value('mailbox:ends:' + one['id'], 1, expires_in_sec=86400)
-                guard.unsaid(code, {})
-            continue
         whose = boxes._users(one['whose'], approved, people)
         may = [u for u in boxes.heads(approved, people)[0] if not any(boxes.same(u, each, approved, people) for each in [one['reader'], *whose])]
         of_a_head = any(boxes.same(u, each, approved, people) for u in boxes.access_holders() for each in whose)

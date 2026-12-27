@@ -96,7 +96,8 @@ def _line(state, code, **values):
     """For Monday's report, and for the error log while its sentence is not agreed: whose personal mailbox it is does not stand there, because
     administrators read it, and one of them may be the person."""
     state['lines'].append([int(time.time()), code, values])
-    guard.unsaid(code, values if code in ('line_mailbox_shared', 'line_mailbox_own', 'line_mailbox_unknown', 'line_mailbox_listed', 'line_mailbox_when') else {})
+    if code in rules.NO_TEXT_YET:
+        guard.unsaid(code, values if code in ('line_mailbox_shared', 'line_mailbox_own', 'line_mailbox_unknown', 'line_mailbox_listed', 'line_mailbox_when') else {})
 
 
 def doer(user):

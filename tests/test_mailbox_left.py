@@ -103,24 +103,27 @@ class Reading(Leavers):
             self.no('mailbox_not_longer', left.mailbox_extend, id=one['id'], reason='more time needed')
 
     def test_the_hr_head_is_reminded_once_a_week_before(self):
-        with mock.patch.dict(owner_rules.TEXTS, {'notice_mailbox_left_ends': '{name} {whose}'}):
-            mark = self.handover()['id']
-            self.later(82 * DAY)
-            self.assertEqual(self.world.notices, [])
-            for _ in range(3):
-                self.later(DAY)
-            self.assertEqual(sorted(self.world.notices), sorted([(HR2, 'Meena Priya'), (HR, 'Meena Priya')]))
-            self.call(left.mailbox_extend, mark, 'more time needed')
-            self.later(84 * DAY)
-            self.assertEqual(len(self.world.notices), 4, 'and again before the new end')
+        mark = self.handover()['id']
+        until = lambda: left.day(access_._read()['open'][mark]['until'])
+        said = f'Meena can read the mailbox of Priya, who has left, until {until()}. Extend it if Meena still needs it.'
+        self.later(82 * DAY)
+        self.assertEqual(self.world.notices, [])
+        with mock.patch.object(access_, 'quiet', return_value=True):
+            self.later(DAY)
+        self.assertEqual(self.world.notices, [], 'not during set-up')
+        for _ in range(3):
+            self.later(DAY)
+        self.assertEqual(sorted(self.world.notices), sorted([(HR2, said), (HR, said)]))
+        self.call(left.mailbox_extend, mark, 'more time needed')
+        self.later(84 * DAY)
+        self.assertEqual(len(self.world.notices), 4, 'and again before the new end')
 
-    def test_without_an_agreed_text_nobody_is_told_and_the_list_shows_it(self):
+    def test_the_list_shows_it_too(self):
         self.handover()
         self.act(HR)
         one = next(o for o in access_.mailbox_list()['open'] if o['kind'] == 'left')
         self.assertEqual((one['may_extend'], one['ends_soon']), (True, False))
         self.later(84 * DAY)
-        self.assertEqual(self.world.notices, [])
         self.act(HR)
         self.assertTrue(next(o for o in access_.mailbox_list()['open'] if o['kind'] == 'left')['ends_soon'])
 

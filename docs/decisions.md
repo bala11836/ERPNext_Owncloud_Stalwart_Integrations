@@ -1282,8 +1282,8 @@ affected. The points are design, not the owner's words.
 - **Left out:** what an administrator loses when an owner confirms the ownership (`roles_to_go`; it belongs to that step, which the
   app does not have), "Confirm a change from the computer" for the owner, the parts of the set-up that could not be counted, and
   `no_top_line` (read, hidden until its words are agreed).
-- **Open:** the owner agreed the texts on 27 December 2026 (#225, 8125820418); the MD is asked. The marks stand in `Installed.kt`; the label
-  "Owner" is agreed by neither yet. (P198, P398)
+- **Open:** the owner agreed the texts on 27 December 2026 (#225, 8125820418, and the label "Owner", 8126263374); the MD is asked. The marks
+  stand in `Installed.kt`. (P198, P398)
 - **Where:** `mobile-native` core `Installed.kt` (path table IN1 to IN10), `Access.kt` (R24), app `InstalledScreen.kt`,
   `SignedStep.kt` (shared with Mailboxes); tests `InstalledTest`, `InstalledScreenTest`; guides `docs/guides/phone-app.md`,
   `docs/guides/owner-and-administrators.md`. No server change here. AI-assisted by Claude Code.

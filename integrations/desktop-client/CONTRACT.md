@@ -605,8 +605,12 @@ never a path. The Desk decides by `ask` whether the person may ask or reads "Thi
 A `+` at the end of the outside window's tabs opens a tab with one box to type or paste an address. An address on the list opens in that tab. For any other, and for a link that leads to one, the tab shows the client's own page
 "This site is not on our list. Why do you need it?" with the full address, a box for the reason, "Ask admin to allow" and "Cancel". Alt+Space is for commands only and offers no address.
 
-- **The address:** `https` or `http`, at most 2,000 characters, no name or password in it; the part after `#` is dropped by the client. The list is decided by the host alone, as before; `never` wins. A typed text without a scheme gets `https://`; it is never
-  sent to a search engine. The client's own rules (nothing on the private network, port 443) stay.
+- **The address:** `https` or `http`, at most 2,000 characters, no name or password in it; the part after `#` is dropped by the client. The list is decided by the host alone, as before; `never` wins. A typed text without a scheme gets `https://`; words that are no
+  address are searched, see the next point. The client's own rules (nothing on the private network, port 443) stay.
+- **Words instead of an address** (owner, 27 December 2026: "when she type gst portal, load the duckduckgo results automatically with gst portal as the string"; replaces "no search engine" of the same day).
+  The same tab opens `https://html.duckduckgo.com/html/?q=` with the words, only while `html.duckduckgo.com` is on the list. It is an ordinary entry, there by default, both ticks off; an administrator may remove it, and it does not come back.
+  Without it the box keeps the text and shows "This is not a website address. Check it and try again." The same sentence, and no search, for a scheme the client does not open, `name@host`, an IP address, `localhost` and names of the private network. A full address of our own sites opens in the Desk, as a link to it does, and is never searched.
+  A result opens the address in `uddg` of DuckDuckGo's own redirect, `http` or `https` only, decoded once, and is then decided like any other address. Neither a client nor the server writes down the words.
 - **`ask`** takes `url`, `from_url` (the page whose link led there, left out for a typed address), `client` (`windows` or `thin`) and `reason`; `host` alone still works. The server takes the host out of `url` itself and refuses `not_address` when a sent `host` differs.
   Answers as in the table; without a reason it only says the state (`no_reason`: the person may ask).
 - **`ask_from_pc`** POST (guest, the Work session's `ticket`, limited as `blocked`): the same input and answers for the thin client's web helper; the person is the ticket's. Refused as `blocked` is.

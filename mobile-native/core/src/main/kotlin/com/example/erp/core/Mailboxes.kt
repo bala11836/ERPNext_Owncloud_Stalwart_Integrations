@@ -27,8 +27,8 @@ import java.time.ZoneId
  * | MA6  | how long          | the list's `hours` and `left_days`, never a fixed number   | a damaged number: "It closes by itself."            |
  * | MA7  | what is sent      | shared: no reason; left: reason and the tick; emergency:   | `hold_back` is never sent                           |
  * |      |                   | reason and `emergency` 1, never the tick                   |                                                     |
- * | MA8  | a refusal         | each of the server's codes is known; one general sentence  | an unknown code: the same sentence, never the       |
- * |      |                   | until their own words are agreed                           | code; no name or address in any (a red sentence     |
+ * | MA8  | a refusal         | each of the server's codes has its agreed sentence         | an unknown code: one general sentence, never the    |
+ * |      |                   |                                                            | code; no name or address in any (a red sentence     |
  * |      |                   |                                                            | goes into a test build's report)                    |
  * |      | an opening done   | the answer's own end (`kind`, `until`)                     | none in the answer: no end is promised              |
  * |      | too late          |                                                            | an earlier try may stand: never "nothing changed"   |
@@ -108,7 +108,7 @@ object Mailboxes {
     const val GONE = "This mailbox is not open any more." // the owner agreed, 8125947916; the MD's word is asked
     const val NOT_FOUND = "This mailbox or this person was not found. Nothing was changed." // the owner agreed, 8125947916; the MD's word is asked
     /** Always these words: the page does not know whether an earlier try, whose answer was lost, was carried out. */
-    const val TOO_LATE = ComputerChanges.TOO_LATE
+    const val TOO_LATE = ComputerChanges.TOO_LATE // the owner agreed, 8125947916; the MD's word is asked
     const val NOT_DONE = "This could not be done. Nothing was changed." // the owner agreed, 8125947916; the MD's word is asked
     const val SIGN_IN_SERVICE = "This could not be checked just now. Nothing was changed. Try again." // the owner agreed, 8125947916; the MD's word is asked
     const val SERVER_PERSON = "An administrator has to set this up first. Nothing was changed." // the owner agreed, 8125947916; the MD's word is asked
@@ -140,9 +140,9 @@ object Mailboxes {
             MailboxKind.FOUND -> "$reader could already open ${address(row.address)} before." // the owner agreed, 8125947916; the MD's word is asked
             MailboxKind.EMERGENCY ->
                 if (until != null) "$reader reads $whose's mailbox until $until (emergency)"
-                else "$reader reads $whose's mailbox (emergency). $BY_ITSELF" // NEW TEXT, needs both words
+                else "$reader reads $whose's mailbox (emergency). $BY_ITSELF" // the owner agreed, 8126263374; the MD's word is asked
             MailboxKind.LEFT -> when {
-                until == null -> "$whose (left): $reader can read it. $BY_ITSELF" // NEW TEXT, needs both words
+                until == null -> "$whose (left): $reader can read it. $BY_ITSELF" // the owner agreed, 8126263374; the MD's word is asked
                 reminds(row) -> "$reader can read the mailbox of $whose, who has left, until $until. Extend it if $reader still needs it."
                 else -> "$whose (left): $reader can read it until $until."
             }
@@ -293,38 +293,37 @@ object Mailboxes {
     }
 
     fun successorSet(box: MailboxChoice, who: MailboxReader?, fields: Map<String, String?>): Pair<Boolean, String> =
-        done(fields, "Done. ${successorLine(box, who)}${if (who == null) "." else ""}") // NEW TEXT, needs both words
+        done(fields, "Done. ${successorLine(box, who)}${if (who == null) "." else ""}") // the owner agreed, 8126263374; the MD's word is asked
 
     fun closed(row: OpenMailbox, fields: Map<String, String?>): Pair<Boolean, String> = done(fields, "Closed. ${name(row.reader)} can no longer open it.")
 
     fun extended(row: OpenMailbox, fields: Map<String, String?>, zone: ZoneId?): Pair<Boolean, String> = done(
         fields, time(fields["until"]?.trim()?.toLongOrNull(), zone)?.let { "${name(row.reader)} can read it until $it." }
-            ?: "${name(row.reader)} can read it. $BY_ITSELF", // NEW TEXT, needs both words
+            ?: "${name(row.reader)} can read it. $BY_ITSELF", // the owner agreed, 8126263374; the MD's word is asked
     )
 
     /**
-     * MA8: the server sends these as the bare code. Until their words are agreed each says [NOT_DONE]; they stand here so that
-     * the page knows them ([stays], [listRefusal]).
+     * MA8: the server sends these as the bare code. True after a lost answer too: the server answers a repeated request ID with
+     * its first answer before it looks at anything else. `mailbox_second_only` is about a step this page does not have: [NOT_DONE].
      */
-    internal val REFUSALS: Set<String> = setOf(
-        "mailbox_hr_head_only",
-        "mailbox_no_hr_head",
-        "mailbox_two_roles",
-        "mailbox_owner_decides",
-        "mailbox_not_for_yourself",
-        "mailbox_reason",
-        "mailbox_still_here",
-        "mailbox_open_already",
-        "mailbox_own_already",
-        "mailbox_reader_own",
-        "mailbox_reader_admin",
-        "mailbox_second_only",
-        "mailbox_of_the_owner",
-        "mailbox_not_one_person",
-        "mailbox_name_waits",
-        "mailbox_not_longer",
-        "mailbox_not_ready",
-    )
+    internal val REFUSALS: Map<String, String> = mapOf(
+        "mailbox_hr_head_only" to "Only the HR Head decides this.", // the owner agreed, 8126357654; the MD's word is asked
+        "mailbox_no_hr_head" to "There is no HR Head yet. Ask the owner.", // the owner agreed, 8126357654; the MD's word is asked
+        "mailbox_two_roles" to "You are HR Head and administrator. Ask the owner to change one of the two.", // the owner agreed, 8126357654; the MD's word is asked
+        "mailbox_owner_decides" to ONLY_OWNER, // the owner agreed, 8126357654; the MD's word is asked
+        "mailbox_not_for_yourself" to "You cannot decide this for yourself. Ask another HR Head or the owner.", // the owner agreed, 8126357654; the MD's word is asked
+        "mailbox_reason" to "Please write why.", // the owner agreed, 8126357654; the MD's word is asked
+        "mailbox_still_here" to "This person still works here. It opens only in an emergency.", // the owner agreed, 8126357654; the MD's word is asked
+        "mailbox_open_already" to "This mailbox is already open for this person.", // the owner agreed, 8126357654; the MD's word is asked
+        "mailbox_own_already" to "This is already the person's own mailbox.", // the owner agreed, 8126357654; the MD's word is asked
+        "mailbox_reader_own" to "This person needs a mailbox of their own first.", // the owner agreed, 8126357654; the MD's word is asked
+        "mailbox_reader_admin" to "An administrator cannot open somebody's personal mailbox.", // the owner agreed, 8126357654; the MD's word is asked
+        "mailbox_of_the_owner" to NOT_HERE, // the owner agreed, 8126357654; the MD's word is asked
+        "mailbox_not_one_person" to NOT_HERE, // the owner agreed, 8126357654; the MD's word is asked
+        "mailbox_name_waits" to "A name or mail address was changed and the owner has not answered yet. Try again after that.", // the owner agreed, 8126357654; the MD's word is asked
+        "mailbox_not_longer" to "Only the mailbox of somebody who has left can stay open longer.", // the owner agreed, 8126357654; the MD's word is asked
+        "mailbox_not_ready" to "This does not work at the moment. Try again in a few minutes.", // the owner agreed, 8126357654; the MD's word is asked
+    ).mapValues { "${it.value} Nothing was changed." } + ("mailbox_second_only" to NOT_DONE)
 
     /** Refused only for its time: an earlier try of the same decision, whose answer was lost, may have been carried out. */
     private val LATE = SignedDecision.STALE_CODES + SignedDecision.EXPIRED_CODE
@@ -340,7 +339,7 @@ object Mailboxes {
         val words = said?.takeIf { ' ' in it.trim() }
         return when (code) {
             null, "server_only", "not_signed_in", "request_too_old", "phone_only", "phone_not_confirmed" -> words
-            in REFUSALS -> NOT_DONE
+            in REFUSALS -> REFUSALS[code]
             "signin_service_error" -> SIGN_IN_SERVICE
             "not_found" -> if (running) GONE else NOT_FOUND
             in LATE -> TOO_LATE
@@ -354,7 +353,7 @@ object Mailboxes {
         "phone_only" -> "Open this on your key phone."
         "server_only" -> SERVER_PERSON
         "signin_service_error" -> SIGN_IN_SERVICE
-        else -> NOT_DONE.takeIf { code in REFUSALS }
+        else -> REFUSALS[code]
     }
 
     // ---------- MA1: the answer ----------

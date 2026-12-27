@@ -182,16 +182,32 @@ class MailboxesTest {
 
     @Test
     fun ma8_everyRefusalIsAPlainSentence() {
-        val codes = listOf(
-            "mailbox_hr_head_only", "mailbox_no_hr_head", "mailbox_two_roles", "mailbox_owner_decides", "mailbox_not_for_yourself", "mailbox_reason", "mailbox_still_here", "mailbox_open_already",
-            "mailbox_own_already", "mailbox_reader_own", "mailbox_reader_admin", "mailbox_second_only", "mailbox_of_the_owner", "mailbox_not_ready", "mailbox_not_one_person", "mailbox_name_waits", "mailbox_not_longer",
+        val words = mapOf(
+            "mailbox_hr_head_only" to "Only the HR Head decides this. Nothing was changed.",
+            "mailbox_no_hr_head" to "There is no HR Head yet. Ask the owner. Nothing was changed.",
+            "mailbox_two_roles" to "You are HR Head and administrator. Ask the owner to change one of the two. Nothing was changed.",
+            "mailbox_owner_decides" to "Only the owner decides about this mailbox. Nothing was changed.",
+            "mailbox_not_for_yourself" to "You cannot decide this for yourself. Ask another HR Head or the owner. Nothing was changed.",
+            "mailbox_reason" to "Please write why. Nothing was changed.",
+            "mailbox_still_here" to "This person still works here. It opens only in an emergency. Nothing was changed.",
+            "mailbox_open_already" to "This mailbox is already open for this person. Nothing was changed.",
+            "mailbox_own_already" to "This is already the person's own mailbox. Nothing was changed.",
+            "mailbox_reader_own" to "This person needs a mailbox of their own first. Nothing was changed.",
+            "mailbox_reader_admin" to "An administrator cannot open somebody's personal mailbox. Nothing was changed.",
+            "mailbox_of_the_owner" to "This mailbox cannot be opened. Nothing was changed.",
+            "mailbox_not_one_person" to "This mailbox cannot be opened. Nothing was changed.",
+            "mailbox_name_waits" to "A name or mail address was changed and the owner has not answered yet. Try again after that. Nothing was changed.",
+            "mailbox_not_longer" to "Only the mailbox of somebody who has left can stay open longer. Nothing was changed.",
+            "mailbox_not_ready" to "This does not work at the moment. Try again in a few minutes. Nothing was changed.",
+            "mailbox_second_only" to "This could not be done. Nothing was changed.",
         )
-        assertEquals(codes.toSet(), Mailboxes.REFUSALS)
+        assertEquals("word for word", words, Mailboxes.REFUSALS)
+        val codes = words.keys
         // The server sends the bare code as its sentence.
-        for (code in codes) for (said in listOf(code, null)) assertEquals(code, "This could not be done. Nothing was changed.", Mailboxes.refusal(code, said))
+        for (code in codes) for (said in listOf(code, null)) for (running in listOf(true, false)) assertEquals(code, words[code], Mailboxes.refusal(code, said, running))
         for (code in listOf("strange_code", "signin_service_error", "key_suspended", "signature_needed", "request_id_used", "phone_only", "server_only", null)) for (running in listOf(true, false)) {
-            val words = Mailboxes.refusal(code, code, running)
-            assertTrue("$code: $words", ' ' in words && '_' !in words)
+            val said = Mailboxes.refusal(code, code, running)
+            assertTrue("$code: $said", ' ' in said && '_' !in said)
         }
         assertEquals("This could not be done. Nothing was changed.", Mailboxes.refusal("strange_code", "strange_code"))
         assertEquals("This mailbox or this person was not found. Nothing was changed.", Mailboxes.refusal("not_found", "This person was not found or cannot sign in. Nothing was changed."))
@@ -203,7 +219,7 @@ class MailboxesTest {
         assertFalse("after a lost answer nobody knows that", "Nothing" in Mailboxes.TOO_LATE)
         assertEquals("This could not be checked just now. Nothing was changed. Try again.", Mailboxes.refusal("signin_service_error", "signin_service_error"))
         // The list itself.
-        for (code in codes) assertEquals(code, Mailboxes.NOT_DONE, Mailboxes.listRefusal(code))
+        for (code in codes) assertEquals(code, words[code], Mailboxes.listRefusal(code))
         assertEquals("Open this on your key phone.", Mailboxes.listRefusal("phone_only"))
         for (code in listOf(null, "strange_code")) assertNull(Mailboxes.listRefusal(code))
     }

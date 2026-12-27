@@ -196,6 +196,30 @@ class PersonalRecordsScreenTest {
         assertEquals("""{"approve":"0","case":"PDC-1","request_id":"${sent.single().id}"}""", SignedDecision.body(sent.single().args))
     }
 
+    /** The person will not be told: said on the page before the yes, and in the fingerprint question before the reason. */
+    @Test
+    fun whoIsNotToldIsSaidBeforeTheYes() {
+        read = list(waiting = rows(asks + ("person_is" to "left")))
+        open()
+        question()
+        shown("Ravi has left. They will not be told.")
+        tap(YES)
+        shown("Done. ")
+        assertEquals(listOf("Let Meena read Salary Slip SAL-0001, about Ravi. Ravi has left. They will not be told. Reason: Bank asks for the slip"), asked)
+    }
+
+    /** That changed between the page and the fingerprint: nothing is signed. */
+    @Test
+    fun whoIsNotToldChangedMeanwhile() {
+        open()
+        question()
+        absent("will not be told")
+        read = list(waiting = rows(asks + ("person_is" to "left")))
+        tap(YES)
+        shown(PersonalRecords.CHANGED)
+        assertEquals(0, asked.size + sent.size)
+    }
+
     /** No name sent (an older server, or several people): said before the fingerprint, on the page and in its question; no minutes: nothing about them. */
     @Test
     fun withoutANameOrMinutesThePageSaysSo() {
@@ -250,7 +274,7 @@ class PersonalRecordsScreenTest {
         shown("No answer yet.")
         read = list(waiting = "[]", open = rows(runs))
         nextTry()
-        shown("The time for this answer is over. The list shows what counts now.")
+        shown("The time is over. Look at the list to see what counts now.")
         shown("Allowed")
         for (text in listOf("Nothing was", YES, "Try again")) absent(text)
         assertEquals("one fingerprint", 1 to 2, asked.size to sent.size)

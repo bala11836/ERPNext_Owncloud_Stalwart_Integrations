@@ -504,7 +504,7 @@ class MailboxesScreenTest {
         answers += refusal("mailbox_reader_own")
         successor("Asha")
         tap("Confirm")
-        shown(Mailboxes.NOT_DONE)
+        shown("This person needs a mailbox of their own first. Nothing was changed.")
         absent("mailbox_reader_own")
         assertTrue("its request ID is not used again", AdminListIds.isEmpty())
     }
@@ -627,10 +627,10 @@ class MailboxesScreenTest {
     }
 
     @Test
-    fun refusedAsNotTheHrHead() = refused("mailbox_hr_head_only", "This could not be done. Nothing was changed.")
+    fun refusedAsNotTheHrHead() = refused("mailbox_hr_head_only", "Only the HR Head decides this. Nothing was changed.")
 
     @Test
-    fun refusedAsOpenAlready() = refused("mailbox_open_already", "This could not be done. Nothing was changed.")
+    fun refusedAsOpenAlready() = refused("mailbox_open_already", "This mailbox is already open for this person. Nothing was changed.")
 
     @Test
     fun aCodeNobodyKnowsIsNeverShown() = refused("strange_code", "This could not be done. Nothing was changed.")
@@ -642,7 +642,7 @@ class MailboxesScreenTest {
         open()
         question()
         tap("Open")
-        shown("This could not be done. Nothing was changed.")
+        shown("This does not work at the moment. Try again in a few minutes. Nothing was changed.")
         absent("mailbox_not_ready")
         settled()
         tap("Open")
@@ -656,7 +656,7 @@ class MailboxesScreenTest {
     fun theListRefusedIsSaidInWords() {
         read = refusal("mailbox_two_roles")
         open()
-        shown("This could not be done. Nothing was changed.")
+        shown("You are HR Head and administrator. Ask the owner to change one of the two. Nothing was changed.")
         for (none in listOf("mailbox_two_roles", "Nobody opens")) absent(none)
         noButton("Open a mailbox")
     }
@@ -732,7 +732,7 @@ class MailboxesScreenTest {
     fun aBare403AfterALostOneSaysNothingOfTheChange() = refusedAfterALostOne(Reply.Answer(403, null), Mailboxes.TOO_LATE)
 
     @Test
-    fun theServersOwnNoAfterALostOneKeepsItsWords() = refusedAfterALostOne(refusal("mailbox_open_already"), Mailboxes.NOT_DONE)
+    fun theServersOwnNoAfterALostOneKeepsItsWords() = refusedAfterALostOne(refusal("mailbox_open_already"), "This mailbox is already open for this person. Nothing was changed.")
 
     @Test
     fun aGateways404WithNothingLostKeepsItsWords() {
@@ -785,7 +785,7 @@ class MailboxesScreenTest {
     @Test
     fun refusedAtTheSecondLookTheOldListIsGone() {
         read = list(open = listOf(left))
-        notSigned(refusal("mailbox_hr_head_only"), Mailboxes.NOT_DONE)
+        notSigned(refusal("mailbox_hr_head_only"), "Only the HR Head decides this. Nothing was changed.")
         fun gone() {
             for (text in listOf("As of ", LEFT_ROW, ASK_READ, "Her open orders", "mailbox_hr_head_only")) absent(text)
             for (none in listOf("Open", "Open a mailbox", "Extend", "Close")) noButton(none)
@@ -963,7 +963,7 @@ class MailboxesScreenTest {
         open()
         question()
         tap("Open")
-        shown(Mailboxes.NOT_DONE)
+        shown("This mailbox is already open for this person. Nothing was changed.")
         assertEquals(1, tracer.all().size)
         assertFalse(tracer.all().toString(), tracer.all().toString().let { "@" in it || "Priya" in it || "orders" in it })
     }

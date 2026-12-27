@@ -1,6 +1,8 @@
 :root{color-scheme:light;--ink:#1f2a37;--muted:#5b6b7f;--line:#dbe3ec;--accent:#0f766e;--accent-ink:#fff;--bg:#f6f8fb;--card:#fff;--current:#ecfdf5}
 /* The Desk's dark mode (owner, 29 November 2026): the Desk tells the page through session.js, which sets data-theme. */
 :root[data-theme=dark]{color-scheme:dark;--ink:#e6edf5;--muted:#9fb0c3;--line:#33414f;--accent:#2dd4bf;--accent-ink:#06201d;--bg:#18212d;--card:#1f2a37;--current:#134e4a}
+/* Inside the Desk: the person's colour theme (session.js sets --desk-*). Alone, or with a look chosen here, the page's own colours. */
+:root[data-colour]{--ink:var(--desk-text);--muted:var(--desk-muted);--line:var(--desk-line);--accent:var(--desk-link);--accent-ink:var(--desk-on);--bg:var(--desk-canvas);--card:var(--desk-surface);--current:var(--desk-hover)}
 *{box-sizing:border-box}
 body{margin:0;background:var(--bg);color:var(--ink);font:15px/1.45 system-ui,-apple-system,"Segoe UI",sans-serif}
 .cam-head{padding:18px 20px 6px}.cam-head h1{margin:0;font-size:22px}.cam-note{margin:2px 0 0;color:var(--muted);font-size:13px}

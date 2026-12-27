@@ -45,9 +45,9 @@ class OfficeMailClient(unittest.TestCase):
         self.assertEqual(len(urls), len(set(urls)))
         self.assertTrue(urls)
 
-    def test_the_phone_app_returns_through_its_app_link_on_the_erp_host(self):
-        # P148: the app joins this client; it comes back through the verified https App Link on the ERP's host, where
-        # assetlinks.json is served (P134). The test site's client gets the same path (configure_test_clients).
+    def test_the_phone_app_returns_to_its_address_on_the_erp_host(self):
+        # P148: the app joins this client; it comes back to an https address on the ERP's host, which the app
+        # reads itself (P392). The test site's client gets the same path (configure_test_clients).
         uris = {u['url']: u for u in client('office-mail')['redirect_uris']}
         self.assertEqual(uris['https://erp.example.com/mail-signed-in']['matching_mode'], 'strict')
         self.assertIn('https://mail.example.com/en/auth/callback', uris)

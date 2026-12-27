@@ -704,10 +704,10 @@ class BeforeAndAfterAnOwner(OwnerSite):
         self.world.commit()
         self.world.committed['Personal Data Case'] = {'CASE-1': {'name': 'CASE-1', 'kind': 'window', 'administrator': A, 'data_kinds': 'pay', 'days': 7}}
         told = []
-        with mock.patch.object(window, '_tell', lambda users, code, **words: told.append((list(users), personal_texts.text(code, **words)))):
+        with mock.patch.object(window, '_tell', lambda users, code, **words: told.append((list(users), code, words))):
             self.act(OWNER)
             window.tell_new_owner(PERSON)
-        self.assertEqual(told, [([PERSON], 'The window is open for Anna until 3 January: Pay.')])
+        self.assertEqual(told, [([PERSON], 'notice_window_opened', {'name': 'Anna', 'day': '3 January', 'kinds': 'Pay'})])
 
 
 class Lists(unittest.TestCase):

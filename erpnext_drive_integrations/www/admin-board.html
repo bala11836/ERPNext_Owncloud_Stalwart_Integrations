@@ -13,6 +13,10 @@ th,td{text-align:left;padding:8px 12px;border-bottom:1px solid #e2e8f0;font-size
 .sev{display:inline-block;font-size:12px;font-weight:700;text-transform:uppercase;letter-spacing:.04em;padding:1px 8px;border-radius:999px;background:#e2e8f0}
 .sev.critical{background:#fee2e2;color:#7f1d1d}.sev.warning{background:#fef3c7;color:#78350f}.sev.info{background:#dbeafe;color:#1e3a8a}.sev.ok{background:#dcfce7;color:#14532d}
 a{color:#075985}a:focus-visible{outline:3px solid #7dd3fc;outline-offset:2px}ul.links{padding-left:20px}
+/* Inside the Desk: the person's colour theme (session.js sets --desk-*). */
+:root[data-colour] body{background:var(--desk-canvas);color:var(--desk-text)}:root[data-colour] .muted{color:var(--desk-muted)}:root[data-colour] a{color:var(--desk-link)}
+:root[data-colour] :is(.card,.tile,table){background-color:var(--desk-surface);border-top-color:var(--desk-line);border-right-color:var(--desk-line);border-bottom-color:var(--desk-line)}:root[data-colour] :is(.card,table){border-left-color:var(--desk-line)}:root[data-colour] :is(th,td){border-bottom-color:var(--desk-line)}:root[data-colour] th{color:var(--desk-muted)}
+.sev{color:#1e293b}
 </style></head>
 <body><main>
 <h1>Admin</h1>

@@ -8,6 +8,12 @@ h2{font-size:18px;font-weight:600;margin:0 0 8px}h3{font-size:15px;font-weight:6
 h3.ask{color:#7f1d1d}h3.unusual{color:#78350f}p{margin:2px 0}.muted{color:#64748b}
 button{font:inherit;padding:6px 14px;margin:10px 8px 0 0;border:1px solid #94a3b8;border-radius:8px;background:#fff;color:inherit;cursor:pointer}
 button:focus-visible{outline:3px solid #7dd3fc;outline-offset:2px}
+/* Inside the Desk: the person's colour theme (session.js sets --desk-*). */
+:root[data-colour] body{background:var(--desk-canvas);color:var(--desk-text)}:root[data-colour] .muted{color:var(--desk-muted)}:root[data-colour] a{color:var(--desk-link)}
+:root[data-colour] section{background:var(--desk-surface);border-color:var(--desk-line)}:root[data-colour] button{background:var(--desk-surface);border-color:var(--desk-edge)}
+:root[data-theme=dark] h3.ask{color:#f2a19b}:root[data-theme=dark] h3.unusual{color:#f2c94c}
+/* The sign beside a warning, on the screen only: the printed report stays as it was. */
+@media screen{h3.ask::before,h3.unusual::before{content:"";content:"" / "Warning";display:inline-block;flex:none;width:1.15em;height:1.15em;margin-inline-end:.4em;vertical-align:-.2em;background:linear-gradient(currentColor,currentColor);clip-path:polygon(evenodd,50% 4%,100% 96%,0 96%,50% 4%,43% 36%,43% 68%,57% 68%,57% 36%,43% 36%,50% 4%,43% 75%,43% 88%,57% 88%,57% 75%,43% 75%,50% 4%)}}
 </style></head>
 <body><main id="report" aria-live="polite"></main>
 <script>

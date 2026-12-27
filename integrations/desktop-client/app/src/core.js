@@ -578,10 +578,17 @@ const reaches = (cookie, address) => { const a = parseAddress(address), d = Stri
 // Whether the one who is in the Desk now is the one of before: only when the ERP's sign-in is the same one (sid), or names the same user both times
 // (user; that cookie is gone after a restart). Not known counts as another person.
 const samePerson = (before, now) => ['sid', 'user'].some(k => !!before[k] && before[k] !== 'Guest' && before[k] === now[k]);
+const NOBODYS = /^\/(?:api|logout|signed-out|outpost\.goauthentik\.io)(?:\/|$)/;
 // Whether a page is the Desk with a person in it, and not a step of a sign-in or a sign-out.
 function isDeskPage(config, address) {
   const a = parseAddress(address);
-  return !!a && a.origin === config.deskOrigin && !isLogin(a.path) && !address.includes('cmd=web_logout') && !/^\/(?:api|logout|signed-out|outpost\.goauthentik\.io)(?:\/|$)/.test(a.path);
+  return !!a && a.origin === config.deskOrigin && !isLogin(a.path) && !address.includes('cmd=web_logout') && !NOBODYS.test(a.path);
+}
+
+// Whether a page of ours is one that a person works in: the Desk, or an app's own page in its place.
+function keepsThings(config, address) {
+  const a = parseAddress(address);
+  return isDeskPage(config, address) || (!!a && a.origin !== config.deskOrigin && isOurs(config, address) && !atSignIn(config, address) && !address.includes('cmd=web_logout') && !NOBODYS.test(a.path));
 }
 
 // Whether the Desk's page is still the one that says what a helper may not see. While it may be leaving, or has not answered for 2 seconds, everything is
@@ -607,6 +614,6 @@ class DeskWatch {
 // The Desk's boxes, moved down to where its page stands. `down` need not be whole (125 and 150 %): up and down to whole pixels, never smaller.
 const moveBoxes = (boxes, down) => boxes.map(([x, y, w, h]) => { const top = Math.floor(y + down); return [x, top, w, Math.ceil(y + down + h) - top]; });
 
-module.exports = { isReceived, samePerson, fromOf, KEPT_COOKIES, cookiesToGo, cookieKey, reaches, isDeskPage, moveBoxes, DeskWatch, CLIENT_COOKIE, clientCookie, PAGES, parseAddress, isAppAddress, ipv4, isPrivateNetwork, isHostName, isLoopback, parseConfig, decide, isOurs, originOf, kindOf, mayDownload, linkOf, leavesDesk, takenLink, atSignIn, signInFailed,
+module.exports = { isReceived, samePerson, keepsThings, fromOf, KEPT_COOKIES, cookiesToGo, cookieKey, reaches, isDeskPage, moveBoxes, DeskWatch, CLIENT_COOKIE, clientCookie, PAGES, parseAddress, isAppAddress, ipv4, isPrivateNetwork, isHostName, isLoopback, parseConfig, decide, isOurs, originOf, kindOf, mayDownload, linkOf, leavesDesk, takenLink, atSignIn, signInFailed,
   keyOf, deskWord, route, KeyHold, FileRequests, ProxyRule, resolverRules, isChat, mayCapture, nodeHello, parseNodeLine, restartPause, noticeText, parseDeskCall, isCount, CALL_MOST, coverOf, isPage, parsePageCall,
   pageFileType, SupportQuestion, Notices, OfflineCopy, fileName, fileType, reachesOut, nameFrom, weakensUs, badArguments, compareVersions, isTooOld, readyVersion, lastGood, PauseWait, pauseTry, STARTS_AWAY_SECONDS };

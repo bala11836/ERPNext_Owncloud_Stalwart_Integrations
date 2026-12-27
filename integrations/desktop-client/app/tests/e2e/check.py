@@ -103,6 +103,10 @@ class Wc:
         return main.run("!!it.tray && !it.tray.isDestroyed()") is True
 
 
+# Somebody is in the Desk and taken for who they are: it does not load once more for them.
+SETTLED = "it.holds && !!it.who.sid && !it.first && !it.mixed && !it.due && !it.wiping"
+
+
 def desk(js, seconds=20):
     return sites.run("desk", js, seconds)
 
@@ -708,6 +712,56 @@ def leaves_nothing(wc):
     comes_back("desktopClient.signedOut(); location.href = '/login'")
     check("after one that did, the mark goes", main.run("it.holds && !it.due") is True and not mark.exists() and desk(has)[0] == "", (mark.exists(), desk(has)))
 
+    # The Desk has not finished loading (a slow frame) when somebody signs out, or a pause comes: what they kept is known all the same.
+    def slowly(user):
+        sites.slow, sites.user = True, user
+        load = sites.loads.get("desk")
+        sites.run("login", "setTimeout(() => { location.href = 'https://desk.example.com/app' }, 100); 0")
+        until(lambda: sites.loads.get("desk") != load)
+        desk(keep)
+        still = desk("document.readyState") != "complete"
+        sites.slow = False
+        return still
+
+    def signs_out(js):
+        sites.jobs.pop("login", None)
+        desk("setTimeout(() => { %s }, 100); 0" % js)
+        until(lambda: "login" in sites.jobs)
+
+    def next_one(user):
+        sites.user = user
+        load = sites.loads.get("desk")
+        sites.run("login", "setTimeout(() => { location.href = 'https://desk.example.com/app' }, 100); 0")
+        return finds(load)
+
+    def finds(load):
+        until(lambda: sites.loads.get("desk") != load, 40)
+        time.sleep(5)
+        until(lambda: main.run(SETTLED) is True, 20)
+        got = desk(has)
+        return got[0] == got[1] == "" and "who=" not in got[2] and got[3:] == [0, 0], got
+
+    word = "desktopClient.signedOut(); location.href = '/login'"
+    for name, js, rest in (("the next one is quick", word, 0), ("the next one comes later", word, 6), ("nobody said so", "location.href = '/login'", 0)):
+        signs_out(word)
+        time.sleep(6)
+        check(f"a sign-out before the Desk has finished, {name}: it had not", slowly("slow") and main.run("!it.due && !it.wiping") is True)
+        signs_out(js)
+        time.sleep(rest)
+        nothing, got = next_one("after")
+        check(f"a sign-out before the Desk has finished, {name}: nothing of the first one is left", nothing, got)
+    pauses = "(() => { it.state.paused = %s; it.stop(); it.state.retryAt = 0; it.refresh() })()"
+    for user in ("slow", "after"):
+        signs_out(word)
+        time.sleep(6)
+        slowly("slow")
+        main.run(pauses % "true")
+        time.sleep(1)
+        sites.user, load = user, sites.loads.get("desk")
+        main.run(pauses % "false")
+        nothing, got = finds(load)
+        check(f"a pause before the Desk has finished, then {user}: " + ("it is all there" if user == "slow" else "nothing of the first one is left"), got[0] == mine if user == "slow" else nothing, got)
+
     # A pause comes while the last person's things are being wiped.
     main.run("(() => { const was = it.session.clearStorageData.bind(it.session); it.session.clearStorageData = (o) => new Promise((d) => setTimeout(d, 4000)).then(() => was(o)) })()")
     desk("desktopClient.signedOut(); 0")
@@ -783,12 +837,31 @@ def leaves_nothing(wc):
         node.up()
         until(lambda: "desk" in sites.jobs, 40)
         time.sleep(6)
-        until(lambda: main.run("it.holds && !it.due && !it.wiping") is True, 20)
+        until(lambda: main.run(SETTLED) is True, 20)
         got = desk(has)
         check("the ERP's sign-in is known", main.run("!!it.who.sid") is True, main.run("it.session.cookies.get({}).then((l) => l.map((c) => [c.name, c.domain, c.session]))"))
         check(f"a start straight into the Desk of {user}: " + ("what this person kept is there" if what else "nothing of anybody else"), got[0] == what, got)
         desk(keep)
         time.sleep(7)      # a page's own things are written some seconds later; nothing here says beforehand that Windows ends
+        once.session_ends()
+        once.ended()
+    # Windows ends before the Desk of somebody else has finished; that one's sign-in is on the disk, the things are four's.
+    sites.user = "five"
+    for sites.slow in (True, False):
+        for seen in (sites.jobs, node.heard):
+            seen.clear()
+        once = Wc()
+        until(lambda: node.said("config"), 30)
+        node.up()
+        until(lambda: "desk" in sites.jobs, 40)
+        time.sleep(3)
+        if sites.slow:
+            main.run("it.session.cookies.flushStore().then(() => 0)")
+        else:
+            time.sleep(3)
+            until(lambda: main.run(SETTLED) is True, 20)
+            got = desk(has)
+            check("Windows ends before the Desk of another person has finished: nothing of the first one at the next start", got[0] == "", got)
         once.session_ends()
         once.ended()
 
@@ -857,7 +930,7 @@ def support_leaves(wc):
         until(lambda: not win.named(wc.window, "End now"), 10)
         main.run("it.loadDesk()")
         until(lambda: sites.loads.get("desk") != load, 20)
-        until(lambda: main.run("!it.due && it.state.deskReady && it.holds") is True, 20)
+        until(lambda: main.run(SETTLED + " && it.state.deskReady") is True, 20)
         node.heard[:] = [m for m in node.heard if m.get("t") != "signed_out"]
 
     name, since = begins()
@@ -1747,7 +1820,7 @@ def processes(wc):
         load = sites.loads.get("desk")
         sites.run(here, "setTimeout(() => { location.href = 'https://desk.example.com/app' }, 100); 0")
         there = until(lambda: sites.loads.get("desk") != load)
-        until(lambda: main.run("!it.due && it.state.deskReady && it.holds") is True, 20)      # after a sign-out it comes twice: what the last person left goes first
+        until(lambda: main.run(SETTLED + " && it.state.deskReady") is True, 20)      # after a sign-out it comes twice: what the last person left goes first
         time.sleep(1)
         if check(f"{part.__name__}: the Desk is there", there) and open_chat():
             time.sleep(1)
@@ -1874,7 +1947,7 @@ def real_node():
         load = sites.loads.get("desk")
         desk("setTimeout(() => { location.href = 'https://desk.example.com/app' }, 100); 0")
         there = until(lambda: sites.loads.get("desk") != load)
-        until(lambda: main.run("!it.due && it.state.deskReady && it.holds") is True, 20)      # it comes twice: what the last person left goes first
+        until(lambda: main.run(SETTLED + " && it.state.deskReady") is True, 20)      # it comes twice: what the last person left goes first
         time.sleep(1)
         if there and open_chat():
             win.click(300, strip(wc) + 40)
@@ -1963,7 +2036,7 @@ def paused_fix():
         node.up()
         check("a day's work: the Desk is there", until(lambda: "desk" in sites.jobs, 40))
         # Nobody was known here, so the Desk comes a second time, after the wipe: the work begins in that one.
-        until(lambda: main.run("!!it.who.sid && !it.due && !it.wiping") is True, 20)
+        until(lambda: main.run(SETTLED) is True, 20)
         desk("desktopClient.unsaved(['Drive']); 0")
         pause(True)
         offer()

@@ -394,6 +394,8 @@ test('which page is the Desk with somebody in it', () => {
   for (const x of ['/app', '/', '/desk/x']) yes(c.isDeskPage(config, 'https://erp.example.com' + x), x);
   for (const x of ['/login', '/login/x', '/signed-out', '/logout', '/?cmd=web_logout', '/api/method/finish_logout', '/outpost.goauthentik.io/sign_out']) not(c.isDeskPage(config, 'https://erp.example.com' + x), x);
   not(c.isDeskPage(config, 'https://sso.example.com/app') || c.isDeskPage(config, 'about:blank'));
+  yes(c.keepsThings(config, 'https://erp.example.com/app'));
+  for (const x of ['https://erp.example.com/login', 'https://sso.example.com/x', 'https://other.example.org/', 'about:blank']) not(c.keepsThings(config, x), x);
 });
 
 test('the boxes of a view, moved down: whole pixels, never smaller than the page', () => {

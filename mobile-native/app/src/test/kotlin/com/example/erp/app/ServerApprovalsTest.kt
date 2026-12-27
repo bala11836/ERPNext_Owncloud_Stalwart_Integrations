@@ -532,12 +532,12 @@ class ServerApprovalsTest {
     }
 
     /** The document page alone, as an approval opens it; [metered]: the phone is on mobile data. */
-    private fun showDocument(metered: Boolean = false) {
+    private fun showDocument(metered: Boolean = false, sign: (String, (Boolean, String?) -> Unit) -> Unit = { what, done -> signed += what; done(true, null) }) {
         InboxIds.clear()
         val server = ServerApprovals(reader, writer, Tracer(), fetcher)
         compose.setContent {
             ErpTheme(Palettes.LIGHT) {
-                DocumentPage(server, "Payment Entry", "DOC-payment", "Payment to approve", { what, done -> signed += what; done(true, null) }, onBack = {}, metered = { metered })
+                DocumentPage(server, "Payment Entry", "DOC-payment", "Payment to approve", sign, onBack = {}, metered = { metered })
             }
         }
     }
@@ -632,6 +632,89 @@ class ServerApprovalsTest {
         documentReply = null
         tap("Try again")
         waitFor("Supplier: Supplier A")
+    }
+
+    private fun documentReads() = read.count { it.method == ApprovalDocument.READ }
+
+    /** Three passes with the connection back, each with the time a reading would need to go out: none does. */
+    private fun noReadingByItself(why: String) {
+        val before = documentReads()
+        repeat(3) { passNow(); compose.waitForIdle(); Thread.sleep(100) }
+        assertEquals(why, before, documentReads())
+    }
+
+    /** P2 D5: without a connection at first, the whole document is read again without a tap once it is back; then no more. */
+    @Test
+    fun theWholeDocumentIsReadAgainWhenTheConnectionReturns() {
+        documentReply = Reply.NoConnection("timeout")
+        showDocument()
+        waitFor(ApprovalDocument.UNREADABLE)
+        documentReply = null
+        passNow()
+        waitFor("Supplier: Supplier A")
+        noReadingByItself("the document stands there: nothing is read")
+    }
+
+    /** P2 D5: a refusal is not asked again by itself, also one that keeps its "Try again". */
+    @Test
+    fun aRefusedWholeDocumentIsNotReadByItself() {
+        documentReply = Reply.Answer(403)
+        showDocument()
+        waitFor("You may not open this, or it no longer waits.")
+        noReadingByItself("refused")
+    }
+
+    @Test
+    fun aRefusalWithTryAgainIsNotReadByItself() {
+        documentReply = Reply.Answer(417, fields = mapOf("code" to "some_refusal"))
+        showDocument()
+        waitFor(ApprovalDocument.UNREADABLE)
+        shown("Try again")
+        noReadingByItself("refused")
+    }
+
+    /** P2 D5: while the outbox holds the signed corrected copy, the page is not read by a pass; it is once the hold ends. */
+    @Test
+    fun anUnreadDocumentIsNotReadByItselfWhileItsCorrectedCopyIsHeld() {
+        documentReply = Reply.NoConnection("timeout")
+        OutboxStoreTest.newStore()
+        Session.open(ByteArray(32) { 7 })
+        val box = OutboxStore.of(org.robolectric.RuntimeEnvironment.getApplication()).also { it.user = { "a@example.com" } }
+        try {
+            assertTrue(box.keepDecision(ApprovalDocument.AMEND, mapOf("doctype" to "Payment Entry", "name" to "DOC-payment", "version" to version, "reason" to "wrong rate", "request_id" to "req-3"), "req-3", "eyJ1Ijoi.MEUCIQ"))
+            showDocument()
+            waitFor(ApprovalDocument.UNREADABLE)
+            shown(ApprovalDocument.KEPT)
+            documentReply = null
+            noReadingByItself("held")
+            box.forget()
+            waitFor("Supplier: Supplier A")
+        } finally {
+            box.forget()
+            Session.lock()
+        }
+    }
+
+    /** P2 D5: nothing is read while the fingerprint is asked for or the corrected copy is on its way. */
+    @Test
+    fun theDocumentIsNotReadByItselfWhileACorrectedCopyIsAskedOrSent() {
+        docstatus = 2
+        val finger = java.util.concurrent.atomic.AtomicReference<((Boolean, String?) -> Unit)?>()
+        val sending = java.util.concurrent.CountDownLatch(1)
+        beforeAnswer = { _, _ -> sending.await(20, java.util.concurrent.TimeUnit.SECONDS) }
+        try {
+            showDocument(sign = { _, done -> finger.set(done) })
+            waitFor("Now: Cancelled")
+            compose.onNode(androidx.compose.ui.test.hasSetTextAction()).performTextInput("wrong rate")
+            tap("Make a corrected copy with your fingerprint")
+            compose.waitUntil(WAIT_MS) { finger.get() != null }
+            noReadingByItself("asked")
+            compose.runOnIdle { finger.get()!!(true, null) }
+            waitSent(1)
+            noReadingByItself("being sent")
+        } finally {
+            sending.countDown()
+        }
     }
 
     /** R15 (core ApprovalDocument D9, D10): a cancelled document's corrected copy: a reason, one fingerprint, one request ID. */

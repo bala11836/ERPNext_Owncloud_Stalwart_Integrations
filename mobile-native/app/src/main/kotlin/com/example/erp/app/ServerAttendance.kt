@@ -8,6 +8,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -126,6 +127,9 @@ class ServerAttendance(
             user = boot?.get("user") as? String,
         )
     }
+
+    /** [team], and whether a start answer that could not be read is read again by a pass (b42, Recovery R13): never a refusal. */
+    fun teamOrRetry(): Pair<TeamFacts, Boolean> = readCode(BOOTSTRAP).let { (boot, _, retry) -> team(boot) to retry }
 
     /** T33: the pages after [first] up to [wanted] in all; a page that cannot be read ends it, its button stays. */
     private fun pagesOf(site: String, shift: String, first: TeamSheet, wanted: Int): TeamSheet {
@@ -520,15 +524,22 @@ fun FacesScreen(server: ServerAttendance?, everywhere: Boolean, onLeave: () -> U
     var online by remember { mutableStateOf(false) }
     var me by remember { mutableStateOf<String?>(null) }
     var sites by remember { mutableStateOf<List<String>?>(emptyList()) }
-    LaunchedEffect(server) {
-        val facts = server?.let { withContext(Dispatchers.IO) { it.team() } }
+    var version by remember { mutableIntStateOf(0) }
+    var retry by remember { mutableStateOf(false) }
+    LaunchedEffect(server, version) {
+        retry = false
+        val (facts, unread) = server?.let { withContext(Dispatchers.IO) { it.teamOrRetry() } } ?: (null to false)
         online = facts?.online == true
         me = facts?.employee
         // P159: the sites where the person registers faces (`may_register`: every enabled site for the HR Head and
         // the admin, their project's for an HR Exec), so HR registers staff at the office too (R5).
-        sites = facts?.sites.orEmpty().filter { it.mayRegister }.map { it.name }
+        // Not read: null, so the page says the workers could not be loaded, never that nobody is on the list.
+        sites = facts?.sites?.filter { it.mayRegister }?.map { it.name }
+        retry = unread
         loaded = true
     }
+    // Read once without a connection: read again by itself once it is back, never beside a reading on its way.
+    AutoRecover(retry) { version++ }
     val registrar = server?.let { rememberRegistrar(it, sites, me) }
     when {
         // Nobody signed in (a test build): there is no server to list the workers.
@@ -539,6 +550,7 @@ fun FacesScreen(server: ServerAttendance?, everywhere: Boolean, onLeave: () -> U
         }
         !loaded -> Reading("the workers")
         // The workers come from `face_people` (R5); nobody removes a face (P159).
-        else -> FaceRegister(emptyList(), online, onBack = onLeave, me = me, registrar = registrar, hrOrAdmin = everywhere)
+        // Another registrar (the team was read after all) starts the page anew: no late answer of the one before lands in it.
+        else -> key(registrar) { FaceRegister(emptyList(), online, onBack = onLeave, me = me, registrar = registrar, hrOrAdmin = everywhere) }
     }
 }

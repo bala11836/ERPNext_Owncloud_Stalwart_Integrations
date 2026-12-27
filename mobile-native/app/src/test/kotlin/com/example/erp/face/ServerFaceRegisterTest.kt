@@ -247,6 +247,54 @@ class ServerFaceRegisterTest {
         }
     }
 
+    /**
+     * P2 D5: Faces of the team against a server whose start answer is [first], then (after passes) [then]; answers how often
+     * it was asked before and after. The face files cannot be inside a computer test, so the page itself says so.
+     */
+    private fun teamReads(first: com.example.erp.core.Reply, then: com.example.erp.core.Reply): Pair<Int, Int> {
+        val clock = com.example.erp.app.Recover.clock
+        com.example.erp.app.Recover.reset()
+        val asked = java.util.concurrent.atomic.AtomicInteger()
+        val reply = java.util.concurrent.atomic.AtomicReference(first)
+        val none = com.example.erp.core.Transport { _, _, _ -> com.example.erp.core.Reply.NoConnection("test") }
+        val server = com.example.erp.app.ServerAttendance(com.example.erp.core.Transport { method, _, _ ->
+            if (method == com.example.erp.app.ServerAttendance.BOOTSTRAP) { asked.incrementAndGet(); reply.get() } else com.example.erp.core.Reply.NoConnection("test")
+        }, none, com.example.erp.core.Tracer())
+        try {
+            compose.setContent { com.example.erp.app.FacesScreen(server, everywhere = true, onLeave = {}) }
+            compose.waitUntil(30_000) { compose.onAllNodesWithText(FaceKit.NOT_HERE).fetchSemanticsNodes().isNotEmpty() }
+            val before = asked.get()
+            reply.set(then)
+            repeat(3) { com.example.erp.app.passNow(); compose.waitForIdle(); Thread.sleep(200); compose.waitForIdle() }
+            return before to asked.get()
+        } finally {
+            com.example.erp.app.Recover.reset()
+            com.example.erp.app.Recover.clock = clock
+        }
+    }
+
+    private val startAnswer = com.example.erp.core.Reply.Answer(200, fields = mapOf("user" to "hr@example.com", "employee" to "EMP-HR", "sites" to "[]"))
+
+    @Test
+    fun theTeamIsReadAgainWhenTheConnectionReturns_andThenNoMore() =
+        assertEquals(1 to 2, teamReads(com.example.erp.core.Reply.NoConnection("no signal"), startAnswer))
+
+    @Test
+    fun aTeamThatWasReadIsNotReadAgain() = assertEquals(1 to 1, teamReads(startAnswer, startAnswer))
+
+    @Test
+    fun aRefusedTeamIsNotReadByItself() =
+        assertEquals(1 to 1, teamReads(com.example.erp.core.Reply.Answer(403, fields = mapOf("code" to "not_allowed")), startAnswer))
+
+    /** P2 D5: sites that were not read are a list that failed (read again by itself), never an empty list. */
+    @Test
+    fun sitesNotReadAreNeverAnEmptyList() {
+        val none = com.example.erp.core.Transport { _, _, _ -> com.example.erp.core.Reply.NoConnection("test") }
+        val got = com.example.erp.app.ServerAttendance(none, none, com.example.erp.core.Tracer()).facePeople(null, null)
+        assertEquals(null, got.list)
+        assertTrue(got.retry)
+    }
+
     /** Second review, blocking 2: `face_people`'s removed[] arrives as JSON text through the real connection's reading. */
     @Test
     fun removedComesThroughTheConnection() {

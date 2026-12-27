@@ -135,7 +135,7 @@ class ServerApprovals(private val reader: Transport, writer: Transport, tracer: 
     fun document(doctype: String, name: String): DocGot {
         val reply = get(ApprovalDocument.READ, ApprovalDocument.args(doctype, name))
         if (reply is Reply.Unsafe) return DocGot.No(reply.sentence)
-        if (reply !is Reply.Answer) return DocGot.No(ApprovalDocument.UNREADABLE)
+        if (reply !is Reply.Answer) return DocGot.No(ApprovalDocument.UNREADABLE, retry = true)
         if (reply.status in 200..299) {
             return ApprovalDocument.document(reply.fields.mapValues { ServerAttendance.nested(it.value) }, doctype, name)?.let { DocGot.Yes(it) }
                 ?: DocGot.No(ApprovalDocument.UNREADABLE)
@@ -144,7 +144,7 @@ class ServerApprovals(private val reader: Transport, writer: Transport, tracer: 
         // The same refusals as `approval` (P21), in the same words.
         return when (val refused = OtherApprovals.refusal(reply.status, reply.fields["code"])) {
             is OtherOpen.Refused -> DocGot.No(refused.sentence, again = false)
-            else -> DocGot.No(ApprovalDocument.UNREADABLE)
+            else -> DocGot.No(ApprovalDocument.UNREADABLE, retry = com.example.erp.core.Recovery.retries(reply))
         }
     }
 

@@ -109,7 +109,7 @@ internal fun DocumentPage(
     BackHandler(onBack = back)
     LaunchedEffect(again) {
         got = null
-        got = OfflineReads.within({ DocGot.No(ApprovalDocument.UNREADABLE) }) { server.document(doctype, name) }
+        got = OfflineReads.within({ DocGot.No(ApprovalDocument.UNREADABLE, retry = true) }) { server.document(doctype, name) }
     }
     val file = shown
     if (file != null) {
@@ -184,6 +184,9 @@ internal fun DocumentPage(
         }
     }
 
+    // Only where nothing could be read (never a refusal), and not while a corrected copy is asked, sent or held: read again
+    // by itself once the connection is back.
+    AutoRecover((got as? DocGot.No)?.retry == true && !asking && !sending && !held) { again++ }
     Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(Look.Gap)) {
         Column(Modifier.widthIn(max = 640.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
             TopBar(onBack = back)

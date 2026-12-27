@@ -474,7 +474,9 @@ def ask(host=None, reason=None, url=None, from_url=None, client=None):
     """A site that is not on the list: `url` in full (or only `host`), the page whose link led there, `client` windows or
     thin. The state comes before the reason is looked at, so the Desk learns by a call without one whether the person may
     ask (`no_reason`) or not (`never`). Only a request is kept, never what was only tried."""
-    return _ask_safely(_person(), host, reason, url, from_url, client)
+    user = _person()
+    _forget()
+    return _safely(_ask, user, host, reason, url, from_url, client)
 
 
 def _forget():
@@ -483,15 +485,16 @@ def _forget():
         (frappe.local.form_dict or {}).pop(key, None)
 
 
-def _ask_safely(*args):
-    """An error that got out would be kept with the values it was made from, the address among them: only its kind is kept."""
-    _forget()
+def _safely(fn, *args):
+    """An error that got out would be kept with the values it was made from, the address and the ticket among them: only its
+    kind is kept."""
     try:
-        return _ask(*args)
+        return fn(*args)
     except Exception as exc:  # noqa: BLE001 - see above
         kind = type(exc).__name__
+    _forget()
     frappe.db.rollback()
-    frappe.log_error(f'a request for a website was not kept: {kind}', 'Websites')
+    frappe.log_error(f'a call for websites did not work: {fn.__name__.strip("_")} {kind}', 'Websites')
     frappe.local.response['http_status_code'] = 500
     return {'ok': False, 'error': 'failed'}
 
@@ -638,8 +641,12 @@ def _ticket_person():
 @_limited
 def ask_from_pc(**_ignored):
     """`ask` for the thin client's web helper: {ticket, url, from_url, reason}. The person is the one the ticket names."""
+    return _safely(_ask_from_pc)
+
+
+def _ask_from_pc():
     data, user, refusal = _ticket_person()
-    return refusal or _ask_safely(user, data.get('host'), data.get('reason'), data.get('url'), data.get('from_url'), 'thin')
+    return refusal or _ask(user, data.get('host'), data.get('reason'), data.get('url'), data.get('from_url'), 'thin')
 
 
 @frappe.whitelist(allow_guest=True, methods=['POST'])
@@ -647,6 +654,10 @@ def ask_from_pc(**_ignored):
 def mark_for_pc(**_ignored):
     """The name and the time the thin client draws over its web window: {ticket} -> {ok, name, strength, now}, with
     `name` null while it is switched off. Only the ticket's own person; nothing is written down."""
+    return _safely(_mark_for_pc)
+
+
+def _mark_for_pc():
     _data, user, refusal = _ticket_person()
     if refusal:
         return refusal
@@ -660,7 +671,12 @@ def mark_for_pc(**_ignored):
 def blocked(**_ignored):
     """A thin client's counts: {ticket, items: [{site, host, count, last}]}. Answers {ok, new}. The ticket proves a
     Work session on one of our thin clients; who it was is not kept."""
+    return _safely(_blocked)
+
+
+def _blocked():
     data = _body()
+    _forget()
     _claim, refusal = _work_ticket(data)
     if refusal:
         return refusal

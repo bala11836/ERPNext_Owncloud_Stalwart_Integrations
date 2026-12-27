@@ -137,6 +137,9 @@ class Calls(shared.Site):
     def test_a_ticket_that_is_not_taken(self):
         for ticket, code in (('x', 'tc_bad_ticket'), (None, 'tc_bad_ticket'), (self.ticket(age=3600 * 24 * 30), 'tc_old_ticket'), (self.ticket(profile='personal'), 'ws_not_work'),
                              (self.ticket(user='gone@example.com'), 'tc_bad_ticket'), (self.ticket(user='nobody@example.com'), 'tc_bad_ticket'), (self.ticket(user='Guest'), 'tc_bad_ticket')):
+            for user in ('gone@example.com', 'nobody@example.com', 'Guest'):
+                if ticket == self.ticket(user=user):          # its own session is open
+                    break
             for name in ('ask_from_pc', 'mark_for_pc'):
                 got = self.call(name, user='Guest', ticket=ticket, url=URL, reason='x')
                 self.assertFalse(got['ok'])

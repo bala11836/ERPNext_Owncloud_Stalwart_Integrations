@@ -83,9 +83,9 @@ type Link struct {
 	Stop     *Approval `json:"stop,omitempty"`   // of any one of the three phones on the list before it
 }
 
-// Trust is what a PC knows about the phones: the last list that an owner's phone signed (or the one of its package), and beside it
-// the owner's new phone, put in by the other two. That one replaces nothing here until the new phone signed a list of its own,
-// so a stop that comes late still takes it back.
+// Trust is what a PC knows about the phones: the list that counts, and beside it the owner's new phone while its hours run. A stop from
+// that time takes it back. When both waits are over and the file read then has no stop, it becomes the list that counts, for good:
+// no stop counts after that, whatever time it names.
 type Trust struct {
 	Phones   Phones `json:"phones"`
 	Recovery *Link  `json:"recovery,omitempty"`

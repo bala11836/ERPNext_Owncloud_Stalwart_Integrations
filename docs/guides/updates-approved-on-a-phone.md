@@ -93,8 +93,8 @@ Check at the end: `overview` shows the phones of step 1 and the version that is 
   it takes the request back and says that it did not work. The server makes version and code out of the stored release file, never out of a field beside it. This does not replace the comparison with GitHub.
 - **A release file is untrusted:** at most 4,096 characters, one exact form, every name once, of this product and channel. Anything else changes nothing. It gives no right by itself.
 - **A person nobody knows any more** stands there with their phone's code instead of a name.
-- **Still codes on the page, because no text is agreed:** `helper_add` (the button that chooses the second administrator), `helper_remove` (taking them off while no administrator is on the list) and `owner_pass_on`
-  (somebody else is the owner now).
+- **Three more texts** (owner, 27 December 2026): the button "Add Meena as second administrator?"; "Remove Meena? Every PC needs a visit if your phone is lost.", while no administrator is on the list; and on the old
+  owner's page after the ownership was passed on "Priya is the owner now. Put Priya's phone in place of yours? Call Priya first and compare the code on their phone.", with the phone's code below.
 - **Another second administrator** can be chosen only after the one before was taken off, and nobody is offered for both places.
 - **Only the owner, on the phone that is on the list, sees the buttons that change it.** The server and every PC check the same.
 - **Not on the page, because no text is agreed:** a last day for older versions (`too_old_after`) and the PCs without a good check. These are calls.
@@ -151,12 +151,28 @@ nobody who can (owner, 26 and 27 December 2026):
 | Has a new phone | "MD has a new phone. The PCs still accept updates from the old one. The owner can change that." |
 | Not known | "Nobody knows whose phone this is, but the PCs accept updates from it. The owner should take it off the list." |
 
-For the owner's own phone and the second administrator's no sentence is agreed: the alert shows the name or code with `owner_phone_...` or `helper_phone_...`.
+The owner's own phone cannot be taken off, only replaced. So its alert is the first sentence or two of the case above, without what follows, and one of two endings:
+
+- the administrator and the second administrator can both act: "MD and Meena can put in the owner's new phone on the updates page."
+- they cannot: "The owner has to start again on the updates page. Every PC then needs a visit with a new setup file."
+
+The second administrator's phone approves no updates, so its alerts say what is missing:
+
+| Case | Text |
+|:--|:--|
+| No longer an administrator | "Meena is no longer an administrator and can no longer help if Ravi's phone is lost. The owner should choose somebody else." |
+| Paused | "Meena is paused and cannot help if Ravi's phone is lost. The owner can choose somebody else." |
+| Has a new phone | "Meena has a new phone and cannot help if Ravi's phone is lost. The owner can add the new phone." |
+| Not known | "Nobody knows whose phone the second administrator's is. The owner should take it off the list." |
+
+A person whose name is not known stands there with their phone's code.
 
 **The owner is told of every change** (owner, 27 December 2026), by mail and in the Desk's fixed place for notices, until they have seen it, for 30 days at most:
 
 - "Meena's phone can now approve updates. MD approved this on 27 December at 14:30. If this is not right, open the updates page and take the phone off the list."
 - "Meena's phone can no longer approve updates. MD approved this on 27 December at 14:30."
+
+- At the first of the two approvals of the owner's new phone: "MD approved a new phone for you to approve updates. Meena has to approve it too. If this is not right, call Meena now." The notice at the second one takes its place.
 
 A mail that cannot be sent stops nothing. The notice is made by the server, so a server in wrong hands can leave it out.
 

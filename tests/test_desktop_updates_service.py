@@ -9,6 +9,7 @@ import dataclasses
 import datetime
 import json
 import os
+import re
 import sys
 import tempfile
 import types
@@ -686,7 +687,6 @@ class WhoCounts(Site):
         self.assertEqual(night(), [f"{who} is paused, but the PCs still accept updates from {who}'s phone. The owner can take it off the list."])
 
     def test_an_administrator_with_a_new_phone(self):
-        self.code_of_owner = self.code(ADMIN)
         who, code = ownership.full_name(ADMIN2), rules.phone_code(rules.plain_key(changes.KEYS[ADMIN2][1]))
         self.new_phone(ADMIN2)
         pcs.phones_daily()
@@ -698,11 +698,12 @@ class WhoCounts(Site):
         pcs.phones_daily()
         self.assertEqual([(a[2], code.lower() in a[0]) for a, _k in self.alerts], [
             ('Nobody knows whose phone this is, but the PCs accept updates from it. The owner should take it off the list.', True)])
-        # The owner's own phone and the second administrator's are other matters: codes until a text is agreed.
+        # The owner's own phone cannot be taken off, only replaced; here nobody can help with that.
         self.alerts.clear()
         self.new_phone(ADMIN)
         pcs.phones_daily()
-        self.assertIn(f'{self.code_of_owner}: owner_phone_unknown', [a[2] for a, _k in self.alerts])
+        self.assertIn('Nobody knows whose phone this is, but the PCs accept updates from it. The owner has to start again on the updates page. '
+                      'Every PC then needs a visit with a new setup file.', [a[2] for a, _k in self.alerts])
 
     def test_whose_phone_it_is_stays_with_the_server(self):
         self.assertEqual(self.defaults, {}, "Frappe gives its defaults to everybody who opens the Desk")
@@ -961,21 +962,50 @@ class TheOwnersPhoneIsLost(Site):
         service.purge()
         self.assertEqual(self.rows(service.LISTS, {'state': 'Waiting'}), [])
 
+    def night(self):
+        self.alerts.clear()
+        pcs.phones_daily()
+        return sorted(a[2] for a, _k in self.alerts)
+
+    def test_the_alerts_of_the_owners_and_the_second_administrators_phone(self):
+        owner, admin, helper = map(ownership.full_name, (ADMIN, ADMIN2, self.THIRD))
+        can = f"{admin} and {helper} can put in the owner's new phone on the updates page."
+        cannot = 'The owner has to start again on the updates page. Every PC then needs a visit with a new setup file.'
+        self.assertEqual(self.night(), [])
+        with mock.patch.dict(changes.KEYS, {ADMIN: gates.key_pair()}):
+            self.assertEqual(self.night(), [f'{owner} has a new phone. The PCs still accept updates from the old one. {can}'])
+            with mock.patch.dict(changes.KEYS, {self.THIRD: gates.key_pair()}):
+                self.assertEqual(self.night(), sorted([
+                    f'{owner} has a new phone. The PCs still accept updates from the old one. {cannot}',
+                    f"{helper} has a new phone and cannot help if {owner}'s phone is lost. The owner can add the new phone."]))
+        roles, self.users[self.THIRD].roles = self.users[self.THIRD].roles, []
+        self.assertEqual(self.night(), [f"{helper} is no longer an administrator and can no longer help if {owner}'s phone is lost. "
+                                        'The owner should choose somebody else.'])
+        self.users[self.THIRD].roles = roles
+
+    def test_every_reason_has_its_sentence_for_every_place(self):
+        for role in (rules.OWNER, rules.ADMIN, rules.HELPER):
+            self.assertEqual(set(pcs.WHY[role]), {'left', 'paused', 'replaced', 'unknown'}, role)
+        said = [text for name, text in {**vars(pcs), **vars(service)}.items() if name.isupper() and isinstance(text, str) and ' ' in text]
+        said += [text for each in pcs.WHY.values() for text in each.values()]
+        self.assertIn(service.ONE_OF_TWO, said)
+        for text in said:
+            self.assertNotRegex(re.sub(r'\{\w+\}', '', text), r'[a-z]_[a-z]|\{')
+            self.assertNotIn('  ', text)
+
     def test_the_owner_hears_of_it_and_all_three_of_the_stop(self):
         self.lose()
         self.mails.clear()
         self.put_in(ADMIN2)
-        # No sentence is agreed for the first signature, and a code reaches nobody.
-        self.assertEqual(self.mails, [])
+        other = ownership.full_name(self.THIRD)
+        first = (f'{ownership.full_name(ADMIN2)} approved a new phone for you to approve updates. {other} has to approve it too. '
+                 f'If this is not right, call {other} now.')
+        self.assertEqual([(m['recipients'], m['message']) for m in self.mails], [([ADMIN], service_html(first))])
         self.computer(ADMIN)
-        self.assertFalse([each for each in self.request(updates.news)['news'] if '_' in each['text']])
-        with mock.patch.object(service, 'ONE_OF_TWO', 'first: {by}, then {other}'):        # once it is agreed, it goes out at once
-            self.later(days=4)
-            self.put_in(ADMIN2)
-            first = f'first: {ownership.full_name(ADMIN2)}, then {ownership.full_name(self.THIRD)}'
-            self.assertEqual([(m['recipients'], m['message']) for m in self.mails], [([ADMIN], service_html(first))])
-            self.computer(ADMIN)
-            self.assertEqual([each['text'] for each in self.request(updates.news)['news']][-1:], [first])
+        self.assertEqual([each['text'] for each in self.request(updates.news)['news']][-1:], [first])
+        for user in (ADMIN2, self.THIRD):
+            self.computer(user)
+            self.assertFalse([each for each in self.request(updates.news)['news'] if each['text'] == first], 'only the owner')
         self.mails.clear()
         self.put_in(self.THIRD)
         owner, admin, helper = map(ownership.full_name, (ADMIN, ADMIN2, self.THIRD))
@@ -988,7 +1018,7 @@ class TheOwnersPhoneIsLost(Site):
             self.computer(user)
             return [each['text'] for each in self.request(updates.news)['news']][-1:]
         self.assertEqual(news(ADMIN), [text])
-        self.assertFalse([each for each in self.request(updates.news)['news'] if 'first: ' in each['text']], 'the agreed notice takes its place')
+        self.assertFalse([each for each in self.request(updates.news)['news'] if each['text'] == first], 'the second notice takes its place')
         self.assertEqual(news(ADMIN2), [])
         self.mails.clear()
         self.stop(self.THIRD)

@@ -762,12 +762,61 @@ def leaves_nothing(wc):
         nothing, got = finds(load)
         check(f"a pause before the Desk has finished, then {user}: " + ("it is all there" if user == "slow" else "nothing of the first one is left"), got[0] == mine if user == "slow" else nothing, got)
 
+    # The page of the one who left is still in the window when the Desk comes again, and goes on writing: as it goes away, or all the time.
+    writes = """(async () => { const open = () => new Promise((d) => { const o = indexedDB.open('late'); o.onupgradeneeded = () => o.result.createObjectStore('x'); o.onsuccess = () => d(o.result); o.onerror = () => d(null) });
+      const put = (db) => { try { localStorage.late = '%s' } catch {} try { db.transaction('x', 'readwrite').objectStore('x').put('%s', 'late') } catch {} };
+      const db = await open(); %%s; return 1 })()""" % (mine, mine)
+    late = "(async () => [localStorage.late || '', (await indexedDB.databases()).map((d) => d.name).join()])()"
+
+    def comes_again(user, before=""):
+        desk(f"desktopClient.signedOut(); {before} 0")
+        time.sleep(1)
+        sites.user, load, frame = user, sites.loads.get("desk"), sites.loads.get("frame")
+        main.run("(() => { it.loadDesk() })()")
+        nothing, got = finds(load)
+        until(lambda: sites.loads.get("frame") != frame)
+        return nothing, got
+
+    for n, (name, how) in enumerate((("as it goes away", "addEventListener('pagehide', () => put(db))"), ("every few milliseconds", "setInterval(async () => { put(db); const x = await open(); put(x); x && x.close() }, 5)"))):
+        check(f"a page writes {name}: it does", desk(writes % how) == 1 and sites.run("frame", writes % how) == 1)
+        nothing, got = comes_again(f"next{n}")
+        there = [desk(late), sites.run("frame", late)]
+        check(f"a page writes {name}: nothing of it is left, in the Desk or in another site's frame", nothing and there == [["", ""], ["", ""]], (got, there))
+    main.run("(() => { it.asked = 0; it.askLeave = () => { it.asked++; return false } })()")
+    desk("addEventListener('beforeunload', (e) => { e.preventDefault(); e.returnValue = 'x' }); 0")
+    main.run("it.desk.webContents.sendInputEvent({type: 'mouseDown', x: 700, y: 400, button: 'left', clickCount: 1})")
+    main.run("it.desk.webContents.sendInputEvent({type: 'mouseUp', x: 700, y: 400, button: 'left', clickCount: 1})")
+    desk(keep)
+    nothing, got = comes_again("next2")
+    check("a page of the one who left wants to stay: no question comes, and it is wiped", nothing and main.run("it.asked") == 0, (got, main.run("it.asked")))
+    main.run("(() => { delete it.askLeave })()")
+    desk(keep)
+    nothing, got = comes_again("next3", "setTimeout(() => { for (;;); }, 300);")
+    check("a page of the one who left does not answer: it is wiped all the same", nothing, got)
+
+    # Somebody signs in and out again while the wipe for the one before still runs.
+    main.run("(() => { const was = it.session.clearStorageData.bind(it.session); it.session.clearStorageData = (o) => was(o).then(() => new Promise((d) => setTimeout(d, 5000))) })()")
+    signs_out(word)
+    until(lambda: main.run("!!it.wiping") is True, 10)
+    time.sleep(1)
+    sites.user, load = "quick", sites.loads.get("desk")
+    sites.run("login", "setTimeout(() => { location.href = 'https://desk.example.com/app' }, 100); 0")
+    until(lambda: sites.loads.get("desk") != load)
+    desk(keep)
+    during = main.run("!!it.wiping")
+    load = sites.loads.get("desk")
+    desk("desktopClient.signedOut(); 0")
+    sites.user = "after"
+    main.run("(() => { delete it.session.clearStorageData })()")
+    nothing, got = finds(load)
+    check("a sign-out while a wipe still runs: nothing of that one is left either", during is True and nothing, (during, got))
+
     # A pause comes while the last person's things are being wiped.
     main.run("(() => { const was = it.session.clearStorageData.bind(it.session); it.session.clearStorageData = (o) => new Promise((d) => setTimeout(d, 4000)).then(() => was(o)) })()")
     desk("desktopClient.signedOut(); 0")
     load = sites.loads.get("desk")
     main.run("(() => { it.loadDesk(); setTimeout(() => { it.state.paused = true; it.stop(); it.refresh() }, 1000) })()")
-    time.sleep(9)
+    time.sleep(14)
     check("the Desk does not load under the page that says paused", sites.loads.get("desk") == load and main.run("it.desk.webContents.getURL()") == "about:blank" and main.run("it.wiping") is None, main.run("it.desk.webContents.getURL()"))
     main.run("(() => { delete it.session.clearStorageData; it.state.paused = false; it.state.retryAt = 0; it.refresh() })()")
     check("it comes back after the pause", until(lambda: sites.loads.get("desk") != load, 40) and until(lambda: main.run("it.holds && !it.due") is True, 10), log()[-300:])

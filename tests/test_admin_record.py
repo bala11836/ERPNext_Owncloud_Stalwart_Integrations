@@ -1284,6 +1284,14 @@ class TheReport(Site):
         parts = rules.said([(at(3), 'line_pass', {'until': 'x'}), (at(3), 'line_mailbox_ended', {'name': 'M', 'mailbox': 'p@x'})])
         self.assertEqual([p['heading'] for p in parts], ['Mailboxes', 'Not complete'])
 
+    def test_the_end_of_full_rights_says_how_much_was_changed(self):
+        found = rules.said([(at(n), 'line_full_rights_ended', {'name': 'Anna', 'count': count}) for n, count in enumerate((4, 1, 0))])
+        self.assertEqual(found, [{'heading': 'Sign-in service', 'lines': [
+            "Monday at 10:00: Anna's full rights have ended. 4 changes were made.",
+            "Tuesday at 10:00: Anna's full rights have ended. 1 change was made.",
+            "Wednesday at 10:00: Anna's full rights have ended. Nothing was changed."]}])
+        self.assertEqual(rules.said([(at(0), 'line_full_rights_ended', {'name': 'Anna'})]), [{'heading': 'Not complete', 'lines': [rules.SAID_LOST]}])
+
     def test_every_event_kept_for_monday_has_a_sentence_and_the_app_loads_the_hook(self):
         from erpnext_drive_integrations import hooks as root
         from erpnext_drive_integrations.custom_hr import content_guard, owner_hooks
@@ -1295,7 +1303,7 @@ class TheReport(Site):
         codes = set(re.findall(r"'(line_mailbox_[a-z]+)'", source)) | {'line_mailbox_' + kind for kind in ('shared', 'left', 'emergency')}
         kinds = {code[len('notice_content_'):] for code in owner_rules.NO_TEXT_YET if code.startswith('notice_content_')}
         codes |= {'notice_content_' + kind for kind in kinds - set(content_guard.AT_ONCE) - {'silent', 'unreadable', 'more', 'lowered'}}
-        codes |= {'line_pass', 'line_late'} | {f'line_installed_{act}_{role}' for act in ('on', 'off') for role in ('administrator', 'hr_head', 'department_head')}
+        codes |= {'line_pass', 'line_late', 'line_full_rights_ended'} | {f'line_installed_{act}_{role}' for act in ('on', 'off') for role in ('administrator', 'hr_head', 'department_head')}
         self.assertEqual(codes, set(rules.SAID))
 
     def test_a_week_that_is_no_week(self):

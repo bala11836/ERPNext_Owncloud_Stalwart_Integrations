@@ -37,6 +37,21 @@
     ended: 'The pause has ended. PCs start again at their next check.',
     pause: (name) => `Pause ${name} on all PCs? People have to stop working in it.`,
     failed: 'It did not work. Nothing was changed. Try again.',
+    // Not agreed yet, so codes: the second administrator, the owner's lost phone, who may do what (27 December 2026).
+    helperName: (name) => `helper_add: ${name}`,
+    helperAdd: (name, admin, owner) => `helper_add: ${name}, ${admin}, ${owner}`,
+    helperAdded: (name) => `helper_added: ${name}`,
+    helperRemoveName: (name) => `helper_remove: ${name}`,
+    helperRemove: (name, admin) => `helper_remove: ${name}, ${admin}`,
+    helperRemoved: (name) => `helper_removed: ${name}`,
+    ownerPhone: (owner, admin, helper) => `owner_phone_new: ${owner}, ${admin}, ${helper}`,
+    ownerPhoneOne: (owner, other) => `owner_phone_one: ${owner}, ${other}`,
+    ownerPhoneWaits: (owner, when) => `owner_phone_waits: ${owner}, ${when}`,
+    stop: (when) => `owner_phone_stop: ${when}`,
+    stopped: 'owner_phone_stopped',
+    visit: (admin) => `owner_phone_visit: ${admin}`,
+    passOn: (owner) => `owner_pass_on: ${owner}`,
+    adminNeeded: 'admin_needed',
     // Agreed for other pages and used here where the table above has no word.
     scan: 'Nothing is saved yet. Open the app on your key phone, go to Admin, tap Confirm a change from the computer, and scan this code.', // /admin-computer
     offline: 'No connection. Look on your phone to see if it was saved. This page looks again by itself.', // /admin-computer
@@ -149,15 +164,13 @@
   }
 
   function show() {
-    const {out, name, others, phones, you} = seen;
+    const {out, name, you} = seen;
     if (!seen.config && you.owner && !put.first) {
       return draw('ask', el('p', {className: 'ac-value', textContent: SAY.first}),
         row(button('Use my phone', first, 'ac-main'), button('Cancel', () => { put.first = true; show(); })));
     }
     if (seen.lost && you.owner && !put.lost) {
-      return draw('ask', list(ask([SAY.lost], {method: 'restart_phones', args: {}, done: load,
-        fits: (lines) => lines.includes('Phone ' + you.phone), holds: () => seen.phones.some((phone) => phone.code === you.phone)},
-      () => { put.lost = true; show(); })));
+      return draw('ask', list(ask([SAY.lost], again(), () => { put.lost = true; show(); })));
     }
     // Every one: a file with a very high number must not hide the real new version, nor what the version that is out needs.
     const next = seen.releases.filter((each) => each.known && (!out || newer(each.version, out.version)))
@@ -165,29 +178,82 @@
     const cards = [], forms = [];
     const text = (said) => el('p', {className: 'ac-value', textContent: said});
     if (!seen.config) cards.push(text(SAY.noPhones));
+    else cards.push(...ownersPhone());
     if (out && out.paused) cards.push(text(SAY.paused(name)), row(button('End the pause', endPause)));
     // The new list of phones is in no setup file yet, so it is offered until a version is here that knows it.
     if (seen.config && you.owner && !out && !next.length) cards.push(text(SAY.setUp), row(download()));
-    next.forEach((each) => forms.push(ready(each.version, each.code, {version: each.version})));
+    // A real site needs two people: without the second one nothing can be approved but a pause.
+    if (seen.admin_needed) cards.push(text(SAY.adminNeeded));
+    else next.forEach((each) => forms.push(ready(each.version, each.code, {version: each.version})));
     // PCs take this list no more (its phone was removed, or its days are over), so it needs an approval like a new one.
-    if (out && (out.phone_removed || out.over)) forms.push(ready(out.version, out.code, same()));
-    if (out && out.ending && !out.phone_removed) {
+    const refused = out && (out.phone_removed || out.over);
+    if (refused && !seen.admin_needed) forms.push(ready(out.version, out.code, same()));
+    if (out && out.ending && !out.phone_removed && !seen.admin_needed) {
       forms.push(ask([SAY.ending(out.version, day(out.expires))], release(same(), out.code)));
     }
     if (forms.length) cards.push(list(...forms));
     if (out && !out.paused) {
-      if (!forms.length) cards.push(text(SAY.out(out.version)));
+      if (!forms.length && !refused && !next.length) cards.push(text(SAY.out(out.version)));
       cards.push(row(button('Pause', pause)));
     }
     if (seen.config) {
       cards.push(text(out || next.length ? SAY.file : SAY.none), choose(out || next.length ? '' : 'ac-main'));
-      const people = [...others.map((each) => button(SAY.addName(each.name), () => add(each))),
-        // the last phone cannot go
-        ...(phones.length > 1 ? phones.map((each) => button(SAY.removeName(whose(each)), () => remove(each))) : [])];
+      const people = changes();
       if (people.length) cards.push(row(...people));
     }
     return draw('main', ...cards);
   }
+  const role = (what) => seen.phones.find((phone) => phone.role === what);
+  const mine = (what) => Boolean(seen.you.phone && role(what) && role(what).code === seen.you.phone);
+  const named = (what) => (role(what) ? whose(role(what)) : '');
+
+  /** The buttons that change the list. Only the owner's phone on the list approves one, and none while a new one is on its way. */
+  function changes() {
+    if (!seen.you.owner || !mine('owner') || seen.new_owner_phone && seen.new_owner_phone.state === 'waits' || seen.test_site) return [];
+    const {others} = seen, admin = role('admin'), helper = role('helper');
+    return [...others.map((each) => button(SAY.addName(each.name), () => add(each))),
+      ...(admin ? others.map((each) => button(SAY.helperName(each.name), () => addHelper(each))) : []),
+      ...(admin ? [button(SAY.removeName(whose(admin)), () => remove(admin))] : []),
+      ...(helper ? [button(SAY.helperRemoveName(whose(helper)), () => removeHelper(helper))] : [])];
+  }
+
+  /** The owner's phone was lost or changed: what each of the three can do about it now. */
+  function ownersPhone() {
+    const {you, owner, owner_phone: how, new_owner_phone: on, test_site: test} = seen;
+    const text = (said) => el('p', {className: 'ac-value', textContent: said});
+    if (on && on.state === 'waits') {
+      return [text(SAY.ownerPhoneWaits(owner.name, moment(on.counts_from))),
+        mine('owner') ? row(button(SAY.stop(moment(on.counts_from)), stop)) : null].filter(Boolean);
+    }
+    if (how === 'counts' && !you.owner && mine('owner') && owner.code) { // the ownership was passed on, this phone still stands there
+      return [list(ask([SAY.passOn(owner.name)], {method: 'start_phones', args: {owner: 1}, done: () => closing(SAY.added(owner.name)),
+        fits: (lines) => lines.includes('Owner ' + owner.code), holds: () => role('owner').code === owner.code}, null, code(owner.code)))];
+    }
+    if (how === 'pair' && (mine('admin') || mine('helper')) && owner.code) {
+      if (on && on.by === you.phone) return [text(SAY.ownerPhoneOne(owner.name, on.missing_name || on.missing))];
+      return [list(ask([SAY.ownerPhone(owner.name, named('admin'), named('helper'))], {method: 'start_owner_phone', args: {}, done: load,
+        fits: (lines) => lines[0].startsWith('New phone of the owner') && lines.includes('Owner ' + owner.code),
+        holds: () => Boolean(seen.new_owner_phone && (seen.new_owner_phone.state === 'waits' || seen.new_owner_phone.by === you.phone))},
+      null, code(owner.code)))];
+    }
+    if (how === 'visit' && you.owner && !put.lost && !test) {
+      return [list(ask([SAY.visit(named('admin'))], again(), () => { put.lost = true; show(); }))];
+    }
+    return [];
+  }
+  /** A list that begins again with this phone. */
+  const again = () => ({method: 'restart_phones', args: {}, done: load,
+    fits: (lines) => lines.includes('Owner ' + seen.you.phone) && !lines.some((line) => /^(Administrator|Second) /.test(line)),
+    holds: () => mine('owner')});
+  function stop() {
+    const until = seen.new_owner_phone;
+    draw('ask', list(ask([SAY.stop(moment(until.counts_from))], {method: 'stop_owner_phone', args: {}, done: () => closing(SAY.stopped),
+      fits: (lines) => lines[0].startsWith('Stop the owner') && lines.includes('Owner ' + until.code),
+      holds: () => !seen.new_owner_phone && mine('owner')}, load, code(until.code))));
+  }
+  const code = (text) => el('p', {className: 'ac-value', textContent: text});
+  const moment = (when) => day(when) + ' at ' + new Date(when).toLocaleTimeString('en-GB', {hour: '2-digit', minute: '2-digit'});
+
   /** The version that is out once more: a pause and a last day of older versions stay as they are. */
   const same = () => Object.assign({version: seen.out.version, paused: seen.out.paused ? 1 : 0},
     seen.out.too_old_after ? {too_old_after: seen.out.too_old_after} : {});
@@ -214,17 +280,34 @@
     draw('ask', list(ask([SAY.end(seen.out.version)], Object.assign(what, {done: () => closing(SAY.ended)}), load)));
   }
   const whose = (phone) => phone.name || phone.code; // a code where nobody knows whose phone it is
-  const counts = (code) => seen.phones.some((phone) => phone.code === code);
+  const counts = (key, what) => seen.phones.some((phone) => phone.code === key && phone.role === what);
+  /** The administrator who signs updates too. There is one, so a new one takes the place of the one before, and the page says both. */
   function add(person) {
-    draw('ask', list(ask([SAY.addName(person.name) + ' ' + SAY.add], {method: 'start_phones', args: {add: person.user},
-      fits: (lines) => lines.includes('Phone ' + person.code), holds: () => counts(person.code), done: () => closing(SAY.added(person.name))},
-    load, el('p', {className: 'ac-value', textContent: person.code}))));
+    const before = role('admin'), leaves = before && before.user !== person.user ? before : null;
+    draw('ask', list(ask([[SAY.addName(person.name), SAY.add, ...(leaves ? [SAY.removeName(whose(leaves)), SAY.remove] : [])].join(' ')],
+      {method: 'start_phones', args: {add: person.user},
+        fits: (lines) => lines.includes('Administrator ' + person.code) && !(before && lines.some((line) => line.endsWith(' ' + before.code))),
+        holds: () => counts(person.code, 'admin'),
+        done: () => closing([SAY.added(person.name), ...(leaves ? [SAY.removed(whose(leaves))] : [])].join(' '))}, load, code(person.code))));
   }
   function remove(phone) {
     draw('ask', list(ask([SAY.removeName(whose(phone)) + ' ' + SAY.remove], {method: 'start_phones', args: {remove: phone.code},
-      fits: (lines) => !lines.includes('Phone ' + phone.code), holds: () => !counts(phone.code), done: () => closing(SAY.removed(whose(phone)))},
-    load, el('p', {className: 'ac-value', textContent: phone.code}))));
+      fits: (lines) => without(lines, phone), holds: () => !counts(phone.code, 'admin'), done: () => closing(SAY.removed(whose(phone)))},
+    load, code(phone.code))));
   }
+  function addHelper(person) {
+    const before = role('helper');
+    draw('ask', list(ask([SAY.helperAdd(person.name, named('admin'), named('owner'))], {method: 'start_phones', args: {helper: person.user},
+      fits: (lines) => lines.includes('Second administrator, signs no updates ' + person.code) && !(before && !without(lines, before)),
+      holds: () => counts(person.code, 'helper'), done: () => closing(SAY.helperAdded(person.name))}, load, code(person.code))));
+  }
+  function removeHelper(phone) {
+    draw('ask', list(ask([SAY.helperRemove(whose(phone), named('admin'))], {method: 'start_phones', args: {remove: phone.code},
+      fits: (lines) => without(lines, phone), holds: () => !counts(phone.code, 'helper'), done: () => closing(SAY.helperRemoved(whose(phone)))},
+    load, code(phone.code))));
+  }
+  /** The phone is off the list that will be signed, and the owner is on it as before. */
+  const without = (lines, phone) => !lines.some((line) => line.endsWith(' ' + phone.code)) && lines.includes('Owner ' + role('owner').code);
   /** One sentence at the end of a request. */
   const closing = (text) => screen('end', text, row(button('Close', load, 'ac-main')));
 
@@ -286,7 +369,8 @@
 
   // ---------- one request to the phone ----------
   /** What an approval changes: when these are the same as before, nothing was changed. */
-  const mark = () => JSON.stringify([seen.out && seen.out.issued, seen.phones.map((phone) => phone.code)]);
+  const mark = () => JSON.stringify([seen.out && seen.out.issued, seen.phones.map((phone) => [phone.role, phone.code]),
+    seen.new_owner_phone]);
 
   async function start(what) {
     if (sending) return;

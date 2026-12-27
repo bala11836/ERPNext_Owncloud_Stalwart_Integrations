@@ -407,6 +407,8 @@ def start_owner_phone(product, reason):
         _refuse(rules.RuleError('Two administrators on the list are needed for this.', 'recovery_not_possible'))
     _none_waits(_new_owner(product))
     owner = _owner()
+    if owner not in _administrators():
+        _refuse(rules.RuleError('Only an administrator\'s phone can count.', 'person_invalid'))
     key = _own_key(owner)
     if key == phones['owner']:
         _refuse(rules.RuleError("This is the owner's phone on the list already.", 'owner_phone_counts'))
@@ -519,6 +521,8 @@ def overview(product):
         # the owner's phone on the list: `counts`; `pair`: lost, and the other two can put in the new one; `visit`: lost, and they
         # cannot; None: no list, or not known now
         'owner_phone': _owner_phone(listed, present),
+        # who the owner is, and the code of the phone they have now; None: none that could count, or not known
+        'owner': _owner_now(present),
         'new_owner_phone': _new_owner_state(product, phones),
         'admin_needed': bool(listed) and not listed.get(rules.ADMIN) and not _test_site(),
         'test_site': _test_site(),
@@ -551,6 +555,12 @@ def _owner_phone(listed, present):
         return 'counts'
     pair = _pair(listed)
     return 'pair' if pair and all(key in present for key in pair) else 'visit'
+
+
+def _owner_now(present):
+    who = next(iter(ownership.users()), None)
+    return {'name': ownership.full_name(who) if who else None,
+            'code': next((rules.phone_code(key) for key, user in (present or {}).items() if user == who), None)}
 
 
 def _new_owner_state(product, phones):

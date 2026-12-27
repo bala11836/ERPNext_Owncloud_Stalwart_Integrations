@@ -114,6 +114,7 @@ class TheFiles(unittest.TestCase):
     def test_only_its_calls_and_only_the_windows_product(self):
         found = re.findall(r"(?:UPDATES \+ |CHANGES \+ |method: |look\(|simple\()'(\w+)'", JS)
         self.assertEqual(set(found), {'overview', 'first_phones', 'add_release', 'start_release', 'start_phones', 'restart_phones',
+                                      'start_owner_phone', 'stop_owner_phone',
                                       'change_cancel', 'change_status'})
         self.assertEqual(re.findall(r"PRODUCT = '(\w+)'", JS), ['windows'])
         self.assertNotIn('ERP Desktop', JS + HTML, 'the name comes from the setting')
@@ -139,9 +140,17 @@ class Node {
 let current = null;
 function signed(method, args) {
   if (method !== 'start_release') {
-    const phones = method === 'restart_phones' ? [current.you.phone] : current.phones.map((p) => p.code).filter((c) => c !== args.remove)
-      .concat(current.others.filter((p) => p.user === args.add).map((p) => p.code));
-    return ['Phones that approve updates of x', 'Channel stable', ...phones.map((c) => 'Phone ' + c), 'List 0'].join('\n');
+    const by = Object.fromEntries(current.phones.map((p) => [p.role, p.code])), code = (user) => current.others.filter((p) => p.user === user)[0].code;
+    let first = 'Phones that approve updates of x', at = {...by};
+    if (method === 'restart_phones') at = {owner: current.you.phone};
+    if (method === 'start_owner_phone') { at.owner = current.owner.code; first = 'New phone of the owner for x, counts after 24 hours'; }
+    if (method === 'stop_owner_phone') { at.owner = current.new_owner_phone.code; first = "Stop the owner's new phone for x"; }
+    for (const role in at) if (at[role] === args.remove) delete at[role];
+    if (args.add) at.admin = code(args.add);
+    if (args.helper) at.helper = code(args.helper);
+    if (args.owner) at.owner = current.owner.code;
+    return [first, 'Channel stable', ...[['owner', 'Owner'], ['admin', 'Administrator'], ['helper', 'Second administrator, signs no updates']]
+      .filter(([role]) => at[role]).map(([role, said]) => said + ' ' + at[role]), 'List 0'].join('\n');
   }
   const build = [current.out, ...current.releases].filter((r) => r && r.version === args.version)[0];
   return ['x ' + args.version, 'Code ' + build.code, 'Channel stable', 'Pause: ' + (args.paused ? 'every version' : 'none'), 'List 0'].join('\n');
@@ -206,14 +215,16 @@ NOW = {'version': '1.4', 'code': V14['code'], 'issued': '2026-12-25T06:00:00Z', 
 STARTED = {'change': 'ID-1', 'qr': '<svg onload="x()"></svg>', 'state': 'waiting', 'because': None, 'expires_in_s': 300}
 
 
-NAMES = {'P1': 'Priya', RAVI['code']: 'Ravi'}
+NAMES = {'P1': 'Priya', 'P7': 'Meena', RAVI['code']: 'Ravi'}
+ROLES = ('owner', 'admin', 'helper')
 OWNER = {'you': {'owner': True, 'phone': 'P1'}}
 
 
 def view(out=None, releases=(V14,), others=(), phones=('P1',), **more):
     return {'product': 'windows', 'name': 'ERP Desktop', 'releases': list(releases), 'out': dict(NOW, **out) if out is not None else None,
-            'you': {'owner': False, 'phone': 'P1'}, 'lost': False,
-            'phones': [{'code': code, 'name': NAMES.get(code)} for code in phones], 'others': list(others), 'config': {'product': 'x'}, 'pcs': [], **more}
+            'you': {'owner': False, 'phone': 'P1'}, 'lost': False, 'owner_phone': 'counts', 'owner': {'name': 'Priya', 'code': None},
+            'new_owner_phone': None, 'admin_needed': False, 'test_site': False,
+            'phones': [{'code': code, 'role': role, 'name': NAMES.get(code), 'user': code} for role, code in zip(ROLES, phones)], 'others': list(others), 'config': {'product': 'x'}, 'pcs': [], **more}
 
 
 def state(name, because=None):
@@ -224,7 +235,7 @@ IS_OUT = view({})
 IS_READY = view({}, [V14, V15])
 NEW_OUT = view({'version': '1.5', 'issued': '2027-02-10T06:01:00Z'}, [V14, V15])
 PAUSED_14 = view({'paused': True, 'issued': 'later'})
-WITH_RAVI = view({}, phones=('P1', RAVI['code']))
+WITH_RAVI = view({}, phones=('P1', RAVI['code']), **OWNER)
 BUILD_FILE = json.dumps({'v': 1, 'version': '1.5'})
 GO = [('type', 'a new version'), ('press', APPROVE)]
 
@@ -233,6 +244,7 @@ GO = [('type', 'a new version'), ('press', APPROVE)]
 class TheScript(unittest.TestCase):
     def run_page(self, steps, *overview, **answers):
         answers = {'overview': list(overview), 'start_release': [STARTED], 'start_phones': [STARTED], 'restart_phones': [STARTED],
+                   'start_owner_phone': [STARTED], 'stop_owner_phone': [STARTED],
                    'first_phones': [{'trusted_phones': {}, 'code': None}], 'add_release': [{'version': '1.5', 'state': 'added'}],
                    'computer_change_status': [state('waiting')], 'computer_change_cancel': [state('cancelled', 'cancelled')], **answers}
         done = subprocess.run(['node', '-e', HARNESS, str(SCRIPT), json.dumps({'answers': answers, 'steps': steps})],
@@ -306,15 +318,15 @@ class TheScript(unittest.TestCase):
         self.assertTrue(seen[3]['all'].startswith(READY))
 
     def test_a_phone_is_added(self):
-        before = view({}, others=[RAVI])
+        before = view({}, others=[RAVI], **OWNER)
         seen = self.run_page([('press', "Add Ravi's phone?"), ('type', 'she asked me'), ('press', APPROVE), ('wait', 4), ('press', 'Close')], before, WITH_RAVI,
                              computer_change_status=[state('done')])
-        self.assertEqual(seen[0]['buttons'], ['Pause', CHOOSE, "Add Ravi's phone?"], 'the only phone cannot be removed')
+        self.assertEqual(seen[0]['buttons'], ['Pause', CHOOSE, "Add Ravi's phone?"], "the owner's own phone cannot be removed")
         self.assertEqual((seen[1]['texts'], seen[1]['buttons']), ([ADD, RAVI['code']], [APPROVE, 'Cancel']))
         self.assertEqual(self.calls[1]['args'], {'product': 'windows', 'add': 'ravi@example.com', 'reason': 'she asked me'})
         self.assertEqual((seen[4]['all'], seen[4]['buttons']), (ADDED + 'Close', ['Close']))
         self.is_out(seen[5])
-        self.assertEqual(seen[5]['buttons'][2:], ["Remove Priya's phone?", "Remove Ravi's phone?"])
+        self.assertEqual(seen[5]['buttons'][2:], ["Remove Ravi's phone?"])
         self.is_out(self.last([('press', "Add Ravi's phone?"), ('press', 'Cancel')], before, IS_OUT))
         self.assertEqual({call['method'] for call in self.calls}, {'overview'}, 'Cancel asks for nothing')
 
@@ -330,7 +342,83 @@ class TheScript(unittest.TestCase):
         self.assertEqual({call['method'] for call in self.calls}, {'overview'})
         self.assertEqual(self.last(go + [('wait', 320)], WITH_RAVI, IS_OUT, computer_change_status=[state('expired')])['texts'], [REMOVED])
         # nobody knows whose it is: its code is its name
-        self.assertIn("Remove 9999-X's phone?", self.last([], view({}, phones=('P1', '9999-X')))['buttons'])
+        self.assertIn("Remove 9999-X's phone?", self.last([], view({}, phones=('P1', '9999-X'), **OWNER))['buttons'])
+
+    def test_an_administrator_takes_the_place_of_the_one_before(self):
+        meena = {'user': 'meena@example.com', 'name': 'Meena', 'code': 'P7'}
+        before, after = view({}, others=[meena], phones=('P1', RAVI['code']), **OWNER), view({}, phones=('P1', 'P7'), **OWNER)
+        go = [('press', "Add Meena's phone?"), ('type', 'he moves on'), ('press', APPROVE)]
+        seen = self.run_page(go + [('wait', 4)], before, after, computer_change_status=[state('done')])
+        both = ADD.replace('Ravi', 'Meena') + ' ' + REMOVE
+        self.assertEqual((seen[1]['texts'], self.calls[1]['args']['add']), ([both, 'P7'], 'meena@example.com'))
+        self.assertEqual(seen[4]['all'], ADDED.replace('Ravi', 'Meena') + ' ' + REMOVED + 'Close')
+        # the same person with a new phone: one sentence
+        own = view({}, others=[dict(RAVI, user=RAVI['code'], code='NEW-1')], phones=('P1', RAVI['code']), **OWNER)
+        self.assertEqual(self.last([('press', "Add Ravi's phone?")], own)['texts'], [ADD, 'NEW-1'])
+        # the one before is still on it, or the owner is not the same: not what the page said
+        for wrong in ('Owner P1\nAdministrator P7\nSecond administrator, signs no updates ' + RAVI['code'], 'Owner P1'):
+            self.is_failed(self.last(go, before, start_phones=[dict(STARTED, value='x\nChannel stable\n' + wrong)]))
+
+    def test_only_the_owner_gets_the_buttons_of_the_list(self):
+        names = lambda **more: [b for b in self.last([], view({}, others=[RAVI], phones=('P1', 'P7'), **more))['buttons'] if 'phone' in b or 'helper' in b]
+        self.assertEqual(names(**OWNER), ["Add Ravi's phone?", 'helper_add: Ravi', "Remove Meena's phone?"])
+        self.assertEqual(names(), [])
+        self.assertEqual(names(you={'owner': False, 'phone': 'P7'}), [], 'the administrator')
+        self.assertEqual(names(you={'owner': True, 'phone': 'NEW'}), [], "the owner's new phone, which does not count yet")
+        self.assertEqual(names(test_site=True, **OWNER), [], 'a test site has one phone')
+
+    def test_two_people_are_needed(self):
+        seen = self.last([], view({}, [V14, V15], others=[RAVI], admin_needed=True, **OWNER))
+        self.assertEqual((seen['texts'], seen['buttons']), (['admin_needed', FILE], ['Pause', CHOOSE, "Add Ravi's phone?"]))
+
+    def test_the_owners_new_phone(self):
+        all_three, new = ('P1', RAVI['code'], 'P7'), {'name': 'Priya', 'code': 'NEW-1'}
+        lost = lambda you, **more: view({}, phones=all_three, owner_phone='pair', owner=new, you={'owner': False, 'phone': you}, **more)
+        one = {'state': 'one', 'code': 'NEW-1', 'by': 'P7', 'missing': RAVI['code'], 'missing_name': 'Ravi'}
+        waits = {'state': 'waits', 'code': 'NEW-1', 'counts_from': '2027-02-11T06:00:00Z'}
+        seen = self.run_page(GO + [('wait', 4)], lost('P7'), lost('P7', new_owner_phone=one), computer_change_status=[state('done')])
+        self.assertEqual((seen[0]['texts'][:2], self.calls[1]['method']), (['owner_phone_new: Priya, Ravi, Meena', 'NEW-1'], 'start_owner_phone'))
+        self.assertEqual(seen[3]['texts'][0], 'owner_phone_one: Priya, Ravi')
+        self.assertIn('owner_phone_new: Priya, Ravi, Meena', self.last([], lost(RAVI['code'], new_owner_phone=one))['texts'], 'the other one is asked too')
+        self.assertNotIn('owner_phone', self.last([], lost('NEW-1'))['all'], 'the owner waits for them')
+        for you in (RAVI['code'], 'P7', 'NEW-1'):
+            self.assertTrue(self.last([], lost(you, new_owner_phone=waits))['texts'][0].startswith('owner_phone_waits: Priya, 11 February at '), you)
+        # what will be signed is something else: the code is not shown
+        for wrong in ('Phones that approve updates of x\nOwner NEW-1', 'New phone of the owner for x\nOwner NEW-2'):
+            self.is_failed(self.last(GO, lost('P7'), start_owner_phone=[dict(STARTED, value=wrong)]))
+
+    def test_the_old_phone_stops_it(self):
+        waits = {'state': 'waits', 'code': 'NEW-1', 'counts_from': '2027-02-11T06:00:00Z'}
+        before = view({}, others=[RAVI], phones=('P1', 'P5', 'P7'), new_owner_phone=waits, owner={'name': 'Ravi', 'code': 'NEW-1'})
+        button = [b for b in self.last([], before)['buttons'] if b.startswith('owner_phone_stop')][0]
+        after = view({}, phones=('P1', 'P5', 'P7'))
+        seen = self.run_page([('press', button), ('type', 'not me'), ('press', APPROVE), ('wait', 4)], before, after, computer_change_status=[state('done')])
+        self.assertEqual((seen[-1]['texts'], self.calls[1]['method']), (['owner_phone_stopped'], 'stop_owner_phone'))
+        self.assertFalse([b for b in seen[0]['buttons'] if 'Add' in b], 'nobody changes the list meanwhile')
+
+    def test_the_ownership_was_passed_on(self):
+        before = view({}, phones=('P1', 'P5'), owner={'name': 'Ravi', 'code': RAVI['code']})
+        seen = self.run_page(GO + [('wait', 4)], before, view({}, phones=(RAVI['code'], 'P5')), computer_change_status=[state('done')])
+        self.assertEqual((seen[0]['texts'][:2], self.calls[1]['args']['owner']), (['owner_pass_on: Ravi', RAVI['code']], 1))
+        self.assertEqual(seen[3]['texts'], [ADDED])
+
+    def test_the_owners_phone_is_lost_and_the_two_cannot_help(self):
+        lost = view({}, phones=('P8', 'P5'), owner_phone='visit', **OWNER)
+        seen = self.run_page(GO + [('press', 'Cancel'), ('press', 'Cancel')], lost)
+        self.assertEqual((seen[0]['texts'][0], self.calls[1]['method']), ('owner_phone_visit: P5', 'restart_phones'))
+        self.assertNotIn('owner_phone_visit', self.last([('press', 'Cancel')], lost)['all'])
+        self.assertNotIn('owner_phone_visit', self.last([], dict(lost, you={'owner': False, 'phone': 'P5'}))['all'])
+
+    def test_the_second_administrator_comes_and_goes(self):
+        meena = {'user': 'meena@example.com', 'name': 'Meena', 'code': 'P7'}
+        two, three = view({}, others=[meena], phones=('P1', RAVI['code']), **OWNER), view({}, phones=('P1', RAVI['code'], 'P7'), **OWNER)
+        done = dict(computer_change_status=[state('done')])
+        seen = self.run_page([('press', 'helper_add: Meena'), ('type', 'for the worst'), ('press', APPROVE), ('wait', 4)], two, three, **done)
+        self.assertEqual((seen[1]['texts'], self.calls[1]['args']['helper'], seen[4]['texts']),
+                         (['helper_add: Meena, Ravi, Priya', 'P7'], 'meena@example.com', ['helper_added: Meena']))
+        seen = self.run_page([('press', 'helper_remove: Meena'), ('type', 'she left'), ('press', APPROVE), ('wait', 4)], three, two, **done)
+        self.assertEqual((seen[1]['texts'], self.calls[1]['args']['remove'], seen[4]['texts']),
+                         (['helper_remove: Meena, Ravi', 'P7'], 'P7', ['helper_removed: Meena']))
 
     def test_a_pause(self):
         paused = PAUSED_14
@@ -405,7 +493,7 @@ class TheScript(unittest.TestCase):
         self.assertTrue(self.last(pick({'text': BUILD_FILE}), empty, view(None, [V15]), add_release=['down'])['all'].startswith(READY))
 
     def test_every_phone_is_lost(self):
-        lost = view({}, phones=('P8', 'P9'), lost=True, **OWNER)
+        lost = view({}, phones=('P8', 'P9'), lost=True, owner_phone='visit', **OWNER)
         again = view(None, [], config={'v': 1}, **OWNER)
         seen = self.run_page([('type', 'both are gone'), ('press', APPROVE), ('wait', 4)], lost, again, computer_change_status=[state('done')])
         self.assertEqual((seen[0]['all'], seen[0]['buttons']), (LOST + REASON + APPROVE + 'Cancel', [APPROVE, 'Cancel']))
@@ -428,11 +516,11 @@ class TheScript(unittest.TestCase):
         line = 'x 1.4\nCode ' + V14['code'] + '\nChannel stable\nPause: '
         self.is_failed(self.last(pause, IS_OUT, start_release=[dict(STARTED, value=line + 'every version older than 1.4')]))
         self.assertEqual(self.last(pause, IS_OUT, start_release=[dict(STARTED, value=line + 'every version, and later still every version older than 1.3')])['texts'][0], WAITING)
-        phones = 'Phones that approve updates of x\nChannel stable\nPhone P1'
-        self.is_failed(self.last([('press', "Add Ravi's phone?"), ('type', 'he asked'), ('press', APPROVE)], view({}, others=[RAVI]),
-                                 start_phones=[dict(STARTED, value=phones + '\nPhone 5555')]))
+        phones = 'Phones that approve updates of x\nChannel stable\nOwner P1'
+        self.is_failed(self.last([('press', "Add Ravi's phone?"), ('type', 'he asked'), ('press', APPROVE)], view({}, others=[RAVI], **OWNER),
+                                 start_phones=[dict(STARTED, value=phones + '\nAdministrator 5555')]))
         self.is_failed(self.last([('press', "Remove Ravi's phone?"), ('type', 'he left'), ('press', APPROVE)], WITH_RAVI,
-                                 start_phones=[dict(STARTED, value=phones + '\nPhone ' + RAVI['code'])]))
+                                 start_phones=[dict(STARTED, value=phones + '\nAdministrator ' + RAVI['code'])]))
 
     def test_the_page_reads_the_servers_own_words(self):
         package = {'url': 'https://updates.example.com/a.zip', 'size': 5, 'sha256': 'ab' * 32}
@@ -521,7 +609,7 @@ class TheScript(unittest.TestCase):
 
     def test_names_and_versions_are_only_text(self):
         bad = '<img src=x onerror=y()>'
-        seen = self.last([('press', f"Add {bad}'s phone?")], view({}, others=[dict(RAVI, name=bad)]))
+        seen = self.last([('press', f"Add {bad}'s phone?")], view({}, others=[dict(RAVI, name=bad)], **OWNER))
         self.assertIn(f"Add {bad}'s phone?", seen['texts'][0])
         self.assertEqual(seen['qr'], [])
         self.assertIn(bad, self.last([], view(None, [dict(V15, code=bad)]))['all'])

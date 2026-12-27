@@ -72,6 +72,8 @@ import org.matrix.rustcomponents.sdk.SpaceService
 import org.matrix.rustcomponents.sdk.SpaceServiceJoinedSpacesListener
 import org.matrix.rustcomponents.sdk.SqliteStoreBuilder
 import org.matrix.rustcomponents.sdk.SyncService
+import org.matrix.rustcomponents.sdk.SyncServiceState
+import org.matrix.rustcomponents.sdk.SyncServiceStateObserver
 import org.matrix.rustcomponents.sdk.TaskHandle
 import org.matrix.rustcomponents.sdk.TextMessageContent
 import org.matrix.rustcomponents.sdk.Timeline
@@ -301,6 +303,24 @@ class MatrixChat internal constructor(
         override fun onUpdate(rooms: List<SpaceListUpdate>) = poke()
     }
 
+    /**
+     * The library's word on its sync. Running from its start until a request to the server failed (three tries: seconds
+     * without a network, at most minutes on one that swallows everything), then offline until the server answered again.
+     */
+    @Volatile private var running = false
+
+    override val syncing: Boolean get() = running && !closed
+
+    /** Returns nothing to the library (uniffi workaround). */
+    private val syncChanged = object : SyncServiceStateObserver {
+        override fun onUpdate(state: SyncServiceState) {
+            val now = state == SyncServiceState.RUNNING
+            if (now == running) return
+            running = now
+            version.update { it + 1 }
+        }
+    }
+
     @Volatile private var troubleNow: String? = null
 
     override val trouble: String? get() = troubleNow
@@ -384,6 +404,7 @@ class MatrixChat internal constructor(
 
     private var client: Client? = null
     private var sync: SyncService? = null
+    private var syncHandle: TaskHandle? = null
     private var delegateHandle: TaskHandle? = null
     private var service: SpaceService? = null
     private var spacesHandle: TaskHandle? = null
@@ -520,6 +541,8 @@ class MatrixChat internal constructor(
         }
         sync = s
         currentCoroutineContext().ensureActive() // S1: chat closed while it opened: no sync starts
+        // Not told: chat goes on, and only the phone's word on its network counts.
+        tried({}) { syncHandle = held(s, syncChanged) { s.state(syncChanged) } }
         held(s) { s.start() }
         var ok = true
         while (true) {
@@ -528,7 +551,7 @@ class MatrixChat internal constructor(
             val next = assemble()
             if (next != snapshot) {
                 snapshot = next
-                version.value++
+                version.update { it + 1 } // the library's thread counts too ([syncChanged])
             }
             note()
             // M1: what failed is tried again only while the Chat screen is in front; otherwise at the next change.
@@ -925,6 +948,12 @@ class MatrixChat internal constructor(
         // SF3: text not queued yet stays as "Not sent" for the next client (memory only; gone with the lock and every wipe).
         for (kept in ChatStore.unsent.values) kept.failed = true
         snapshot = emptyList()
+        syncHandle?.let { // before the sync stops: its last words are for nobody
+            it.cancel()
+            it.close()
+        }
+        syncHandle = null
+        running = false
         sync?.let { s ->
             tried({}) { withTimeoutOrNull(STOP_MS) { held(s) { s.stop() } } } // F2: never waits for ever
             s.close()

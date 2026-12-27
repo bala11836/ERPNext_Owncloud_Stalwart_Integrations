@@ -66,6 +66,8 @@ class ChatLinkTest {
         /** The library telling that something changed. */
         override val changes = kotlinx.coroutines.flow.MutableStateFlow(0L)
 
+        @Volatile override var syncing = false
+
         override fun spaces() = if (empty) emptyList() else listOf(
             Space("site-a", "Site A", listOf(Room("r1", "Engineers", RoomKind.DEPARTMENT, member = true, mayPost = true, listOf(ChatThread("t1", listOf(Message("m1", "Engineer", false, "Concrete at 11:00", now.minusMinutes(5)))))))),
         )
@@ -1172,6 +1174,34 @@ class ChatLinkTest {
         assertTrue(shows(ChatGate.ENDED.sentence!!))
         assertTrue(shows(SIGN_IN_TO_CHAT))
         assertFalse(shows("Site A"))
+    }
+
+    /** P406: "No connection" only when the phone says so and the library's sync does not run; the room's text follows the same. */
+    @Test
+    fun p406ChatThatRunsNeverSaysNoConnection() {
+        val chat = link()
+        assertTrue(signIn(chat))
+        Recover.reset()
+        try {
+            showChat(chat)
+            compose.waitUntil(5_000) { shows("Site A") }
+            val notice = "No connection. You can read the last 7 days and write; your messages are sent when you are back online."
+            for (network in listOf(null, true, false)) for (running in listOf(false, true)) {
+                compose.runOnIdle {
+                    if (network == null) Recover.reset() else Recover.known(network)
+                    made.single().syncing = running
+                    made.single().changes.value++
+                }
+                compose.waitForIdle()
+                val expected = network != false || running
+                assertEquals("network $network, sync $running", expected, chat.online(network))
+                assertEquals("shown: network $network, sync $running", !expected, shows(notice))
+            }
+        } finally {
+            Recover.reset()
+        }
+        chat.stop()
+        assertFalse("chat closed", chat.online(false))
     }
 
     /** Review SF2: a renewal the safe could not keep pauses chat, and the place says so at once. */

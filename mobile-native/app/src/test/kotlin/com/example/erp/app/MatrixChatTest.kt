@@ -49,6 +49,8 @@ import org.matrix.rustcomponents.sdk.SpaceService
 import org.matrix.rustcomponents.sdk.SpaceServiceJoinedSpacesListener
 import org.matrix.rustcomponents.sdk.SyncService
 import org.matrix.rustcomponents.sdk.SyncServiceBuilder
+import org.matrix.rustcomponents.sdk.SyncServiceState
+import org.matrix.rustcomponents.sdk.SyncServiceStateObserver
 import org.matrix.rustcomponents.sdk.TaskHandle
 import org.matrix.rustcomponents.sdk.Timeline
 import org.matrix.rustcomponents.sdk.TimelineConfiguration
@@ -198,6 +200,14 @@ class MatrixChatTest {
         @Volatile var queueFails = false
         @Volatile var queueTold: SendQueueRoomUpdateListener? = null
 
+        /** The sync's listener and its handle; [syncFails]: the library does not take one. */
+        @Volatile var syncTold: SyncServiceStateObserver? = null
+        @Volatile var syncHandle: Handle? = null
+        @Volatile var syncFails = false
+
+        /** The listener was closed already when the sync was stopped. */
+        @Volatile var toldNothingAtTheStop = false
+
         /** The library's listeners for the spaces and for each space's rooms. */
         val told = java.util.concurrent.CopyOnWriteArrayList<() -> Unit>()
 
@@ -237,11 +247,21 @@ class MatrixChatTest {
             override suspend fun finish(): SyncService = object : SyncService(NoHandle) {
                 val closed = closer("sync")
 
+                // As the library: the state it has now at once, then each change.
+                override fun state(listener: SyncServiceStateObserver): TaskHandle {
+                    if (server.syncFails) throw ClientException.Generic("no listener", null)
+                    server.syncTold = listener
+                    listener.onUpdate(SyncServiceState.IDLE)
+                    return Handle().also { server.syncHandle = it }
+                }
+
                 override suspend fun start() {
                     server.started++
+                    server.syncTold?.onUpdate(SyncServiceState.RUNNING)
                 }
 
                 override suspend fun stop() {
+                    server.toldNothingAtTheStop = server.syncHandle?.let { it.cancelled && it.closed.get() == 1 } == true
                     server.stopped++
                 }
 
@@ -710,6 +730,42 @@ class MatrixChatTest {
         waitFor("told") { rooms(chat)["site-b"] == listOf("b-eng", "b-hr") }
         assertTrue("the screen is told", chat.changes.value > seen)
         runBlocking { withTimeout(5_000) { chat.close().join() } }
+    }
+
+    /** P406: the state of the library's sync reaches the client, each change redraws, and its listener is closed once, before the sync stops. */
+    @Test
+    fun p406TheSyncsStateIsTold() {
+        val server = Server()
+        val chat = chat(server)
+        waitFor("running") { chat.syncing && rooms(chat).size == 2 }
+        for (state in SyncServiceState.entries - SyncServiceState.RUNNING) {
+            var seen = chat.changes.value
+            server.syncTold!!.onUpdate(state)
+            assertFalse("$state", chat.syncing)
+            assertTrue("the screen is told: $state", chat.changes.value > seen)
+            seen = chat.changes.value
+            server.syncTold!!.onUpdate(SyncServiceState.RUNNING)
+            assertTrue("running after $state", chat.syncing)
+            assertTrue("the screen is told: running", chat.changes.value > seen)
+        }
+        val shut = chat.close()
+        assertFalse("closed", chat.syncing)
+        runBlocking { withTimeout(5_000) { shut.join() } }
+        assertTrue("closed before the stop", server.toldNothingAtTheStop)
+        assertEquals("once", 1, server.syncHandle!!.closed.get())
+        assertEquals(emptyList<String>(), unclosed())
+    }
+
+    /** P406: without the library's word on its sync chat works as before. */
+    @Test
+    fun p406ChatGoesOnWithoutTheSyncsState() {
+        val server = Server().apply { syncFails = true }
+        val chat = chat(server)
+        waitFor("rooms") { rooms(chat).size == 2 }
+        assertFalse(chat.syncing)
+        assertEquals(1, server.started)
+        runBlocking { withTimeout(5_000) { chat.close().join() } }
+        assertEquals(emptyList<String>(), unclosed())
     }
 
     /** A failed read is tried again only while the Chat screen is in front. */

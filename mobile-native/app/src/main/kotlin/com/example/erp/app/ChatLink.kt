@@ -53,6 +53,9 @@ interface ChatClient {
     /** Why chat cannot reach its server, when it is the connection's safety ([ChatConnect.trouble]); null: none. */
     val trouble: String? get() = null
 
+    /** The library says its sync with the chat server runs ([ChatLink.online]); a change of it counts up [changes] too. */
+    val syncing: Boolean get() = false
+
     /** Counts up whenever [spaces] changed, so the screen draws again; null: the screen reads [spaces] when it is drawn. */
     val changes: StateFlow<Long>? get() = null
 
@@ -472,6 +475,12 @@ class ChatLink(
     fun spaces(): List<Space> = if (gate == ChatGate.RUN) ChatStore.client()?.spaces().orEmpty() else emptyList()
 
     fun changes(): StateFlow<Long>? = if (gate == ChatGate.RUN) ChatStore.client()?.changes else null
+
+    /**
+     * P406: whether the screen counts chat as connected: the phone's word on its network ([Recover.online]; null: not known),
+     * or the library's sync running. Some networks are never marked good by the phone (core `Recovery` R12) and chat works there.
+     */
+    fun online(network: Boolean?): Boolean = network != false || (gate == ChatGate.RUN && ChatStore.client()?.syncing == true)
 
     fun trouble(): String? = if (gate == ChatGate.RUN) ChatStore.client()?.trouble else null
 

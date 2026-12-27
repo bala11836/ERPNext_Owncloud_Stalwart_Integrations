@@ -104,7 +104,7 @@ fun ServerChatScreen(here: ChatHere, sign: (String, (Boolean, String?) -> Unit) 
                         val spaces = link.spaces()
                         // P73: a tapped alert's room is looked for once chat has read its rooms (just unlocked, it has none yet);
                         // a room chat does not know then leaves the list as it is.
-                        ChatScreen(spaces, LocalDateTime.now(), online = Recover.online != false, manager = false, people = emptyMap(), actions = actions, asked = asked?.takeIf { spaces.isNotEmpty() }, onOpened = onOpened, settings = settings)
+                        ChatScreen(spaces, LocalDateTime.now(), online = link.online(Recover.online), manager = false, people = emptyMap(), actions = actions, asked = asked?.takeIf { spaces.isNotEmpty() }, onOpened = onOpened, settings = settings)
                     }
                 }
             }

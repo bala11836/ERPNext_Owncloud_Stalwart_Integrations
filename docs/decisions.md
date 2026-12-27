@@ -15,6 +15,8 @@ discussion that led to a decision is not repeated here.
   "Reading." while it is read; "No conversations yet." only once it was read to its start; "The conversations could not be read
   yet. The app tries again by itself." after a failed read or four pages of only answers. A room that shows something says
   nothing more. Without a signal the notice "No connection. You can read the last ..." stands above, and the second or third text.
+  "Without a signal" is: the phone does not call its network good, and the chat library's sync does not run. On a network the phone never calls good
+  chat works, so nothing says "No connection" there. The library notices a lost network only when a request failed (three tries): the notice may come seconds, at worst some minutes, late.
 - **It tries again by itself:** when the room is opened, when Chat comes to the front, and at the passes of the app's one automatic recovery (the
   signal back, the app in front again, then after about 5, 15 and 60 seconds and every 5 minutes) while Chat is open. No timer
   of its own; out of sight nothing is tried again. A room whose timeline could not even be opened is also tried every 30 to 60 seconds, as before.
@@ -33,7 +35,7 @@ discussion that led to a decision is not repeated here.
 - **Known limits:** a conversation deleted during a gap stays open until the room is read to its start, or longer if the library still holds its first message. The library may
   answer a page before its messages are in the list; the app waits until the list was quiet for half a second, at most 3 seconds. Both to be looked at on the phone run.
 - **Where:** no manual step: the app does it by itself. `mobile-native` `MatrixChat.kt` (`readBack`, `read`, `page`, `readOn`),
-  `ChatScreen.kt` (`nothingShown`, `stillOpen`), `ServerChatScreen.kt`, core `Chat.kt` (`RoomRead`); guide `docs/guides/phone-app.md`;
+  `ChatScreen.kt` (`nothingShown`, `stillOpen`), `ServerChatScreen.kt`, `ChatLink.kt` (`online`), core `Chat.kt` (`RoomRead`); guide `docs/guides/phone-app.md`;
   tests `p406*` in `MatrixChatTest` and `ChatScreensTest`. AI-assisted by Claude Code.
 
 ### The contract fingerprint covers everything the phone app calls — P390, the wider contract (24 December 2026)

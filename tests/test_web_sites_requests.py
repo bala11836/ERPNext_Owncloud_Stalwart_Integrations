@@ -766,7 +766,8 @@ class Page(Site):
     def test_a_report_before_the_step_for_the_ticks_does_not_use_it_up(self):
         FAKE.single.update(ticks='', sites=[{'site_id': 'old', 'site_name': 'Old', 'url': 'https://old.example/'}])
         with mock.patch.object(self.api, '_body', lambda: {'ticket': 't', 'items': [{'site': 'old', 'host': 'cdn.example', 'count': 1}]}), \
-                mock.patch.object(self.api.rules, 'read_ticket', lambda *a: {'p': 'work'}), \
+                mock.patch.object(self.api.rules, 'read_ticket', lambda *a: {'p': 'work', 's': 's1', 'u': 'ravi@example.com'}), \
+                mock.patch.object(self.api.sessions, '_load', lambda s: {'user': 'ravi@example.com', 'status': 'open'}), \
                 mock.patch.object(self.api.sessions, '_key', lambda: 'k'), \
                 mock.patch.object(self.api.sessions, 'settings', lambda: {'ticket_max_hours': 1}):
             self.assertEqual(self.api.blocked(), {'ok': True, 'new': 1})

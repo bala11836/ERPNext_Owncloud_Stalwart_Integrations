@@ -604,12 +604,15 @@ def _body():
 
 
 def _work_ticket(data):
-    """(claim, None) of a Work session's ticket, or (None, the refusal)."""
+    """(claim, None) of the ticket of a Work session that is still open, or (None, the refusal)."""
     try:
         claim = rules.read_ticket(sessions._key(), data.get('ticket'), int(sessions.clock()),
                                   sessions.settings()['ticket_max_hours'])
         if claim.get('p') != 'work':      # the Web window runs only in a Work session
             raise rules.Refused('ws_not_work', 'the Web window runs only in a Work session')
+        session = sessions._load(claim['s'])      # a ticket copied from a thin client ends with the sign-out
+        if not session or session['status'] != 'open' or session['user'] != claim['u']:
+            raise rules.Refused('tc_session_ended', 'this session has ended; sign in again')
     except rules.Refused as exc:
         frappe.local.response['http_status_code'] = 403
         return None, {'ok': False, 'error': exc.code, 'message': exc.message}

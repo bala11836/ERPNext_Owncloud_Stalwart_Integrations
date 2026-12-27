@@ -1152,6 +1152,40 @@ if(ANSWERS&&d.type==='cover')postMessage({source:'thinclient',type:'cover-ok',se
         self.assertEqual((self.notice(page), self.called('end'), page.evaluate('PICTURE.closed')), ('The help has ended.', [{'id': 'HR-7'}], 1))
         self.assertFalse(page.locator('#ph-help-view').is_visible())
 
+    def test_the_view_has_an_id_of_its_own(self):
+        """The list's id is good for `take` only; the others get the one `take` answers, also after a reload and when asking again."""
+        page = self.helper()
+        self.answers('support_help.api.take', lambda b: self.row(state='taken', mine=True, reason='') or {'ok': True, 'id': 'VIEW-1'})
+        self.press(page, 'Help')
+        self.run_on(page, 3000)
+        self.assertEqual(self.notice(page), 'Waiting for Priya to allow it.')
+        self.press(page, 'Cancel')
+        self.run_on(page, 1000)
+        self.assertEqual((self.called('take'), self.called('drop')), ([{'id': 'HR-7'}], [{'id': 'VIEW-1'}]))
+        self.press(page, 'Help')
+        self.run_on(page, 3000)
+        self.row(state='taken', reason='no_answer')
+        self.run_on(page, 3000)
+        self.press(page, 'Ask again')
+        self.run_on(page, 1000)
+        self.assertEqual(self.called('take')[-1], {'id': 'HR-7'})
+        page.reload()
+        self.run_on(page, 20000)
+        self.assertEqual(self.notice(page), 'Waiting for Priya to allow it.')
+        self.picture(page)
+        self.assertEqual({b['id'] for b in self.called('viewer')}, {'VIEW-1'})
+        page.click('#ph-help-end')
+        self.run_on(page, 1000)
+        self.assertEqual(self.called('end'), [{'id': 'VIEW-1'}])
+        self.assertIsNone(page.evaluate("sessionStorage.getItem('cloud-desk-help')"))
+
+    def test_a_helper_who_took_too_many(self):
+        page = self.helper()
+        self.answers('support_help.api.take', lambda b: self.row(state='ended', mine=True, reason='') or {'ok': False, 'code': 'too_many'})
+        self.press(page, 'Help')
+        self.run_on(page, 1000)
+        self.assertEqual((self.notice(page), len(self.called('take'))), ('The help has ended.', 1))
+
     def test_no_answer_and_declined(self):
         page = self.helper()
         self.press(page, 'Help')

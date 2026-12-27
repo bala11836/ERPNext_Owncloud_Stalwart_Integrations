@@ -741,6 +741,7 @@ file requests are switched off (`ok: false`) the page does not ask again until i
 | Also covered: the tab row, the fixed place unless it holds only the help's own messages, and every menu or box that could name something | names of files and people |
 | More than 32 boxes: everything stays covered | the contract's limit |
 | After a reload a running view is ended | the new page did not cover it from its start |
+| The id in the helper's list is used for `take` only; `drop`, `viewer` and `end` use the one `take` answers | the view's id is known to those concerned only |
 | The relay's address must be this site's own, `/support-relay/<id>` | an answer from elsewhere opens nothing |
 | A file from a website is kept only when the ERP's list, read again when in doubt, lets that site hand files out | the tick may have been taken away meanwhile |
 | A site is opened by its message or link at most once a minute after a refusal | no going round in circles |
@@ -769,7 +770,7 @@ rarely as the file requests' news and stopped the same way), `thinclient_session
 | `too_many` (the archive) | "You have asked for many files today. Try again tomorrow, or talk to your administrator." |
 | `not_reached`, no answer (the archive) | "The archive cannot be reached now. Try again later." |
 | `taken_by_other` | "Someone else is already helping <name>." |
-| `not_allowed` for a helper | "The help has ended."; with a `problem` in the answer the sentence below, and this request is not offered to this helper again |
+| `not_allowed`, `too_many` for a helper | "The help has ended."; with a `problem` in the answer the sentence below, and this request is not offered to this helper again |
 | `too_many` (a website) | "You have asked for many sites today. Try again tomorrow, or talk to your administrator." |
 | `never`, `not_address` (a website) | "This site is not allowed." |
 

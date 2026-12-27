@@ -59,7 +59,8 @@ tap leads to a finished screen. This folder currently holds the foundation every
     a code (a 404 during a deploy, 408, 413, 425, a 403 page), an unknown or passing code, and any 429 keep it waiting
     until its age limit; it is asked `request_status` first at the next chance. An own online check-in or check-out goes at the latest a minute before
     its minutes end, whatever a hold or that wait says (OB12); the outbox times its own next send (a hold's end, that
-    last call), and a slow-down on a screen says the kept words ("Saved on this phone. It is sent by itself ...").
+    last call, `request_status` that a busy server did not answer: when the wait it named is over, else after as long as the save waited already,
+    5 s to 5 min; for a save made without signal always about 5 min), and a slow-down on a screen says the kept words ("Saved on this phone. It is sent by itself ...").
   - Bounded reads (b55, 8 Dec 2026; app `OfflineReads`): the reads through `OfflineReads.read` (Cockpit and its figures,
     My attendance, My team, HR's first page, Inbox and an entry, Tasks and a task page, other sign-ins) and the bar's
     Inbox and Tasks numbers end within 40 s, all their calls together. Past that the screen is answered as without a
@@ -444,7 +445,8 @@ tap leads to a finished screen. This folder currently holds the foundation every
   answer per capture). An offline check-out, `self_correct` and one's own task add / start / wait / done go once they
   carry their late signature; an online check-in or check-out and `save_capture` are not taken by the token, so they
   are never copied. Each goes with the token in `X-Unformat-Send-Token` alone (never `Authorization`, a
-  cookie or the waiting check-in's header), asks `request_status` first after a lost answer, follows Retry-After and
+  cookie or the waiting check-in's header), asks `request_status` first after a lost answer (an answer to that question
+  that cannot be read, from a busy server, a gateway or a hotspot's page, plans the job again, J8), follows Retry-After and
   the busy hold, and runs one at a time with the open app's sending. The token and the copies are sealed with a second
   key in the chip that needs no fingerprint (StrongBox where the phone has it; deleted when the chip did not make it in
   hardware, AES-256 and without a fingerprint; usable only after the first unlock since a restart). Every wipe takes that
@@ -686,7 +688,7 @@ tap leads to a finished screen. This folder currently holds the foundation every
   the stand-in (`TasksPreview.kt`). **Drawn to the owner's design of 5 December 2026 (group D):** the title with a
   "New task" capsule beside it; Mine | Team as one segmented switch; the filter chips All, Overdue, Today, To confirm,
   48 dp high (the design's 32 to 40 is below our rule; no "Done" chip, since the server sends open work only); each
-  task a card of 56 dp or more with the title on up to two lines, the status pill at its right and under it the
+  task a card of 56 dp or more with the whole title (as many lines as it needs), the status pill at its right and under it the
   project, the due date and the person; section headings in words, never in capitals; the task's page as one grouped
   card with its pills (how urgent it is, its state where that says more, its kind, its priority), the title, "Given by
   A → B", where and when, the description, what finishing needs, then "What happened so far" and the server's buttons
@@ -821,10 +823,10 @@ tap leads to a finished screen. This folder currently holds the foundation every
   in on a computer (the owner wants it seen, 5 December): where the route is offered it opens "Sign in on a computer";
   where it cannot run a tap shows only a notice with why (a build without a sign-in host: "Sign in on a computer comes
   in a later build."; a tablet; a phone without Bluetooth LE advertising): a 28 dp rounded card with a 44 dp tile and the heading "Computer sign-in", that sentence and one 48 dp "Close" capsule, as wide as the card from 1.5 times the phone's font
-  size; cleanup row 2.74). The first line is one line: the site is cut with an ellipsis where it must be, the date
+  size; cleanup row 2.74). The first line is one line where the site and the date fit side by side, and neither is ever cut; the date
   ("5 Dec 2026") never breaks; "Cockpit" is 24 sp; the QR button is 48 dp with a line, the account circle 44 dp in a 48
-  dp slot, 8 dp apart; from 1.3 times the phone's font size the line is over the title and the buttons, at the page's
-  width, and when the site would still be left with less than 64 dp the date goes on its own line under it (tested at double font size on 360 and 320 dp). The notice is 340 dp wide at most on a
+  dp slot, 8 dp apart; from 1.3 times the phone's font size, and wherever the site and the date do not fit beside the buttons, the line is over the title and the buttons, at the page's
+  width (with more than two lines of sites it is under them, so the buttons stay at the top); where the two do not fit side by side the site takes the lines it needs and the date goes on its own line under it (tested on 360 dp, and at double font size on 411, 360 and 320 dp). The notice is 340 dp wide at most on a
   phone and 400 on a tablet, over a 64% scrim, and scrolls. Under it "Online" or "Offline" (a pill of 36 dp or more) and the
   status line at 15 sp. The page's clock moves on every minute: the date turns at midnight and what is due
   that day becomes urgent without a new reading. Then

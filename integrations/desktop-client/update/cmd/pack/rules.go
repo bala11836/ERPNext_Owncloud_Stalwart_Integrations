@@ -4,14 +4,41 @@ import (
 	"bytes"
 	"debug/buildinfo"
 	"debug/pe"
+	"encoding/base64"
 	"encoding/json"
 	"errors"
 	"fmt"
 	"net/netip"
 	"net/url"
+	"os"
 	"slices"
 	"strings"
+
+	"example.com/erp/wc-update/internal/wcu"
 )
+
+// checkPhones refuses the keys of app/config.example.json in a real channel, as the app's package.py does: they are nobody's
+// phones, so no update could ever be approved. A test site's and a trial build may have them.
+func checkPhones(c wcu.Config, example string) error {
+	if c.Channel == wcu.TestChannel || strings.HasPrefix(c.Channel, wcu.TrialChannel) {
+		return nil
+	}
+	data, err := os.ReadFile(example)
+	var e wcu.Config
+	if err != nil || json.Unmarshal(data, &e) != nil || e.Phones.Owner == "" || e.Phones.Admin == "" {
+		return errors.New("app/config.example.json cannot be read: its keys must be known, to refuse them")
+	}
+	for _, key := range []string{c.Phones.Owner, c.Phones.Admin, c.Phones.Helper} {
+		for _, known := range []string{e.Phones.Owner, e.Phones.Admin, e.Phones.Helper} {
+			a, _ := base64.StdEncoding.DecodeString(key)
+			b, _ := base64.StdEncoding.DecodeString(known)
+			if len(b) > 0 && bytes.Equal(a, b) {
+				return errors.New("config.json: trusted_phones holds the example's keys (example_keys). Put in the phones of the owner and the administrator")
+			}
+		}
+	}
+	return nil
+}
 
 // checkNode refuses a wc-node.exe that was not built as the node's README says: with exactly these build tags (without
 // them the network library sends its log to its makers), and as a program without a console window.

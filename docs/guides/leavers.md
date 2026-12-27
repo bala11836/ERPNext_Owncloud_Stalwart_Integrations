@@ -57,7 +57,7 @@ first:
    retention rule.
 6. **Drive, the DMS and chat (admin):** end their sessions and app tokens. **Their business files stay where they
    are.** Shared spaces they managed go to their manager. Afterwards, only the person's manager opens their work
-   files, HR their HR records and the owner their mail, and each access is recorded.
+   files, HR their HR records and whom the HR Head names their mail, and each access is recorded.
    **Personal files** are kept **90 days** after the person leaves, then deleted. Before that, the manager says which
    work files are to be kept, and they are moved into the team's space. Anything under a **legal hold** is kept
    until the hold ends.
@@ -78,7 +78,7 @@ first:
 | A leaver's business files stay in place and are not deleted; mailboxes are shared, so nothing is redirected. | Owner, 26 November 2026: files made for the business belong to the business. | "Recovery only after the project manager checks the phone in person; leavers' files stay…" |
 | Face data is deleted when the employee is no longer Active, and the consent is ended with the reason. | Owner, P95 (26 November 2026); built. | "Face attendance, first part: templates encrypted on the server, readable by no role, deleted for good (P95)" |
 | A face is never removed by hand; it is removed automatically when the employee is set to Left (resignation or termination). | Owner, 1 December 2026 (P159). Replaces ~~HR or the admin remove a face for employment ended or a wrong face~~ (P155, same day). **Being built** on the face-server line. | P159 |
-| After a person leaves, their **work files** are opened only by their manager, their **HR records** only by HR, and their **mail** only by the owner; **each access is recorded** (who, when, what). | Owner, 1 December 2026 ("as recommended"). Replaces the open point ~~who may open a leaver's files afterwards~~ (26 November 2026). | "The owner's answers to the open points of the SOPs (P28, P71, P96)" |
+| After a person leaves, their **work files** are opened only by their manager, their **HR records** only by HR, and their **mail** only by whom the HR Head names (owner, 27 December 2026; ~~only by the owner~~); **each access is recorded** (who, when, what). | Owner, 1 December 2026 ("as recommended"). Replaces the open point ~~who may open a leaver's files afterwards~~ (26 November 2026). | "The owner's answers to the open points of the SOPs (P28, P71, P96)" |
 | A leaver's **personal files are kept 90 days, then deleted**; any work file the manager wants kept is first moved into the team's space; anything under a **legal hold** is kept until the hold ends. The 90 days become an admin setting (default 90) when built. | Owner, 1 December 2026 ("both as recommended"). Replaces the open point ~~how long a leaver's personal files are kept~~. **Decided, to be built (P160).** | "The owner's answers to the open points of the SOPs (P28, P71, P96)" |
 | The leaver checklist lives on ERPNext's own **Employee Separation** record: its activities (sign-in account deactivated, phone, shared mailboxes, face, files), each ticked with who and when. | Owner, 1 December 2026 ("both as recommended"). Replaces the open point ~~whether the admin's checklist lives on the Frappe HR separation record~~. | "The owner's answers to the open points of the SOPs (P28, P71, P96)" |
 | A returning person is onboarded again; old keys are never re-enabled. | SOP of 26 November 2026 (P96). | — |

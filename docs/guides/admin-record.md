@@ -9,9 +9,15 @@ Built for P398; nothing released yet. By hand: [the SOP](../sop/admin-record.md)
 2. **The administrators are told in writing** that their actions are recorded (the draft notice is in the SOP). Then the owner
    opens `/admin-report` and turns the report on.
 3. **Every Monday** the owner gets a mail without any name or detail. The page has one part for each administrator: "Please ask",
-   "Unusual", "Normal", "Refused", and "During the migration" for work inside a window the owner opened.
-4. **At once** the owner is told when somebody tries to change the records, when a day is missing or was closed more than a day
-   late, when the records do not fit together, and when an act could be recorded nowhere: by mail to the owner's own address and in the Desk.
+   "Unusual", "Normal" and "Refused". Work inside a window the owner opened is one line under "Normal".
+   One more page, "Who was let in", says what others decided that the owner is not told at once: who opened which second mailbox, by
+   whose decision, why and until when, what was changed in the sign-in service, each 24-hour browser pass, who became or is no longer
+   administrator, HR Head or head of a department, and a list of these people the owner has not confirmed. Each line begins with whose act
+   it was: "(HR Head)", "(owner)", "(administrator)", "(on the server)", or only the name. A page
+   that fails takes no other away. A day that was closed more than a day late is a line there too.
+   Its sentences were agreed by the owner on 27 December 2026.
+4. **At once** the owner is told when somebody tries to change the records, when a day is missing, when the records do not
+   fit together, when one person did far more in a day than usual, and when an act could be recorded nowhere: by mail to the owner's own address and in the Desk.
 5. **Every hour** another server fetches a copy, compares it and tells the owner by itself, also when the ERP is silent.
 
 ## What a line holds
@@ -66,8 +72,23 @@ passes, the console, opened personal records and tries to change the records alw
 stand in the sign-in registry, so a cleared cache loses none. Names
 the server does not know are counted together, so nobody fills the registry with made-up ones. The page shows the flood.
 
-**Many lines in a day.** Above `admin_record_many_lines` the server's log says so once a day. The mail to the owner is written but not
-switched on (`rules.WARN_OWNER`): its sentence is not agreed yet.
+**Many acts in a day.** When one person does more than `admin_record_many_lines` (2000) in a day, the owner is told once that day: "MD did 2,140
+things on Thursday, far more than usual. Please ask why." What is done in a window the owner opened does not count.
+
+**What others decided.** The HR Head is no administrator, so this record does not watch them. The module that carries the decision out
+keeps it, and every ten minutes the job takes what is new by the hook `admin_record_told` and writes it as sealed lines of this record:
+in the chain of marks, in the copy on the other server and kept as long. An event is taken when it is ten minutes old, so until then only
+the module has it. Each run asks again for the day before, so an event stored late, or while the clock was wrong, is taken too; none is
+written twice. One stored more than a day late is missed. A module that cannot be read, or says that its own record is broken, is asked
+again from the same moment; until it is whole, and when an event is damaged or has no sentence, the page says that it is not complete.
+
+**Limit: browser passes.** Their list is a plain table in the sign-in registry. No screen reaches it, but somebody with access to the server
+can change it in the 10 to 20 minutes before a pass is taken; afterwards the sealed line stands. When an administrator gives a pass in the
+Desk, that act is a sealed line of its own at once, without the reason; a pass made on the server has only the table.
+
+**One personal record that was approved** for an administrator is a line on that administrator's page, one for each case: "Ravi read Meena's
+salary slip on Tuesday at 11:05. Priya approved it." (owner, 27 December 2026). Whose record it is and who approved it come with the line
+(`whose` and `by`, two names); what was in the record never does.
 
 ## Logic
 
@@ -77,7 +98,7 @@ switched on (`rules.WARN_OWNER`): its sentence is not agreed yet.
 | "Unusual": 5 reports, 10 deletions, 10 settings or 50 files at least, **and** more than three times this person's highest week of the last eight, the busiest one left out; night work on 2 days at least and more than in any of them, the busiest one left out | a few more than usual is no news, and one busy week does not hide the eight after it | default of the build |
 | Under four whole weeks of records nothing is called unusual; the page says so | no comparison is possible | default of the build |
 | Three refused tries of one kind in a week move from "Refused" to "Please ask" | once is a mistake | default of the build |
-| Work inside a migration window stands apart and is never unusual; refusals inside it are shown as always | the owner opened the window | owner, 27 December 2026 |
+| Work inside a set-up or migration window stands apart and is never unusual (night work, many files, many changes); refusals inside it are shown as always. It is one line for each window with its days in that week and the number of actions; changes of rights, approvals, passes and the console are still counted as always. Every line stays in the sealed record | the owner opened the window, and nobody should get too many messages | owner, 27 December 2026 |
 | Mail once a week, with a check number for each day; no daily mail. A missing day is told at once | fewer mails | owner, 27 December 2026 |
 | One year; never under 180 days | the time the law asks for logs | owner, 27 December 2026 |
 | The report starts only when the owner turns it on, after the notice | people must know first | owner, 27 December 2026 |

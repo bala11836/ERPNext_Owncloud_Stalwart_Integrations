@@ -62,6 +62,21 @@ def scheduler_stays_on(doc, method=None, *_args, **_kwargs):
         _no('scheduler', doc)
 
 
+def tools_stay_out(doc, method=None, *_args, **_kwargs):
+    """Frappe's door for AI tools (`/api/v2/mcp`): a program could do there all that its person may. Off after every migrate
+    (`service.setup`); on only on the server, in System Settings or as a property of its field."""
+    if doc.doctype == 'Property Setter':
+        opens = method != 'on_trash' and (doc.get('doc_type'), doc.get('field_name')) == ('System Settings', 'enable_mcp') and doc.get('property') == 'default' \
+            and _flag(doc.get('value'))
+    else:
+        before = doc.get_doc_before_save()
+        opens = _flag(doc.get('enable_mcp')) and not (before and _flag(before.get('enable_mcp')))
+    if opens and not administrators._may():
+        # Refused and recorded; the owner's mail about "the records" would not be true.
+        service.refused('other', doc.doctype, doc.get('name'), 'server_only', 'tools')
+        ownership.refuse('server_only')
+
+
 def log_settings(doc, method=None):
     """The days a log is kept: never below the least. Shortened by somebody: refused. Frappe adds its own logs with 90 days by
     itself at every save: lifted, without a word."""

@@ -1240,12 +1240,13 @@ Made against: v16.60.0 (`886ab6a`). See also FRAPPE-5, -7, -8, -18.
 ### FRAPPE-46 The logs of what people did cannot be deleted, shared or shortened (P398)
 
 - **What and why:** Frappe lets a System Manager delete Access Log and Deleted Document, open any log to other roles, shorten the days in Log Settings and switch off the history of
-  changes. `admin_record/guards.py` refuses all of it in a request or a job; only the server itself may. Log Settings is lifted to 180 days for these logs at every save (Frappe's own default is 90).
+  changes. Its door for AI tools (`System Settings.enable_mcp`, on by default) is shut by every migrate and opened only on the server. `admin_record/guards.py` refuses all of it in a request or a job; only the server itself may. Log Settings is lifted to 180 days for these logs at every save (Frappe's own default is 90).
 - **How:** hooks (`admin_record/hooks.py`, always loaded): `doc_events` on the logs, Log Settings, Custom DocPerm, DocShare, Custom Field, Property Setter, DocType, Scheduled Job Type (our own
   job only) and System Settings (the scheduler); the last of `auth_hooks`, the first of `after_request`, `before_job` and `after_job` write what an administrator did. **One patch, in memory:** from
   the first request of an administrator in a process, `rq.Queue.enqueue_call` also tells the record who queued a job that will run as `Administrator`; Frappe keeps that nowhere. The job itself is unchanged.
 - **Relies on:** the names of the log document types; `clear_old_logs` deleting without document events; `run_log_clean_up` saving Log Settings before it clears; `after_request` running after the
-  rollback of a refused request and before the answer goes out; `after_job` running after failed jobs too; the names of Frappe's calls listed in `admin_record/rules.py` and `quiet_calls.txt`; `cmd` running before the path is looked at; `Queue.enqueue_call` getting the job as `kwargs` with `user` and `method`.
+  rollback of a refused request and before the answer goes out; `after_job` running after failed jobs too; the names of Frappe's calls listed in `admin_record/rules.py` and `quiet_calls.txt`; `cmd` running before the path is looked at; `Queue.enqueue_call` getting the job as `kwargs` with `user` and `method`;
+  `run_doc_method` taking `dt` or `docs`, in `/api/v2` `document`; the names and arguments of the tools at `/api/v2/mcp` (`rules.TOOLS`).
 - **Upgrade:** **re-check** on every Frappe release: new log document types, new ways to clear them, and renamed calls. A renamed call is still written, as a change. Read new calls that only read into `quiet_calls.txt`. Look for new calls
   that run a function named by the caller (a parameter that reaches `frappe.get_attr`, `frappe.call` or `import_module`) and put them into `rules.INNER`; the quiet list may hold no name that
   writes, commits or runs a template or condition of the caller. Last done on 27 December 2026 over the versions in `deployment/upstream-lock.json`. **Silent** when a quiet call starts to write, and when `after_request`,

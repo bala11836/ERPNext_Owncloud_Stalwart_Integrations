@@ -12,6 +12,8 @@ from erpnext_drive_integrations.custom_hr import personal_rules
 
 LINE, STATE = 'Admin Record Line', 'Admin Record State'
 KEEP_DAYS = (365, 180, 3650)   # default, least, most; the least is the shortest time the law allows for logs
+MANY_LINES = (20000, 1000, 1000000)   # lines a day that call for a look: default, least, most
+WARN_OWNER = False             # the sentence `many_lines` waits for the owner's word; until then only the server's log says it
 LEAST_DAYS = KEEP_DAYS[1]
 AGAIN_SECONDS = 60             # the same refused try, or the same record opened again, within this time is one
 FLOOD, FLOOD_SECONDS = 600, 600   # more lines than this of one person in ten minutes: repeats are counted, not written one by one
@@ -58,13 +60,46 @@ INNER = {'frappe.model.mapper.make_mapped_doc': ('method', 'source_name', None),
          'frappe.client.validate_link_and_fetch': ('query', 'doctype', 'docname'),
          'frappe.handler.upload_file': ('method', None, None), 'upload_file': ('method', None, None),
          'erpnext.manufacturing.doctype.workstation.workstation.update_job_card': ('method', None, None)}
+# A method of a document. Frappe's own call, and ours in front of it, take `dt` and `dn`, else `docs`; that of its second interface
+# takes `document`; that of Insights `docs`. What else stands beside them is not looked at.
+ON_DOCUMENT = frozenset({'run_doc_method', 'runserverobj'})
+SECOND = 'frappe.api.v2.run_doc_method'
+# Frappe's door for AI tools: what a tool does, as the request it stands for. The rest of it only describes.
+TOOL_DOOR = '/api/v2/mcp'
+TOOLS = {'list_documents': 'GET', 'count_documents': 'GET', 'get_document': 'GET', 'create_document': 'POST', 'update_document': 'PUT',
+         'delete_document': 'DELETE', 'call_method': 'POST', 'call_document_method': 'POST'}
+TOOLS_TELL = frozenset({'search_doctypes', 'get_doctype_schema', 'search_methods', 'get_method_schema', 'list_document_methods'})
+DOOR_TELLS = frozenset({'initialize', 'ping', 'server/discover', 'tools/list', 'notifications/initialized'})
+# A quiet call that names a personal kind of record opened one. Not these: they show its fields, its rights, a link's title or one's
+# own screen, nothing that stands in a record.
+NAMES_ONLY = frozenset('''
+frappe.desk.search.search_link frappe.desk.search.search_widget frappe.desk.search.get_link_title
+frappe.desk.form.load.getdoctype frappe.desk.listview.get_list_settings frappe.model.utils.user_settings.get frappe.model.utils.user_settings.save
+frappe.client.has_permission frappe.client.get_doc_permissions frappe.client.is_document_amended frappe.realtime.has_permission frappe.share.get_users
+frappe.model.workflow.can_cancel_document frappe.model.workflow.get_common_transition_actions frappe.model.workflow.get_transitions
+frappe.desk.doctype.dashboard_chart.dashboard_chart.get_charts_for_user frappe.desk.doctype.dashboard_chart.dashboard_chart.get_parent_doctypes
+frappe.desk.doctype.number_card.number_card.get_cards_for_user frappe.desk.doctype.kanban_board.kanban_board.get_kanban_boards
+frappe.desk.doctype.global_search_settings.global_search_settings.get_global_search_field_options
+frappe.desk.doctype.list_view_settings.list_view_settings.get_default_listview_fields frappe.desk.doctype.custom_html_block.custom_html_block.get_custom_blocks_for_user
+frappe.desk.doctype_settings.settings_map.get_settings_map frappe.desk.doctype_settings.settings_map.has_settings_map
+frappe.desk.form.grid_import.get_column_map frappe.desk.form.linked_with.get_linked_doctypes frappe.printing.page.print.print.get_print_settings_to_show
+frappe.custom.doctype.custom_field.custom_field.get_fields_label frappe.custom.doctype.customize_form.customize_form.get_orphaned_columns
+frappe.custom.doctype.customize_form.customize_form.get_link_filters_from_doc_without_customisations
+frappe.core.doctype.data_import.data_import.get_import_fields frappe.core.doctype.doctype.doctype.get_row_size_utilization
+frappe.core.doctype.user_permission.user_permission.check_applicable_doc_perm frappe.core.doctype.user_permission.user_permission.get_applicable_for_doctype_list
+frappe.core.page.permission_manager.permission_manager.get_permissions frappe.core.page.permission_manager.permission_manager.get_standard_permissions
+frappe.contacts.address_and_contact.filter_dynamic_link_doctypes frappe.automation_engine.api.get_automation_capabilities
+frappe.email.doctype.email_template.email_template.get_email_templates frappe.studio.api.get_doctype_fields frappe.studio.api.get_sort_fields
+hrms.api.get_doctype_fields hrms.api.get_doctype_states hrms.api.get_permitted_fields_for_write hrms.api.get_workflow
+erpnext_drive_integrations.custom_hr.api.phone_request_status'''.split())
+NAMES_A_KIND = re.compile(r'doctype|(^|_)doc_type$|^document_type$|^dt$|^docs?$|^reference_type$')
 # Our own calls that hand out a file, by names that do not say so.
-FILES = {'erpnext_drive_integrations.' + name for name in ('file_links.api.fetch', 'file_links.api.chat_file', 'file_links.file_requests.received', 'drive_store.api.file',
+FILES = {'erpnext_drive_integrations.' + name for name in ('file_links.erp_files.read', 'file_links.api.fetch', 'file_links.api.chat_file', 'file_links.file_requests.received', 'drive_store.api.file',
                                                           'onboarding.respond.document_pdf')}
 BANK = {'hrms.hr.page.employee_profile.employee_profile.get_bank_number', 'erpnext_drive_integrations.custom_hr.pay_privacy.get_bank_number'}
 BEFORE = frozenset({'delete', 'rights', 'export'})             # written before the act too
 # Each one written with its name, also in a flood; so is every personal record that was opened (`whole`).
-WHOLE = frozenset({'delete', 'rights', 'export', 'console', 'pass', 'tamper', 'approve', 'setting'})
+WHOLE = frozenset({'delete', 'rights', 'export', 'console', 'pass', 'tamper', 'approve', 'setting', 'file'})
 
 
 def _json(value):
@@ -82,8 +117,14 @@ def _word(value):
 
 def about(form, call=''):
     """What a call names: [(kind of record or None, name or None)], the one it acts on first, and how many records it lists.
-    Never anything else of it. A document handed in (`doc`) is what gets saved, whatever `doctype` says beside it; only a method
-    of a document takes `dt` first."""
+    Never anything else of it. A document handed in (`doc`) is what gets saved, whatever `doctype` says beside it."""
+    ran, method = call.partition(':')[:2]
+    if method and ran.rpartition('.')[2] in ON_DOCUMENT:
+        if form.get('dt') and ran != SECOND and not ran.startswith('insights.'):
+            return [(_word(form.get('dt')), _word(form.get('dn')) or _word(form.get('dt')))], None
+        one = _json(form.get('document' if ran == SECOND else 'docs'))
+        one = one if isinstance(one, dict) else {}
+        return [(_word(one.get('doctype')), _word(one.get('name')))], None
     found, given = [], [each for key in ('doc', 'docs', 'document') for each in _several(_json(form.get(key))) if isinstance(each, dict)]
     names = _json(form.get('items') or form.get('names') or form.get('docnames'))
     names = names if isinstance(names, list) else []
@@ -93,8 +134,6 @@ def about(form, call=''):
             found.append((_word(doctype), _word(name)))
     name = form.get('name') or form.get('dn') or form.get('docname') or (names[0] if names else None)
     plain = (form.get('doctype') or form.get('dt') or ('permission_manager' in call and form.get('parent')), name)
-    if 'run_doc_method' in call:
-        add(form.get('dt'), form.get('dn'))
     for each in given:
         if each.get('doctype') not in [kind for kind, _ in found]:
             add(each.get('doctype'), each.get('name') or each.get('docname'))
@@ -107,6 +146,22 @@ def about(form, call=''):
 
 def _several(value):
     return value if isinstance(value, list) else [value]
+
+
+def _personal_kind(form):
+    """The first personal kind of record that a call names: beside its name, in the document or in the filters it was given."""
+    def look(values, deeper):
+        for key, value in values.items():
+            if isinstance(value, str) and value in PRIVATE and value not in OPEN_TO_ADMINISTRATORS and NAMES_A_KIND.search(str(key)):
+                return value
+            value = _json(value) if deeper else value
+            found = look(value, False) if deeper and isinstance(value, dict) else next(
+                (each[0] for each in value if isinstance(each, list) and len(each) > 2 and isinstance(each[0], str) and each[0] in PRIVATE and
+                 each[0] not in OPEN_TO_ADMINISTRATORS), None) if deeper and isinstance(value, list) else None
+            if found:
+                return found
+        return None
+    return look(form, True)
 
 
 def whole(act):
@@ -132,9 +187,9 @@ def _handed(form, name, first, second):
 def _follow(verb, call, form):
     """(kind, call, form, the call it came through) of what really runs."""
     last, quiet = re.split('[./]', call)[-1], call
-    if last == 'run_doc_method':
-        last = _word(form.get('method') or form.get('doc_method')) or ''
-        quiet = f'{about(form, call)[0][0][0]}:{last}'
+    if last in ON_DOCUMENT:
+        last = _word(form.get('method')) or ''
+        quiet = f'{about(form, call + ":")[0][0][0]}:{last}'
         return _kind(verb, call, last, quiet), f'{call}:{last}'[:140], form, None
     kind = _kind(verb, call, last, quiet)
     where, first, second = INNER.get(call) or (None, None, None)
@@ -145,7 +200,7 @@ def _follow(verb, call, form):
         return 'change', call, form, None
     given, last = _handed({k: v for k, v in form.items() if k != where}, name, first, second), name.rpartition('.')[2]
     # One that names a function again takes that name from another place of the form than when it is called itself.
-    inner = 'change' if name in INNER or last == 'run_doc_method' else _kind(verb, name, last, name)
+    inner = 'change' if name in INNER or last in ON_DOCUMENT else _kind(verb, name, last, name)
     return (kind, call, form, None) if inner is None else (inner, name[:140], given, call)
 
 
@@ -173,21 +228,46 @@ METHOD = re.compile(r'/api/(?:v1/)?method/([^/]+)(?:/.*)?|/api/v2/method/(?:([^/
 RECORD = re.compile(r'/api/(?:v\d/)?(?:resource|document)/([^/]+)(?:/(.+?))??(?:/method/([^/]+))?/?', re.DOTALL)
 
 
+def _tool(form):
+    """(verb, method, record, form) of one request at the door for AI tools, or None when it only asks what there is. `method` and
+    `record` as METHOD and RECORD find them in a path."""
+    if form.get('method') in DOOR_TELLS:
+        return None
+    asked = form.get('params') if isinstance(form.get('params'), dict) else {}
+    tool, given = asked.get('name'), asked.get('arguments') if isinstance(asked.get('arguments'), dict) else {}
+    if form.get('method') != 'tools/call' or not isinstance(tool, str) or tool not in TOOLS:
+        return None if isinstance(tool, str) and tool in TOOLS_TELL else ('POST', None, None, {})
+    args = given.get('args' if tool.startswith('call_') else 'data')
+    args = {key: value for key, value in (args if isinstance(args, dict) else {}).items() if key != 'cmd'}
+    if tool == 'call_method':
+        return 'POST', (None, _word(given.get('method')) or '', None, None), None, args
+    name = str(given['name']) if given.get('name') not in (None, '') else None
+    return TOOLS[tool], None, (None, _word(given.get('doctype')) or '', name, _word(given.get('method')) if tool == 'call_document_method' else None), args
+
+
 def act(verb, path, form, status, is_single=lambda doctype: False, personal_report=lambda name: False):
     """What one request was, or None when it is nothing to write down: {'kind', 'what', 'call', 'type', 'name', 'rows'}, and where
     it applies 'also' (what else it named), 'path' (when a `cmd` ran instead of it) and 'failed'. A refusal is always written;
     reading only where it is personal or a record of what people did; any other call that is not in QUIET counts as a change, by GET
     too, also when it ended with an error. A call that runs the function its caller names is what that function is."""
     form = asked = form if hasattr(form, 'get') else {}
+    door = False
     path = unquote(path or '/')
     # Frappe runs `cmd` first, whatever the path says.
     call, method, record = str(form.get('cmd') or '')[:140], None, None
     if not call:
         method, record = METHOD.fullmatch(path), RECORD.fullmatch(path)
-        call = method and (method[1] or (f'{method[2]}/{method[3]}' if method[2] else method[3])) or ''
+        door = path.rstrip('/') == TOOL_DOOR and verb == 'POST'
+        if door:
+            tool = _tool(form)
+            if tool is None and status not in (401, 403):
+                return None
+            verb, method, record, form = tool or ('POST', None, None, {})
+        call = SECOND if not door and method and method[3] == 'run_doc_method' and not method[2] else method and (method[1] or (f'{method[2]}/{method[3]}' if method[2] else method[3])) or ''
     kind = through = None
     if call:
         kind, call, form, through = _follow(verb, call, form)
+        personal = kind is None and verb != 'OPTIONS' and (through or call) not in NAMES_ONLY and _personal_kind(form)
     named, listed = about(form, call)
     if method and method[2]:
         named.insert(0, (_word(method[2]), None))
@@ -207,6 +287,11 @@ def act(verb, path, form, status, is_single=lambda doctype: False, personal_repo
     elif call:
         if kind == 'file':
             name = name or _word(form.get('file_url') or form.get('fid'))
+        if personal:   # it says something of such a record, though it is a quiet call
+            kind = 'open'
+            if doctype != personal:
+                doctype = personal
+                named.insert(0, (doctype, name))
         if call in BANK:
             doctype, name = 'Employee', _word(form.get('employee'))
     else:
@@ -232,7 +317,7 @@ def act(verb, path, form, status, is_single=lambda doctype: False, personal_repo
         return None
     others = ', '.join(' '.join(filter(None, each)) for each in named if each[0] and each != (doctype, name))
     more = {'also': others[:140], 'path': path[:140] if asked.get('cmd') and path != '/' else None, 'failed': failed,
-            'through': through}
+            'through': f'{TOOL_DOOR}, {through}' if door and through else TOOL_DOOR if door else through}
     return dict({'kind': kind, 'what': what or 'other', 'call': (call or path)[:140], 'type': doctype, 'name': name, 'rows': listed},
                 **{key: value for key, value in more.items() if value})
 
@@ -402,6 +487,7 @@ TEXTS = {
     'missing': 'The record of {day} is missing. Call the person who runs the server.',
     'late': 'The record of {day} was closed more than a day late.',
     'lost': 'Something administrators did could not be recorded. Call the person who runs the server.',
+    'many_lines': '{name} did {n} things on {day}, far more than usual. Call the person who runs the server.',   # not sent yet: WARN_OWNER
     'changed': 'The records about administrators were changed. Call the person who runs the server.',
     'turned_on': 'The weekly report was turned on.',
     'turned_off': 'The weekly report was turned off.',
@@ -412,9 +498,9 @@ def text(code, **values):
     return TEXTS[code].format(**values)
 
 
-def keep_days(value):
+def keep_days(value, among=KEEP_DAYS):
     """The site config's number, never below the least; anything that is no number is the default."""
-    default, least, most = KEEP_DAYS
+    default, least, most = among
     return max(least, min(most, value)) if isinstance(value, int) and not isinstance(value, bool) else default
 
 

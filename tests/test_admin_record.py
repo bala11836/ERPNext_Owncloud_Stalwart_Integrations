@@ -110,7 +110,7 @@ class WhatIsWrittenDown(unittest.TestCase):
         found = rules.act('POST', '/api/method/frappe.client.delete', {'doctype': 'Salary Slip', 'name': 'S1', 'doc': '{"doctype": "ToDo"}'}, 200)
         self.assertEqual((found['what'], found['also']), ('salary', 'Salary Slip S1'))
         found = rules.act('POST', '/api/method/frappe.handler.run_doc_method', {'dt': 'Item', 'dn': 'I', 'method': 'x', 'docs': '{"doctype": "ToDo"}'}, 200)
-        self.assertEqual((found['type'], found['also']), ('Item', 'ToDo'))
+        self.assertEqual((found['type'], found['name'], found.get('also')), ('Item', 'I', None))
         found = rules.act('POST', '/api/method/frappe.client.insert_many', {'docs': '[{"doctype": "Item"}, {"doctype": "Item"}, {"doctype": "User"}]'}, 200)
         self.assertEqual((found['kind'], found['type'], found['rows']), ('rights', 'Item', 3))
 
@@ -163,6 +163,61 @@ class WhatIsWrittenDown(unittest.TestCase):
                            (tree, {'tree_method': 'erpnext.accounts.utils.get_children', 'doctype': 'Account'}), (tree, {'doctype': 'Account'}),
                            (search, {'query': 'erpnext.controllers.queries.item_query', 'doctype': 'Item', 'txt': 'a'}), (search, {'doctype': 'Item', 'txt': 'a'})):
             self.assertIsNone(self.kind('POST', f'/api/method/{call}', form), (call, form))
+
+    def test_a_method_of_a_document_is_that_of_the_document_frappe_takes(self):
+        harmless, real = '{"doctype": "Accounting Period", "name": "P"}', '{"doctype": "Payment Entry", "name": "E"}'
+        quiet = next(call.partition(':')[2] for call in sorted(rules.QUIET) if call.startswith('Accounting Period:'))
+        for path, form in (('/api/method/run_doc_method', {'doc': harmless, 'docs': real}), ('/api/method/run_doc_method', {'document': harmless, 'docs': real}),
+                           ('/api/method/frappe.handler.run_doc_method', {'doc': harmless, 'docs': real, 'doctype': 'Accounting Period'}),
+                           ('/api/v2/method/run_doc_method', {'docs': harmless, 'document': real}), ('/api/v2/method/run_doc_method', {'dt': 'Accounting Period', 'document': real}),
+                           ('/api/v1/method/run_doc_method', {'document': harmless, 'docs': real}), ('/api/v2/method/frappe.handler.run_doc_method', {'document': harmless, 'docs': real}),
+                           ('/api/method/insights.api.run_doc_method', {'dt': 'Accounting Period', 'docs': real}), ('/', {'cmd': 'run_doc_method', 'document': harmless, 'docs': real}),
+                           ('/', {'cmd': 'runserverobj', 'doc': harmless, 'docs': real}), ('/api/method/run_doc_method', {'dt': 'Payment Entry', 'dn': 'E', 'docs': harmless})):
+            found = rules.act('POST', path, dict(form, method=quiet), 200)
+            self.assertEqual((found or {}).get('type'), 'Payment Entry', (path, form))
+            self.assertEqual((found['kind'], found['name']), ('change', 'E'))
+        self.assertIsNone(rules.act('POST', '/api/method/run_doc_method', {'docs': harmless, 'method': quiet}, 200))
+        found = rules.act('POST', '/api/method/run_doc_method', {'docs': real, 'method': 'x', 'doc_method': quiet, 'dn': 'P'}, 200)
+        self.assertEqual(found['call'], 'run_doc_method:x')
+
+    def test_a_quiet_call_that_names_a_personal_record_opened_it(self):
+        method = '/api/method/'
+        for call, form, name in (
+                ('frappe.client.validate_link_and_fetch', {'doctype': 'Salary Slip', 'docname': 'S1', 'fields_to_fetch': '["net_pay"]'}, 'S1'),
+                ('frappe.desk.form.load.get_docinfo', {'doctype': 'Salary Slip', 'name': 'S1'}, 'S1'), ('frappe.desk.form.load.get_docinfo', {'doc': '{"doctype": "Salary Slip", "name": "S1"}'}, 'S1'),
+                ('frappe.www.printview.get_rendered_raw_commands', {'doc': 'Salary Slip', 'name': 'S1'}, 'S1'), ('frappe.desk.reportview.get_stats', {'doctype': 'Salary Slip', 'stats': '["net_pay"]'}, None),
+                ('frappe.desk.doctype.number_card.number_card.get_result', {'doc': '{"doctype": "Number Card", "document_type": "Salary Slip", "name": "N"}'}, 'N'),
+                ('frappe.client.get_count', {'doctype': 'Item', 'filters': '[["Salary Slip", "net_pay", ">", 1]]'}, None)):
+            for verb in ('GET', 'POST'):
+                found = rules.act(verb, method + call, form, 200) or {}
+                self.assertEqual((found.get('kind'), found.get('what'), found.get('type'), found.get('name')), ('open', 'salary', 'Salary Slip', name), (verb, call))
+        for call, form in (('frappe.desk.search.search_link', {'doctype': 'Salary Slip', 'txt': 'a'}), ('frappe.desk.form.load.getdoctype', {'doctype': 'Salary Slip'}),
+                           ('frappe.desk.form.load.get_docinfo', {'doctype': 'Item', 'name': 'Salary Slip'}), ('frappe.desk.form.load.get_docinfo', {'doctype': 'Employee', 'name': 'E'}),
+                           ('frappe.model.utils.user_settings.save', {'doctype': 'Salary Slip', 'user_settings': '{}'})):
+            self.assertIsNone(rules.act('POST', method + call, form, 200), call)
+        self.assertEqual(rules.NAMES_ONLY - rules.QUIET, set())
+        self.assertEqual(self.kind('GET', method + 'erpnext_drive_integrations.file_links.erp_files.read', {'attachment': 'a'}), ('file', 'other'))
+
+    def test_the_door_for_ai_tools_says_which_tool_and_which_record(self):
+        def tool(name, status=200, /, **given):
+            return rules.act('POST', '/api/v2/mcp', {'jsonrpc': '2.0', 'id': 1, 'method': 'tools/call', 'params': {'name': name, 'arguments': given}}, status, lambda kind: kind == 'System Settings')
+        for found, expected in (
+                (tool('delete_document', doctype='Item', name='I/method/x'), ('delete', 'other', 'Item', 'I/method/x')),
+                (tool('update_document', doctype='User', name='u', data={'enabled': 0}), ('rights', 'other', 'User', 'u')),
+                (tool('create_document', doctype='Item', data={'cmd': 'frappe.ping'}), ('change', 'other', 'Item', None)),
+                (tool('update_document', doctype='System Settings', name='System Settings', data={}), ('setting', 'other', 'System Settings', 'System Settings')),
+                (tool('get_document', doctype='Salary Slip', name='S1'), ('open', 'salary', 'Salary Slip', 'S1')), (tool('list_documents', doctype='Salary Slip'), ('list', 'salary', 'Salary Slip', None)),
+                (tool('call_method', method='frappe.client.delete', args={'doctype': 'Item', 'name': 'I', 'cmd': 'frappe.ping'}), ('delete', 'other', 'Item', 'I')),
+                (tool('call_method', method='frappe.model.mapper.make_mapped_doc', args={'method': 'frappe.client.save', 'source_name': '{"doctype": "User"}'}), ('rights', 'other', 'User', None)),
+                (tool('call_document_method', doctype='Item', name='I', method='submit', args={}), ('change', 'other', 'Item', 'I')),
+                (tool('something_new', doctype='Item'), ('change', 'other', None, None)), (tool('get_document', 403, doctype='Salary Slip', name='S1'), ('refused', 'salary', 'Salary Slip', 'S1'))):
+            self.assertEqual((found['kind'], found['what'], found['type'], found['name']), expected)
+            self.assertTrue(found['through'].startswith('/api/v2/mcp'))
+        self.assertIsNone(tool('get_document', doctype='Item', name='I'))
+        self.assertIsNone(tool('search_doctypes', query='x'))
+        self.assertIsNone(rules.act('POST', '/api/v2/mcp/', {'method': 'tools/list'}, 200))
+        self.assertEqual(rules.act('POST', '/api/v2/mcp/', {'method': 'tools/list'}, 403)['kind'], 'refused')
+        self.assertEqual(rules.act('POST', '/api/v2/mcp', {'method': 'tools/list', 'cmd': 'frappe.client.delete'}, 200)['kind'], 'delete')
 
     def test_a_get_that_acts_is_written_and_reading_is_not(self):
         method = '/api/method/'
@@ -325,7 +380,7 @@ class Site(OwnerSite):
         cache = {'incrby': lambda key, by: numbers.__setitem__(key, numbers.get(key, 0) + by) or numbers[key], 'expire': lambda *_: None,
                  'get': lambda key: str(numbers[key]).encode() if key in numbers else None, 'sadd': lambda key, *v: sets.setdefault(key, set()).update(v),
                  'smembers': lambda key: set(sets.get(key, ())), 'srem': lambda key, *v: sets.get(key, set()).difference_update(v)}
-        self.queued = []
+        self.queued, self.singles = [], []
 
         class Queue:
             def enqueue_call(queue, func, **more):
@@ -344,7 +399,8 @@ class Site(OwnerSite):
                                   if a == ('Log Settings',) else stored(*a, **k)),
                 mock.patch.object(fake, 'get_hooks', create=True, side_effect=lambda name: ['window'] if name == 'admin_record_window' else []),
                 mock.patch.object(fake, 'get_attr', create=True, side_effect=lambda path: self.windows.get),
-                mock.patch.object(fake, 'get_meta', create=True, side_effect=lambda doctype: types.SimpleNamespace(issingle=doctype == 'System Settings'))):
+                mock.patch.object(fake, 'get_meta', create=True, side_effect=lambda doctype: types.SimpleNamespace(issingle=doctype == 'System Settings', has_field=lambda _: True) if doctype != 'Made Up' else 1 / 0),
+                mock.patch.object(fake.db, 'set_single_value', lambda *args: self.singles.append(args), create=True)):
             patch.start()
             self.addCleanup(patch.stop)
         self.make_owner()
@@ -550,6 +606,77 @@ class TheRecord(Site):
         named = {kind: [a['name'] for a in self.lines() if a['kind'] == kind and not a.get('times')] for kind in ('approve', 'setting', 'open')}
         self.assertEqual(named, {'approve': ['P0', 'P1', 'P2'], 'setting': ['E0', 'E1', 'E2'], 'open': ['S0', 'S1', 'S2']})
 
+    def test_in_a_flood_a_file_keeps_its_name_and_made_up_names_are_one(self):
+        with mock.patch.object(rules, 'FLOOD', 0):
+            for n in range(3):
+                self.request(A, 'GET', f'/private/files/f{n}.pdf')
+            for n in range(20):
+                self.request(A, 'GET', f'/api/method/made.up{n}', status=404)
+                self.request(A, form={'doctype': 'Made Up', 'name': 'x'}, path=f'/page{n}')
+                self.request(A, path='/api/v2/mcp', form={'method': 'tools/call', 'params': {'name': 'call_method', 'arguments': {'method': f'made.up{n}'}}})
+        self.assertEqual([a['name'] for a in self.lines() if a['kind'] == 'file'], [f'/private/files/f{n}.pdf' for n in range(3)])
+        with service._registry() as db:
+            rows = [service._open(r['sealed']) for r in db.execute('SELECT sealed FROM admin_record_counted').fetchall()]
+        self.assertEqual(len(rows), 2)   # those that failed and those that did not
+        self.assertFalse([r for r in rows if r.get('call') or r.get('type')])
+        with mock.patch.object(rules, 'FLOOD', 0):
+            self.request(B)
+        with service._registry() as db:
+            self.assertEqual(db.execute('SELECT count(*) AS n FROM admin_record_counted').fetchone()['n'], 3)
+
+    def test_the_calls_of_one_screen_opened_the_record_once(self):
+        for call in ('getdoc', 'get_docinfo', 'get_docinfo'):
+            self.request(A, 'GET', f'/api/method/frappe.desk.form.load.{call}', {'doctype': 'Salary Slip', 'name': 'S1'})
+        self.request(A, 'GET', '/api/method/frappe.desk.form.load.getdoc', {'doctype': 'Salary Slip', 'name': 'S2'})
+        self.assertEqual([a['name'] for a in self.lines()], ['S1', 'S2'])
+
+    def test_many_lines_a_day_are_noticed_once_and_the_owner_hears_it_only_when_agreed(self):
+        self.assertEqual([rules.keep_days(v, rules.MANY_LINES) for v in (None, 'x', 1, 5000, 10 ** 9)], [20000, 20000, 1000, 5000, 1000000])
+        log = mock.Mock()
+        with mock.patch.object(service, 'many_lines', return_value=3), mock.patch.object(fake, 'logger', return_value=log, create=True):
+            for _ in range(5):
+                self.request(A)
+            self.tick()
+            self.tick()
+            self.assertEqual((log.warning.call_count, self.mails), (1, []))
+            self.later(days=1)
+            self.tick()
+            self.assertEqual(log.warning.call_count, 1, 'a new day counts anew')
+            with mock.patch.object(rules, 'WARN_OWNER', True):
+                for _ in range(5):
+                    self.request(A)
+                self.tick()
+            self.assertEqual((log.warning.call_count, len(self.mails)), (2, 1))
+
+    def test_nobody_waits_for_more_than_the_writing(self):
+        self.request(A, form={'doctype': 'Item', 'name': 'I'}, path='/api/method/frappe.client.delete')
+        order, plain, commit, opened, registry = [], fake.db.sql, fake.db.commit, service._open, service._registry
+
+        def sql(query, *args, **more):
+            order.append('lock' if 'FOR UPDATE' in query else 'delete' if query.startswith('DELETE') else 'read' if '`at`>=' in query else 'sql')
+            return plain(query, *args, **more)
+        self.later(days=1)
+        with mock.patch.object(fake.db, 'sql', sql), mock.patch.object(fake.db, 'commit', lambda: order.append('commit') or commit()), \
+                mock.patch.object(service, '_registry', lambda: order.append('registry') or registry()), \
+                mock.patch.object(service, '_send', side_effect=lambda *_: order.append('mail') or True), \
+                mock.patch.object(service, '_window', side_effect=lambda user: order.append('window')), \
+                mock.patch.object(service, 'keep_days', return_value=-2), mock.patch.object(rules, 'FLOOD', 0):
+            self.request(A)
+            self.tick()
+        held, inside = False, []
+        for each in order:
+            held = held or each == 'lock'
+            if held:
+                inside.append(each)
+            held = held and each != 'commit'
+        self.assertIn('read', order)
+        self.assertIn('delete', order)
+        self.assertEqual(set(inside), {'lock', 'sql', 'commit'}, order)
+        self.assertEqual(service.verify(), [])
+
+    def test_the_door_for_ai_tools_is_shut_by_every_migrate(self):
+        self.assertEqual(self.singles, [('System Settings', 'enable_mcp', 0)])
+
     def test_what_was_counted_survives_a_cleared_cache(self):
         with mock.patch.object(rules, 'FLOOD', 5):
             for _ in range(5 + 13):
@@ -740,6 +867,17 @@ class TheGuards(Site):
         self.refused(guards.scheduled_job, job({'method': guards.JOB}, 'x.y'))
         settings = lambda now, before: Doc('System Settings', before={'enable_scheduler': before}, enable_scheduler=now)
         self.refused(guards.scheduler_stays_on, settings(0, 1))
+        tools = lambda now, before: Doc('System Settings', before=None if before is None else {'enable_mcp': before}, enable_mcp=now)
+        default = Doc('Property Setter', doc_type='System Settings', field_name='enable_mcp', property='default', value='1')
+        for each in (tools(1, 0), tools(1, None), default):
+            self.mails.clear()
+            fake.cache.data.clear()
+            self.assertEqual(self.request(A, call=lambda: guards.tools_stay_out(each, 'validate')), 'server_only')
+            self.assertEqual((self.lines()[-1]['kind'], self.lines()[-1]['call'], self.mails), ('refused', 'tools', []))
+        for each in (tools(0, 1), tools(1, 1), tools(0, 0), Doc('Property Setter', doc_type='System Settings', field_name='enable_mcp', property='hidden', value='1')):
+            self.allowed(guards.tools_stay_out, each)
+        self.assertIn(guards.__name__ + '.tools_stay_out', hooks.doc_events['System Settings']['validate'])
+        self.assertIn(guards.__name__ + '.tools_stay_out', hooks.doc_events['Property Setter']['validate'])
         for now, before in ((1, 1), (1, 0), (0, 0)):
             self.allowed(guards.scheduler_stays_on, settings(now, before))
         self.assertEqual(guards.JOB, hooks.scheduler_events['cron']['*/10 * * * *'][0])
@@ -848,6 +986,7 @@ class TheReport(Site):
             'missing': 'The record of {day} is missing. Call the person who runs the server.',
             'changed': 'The records about administrators were changed. Call the person who runs the server.',
             'lost': 'Something administrators did could not be recorded. Call the person who runs the server.',   # proposed on 27 December
+        'many_lines': '{name} did {n} things on {day}, far more than usual. Call the person who runs the server.',   # proposed, not switched on
         'late': 'The record of {day} was closed more than a day late.',   # proposed on 27 December, with the new lines of the page
             'turned_on': 'The weekly report was turned on.', 'turned_off': 'The weekly report was turned off.'})
 

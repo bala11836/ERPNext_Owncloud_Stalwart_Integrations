@@ -29,8 +29,10 @@ from erpnext_drive_integrations.custom_hr import owner_recovery, owner_rules, ow
 HELD = 'admin_record_acts'
 WHO, ASKED, BEGUN = 'admin_record_who', 'admin_record_asked', 'admin_record_begun'
 ROW = 'state'
+AT_ONCE = 200   # lines written while everybody else's next line waits
 FIRST = {'rev': 0, 'seq': 0, 'chain': '', 'anchor': [0, ''], 'began': None, 'closed': None, 'first_day': None, 'verified': None,
-         'series': None, 'told': [], 'untold': [], 'mailed_week': None, 'on_week': None, 'report_on': False}
+         'series': None, 'told': [], 'untold': [], 'mailed_week': None, 'on_week': None, 'report_on': False,
+         'day_seq': 0, 'warned': None}
 STAMP = '%Y-%m-%d %H:%M:%S'
 
 
@@ -109,12 +111,15 @@ def _state(lock=False):
 
 
 def setup():
-    """After an install and every migrate: the one row, and Frappe's own log days at their least."""
+    """After an install and every migrate: the one row, Frappe's own log days at their least, and its door for AI tools shut (its
+    own default is open)."""
     if not frappe.db.sql(f'SELECT name FROM `tab{rules.STATE}` WHERE name=%s', (ROW,)):
         now = _utc().strftime(STAMP)
         frappe.db.sql(f'INSERT INTO `tab{rules.STATE}` (name, creation, modified, owner, modified_by, `sealed`) '
                       'VALUES (%s, %s, %s, %s, %s, %s)', (ROW, now, now, 'Administrator', 'Administrator', _seal(_state())))
     frappe.get_doc('Log Settings').save(ignore_permissions=True)   # guards.log_settings lifts what is too short
+    if frappe.get_meta('System Settings').has_field('enable_mcp'):
+        frappe.db.set_single_value('System Settings', 'enable_mcp', 0)
 
 
 def start_again():
@@ -136,6 +141,7 @@ def start_again():
 @contextlib.contextmanager
 def _change():
     """The one way to write: the state's row is locked, so the lines of requests at the same moment stand one after the other.
+    Locked only from reading the row to the commit below: no other table, no mail, no registry and no long reading in the block.
     A transaction of its own, ended here; whoever calls it has ended theirs."""
     state = _state(lock=True)
     before = json.dumps(state, sort_keys=True)
@@ -343,7 +349,7 @@ def _single(doctype):
     try:
         return bool(frappe.get_meta(doctype).issingle)
     except Exception:  # noqa: BLE001 - no such kind of record
-        return False
+        return None
 
 
 def _personal_report(name):
@@ -363,7 +369,12 @@ def _again(act, asked):
     than the line that stands is written, with what that line had."""
     if act['kind'] not in ('refused', 'open', 'list', 'tamper') or act.get('begun'):
         return False
-    key = _key('again', _who(), asked, *(act[k] for k in ('user', 'kind', 'call', 'type', 'name', 'code')))
+    if act['kind'] == 'open' and act['what'] in rules.PERSONAL and act['name']:
+        # The screen of one record asks many calls: together they opened it once.
+        asked, same = act.get('case'), ('user', 'type', 'name')
+    else:
+        same = ('user', 'kind', 'call', 'type', 'name', 'code')
+    key = _key('again', _who(), asked, *(act[k] for k in same))
     had, rows = frappe.cache.get_value(key), act.get('rows') or 0
     if had is not None and rows <= had:
         return True
@@ -396,7 +407,12 @@ def _counted(act):
         act['flood'] = True
         if act.get('begun') or rules.whole(act) and not act.get('failed'):
             return False
-        same = {k: act.get(k) for k in ('user', 'kind', 'what', 'call', 'type', 'failed')}
+        same = {k: act.get(k) for k in ('user', 'kind', 'what', 'failed')}
+        # Names the server knows; made-up ones are counted together, or each would be a row in the registry.
+        if act['kind'] != 'refused' and not act.get('failed') and not str(act.get('through')).startswith(rules.TOOL_DOOR) and str(act['call'])[:1] != '/':
+            same['call'] = act['call']
+        if act['type'] and _single(act['type']) is not None:
+            same['type'] = act['type']
         from erpnext_drive_integrations.portal import sso
         if not sso.enabled():   # nowhere to count
             return False
@@ -522,10 +538,11 @@ def _waiting():
         return
     with _registry() as db:
         rows = db.execute('SELECT rowid, sealed FROM admin_record_waiting WHERE site=? ORDER BY rowid', (frappe.local.site,)).fetchall()
-    if rows:
-        _write([each for each in (_open(r['sealed']) for r in rows) if each])
+    for at in range(0, len(rows), AT_ONCE):
+        some = rows[at:at + AT_ONCE]
+        _write([each for each in (_open(r['sealed']) for r in some) if each])
         with _registry() as db:
-            db.executemany('DELETE FROM admin_record_waiting WHERE rowid=?', [(r['rowid'],) for r in rows])
+            db.executemany('DELETE FROM admin_record_waiting WHERE rowid=?', [(r['rowid'],) for r in some])
 
 
 # ---------- the owner hears ----------
@@ -572,28 +589,67 @@ def tick():
     _waiting()
     _floods()
     today, one, late = _utc().date(), timedelta(days=1), []
+    counts = _counts(today)
     with _change() as state:
         untold, state['untold'] = state['untold'], []
         began = date.fromisoformat(state['began']) if state['began'] else today
         last = date.fromisoformat(state['closed']) if state['closed'] else began - one
         while last < today - one:
             last += one
-            found = frappe.db.sql(f'SELECT `sealed` FROM `tab{rules.LINE}` WHERE `at`>=%s AND `at`<%s AND `day` IS NULL',
-                                  (f'{last} 00:00:00', f'{last + one} 00:00:00'))
-            count = len(rules.settle([_open(sealed) or {} for sealed, in found]))
+            count = counts[last] if last in counts else _count(last)
             late += [last] if last < today - one else []
             # The number in the mail is the start of the last mark before the closing line.
             _line(state, {'kind': 'day', 'count': count, 'number': state['chain'][:12]}, day=str(last))
-            state.update(closed=str(last), first_day=state['first_day'] or str(last))
+            state.update(closed=str(last), first_day=state['first_day'] or str(last), day_seq=state['seq'])
         state['began'] = str(began)
+        many = state['seq'] - state['day_seq'] > many_lines() and state['warned'] != str(today)
+        state['warned'] = str(today) if many else state['warned']
     for sentences in untold:
         tell_owner(sentences, bell=False)
+    if many:
+        _many(today)
     if late:   # this job stood still
         tell_owner([rules.text('late', day=rules.day_text(day)) for day in late[-7:]])
     if state['verified'] != str(today):
         _daily(today)
     if state['report_on'] and state['mailed_week'] != str(rules.monday(_local().date())):
         _weekly()
+
+
+def _count(day):
+    found = frappe.db.sql(f'SELECT `sealed` FROM `tab{rules.LINE}` WHERE `at`>=%s AND `at`<%s AND `day` IS NULL',
+                          (f'{day} 00:00:00', f'{day + timedelta(days=1)} 00:00:00'))
+    return len(rules.settle([_open(sealed) or {} for sealed, in found]))
+
+
+def _counts(today):
+    """The lines of each day that is over and not closed, read before the row is locked: a day that is over gets no more lines."""
+    state, one, counts = _state(), timedelta(days=1), {}
+    day = date.fromisoformat(state['closed']) + one if state['closed'] else date.fromisoformat(state['began']) if state['began'] else today
+    while day < today:
+        counts[day] = _count(day)
+        day += one
+    frappe.db.commit()   # the next reading sees the lines of the meantime
+    return counts
+
+
+def many_lines():
+    return rules.keep_days(frappe.conf.get('admin_record_many_lines'), rules.MANY_LINES)
+
+
+def _many(today):
+    """More lines in a day than the setting: who, and how many. The owner hears it once `rules.WARN_OWNER` is on."""
+    by = {}
+    for (sealed,) in frappe.db.sql(f'SELECT `sealed` FROM `tab{rules.LINE}` WHERE `at`>=%s AND `day` IS NULL', (f'{today} 00:00:00',)):
+        line = _open(sealed) or {}
+        by[line.get('behind') or line.get('user')] = by.get(line.get('behind') or line.get('user'), 0) + 1
+    who = max(by, key=by.get, default=None)
+    try:
+        frappe.logger('admin_record').warning(f'The record of administrators grew by more than {many_lines()} lines today')
+    except Exception:  # noqa: BLE001
+        pass
+    if rules.WARN_OWNER and who:
+        tell_owner([rules.text('many_lines', name=ownership.full_name(who), n=by[who], day=rules.day_text(today))])
 
 
 def _daily(today):
@@ -656,8 +712,11 @@ def _purge(today):
         found = frappe.db.sql(f'SELECT `seq`, `chain`, `day` FROM `tab{rules.LINE}` WHERE `day`<%s ORDER BY `seq` DESC LIMIT 1', (str(cut),))
         if found:
             seq, chain, day = found[0]
-            frappe.db.sql(f'DELETE FROM `tab{rules.LINE}` WHERE `seq`<=%s', (seq,))
             state.update(anchor=[seq, chain], first_day=str(date.fromisoformat(str(day)[:10]) + timedelta(days=1)))
+        until = state['anchor'][0]
+    # After the row is free again; what stands before the anchor belongs to nothing any more.
+    frappe.db.sql(f'DELETE FROM `tab{rules.LINE}` WHERE `seq`<=%s', (until,))
+    frappe.db.commit()
 
 
 # ---------- the report ----------

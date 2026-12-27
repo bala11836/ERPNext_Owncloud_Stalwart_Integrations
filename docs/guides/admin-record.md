@@ -37,17 +37,37 @@ somebody has read it; it is not lost, but it may be counted under the wrong word
 **A call that runs another one.** Some calls run the function their caller names (`rules.INNER`: opening a document made from another
 one, trees, link fields, uploads). The line says what that function is, and `through` which call ran it.
 
-**Not seen:** reading through a call in the quiet list that nobody has put into `rules.OPEN` or `rules.MANY` (the rule on personal data
-refuses that separately), and work done on the server itself with bench or in the database. The quiet list was made by a program that
-follows the source of the pinned versions, and by reading; a call that hides its writing well can still stand in it.
+A method of a document is that of the document Frappe takes (`dt`, else `docs`; `document` in its second interface), whatever else is sent.
+
+**A quiet call that names a personal kind of record** (its fields fetched for a link, its counts, its comments, its print) opened one.
+Only calls that show no more than its fields, rights or a link's title do not count (`rules.NAMES_ONLY`). The calls of one screen
+within a minute opened the record once.
+
+**The door for AI tools** (`/api/v2/mcp` of Frappe) is open by Frappe's own default. Every migrate shuts it, and only the server opens it.
+If it is open, the line says what the tool did, to which record, and `through` the door.
+
+**The quiet list** (about 1200 names) is made in three steps, and again at every upgrade of an app:
+1. a program reads the source of the versions in `deployment/upstream-lock.json` and follows each call: a name stays out when it is not
+   there, or when something it reaches saves, deletes, commits, queues, mails or runs a name, a template or a condition of the caller;
+2. what the program cannot decide is read by hand; most names were not read by a person;
+3. a test says when one of our own GET calls is missing.
+
+A program cannot follow every call, for example one whose target is chosen while it runs. So a hidden write could remain in the list.
+
+**Not seen:** reading through a quiet call that does not name the kind of record (the rule on personal data refuses that separately),
+and work done on the server itself with bench or in the database.
 
 **Written twice.** A deletion, a change of rights and an export get a line before they start and one after. If the request is killed in
 between, the first line stays and counts as done. The page and the check numbers count the two as one.
 
 **A flood.** Above 600 lines of one person in ten minutes, repeats of the same call are counted: the 1st, 2nd, 4th, 8th ... is a line
-that says for how many it stands, and the rest follows when the ten minutes are over. Deletions, rights, exports, approvals, settings,
+that says for how many it stands, and the rest follows when the ten minutes are over. Deletions, rights, exports, files, approvals, settings,
 passes, the console, opened personal records and tries to change the records always get their own line with the name. The numbers
-stand in the sign-in registry, so a cleared cache loses none. The page shows the flood.
+stand in the sign-in registry, so a cleared cache loses none. Names
+the server does not know are counted together, so nobody fills the registry with made-up ones. The page shows the flood.
+
+**Many lines in a day.** Above `admin_record_many_lines` the server's log says so once a day. The mail to the owner is written but not
+switched on (`rules.WARN_OWNER`): its sentence is not agreed yet.
 
 ## Logic
 
@@ -70,6 +90,9 @@ stand in the sign-in registry, so a cleared cache loses none. The page shows the
 - Every day gets a closing line, also when nothing happened. The daily check reads the whole chain and looks for each day. Lines
   broken one after the other are one break and are told once.
 - The job that does this cannot be stopped, put off, renamed or deleted, and the scheduler not switched off, except on the server.
+- All lines stand in one row's order, so a writer waits for the one before. The row is locked only while a line is written: four short
+  statements and the commit, never during the person's own request. The nightly count reads the day before it takes the lock, and old
+  lines are deleted after it. Sealing takes about 0.04 ms a line on a laptop; the time on the real database is not measured.
 - The record never stops the work: if it cannot be written, the request goes on and the line waits.
 - What the database cannot take (maintenance) waits in the registry and is written later.
 - If the registry fails too, that act is lost: the owner gets a mail at once, one in ten minutes, and the server's log says it. If the

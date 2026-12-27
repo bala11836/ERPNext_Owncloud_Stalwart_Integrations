@@ -40,6 +40,7 @@ Frappe on MariaDB with its scheduler, and `custom-hr`: who the owner is, the sea
 |:--|:--|:--|:--|:--|
 | `/admin-report` | the weekly report | off | on, off | the owner |
 | site config | `admin_record_keep_days` | 365 | 180 to 3650; outside it the nearest | the person who runs the server |
+| site config | `admin_record_many_lines` | 20000 lines a day | 1000 to 1000000; outside it the nearest | the person who runs the server |
 | site config | `admin_record_copy` | none: no copy is given | `{"token_sha256": "<64 hex digits>"}` | the person who runs the server |
 
 ## Tests

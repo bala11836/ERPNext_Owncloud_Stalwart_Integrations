@@ -32,7 +32,7 @@ NEW_LIMITS = (100, 400)        # the same with the image that knows the ticks; o
 HOSTS_PER_SITE_MAX = 20        # tcsettings LIMITS['web.site_hosts']: the site's own address and the ones beneath it
 REASON_MAX = 300
 URL_MAX = 2000                 # a full address in a request, as typed or clicked
-ADDRESS_DAYS = 30              # it is deleted this long after the answer; the part after its "?" with the answer
+ADDRESS_DAYS = 30              # it is deleted this long after the answer, or after the question when nobody answers; the part after its "?" with the answer
 CLIENTS = ('windows', 'thin')
 # The settings on the record type "Thin Client Web Sites" (System Manager): default, lowest, highest.
 SETTINGS = {'asks_per_day': (20, 1, 200), 'log_days': (365, 180, 3650)}

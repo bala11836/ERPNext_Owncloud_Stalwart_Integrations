@@ -574,8 +574,8 @@ def record(site=None, direction=None, name=None, size=None, sha256=None):
 
 
 def purge():
-    """Daily: log lines, and decided requests, older than `log_days`; the addresses of requests answered 30 days ago; and a
-    public suffix still listed is told again."""
+    """Daily: log lines, and decided requests, older than `log_days`; the addresses of requests answered, or asked and never
+    answered, 30 days ago; and a public suffix still listed is told again."""
     doc = frappe.get_single(DOCTYPE)
     _tell_suffixes(_rows(doc)[0])
     days = web_sites.settings(doc)['log_days']
@@ -584,8 +584,11 @@ def purge():
     decided = {'state': ['in', ['Approved', 'Refused']]}
     frappe.db.delete(REQUEST, {**decided, 'decided_at': ['<', before]})
     before = sessions._dt(sessions.clock() - web_sites.ADDRESS_DAYS * DAY)
-    for name in frappe.get_all(REQUEST, filters={**decided, 'decided_at': ['<', before], 'url': ['!=', '']}, pluck='name', limit=0):
-        _keep_address(name, url='', from_url='')
+    for old in ({**decided, 'decided_at': ['<', before]}, {'state': 'Waiting', 'asked_at': ['<', before]}):
+        for row in frappe.get_all(REQUEST, filters=old, fields=['name', 'url', 'from_url', 'reason'], limit=0):
+            less = {'url': '', 'from_url': '', 'reason': web_sites.hosts_only(row['reason'] or '')}
+            if any((row[key] or '') != value for key, value in less.items()):
+                _keep_address(row['name'], **less)
 
 
 # ---------- the thin client's calls ----------

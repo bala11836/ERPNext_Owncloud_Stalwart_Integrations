@@ -860,21 +860,21 @@ class WhoItWas(Site):
 
     def test_a_changed_name_of_an_administrator_in_the_business_system(self):
         said = "Somebody changed MD's account in the sign-in service. Did you know about this?"
-        self.named('md@x', 'Priya')
+        self.named('md@x', 'Anita')
         self.changed(1, 3, by=1)
-        self.users[2].name = 'Priya'               # both names at once, by one act that the log has and one that it has not
+        self.users[2].name = 'Anita'               # both names at once, by one act that the log has and one that it has not
         self.assertEqual(sorted(self.texts()), ["Ravi changed MD's account in the sign-in service. Did you know about this?", said])
         self.assertEqual(self.texts(), [])
         self.flow(by=3)
         self.assertEqual(self.texts(), [self.HOW % 'MD'])
         with self.on_server():
             found = [c for c in guard.changes_on_server() if c['kind'] == 'account']
-            self.assertEqual([(c['name'], c['before'], c['after']) for c in found], [('MD', 'MD', 'Priya')] * 2)
+            self.assertEqual([(c['name'], c['before'], c['after']) for c in found], [('MD', 'MD', 'Anita')] * 2)
             self.assertEqual(guard.decide_on_server(json.dumps([c['id'] for c in found]), False)['stays'], [c['id'] for c in found])
             guard.decide_on_server(json.dumps([c['id'] for c in found]), True)
             self.assertEqual([c['kind'] for c in guard.changes_on_server()], ['setup'])
         self.flow(3, by=3, name='second')
-        self.assertEqual(self.texts(), [self.HOW % 'Priya'], 'the owner agreed to the name')
+        self.assertEqual(self.texts(), [self.HOW % 'Anita'], 'the owner agreed to the name')
 
     def test_an_account_made_for_an_administrator_later(self):
         self.account(60, username='night-shift', email='night@x', name='Night')
@@ -897,6 +897,42 @@ class WhoItWas(Site):
         self.assertEqual(self.texts(), [self.HOW % 'new@x'])
         self.flow(3, by=60, name='second')
         self.assertEqual(self.texts(), [self.HOW % 'new@x'])
+
+    def test_two_equal_names_at_the_first_look(self):
+        with self.on_server():
+            guard.stop()
+        self.named('ravi@x', ' priya')                # the same name for whoever reads it
+        self.start()
+        self.flow()
+        self.flow(2, by=2, name='second')
+        self.assertEqual(sorted(self.texts()), [self.HOW % 'priya@x', self.HOW % 'ravi@x'], 'neither is called by it')
+
+    def test_the_owners_yes_to_a_name_that_a_colleague_has(self):
+        self.named('md@x', 'Ravi')
+        self.job()
+        with self.on_server():
+            found = guard.changes_on_server()
+            self.assertEqual([(c['before'], c['after'], c['others']) for c in found], [('MD', 'Ravi', ['Ravi'])])
+            guard.decide_on_server(json.dumps([found[0]['id']]), True)
+        self.assertEqual(self.job()['open'], 0)
+        self.flow(by=3)
+        self.flow(2, by=1, name='second')
+        self.assertEqual(sorted(self.texts()), [self.HOW % 'md@x', self.HOW % 'ravi@x'])
+
+    def test_one_odd_account_does_not_close_the_owners_list(self):
+        self.users[0].groups.append(signin_service.ADMIN_GROUP)
+        with self.on_server():
+            guard.decide_on_server(json.dumps([c['id'] for c in guard.changes_on_server()]), True)
+        self.named('md@x', 'Anita')
+        self.named('ravi@x', 'Meena')
+        name = guard.ownership.full_name
+
+        def odd(user):
+            if user == 'ravi@x':
+                raise ValueError('odd')
+            return name(user)
+        with mock.patch.object(guard.ownership, 'full_name', odd), self.on_server():
+            self.assertEqual([(c['name'], c['after']) for c in guard.changes_on_server()], [('MD', 'Anita')])
 
     def test_a_state_from_before_learns_the_names(self):
         state = guard.read()

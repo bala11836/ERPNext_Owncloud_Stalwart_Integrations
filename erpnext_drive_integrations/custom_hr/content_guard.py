@@ -340,13 +340,19 @@ def _change(kind, who, before, after, **more):
     return dict(more, id=mark, kind=kind, person=who, before=before, after=after)
 
 
+def _same(name):
+    """Two names that read the same in a warning."""
+    return plain(name).casefold()
+
+
 def _called(state, people):
     """Who somebody is in a warning: the full name of their account in the business system, found by the sign-in name (or address) their account at the
     sign-in service was approved with; without one, the sign-in name itself. Never the name shown there: everybody writes their own, and could
     write a colleague's. The full name is the one of the day the account was first seen here (`_names_here`): an administrator writes those too. A new
-    account with a name or address that is or was somebody else's is nobody we know (''): "Somebody". One with a full name that somebody
-    else has already is called by its sign-in name. `called.user(uuid)`: the account in the business system."""
-    known, low, asked, names = state['people'], signin_service.username, {}, state.get('names') or {}
+    account with a name or address that is or was somebody else's is nobody we know (''): "Somebody". People with the same full
+    name are all called by their sign-in names. `called.user(uuid)`: the account in the business system."""
+    known, low, asked, names = state['people'], signin_service.username, {}, state.setdefault('names', {})
+    same = collections.Counter(_same(each['name']) for each in names.values() if each['name'])
 
     def here(login):
         if login not in asked:
@@ -368,11 +374,12 @@ def _called(state, people):
         return True, here(login) or (here(address) if not theirs(address, ('username', 'email')) else ''), who.get('username') or login
 
     def called(uuid, login=''):
-        if (names.get(uuid) or {}).get('label'):
-            return names[uuid]['label']
-        ours, user, login = find(uuid, login)
-        name = ownership.full_name(user) if user and uuid not in names else ''      # there without a label: an administrator without an account here
-        if any(plain(name).casefold() == plain(each['label']).casefold() for other, each in names.items() if other != uuid and each['label']):
+        if uuid in names:
+            name, ours, login = names[uuid]['name'], True, (known.get(uuid) or people.get(uuid) or {}).get('username') or login
+        else:
+            ours, user, login = find(uuid, login)
+            name = ownership.full_name(user) if user else ''
+        if name and same[_same(name)] > (uuid in names):
             name = ''
         return name or login if ours else ''
     called.user = lambda uuid: find(uuid)[1]
@@ -383,20 +390,25 @@ def _names_here(state, people):
     """Keeps each person's full name in the business system as it is when they are first seen, sealed with the rest: whoever administers that system
     could give somebody a colleague's name before doing something. Of an administrator of the sign-in service a changed name, or an account
     here that they did not have, is a difference for the owner; of others nothing is asked, and warnings go on with the kept name."""
-    found, names = [], state.setdefault('names', {})
-    called = _called(state, people)
-    for uuid in [u for u in state['people'] if u in people]:
+    names, user_of, changed = state.setdefault('names', {}), _called(state, people).user, []
+
+    def look_at(uuid):
         kept, admin = names.get(uuid), '*' in state['people'][uuid]['groups']
         if kept is None:
-            user = called.user(uuid)
+            user = user_of(uuid)
             if user or admin:
-                names[uuid] = {'user': user, 'name': ownership.full_name(user) if user else '', 'label': called(uuid) if user else ''}
+                names[uuid] = {'user': user, 'name': ownership.full_name(user) if user else ''}
         elif admin:
-            user = kept['user'] or called.user(uuid)
+            user = kept['user'] or user_of(uuid)
             now = ownership.full_name(user) if user and frappe.db.get_value('User', {'name': user}, 'name') else kept['name']
             if now != kept['name']:
-                one = _change('name here', uuid, kept['name'], now, name=called(uuid), others=[], by='', user=user)
-                found.append(dict(one, kind='account'))
+                changed.append((uuid, user, kept['name'], now))
+    for uuid in [u for u in state['people'] if u in people]:
+        apart(None, look_at, uuid)      # one odd account stops no other, and does not close the owner's list
+    called, found = _called(state, people), []      # when all names are there
+    for uuid, user, before, now in changed:
+        others = sorted({called(each) for each, one in names.items() if each != uuid and one['name'] and _same(one['name']) == _same(now)})
+        found.append(dict(_change('name here', uuid, before, now, name=called(uuid), others=others, by='', user=user), kind='account'))
     return found
 
 
@@ -870,7 +882,7 @@ def _decide(ids, approve, may):
         if kind == 'rules':
             state['rules'] = {k: v for k, v in dict(state['rules'], **{who: value}).items() if v is not None}
         elif 'user' in change:      # their name here
-            state['names'][who] = {'user': change['user'], 'name': value, 'label': value}
+            state['names'][who] = {'user': change['user'], 'name': value}
         elif kind != 'drive_admin':
             _had(state, who, state['people'][who], kind, value) if kind in UNIQUE else None
             state['people'][who]['name' if kind == 'account' else kind] = value      # of an account only the shown name is compared

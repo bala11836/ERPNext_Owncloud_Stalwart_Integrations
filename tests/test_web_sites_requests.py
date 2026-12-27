@@ -580,8 +580,8 @@ class Page(Site):
             self.assertEqual((got['error'], got['message']), ('not_saved', says))
             self.assertEqual((FAKE.single, FAKE.sent), (before, []))
             [line] = FAKE.committed[2].values()
-            self.assertEqual((line['state'], line['title']), ('open', 'Websites: list_in_force_refused'))
-            self.assertIn('b.example', line['detail'])
+            self.assertEqual((line['state'], line['title'], line['detail']), ('open', f'The list of websites has an error: {bad}. It still '
+                             'works, but nobody can change it until this is fixed.', ''))
         self.in_force('https://a.example/')
         self.assertEqual(len(self.api.get()['sites']), 1)
         self.assertEqual([a['state'] for a in FAKE.alerts.values()], ['resolved'])
@@ -680,7 +680,8 @@ class Page(Site):
         page = self.api.get()
         self.assertEqual(self.api.sites()['sites'][0]['hosts'], ['co.in'])
         [line] = FAKE.alerts.values()
-        self.assertEqual((line['state'], line['title'], line['detail']), ('open', 'Websites: public_suffix co.in', 'S0'))
+        self.assertEqual((line['state'], line['title'], line['detail']),
+                         ('open', 'co.in is on the list of websites. It opens thousands of sites. Remove it.', ''))
         FAKE.alerts.clear()
         self.api.purge()
         self.assertEqual(len(FAKE.alerts), 1, 'told again while it stands there')
@@ -702,6 +703,32 @@ class Page(Site):
         self.assertEqual(self.api.decide(rid, True, upload=True, **YES)['error'], 'needs_why')
         self.assertTrue(self.save({**again, 'why': 'Tender'})['ok'])
         self.assertEqual(FAKE.single['sites'][0]['personal'], 1)
+
+    def test_an_address_beneath_a_site_with_upload_needs_the_confirmation(self):
+        self.add(upload=True, addresses=[])
+        tax = lambda **more: {**self.listed()['tax'], **more}
+        sent, two = len(FAKE.sent), ['cdn.example', 'https://Forms.example/x']
+        got = self.save(tax(addresses=two))
+        self.assertEqual((got['ok'], got['error'], got['index'], got['hosts']),
+                         (False, 'needs_confirm', 0, ['cdn.example', 'forms.example']))
+        for wrong in (['cdn.example'], ['other.example'], True, 'cdn.example', [None, {}], {'cdn.example': 1}):
+            self.assertEqual(self.save(tax(addresses=two, confirmed=wrong))['error'], 'needs_confirm', wrong)
+        self.assertEqual((len(FAKE.sent), FAKE.single['addresses']), (sent, []), 'nothing stored or sent')
+        self.assertTrue(self.save(tax(addresses=two, confirmed=two))['ok'])
+        self.assertEqual([(r['action'], r['host'], r['detail']) for r in FAKE.tables[LOG].values() if r['action'] == 'address_added'],
+                         [('address_added', 'cdn.example', 'upload'), ('address_added', 'forms.example', 'upload')])
+        self.assertTrue(self.save(tax(name='Taxes'))['ok'], 'asked once')
+        self.assertTrue(self.save(tax(addresses=[*two, 'www.tax.example']))['ok'], 'the site has it already')
+
+    def test_the_confirmation_in_one_save_with_the_tick_or_a_new_site(self):
+        self.add()
+        got = self.save({**self.listed()['tax'], 'upload': True, 'addresses': ['cdn.example']})
+        self.assertEqual((got['error'], got['hosts']), ('needs_confirm', ['cdn.example']))
+        new = site('Shop', 'shop.example', upload=True, addresses=['pay.example'], **YES)
+        got = self.save(self.listed()['tax'], new)
+        self.assertEqual((got['error'], got['index']), ('needs_confirm', 1))
+        self.assertTrue(self.save(self.listed()['tax'], {**new, 'confirmed': ['pay.example']})['ok'])
+        self.assertTrue(self.save({**self.listed()['tax'], 'addresses': ['cdn.example']}, self.listed()['shop'])['ok'], 'no upload, no question')
 
     def test_a_report_before_the_step_for_the_ticks_does_not_use_it_up(self):
         FAKE.single.update(ticks='', sites=[{'site_id': 'old', 'site_name': 'Old', 'url': 'https://old.example/'}])
@@ -1100,6 +1127,58 @@ class InABrowser(unittest.TestCase):
         said = 'This is not a web address: https://b.example:8443/.'
         page = self.page({'get': [{'version': 'v0', 'sites': [], 'message': said}], 'requests': [{'requests': []}]})
         self.assertEqual(page.inner_text('#ws-status'), said)
+
+    def test_an_address_beneath_a_site_with_upload_is_asked_before_it_is_added(self):
+        said = 'People will be able to upload files to forms-icegate.in too.'
+        self.assertEqual(W.TEXT_UPLOAD_TOO.format(host='forms-icegate.in'), said)
+        one = {**self.LIST['sites'][0], 'blocked': [{'host': 'cdn.example', 'times': 1, 'last': 1}]}
+        page = self.page({'get': [{'version': 'v1', 'sites': [one]}], 'requests': [{'requests': []}],
+                          'save': [{'ok': False, 'error': 'needs_confirm', 'index': 0, 'hosts': ['late.example']},
+                                   {**self.LIST, 'ok': True, 'message': W.TEXT_SAVED}]})
+        rows = lambda: [r for r in page.locator('#ws-sites .ws-sub').all_inner_texts() if r.startswith('↳')]
+
+        def add(text):
+            page.locator('#ws-sites .ws-add input').fill(text)
+            page.click('text=Add an address it needs')
+        add('late.example')
+        self.assertEqual((page.locator('#ws-say').count(), len(rows())), (0, 2), 'Upload is not ticked')
+        page.locator('#ws-sites >> text=Upload files').click()
+        add('https://forms-icegate.in/x')
+        self.assertEqual(page.inner_text('#ws-say-text'), said)
+        page.click('#ws-say >> text=Cancel')
+        page.wait_for_timeout(100)
+        self.assertEqual(len(rows()), 2)
+        page.click('text=Add an address it needs')
+        page.click('#ws-say button:has-text("Add")')
+        page.wait_for_timeout(100)
+        self.assertEqual(len(rows()), 3)
+        page.locator('#ws-sites button', has_text=re.compile('^Add$')).click()
+        self.assertEqual(page.inner_text('#ws-say-text'), said.replace('forms-icegate.in', 'cdn.example'))
+        page.click('#ws-say >> text=Cancel')
+        page.wait_for_timeout(100)
+        self.assertEqual(page.locator('.ws-blocked').count(), 1, 'still offered')
+        page.click('#ws-save')                                  # the one added before the tick: the server asks
+        page.wait_for_selector('#ws-say')
+        self.assertEqual(page.inner_text('#ws-say-text'), said.replace('forms-icegate.in', 'late.example'))
+        page.click('#ws-say button:has-text("Add")')
+        page.wait_for_timeout(200)
+        self.assertEqual([b['sites'][0]['confirmed'] for _n, b in self.sent], [['forms-icegate.in'], ['forms-icegate.in', 'late.example']])
+        self.assertEqual(page.inner_text('#ws-status'), W.TEXT_SAVED)
+
+    def test_cancel_at_the_save_takes_the_address_off_the_page(self):
+        one = {**self.LIST['sites'][0], 'addresses': ['old.example']}
+        page = self.page({'get': [{'version': 'v1', 'sites': [one]}], 'requests': [{'requests': []}],
+                          'save': [{'ok': False, 'error': 'needs_confirm', 'index': 0, 'hosts': ['late.example']}]})
+        page.locator('#ws-sites .ws-add input').fill('https://late.example/x')
+        page.click('text=Add an address it needs')
+        page.locator('#ws-sites >> text=Upload files').click()
+        page.click('#ws-save')
+        page.click('#ws-say >> text=Cancel')
+        page.wait_for_timeout(100)
+        self.assertEqual(len(self.sent), 1, 'not saved')
+        text = page.inner_text('#ws-sites')
+        self.assertNotIn('late.example', text)
+        self.assertIn('old.example', text)
 
     def test_our_own_site_and_a_whole_ending_are_said_in_front(self):
         ending = 'co.in is not one website. It would allow thousands of sites. Enter the full address.'

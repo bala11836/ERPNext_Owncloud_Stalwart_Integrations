@@ -28,7 +28,7 @@ from datetime import datetime, timedelta, timezone
 
 import frappe
 
-from erpnext_drive_integrations.file_links import request_rules as asks
+from erpnext_drive_integrations.file_links import incoming, request_rules as asks
 
 CORE, MAIL = 'urn:ietf:params:jmap:core', 'urn:ietf:params:jmap:mail'
 BATCH = 60
@@ -116,7 +116,7 @@ class Mailbox:
             self.call('Email/set', {'destroy': list(ids)})
 
 
-def poll():
+def poll(run=None):
     """Every minute. One run at a time; a mail that fails is left for the next run and logged, the others go on."""
     from erpnext_drive_integrations.file_links import file_requests
     if not config().get('jmap_url'):
@@ -126,7 +126,7 @@ def poll():
         with filelock(LOCK, timeout=1):
             box = Mailbox()
             if file_requests.feature_on():
-                _empty(box, slip_key())
+                _empty(box, slip_key(), run or incoming.Run())
             else:
                 _discard(box)
     except Exception as error:  # noqa: BLE001 - the next minute tries again; no address or secret in the log
@@ -142,7 +142,7 @@ def poll():
 def log(title, error):
     """At most one entry an hour of each kind."""
     if frappe.cache.set(frappe.cache.make_key('file-requests-logged:' + title), 1, ex=3600, nx=True):
-        frappe.log_error(title=title, message=type(error).__name__)
+        frappe.log_error(title=title, message=type(error).__name__ if error else '')
 
 
 def _alert(good):
@@ -183,13 +183,13 @@ def _discard(box):
             return
 
 
-def _empty(box, key):
+def _empty(box, key, run):
     position = 0
     for _ in range(ROUNDS):
         rows = box.oldest(position)
         if not rows:
             return
-        position += _batch(box, rows, key)
+        position += _batch(box, rows, key, run)
         if len(rows) < BATCH:
             return
 
@@ -205,10 +205,13 @@ def _utc_now():
     return datetime.now(timezone.utc)
 
 
-def _batch(box, rows, key):
-    """Handle one batch; answers how many mails stay."""
+def _batch(box, rows, key, run):
+    """Handle one batch; answers how many mails stay before the next one. A copy and its slip arrive together but may stand
+    on both sides of a batch's end: one without the other near the end of a full batch is read again with the next."""
     from erpnext_drive_integrations.file_links import file_requests
-    hosts, slips, copies, done, stay = asks.file_hosts(), {}, [], [], 0
+    hosts, slips, copies, done, stay = asks.file_hosts(), {}, [], [], set()
+    edge = {row['id'] for row in rows[-max(1, min(10, BATCH // 6)):]} if len(rows) >= BATCH else set()
+    again = set()
     for row in rows:
         if int(row.get('size') or 0) > MAIL_BYTES:
             done.append(row['id'])
@@ -219,7 +222,7 @@ def _batch(box, rows, key):
             if _age(row) > RETRY_FOR:
                 _drop(row, done, error)
             else:
-                stay += 1
+                stay.add(row['id'])
             continue
         try:
             slip = asks.read_slip(raw, key)
@@ -235,14 +238,15 @@ def _batch(box, rows, key):
     for mail, row in copies:
         found = slips.get((mail.sender, mail.id), []) if mail.sender and mail.id else []
         if not found:
-            if mail.sender and mail.id and _age(row) < SLIP_WAIT:
-                stay += 1
+            if mail.sender and mail.id and (_age(row) < SLIP_WAIT or row['id'] in edge):
+                stay.add(row['id'])
+                again.update({row['id']} & edge)
             else:
                 done.append(row['id'])
             continue
         used.add((mail.sender, mail.id))
         try:
-            finished, problem = file_requests.arrived(mail, [slip for slip, _ in found], _age(row)), None
+            finished, problem = file_requests.arrived(mail, [slip for slip, _ in found], _age(row), run), None
             frappe.db.commit()
         except Exception as error:  # noqa: BLE001 - one bad mail must not stop the queue
             frappe.db.rollback()
@@ -254,7 +258,7 @@ def _batch(box, rows, key):
             _drop(row, done, problem)
         else:       # with no problem its file only finds no room to wait in: as long as that takes
             kept.add((mail.sender, mail.id))
-            stay += 1
+            stay.add(row['id'])
     for pair, found in slips.items():
         for slip, row in found:
             if slip.user:
@@ -267,15 +271,18 @@ def _batch(box, rows, key):
                         _drop(row, done, error)
                     else:
                         log('File requests: a mail could not be handled yet', error)
-                        stay += 1
+                        stay.add(row['id'])
                     continue
-            elif pair in kept or (pair not in used and _age(row) < SLIP_WAIT):
-                stay += 1
+            elif pair in kept or (pair not in used and (_age(row) < SLIP_WAIT or row['id'] in edge)):
+                stay.add(row['id'])
+                if pair not in used:
+                    again.update({row['id']} & edge)
                 continue
             done.append(row['id'])
     frappe.db.commit()
     box.destroy(done)
-    return stay
+    left = [row['id'] for row in rows if row['id'] in stay]
+    return next((n for n, ident in enumerate(left) if ident in again), len(left))
 
 
 def _drop(row, done, error):

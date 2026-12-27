@@ -63,7 +63,7 @@ class DB:
             return (have in (None, '')) == (value == 'not set')
         if op == '!=':
             return have != value
-        return have is not None and {'<': have < value, '<=': have <= value, '>': have > value}[op]
+        return have is not None and {'<': have < value, '<=': have <= value, '>': have > value, '>=': have >= value}[op]
 
     def rows(self, doctype, filters=None, or_filters=None):
         if isinstance(filters, str):
@@ -78,7 +78,7 @@ class DB:
         return None
 
     def set_value(self, doctype, name, field, value=None):
-        self.table(doctype)[name].update(field if isinstance(field, dict) else {field: value})
+        self.table(doctype)[name].update({'modified': NOW[0], **(field if isinstance(field, dict) else {field: value})})
 
     def exists(self, doctype, filters):
         for row in self.rows(doctype, filters):
@@ -330,6 +330,24 @@ class Case(unittest.TestCase):
     def copies(self, store):
         return sorted(p for p in Path(self.path(store)).rglob('*') if p.is_file() and p.name != stores.MARK)
 
+    PLACE = 'One of the two archive places cannot be reached. Nothing is lost.'
+    MENDED = 'One archive copy was damaged. It was replaced from the good one.'
+    SINGLE = 'Some archived files have only one good copy. We keep trying to make the second one.'
+    BROKEN = 'An archived file is damaged in both places. Get it from the backup now.'
+    NOT_YET = 'The archive cannot be switched on yet: the two storage places are not set up.'
+
+    @staticmethod
+    def titles():
+        return sorted(alert['title'] for alert in ALERTS.values())
+
+    def away(self, *which):
+        for store in which:
+            os.rename(self.path(store), self.path(store + '-away'))
+
+    def again(self, *which):
+        for store in which:
+            os.rename(self.path(store + '-away'), self.path(store))
+
     def bring(self, item='f1', user='ravi@example.com'):
         frappe.session.user = user
         answer = api.ask('links', item)
@@ -353,7 +371,7 @@ class Moving(Case):
         frappe.db.singles['archive_links'] = '1'
         service.tick(), service.work()
         self.assertEqual(len(QUEUED), 1)
-        self.assertIn('file-archive-move', ALERTS)
+        self.assertEqual(self.titles(), ['File archive: no_profile'])
 
     def test_old_files_move_and_young_ones_stay(self):
         for n, size in enumerate((0, 1, SMALL_PIECE - 1, SMALL_PIECE, SMALL_PIECE + 1, 5 * SMALL_PIECE)):
@@ -421,7 +439,7 @@ class Moving(Case):
         self.assertEqual((report.moved, report.stores), (0, [(1, 'store_missing')]))
         self.assertEqual(os.listdir(self.path('b')), [])
         self.assertIn('f1', self.files.bytes)
-        self.assertIn('file-archive-move', ALERTS)
+        self.assertIn(self.PLACE, self.titles())
 
     def test_no_room_for_the_copy_on_its_way(self):
         self.files.add('f1', content(1, 3000))
@@ -527,7 +545,7 @@ class Moving(Case):
         self.assertEqual(ALERTS, {})
         with mock.patch.object(engine.Engine, 'step', broken):
             self.assertEqual(service.work().failed, [('step', 'failed_ConnectionError')])
-        self.assertIn('file-archive-move', ALERTS)
+        self.assertEqual(self.titles(), ['File archive: step_failed'])      # not: "some files could not be moved"
 
     def test_a_file_that_is_damaged_before_its_first_move_is_told_and_stays(self):
         for says in (False, True):
@@ -776,7 +794,7 @@ class Back(Case):
         def one_down(store, name):
             return down(store, name) if store.path == self.path('b') else real(store, name)
         for case, code in (('down', 'store_missing'), ('key', 'key_missing'), ('one wrong, one down', 'store_missing'),
-                           ('both wrong', 'original_missing')):
+                           ('both wrong', 'both_copies_wrong')):
             with self.subTest(case):
                 self.setUp()
                 self.bring(), service.work()
@@ -872,7 +890,7 @@ class Back(Case):
             frappe.db.table(doctype).clear()
         self.files.rows.pop('f3')       # its record is not in that database either
         service.work()                  # the night job goes on meanwhile; it finds files without bytes, and tells
-        self.assertIn('file-archive-deliver', ALERTS)
+        self.assertEqual(self.titles(), ['File archive: original_missing'])
         names = [p.name for p in self.copies('a')]
         looked = found.copies()
         self.assertEqual((sorted(c['copy'] for c in looked['unknown']), looked['adopted'], looked['left']), (sorted(names), 0, 3))
@@ -887,6 +905,140 @@ class Back(Case):
         self.assertEqual(api.state('links', ['f1'])['files']['f1']['state'], 'here')
         service.work()
         self.assertEqual((self.entry('f1').state, len(self.copies('a'))), (rules.HERE, 3))
+
+    def test_nothing_is_lost_is_said_only_when_it_is_known(self):
+        self.away('b')
+        service.work()
+        self.assertEqual(self.titles(), [self.PLACE])
+        # The other place turns out to hold a wrong copy: nobody knows what lies in the one that is away.
+        good = self.copies('a')[0].read_bytes()
+        self.damage('a')
+        self.bring(), service.work()
+        self.assertEqual(self.titles(), ['File archive: store_missing'])
+        self.copies('a')[0].write_bytes(good)
+        self.again('b')
+        NOW[0] += timedelta(hours=2)
+        service.work()
+        self.assertEqual((self.files.bytes['f1'], self.titles()), (self.TEXT, []))
+        # Neither place answers.
+        self.setUp()
+        self.away('a', 'b')
+        service.work()
+        self.assertEqual(self.titles(), ['File archive: store_missing'])
+        self.again('a')
+        service.work()
+        self.assertEqual(self.titles(), [self.PLACE])
+        self.again('b')
+        service.work()
+        self.assertEqual(self.titles(), [])
+        # A place that was replaced and has no copies yet: the only copy lies in the one that is away.
+        shutil.rmtree(self.path('b')), os.mkdir(self.path('b'))
+        service.setup(replace=2)
+        self.away('a')
+        service.work()
+        self.assertEqual(self.titles(), ['File archive: store_missing'])
+
+    def test_a_wrong_copy_seen_earlier_is_not_forgotten_when_the_stores_stop_answering(self):
+        self.damage('a'), self.damage('b')
+        NOW[0] += timedelta(days=181)
+        service.work()
+        self.assertEqual(self.titles(), [self.BROKEN])
+        real = stores.FolderStore.get
+
+        def down(store, name):
+            if name == stores.MARK:
+                return real(store, name)
+            raise stores.StoreError('s3: InternalError')
+        NOW[0] += timedelta(days=1)
+        with mock.patch.object(stores.FolderStore, 'get', down):
+            self.bring(), service.work()
+        self.away('b')
+        service.work()
+        self.assertNotIn(self.PLACE, self.titles())
+
+    def test_a_damaged_copy_that_was_replaced_is_told_for_a_week(self):
+        self.damage('b')
+        NOW[0] += timedelta(days=100 + 81)
+        service.work()
+        self.assertEqual(self.titles(), [self.MENDED])
+        NOW[0] += timedelta(days=6)
+        service.work()
+        self.assertEqual(self.titles(), [self.MENDED])
+        NOW[0] += timedelta(days=2)
+        service.work()
+        self.assertEqual(self.titles(), [])
+
+    def test_a_copy_that_was_never_there_was_not_damaged(self):
+        shutil.rmtree(self.path('b')), os.mkdir(self.path('b'))
+        service.setup(replace=2)
+        self.assertEqual(len(service.work().mended), 1)
+        self.assertEqual((self.entry('f1').problem, self.titles(), len(self.copies('b'))), ('copy_remade', [], 1))
+
+    def test_one_good_copy_is_told_until_there_are_two(self):
+        self.damage('b')
+        NOW[0] += timedelta(days=181)
+
+        def full(store, name, source, size):
+            raise stores.StoreFull('full')
+        with mock.patch.object(stores.FolderStore, 'put', full):
+            service.work()
+        self.assertEqual(self.titles(), [self.SINGLE])
+        NOW[0] += timedelta(days=1)
+        service.work()
+        self.assertEqual(self.titles(), [self.MENDED])
+
+    def test_the_backup_is_named_only_when_nothing_else_is_left(self):
+        # One copy wrong, the other place silent: not yet.
+        self.damage('a'), self.away('b')
+        self.bring(), service.work()
+        self.assertNotIn(self.BROKEN, self.titles())
+        # Both wrong, but the file is here: its own damage is told.
+        self.setUp()
+        self.bring(), service.work()
+        self.files.bytes['f1'] = b'X' + self.TEXT[1:]
+        self.damage('a'), self.damage('b')
+        NOW[0] += timedelta(days=31)
+        service.work()
+        self.assertEqual(self.titles(), ['File archive: damaged_here'])
+        # It is gone here too, at the end of its days, and nobody asks.
+        del self.files.bytes['f1']
+        NOW[0] += timedelta(days=1)
+        service.work()
+        self.assertEqual(self.titles(), [self.BROKEN])
+        # Somebody puts a wrong file in its place: it is here, and it is damaged; the code says so.
+        self.files.bytes['f1'] = b'X' + self.TEXT[1:]
+        NOW[0] += timedelta(days=1)
+        service.work()
+        self.assertEqual(self.titles(), ['File archive: damaged_here'])
+        # Fetched from the backup and put in its place: the alert closes, and the copies are made anew.
+        self.files.bytes['f1'] = self.TEXT
+        NOW[0] += timedelta(days=1)
+        service.work()
+        self.assertNotIn(self.BROKEN, self.titles())
+        self.assertTrue(all(len(self.copies(s)) == 1 for s in 'ab'))
+
+    def test_a_wrong_file_put_back_by_hand_is_not_called_gone(self):
+        self.damage('a'), self.damage('b')
+        self.files.bytes['f1'] = b'X' + self.TEXT[1:]       # the entry is still away
+        NOW[0] += timedelta(days=181)
+        service.work()
+        self.assertEqual(self.titles(), ['File archive: damaged_here'])
+        self.assertEqual(self.entry('f1').problem, 'damaged_here')
+
+    def test_a_copy_that_cannot_be_read_in_the_check_is_told(self):
+        real = stores.FolderStore.get
+
+        def unreadable(store, name):
+            if store.path == self.path('b') and name != stores.MARK:
+                raise stores.StoreError('EIO')
+            return real(store, name)
+        NOW[0] += timedelta(days=181)
+        with mock.patch.object(stores.FolderStore, 'get', unreadable):
+            service.work()
+        self.assertEqual(self.titles(), ['File archive: copies_unread'])
+        NOW[0] += timedelta(days=1)
+        service.work()
+        self.assertEqual(self.titles(), [])
 
     def test_two_people_ask_and_both_are_told(self):
         self.assertEqual(api.state('links', '["f1"]'),
@@ -973,7 +1125,8 @@ class Back(Case):
         self.assertEqual((report.returned, report.undelivered[0][1]), (0, 'both_copies_wrong'))
         self.assertEqual(self.files.bytes, {})
         self.assertEqual([n['event'] for n in api.news()['news']], ['failed'])
-        self.assertEqual(ALERTS['file-archive-deliver']['title'], service.ALERTS['deliver'])
+        self.assertEqual(self.titles(), [self.BROKEN])
+        self.assertEqual(ALERTS['file-archive-broken']['severity'], 'critical')     # mailed at once
 
     def test_copies_swapped_with_another_file_do_not_open(self):
         self.files.add('f2', content('other', 2500))
@@ -1080,7 +1233,7 @@ class Back(Case):
         frappe.conf['file_archive']['keys'] = [OLD_KEY]
         self.bring()
         self.assertEqual(service.work().undelivered[0][1], 'key_missing')
-        self.assertIn('file-archive-deliver', ALERTS)       # at once: nothing in the archive opens without its key
+        self.assertEqual(self.titles(), ['File archive: key_missing'])      # at once: nothing opens without its key
         self.assertEqual(api.news()['news'], [])
         frappe.conf['file_archive']['keys'] = [OLD_KEY, KEY]
         NOW[0] += timedelta(hours=2)
@@ -1110,6 +1263,22 @@ class Calls(Case):
                      api.entries):
             with self.assertRaises(frappe.PermissionError):
                 call()
+
+    def test_as_many_as_a_day_allows_and_tomorrow_again(self):
+        self.files.add('f2', b'two'), service.work()
+        frappe.db.singles['archive_asks_per_day'] = '1'
+        self.bring('f1')
+        self.assertEqual(self.bring('f2'), {'ok': False, 'code': 'too_many'})
+        NOW[0] = (NOW[0] + timedelta(days=1)).replace(hour=0, minute=1)      # tomorrow, less than 24 hours later
+        self.assertEqual(self.bring('f2')['ok'], True)
+
+    def test_a_request_is_refused_only_when_it_could_not_be_served(self):
+        self.away('a', 'b')     # they do not answer now: noted, and tried until they do
+        self.assertEqual(self.bring()['state'], 'asked')
+        conf, frappe.conf = frappe.conf, {}
+        self.assertEqual(self.bring(user='priya@example.com'), {'ok': False, 'code': 'not_reached'})
+        self.assertEqual(len(frappe.db.table(rules.REQUEST)), 1)
+        frappe.conf = conf
 
     def test_where_a_file_is_opened(self):
         link = 'f1_' + 'ab01' * 16
@@ -1295,9 +1464,16 @@ class SetUp(Case):
         page.validate()
         self.assertEqual(page.store_1, '')
         page.archive_links = 1
-        with self.assertRaisesRegex(frappe.ValidationError, 'stores_not_set_up'):
+        with self.assertRaisesRegex(frappe.ValidationError, f'^{self.NOT_YET}$'):
             page.validate()
+        self.assertEqual(self.titles(), [self.NOT_YET])     # also for the administrator who runs the server
         self.start(on=False)
+        self.assertEqual(self.titles(), [])
+        keys, frappe.conf['file_archive']['keys'] = frappe.conf['file_archive']['keys'], []
+        with self.assertRaisesRegex(frappe.ValidationError, 'keys_wrong'):      # the places are set up; the key is not
+            page.validate()
+        self.assertEqual(self.titles(), [])
+        frappe.conf['file_archive']['keys'] = keys
         page.validate()
         page.archive_drive = 1
         with self.assertRaisesRegex(frappe.ValidationError, 'no_safe_way'):
@@ -1339,13 +1515,18 @@ class Rules(unittest.TestCase):
         """However short the quiet hours are, a request gets its turn before the 24 hours are over."""
         self.assertLess(rules.URGENT_HOURS, rules.DUE_HOURS)
 
+    def test_the_guide_names_every_alert(self):
+        text = ' '.join((ROOT / 'docs/guides/file-archive.md').read_text(encoding='utf-8').split())
+        for title in (*service.ALERTS.values(), '`not_reached`'):
+            self.assertIn(title, text)
+
     def test_the_guide_names_every_setting_and_code(self):
         text = (ROOT / 'docs/guides/file-archive.md').read_text(encoding='utf-8')
         source = ''.join((ROOT / 'erpnext_drive_integrations/file_archive' / name).read_text(encoding='utf-8')
                          for name in ('engine.py', 'service.py'))
         codes = {'store_missing', 'store_full', 'store_error', 'copy_wrong', 'no_room_here', 'in_use', 'original_missing',
                  'both_copies_wrong', 'put_back_wrong', 'one_copy_only', 'copy_mended', 'not_deleted', 'same_place',
-                 'damaged_here', 'gone_here', 'key_missing', 'no_profile', 'stores_wrong', 'keys_wrong', 'stores_not_set_up', 'module_missing', 'no_safe_way'}
+                 'damaged_here', 'gone_here', 'key_missing', 'copy_remade', 'copies_unread', 'no_profile', 'stores_wrong', 'keys_wrong', 'stores_not_set_up', 'module_missing', 'no_safe_way'}
         for code in codes:
             self.assertIn(f"'{code}'", source)
         for name in (*codes, *rules.REFUSALS, *(s['key'] for s in (*rules.SETTINGS, *rules.TIMES, *rules.SWITCHES))):

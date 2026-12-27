@@ -210,7 +210,8 @@ def _load():
                 rows = web_sites.from_signed(answer)
             except web_sites.Invalid as exc:
                 frappe.log_error(f'the list in force is not taken over: {exc.code} {exc.text}', 'Websites')
-                _try_alert(web_sites.code_alert('list_in_force_refused', detail=f'{exc.code} {exc.text}'.strip()))
+                _try_alert(web_sites.text_alert('list_in_force_refused', '', web_sites.TEXT_ERROR.format(address=exc.text)) if exc.text
+                           else web_sites.code_alert('list_in_force_refused', detail=exc.code))
                 frappe.db.commit()
                 doc.flags.web_refused = str(exc) if exc.text else ''      # for the page: which one it is
                 return doc, [], blocked_
@@ -263,15 +264,15 @@ def _try_alert(line):
 
 
 def _suffixes(rows):
-    return {h: r['name'] for r in rows for h in [r['host'], *r['addresses']] if web_sites.public_suffix(h)}
+    return {h for h in _hosts(rows) if web_sites.public_suffix(h)}
 
 
 def _tell_suffixes(rows, old=()):
     """A public suffix listed from before stays, so that nobody's work stops; the administrators are told, until it is gone."""
     now = _suffixes(rows)
-    for host, name in now.items():
-        _try_alert(web_sites.code_alert('public_suffix', host, name))
-    for host in _suffixes(old).keys() - now.keys():
+    for host in now:
+        _try_alert(web_sites.text_alert('public_suffix', host, web_sites.TEXT_ENDING_LISTED.format(host=host)))
+    for host in _suffixes(old) - now:
         _try_alert(web_sites.code_alert('public_suffix', host, state='resolved'))
 
 
@@ -298,10 +299,11 @@ def _change(doc, old, blocked_, new, given):
         earlier = frappe.get_all(LOG, filters={'action': 'answers', 'host': ['in', [r['host'] for r in rows]]},
                                  fields=['host', 'detail'], limit=0) if rows else []
         against = web_sites.review(rows, old, given, [(e['host'], web_sites.said(e['detail'])) for e in earlier])
+        web_sites.confirm(rows, old, given)
     except web_sites.Invalid as exc:
         return None, {'ok': False, 'error': exc.code, 'message': str(exc)}
     except web_sites.Asks as exc:
-        return None, {'ok': False, 'error': exc.code, 'index': exc.index, 'broken': exc.broken}
+        return None, {'ok': False, 'error': exc.code, 'index': exc.index, 'broken': exc.broken, 'hosts': exc.hosts}
     now = int(sessions.clock())
     doc.seeded = '1'
     _store(doc, rows, blocked_)
@@ -367,7 +369,8 @@ def get():
 @frappe.whitelist(methods=['POST'])
 def save(sites=None, version=None):
     """The whole list from the page, and the `version` it was made from. Answers {ok, message, version, sites...} or
-    {ok: false, error, message}; `needs_answers` and `needs_why` (with `broken`) name the site by its `index`."""
+    {ok: false, error, message}; `needs_answers`, `needs_why` (with `broken`) and `needs_confirm` (with `hosts`)
+    name the site by its `index`."""
     _admin()
     if isinstance(sites, str):
         try:

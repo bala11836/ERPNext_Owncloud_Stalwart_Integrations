@@ -128,7 +128,7 @@ reads, with mail for what is serious.
 
 **Keys and severities:** `boot-check`, `restart-watch`, `https-probe`, `backup`, `editor-check` critical;
 `restore-drill` warning; `erp-mail:outgoing` (the ERP's mail check) critical; `drift` critical, drift itself a warning; `editor-safety` critical; `upstream-watch` warning,
-"upgrade now" critical; `upstream-copies` and `upstream-copies-sync` warning; `mobile_push:alert-watch` (P351, host timer) and `alert-watch-run` (its run failed) critical, `mobile_push:alert-watch-paused` (scheduler off on purpose for 2 hours) warning; `storage-pool` warning, a pool at the critical line
+"upgrade now" critical; `upstream-copies` and `upstream-copies-sync` warning; `drive-duplicates` and `drive-duplicates-run` (P397) warning; `mobile_push:alert-watch` (P351, host timer) and `alert-watch-run` (its run failed) critical, `mobile_push:alert-watch-paused` (scheduler off on purpose for 2 hours) warning; `storage-pool` warning, a pool at the critical line
 critical.
 
 **Settings:**
@@ -143,6 +143,7 @@ critical.
 | HTTPS probe | every minute; certificates warned under 21 days (owner, 1 December 2026; was 14) | `minimum_certificate_days` per target, 1 to 90 | operator |
 | Backup / drill monitors | every 5 minutes; fresh within 26 hours / 8 days | unit | via pull request |
 | NAS pool check | every 5 minutes; warning 80% used, critical 90% (P255) | `warning_percent` 50 to 95, `critical_percent` above it and at most 98, in `/etc/cloud-monitoring/storage-pools.json` | operator |
+| Identical files in Drive | counted on the 1st of the month, reported daily; alert at 10 GB (P397) | `limit_gb` 1 to 1000, `hours` 1 to 12, in `/etc/cloud-monitoring/drive-duplicates.json` | operator |
 | Network check | every 2 minutes | `host_checks.network` names other targets | operator |
 | Prometheus | 14 days, up to 4 GB | compose | via pull request |
 | Loki | 7 days | `loki.yml` | via pull request |
@@ -153,5 +154,5 @@ critical.
 
 - SOPs: [alerts and daily checks](../sop/admin-alerts-and-daily-checks.md). [Certificates:
   renewal and the expiry warning](../sop/certificate-expiry.md) (H2).
-- Guides: [backups and recovery](operations-backups-and-recovery.md), [building and deploying](operations-build-and-deploy.md).
+- Guides: [identical files in Drive](drive-identical-files.md), [backups and recovery](operations-backups-and-recovery.md), [building and deploying](operations-build-and-deploy.md).
 - Work items: P53, P57, P72, P80, P128, P255.

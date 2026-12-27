@@ -1,0 +1,23 @@
+[Unit]
+Description=Count how much space identical files take in Drive (P397); reads only
+
+[Service]
+Type=oneshot
+# On the server that holds Drive's store. It writes totals to its own state folder and nothing else; the result is
+# judged and reported once a day by cloud-drive-duplicates-monitor.service.
+ExecStart=/usr/bin/python3 /opt/cloud-monitoring/drive_duplicates.py count
+# Behind everything else that wants the processor or the disk.
+Nice=19
+IOSchedulingClass=idle
+# The job stops itself after `hours` (1 to 12); this is only for a job that hangs.
+TimeoutStartSec=13h
+StateDirectory=cloud-drive-duplicates
+UMask=0077
+# Root, because Drive's files belong to its own user; of root's rights only: read any file, and read it without
+# leaving a new "last read" time. The whole system is read-only for it, except its state folder.
+CapabilityBoundingSet=CAP_DAC_READ_SEARCH CAP_FOWNER
+NoNewPrivileges=yes
+ProtectSystem=strict
+ProtectHome=yes
+PrivateTmp=yes
+PrivateNetwork=yes

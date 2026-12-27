@@ -14,6 +14,8 @@ bodies. A successful status shows that the monitored route answered.
 - `job_probe.py` and systemd units for backup and restore-drill reports
 - `truenas_pool_probe.py` and `cloud-storage-pool-monitor.service`/`.timer` for how full the TrueNAS pools are (P255)
 - `cloud-https-monitor.service` and `cloud-https-monitor.timer`
+- `drive_duplicates.py`, `cloud-drive-duplicates.*` and `cloud-drive-duplicates-monitor.*`: once a month, how much space
+  identical files take in Drive; it only reads (P397; guide [Identical files in Drive](../../docs/guides/drive-identical-files.md))
 - `scanner_probe.py` and `cloud-scanner-monitor.*`: the shared virus scanner answers, its mail filter listens and
   its signatures are fresh (P273; guide [Virus scanning](../../docs/guides/virus-scanning.md))
 
@@ -106,7 +108,8 @@ deleted are returned to the pool before a snapshot keeps them.
 
 ## Tests
 
-Run `python3 tests/test_https_monitor.py` and `python3 tests/test_truenas_pool_probe.py` from the repository root.
+Run `python3 tests/test_https_monitor.py`, `python3 tests/test_truenas_pool_probe.py` and
+`python3 tests/test_drive_duplicates.py` from the repository root.
 
 Check locally with `python3 https_probe.py targets.json`. Exit status 1
 means at least one probe failed, and status 2 means the configuration is

@@ -4,7 +4,7 @@
  "module": "File Links",
  "engine": "InnoDB",
  "creation": "2026-12-26 12:00:00.000000",
- "modified": "2026-12-27 12:00:00.000000",
+ "modified": "2026-12-27 18:00:00.000000",
  "modified_by": "Administrator",
  "owner": "Administrator",
  "autoname": "hash",
@@ -24,6 +24,7 @@
  "field_order": [
   "state",
   "sender",
+  "sender_name",
   "subject",
   "noticed_at",
   "reason",
@@ -67,7 +68,7 @@
    "fieldtype": "Select",
    "label": "State",
    "read_only": 1,
-   "options": "Noticed\nAsked\nReceived\nEnded\nLocked\nDeclined",
+   "options": "Noticed\nAsked\nReceived\nEnded\nLocked\nDeclined\nRefused",
    "in_list_view": 1,
    "in_standard_filter": 1,
    "search_index": 1
@@ -81,6 +82,13 @@
    "in_standard_filter": 1,
    "search_index": 1,
    "length": 250
+  },
+  {
+   "fieldname": "sender_name",
+   "fieldtype": "Data",
+   "label": "Name the sender gives",
+   "read_only": 1,
+   "length": 140
   },
   {
    "fieldname": "subject",

@@ -60,6 +60,10 @@ file. Both can only be read, and are kept `log_days` (365) days.
 
 - **"This site cannot be approved. It is for private mail, file sharing or social media."**: it is on the never list. Offer Drive, our mail or Chat. If work truly
   needs the site, bring it to the owner; the list changes only with a release.
+- **"People will be able to upload files to ... too."**: the site has "Upload files", and so will this address. **Add** only when you know whose it is and the work needs it.
+  Before you tick "Upload files" later, read the addresses beneath the site: they get the files too, and the page does not say so then.
+- **An alert "The list of websites has an error: ..."**: tell the operator; it is put right in the settings profile, not on the page.
+- **An alert "co.in is on the list of websites. ..."**: add the exact sites people need, then remove that entry.
 - **"This is our own site. It does not need to be on this list."**: Drive, the ERP and our other sites open in the Desk. Remove it from the page.
 - **"co.in is not one website. ..."**: enter the full address of the one site.
 - **An alert "The list of websites has an entry that is not allowed: ..."**: until it is removed, no change of the list reaches the clients. Open the list, **Remove**

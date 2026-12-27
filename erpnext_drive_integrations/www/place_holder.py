@@ -18,6 +18,17 @@ def chat_address(value):
     return 'https://' + found.group(1).lower() + '/' if found else None
 
 
+def own_domain():
+    """The domain this site is registered under: an address below it is ours, and the command box offers nothing for it.
+    '' when it cannot be told; the page then goes by its own address and those of the applications."""
+    try:
+        from erpnext_drive_integrations.thinclient_sessions import web_sites
+        host = (frappe.local.request.host or '').split(':')[0].lower()
+        return web_sites.own_domain(host) if web_sites.host_ok(host) else ''
+    except Exception:  # noqa: BLE001 - never stops the Desk
+        return ''
+
+
 def get_context(context):
     if frappe.session.user == 'Guest':
         frappe.local.response['type'] = 'redirect'
@@ -120,6 +131,7 @@ def get_context(context):
     # P219: the Web app on thin clients. The page shows its button only in a browser the thin client marked; who may
     # use it is set in Desk App Access (application Web), and its settings come with it.
     from erpnext_drive_integrations.portal import web_app
+    context.own_domain = own_domain()
     context.web_app = web_app.for_desk(bool(app_access.visible([{'id': 'web'}])))
     # P277: how many files the Desk keeps open at once (Desk File Tab Settings, default 4, 2 to 12).
     from erpnext_drive_integrations.portal import file_tabs

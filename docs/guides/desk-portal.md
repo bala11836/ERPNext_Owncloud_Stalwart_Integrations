@@ -576,6 +576,9 @@ client's side is built and was tried with a stand-in Desk; the thin client's sid
 | --- | --- | --- |
 | The person's menu, at the bottom | "Commands", "Lock", "Sign out"; on a thin client also "Switch off" | |
 | The command box | "Type a command"; nothing fits: "No command found." | Arrows, Enter, Escape |
+| The command box, a web address on the list of websites | "Open icegate.gov.in" | Opens it in Web, at the site's own address |
+| The command box, one that is not on the list | "Ask for icegate.gov.in" | The question "This site is not on our list. Why do you need it?", "Ask", "Cancel"; asked for already: "Sent to your administrator." |
+| The command box, one that is never allowed | "This site is not allowed." | Nothing to press |
 | Lock did not work | "It did not work. The screen is not locked. Try again." | "OK" |
 | Switch off with unsaved work | "You have unsaved work in Mail. If you switch off now, it will be lost." | "Keep working", "Switch off anyway" |
 | Switch off, another desk is in use | "Someone else is still signed in on this thin client. It was not switched off." | "OK" |
@@ -583,6 +586,13 @@ client's side is built and was tried with a stand-in Desk; the thin client's sid
 | Switch off did not work | "It did not work. The thin client is still on. Try again." | "OK" |
 | Administrator's page "Commands", a wrong address | "Only pages of our own apps can be opened. Nothing was saved." | Correct it |
 
+- **A web address in the command box** (owner, 27 December 2026; thin client and Windows client only, where the person has Web). The address is whole,
+  with or without `https://`. The line comes last, below the commands found by the same letters. The ERP says which line it is, as for a clicked link
+  (`web_sites_api.ask` without a reason), 0.6 seconds after the last key and once per address while the box is open; it gets the host only and
+  writes nothing down. Nothing opens and nothing is asked for before the person chooses the line. **It is no address bar:** what is not on the list
+  never opens. Offered nothing: our own sites (the site's registered domain and every application's host), an ending such as `co.in`, an IP address,
+  `http://`, a port, a user name, and any address when the ERP does not answer (a site of the list the page has is still offered). **The path is
+  not used yet:** neither client can be told more than which site to open, so `https://icegate.gov.in/x` opens the site's own address.
 - **Adding a command** (administrator): the page "Commands", with "Name", "Page it opens" and "Who sees it" (a role; "All" is everyone; a second role is a second row).
   It shows in the box the next time a person's Desk opens.
 - **A link to one of our own pages** opens in the running Desk, in its application, without a reload and without a question. On a thin client the Desk opens no other
@@ -719,9 +729,10 @@ Calls to the ERP: `support_help.api` (`ask`, `cancel`, `keep_waiting`, `mine`, `
 | `device_unknown` | "This PC could not be confirmed. …" or "This thin client could not be confirmed. …" |
 | `tc_not_proven` (sign-in on a thin client) | "This thin client could not be confirmed. …" with "Try again" |
 | `already` | nothing: the open request shows |
-| `nobody`, `too_many`, `not_signed_in`, `bad_request`, no answer | "Could not send. Nothing was sent." |
+| `nobody`, `too_many` (help), `not_signed_in`, `bad_request`, no answer | "Could not send. Nothing was sent." |
 | `taken_by_other` | "Someone else is already helping <name>." |
 | `not_allowed` for a helper | "The help has ended." |
+| `too_many` (a website) | "You have asked for many sites today. Try again tomorrow, or talk to your administrator." |
 | `never`, `not_address` (a website) | "This site is not allowed." |
 
 The Desk has no setting of its own here. How long until "Nobody has answered yet.", how long a view lasts and how many requests are

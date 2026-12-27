@@ -25,7 +25,7 @@ _BY_TOPIC = {
         signout_on_unauthorized_client same_network_rule same_network_check_minutes second_device_idle_minutes
         second_device_max_hours apple_pay_limit apple_signin_approvals decision_signature decision_signature_seconds
         decision_web_view_unsigned send_key_idle_days phone_admin_roles computer_change_minutes computer_change_keep_days
-        personal_case_minutes personal_window_days personal_window_most_days
+        personal_case_minutes personal_window_days personal_window_most_days full_rights_minutes
         hr_link_trusted_users hr_link_stamp_since'''},
     'checkins': {'app': '''auto_check_out_hours location_max_age_minutes check_in_grace_minutes presence_day_start_hour
         check_in_cue_seconds check_in_offline_allowed fence_times fence_shift_margin_minutes fence_keep_days
@@ -108,7 +108,7 @@ _NOW = {
 
 # The end is written down when the request, code or key is made, so one already made keeps it.
 _NEW_ONES = {
-    'app': 'computer_change_minutes private_network_key_minutes personal_case_minutes personal_window_days personal_window_most_days',
+    'app': 'computer_change_minutes private_network_key_minutes personal_case_minutes personal_window_days personal_window_most_days full_rights_minutes',
     'signup': '''request_expiry_hours invitation_valid_hours rekey_cue_seconds rekey_undo_hours
         number_check_code_minutes''',
 }

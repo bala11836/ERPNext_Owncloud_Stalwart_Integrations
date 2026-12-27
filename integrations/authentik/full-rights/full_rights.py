@@ -415,8 +415,8 @@ def _here(url):
 
 def _core(text=None):
     """CORE's functions, as the installed command policy has them."""
-    from authentik.policies.expression.models import ExpressionPolicy
     if text is None:
+        from authentik.policies.expression.models import ExpressionPolicy
         policy = ExpressionPolicy.objects.filter(name=APP).first()
         if policy is None or not policy.expression.startswith(HEAD):
             raise RuntimeError('apply(profile, receipt) has not run here')

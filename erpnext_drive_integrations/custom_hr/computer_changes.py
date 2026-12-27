@@ -63,7 +63,8 @@ UPDATES = 'desktop_updates'   # P198: no settings page; an update of the Windows
 # sign-in service's own event. If it has no mark, None is added here, once both agents and the owner agree.
 COMPUTER_DEVICES = (rules.QR,)
 
-CARRIED = (UPDATES, 'personal_data')   # questions that are no settings; the second: `personal_window` (27 December 2026)
+# Questions that are no settings; the second: `personal_window`, the third: `full_rights` (27 December 2026)
+CARRIED = (UPDATES, 'personal_data', 'full_rights')
 
 ROW = ['name', 'user', 'state', 'setting_page', 'setting_key', 'before_value', 'new_value', 'reason', 'expires_at',
        'creation', 'computer_session', 'computer_mark', 'computer_signed_in_at', 'closed_because', 'public_id']
@@ -343,6 +344,9 @@ def _carrier(page):
     if page == UPDATES:
         from erpnext_drive_integrations.desktop_updates import service
         return service
+    if page == 'full_rights':
+        from erpnext_drive_integrations.custom_hr import full_rights
+        return full_rights
     from erpnext_drive_integrations.custom_hr import personal_window
     return personal_window
 

@@ -1,0 +1,392 @@
+"""Full rights in the sign-in service only for a while (owner, 27 December 2026; P28): `custom_hr/full_rights.py` (the business system) and
+`integrations/authentik/full-rights/full_rights.py` (the sign-in service).
+
+The business system's rules run here with their real signatures against a stand-in of the sign-in service that checks them with the policy's
+own text. The policies themselves, the session's fixed end, the clean-up and the move run on a real authentik in
+`integrations/authentik/full-rights/test_native.py` (`.github/workflows/full-rights-real.yml`). These here fail if anybody but the owner opens a
+window, if one lasts longer than the setting, if a removed administrator keeps it, if a window from the server or one nobody recorded is
+not noticed, if changed rules are not told, or if a code reaches a person.
+"""
+import base64
+import datetime
+import importlib.util
+import json
+import types
+import unittest
+import urllib.parse
+from pathlib import Path
+from unittest import mock
+
+from owner_site import A, B, OWNER, PERSON, OwnerSite, fake, gates, owner_hooks, ownership, presence, signin_service
+
+from erpnext_drive_integrations.custom_hr import app_settings, computer_changes, content_guard, full_rights, full_rights_texts
+
+ROOT = Path(__file__).resolve().parents[1]
+spec = importlib.util.spec_from_file_location('full_rights_signin', ROOT / 'integrations/authentik/full-rights/full_rights.py')
+tool = importlib.util.module_from_spec(spec)
+spec.loader.exec_module(tool)
+UUID = '00000001-0000-4000-8000-000000000000'
+WHY = 'Priya lost their passkey'
+PROFILE = {'expect_base_url': 'https://sso.example.com', 'public_key': '', 'caller_group': 'ERP', 'staff_group': 'Staff',
+           'passkey_providers': ['%08d-0000-4000-8000-000000000000' % n for n in (7, 8)], 'texts': {'title': 'T', 'refused': 'R', 'name': '{name} (x)'}}
+
+
+class Service:
+    """The sign-in service as the business system sees it: the account's record, the event log, the rules."""
+
+    def __init__(self):
+        self.state, self.down, self.there, self.calls = {}, False, True, []
+        self.events, self.rules = [], {'full-rights-swap': 'a', 'other': 'b'}
+        text = tool.COMMAND_RULE.split('\n\n\ndef command')[0]
+        self.proves = {'KEY': full_rights.public_key()}
+        exec(compile(text, 'proven', 'exec'), self.proves)
+
+    def call(self, method, path, data=None):
+        if self.down:
+            raise signin_service.Unavailable('down')
+        name, _, query = path.partition('?')
+        query = dict(urllib.parse.parse_qsl(query, keep_blank_values=True))
+        if name == 'core/users/':
+            rows = [{'username': 'full-rights', 'attributes': {'unformat_full_rights': json.loads(json.dumps(self.state))}}]
+            return {'results': rows if self.there else []}
+        assert name == 'core/applications/full-rights-commands/check_access/', name
+        minutes, issued = int(query['minutes']), int(query['issued'])
+        if not self.proves['proven'](query['kind'], query['id'], query['person'], minutes, issued, query['proof']):
+            return {'passing': False}
+        self.calls.append((query['kind'], query['id'], minutes))
+        if query['kind'] == 'open':
+            self.open(query['id'], minutes)
+        elif self.state.get('id') == query['id']:
+            self.end('closed')
+        else:
+            return {'passing': False}
+        return {'passing': True}
+
+    def open(self, number, minutes, by='erp', reason=''):
+        self.state = {**self.state, 'state': 'open', 'id': number, 'person': UUID, 'name': 'Anna', 'minutes': minutes, 'by': by, 'reason': reason,
+                      'opened': ownership.now().isoformat(), 'start_by': (ownership.now() + datetime.timedelta(minutes=30)).isoformat(), 'before': {'people': [1]}}
+
+    def use(self):
+        self.state.update(state='used', used=ownership.now().isoformat(), until=(ownership.now() + datetime.timedelta(minutes=self.state['minutes'])).isoformat())
+
+    def end(self, because, found=None):
+        done = {key: self.state.get(key) for key in ('id', 'name', 'minutes', 'by', 'reason', 'opened', 'used', 'until')}
+        done.update(ended=ownership.now().isoformat(), because=because, found=found or {})
+        self.state = {'state': 'closed', 'done': [done, *self.state.get('done', [])]}
+
+    def pages(self, path):
+        if self.down:
+            raise signin_service.Unavailable('down')
+        if path.startswith('policies/expression/'):
+            return [{'name': name, 'expression': text} for name, text in self.rules.items()]
+        return sorted(self.events[::-1], key=lambda e: e['created'], reverse=True)
+
+    def act(self, action, model=None, name='', user='full-rights'):
+        self.events.append({'action': action, 'created': ownership.now().isoformat().replace('+00:00', 'Z'), 'user': {'username': user},
+                            'context': {'model': {'model_name': model, 'name': name}} if model else {}})
+
+
+class Windows(OwnerSite):
+    def setUp(self):
+        super().setUp()
+        self.service, self.minutes, self.notes, self.told, self.queued = Service(), 30, [], [], []
+        before = presence.setting
+        for patch in (mock.patch.object(presence, 'setting', side_effect=lambda key: self.minutes if key == 'full_rights_minutes' else before(key)),
+                      mock.patch.object(signin_service, '_client_call', side_effect=self.service.call),
+                      mock.patch.object(signin_service, 'person', side_effect=lambda user: (1, {'uuid': UUID})),
+                      mock.patch.object(full_rights, '_pages', side_effect=self.service.pages),
+                      mock.patch.object(full_rights, '_note', side_effect=lambda *a: self.notes.append(a)),
+                      mock.patch.object(full_rights, '_say', side_effect=lambda people, code, **v: self.told.append((sorted(people), code, v))),
+                      mock.patch.object(fake, 'enqueue', side_effect=lambda job, **_: self.queued.append(job), create=True)):
+            patch.start()
+            self.addCleanup(patch.stop)
+        self.world.committed['Full Rights Window'] = {}
+        self.make_owner()
+
+    def later(self, **time):
+        patch = mock.patch.object(gates, 'NOW', [gates.NOW[0] + datetime.timedelta(**time)])
+        patch.start()
+        self.addCleanup(patch.stop)
+
+    def asked(self, by=A):
+        return self.done(by, full_rights.ask, WHY)['case']
+
+    def opened(self, by=A):
+        case = self.asked(by)
+        self.done(OWNER, full_rights.decide, case, True)
+        return case
+
+    def row(self, case):
+        self.world.rollback()
+        return self.world.committed['Full Rights Window'][case]
+
+    def tick(self):
+        self.world.rollback()
+        full_rights.tick()
+        self.world.commit()
+
+    def codes(self):
+        return [code for _people, code, _values in self.told]
+
+    # ---------- asking and answering ----------
+    def test_the_owner_opens_it_for_thirty_minutes(self):
+        case = self.asked()
+        self.assertEqual((self.service.calls, self.codes()), ([], ['notice_full_rights_asked']), 'asking opens nothing')
+        answer = self.done(OWNER, full_rights.decide, case, True)
+        self.assertEqual((answer['state'], self.service.calls), ('Open', [('open', case, 30)]))
+        self.assertEqual(self.told[-1][:2], ([A], 'notice_full_rights_opened'))
+        self.assertIn(('open', case), self.notes)
+        self.assertEqual(self.row(case)['reason'], WHY)
+
+    def test_who_may_ask_and_who_may_answer(self):
+        self.act(PERSON)
+        self.assertEqual(self.code(full_rights.ask, WHY), 'administrator_unknown')
+        self.act(A)
+        self.assertEqual(self.code(full_rights.ask, ' '), 'reason_needed')
+        case = self.asked()
+        self.act(A)
+        self.assertEqual(self.code(full_rights.ask, WHY), 'case_waits_already')
+        for user in (A, B, PERSON):
+            self.act(user)
+            self.assertEqual(self.code(full_rights.decide, case, True), 'owner_only', user)
+            self.act(user)
+            self.assertEqual(self.code(full_rights.waiting), 'owner_only', user)
+        self.act(B)
+        self.assertEqual(self.code(full_rights.finish, case), 'case_unknown', 'another administrator ends nothing')
+        self.done(OWNER, full_rights.decide, case, False)
+        self.act(OWNER)
+        self.assertEqual(self.code(full_rights.decide, case, True), 'case_closed', 'answered once')
+        self.assertEqual(self.service.calls, [])
+
+    def test_the_minutes_stay_between_ten_and_sixty(self):
+        for given, sent in ((5, 10), (45, 45), (500, 60)):
+            self.minutes = given
+            case = self.opened()
+            self.assertEqual(self.service.calls[-1], ('open', case, sent))
+            self.done(A, full_rights.finish, case)
+        setting = next(s for s in app_settings.SETTINGS if s.key == 'full_rights_minutes')
+        self.assertEqual((setting.default, setting.low, setting.high, setting.owner_only), (30, tool.LEAST, tool.MOST, True))
+        self.assertEqual((full_rights.LEAST, full_rights.MOST, full_rights.START_MINUTES), (tool.LEAST, tool.MOST, tool.START_MINUTES))
+
+    def test_a_removed_administrator_gets_nothing(self):
+        case = self.asked()
+        with mock.patch.object(ownership, 'current', return_value=dict(self.state(), admins=[B])):
+            self.act(OWNER)
+            self.assertEqual(self.code(full_rights._decide, case, True), 'administrator_unknown')
+        self.assertEqual(self.service.calls, [])
+
+    def test_a_sign_in_service_that_is_down_or_says_no_opens_nothing(self):
+        case = self.asked()
+        self.service.down = True
+        self.act(OWNER)
+        self.assertEqual(self.code(full_rights.decide, case, True), 'signin_unavailable')
+        self.service.down = False
+        self.service.proves['KEY'] = base64.b64encode(b'1' * 32).decode()
+        self.act(OWNER)
+        self.assertEqual(self.code(full_rights.decide, case, True), 'signin_unavailable', 'a signature it does not accept')
+        self.assertEqual((self.row(case)['state'], self.service.state), ('Waiting', {}))
+
+    def test_only_one_window_at_a_time(self):
+        self.opened()
+        case = self.asked(B)
+        self.act(OWNER)
+        self.assertEqual(self.code(full_rights.decide, case, True), 'window_open_already')
+
+    def test_the_question_on_the_owners_computer(self):
+        case, kept = self.asked(), []
+        with mock.patch.object(computer_changes, 'require_admin_computer', return_value=(OWNER, 'r')), \
+                mock.patch.object(computer_changes, 'keep', side_effect=lambda *a: kept.append(a)):
+            self.act(OWNER, 'qr')
+            full_rights.question(case)
+        _owner, _record, page, key, before, asked, reason = kept[0]
+        self.assertEqual((page, before, reason), ('full_rights', '', WHY))
+        self.assertIn(page, computer_changes.CARRIED)
+        self.assertIs(computer_changes._carrier(page), full_rights)
+        change = types.SimpleNamespace(setting_page=page, setting_key=key, new_value=asked)
+        self.minutes = 60
+        self.act(OWNER)
+        self.assertNotEqual(self.code(full_rights.approve, change, OWNER, ''), 'done', 'other minutes than the phone showed')
+        self.minutes = 30
+        self.act(A)
+        self.assertEqual(self.code(full_rights.approve, change, A, ''), 'owner_only')
+        self.act(OWNER)
+        self.assertEqual(full_rights.approve(change, OWNER, '')['code'], 'done')
+        self.assertEqual(self.service.calls, [('open', case, 30)])
+
+    # ---------- the end ----------
+    def test_what_was_done_is_told_after_the_end(self):
+        case = self.opened()
+        self.service.act('model_created', 'user', 'Before', user='somebody')
+        self.service.use()
+        self.service.act('login')
+        self.service.act('model_updated', 'group', 'Friends')
+        self.service.act('model_created', 'invitation', 'enroll-1')
+        self.later(minutes=6)
+        self.tick()
+        self.assertEqual((self.row(case)['state'], bool(self.row(case)['used_at'])), ('Open', True), 'before its end it stays')
+        self.later(minutes=25)
+        self.tick()
+        row = self.row(case)
+        report = json.loads(row['report'])
+        self.assertEqual((row['state'], self.service.calls[-1]), ('Ended', ('close', case, 0)))
+        self.assertEqual([(a['what'], a['thing']) for a in report['acts']], [('model_updated', 'group Friends'), ('model_created', 'invitation enroll-1')])
+        self.assertEqual((report['changed'], self.told[-1][1:]), ([], ('notice_full_rights_ended', {'name': 'Anna', 'count': 2})))
+        self.assertEqual(self.queued, [content_guard.__name__ + '.compare'], 'the comparison follows at once')
+
+    def test_what_was_left_behind_and_changed_rules_are_told(self):
+        case = self.opened()
+        self.service.use()
+        self.service.rules['full-rights-swap'] = 'no end'
+        self.service.end('time', {'people': ['mallory'], 'sessions': 1})
+        self.tick()
+        report = json.loads(self.row(case)['report'])
+        self.assertEqual((report['found']['people'], report['changed']), (['mallory'], ['rules']))
+        self.assertEqual(self.codes()[-2:], ['notice_full_rights_ended', 'notice_full_rights_found'])
+
+    def test_a_record_that_was_wiped_is_told(self):
+        case = self.opened()
+        self.service.state = {}
+        self.tick()
+        self.assertEqual(json.loads(self.row(case)['report'])['changed'], ['record'])
+        self.assertIn('notice_full_rights_found', self.codes())
+
+    def test_a_longer_end_written_there_does_not_count_here(self):
+        case = self.opened()
+        self.service.use()
+        self.service.state['until'] = (ownership.now() + datetime.timedelta(days=3)).isoformat()
+        self.later(minutes=61)
+        self.tick()
+        self.assertEqual((self.row(case)['state'], self.service.calls[-1][0]), ('Ended', 'close'))
+
+    def test_an_administrator_who_is_removed_or_paused_loses_it(self):
+        case = self.opened()
+        self.service.use()
+        with mock.patch.object(full_rights, '_counts', return_value=False):
+            self.tick()
+        self.assertEqual(self.row(case)['state'], 'Ended')
+        state = self.state()
+        with mock.patch.object(ownership, 'readable', return_value=dict(state, paused={A: {}})):
+            self.assertFalse(full_rights._counts(A))
+        self.assertTrue(full_rights._counts(A))
+
+    def test_the_administrator_or_the_owner_ends_it_early(self):
+        for who in (A, OWNER):
+            case = self.opened()
+            self.done(who, full_rights.finish, case)
+            self.assertEqual((self.row(case)['state'], self.service.state['state']), ('Ended', 'closed'))
+
+    def test_a_silent_sign_in_service_is_told_once_and_ended_later(self):
+        case = self.opened()
+        self.service.use()
+        self.service.down = True
+        self.later(minutes=80)
+        self.tick()
+        self.tick()
+        self.assertEqual((self.row(case)['state'], self.codes().count('notice_full_rights_not_checked')), ('Open', 1))
+        self.service.down = False
+        self.tick()
+        self.assertEqual(self.row(case)['state'], 'Ended')
+
+    def test_a_window_from_the_server_is_told_with_its_reason(self):
+        self.service.open('server-1', 30, 'server', 'business system down')
+        self.tick()
+        self.tick()
+        self.assertEqual([(c, v) for _p, c, v in self.told], [('notice_full_rights_server', {'name': 'Anna', 'reason': 'business system down'})])
+        self.service.use()
+        self.service.end('server')
+        self.service.open('server-2', 30, 'server', 'again')      # opened and closed while this system was down
+        self.service.end('time')
+        self.tick()
+        self.assertEqual(self.codes().count('notice_full_rights_server'), 2)
+        self.assertEqual({r['state'] for r in self.world.committed['Full Rights Window'].values()}, {'Ended'})
+        self.assertFalse([c for c in self.service.calls if c[0] == 'open'])
+
+    def test_a_window_without_a_record_here_is_ended(self):
+        self.service.open('CASE-77', 30)
+        self.tick()
+        self.assertEqual((self.service.state['state'], self.codes()), ('closed', ['notice_full_rights_unknown']))
+
+    def test_a_question_nobody_answered_ends(self):
+        case = self.asked()
+        self.later(hours=25)
+        self.tick()
+        self.assertEqual(self.row(case)['state'], 'Ended')
+
+    def test_a_site_where_it_is_not_set_up(self):
+        self.service.there = False
+        self.tick()
+        self.assertEqual(self.told, [])
+
+    def test_the_owners_list(self):
+        self.opened()
+        self.act(OWNER, 'qr')
+        found = full_rights.waiting()
+        self.assertEqual((len(found['open']), found['open'][0]['administrator_name'], found['minutes']), (1, 'Anna', 30))
+        self.assertNotIn('before_digest', found['open'][0])
+
+
+class Lists(unittest.TestCase):
+    def test_registered(self):
+        self.assertIn(full_rights.__name__ + '.tick', owner_hooks.scheduler_events['cron']['*/5 * * * *'])
+
+    def test_no_code_reaches_a_person(self):
+        self.assertFalse(full_rights_texts.AGREED)
+        logged = []
+        with mock.patch.object(ownership, 'tell') as tell, mock.patch.object(fake, 'log_error', side_effect=lambda **k: logged.append(k), create=True):
+            full_rights._say([OWNER], 'notice_full_rights_ended', name='x', count=1)
+        tell.assert_not_called()
+        self.assertEqual(len(logged), 1)
+        source = (ROOT / 'erpnext_drive_integrations/custom_hr/full_rights.py').read_text(encoding='utf-8')
+        for code in full_rights_texts.CODES:
+            self.assertIn(f"'{code}'", source)
+
+    def test_every_code_and_setting_stands_in_the_guide(self):
+        guide = (ROOT / 'docs/guides/full-rights.md').read_text(encoding='utf-8')
+        for code in (*full_rights_texts.CODES, 'full_rights_minutes', 'administrator_unknown', 'reason_needed'):
+            self.assertIn(f'`{code}`', guide)
+
+
+class TheTool(unittest.TestCase):
+    """What needs no authentik: the profile, and that every policy's text runs as authentik wraps it."""
+
+    def profile(self, **more):
+        return {**PROFILE, 'public_key': full_rights.public_key(), **more}
+
+    def setUp(self):
+        patch = mock.patch.object(ownership, '_secret', side_effect=lambda purpose: __import__('hashlib').sha256(purpose.encode()))
+        patch.start()
+        self.addCleanup(patch.stop)
+
+    def test_the_profile(self):
+        self.assertEqual(tool.checked(self.profile())['staff_group'], 'Staff')
+        for more in ({'expect_base_url': 'http://x'}, {'public_key': 'x'}, {'caller_group': ''}, {'staff_group': None}, {'passkey_providers': []}, {'texts': {}},
+                     {'texts': {'title': 'T', 'refused': 'R', 'name': 'no place'}}):
+            with self.assertRaises(ValueError):
+                tool.checked(self.profile(**more))
+
+    def test_every_policy_compiles_as_authentik_wraps_it(self):
+        texts = tool.expressions(tool.checked(self.profile()))
+        self.assertEqual(set(texts), {'full-rights-begin', 'full-rights-proved', 'full-rights-swap', 'full-rights-commands', 'full-rights-end'})
+        for name, text in texts.items():
+            compile('def handler(request, ak_message):\n' + '\n'.join('    ' + line for line in text.splitlines()), name, 'exec')
+            self.assertTrue(text.startswith(tool.HEAD))
+
+    def test_the_core_runs_alone_for_the_servers_commands(self):
+        core = tool._core(tool.expressions(tool.checked(self.profile()))[tool.APP])
+        now = datetime.datetime(2026, 12, 27, 12, tzinfo=datetime.timezone.utc)
+        used = {'state': 'used', 'until': (now + datetime.timedelta(minutes=1)).isoformat()}
+        self.assertFalse(core['over'](used, now))
+        self.assertTrue(core['over'](used, now + datetime.timedelta(minutes=1)))
+        self.assertTrue(core['over']({'state': 'used'}, now), 'what cannot be read is over')
+        self.assertNotIn('command', core)
+
+    def test_both_sides_sign_the_same_words(self):
+        native = (ROOT / 'integrations/authentik/invite-recovery/native_recovery.py').read_text(encoding='utf-8')
+        self.assertIn('["unformat-invitation-1", invite.name, str(data["user_id"]), data["email"], invite.flow.slug,', native)
+        from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PublicKey
+        said = json.dumps(['unformat-invitation-1', 'n', '5', 'a@x', 'f', 9, 1], separators=(',', ':')).encode()
+        Ed25519PublicKey.from_public_bytes(base64.b64decode(full_rights.public_key())).verify(base64.b64decode(full_rights.invitation_proof('n', 5, 'a@x', 'f', 9)), said)
+
+
+if __name__ == '__main__':
+    unittest.main()

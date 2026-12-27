@@ -1,0 +1,154 @@
+{
+  "doctype": "DocType",
+  "name": "Full Rights Window",
+  "module": "Custom HR",
+  "engine": "InnoDB",
+  "autoname": "hash",
+  "sort_field": "modified",
+  "sort_order": "DESC",
+  "description": "An administrator's question for full rights in the sign-in service, and what was done with them (owner, 27 December 2026). It is the history: the sign-in service keeps the end. Made and closed only through custom_hr/full_rights.py.",
+  "field_order": [
+    "state",
+    "administrator",
+    "reason",
+    "minutes",
+    "opened_at",
+    "opened_by",
+    "used_at",
+    "ends_at",
+    "closed_at",
+    "closed_because",
+    "on_server",
+    "server_name",
+    "signin_id",
+    "report",
+    "latest_end",
+    "rules_before",
+    "before_digest",
+    "told_late"
+  ],
+  "fields": [
+    {
+      "fieldname": "state",
+      "label": "State",
+      "fieldtype": "Select",
+      "read_only": 1,
+      "options": "Waiting\nOpen\nRefused\nEnded",
+      "reqd": 1,
+      "in_list_view": 1
+    },
+    {
+      "fieldname": "administrator",
+      "label": "Administrator",
+      "fieldtype": "Link",
+      "read_only": 1,
+      "options": "User",
+      "in_list_view": 1
+    },
+    {
+      "fieldname": "reason",
+      "label": "Reason",
+      "fieldtype": "Small Text",
+      "read_only": 1
+    },
+    {
+      "fieldname": "minutes",
+      "label": "Minutes",
+      "fieldtype": "Int",
+      "read_only": 1,
+      "in_list_view": 1
+    },
+    {
+      "fieldname": "opened_at",
+      "label": "Opened at",
+      "fieldtype": "Datetime",
+      "read_only": 1,
+      "in_list_view": 1
+    },
+    {
+      "fieldname": "opened_by",
+      "label": "Opened by",
+      "fieldtype": "Link",
+      "read_only": 1,
+      "options": "User"
+    },
+    {
+      "fieldname": "used_at",
+      "label": "Signed in at",
+      "fieldtype": "Datetime",
+      "read_only": 1
+    },
+    {
+      "fieldname": "ends_at",
+      "label": "Ends at",
+      "fieldtype": "Datetime",
+      "read_only": 1
+    },
+    {
+      "fieldname": "closed_at",
+      "label": "Closed at",
+      "fieldtype": "Datetime",
+      "read_only": 1
+    },
+    {
+      "fieldname": "closed_because",
+      "label": "Closed because",
+      "fieldtype": "Data",
+      "read_only": 1
+    },
+    {
+      "fieldname": "on_server",
+      "label": "Opened on the server",
+      "fieldtype": "Check",
+      "read_only": 1
+    },
+    {
+      "fieldname": "server_name",
+      "label": "Name in the sign-in service",
+      "fieldtype": "Data",
+      "read_only": 1
+    },
+    {
+      "fieldname": "signin_id",
+      "label": "Number in the sign-in service",
+      "fieldtype": "Data",
+      "read_only": 1,
+      "search_index": 1
+    },
+    {
+      "fieldname": "report",
+      "label": "What was done",
+      "fieldtype": "Long Text",
+      "read_only": 1
+    },
+    {
+      "fieldname": "latest_end",
+      "label": "Latest end (UTC)",
+      "fieldtype": "Data",
+      "read_only": 1,
+      "hidden": 1
+    },
+    {
+      "fieldname": "rules_before",
+      "label": "Digest of the rules before",
+      "fieldtype": "Data",
+      "read_only": 1,
+      "hidden": 1
+    },
+    {
+      "fieldname": "before_digest",
+      "label": "Digest of the rights before",
+      "fieldtype": "Data",
+      "read_only": 1,
+      "hidden": 1
+    },
+    {
+      "fieldname": "told_late",
+      "label": "Owner was told of the delay",
+      "fieldtype": "Check",
+      "read_only": 1,
+      "hidden": 1
+    }
+  ],
+  "permissions": []
+}

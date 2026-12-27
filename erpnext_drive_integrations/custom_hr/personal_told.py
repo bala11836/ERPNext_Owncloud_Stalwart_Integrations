@@ -4,7 +4,8 @@
   the locked screen, and this names people. The alert on the locked screen has a fixed text without a name (portal/push.py, phone_app/home.py).
 * **Nobody is told** when the record is about several people (a payroll run), when the person has left (their staff record says so), when they
   read it themselves, and during set-up (`personal_window.set_up`; not told later either). An account that is off or not there is no such
-  reason, because an administrator can arrange that: the message waits, and the owner reads every week that it does (`report_lines`). An open window silences nothing here: the act
+  reason, because an administrator can arrange that: the message waits, and the owner reads every week that it does (`report_lines`). For somebody who
+  never had an account it waits too, but the owner reads it once. An open window silences nothing here: the act
   is that of who approved it.
 * **Only the owner holds it back,** as with a mailbox opened in an emergency (mailbox_message.py): the HR Head asks, with the approval or
   before the first reading, and the owner signs. While nobody answered it waits no longer than the case is open. After HOLD_DAYS the owner is asked again,
@@ -19,7 +20,8 @@ import frappe
 from erpnext_drive_integrations.custom_hr import ownership, personal_texts
 
 HOLD_DAYS = 14   # as `mailbox_hold_days` starts with
-UNTOLD = 'line_record_untold'   # its sentence is not agreed yet: no line until it stands in admin_record.rules.SAID
+# Their sentences are not agreed yet: no line until they stand in admin_record.rules.SAID. The account is off or was taken away; there never was one.
+UNTOLD, NO_ACCOUNT = 'line_record_untold', 'line_record_no_account'
 AGAIN_DAYS = 7
 
 
@@ -29,8 +31,11 @@ def _window():
 
 
 def begins(state, row, until, whose):
+    from erpnext_drive_integrations.custom_hr import personal_who
+    employee = personal_who.subject(frappe.get_doc(row.record_type, row.record_name))
     state.setdefault('tell', {})[row.name] = {'whose': whose, 'employee': None, 'approver': frappe.session.user, 'until': until, 'read': None,
-                                              'hold': '', 'hold_by': '', 'hold_reason': '', 'hold_until': None, 'asked': None, 'untold': None}
+                                              'hold': '', 'hold_by': '', 'hold_reason': '', 'hold_until': None, 'asked': None, 'untold': None,
+                                              'account': bool(employee and _account(employee))}
 
 
 def ends(state, case):
@@ -73,13 +78,32 @@ def _account(employee):
     return user if user and frappe.db.get_value('User', user, 'enabled') else None
 
 
+def _had_account(one):
+    """Whether this person has or ever had an account: when the record was approved, on their staff record now or by its history, or one that
+    signs in with a mail address of theirs, also a deleted one."""
+    from erpnext_drive_integrations.custom_hr import work_from_home
+    if one.get('account'):
+        return True
+    row = frappe.db.get_value('Employee', one['employee'], work_from_home.PERSON, as_dict=True) or {}
+    if row.get('user_id') or work_from_home._last_change('Employee', one['employee'], lambda data: any(
+            each and each[0] == 'user_id' for each in data.get('changed') or []), 'user_id'):
+        return True
+    mails = {str(row.get(field) or '').strip().lower() for field in ('company_email', 'personal_email', 'prefered_email')} - {''}
+    return any(frappe.db.get_value('User', {'name': mail}, 'name') or frappe.db.get_value(
+        'Deleted Document', {'deleted_doctype': 'User', 'deleted_name': mail}, 'name') for mail in mails)
+
+
 def _told(row, one):
-    """`_tell`; what could not be told is kept with the moment, anew every AGAIN_DAYS, for the owner's weekly report."""
+    """`_tell`; what could not be told is kept with the moment for the owner's weekly report: anew every AGAIN_DAYS, once for somebody who
+    never had an account."""
     if _tell(row, one):
         return True
     now = ownership.now()
-    if not one.get('untold') or now - ownership.when(one['untold']) >= datetime.timedelta(days=AGAIN_DAYS):
-        one['untold'] = now.isoformat()
+    if not one.get('looked') or now - ownership.when(one['looked']) >= datetime.timedelta(days=AGAIN_DAYS):
+        had = _had_account(one)
+        if had or not one.get('untold'):
+            one.update(untold=now.isoformat(), account=had)
+        one['looked'] = now.isoformat()
     return False
 
 
@@ -205,18 +229,18 @@ def tidy():
 
 
 def report_lines(first, until):
-    """The hook `admin_record_told`: who could not be told yet that their record was opened, once a week for each case while it lasts.
+    """The hook `admin_record_told`: who could not be told yet that their record was opened, once a week for each case while it lasts, or
+    once in all (NO_ACCOUNT).
     `whose` and `name` (who read it). Fails when it cannot be read: then it is asked again."""
     from erpnext_drive_integrations.admin_record import rules
     state = ownership.read()
     if state is ownership.UNREADABLE:
         raise ValueError('who was not told cannot be read')
-    if UNTOLD not in rules.SAID:
-        return []
     found = []
     for case, one in sorted(((state or {}).get('tell') or {}).items()):
-        if one.get('untold') and first <= ownership.when(one['untold']) < until:
+        code = UNTOLD if one.get('account') else NO_ACCOUNT
+        if code in rules.SAID and one.get('untold') and first <= ownership.when(one['untold']) < until:
             row = _window()._row(case)
-            found.append([int(ownership.when(one['untold']).timestamp()), UNTOLD,
+            found.append([int(ownership.when(one['untold']).timestamp()), code,
                           {'whose': one['whose'], 'name': ownership.full_name(row.administrator) if row else None}, [case, one['untold']]])
     return found

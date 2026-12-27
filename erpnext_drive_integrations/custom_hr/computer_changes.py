@@ -64,7 +64,7 @@ UPDATES = 'desktop_updates'   # P198: no settings page; an update of the Windows
 COMPUTER_DEVICES = (rules.QR,)
 
 PERSONAL = 'personal_data'   # `personal_window` (27 December 2026): the one page an HR Head uses too, for one record of a person
-CARRIED = (UPDATES, PERSONAL)   # questions that are no settings
+CARRIED = (UPDATES, PERSONAL, 'full_rights')   # questions that are no settings; the third: `full_rights`
 
 ROW = ['name', 'user', 'state', 'setting_page', 'setting_key', 'before_value', 'new_value', 'reason', 'expires_at',
        'creation', 'computer_session', 'computer_mark', 'computer_signed_in_at', 'closed_because', 'public_id']
@@ -357,6 +357,9 @@ def _carrier(page):
     if page == UPDATES:
         from erpnext_drive_integrations.desktop_updates import service
         return service
+    if page == 'full_rights':
+        from erpnext_drive_integrations.custom_hr import full_rights
+        return full_rights
     from erpnext_drive_integrations.custom_hr import personal_window
     return personal_window
 

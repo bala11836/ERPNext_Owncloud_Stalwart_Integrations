@@ -246,7 +246,8 @@ It replaces decisions 13 and 26 of 1 December 2026 ("the HR Head and the admin")
     "Ravi read your salary slip on Tuesday at 11:05. Priya approved it. Reason: wrong amount. Questions? Ask HR." In the Desk and on the phone, not by
     mail; the alert on the locked screen names nobody. Not told: somebody whose staff record says that they left, who read their own record, and everybody during
     set-up, also not later. While the person's account is off or missing the message waits, because an administrator can arrange that; it goes out as soon as the account is on. The
-    owner's Monday report names it once a week while it lasts (`line_record_untold`, printed once its sentence is agreed). After the handover a single record that somebody approved is always told at once: an open window, whoever's it is, silences
+    owner's Monday report names it once a week while it lasts (`line_record_untold`), and somebody who
+    never had an account only once, in the week of the reading (`line_record_no_account`). Both are printed once their sentences are agreed. After the handover a single record that somebody approved is always told at once: an open window, whoever's it is, silences
     only what is done inside it.
   - **A record about several people** (a payroll run, a training list) tells nobody: one look would write to the whole company, and the message says "your
     record". The Monday report still has the line. A record with a field `employee` is about that person, whoever else stands in it.
@@ -323,6 +324,8 @@ and the alert inbox and the owner read "Ravi changed the time zone from Kolkata 
 else works on, and only the server repairs it.
 
 **Settings (owner):** `personal_case_minutes` 60 (5 to 60), `personal_window_days` 7 (1 to 14), `personal_window_most_days` 14 (1 to 14).
+
+**Full rights in the sign-in service** follow the same way of asking: [their guide](full-rights.md).
 **Refusal codes of personal data:** `reason_needed`, `record_type_not_personal`, `record_not_found`, `case_unknown`, `case_waits_already`, `case_closed`,
 `administrator_unknown`, `hr_head_only`, `no_hr_head`, `administrator_no_approval`, `kinds_needed`, `days_not_allowed`, `window_open_already`, `window_closed`, `owner_needed`, `hold_not_ready`, `answers_not_ready`, `export_not_allowed`,
 `role_not_allowed`, `own_request`. Agreed texts (owner, 27 December 2026) are in `personal_texts.py`: `notice_case_asked`, `hr_head_only`, `own_request`,

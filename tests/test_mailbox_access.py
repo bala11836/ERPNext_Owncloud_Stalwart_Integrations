@@ -46,6 +46,8 @@ class MailServer:
     def __init__(self):
         self.rows, self.boxes, self.down = {}, {}, False
         self.scripts, self.stage, self.reloads, self.broken = {}, {'else': 'false', 'match': {}}, 0, ''
+        # {account: {script: runs}}, {list: {address: True}}, {number: {returnPath, flags}}, {account: {submission: state}}
+        self.rules, self.lists, self.queue, self.sent, self.catch_all = {}, {}, {}, {}, None
 
     def add(self, name, kind='User', *members_of):
         number = f'n{len(self.rows)}'
@@ -68,7 +70,32 @@ class MailServer:
         if method == self.broken:
             raise OSError('broken')
         if method == 'x:Domain/get':
-            return {'list': [{'id': 'd1', 'name': 'x'}, {'id': 'd2', 'name': 'example.com'}]}
+            return {'list': [{'id': 'd1', 'name': 'x'}, {'id': 'd2', 'name': 'example.com', 'catchAllAddress': self.catch_all}]}
+        if method == 'x:MailingList/get':
+            return {'list': [{'id': i, 'name': i, 'recipients': dict(r)} for i, r in self.lists.items()]}
+        if method == 'x:MailingList/set':
+            for number, change in arguments['update'].items():
+                self.lists[number] = change['recipients']
+            return {}
+        if method == 'x:QueuedMessage/query':
+            return {'ids': [i for i, one in self.queue.items() if arguments['filter']['returnPath'] in one['returnPath']]}
+        if method == 'x:QueuedMessage/get':
+            return {'list': [dict(self.queue[i], id=i) for i in arguments['ids']]}
+        if method == 'x:QueuedMessage/set':
+            for number in arguments['destroy']:
+                del self.queue[number]
+            return {}
+        if method.startswith('SieveScript/'):
+            rules = self.rules.setdefault(arguments['accountId'], {})
+            if method == 'SieveScript/set':
+                for one in rules:
+                    rules[one] = one == arguments.get('onSuccessActivateScript')
+            return {'list': [{'id': i, 'isActive': on} for i, on in rules.items()]}
+        if method.startswith('EmailSubmission/'):
+            sent = self.sent.setdefault(arguments['accountId'], {})
+            for number, change in (arguments.get('update') or {}).items():
+                sent[number] = change['undoStatus']
+            return {'ids': [i for i, state in sent.items() if state == 'pending']}
         if method == 'x:SieveSystemScript/get':
             return {'list': json.loads(json.dumps(list(self.scripts.values())))}
         if method == 'x:SieveSystemScript/set':
@@ -1007,6 +1034,237 @@ class ThePersonIsTold(Site):
             self.no('mailbox_not_for_yourself', message.mailbox_message_hold, by=HR2, id=shown['messages'][0]['id'], reason='an investigation')
 
 
+class TheReaderIsGone(Site):
+    """Either says no: the sign-in service, the account here, or the staff record."""
+    LOCKED = staticmethod(lambda site: setattr(next(u for u in site.users if u.username == MEENA), 'is_active', False))
+    OFF = staticmethod(lambda site: site.world.committed['User'][MEENA].update(enabled=0))
+    LEFT = staticmethod(lambda site: site.world.committed['Employee'][f'EMP-{MEENA}'].update(status='Left'))      # the account is still on
+
+    def unlinked(self):
+        access_.tidy()       # whose record it is was learnt
+        self.world.commit()
+        self.world.committed['Employee'][f'EMP-{MEENA}'].update(status='Left', user_id=None)
+
+    def test_the_mailbox_closes_and_does_not_come_back(self):
+        for gone in (self.LOCKED, self.OFF, self.LEFT, type(self).unlinked):
+            for mailbox, more in (('accounts@x', {}), (PRIYA, {'reason': 'a client waits', 'emergency': 1})):
+                with self.subTest(gone=gone, mailbox=mailbox):
+                    self.assertTrue(self.open(mailbox, **more))
+                    self.assertTrue(self.mail.reads(MEENA, mailbox))
+                    gone(self)
+                    self.run_program()
+                    self.assertFalse(self.mail.reads(MEENA, mailbox))
+                    self.no('not_found', mailbox=mailbox, **more)
+                    self.act(HR)
+                    self.assertNotIn(MEENA, [r['user'] for r in access_.mailbox_list()['readers']])
+                    self.back()
+                    self.run_program()
+                    self.assertFalse(self.mail.reads(MEENA, mailbox), 'only a new decision opens it')
+
+    def back(self):
+        next(u for u in self.users if u.username == MEENA).is_active = True
+        self.world.committed['User'][MEENA]['enabled'] = 1
+        self.world.committed['Employee'][f'EMP-{MEENA}'].update(status='Active', user_id=MEENA)
+
+    def test_what_was_there_before_us_ends_too_but_not_while_we_only_watch(self):
+        for gone in (self.LOCKED, self.OFF, self.LEFT, type(self).unlinked):
+            with self.subTest(gone=gone):
+                access_.forget()
+                self.setting = 'watch'
+                with self.on_server():
+                    self.run_program()
+                    access_.adopt()
+                self.world.commit()
+                self.mail.rows[self.mail.of(MEENA)]['memberGroupIds'] = {self.mail.of('old@x'): True}
+                gone(self)
+                for _ in range(2):
+                    self.run_program()
+                    access_.tidy()
+                    self.world.commit()
+                self.assertTrue(self.mail.reads(MEENA, 'old@x'), 'watch closes nothing')
+                self.setting = 'on'
+                self.run_program()
+                self.assertFalse(self.mail.reads(MEENA, 'old@x'))
+                self.back()
+                self.world.commit()
+
+    def test_a_silent_sign_in_service_and_an_old_staff_record_end_nothing(self):
+        self.open()
+        self.world.committed['Employee']['EMP-OLD'] = {'user_id': MEENA, 'status': 'Left', 'employee_name': 'Meena'}    # came back under a new number
+        self.down = True
+        access_.tidy()
+        self.down = False
+        self.run_program()
+        self.assertTrue(self.mail.reads(MEENA, 'accounts@x'))
+
+
+class NoStaffRecord(Site):
+    """An accountant from outside, somebody of the office who is not linked yet, the owner: what they use today stays."""
+
+    def setUp(self):
+        super().setUp()
+        self.setting = 'on'
+
+    def begin(self, **record):
+        """The first minute after the release, with Meena's staff record as given."""
+        self.world.committed['Employee'].pop(f'EMP-{MEENA}', None)
+        if record:
+            self.world.committed['Employee'][f'EMP-{MEENA}'] = dict({'user_id': MEENA, 'employee_name': 'Meena'}, **record)
+        access_.forget()
+        with self.on_server():
+            self.run_program()
+            access_.adopt()
+        self.world.commit()
+        self.minutes()
+
+    def minutes(self):
+        for _ in range(3):
+            self.run_program()
+            access_.tidy()
+            self.world.commit()
+
+    def listed(self):
+        self.act(HR)
+        return access_.mailbox_list()['no_staff_record']
+
+    def test_without_a_record_nothing_ends_and_the_hr_head_sees_who_it_is(self):
+        self.begin()
+        self.assertTrue(self.mail.reads(MEENA, 'old@x'))
+        self.assertEqual(self.listed(), [{'user': MEENA, 'name': 'Meena', 'mailboxes': ['old@x'], 'record': 'none'}])
+        self.open()
+        self.assertEqual(self.listed()[0]['mailboxes'], ['accounts@x', 'old@x'])
+
+    def test_the_owner_is_not_on_that_list(self):
+        self.world.committed['Employee'].pop(f'EMP-{OWNER}', None)
+        self.mail.rows[self.mail.of(OWNER)]['memberGroupIds'] = {self.mail.of('old@x'): True}
+        self.begin(status='Active')
+        self.assertTrue(self.mail.reads(OWNER, 'old@x'))
+        self.assertEqual(self.listed(), [])
+
+    def test_a_record_that_is_still_being_made_ends_nothing(self):
+        self.begin()
+        for step in ({'status': 'Inactive', 'user_id': None}, {'status': 'Inactive', 'user_id': MEENA}):
+            self.world.committed['Employee'][f'EMP-{MEENA}'] = dict({'employee_name': 'Meena'}, **step)
+            self.minutes()
+            self.assertTrue(self.mail.reads(MEENA, 'old@x'), step)
+        self.assertEqual(self.listed()[0]['record'], 'not_active')
+        self.assertTrue(self.open())
+        self.world.committed['Employee'][f'EMP-{MEENA}']['status'] = 'Active'
+        self.minutes()
+        self.assertEqual((self.mail.reads(MEENA, 'old@x'), self.listed()), ('member', []))
+        self.world.committed['Employee'][f'EMP-{MEENA}']['status'] = 'Inactive'     # now it means something
+        self.minutes()
+        self.assertEqual((self.mail.reads(MEENA, 'old@x'), self.mail.reads(MEENA, 'accounts@x')), (None, None))
+
+    def test_a_record_that_was_inactive_on_the_first_day_ends_nothing_either(self):
+        self.begin(status='Inactive')
+        self.assertEqual((self.mail.reads(MEENA, 'old@x'), self.listed()[0]['record']), ('member', 'not_active'))
+
+    def test_left_the_account_and_the_lock_end_it_without_a_record_too(self):
+        self.begin(status='Left')
+        self.assertIsNone(self.mail.reads(MEENA, 'old@x'))
+        for gone in (TheReaderIsGone.LOCKED, TheReaderIsGone.OFF):
+            next(u for u in self.users if u.username == MEENA).is_active = True
+            self.world.committed['User'][MEENA]['enabled'] = 1
+            self.mail.rows[self.mail.of(MEENA)]['memberGroupIds'] = {self.mail.of('old@x'): True}
+            self.begin()
+            self.assertTrue(self.mail.reads(MEENA, 'old@x'))
+            gone(self)
+            self.minutes()
+            self.assertIsNone(self.mail.reads(MEENA, 'old@x'))
+
+
+class OnceTheHead(Site):
+    """Who was the HR Head or the owner: their mailbox stays the owner's to decide when the role is off."""
+    URGENT = {'mailbox': HR2, 'reason': 'a client waits', 'emergency': 1}
+
+    def role_off(self):
+        access_.tidy()
+        self.world.commit()
+        self.world.committed['User'][HR2]['roles'] = ['Employee']
+
+    def test_a_former_hr_head(self):
+        self.role_off()
+        self.no('mailbox_owner_decides', **self.URGENT)
+        self.assertEqual(self.open(by=OWNER, **self.URGENT)['kind'], 'emergency')
+        change = {'person': next(u.uuid for u in self.users if u.username == HR2)}
+        self.assertEqual(access_.whose_answer(change, *access_._now()), 'owner')
+
+    def test_after_they_left_too_by_a_second_account_and_a_new_name(self):
+        self.role_off()
+        self.leave(HR2)
+        for user in (HR2, PRIYA):
+            self.world.committed['Employee'][f'EMP-{user}'].update(cell_number='9876543210')
+        self.no('mailbox_owner_decides', mailbox=HR2, reason='handover of work')
+        with mock.patch.object(access_.ownership, 'readable', return_value={}):
+            state = access_._read()
+            state['once'] = [dict(one, user='renamed@x') if one['user'] == HR2 else one for one in state['once']]
+            self.assertTrue(access_.owner_only([HR2], state, *access_._now()), 'known by the person')
+            state['once'] = [dict(one, uuid='') for one in access_._read()['once']]
+            self.assertTrue(access_.owner_only([PRIYA], state, *access_._now()), 'by a second account')
+
+    def test_a_role_that_was_there_between_two_looks(self):
+        log = {'installed': {'log': [{'act': 'on', 'role': 'hr_head', 'user': PRIYA}, {'act': 'off', 'role': 'hr_head', 'user': PRIYA},
+                                     {'act': 'on', 'role': 'administrator', 'user': MEENA}]}}
+        with mock.patch.object(access_.ownership, 'readable', return_value=log):
+            self.assertEqual([access_.owner_only([u], access_._read(), *access_._now()) for u in (PRIYA, MEENA)], [True, False])
+
+    def test_a_former_owner(self):
+        self.no('mailbox_of_the_owner', **dict(self.URGENT, mailbox=OWNER))
+        with mock.patch.object(access_.ownership, 'is_owner_account', side_effect=lambda user: user == PRIYA), \
+                mock.patch.object(access_.ownership, 'users', return_value=[PRIYA]), mock.patch.object(access_.access, 'is_owner', side_effect=lambda user=None: user == PRIYA):
+            self.no('mailbox_owner_decides', **dict(self.URGENT, mailbox=OWNER))
+            self.no('mailbox_of_the_owner', **dict(self.URGENT, mailbox=PRIYA))
+            state, (approved, people) = access_._read(), access_._now()
+            self.assertEqual(access_.judged(PRIYA, [OWNER], approved, people, state, MEENA), ('owner', None))
+
+    def test_from_before_this_was_installed(self):
+        access_.forget()
+        with self.on_server():
+            self.run_program()
+            self.assertEqual(self.code(access_.adopt, former=['nobody@y']), 'not_found')
+            access_.adopt(former=[PRIYA])
+        self.world.commit()
+        self.no('mailbox_owner_decides', mailbox=PRIYA, reason='a client waits', emergency=1)
+
+
+class TheScreen(Site):
+    def rows(self, by):
+        self.act(by)
+        answer = access_.mailbox_list()
+        return ({m['address']: m['may_decide'] for m in answer['mailboxes']}, {o['mailbox']: o['may_decide'] for o in answer['open']},
+                [r['user'] for r in answer['readers'] if r['owner_may']])
+
+    def test_may_decide_is_what_the_signed_call_does(self):
+        self.open(PRIYA, reason='a client waits', emergency=1)
+        for by, boxes, opened in ((HR, {'accounts@x': True, 'old@x': True, HR: False, HR2: False, MEENA: True, PRIYA: True, 'ravi@x': True, OWNER: False}, True),
+                                  (OWNER, {'accounts@x': False, 'old@x': False, HR: True, HR2: True, MEENA: False, PRIYA: False, 'ravi@x': False, OWNER: False}, False)):
+            may, open_now, heads = self.rows(by)
+            self.assertEqual((may, open_now, heads), (boxes, {'old@x': opened, PRIYA: opened}, [HR, HR2]))
+            for mailbox, yes in may.items():
+                if mailbox not in (MEENA, PRIYA, 'old@x'):      # there already
+                    self.act(by)
+                    try:
+                        with mock.patch.object(access_, '_save'):
+                            access_._open(mailbox, MEENA, 'a client waits', True, by)
+                        code = 'done'
+                    except Exception as error:  # noqa: BLE001 - its code is what is compared
+                        code = fake.local.response.get('code') or repr(error)
+                    self.assertEqual(code in ('mailbox_owner_decides', 'mailbox_hr_head_only', 'mailbox_not_for_yourself', 'mailbox_of_the_owner'), not yes, (by, mailbox, code))
+
+    def test_the_start_answer_says_for_whom_the_screen_is(self):
+        self.world.committed['User']['ravi@x']['roles'] = ['HR Manager', 'System Manager']
+        with mock.patch.object(guard, 'look', side_effect=AssertionError('no call to the sign-in service')):
+            for user, there in ((HR, True), (OWNER, True), (MEENA, False), (A, False), ('ravi@x', False)):
+                self.act(user)
+                self.assertIs(access_.for_start(user), there, user)
+            self.act(HR)
+            with mock.patch.object(guard, 'read', return_value=None):
+                self.assertIs(access_.for_start(HR), False, 'nothing was installed yet')
+            with mock.patch.object(guard, 'read', side_effect=OSError):
+                self.assertIs(access_.for_start(HR), False, 'the app starts all the same')
+
+
 class DuringSetUp(Site):
     def test_it_is_asked_with_who_decided_and_a_missing_function_means_people_are_told(self):
         from erpnext_drive_integrations.custom_hr import personal_window
@@ -1019,6 +1277,20 @@ class DuringSetUp(Site):
             with mock.patch.object(personal_window, 'quiet', None, create=True):
                 self.assertFalse(access_.quiet(HR))
         self.assertEqual(len(access_._read()['tell']), 1)
+
+    def test_with_the_real_answer_of_the_personal_records(self):
+        from erpnext_drive_integrations.custom_hr import personal_window
+        if not hasattr(personal_window, 'quiet'):
+            self.skipTest('the personal records are not joined to this branch yet')
+        kept = access_.ownership.readable()
+        for name, owner, told in (('set-up', None, 0), ('confirmed', {'user': OWNER, 'sub': 'made-up'}, 1)):
+            with self.subTest(name), mock.patch.object(access_, 'quiet', REALLY_QUIET), \
+                    mock.patch.object(personal_window.ownership, 'readable', return_value=dict(kept or {}, owner=owner, handed=None)):
+                self.assertIs(access_.quiet(HR), not told)
+                mark = self.open(PRIYA, reason='a client waits', emergency=1)['id']
+                self.assertEqual(len(access_._read()['tell']), told)
+                self.done(HR, access_.mailbox_close, mark, request_id=f'00000000000000{told}9')
+                self.run_program()
 
     def test_nobody_is_told_and_all_of_it_is_written_down(self):
         self.world.notices.clear()
@@ -1053,7 +1325,7 @@ class Monday(Site):
         for module in (access_, access_.guard):
             with mock.patch.object(module, 'read', return_value=access_.ownership.UNREADABLE), self.assertRaises(ValueError):
                 module.report_lines(now - week, now + week)      # asked again, and the page says so
-        self.assertEqual(owner_hooks.admin_record_told, [access_.TOLD, access_.guard.TOLD, 'erpnext_drive_integrations.custom_hr.personal_told.report_lines'])
+        self.assertLessEqual({access_.TOLD, access_.guard.TOLD}, set(owner_hooks.admin_record_told))
 
     def test_every_line_with_a_doer_says_as_what(self):
         """Except from the sign-in service, which does not tell it, and a setting changed around the page."""

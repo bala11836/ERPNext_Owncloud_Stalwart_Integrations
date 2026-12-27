@@ -471,7 +471,7 @@ def flush():
     for user in sorted({_who()[1] or a['user'] for a in acts if a['kind'] == 'tamper'}):
         if not frappe.cache.get_value(f'admin_record:alarm:{user}'):
             frappe.cache.set_value(f'admin_record:alarm:{user}', 1, expires_in_sec=600)
-            tell_owner([rules.text('tamper', name=ownership.full_name(user), moment=rules.moment(_local()))])
+            tell_owner([rules.text('tamper', name=sources.called(user), moment=rules.moment(_local()))])
 
 
 def _store(acts):
@@ -599,17 +599,23 @@ def tick():
         last = date.fromisoformat(state['closed']) if state['closed'] else began - one
         while last < today - one:
             last += one
-            count = counts[last] if last in counts else _count(last)
+            count, by = counts[last] if last in counts else _count(last)
             late += [last] if last < today - one else []
             # The number in the mail is the start of the last mark before the closing line.
-            _line(state, {'kind': 'day', 'count': count, 'number': state['chain'][:12]}, day=str(last))
+            _line(state, {'kind': 'day', 'count': count, 'by': by, 'number': state['chain'][:12]}, day=str(last))
             state.update(closed=str(last), first_day=state['first_day'] or str(last))
         state['began'] = str(began)
         for day in late[-7:]:   # this job stood still: a line for Monday's report
             _line(state, {'kind': 'told', 'what': 'other', 'code': 'line_late', 'values': {'day': str(day)}, 'happened': _utc().strftime(STAMP)})
     for sentences in untold:
         tell_owner(sentences, bell=False)
-    _many()
+    try:
+        _many()
+    except Exception:  # noqa: BLE001 - neither the daily check nor Monday's mail waits for it
+        frappe.db.rollback()
+        if not frappe.cache.get_value('admin_record:many'):
+            frappe.cache.set_value('admin_record:many', 1, expires_in_sec=86400)
+            frappe.log_error(title='Whether an administrator did far more than usual could not be seen')
     if state['verified'] != str(today):
         _daily(today)
     if state['report_on'] and state['mailed_week'] != str(rules.monday(_local().date())):
@@ -617,9 +623,11 @@ def tick():
 
 
 def _count(day):
+    """How many lines, and how many acts of each person: the usual day is known from it later."""
     found = frappe.db.sql(f'SELECT `sealed` FROM `tab{rules.LINE}` WHERE `at`>=%s AND `at`<%s AND `day` IS NULL',
                           (f'{day} 00:00:00', f'{day + timedelta(days=1)} 00:00:00'))
-    return len(rules.settle([_open(sealed) or {} for sealed, in found]))
+    found = rules.settle([_open(sealed) or {} for sealed, in found])
+    return len(found), rules.done(found)
 
 
 def _counts(today):
@@ -633,27 +641,33 @@ def _counts(today):
     return counts
 
 
-def many_lines():
-    return rules.keep_days(frappe.conf.get('admin_record_many_lines'), rules.MANY_LINES)
-
-
 def _many():
-    """Somebody who did more in a day than the setting: the owner hears of each once a day. What was done in a window the owner opened
-    does not count. Just after midnight the day before is looked at once more."""
-    now, by = _local(), {}
+    """Somebody who did far more in a day than usual: the owner hears it, and again each time the number has doubled. Data moving in a
+    window the owner opened does not count. Just after midnight the day before is looked at once more. The usual day comes from the
+    closing lines, one for each day, and they are read only for somebody above the floor."""
+    now, days = _local(), {}
     today = now.date()
+    times, least, new, most = (rules.keep_days(frappe.conf.get(f'admin_record_{name}'), among) for name, among in (
+        ('many_times', rules.MANY_TIMES), ('many_least', rules.MANY_LEAST), ('many_new', rules.MANY_NEW), ('many_lines', rules.MANY_LINES)))
     for each in rules.settle(list(acts(today - timedelta(days=1) if now.hour == 0 else today, today + timedelta(days=1)))):
-        if each['kind'] != 'told' and not each.get('window'):
-            key = str(each['at'].date()), each.get('behind') or each['user']
-            by[key] = by.get(key, 0) + (each.get('times') or 1)
-    found = sorted(key for key, n in by.items() if n > many_lines())
+        days.setdefault(each['at'].date(), []).append(each)
+    warned = {(day, who): n for day, who, n in _state()['warned']}
+    high = {(str(day), who): n for day, found in days.items() for who, n in rules.done(found).items()
+            if n >= max(min(least, most), 2 * warned.get((str(day), who), 0))}
+    if not high:
+        return
+    since = date.fromisoformat(min(day for day, _ in high)) - timedelta(days=rules.USUAL_DAYS)
+    earlier = [(str(day), (_open(sealed) or {}).get('by') or {}) for day, sealed in frappe.db.sql(
+        f'SELECT `day`, `sealed` FROM `tab{rules.LINE}` WHERE `day`>=%s', (str(since),))]
+    found = sorted((day, who) for (day, who), n in high.items()
+                   if n >= rules.many_from([by.get(who) for before, by in earlier if before < day], times, least, new, most))
     if not found:
         return
     with _change() as state:
-        new = [key for key in found if list(key) not in state['warned']]
-        state['warned'] = [each for each in state['warned'] if each[0] >= str(today - timedelta(days=2))] + [list(key) for key in new]
-    for key in new:
-        tell_owner([rules.text('many_lines', name=ownership.full_name(key[1]), n=f'{by[key]:,}', day=f'{date.fromisoformat(key[0]):%A}')])
+        state['warned'] = [each for each in state['warned'] if each[0] >= str(today - timedelta(days=2)) and (each[0], each[1]) not in found] + [
+            [day, who, high[day, who]] for day, who in found]
+    for day, who in found:
+        tell_owner([rules.text('many_lines', name=sources.called(who), n=f'{high[day, who]:,}', day=f'{date.fromisoformat(day):%A}')])
 
 
 def _daily(today):
@@ -749,7 +763,7 @@ def report(first):
     people = {u for u, found in by.items() if any(a['at'].date() >= first for a in found)} | set(administrators.holders())
     since = date.fromisoformat(state['began']) if state['began'] else None
     pages = []
-    for name, user in sorted((ownership.full_name(u), u) for u in people):
+    for name, user in sorted((sources.called(u), u) for u in people):
         try:
             found = rules.page(by.get(user, []), first, since, name, _windows(by.get(user, []), first))
         except Exception:  # noqa: BLE001 - one page that fails takes no other away, and says so

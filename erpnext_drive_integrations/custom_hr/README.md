@@ -624,6 +624,8 @@ November 2026 (P95).
 - **Personal data** (owner, 27 December 2026): no administrator sees any; `personal_rules.py` has the one list of types and fields, `personal_people.py` who sees whose record, `personal_templates.py` and `personal_calls.py` what
   text with template code may read, `personal_window.py`
   the single record and the window ([guide](../../docs/guides/owner-and-administrators.md)).
+- **Full rights in the sign-in service** (owner, 27 December 2026): only for a while and only after the owner said yes; `full_rights.py`, its calls in
+  `full_rights_api.py` ([guide](../../docs/guides/full-rights.md)).
 - **Pay records** (decisions 13 and 26): payslips and every other pay record (`pay_privacy.PAY_DOCTYPES`) are listed,
   opened, shared and assigned only for the person they are for and the HR Head (HR Manager), never by HR
   User or a manager through "reports to". The Employee record's pay fields are at permission level 1 (HR Head); a person reads their own with `pay_privacy.my_pay_details`. The hooks are in `pay_hooks.py`, loaded
@@ -1053,6 +1055,7 @@ list.
 | `personal_case_minutes` (owner) | 60 | 5 to 60 | Owner, 27 December 2026: minutes one personal record stays open for an administrator; after the owner approved it; then it closes by itself (`personal_window.py`). Not in `settings`. |
 | `personal_window_days` (owner) | 7 | 1 to 14 | Owner, 27 December 2026: days a window for setting up or migration lasts; unless the owner chooses another number when opening it (`personal_window.py`). Not in `settings`. |
 | `personal_window_most_days` (owner) | 14 | 1 to 14 | Owner, 27 December 2026: most days a window for setting up or migration may last; it is never made longer; the owner opens a new one (`personal_window.py`). Not in `settings`. |
+| `full_rights_minutes` (owner) | 30 | 10 to 60 | Owner, 27 December 2026: minutes of full rights in the sign-in service after the owner approved them; they end by themselves; the administrator asks again (`full_rights.py`). Not in `settings`. |
 | `windows_update_alert_days` | 7 | 3 to 30 | P198 (owner, 24 December 2026: 7 days, a setting of the administrators; the limits 3 and 30 are the developer's choice: below 3 a weekend would raise it, above 30 half of an approval's 60 days are gone): days a Windows PC in use may go without a good update check before the administrators get an alert (`desktop_updates/pcs.py`). Not in `settings`. |
 | `update_approval_remind_days` | 15 | 7 to 30 | P198 (the page is the owner's, 26 December 2026; the number and its limits are the developer's choice: 15 days before the 60 end is day 45, when the release procedure approves again; below 7 a holiday is enough to miss it): days before an update's approval ends from which `/admin-updates` asks for it again (`desktop_updates/service.py`). The administrators. Not in `settings`. |
 | `problem_remind_minutes` | 60 | 10 to 1440 | Owner, 27 December 2026 (60 minutes, a setting; the limits are the developer's choice: below 10 it comes before anybody looked, above a day it is no reminder): a numbered problem nobody took is told to the administrators again, once (`admin_alerts/problems.py`). Not in `settings`. |

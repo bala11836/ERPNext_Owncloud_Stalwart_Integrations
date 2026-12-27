@@ -577,6 +577,7 @@ METHOD_KINDS = {
     'custom_hr.personal_api.message_hold': SIGNAL_ONLY,
     'custom_hr.personal_api.message_decide': SIGNAL_ONLY,
     'custom_hr.personal_api.owner_role_set': SIGNAL_ONLY,
+    'custom_hr.full_rights_api.owner_full_rights_decide': SIGNAL_ONLY,   # as the line above
     'custom_hr.api.hr_employee_relink': SIGNAL_ONLY,  # who a staff record belongs to: only with signal, no setting
     'custom_hr.api.person_block': OTHER,
     'custom_hr.api.pn_join': OTHER,

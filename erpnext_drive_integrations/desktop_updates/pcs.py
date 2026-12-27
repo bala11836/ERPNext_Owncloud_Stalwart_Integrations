@@ -27,8 +27,14 @@ CALLS_TOLD = 'desktop_updates_calls_told'       # Frappe's defaults: the choice 
 NEVER = '{pc} has never looked for updates.'
 AGAIN = 'Approve version {version} again before {day}. After that, PCs stop getting updates.'
 LEFT = "{person}'s phone still approves updates, but {person} is no longer an administrator. Take the phone off the list."
+OVER = 'Version {version} was not approved again by {day}. PCs no longer get updates. Approve it again.'
+# Of the administrator's phone that signs updates (owner, 27 December 2026).
+PAUSED = "{person} is paused, but the PCs still accept updates from {person}'s phone. The owner can take it off the list."
+REPLACED = '{person} has a new phone. The PCs still accept updates from the old one. The owner can change that.'
+UNKNOWN = 'Nobody knows whose phone this is, but the PCs accept updates from it. The owner should take it off the list.'
+WHY = {'left': LEFT, 'paused': PAUSED, 'replaced': REPLACED, 'unknown': UNKNOWN}
 CALLS = 'Calls with people on other Matrix servers was changed. It takes effect after the server has been updated.'
-NO_SENTENCE = '{person}: phone_{why}'       # codes: no sentence is agreed for a paused person, a new phone or an unknown one
+NO_SENTENCE = '{person}: {role}_phone_{why}'     # codes: no sentence is agreed for the second administrator's phone, nor for the owner's
 MACHINE_KEY = re.compile(r'[0-9a-f]{32}')
 REASON = re.compile(r'[a-z0-9_]{1,60}')
 DAYS_IN_USE = 2     # at least so many days with the Desk open and no newer check
@@ -122,22 +128,22 @@ def phones_daily():
         return
     for product in products.ALL.values():
         late = {}
-        for _product, code, user, why in (each for each in left if each[0] == product.key):
+        for _product, code, role, user, why in (each for each in left if each[0] == product.key):
             person = ownership.full_name(user) if user else code
-            late[f'{PHONE_KEY}{product.key}-{code.lower()}'] = LEFT.format(person=person) if why == 'left' else NO_SENTENCE.format(
-                person=person, why=why)
+            late[f'{PHONE_KEY}{product.key}-{code.lower()}'] = (WHY[why] if role == rules.ADMIN else NO_SENTENCE).format(
+                person=person, why=why, role=role)
         _tell(f'{PHONE_KEY}{product.key}-', product.label, late)
 
 
 def approvals_daily():
-    """The reminder of the page, for those who do not open it (owner, 26 December 2026). It stays after the last day too, until
+    """The reminder of the page, for those who do not open it (owner, 26 December 2026). After the last day it says so, until
     somebody approves."""
     from erpnext_drive_integrations.desktop_updates import products, service
     ending = service.approvals_ending()
     for product in products.ALL.values():
         _tell(APPROVAL_KEY + product.key, product.label, {
-            APPROVAL_KEY + each.key: AGAIN.format(version=version, day=_day(_local(expires)))
-            for each, version, expires in ending if each is product})
+            APPROVAL_KEY + each.key: (OVER if over else AGAIN).format(version=version, day=_day(_local(expires)))
+            for each, version, expires, over in ending if each is product})
 
 
 def calls_changed():

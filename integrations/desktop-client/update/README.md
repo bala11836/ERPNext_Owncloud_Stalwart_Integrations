@@ -86,8 +86,8 @@ collects these files can see that: it compares `version` and `list_issued` with 
 | `name` | none | up to 60 characters; the name in the Start menu and in the list of installed apps |
 | `publisher` | none | up to 60 characters |
 | `update_url` | none | the `https` address of `updates.list`; the package lies beside it. On the ordinary internet, at a name of its own: a name of `hosts` or a private network's address is refused, because the updater does not go through the node and a paused PC has lost the private way to the ERP |
-| `update_channel` | `stable` | small letters, digits, `-`, up to 20; `trial...` belongs to trial builds and is refused |
-| `trusted_phones` | none | the phones whose approval counts, as the ERP gives them (`first_phones`, later `config` of `overview`); 1 to 20 P-256 keys |
+| `update_channel` | `stable` | small letters, digits, `-`, up to 20; `trial...` belongs to trial builds and is refused. A test site's builds need `test`: the ERP there signs for that channel only |
+| `trusted_phones` | none | the phones whose approval counts, as the ERP gives them (`first_phones`, later `config` of `overview`): `owner`, and at most one `admin` and one `helper`, all different P-256 keys. Without `admin` only for the channels `test` and `trial` (`config_phones`) |
 
 ## Who approves an update: a phone, and no key of ours
 
@@ -105,9 +105,11 @@ itself (`internal/wcu/approval.go`):
 2. The phone signed a text. The PC makes the same text out of the list and compares: product, version, the package's short
    code, the channel, any pause, any last day, and the SHA-256 of the whole list. So nothing in the list can differ from what
    the phone was given to show. It also compares the call, the page, that it was started on a computer, and the request.
-3. The signature must come from a phone the PC trusts: those in `config.json`, or of a later list of phones. Each later list
-   is approved on a phone of the list before it and names that one; the PC goes along this chain, keeps the newest list
-   (`phones.json`) and never goes back. A removed phone counts no more, also for an update that waits already.
+3. The signature must come from a phone the PC trusts: those in `config.json`, or of a later list of phones. Updates count from `owner` and `admin`,
+   never from `helper`. Each later list is signed by the `owner` of the list before it and names that one; the PC goes along this chain, keeps the newest list
+   (`phones.json`) and never goes back. One other step counts: `owner` replaced and nothing else, signed by `admin` and `helper`, 24 hours after the later signature and after this PC first read it, unless one of the three
+   phones of the list before stopped it. `phones.json` keeps that moment and how long it is ago, by the time since Windows started, so a changed clock shortens nothing. After those hours, the first file without a stop makes the change final: no stop counts on that PC any more. After a list with `admin` none without counts.
+   A removed phone counts no more, also for an update that waits already.
 4. An approval counts for 60 days. A date more than a day ahead, a clock difference above a day and a serial from the future
    are refused. DER signatures and the 64-byte form are both read; a name twice, bytes behind the end or another spelling
    of the list are refused.
@@ -119,8 +121,8 @@ is in wrong hands, see [the ERP module](../../../erpnext_drive_integrations/desk
 A setup file has no approval in it: the person who starts it decides for that PC, and Windows shows it as any other
 program. Every later update of that PC needs the phone.
 
-**All phones lost:** the owner begins a new list in the ERP, and each PC needs the new setup file, started over the old version. The list in the new `config.json` has a
-higher serial than the one in `phones.json`, so it counts from then on. Steps: [the ERP module](../../../erpnext_drive_integrations/desktop_updates/README.md).
+**The owner's phone lost, and the other two cannot help:** the owner begins a new list in the ERP, and each PC needs the new setup file, started over the old version. **Only a setup file does this:** its list goes into `phones.json` when
+its serial is higher. An update's `config.json` never changes the phones, and one whose list this PC's own does not come from is refused (`package_phones`). Steps: [the ERP module](../../../erpnext_drive_integrations/desktop_updates/README.md).
 
 ## Making a release
 
@@ -200,7 +202,7 @@ downloaded setup file says "unknown publisher" whatever is set here: only a Wind
 - **Download:** `not_https`, `redirect` (to another host), `network`, `package_missing`, `package_size`,
   `package_checksum`, `disk`, `disk_full`
 - **Package:** `package_damaged`, `package_unsafe`, `package_incomplete`, `package_product`,
-  `package_channel`, `other_channel` (a trial's setup file over a release, or the reverse)
+  `package_phones` (an update that brings other phones), `package_channel`, `other_channel` (a trial's setup file over a release, or the reverse)
 - **Settings:** `config_missing`, `config_damaged`, `config_invalid`, `config_phones`
 - **Switching:** `nothing_ready`, `version_incomplete`, `version_damaged`, `version_unsigned` (the folder is
   not from the package in the approved list, or that list is gone), `older`, `still_running`, `start`, `register`,

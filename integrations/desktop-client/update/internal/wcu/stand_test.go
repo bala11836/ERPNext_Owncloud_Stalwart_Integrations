@@ -66,6 +66,15 @@ func (h standin) Stop(_ string, grace time.Duration) bool {
 }
 func (h standin) Free(string) uint64 { return 1 << 40 }
 
+// Uptime is what a test wrote into the file "uptime"; an hour without one.
+func (h standin) Uptime() time.Duration {
+	data, _ := os.ReadFile(filepath.Join(h.dir, "uptime"))
+	if d, err := time.ParseDuration(string(data)); err == nil {
+		return d
+	}
+	return time.Hour
+}
+
 func (h standin) Register(c Config, root, version string, first bool) error {
 	return os.WriteFile(filepath.Join(h.dir, "entry"), []byte(version), 0o600)
 }
@@ -110,7 +119,7 @@ func newWorld(t *testing.T) *world {
 	w.server.StartTLS()
 	t.Cleanup(w.server.Close)
 	w.conf = map[string]any{"product": "stand-in", "name": "Stand-in", "publisher": "Test", "server": "https://erp.example.com",
-		"update_url": w.server.URL + "/wc/updates.list", "trusted_phones": TrustedPhones("stand-in", "stable", 1, phone)}
+		"update_url": w.server.URL + "/wc/updates.list", "trusted_phones": TrustedPhones("stand-in", "stable", 1, phone, NewPhone())}
 	pool := x509.NewCertPool()
 	pool.AddCert(w.server.Certificate())
 	w.fetch = Fetcher{TLS: &tls.Config{RootCAs: pool}, Stall: 5 * time.Second}

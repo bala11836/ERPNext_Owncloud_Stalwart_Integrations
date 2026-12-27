@@ -94,7 +94,11 @@ func create(f *flag.FlagSet, args []string) error {
 	if err != nil {
 		return err
 	}
-	data, _ := json.Marshal(wcu.TrustedPhones(*product, *channel, 1, phone))
+	phones := []*wcu.Phone{phone}
+	if *channel != wcu.TrialChannel && *channel != wcu.TestChannel {
+		phones = append(phones, wcu.NewPhone()) // a real channel wants an administrator too; this one signs nothing
+	}
+	data, _ := json.Marshal(wcu.TrustedPhones(*product, *channel, 1, phones...))
 	return os.WriteFile(filepath.Join(*out, "phones-"+*channel+".json"), data, 0o600)
 }
 

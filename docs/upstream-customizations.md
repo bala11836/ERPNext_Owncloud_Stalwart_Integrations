@@ -1237,6 +1237,18 @@ Made against: v16.60.0 (`886ab6a`). See also FRAPPE-5, -7, -8, -18.
   never seen under the new address); open a dialog, a link field's list, a menu, the notifications and a mail (the page is
   covered while each is open).
 
+### FRAPPE-46 The logs of what people did cannot be deleted, shared or shortened (P398)
+
+- **What and why:** Frappe lets a System Manager delete Access Log and Deleted Document, open any log to other roles, shorten the days in Log Settings and switch off the history of
+  changes. `admin_record/guards.py` refuses all of it in a request or a job; only the server itself may. Log Settings is lifted to 180 days for these logs at every save (Frappe's own default is 90).
+- **How:** hooks only (`admin_record/hooks.py`, always loaded): `doc_events` on the logs, Log Settings, Custom DocPerm, DocShare, Custom Field, Property Setter and DocType; `after_request` and
+  `after_job` write what an administrator did. Nothing of Frappe's is patched.
+- **Relies on:** the names of the log document types; `clear_old_logs` deleting without document events; `run_log_clean_up` saving Log Settings before it clears; `after_request` running after the
+  rollback of a refused request and before the answer goes out; `after_job` running after failed jobs too; the names of Frappe's calls listed in `admin_record/rules.py`.
+- **Upgrade:** **re-check** on every Frappe release: new log document types, new ways to clear them, and renamed calls. A renamed call is still written, as a change. **Silent** when `after_request` moves.
+- **Tests:** `tests/test_admin_record.py`, on a stand-in of Frappe. Not run on a real site yet.
+- **Upstream:** nothing to report: Frappe trusts a System Manager on purpose.
+
 ## HRMS (Frappe HR)
 
 Made against: v16.60.0 (`1b2d7e0`). See also FRAPPE-5, -7, -8.

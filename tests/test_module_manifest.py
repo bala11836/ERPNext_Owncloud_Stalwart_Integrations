@@ -77,8 +77,8 @@ CROSSED = {
         'custom_hr/computer_changes.py'),
     ('custom-hr', 'admin-alerts'): (ALERT, 'custom_hr/app_settings.py custom_hr/attendance_exception.py custom_hr/face_phone.py custom_hr/teams.py'),
     ('custom-hr', 'desktop-updates'): (
-        "an update is approved like a setting changed on a computer; the updates build on custom-hr, so declaring it here would make a circle",
-        'custom_hr/computer_changes.py'),
+        "an update is approved like a setting changed on a computer, and its signature may carry the mark of the phone's key; the updates build on custom-hr, so declaring it here would make a circle",
+        'custom_hr/computer_changes.py custom_hr/presence.py'),
     ('custom-hr', 'mobile-push'): ("the wake message of the send-only token is a phone alert", 'custom_hr/send_token.py'),
     ('custom-hr', 'notifications'): (
         "a decision about attendance, a site or a phone is told to the people it concerns; the word the phone app knows the "
@@ -99,6 +99,7 @@ CROSSED = {
         "the phone's call to join is offered here; a phone that is signed out leaves the private network too",
         'custom_hr/api.py custom_hr/app_settings.py custom_hr/send_token.py'),
     ('erp-addon-shell', 'custom-hr'): (f'{SHELL}; {FILL}', 'bootstrap.py hooks.py settings_fill.py'),
+    ('erp-addon-shell', 'admin-record'): (SHELL, 'hooks.py'),
     ('erp-addon-shell', 'desktop-updates'): (SHELL, 'hooks.py'),
     ('erp-addon-shell', 'file-archive'): (FILL, 'settings_fill.py'),
     ('erp-addon-shell', 'file-links'): (FILL, 'settings_fill.py'),

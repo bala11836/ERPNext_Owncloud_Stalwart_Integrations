@@ -1,0 +1,11 @@
+[Unit]
+Description=Fetch the record of what administrators do every hour (P398)
+
+[Timer]
+OnCalendar=hourly
+RandomizedDelaySec=5m
+Persistent=true
+Unit=admin-record-copy.service
+
+[Install]
+WantedBy=timers.target

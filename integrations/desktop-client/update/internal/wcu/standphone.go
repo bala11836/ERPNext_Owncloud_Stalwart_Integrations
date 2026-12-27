@@ -10,7 +10,6 @@ import (
 	"encoding/base64"
 	"encoding/json"
 	"math/big"
-	"sort"
 	"time"
 )
 
@@ -35,13 +34,15 @@ func (p *Phone) Public() string {
 	return base64.StdEncoding.EncodeToString(raw)
 }
 
-// TrustedPhones is a first list, as config.json holds it.
+// TrustedPhones is a first list, as config.json holds it: the owner's phone, and if there are more the administrator's and the
+// second administrator's. A nil phone leaves its place empty.
 func TrustedPhones(product, channel string, serial int64, phones ...*Phone) Phones {
-	p := Phones{V: 1, Product: product, Channel: channel, Serial: serial, Phones: []string{}}
-	for _, each := range phones {
-		p.Phones = append(p.Phones, each.Public())
+	p := Phones{V: 2, Product: product, Channel: channel, Serial: serial}
+	for i, place := range []*string{&p.Owner, &p.Admin, &p.Helper} {
+		if i < len(phones) && phones[i] != nil {
+			*place = phones[i].Public()
+		}
 	}
-	sort.Strings(p.Phones)
 	return p
 }
 
@@ -56,6 +57,14 @@ func (p *Phone) Approve(l List, at time.Time) Approval { return p.Send(keyReleas
 
 func (p *Phone) ApprovePhones(l Phones, at time.Time) Approval {
 	return p.Send(keyPhones, l.Shown(), at)
+}
+
+func (p *Phone) ApproveNewOwner(l Phones, at time.Time) Approval {
+	return p.Send(keyRecovery, l.shownRecovery(), at)
+}
+
+func (p *Phone) StopNewOwner(l Phones, at time.Time) Approval {
+	return p.Send(keyStop, l.shownStop(), at)
 }
 
 // Send makes the request as the phone app does: the names in order, and the document's six fields.

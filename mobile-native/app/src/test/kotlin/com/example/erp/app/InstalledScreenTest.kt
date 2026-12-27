@@ -253,6 +253,26 @@ class InstalledScreenTest {
         button("Choose a person").assertExists()
     }
 
+    @Test
+    fun beforeTheHandoverThatIsSaid() {
+        read = list(more = arrayOf("handover_done" to "false", "both_until_handover" to "anita@example.com"))
+        open()
+        shown("The handover has not happened yet. The owner has not confirmed.")
+        button("Choose a person").assertExists()
+    }
+
+    /** Once above the list; the line on the rows says which two are meant. */
+    @Test
+    fun anAdministratorAndAnHrHeadOfOneName() {
+        read = list(items = listOf(admin + ("same_name" to true), hr + mapOf("full_name" to "Ravi", "same_name" to true)))
+        open()
+        val above = "The administrator and the HR Head have the same name. Make sure these are two people."
+        shown(above)
+        assertEquals(1, count(says(above)))
+        assertEquals("on both rows", 2, count(says("Another person on this list has the same name.")))
+        absent("The handover has not happened yet.")
+    }
+
     // ---------- choosing ----------
 
     @Test
@@ -319,6 +339,19 @@ class InstalledScreenTest {
         shown("Until the handover only.")
         tap("Choose")
         shown("Anita is now the HR Head.")
+        assertTrue(asked.single(), "Until the handover only." in asked.single())
+    }
+
+    /** Another administrator as a head ends at the handover too: said before the yes and in the fingerprint's question. */
+    @Test
+    fun untilTheHandoverOnlyForAnAdministratorAsAHead() {
+        read = list(more = arrayOf("handover_done" to "false", "both_until_handover" to "anita@example.com"))
+        choose = choices(people = listOf(anita, asha, anita + mapOf("user" to "ravi@example.com", "full_name" to "Ravi", "sign_in_name" to "ravi")))
+        open()
+        chooseHead(person = "Ravi")
+        shown("Until the handover only.")
+        tap("Choose")
+        shown("Ravi is now the head of Accounts.")
         assertTrue(asked.single(), "Until the handover only." in asked.single())
     }
 
@@ -505,6 +538,29 @@ class InstalledScreenTest {
         absent(KNOW)
     }
 
+    /** The server's sentences stand in place of the question; both buttons stay. */
+    @Test
+    fun mergedDepartmentsInPlaceOfTheQuestion() {
+        val lines = listOf("Stores", "Site office").map { "$it is now part of Accounts. Its head was taken off. Please look at the list again." }
+        read = list(more = arrayOf("to_confirm" to "true", "merged_lines" to JSONArray(lines).toString()))
+        open()
+        for (line in lines) shown(line)
+        absent(KNOW)
+        button("Later").assertExists()
+        tap("Yes, confirm the list")
+        shown("The list is confirmed.")
+    }
+
+    @Test
+    fun mergedDepartmentsThatCannotBeReadAreSaid() {
+        read = list(more = arrayOf("to_confirm" to "true", "merged_lines" to "none"))
+        open()
+        shown(Installed.UNREAD_ROW)
+        shown("Meena")
+        shown(KNOW)
+        button("Yes, confirm the list").assertExists()
+    }
+
     /** Somebody came meanwhile: no fingerprint, and the new list is asked about, under its own mark. */
     @Test
     fun anotherListAtTheSecondLookIsShownFirst() {
@@ -513,7 +569,7 @@ class InstalledScreenTest {
         waitFor(KNOW)
         read = list(more = arrayOf("to_confirm" to "true", "mark" to "m2"))
         tap("Yes, confirm the list")
-        shown("This request is too old. Start again. Nothing was changed.")
+        shown("The list has changed. Please look again. Nothing was changed.")
         shown("Priya, Accounts")
         assertEquals(0, asked.size + sent.size)
         tap("Yes, confirm the list")
@@ -523,12 +579,12 @@ class InstalledScreenTest {
 
     @Test
     fun aListTooOldIsReadAgain() {
-        answers += refusal("request_too_old", "This request is too old. Start again. Nothing was changed.", 417)
+        answers += refusal("request_too_old", status = 417)
         read = list(more = arrayOf("to_confirm" to "true"))
         readAfter = list(more = arrayOf("to_confirm" to "true", "mark" to "m2"))
         open()
         tap("Yes, confirm the list")
-        shown("This request is too old. Start again. Nothing was changed.")
+        shown("The list has changed. Please look again. Nothing was changed.")
         waitFor(KNOW)
         tap("Yes, confirm the list")
         shown("The list is confirmed.")
@@ -541,7 +597,9 @@ class InstalledScreenTest {
         read = list(more = arrayOf("to_confirm" to "true"))
         var on by mutableStateOf(true)
         compose.setContent { ErpTheme(Palettes.LIGHT) { if (on) InstalledScreen(server, sign, onLeave = {}) else Text("Another page") } }
+        absent("The list waits for you.")
         tap("Later")
+        shown("The list waits for you. Everybody can work.")
         shown("Meena")
         absent(KNOW)
         button("Choose a person").assertExists()

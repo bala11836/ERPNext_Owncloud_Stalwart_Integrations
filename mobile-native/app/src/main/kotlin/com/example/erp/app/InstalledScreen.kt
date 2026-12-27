@@ -54,7 +54,7 @@ class ServerInstalled(private val reader: Transport, internal val writes: Server
         val (choices, no) = ask(Installed.CHOICES)
         if (choices == null) return no!!
         fun rows(fields: Map<String, String?>, key: String) = ServerAttendance.nested(fields[key])
-        return Installed.read(list, rows(list, "items"), rows(list, "ended"), rows(choices, "people"), rows(choices, "departments"))?.let { Listed(it, null) }
+        return Installed.read(list, rows(list, "items"), rows(list, "ended"), rows(choices, "people"), rows(choices, "departments"), rows(list, "merged_lines"))?.let { Listed(it, null) }
             ?: Listed(null, Why.UNREADABLE.sentence, why = Why.UNREADABLE)
     }
 
@@ -115,6 +115,7 @@ internal fun InstalledScreen(server: ServerInstalled, sign: Sign, onLeave: () ->
     }
     AdminPage(onLeave, Installed.TITLE) {
         refused?.takeIf { it != read?.problem }?.let { Notice(StatusKind.BAD, it) }
+        if (later && lists?.toConfirm == true) Notice(StatusKind.INFO, Installed.LIST_WAITS)
         if (read == null || notThere) Status(StatusKind.WAIT, Installed.READING)
         else {
             read.problem?.let { MissingRead(read.why ?: if (read.offline) Why.NO_CONNECTION else Why.UNREADABLE, { version++ }, text = it) }
@@ -124,7 +125,7 @@ internal fun InstalledScreen(server: ServerInstalled, sign: Sign, onLeave: () ->
     }
 }
 
-/** The new owner's list, once: the question under everybody it is about; what is confirmed is this list and no newer one. */
+/** The new owner's list, once: the question, or which departments were merged, under everybody it is about; what is confirmed is this list and no newer one. */
 @Composable
 private fun ConfirmPage(
     steps: SignedSteps<InstalledLists>, lists: InstalledLists, refused: String?, onLeave: () -> Unit,
@@ -133,11 +134,11 @@ private fun ConfirmPage(
     val args = Installed.confirmArgs(lists)
     SecondLookStep(
         steps, Installed.TITLE, Installed.key(Installed.CONFIRM, args), moved = { Installed.confirmMoved(lists, it) }, result = Installed::confirmed,
-        refusal = Installed::refusal, onBack = onLeave, doneLabel = Installed.BACK,
+        refusal = Installed::confirmRefusal, onBack = onLeave, doneLabel = Installed.BACK,
     ) { key, submit ->
         refused?.let { Notice(StatusKind.BAD, it) }
         Everybody(lists, fresh = true, onChoose, onTake)
-        Text(Installed.KNOW_THEM, style = MaterialTheme.typography.titleMedium, color = Look.Ink)
+        for (line in lists.merged.ifEmpty { listOf(Installed.KNOW_THEM) }) Text(line, style = MaterialTheme.typography.titleMedium, color = Look.Ink)
         MainButton(Installed.CONFIRM_LIST, { submit(AdminChange(key, Installed.CONFIRM, Installed.CONFIRM_LIST, args, Installed.CONFIRM_LIST), null) }, icon = R.drawable.ic_fingerprint)
         OutlineButton(Installed.LATER, onLater)
     }
@@ -147,8 +148,10 @@ private fun ConfirmPage(
 @Composable
 private fun Everybody(lists: InstalledLists, fresh: Boolean, onChoose: (InstalledLists) -> Unit, onTake: (InstalledLists, InstalledRow) -> Unit) {
     if (!fresh) Status(StatusKind.INFO, SignedDecision.NEEDS_SIGNAL)
-    if (lists.unread) Notice(StatusKind.WARN, Installed.UNREAD_ROW)
+    if (lists.beforeHandover) Notice(StatusKind.INFO, Installed.NOT_HANDED_OVER)
+    if (lists.unread || lists.mergedUnread) Notice(StatusKind.WARN, Installed.UNREAD_ROW)
     if (lists.noHrHead) Notice(StatusKind.WARN, Installed.NO_HR_HEAD)
+    if (lists.alikeRoles) Notice(StatusKind.WARN, Installed.ROLES_ALIKE)
     if (fresh) MainButton(Installed.CHOOSE_ONE, { onChoose(lists) })
     // The line comes whole from the server. Its `no_top_line` stays hidden until the words are agreed.
     lists.setupLine?.let { Notice(StatusKind.INFO, it) }

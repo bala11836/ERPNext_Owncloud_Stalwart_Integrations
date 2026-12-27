@@ -16,14 +16,15 @@ import java.time.LocalDateTime
  * |------|-------------------|------------------------------------------------------------|-----------------------------------------------------|
  * | IN1  | the list          | `items` with `mark`                                        | no list: null; a damaged row: left out and said,    |
  * |      |                   |                                                            | and such a list can never be confirmed              |
+ * |      | merged departments| the server's sentences, in place of [KNOW_THEM]            | a damaged one: said; the list can be confirmed      |
  * | IN2  | whom to choose    | `people`, `departments` of `installed_choices`             | a damaged one: left out and said; two people who    |
  * |      | who is who        | the department they work in, the sign-in name              | look the same, on the list too: the account as well |
  * | IN3  | a department      | its label                                                  | two of one label, or not in the list: record name   |
  * | IN4  | times             | with a "T" or a blank                                      | none: from before the list; damaged: IN1            |
  * | IN5  | the marks of a row| each in its own words                                      | "take one off" never while it is allowed            |
  * | IN6  | the question      | person, role and department; the HR Head's what they see;  |                                                     |
- * |      |                   | "Until the handover only." for the caller themselves       | nobody else; what tells two apart stands before the |
- * |      |                   |                                                            | explanation: some phones show the first lines only  |
+ * |      |                   | "Until the handover only." for the caller themselves, and  | nobody else; what tells two apart stands before the |
+ * |      |                   | for another administrator as a head                        | explanation: some phones show the first lines only  |
  * | IN7  | what is sent      | `department` only for a head; the `mark` of the list shown |                                                     |
  * | IN8  | a refusal         | the server's agreed sentence for the codes of [SAID]       | any other: one general sentence, never the code     |
  * |      | too late          |                                                            | never "nothing was changed" (as in Mailboxes); the  |
@@ -52,12 +53,16 @@ data class InstalledPerson(val user: String, val name: String, val department: S
 
 data class InstalledDepartment(val name: String, val label: String)
 
-/** [mark]: of exactly these [rows]; [noTopLine]: read, not shown before its words are agreed; [self]: the caller's account while they may choose themselves as HR Head; [unread], [choicesUnread]: a part could not be read. */
+/** [mark]: of exactly these [rows]; [noTopLine]: read, not shown before its words are agreed; [self]: the caller's account while they may choose themselves as HR Head; [beforeHandover]: no owner has ever confirmed; [merged]: one sentence for each department that became part of another; [unread], [mergedUnread], [choicesUnread]: a part could not be read. */
 data class InstalledLists(
     val rows: List<InstalledRow>, val mark: String?, val toConfirm: Boolean, val noHrHead: Boolean, val self: String?,
     val setupLine: String?, val noTopLine: String?, val ended: List<InstalledEnd>, val unread: Boolean,
     val people: List<InstalledPerson>, val departments: List<InstalledDepartment>, val choicesUnread: Boolean,
+    val beforeHandover: Boolean, val merged: List<String>, val mergedUnread: Boolean,
 ) {
+    /** An administrator and an HR Head have one name and are not known to be one person; the server compares these two roles only. */
+    val alikeRoles: Boolean get() = rows.any { it.role != InstalledRole.HEAD && it.sameName && !it.both }
+
     /** IN1: a row left out would be a person the owner did not see. */
     val confirmable: Boolean get() = toConfirm && !unread && mark != null
 
@@ -107,6 +112,10 @@ object Installed {
     const val SEARCH_PERSON = "Search a name or department" // the owner agreed, 8125820418; the MD's word is asked
     const val SEARCH_DEPARTMENT = "Search a department" // the owner agreed, 8125820418; the MD's word is asked
     const val NO_DEPARTMENT = "No department with this name." // the owner agreed, 8125820418; the MD's word is asked
+    const val NOT_HANDED_OVER = "The handover has not happened yet. The owner has not confirmed." // the owner agreed, 8126416902; the MD's word is asked
+    const val LIST_WAITS = "The list waits for you. Everybody can work." // the owner agreed, 8126416902; the MD's word is asked
+    const val ROLES_ALIKE = "The administrator and the HR Head have the same name. Make sure these are two people." // the owner agreed, 8126416902; the MD's word is asked
+    const val LIST_CHANGED = "The list has changed. Please look again. Nothing was changed." // the owner agreed, 8126416902; the MD's word is asked
 
     /** As on the page "Mailboxes", marked there. */
     const val READING = Mailboxes.READING
@@ -218,9 +227,15 @@ object Installed {
         InstalledRole.ADMINISTRATOR -> "This person can change settings and accounts." // the owner agreed, 8125820418; the MD's word is asked
     }
 
-    /** IN6: what the first administrator chooses for themselves ends at the handover. */
-    fun untilHandover(lists: InstalledLists, person: InstalledPerson, role: InstalledRole): String? =
-        UNTIL_HANDOVER.takeIf { role != InstalledRole.ADMINISTRATOR && person.user.equals(lists.self, ignoreCase = true) }
+    /**
+     * IN6: what ends at the handover: what the first administrator chooses for themselves, and any administrator as a head (the
+     * server's `_ends`). [InstalledLists.self] is there only while nobody is the owner: what an owner chooses stays.
+     */
+    fun untilHandover(lists: InstalledLists, person: InstalledPerson, role: InstalledRole): String? = UNTIL_HANDOVER.takeIf {
+        fun same(user: String?) = person.user.equals(user, ignoreCase = true)
+        role != InstalledRole.ADMINISTRATOR && same(lists.self) ||
+            role == InstalledRole.HEAD && lists.self != null && lists.rows.any { it.role == InstalledRole.ADMINISTRATOR && same(it.user) }
+    }
 
     /** The fingerprint's question: all that the page says, in its order. Android 9 cuts it after a few lines and says nothing of it. */
     private fun asked(vararg lines: String?) = lines.filterNot { it.isNullOrEmpty() }.joinToString("\n").replace("\u200B", "")
@@ -266,10 +281,13 @@ object Installed {
         else -> CHANGED.takeIf { row !in now.rows || takeSigns(now, row) != takeSigns(was, row) }
     }
 
-    /** The mark covers neither where somebody works nor the sign-in name, so what stands beside each name is compared too. */
+    /** The mark covers neither where somebody works, nor the sign-in name, nor the merged departments, so what the page says is compared too. */
     fun confirmMoved(was: InstalledLists, now: InstalledLists): String? = when {
         !now.toConfirm -> DONE_ALREADY
-        else -> TOO_OLD.takeUnless { now.confirmable && now.mark == was.mark && now.rows == was.rows && now.rows.all { takeSigns(now, it) == takeSigns(was, it) } }
+        else -> LIST_CHANGED.takeUnless {
+            now.confirmable && now.mark == was.mark && now.rows == was.rows && now.merged == was.merged && now.mergedUnread == was.mergedUnread &&
+                now.rows.all { takeSigns(now, it) == takeSigns(was, it) }
+        }
     }
 
     // ---------- answers ----------
@@ -338,6 +356,9 @@ object Installed {
         else -> SignedDecision.sentence(code) ?: Requests.sentence(code)
     } ?: NOT_DONE
 
+    /** IN8: of the confirmation: there `request_too_old` means that the list is another one by now. */
+    fun confirmRefusal(code: String?, said: String?): String = if (code == "request_too_old") sentence(said) ?: LIST_CHANGED else refusal(code, said)
+
     /** IN8: why the list is not shown; null: no refusal with words of its own. */
     fun listRefusal(code: String?, said: String?): String? = when (code) {
         "phone_only" -> "Open this on your key phone."
@@ -348,8 +369,8 @@ object Installed {
 
     // ---------- IN1, IN2: the answers ----------
 
-    /** `installed_list`'s and `installed_choices`' answers; [items], [ended], [people] and [departments] as plain values. Null when they are no such answers. */
-    fun read(fields: Map<String, String?>, items: Any?, ended: Any?, people: Any?, departments: Any?): InstalledLists? {
+    /** `installed_list`'s and `installed_choices`' answers; [items], [ended], [people], [departments] and [merged] as plain values. Null when they are no such answers. */
+    fun read(fields: Map<String, String?>, items: Any?, ended: Any?, people: Any?, departments: Any?, merged: Any?): InstalledLists? {
         val all = items as? List<*> ?: return null
         val everybody = people as? List<*> ?: return null
         val places = departments as? List<*> ?: return null
@@ -358,11 +379,14 @@ object Installed {
         val ends = over.orEmpty().mapNotNull(::end)
         val persons = everybody.mapNotNull(::person)
         val known = places.mapNotNull(::place)
-        fun line(key: String) = fields[key]?.let(Inbox::clean)?.takeIf { it.isNotBlank() }
+        fun line(said: String?) = said?.let(Inbox::clean)?.takeIf { it.isNotBlank() }
+        val joined = merged as? List<*> // may be missing: then there are none
+        val sentences = joined.orEmpty().mapNotNull { line(it as? String) }
         return InstalledLists(
             rows, fields["mark"]?.trim()?.takeIf { it.isNotEmpty() }, toConfirm = fields["to_confirm"] == "true", noHrHead = fields["no_hr_head"] == "true",
-            self = fields["both_until_handover"]?.trim()?.takeIf { it.isNotEmpty() }, setupLine = line("setup_line"), noTopLine = line("no_top_line"), ended = ends,
+            self = fields["both_until_handover"]?.trim()?.takeIf { it.isNotEmpty() }, setupLine = line(fields["setup_line"]), noTopLine = line(fields["no_top_line"]), ended = ends,
             unread = over == null || rows.size + ends.size < all.size + over.size, people = persons, departments = known, choicesUnread = persons.size + known.size < everybody.size + places.size,
+            beforeHandover = fields["handover_done"] == "false", merged = sentences, mergedUnread = merged != null && sentences.size != joined?.size,
         )
     }
 

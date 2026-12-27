@@ -22,8 +22,8 @@ class InstalledTest {
     private val stores = mapOf("name" to "Stores - X", "label" to "Stores")
 
     private fun read(
-        items: Any? = listOf(admin, hr, head), ended: Any? = emptyList<Any>(), people: Any? = listOf(asha, priya), departments: Any? = listOf(accounts, stores), vararg fields: Pair<String, String?>,
-    ) = Installed.read(mapOf("code" to "done", "mark" to "m1", "to_confirm" to "true", "no_hr_head" to "false", *fields), items, ended, people, departments)
+        items: Any? = listOf(admin, hr, head), ended: Any? = emptyList<Any>(), people: Any? = listOf(asha, priya), departments: Any? = listOf(accounts, stores), merged: Any? = null, vararg fields: Pair<String, String?>,
+    ) = Installed.read(mapOf("code" to "done", "mark" to "m1", "to_confirm" to "true", "no_hr_head" to "false", *fields), items, ended, people, departments, merged)
 
     private fun row(fields: Map<String, Any?>) = read(items = listOf(fields))!!.rows.single()
 
@@ -60,6 +60,28 @@ class InstalledTest {
         }
         assertNull(read()!!.setupLine)
         assertEquals("shown as it was sent", "During set-up, 3 mailboxes were opened.", read(fields = arrayOf("setup_line" to "During set-up, 3 mailboxes were opened."))!!.setupLine)
+    }
+
+    /** A damaged sentence is said; it neither takes the list away nor keeps it from being confirmed. */
+    @Test
+    fun in1_theMergedDepartments() {
+        val line = "Stores is now part of Accounts. Its head was taken off. Please look at the list again."
+        for (none in listOf(null, emptyList<String>())) read(merged = none)!!.let { assertTrue("$none", it.merged.isEmpty() && !it.mergedUnread) }
+        read(merged = listOf(line, "Two\n\u202Elines"))!!.let { list ->
+            assertEquals("cleaned like the other lines", listOf(line, Inbox.clean("Two\n\u202Elines")), list.merged)
+            assertFalse(list.mergedUnread)
+        }
+        for (bad in listOf("x", mapOf("a" to line), listOf(null), listOf(7), listOf(" "))) read(merged = bad)!!.let { list ->
+            assertTrue("$bad: said", list.mergedUnread && list.merged.isEmpty())
+            assertTrue("$bad: still a list to confirm", list.confirmable && list.rows.size == 3)
+        }
+        read(merged = listOf(line, null))!!.let { assertTrue("the good one stays", it.mergedUnread && it.merged == listOf(line)) }
+    }
+
+    @Test
+    fun in1_beforeTheHandover() {
+        assertTrue(read(fields = arrayOf("handover_done" to "false"))!!.beforeHandover)
+        for (no in listOf("true", null)) assertFalse("$no", read(fields = arrayOf("handover_done" to no))!!.beforeHandover)
     }
 
     @Test
@@ -153,6 +175,29 @@ class InstalledTest {
         assertFalse("$words", words.any { '@' in it })
     }
 
+    /** Once above the list; never where the two are known to be one person. */
+    @Test
+    fun in5_anAdministratorAndAnHrHeadOfOneName() {
+        val alike = "same_name" to true
+        assertTrue(read(items = listOf(admin + alike, hr + ("full_name" to "Ravi") + alike))!!.alikeRoles)
+        assertFalse(read()!!.alikeRoles)
+        assertFalse("one person", read(items = listOf(admin + alike + ("both_roles" to "meena@example.com"), hr + alike + ("both_roles" to "ravi@example.com")))!!.alikeRoles)
+    }
+
+    /** As the server's `_ends`: an administrator who is a head ends at the handover, whoever they are; what an owner chose stays. */
+    @Test
+    fun in6_anotherAdministratorAsAHeadEndsAtTheHandover() {
+        val ravi = priya + mapOf("user" to "Ravi@example.com", "full_name" to "Ravi")
+        fun lists(self: String?) = read(people = listOf(ravi, priya), fields = arrayOf("both_until_handover" to self))!!
+        val before = lists("anita@example.com")
+        val (admin, other) = before.people
+        assertEquals("Until the handover only.", Installed.untilHandover(before, admin, InstalledRole.HEAD))
+        assertTrue(Installed.signs(before, admin, InstalledRole.HEAD, "Accounts - X").endsWith("\nUntil the handover only."))
+        for (role in listOf(InstalledRole.HR_HEAD, InstalledRole.ADMINISTRATOR)) assertNull("$role", Installed.untilHandover(before, admin, role))
+        assertNull("no administrator", Installed.untilHandover(before, other, InstalledRole.HEAD))
+        assertNull("chosen by an owner", Installed.untilHandover(lists(null), admin, InstalledRole.HEAD))
+    }
+
     @Test
     fun in6_theQuestionBeforeTheFingerprint() {
         val lists = read(fields = arrayOf("both_until_handover" to "Asha@example.com"))!!
@@ -241,6 +286,9 @@ class InstalledTest {
         for (code in listOf("already_admin", "not_admin", "already_paused")) assertEquals("This is already done. Nothing was changed.", Installed.refusal(code, code))
         for (code in listOf("person_inactive", "not_found")) assertEquals("This person was not found or cannot sign in. Nothing was changed.", Installed.refusal(code, null))
         assertEquals("This request is too old. Start again. Nothing was changed.", Installed.refusal("request_too_old", null))
+        val changed = "The list has changed. Please look again. Nothing was changed."
+        for (said in listOf(changed, "request_too_old", null)) assertEquals("of the confirmation", changed, Installed.confirmRefusal("request_too_old", said))
+        assertEquals("any other as everywhere", Installed.refusal("owner_only", null), Installed.confirmRefusal("owner_only", null))
         assertEquals("This could not be done. Nothing was changed.", Installed.refusal("last_admin", null))
         // A sentence of the system itself may hold a name: it is not shown.
         for (code in listOf("account_rule", "strange_code", null)) assertEquals("$code", Installed.NOT_DONE, Installed.refusal(code, "User priya@example.com is not allowed"))
@@ -311,9 +359,10 @@ class InstalledTest {
         assertEquals("or is gone", Installed.CHANGED, Installed.takeMoved(was, same(items = listOf(admin), departments = listOf(stores)), row))
         assertEquals(Installed.CHANGED, Installed.takeMoved(was, same(items = listOf(head + ("enabled" to false))), row))
         assertNull(Installed.confirmMoved(was, same()))
-        assertEquals("somebody came", Installed.TOO_OLD, Installed.confirmMoved(was, read(fields = arrayOf("mark" to "m2"))!!))
-        assertEquals("another sign-in name beside a name", Installed.TOO_OLD, Installed.confirmMoved(was, same(people = listOf(asha, priya + ("sign_in_name" to "priya.k")))))
-        assertEquals("a row could not be read this time", Installed.TOO_OLD, Installed.confirmMoved(was, same(items = listOf(admin, hr, head, "x"))))
+        assertEquals("somebody came", "The list has changed. Please look again. Nothing was changed.", Installed.confirmMoved(was, read(fields = arrayOf("mark" to "m2"))!!))
+        assertEquals("another sign-in name beside a name", Installed.LIST_CHANGED, Installed.confirmMoved(was, same(people = listOf(asha, priya + ("sign_in_name" to "priya.k")))))
+        assertEquals("a row could not be read this time", Installed.LIST_CHANGED, Installed.confirmMoved(was, same(items = listOf(admin, hr, head, "x"))))
+        for (merged in listOf(listOf("Stores is now part of Accounts."), "x")) assertEquals("a department was merged meanwhile", Installed.LIST_CHANGED, Installed.confirmMoved(was, read(merged = merged)!!))
         assertEquals("confirmed already", Installed.DONE_ALREADY, Installed.confirmMoved(was, read(fields = arrayOf("to_confirm" to "false"))!!))
     }
 

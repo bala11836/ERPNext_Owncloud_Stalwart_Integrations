@@ -1314,6 +1314,12 @@ affected. The points are design, not the owner's words.
 - **Left out:** what an administrator loses when an owner confirms the ownership (`roles_to_go`; it belongs to that step, which the
   app does not have), "Confirm a change from the computer" for the owner, the parts of the set-up that could not be counted, and
   `no_top_line` (read, hidden until its words are agreed).
+- **Lines of the handover** (owner, 27 December 2026, #225, 8126416902 and 8126980869; the MD is asked): above the list that the
+  handover has not happened yet, and that an administrator and an HR Head have one name; the sentences of merged departments in
+  place of the question; a line after "Later"; a list that changed is said as such. An administrator chosen as a head before the
+  handover reads "Until the handover only.", because that ends there.
+- **Known limit:** who is already named as the owner reads "Until the handover only." too, although what they choose as a head stays:
+  `installed_list` does not say that the caller is the one named (P398).
 - **Open:** the owner agreed the texts on 27 December 2026 (#225, 8125820418, and the label "Owner", 8126263374); the MD is asked. The marks
   stand in `Installed.kt`. (P198, P398)
 - **Where:** `mobile-native` core `Installed.kt` (path table IN1 to IN10), `Access.kt` (R24), app `InstalledScreen.kt`,

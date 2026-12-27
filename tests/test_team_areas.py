@@ -743,10 +743,61 @@ class Areas(OwnerSite):
             self.assertEqual(self.refusal(HR, areas.area_room, MANAGEMENT, mark), 'owner_only', user)
         self.done(OWNER, areas.area_room, MANAGEMENT, mark)
 
+    def test_a_letting_in_counts_when_the_hr_head_confirms_a_room(self):
+        """Let into a department by its head, by a second account, and the department is renamed to a group's name."""
+        self.with_groups()
+        self.make_owner()
+        w = self.world.committed
+        w['Employee'][f'EMP-{MEENA}']['cell_number'] = w['Employee'][f'EMP-{HR}']['cell_number'] = '9876500001'
+        self.settle()
+        for user in (HR, MEENA):
+            self.let(HEAD, user)
+            w['Department']['Accounts - X']['department_name'] = 'Management'
+            mark = next(one['mark'] for one in self.done(HR, areas.areas_list)['rooms'] if one['area'] == MANAGEMENT)
+            self.assertEqual(self.refusal(HR, areas.area_room, MANAGEMENT, mark), 'owner_only', user)
+            self.done(HEAD, areas.area_take_back, 'department', 'Accounts - X', user)
+        self.done(HR, areas.area_room, MANAGEMENT, mark)
+
+    def test_the_owners_own_places_count_at_once(self):
+        self.make_owner()
+        w = self.world.committed
+        w['User'][OWNER]['roles'] = [*w['User'][OWNER]['roles'], 'System Manager']
+        w['Employee'][f'EMP-{OWNER}'].update(designation='Project Manager', department='Stores - X')
+        w['Team Task Scope Item']['own'] = {'parent': OWNER, 'parenttype': 'Team Task Scope', 'project': 'P-2'}
+        for when in ('written later', 'on the first day'):
+            self.assertTrue(self.sees(OWNER, project='P-2'), when)
+            self.act(OWNER)
+            self.assertEqual(sync.collect_people({OWNER: 'o.w'})[0]['department'], 'Stores - X')
+            self.assertEqual([one['placed'] for one in self.mine(OWNER).values() if one['kind'] == 'manager'], [])
+            self.settle()
+        self.let(OWNER, MEENA, 'project', 'P-2')
+        self.assertTrue(self.sees(MEENA, project='P-2'), 'and the project has somebody who can let people in')
+
+    def test_a_wider_level_without_a_department_is_asked_of_the_owner(self):
+        self.make_owner()
+        w = self.world.committed
+        w['Team Task Level']['Lead'] = {'designation': 'Lead', 'level': 'Site supervisor or engineer'}
+        for user in (HR, MEENA, BOSS):
+            w['Employee'][f'EMP-{user}'].update(designation='Lead', department=None)
+        level = lambda user: (self.act(user), service.who(user)['level'])[1]  # noqa: E731
+        self.assertEqual([level(user) for user in (HR, MEENA)], [rules.MEMBER] * 2, 'written later')
+        listed = self.mine(OWNER)[rules.SUPERVISOR]
+        self.assertEqual((listed['kind'], listed['label'], [p['user'] for p in listed['placed']]), ('level', 'Site supervisor or engineer', sorted([HR, MEENA, BOSS])))
+        for user in (A, HR, HEAD):
+            self.assertIsNotNone(self.refusal(user, areas.area_answer, 'level', rules.SUPERVISOR, [HR], [], 'placed'))
+        self.assertEqual(self.refusal(OWNER, areas.area_answer, 'level', 'member', [HR], [], 'placed'), 'not_found')
+        self.assertEqual(self.refusal(OWNER, areas.area_let_in, 'level', rules.SUPERVISOR, PM), 'not_found')
+        self.done(OWNER, areas.area_answer, 'level', rules.SUPERVISOR, [HR], [MEENA], 'placed')
+        self.assertEqual([level(user) for user in (HR, MEENA, BOSS)], [rules.SUPERVISOR, rules.MEMBER, rules.MEMBER])
+        self.assertEqual({code for code, _ in self.lines()}, {'line_area_own_level', 'line_area_not_level'})
+        self.settle()
+        self.assertEqual([level(user) for user in (HR, BOSS)], [rules.MEMBER, rules.SUPERVISOR], 'on the first day only administrators and HR are asked about')
+        self.assertEqual([p['user'] for p in self.mine(OWNER)[rules.SUPERVISOR]['placed']], [HR])
+
     def test_the_first_day_asks_about_administrators_and_hr(self):
         """They may have written it the day before."""
         w = self.world.committed
-        w['Team Task Level']['Lead'] = {'designation': 'Lead', 'level': 'Supervisor'}
+        w['Team Task Level']['Lead'] = {'designation': 'Lead', 'level': 'Site supervisor or engineer'}
         w['Field Site'] = {'S-1': {'site_name': 'North 1', 'project': 'P-1', 'enabled': 1}}
         for user in (A, HR, BOSS):
             w['Employee'][f'EMP-{user}'].update(department='Accounts - X', designation='Lead')

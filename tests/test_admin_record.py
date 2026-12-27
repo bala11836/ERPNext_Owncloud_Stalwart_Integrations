@@ -7,7 +7,9 @@ or shortened by anybody but the server, if anybody but the owner sees the report
 import datetime
 import importlib
 import json
+import shutil
 import sqlite3
+import subprocess
 import sys
 import tempfile
 import types
@@ -586,6 +588,56 @@ class TheCopyOutside(Site):
     def test_the_sentences_are_the_same_ones(self):
         self.assertEqual((admin_record_copy.MISSING, admin_record_copy.CHANGED), (rules.TEXTS['missing'], rules.TEXTS['changed']))
         self.assertEqual(admin_record_copy.LEAST_DAYS, rules.LEAST_DAYS)
+
+
+# A page's elements, as much of them as admin_report.html uses.
+DOM = """
+class El { constructor(t) { this.tag = t; this.kids = []; this.on = null; this._t = ''; }
+  set textContent(t) { this._t = t; } get text() { return this._t + this.kids.map(k => k.text).join(' | '); }
+  append(...k) { this.kids.push(...k); } replaceChildren(...k) { this.kids = k; } addEventListener(_, f) { this.on = f; }
+  all() { return [this, ...this.kids.flatMap(k => k.all())]; } }
+const root = new El('main');
+globalThis.document = {getElementById: () => root, createElement: t => new El(t)};
+const answers = JSON.parse(process.argv[2]), said = [];
+globalThis.fetch = async (url, o) => { const a = answers.shift(); said.push(url.split('api.')[1] + (o.body || '')); if (a === null) throw new Error('down'); return {ok: a.ok, json: async () => a.body}; };
+const rest = async () => { for (let i = 0; i < 20; i++) await null; said.push(root.text); };
+"""
+
+
+@unittest.skipUnless(shutil.which('node'), 'needs Node.js')
+class ThePage(unittest.TestCase):
+    def play(self, answers, presses=()):
+        page = (ROOT / 'erpnext_drive_integrations/www/admin_report.html').read_text(encoding='utf-8')
+        script = page.split('<script>')[1].split('</script>')[0].replace('{{ csrf_token | tojson }}', '"t"') \
+            .replace('{{ failed | tojson }}', json.dumps(rules.TEXTS['failed']))
+        steps = ''.join(f'root.all().find(e => e.on && e._t === {json.dumps(p)}).on(); await rest();\n' for p in presses)
+        with tempfile.TemporaryDirectory() as folder:
+            path = Path(folder) / 'page.js'
+            path.write_text(DOM + script + '\n(async () => { await rest();\n' + steps + 'console.log(JSON.stringify(said)); })();', encoding='utf-8')
+            done = subprocess.run(['node', str(path), json.dumps(answers)], capture_output=True, text=True, encoding='utf-8', timeout=60)
+        self.assertEqual(done.returncode, 0, done.stderr)
+        return json.loads(done.stdout)
+
+    def test_off_turn_on_and_back(self):
+        off = {'ok': True, 'body': {'message': {'on': False, 'text': rules.TEXTS['off'], 'ask': rules.TEXTS['ask_on']}}}
+        on = {'ok': True, 'body': {'message': {'on': True, 'text': rules.TEXTS['on_now'], 'week': 'w', 'weeks': [{'week': 'x', 'title': 'y'}], 'pages': []}}}
+        first, asked, back, _, sent, again, now = self.play([off, {'ok': True, 'body': {}}, on], ['Turn on', 'Go back', 'Turn on', 'Yes, turn on'])[1:]
+        self.assertEqual(first, rules.TEXTS['off'] + ' | Turn on')
+        self.assertEqual(asked, rules.TEXTS['ask_on'] + ' | Yes, turn on | Go back')
+        self.assertEqual((back, sent, again), (first, 'switch{"on":1}', 'report'))
+        self.assertEqual(now, rules.TEXTS['on_now'] + ' |  | Turn off')
+
+    def test_a_week_an_earlier_one_and_a_failure(self):
+        week = {'ok': True, 'body': {'message': {'on': True, 'text': None, 'week': 'a', 'weeks': [{'week': '2026-12-14', 'title': '14 to 20 December'}], 'pages': [
+            {'title': 'MD, 21 to 27 December', 'nothing': None, 'too_little': 'Too little.', 'parts': [{'heading': 'Normal', 'lines': ['<b>1 approval.</b>']}]}]}}}
+        shown, asked, failed = self.play([week, None], ['14 to 20 December'])[1:]
+        self.assertEqual(shown, 'MD, 21 to 27 December | Normal | <b>1 approval.</b> | Too little. | Earlier weeks | 14 to 20 December | Turn off')
+        self.assertEqual((asked, failed), ('report?week=2026-12-14', rules.TEXTS['failed'] + ' | Try again'))
+
+    def test_somebody_else_reads_the_refusal(self):
+        text = owner_rules.text('owner_only')
+        refusal = {'ok': False, 'body': {'code': 'owner_only', '_server_messages': json.dumps([json.dumps({'message': text})])}}
+        self.assertEqual(self.play([refusal])[1:], [text])
 
 
 if __name__ == '__main__':

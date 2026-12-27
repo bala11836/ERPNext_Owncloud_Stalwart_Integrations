@@ -42,3 +42,7 @@ Frappe on MariaDB with its scheduler, and `custom-hr`: who the owner is, the sea
 ## Tests
 
 `tests/test_admin_record.py`, on a stand-in of Frappe with the two tables in SQLite. Not run on a real site yet.
+
+## Licenses
+
+AGPL-3.0-or-later. No code of others. Written with AI assistance (Claude Code).

@@ -705,6 +705,44 @@ class MailboxesScreenTest {
         assertFalse("and a new request ID", sent[2].id == sent[0].id)
     }
 
+    /** The first answer was lost, then [reply] refuses: it may have been done, so "Nothing was changed" is said only when the server knows it. */
+    private fun refusedAfterALostOne(reply: Reply.Answer, words: String) {
+        answers += Reply.NoConnection("lost", sent = true)
+        answers += reply
+        open()
+        question()
+        tap("Open")
+        shown("No answer yet.")
+        nextTry()
+        shown(words)
+        if (words == Mailboxes.TOO_LATE) for (never in listOf("Nothing was changed", "nothing was saved", "was not found")) absent(never)
+        assertEquals("one fingerprint, one request ID", 1 to 1, asked.size to sent.map { it.id }.toSet().size)
+    }
+
+    @Test
+    fun aGateways404AfterALostOneSaysNothingOfTheChange() = refusedAfterALostOne(Reply.Answer(404, null), Mailboxes.TOO_LATE)
+
+    @Test
+    fun signedOutAfterALostOneSaysNothingOfTheChange() = refusedAfterALostOne(Reply.Answer(401, null), Mailboxes.TOO_LATE)
+
+    @Test
+    fun theSignInPageAfterALostOneSaysNothingOfTheChange() = refusedAfterALostOne(Reply.Answer(302, null), Mailboxes.TOO_LATE)
+
+    @Test
+    fun aBare403AfterALostOneSaysNothingOfTheChange() = refusedAfterALostOne(Reply.Answer(403, null), Mailboxes.TOO_LATE)
+
+    @Test
+    fun theServersOwnNoAfterALostOneKeepsItsWords() = refusedAfterALostOne(refusal("mailbox_open_already"), Mailboxes.NOT_DONE)
+
+    @Test
+    fun aGateways404WithNothingLostKeepsItsWords() {
+        answers += Reply.Answer(404, null)
+        open()
+        question()
+        tap("Open")
+        shown(Mailboxes.NOT_FOUND)
+    }
+
     /** The server no longer takes the signature: nothing is sent again from here, and only the list says what became of it. */
     @Test
     fun afterTheSignaturesTimeOnlyTheListIsLeft() {

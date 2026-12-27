@@ -374,7 +374,7 @@ private fun SignedStep(
         server.writes, lookThenSign, title, held = false, onBack = onBack, onFresh = steps.onFresh, result = result,
         refusal = { code, said -> Mailboxes.refusal(code, said, running) }, doneLabel = doneLabel,
         onRefused = { code, words -> (!Mailboxes.stays(code)).also { if (it) steps.onRefused(words) } },
-        askAgain = Mailboxes.NO_ANSWER_YET, askedOut = SignedDecision.noAnswer(), asksItself = { Recover.clock() < until[0] }, leavesWhenOver = true,
+        askAgain = Mailboxes.NO_ANSWER_YET, askedOut = SignedDecision.noAnswer(), asksItself = { Recover.clock() < until[0] }, leavesWhenOver = true, unsureWords = Mailboxes.TOO_LATE,
     ) { submit ->
         if (looking) Status(StatusKind.WAIT, Mailboxes.READING) else form(key, submit)
     }

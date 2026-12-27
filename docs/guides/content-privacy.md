@@ -138,6 +138,8 @@ minute apart), also after the stop.
 - **Chat has no administrator** and no address that leads to Synapse's admin interface. **Drive's Admin is only the owner's.**
 - **The documents app has one superuser,** the emergency account: off, for at most four hours at a time, at an address that works once.
 
+- **Every opening and closing of a mailbox is kept** as long as the administrators' record, never less than a year and without a cap, each line sealed and in a chain with the
+  one before. Once a day the chain is read: a line that is missing or changed is told to the owner, Monday's page says that it is not complete, and nothing is deleted then.
 - **The person is told** (owner, 27 December 2026: "build the message after the 24 hours"; "b or c keep it admin configurable item"). Not for a shared
   mailbox, and not when they have left: that is a line in Monday's report, and who comes back is told then. It is sent when the mail server has taken the
   reading away (at most an hour later), and not while a second emergency on the same mailbox runs (at most `mailbox_hold_days`). A notice or mail that failed

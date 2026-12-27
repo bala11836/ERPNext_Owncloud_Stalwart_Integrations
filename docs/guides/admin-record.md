@@ -73,9 +73,10 @@ the server does not know are counted together, so nobody fills the registry with
 switched on (`rules.WARN_OWNER`): its sentence is not agreed yet.
 
 **What others decided.** The HR Head is no administrator, so this record does not watch them. The module that carries the decision out
-keeps it, sealed in the sign-in registry (at most 1000 lines and 100 days), and hands it to the report by the hook
-`admin_record_told`. These lines are **not** in the chain of marks and not in the copy on the other server. If they cannot be read, or an
-event has no sentence, the page says that it is not complete.
+keeps it, sealed in the sign-in registry, and hands it to the report by the hook `admin_record_told`. **Mailboxes:** every opening and closing
+stays as long as this record, never less than a year and without a cap, in a chain of marks of its own (`mailbox_access.py`). What the comparison of the sign-in service
+found stays 100 days, at most 1000 lines. Neither is in the copy on the other server yet: `mailbox_access.lines_after` gives the mailbox lines in the form of
+`service.lines_after`. If lines are missing or changed, or an event has no sentence, the page says that it is not complete.
 
 ## Logic
 

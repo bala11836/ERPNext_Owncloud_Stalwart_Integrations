@@ -13,6 +13,7 @@ What was decided stands sealed in the sign-in registry, outside the database, as
 Guide: docs/guides/content-privacy.md. Written with AI assistance (Claude).
 """
 import contextlib
+import datetime
 import hashlib
 import hmac
 import json
@@ -28,12 +29,11 @@ HEADER = 'X-Mailbox-Access-Token'
 HOURS = 'mailbox_emergency_hours'        # app_settings.py: 24, 1 to 72, the owner's
 STARTED = 'mailbox_access_started'
 SILENT_SECONDS = 900                     # the program asks every minute; without it nothing would open or close
-KEEP_SECONDS = 100 * 86400               # the lines of the weekly report, which shows twelve weeks
-LINES = 1000
 MISSING_TIMES = 5                        # so many answers in a row without it, before something counts as gone from the mail server
 # mail: {address: {id, kind: person, shared or other}}; shared: the list of shared mailboxes; staff: {person: their staff records}
 EMPTY = {'v': 0, 'adopted': False, 'open': {}, 'taken': [], 'noted': [], 'mail': {}, 'shared': [], 'staff': {}, 'members': [], 'special': [], 'seen': 0,
-         'lines': [], 'tell': {}, 'when': 'over'}      # tell, when: mailbox_message.py
+         'lines': [], 'last': [0, ''], 'anchor': [0, ''], 'tell': {}, 'when': 'over'}
+# lines: not written down yet; last, anchor: number and mark of the newest line, and of the one before the oldest; tell, when: mailbox_message.py
 
 
 # ---------- what was decided ----------
@@ -43,6 +43,8 @@ def _registry():
     from erpnext_drive_integrations.portal import sso
     with sso.registry() as db:
         db.execute('CREATE TABLE IF NOT EXISTS mailbox_access (site TEXT PRIMARY KEY, v INTEGER NOT NULL, sealed TEXT NOT NULL)')
+        db.execute('CREATE TABLE IF NOT EXISTS mailbox_lines (site TEXT NOT NULL, seq INTEGER NOT NULL, at TEXT NOT NULL, sealed TEXT NOT NULL, '
+                   'chain TEXT NOT NULL, PRIMARY KEY (site, seq))')
         yield db
 
 
@@ -65,10 +67,14 @@ def _read():
 
 
 def _keep(state):
-    """Written only over the version it was made from."""
-    was, now = state['v'], int(time.time())
-    state['lines'] = [one for one in state['lines'] if now - one[0] < KEEP_SECONDS][-LINES:]
-    sealed = ownership.seal(dict(state, v=was + 1))
+    """Written only over the version it was made from, and with it the new lines of the record: both or none."""
+    was, rows, (seq, chain) = state['v'], [], state['last']
+    for at, code, values in state['lines']:
+        seq, at = seq + 1, _stamp(at)
+        text = ownership.seal({'at': at, 'code': code, 'values': values})
+        chain = _mark(chain, seq, at, text)
+        rows.append((frappe.local.site, seq, at, text, chain))
+    sealed = ownership.seal(dict(state, v=was + 1, lines=[], last=[seq, chain]))
     with _registry() as db:
         if was == 0:
             done = db.execute('INSERT OR IGNORE INTO mailbox_access (site, v, sealed) VALUES (?, 1, ?)', (frappe.local.site, sealed))
@@ -76,6 +82,9 @@ def _keep(state):
             done = db.execute('UPDATE mailbox_access SET v=?, sealed=? WHERE site=? AND v=?', (was + 1, sealed, frappe.local.site, was))
         if done.rowcount != 1:
             raise guard.Changed()
+        db.executemany('INSERT INTO mailbox_lines (site, seq, at, sealed, chain) VALUES (?, ?, ?, ?, ?)', rows)
+        db.execute('DELETE FROM mailbox_lines WHERE site=? AND seq<=?', (frappe.local.site, state['anchor'][0]))
+    state.update(lines=[], last=[seq, chain])
     if was == 0:
         frappe.db.set_global(STARTED, '1')
     state['v'] = was + 1
@@ -86,6 +95,77 @@ def _line(state, code, **values):
     administrators read it, and one of them may be the person."""
     state['lines'].append([int(time.time()), code, values])
     guard.unsaid(code, values if code in ('line_mailbox_shared', 'line_mailbox_own', 'line_mailbox_unknown', 'line_mailbox_listed', 'line_mailbox_when') else {})
+
+
+# ---------- the record: every opening and closing, for a year at least ----------
+
+def _stamp(seconds):
+    return datetime.datetime.fromtimestamp(seconds, datetime.timezone.utc).strftime('%Y-%m-%d %H:%M:%S')
+
+
+def _mark(before, seq, at, sealed):
+    """As in admin_record/service.py: each line's mark holds the one before it, and nobody makes a fitting one without the server's key."""
+    return hmac.new(ownership.secret('mailbox-lines-chain').encode(), '|'.join((before, str(seq), at, '', sealed)).encode(), hashlib.sha256).hexdigest()
+
+
+def _rows(after=0, size=-1):
+    with _registry() as db:
+        return [tuple(row) for row in db.execute('SELECT seq, at, sealed, chain FROM mailbox_lines WHERE site=? AND seq>? ORDER BY seq LIMIT ?',
+                                                 (frappe.local.site, after, size)).fetchall()]
+
+
+def written(state=None):
+    """(the lines [seconds, code, values], whether all are there and unchanged). What can be read is answered also when others are missing."""
+    state = state or read()
+    good = state is not ownership.UNREADABLE
+    lines, (seq, chain) = [], state['anchor'] if good else (0, '')
+    for number, at, sealed, mark in _rows(seq):
+        good = good and number == seq + 1 and hmac.compare_digest(mark, _mark(chain, number, at, sealed))
+        seq, chain = number, mark
+        one = ownership.unseal(sealed)
+        if one is ownership.UNREADABLE or one.get('at') != at:
+            good = False
+            continue
+        lines.append([int(datetime.datetime.strptime(at, '%Y-%m-%d %H:%M:%S').replace(tzinfo=datetime.timezone.utc).timestamp()), one['code'], one['values']])
+    return lines, good and [seq, chain] == list(state['last'])
+
+
+def lines_after(after, size=1000):
+    """The next lines as they stand, sealed, for the copy on another server: the form of admin_record's `service.lines_after`."""
+    state = _read()
+    return {'lines': [{'seq': seq, 'at': at, 'day': None, 'sealed': sealed, 'chain': chain} for seq, at, sealed, chain in _rows(after, size) if seq <= state['last'][0]],
+            'last': state['last'][0], 'first': state['anchor'][0] + 1, 'keep_days': _keep_days()}
+
+
+def _keep_days():
+    from erpnext_drive_integrations.admin_record import rules as record
+    return max(365, record.keep_days(frappe.conf.get('admin_record_keep_days')))
+
+
+def _look_at_the_record(state):
+    """Once a day: what does not fit is told to the owner and nothing is deleted; else what is older than the administrators' record goes."""
+    if frappe.cache.get_value('mailbox:record'):
+        return
+    frappe.cache.set_value('mailbox:record', 1, expires_in_sec=86400)
+    if not written(state)[1]:
+        guard._say('notice_content_unreadable')
+        return
+    cut = _stamp(time.time() - (_keep_days() + 1) * 86400)
+    old = [(seq, chain) for seq, at, _, chain in _rows(state['anchor'][0]) if at < cut]
+    if old:
+        state['anchor'] = list(old[-1])
+
+
+def note(code, **values):
+    """A line that belongs to a decision made elsewhere (content_guard.py)."""
+    for _ in range(5):
+        state = _read()
+        _line(state, code, **values)
+        try:
+            return _keep(state)
+        except guard.Changed:
+            continue
+    ownership.refuse('request_too_old')
 
 
 # ---------- who is who ----------
@@ -388,7 +468,8 @@ def _still(one, state, both, approved, people):
 def mailbox_list():
     """For the HR Head and the owner. `decides`: hr_head or owner; `open`: who opens what now (`id`, `mailbox`, `kind`: shared, left,
     emergency, found; `name`, `whose`, `until`); `mailboxes`: `address`, `kind` (shared, personal), `whose`, `left`; `new_shared`: groups that are
-    not on the list of shared mailboxes yet; `readers`: `user`, `name`; `changes`: own
+    not on the list of shared mailboxes yet; `readers`: `user`, `name`, and whether they may be
+    chosen now for a `shared` or a `personal` mailbox (not oneself, no administrator for a personal one); `changes`: own
     mailboxes that wait for an answer (`id`, `name`, `before`, `after`, `others`); `hours`; `message`: when the person hears of an emergency (over, at_once);
     `messages`: who has not heard yet (`id`, `whose`, `name`, `start`, `end`, `hold`: asked, held; `hold_by`, `hold_reason`, `hold_until`). An HR Head does
     not see here that their own mailbox is open. Nothing about what is in a mailbox.
@@ -407,9 +488,14 @@ def mailbox_list():
         whose = _whose(address, state, approved, people)
         if whose['kind']:
             boxes.append({'address': address, 'kind': whose['kind'], 'whose': whose['name'], 'left': whose['kind'] == 'personal' and _left(whose, state)})
-    readers = [{'user': u, 'name': ownership.full_name(u)} for uuid, p in people.items() if _own(uuid, _login(p['mailbox']), state, approved, people)
-               for u in sorted(_users(uuid, approved, people)) if frappe.db.get_value('User', u, 'enabled')]
-    admins = _administrators(approved, people)
+    admins, readers = _administrators(approved, people), []
+    for uuid, p in people.items():
+        if _own(uuid, _login(p['mailbox']), state, approved, people):
+            for each in sorted(_users(uuid, approved, people)):
+                if frappe.db.get_value('User', each, 'enabled'):
+                    shared = not (same(user, each, approved, people) or any(same(each, b, approved, people) for b in both) or _name_waits(uuid, approved, people))
+                    readers.append({'user': each, 'name': ownership.full_name(each), 'shared': shared,
+                                    'personal': shared and not _administers(each, admins, approved, people)})
     from erpnext_drive_integrations.custom_hr import mailbox_message
     sees = lambda uuid: not any(same(user, each, approved, people) for each in _users(uuid, approved, people))
     return {'code': 'done', 'message': mailbox_message._setting(mailbox_message.WHEN), 'messages': mailbox_message.waiting(state, sees), 'decides': mine, 'hours': _hours(), 'mailboxes': boxes, 'readers': readers,
@@ -624,6 +710,7 @@ def tidy():
         _learn(state, approved, people)
     from erpnext_drive_integrations.custom_hr import mailbox_message
     mailbox_message.setting_seen(state)
+    _look_at_the_record(state)
     if people:
         mailbox_message.tidy(state, approved, people)
     if json.dumps(state, sort_keys=True) != before:
@@ -646,13 +733,15 @@ def tidy():
 
 def report_lines(first, until):
     """The hook `admin_record_told`: what was opened between two moments (aware datetimes), and what the comparison found, as
-    [seconds, code, values]. The sentences are those of admin_record/rules.py. Unreadable is said, never an empty week."""
-    lines = []
-    for state in (read(), guard.read()):
-        if state is ownership.UNREADABLE:
-            raise ValueError('the lines about mailboxes cannot be read')
-        lines += (state or {}).get('lines', [])
-    return [line for line in lines if first.timestamp() <= line[0] < until.timestamp()]
+    [seconds, code, values]. The sentences are those of admin_record/rules.py. What is missing or changed is a line without a sentence,
+    `line_broken`: the page then says that it is not complete, and still shows the rest."""
+    lines, whole = written()
+    found = guard.read()
+    if found is ownership.UNREADABLE:
+        whole = False
+    else:
+        lines += (found or {}).get('lines', [])
+    return [line for line in lines if first.timestamp() <= line[0] < until.timestamp()] + ([] if whole else [[int(first.timestamp()), 'line_broken', {}]])
 
 
 # ---------- on the server ----------

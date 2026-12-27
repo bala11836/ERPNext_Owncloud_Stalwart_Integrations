@@ -627,6 +627,7 @@ def _decide(ids, approve, may):
     ids = json.loads(ids) if isinstance(ids, str) else ids
     if not isinstance(ids, list) or not ids or not all(isinstance(i, str) for i in ids):
         ownership.refuse('not_found')
+    own = []
     state, people, found = _open()
     chosen = [c for c in found if c['id'] in ids]
     if len(chosen) != len(set(ids)):
@@ -653,7 +654,7 @@ def _decide(ids, approve, may):
             stays.append(change['id'])     # only the sign-in service can put it back: it stays in the list
             continue
         if kind == 'mailbox' and approve:
-            _line(state, 'line_mailbox_own', by=ownership.full_name(frappe.session.user), name=change['name'], mailbox=value)
+            own.append({'by': ownership.full_name(frappe.session.user), 'name': change['name'], 'mailbox': value})
         if kind == 'rules':
             state['rules'] = {k: v for k, v in dict(state['rules'], **{who: value}).items() if v is not None}
         elif kind != 'drive_admin':
@@ -665,6 +666,9 @@ def _decide(ids, approve, may):
         _keep(state)
     except Changed:
         ownership.refuse('request_too_old')
+    for each in own:       # into the record that keeps every opening for a year
+        from erpnext_drive_integrations.custom_hr import mailbox_access
+        mailbox_access.note('line_mailbox_own', **each)
     return {'code': 'done', 'stays': stays}
 
 

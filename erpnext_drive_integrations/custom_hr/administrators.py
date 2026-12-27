@@ -482,13 +482,13 @@ def check():
         ownership.tampering('the owner record cannot be read')
         return ['unreadable']
     ownership._owner_records()
-    from erpnext_drive_integrations.custom_hr import installed
-    installed.look_again()
     found, kept = set(holders()), set(state['admins'])
     wrong = sorted(found ^ kept | set(personal_roles.affected(state)))
     if wrong:
         ownership.tampering('the administrators differ from the record')
         ownership.tell(ownership.users(), 'notice_tampering')
+    from erpnext_drive_integrations.custom_hr import installed
+    installed.look_again()   # after the look above: it takes off what was written past the guards, and that must have been told
     return wrong
 
 

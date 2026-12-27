@@ -110,6 +110,8 @@ internal fun ChangePage(
     leavesWhenOver: Boolean = false,
     /** The words of a done answer that the server only repeats: an earlier try was carried out. */
     repeated: (Map<String, String?>) -> String = { SAVED_BEFORE },
+    /** With [askAgain]: said in place of a refusal that comes after a lost try and does not tell what became of it (core ComputerChanges.unsure); null: the refusal's own words. */
+    unsureWords: String? = null,
     form: @Composable ColumnScope.(submit: (AdminChange?, String?) -> Unit) -> Unit,
 ) {
     val scope = rememberCoroutineScope()
@@ -124,6 +126,7 @@ internal fun ChangePage(
     var lines by remember { mutableStateOf<List<BlockLine>>(emptyList()) }
     var sentId by remember { mutableStateOf<String?>(null) }
     var timeOver by remember { mutableStateOf(false) }
+    var lostOne by remember { mutableStateOf(false) }
     // Said beside a "Partly done" that still stands: a second try the fingerprint did not sign.
     var notSigned by remember { mutableStateOf<String?>(null) }
     val shown = remember { AtomicBoolean(true) }
@@ -164,6 +167,7 @@ internal fun ChangePage(
                         answer = StatusKind.WAIT to (keptWords?.invoke() ?: got.sentence)
                     } else if (askAgain != null && ComputerChanges.lost(got, code)) {
                         kept = change
+                        lostOne = true
                         timeOver = !asksItself()
                         answer = StatusKind.WAIT to if (timeOver) askedOut else askAgain
                     } else when (got.outcome) {
@@ -190,7 +194,7 @@ internal fun ChangePage(
                         } else {
                             AdminListIds.forget(change.key)
                             kept = null
-                            val words = refusal(code, got.said.takeIf { askAgain != null } ?: got.sentence)
+                            val words = unsureWords.takeIf { lostOne && ComputerChanges.unsure(got, code) } ?: refusal(code, got.said.takeIf { askAgain != null } ?: got.sentence)
                             if (!onRefused(code, words)) {
                                 stale = AdminPhone.stale(code)
                                 answer = StatusKind.BAD to words

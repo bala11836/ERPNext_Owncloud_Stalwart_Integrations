@@ -82,7 +82,7 @@ internal fun <T> SecondLookStep(
     ChangePage(
         steps.writes, lookThenSign, title, held = false, onBack = onBack, onFresh = steps.onFresh, result = result, refusal = refusal, doneLabel = doneLabel,
         onRefused = { code, words -> (!steps.stays(code)).also { if (it) steps.onRefused(words) } },
-        askAgain = steps.askAgain, askedOut = SignedDecision.noAnswer(), asksItself = { Recover.clock() < until[0] }, leavesWhenOver = true, repeated = repeated,
+        askAgain = steps.askAgain, askedOut = SignedDecision.noAnswer(), asksItself = { Recover.clock() < until[0] }, leavesWhenOver = true, repeated = repeated, unsureWords = ComputerChanges.TOO_LATE,
     ) { submit ->
         if (looking) Status(StatusKind.WAIT, steps.reading) else form(key, submit)
     }

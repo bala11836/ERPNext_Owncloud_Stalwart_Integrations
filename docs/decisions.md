@@ -1218,6 +1218,8 @@ affected. The points are design, not the owner's words.
 - **Why online only:** each step opens or closes somebody's mail at that moment. So nothing of the page is kept on the phone,
   nobody decides from an older list, and a step the server did not confirm is never sent later: only the open page repeats it,
   with the same request ID, while the server still takes the signature.
+- **After a lost answer:** a later refusal that is not the call's own (no code of the server, or one given before it looks at the
+  request ID) does not tell what became of the first try. The page then says to look at the list, never "Nothing was changed".
 - **Left out:** a changed own mailbox, a new group, holding back the message to the person, readers without a staff record, and
   who takes over at present. No text is agreed for them yet.
 - **Open:** the 17 refusals of the server say "This could not be done. Nothing was changed." until their own words are agreed.

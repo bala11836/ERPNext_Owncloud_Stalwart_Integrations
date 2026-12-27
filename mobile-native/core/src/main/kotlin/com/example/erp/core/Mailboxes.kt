@@ -108,7 +108,7 @@ object Mailboxes {
     const val GONE = "This mailbox is not open any more." // NEW TEXT, needs both words
     const val NOT_FOUND = "This mailbox or this person was not found. Nothing was changed." // NEW TEXT, needs both words
     /** Always these words: the page does not know whether an earlier try, whose answer was lost, was carried out. */
-    const val TOO_LATE = "The time is over. Look at the list to see what counts now." // agreed on the thread, needs both words
+    const val TOO_LATE = ComputerChanges.TOO_LATE
     const val NOT_DONE = "This could not be done. Nothing was changed." // agreed on the thread, needs both words
     const val SIGN_IN_SERVICE = "This could not be checked just now. Nothing was changed. Try again." // agreed on the thread, needs both words
     const val SERVER_PERSON = "An administrator has to set this up first. Nothing was changed." // agreed on the thread, needs both words

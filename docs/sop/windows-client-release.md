@@ -17,7 +17,7 @@ other keys apart from the one stored on the user phone". There is no key to keep
 ## Who
 
 - **Operator:** builds, puts files on the update server.
-- **Administrator** whose phone counts: compares and approves. Any one is enough. It may be the same person as the operator.
+- **Administrator** whose phone counts: compares and approves. The owner's phone or the administrator's, either one alone. It may be the same person as the operator.
 - **Owner:** says "go" to each release; their phone is the spare.
 
 ## When
@@ -28,12 +28,12 @@ other keys apart from the one stored on the user phone". There is no key to keep
 
 ## Before the first release
 
-1. The phones that count are set up: on a test site the owner's, in production two, either one approves alone ([SOP](update-approval-phones.md)), and `trusted_phones` is in the private `config.json`.
+1. The phones that count are set up: on a test site the owner's, in production the owner's and the administrator's, either one approves alone; without the second one nothing but a pause can be approved (`admin_needed`) ([SOP](update-approval-phones.md)), and `trusted_phones` is in the private `config.json`.
 2. **`update_url` is an address on the ordinary internet, at a name of its own:** not one of `hosts`, not a private address. A paused PC has lost the private
    way to the ERP and must still get the fix. Packing refuses the wrong kind; it cannot see what a name resolves to, so open it from a computer that is not
    on the private network.
 3. Only the operator and the business system's timer can write to that place: `desktop_updates_folder` and `write_published`, every 5 minutes (guide, section 5).
-4. **The approving person's sign-in name is in the public list** until the phone app is changed; the owner decides about that before the first real approval.
+4. **The approving person's sign-in name is in the public list** until the phone app puts the mark of its key there; the server reads that already.
 
 ## Steps
 

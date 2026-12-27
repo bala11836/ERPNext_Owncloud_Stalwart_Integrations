@@ -87,7 +87,7 @@ collects these files can see that: it compares `version` and `list_issued` with 
 | `publisher` | none | up to 60 characters |
 | `update_url` | none | the `https` address of `updates.list`; the package lies beside it. On the ordinary internet, at a name of its own: a name of `hosts` or a private network's address is refused, because the updater does not go through the node and a paused PC has lost the private way to the ERP |
 | `update_channel` | `stable` | small letters, digits, `-`, up to 20; `trial...` belongs to trial builds and is refused |
-| `trusted_phones` | none | the phones whose approval counts, as the ERP gives them (`first_phones`, later `config` of `overview`); 1 to 20 P-256 keys |
+| `trusted_phones` | none | the phones whose approval counts, as the ERP gives them (`first_phones`, later `config` of `overview`): `owner`, and at most one `admin` and one `helper`, all different P-256 keys |
 
 ## Who approves an update: a phone, and no key of ours
 
@@ -105,9 +105,10 @@ itself (`internal/wcu/approval.go`):
 2. The phone signed a text. The PC makes the same text out of the list and compares: product, version, the package's short
    code, the channel, any pause, any last day, and the SHA-256 of the whole list. So nothing in the list can differ from what
    the phone was given to show. It also compares the call, the page, that it was started on a computer, and the request.
-3. The signature must come from a phone the PC trusts: those in `config.json`, or of a later list of phones. Each later list
-   is approved on a phone of the list before it and names that one; the PC goes along this chain, keeps the newest list
-   (`phones.json`) and never goes back. A removed phone counts no more, also for an update that waits already.
+3. The signature must come from a phone the PC trusts: those in `config.json`, or of a later list of phones. Updates count from `owner` and `admin`,
+   never from `helper`. Each later list is signed by the `owner` of the list before it and names that one; the PC goes along this chain, keeps the newest list
+   (`phones.json`) and never goes back. One other step counts: `owner` replaced and nothing else, signed by `admin` and `helper`, 24 hours after the later signature, unless the old owner's phone stopped it.
+   A removed phone counts no more, also for an update that waits already.
 4. An approval counts for 60 days. A date more than a day ahead, a clock difference above a day and a serial from the future
    are refused. DER signatures and the 64-byte form are both read; a name twice, bytes behind the end or another spelling
    of the list are refused.
@@ -119,7 +120,7 @@ is in wrong hands, see [the ERP module](../../../erpnext_drive_integrations/desk
 A setup file has no approval in it: the person who starts it decides for that PC, and Windows shows it as any other
 program. Every later update of that PC needs the phone.
 
-**All phones lost:** the owner begins a new list in the ERP, and each PC needs the new setup file, started over the old version. The list in the new `config.json` has a
+**The owner's phone lost, and the other two cannot help:** the owner begins a new list in the ERP, and each PC needs the new setup file, started over the old version. The list in the new `config.json` has a
 higher serial than the one in `phones.json`, so it counts from then on. Steps: [the ERP module](../../../erpnext_drive_integrations/desktop_updates/README.md).
 
 ## Making a release

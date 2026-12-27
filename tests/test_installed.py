@@ -13,13 +13,17 @@ from unittest import mock
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from owner_site import (A, B, C, OWNER, PASSWORD, PERSON, Account, OwnerSite, Row, administrators, fake, gates, owner_hooks,  # noqa: E402
                         owner_rules, ownership, presence)
-from erpnext_drive_integrations.custom_hr import installed, personal_roles  # noqa: E402
+from erpnext_drive_integrations.custom_hr import installed, personal_roles, personal_window  # noqa: E402
 
 HR = 'hr@x'
 
 
 class Installed(OwnerSite):
     def setUp(self):
+        # `personal_window.quiet` as it is during set-up: until the first owner has confirmed.
+        patch = mock.patch.object(personal_window, 'quiet', lambda actor=None: not ownership.readable()['owner'], create=True)
+        patch.start()
+        self.addCleanup(patch.stop)
         super().setUp()
         w = self.world
         for user, roles in ((HR, ['Employee']), ('second@x', ['Employee'])):
@@ -580,25 +584,17 @@ class Installed(OwnerSite):
         self.done(OWNER, installed.give, 'second@x', 'administrator')
         self.assertTrue(self.world.notices)
 
-    def test_a_site_in_use_never_counts_as_being_set_up_again(self):
-        with mock.patch.object(ownership, 'read', return_value=ownership.UNREADABLE):
-            self.assertFalse(installed.quiet())
+    def test_the_list_says_plainly_that_the_handover_has_not_happened_yet(self):
+        self.assertIs(self.done(A, installed.installed_list)['handover_done'], False)
         self.make_owner()
-        with self.on_server():
-            self.world.rollback()
-            with ownership.change() as state:
-                state['installed'].pop('handed_over')   # an owner from before this rule
-            ownership.setup()
-            with ownership.change() as state:
-                state['owner'] = None                   # taken back on the server
-            self.world.commit()
-            self.world.rollback()
+        self.assertIs(self.done(OWNER, installed.installed_list)['handover_done'], True)
+
+    def test_whether_it_is_quiet_is_asked_in_one_place_and_a_missing_function_is_no(self):
+        with mock.patch.object(personal_window, 'quiet', return_value=True, create=True) as asked:
+            self.assertTrue(installed.quiet(A))
+        asked.assert_called_once_with(A)
+        with mock.patch.object(personal_window, 'quiet', None, create=True):
             self.assertFalse(installed.quiet())
-            ownership._afresh([A])
-            self.assertFalse(installed.quiet())
-            with mock.patch.dict(fake.conf, {'cloud_test_copy': True}):
-                ownership._afresh([A])
-                self.assertTrue(installed.quiet(), 'a refreshed test copy begins anew')
 
     def test_the_first_administrator_may_be_the_hr_head_until_the_handover_and_never_again(self):
         found = self.done(A, installed.installed_list)

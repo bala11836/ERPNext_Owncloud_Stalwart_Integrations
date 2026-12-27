@@ -697,8 +697,6 @@ def _afresh(admins):
     state = dict(json.loads(json.dumps(EMPTY)), v=version + 1, admins=list(admins))
     from erpnext_drive_integrations.custom_hr import installed
     installed.accept(state)
-    if frappe.conf.get('cloud_test_copy') is not True:   # repaired on a site in use: it is not being set up again
-        state['installed']['handed_over'] = now().isoformat()
     sealed = seal(state)
     if frappe.db.exists(DOCTYPE, ROW):
         frappe.db.set_value(DOCTYPE, ROW, FIELD, sealed)

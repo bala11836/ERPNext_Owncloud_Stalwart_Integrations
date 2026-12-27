@@ -132,9 +132,10 @@ delegate ownership to the real owner) installs heads of each dept", then "build 
 **No HR Head left** (taken off, the account switched off or deleted, the handover): the administrators and the owner hear it at once, "There is no HR Head. Choose one.", once for each case; the list goes on saying
 it. A role taken in the database is seen within the hour.
 
-**While the site is being set up** (until the first owner has confirmed) nobody is told any of this: no message that somebody was chosen or taken off, none about a missing HR Head, none about a browser
+**While the site is being set up** (until the first owner has confirmed), and in a window the owner opened, nobody is told any of this: no message that somebody was chosen or taken off, none about a missing HR Head, none about a browser
 pass. The owner, 27 December 2026: "exempt all this ethic stuff from implementation and migration phase. otherwise everybody gets too many messages". It is all written down and stands on the owner's list; at the
-handover the message about a missing HR Head goes out once, if it is true. Alarms go on (a role changed around the system, a pause, the browser rule switched off). Asked in one place: `installed.quiet`.
+handover the message about a missing HR Head goes out once, if it is true. Alarms go on (a role changed around the system, a pause, the browser rule switched off). Asked in one place: `installed.quiet`, which asks `personal_window.quiet`.
+Set-up lasts as long as no owner is named and confirmed, and there is no time limit yet: an administrator could put it off. So the list says that the handover has not happened (`handover_done`).
 
 **The person hears of it** after that: the phone app's own alert "Your access in the app has changed." (`access_changed`), its kind only, for all three roles; an administrator also gets the messages agreed before.
 

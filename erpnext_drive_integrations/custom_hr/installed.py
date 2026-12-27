@@ -91,12 +91,13 @@ def stamp(state, before):
         _log(book, 'on', ADMIN, user, by)
 
 
-def quiet():
-    """Whether the site is still being set up: until the first owner has confirmed, nobody is told who was chosen or taken off, of a missing HR
-    Head or of a browser pass; all of it is written down and stands on the owner's list (owner, 27 December 2026). The one place where
-    this module and those that ask it find out. Alarms (somebody changes a role around the system, a pause) are always sent."""
-    state = ownership.read()
-    return isinstance(state, dict) and not state['owner'] and not (state.get('installed') or {}).get('handed_over')
+def quiet(actor=None):
+    """Whether nobody is told of what `actor` does now: who was chosen or taken off, a missing HR Head, a browser pass. During set-up, until
+    the first owner has confirmed, and in a window the owner opened (owner, 27 December 2026). All of it is written down and stands on the
+    owner's list. The one place where this module and those that ask it find out. Alarms (a role changed around the system) always go out."""
+    from erpnext_drive_integrations.custom_hr import personal_window
+    asked = getattr(personal_window, 'quiet', None)
+    return bool(asked and asked(actor))
 
 
 def quiet_roles(changed):
@@ -317,7 +318,6 @@ def setup(state):
     book = _book(state)
     book[HR] = {user: kept for user, kept in book[HR].items() if rules.among(user, holders())}   # a role taken by SQL on the server
     if state['owner']:
-        book.setdefault('handed_over', ownership.now().isoformat())   # an owner from before this rule
         if not book.get('confirmed') and not book.get('list'):
             book['list'] = {'since': ownership.now().isoformat()}
 
@@ -325,8 +325,7 @@ def setup(state):
 def handover(state):
     """The last step of `ownership.confirm`: the new owner gets the list, and one person no longer holds both roles."""
     book = _book(state)
-    book.update(list={'since': ownership.now().isoformat()}, confirmed=None, no_hr_head=None,   # a new owner hears it too
-                handed_over=book.get('handed_over') or ownership.now().isoformat())
+    book.update(list={'since': ownership.now().isoformat()}, confirmed=None, no_hr_head=None)   # a new owner hears it too
     separate(state)
     look_for_hr_head()
 
@@ -639,7 +638,7 @@ def installed_list():
     """For the owner, and before the handover for the first administrator. `items` (`role`: administrator, hr_head, department_head; `user`,
     `full_name`, `department`, `by`, `by_name`, `at`, `enabled`, `owner`, `unknown`, `both_roles`, `until_handover`, `same_name`, `was_hr_head`),
     `to_confirm`, `mark`, `no_hr_head`, `both_until_handover`: the one account that may be chosen as HR Head although it is an administrator,
-    until the handover only. Refusals: phone_only, owner_only."""
+    until the handover only; `handover_done`: false until the first owner has confirmed (nobody is told anything meanwhile, `quiet`). Refusals: phone_only, owner_only."""
     from erpnext_drive_integrations.custom_hr import access
     user, state = ownership.require_app(), ownership.current()
     owner = access.is_owner(user)
@@ -648,6 +647,7 @@ def installed_list():
     found = items(state)
     return {'code': 'done', 'items': found, 'to_confirm': owner and bool(waiting(state)), 'mark': _mark(found),
             'no_hr_head': not any(each['role'] == HR and each['enabled'] for each in found),
+            'handover_done': bool(state['owner'] or state.get('handed')),
             'both_until_handover': user if _sets_up(user, state) else None}
 
 

@@ -433,10 +433,10 @@ class WholeWordsTest {
             "departments" to """[{"name": "Accounts and Purchasing - X", "label": "Accounts and Purchasing"}]""",
         )
         val said = with(com.example.erp.core.Installed) {
-            val all = read(fields, ServerAttendance.nested(fields["items"]), ServerAttendance.nested(fields["ended"]), ServerAttendance.nested(fields["people"]), ServerAttendance.nested(fields["departments"]))!!
+            val all = read(fields, ServerAttendance.nested(fields["items"]), ServerAttendance.nested(fields["ended"]), ServerAttendance.nested(fields["people"]), ServerAttendance.nested(fields["departments"]), null)!!
             val who = all.people.single()
             val done = mapOf<String, String?>("code" to "done", "owner_is_administrator" to "true")
-            listOf(ROW, READING, UNREAD_ROW, NO_PERSON, NO_DEPARTMENT, UNKNOWN, OFF, BOTH, SAME_NAME, WAS_HR_HEAD, BEFORE, NOT_SIGNED_IN, YOU_ARE_ONE, DONE_ALREADY, NOT_FOUND, TOO_OLD, CHANGED, TOO_LATE, NOT_DONE, TWO_ROLES, CONFIRMED, UNTIL_HANDOVER) +
+            listOf(ROW, READING, UNREAD_ROW, NO_PERSON, NO_DEPARTMENT, UNKNOWN, OFF, BOTH, SAME_NAME, WAS_HR_HEAD, BEFORE, NOT_SIGNED_IN, YOU_ARE_ONE, DONE_ALREADY, NOT_FOUND, TOO_OLD, CHANGED, TOO_LATE, NOT_DONE, TWO_ROLES, CONFIRMED, UNTIL_HANDOVER, NOT_HANDED_OVER, LIST_WAITS, ROLES_ALIKE, LIST_CHANGED) +
                 com.example.erp.core.InstalledRole.entries.flatMap { listOfNotNull(question(all, who, it, "Accounts and Purchasing - X"), explained(it), given(all, who, it, "Accounts and Purchasing - X", null, done).second) } +
                 all.rows.flatMap { row -> listOf(row, row.copy(role = com.example.erp.core.InstalledRole.HR_HEAD)).flatMap { listOf(takeQuestion(all, it), taken(all, it, done).second, takenBefore(done), chosen(it.copy(by = null))) } }
         }

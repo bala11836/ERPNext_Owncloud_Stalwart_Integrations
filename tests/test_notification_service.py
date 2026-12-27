@@ -1222,7 +1222,8 @@ class Surface(unittest.TestCase):
             self.assertEqual(hooks.override_whitelisted_methods[path], base + 'entry_points.' + name, path)
             self.assertTrue(callable(getattr(entry_points, name)), name)
         self.assertEqual(hooks.doc_events['HR Settings']['validate'], [base + 'setup.keep_self_approval_blocks'])
-        self.assertEqual(hooks.doc_events['Workflow']['validate'], [base + 'setup.check_marks'])
+        self.assertEqual(hooks.doc_events['Workflow']['validate'], [base + 'setup.check_marks',
+                                                                    'erpnext_drive_integrations.custom_hr.personal_doors.guard_workflow'])  # P403
         self.assertIn(base + 'entry_points.check_rest', hooks.auth_hooks, 'after the caller is signed in')
         self.assertNotIn(base + 'entry_points.check_rest', hooks.before_request)
         for method in ('frappe.client.submit', 'frappe.client.cancel', 'frappe.desk.form.save.savedocs',

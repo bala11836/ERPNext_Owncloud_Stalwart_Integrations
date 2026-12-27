@@ -677,7 +677,7 @@ class BeforeAndAfterAnOwner(OwnerSite):
         self.assertEqual(self.world.notices, [])
 
     def weeks(self, days):
-        """`tick` after so many days: (who was told, the alerts for the operator)."""
+        """`tick` after so many days: (who was told, the alerts for the operator). A run without a failure closes the alert about failed steps."""
         self.world.notices.clear()
         patch = mock.patch.object(gates, 'NOW', [gates.NOW[0] + datetime.timedelta(days=days)])
         patch.start()
@@ -687,6 +687,7 @@ class BeforeAndAfterAnOwner(OwnerSite):
             self.world.rollback()
             window.tick()
             self.world.commit()
+        self.assertEqual(alerts.pop(), (window.STEP_ALERT, 'resolved'))
         return [n[0] for n in self.told()], alerts
 
     def test_every_week_until_the_owner_confirms(self):

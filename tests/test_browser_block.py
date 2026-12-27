@@ -598,7 +598,7 @@ class TheAdministrator(Case):
                 with self.assertRaises(ValueError) as said:
                     block.refuse_admin(code, 'pm@x')
                 self.assertEqual((str(said.exception), fake.local.response['code']), (text, code))
-        self.assertEqual(sorted(block.ADMIN_TEXTS), ['no_windows_client', 'pass_needs_reason', 'pass_to_self', 'pass_too_long', 'signin_service_refuses'])
+        self.assertEqual(sorted(block.ADMIN_TEXTS), ['gate_thin_not_seen', 'gate_windows_not_seen', 'no_windows_client', 'pass_needs_reason', 'pass_to_self', 'pass_too_long', 'signin_service_refuses'])
         self.assertEqual(block.ADMIN_TEXTS['pass_to_self'], owner_rules.text('own_request'), 'the nearest agreed text')
 
     def test_the_setting_is_off_and_the_owners(self):
@@ -818,8 +818,13 @@ class TheSignInService(Case):
         self.on = 'no'
         self.sign_in(unformat_gate=True)
         self.assertIsNone(block.why_not_on('pm@x'))
-        (asked,) = self.calls
+        asked, windows, thin = self.calls
         self.assertEqual((asked['action'], asked['person'], asked['sessions']), ('mine', 'pm@x', UUID))
+        self.assertEqual([(one['action'], one['gate'], one.get('used')) for one in (windows, thin)], [('gate', 'desktop', None), ('gate', 'thin', '1')])
+        for wrong, code in (('desktop', 'gate_windows_not_seen'), ('thin', 'gate_thin_not_seen')):
+            with mock.patch.object(block, 'ask', side_effect=lambda user, action, reason, **values: values.get('gate') != wrong):
+                self.assertEqual(block.why_not_on('pm@x'), code, 'the owner came through the other one')
+            self.assertEqual(block.ADMIN_TEXTS[code], block.ADMIN_TEXTS['signin_service_refuses'])
         for answer in (False, signin_service.Unavailable('down')):
             self.answer = answer
             self.assertEqual(block.why_not_on('pm@x'), 'signin_service_refuses', 'a wrong gate address there would shut out everybody')

@@ -58,6 +58,9 @@ ADMIN_TEXTS = {     # refusals at the switch and at a pass; the code stands besi
     'pass_needs_reason': 'Write why {name} needs a pass.',
     # No text of their own is agreed yet: the nearest agreed one, and the code beside it.
     'signin_service_refuses': 'They would be locked out. Nothing was changed.',
+    # The gate nobody was seen to come through; the code names it until a text of its own is agreed.
+    'gate_windows_not_seen': 'They would be locked out. Nothing was changed.',
+    'gate_thin_not_seen': 'They would be locked out. Nothing was changed.',
     'pass_to_self': 'Choose another person. Nothing was changed.',
 }
 SETTING = 'browser_signin_block'
@@ -654,8 +657,8 @@ def not_to_oneself(user):
 def why_not_on(user):
     """Why the owner may not switch it on yet, as a code, or None: a computer of ours must have brought them here in the last
     days, through its own gate, or nobody could be sure of a way to switch it off again. And the sign-in service must say, by its own
-    list of gates, that it would let in the very session the owner uses now: a wrong address there would lock out everybody. No answer
-    is no."""
+    list of gates, that it would let in the very session the owner uses now, and that somebody came through each gate in use in the last
+    days: a wrong address there would lock out everybody behind it. No answer is no."""
     if not any(row['way'] == THIN or row['way'] == WINDOWS and row['gate'] for row in sign_ins(user)):
         return 'no_windows_client'
     from erpnext_drive_integrations.custom_hr import signin_service
@@ -665,11 +668,21 @@ def why_not_on(user):
         return None         # not set up on this site: it refuses nobody, and the check here stands alone
     try:
         record = sso.current_record()
-        if record and record['user'] == user and record['idp'] and ask(user, 'mine', 'before the switch', sessions=record['idp']):
-            return None
+        if not (record and record['user'] == user and record['idp'] and ask(user, 'mine', 'before the switch', sessions=record['idp'])):
+            return 'signin_service_refuses'
+        if not ask(None, 'gate', 'before the switch', gate='desktop'):
+            return 'gate_windows_not_seen'
+        if not ask(None, 'gate', 'before the switch', gate='thin', used=int(_thin_clients_used())):
+            return 'gate_thin_not_seen'
     except Exception:  # noqa: BLE001
-        pass
-    return 'signin_service_refuses'
+        return 'signin_service_refuses'
+    return None
+
+
+def _thin_clients_used():
+    with sso.registry() as db:
+        return bool(db.execute('SELECT 1 FROM sessions WHERE site=? AND way=? AND created>? LIMIT 1',
+                               (frappe.local.site, THIN, int(time.time()) - REPORT_DAYS * 86400)).fetchone())
 
 
 def sign_ins(user):

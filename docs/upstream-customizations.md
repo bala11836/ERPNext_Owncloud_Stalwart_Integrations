@@ -4964,7 +4964,7 @@ Found on 26 November 2026 and reported to the owner; none of them is changed by 
 - **What and why:** applications are used inside the Desk only. For Drive, the DMS, Mail and the
   business system's own pages, a router with a higher priority than the application's matches
   `Method(GET) && Header(Sec-Fetch-Dest, document)` on a list of page addresses and answers with a
-  redirect to `https://<desk>/place_holder#<application>:<path>` (`redirectRegex`,
+  redirect to `https://<desk>/place_holder#<application>:<path>` (every page of the chat screen, P198; `redirectRegex`,
   `noop@internal`). Inside the Desk a browser sends `Sec-Fetch-Dest: iframe`, so the frames are not
   touched; programs send no such header.
 - **How:** `tools/prepare_ingress.py` (`DESK_ONLY`, `desk_only_rule`), profile key `apps_only_inside_desk`

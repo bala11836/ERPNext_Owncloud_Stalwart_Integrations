@@ -14,7 +14,8 @@ ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import test_presence_gates as gates  # noqa: E402
 
-from erpnext_drive_integrations.custom_hr import administrators, api_key_hooks, api_keys, app_settings, owner_rules, ownership  # noqa: E402
+from erpnext_drive_integrations.custom_hr import access, administrators, api_key_hooks, api_keys, app_settings, owner_rules, ownership  # noqa: E402
+from erpnext_drive_integrations.admin_record import service  # noqa: E402
 import erpnext_drive_integrations.custom_hr as custom_hr  # noqa: E402
 
 fake, Bag = gates.fake, gates.Bag
@@ -53,7 +54,12 @@ class Case(unittest.TestCase):
                       mock.patch.object(fake, 'enqueue', side_effect=lambda method, **kw: self.jobs.append((method, kw)), create=True)):
             patch.start()
             self.addCleanup(patch.stop)
-        self.copy = False
+        self.copy, self.noted, self.where = False, [], types.SimpleNamespace(owner=True, server=False)
+        for patch in (mock.patch.object(access, 'is_owner', side_effect=lambda user=None: self.where.owner), mock.patch.object(ownership, 'console', side_effect=lambda: self.where.server),
+                      mock.patch.object(service, 'refused', side_effect=lambda *a, **k: self.noted.append(('refused', a[2], k['code']))),
+                      mock.patch.object(service, 'note', side_effect=lambda *a, **k: self.noted.append((a[0], a[4], k['code'])))):
+            patch.start()
+            self.addCleanup(patch.stop)
 
     def refused(self, call, *args):
         fake.local.response = {}
@@ -86,6 +92,21 @@ class AKey(Case):
         self.assertEqual(self.refused(api_keys.guard, Doc(self.OLD, name='pm@x', api_key='old', api_secret='new')), 'api_key_person')
         for values in ({**self.OLD, 'api_secret': '*****'}, self.OLD, {'api_key': None, 'api_secret': None}, {'first_name': 'x'}):
             self.assertIsNone(self.refused(api_keys.guard, Doc(self.OLD, name='pm@x', **values)), values)
+
+    def test_only_the_owner_or_the_server_makes_a_key_for_a_named_program(self):
+        for before in ({}, self.OLD):
+            self.where.owner, self.jobs[:], self.noted[:] = False, [], []
+            self.assertEqual(self.refused(api_keys.guard, Doc(before, name='bot@x', api_secret='new')), 'api_key_owner_only', 'whoever makes it holds it')
+            self.assertEqual(self.noted, [('refused', 'bot@x', 'api_key_owner_only')])
+            self.kept.clear(), self.noted.clear(), self.jobs.clear()
+            self.where.owner = True
+            self.assertIsNone(self.refused(api_keys.guard, Doc(before, name='bot@x', api_secret='new')))
+            self.assertEqual(self.noted, [('change', 'bot@x', 'api_key_made')])
+            self.where.owner, self.where.server = False, True
+            self.assertIsNone(self.refused(api_keys.guard, Doc(before, name='bot@x', api_secret='new')))
+            self.assertEqual([(kw['code'], kw['user'], kw['enqueue_after_commit']) for _, kw in self.jobs], [('api_key_made', 'bot@x', True)] * 2, 'the owner hears of both')
+            self.where.server = False
+        self.assertIsNone(self.refused(api_keys.guard, Doc(self.OLD, name='bot@x', api_key=None, api_secret=None)), 'anybody may take one away')
 
     def test_a_list_that_cannot_be_read_names_nobody(self):
         with mock.patch.object(app_settings, 'value', side_effect=OSError):

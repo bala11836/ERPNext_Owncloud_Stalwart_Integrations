@@ -56,25 +56,6 @@ frappe.db.commit()
 '''
 
 
-WATCH = '''
-import sys, traceback, frappe
-sys.argv[0:1] = ["frappe", "frappe"]
-real = frappe.set_user
-def set_user(name):
-    print("WATCH set_user", name, "|", " < ".join(f"{f.filename[-45:]}:{f.lineno}" for f in reversed(traceback.extract_stack()[-9:-1])), flush=True)
-    return real(name)
-frappe.set_user = set_user
-found = frappe.get_attr
-def get_attr(name):
-    if str(name).endswith(".refuse_login"):
-        print("WATCH a sign-in while", frappe.session.user, flush=True)
-    return found(name)
-frappe.get_attr = get_attr
-from frappe.utils.bench_helper import main
-main()
-'''
-
-
 def look():
     return in_the_site(LOOK % SITE)
 
@@ -146,7 +127,7 @@ def main():
 
     print('The setup wizard, over the web')
     web = open('/bench/logs/web.txt', 'w')
-    server = subprocess.Popen([sys.executable, '-c', WATCH, '--site', SITE, 'serve', '--port', '8000', '--noreload'],
+    server = subprocess.Popen([sys.executable, '-m', 'frappe.utils.bench_helper', 'frappe', '--site', SITE, 'serve', '--port', '8000', '--noreload'],
                               stdout=web, stderr=web)
     try:
         for _ in range(60):
@@ -158,7 +139,6 @@ def main():
         over_the_web(stamp)
     finally:
         server.terminate()
-        print('\n'.join([line.rstrip()[:900] for line in open('/bench/logs/web.txt') if 'WATCH' in line][-60:]))
 
 
 def over_the_web(stamp):
@@ -222,6 +202,10 @@ def over_the_web(stamp):
     check('/signed_out, signed out: the page', answer.status_code == 200 and 'You’re signed out' in answer.content.decode(), answer.status_code)
     first.get('/api/method/erpnext_drive_integrations.portal.sso.finish_logout')
     check('the end of the sign-out signs out, so nothing goes round', first.get('/signed_out').status_code == 200)
+
+    print('The first sign-in after the cache was emptied')
+    frappe_command('--site', SITE, 'clear-cache')
+    Browser(FIRST, password)
 
     print('Personal records in the other apps')
     import records

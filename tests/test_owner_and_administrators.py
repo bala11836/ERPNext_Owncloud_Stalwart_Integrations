@@ -821,6 +821,15 @@ class WaysRound(OwnerSite):
         self.act(A, 'qr')
         administrators.refuse_login(types.SimpleNamespace(user=A))
 
+    def test_a_sign_in_with_an_empty_cache_is_nobody_acting_as_somebody_else(self):
+        """`frappe.init` leaves Administrator in the session then, before any session of the request (New site, 27 December 2026)."""
+        self.act('Administrator', 'qr')
+        fake.local.session_obj = None
+        administrators.refuse_login(types.SimpleNamespace(user=PERSON))
+        for whom, code in ((PERSON, 'owner_only'), (B, 'administrator_protected')):   # signed in as Administrator, for example "Impersonate"
+            self.act('Administrator', 'qr')
+            self.assertEqual(self.code(administrators.refuse_login, types.SimpleNamespace(user=whom)), code)
+
     def test_the_site_config_among_the_backups_never_leaves_by_the_web(self):
         for path in ('/backups/20261225-site_config_backup.json', '/BACKUPS/x-Site_Config_backup-enc.json'):
             fake.local.request = types.SimpleNamespace(path=path)

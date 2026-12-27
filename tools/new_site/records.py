@@ -20,6 +20,8 @@ import json, re, frappe
 frappe.init(site=%(site)r); frappe.connect()
 found = {}
 what = re.compile(r"salary|payroll|payslip|(^|_)pay($|_)|wage|(^|_)tds(_|$)|iban|ifsc|account_no|(^|_)pan(_|$)|aadha|health|blood|medical|insurance_no|family|spouse|nominee|birth|marital|religio|passport|(^|_)uan(_|$)|(^|_)esic?(_|$)|gross_|(^|_)ctc(_|$)|compensation|base_pay|gender", re.I)
+from erpnext_drive_integrations.custom_hr import personal_rules as rules
+conditions, asked = frappe.get_hooks("permission_query_conditions"), frappe.get_hooks("has_permission")
 frappe.set_user(%(user)r)
 roles = set(frappe.get_roles())
 for doctype in frappe.get_all("DocType", filters={"istable": 0}, pluck="name"):
@@ -38,8 +40,9 @@ for doctype in frappe.get_all("DocType", filters={"istable": 0}, pluck="name"):
                 continue
             if f.options == "Employee" and f.fieldtype == "Link" or what.search(f.fieldname):
                 hits.append(where + f.fieldname)
-    if hits:
-        found[doctype] = hits
+    # Kept row by row by our own code, which the tests of personal data cover: only its presence is checked here.
+    if hits and not (doctype in rules.RIGHTS | set(rules.OF_A_PARTY) and conditions.get(doctype) and asked.get(doctype)):
+        found[doctype] = hits + ["by " + "/".join(sorted({p.role for p in meta.permissions if (p.read or p.select) and p.role in roles}))]
 print("LOOK" + json.dumps({"open": found, "roles": sorted(roles)}))
 '''
 
@@ -51,7 +54,8 @@ company = frappe.get_all("Company", pluck="name")[0]
 year = frappe.get_all("Fiscal Year", pluck="name")[0]
 def make(**values):
     doc = frappe.get_doc(values)
-    doc.flags.ignore_validate = doc.flags.ignore_mandatory = doc.flags.ignore_links = True
+    doc.flags.ignore_validate = values["doctype"] != "User"   # an account keeps its password in validate
+    doc.flags.ignore_mandatory = doc.flags.ignore_links = True
     doc.insert(ignore_permissions=True)
     return doc.name
 for user, role in ((%(head)r, "HR Manager"), (%(payroll)r, "Payroll Manager")):
@@ -90,12 +94,13 @@ def look_at(first, user, check, in_the_site, browser):
         """Whether an answer carries a marked value, or the name of a paper it was not asked for."""
         return PAN in answer.text or AMOUNT in answer.text or 'F16-' in answer.text or 'ABCD12345E' in answer.text
 
+    check('the administrator is signed in while asking', first.who() == user, first.who())
     for kind in PAPERS:
         field = {'Form 16': 'gross_salary', 'TDS Return': 'total_amount_paid', 'TDS Challan': 'deposit_amount'}[kind]
         fields = json.dumps(['name', field])
         ways = {
             'list': lambda b: b.http.get(f'{b.web}/api/resource/{kind}', params={'fields': fields}, timeout=60),
-            'form': lambda b: b.post('/api/method/frappe.desk.form.load.getdoc', doctype=kind, name=made[kind]),
+            'form': lambda b: b.http.get(f'{b.web}/api/method/frappe.desk.form.load.getdoc', params={'doctype': kind, 'name': made[kind]}, timeout=60),
             'one value': lambda b: b.post('/api/method/frappe.client.get_value', doctype=kind, fieldname=field, filters='{}'),
             'report view': lambda b: b.post('/api/method/frappe.desk.reportview.get', doctype=kind, fields=json.dumps([f'`tab{kind}`.`name`', f'`tab{kind}`.`{field}`'])),
             'export': lambda b: b.post('/api/method/frappe.desk.reportview.export_query', doctype=kind, file_format_type='CSV', title=kind,
@@ -123,5 +128,8 @@ def look_at(first, user, check, in_the_site, browser):
             answer = first.http.get(f'{first.web}/api/resource/{path}', params={} if '/' in path else {'fields': '["*"]'}, timeout=60)
             check(f'{path.split("/")[0]}{", list" if path == kind else ""}: no tax or bank value for the administrator', not told(answer), answer.text[:600])
     check('a tax paper as a file: refused to the administrator', first.get(made['url']).status_code in (403, 404), made['url'])
+    check('and was still signed in at the end', first.who() == user, first.who())
+    answer = first.http.get(f'{first.web}/api/resource/Employee/{made["Employee"]}', timeout=60)
+    check('the administrator reads the name on the employee', answer.status_code == 200 and 'Marked' in answer.text, answer.text[-300:])
     answer = head.http.get(f'{head.web}/api/resource/Employee/{made["Employee"]}', timeout=60)
     check('the HR Head sees them on the employee', PAN in answer.text and AMOUNT in answer.text, answer.text[-600:])

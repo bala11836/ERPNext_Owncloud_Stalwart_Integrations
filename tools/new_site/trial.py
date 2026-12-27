@@ -205,6 +205,7 @@ def over_the_web(stamp):
 
     print('Personal records in the other apps')
     import records
+    first = Browser(FIRST, password)   # the step before signed this account out
     records.look_at(first, FIRST, check, in_the_site, Browser)
 
     print('A first company in another country, over the web')

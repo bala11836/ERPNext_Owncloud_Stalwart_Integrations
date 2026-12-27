@@ -291,8 +291,8 @@ It replaces decisions 13 and 26 of 1 December 2026 ("the HR Head and the admin")
     well: who approves sees that the person has left or counts as who asks (`person_is`), and the owner has a line when nobody was told because of that
     (`line_record_had_left`, `line_record_is_reader`) or when the account told was linked to the person in the 90 days before the yes (`line_record_new_account`).
     The accounts that stood on the staff record in those days are told too, when they are on, not the reader's and on nobody else's record.
-    For a staff record made during set-up, or by the administrator of a window for data moving while it was open, the first linking of an account does not count,
-    only a change after it.
+    A linking done during set-up does not count, nor a first linking done by the administrator of a window for Employees while it was open. It is the time of
+    the linking that counts, not when the staff record was made: every later one gives the line.
     Known limit: a link written past the ERP (SQL on the server) leaves no history. All lines are printed once their sentences are agreed. After the handover a single record that somebody approved is always told at once: an open window, whoever's it is, silences
     only what is done inside it.
   - **A record about several people** (a payroll run, a training list) tells nobody: one look would write to the whole company, and the message says "your

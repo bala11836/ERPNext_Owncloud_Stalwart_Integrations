@@ -338,7 +338,7 @@ addEventListener('message',e=>{if((!trusted.has(e.origin)&&e.origin!==location.o
 /* P397: file requests in mail (docs/guides/file-requests.md). The webmail cannot reach the ERP itself, so it asks this page: only
    these two calls, only their own fields, only from Mail's own frame at Mail's address, and the answer goes there only. An answer
    that is not one of the call's own words, or none, is null: then the mail shows nothing and its link opens as before. */
-{const MAIL='https://mail.example.com',WORDS={state:['not_a_file_link','not_asked','asked','received','ended','declined','virus','locked'],ask:['not_a_file_link','asked','asked_before','confirm']};let open=0;
+{const MAIL='https://mail.example.com',WORDS={state:['not_a_file_link','not_asked','asked','received','ended','declined','virus','locked','refused'],ask:['not_a_file_link','asked','asked_before','confirm']};let open=0;
 addEventListener('message',async e=>{const d=e.data,f=frames.get('mail');if(!f||e.source!==f.contentWindow||e.origin!==MAIL||d?.source!=='cloud-session'||d.type!=='file-request'||typeof d.id!=='string'||!d.id||d.id.length>100)return;
  const text=(v,most)=>typeof v==='string'&&v.length>0&&v.length<=most,ask=d.call==='ask';let state=null;
  if((ask||d.call==='state')&&text(d.message_id,1000)&&(!ask||(text(d.link,8000)&&/^https?:\/\//i.test(d.link)))&&open<10){open++;const a=await deskErp('file_links.file_requests.'+d.call,ask?{message_id:d.message_id,link:d.link,confirmed:d.confirmed===true}:{message_id:d.message_id});open--;if(a&&WORDS[d.call].includes(a.state))state=a.state;}

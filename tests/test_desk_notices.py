@@ -1376,7 +1376,7 @@ const at='https://erp.example.com/received-file?id='+'a'.repeat(43);console.log(
     # ---- file requests in mail
 
     def test_mails_file_requests(self):
-        states = {'<a@x>': 'not_asked', '<b@x>': 'made up', '<d@x>': 'declined', '<v@x>': 'virus', '<l@x>': 'locked'}
+        states = {'<a@x>': 'not_asked', '<b@x>': 'made up', '<d@x>': 'declined', '<v@x>': 'virus', '<l@x>': 'locked', '<r@x>': 'refused'}
         self.answers('file_links.file_requests.state', lambda b: {'state': states.get(b['message_id'], 'not_a_file_link')})
         self.answers('file_links.file_requests.ask', lambda b: {'state': 'asked' if b['confirmed'] else 'confirm'})
         page = self.base(client=False)
@@ -1396,14 +1396,14 @@ const at='https://erp.example.com/received-file?id='+'a'.repeat(43);console.log(
                       {'call': 'ask', 'message_id': '<a@x>', 'link': 'javascript:1'}, {'call': 'state', 'message_id': ['<a@x>']}):
             say('mail', id='w', **wrong)
         say('chat', id='5', call='state', message_id='<a@x>')
-        for n, m in (('6', '<d@x>'), ('7', '<v@x>'), ('8', '<l@x>')):
+        for n, m in (('6', '<d@x>'), ('7', '<v@x>'), ('8', '<l@x>'), ('9', '<r@x>')):
             say('mail', id=n, call='state', message_id=m)
         got = frame('mail').evaluate('GOT')
         self.assertEqual({o for o, _ in got}, {'https://erp.example.com'})
         self.assertEqual(got[0][1], {'source': 'cloud-desk', 'type': 'file-request', 'id': '1', 'state': 'not_asked'})
-        self.assertEqual([(d['id'], d['state']) for _, d in got], [('1', 'not_asked'), ('2', 'confirm'), ('3', 'asked'), ('4', None)] + [('w', None)] * 6 + [('6', 'declined'), ('7', 'virus'), ('8', 'locked')])
+        self.assertEqual([(d['id'], d['state']) for _, d in got], [('1', 'not_asked'), ('2', 'confirm'), ('3', 'asked'), ('4', None)] + [('w', None)] * 6 + [('6', 'declined'), ('7', 'virus'), ('8', 'locked'), ('9', 'refused')])
         self.assertEqual(self.calls, [('state', {'message_id': '<a@x>'}), ('ask', {'message_id': '<a@x>', 'link': link, 'confirmed': False}),
-                                      ('ask', {'message_id': '<a@x>', 'link': link, 'confirmed': True}), ('state', {'message_id': '<b@x>'}), *[('state', {'message_id': m}) for m in ('<d@x>', '<v@x>', '<l@x>')]])
+                                      ('ask', {'message_id': '<a@x>', 'link': link, 'confirmed': True}), ('state', {'message_id': '<b@x>'}), *[('state', {'message_id': m}) for m in ('<d@x>', '<v@x>', '<l@x>', '<r@x>')]])
         self.assertEqual(frame('chat').evaluate('GOT'), [], 'only Mail may ask')
         self.assertEqual(self.notice(page), '')
 

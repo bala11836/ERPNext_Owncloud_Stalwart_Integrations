@@ -571,8 +571,9 @@ const clientCookie = config => (config.sign_in_site ? { url: config.sign_in_site
 // by which open pages see that a sign-out happened, and the mark for "signed out by a sign-in on another computer", which the sign-in page shows.
 const KEPT_COOKIES = [CLIENT_COOKIE, 'cloud_logout_epoch', 'cloud_signed_out_elsewhere'];
 // cookies: [{name, domain, path, at (when it was set last, 0: before this start)}]; since: when the person's page was left. What was set after
-// that belongs to the sign-in that comes next.
-const cookiesToGo = (cookies, since) => cookies.filter(c => !KEPT_COOKIES.includes(c.name) && !(c.at >= since));
+// that belongs to the sign-in that comes next. Not the ERP's sign-in of somebody who has left (past: its values): the ERP sets it again with every
+// answer, a late one too. It never gives the same value to a new sign-in.
+const cookiesToGo = (cookies, since, past = new Set()) => cookies.filter(c => !KEPT_COOKIES.includes(c.name) && (!(c.at >= since) || (c.name === 'sid' && past.has(c.value))));
 const cookieKey = c => `${c.name}\n${c.domain}\n${c.path}`;
 const reaches = (cookie, address) => { const a = parseAddress(address), d = String(cookie.domain).replace(/^\./, ''); return !!a && (a.host === d || a.host.endsWith('.' + d)); };
 // Whether the one who is in the Desk now is the one of before: only when the ERP's sign-in is the same one (sid), or names the same user both times

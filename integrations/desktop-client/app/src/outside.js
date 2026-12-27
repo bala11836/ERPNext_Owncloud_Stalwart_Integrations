@@ -5,7 +5,7 @@ const path = require('node:path');
 const crypto = require('node:crypto');
 const { WebContentsView, dialog, session, ipcMain } = require('electron');
 const { fileName, originOf, parseAddress } = require('./core.js');
-const { Sites, Filter, readNever, isFileAnswer, carried, typed, resultOf, askAddress, fromAddress, Questions, LOCKS, SANDBOX } = require('./web.js');
+const { Sites, Filter, readNever, isFileAnswer, carried, typed, resultOf, noSearch, styleOf, askAddress, fromAddress, Questions, LOCKS, SANDBOX } = require('./web.js');
 const { Files, again } = require('./files.js');
 const { readWhole } = require('./win.js');
 
@@ -52,6 +52,8 @@ class Outside {
     s.webRequest.onBeforeRequest((d, answer) => {
       if (/^(?:devtools|data|blob|about|chrome-extension):/i.test(d.url)) return answer({});
       const page = d.resourceType === 'mainFrame' || d.resourceType === 'subFrame';
+      const style = styleOf(d.url, d.resourceType, d.webContents ? d.webContents.getURL() : '');
+      if (style && this.sites.of(style)) return answer({ redirectURL: style });
       if (!this.sites.of(d.url.replace(/^ws/i, 'http'))) { if (page) this.#blocked(d.webContents, d.url, d.resourceType === 'mainFrame'); return answer({ cancel: true }); }
       // A page waits until the questions for files in its window are watched.
       const go = () => { if (page && d.webContents && d.webContents.files) d.webContents.files.sent.then(() => answer({})); else answer({}); };
@@ -208,7 +210,7 @@ class Outside {
   go(text) {
     const tab = this.#asks;
     if (!tab || tab.page.kind !== 'new') return;
-    const { url, words } = typed(text, host => this.sites.own(host)), search = words ? this.sites.search(words) : '';
+    const { url, words } = typed(text, (host, short) => this.sites.own(host, short)), search = words ? this.sites.search(words) : '';
     if (url) { if (!this.#go(tab, url)) this.#question(tab, url, '', true); } else if (search) this.#go(tab, search); else { tab.page.wrong++; this.app.log('web: what was typed is no address'); }
     this.#changed();
   }
@@ -223,6 +225,7 @@ class Outside {
     return true;
   }
   #question(tab, url, from, typed) {
+    url = noSearch(url);
     this.#still(tab);
     const page = tab.page = { n: ++this.#count, kind: 'ask', url, from, typed, state: this.sites.mayAsk(url) ? 'form' : 'never', ask: '', late: null };
     this.#wants = null;

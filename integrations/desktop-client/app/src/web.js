@@ -57,7 +57,8 @@ class Sites {
   of(address) { const a = parseAddress(address); return a && a.scheme === 'https' && a.port === 443 ? this.ofHost(a.host) : null; }
   // The address to load for one that may open, or ''. Plain http is never loaded: the same place by https is.
   listed(address) { const a = parseAddress(address); return a && a.port === (a.scheme === 'https' ? 443 : 80) && this.ofHost(a.host) ? address.replace(/^http:/i, 'https:') : ''; }
-  own(host) { return this.#ours.some(o => under(host, o)); }
+  // short: also by the first part of its name alone, as in "erp/app".
+  own(host, short) { return this.#ours.some(o => under(host, o) || (short && host === o.split('.')[0])); }
   // The address that searches for these words, or '': the search page is not on the list.
   search(words) { return this.ofHost(SEARCH) ? `https://${SEARCH}/html/?q=${encodeURIComponent(words)}` : ''; }
   // Whether an administrator could allow it at all: not what is never allowed, our own sites, a bare number, a name of the office, another port.
@@ -88,7 +89,7 @@ const SCHEMES = /^(?:javascript|vbscript|data|file|blob|about|mailto|tel|sms|ftp
 function typed(text, own) {
   const s = String(text).normalize('NFKC').replace(/[\u3002\uff61]/g, '.').replace(/\s+/g, ' ').trim(), said = String(text).replace(/\s+/g, ' ').trim();
   if (!s || /[\u0000-\u001f\u007f]/.test(s)) return {};
-  const inside = host => { const h = host.toLowerCase().replace(/^\[|\]$/g, '').replace(/\.$/, ''); return !!net.isIP(h) || own(h) || PRIVATE.some(p => under(h, p)); };
+  const inside = (host, short) => { const h = host.toLowerCase().replace(/^\[|\]$/g, '').replace(/\.$/, ''); return !!net.isIP(h) || own(h, short) || PRIVATE.some(p => under(h, p)); };
   const hostOf = x => { const h = x.split(/[/?#]/)[0]; return net.isIPv6(h) ? h : h.replace(/:\d*$/, ''); };
   if (!s.includes(' ')) {
     const web = /^https?:\/\//i.test(s), rest = web ? s.replace(/^https?:\/\//i, '') : s, host = hostOf(rest);
@@ -96,11 +97,12 @@ function typed(text, own) {
       const url = askAddress(web ? s : 'https://' + s), a = url && parseAddress(url);
       return a && isHost(a.host.replace(/\.$/, '')) && !inside(a.host) ? { url } : {};
     }
-    if (/^[a-z][a-z0-9+.-]*:/i.test(s) || /[/\\]/.test(s)) return {};
+    if (/^[a-z][a-z0-9+.-]*:/i.test(s)) return {};
   }
+  if (/^[/\\]/.test(s)) return {};
   for (const part of s.split(' ')) {
     const word = part.replace(/^[("'<\u201c\u2018]+|[)"'>,;.!\u201d\u2019]+$/g, '');
-    if (SCHEMES.test(word) || /[a-z0-9]:\/\//i.test(word) || word.includes('\\') || /[^@]@[^@]/.test(word) || inside(hostOf(word))) return {};
+    if (SCHEMES.test(word) || /[a-z0-9]:\/\//i.test(word) || word.includes('\\') || /[^@]@[^@]/.test(word) || inside(hostOf(word), word.includes('/'))) return {};
   }
   return said.length <= WORDS_MOST ? { words: said } : {};
 }
@@ -114,8 +116,18 @@ function resultOf(address, from) {
   const all = u.searchParams.getAll('uddg');      // this decodes it, once
   return all.length === 1 && /^https?:\/\//i.test(all[0]) ? askAddress(all[0]) : '';
 }
+// The search page takes its style sheet from a host that is not on the list; its own host has the same file. '' for everything else.
+function styleOf(address, type, from) {
+  const a = parseAddress(address), page = parseAddress(from), at = /^https:\/\/[^/]+(\/dist\/[\w.-]+\.css)$/.exec(address);
+  return type === 'stylesheet' && at && a && a.host === RESULT[0] && a.port === 443 && page && page.host === SEARCH ? `https://${SEARCH}${at[1]}` : '';
+}
+// What people search for is for nobody: an address of the search page's owner is cut to its host.
+function noSearch(address) {
+  const a = parseAddress(address), h = a ? a.host.replace(/\.$/, '') : '';
+  return under(h, RESULT[0]) ? `https://${h}/` : address;
+}
 // The page whose link led there: without what stands after the ?.
-function fromAddress(address) { const a = askAddress(address); return a ? a.split('?')[0] : ''; }
+function fromAddress(address) { const a = askAddress(address); return a ? noSearch(a).split('?')[0] : ''; }
 
 // The PC itself, its home or office network, the private network, and everything that is no ordinary internet address.
 function isInside(address) {
@@ -232,4 +244,4 @@ class Questions {
   clicked() { this.#number = 0; }
 }
 
-module.exports = { typed, resultOf, askAddress, fromAddress, Questions, LOCKS, LIMITS, readNever, readSites, Sites, isInside, Filter, SANDBOX, headerOf, isFileAnswer, carried, under };
+module.exports = { typed, resultOf, noSearch, styleOf, askAddress, fromAddress, Questions, LOCKS, LIMITS, readNever, readSites, Sites, isInside, Filter, SANDBOX, headerOf, isFileAnswer, carried, under };

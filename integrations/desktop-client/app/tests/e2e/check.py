@@ -1864,6 +1864,9 @@ def typed_address(wc):
     found = until(lambda: "html/" in sites.jobs, 30)
     if check("with the search page on the list, words open it in that tab", found and sites.run("html/", "location.href") == "https://html.duckduckgo.com/html/?q=gst%20portal", log()[at:]):
         area = strip(wc) + round((main.run("it.state.bar") + 44) * main.run("electron.screen.getPrimaryDisplay().scaleFactor"))
+        check("it has its look, from its own host", until(lambda: sites.run("html/", "getComputedStyle(document.body).backgroundColor") == "rgb(1, 2, 3)", 10))
+        check("its pictures and its counter from other hosts stay away, and nobody is told", until(lambda: sites.run("html/", "[icon, count].every((x) => x.complete && !x.naturalWidth)"), 10)
+              and "refused" not in log()[at:] and "blocked" not in log()[at:] and "duck" not in json.dumps(desk("got")), (log()[at:], desk("got")))
         number, load = len(sites.posted), sites.loads.get("html/")
         win.click(300, area + 40)
         win.press("g")

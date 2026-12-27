@@ -115,7 +115,7 @@ test('files in answers and in requests', () => {
 test('address or words: the table that both clients share', () => {
   const { ours, cases } = require('./typed.json'), sites = new w.Sites([], ours);
   for (const [text, want] of cases) {
-    const got = w.typed(text, host => sites.own(host));
+    const got = w.typed(text, (host, short) => sites.own(host, short));
     assert.equal(got.url ? got.url : got.words ? 'search:' + got.words : 'no', want, text);
   }
   assert.deepEqual(w.typed('w'.repeat(100) + ' ' + 'w'.repeat(100), () => false), {}, 'a pasted text is no search');
@@ -142,4 +142,11 @@ test('the search page never gives or takes a file, whatever is ticked', () => {
   assert.equal(s.search('gst & portal?'), 'https://html.duckduckgo.com/html/?q=gst%20%26%20portal%3F');
   s.set([]);
   assert.equal(s.search('gst'), '');
+});
+
+test('the look of the search page comes from its own host', () => {
+  const at = 'https://html.duckduckgo.com/html/?q=x', css = 'https://duckduckgo.com/dist/h.1.css';
+  assert.equal(w.styleOf(css, 'stylesheet', at), 'https://html.duckduckgo.com/dist/h.1.css');
+  for (const [address, type, from] of [[css, 'image', at], [css, 'mainFrame', at], [css, 'stylesheet', 'https://bank.example.net/'], [css, 'stylesheet', ''], ['https://duckduckgo.com/t/sl_h', 'stylesheet', at],
+    ['https://duckduckgo.com/dist/h.1.css?q=x', 'stylesheet', at], ['https://duckduckgo.com:8443/dist/h.1.css', 'stylesheet', at], ['http://duckduckgo.com/dist/h.1.css', 'stylesheet', at], ['https://other.example.org/dist/h.1.css', 'stylesheet', at]]) assert.equal(w.styleOf(address, type, from), '', address + type + from);
 });

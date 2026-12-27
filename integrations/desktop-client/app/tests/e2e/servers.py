@@ -40,8 +40,9 @@ PAGES = {
     "frame": "<title>f</title><button>in the frame</button>",
     "page": "<title>Other page</title><p>page",
     # a stand-in for the search page: its form, and a result that leads over its own redirect
-    "html/": "<title>gst portal at the search page</title><form method=post action=/html/><input id=q name=q style='position:fixed;left:200px;top:20px;width:200px;height:40px'></form>"
-             "<a id=result href='//duckduckgo.com/l/?uddg=https%3A%2F%2Fpost.example.com%2Fform%3Fid%3D7&rut=1' style='position:fixed;left:200px;top:80px;width:200px;height:40px;background:#ddd'>result</a>",
+    "html/": "<title>gst portal at the search page</title><link rel=stylesheet href=//duckduckgo.com/dist/h.1.css><form method=post action=/html/><input id=q name=q style='position:fixed;left:200px;top:20px;width:200px;height:40px'></form>"
+             "<a id=result href='//duckduckgo.com/l/?uddg=https%3A%2F%2Fpost.example.com%2Fform%3Fid%3D7&rut=1' style='position:fixed;left:200px;top:80px;width:200px;height:40px;background:#ddd'>result</a>"
+             "<img id=icon width=16 height=16 alt='' src='//external-content.duckduckgo.com/ip3/post.example.com.ico'><img id=count src='//duckduckgo.com/t/sl_h?1'>",
     "printview": "<title>For paper</title><p>A page to print",
     # Chat in the Desk, and in it a frame as Element Web makes it for Element Call.
     "chat": "<title>c</title><style>*{margin:0;border:0}</style><iframe src=/call style='width:500px;height:350px' "
@@ -157,6 +158,8 @@ class Sites:
                 elif url.path == "/late":      # an answer that takes its time and sets a sign-in's cookie again
                     time.sleep(float(ask["after"]))
                     self.give(200, b"late", "text/plain", Set_Cookie=f"{ask['name']}={ask['value']}; Path=/; Max-Age=9999; HttpOnly")
+                elif url.path == "/dist/h.1.css":
+                    self.give(200, b"body{background:rgb(1,2,3)}", "text/css")
                 elif url.path == "/away":
                     self.give(302, Location="https://other.example.com/")
                 elif url.path.endswith("-slow.csv"):      # 16 seconds long

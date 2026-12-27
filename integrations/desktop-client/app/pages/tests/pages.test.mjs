@@ -321,6 +321,19 @@ test('pages in every colour, light and dark', async () => {
   }
 });
 
+test('a name whose picture cannot be drawn is not said to be there', async () => {
+  const p = await open('mark', {name: 'A\ufffe', strength: 2});      // no character of an SVG: the engine refuses the picture
+  await wait(500);
+  assert.deepEqual(await p.run(`[said, document.getElementById('mark').style.backgroundImage]`), [[], '']);
+  await p.run(`tell({name: 'A. Person', strength: 2})`);
+  await wait(500);
+  assert.deepEqual(await p.run('said'), ['drawn']);
+  await p.run(`tell({name: 'B\ufffe', strength: 2})`);
+  await wait(500);
+  assert.deepEqual(await p.run(`[said.length, decodeURIComponent(document.getElementById('mark').style.backgroundImage).includes('A. Person')]`), [1, true], 'the one before stays');
+  await p.close();
+});
+
 test('nothing from outside, and no error in any page', () => {
   const own = readdirSync(pages).filter((n) => /\.(html|css|js|svg)$/.test(n));
   for (const n of own.filter((n) => n.endsWith('.html'))) {

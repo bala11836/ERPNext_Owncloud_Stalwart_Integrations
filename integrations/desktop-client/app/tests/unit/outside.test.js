@@ -311,11 +311,28 @@ test('a click on a result goes to its target as any clicked address does', async
   assert.equal(wc.asks({ url: result('https://other.example.org/form?id=7') }).action, 'deny');
   assert.deepEqual([o.state.page.url, o.state.page.state], ['https://other.example.org/form?id=7', 'form']);
   o.ask('For work');
-  assert.equal(asksOf(told)[0].from_url, 'https://html.duckduckgo.com/html/', 'without the words');
+  assert.equal(asksOf(told)[0].from_url, 'https://html.duckduckgo.com/', 'only its host');
   o.askCancel();
   clicks(view);
   assert.ok(goes(view, result('javascript:alert(1)')));
   assert.equal(o.state.page, null);
   assert.equal(goes(view, 'https://html.duckduckgo.com/html/'), false, "the page's own form stays in its host");
   assert.ok(!/gst|example/.test(log.join()), log.join());
+});
+
+test('an address of the search page is asked for without its words', async t => {
+  const { o, log, told, opens } = await make(t);
+  await opens();
+  o.show();
+  for (const [typed, host] of [['https://html.duckduckgo.com/html/?q=gst%20portal', 'html.duckduckgo.com'], ['duckduckgo.com/gst?q=portal', 'duckduckgo.com'], ['lite.duckduckgo.com./lite/gst', 'lite.duckduckgo.com']]) {
+    told.length = 0;
+    o.newTab();
+    o.go(typed);
+    assert.equal(o.state.page.url, `https://${host}/`);
+    o.answered(asksOf(told)[0].id, 'unknown');
+    o.ask('For work');
+    assert.ok(asksOf(told).length > 0 && asksOf(told).every(a => a.url === `https://${host}/`), JSON.stringify(told));
+    assert.ok(!/gst|portal/.test(JSON.stringify(told) + log.join()), JSON.stringify(told));
+    o.close(o.state.active);
+  }
 });

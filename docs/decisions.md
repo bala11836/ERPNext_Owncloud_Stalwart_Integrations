@@ -16254,6 +16254,9 @@ check themselves in keep their existing workflows.
   empty store notes 0 unsent messages. So the sign-out question no longer says that they could not be counted, and the
   sentence after "account disabled" or "no access" names how many things went. A store that was there already keeps its
   number, and one without a number stays "not known". Before, the number of P370 was missing until Chat was opened once.
+- **The server first, then the app.** A server without this change also sends an empty chat name (null) on a site without the
+  chat-name field, and this app reads that as taken away: it would take chat off the phone, with messages not sent yet. A
+  person who has a chat name on a site with the field is not touched by an older server. No migration, no setting.
 - **Where:** `mobile-native` `OneSignIn.kt`, `KeyFlow.kt`, `HttpTransport.kt`, `ChatLink.kt`, `MailLink.kt`, `Account.kt`,
   `SignUp.kt`, `MainActivity.kt`, `core` `AuthFlow`; `custom_hr/app_start.py`; guide `docs/guides/phone-app.md`; tests
   `OneSignInTest`, `RoundWalkTest`, `AccountTest`, `ChatLinkTest`, `MailLinkTest`. AI-assisted by Claude Code.

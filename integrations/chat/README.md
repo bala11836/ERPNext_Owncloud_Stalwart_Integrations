@@ -75,12 +75,13 @@ Settings are in `deployment/stacks/inputs.json` as `CI_CHAT_CONFIGURE_*`:
 - **`LOCALPART_TEMPLATE`:** how a person's chat name is made from what the sign-in service says about them. It must give a valid Matrix name (lower-case letters, digits and `._=-/+`) that never changes for that person. The default is the `chat_name` claim (owner, 27 November 2026: `firstname.initial`, with a number on a clash, made once at onboarding), because sign-in user names are mail addresses, which Matrix does not accept. A person without a chat name cannot sign in to chat.
 - **`CHAT_WEB_URL`:** the chat screen's own address (default: the `chat-web` host), the one place the Desk's
   chat screen may receive a sign-in.
-- **`APP_REDIRECT`:** where our phone app's chat sign-in returns: its verified https App Link
+- **`APP_REDIRECT`:** the return address registered for our phone app's chat sign-in,
   `https://<ERP host>/chat-signed-in` (P147; owner, 6 December 2026), the default once the renderer puts in the ERP
   host. Only that path on an https host is accepted; a private scheme such as `in.unformat.erp:/chat` (accepted
-  until 6 December 2026) is refused, because any app on a phone can claim one. The ERP serves the App Link file
-  (`/.well-known/assetlinks.json`, from its `cloud_native_app` fingerprints, P134) and, for a browser, a static
-  "Open the app" page at that path (`www/chat_signed_in`), as it does for mail's `/mail-signed-in`.
+  until 6 December 2026) is refused, because any app on a phone can claim one. The app walks the sign-in itself and
+  reads this return inside the app (P392): no link opens the app for it, and it needs no App Link file. For a browser
+  the ERP serves a static "Open the app" page at that path (`www/chat_signed_in`), as it does for mail's
+  `/mail-signed-in`.
 - **`CHAT_PUBLIC_URL`** must be a bare `https://<host>/`, and the same as the profile's `chat` host.
 - **PKCE:** the proxy refuses a chat sign-in request that is not a GET with PKCE S256 and a 43-to-128-character
   challenge (CHAT-17); MAS itself also accepts none, `plain`, or any challenge. No route file with the chat sign-in
@@ -140,9 +141,10 @@ company's rooms let members take part in calls; the bot adds that to older rooms
   `01JAPPCHAT0000000000000000` (public, no secret): the same on the test site and production. Send PKCE with
   `code_challenge_method=S256` on every sign-in: the proxy refuses anything else.
 - Sign-in returns only to `https://<ERP host>/chat-signed-in` (owner, 6 December 2026, C2), on test and production;
-  no private scheme. The app's link filter: scheme `https`, the ERP host, path `/chat-signed-in`, `autoVerify="true"`.
-  Android checks `https://<ERP host>/.well-known/assetlinks.json` (the business system's, P134). The page at that path,
-  shown only where the app is not installed, asks the person to open the app.
+  no private scheme. The app walks the sign-in itself, from the authorize address to this return, without a browser, and
+  reads the return inside the app (P392); it has no link filter for this path. On the way it answers the consent page
+  itself, once, only when the page shows this person's own chat name (register CHAT-10). The page at the return
+  address, seen only in a browser, asks the person to open the app.
 - Alerts: register a pusher with `kind: http`, `app_id` = the app's ID, `pushkey` = the phone's Firebase token,
   `data: {"url": "http://alerts-gateway:5000/_matrix/push/v1/notify", "format": "event_id_only"}`. The gateway's
   address is the stack's own (Synapse calls it, never the phone). An alert carries `room_id`, `event_id` and

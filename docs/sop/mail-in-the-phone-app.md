@@ -91,7 +91,7 @@ admin inbox says so.
   - if the login is ever seen used from anywhere else, change its app password at once and tell the owner.
 
 ## Checks
-- A test phone signs in to mail from the app and comes back into the app (not to a browser page).
+- A test phone signs in to mail inside the app: no browser opens, and the Mail page shows the mailbox (P392).
 - The app's token answer carries a `refresh_token`; a refresh with only the client ID (no secret) gets a new access
   token, and a revocation of the refresh token with only the client ID makes the next refresh fail with
   `invalid_grant`. A token request with `grant_type=password` is refused.
@@ -106,8 +106,9 @@ The release record: the date, which steps ran on which tier, the key's fingerpri
 characters; never the key), and the check results.
 
 ## When it goes wrong
-- **"Open the app" shows after signing in on a phone:** the App Link is not verified; check `assetlinks.json`
-  (`native-app-link.md`) and that the app build's return path is `/mail-signed-in`.
+- **The app says "Mail could not be opened. Tap Sign in to mail to try again.":** the app walks the sign-in itself and
+  reads the return inside the app (P392), so `assetlinks.json` plays no part in it. Check that `office-mail` lists
+  `https://<ERP host>/mail-signed-in` exactly (part A) and that the app build's return path is `/mail-signed-in`.
 - **No alerts:** the ERP's error log has a fixed line "Mail alerts: ..."; the admin inbox alert names a wrong
   signature. Compare the key fingerprints on both sides, run the set-up again, and check that the mail server can
   reach the ERP's private route.

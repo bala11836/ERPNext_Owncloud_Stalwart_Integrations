@@ -1,0 +1,255 @@
+"""One emergency account in Paperless-ngx, and no other superuser (made against 3.4.2).
+
+A Paperless superuser sees every document. So nobody has it in daily work: one account holds it, it is off, its password is
+with the owner, and it opens only from the server, for a limited time, through an address that works once. This module
+* makes that account, off and without a password, after every migrate (`apps.py`). So there is always a superuser and a user:
+  Paperless then makes neither one of its own at a restart nor the first person who signs in to a new installation;
+* refuses to save anybody else as a superuser, and refuses the account itself outside its time;
+* is run by the operator in Paperless's own shell: `state`, `plan`, `apply`, `rollback`, `open_for`, `close` (README.md).
+Written with AI assistance (Claude).
+"""
+import contextlib
+import hashlib
+import hmac
+import html
+import json
+import logging
+import os
+import secrets
+import time
+from pathlib import Path
+
+NAME = 'emergency-access'
+PAGE = '/cloud-emergency/'
+MINUTES, LONGEST = 60, 240
+TRIES = 5
+USER_RIGHTS = ('add_user', 'change_user', 'add_group', 'change_group')     # with one of these, a password of somebody else
+TEXTS = {'title': 'Emergency sign-in', 'label': 'Password', 'button': 'Sign in', 'wrong': 'This password is not right. Try again.'}
+log = logging.getLogger('paperless.auth')
+_restoring = []
+
+
+def _users():
+    from django.contrib.auth.models import User
+    return User.objects
+
+
+def _file():
+    from django.conf import settings
+    return Path(settings.DATA_DIR) / 'cloud-emergency.json'
+
+
+def _window():
+    """The open time, or {}. A file that cannot be read is no open time."""
+    try:
+        found = json.loads(_file().read_text(encoding='utf-8'))
+        return found if isinstance(found, dict) and isinstance(found.get('until'), (int, float)) else {'until': 0}
+    except FileNotFoundError:
+        return {}
+    except (OSError, ValueError):
+        return {'until': 0}
+
+
+def _write(window):
+    path = _file()
+    new = path.with_suffix('.new')
+    new.write_text(json.dumps(window), encoding='utf-8')
+    os.chmod(new, 0o600)
+    os.replace(new, path)
+
+
+def is_open():
+    return _window().get('until', 0) > time.time()
+
+
+# ---------- the locks ----------
+
+def ensure():
+    """The account, off. It never changes a password; a restart ends an open time."""
+    from django.contrib.auth.models import User
+    user = _users().filter(username=NAME).first()
+    if user is None:
+        user = User(username=NAME, is_superuser=True, is_staff=True, is_active=False)
+        user.set_unusable_password()
+        user.save()
+        log.warning('The emergency account was made; it is off and has no password')
+    else:
+        close()
+    return user
+
+
+def guard(sender, instance, **_):
+    """Nobody but the emergency account becomes a superuser. Whoever is one already is left alone here: `apply` ends that."""
+    from django.core.exceptions import PermissionDenied
+    if instance.is_superuser and instance.username != NAME and not _restoring \
+            and not _users().filter(pk=instance.pk, is_superuser=True).exists():
+        log.critical('Refused: %s was to become a superuser', instance.username)
+        raise PermissionDenied('Only the emergency account is a superuser')
+
+
+def install():
+    """Called once, when Paperless starts."""
+    from django.contrib.auth.backends import ModelBackend
+    from django.contrib.auth.models import User
+    from django.db.models.signals import post_migrate, pre_save
+    from django.apps import apps
+    pre_save.connect(guard, sender=User, weak=False, dispatch_uid='cloud-emergency')
+    post_migrate.connect(lambda **_: ensure(), sender=apps.get_app_config('auth'), weak=False, dispatch_uid='cloud-emergency')
+    before = ModelBackend.user_can_authenticate
+    if not getattr(before, 'cloud', False):
+        def user_can_authenticate(self, user):
+            if getattr(user, 'username', None) == NAME and not is_open():
+                return False
+            return before(self, user)
+        user_can_authenticate.cloud = True
+        ModelBackend.user_can_authenticate = user_can_authenticate
+
+
+# ---------- opening it ----------
+
+def open_for(minutes=MINUTES):
+    """The address for the owner, who types the password. It works once; the account closes itself after the time."""
+    if not isinstance(minutes, int) or not 0 < minutes <= LONGEST:
+        raise ValueError(f'1 to {LONGEST} minutes')
+    user = ensure()
+    if not user.has_usable_password():
+        raise RuntimeError('The account has no password yet: manage.py changepassword ' + NAME)
+    token = secrets.token_urlsafe(32)
+    _write({'until': time.time() + minutes * 60, 'token': hashlib.sha256(token.encode()).hexdigest(), 'tries': 0})
+    _users().filter(pk=user.pk).update(is_active=True)
+    log.critical('The emergency account is open for %s minutes', minutes)
+    return PAGE + token
+
+
+def close():
+    """Off, whatever it opened for itself included."""
+    from rest_framework.authtoken.models import Token
+    opened = bool(_window())
+    Token.objects.filter(user__username=NAME).delete()
+    _users().filter(username=NAME).update(is_active=False)
+    _file().unlink(missing_ok=True)
+    if opened:
+        log.critical('The emergency account is closed')
+    return 'closed'
+
+
+def _page(token, wrong=False, status=200):
+    from django.http import HttpResponse
+    t = {k: html.escape(v) for k, v in TEXTS.items()}
+    answer = HttpResponse(
+        f'<!doctype html><html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width"><title>{t["title"]}</title>'
+        f'<body style="font:16px sans-serif;max-width:22rem;margin:4rem auto;padding:0 1rem"><h1 style="font-size:1.3rem">{t["title"]}</h1>'
+        + (f'<p role="alert">{t["wrong"]}</p>' if wrong else '') +
+        f'<form method="post" action="{PAGE}{html.escape(token)}"><label>{t["label"]}<br><input name="password" type="password" '
+        f'autocomplete="off" required autofocus style="width:100%;padding:.5rem"></label><p><button style="padding:.5rem 1rem">{t["button"]}</button></form>',
+        status=status)
+    answer['Cache-Control'] = 'no-store'
+    answer['Referrer-Policy'] = 'no-referrer'
+    return answer
+
+
+def respond(request):
+    """The middleware asks at every request: the page's answer, or None for everything else. An ended time is closed here."""
+    from django.contrib.auth import authenticate, login
+    from django.http import HttpResponseNotFound, HttpResponseRedirect
+    window = _window()
+    if window and window['until'] <= time.time():
+        close()
+        window = {}
+    if not request.path.startswith(PAGE):
+        return None
+    token = request.path[len(PAGE):]
+    if not window.get('token') or not hmac.compare_digest(hashlib.sha256(token.encode()).hexdigest(), window['token']):
+        return HttpResponseNotFound()
+    if request.method != 'POST':
+        return _page(token)
+    # Counted before the password is looked at, so two tries at once are two tries.
+    window['tries'] = int(window.get('tries') or 0) + 1
+    _write(window)
+    user = authenticate(request, username=NAME, password=str(request.POST.get('password', '')))
+    if user is None or user.username != NAME:
+        log.critical('The emergency account: a wrong password')
+        if window['tries'] >= TRIES:
+            close()
+            return HttpResponseNotFound()
+        return _page(token, wrong=True, status=403)
+    _write({'until': window['until']})      # the address worked once
+    login(request, user)
+    log.critical('The emergency account signed in')
+    return HttpResponseRedirect('/')
+
+
+# ---------- an installation that has named superusers ----------
+
+def _others():
+    return list(_users().filter(is_superuser=True).exclude(username=NAME).order_by('username'))
+
+
+def check():
+    """[] when nobody but the emergency account can see every document or give themselves the right to."""
+    out = [f'{u.username} is a superuser' for u in _others()]
+    account = _users().filter(username=NAME).first()
+    if account is None or not account.is_superuser:
+        out.append('there is no emergency account')
+    elif not account.has_usable_password():
+        out.append('the emergency account has no password: manage.py changepassword ' + NAME)
+    elif account.is_active and not is_open():
+        out.append('the emergency account is on outside its time')
+    for u in _users().filter(is_active=True, is_superuser=False):
+        if any(u.has_perm('auth.' + right) for right in USER_RIGHTS):
+            out.append(f'{u.username} may change people or groups')
+    return out
+
+
+def state():
+    return {'open': is_open(), 'to_do': check()}
+
+
+def plan(group='office'):
+    return [f'{u.username}: superuser no more, a member of {group!r}' for u in _others()]
+
+
+def apply(receipt_path, group='office'):
+    """Every named superuser becomes an ordinary person: they see their own documents and those shared with them."""
+    from django.contrib.auth.models import Group
+    from django.db import transaction
+    account = _users().filter(username=NAME).first()
+    if account is None or not account.has_usable_password():
+        raise RuntimeError('First the emergency account and its password, or nobody could administer Paperless')
+    office, todo, receipt = Group.objects.get(name=group), plan(group), Path(receipt_path)
+    was = json.loads(receipt.read_text(encoding='utf-8')) if receipt.exists() else {}      # a rerun keeps the first before-state
+    for u in _others():
+        was.setdefault(str(u.pk), {'username': u.username, 'staff': u.is_staff, 'joined': not u.groups.filter(pk=office.pk).exists(), 'group': group})
+    receipt.touch(mode=0o600)
+    receipt.write_text(json.dumps(was, indent=2) + '\n', encoding='utf-8')
+    with transaction.atomic():
+        for u in _others():
+            u.is_superuser = u.is_staff = False
+            u.save(update_fields=['is_superuser', 'is_staff'])
+            u.groups.add(office)
+    return todo
+
+
+@contextlib.contextmanager
+def _restore():
+    _restoring.append(1)
+    try:
+        yield
+    finally:
+        _restoring.pop()
+
+
+def rollback(receipt_path):
+    from django.contrib.auth.models import Group
+    from django.db import transaction
+    was = json.loads(Path(receipt_path).read_text(encoding='utf-8'))
+    with transaction.atomic(), _restore():
+        for pk, before in was.items():
+            u = _users().filter(pk=int(pk), username=before['username']).first()
+            if u is None:
+                continue
+            u.is_superuser, u.is_staff = True, before['staff']
+            u.save(update_fields=['is_superuser', 'is_staff'])
+            if before['joined']:
+                u.groups.remove(*Group.objects.filter(name=before['group']))
+    return 'rolled back'

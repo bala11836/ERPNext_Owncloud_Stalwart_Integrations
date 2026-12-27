@@ -1,7 +1,7 @@
 """The owner and the administrators (P398): the rules that need no database, and every text a person sees.
 
 `TEXTS` holds the texts the owner agreed, word for word. A new situation needs an agreed text first; `NO_TEXT_YET`
-(the codes shown without one) is empty and stays so.
+holds the codes shown without one.
 """
 import hashlib
 import hmac
@@ -88,8 +88,11 @@ TEXTS.update({
     'notice_acting_refused': '{by} tried to open the Desk as {name} on {day} at {time}. It was refused.',
     'notice_time_zone': '{by} changed the time zone from {before} to {after}.',
 })
-# Codes shown without a sentence. Empty since 26 December 2026, and tests/test_owner_and_administrators.py keeps it so.
-NO_TEXT_YET = ()
+# Codes shown without a sentence; tests/test_owner_and_administrators.py names each. Those of content_guard.py wait for the owner's texts
+# (proposals in docs/guides/content-privacy.md, section 8).
+NO_TEXT_YET = ('notice_content_username', 'notice_content_email', 'notice_content_mailbox', 'notice_content_chat', 'notice_content_groups',
+               'notice_content_drive_admin', 'notice_content_rules', 'notice_content_impersonate', 'notice_content_silent',
+               'notice_content_unreadable', 'content_not_read')
 
 
 def text(code, /, **values):

@@ -1830,9 +1830,9 @@ clean upload 200, the EICAR test file 400).
   itself, answers 403 at the proxy. MAS has no setting that closes registration itself (its policy, version
   1.30.0, has none), so the proxy does it.
 - **The phone app's return address (P147; owner, 6 December 2026, C2 on #225):** the app's client lists one
-  redirect URI, the verified https App Link `https://<ERP host>/chat-signed-in` (`APP_REDIRECT`; `configure.py`
-  refuses anything else, a private scheme included). MAS compares it exactly. The ERP serves the App Link file and
-  the browser page for it (P134, P148), so MAS itself serves nothing new.
+  redirect URI, the https address `https://<ERP host>/chat-signed-in` (`APP_REDIRECT`; `configure.py`
+  refuses anything else, a private scheme included). MAS compares it exactly. The app reads this return inside its own
+  sign-in (P392; until then a verified App Link opened the app for it). The ERP serves the browser page for it (P148), so MAS itself serves nothing new.
 - **How:** `integrations/chat/configure.py` (`mas`: `clients`, `APP_REDIRECT`, the listener's resources without `compat`,
   `oauth.device_code_grant_enabled`), `integrations/chat/element-config.json` (`oidc_static_clients`),
   `tools/prepare_ingress.py` (`chat-auth-registration`).
@@ -1855,6 +1855,12 @@ clean upload 200, the EICAR test file 400).
   mounts MAS's own templates with one change: `pages/consent.html` submits its own Continue form when the client
   is one of our two (`DESK_CLIENT_ID`, `APP_CLIENT_ID`); for any other client the page is unchanged. The first
   sign-in's "import your data" page goes through MAS's own setting `claims_imports.skip_confirmation`.
+- **The phone app reads this page itself (P392, 24 December 2026):** it walks the chat sign-in without a browser, so the
+  page's script does not run there. The app posts the page's own Continue form, once, and only when the page is at
+  `/consent/<id>` on the chat sign-in host, carries this attempt's state in its cancel link and this person's chat name,
+  and has exactly one form `cloud-continue` (a POST with no address of its own) with one hidden field, `csrf`; then it
+  accepts only a 303 to its return address (`mobile-native`: core `AuthFlow.consentCsrf`, app `KeyFlow`). Anything else
+  ends the round with "Chat could not be opened. Tap Sign in to chat to try again."; the ERP sign-in stays.
 - **How:** `integrations/chat/mas-templates/` (the image's 49 template files, identical to the v1.30.0 release's
   `templates/`, plus our change), `integrations/chat/mas-templates-base.json` (the image, and the checksum of every
   upstream file), `integrations/chat/configure.py` (`templates.path`, `skip_confirmation`),
@@ -1868,10 +1874,16 @@ clean upload 200, the EICAR test file 400).
 - **Upgrade:** **re-apply every MAS upgrade.** **Loud:** `tests/test_chat_mas_templates.py` fails when the MAS
   image pin changes, and when any copied file differs from the recorded upstream checksum; MAS refuses to start if
   a template it needs is missing. To redo: copy `/usr/local/share/mas-cli/templates` from the new image, make the
-  same change in `pages/consent.html`, update the base record. **Silent** if MAS renames the consent form or the
-  client's field in the template. **Retire** when MAS lets trusted clients skip consent (#6199): remove the copy,
+  same change in `pages/consent.html`, update the base record. **Re-check the consent page for the phone app too:** the
+  form, its `csrf` field, the chat name and the cancel link's state, which the app reads.
+  `tests/test_chat_mas_templates.py` (`test_the_app_reads_the_pinned_consent_form`) is the check: it fails when
+  these parts of the template and of the app's sample page (`mobile-native/core/src/test/resources/consent-page.html`)
+  differ. A changed page then needs a new app build on the phones before the new MAS. **Silent** if MAS changes the
+  page's address or its answer to the form (303): sign in to chat on a test phone. **Silent** if MAS renames the consent
+  form or the client's field in the template. **Retire** when MAS lets trusted clients skip consent (#6199): remove the copy,
   the mount and `templates.path`.
-- **Tests:** `tests/test_chat_mas_templates.py`; live: a fresh sign-in inside the Desk frame shows neither page.
+- **Tests:** `tests/test_chat_mas_templates.py`; live: a fresh sign-in inside the Desk frame shows neither page,
+  and a chat sign-in in the phone app ends in Chat.
 
 ### CHAT-11 Calls: Element Call with our own call server (LiveKit) and its token service (P140)
 
@@ -2449,8 +2461,8 @@ every authentik upgrade.**
 - **What:** in `integrations/authentik/configuration.json` no OAuth client offers the `password` grant and nothing
   is listed twice. `office-mail` serves both the webmail and the phone app: it keeps `issuer_mode: per_provider`
   (one issuer, because Stalwart has `lenientIssuerMatch: False`) and gains the app's return link
-  `https://<ERP host>/mail-signed-in` (strict), the App Link on the ERP's host where `assetlinks.json` is
-  served (P134). The test site's copy gets the same path from `app_return_host` in `configure_test_clients.py`'s
+  `https://<ERP host>/mail-signed-in` (strict), which the app reads inside its own sign-in (P392; until then an App
+  Link opened the app for it). The test site's copy gets the same path from `app_return_host` in `configure_test_clients.py`'s
   private profile. The gateways (proxy providers) keep authentik's own grant set: authentik resets it on every start
   (`ProxyProvider.set_oauth_defaults`).
 - **Tokens for the app (ML-2 on #225; owner, 6 December 2026):** `office-mail` is a public client (no secret on
@@ -2689,6 +2701,24 @@ every authentik upgrade.**
   once when the update changes authentik's own mappings. A renamed field is loud (`not_read`, told after an hour) or refuses mail; it never gives a mailbox.
 - **Workaround to retire:** when authentik can keep one attribute from its administrators.
 - **Tests:** `tests/test_content_guard.py` (the real texts, authentik as a stand-in).
+
+### AUTHENTIK-25 Full rights only for a while, through one separate account
+
+- **What and why:** nobody holds full rights in daily work (owner, 27 December 2026; P28). `integrations/authentik/full-rights/full_rights.py` makes the
+  account, group and flow `full-rights`, the application `full-rights-commands` (checks the business system's Ed25519 signature), a notification
+  rule without recipients that ends what is over at the next event, and a role that lets the business system read events and expression policies.
+  `move` takes `is_superuser` off every other group. The invitation service also accepts an invitation the business system signed. Live objects, with
+  receipts, a rollback and a way back.
+- **Relies on (2026.8.7):** the login stage storing the end of the session as a fixed time; sessions being looked up by `expires`; an inactive
+  person being signed out at the next request; a policy changing `pending_user` in the plan before the login stage; `re_evaluate_policies`;
+  policies running inside the request; notification rules evaluating their policies for every event (worker); `GroupParentageNode`; `Role.assign_perms`;
+  guardian's `RoleModelPermission` and `RoleObjectPermission` with rising numbers; authentik's managed role `ak-managed-role--user-<number>`; the names
+  `authentik Admins` and `default-email-transport`; the recovery link of authentik's own page being a `FlowToken`; `BlueprintInstance.enabled`; `User.uuid` staying
+  the same when an account is renamed; an event with an action of our own (`custom_full_rights_open`) reaching the notification rules.
+- **Upgrade:** **re-check:** "Real authentik" (`.github/workflows/full-rights-real.yml`) passes with the new version, then `check(profile)` is `[]`
+  and one window opens and ends. An update could make a group superuser again: `state()` shows `only_way_to_full_rights`.
+- **Workaround to retire:** when authentik can give full rights for a limited time.
+- **Tests:** `tests/test_full_rights.py`, `integrations/authentik/full-rights/test_native.py`.
 
 ## ownCloud oCIS and ownCloud Web (Drive)
 
@@ -3612,11 +3642,37 @@ Made against: commit `c843a4a` (1.22.1, re-applied 2 December 2026, P163), `inte
   `integrations/mail/mailbox_access.py` asks the ERP every minute and writes it with the administrator login of the mail server.
 - **Relies on:** `x:Account/get` and `x:Account/set` with `memberGroupIds` (a member reaches the group's mailbox and may send as it);
   `Mailbox/get` and `Mailbox/set` with `shareWith` in another account, which that login may because it holds `Impersonate`; a shared folder's account and a
-  group both listed in the reader's JMAP session; a session losing the right when it is taken away; both webmail and phone app showing every account of it.
-- **Upgrade:** **re-check** on the test site: open and close one group and one personal mailbox, and look with a session that was open before.
+  group both listed in the reader's JMAP session; the form of an ordinary account (`roles` User or, for a group, Default; `permissions` Inherit; `credentials`
+  only of type AppPassword), by which the archive and the programs' accounts are refused; a session losing the right when it is taken away; both webmail and phone app showing every account of it.
+- **Upgrade:** **re-check** on the test site: open and close one group and one personal mailbox, see that `adopt` lists the archive, its reader and every
+  program under `refused` and no person there, and look with a session that was open before.
   `stalwart_bootstrap.py` writes a member list anew: the program puts its own back within a minute.
 - **Not proved yet:** nothing of this has run on a server (27 December 2026).
 - **Tests:** `tests/test_mailbox_access.py` (stand-in).
+
+### MAIL-12 The mailbox of somebody who has left takes no mail and sends none (P198; made against Stalwart 1.3.2, from its source)
+
+- **What and why:** `integrations/mail/mailbox_left.py`, run by the program of MAIL-11 (owner, 27 December 2026). One system Sieve script, `p198-left`, at the RCPT stage
+  (`x:MtaStageRcpt`, `script`) refuses the addresses; the account's `permissions` become `Merge` with `authenticate`, `authenticateWithAlias`, `emailSend` and `jmapEmailSubmissionCreate` denied, and `emailReceive`
+  while the script refuses the address; its `description` gets " (left)". The account's running script is switched off (`SieveScript/set`), its addresses go from `x:MailingList`, waiting mail is cancelled
+  (`EmailSubmission/set`, and `x:QueuedMessage` for what its rules sent).
+- **Relies on:** a script's `reject` text that begins with three digits and a space being the SMTP answer; `envelope "to"` being the one recipient at that stage; the variables
+  `env.authenticated_as` and `env.spf.result`; the same stage running for a mail sent over JMAP; a denied permission winning over the role's, and app passwords
+  and API keys holding no more than their account; `x:Action/set` with `ReloadSettings` taking over a changed script; `Principal/get` answering `description` to whoever the folders are shared with;
+  delivery to an account without `emailReceive` failing for good before its rules run, and the notice going to the return path, which for a rule is the colleague; one running script per account, which
+  holds the forwarding, filters and automatic replies of the webmail too; `onSuccessDeactivateScript` and `onSuccessActivateScript`; a query of the queue by `returnPath` finding parts of an address.
+- **Upgrade:** **re-check** on the test site, with one account and an alias of it:
+  1. mail from outside to the address, the alias and `address+x`: refused with the sentence, the successor's address only with an SPF pass (**silent** otherwise);
+  2. mail from a colleague in the webmail and the phone app: the same sentence on the screen, and the other recipients still get it;
+  3. a bounce (empty sender) is refused and starts nothing; other addresses, the archive and the file mails work as before;
+  4. a second change of the script counts without a restart;
+  5. an open session, an app password made before, and SMTP with it all stop; reading and sending;
+  6. the reader sees the mailbox as "... (left)", read only, and is offered no sender of that name;
+  7. a colleague's rule and a list of the server that name the address: nothing arrives, the colleague gets one notice, an outside sender none;
+  8. a forwarding rule and an automatic reply of the account: nothing leaves; a mail timed for later is shown as cancelled and does not go;
+  9. taken back: mail, sign-in, the old name, the list, the rule that ran (and only that one); retention's `status` stays clean throughout.
+- **Not proved yet:** nothing of this has run on a server (27 December 2026).
+- **Tests:** `tests/test_mailbox_left.py` (stand-in; the script's text is compared, not run).
 
 ### MAIL-8 Webhook to the ERP for mail alerts, and the ERP's account-listing login (P149; made against Stalwart 1.1.1)
 
@@ -3803,6 +3859,13 @@ Made against: commit `c843a4a` (1.22.1, re-applied 2 December 2026, P163), `inte
 - **Same function elsewhere:** Chat's module (links in Element's page), Drive's script, and the editor's start page, which also wraps
   `window.open` of ONLYOFFICE's frame `frameEditor`, because a link in a file is opened that way (`onHyperlinkClick`, 10.0.0). **Re-check** both there.
 - **Tests:** `tests/test_desk_outside_links.py` (the real overlays, stand-ins for the applications).
+
+### WEBMAIL-7 The mailbox of somebody who has left is shown by name (P198; made against 1.22.1)
+
+- **What and why:** upstream shows a shared mailbox by its address. Three replacements in `lib/jmap/client.ts` (`source-patches.json`) read the accounts' names with upstream's own
+  `getAccountOwners` when the folder list is loaded, and use the name when it ends with " (left)". Everything else looks as before; if the names cannot be read, the address stands there.
+- **Upgrade:** **re-apply**; the build stops when a snippet changed. **Re-check** on the test site, also in the menu for moving a mail.
+- **Tests:** `tests/test_mailbox_left.py` (the added method runs in Node.js).
 
 ## Paperless-ngx (documents)
 

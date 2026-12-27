@@ -395,7 +395,7 @@ class Gaps(unittest.TestCase):
     # Kept as records themselves, or work and traffic, not something an admin sets.
     NO_ADMIN_FACT = {
         'System Alert', 'LocalSend Transfer', 'Mailbox Administration', 'Thin Client Session', 'App Request',
-        'Computer Change Request', 'Personal Data Case', 'Field Attendance Earlier Verifier', 'Field Face Attempt', 'Field Face Change',
+        'Computer Change Request', 'Personal Data Case', 'Full Rights Window', 'Field Attendance Earlier Verifier', 'Field Face Attempt', 'Field Face Change',
         'Field Face Enrolment', 'Field Fence Event', 'Field Site Boundary Point', 'Phone App Settings Version',
         'Phone Approval Request', 'File Link Event', 'App Request Trace', 'Mobile Push Send', 'Notification Record',
         'KYC Amendment Change', 'Response Request', 'Response Request Event', 'Response Request Key',

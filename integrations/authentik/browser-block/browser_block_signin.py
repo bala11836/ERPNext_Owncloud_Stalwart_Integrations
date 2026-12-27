@@ -104,6 +104,11 @@ def everybody():
     return state if isinstance(state, dict) and state.get("on") is True else None
 
 
+def administrator(user):
+    """Also after the move to integrations/authentik/full-rights, when the administrators' group gives no full rights any more."""
+    return bool(user.is_superuser or user.all_groups().filter(name="authentik Admins").exists())
+
+
 def mark_of(user):
     """What is noted on this person (a pass, or {}), or None: the block does not hold for them. That is: it is off, nobody is
     signing in, an account the operator exempted (never an administrator's), or it cannot be read (nobody is locked out by that)."""
@@ -112,7 +117,7 @@ def mark_of(user):
             return None
         from authentik.core.models import User
         row = User.objects.filter(pk=user.pk).first()
-        if row is None or (row.username in SETTINGS["exempt"] and not row.is_superuser):
+        if row is None or (row.username in SETTINGS["exempt"] and not administrator(row)):
             return None
         mark = row.attributes.get(ATTRIBUTE) if isinstance(row.attributes, dict) else None
         return mark if isinstance(mark, dict) else {}
@@ -655,7 +660,7 @@ def for_everybody(on, by, apple=()):
             break
         try:
             mark = (person.attributes or {}).get(ATTRIBUTE)
-            if (person.username not in SETTINGS["exempt"] or person.is_superuser) and not pass_lives(mark, now):
+            if (person.username not in SETTINGS["exempt"] or administrator(person)) and not pass_lives(mark, now):
                 if person.pk > after or person.pk in again:
                     ended += end_what_is_not_allowed(person, everything=True)
                 chat = chat and bool(tell_chat(person))       # one failure is enough to wait
@@ -695,7 +700,7 @@ def command(request, message):
     # page of another site can carry somebody's cookie, never this header. An empty one leaves the session as who asks, so it is none.
     scheme, _, token = str(http.META.get("HTTP_AUTHORIZATION", "")).partition(" ")
     if not (scheme.lower() == "bearer" and token.strip() and caller is not None and getattr(caller, "is_authenticated", False) and caller.is_active
-            and caller.type == "service_account" and not caller.is_superuser
+            and caller.type == "service_account" and not administrator(caller)
             and caller.all_groups().filter(name=SETTINGS["caller_group"]).exists()):
         message("BROWSER_BLOCK_REFUSED caller")
         return False
@@ -910,13 +915,14 @@ def _look(profile):
         problems.append('this authentik is not the one the profile names (expect_base_url)')
     if not Group.objects.filter(name=profile['caller_group']).exists():
         problems.append(f'no group {profile["caller_group"]!r}: the ERP could switch nothing')
-    elif not any(not u.is_superuser and u.all_groups().filter(name=profile['caller_group']).exists()       # as `command` asks
+    elif not any(u.all_groups().filter(name=profile['caller_group']).exists()       # as `command` asks
+                 and not (u.is_superuser or u.all_groups().filter(name='authentik Admins').exists())
                  for u in User.objects.filter(is_active=True, type='service_account')):
         problems.append(f'nobody in the group {profile["caller_group"]!r} may call: it needs an active service account (type '
                         'service_account) that is no administrator; without one every call of the ERP is refused')
     for name in sorted(profile['exempt']):
         account = User.objects.filter(username=name).first()
-        if account is None or account.is_superuser or account.all_groups().filter(name=profile['caller_group']).exists():
+        if account is None or account.is_superuser or account.all_groups().filter(name__in=['authentik Admins', profile['caller_group']]).exists():
             problems.append(f'exempt: {name!r} is no account, or an administrator or the ERP\'s own account, which are never exempt')
     if profile['apple_group'] and not Group.objects.filter(name=profile['apple_group']).exists():
         problems.append(f'no group {profile["apple_group"]!r}: nobody would have the Apple exception')

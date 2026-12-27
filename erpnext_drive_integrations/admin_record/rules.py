@@ -520,7 +520,8 @@ def _counted(acts):
 
 
 def _nights(acts):
-    return len({(a['at'] - timedelta(hours=NIGHT[1])).date() for a in acts if a['at'].hour >= NIGHT[0] or a['at'].hour < NIGHT[1]})
+    # `case`: a step of a question about one personal record; somebody else may have done it.
+    return len({(a['at'] - timedelta(hours=NIGHT[1])).date() for a in acts if a['kind'] != 'case' and a['at'].hour >= NIGHT[0] or a['at'].hour < NIGHT[1]})
 
 
 def _usual(numbers):
@@ -639,7 +640,8 @@ def text(code, **values):
 NOT_COMPLETE = 'Not complete'
 SAID_TITLE = 'Who was let in, {week}'
 SAID_LOST = 'This page is not complete. Call the person who runs the server.'
-MAILBOXES, SIGN_IN, PASSES, INSTALLED = 'Mailboxes', 'Sign-in service', 'Browser passes', 'Administrators and heads'
+MAILBOXES, SIGN_IN, SETTINGS = 'Mailboxes', 'Sign-in service', 'Settings'
+PASSES, INSTALLED = 'Browser passes', 'Administrators and heads'
 LINKS = ' Open invitations for: {links}.'
 LINKS_SHOWN = False   # a proposal the owner has not seen: not shown before it is agreed
 SAID = {
@@ -647,9 +649,22 @@ SAID = {
     'line_mailbox_left': (MAILBOXES, '{by} let {name} read {box}, who has left, until {until}.{why}'),
     'line_mailbox_emergency': (MAILBOXES, '{by} let {name} read {box}, as an emergency, until {until}.{why}'),
     'line_mailbox_ended': (MAILBOXES, '{name} can no longer open {box}. It ended by itself.'),
+    'line_mailbox_listed': (MAILBOXES, '{by} put {mailbox} on the list of shared mailboxes.'),
     'line_mailbox_closed': (MAILBOXES, '{by} closed the mailbox {mailbox} for {name}.'),
     'line_mailbox_own': (MAILBOXES, '{by} approved {mailbox} as the own mailbox of {name}.'),
     'line_mailbox_unknown': (MAILBOXES, '{name} was given the mailbox {mailbox} on the mail server. The HR Head did not decide this.'),
+    'line_mailbox_asked': (MAILBOXES, '{by} asked the owner not to tell {whose} yet that {name} opened the mailbox.{why}'),
+    'line_mailbox_held': (MAILBOXES, '{by} decided that {whose} is not told until {value} that {name} opened the mailbox.{why}'),
+    'line_mailbox_again': (MAILBOXES, '{whose} still does not know that {name} opened the mailbox. The time is over, and the owner was asked again.'),
+    'line_mailbox_released': (MAILBOXES, '{by} decided that {whose} is told that {name} opened the mailbox.'),
+    'line_mailbox_untold': (MAILBOXES, '{whose} could not be told yet that {name} opened the mailbox. We keep trying.'),
+    'line_mailbox_gone': (MAILBOXES, '{whose} has left and was not told that {name} opened the mailbox.'),
+    'line_mailbox_extended': (MAILBOXES, '{by} let {name} read {box}, who has left, longer, until {until}.{why}'),
+    'line_mailbox_successor': (MAILBOXES, '{by} decided that people who write to {whose}, who has left, are told to write to {name}.'),
+    'line_mailbox_nobody': (MAILBOXES, '{by} decided that people who write to {whose}, who has left, are told no other address.'),
+    'line_mailbox_off': (MAILBOXES, '{whose} has left. {mailbox} takes no mail and sends none.'),
+    'line_mailbox_back': (MAILBOXES, '{whose} is back. {mailbox} takes mail and sends again.'),
+    'line_mailbox_when': (SETTINGS, '{by} changed when people hear that their mailbox was opened in an emergency: {value}.'),
     'notice_content_mailbox': (SIGN_IN, '{by} gave {name} the mailbox {value} as their own.{used}'),
     'notice_content_username': (SIGN_IN, '{by} gave {name} the sign-in name {value}.{used}'),
     'notice_content_email': (SIGN_IN, '{by} gave {name} the mail address {value}.{used}'),
@@ -690,7 +705,7 @@ def _sentence(at, code, values):
         n = int(given['count'])
         given['changes'] = 'Nothing was changed.' if n == 0 else '1 change was made.' if n == 1 else f'{n:,} changes were made.'
     given['open'] = LINKS.format(links=given['links']) if LINKS_SHOWN and 'links' in given else ''
-    words = dict.fromkeys(('name', 'mailbox', 'value', 'department'), 'not known')
+    words = dict.fromkeys(('name', 'mailbox', 'value', 'department', 'whose'), 'not known')
     words.update(given, by=doer(given), why=f' Reason: {given["reason"]}' if 'reason' in given else '',
                  used=f' Also used by: {given["others"]}.' if 'others' in given else '',
                  box='the mailbox ' + (f'of {given["whose"]}' if 'whose' in given else given.get('mailbox', 'not known')),

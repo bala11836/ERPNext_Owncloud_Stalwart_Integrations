@@ -115,6 +115,9 @@
   "signin_person_check",
   "mailbox_approval",
   "mailbox_emergency_hours",
+  "mailbox_left_days",
+  "mailbox_opened_message",
+  "mailbox_hold_days",
   "api_key_accounts",
   "section_fence",
   "fence_times",
@@ -141,6 +144,7 @@
   "personal_case_minutes",
   "personal_window_days",
   "personal_window_most_days",
+  "full_rights_minutes",
   "windows_update_alert_days",
   "update_approval_remind_days",
   "problem_remind_minutes",
@@ -970,6 +974,30 @@
    "description": "Default 24; allowed 1 to 72. Then it closes by itself; a longer time needs a new decision with a reason. The owner."
   },
   {
+   "fieldname": "mailbox_left_days",
+   "label": "Days the mailbox of somebody who has left stays open for a reader",
+   "fieldtype": "Int",
+   "default": "90",
+   "permlevel": 1,
+   "description": "Default 90; allowed 14 to 365. Then it closes by itself; the HR Head is reminded a week before and may extend it, with a reason. It counts for what is opened or extended after the change. The owner."
+  },
+  {
+   "fieldname": "mailbox_opened_message",
+   "label": "When a person hears that their mailbox was opened in an emergency",
+   "fieldtype": "Select",
+   "options": "at_once\nover",
+   "default": "at_once",
+   "description": "Default at_once; allowed at_once, over. With at_once: when it opens, and again only if it ended earlier than said; over: when it is over. It counts for openings that start after the change. The administrator."
+  },
+  {
+   "fieldname": "mailbox_hold_days",
+   "label": "Days the message about an opened mailbox may be held back",
+   "fieldtype": "Int",
+   "default": "14",
+   "permlevel": 1,
+   "description": "Default 14; allowed 1 to 90. Only the owner holds it back; then the owner is asked again. The owner."
+  },
+  {
    "fieldname": "api_key_accounts",
    "label": "Programs' accounts that may have an API key",
    "fieldtype": "Small Text",
@@ -1154,6 +1182,14 @@
    "fieldtype": "Int",
    "default": "14",
    "description": "Default 14; allowed 1 to 14. It is never made longer; the owner opens a new one. Security setting (owner only).",
+   "permlevel": 1
+  },
+  {
+   "fieldname": "full_rights_minutes",
+   "label": "Minutes of full rights in the sign-in service after the owner approved them",
+   "fieldtype": "Int",
+   "default": "30",
+   "description": "Default 30; allowed 10 to 60. They end by themselves; the administrator asks again. Security setting (owner only).",
    "permlevel": 1
   },
   {

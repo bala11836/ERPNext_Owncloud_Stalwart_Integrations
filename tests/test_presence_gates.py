@@ -1000,6 +1000,7 @@ class WhereItIsChecked(unittest.TestCase):
         ('custom_hr/owner_api.py', n) for n in ('owner_confirm', 'owner_mail_confirm', 'administrator_lift')} | {
         ('custom_hr/installed.py', 'installed_confirm'),
         ('custom_hr/content_guard.py', 'content_change_decide'),     # ownership.signed_owner, inside the request log
+        ('custom_hr/mailbox_message.py', 'mailbox_message_decide'),  # ownership.signed_owner, the same way
         ('custom_hr/mailbox_access.py', 'mailbox_change_decide')}    # ownership.signed, the same way
 
     # Decided on the administrators' page only, without the key phone, each with the owner's word. P374, P397: approving a

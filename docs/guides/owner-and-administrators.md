@@ -86,7 +86,8 @@ accepted at once (step 1) only the owner stops. That it was the master password 
 | `administrator_protected` | "Only the owner can change an administrator." |
 | `admin_paused`; `admin_not_confirmed` | "This administrator is paused. Only the owner can lift it."; "The owner has not confirmed this administrator." |
 | `already_admin`, `not_admin`, `already_paused`, `not_paused`, `owner_exists` | "This is already done." |
-| `own_request`, `two_roles` (its own text is proposed); `not_found`, `person_inactive` | "Choose another person."; "This person was not found or cannot sign in." |
+| `two_roles` (27 December 2026) | "One person cannot be administrator and HR Head. Choose another person." |
+| `own_request`; `not_found`, `person_inactive` | "Choose another person."; "This person was not found or cannot sign in." |
 | `role_profile`; `last_admin` | "This person's roles come from a role profile. Change the profile first."; "This is the last administrator who can sign in." |
 | `no_owner`, `not_named`; `owner_named_already` | "There is no owner yet."; "An owner has already been named." |
 | `several_owners`, `owner_record_unreadable`, `server_only` | "This needs the person who runs the server." |
@@ -115,14 +116,47 @@ delegate ownership to the real owner) installs heads of each dept", then "build 
    (then there may be several). An administrator installed by them installs nobody. The HR Head's role is given and taken by these calls and on the server only (`owner_phone_only`).
 2. **At the handover** (the owner confirmed) this ends in the same moment: from then on only the owner installs and takes off.
 3. **The new owner sees the list once:** name, role, by whom, when. They confirm it, or take somebody off first. Until then the list is shown again and the weekly report says so. It
-   blocks nobody's work. If somebody came or went since the owner opened the list, the confirmation is refused (`request_too_old`) and the list read again. The next owner sees it once too; and so does
+   blocks nobody's work. Whoever holds one of the two roles without the record knowing it (written into the database on the server) stands on the list marked `unknown`; such an administrator is
+   refused every request until the owner chooses them or takes them off. If somebody came or went, was renamed, switched on or off, or turned out to hold both roles since the owner opened the list, the confirmation is refused (`request_too_old`) and the list read again. The next owner sees it once too; and so does
    an owner from before this rule, after the update.
 4. **An administrator is never the HR Head,** with a second account neither. Two accounts count as one person when they share the employee record, a mobile number, a private mail address, a
-   passport or PAN number, the same sign-in, or the name together with the day of birth. The same name alone is only marked on the list. Both the HR Head and a head of a department need an active employee record.
-5. **Somebody who holds both today,** one person setting up everything: they keep both while the site has no owner. At the handover, and at an update of a site whose owner has confirmed, they stay administrator
-   and the HR Head's role comes off. The list shows it, and that there is no HR Head: the owner installs one. Two accounts of one person found later stand on the list; nothing is taken by itself.
-6. **The owner's own account may hold both.** The owner stands above them, and becomes the administrator by itself when the last one goes: that must never fail.
+   passport or PAN number, the same sign-in, or the name together with the day of birth. The same name alone is only marked on the list. An owner who is no administrator may be the HR Head. Both the HR Head and a head of a department need an active employee record.
+5. **One person who sets up everything:** before the handover the first administrator may choose themselves as the HR Head too, nobody else (`both_until_handover`; the screen says "Until the handover only."). The
+   list says so while it lasts (`until_handover`), and so does the function for the weekly report (`both_roles`). At the handover, and at an update of a site whose owner has confirmed, they stay administrator
+   and the HR Head's role comes off; it cannot be given again, on the server neither. If it cannot be taken (a role profile), the handover goes on, the list shows both and it is tried again every hour.
+   Two accounts of one person found later stand on the list; nothing is taken by itself.
+6. **The owner never holds both either.** An owner who is the HR Head takes that role off before they add themselves as an administrator. When the last administrator goes, the owner still becomes one by itself, which
+   never fails, and an HR Head's role of theirs comes off in the same step; a second account of theirs is only shown. ~~The owner's own account may hold both~~ (*replaced the same day,* 27 December 2026).
 7. **A head of a department** sees the department's tasks and chat rooms in every project. Who was one before the update by designation or `Team Task Scope` stays one; afterwards neither makes one.
+
+**No HR Head left** (taken off, the account switched off or deleted, the handover): the administrators and the owner hear it at once, "There is no HR Head. Choose one.", once for each case; the list goes on saying
+it. A role taken in the database is seen within the hour.
+
+**While the site is being set up** (until the first owner has confirmed), and in a window the owner opened, nobody is told any of this: no message that somebody was chosen or taken off, none about a missing HR Head, none about a browser
+pass. The owner, 27 December 2026: "exempt all this ethic stuff from implementation and migration phase. otherwise everybody gets too many messages". It is all written down and stands on the owner's list; at the
+handover the message about a missing HR Head goes out once, if it is true. Alarms go on (a role changed around the system, a pause, the browser rule switched off). Asked in one place: `installed.quiet`, which asks `personal_window.quiet`.
+Set-up lasts as long as no owner is named and confirmed, and there is no time limit yet: an administrator could put it off. So the list says that the handover has not happened (`handover_done`).
+The first owner's list carries one line without names until they confirm it (agreed with the MD's agent, 27 December 2026): "During set-up, 3 mailboxes were opened in an emergency and 5 personal records were read." It is
+left out when both are 0. The numbers come from `during_setup()` of `mailbox_access.py` and `personal_window.py`; if one cannot be read there is no line and `setup_uncounted` names it, never a 0.
+A second line (proposed) names the departments without a head and the projects without a project manager: "Nobody can let people in here yet: project A, Stores." (`areas.without_top()` of Team Tasks). It blocks nothing.
+
+**The person hears of it** after that: the phone app's own alert "Your access in the app has changed." (`access_changed`), its kind only, for all three roles; an administrator also gets the messages agreed before.
+
+**The screen** (agreed by the owner on 27 December 2026; "Until the handover only." with the MD's agent the same day). "Priya", "Accounts" and "Meena" are examples:
+
+| Situation | Text | Choices |
+|:--|:--|:--|
+| Name of the screen | Heads and administrators | Choose a person |
+| What the person becomes | What should Priya be? | Head of a department, HR Head, Administrator |
+| Which department | Which department does Priya head? | the departments |
+| Before the fingerprint | Priya will be the head of Accounts. | Choose, Cancel |
+| The same, HR Head | Meena will be the HR Head. This person sees everybody's pay and personal records. | Choose, Cancel |
+| The same, the first administrator themselves | the same, with "Until the handover only." | Choose, Cancel |
+| Done | Priya is now the head of Accounts. | Back |
+| Taking off | Take Priya off as head of Accounts? | Take off, Cancel |
+| Both roles in one person | One person cannot be administrator and HR Head. Choose another person. Nothing was changed. | choose another |
+| The new owner's list, once | These people were chosen before you became the owner. Do you know them all? | Yes, confirm the list; Take off (beside each name); Later |
+| No HR Head | There is no HR Head. Choose one. | Choose a person |
 
 When two departments are merged, the heads of the one that goes are taken off and the owner gets the list again.
 
@@ -138,7 +172,7 @@ All by the owner on 25 December 2026, unless a line says otherwise.
 | The first administrator names the owner once; after that only the owner passes it on | Whoever sets the system up must not keep the last word over it |
 | Only the owner adds or removes administrators. Before the handover the first administrator may add them (27 December 2026; until then: the owner only) | Otherwise one administrator could remove the others |
 | Heads, HR Head and administrators are installed by the owner, before the handover by the first administrator; the new owner confirms the list once (27 December 2026) | Whoever sets the system up must not leave people in it whom the owner does not know |
-| Administrator and HR Head are two people (27 December 2026) | Who runs the technology has no business in personal records |
+| Administrator and HR Head are two people, the owner included (27 December 2026) | Who runs the technology has no business in personal records |
 | Administrators are equal and cannot touch each other's role | The same |
 | The last administrator may leave only when the owner can take over | Somebody must be able to run the system |
 | The emergency pause; only the owner lifts it | An administrator whose phone is stolen must be stopped at once, also when the owner is not there |
@@ -186,8 +220,19 @@ It replaces decisions 13 and 26 of 1 December 2026 ("the HR Head and the admin")
 - **The roles that open personal data are the owner's to give,** on the phone: HR Manager and every role that reads a personal record type. For an
   administrator, and for an account without an employee, so are Accounts Manager, Accounts User and the approver roles, also when they come through a Role Profile. The owner gives the Accounts
   roles to anybody, also an outside accountant or auditor without an employee record. An administrator who holds one from
-  before loses it when the site has an owner (one who stands in the site config counts), and waits for that owner; before that nothing is taken. An HR Head who is no administrator keeps the role.
+  before loses it once an owner has confirmed on the phone, and it waits for that owner. Before that nothing is taken, also when an owner stands in
+  the site config. HR Manager comes off then too and does not wait: an administrator is not the HR Head. An HR Head who is no administrator keeps the role.
   *Changed 27 December 2026:* ~~the owner may give an administrator the HR Head's role too~~; that is refused (`two_roles`, section 3a).
+- **A question about one personal record rings on the phone of who answers it,** like every other approval, with the usual reminders. The alert says only that an
+  approval waits: not whose record, who asks or what. It leaves the phone when somebody answered, the question was taken back or is 7 days old, or when this person
+  may not answer any more. The page's calls and fields: `custom_hr/API.md`, "One personal record".
+  *Known limit:* somebody who answers and has no phone with the app gets the usual mail "Something waits for your decision". Its link opens a record they may not
+  read on the computer: they answer in the app only. Before the app has the page nobody can ask (`answers_not_ready`), so no such mail goes out.
+- **What the confirmation takes is shown before it and told after it.** The person who is about to confirm sees which administrators lose which roles, and
+  whether nobody is HR Head afterwards (`owner_state`: `roles_to_go`, `no_hr_head_then`). Whoever loses a role hears of it, and the new owner when no HR Head is left.
+- **Set-up has a reminder.** While nobody has confirmed as the owner, the person who is named (or stands in the site config) hears of it every 7 days, and the
+  operator in the inbox of alerts, until the owner confirms.
+  All of these messages go out once their texts are agreed (`personal_texts.TEXTS`); until then nothing is sent, and the two fields are in the answer.
 - **Attendance, check-ins, leave, shifts, expense claims, appraisals, grievances and the like open by person** (`personal_people.py`), not by the role
   Employee: one's own, those of the people below one, and those one is named to decide. An administrator gets one's own and what they are named for.
 - **Drivers (licence, address), Activity Cost and Timesheet (what an hour of a person costs)** are closed to administrators but their own, whatever other role
@@ -214,19 +259,67 @@ It replaces decisions 13 and 26 of 1 December 2026 ("the HR Head and the admin")
   comments, mails and files, a booking or an account. Automation Flow and the AI flows are set up on the server only.
 - **An administrator still registers and removes faces.** They see the picture just taken and who is registered, no other picture, score or place; a
   look-alike needs HR; their own phone holds no faces.
-- **One record** (`personal_window.py`): an administrator asks with a reason; the owner says yes on the phone; one named record can be read for one hour.
+- **One record** (`personal_window.py`): an administrator asks with a reason; the **HR Head** says yes with a signed answer; one named record can be read
+  for one hour. (Owner, 27 December 2026: "build the table with both safeguards". It replaces the owner's yes, decided earlier the same day.)
+  - **The owner** alone answers for a record about the owner or an HR Head (owner, 27 December 2026: "only the owner can say yes", "ok"), also one that lists
+    them among others (a payroll run) and their hiring papers: Job Applicant, Job Offer, Interview, Interview Feedback, Appointment Letter. An applicant is
+    matched by the employee made from them, by mail and by phone (`personal_who.py`); feedback also counts as its interviewer's. A name alone is no match.
+  - An owner who is an administrator and asks for such a record gets nothing (`own_request`), also with a second account: nobody else answers it. Their own
+    record they open as everybody does.
+  - The record changes after an HR Head's yes, and the answer would now be the owner's: the case closes at the next look, for good (`case_closed`).
+  - Nobody answers their own question, also not with a second account (`own_request`). Two accounts are one person when an employee record joins them:
+    the linked account, a mail or a mobile.
+  - An administrator answers none, also with the role HR Head or through another account (`administrator_no_approval`). Who administers only the sign-in
+    service counts too, as it says now and as the owner approved it. While it cannot be read, no HR Head's yes counts (`signin_service_error`).
+  - No HR Head who can sign in and is no administrator: the question is refused at once (`no_hr_head`), and one that waits stays closed. The owner and the
+    administrators do not step in; the owner gives somebody the role HR Head.
+  - Who may answer is looked at anew when the question is asked, started on a computer and signed.
+  - The owner gets no message; each case that was read is a line in the Monday report, under "Normal": what was read, whose record it was, when, and who
+    approved it. The read is written with `whose` and `by` (names) for that sentence.
+  - **The person is told at once** (owner, 27 December 2026: "tell her at once"; `personal_told.py`), once for each approved case, at the first reading:
+    "Ravi read your salary slip on Tuesday at 11:05. Priya approved it. Reason: wrong amount. Questions? Ask HR." In the Desk and on the phone, not by
+    mail; the alert on the locked screen names nobody. Not told: somebody whose staff record says that they left, who read their own record, and everybody during
+    set-up, also not later. While the person's account is off or missing the message waits, because an administrator can arrange that; it goes out as soon as the account is on. The
+    owner's Monday report names it once a week while it lasts (`line_record_untold`), and somebody who
+    never had an account only once, in the week of the reading (`line_record_no_account`). Both are printed once their sentences are agreed. After the handover a single record that somebody approved is always told at once: an open window, whoever's it is, silences
+    only what is done inside it.
+  - **A record about several people** (a payroll run, a training list) tells nobody: one look would write to the whole company, and the message says "your
+    record". The Monday report still has the line. A record with a field `employee` is about that person, whoever else stands in it.
+  - **Only the owner holds the message back,** for an investigation: the HR Head asks with the approval (`hold_back`) or before the first reading
+    (`message_hold`), the owner signs (`message_decide`). Unanswered, it waits no longer than the case is open. After 14 days the owner is asked again,
+    every day. There is no setting. It works once the sentences to the owner are agreed (`hold_not_ready` until then).
+  - Every step (asked, refused, opened, ended, told, and what the owner decided about the message) is a line with its reason in the owner's log and, sealed, in the record of what administrators do.
+  - The phone app shows the entry only where `bootstrap` says `answers_personal_records`: the owner, and an HR Head who is no administrator.
+  - **Until the phone app has the page on which an HR Head answers,** nobody gets a single record: the question is refused at once (`answers_not_ready`),
+    nothing waits and nobody is told. Once the app has it: `personal_record_answers` = 1 in the site config, on the server. Windows do not depend on it: the
+    owner confirms one through "Confirm a change from the computer" (the app shows that entry to administrators only, so until it changes the owner has to
+    be one).
 - **A window** for setting up or migration: the owner opens it for one administrator, the kinds chosen (employees, leave, pay), 7 days, 14 at most. It
   allows read, write, create, submit and import; no export, print, share or mail. It ends by itself or when the owner or that administrator ends
   it, and is never made longer. The role, the import files and a running import end with it; what came in stays, and the HR Head is asked to check it.
+- **No messages to people during set-up and migration** (owner, 27 December 2026: "exempt all this ethic stuff from implementation and migration phase.
+  otherwise everybody gets too many messages"). `personal_window.quiet(actor)` answers it for every module that tells a person that their record was read,
+  their mailbox opened, their access changed, or that they were chosen, taken off or let into an area. It is yes:
+  - for everybody, until the first owner has confirmed on their phone. An owner who only stands in the site config has not confirmed. A site that runs
+    already and gets this update without a confirmed owner counts as set-up too. After that it never comes back (`handed` in the sealed record), also not
+    after a server repair. A test copy that was just refreshed starts anew;
+  - for one administrator, while a window the owner opened for that account is open. `actor` is who did or approved the act, so an HR Head who opens a
+    mailbox in an emergency is never made quiet by somebody's window. A single record that was approved asks only for set-up (`set_up()`).
+
+  Everything is still written down and sealed. Never quiet: warnings about tampering; the owner's own account, phone or access; full rights left behind;
+  the start and end of a window, to the owner. An administrator cannot start or lengthen a window. Set-up lasts as long as nobody is named and confirmed as
+  the owner: name the owner early.
 - **The built-in Administrator account is closed** once the site has an owner ("yes, keep it locked for everyone"): no sign-in and no request over the web,
   whatever it comes with. The owner is told at once. Commands and jobs on the server go on. Before an owner exists it runs the setup wizard.
-- **A new site:** until the owner has confirmed, no administrator brings personal records in; an HR Head can (`owner_needed`).
+- **A new site:** until the owner has confirmed, no administrator brings personal records in (`owner_needed`); an HR Head can, also one who is an
+  administrator, so on a site that runs already HR's work goes on.
 - **Insights** asks only a list of tables: those of the business modules, accounts and employees without the personal fields; bookings and bank accounts for
   the Accounts roles. Every other table, also one a new version brings, answers only to the HR Head, in their own request. It stops for charts of
   such data shown to others, alerts by mail and copies in the data store, which are cleared at every migrate.
 - **A new owner** is told of a window that is open, and can end it.
-- **How the owner answers until the app has a screen:** on their own computer the owner starts the question and gets a QR code; the app's "Confirm a change
-  from the computer" shows who, what and for how long, and signs it. The owner must be an administrator for this way.
+- **How a question is answered until the app has a screen:** on their own computer the owner, or the HR Head for one record, starts the answer and gets a QR
+  code; the app's "Confirm a change from the computer" shows who, what and for how long, and signs it. The app shows that page to administrators only: the
+  owner must be one for this way, and an HR Head can answer only once the app shows the page to them. The server is ready for it.
 - **What cannot be closed:** the server, the database, backups and other services outside the business system; a file that was made public before (its
   address opens for anybody; a new paper of a personal record is always private); what an administrator copied while a window was open. A hidden field cannot be
   guessed by filtering or sorting a list: Frappe 16.63.1 checks the level of every field in a filter, and the search behind a link field, which did not, is closed.
@@ -243,7 +336,7 @@ It replaces decisions 13 and 26 of 1 December 2026 ("the HR Head and the admin")
 | `custom_hr/owner_hooks.py` | every way round that is refused (below) |
 | `custom_hr/personal_rules.py`, `personal_data.py`, `personal_roles.py`, `personal_insights.py` | which records and fields are personal; who sees them and their copies; the roles; Insights |
 | `custom_hr/personal_people.py`, `personal_templates.py`, `personal_calls.py` | who sees whose record, reports, bank accounts of employees; text with template code, and what it may ask |
-| `custom_hr/personal_window.py`, `personal_api.py`, Personal Data Case | one record, the window; the calls; the history (what is open stands in the sealed Owner Record) |
+| `custom_hr/personal_window.py`, `personal_who.py`, `personal_told.py`, `personal_api.py`, Personal Data Case | one record, the window; the calls; the history (what is open stands in the sealed Owner Record) |
 | `custom_hr/owner_api.py` | the calls; [API.md](../../erpnext_drive_integrations/custom_hr/API.md), "The owner and the administrators" |
 | `tests/test_personal_data.py`, `tests/test_personal_ways.py`, `tests/test_personal_templates.py`, `tests/test_owner_and_administrators.py`, `tests/test_owner_recovery.py` | the tests |
 
@@ -265,9 +358,12 @@ and the alert inbox and the owner read "Ravi changed the time zone from Kolkata 
 else works on, and only the server repairs it.
 
 **Settings (owner):** `personal_case_minutes` 60 (5 to 60), `personal_window_days` 7 (1 to 14), `personal_window_most_days` 14 (1 to 14).
+
+**Full rights in the sign-in service** follow the same way of asking: [their guide](full-rights.md).
 **Refusal codes of personal data:** `reason_needed`, `record_type_not_personal`, `record_not_found`, `case_unknown`, `case_waits_already`, `case_closed`,
-`administrator_unknown`, `kinds_needed`, `days_not_allowed`, `window_open_already`, `window_closed`, `owner_needed`, `export_not_allowed`,
-`role_not_allowed`. Their texts are not agreed yet: people see the code, and no screen shows them.
+`administrator_unknown`, `hr_head_only`, `no_hr_head`, `administrator_no_approval`, `kinds_needed`, `days_not_allowed`, `window_open_already`, `window_closed`, `owner_needed`, `hold_not_ready`, `answers_not_ready`, `export_not_allowed`,
+`role_not_allowed`, `own_request`. Agreed texts (owner, 27 December 2026) are in `personal_texts.py`: `notice_case_asked`, `hr_head_only`, `own_request`,
+`no_hr_head`. For the others people see the code until their text is agreed, and no screen shows them.
 
 **Refusal codes:** `owner_only`, `not_allowed`, `phone_only`, `signature_needed`, `phone_not_confirmed`, `owner_exists`, `owner_named_already`,
 `not_named`, `no_owner`, `several_owners`, `own_request`, `two_roles`, `not_found`, `person_inactive`, `already_admin`, `not_admin`, `last_admin`, `role_profile`,

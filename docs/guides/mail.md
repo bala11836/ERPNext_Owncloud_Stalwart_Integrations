@@ -105,9 +105,10 @@ through sender-only service accounts. Every message is kept in an archive.
 - **After a sign-out, Mail signs in again by itself inside the Desk** (owner, 1 December 2026: "mail stops here
   until i press that blue button"; P139).
 - **The phone app signs in to mail through `office-mail` and keeps a refresh token** (owner "go", 6 December 2026;
-  ML-2 on #225; P148; register AUTHENTIK-15). Return link `https://<ERP host>/mail-signed-in` (verified by the ERP's
-  `assetlinks.json`); a public client with PKCE S256, so the token and revocation endpoints take the client ID
-  alone and no secret is on the phone; scope `offline_access`; access token 5 minutes, refresh token 30 days,
+  ML-2 on #225; P148; register AUTHENTIK-15). The app walks the sign-in itself, without a browser (P392); its return
+  address `https://<ERP host>/mail-signed-in` stays registered at the sign-in service and is read inside the app. A
+  public client with PKCE S256, so the token and revocation endpoints take the client ID alone and no secret is on
+  the phone; scope `offline_access`; access token 5 minutes, refresh token 30 days,
   renewed for another 30 when used in its last 7 days. Why: short access tokens limit what a lost token can do, and
   a weekly user is not asked for a passkey every month. The `password` grant stays off. Before: the same lifetimes,
   but the refresh token was renewed only in its last hour, so in practice everyone signed in again every 30 days.
@@ -205,7 +206,7 @@ through sender-only service accounts. Every message is kept in an archive.
   [erp-attachments-and-mail-links.md](../sop/erp-attachments-and-mail-links.md), [invite-a-user.md](../sop/invite-a-user.md) (no password,
   app password or API key on a mailbox), [leaver-offboarding.md](../sop/leaver-offboarding.md) (step 5, mail; only
   the owner opens a leaver's mail), [mail-in-the-phone-app.md](../sop/mail-in-the-phone-app.md) (the app's
-  return link, tokens and alerts).
+  return address, tokens and alerts).
 - Notes: `docs/mail-smtp.md`.
 - Guides: [notifications-and-phone-alerts.md](notifications-and-phone-alerts.md),
   [drive-and-work-photos.md](drive-and-work-photos.md).

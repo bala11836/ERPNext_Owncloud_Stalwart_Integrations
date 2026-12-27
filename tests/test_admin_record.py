@@ -291,6 +291,7 @@ class TheWeek(unittest.TestCase):
         self.assertEqual(said(once, dict(once)), {'Normal': ["Ravi read Meena's salary slip on Tuesday at 11:00. Priya approved it."]}, 'agreed; one line for each case')
         self.assertEqual(said(dict(once, what='id_paper', window='W1')), {'Normal': ["Ravi read Meena's ID paper on Tuesday at 11:00. Priya approved it."]}, 'in a window too')
         self.assertEqual(said(did('open', 1, 'salary', 11, case='C1')), {'Normal': ['Ravi read a salary slip on Tuesday at 11:00.']}, 'nothing is made up')
+        self.assertEqual(said(did('open', 1, 'other', 11, case='C2')), {'Normal': ['Ravi read a personnel record on Tuesday at 11:00.']})
 
     def test_unusual_is_against_the_same_persons_own_weeks(self):
         before = [did('export', -7 * n) for n in range(1, 9)]
@@ -1251,6 +1252,17 @@ class TheReport(Site):
         with mock.patch.object(service, 'report_on', return_value=True):
             self.assertEqual(sorted(p['title'].split(',')[0] for p in self.owner(api.report)['pages'] if not p['title'].startswith('Who')), ['Anna', 'Bina', 'Carl'], 'the administrators')
 
+    def test_a_mailbox_line_leaves_its_own_place_only_after_this_record_took_it(self):
+        from erpnext_drive_integrations.custom_hr import mailbox_access
+        lines = [[self.THURSDAY, 'line_mailbox_ended', {'name': 'Meena', 'mailbox': 'priya@x'}]]
+        self.tick()   # the record begins
+        self.later(days=2)
+        with mock.patch.object(mailbox_access, 'KEEP_SECONDS', -10 ** 10):   # old enough, whatever this computer's clock says
+            self.assertEqual(mailbox_access.still_needed(lines, '0'), lines)
+            self.taken(lines)
+            self.assertEqual(mailbox_access.still_needed(lines, '0'), [])
+            self.assertEqual(mailbox_access.still_needed(lines, 'another'), lines)
+
     def test_a_part_that_cannot_be_read_is_said_asked_again_and_the_rest_stands(self):
         line = [self.THURSDAY, 'line_mailbox_ended', {'name': 'Meena', 'mailbox': 'priya@x'}]
         there, lost = {'Mailboxes': ['Thursday at 10:15: Meena can no longer open the mailbox priya@x. It ended by itself.']}, {'Not complete': [rules.SAID_LOST]}
@@ -1405,7 +1417,7 @@ class TheReport(Site):
         for path in hooks.admin_record_told:
             self.assertTrue(callable(getattr(service.sources, path.rpartition('.')[2])))
         folder = ROOT / 'erpnext_drive_integrations/custom_hr'
-        source = ''.join((folder / name).read_text(encoding='utf-8') for name in ('mailbox_access.py', 'content_guard.py'))
+        source = ''.join((folder / name).read_text(encoding='utf-8') for name in ('mailbox_access.py', 'mailbox_left.py', 'mailbox_message.py', 'content_guard.py'))
         codes = set(re.findall(r"'(line_mailbox_[a-z]+)'", source)) | {'line_mailbox_' + kind for kind in ('shared', 'left', 'emergency')}
         kinds = {code[len('notice_content_'):] for code in owner_rules.NO_TEXT_YET if code.startswith('notice_content_')}
         codes |= {'notice_content_' + kind for kind in kinds - set(content_guard.AT_ONCE) - {'silent', 'unreadable', 'more', 'lowered'}}

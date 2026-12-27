@@ -515,7 +515,8 @@ class Comparison(Site):
             guard._keep(second)
 
     def test_the_job_runs_every_five_minutes(self):
-        self.assertEqual(owner_hooks.scheduler_events['cron'], {'*/5 * * * *': [guard.__name__ + '.compare', mailbox_access.__name__ + '.tidy']})
+        for job in (guard.__name__ + '.compare', mailbox_access.__name__ + '.tidy'):
+            self.assertIn(job, owner_hooks.scheduler_events['cron']['*/5 * * * *'])
 
 
 class TheEventLog(Site):

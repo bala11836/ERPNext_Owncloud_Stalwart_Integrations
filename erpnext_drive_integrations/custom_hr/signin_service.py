@@ -31,6 +31,7 @@ KEY_CACHE_SECONDS = 600
 APPLICATION = 'app-keys-commands'
 ACTIONS = ('suspend', 'lift_suspension', 'end_second_device_sessions', 'end_other_sessions', 'allow_tablet')
 REASON_MAX = 280
+ADMIN_GROUP = 'authentik Admins'     # says who is an administrator there, also after the move to full_rights.py takes the rights off it
 
 
 class Unavailable(Exception):

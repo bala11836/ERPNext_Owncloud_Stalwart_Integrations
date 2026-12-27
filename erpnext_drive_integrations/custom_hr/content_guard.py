@@ -31,7 +31,7 @@ import frappe
 from erpnext_drive_integrations.custom_hr import owner_rules as rules, ownership, request_log, signin_service
 
 CONFIG_KEY = 'cloud_content_guard'     # {"groups": [names]}: the groups that open content
-GROUPS = ('Mail Archive Readers', 'authentik Admins')
+GROUPS = ('Mail Archive Readers', signin_service.ADMIN_GROUP)
 APPLICATION = 'content-guard-commands'
 SETTING = 'mailbox_approval'           # off, watch, on (app_settings.py); the sign-in service takes a missing, altered or old one as `on`
 STARTED = 'content_guard_started'      # in the database, so a registry that was taken away is noticed
@@ -50,7 +50,7 @@ AGAIN_SECONDS = 3600                   # the same administrator at the same thin
 # who became an administrator or Drive's administrator without the owner.
 AT_ONCE = ('rules', 'impersonate', 'recovery', 'log', 'drive_admin')
 RULE_WORDS = ('sign-in flow', 'rule')
-KEEP_SECONDS, LINES = 100 * 86400, 1000     # the lines of Monday's report, which shows twelve weeks
+TOLD = 'erpnext_drive_integrations.custom_hr.content_guard.report_lines'
 ORDER = ('off', 'watch', 'on')
 KEPT = 200                             # so many made-up or changed things of one kind stand in the list; people who are there always do
 # What an owner reads instead of the name of a table.
@@ -148,9 +148,9 @@ def _proved(attributes, uuid, kind, value):
 def person(row, watched):
     attributes = row.get('attributes') or {}
     groups = {str(g.get('name')) for g in row.get('groups_obj') or ()} & watched
-    if row.get('is_superuser'):
-        groups.add('*')     # administrator of the sign-in service, by whatever group
-    return {'pk': row['pk'], 'name': str(row.get('name') or ''), 'username': _text(row.get('username')), 'email': _text(row.get('email')).lower(),
+    if row.get('is_superuser') or signin_service.ADMIN_GROUP in {str(g.get('name')) for g in row.get('groups_obj') or ()}:
+        groups.add('*')     # administrator of the sign-in service, by whatever group; after the move (full_rights.py) only the group says so
+    return {'pk': row['pk'], 'active': row.get('is_active') is not False, 'name': str(row.get('name') or ''), 'username': _text(row.get('username')), 'email': _text(row.get('email')).lower(),
             'mailbox': _text(attributes.get('office_mailbox')), 'chat': _text(attributes.get('chat_name')), 'groups': sorted(groups),
             'says': _says(attributes, row['uuid']), 'signed': _proved(attributes, row['uuid'], 'mailbox', attributes.get('office_mailbox')),
             'drive': _proved(attributes, row['uuid'], 'drive_admin', 'yes')}
@@ -290,7 +290,7 @@ def _standing(state):
 
 
 def _digest(one):
-    return hashlib.sha256(json.dumps({k: v for k, v in one.items() if k not in ('says', 'signed')}, sort_keys=True).encode()).hexdigest()[:16]
+    return hashlib.sha256(json.dumps({k: v for k, v in one.items() if k not in ('says', 'signed', 'active')}, sort_keys=True).encode()).hexdigest()[:16]
 
 
 # ---------- the comparison (no Frappe, no network) ----------
@@ -435,16 +435,27 @@ def unsaid(code, values):
 
 
 def _line(state, code, **values):
-    """One line of Monday's report (mailbox_access.report_lines)."""
-    now = int(time.time())
-    state['lines'] = [one for one in state.get('lines', []) if now - one[0] < KEEP_SECONDS][1 - LINES:] + [[now, code, values]]
+    """One line for Monday's report (`report_lines`)."""
+    from erpnext_drive_integrations.custom_hr import mailbox_access
+    state['lines'] = mailbox_access.still_needed(state.get('lines', []), TOLD) + [[int(time.time()), code, values]]
     unsaid(code, values)
+
+
+def report_lines(first, until):
+    """The hook `admin_record_told`: what the comparison found and the owner was not told at once. `by` is the name in the sign-in service, or
+    "Somebody": as what they acted is not known there, so there is no `role`. Fails when it cannot be read: then it is asked again."""
+    state = read()
+    if state is ownership.UNREADABLE:
+        raise ValueError('content_guard')
+    return [line for line in (state or {}).get('lines', []) if first.timestamp() <= line[0] < until.timestamp()]
 
 
 def _mailbox_waits(change):
     """The HR Heads decide about a person's own mailbox: they are told, not the owner."""
     from erpnext_drive_integrations.custom_hr import mailbox_access
     code = 'notice_mailbox_waits'
+    if mailbox_access.quiet():
+        return
     if code in rules.TEXTS:
         ownership.tell(mailbox_access.access_holders(), code, name=change['name'], value=shown(change['after']))
     unsaid(code, {'name': change['name']})
@@ -605,18 +616,18 @@ def _store(pk, uuid, kind, value):
         raise signin_service.Refused('refused')
 
 
-def _owner_may(user):
+def _owner_may(user, approve):
     """The owner decides everything but a mailbox; that only for an HR Head."""
-    def may(change, people):
+    def may(change, approved, people):
         from erpnext_drive_integrations.custom_hr import mailbox_access
         if change['kind'] == 'mailbox':
-            mailbox_access.may_change(user, change, None, people)
+            mailbox_access.may_change(user, change, approve, approved, people)
     return may
 
 
 def _server_may(approve):
     """Whoever has access to the server takes a mailbox back, and never gives one: that is the HR Head's."""
-    def may(change, people):
+    def may(change, approved, people):
         if change['kind'] == 'mailbox' and approve:
             ownership.refuse('mailbox_hr_head_only')
     return may
@@ -627,12 +638,13 @@ def _decide(ids, approve, may):
     ids = json.loads(ids) if isinstance(ids, str) else ids
     if not isinstance(ids, list) or not ids or not all(isinstance(i, str) for i in ids):
         ownership.refuse('not_found')
+    own = []
     state, people, found = _open()
     chosen = [c for c in found if c['id'] in ids]
     if len(chosen) != len(set(ids)):
         ownership.refuse('not_found')
     for change in chosen:
-        may(change, people)
+        may(change, state, people)
     stays = []
     for change in chosen:
         who, kind = change['person'], change['kind']
@@ -653,7 +665,7 @@ def _decide(ids, approve, may):
             stays.append(change['id'])     # only the sign-in service can put it back: it stays in the list
             continue
         if kind == 'mailbox' and approve:
-            _line(state, 'line_mailbox_own', by=ownership.full_name(frappe.session.user), name=change['name'], mailbox=value)
+            own.append({'who': frappe.session.user, 'name': change['name'], 'mailbox': value})
         if kind == 'rules':
             state['rules'] = {k: v for k, v in dict(state['rules'], **{who: value}).items() if v is not None}
         elif kind != 'drive_admin':
@@ -665,6 +677,9 @@ def _decide(ids, approve, may):
         _keep(state)
     except Changed:
         ownership.refuse('request_too_old')
+    for each in own:
+        from erpnext_drive_integrations.custom_hr import mailbox_access
+        mailbox_access.note('line_mailbox_own', **mailbox_access.doer(each.pop('who')), **each)
     return {'code': 'done', 'stays': stays}
 
 
@@ -677,9 +692,9 @@ def content_changes():
         ownership.refuse('owner_only')
     if read() is None:
         return {'code': 'done', 'started': False, 'items': []}
-    _, people, found = _open()
+    state, people, found = _open()
     from erpnext_drive_integrations.custom_hr import mailbox_access
-    found = [c for c in found if c['kind'] != 'mailbox' or mailbox_access.whose_answer(c, people) == 'owner']
+    found = [c for c in found if c['kind'] != 'mailbox' or mailbox_access.whose_answer(c, state, people) == 'owner']
     return {'code': 'done', 'started': True, 'items': [
         {'id': c['id'], 'kind': c['kind'], 'name': c['name'], 'by': c.get('by', ''), 'others': c['others'],
          'before': '' if c['kind'] == 'rules' else shown(c['before']), 'after': '' if c['kind'] == 'rules' else shown(c['after'])} for c in found]}
@@ -692,7 +707,7 @@ def content_change_decide(ids, approve, request_id=None):
     yes = str(approve).lower() in ('1', 'true')
 
     def decide():
-        return _decide(ids, yes, _owner_may(ownership.signed_owner()))
+        return _decide(ids, yes, _owner_may(ownership.signed_owner(), yes))
     return request_log.once('content_change_decide', request_id, decide, content={'ids': ids, 'approve': yes})
 
 

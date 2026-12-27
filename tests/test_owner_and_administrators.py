@@ -77,7 +77,8 @@ class Rules(unittest.TestCase):
                 ('admin_paused', 'This administrator is paused. Only the owner can lift it.'),
                 ('admin_not_confirmed', 'The owner has not confirmed this administrator.'),
                 ('already_admin not_admin already_paused not_paused owner_exists', 'This is already done.'),
-                ('own_request two_roles', 'Choose another person.'),
+                ('own_request', 'Choose another person.'),
+                ('two_roles', 'One person cannot be administrator and HR Head. Choose another person.'),
                 ('not_found person_inactive', 'This person was not found or cannot sign in.'),
                 ('role_profile', "This person's roles come from a role profile. Change the profile first."),
                 ('last_admin', 'This is the last administrator who can sign in.'),
@@ -107,21 +108,27 @@ class Rules(unittest.TestCase):
             'notice_admin_paused': '{name} was paused by {by}.',
             'notice_admin_lifted': '{name} is active again.',
             'notice_you_are_admin': 'You are now an administrator.',
+            'notice_no_hr_head': 'There is no HR Head. Choose one.',
             'notice_owner_tries': 'Someone tried five times to become the owner again and failed. Call the owner.',
             'notice_tampering': 'Someone tried to change the owner or an administrator outside the allowed way.',
             'notice_new_phone_reason': 'Your master password was used to ask for a new phone. If this was not you, stop it now.',
             'mail_code': 'Your code is {code}. It works for 15 minutes. Give it to nobody.',
             'mail_code_subject': 'It works for 15 minutes. Give it to nobody.',
             'notice_browser_pass': '{by} gave {name} a pass for normal browsers until {until}. Reason: {reason}.',
+            'browser_block_off': 'Normal browsers are open again for everybody. This was done on the server. Did you know about this?',
             'notice_pass_untold': "{name}'s pass works, but the owner could not be told. Please tell them.",
             'acting_refused': 'You cannot open the Desk as {name}. Sign in as yourself.',
             'notice_acting_refused': '{by} tried to open the Desk as {name} on {day} at {time}. It was refused.',
-            'notice_time_zone': '{by} changed the time zone from {before} to {after}.'})
+            'notice_time_zone': '{by} changed the time zone from {before} to {after}.',
+            'notice_mailbox_opened': 'Your mailbox was opened for {name} from {start} to {end}. Reason: {reason}. Questions? Ask HR.',
+            'notice_mailbox_open_now': 'Your mailbox is open for {name} until {end}. Reason: {reason}. Questions? Ask HR.',
+            'notice_mailbox_left_ends': '{name} can read the mailbox of {whose}, who has left, until {until}. Extend it if {name} still needs it.'})
         self.assertEqual(owner_rules.TEXTS, agreed)
         waiting = ['notice_content_' + kind for kind in ('username', 'email', 'mailbox', 'chat', 'groups', 'drive_admin', 'rules', 'impersonate', 'silent', 'unreadable',
                                                       'account', 'setup', 'secret', 'recovery', 'log', 'more', 'lowered')]
-        waiting += ['notice_mailbox_waits', 'notice_mailbox_two_roles'] + ['line_mailbox_' + kind for kind in (
-            'title', 'shared', 'left', 'emergency', 'ended', 'closed', 'own', 'unknown')] + list(owner_rules.MAILBOX_CODES)
+        waiting += ['notice_mailbox_waits', 'notice_mailbox_two_roles', 'notice_mailbox_shrunk', 'notice_mailbox_special',
+                          'notice_mailbox_hold_asked', 'notice_mailbox_hold_again'] + ['line_mailbox_' + kind for kind in (
+            'title', 'shared', 'emergency', 'ended', 'closed', 'own', 'unknown', 'listed', 'asked', 'held', 'again', 'released', 'untold', 'gone', 'when')] + list(owner_rules.MAILBOX_CODES)
         self.assertEqual(list(owner_rules.NO_TEXT_YET), waiting, 'content_guard.py and mailbox_access.py: they wait for the owner; every other one has its text')
         with self.assertRaises(KeyError):
             owner_rules.text('a_code_nobody_knows')

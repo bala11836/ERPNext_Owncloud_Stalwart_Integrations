@@ -220,7 +220,8 @@ def add_member(profile, username):
         raise RuntimeError("the group's rule is not in place: " + "; ".join(check(profile)))
     with transaction.atomic():
         user = User.objects.get(username=username)
-        if user.is_superuser or user.ak_groups.filter(is_superuser=True).exists():
+        # The group's name too: after the move to integrations/authentik/full-rights it gives no full rights any more.
+        if user.is_superuser or user.ak_groups.filter(is_superuser=True).exists() or user.all_groups().filter(name="authentik Admins").exists():
             raise RuntimeError("an administrator is not put in the group (the admin screens would be locked out)")
         user.ak_groups.add(Group.objects.get(name=profile["group"]))
         ended = end_sessions(user)

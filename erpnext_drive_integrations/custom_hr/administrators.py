@@ -139,8 +139,10 @@ def _hand_to_owner(state, leaving):
     if not owner:
         refuse('owner_phone_needed', frappe.ValidationError)
     if not rules.among(owner, state['admins']):
-        _set_role(owner, True)
-        state['admins'] = sorted({*state['admins'], owner})
+        from erpnext_drive_integrations.custom_hr import installed
+        with installed.owner_takes_over(state, owner):   # an owner who is the HR Head loses that role here, never the other way round
+            _set_role(owner, True)
+            state['admins'] = sorted({*state['admins'], owner})
     return True
 
 
@@ -169,7 +171,7 @@ def remove(user):
     other one who can act is left, the owner becomes the administrator first."""
     actor = ownership.signed_owner()
     with ownership.change() as state:
-        person = _admin_named(user, state)
+        person = _admin_named(user, dict(state, admins=[*state['admins'], *holders()]))   # who holds the role around the record too
         handed = _hand_to_owner(state, person)
         _set_role(person, False)
         state['admins'] = [u for u in state['admins'] if u != person]
@@ -485,6 +487,8 @@ def check():
     if wrong:
         ownership.tampering('the administrators differ from the record')
         ownership.tell(ownership.users(), 'notice_tampering')
+    from erpnext_drive_integrations.custom_hr import installed
+    installed.look_again()   # after the look above: it takes off what was written past the guards, and that must have been told
     return wrong
 
 

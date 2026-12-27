@@ -9,7 +9,8 @@
   an active employee, so a second account of their own opens nothing.
 * **An administrator holds one only if the owner gave it.** The sealed owner record keeps what was given (`given`). At every
   migrate (`settle`) an administrator who holds one from before loses it and stands in `waiting` until the owner gives it once.
-  The owner's own account keeps what it holds.
+  The owner's own account keeps what it holds. HR Manager comes off only once the owner has confirmed, and never waits: an
+  administrator is not the HR Head, so nobody gives it back.
 * **Nobody signs in as somebody else**, and nobody puts a key, a password or a sign-in on another person's account: it would
   open what that person sees of themselves.
 """
@@ -127,7 +128,7 @@ def strip(doc):
     if rules.ADMIN_ROLE in _held(doc) and not ownership.is_owner_account(doc.name):
         from erpnext_drive_integrations.custom_hr import personal_window
         extra = _held(doc) & owner_gives() - _given(ownership.readable(), doc.name) - personal_window.live_roles(doc.name)
-        if extra and not doc.is_new() and not ownership.users():
+        if extra and not doc.is_new() and not ownership.confirmed(ownership.readable()):
             extra -= set(frappe.get_all('Has Role', filters={'parent': doc.name, 'parenttype': 'User'}, pluck='role') or [])
         if extra:
             doc.set('roles', _without(doc.get('roles'), extra))
@@ -214,55 +215,94 @@ def _keep(table, user, role, add):
 
 # ---------- administrators who held one before ----------
 
-def affected(state=None):
-    """{administrator: [roles]} that `settle` would take now, for a look before a release. The owner's account is never in it."""
+def affected(state=None, unconfirmed=False):
+    """{administrator: [roles]} that `settle` would take now, for a look before a release. The owner's account is never in it.
+    Nothing before an owner has confirmed (`unconfirmed`: what that confirmation would take)."""
     state = state or ownership.readable() or {}
+    if not unconfirmed and not ownership.confirmed(state):
+        return {}
     return {user: sorted(extra) for user in state.get('admins') or () if not ownership.is_owner_account(user)
             for extra in [set(frappe.get_all('Has Role', filters={'parent': user, 'parenttype': 'User'}, pluck='role') or [])
                           & owner_gives() - system_roles() - _given(state, user)] if extra}
 
 
-NO_OWNER = ('Roles of administrators were left as they are: this site has no owner yet, and only the owner can give them back. '
+NO_OWNER = ('Roles of administrators were left as they are: no owner has confirmed yet, and only the owner can give them back. '
             'Name and confirm the owner on the phone; the roles are looked at then. (docs/sop/personal-data.md, part A)')
 
 
 def settle(copy=False):
     """After every migrate and on a restored copy (server only): an administrator keeps such a role only if the owner gave it.
-    What is taken stands in `waiting` for the owner. Answers {administrator: [roles]}. Without an owner nobody could give a role
-    back, so nothing is taken and the operator reads why; `ownership.confirm` settles it then. `copy`: a test copy."""
+    What is taken stands in `waiting` for the owner. Answers {administrator: [roles]}. Until an owner has confirmed nobody could give a role
+    back (an owner in the site config only does not count), so nothing is taken and the operator reads why; `ownership.confirm` settles it then. `copy`: a test copy."""
     if not ownership.console():
         refuse('server_only')
     if not isinstance(ownership.read(), dict):
         return {}
-    if not copy and not ownership.users():
-        if affected():
+    if not copy and not ownership.confirmed(ownership.readable()):
+        if affected(unconfirmed=True):
             print(NO_OWNER)
         return {}
-    return settle_now()
+    return settle_now(copy)
 
 
-def settle_now():
-    """`settle` without its question who asks: also as the last step of the owner's own confirmation."""
+def settle_now(copy=False):
+    """`settle` without its question who asks: also as the last step of the owner's own confirmation. On a test copy they come off
+    though its owner has not confirmed: the copy holds real records."""
     with ownership.change() as state:
         for user in state['admins']:
             if ownership.is_owner_account(user):   # nothing is taken from the owner without the owner's word
                 for role in set(frappe.get_all('Has Role', filters={'parent': user, 'parenttype': 'User'}, pluck='role') or []) \
                         & owner_gives() - system_roles():
                     _keep(state['given'], user, role, True)
-        found = affected(state)
+        found = affected(state, copy)
         for user, roles in found.items():
             take(state, user, roles)
     for user, roles in found.items():
-        ownership.record(f'{user} is an administrator: {", ".join(roles)} waits for the owner')
+        waits = [role for role in roles if role != rules.HEAD]
+        ownership.record(f'{user} is an administrator: taken {", ".join(roles)}' + (f'; {", ".join(waits)} waits for the owner' if waits else ''))
+    if not copy:
+        tell_taken(found)
     return found
 
 
+def tell_taken(found):
+    """Who lost a role by the rule hears of it; HR Manager by itself, because nobody can give that one back. Not sent before its text is agreed."""
+    from erpnext_drive_integrations.custom_hr import personal_window
+    for user, roles in found.items():
+        others = [role for role in roles if role != rules.HEAD]
+        if others:
+            personal_window.say([user], 'notice_roles_taken', roles=', '.join(others))
+        if rules.HEAD in roles:
+            personal_window.say([user], 'notice_hr_head_taken')
+
+
+def tell_no_head(owner):
+    """The new owner, right after confirming, when nobody is HR Head."""
+    from erpnext_drive_integrations.custom_hr import personal_window
+    if not heads():
+        personal_window.say([owner], 'notice_no_hr_head_left')
+
+
+def before_confirming(user, state):
+    """For the person who is about to confirm as the owner: which administrators lose which roles by it, and whether nobody is HR Head then."""
+    lose = {each: roles for each, roles in affected(state, unconfirmed=True).items() if not owner_rules.one_account(each, user)}
+    return {'roles_to_go': [{'user': each, 'full_name': ownership.full_name(each), 'roles': roles} for each, roles in sorted(lose.items())],
+            'no_hr_head_then': not heads(but={each for each, roles in lose.items() if rules.HEAD in roles})}
+
+
+def heads(but=()):
+    """The accounts in use that are HR Head."""
+    from erpnext_drive_integrations.custom_hr import installed
+    return [each for each in installed.holders() if not owner_rules.among(each, but) and frappe.db.get_value('User', each, 'enabled')]
+
+
 def take(state, user, roles):
-    """Off the account, and into `waiting`."""
+    """Off the account, and into `waiting`; HR Manager does not wait."""
     from erpnext_drive_integrations.custom_hr import administrators
     doc = frappe.get_doc('User', user)
     doc.set('roles', _without(doc.get('roles'), set(roles)))
     with administrators._authority():
         doc.save(ignore_permissions=True)
     for role in roles:
-        _keep(state['waiting'], user, role, True)
+        if role != rules.HEAD:
+            _keep(state['waiting'], user, role, True)

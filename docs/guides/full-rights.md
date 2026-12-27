@@ -1,0 +1,144 @@
+# Full rights in the sign-in service, only for a while
+
+Nobody holds full rights in the sign-in service (authentik) in daily work. An administrator who needs them asks with a reason, the
+owner approves on the key phone, and the rights end by themselves after 30 minutes (owner, 27 December 2026; P28).
+
+## What it is for, and who uses it
+
+- **Administrator:** asks, for example to connect the new mail program; does the work; ends it.
+  **A lost passkey is never a reason:** the person asks for a new key on their own phone, or shows their ID in person.
+- **Owner:** approves or refuses; reads afterwards what was done.
+- **Whoever runs the server:** opens a window with a command in an emergency, sets it up and moves today's administrators over.
+
+**State:** the rules and calls are built, no screen yet. A sentence the owner agreed (`full_rights_texts.TEXTS`, `SCREEN`) is used; a notice whose
+sentence still waits goes to the error log. The move waits until all are agreed (`AGREED`).
+
+## Setting it up from scratch
+
+Steps on the server: [the module's README](../../integrations/authentik/full-rights/README.md). In order, never a moment without a way in:
+
+1. **Beside today's setup:** `apply(profile, receipt)`. Nobody loses anything. Check: `check(profile)` is `[]`.
+2. **Try both ways:** one window through the business system and one with the server's command, each used and ended.
+3. **Move:** `ready(profile)` must be `[]`: every administrator is in the administrators' group, has a passkey from an allowed provider
+   and can sign in without full rights; the owner agreed the texts (`texts_agreed`); no invitation is open that an administrator made with
+   today's rights, because it stops working at the move. Then `move(profile, receipt)`. Every other group loses "full rights". Nobody
+   leaves a group.
+4. **Check:** `state()` shows `only_way_to_full_rights: True`. Within five minutes the business system remembers it too. Open one more
+   window. The way back is `back(receipt)`, then `full_rights.forget_move` on the business system. Until
+   that second step no window opens there (`others_have_full_rights`); nobody loses rights by forgetting it.
+
+Do it with a second person who keeps a server session open. The invitation service needs the business system's public key first
+(see "Invitations" below).
+
+## The workflow
+
+1. The administrator asks with a reason. The page says first that a lost passkey needs a new key and no full rights. Nothing opens. A question nobody answers ends after 24 hours.
+2. The owner answers on the key phone, signed: at the computer with "Confirm a change from the computer", or in the app once it has a
+   screen for it.
+3. Within 30 minutes the administrator opens the page `/if/flow/full-rights/` of the sign-in service in the browser in which they are
+   signed in as themselves, and uses their own passkey. That browser is then the full-rights account.
+   The other administrators are told of every window, also when the owner answered their own question.
+4. The rights end at a fixed time after that sign-in. The administrator or the owner can end them earlier. More time means a new question.
+5. At the end the sign-in service deletes the account's sessions and tokens, switches the account off and takes back what would keep the
+   rights. That it ended, with the number of changes, is a line in the owner's Monday report (`report_lines`), no message.
+   What was left behind, or changed rules, is told to the owner at once, also an open link for the owner or an administrator. The comparison of people and rules
+   ([content privacy](content-privacy.md)) runs at once.
+
+**Exceptions**
+
+| Situation | What happens |
+|:--|:--|
+| The business system or its job runner is down during a window | The session still ends at its time. The clean-up follows at the next event in the sign-in service, from the business system once it is back, or with `close_on_server()` |
+| The sign-in service cannot be reached for the end | The owner is told once, 15 minutes after the latest end; it is tried again every five minutes |
+| The administrator is removed or paused | The window ends within five minutes |
+| The owner cannot be reached, or the business system is down | [Emergency on the server](../sop/super-admin-dual-approval.md): `open_on_server(username, reason, minutes)`. The owner is told, with the reason |
+| A window nobody recorded, or the account is on without one | It is ended and the owner is told |
+| The record on the account shows times outside the limits | The sign-in service lets nobody in with it; the business system ends it |
+| The sign-in service says "ended" but the window still runs | The owner is told at once and again every day; it is tried again every five minutes |
+| Another window runs in the place of the one we know | Both are ended. After a real emergency the window is opened again on the server |
+| After the move somebody else has full rights while no window is open | The owner is told once of each change, with the names. No window opens until that is put right |
+| What stands on the account has a form nobody can read | Everything open is ended and the owner is told |
+| The administrator lost their own passkey | A recovery link from the server first (`ak create_recovery_key`), then a new passkey, then the question |
+
+## The rules (logic)
+
+| Rule | Who, when | Where |
+|:--|:--|:--|
+| Nobody holds full rights in daily work; a reason; the owner approves on the key phone; 30 minutes; everything recorded | Owner, 27 December 2026 ("can we keep it 30min?") | `custom_hr/full_rights.py` |
+| ~~One session of about an hour, approved by a second person the owner names~~ | Owner, 1 December 2026; for the sign-in service replaced by the line above | |
+| The end is kept in the sign-in service, not only by a job | Owner's order, 27 December 2026 | the session's own end, set by the login stage |
+| A separate account with no password, passkey, token or address, off outside a window | Technical: a person's own sessions never carry the rights | `full-rights/full_rights.py` |
+| The business system counts how long full rights are open without a break (`full_rights_until`), whatever number, state or list the account shows; at the limit it ends whatever is open. Only an end it asked for itself stops the count | Technical: the record in the sign-in service can be rewritten by whoever has the rights | `full_rights._go_round`, `_close` |
+| An end needs only the business system's signature, works for any number the account shows and finds the account by its own number | Technical: a renamed account, an odd number or changed groups of the business system's account do not keep a window open | `command`, `wipe` |
+| Every step of the clean-up stands alone; one that fails is told | Technical | `take_back` |
+| What is signed names the business system's site | Technical: a test site made from a copy holds the same key | `proof`, `proven` |
+| After the move the clean-up asks no list: everybody else's full rights go | Technical; `move` and `back` write it into the sign-in service's own rule, and `close-all` is only a `close` while it says no | `MOVED`, `take_rights` |
+| Only somebody in the administrators' group can get a window, whatever the business system signs | Technical | `open_window` |
+| After the move the group "authentik Admins" and the business system's own list say who is an administrator | Technical: `is_superuser` is false for everybody then | phone sign-up, browser block, thin client group, mail archive reader, content privacy |
+| The other administrators are told of every window | Technical, against a window opened unseen | `_tell_the_others` |
+| One window at a time; one sign-in for each approval | Technical | the same |
+| The owner may approve their own question; it is recorded | Follows from "the owner approves"; differs from "nobody approves their own" (1 December 2026) | |
+| An invitation may be made by the business system's account when it is signed | 27 December 2026. For somebody without the phone app: the HR executive sees their ID, two say yes, and what carries that out makes the invitation with `invitation_proof` after the second yes; no full rights and no question to the owner. **That part is not built here** | `native_recovery.may_invite` |
+
+**What the clean-up takes back:** people and groups that gained full rights during the window, tokens the account made, new tokens of
+programs and of administrators (also a recovery link for one, whoever's page made it), old tokens that got another key, new or changed blueprints (switched off), new roles, new holders and new permissions of authentik's own roles, passkeys and a password put
+on the account. **Only listed for the owner:** new administrators, who else got a role through a group, other people's new tokens and passkeys, open invitations and recovery links, every
+new, changed or deleted policy, mapping, flow, step, provider, sign-in page and blueprint, and secrets that were looked at.
+
+**Messages during set-up:** until the first owner has confirmed the handover nobody is told, except the two warnings (something was left behind;
+full rights without an approval). Everything is written down as always (owner, 27 December 2026).
+
+**Limits**
+
+- Whoever has the rights can change these very rules within their time. That is noticed and told, not prevented. The same holds for the
+  list of before: who spoils it can keep a role, and the owner is told that the clean-up was not complete. The end names a digest of the
+  list it used (`compared`), which the business system checks against its own from the opening; an end the sign-in service did not write
+  itself has no valid mark (`seal`) and is told as well.
+- **The mark can be forged in theory:** somebody with full rights can run a rule text of their own inside the sign-in service and so use its
+  key. New and changed rules are listed for the owner. This is told, not prevented.
+- **While the business system is down** the sign-in service checks a window's times only against "now": somebody with the rights can write
+  new ones and go on until the business system is back.
+- The business system looks every five minutes: a change that is made and undone between two looks is seen only in the event log.
+- **An administrator's own app password made during somebody's window is deleted too.** Make it again after the end.
+- **The business system's account in the sign-in service must never be in "authentik Admins"** or have full rights: it could then open
+  nothing, and its key would be worth full rights. `check` says so.
+- **Whoever controls the business system's server can say yes for the owner:** the signing key comes from that server. The sign-in service
+  then still gives a window only to a person in the administrators' group with their own passkey, for at most 60 minutes, notes it in its
+  own event log, and sends its own mail to `alert_group` where that is set up.
+- That mail needs authentik's worker and mail server, and somebody with the rights could switch it off for the next time.
+- The new access key of a program is told from the list on the account. A changed list is told to the owner.
+- A token the account made works until the clean-up, not only until the session's end.
+- The clean-up at an event needs authentik's worker. The session's end does not.
+- Setting the server's clock back makes a session longer. Whoever controls the server has full rights anyway: `ak create_admin_group`,
+  `ak shell`, the database.
+- `ak create_recovery_key` for the full-rights account gives a session that is deleted at its own sign-in event, when the worker runs. For
+  a person's own account it gives an ordinary session without full rights.
+- A secret that was read during a window stays known: change it when the report lists one.
+
+## In the code
+
+Business system: `custom_hr/full_rights.py`, its calls in `full_rights_api.py`, the record `Full Rights Window`, the job
+`full_rights.tick` every five minutes. Sign-in service: `integrations/authentik/full-rights/`.
+
+| Call | Who | Refusals |
+|:--|:--|:--|
+| `ask(reason)` | administrator | `administrator_unknown`, `reason_needed`, `case_waits_already` |
+| `mine()` | administrator | `administrator_unknown` |
+| `waiting()`, `owner_full_rights_list()` | owner | `owner_only`, `phone_only` |
+| `question(case)` | owner at a computer | `computer_only`, `sign_in_again`, `not_allowed`, `owner_only`, `case_unknown`, `case_closed`, `administrator_unknown`, `signature_needed` |
+| `owner_full_rights_decide(case, approve)` | owner, signed | `phone_only`, `owner_only`, `case_unknown`, `case_closed`, `administrator_unknown`, `window_open_already`, `others_have_full_rights`, `signin_unavailable` |
+| `finish(case)`, `owner_full_rights_end(case)` | that administrator or the owner | `case_unknown`, `signin_unavailable`, `phone_only` |
+
+Notices: `notice_full_rights_asked`, `notice_full_rights_opened`, `notice_full_rights_refused`,
+`notice_full_rights_found`, `notice_full_rights_link`, `notice_full_rights_open_others`, `notice_full_rights_others`, `notice_full_rights_server`, `notice_full_rights_unknown`, `notice_full_rights_not_checked`.
+
+**Setting (owner):** `full_rights_minutes` 30 (10 to 60). The sign-in service refuses anything outside this range too.
+
+**Invitations.** After the move an administrator has no right to make one outside a window. The invitation service accepts an invitation
+made by a person with full rights, or by an account of the business system's group with the business system's signature over its site, the name,
+person, address, flow, end and number of tries. It reads the public key, the site and the group from `erp-invitations.json` beside its data.
+
+## SOPs and related guides
+
+- [Full rights: the owner's yes, and the emergency](../sop/super-admin-dual-approval.md)
+- [The owner and administrators](owner-and-administrators.md), [content privacy](content-privacy.md), [sign-in](sign-in.md)

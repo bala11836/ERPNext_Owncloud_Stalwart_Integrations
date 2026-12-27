@@ -111,7 +111,7 @@ even a site's name (only "desk", "own site 2", "outside"), a password, a key, a 
 - **Printing** opens Windows' print window, without a preview. What the business system writes into "a new window", or opens at `/printview`, is a frame nobody sees, and that is printed.
 - **Files** (`src/files.js`). Nothing is written to the PC. A server's answer that is a file is read through the engine's own developer interface, from inside this
   program, into memory (500 MB at most), and the download is ended before it begins; a file a page makes itself is read in the page; what the engine still takes for a
-  download (Save in the PDF reader, Alt and a click) is ended and asked again into memory. The few bytes that leaves behind are in `data\drop`, emptied at once. The Desk gets
+  download (Save in the PDF reader, Alt and a click) is ended and asked again into memory. The few bytes that leaves behind are in `data\drop`, emptied at once and at every sign-out; a file that something holds is a line in the log and is tried again each minute. The Desk gets
   the event `download` `{name, from, blob}` (`from`: site and path, without the part after `?`) and stores it in Drive. Only from `desk`, `sites` and `sign_in_site` (`mayDownload`).
   Types that make Explorer ask a server (`reachesOut`: lnk, url, scf, library-ms, theme and their like) are refused, `{name, blocked: true}`. A sign-out drops every file on its way.
   A file received by LocalSend goes from the node to the Desk's page; the app has no part in it.
@@ -175,4 +175,6 @@ even a site's name (only "desk", "own site 2", "outside"), a password, a key, a 
   trusts a test certificate and uses the mouse. The parts run a second package with `tests/e2e/checks.js` in it, a line into the running app; the part `window` also starts the package as it is, and a changed one.
   `package.py` refuses a package with that file. The part `node` uses the real `wc-node.exe` on Tailscale's test network, all on this computer.
 - **The full package** (`tests/e2e/package.ps1`), there too: installed as an ordinary user, started, updated, paused, brought back and removed.
+- **A trial on a test site** (`tests/trial/trial.py`): what a script can check there, from outside (`web`) and on the server (`numbers`, `compare`, `server`). It only reads, takes names from the profile or arguments,
+  and shows counts. Its own test, `tests/trial/test_trial.py`, uses stand-ins.
 - **By hand:** a call with a real camera, a real call server and Element Call, phone sign-in, a real printer, Windows' own keys, two monitors, how a notification looks, the real node with a real control server.

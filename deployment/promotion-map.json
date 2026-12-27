@@ -215,10 +215,17 @@
     },
     {
       "name": "Content guard at the sign-in service (operator tool)",
-      "paths": ["integrations/authentik/content-guard/**", "erpnext_drive_integrations/custom_hr/content_guard.py", "erpnext_drive_integrations/custom_hr/mailbox_access.py", "integrations/mail/mailbox_access.py", "deployment/mailbox-access.*"],
+      "paths": ["integrations/authentik/content-guard/**", "erpnext_drive_integrations/custom_hr/content_guard.py", "erpnext_drive_integrations/custom_hr/mailbox_access.py", "erpnext_drive_integrations/custom_hr/mailbox_left.py", "integrations/mail/mailbox_left.py", "erpnext_drive_integrations/custom_hr/mailbox_message.py", "integrations/mail/mailbox_access.py", "deployment/mailbox-access.*"],
       "stacks": [],
       "live": ["in the order of docs/guides/content-privacy.md, section 2: public_key on the ERP, content-guard/content_guard.py in ak shell with the private profile (plan, apply with a receipt, check) and signed_only false, content_guard.start on the ERP, the owner reads its list, then signed_only true, apply and check", "second mailboxes (guide, section 2, step 5): the token, the program with its profile on the mail server's host, one run by hand, mailbox_access.adopt on the ERP, the HR Head reads its list, then the timer", "mailbox_approval stays at watch until the owner has agreed the texts in section 8 of that guide and the phone app has the screen; until then the notices stand only in the administrators' error log: read 'Content guard' there and show the owner", "before every planned stop of the ERP: content_guard.start answers without_signature empty, content_guard.changes_on_server lists no mailbox the owner has not decided about, and date -u on the ERP's and the sign-in service's server differs by less than a minute (before and after)"],
       "not_covered": "Not run on any authentik yet. Until start ran the ERP compares nothing and mail works as before."
+    },
+    {
+      "name": "Full rights only for a while at the sign-in service (operator tool, P28)",
+      "paths": ["integrations/authentik/full-rights/**", "erpnext_drive_integrations/custom_hr/full_rights.py"],
+      "stacks": [],
+      "live": ["in the order of docs/guides/full-rights.md, 'Setting it up from scratch': public_key on the ERP, full-rights/full_rights.py in ak shell with the private profile (plan, apply with a receipt, check), one window each way, ready, move with a receipt of its own; keep a server session open until one more window was used", "the invitation scripts again with erp-invitations.json beside them before the move"],
+      "not_covered": "Run on a throwaway authentik of the pinned version only (.github/workflows/full-rights-real.yml). Until move ran, today's administrators keep their rights. No screen shows it until the owner has agreed the texts."
     },
     {
       "name": "Sign-in text and the deployment's name (operator tool, P206)",

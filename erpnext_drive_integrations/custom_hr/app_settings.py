@@ -336,6 +336,14 @@ SETTINGS = (
             choices=('off', 'watch', 'on'), owner_only=True, phone=False),
     Setting('mailbox_emergency_hours', 24, 'number', 'Hours an emergency opens a personal mailbox', 'then it closes by itself; a longer time needs a new decision with a reason',
             1, 72, owner_only=True, phone=False),
+    Setting('mailbox_left_days', 90, 'number', 'Days the mailbox of somebody who has left stays open for a reader',
+            'then it closes by itself; the HR Head is reminded a week before and may extend it, with a reason. It counts for what is opened or extended after the change',
+            14, 365, owner_only=True, phone=False),
+    Setting('mailbox_opened_message', 'at_once', 'choice', 'When a person hears that their mailbox was opened in an emergency',
+            'at_once: when it opens, and again only if it ended earlier than said; over: when it is over. It counts for openings that start after the change',
+            choices=('at_once', 'over'), phone=False),
+    Setting('mailbox_hold_days', 14, 'number', 'Days the message about an opened mailbox may be held back', 'only the owner holds it back; then the owner is asked again',
+            1, 90, owner_only=True, phone=False),
     Setting('api_key_accounts', [], 'users', 'Programs\' accounts that may have an API key',
             'user accounts, one a line; empty: no account may have one. Never a person\'s', owner_only=True, phone=False),
     # P302 (owner and MD, 19 December 2026, #225): a site's edge recorded by tapping its corners, with a typed distance
@@ -438,6 +446,9 @@ SETTINGS = (
             'unless the owner chooses another number when opening it', 1, 14, owner_only=True, phone=False),
     Setting('personal_window_most_days', 14, 'number', 'Most days a window for setting up or migration may last',
             'it is never made longer; the owner opens a new one', 1, 14, owner_only=True, phone=False),
+    # Owner, 27 December 2026 ("can we keep it 30min?"): custom_hr/full_rights.py. The sign-in service refuses less than 10 and more than 60.
+    Setting('full_rights_minutes', 30, 'number', 'Minutes of full rights in the sign-in service after the owner approved them',
+            'they end by themselves; the administrator asks again', 10, 60, owner_only=True, phone=False),
     # P198 (owner, 24 December 2026: 7 days, the administrators' setting): desktop_updates/pcs.py.
     Setting('windows_update_alert_days', 7, 'number', 'Days a Windows PC in use may go without an update check',
             'after them the administrators get an alert', 3, 30, phone=False),

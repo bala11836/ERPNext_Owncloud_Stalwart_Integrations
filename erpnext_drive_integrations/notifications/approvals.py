@@ -743,10 +743,10 @@ def _project_fields(doctype):
 
 
 def _linked(doc, kind, only=None):
-    """The different records of one type the document links to, as (its header's, its lines', partly), in their order;
-    `()` when the document type has no such field at all; None when the person may not read one of them (Frappe's perm
-    levels, as `_line_values`). Neither of the two is "none". `only`: just the links with this field name (an
-    invoice's write-off cost centre is not what it is for).
+    """The different records of one type the document links to, as (its header's, its lines', partly, its tax rows'), in
+    their order; `()` when the document type has no such field at all; None when the person may not read one of them
+    (Frappe's perm levels, as `_line_values`). Neither of the two is "none". `only`: just the links with this field name
+    (an invoice's write-off cost centre is not what it is for).
 
     `partly`: a line leaves it blank, or only a tax row names it, so one name does not stand for the whole document. A
     tax row left blank (`rules.CHARGE_ROWS`) does not count: it is a charge on the lines, not one of them."""
@@ -754,7 +754,7 @@ def _linked(doc, kind, only=None):
         return [field for field in meta.fields if field.get('fieldtype') == 'Link' and field.get('options') == kind
                 and only in (None, field.get('fieldname'))]
     check = getattr(doc, 'has_permlevel_access_to', None)
-    header, lines, place, blank, named = [], [], False, False, False
+    header, lines, taxes, place, blank = [], [], [], False, False
     for field in links(doc.meta):
         if not _may_read_field(doc, field.get('fieldname')):
             return None
@@ -769,18 +769,20 @@ def _linked(doc, kind, only=None):
             place = True
             for row in doc.get(table.get('fieldname')) or ():
                 found = [name for column in columns if (name := row.get(column.get('fieldname')))]
-                lines += found
-                if not str(table.get('options')).endswith(rules.CHARGE_ROWS):
-                    blank, named = blank or not found, named or bool(found)
+                if str(table.get('options')).endswith(rules.CHARGE_ROWS):
+                    taxes += found
+                else:
+                    lines += found
+                    blank = blank or not found
     header = list(dict.fromkeys(filter(None, header)))
-    return (header, list(dict.fromkeys(lines)), blank or not (header or named)) if place else ()
+    return (header, list(dict.fromkeys(lines)), blank or not (header or lines), taxes) if place else ()
 
 
 def _single(linked):
-    """The one record of a `_linked` answer: the header's, else the one all lines agree on; None when several."""
-    header, lines, _partly = linked or ((), (), False)
-    found = header or lines
-    return found[0] if len(found) == 1 else None
+    """The one record the header and the lines of a `_linked` answer agree on, those that are blank aside; None when they
+    name several: the header's is never shown over lines that say otherwise. A tax row's name does not count."""
+    found = {*linked[0], *linked[1]} if linked else ()
+    return next(iter(found)) if len(found) == 1 else None
 
 
 def _party(doc):
@@ -864,7 +866,7 @@ def _context(doc, user, due, seen):
 
 def _what_it_is_for(doc, user, seen):
     linked = _linked(doc, 'Project')
-    projects = list(dict.fromkeys(linked[0] + linked[1])) if linked else None
+    projects = list(dict.fromkeys(linked[0] + linked[1] + linked[3])) if linked else None
     only = projects[0] if projects and len(projects) == 1 else None
     may, label = _label('Project', only, user, seen)
     several = [_label('Project', name, user, seen)[1] for name in projects] if projects and not only else []

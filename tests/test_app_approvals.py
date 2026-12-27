@@ -664,7 +664,12 @@ class WhatItIsFor(unittest.TestCase):
         named, tax = {'project': 'PRJ-1', 'cost_center': 'Main - C1'}, Row(project=None, cost_center=None)
         self.assertEqual(self.partial(named, taxes=[tax]), ('Bypass', False, 'Main', False),
                          'a blank tax row is no blank line: the lines are all named')
-        self.assertEqual(self.partial(taxes=[Row(named)]), ('Bypass', True, 'Main', True), 'named by a tax row alone')
+        self.assertEqual(self.partial(taxes=[Row(named)]), ('Bypass', True, None, False),
+                         'named by a tax row alone: the project partly, the cost centre not at all')
+        plant = {'project': 'PRJ-1', 'cost_center': 'Plant - C1'}
+        self.assertEqual(self.partial(plant, plant, taxes=[Row(named)], cost_center=None)[2:], ('Plant', False),
+                         "a tax row's cost centre does not speak against the lines")
+        self.assertEqual(self.partial(plant, taxes=[Row(named)], cost_center='Plant - C1')[2:], ('Plant', False))
 
     def test_two_projects_in_the_lines_are_counted_and_named_never_only_the_first(self):
         self.assertEqual(self.projects({'project': 'PRJ-1'}, {'project': 'PRJ-2'}, {'project': 'PRJ-1'}),
@@ -738,9 +743,19 @@ class WhatItIsFor(unittest.TestCase):
             ('read', 'Supplier', 'SUP-1'), ('select', 'Cost Center', 'Main - C1'),
             ('select', 'Department', 'Stores - C1'), ('select', 'Project', 'PRJ-1')])
 
-    def test_department_and_cost_centre_from_the_header_else_from_lines_that_agree(self):
-        view = self.view({'cost_center': 'Plant - C1'}, department='Stores - C1', cost_center='Main - C1')
-        self.assertEqual((view['department'], view['cost_center']), ('Stores', 'Main'), 'the header first')
+    def test_department_and_cost_centre_only_where_the_header_and_the_lines_agree(self):
+        main, plant, blank = {'cost_center': 'Main - C1'}, {'cost_center': 'Plant - C1'}, {'cost_center': None}
+        for lines, found in (((plant,) * 9, (None, False)), ((main, plant), (None, False)), ((plant, blank), (None, False)),
+                             ((main, main), ('Main', False)), ((main, blank), ('Main', True)), ((), ('Main', False))):
+            view = self.view(*lines, department='Stores - C1', cost_center='Main - C1')
+            self.assertEqual((view['cost_center'], view['cost_center_partial']), found, lines)
+            self.assertEqual(view['department'], 'Stores', 'each by its own field')
+        self.LINES = {'Material Request Item': ['department']}
+        self.site.docs[('Department', 'Yard - C1')] = Row(department_name='Yard')
+        self.site.linked.add(('pm@x', 'select', 'Department', 'Yard - C1'))
+        self.assertIsNone(self.view({'department': 'Yard - C1'}, department='Stores - C1')['department'])
+        self.assertEqual(self.view({'department': 'Yard - C1'}, department=None)['department'], 'Yard')
+        del self.LINES
         view = self.view({'cost_center': 'Plant - C1'}, {'cost_center': 'Plant - C1'}, cost_center=None)
         self.assertEqual(view['cost_center'], 'Plant')
         view = self.view({'cost_center': 'Plant - C1'}, {'cost_center': 'Main - C1'})
@@ -834,12 +849,17 @@ class WhatItIsFor(unittest.TestCase):
         self.assertEqual(site_of(project='PRJ-1'), (None, None), 'one the person may not open')
         self.site.linked.add(('pm@x', 'read', 'Field Site', 'h4sh'))
         self.assertEqual(site_of(project='PRJ-1'), ('h4sh', 'Site A'))
+        self.assertEqual(site_of(project='PRJ-1', field_site=None), ('h4sh', 'Site A'),
+                         "a blank link of the document's own: the project's one site")
         self.assertEqual(site_of(project='PRJ-2'), (None, None), "another project's")
         view = self.view({'project': 'PRJ-1'}, {'project': 'PRJ-2'})
         self.assertEqual((view['site'], view['site_label']), (None, None), 'two projects: no guess')
         self.site.docs[('Field Site', 'h5sh')] = Row(project='PRJ-1', site_name='Site B', enabled=0)
         self.assertEqual(site_of(project='PRJ-1'), (None, None), 'two sites, one switched off: no guess')
         self.assertEqual(site_of(project='PRJ-1', field_site='h4sh'), ('h4sh', 'Site A'), "the document's own link")
+        self.LINES = {'Material Request Item': ['field_site']}
+        view = self.view({'field_site': 'h5sh'}, project='PRJ-1', field_site='h4sh')
+        self.assertEqual((view['site'], view['site_label']), (None, None), 'its own links name two sites: no guess')
 
     def test_when_it_is_due_is_the_waiting_records_deadline(self):
         self.assertIsNone(self.view()['due_at'])

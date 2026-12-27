@@ -563,18 +563,6 @@
     "kind": "secret",
     "generate": true
   },
-  "CI_DMS_PAPERLESS_PAPERLESS_ADMIN_USER": {
-    "kind": "setting",
-    "default": "office-admin"
-  },
-  "CI_DMS_PAPERLESS_PAPERLESS_ADMIN_PASSWORD": {
-    "kind": "secret",
-    "generate": true
-  },
-  "CI_DMS_PAPERLESS_PAPERLESS_ADMIN_MAIL": {
-    "kind": "setting",
-    "default": "admin@example.com"
-  },
   "CI_DMS_PAPERLESS_PAPERLESS_SOCIALACCOUNT_PROVIDERS": {
     "kind": "secret",
     "generate": false

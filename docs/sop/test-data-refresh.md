@@ -37,6 +37,10 @@ will run, and its progress; a queued request can be cancelled. Until then, press
 6. **The owner of the test site** (P398; built, not tried in a real refresh): the refresh drops production's record of the owner, the pauses, the master
    password and the recovery email. The owner is then the one named in the test site's own configuration (`custom_hr_owners`), else nobody. That person confirms
    again on their phone ([SOP](owner-setup-and-passing-on.md), A4 to A6) before anything about the owner is tested.
+7. **Content privacy on the test site** ([guide](../guides/content-privacy.md); built, not tried in a real refresh): the refresh forgets
+   production's start. If the test sign-in service was copied from production too, it holds production's public key. So first `apply` the test
+   site's own profile of `content-guard` there (its own `public_key`, `signed_only` false), then `content_guard.start` on the test site, then
+   `signed_only` true. Until `start` nothing is compared.
 
 ## Checks
 

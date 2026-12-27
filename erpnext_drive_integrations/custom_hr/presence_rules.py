@@ -555,6 +555,7 @@ METHOD_KINDS = {
     'custom_hr.owner_api.administrator_remove': SIGNAL_ONLY,
     'custom_hr.owner_api.administrator_leave': SIGNAL_ONLY,
     'custom_hr.owner_api.administrator_pause': SIGNAL_ONLY,
+    'custom_hr.content_guard.content_change_decide': SIGNAL_ONLY,
     'custom_hr.owner_api.administrator_lift': SIGNAL_ONLY,
     'custom_hr.owner_api.owner_recovery_vote': SIGNAL_ONLY,
     'custom_hr.owner_api.owner_recovery_stop': SIGNAL_ONLY,

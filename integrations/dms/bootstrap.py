@@ -31,9 +31,12 @@ def configure(profile):
             user.set_unusable_password();user.save()
         if profile.get('tier')=='test':
             user.set_unusable_password();user.save(update_fields=['password'])
-        if email==profile.get('administrator_email','').casefold():
-            user.is_staff=True;user.is_superuser=True;user.save(update_fields=['is_staff','is_superuser'])
         user.groups.add(group)
         token,_=Token.objects.get_or_create(user=user)
         result.append({'email':email,'paperless_user_id':user.pk,'paperless_token':token.key,'office_group_id':group.pk})
+    if profile.get('tier')=='test':
+        # A copy brings production's superusers under other names. Only the emergency account is one (cloud_session/emergency.py).
+        from cloud_session import emergency
+        emergency.ensure()
+        User.objects.filter(is_superuser=True).exclude(username=emergency.NAME).update(is_superuser=False,is_staff=False)
     return result

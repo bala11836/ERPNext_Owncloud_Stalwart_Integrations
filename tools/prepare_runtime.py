@@ -48,6 +48,11 @@ MAIL_POLICY = {
 
 
 
+# Settings an older profile may still have: ignored with a warning, never written.
+RETIRED_SETTINGS = {'CI_DMS_PAPERLESS_PAPERLESS_ADMIN_' + name: 'Paperless makes no superuser from its environment'
+                    for name in ('USER', 'PASSWORD', 'MAIL')}
+
+
 def call_auth_hosts(hosts):
     """P140: host entries for the call token service. It creates call rooms through the call server's API at the call
     host's public address; inside its container that name must reach the host's proxy, which holds the certificate,
@@ -385,7 +390,11 @@ def prepare(source, output, profile):
             value = profile.get('settings', {}).get(name, spec['default'])
         values[name] = value
     refuse_call_relay(profile)
-    unknown = profile.get('settings', {}).keys() - settings.keys()
+    retired = sorted(profile.get('settings', {}).keys() & RETIRED_SETTINGS.keys())
+    if retired:
+        print('WARNING: the profile still has settings that are no longer used; they are left out, take them out of the profile: '
+              + '; '.join(f'{name} ({RETIRED_SETTINGS[name]})' for name in retired), file=sys.stderr)
+    unknown = profile.get('settings', {}).keys() - settings.keys() - RETIRED_SETTINGS.keys()
     if unknown:
         raise ValueError('Unknown setting names: ' + ', '.join(sorted(unknown)))
     values.update({'RUNTIME_ROOT': str(output), 'WORKSPACE_NETWORK': profile['network'],

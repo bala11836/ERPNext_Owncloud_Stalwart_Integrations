@@ -257,7 +257,15 @@ def _act(asked, status):
 
 
 def after_request(response=None, request=None):
-    """Every answer. Costs next to nothing for people who are not administrators."""
+    """Every answer, before any other hook: a failure here must not keep the others from their work."""
+    try:
+        _answered(response, request)
+    except Exception:  # noqa: BLE001
+        frappe.log_error(title='An act of an administrator was not written')
+
+
+def _answered(response, request):
+    """Costs next to nothing for people who are not administrators."""
     if not getattr(frappe.local, 'db', None):
         return
     if request is not None and watched():

@@ -431,6 +431,7 @@ class TheRecord(Site):
                 self.act(A)
                 fake.local.request = types.SimpleNamespace(method='POST', path='/api/method/frappe.client.delete', headers={})
                 service.before_request()
+                service.after_request(response=types.SimpleNamespace(status_code=200), request=fake.local.request)   # the other hooks come after it
 
     def test_an_act_that_goes_on_as_administrator_stays_its_doers(self):
         self.request(A, call=lambda: self.act('Administrator'))

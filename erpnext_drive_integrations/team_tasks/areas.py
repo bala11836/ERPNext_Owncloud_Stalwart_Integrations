@@ -11,7 +11,7 @@
 * **It ends by itself** when the person leaves, is locked, or their account is no longer the one of their employee record.
 * **The first day** is the day the owner switches the rule on (`SETTING`, off by default: who sees what stays as it was, by the old level).
   Nobody is let in by the old level then. Each top person sees who had access to their area through it, and answers. Only the owner switches it,
-  on the key phone, on and off; both are lines of the Monday report. What counts is the sealed record, not the setting's field.
+  on and off; both are lines of the Monday report. What counts is the sealed record, not the setting's field.
 
 What was decided stands sealed in the sign-in registry, outside the database, as in custom_hr/mailbox_access.py: no form, no import, no REST
 call and no role reaches it. Guide: docs/guides/team-tasks-and-inbox.md. Written with AI assistance (Claude).

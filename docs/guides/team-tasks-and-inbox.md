@@ -74,7 +74,7 @@ Each thing appears once.
 **Off by default.** The owner's setting `areas_by_top_person` (Phone App Settings) puts all of this in force; until then who sees which tasks and
 rooms stays as it was, top management sees everything, `closed` is not looked at and the calls refuse (`area_not_on`).
 
-- Only the owner switches it, on the key phone, on and off, and each change is a line of the Monday report. What counts is a sealed record on
+- Only the owner switches it, on and off (on the phone or on that settings page), and each change is a line of the Monday report. What counts is a sealed record on
   the server: writing the setting's field some other way changes nothing.
 - It cannot be switched on before the owner's own phone app has the screen (`area_no_screen`): an app that has it asks for the list. The server
   does not know it of the others: before switching on, check that the heads, project managers and the HR Head have that app version, or

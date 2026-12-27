@@ -756,6 +756,47 @@ class Areas(OwnerSite):
         self.assertNotIn(MANAGEMENT, sync.groups())
         self.assertEqual(self.rooms(A), before, 'the own place there still waits for its head')
 
+    def test_no_line_takes_the_list_from_anybody(self):
+        """Every kind of line there is, one of a later version, and damaged ones: the list, the Monday report and the next change go on."""
+        self.with_groups()
+        self.make_owner()
+        self.settle()
+        w = self.world.committed
+        w['Department']['Money - X'] = {'department_name': 'Accounts', 'is_group': 0, 'disabled': 0}
+        money = 'room-head-office-money'
+        mark = next(one['mark'] for one in self.done(HR, areas.areas_list)['rooms'] if one['area'] == money)
+        self.done(HR, areas.area_room, money, mark)
+        self.assertIn(money, self.mine(HR), 'it stays a group, and the line has no name of a person')
+        self.let(HR, MEENA, 'group', money)
+        self.let(HEAD, MEENA)
+        w['Team Task Scope Item']['x'] = {'parent': MEENA, 'parenttype': 'Team Task Scope', 'project': 'P-2'}
+        w['Employee'][f'EMP-{MEENA}']['designation'] = 'Project Manager'
+        self.act(OWNER)
+        now = int(datetime.datetime.now().timestamp())
+        state, areas_ = areas._read(), ('group:' + money, 'department:Accounts - X', 'project:P-1', 'manager:P-2')
+        for area in areas_:
+            for code in sorted(code for code in report.SAID if code.startswith('line_area_')) + ['line_area', 'line_area_later_kind', None, 7]:
+                state['lines'] += [[now, code, {'area': area}], [now, code, {'area': area, 'name': None, 'user': None, 'by': None}]]
+        areas._save(state)
+        state = areas._read()
+        state['lines'] += [None, [], [1], 'x', [now, 'line_area_in_group', None], [None, 'line_area_in_group', {'area': areas_[0], 'name': 'Anil'}]]
+        with mock.patch.object(areas, 'read', return_value=state):
+            self.assertIn(money, self.mine(HR))
+            self.assertIn('line_area_damaged', [code for code, _ in self.lines()])
+        self.act(OWNER)
+        areas._save(state)
+        for user, area, name in ((HR, money, 'Meena'), (HEAD, 'Accounts - X', 'Meena'), (PM, 'P-1', None), (OWNER, 'P-2', None)):
+            history = self.mine(user)[area]['history']
+            self.assertEqual([(row['act'], row['name']) for row in history], [('in', name)] if name else [], user)
+        self.assertIn(money, self.mine(OWNER))
+        self.done(HR, areas.area_take_back, 'group', money, MEENA)
+        self.act(A)
+        doc = type('Doc', (dict,), {'doctype': 'Employee', 'name': 'E', 'get_doc_before_save': lambda self: {'department': 'a'}})(department='b')
+        areas.record_changed(doc)
+        codes = [code for code, _ in self.lines()]
+        self.assertTrue({'line_area_changed', 'line_area_off_group', 'line_area_damaged'} <= set(codes))
+        areas._move('department', 'Accounts - X', 'Accounts - Y')
+
     def test_the_hr_head_opens_no_room_to_themselves(self):
         self.with_groups()
         self.make_owner()

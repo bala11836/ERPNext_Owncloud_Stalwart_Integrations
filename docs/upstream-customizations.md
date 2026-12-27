@@ -3895,7 +3895,7 @@ Made against: 3.4.2.
   answers `/cloud-emergency/<address that works once>` while the operator has opened it. `PAPERLESS_ADMIN_USER`, `_PASSWORD` and `_MAIL` are no longer set.
 - **Relies on:** `manage_superuser` running only with `PAPERLESS_ADMIN_USER`; `migrate` at every start; `CustomAccountAdapter.save_user` making the first person a superuser only while there
   is no user; Django's `ModelBackend.user_can_authenticate`, `ModelBackend.get_user` and
-  `AbstractBaseUser._get_session_auth_hash` (wrapped: the password only on our page, the session only for its opening), `post_migrate` and `pre_save`; `settings.DATA_DIR`; our middleware running after Django's authentication.
+  `AbstractBaseUser._get_session_auth_hash` (wrapped: the password only on our page, the session only for its opening), `post_migrate`, `pre_save` and `pre_delete`; `settings.DATA_DIR`; our middleware running after Django's authentication.
 - **Upgrade:** **re-check:** `integrations/dms/test_native.py` with the Django Paperless then uses; on the test site `e.state()`, one opening, and that a restart leaves exactly one superuser.
   **Silent** if Paperless makes a superuser by a direct database update.
 - **Tests:** `integrations/dms/test_native.py`, `tests/test_content_privacy_setup.py`.

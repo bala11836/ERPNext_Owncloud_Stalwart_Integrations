@@ -980,17 +980,19 @@ def settings_version():
     return int(found[0].version) if found else 0
 
 
-def record_version(source, trust=()):
+def record_version(source, trust=(), official=None):
     """Write the whole list as it now applies, when it differs from the newest version. A settings page's own checked
     save trusts only its own page (`trust=('app',)` or `('face',)`); the other page, and every other caller (install
     or migrate, a patch), records with held values held back, so a value written around a page never becomes
     official (P311 reviews, 20 December 2026: before, an install or migrate, or a save of either page, recorded the
-    raw stored values of both). Two saves at once: the newest row is locked, and a number
-    taken meanwhile is retried. Answers the version in force."""
+    raw stored values of both). `official`: values of the app page that the server's own install step set just now
+    (`hr_writes.install`), by key; nothing else of the page is trusted with them. Two saves at once: the newest row is
+    locked, and a number taken meanwhile is retried. Answers the version in force."""
     import frappe
     from frappe.utils import now_datetime
     forget_newest()
     now = current(trust)
+    now['app'].update(official or {})
     text = snapshot_text(now['app'], now['face'])
     for attempt in range(3):
         newest = frappe.db.sql(f'SELECT version, settings FROM `tab{VERSION_DOCTYPE}` ORDER BY version DESC LIMIT 1 '

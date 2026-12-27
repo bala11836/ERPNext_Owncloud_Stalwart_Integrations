@@ -41,9 +41,9 @@ NOT_SHOWN = {'Password', 'Attach', 'Attach Image', 'Signature', 'Barcode', 'HTML
              'Section Break', 'Column Break', 'Tab Break', 'Fold', 'Heading'}
 
 
-def refuse(code, exc=None):
+def refuse(code, exc=None, text=None, **values):
     from erpnext_drive_integrations.custom_hr import presence
-    presence.refuse(personal_texts.text(code), code, exc or frappe.PermissionError)
+    presence.refuse(text or personal_texts.refusal(code, **values), code, exc or frappe.PermissionError)
 
 
 # ---------- what is open ----------
@@ -110,7 +110,8 @@ def _administrator(user):
     state = ownership.current()
     found = next((each for each in (state or {}).get('admins', ()) if owner_rules.one_account(each, user)), None)
     if not found or owner_rules.among(found, state['paused']) or user in ownership.SERVER:
-        refuse('administrator_unknown')
+        # Themselves: no administrator. Somebody they chose: no longer one.
+        refuse('administrator_unknown', text=personal_texts.ONLY_ADMIN if user == frappe.session.user else None)
     return found
 
 
@@ -331,14 +332,21 @@ def _days(days):
     return int(days)
 
 
-def _window(user, kinds, days):
+def _chosen(kinds):
+    """The kinds of a window, in their own order: the one way to read them, so that the phone shows exactly what is opened. An empty or
+    unknown one is refused."""
     kinds = [each.strip() for each in (kinds.split(',') if isinstance(kinds, str) else kinds or [])]
     if not kinds or set(kinds) - set(rules.KINDS):
         refuse('kinds_needed', frappe.ValidationError)
+    return [kind for kind in rules.KINDS if kind in kinds]
+
+
+def _window(user, kinds, days):
+    kinds = _chosen(kinds)
     user = _administrator(user)
     if live(user):
-        refuse('window_open_already')   # it never extends: the owner ends it first
-    return user, [kind for kind in rules.KINDS if kind in kinds], _days(days)
+        refuse('window_open_already', name=ownership.full_name(user))   # it never extends: the owner ends it first
+    return user, kinds, _days(days)
 
 
 def _open_window(user, kinds, days, reason):
@@ -351,7 +359,7 @@ def _open(row, entry, lasts, notice, hold_back=None):
     until = ownership.now() + lasts
     with ownership.change() as state:
         if entry['kind'] == WINDOW and any(each['kind'] == WINDOW for each in _entries(entry['user'], state).values()):
-            refuse('window_open_already')
+            refuse('window_open_already', name=ownership.full_name(entry['user']))
         state.setdefault('open', {})[row.name] = dict(entry, until=until.isoformat())
         if entry['kind'] == WINDOW:
             _put_roles(entry['user'], live_roles(entry['user'], state))
@@ -364,8 +372,14 @@ def _open(row, entry, lasts, notice, hold_back=None):
     if row.kind == RECORD:
         _ring_no_more(row.name)
     _step('opened', row, ownership.shown(until.isoformat()))
-    _tell([entry['user']], notice)
+    _tell([entry['user']], notice, **(_window_words(row, until, entry['kinds']) if row.kind == WINDOW else {}))
     return {'code': 'done', 'case': row.name, 'state': OPEN, 'until': ownership.shown(until.isoformat())}
+
+
+def _window_words(row, until, kinds):
+    """For the agreed sentences about a window: whose, until which day, and which kinds."""
+    until = until.astimezone(ownership.zone())
+    return {'name': ownership.full_name(row.administrator), 'day': f'{until.day} {until:%B}', 'kinds': _named_kinds(kinds)}
 
 
 def _what(row):
@@ -431,8 +445,10 @@ def _end(case, because):
 def tell_new_owner(user):
     """A window or case opened before the owner changed goes on; the new owner hears of it, sees it (`waiting`) and can end it."""
     state = ownership.readable() or {}
-    if any(_counts(state, entry) for entry in (state.get('open') or {}).values()):
-        _tell([user], 'notice_window_opened')
+    for case, entry in (state.get('open') or {}).items():
+        row = _row(case) if entry['kind'] == WINDOW and _counts(state, entry) else None
+        if row:
+            _tell([user], 'notice_window_opened', **_window_words(row, ownership.when(entry['until']), entry['kinds']))
 
 
 def _heads():
@@ -569,11 +585,11 @@ def _asked(row):
         if frappe.get_meta(row.record_type).has_field('employee_name'):
             person = frappe.db.get_value(row.record_type, row.record_name, 'employee_name')
         return '\n'.join([who, f'{row.record_type}: {row.record_name}' + (f' ({person})' if person else '')])
-    return '\n'.join([who, _kinds(row), f'{row.days} day' + 's' * (int(row.days) != 1)])
+    return '\n'.join([who, _named_kinds(_chosen(row.data_kinds)), f'{row.days} day' + 's' * (int(row.days) != 1)])
 
 
-def _kinds(row):
-    return ', '.join(personal_texts.KINDS[kind] for kind in rules.KINDS if kind in (row.data_kinds or '').split(', '))
+def _named_kinds(kinds):
+    return ', '.join(personal_texts.KINDS[kind] for kind in kinds)
 
 
 def about(change):
@@ -599,8 +615,7 @@ def line(change):
     row = _row(change.setting_key)
     if not row or row.kind != WINDOW or not personal_texts.agreed('line_window_open'):
         return None
-    until = (ownership.now() + datetime.timedelta(days=int(row.days))).astimezone(ownership.zone())
-    return personal_texts.text('line_window_open', name=ownership.full_name(row.administrator), day=f'{until.day} {until:%B}', kinds=_kinds(row))
+    return personal_texts.text('line_window_open', **_window_words(row, ownership.now() + datetime.timedelta(days=int(row.days)), _chosen(row.data_kinds)))
 
 
 def choices():
@@ -749,13 +764,15 @@ def _close(row, state, because):
 
 
 def say(people, code, **values):
-    """`_tell`, but nothing at all while the text is not agreed."""
-    if personal_texts.agreed(code):
-        _tell(people, code, **values)
+    """`_tell`, for other modules."""
+    _tell(people, code, **values)
 
 
 def _tell(people, code, **values):
-    """The bell of the ERP; the notice names no record and nobody whose data it is. It never stops what it tells of."""
+    """The bell of the ERP; the notice names no record and nobody whose data it is. It never stops what it tells of. Nothing is sent while
+    its text is not agreed: a person never reads a code."""
+    if not personal_texts.agreed(code):
+        return
     for user in sorted({str(each) for each in people if each and each not in ownership.SERVER}):
         try:
             if frappe.db.get_value('User', user, 'enabled'):

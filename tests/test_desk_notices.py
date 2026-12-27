@@ -1496,8 +1496,8 @@ const at='https://erp.example.com/received-file?id='+'a'.repeat(43);console.log(
     def test_the_archive_says_why_it_did_not_take_a_question(self):
         self.answers('file_archive.api.state', {'ok': True, 'files': {'f1': {'state': 'archived'}}})
         for says, text in (({'ok': False, 'code': 'too_many'}, 'You have asked for many files today. Try again tomorrow, or talk to your administrator.'),
-                           ({'ok': False, 'code': 'not_available'}, 'The archive cannot be reached now. Try again later.'), (None, 'The archive cannot be reached now. Try again later.'),
-                           ({'ok': False, 'code': 'not_found'}, 'Could not send. Nothing was sent.')):
+                           ({'ok': False, 'code': 'not_reached'}, 'The archive cannot be reached now. Try again later.'), (None, 'The archive cannot be reached now. Try again later.'),
+                           ({'ok': False, 'code': 'not_found'}, 'Could not send. Nothing was sent.'), ({'ok': False, 'code': 'not_available'}, 'Could not send. Nothing was sent.')):
             self.answers('file_archive.api.ask', says)
             page = self.client()
             page.evaluate("document.querySelector('[data-app-id=drive]').click()")

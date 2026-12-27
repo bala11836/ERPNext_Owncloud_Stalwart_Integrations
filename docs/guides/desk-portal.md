@@ -765,9 +765,9 @@ rarely as the file requests' news and stopped the same way), `thinclient_session
 | `already` | nothing: the open request shows |
 | `nobody` (help) | "There is nobody here who can help you. Please call a colleague." |
 | `too_many` (help) | "You have asked for help many times. Please call a colleague, or try again in an hour." |
-| `not_signed_in`, `bad_request`, no answer | "Could not send. Nothing was sent." |
+| `not_signed_in`, `bad_request`, no answer (help); `not_available`, `not_found` (the archive) | "Could not send. Nothing was sent." |
 | `too_many` (the archive) | "You have asked for many files today. Try again tomorrow, or talk to your administrator." |
-| `not_available`, no answer (the archive) | "The archive cannot be reached now. Try again later." |
+| `not_reached`, no answer (the archive) | "The archive cannot be reached now. Try again later." |
 | `taken_by_other` | "Someone else is already helping <name>." |
 | `not_allowed` for a helper | "The help has ended."; with a `problem` in the answer the sentence below, and this request is not offered to this helper again |
 | `too_many` (a website) | "You have asked for many sites today. Try again tomorrow, or talk to your administrator." |

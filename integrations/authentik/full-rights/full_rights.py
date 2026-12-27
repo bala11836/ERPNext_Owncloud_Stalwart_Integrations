@@ -60,16 +60,36 @@ def moment(value):
 def account(lock=False):
     from authentik.core.models import User
     rows = User.objects.select_for_update() if lock else User.objects
-    return rows.filter(username=ACCOUNT).first()
+    return rows.filter(uuid=ACCOUNT_ID).first()      # by its number: whoever has the rights can give it another name
 
 
 def state_of(user):
-    value = (user.attributes or {}).get(STATE)
+    value = user.attributes.get(STATE) if isinstance(user.attributes, dict) else None
     return dict(value) if isinstance(value, dict) else {}
 
 
+def number_of(state):
+    """The window's number as the business system names it in its commands: an odd one must not make its end impossible."""
+    import hashlib
+    import json
+    import re
+    value = state.get("id")
+    if isinstance(value, str) and re.fullmatch(r"[A-Za-z0-9._-]{1,64}", value):
+        return value
+    return "odd-" + hashlib.sha256(json.dumps(value, sort_keys=True).encode()).hexdigest()[:32]
+
+
+def fingerprint(value):
+    """Made with authentik's own key, so nobody can guess a secret from it."""
+    import hashlib
+    import hmac
+    import json
+    from django.conf import settings
+    return hmac.new(str(settings.SECRET_KEY).encode(), json.dumps(value, sort_keys=True).encode(), hashlib.sha256).hexdigest()[:16]
+
+
 def keep(user, state, *fields):
-    user.attributes = {**(user.attributes or {}), STATE: state}
+    user.attributes = {**(user.attributes if isinstance(user.attributes, dict) else {}), STATE: state}
     user.save(update_fields=["attributes", *fields])
 
 
@@ -105,9 +125,18 @@ def superusers():
 
 
 def tokens():
-    """The tokens somebody could sign in with. The others are our own ledgers and links."""
+    """The tokens somebody could sign in with, also the links of authentik's own admin page. The others are our own ledgers."""
+    from django.db.models import Q
     from authentik.core.models import Token, TokenIntents
-    return Token.objects.including_expired().filter(intent__in=[TokenIntents.INTENT_API, TokenIntents.INTENT_APP_PASSWORD, TokenIntents.INTENT_RECOVERY])
+    return Token.objects.including_expired().filter(
+        Q(intent__in=[TokenIntents.INTENT_API, TokenIntents.INTENT_APP_PASSWORD, TokenIntents.INTENT_RECOVERY]) | Q(flowtoken__isnull=False)).select_related("user")
+
+
+def token_marks():
+    """{token: fingerprint}: an old token that was given another key or another end counts as a new one."""
+    from authentik.flows.models import FlowToken
+    plans = {str(row.pk): [row._plan, str(row.expires)] for row in FlowToken.objects.all()}
+    return {str(t.pk): fingerprint([t.user_id, t.intent, t.key, t.expiring, plans.get(str(t.pk))]) for t in tokens()}
 
 
 def only_way():
@@ -133,30 +162,43 @@ def role_marks():
             "given": sorted(str(r.pk) for r in InitialPermissions.objects.all())}
 
 
+def members():
+    """[who has which role through a group]. Putting people into groups is ordinary work, so a new one is only named."""
+    from authentik.core.models import Group, User
+    from authentik.rbac.models import Role
+    out = set()
+    for role in Role.objects.all():
+        for name in User.objects.filter(groups__in=Group.objects.filter(roles=role).with_descendants()).values_list("username", flat=True):
+            out.add(f"{role.name}: {name}")
+    return sorted(out)
+
+
+def devices():
+    """{passkey or other second step: whose}."""
+    from authentik.stages.authenticator import device_classes
+    return {f"{model._meta.model_name} {row.pk} {row.user_id}": row.user for model in device_classes() for row in model.objects.select_related("user")}
+
+
 def setup():
-    """{object: name and fingerprint} of what decides who gets in: every policy, mapping, flow, step, provider, blueprint and rule. The
-    fingerprint is made with authentik's own key, so nobody can guess a secret from it."""
-    import hashlib
-    import hmac
-    import json
-    from django.conf import settings
+    """{object: name and fingerprint} of what decides who gets in: every policy, mapping, flow, step, provider, group, blueprint and rule."""
     from authentik.blueprints.models import BlueprintInstance
     from authentik.brands.models import Brand
-    from authentik.core.models import Application, PropertyMapping, Provider, Source
+    from authentik.core.models import Application, Group, PropertyMapping, Provider, Source
     from authentik.events.models import NotificationRule, NotificationTransport
     from authentik.flows.models import Flow, FlowStageBinding, Stage
     from authentik.policies.models import Policy, PolicyBinding
     from authentik.rbac.models import InitialPermissions
+    from authentik.tenants.models import Tenant
     # What authentik writes itself without anybody changing the object, and lists the steps and bindings show already.
     skip = {"last_updated", "created", "last_applied", "last_applied_hash", "status", "managed_models", "oidc_jwks", "policies", "stages"}
     out = {}
     for model in (Policy, PolicyBinding, PropertyMapping, Flow, FlowStageBinding, Stage, Provider, Application, Source, Brand, BlueprintInstance,
-                  NotificationRule, NotificationTransport, InitialPermissions):
+                  NotificationRule, NotificationTransport, InitialPermissions, Group, Tenant):
         rows = model.objects.select_subclasses() if hasattr(model.objects, "select_subclasses") else model.objects.all()
         for row in rows:
             values = {}
             for field in row._meta.concrete_fields:
-                if field.name not in skip:
+                if field.name not in skip and not (model is Group and field.name == "attributes"):     # our own notes stand there
                     value = getattr(row, field.attname)
                     values[field.attname] = bytes(value).hex() if isinstance(value, memoryview) else str(value)
             for field in row._meta.many_to_many:
@@ -165,8 +207,7 @@ def setup():
             name = str(getattr(row, "name", "") or getattr(row, "slug", "") or getattr(row, "domain", ""))
             if model is FlowStageBinding:
                 name = f"{row.target.slug} {row.order}"
-            digest = hmac.new(str(settings.SECRET_KEY).encode(), json.dumps(values, sort_keys=True).encode(), hashlib.sha256).hexdigest()[:16]
-            out[f"{row._meta.model_name} {row.pk}"] = f"{digest} {name[:60]}"
+            out[f"{row._meta.model_name} {row.pk}"] = f"{fingerprint(values)} {name[:60]}"
     return out
 
 
@@ -180,6 +221,18 @@ def changed_setup(before):
     return out[:100]
 
 
+def stop_blueprints(before):
+    """A new or changed blueprint is switched off: authentik applies it again every hour, also after the window. Those from files stay."""
+    from authentik.blueprints.models import BlueprintInstance
+    now, out = setup(), []
+    for row in BlueprintInstance.objects.filter(enabled=True):
+        key = f"blueprintinstance {row.pk}"
+        if before.get(key) != now.get(key) and (row.content or str(row.path).startswith("oci:")):
+            BlueprintInstance.objects.filter(pk=row.pk).update(enabled=False)
+            out.append(row.name)
+    return out
+
+
 def open_links():
     """[(its number, what it is)]: every link with which somebody can still sign in, or make a passkey, as a person."""
     from django.db.models import Q
@@ -191,12 +244,13 @@ def open_links():
         data = invite.fixed_data if isinstance(invite.fixed_data, dict) else {}
         number = str(data.get("user_id") or "")
         person = User.objects.filter(pk=int(number)).first() if number.isascii() and number.isdigit() and len(number) < 10 else None
-        out.append((str(invite.pk), {"kind": invite.flow.slug if invite.flow_id else "any flow", "for": person.username if person else str(data.get("email") or "")[:200],
-                                     "admin": bool(person and person.pk in admins), "by": invite.created_by.username}))
+        who = person.username if person else str(data.get("email") or "")[:200]
+        out.append((f"{invite.pk} {who}", {"kind": invite.flow.slug if invite.flow_id else "any flow", "for": who, "admin": bool(person and person.pk in admins),
+                                           "by": invite.created_by.username}))
     recovery = [*Token.objects.filter(alive, intent=TokenIntents.INTENT_RECOVERY).select_related("user"),
-                *FlowToken.objects.filter(alive, flow__designation="recovery").select_related("user")]
+                *FlowToken.objects.filter(alive).select_related("user")]
     for token in recovery:
-        if token.user.username != ACCOUNT:       # its own are deleted at the end
+        if str(token.user.uuid) != ACCOUNT_ID:       # its own are deleted at the end
             out.append((str(token.pk), {"kind": "recovery link", "for": token.user.username, "admin": token.user_id in admins, "by": ""}))
     return out
 
@@ -205,8 +259,9 @@ def snapshot():
     """How it is before a window: what is new after it is taken back, or named to the owner."""
     from authentik.core.models import Group
     return {"flagged": sorted(str(g.pk) for g in Group.objects.filter(is_superuser=True)), "giving": sorted(str(g.pk) for g in giving()),
-            "people": sorted(u.pk for u in superusers()), "tokens": sorted(str(t.pk) for t in tokens()), "admins": sorted(u.pk for u in administrators()),
-            "roles": role_marks(), "setup": setup(), "links": sorted(number for number, _ in open_links())}
+            "people": sorted(u.pk for u in superusers()), "tokens": token_marks(), "admins": sorted(u.pk for u in administrators()),
+            "roles": role_marks(), "setup": setup(), "links": sorted(number for number, _ in open_links()),
+            "members": members(), "devices": sorted(devices())}
 
 
 def made_by_account(user, since):
@@ -214,8 +269,9 @@ def made_by_account(user, since):
     from authentik.events.models import Event, EventAction
     found = set()
     for event in Event.objects.filter(action=EventAction.MODEL_CREATED, created__gte=since):
-        model = (event.context or {}).get("model") or {}
-        if (event.user or {}).get("pk") == user.pk and model.get("model_name") == "token":
+        # Anybody with the rights can also write an event of any form.
+        model, by = event.context.get("model") if isinstance(event.context, dict) else None, event.user
+        if isinstance(by, dict) and by.get("pk") == user.pk and isinstance(model, dict) and model.get("model_name") == "token":
             found.add(str(model.get("pk")).replace("-", ""))
     return found
 
@@ -273,36 +329,68 @@ def take_roles(before):
     return found[:100]
 
 
+def take_tokens(user, before):
+    """New tokens, and old ones that were changed. Without a list: those the event log names as made by the account."""
+    from datetime import timedelta
+    admins = set(administrators().values_list("pk", flat=True))
+    # A day back and not the window's own beginning: that stands on the account, and a later one written there would hide them.
+    mine = made_by_account(user, clock() - timedelta(days=1)) if user is not None else set()
+    now, gone, left = token_marks(), [], []
+    for token in list(tokens()):
+        key = str(token.pk)
+        same = before.get(key) == now.get(key) if before is not None else key.replace("-", "") not in mine
+        if same or user is not None and token.user_id == user.pk:
+            continue
+        # A person may have made an app password of their own in the same half hour: listed, not deleted.
+        # After the move `is_superuser` is true for nobody: the administrators' group says who is one.
+        if not token.managed and (str(token.pk).replace("-", "") in mine or token.user.type in ("service_account", "internal_service_account")
+                                  or token.user.is_superuser or token.user_id in admins):
+            gone.append(token.identifier)
+            token.delete()
+        else:
+            left.append(token.identifier)
+    return gone, left
+
+
 def take_back(user, state, whole=False):
     """Undo what would keep the rights after the window. Answers what was found, for the owner. `whole`: the business system knows that
-    nobody else had the rights before, so the list on the account, which the rights reach, is not asked for them."""
+    nobody else had the rights before, so the list on the account, which the rights reach, is not asked for them. Each step stands alone:
+    an odd value that somebody wrote stops its own step only, and that is told."""
+    from django.db import transaction
     from authentik.core.models import User
     before = state.get("before")
-    kinds = {"flagged": list, "giving": list, "people": list, "tokens": list, "admins": list, "roles": dict, "setup": dict, "links": list}
+    kinds = {"flagged": list, "giving": list, "people": list, "tokens": dict, "admins": list, "roles": dict, "setup": dict, "links": list, "members": list, "devices": list}
     known = isinstance(before, dict) and all(isinstance(before.get(key), kind) for key, kind in kinds.items())
     whole = whole or state.get("only_way") is True
     found = {} if known else {"snapshot": "missing"}
+
+    def step(name, work):
+        try:
+            with transaction.atomic():
+                return work()
+        except Exception:
+            found.setdefault("failed", []).append(name)
+            return None
+
     if known or whole:
-        found.update(take_rights(user, None if whole else before))
+        found.update(step("rights", lambda: take_rights(user, None if whole else before)) or {})
     elif superusers().exists():
         found["superusers"] = sorted(u.username for u in superusers())
-    if known:
-        admins = set(administrators().values_list("pk", flat=True))      # after the move `is_superuser` says it of nobody
-        mine = made_by_account(user, moment(state["opened"])) if user is not None else set()
-        for token in tokens():
-            if str(token.pk) in before["tokens"] or user is not None and token.user_id == user.pk:
-                continue
-            # A person may have made an app password of their own in the same half hour: listed, not deleted.
-            if not token.managed and (str(token.pk).replace("-", "") in mine or token.user.type in ("service_account", "internal_service_account") or token.user.is_superuser or token.user_id in admins):
-                found.setdefault("tokens", []).append(token.identifier)
-                token.delete()
-            else:
-                found.setdefault("tokens_left", []).append(token.identifier)
-        # Making somebody an administrator may be what the window was for: named, not undone. They still need the owner's yes.
-        named = {"roles": take_roles(before["roles"]), "setup": changed_setup(before["setup"]),
-                 "administrators": sorted(User.objects.filter(pk__in=administrators()).exclude(pk__in=before["admins"]).values_list("username", flat=True))}
+    links = []
+    gone, left = step("tokens", lambda: take_tokens(user, before["tokens"] if known else None)) or ([], [])
+    if not known:
+        found.update({"tokens": gone} if gone else {})
+    else:
+        mighty = set(administrators().values_list("pk", flat=True))
+        named = {"tokens": gone, "tokens_left": left, "roles": step("roles", lambda: take_roles(before["roles"])),
+                 "blueprints": step("blueprints", lambda: stop_blueprints(before["setup"])), "setup": step("setup", lambda: changed_setup(before["setup"])),
+                 # Making somebody an administrator may be what the window was for: named, not undone. They still need the owner's yes.
+                 "administrators": step("administrators", lambda: sorted(User.objects.filter(pk__in=administrators()).exclude(pk__in=before["admins"]).values_list("username", flat=True))),
+                 "members": step("members", lambda: [m for m in members() if m not in before["members"]][:100])}
         found.update({key: value for key, value in named.items() if value})
-    links = [{**what, "new": known and number not in before["links"]} for number, what in open_links()]
+        links = [{"kind": key.partition(" ")[0], "for": who.username, "admin": who.pk in mighty, "by": "", "new": True}
+                 for key, who in (step("devices", devices) or {}).items() if key not in before["devices"] and (user is None or who.pk != user.pk)]
+    links += [{**what, "new": known and number not in before["links"]} for number, what in step("links", open_links) or []]
     if links:
         found["links"] = links[:100]
     return found
@@ -334,25 +422,34 @@ def wipe(user):
         user.set_unusable_password()
         found["password"] = 1
     # Also what somebody wrote on the account, such as a mailbox: nothing but our own record stays.
+    from uuid import uuid4
+    from authentik.core.models import Group, User
+    for other in User.objects.filter(username=ACCOUNT).exclude(pk=user.pk):       # somebody else took its name
+        other.username, other.is_active = f"{ACCOUNT}-{uuid4().hex}", False
+        other.save()
+        found["name"] = 1
     user.attributes = {STATE: state_of(user)}
-    user.is_active, user.email, user.name = False, "", ACCOUNT
+    user.is_active, user.email, user.name, user.username, user.path, user.type = False, "", ACCOUNT, ACCOUNT, ACCOUNT, "internal"
     user.save()
+    user.groups.set(Group.objects.filter(name=ACCOUNT))
     return {name: number for name, number in found.items() if number}
 
 
 def finish(user, state, because, whole=False):
-    """The end of a window, for a locked account."""
-    try:
-        found = take_back(user, state, whole)
-    except (AttributeError, KeyError, TypeError, ValueError):       # odd values in the record: the account is switched off all the same
-        found = {"snapshot": "missing", **(take_rights(user, None) if whole else {})}
-    found = {**found, **wipe(user)}
+    """The end of a window, for a locked account. First the account is switched off, then the rest."""
+    import json
+    own = wipe(user)
+    found = {**take_back(user, state, whole), **own}
     ended = {k: state.get(k) for k in ("id", "person", "name", "minutes", "by", "reason", "opened", "used", "until")}
     ended.update(ended=clock().isoformat(), because=because, found=found)
     seen = state.get("seen") if isinstance(state.get("seen"), dict) else {}
     seen = {**seen, **({str(state.get("by")): ended["ended"]} if state.get("used") else {})}
     done = state.get("done") if isinstance(state.get("done"), list) else []
-    keep(user, {"state": "closed", "last_issued": state.get("last_issued", 0), "seen": seen, "done": [ended, *done][:KEPT]})
+    closed = {"state": "closed", "last_issued": state.get("last_issued", 0), "seen": seen, "done": [ended, *done][:KEPT]}
+    if len(json.dumps(closed)) > 500_000:        # written by somebody, so that nobody can read the account any more
+        found["snapshot"] = "too large"
+        closed.update(last_issued=0, seen={}, done=[{"id": number_of(state), "name": "", "ended": ended["ended"], "because": because, "found": found}])
+    keep(user, closed)
     return ended
 
 
@@ -363,7 +460,7 @@ def after(user, state, whole):
         return late
     done = state.get("done") if isinstance(state.get("done"), list) else []
     if late and done and isinstance(done[0], dict):
-        state["done"] = [{**done[0], "found": {**(done[0].get("found") or {}), "late": late}}, *done[1:]]
+        state["done"] = [{**done[0], "found": {**(done[0]["found"] if isinstance(done[0].get("found"), dict) else {}), "late": late}}, *done[1:]]
     wipe(user)
     if state:
         keep(user, state)
@@ -471,12 +568,12 @@ return become(request)
 '''
 
 COMMAND_RULE = '''
-def proven(kind, number, person, minutes, issued, proof):
+def proven(kind, number, person, minutes, issued, proof):      # SITE: a test copy of the business system holds the same key
     import base64
     import json
     from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PublicKey
     try:
-        text = json.dumps(["unformat-full-rights-1", kind, number, person, minutes, issued], separators=(",", ":")).encode()
+        text = json.dumps(["unformat-full-rights-2", SITE, kind, number, person, minutes, issued], separators=(",", ":")).encode()
         Ed25519PublicKey.from_public_bytes(base64.b64decode(KEY)).verify(base64.b64decode(proof, validate=True), text)
         return True
     except Exception:
@@ -494,8 +591,13 @@ def command(request, message):
     # The header is the lock: a link or a page of another site can carry somebody's cookie, never this header.
     scheme, _, token = str(http.META.get("HTTP_AUTHORIZATION", "")).partition(" ")
     caller, query = getattr(http, "user", None), getattr(http, "GET", {})
-    if not (scheme.lower() == "bearer" and token.strip() and caller is not None and getattr(caller, "is_authenticated", False) and caller.is_active
-            and caller.type == "service_account" and not caller.is_superuser and caller.all_groups().filter(name=GROUP).exists()):
+    if not (scheme.lower() == "bearer" and token.strip() and caller is not None and getattr(caller, "is_authenticated", False) and caller.is_active):
+        message("FULL_RIGHTS_REFUSED caller")
+        return False
+    # An end needs the signature only: else whoever has the rights makes the business system's account an administrator, and nothing ends any more.
+    if query.get("kind") not in ("close", "close-all") and not (
+            caller.type == "service_account" and not caller.is_superuser and caller.all_groups().filter(name=GROUP).exists()
+            and not administrators().filter(pk=caller.pk).exists()):
         message("FULL_RIGHTS_REFUSED caller")
         return False
     kind, number, person, minutes, issued, proof = (str(query.get(key, "")) for key in ("kind", "id", "person", "minutes", "issued", "proof"))
@@ -503,26 +605,31 @@ def command(request, message):
         message("FULL_RIGHTS_REFUSED request")
         return False
     minutes, issued = int(minutes), int(issued)
-    # A repeated "close" only takes away, so a wrong clock never keeps a window open; an old "open" is refused.
-    if not proven(kind, number, person, minutes, issued, proof) or kind == "open" and abs(clock().timestamp() - issued) > FRESH:
+    # A repeated "close" only ends the window it names, so a wrong clock never keeps one open; every other old command is refused. "any":
+    # the business system reads the number from the account, where whoever has the rights can write another one or give its name away.
+    if not proven(kind, number, person, minutes, issued, proof) or (kind != "close" or number == "any") and abs(clock().timestamp() - issued) > FRESH:
         message("FULL_RIGHTS_REFUSED proof")
         return False
     with transaction.atomic():
         user = account(lock=True)
+        whole = kind == "close-all" and MOVED
         if user is None:
-            after(None, {}, kind == "close-all")
+            after(None, {}, whole)
             message("FULL_RIGHTS_REFUSED account")
             return False
         state = state_of(user)
         if kind != "open":
             # Only the window that is meant. With none open the account is only put back as it should be.
-            if running(state) and state.get("id") != number:
+            last = state["done"][0] if isinstance(state.get("done"), list) and state["done"] and isinstance(state["done"][0], dict) else None
+            if (kind, number) != ("close", "any") and number != (number_of(state) if running(state) else number_of(last) if kind == "close-all" and last else number):
                 message("FULL_RIGHTS_REFUSED other")
                 return False
-            # "close-all": the business system knows that nobody but the account may have full rights.
-            finish(user, state, "closed", kind == "close-all") if running(state) else after(user, state, kind == "close-all")
+            # "close-all": the business system knows that nobody but the account may have full rights. MOVED says it here: `move` and `back`
+            # write it, so a business system that did not hear of the way back takes nothing from today's administrators.
+            finish(user, state, "closed", whole) if running(state) else after(user, state, whole)
         else:
-            if issued <= int(state.get("last_issued") or 0):
+            last = state.get("last_issued")
+            if issued <= (last if type(last) is int and last < clock().timestamp() + FRESH else 0):
                 message("FULL_RIGHTS_REFUSED again")
                 return False
             refused = open_window(user, User.objects.filter(uuid=person).first(), number, minutes, "erp")
@@ -574,14 +681,25 @@ return event is not None and event.action == "custom_full_rights_open"
 def _text(rule, p):
     constants = {'KEY': p['public_key'], 'GROUP': p['caller_group'], 'ACCOUNT': ACCOUNT, 'APP': APP, 'LOGIN': LOGIN, 'NAME': p['texts']['name'],
                  'PROVIDERS': sorted(v.lower() for v in p['passkey_providers']), 'LEAST': LEAST, 'MOST': MOST, 'START': START_MINUTES, 'FRESH': 300,
-                 'ADMINS': p['admin_group'], 'ALERT': p['texts'].get('alert') or ''}
+                 'ADMINS': p['admin_group'], 'SITE': p['site'], 'ACCOUNT_ID': p.get('account_id', ''), 'ALERT': p['texts'].get('alert') or ''}
     return HEAD + ''.join(f'{name} = {value!r}\n' for name, value in constants.items()) + CORE + rule
 
 
 def expressions(p):
     alert = {ALERT_RULE: HEAD + ALERT_TEXT} if p.get('alert_group') else {}
     return {**alert, 'full-rights-begin': _text(BEGIN_RULE, p), 'full-rights-proved': _text(PROVED_RULE, p), 'full-rights-swap': _text(SWAP_RULE, p),
-            APP: _text(COMMAND_RULE, p), END_RULE: _text(END_RULE_TEXT, p)}
+            APP: _text(f'\nMOVED = {bool(p.get("moved"))!r}\n' + COMMAND_RULE, p), END_RULE: _text(END_RULE_TEXT, p)}
+
+
+def _known(p):
+    """The profile with what the installed policies hold: the account's number, and whether the move was made."""
+    from authentik.core.models import User
+    from authentik.policies.expression.models import ExpressionPolicy
+    text = ExpressionPolicy.objects.filter(name=APP).values_list('expression', flat=True).first() or ''
+    said = re.search(r"(?m)^ACCOUNT_ID = '([0-9a-f-]{36})'$", text)
+    user = User.objects.filter(uuid=said[1]).first() if said else None
+    user = user or User.objects.filter(username=ACCOUNT, path=ACCOUNT).first()
+    return {**p, 'account_id': str(user.uuid) if user else '', 'moved': '\nMOVED = True\n' in text}
 
 
 def checked(profile):
@@ -590,7 +708,8 @@ def checked(profile):
     if not isinstance(p.get('expect_base_url'), str) or not p['expect_base_url'].startswith('https://'):
         problems.append('expect_base_url: the https address of the sign-in service this profile is for')
     for key, what in (('caller_group', 'the group of the business system\'s service account'), ('staff_group', 'the group everybody who signs in is in'),
-                      ('admin_group', 'the group of the administrators, "authentik Admins"')):
+                      ('admin_group', 'the group of the administrators, "authentik Admins"'),
+                      ('site', 'the name of the business system\'s site, what `full_rights.site` prints')):
         if not isinstance(p.get(key), str) or not p[key].strip():
             problems.append(f'{key}: {what}')
     if not isinstance(p.get('passkey_providers'), list) or not p['passkey_providers'] or not all(isinstance(v, str) and len(v) == 36 for v in p['passkey_providers']):
@@ -696,7 +815,7 @@ def _look(p):
     from authentik.stages.authenticator_webauthn.models import WebAuthnDeviceType
     from authentik.events.models import NotificationTransport
     from authentik.policies.expression.models import ExpressionPolicy
-    problems, changes = [], []
+    p, problems, changes = _known(p), [], []
     if not _here(p['expect_base_url']):
         problems.append('this authentik is not the one the profile names (expect_base_url)')
     if {str(t.aaguid).lower() for t in WebAuthnDeviceType.objects.filter(aaguid__in=p['passkey_providers'])} != {v.lower() for v in p['passkey_providers']}:
@@ -721,12 +840,14 @@ def _look(p):
         name, row = next(iter(key.values())), model.objects.filter(**key).first()
         if row is None or _differs(row, fields):
             changes.append(f'{"make" if row is None else "renew"} {model.__name__} {name!r}')
-    user = User.objects.filter(username=ACCOUNT).first()
+    user = User.objects.filter(uuid=p['account_id']).first() if p['account_id'] else User.objects.filter(username=ACCOUNT).first()
     own = Group.objects.filter(name=OWN_GROUP).first()
     if user is None:
         changes.append(f'make the account {ACCOUNT!r}')
-    elif (user.path, user.type) != (ACCOUNT, 'internal') or own is None or not user.groups.filter(pk=own.pk).exists():
-        problems.append(f'an account {ACCOUNT!r} exists that this tool did not make')
+    elif (user.username, user.path, user.type) != (ACCOUNT, ACCOUNT, 'internal') or own is None or not user.groups.filter(pk=own.pk).exists():
+        problems.append(f'an account {ACCOUNT!r} exists that this tool did not make, or it was changed')
+    if any(u.is_superuser or u.all_groups().filter(name=p['admin_group']).exists() for u in User.objects.filter(type='service_account', groups__name=p['caller_group'])):
+        problems.append(f'the business system\'s account must never be an administrator (group {p["admin_group"]!r} or full rights)')
     if own is not None and own.users.exclude(username=ACCOUNT).exists():
         problems.append(f'somebody else is in the group {OWN_GROUP!r}')
     flow = Flow.objects.filter(slug=FLOW).first()
@@ -797,14 +918,15 @@ def apply(profile, receipt_path):
             raise RuntimeError('these exist already and no receipt says that this tool made them: ' + ', '.join(there))
         _write_receipt(receipt_path, {'for': p['expect_base_url'], 'group': p['caller_group']})
     with transaction.atomic():
-        for model, key, fields in _objects(p):
-            model.objects.update_or_create(**key, defaults=fields)
-        AuthenticatorValidateStage.objects.get(name=PASSKEY).webauthn_allowed_device_types.set(WebAuthnDeviceType.objects.filter(aaguid__in=p['passkey_providers']))
         user = User.objects.filter(username=ACCOUNT).first()
         if user is None:
             user = User(username=ACCOUNT, name=ACCOUNT, path=ACCOUNT, type='internal', is_active=False)
             user.set_unusable_password()
             user.save()
+        p = _known(p)
+        for model, key, fields in _objects(p):
+            model.objects.update_or_create(**key, defaults=fields)
+        AuthenticatorValidateStage.objects.get(name=PASSKEY).webauthn_allowed_device_types.set(WebAuthnDeviceType.objects.filter(aaguid__in=p['passkey_providers']))
         user.groups.add(Group.objects.get(name=OWN_GROUP))
         flow = Flow.objects.get(slug=FLOW)
         for order, stage, rules, on_plan, again in WANTED:
@@ -829,6 +951,14 @@ def apply(profile, receipt_path):
         if left:
             raise RuntimeError('not in place, nothing was changed: ' + '; '.join(left))
     return todo
+
+
+def _mark_moved(value):
+    """In the command policy's own text: only while it says True does "close-all" take everybody else's full rights."""
+    from authentik.policies.expression.models import ExpressionPolicy
+    policy = ExpressionPolicy.objects.get(name=APP)
+    policy.expression = re.sub(r'(?m)^MOVED = (True|False)$', f'MOVED = {value!r}', policy.expression, count=1)
+    policy.save()
 
 
 def moved():
@@ -937,7 +1067,7 @@ def texts_agreed(p):
     """Whether the business system says that the owner agreed its texts: until then nobody could be told of a window."""
     from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PublicKey
     try:
-        said = json.dumps(['unformat-full-rights-texts-1'], separators=(',', ':')).encode()
+        said = json.dumps(['unformat-full-rights-texts-2', p['site']], separators=(',', ':')).encode()
         Ed25519PublicKey.from_public_bytes(base64.b64decode(p['public_key'])).verify(base64.b64decode(str(p.get('texts_agreed') or ''), validate=True), said)
         return True
     except Exception:
@@ -1000,12 +1130,13 @@ def move(profile, receipt_path):
         left = [u.username for u in _core()['superusers']() if u.username != ACCOUNT]
         if left or not moved():
             raise RuntimeError('somebody still has full rights, nothing was changed: ' + ', '.join(left))
+        _mark_moved(True)
     return [g.name for g in groups]
 
 
 def back(receipt_path):
-    """Today's administrators have full rights again, as before `move`. Right after it, on the business system: `full_rights.forget_move`,
-    or the end of the next window takes their rights again."""
+    """Today's administrators have full rights again, as before `move`. The business system opens no window until it was told
+    with `full_rights.forget_move`; it takes nothing from anybody meanwhile."""
     from django.db import transaction
     from authentik.core.models import Group
     said = json.loads(Path(receipt_path).read_text(encoding='utf-8'))
@@ -1018,4 +1149,5 @@ def back(receipt_path):
         for group in Group.objects.filter(pk__in=said['groups']):
             group.is_superuser = True
             group.save(update_fields=['is_superuser'])
+        _mark_moved(False)
     return said['names']

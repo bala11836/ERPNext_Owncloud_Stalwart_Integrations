@@ -27,7 +27,8 @@ tool = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(tool)
 UUID = '00000001-0000-4000-8000-000000000000'
 WHY = 'Priya lost their passkey'
-PROFILE = {'expect_base_url': 'https://sso.example.com', 'public_key': '', 'caller_group': 'ERP', 'staff_group': 'Staff', 'admin_group': 'authentik Admins',
+SITE = 'erp.example.com'
+PROFILE = {'site': SITE, 'expect_base_url': 'https://sso.example.com', 'public_key': '', 'caller_group': 'ERP', 'staff_group': 'Staff', 'admin_group': 'authentik Admins',
            'passkey_providers': ['%08d-0000-4000-8000-000000000000' % n for n in (7, 8)], 'texts': {'title': 'T', 'refused': 'R', 'name': '{name} (x)'}}
 
 
@@ -36,10 +37,11 @@ class Service:
 
     def __init__(self):
         self.state, self.down, self.there, self.calls = {}, False, True, []
+        self.moved, self.refuses = True, False
         self.superusers, self.switched_on, self.deaf = ['anna', 'full-rights'], None, False
         self.events, self.rules = [], {'full-rights-swap': 'a', 'other': 'b'}
         text = tool.COMMAND_RULE.split('\n\n\ndef command')[0]
-        self.proves = {'KEY': full_rights.public_key()}
+        self.proves = {'KEY': full_rights.public_key(), 'SITE': str(fake.local.site)}
         exec(compile(text, 'proven', 'exec'), self.proves)
 
     def call(self, method, path, data=None):
@@ -59,15 +61,22 @@ class Service:
             return {'passing': True}
         if query['kind'] == 'open':
             self.open(query['id'], minutes)
-        elif self.state.get('state') in ('open', 'used') and self.state.get('id') != query['id']:
+        elif self.refuses or query['kind'] == 'close-all' and not self.fits(query['id']):
+            return {'passing': False}
+        elif self.state.get('state') in ('open', 'used') and query['id'] != 'any' and full_rights._shown(self.state) != query['id']:
             return {'passing': False}
         else:
             if self.state.get('state') in ('open', 'used'):
                 self.end('closed')
             self.switched_on = False
-            if query['kind'] == 'close-all':
+            self.there = True                            # the real account is found by its number and named again
+            if query['kind'] == 'close-all' and self.moved:
                 self.superusers = ['full-rights']
         return {'passing': True}
+
+    def fits(self, number):
+        done = self.state.get('done') or [{}]
+        return self.state.get('state') in ('open', 'used') or not done[0] or number == full_rights._shown(done[0])
 
     def open(self, number, minutes, by='erp', reason=''):
         self.state = {**self.state, 'state': 'open', 'id': number, 'person': UUID, 'name': 'Anna', 'minutes': minutes, 'by': by, 'reason': reason,
@@ -242,7 +251,7 @@ class Windows(OwnerSite):
         self.tick()
         row = self.row(case)
         report = json.loads(row['report'])
-        self.assertEqual((row['state'], self.service.calls[-1]), ('Ended', ('close', case, 0)))
+        self.assertEqual((row['state'], self.service.calls[-1]), ('Ended', ('close', 'any', 0)))
         self.assertEqual([(a['what'], a['thing']) for a in report['acts']], [('model_updated', 'group Friends'), ('model_created', 'invitation enroll-1')])
         self.assertEqual((report['changed'], self.told[-1][1:]), ([], ('notice_full_rights_ended', {'name': 'Anna', 'count': 2, 'links': ''})))
         self.assertEqual(self.queued, [content_guard.__name__ + '.compare'], 'the comparison follows at once')
@@ -360,6 +369,107 @@ class Windows(OwnerSite):
             self.tick()
         self.assertEqual(self.service.state['state'], 'closed')
 
+    def test_a_new_number_every_time_does_not_start_a_new_count(self):
+        """Who has the rights writes a new window and says that the old one ended properly."""
+        for step in (5, 25):
+            with self.subTest(step):
+                self.service.open(f'server-{step}-0', 30, 'server')
+                self.service.use()
+                began, minutes = gates.NOW[0], 0
+                while self.service.state['state'] in ('open', 'used') and minutes < 600:
+                    self.tick()
+                    if self.service.state['state'] == 'closed':
+                        break
+                    minutes += step
+                    self.later(minutes=step)
+                    old = dict({k: v for k, v in self.service.state.items() if k != 'done'}, ended=ownership.now().isoformat(), because='closed', found={})
+                    now = ownership.now()
+                    self.service.state.update(id=f'server-{step}-{minutes}', done=[old, *self.service.state.get('done', [])][:10], opened=now.isoformat(),
+                                              start_by=now.isoformat(), used=now.isoformat(), until=(now + datetime.timedelta(minutes=30)).isoformat())
+                self.assertLessEqual(minutes, step, 'ended at the first tick that sees another number')
+                self.assertEqual(self.service.state['state'], 'closed')
+                self.assertGreaterEqual(gates.NOW[0], began)
+                self.tick()
+                self.assertFalse([r for r in self.world.committed['Full Rights Window'].values() if r['state'] == 'Open'], 'both are ended here')
+
+    def test_the_count_runs_whatever_the_account_shows(self):
+        self.opened()
+        self.service.use()
+        self.assertTrue(self.kept_here['full_rights_until'])
+        self.later(minutes=61)
+        with mock.patch.object(full_rights, '_rows', return_value=[]), mock.patch.object(full_rights, '_from_the_server', side_effect=lambda kept: kept):
+            self.tick()                                  # as if no row of it were left here
+        self.assertEqual((self.service.state['state'], self.kept_here['full_rights_until']), ('closed', None))
+
+    def test_a_window_that_ended_makes_room_for_the_next(self):
+        first = self.opened()
+        self.service.use()
+        self.service.end('time')                         # there, before the next tick here
+        second = self.opened(B)
+        self.assertEqual((self.row(first)['state'], self.row(second)['state']), ('Ended', 'Open'))
+        self.tick()
+        self.assertEqual((self.row(second)['state'], self.service.state['state']), ('Open', 'open'), 'an approved window is not taken for a wrong one')
+
+    def test_an_account_with_another_name_is_ended_all_the_same(self):
+        case = self.opened()
+        self.service.use()
+        self.service.there = False                       # renamed: nobody of that name stands there, the window goes on
+        self.tick()
+        self.assertEqual((self.service.state['state'], self.row(case)['state'], self.kept_here['full_rights_until']), ('closed', 'Ended', None))
+
+    def test_an_account_that_cannot_be_read_is_ended_at_the_limit(self):
+        self.opened()
+        self.service.use()
+        with mock.patch.object(full_rights, 'standing', side_effect=signin_service.Unavailable('too large')):
+            self.tick()
+            self.assertEqual(self.service.state['state'], 'used')
+            self.later(minutes=61)
+            self.tick()
+        self.assertEqual(self.service.state['state'], 'closed')
+
+    def test_an_end_that_was_refused_is_told_at_once_and_counts_as_open(self):
+        case = self.opened()
+        self.service.use()
+        self.service.there, self.service.refuses = False, True
+        self.tick()
+        self.tick()
+        self.assertEqual((self.row(case)['state'], self.codes().count('notice_full_rights_not_checked')), ('Open', 1))
+        self.assertTrue(self.kept_here['full_rights_until'])
+
+    def test_an_account_that_looks_closed_does_not_stop_the_count(self):
+        """Only an end this system asked for itself counts as a break."""
+        self.kept_here['full_rights_until'] = (ownership.now() + datetime.timedelta(minutes=40)).isoformat()
+        self.service.state = {'state': 'closed', 'done': []}
+        self.service.refuses = True
+        self.tick()
+        self.assertTrue(self.kept_here['full_rights_until'])
+        self.service.refuses = False
+        self.tick()
+        self.assertIsNone(self.kept_here['full_rights_until'])
+
+    def test_an_odd_number_or_event_there_does_not_stop_the_end(self):
+        for odd in ({'id': {'a': 1}}, {'id': 'x' * 300}, {'id': ''}, {'used': 'x'}, {'until': '2026-12-27T12:00:00'}, {'done': [5, {'id': 7, 'found': 'x'}]}, {'name': ['x']}):
+            case = self.opened()
+            self.service.use()
+            self.service.events.append({'created': ownership.now().isoformat(), 'user': 'odd', 'context': ['odd'], 'action': None})
+            self.service.state.update(odd)
+            self.later(minutes=61)
+            self.tick()
+            self.assertEqual((self.row(case)['state'], self.service.state['state']), ('Ended', 'closed'), odd)
+
+    def test_a_form_nobody_thought_of_ends_what_is_open(self):
+        self.opened()
+        with mock.patch.object(full_rights, '_outside', side_effect=TypeError('odd')), mock.patch.object(fake, 'log_error', create=True):
+            self.tick()
+        self.assertEqual((self.service.state['state'], self.codes()[-1]), ('closed', 'notice_full_rights_not_checked'))
+
+    def test_a_copy_of_this_site_signs_nothing_that_counts(self):
+        case = self.asked()
+        with mock.patch.object(full_rights, 'site', return_value='test.example.com'):
+            self.act(OWNER)
+            self.assertEqual(self.code(full_rights.decide, case, True), 'signin_unavailable')
+        self.assertNotIn('open', [c[0] for c in self.service.calls])
+
     def test_a_record_that_cannot_be_read_stops_nothing(self):
         case = self.opened()
         self.service.state = {'state': 'used', 'id': case, 'done': 'x', 'until': 7, 'used': [], 'minutes': None}
@@ -393,7 +503,7 @@ class Windows(OwnerSite):
         self.tick()
         self.assertFalse(full_rights._moved(), 'never decided while a window is open')
         self.done(A, full_rights.finish, case)
-        self.assertEqual(self.service.calls[-1][0], 'close')
+        self.assertEqual({c[0] for c in self.service.calls}, {'open', 'close'})
         self.service.superusers = ['full-rights']
         self.tick()
         self.assertTrue(full_rights._moved())
@@ -405,6 +515,7 @@ class Windows(OwnerSite):
 
     def test_a_window_the_sign_in_service_ended_itself_is_cleaned_again(self):
         self.kept_here['full_rights_moved'] = '1'
+        self.service.superusers = ['full-rights']
         case = self.opened()
         self.service.superusers.append('mallory')
         self.service.use()
@@ -412,6 +523,36 @@ class Windows(OwnerSite):
         self.tick()
         self.assertEqual((self.service.calls[-1], self.service.superusers), (('close-all', case, 0), ['full-rights']))
         self.assertEqual(self.row(case)['state'], 'Ended')
+
+    def test_nothing_opens_while_somebody_else_has_full_rights(self):
+        # Also when `back` was made and `forget_move` forgotten, or this system came back from an old copy.
+        self.kept_here['full_rights_moved'] = '1'
+        case = self.asked()
+        self.act(OWNER)
+        self.assertEqual(self.code(full_rights.decide, case, True), 'others_have_full_rights')
+        self.assertEqual((self.service.calls, self.service.superusers), ([], ['anna', 'full-rights']))
+        self.tick()
+        self.assertEqual(self.service.superusers, ['anna', 'full-rights'], 'and nobody loses anything')
+        self.service.superusers = ['full-rights']
+        self.assertEqual(self.done(OWNER, full_rights.decide, case, True)['state'], 'Open')
+
+    def test_after_the_move_the_owner_hears_once_of_anybody_else_with_full_rights(self):
+        self.kept_here['full_rights_moved'] = '1'
+        said = lambda: [v['names'] for _p, code, v in self.told if code == 'notice_full_rights_others']
+        self.service.superusers = ['full-rights']
+        self.tick()
+        self.assertEqual(said(), [])
+        self.service.superusers.append('mallory')
+        self.tick()
+        self.tick()
+        self.assertEqual(said(), ['mallory'])
+        self.service.superusers.append('helper')
+        self.tick()
+        self.service.superusers = ['full-rights']
+        self.tick()
+        self.service.superusers.append('mallory')
+        self.tick()
+        self.assertEqual(said(), ['mallory', 'helper, mallory', 'mallory'])
 
     def test_the_way_back(self):
         self.kept_here['full_rights_moved'] = '1'
@@ -521,13 +662,16 @@ class TheTool(unittest.TestCase):
         return {**PROFILE, 'public_key': full_rights.public_key(), **more}
 
     def setUp(self):
+        here = mock.patch.object(fake.local, 'site', SITE, create=True)
+        here.start()
+        self.addCleanup(here.stop)
         patch = mock.patch.object(ownership, '_secret', side_effect=lambda purpose: __import__('hashlib').sha256(purpose.encode()))
         patch.start()
         self.addCleanup(patch.stop)
 
     def test_the_profile(self):
         self.assertEqual(tool.checked(self.profile())['staff_group'], 'Staff')
-        for more in ({'expect_base_url': 'http://x'}, {'admin_group': ''}, {'public_key': 'x'}, {'caller_group': ''}, {'staff_group': None}, {'passkey_providers': []}, {'texts': {}},
+        for more in ({'expect_base_url': 'http://x'}, {'site': ''}, {'admin_group': ''}, {'public_key': 'x'}, {'caller_group': ''}, {'staff_group': None}, {'passkey_providers': []}, {'texts': {}},
                      {'texts': {'title': 'T', 'refused': 'R', 'name': 'no place'}}):
             with self.assertRaises(ValueError):
                 tool.checked(self.profile(**more))
@@ -589,9 +733,9 @@ class TheTool(unittest.TestCase):
 
     def test_both_sides_sign_the_same_words(self):
         native = (ROOT / 'integrations/authentik/invite-recovery/native_recovery.py').read_text(encoding='utf-8')
-        self.assertIn('["unformat-invitation-1", invite.name, str(data["user_id"]), data["email"], invite.flow.slug,', native)
+        self.assertIn('["unformat-invitation-2", ERP_SITE, invite.name, str(data["user_id"]), data["email"], invite.flow.slug,', native)
         from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PublicKey
-        said = json.dumps(['unformat-invitation-1', 'n', '5', 'a@x', 'f', 9, 1], separators=(',', ':')).encode()
+        said = json.dumps(['unformat-invitation-2', SITE, 'n', '5', 'a@x', 'f', 9, 1], separators=(',', ':')).encode()
         Ed25519PublicKey.from_public_bytes(base64.b64decode(full_rights.public_key())).verify(base64.b64decode(full_rights.invitation_proof('n', 5, 'a@x', 'f', 9)), said)
 
 

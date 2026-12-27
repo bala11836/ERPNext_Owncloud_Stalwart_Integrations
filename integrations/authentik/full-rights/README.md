@@ -11,7 +11,8 @@ A JSON file on the server, outside Git:
 |:--|:--|
 | `expect_base_url` | the address of the sign-in service; anything else is refused |
 | `public_key` | from the business system: `bench --site <site> execute erpnext_drive_integrations.custom_hr.full_rights.public_key` |
-| `caller_group` | the group of the business system's service account |
+| `site` | the business system's site: `...custom_hr.full_rights.site` prints it. A test site with a copy of the key is refused |
+| `caller_group` | the group of the business system's service account, which must never be in `authentik Admins` |
 | `staff_group` | the group people need to sign in as themselves |
 | `passkey_providers` | the allowed passkey providers (their numbers), as in the staff flows |
 | `admin_group` | the group of the administrators, `authentik Admins`: nobody else can get a window |
@@ -20,7 +21,7 @@ A JSON file on the server, outside Git:
 | `alert_group` | optional: authentik itself mails this group when a window opens; then `texts` needs `alert` with `{name}`. The owner's account must be in it |
 | `looked_at` | optional: policies you looked at and that hold no secret although the check names them |
 
-The invitation service reads `public_key` and `caller_group` from `/data/cloud-invitations/erp-invitations.json`.
+The invitation service reads `public_key`, `site` and `caller_group` from `/data/cloud-invitations/erp-invitations.json`.
 
 ## Commands
 
@@ -42,11 +43,11 @@ f.program_token('service-account', 'its-name', '/data/its-file')   # access for 
 
 f.ready(profile)                            # [] before the move
 f.move(profile, '/data/full-rights-move.json')
-f.back('/data/full-rights-move.json')       # the way back, and right after it on the business system:
+f.back('/data/full-rights-move.json')       # the way back, and then on the business system:
 # bench --site <site> execute erpnext_drive_integrations.custom_hr.full_rights.forget_move
 ```
 
-Without `forget_move` the end of the next window takes the rights of today's administrators again.
+Until `forget_move` the business system opens no window. It takes nothing from today's administrators: `back` writes that into the rule itself.
 
 Keep both receipts. `move` takes the full-rights mark off every other group; nobody leaves a group.
 
@@ -55,6 +56,6 @@ Keep both receipts. `move` takes the full-rights mark off every other group; nob
 - `tests/test_full_rights.py`: the business system's rules, the signatures, and that every policy's text runs.
 - `test_native.py`, run by `.github/workflows/full-rights-real.yml` on a throwaway authentik of the version we run: the real pages with a
   software passkey, the fixed end (working on, a changed session, a second sign-in, a restart, a moved clock), the clean-up, rewritten
-  times and lists, authentik's roles, the move and the way back. **Never run it on a real sign-in service:** it makes and deletes people.
+  times, lists, numbers and names, authentik's roles, the move and the way back. **Never run it on a real sign-in service:** it makes and deletes people.
 
 Written with AI assistance (Claude).

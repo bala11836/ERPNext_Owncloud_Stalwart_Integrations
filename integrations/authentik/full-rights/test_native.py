@@ -29,10 +29,12 @@ from django.test import Client
 from django.utils import timezone
 from guardian.models import RoleModelPermission, RoleObjectPermission
 
+from authentik.blueprints.models import BlueprintInstance
+from authentik.brands.models import Brand
 from authentik.core.models import Application, Group, Session, Token, TokenIntents, User
 from authentik.events import tasks
 from authentik.events.models import Event, NotificationTransport
-from authentik.flows.models import Flow
+from authentik.flows.models import Flow, FlowToken
 from authentik.policies.expression.models import ExpressionPolicy
 from authentik.providers.oauth2.models import ScopeMapping
 from authentik.rbac.models import InitialPermissions, Role
@@ -188,20 +190,23 @@ def everything():
     caller = Token.objects.create(identifier='erp-caller', user=erp, intent=TokenIntents.INTENT_API, expiring=False)
     old_flow = Flow.objects.create(slug='old-flow', name='old-flow', title='As it was', designation='enrollment')
     Role.objects.create(name='Old role').assign_perms('authentik_core.view_user')
+    old_program = Token.objects.create(identifier='old-program', user=person('robot', kind='service_account'), intent=TokenIntents.INTENT_API, expiring=False)
+    links_flow = Flow.objects.create(slug='links', name='links', title='x', designation='stage_configuration')
+    Brand.objects.update_or_create(domain='testserver', defaults={'flow_recovery': links_flow})
     keys = {u.pk: Passkey(u, providers[0]) for u in (priya, ravi)}
     signer = Ed25519PrivateKey.generate()
     public = base64.b64encode(signer.public_key().public_bytes(serialization.Encoding.Raw, serialization.PublicFormat.Raw)).decode()
-    profile = {'expect_base_url': BASE, 'public_key': public, 'caller_group': callers.name, 'staff_group': staff.name, 'passkey_providers': providers,
+    profile = {'site': 'erp.example.com', 'expect_base_url': BASE, 'public_key': public, 'caller_group': callers.name, 'staff_group': staff.name, 'passkey_providers': providers,
                'admin_group': admins.name, 'alert_group': alarm.name,
                'texts': {'title': 'T', 'refused': 'R', 'name': '{name} (full rights)', 'alert': '{name} opened full rights'}}
     counter = [int(time.time())]
 
-    def call(kind, number, who=None, minutes=0, issued=None, client=None, header=None, proof=None):
+    def call(kind, number, who=None, minutes=0, issued=None, client=None, header=None, proof=None, given=None):
         if issued is None:
             counter[0] += 1
             issued = counter[0]
         uuid = str(who.uuid) if who else ''
-        text = json.dumps(['unformat-full-rights-1', kind, number, uuid, minutes, issued], separators=(',', ':')).encode()
+        text = json.dumps(['unformat-full-rights-2', given or 'erp.example.com', kind, number, uuid, minutes, issued], separators=(',', ':')).encode()
         query = {'kind': kind, 'id': number, 'person': uuid, 'minutes': minutes, 'issued': issued,
                  'proof': proof or base64.b64encode(signer.sign(text)).decode()}
         extra = {} if header is False else {'HTTP_AUTHORIZATION': 'Bearer ' + (header or caller.key)}
@@ -231,6 +236,7 @@ def everything():
     check(sign_in(at_priya, keys[priya.pk])['component'] == 'ak-stage-access-denied', 'no window: refused')
     check(me(at_priya)['username'] == priya.username and not full_rights().is_active, 'and the browser stays who it was')
     check(not call('open', 'c1', priya, 30, proof=base64.b64encode(b'0' * 64).decode()), 'a wrong signature opens nothing')
+    check(not call('open', 'c1', priya, 30, given='test.example.com'), 'a test site with the same key opens nothing')
     check(not call('open', 'c1', priya, 61) and not call('open', 'c1', priya, 9), 'more than 60 and less than 10 minutes are refused')
     check(not call('open', 'c1', plain, 30), 'a person without a passkey is refused')
     for_plain = Passkey(plain, providers[0])
@@ -311,7 +317,7 @@ def everything():
     mallory, friends, below = person('mallory', staff), Group.objects.create(name='Friends', is_superuser=True), Group.objects.create(name='Below')
     friends.users.add(mallory)
     below.parents.add(admins)
-    helper = person('helper', admins, staff)
+    helper, staffer = person('helper', admins, staff), person('staffer', staff)
     # authentik's own roles: a new one, an old one given more, an old one given to somebody, and rights for whatever somebody makes later.
     new_role, old_role = Role.objects.create(name='New role'), Role.objects.get(name='Old role')
     new_role.assign_perms('authentik_core.reset_user_password')
@@ -329,6 +335,9 @@ def everything():
     old_flow.save()
     Invitation.objects.create(name='for-ravi', flow=old_flow, created_by=full_rights(), expires=REAL_NOW() + timedelta(hours=1), fixed_data={'user_id': ravi.pk, 'email': ravi.email})
     Token.objects.create(identifier='link-of-plain', user=plain, intent=TokenIntents.INTENT_RECOVERY)
+    made = {who.username: at_priya.post(f'/api/v3/core/users/{who.pk}/recovery/', '{}', content_type='application/json') for who in (staffer, ravi)}
+    check(all(a.status_code == 200 and '/if/flow/links/' in a.json()['link'] for a in made.values()), f'links from the admin page {[a.content[:200] for a in made.values()]}')
+    check({str(t.user_id): t.intent for t in FlowToken.objects.all()} == {str(staffer.pk): 'verification', str(ravi.pk): 'verification'}, 'they are flow tokens with another intent')
     left = Token.objects.create(identifier='left-behind', user=erp, intent=TokenIntents.INTENT_API, expiring=False)
     own = Token.objects.create(identifier='own-of-account', user=full_rights(), intent=TokenIntents.INTENT_API, expiring=False)
     account = full_rights()
@@ -356,10 +365,50 @@ def everything():
           and not RoleObjectPermission.objects.filter(role=old_role).exists(), 'an old role has what it had')
     check(fresh(plain).has_perm('authentik_core.view_token_key', phone), 'a person still sees the access key they made themselves')
     check({'New role', 'Old role: view_token_key', f'Old role: {mallory.username}', 'For later'} <= set(found['roles']), 'the roles are named')
-    check(sorted(found['setup']) == ['changed flow old-flow', 'new scopemapping Sly mapping'], f'every changed or new rule, mapping and flow is named, nothing else {found["setup"]}')
-    check({(row['for'], row['admin']) for row in found['links'] if row['new']} == {(ravi.username, True), (plain.username, False)}, f'open links are named, and for whom {found["links"]}')
+    check(not FlowToken.objects.filter(user=ravi).exists() and FlowToken.objects.filter(user=staffer).exists(), 'the admin page\'s link for an administrator is gone')
+    check(sorted(s for s in found['setup'] if ' group ' not in s) == ['changed flow old-flow', 'new scopemapping Sly mapping'], f'every changed or new rule, mapping and flow is named, nothing else {found["setup"]}')
+    check({(row['for'], row['admin']) for row in found['links'] if row['new']} == {(ravi.username, True), (plain.username, False), (staffer.username, False)}, f'open links are named, and for whom {found["links"]}')
     Invitation.objects.filter(name='for-ravi').delete()
     Token.objects.filter(identifier='link-of-plain').delete()
+
+    # ---------- everything somebody with the rights could think of, at once ----------
+    def attack():
+        """As the account itself could write it through authentik's own pages. Answers the window's number as it stands there now."""
+        Event(action='model_created', app='x', user='odd', context=['odd']).save()
+        fresh(erp).groups.add(admins)                                   # the business system's account: an administrator's call is refused
+        at_priya.post('/api/v3/core/tokens/old-program/set_key/', json.dumps({'key': 'known-to-somebody-else-0123456789'}), content_type='application/json')
+        check(Token.objects.get(identifier='old-program').key != old_program.key, 'a known key for an old program')
+        BlueprintInstance.objects.create(name='Every hour', content='version: 1\nentries: []')
+        again = Passkey(ravi, providers[0])
+        own, row = Group.objects.get(name=module['OWN_GROUP']), full_rights()
+        impostor = person('impostor', own)
+        state = row.attributes['unformat_full_rights']
+        state.update(id={'odd': [1]}, last_issued='soon', done='none', seen=5, opened='soon', reason='x' * 600_000)
+        state['before']['roles'].update(everywhere='x', holders=5)
+        User.objects.filter(pk=row.pk).update(username='ghost', path='elsewhere', type='external', email='ghost@example.invalid', attributes=row.attributes)
+        User.objects.filter(pk=impostor.pk).update(username=module['ACCOUNT'])
+        return module['_core']()['number_of'](state), impostor, again
+
+    def ended(impostor, again, what):
+        last, account = standing()['done'][0]['found'], full_rights()
+        check((account.pk, account.is_active, account.path, account.email) == (the_account, False, module['ACCOUNT'], '') and me(at_priya) is None, f'{what}: the account is itself again and off')
+        check(not fresh(impostor).is_superuser and not fresh(impostor).is_active and not fresh(erp).is_superuser, f'{what}: who took its name has nothing')
+        check(not Token.objects.including_expired().filter(identifier='old-program').exists() and not BlueprintInstance.objects.get(name='Every hour').enabled,
+              f'{what}: the changed key is gone, the blueprint is off')
+        check(last['failed'] == ['roles'] and last['name'] == 1 and any(row['for'] == ravi.username and row['kind'] == 'webauthndevice' and row['admin'] for row in last['links']),
+              f'{what}: an odd list stops one step only, and it is told {last}')
+        again.row.delete()
+        fresh(erp).groups.remove(admins)
+        BlueprintInstance.objects.filter(name='Every hour').delete()
+        User.objects.filter(pk=impostor.pk).delete()
+        Token.objects.create(identifier='old-program', user=old_program.user, intent=TokenIntents.INTENT_API, expiring=False, key=old_program.key)
+    the_account = full_rights().pk
+    check(call('open', 'c3', priya, 10) and sign_in(at_priya := browser(priya), keys[priya.pk]), 'a window to attack')
+    number, impostor, again = attack()
+    check(not call('close', 'c3') and not call('close', 'any', issued=int(time.time()) - 400) and call('close', 'any'), 'the business system ends it without knowing the number, with a fresh command')
+    ended(impostor, again, 'today')
+    check(fresh(priya).is_superuser and fresh(ravi).is_superuser and module['check'](profile) == [], 'today\'s administrators keep their rights')
+    check(call('close-all', number) and fresh(priya).is_superuser, 'before the move "close-all" is a "close": nobody loses anything')
 
     # ---------- the server's command, and an approval nobody used ----------
     why = 'the business system is down'
@@ -377,7 +426,7 @@ def everything():
     check(me(at_ravi) is None and (last['by'], last['reason']) == ('server', why), 'and the server ends it')
 
     # ---------- moving over, and back ----------
-    profile['texts_agreed'] = base64.b64encode(signer.sign(json.dumps(['unformat-full-rights-texts-1'], separators=(',', ':')).encode())).decode()
+    profile['texts_agreed'] = base64.b64encode(signer.sign(json.dumps(['unformat-full-rights-texts-2', 'erp.example.com'], separators=(',', ':')).encode())).decode()
     old = Invitation.objects.create(name='made-before', flow=old_flow, created_by=ravi, expires=REAL_NOW() + timedelta(hours=1), fixed_data={'user_id': plain.pk, 'email': plain.email})
     found = module['ready'](profile)
     check(len(found) == 1 and 'made-before' in found[0], f'an invitation that stops working at the move is named {found}')
@@ -430,12 +479,16 @@ def everything():
     row.save()
     check(call('close', 'c6') and not nobody(), 'what stands on the account can be rewritten')
     check(call('close-all', 'c6') and nobody() and standing()['done'][0]['found']['late'], 'the business system\'s own mark takes it back, and it is written down')
+    check(not call('close-all', 'other-number') and not call('close-all', 'c6', issued=int(time.time()) - 400), 'not for another window and not an old one')
     check(not call('close-all', 'c6', proof=base64.b64encode(b'0' * 64).decode()), 'only with its signature')
     ghost = full_rights()
     User.objects.filter(pk=ghost.pk).update(username='ghost', is_active=True)
-    check(not call('close-all', 'c6') and not fresh(ghost).is_superuser, 'an account that was renamed loses them too')
-    User.objects.filter(pk=ghost.pk).update(username=module['ACCOUNT'], is_active=False)
-    fresh(ghost).groups.add(Group.objects.get(name=module['OWN_GROUP']))
+    check(call('close', 'c6') and not fresh(ghost).is_active and fresh(ghost).username == module['ACCOUNT'], 'an account that was renamed is found and switched off')
+    # The same attack as before the move.
+    check(call('open', 'c6b', priya, 10) and sign_in(at_priya := browser(priya), keys[priya.pk]), 'a window to attack after the move')
+    number, impostor, again = attack()
+    check(call('close', number) and call('close-all', module['_core']()['number_of'](standing()['done'][0])) and nobody(), 'nobody keeps anything')
+    ended(impostor, again, 'after the move')
     check(module['check'](profile) == [], 'all in place again')
 
     # ---------- what a program signs in with ----------
@@ -464,15 +517,17 @@ def everything():
     check(not rules['may_invite'](fresh(plain), theirs), 'one of an ordinary person does not')
     mine = Invitation(name='enroll-y', flow=flow, created_by=erp, expires=whole, single_use=True, fixed_data={'user_id': plain.pk, 'email': plain.email})
     check(not rules['may_invite'](erp, mine), 'the business system\'s account invites nobody while it is not set up')
-    rules.update(ERP_KEY=public, ERP_GROUP=callers.name)
+    rules.update(ERP_KEY=public, ERP_SITE='erp.example.com', ERP_GROUP=callers.name)
     check(not rules['may_invite'](erp, mine), 'nor with its token alone')
-    text = json.dumps(['unformat-invitation-1', mine.name, str(plain.pk), plain.email, flow.slug, int(whole.timestamp()), 1], separators=(',', ':')).encode()
+    text = json.dumps(['unformat-invitation-2', 'erp.example.com', mine.name, str(plain.pk), plain.email, flow.slug, int(whole.timestamp()), 1], separators=(',', ':')).encode()
     mine.fixed_data['erp_proof'] = base64.b64encode(signer.sign(text)).decode()
     check(rules['may_invite'](erp, mine), 'with its signature it does')
     mine.fixed_data['email'] = priya.email
     check(not rules['may_invite'](erp, mine), 'for nobody else than it signed for')
 
     module['back'](moved)
+    check(call('open', 'c8', priya, 10) and call('close', 'c8') and call('close-all', 'c8') and fresh(priya).is_superuser and fresh(ravi).is_superuser,
+          'a business system that did not hear of the way back takes nothing from today\'s administrators')
     check(fresh(priya).is_superuser, 'the way back')
     module['rollback'](receipt)
     check(not User.objects.filter(username=module['ACCOUNT']).exists() and not Application.objects.filter(slug=module['APP']).exists()

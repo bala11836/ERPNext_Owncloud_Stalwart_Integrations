@@ -34,12 +34,15 @@ In use after the move ([guide](../guides/full-rights.md)). Until then the steps 
    `program_token(account, name, file)` ([README](../../integrations/authentik/full-rights/README.md)). One made in the window is deleted at
    its end. Bring the file to where the program reads it, then delete it.
 4. Do only that work. End it when done; it ends by itself after 30 minutes.
+5. An app password you made for yourself while somebody else's window was open is deleted at its end too: make it again afterwards.
+6. Never put the business system's account into "authentik Admins", also not for a moment.
 
 **The owner**
 1. Before the yes: do you know this administrator asked, and does the reason fit? When in doubt, call them.
 2. After the end: read what was done. Something that does not fit the reason: ask the administrator the same day.
 3. An open invitation or recovery link for you or an administrator that you did not ask for: call at once. Whoever has the link can sign in
    as that person. Have it deleted.
+   A new passkey that is not yours or that person's: the same.
 4. Something was found and taken back, or the rules were changed: treat it as an incident. Run `check(profile)` on the server, then the
    comparison's list ([content privacy](../guides/content-privacy.md)). Change every secret the list says was looked at.
 

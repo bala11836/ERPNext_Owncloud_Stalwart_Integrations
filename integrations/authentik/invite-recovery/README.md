@@ -22,7 +22,7 @@ One expiring, single-use native invitation link fixes the identity/email and ser
 
 A person with full rights, the account of [full rights for a while](../full-rights/README.md) (its invitation still counts after the rights ended),
 or an account of the business system's group with the business system's signature over exactly that invitation. For the last one put
-`{"public_key": ..., "caller_group": ...}` in `/data/cloud-invitations/erp-invitations.json` before `install_native.py`; without the file it opens nothing.
+`{"public_key": ..., "site": ..., "caller_group": ...}` in `/data/cloud-invitations/erp-invitations.json` before `install_native.py`; without the file it opens nothing.
 
 ## Tests and upgrades
 

@@ -1175,7 +1175,7 @@
    "label": "Minutes one personal record stays open for an administrator",
    "fieldtype": "Int",
    "default": "60",
-   "description": "Default 60; allowed 5 to 60. After the owner approved it; then it closes by itself. Security setting (owner only).",
+   "description": "Default 60; allowed 5 to 60. After the HR Head approved it; then it closes by itself. Security setting (owner only).",
    "permlevel": 1
   },
   {

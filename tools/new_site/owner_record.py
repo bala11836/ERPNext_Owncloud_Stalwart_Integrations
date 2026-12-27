@@ -200,7 +200,10 @@ def a_window(user, over=False):
     and it is signed in on two devices: Frappe ends both and commits."""
     def opens():
         import frappe
-        from erpnext_drive_integrations.custom_hr import ownership, personal_window
+        from erpnext_drive_integrations.custom_hr import administrators, ownership, personal_window
+        with ownership.change() as state:      # the end of an earlier window here saved an account without the role: no administrator any more
+            administrators._set_role(user, True)
+            state['admins'] = sorted({*state['admins'], user})
         case = personal_window._open_window(user, ['pay'], 2, 'a trial')['case']
         kept = tuple(personal_window.ROLES.values())
         frappe.db.sql('DELETE FROM `tabHas Role` WHERE parent=%s AND role NOT IN %s', (user, kept))

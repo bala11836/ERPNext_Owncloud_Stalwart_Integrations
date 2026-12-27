@@ -1689,6 +1689,24 @@ class Windows(OwnerSite):
             self.world.commit()
         self.assertEqual(out, [('session', 'one')])
 
+    def test_a_record_that_changed_after_this_calls_first_look_is_asked_again(self):
+        """The copy is newer than what this call sees, and the database refuses the locking read of a row that changed since (error 1020)."""
+        class Busy(Exception):
+            pass
+        newer, sql = dict(self.state(), v=self.state()['v'] + 1), fake.db.sql
+
+        def refuses(query, *args, **more):
+            if 'SHARE MODE' in query:
+                raise Busy
+            return sql(query, *args, **more)
+        self.act(OWNER)
+        ownership.forget()
+        alerts = len(self.world.alerts)
+        with mock.patch.object(fake, 'QueryDeadlockError', Busy, create=True), mock.patch.object(fake.db, 'sql', refuses), \
+                mock.patch.object(ownership, '_mirror', lambda: newer):
+            self.assertEqual(self.code(ownership.current), 'in_progress')
+        self.assertEqual(len(self.world.alerts), alerts, 'nobody tampered')
+
     def test_everybody_locks_the_case_then_the_record_then_the_account(self):
         """`finish`, the next click and the ten-minute job in one order, or two of them wait for each other."""
         ways = {'finish': lambda case: self.done(OWNER, window.finish, case), 'click': lambda case: self.done(A, window.before_work),

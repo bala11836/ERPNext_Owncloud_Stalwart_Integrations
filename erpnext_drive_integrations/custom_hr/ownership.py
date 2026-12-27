@@ -235,7 +235,11 @@ def read():
         return None   # before this update's migrate
     state, damaged = _newer(stored, _mirror())   # an emptied row too: the copy then counts
     if damaged:   # or only a change committed after this request's snapshot: a locking read sees the newest row
-        rows = frappe.db.sql(f'SELECT `{FIELD}` FROM `tab{DOCTYPE}` WHERE name=%s LOCK IN SHARE MODE', (ROW,))
+        from erpnext_drive_integrations.custom_hr import request_log
+        try:
+            rows = frappe.db.sql(f'SELECT `{FIELD}` FROM `tab{DOCTYPE}` WHERE name=%s LOCK IN SHARE MODE', (ROW,))
+        except request_log._busy():   # with `innodb_snapshot_isolation` the database refuses this and undoes the call: the app sends it again
+            request_log.in_progress()
         state, damaged = _newer(unseal(rows[0][0]) if rows else None, _mirror())
         if damaged:
             tampering('the row')

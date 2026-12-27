@@ -2650,6 +2650,22 @@ every authentik upgrade.**
 - **Files:** `integrations/authentik/browser-block/`, `erpnext_drive_integrations/portal/browser_block.py` (`sync`, `compare`),
   `tests/test_browser_block_signin.py`. The profile is in the private companion.
 
+### AUTHENTIK-24 Mail only with a mailbox the business system signed; "impersonate" off
+
+- **What and why:** whoever administers authentik could act as anybody or write another person's `office_mailbox` on their own account.
+  `integrations/authentik/content-guard/content_guard.py` switches the tenant's `impersonation` off, replaces the mappings "Office mail identity
+  mapping" and "Chat name" (an Ed25519 signature over the account's `uuid` and the mailbox, asked for when the owner's signed setting says `on`; no claim to an acting session), offers Drive's `roles`,
+  makes the application `content-guard-commands` and gives the business system's group the right to read scope mappings and events. Live objects, with a
+  receipt and a rollback. The business system (`custom_hr/content_guard.py`) signs, compares every five minutes and tells the owner.
+- **Relies on (2026.8.7):** `Tenant.impersonation` and the capability `can_impersonate` in `root/config/`; `User.uuid`, read only in the API;
+  `token.session.user` staying the administrator's in an impersonation; an exception in a mapping leaving the claim out; `check_access`; the
+  user list's `groups_obj` and `is_superuser`; `Role.assign_perms` and `Group.roles`; the package `cryptography` in the server's image; `events/events/` (filter `actions`, `ordering`, `context.http_request.path` and
+  `request_id`, `context.model`), no event for a recovery link's `FlowToken` or the tenant; `core/users/me/` and `core/brands/current/`.
+- **Upgrade:** **re-check:** `check(profile)` is `[]`; a made-up person with a typed mailbox is refused at webmail (`mailbox_approval` at `on`), a flow edited and put back is listed, one with an approved mailbox gets in. The owner is told
+  once when the update changes authentik's own mappings. A renamed field is loud (`not_read`, told after an hour) or refuses mail; it never gives a mailbox.
+- **Workaround to retire:** when authentik can keep one attribute from its administrators.
+- **Tests:** `tests/test_content_guard.py` (the real texts, authentik as a stand-in).
+
 ## ownCloud oCIS and ownCloud Web (Drive)
 
 Made against: oCIS 8.2.3, ownCloud Web 12.5.0. Being moved to 9.0 (P126): checked from the source of
@@ -2877,9 +2893,12 @@ re-checked on the test site from main before that release, and again for the fin
 - **What:** app tokens at `/auth-app/tokens` (needs `OCIS_ADD_RUN_SERVICES=auth-app` and
   `PROXY_ENABLE_APP_AUTH`) in `integrations/document-worker/document-worker.py`,
   `erpnext_drive_integrations/drive_store/drive.py`, `tools/enroll_worker.py`; Graph
-  `/graph/v1.0/me`, `/me/drives`, tags; WebDAV; `/app/list`.
-- **Upgrade:** **re-check.** Loud (errors in worker logs).
-- **Tests:** `tests/test_drive_store.py`, `tests/test_retarget_worker.py` (mocked).
+  `/graph/v1.0/me`, `/me/drives`, tags; WebDAV; `/app/list`. All of them use Drive's inner address: at the public one the proxy
+  refuses `/auth-app` and every `Authorization: Basic` but a public link's (user name `public`), because an app token is a sign-in
+  without a passkey (P198; route `drive-app-tokens` in `tools/prepare_ingress.py` and `deployment/production/drive.traefik.yaml`).
+  oCIS takes app tokens only as Basic (`services/proxy/pkg/middleware/app_auth.go`) and keeps them in `appauth.json` of its data folder.
+- **Upgrade:** **re-check.** Loud (errors in worker logs). **Silent** if oCIS takes app tokens another way or at another address: try one from outside, it must answer 403.
+- **Tests:** `tests/test_drive_store.py`, `tests/test_retarget_worker.py` (mocked), `tests/test_drive_front_door.py` (every route).
 
 ### DRIVE-7a Downloads from a thin client saved into the person's Personal space (P190)
 
@@ -3738,6 +3757,17 @@ Made against: commit `c843a4a` (1.22.1, re-applied 2 December 2026, P163), `inte
 - **Retire when:** never by itself; it is our own workflow.
 - **Tests:** `tests/test_webmail_file_request.py`; the TypeScript was checked against the pinned source.
 
+### WEBMAIL-6 Links to other websites are told to the Desk (P198; made against 1.22.1)
+
+- **What and why:** on a thin client the Desk must know which host was clicked (`docs/guides/desk-portal.md`). `cloud-session-guard.tsx` hears
+  clicks on the page itself (`deskLinks`); a mail's own text stands in a sandboxed frame, where every link goes through upstream's plugin
+  hook `uiHooks.onBeforeExternalLink`. Our handler (order 200, after WEBMAIL-5's) reads `href`, sends the host and lets the link open.
+- **Upgrade:** **re-check** that hook, its `href` and the order of handlers: with a change nothing is told and the Desk says "This site is not allowed."
+  (**silent**).
+- **Same function elsewhere:** Chat's module (links in Element's page), Drive's script, and the editor's start page, which also wraps
+  `window.open` of ONLYOFFICE's frame `frameEditor`, because a link in a file is opened that way (`onHyperlinkClick`, 10.0.0). **Re-check** both there.
+- **Tests:** `tests/test_desk_outside_links.py` (the real overlays, stand-ins for the applications).
+
 ## Paperless-ngx (documents)
 
 Made against: 3.4.2.
@@ -3844,6 +3874,17 @@ Made against: 3.4.2.
 - **Upgrade:** **re-check** on the test site with the EICAR test file and a clean PDF. **Silent** if the variable
   names change (the script then refuses everything: loud for people, so noticed).
 - **Tests:** `tests/test_virus_scanning.py`.
+
+### DMS-7 One emergency account, no other superuser (made against Paperless-ngx 3.4.2)
+
+- **What and why:** a superuser sees every document. `cloud_session/emergency.py` makes `emergency-access` after every migrate, off; refuses to save another superuser;
+  answers `/cloud-emergency/<address that works once>` while the operator has opened it. `PAPERLESS_ADMIN_USER`, `_PASSWORD` and `_MAIL` are no longer set.
+- **Relies on:** `manage_superuser` running only with `PAPERLESS_ADMIN_USER`; `migrate` at every start; `CustomAccountAdapter.save_user` making the first person a superuser only while there
+  is no user; Django's `ModelBackend.user_can_authenticate`, `ModelBackend.get_user` and
+  `AbstractBaseUser._get_session_auth_hash` (wrapped: the password only on our page, the session only for its opening), `post_migrate` and `pre_save`; `settings.DATA_DIR`; our middleware running after Django's authentication.
+- **Upgrade:** **re-check:** `integrations/dms/test_native.py` with the Django Paperless then uses; on the test site `e.state()`, one opening, and that a restart leaves exactly one superuser.
+  **Silent** if Paperless makes a superuser by a direct database update.
+- **Tests:** `integrations/dms/test_native.py`, `tests/test_content_privacy_setup.py`.
 
 ## Processing, databases and small components
 

@@ -38,7 +38,8 @@ doc_events = {
 auth_hooks = [A + "check_request"]
 before_request = [A + "refuse_backup_download"]
 on_login = [A + "refuse_login"]
-scheduler_events = {"hourly": [A + "check"]}
+scheduler_events = {"hourly": [A + "check"],
+                    "cron": {"*/5 * * * *": ["erpnext_drive_integrations.custom_hr.content_guard.compare"]}}
 after_install = [O + "setup"]
 after_migrate = [O + "setup"]
 W = "frappe.desk.page.setup_wizard.setup_wizard."

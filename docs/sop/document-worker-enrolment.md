@@ -25,7 +25,7 @@ personal document visible to others, so the steps are written here.
 
 1. Get the person's Drive user ID and a Drive app token, and their DMS user ID and API token. Tokens go straight to
    the server's private worker configuration; never into a chat, a ticket or Git.
-2. `tools/enroll_worker.py` with those values and the office group.
+2. `tools/enroll_worker.py` with those values and the office group. The worker's configuration needs `files_api_url`, Drive's inner address: the public one refuses app tokens.
 3. **Never enrol the photo store's Drive account**, and never enrol anyone for a project photo space: site photos
    stay in Drive only ([photo store account](photo-store-drive-account.md)).
 4. Check: the person uploads a PDF to their personal Drive folder; within a cycle it appears in the DMS, owned by

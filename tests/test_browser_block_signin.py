@@ -34,7 +34,8 @@ BASE = 'https://signin.example.com'
 THIN, DESKTOP, OUTSIDE = '10.0.1.250', '10.0.1.251', '203.0.113.7'
 CHAT = {'client_id': 'chat', 'issuer': BASE + '/application/o/chat/',
         'logout_uri': 'https://chat-auth.example.com/upstream/backchannel-logout/01KBCHATSS0PR0V1DERAAAAAAA'}
-PROFILE = {'chat': CHAT, 'expect_base_url': BASE, 'thin_gate_addresses': [THIN], 'desktop_gate_addresses': [DESKTOP], 'caller_group': 'Issuers'}
+MAIL_RETURN = 'https://erp.example.com/mail-signed-in'
+PROFILE = {'erp_clients': ['erp', 'gateway'], 'app_returns': {'mail': [MAIL_RETURN]}, 'chat': CHAT, 'expect_base_url': BASE, 'thin_gate_addresses': [THIN], 'desktop_gate_addresses': [DESKTOP], 'caller_group': 'Issuers'}
 PC = 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) Chrome/140'
 ANDROID = 'Mozilla/5.0 (Linux; Android 16) Chrome/140 Mobile'
 IPHONE = 'Mozilla/5.0 (iPhone; CPU iPhone OS 26_0 like Mac OS X) Mobile/15E148 Safari'
@@ -161,6 +162,10 @@ class Authentik(unittest.TestCase):
         self.events, self.left, self.cache_seconds, self.chat, self.chat_says = [], [], 0, [], 200
         self.kept = {SINCE: 1}        # it has remembered for long
         t.OAuth.create(client_id='chat', name='Chat')
+        for name in ('erp', 'gateway', 'mail'):
+            t.OAuth.create(client_id=name, name=name, logout_uri='https://x.example.com/out')
+        for table in (t.Access, t.Refresh, t.Device):
+            table.defaults['provider'] = types.SimpleNamespace(client_id='erp')
 
         def post(url, data, timeout, allow_redirects):
             if self.chat_says is None:
@@ -263,9 +268,14 @@ class Authentik(unittest.TestCase):
         return types.SimpleNamespace(**{'action': 'login', 'client_ip': address, 'context': {
             'auth_method_args': {'unformat_device': device} if device else {}}, **over})
 
-    def application(self, user, event, address=OUTSIDE, agent=PC, **kw):
-        request = types.SimpleNamespace(user=user, http_request=self.http(address, agent, event), context={}, obj=self.flows['to-app'])
-        return self.run_policy('application', request, **kw)[0]
+    def application(self, user, event, address=OUTSIDE, agent=PC, client='erp', back='https://erp.example.com/x', owner=None, **kw):
+        http = self.http(address, agent, event)
+        if owner is not None:
+            http.session = {'authenticatedsession': types.SimpleNamespace(user=owner, uuid='u')}
+        context = {'goauthentik.io/providers/oauth2/params': types.SimpleNamespace(client_id=client, redirect_uri=back)} if client else {}
+        request = types.SimpleNamespace(user=user, http_request=http, context=context, obj=self.flows['to-app'])
+        refused, self.said = self.run_policy('application', request, **kw)
+        return refused
 
     def call(self, person=0, action='pass', until=0, reason='ERP', caller=None, path=None, app=None, auth='Bearer t', **over):
         app = app or self.app_class(self.t.Application, slug='browser-block-commands')
@@ -348,6 +358,35 @@ class WhileItIsOn(Authentik):
         for address, device in ((THIN, None), (DESKTOP, None), (DESKTOP, 'qr'), (THIN, 'qr'), (OUTSIDE, 'phone'), (OUTSIDE, 'tablet')):
             self.assertEqual(self.login(self.staff, address, device=device), (False, None), (address, device))
             self.assertFalse(self.application(self.staff, self.event(address, device), address))
+
+    def test_the_apps_key_opens_the_apps_own_sign_ins_and_nothing_else(self):
+        for device in ('phone', 'tablet'):
+            event = self.event(device=device)
+            for client, back in (('erp', 'x'), ('gateway', 'x'), ('chat', 'x'), ('mail', MAIL_RETURN)):
+                self.assertFalse(self.application(self.staff, event, agent=ANDROID, client=client, back=back), client)
+            for client, back in (('drive', MAIL_RETURN), ('mail', 'https://mail.example.com/'), ('mail', MAIL_RETURN + '/x'), ('dms', 'x'), (None, None)):
+                self.assertTrue(self.application(self.staff, event, agent=ANDROID, client=client, back=back), (client, back))
+                self.assertEqual(self.said, [bb.TEXTS['phone']])
+        self.assertEqual(self.left, [], "the app's own session stays")
+        self.assertFalse(self.application(self.staff, self.event(DESKTOP, 'phone'), DESKTOP, client='drive'), 'behind a gate everything opens')
+        self.mark(self.staff, until=int(time.time()) + 60)
+        self.assertFalse(self.application(self.staff, self.event(device='phone'), client='drive'), 'a live pass')
+
+    def test_what_the_phones_browser_had_open_ends_too(self):
+        phone = self.t.Session.create(user=self.staff, event=self.event(device='phone'))
+        desk = self.t.Session.create(user=self.staff, event=self.event(DESKTOP))
+        for session, names in ((phone, ('erp', 'chat', 'mail', 'drive', 'dms')), (desk, ('mail', 'drive'))):
+            for name in names:
+                self.t.Refresh.create(user=self.staff, session=session, provider=types.SimpleNamespace(client_id=name))
+        for name in ('mail', 'chat'):
+            self.t.Refresh.create(user=self.staff, session=None, provider=types.SimpleNamespace(client_id=name),
+                                  _id_token=json.dumps({'claims': {'unformat_device': 'phone'}}))
+        self.assertTrue(self.call(self.staff)[0])
+        self.assertEqual([(t.session, t.provider.client_id) for t in self.t.Refresh],
+                         [(phone, 'erp'), (phone, 'chat'), (desk, 'mail'), (desk, 'drive'), (None, 'chat')], 'a mail token does not say whose it is')
+        self.t.Refresh.create(user=self.staff, session=phone, provider=types.SimpleNamespace(client_id='mail'))
+        self.assertTrue(self.call(self.staff)[0])
+        self.assertIn((phone, 'mail'), [(t.session, t.provider.client_id) for t in self.t.Refresh], 'only once at each end')
 
     def apple(self, *kinds, profile=None):
         self.t.Group.filter(name='Apples').first() or self.t.Group.create(name='Apples', is_superuser=False)
@@ -440,14 +479,51 @@ class WhileItIsOn(Authentik):
             'phone': 'Use our phone app to sign in. Ask your administrator if you do not have it.',
             'pass': 'Your pass has ended. Use ERP Desktop on your PC to sign in.',
             'thin-client': 'This thin client could not be confirmed. Switch it off and on again. If it still fails, tell your administrator.',
+            'acting': 'Sign in as yourself.',
             'erp-desktop': 'This PC could not be confirmed. Close ERP Desktop and open it again. If it still fails, tell your administrator.'})
         erp = (ROOT / 'erpnext_drive_integrations/portal/browser_block.py').read_text(encoding='utf-8')
-        self.assertEqual(len(bb.TEXTS), 5)
-        for text in bb.TEXTS.values():
-            self.assertIn(f"'{text}'", erp)
+        self.assertEqual(len(bb.TEXTS), 6)
+        for name, text in bb.TEXTS.items():
+            if name != 'acting':
+                self.assertIn(f"'{text}'", erp)
+        rules = (ROOT / 'erpnext_drive_integrations/custom_hr/owner_rules.py').read_text(encoding='utf-8')
+        self.assertIn("You cannot open the Desk as {name}. " + bb.TEXTS['acting'], rules)
+
+
+class ActingAsSomebody(Authentik):
+    def test_it_opens_nothing_but_the_erps_own_refusal_switch_or_no_switch(self):
+        for on in (None, True, False):
+            if on is not None:
+                self.switch(on)
+            for client in ('drive', 'mail', 'chat', None):
+                for active in (True, False):
+                    self.assertTrue(self.application(self.staff, self.event(DESKTOP), DESKTOP, client=client, owner=self.anna, active=active), (on, client))
+                    self.assertEqual(self.said, ['Sign in as yourself.'])
+            self.assertFalse(self.application(self.staff, self.event(DESKTOP), DESKTOP, owner=self.anna), 'the ERP says it with the name')
+            self.assertFalse(self.application(self.anna, self.event(DESKTOP), DESKTOP, client='drive', owner=self.anna))
+        self.assertEqual(self.left, [], "the administrator's own session goes on")
+        self.assertIn({'result': 'refused', 'where': 'acting', 'by': 'anna', 'app': 'browser-block'}, self.events)
+
+    def test_it_is_kept_for_the_owner(self):
+        for user in (self.staff, self.staff, self.bina):
+            self.application(user, self.event(), client='drive', owner=self.anna)
+        self.assertEqual([one['as'] for one in self.anna.attributes['unformat_acted_as']], ['staff', 'bina'])
+        self.assertEqual((self.anna.attributes['mail'], self.staff.attributes), ('anna', {'mail': 'staff'}))
+        self.modules['authentik.core.models'].User = None
+        self.assertTrue(self.application(self.staff, self.event(), client='drive', owner=self.anna), 'refused all the same')
 
 
 class TheErpsCall(Authentik):
+    def test_the_owner_asks_beforehand_whether_their_own_session_would_be_let_in(self):
+        uuid = lambda n: f'0000000{n}-0000-4000-8000-000000000000'
+        for n, address, device, good in ((1, DESKTOP, None, True), (2, THIN, None, True), (3, OUTSIDE, None, False), (4, OUTSIDE, 'phone', False), (5, '10.0.1.99', None, False)):
+            self.t.Session.create(user=self.anna, uuid=uuid(n), event=self.event(address, device))
+            self.assertEqual(self.call(self.anna, 'mine', sessions=uuid(n))[0], good, (address, device))
+        for sessions in ('', 'all', uuid(9), uuid(1)[:-1]):
+            self.assertFalse(self.call(self.anna, 'mine', sessions=sessions)[0], sessions)
+        self.assertFalse(self.call(self.staff, 'mine', sessions=uuid(1))[0], "somebody else's")
+        self.assertEqual(len(self.t.Session), 5)
+
     def test_a_passs_end_ends_what_is_not_allowed(self):
         self.staff.attributes['app_keys'] = {'1': 'kept'}
         sessions = {name: self.t.Session.create(user=self.staff, event=event) for name, event in (
@@ -935,7 +1011,6 @@ class TheTool(Authentik):
             self.assertEqual(bb.kind_of(agent), kind)
 
     def test_applications_without_a_logout_address_are_reported(self):
-        self.t.OAuth.create(client_id='erp', name='ERP', logout_uri='https://erp.example.com/x')
         self.t.OAuth.create(client_id='dms', name='Documents')
         bb.apply(PROFILE, self.receipt)
         self.assertEqual(bb.check(PROFILE), ['Documents (dms): no logout address; a browser signed in there may stay so'])
@@ -944,11 +1019,11 @@ class TheTool(Authentik):
         self.assertIn('chat: no application has this client_id', bb.check({**PROFILE, 'chat': {**CHAT, 'client_id': 'x'}}))
 
     def test_it_stops_before_anything_changes(self):
-        for says, over in (('not the one', {'expect_base_url': 'https://other.example.com'}), ('no group', {'caller_group': 'Nobody'})):
+        for says, over in (('client id', {'erp_clients': ['erp', 'typo']}), ('client id', {'app_returns': {'typo': [MAIL_RETURN]}}), ('not the one', {'expect_base_url': 'https://other.example.com'}), ('no group', {'caller_group': 'Nobody'})):
             with self.assertRaises(RuntimeError) as why:
                 bb.apply(dict(PROFILE, **over), self.receipt)
             self.assertIn(says, str(why.exception))
-        for says, over in (('desktop_gate_addresses: never', {'desktop_gate_addresses': [THIN]}), ('could not sign in', {'desktop_gate_addresses': []}),
+        for says, over in (('erp_clients', {'erp_clients': []}), ('app_returns', {'app_returns': {'mail': []}}), ('app_returns: never', {'app_returns': {'erp': [MAIL_RETURN]}}), ('desktop_gate_addresses: never', {'desktop_gate_addresses': [THIN]}), ('could not sign in', {'desktop_gate_addresses': []}),
                            ('no networks', {'thin_gate_addresses': ['10.0.1.0/24']}), ('no networks', {'thin_gate_addresses': [7]}), ('caller_group', {'caller_group': ''}),
                            ('chat: client_id', {'chat': {**CHAT, 'logout_uri': 'http://chat/upstream/backchannel-logout/x'}}), ('chat: client_id', {'chat': 'x'}),
                            ('ends_otherwise', {'ends_otherwise': {'dms': ' '}}), ('exempt', {'exempt': ['reader']}), ('exempt', {'exempt': {'reader': ' '}}),

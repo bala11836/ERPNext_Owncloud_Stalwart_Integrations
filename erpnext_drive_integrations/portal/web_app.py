@@ -33,6 +33,9 @@ NAME_SETTINGS = {
     'name_on_screen': (1, 0, 1, 'The name of the person signed in, the date and the time stand faintly over the whole Desk.'),
     'name_on_screen_strength': (2, 1, 3, 'How strongly: 1 faint, 2 middle, 3 strong.'),
 }
+# Only the owner changes these: they protect the owner's data (owner, 27 December 2026).
+OWNER_ONLY = tuple(NAME_SETTINGS)
+ONLY_THE_OWNER = 'Only the owner can change this security setting.'
 
 
 class SettingError(ValueError):
@@ -83,6 +86,13 @@ def settings(table=None):
     except Exception:  # the doctype is not installed yet (before migrate): the defaults
         stored = {}
     return clean(stored, table)
+
+
+def check_owner(values, previous, owner):
+    """Refuse a save that changes what applies of the owner's own settings, unless the owner makes it. previous: what the database
+    holds, not what the form says it held; an empty or wrong value counts as its default on both sides."""
+    if not owner and clean(values, NAME_SETTINGS) != clean(previous, NAME_SETTINGS):
+        raise SettingError(ONLY_THE_OWNER, 'owner_only')
 
 
 def for_desk(allowed):

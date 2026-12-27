@@ -21,12 +21,13 @@ name here, and one by the same account never differs.
 the claim `unformat_acting` says it (integrations/authentik/login-claim). Such a sign-in is refused whatever the setting says,
 in `sso.callback`, before a session, a token of the phone app or anything of the person is stored, so it ends nobody's session
 either (`refuse_acting`). The administrator reads why; the owner is told by mail and in the Desk's fixed place (`news`), the
-other administrators in the alert inbox. The same again within REPEAT seconds is told once. Only the business system refuses:
+other administrators in the alert inbox. The same again within REPEAT seconds is told once. Drive, mail and
+chat are refused at the sign-in service (browser-block/, `acting`), and the owner hears of it within the hour:
 `check` says whether the sign-in service sends the claim at all.
 
 **Nobody is locked out by it.** A missing name is no difference. Where the mark differs but the sign-in name is the same, the
-sign-in service is set up in two ways (`not_comparable`): nobody's session ends. At most ENDS_AN_HOUR sessions end in an hour; the
-others are only reported, and the administrators are told that the limit is reached; one person counts once. An error compares nothing. Written with AI assistance (Claude).
+sign-in service is set up in two ways (`not_comparable`): nobody's session ends. At most ENDS_AN_HOUR people's sessions end in an hour and
+ENDS_A_DAY in 24 hours; the others are only reported. The administrators are told that a limit is reached, the owner too at the day's, at once; one person counts once. An error compares nothing. Written with AI assistance (Claude).
 """
 import frappe
 
@@ -36,9 +37,11 @@ SETTING = 'signin_person_check'
 OFF, WATCH, ON = 'off', 'watch', 'on'
 OTHER, UNSURE, NOT_COMPARABLE = 'other_account', 'old_session', 'not_comparable'
 LIMIT = 'limit_reached'       # more people differ than may be ended in an hour
+DAY_LIMIT = 'signin_person_check_day_limit'     # the same for a day: the owner is told at once
 OPEN = ('/login', '/signed-out', '/signed-in', '/mail-signed-in', '/chat-signed-in')
 OPEN_CALLS = ('start_signin', 'finish_logout', 'session_status', 'backchannel')
 ENDS_AN_HOUR = 5
+ENDS_A_DAY = 10               # so a mistake that goes on for hours cannot sign everybody out five at a time
 DAY = 86400
 BY_CLAIM = 'unformat_acting_by'       # {"name", "username"} of that administrator
 REPEAT = 600                          # the same administrator as the same person: told once in this time
@@ -85,20 +88,21 @@ def _once(key, seconds):
 
 
 def _may_end(user):
-    """Not more than ENDS_AN_HOUR people in an hour: a mistake in the set-up must never sign everybody out. Each counts once, so
-    nobody uses it up for the others."""
-    import time
-    hour = int(time.time()) // 3600
-    key, person = f'p198:same-person-ends:{hour}', sso.digest(user)
-    people = list(frappe.cache.get_value(key) or [])
-    if person in people:
-        return True
-    if len(people) >= ENDS_AN_HOUR:
-        if _once(f'p198:same-person-limit:{hour}', 3600):
-            _tell('', LIMIT)
-        return False
-    frappe.cache.set_value(key, [*people, person], expires_in_sec=3600)
-    return True
+    """Not more than ENDS_AN_HOUR people in an hour and ENDS_A_DAY in a day: a mistake in the set-up must never sign everybody out.
+    Each counts once, so nobody uses it up for the others. The day is counted in the registry: emptying the cache does not begin it again."""
+    now, person = _now(), sso.digest(user)
+    with sso.registry() as db:
+        db.execute('CREATE TABLE IF NOT EXISTS person_ends (site TEXT NOT NULL, person TEXT NOT NULL, at INTEGER NOT NULL, PRIMARY KEY(site, person))')
+        db.execute('DELETE FROM person_ends WHERE at<=?', (now - DAY,))
+        ended = {row['person']: row['at'] for row in db.execute('SELECT person, at FROM person_ends WHERE site=?', (frappe.local.site,))}
+        full = LIMIT if sum(at > now - 3600 for at in ended.values()) >= ENDS_AN_HOUR else None
+        full = DAY_LIMIT if len(ended) >= ENDS_A_DAY else full
+        if person in ended or not full:
+            db.execute('INSERT OR IGNORE INTO person_ends(site, person, at) VALUES(?,?,?)', (frappe.local.site, person, now))
+            return True
+    if _once('p198:same-person-' + full, DAY if full == DAY_LIMIT else 3600):
+        _tell('', full)
+    return False
 
 
 def _tell(user, code):
@@ -135,6 +139,9 @@ def report(user, code):
     _differences('INSERT INTO person_differences(site, at, code) VALUES(?,?,?)', frappe.local.site, _now(), code)
     said = f'{user or "-"}: {code}'
     app_settings.alert('signin-person-' + sso.digest(f'{user}|{code}')[:16], 'signin_person_differs', said)
+    if code == DAY_LIMIT:
+        from erpnext_drive_integrations.custom_hr import ownership
+        ownership.tell(ownership.users(), code, line=code)
     frappe.db.commit()
 
 
@@ -177,24 +184,31 @@ def refuse_acting(user, claims):
     name = user
     try:
         name = ownership.full_name(user)
-        _keep(user, name, claims.get(BY_CLAIM))
+        keep_acting(user, name, claims.get(BY_CLAIM))
     except Exception:  # noqa: BLE001
         frappe.log_error(title='An administrator who acted as somebody was refused, the owner was not told', message=user)
     browser_block.answer(browser_block.page_of(owner_rules.text('acting_refused', name=name)), 403)
 
 
-def _keep(user, name, by):
+def keep_acting(user, name, by, at=None):
+    """One refused try, for the owner. `at`: when it was refused at the sign-in service, which is read again every hour: each stands once."""
     import secrets
     import time
+    from datetime import timedelta
+
     from frappe.utils import now_datetime
     from erpnext_drive_integrations.custom_hr import owner_rules
     by = by if isinstance(by, dict) else {}
     word = lambda key: ''.join(c for c in str(by.get(key) or '') if c.isprintable()).strip()[:80]
-    username, now, here = word('username'), int(time.time()), now_datetime()
-    if _tries('SELECT 1 FROM acting_tries WHERE site=? AND user=? AND by_user=? AND at>?', frappe.local.site, user, username, now - REPEAT):
+    username, now = word('username'), int(time.time())
+    if at is not None and not now - NEWS_DAYS * DAY < at <= now + 60:
+        return
+    when = now if at is None else at
+    here = now_datetime() - timedelta(seconds=now - when)
+    if _tries('SELECT 1 FROM acting_tries WHERE site=? AND user=? AND by_user=? AND at>? AND at<?', frappe.local.site, user, username, when - REPEAT, when + REPEAT):
         return
     text = owner_rules.text('notice_acting_refused', by=word('name') or username or '?', name=name, day=f'{here.day} {here:%B}', time=f'{here:%H:%M}')
-    _tries('INSERT INTO acting_tries(id,site,user,by_user,at,text) VALUES(?,?,?,?,?,?)', secrets.token_hex(16), frappe.local.site, user, username, now, text)
+    _tries('INSERT INTO acting_tries(id,site,user,by_user,at,text) VALUES(?,?,?,?,?,?)', secrets.token_hex(16), frappe.local.site, user, username, when, text)
     try:
         frappe.enqueue(TELL_JOB, queue='short', enqueue_after_commit=False)
     except Exception:  # noqa: BLE001 - `tell` runs every minute as well

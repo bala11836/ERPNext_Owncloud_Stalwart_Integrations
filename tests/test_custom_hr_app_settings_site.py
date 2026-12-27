@@ -390,6 +390,20 @@ class ThePersonCheck(SiteTest):
         self.assertEqual(told, ['watch', 'off', 'on'])
 
 
+class TheMailboxApproval(SiteTest):
+    def test_watch_until_the_owner_decides_and_a_change_counts_at_once(self):
+        from erpnext_drive_integrations.custom_hr import content_guard
+        page = 'Phone App Settings'
+        self.assertEqual(self.a.values()['mailbox_approval'], 'watch')
+        with mock.patch.object(content_guard, 'setting_changed') as told:
+            with self.assertRaises(Refused):
+                self.save_page(page, {'mailbox_approval': 'off'}, 'admin@x')
+            self.save_page(page, {'remind_hours': 4}, 'admin@x')
+            told.assert_not_called()
+            self.save_page(page, {'mailbox_approval': 'on'}, 'owner@x')
+            told.assert_called_once()
+
+
 class TheBrowserBlock(SiteTest):
     """P198: the owner switches it on only with a way in of their own, and the sign-in service hears of each change at once."""
     def test_its_switch(self):

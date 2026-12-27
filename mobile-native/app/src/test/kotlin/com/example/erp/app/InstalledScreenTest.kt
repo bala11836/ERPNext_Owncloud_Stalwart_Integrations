@@ -33,6 +33,8 @@ import com.example.erp.core.Transport
 import com.example.erp.core.Why
 import java.util.concurrent.ConcurrentLinkedQueue
 import java.util.concurrent.CopyOnWriteArrayList
+import java.util.concurrent.CountDownLatch
+import java.util.concurrent.TimeUnit
 import org.json.JSONArray
 import org.json.JSONObject
 import org.junit.After
@@ -107,6 +109,16 @@ class InstalledScreenTest {
     private val sent = CopyOnWriteArrayList<Sent>()
     private val answers = ConcurrentLinkedQueue<Reply>()
     private val asked = CopyOnWriteArrayList<String>()
+
+    /** Set: the server holds the next readings, or the step, until it is counted down. */
+    @Volatile
+    private var holdReads: CountDownLatch? = null
+
+    @Volatile
+    private var readsHeld = false
+
+    @Volatile
+    private var holdStep: CountDownLatch? = null
     private var gone = 0
     private var view: android.view.View? = null
     private val tracer = Tracer()
@@ -115,6 +127,7 @@ class InstalledScreenTest {
         Transport { _, _, _ -> error("the admin's lists are not read here") },
         Transport { method, args, id ->
             sent += Sent(method, args, id)
+            holdStep?.await(WAIT_MS, TimeUnit.MILLISECONDS)
             readAfter?.let { read = it }
             answers.poll() ?: Reply.Answer(200, fields = mapOf("code" to "done", "user" to args["user"], "role" to args["role"]))
         },
@@ -123,6 +136,10 @@ class InstalledScreenTest {
     private val server = ServerInstalled(
         Transport { method, args, _ ->
             assertEquals("asked for without any field", emptyMap<String, String?>(), args)
+            holdReads?.let { held ->
+                readsHeld = true
+                held.await(WAIT_MS, TimeUnit.MILLISECONDS)
+            }
             if (method == Installed.LIST) read.also { reads += args } else choose.also { assertEquals(Installed.CHOICES, method) }
         },
         writes,
@@ -176,6 +193,12 @@ class InstalledScreenTest {
         compose.onNode(hasText(label) and hasSetTextAction()).also { runCatching { it.performScrollTo() } }.performTextReplacement(text)
         compose.waitForIdle()
     }
+    /** Two taps in the same moment, before the page can draw anything new. */
+    private fun tapTwice(label: String) {
+        waitFor(label)
+        val once = button(label).fetchSemanticsNode().config[SemanticsActions.OnClick].action!!
+        compose.runOnUiThread { repeat(2) { once() } }
+    }
     private fun shown(text: String) {
         waitFor(text)
         compose.onAllNodes(says(text))[0].also { runCatching { it.performScrollTo() } }.assertIsDisplayed()
@@ -207,10 +230,10 @@ class InstalledScreenTest {
     // ---------- the list ----------
 
     @Test
-    fun whoIsWhatWithoutAnyAccount() {
+    fun whoIsWhatWithoutAnyAccountWhereNamesDiffer() {
         read = list(items = listOf(admin + ("both_roles" to "meena@example.com"), hr + mapOf("by_name" to null, "at" to null), head + ("enabled" to false)))
         open()
-        for (words in listOf("Ravi", "Meena", "Priya, Accounts", "Chosen by Anita on 27-Dec-26.", "Chosen before this list began.", "Cannot sign in at the moment.", "The same person is administrator and HR Head. Take one off.", "Sign-in name: priya")) shown(words)
+        for (words in listOf("Ravi", "Meena", "Priya, Accounts", "Chosen by Anita on 27-Dec-26.", "Chosen before this list began.", "Cannot sign in at the moment.", "The same person is administrator and HR Head. Take one off.", "Works in: Accounts", "Sign-in name: priya")) shown(words)
         assertEquals("beside each name", 3, count(says("Take off", whole = true) and hasClickAction()))
         // Accounts and mail addresses are only sent; a part of the server is never named; no line where the server sent none.
         for (never in listOf("@", "mailbox_access", "There is no HR Head", KNOW, "Yes, confirm the list", "null")) absent(never)
@@ -225,7 +248,8 @@ class InstalledScreenTest {
             "ended" to rows(listOf(mapOf("user" to "ravi@example.com", "full_name" to "Ravi", "department" to "Stores - X", "at" to "2026-12-27T10:15:00"))),
         )
         open()
-        for (words in listOf("There is no HR Head. Choose one.", line, "Nobody can let people in here yet: project A, Stores.", "Ravi is no longer the head of Stores. It ended at the handover.")) shown(words)
+        for (words in listOf("There is no HR Head. Choose one.", line, "Ravi is no longer the head of Stores. It ended at the handover.")) shown(words)
+        absent("Nobody can let people in") // its words are not agreed yet
         button("Choose a person").assertExists()
     }
 
@@ -250,7 +274,7 @@ class InstalledScreenTest {
         assertEquals("nothing is asked or sent before the last page", 0, asked.size + sent.size)
         tap("Choose")
         shown(DONE_HEAD)
-        assertEquals(listOf("$WILL_HEAD Sign-in name: asha"), asked)
+        assertEquals(listOf("$WILL_HEAD\nWorks in: Stores\nSign-in name: asha"), asked)
         assertEquals("looked at once more before the fingerprint", 2, reads.size)
         val one = sent.single()
         assertEquals(Installed.GIVE, one.method)
@@ -274,7 +298,7 @@ class InstalledScreenTest {
         absent("Until the handover")
         tap("Choose")
         shown("Asha is now the HR Head.")
-        assertEquals(listOf("$question Sign-in name: asha"), asked)
+        assertEquals(listOf("$question\nWorks in: Stores\nSign-in name: asha"), asked)
         assertEquals("""{"request_id":"${sent.single().id}","role":"hr_head","user":"asha@example.com"}""", SignedDecision.body(sent.single().args))
     }
 
@@ -359,14 +383,36 @@ class InstalledScreenTest {
         assertTrue(asked.single().endsWith("Sign-in name: asha.k"))
     }
 
+    /** Neither signed in yet, one department: the account stands on every page and in the fingerprint's question. */
     @Test
-    fun twoWhomNothingTellsApartCannotBeChosen() {
+    fun twoWhoNeverSignedInAreToldApartByTheAccount() {
         val new = asha + ("sign_in_name" to null)
         choose = choices(people = listOf(new, new + ("user" to "asha2@example.com")))
         open()
         tap("Choose a person")
-        shown("Another person looks the same here. Choose this person after their first sign-in.")
-        noButton("Asha")
+        shown("Account: asha@example.com")
+        compose.onNode(says("Account: asha2@example.com") and hasClickAction()).performClick()
+        waitFor("What should Asha be?")
+        shown("Account: asha2@example.com")
+        tap("Administrator")
+        waitFor("Asha will be an administrator.")
+        shown("Account: asha2@example.com")
+        absent("Account: asha@example.com")
+        tap("Choose")
+        shown("Asha is now an administrator.")
+        assertEquals("asha2@example.com", sent.single().args["user"])
+        assertTrue(asked.single(), asked.single().endsWith("\nWorks in: Stores\nHas not signed in yet.\nAccount: asha2@example.com"))
+    }
+
+    @Test
+    fun theOwnerMakesThemselvesAnAdministrator() {
+        open()
+        tap("Choose a person")
+        tap("Anita")
+        tap("Administrator")
+        tap("Choose")
+        shown("You are now an administrator.")
+        absent("Anita is now")
     }
 
     // ---------- taking off ----------
@@ -380,13 +426,52 @@ class InstalledScreenTest {
         readAfter = list(items = listOf(admin, hr))
         tap("Take off")
         shown("Priya is no longer the head of Accounts.")
-        assertEquals(listOf("Take Priya off as head of Accounts? Sign-in name: priya"), asked)
+        assertEquals(listOf("Take Priya off as head of Accounts?\nWorks in: Accounts\nSign-in name: priya"), asked)
         val one = sent.single()
         assertEquals(Installed.TAKE, one.method)
         assertEquals("""{"department":"Accounts - X","request_id":"${one.id}","role":"department_head","user":"priya@example.com"}""", SignedDecision.body(one.args))
         tap("Back")
         waitFor("Meena")
         absent("Priya")
+    }
+
+    /** The second of two administrators of one name; [people]: what the list of people knows of them. */
+    private fun oneOfTwo(on: Boolean, vararg people: Map<String, Any?>) {
+        val two = listOf("ravi1@example.com", "ravi2@example.com").map { admin + mapOf("user" to it, "enabled" to on) }
+        read = list(items = two)
+        choose = choices(people = people.toList())
+        open()
+        for (each in 1..2) shown("Account: ravi$each@example.com")
+        takeOff(1)
+        waitFor("Take Ravi off as administrator?")
+        shown("Account: ravi2@example.com")
+        absent("Account: ravi1@example.com")
+        tap("Take off")
+        shown("Ravi is no longer an administrator.")
+        assertEquals("ravi2@example.com", sent.single().args["user"])
+        assertTrue(asked.single(), asked.single().endsWith("\nAccount: ravi2@example.com"))
+    }
+
+    @Test
+    fun ofTwoAdministratorsOfOneNameTheRightOneIsTakenOff() =
+        listOf("ravi1@example.com", "ravi2@example.com").map { asha + mapOf("user" to it, "full_name" to "Ravi", "sign_in_name" to null) }.let { oneOfTwo(on = true, it[0], it[1]) }
+
+    /** Who is switched off is not among the people to choose from: nothing but the account is known. */
+    @Test
+    fun ofTwoWhoAreSwitchedOffTheRightOneIsTakenOff() = oneOfTwo(on = false, anita)
+
+    /** The first answer was lost: the repeated one still tells the owner what they became. */
+    @Test
+    fun theOwnerHearsItAfterALostAnswerToo() {
+        answers += Reply.NoConnection("lost", sent = true)
+        answers += Reply.Answer(200, fields = mapOf("code" to "done", "role" to "administrator", "owner_is_administrator" to "true", "repeated" to "true"))
+        open()
+        takeOff(1)
+        tap("Take off")
+        shown("No answer yet.")
+        nextTry()
+        shown("it was done only once. You are now the administrator, because the last one left.")
+        assertEquals("one fingerprint, one request ID", 1 to 1, asked.size to sent.map { it.id }.toSet().size)
     }
 
     @Test
@@ -428,7 +513,7 @@ class InstalledScreenTest {
         waitFor(KNOW)
         read = list(more = arrayOf("to_confirm" to "true", "mark" to "m2"))
         tap("Yes, confirm the list")
-        shown(Installed.CHANGED)
+        shown("This request is too old. Start again. Nothing was changed.")
         shown("Priya, Accounts")
         assertEquals(0, asked.size + sent.size)
         tap("Yes, confirm the list")
@@ -473,6 +558,17 @@ class InstalledScreenTest {
         read = list(items = listOf(admin, hr, head - "full_name"), "to_confirm" to "true")
         open()
         shown(Installed.UNREAD_ROW)
+        absent(KNOW)
+        noButton("Yes, confirm the list")
+    }
+
+    /** The same where what ended at the handover cannot be read. */
+    @Test
+    fun aListWithoutWhatEndedIsNotConfirmed() {
+        read = list(more = arrayOf("to_confirm" to "true", "ended" to "none"))
+        open()
+        shown(Installed.UNREAD_ROW)
+        shown("Meena")
         absent(KNOW)
         noButton("Yes, confirm the list")
     }
@@ -546,7 +642,17 @@ class InstalledScreenTest {
         chooseHead()
         choose = choices(people = listOf(anita, priya))
         tap("Choose")
-        shown(Installed.CHANGED)
+        shown("This person was not found or cannot sign in. Nothing was changed.")
+        assertEquals(0, asked.size + sent.size)
+    }
+
+    @Test
+    fun takenOffBySomebodyElseMeanwhile() {
+        open()
+        takeOff(2)
+        read = list(items = listOf(admin, hr))
+        tap("Take off")
+        shown("This is already done. Nothing was changed.")
         assertEquals(0, asked.size + sent.size)
     }
 
@@ -559,15 +665,34 @@ class InstalledScreenTest {
 
     // ---------- sent once, never later ----------
 
-    /** Two taps in the same moment, before the page can draw anything new. */
+    private fun twice(label: String, done: String) {
+        tapTwice(label)
+        shown(done)
+        settled()
+        assertEquals("one fingerprint, one request", 1 to 1, asked.size to sent.size)
+    }
+
     @Test
-    fun aDoubleTapSendsOnce() {
+    fun aDoubleTapOnChooseSendsOnce() {
         open()
         chooseHead()
-        val tapOnce = button("Choose").fetchSemanticsNode().config[SemanticsActions.OnClick].action!!
-        compose.runOnUiThread { repeat(2) { tapOnce() } }
-        shown(DONE_HEAD)
-        assertEquals("one fingerprint, one request", 1 to 1, asked.size to sent.size)
+        twice("Choose", DONE_HEAD)
+    }
+
+    @Test
+    fun aDoubleTapOnTakeOffSendsOnce() {
+        open()
+        takeOff(2)
+        waitFor("Take Priya off as head of Accounts?")
+        twice("Take off", "Priya is no longer the head of Accounts.")
+    }
+
+    @Test
+    fun aDoubleTapOnConfirmSendsOnce() {
+        read = list(more = arrayOf("to_confirm" to "true"))
+        open()
+        waitFor(KNOW)
+        twice("Yes, confirm the list", "The list is confirmed.")
     }
 
     /** The answer is lost: the same request goes again by itself with no second fingerprint; another department is a new one. */
@@ -753,6 +878,65 @@ class InstalledScreenTest {
         compose.waitForIdle()
         for (text in listOf(WILL_HEAD, "Asha", Installed.ROW)) absent(text)
         assertEquals(0, asked.size + sent.size)
+    }
+
+    /** The right goes while a step is on its way: the page and all it says go, whatever comes back. */
+    private fun theRightGoes() {
+        mine = null
+        compose.waitForIdle()
+        for (text in listOf(WILL_HEAD, DONE_HEAD, "Asha", Installed.TITLE)) absent(text)
+    }
+
+    @Test
+    fun theRightGoesDuringTheSecondLook() {
+        mine = server
+        more()
+        openRow()
+        chooseHead()
+        val held = CountDownLatch(1)
+        holdReads = held
+        tap("Choose")
+        compose.waitUntil(WAIT_MS) { readsHeld }
+        theRightGoes()
+        held.countDown()
+        compose.waitUntil(WAIT_MS) { reads.size == 2 }
+        theRightGoes()
+        assertEquals("no fingerprint, nothing sent", 0, asked.size + sent.size)
+    }
+
+    @Test
+    fun theRightGoesWhileTheFingerprintIsAsked() {
+        var given: ((Boolean, String?) -> Unit)? = null
+        sign = { what, done -> asked += what; given = done }
+        mine = server
+        more()
+        openRow()
+        chooseHead()
+        tap("Choose")
+        compose.waitUntil(WAIT_MS) { given != null }
+        theRightGoes()
+        compose.runOnUiThread { given!!(true, null) }
+        theRightGoes()
+        assertEquals("a finger given too late sends nothing", 1 to 0, asked.size to sent.size)
+        assertFalse(AdminListIds.sending)
+    }
+
+    @Test
+    fun theRightGoesWhileItIsSent() {
+        val held = CountDownLatch(1)
+        holdStep = held
+        mine = server
+        more()
+        openRow()
+        chooseHead()
+        tap("Choose")
+        compose.waitUntil(WAIT_MS) { sent.size == 1 }
+        theRightGoes()
+        held.countDown()
+        settled()
+        theRightGoes()
+        assertEquals("sent once, never again", 1 to 1, asked.size to sent.size)
+        assertTrue("its request ID is not used again", AdminListIds.isEmpty())
     }
 
     // ---------- private, and readable ----------

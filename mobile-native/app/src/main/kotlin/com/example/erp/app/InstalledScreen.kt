@@ -135,9 +135,8 @@ private fun Everybody(lists: InstalledLists, fresh: Boolean, onChoose: (Installe
     if (lists.unread) Notice(StatusKind.WARN, Installed.UNREAD_ROW)
     if (lists.noHrHead) Notice(StatusKind.WARN, Installed.NO_HR_HEAD)
     if (fresh) MainButton(Installed.CHOOSE_ONE, { onChoose(lists) })
-    // Both lines come whole from the server; the wording of the second is its proposal.
+    // The line comes whole from the server. Its `no_top_line` stays hidden until the words are agreed.
     lists.setupLine?.let { Notice(StatusKind.INFO, it) }
-    lists.noTopLine?.let { Notice(StatusKind.WARN, it) }
     for (end in lists.ended) Notice(StatusKind.INFO, Installed.endedLine(lists, end))
     for (role in InstalledRole.entries) {
         val rows = lists.rows.filter { it.role == role }
@@ -153,7 +152,7 @@ private fun Everybody(lists: InstalledLists, fresh: Boolean, onChoose: (Installe
 private fun About(lists: InstalledLists, row: InstalledRow) {
     Text(Installed.rowTitle(lists, row), style = MaterialTheme.typography.titleMedium, color = Look.Ink)
     if (row.owner) Status(StatusKind.INFO, Installed.OWNER)
-    Installed.rowSignIn(lists, row)?.let { Text(it, style = MaterialTheme.typography.bodyMedium, color = Look.Muted) }
+    Installed.rowText(lists, row).takeIf { it.isNotEmpty() }?.let { Text(it, style = MaterialTheme.typography.bodyMedium, color = Look.Muted) }
     if (row.unknown) Status(StatusKind.WARN, Installed.chosen(row)) else Text(Installed.chosen(row), style = MaterialTheme.typography.bodyMedium, color = Look.Muted)
     for (mark in Installed.marks(row)) Status(StatusKind.WARN, mark)
 }
@@ -181,7 +180,7 @@ private fun ChoosePages(steps: SignedSteps<InstalledLists>, lists: InstalledList
             val args = Installed.args(who.user, what, record)
             SecondLookStep(
                 steps, Installed.CHOOSE_ONE, Installed.key(Installed.GIVE, args), moved = { Installed.giveMoved(lists, it, who, what, record) },
-                result = { Installed.given(lists, who, what, record, it) }, refusal = Installed::refusal, onBack = { if (where != null) place = null else role = null }, doneLabel = Installed.BACK,
+                result = { Installed.given(lists, who, what, record, steps.writes.user(), it) }, refusal = Installed::refusal, onBack = { if (where != null) place = null else role = null }, doneLabel = Installed.BACK,
             ) { key, submit ->
                 Text(Installed.question(lists, who, what, record), style = MaterialTheme.typography.titleMedium, color = Look.Ink)
                 Installed.untilHandover(lists, who, what)?.let { Status(StatusKind.INFO, it) }
@@ -203,9 +202,7 @@ private fun ChoosePerson(lists: InstalledLists, onBack: () -> Unit, onChoose: (I
         val found = Installed.findPerson(lists, typed)
         if (found.isEmpty()) Notice(StatusKind.INFO, Installed.NO_PERSON)
         for (person in found) {
-            val may = Installed.offered(lists, person)
-            val text = Installed.personText(lists, person)
-            RowCard(R.drawable.ic_person, Installed.personTitle(person), if (may) text else "$text\n${Installed.LOOKS_THE_SAME}", chevron = may, onClick = if (may) ({ onChoose(person) }) else null)
+            RowCard(R.drawable.ic_person, Installed.personTitle(person), Installed.personText(lists, person), chevron = true, onClick = { onChoose(person) })
         }
     }
 }
@@ -227,7 +224,7 @@ private fun TakePage(steps: SignedSteps<InstalledLists>, lists: InstalledLists, 
     val args = Installed.args(row.user, row.role, row.department)
     SecondLookStep(
         steps, Installed.TITLE, Installed.key(Installed.TAKE, args), moved = { Installed.takeMoved(lists, it, row) },
-        result = { Installed.taken(lists, row, it) }, refusal = Installed::refusal, onBack = steps.onBack, doneLabel = Installed.BACK,
+        result = { Installed.taken(lists, row, it) }, refusal = Installed::refusal, onBack = steps.onBack, doneLabel = Installed.BACK, repeated = Installed::takenBefore,
     ) { key, submit ->
         Text(Installed.takeQuestion(lists, row), style = MaterialTheme.typography.titleMedium, color = Look.Ink)
         About(lists, row)

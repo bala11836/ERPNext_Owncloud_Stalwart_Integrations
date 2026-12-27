@@ -52,7 +52,12 @@ class InstalledTest {
         assertNull(read(items = null))
         assertNull(read(people = null))
         assertNull(read(departments = "x"))
-        assertEquals("an older answer without it", emptyList<InstalledEnd>(), read(ended = null)!!.ended)
+        // The server always sends `ended`: anything else may hide somebody.
+        for (bad in listOf(null, "", "x", mapOf("full_name" to "Ravi"))) read(ended = bad)!!.let { list ->
+            assertTrue("$bad: said", list.unread)
+            assertFalse("$bad: never confirmed", list.confirmable)
+            assertEquals("$bad: the rows stay readable", 3, list.rows.size)
+        }
         assertNull(read()!!.setupLine)
         assertEquals("shown as it was sent", "During set-up, 3 mailboxes were opened.", read(fields = arrayOf("setup_line" to "During set-up, 3 mailboxes were opened."))!!.setupLine)
     }
@@ -62,19 +67,55 @@ class InstalledTest {
         val lists = read()!!
         val (first, second) = lists.people
         assertEquals("Has not signed in yet.", Installed.personText(lists, first))
-        assertEquals("Accounts\nSign-in name: priya", Installed.personText(lists, second))
-        assertTrue(lists.people.all { Installed.offered(lists, it) })
-        // Two of one name: told apart by the sign-in name; where nothing does it, neither is offered.
+        assertEquals("Works in: Accounts\nSign-in name: priya", Installed.personText(lists, second))
+        // Two of one name: the account only where the sign-in name and the department do not tell them apart.
+        fun texts(vararg people: Map<String, Any?>, items: Any? = emptyList<Any>()) = read(items = items, people = people.toList())!!.let { all -> all.people.map { Installed.personText(all, it).plain() } }
         val other = priya + mapOf("user" to "priya2@example.com", "sign_in_name" to "priya.k")
-        read(people = listOf(priya, other))!!.let { two -> assertEquals(listOf(true, true), two.people.map { Installed.offered(two, it) }) }
+        assertEquals(listOf("Works in: Accounts\nSign-in name: priya", "Works in: Accounts\nSign-in name: priya.k"), texts(priya, other))
         val new = priya + mapOf("user" to "priya3@example.com", "sign_in_name" to null)
-        read(people = listOf(priya, new))!!.let { two -> assertEquals(listOf(true, true), two.people.map { Installed.offered(two, it) }) }
-        read(people = listOf(new, new + mapOf("user" to "priya4@example.com", "full_name" to "PRIYA")))!!.let { two -> assertEquals(listOf(false, false), two.people.map { Installed.offered(two, it) }) }
+        assertEquals(listOf("Works in: Accounts\nSign-in name: priya", "Works in: Accounts\nHas not signed in yet."), texts(priya, new))
+        val twin = new + mapOf("user" to "priya4@example.com", "full_name" to "PRIYA")
+        val never = "Works in: Accounts\nHas not signed in yet."
+        assertEquals("neither signed in yet", listOf("$never\nAccount: priya3@example.com", "$never\nAccount: priya4@example.com"), texts(new, twin))
+        assertEquals(listOf(never, "Works in: Stores\nHas not signed in yet."), texts(new, twin + ("department" to "Stores - X")))
+        assertEquals(
+            "a missing line tells nobody apart", listOf("$never\nAccount: priya3@example.com", "Has not signed in yet.\nAccount: priya4@example.com"), texts(new, twin + ("department" to null)),
+        )
+        assertEquals("the other one stands on the list only, switched off", listOf("$never\nAccount: priya3@example.com"), texts(new, items = listOf(admin + mapOf("user" to "x@example.com", "full_name" to "Priya", "enabled" to false))))
+        assertEquals("the same person on the list", listOf(never), texts(new, items = listOf(head + ("user" to "PRIYA3@example.com"))))
         for (bad in listOf("user" to null, "full_name" to " ")) read(people = listOf(asha, priya + bad))!!.let { assertTrue("$bad", it.choicesUnread && it.people.size == 1 && it.confirmable) }
         for (bad in listOf("name" to null, "label" to "")) assertTrue("$bad", read(departments = listOf(accounts + bad))!!.choicesUnread)
         for ((typed, found) in listOf(" pri " to "Priya", "accou" to "Priya", "ASHA" to "Asha")) assertEquals(typed, listOf(found), Installed.findPerson(lists, typed).map { it.name })
         assertEquals("nothing typed: all", 2, Installed.findPerson(lists, " ").size)
         assertEquals(listOf("Stores"), Installed.findDepartment(lists, "sto").map { it.label })
+    }
+
+    /** The rows of the list, the page of taking off and the question of the fingerprint. */
+    @Test
+    fun in2_twoOfOneNameOnTheList() {
+        val one = admin + mapOf("user" to "ravi1@example.com", "same_name" to false)
+        val two = admin + ("user" to "ravi2@example.com")
+        val works: Map<String, Any?> = mapOf("user" to "ravi1@example.com", "full_name" to "Ravi", "department" to "Stores - X", "sign_in_name" to null)
+        fun asked(vararg people: Map<String, Any?>, items: List<Map<String, Any?>> = listOf(one, two)): List<String> {
+            val lists = read(items = items, people = people.toList())!!
+            for (row in lists.rows) assertTrue(Installed.takeSigns(lists, row).endsWith(Installed.rowText(lists, row).plain()))
+            return lists.rows.map { Installed.takeSigns(lists, it) }
+        }
+        val off = "Take Ravi off as administrator?"
+        // Both switched off: the list of people to choose from does not know them.
+        assertEquals(
+            listOf("$off\nAccount: ravi1@example.com", "$off\nAccount: ravi2@example.com"), asked(items = listOf(one + ("enabled" to false), two + ("enabled" to false))),
+        )
+        // Two administrators: neither signed in yet; then told apart by the sign-in name, by the department.
+        val same = "$off\nWorks in: Stores\nHas not signed in yet."
+        assertEquals(listOf("$same\nAccount: ravi1@example.com", "$same\nAccount: ravi2@example.com"), asked(works, works + ("user" to "ravi2@example.com")))
+        assertEquals(
+            listOf("$off\nWorks in: Stores\nSign-in name: ravi", "$off\nWorks in: Stores\nSign-in name: ravi.k"),
+            asked(works + ("sign_in_name" to "ravi"), works + mapOf("user" to "ravi2@example.com", "sign_in_name" to "ravi.k")),
+        )
+        assertEquals(listOf(same, "$off\nWorks in: Accounts\nHas not signed in yet."), asked(works, works + mapOf("user" to "ravi2@example.com", "department" to "Accounts - X")))
+        assertEquals("only one of them is known", listOf("$same\nAccount: ravi1@example.com", "$off\nAccount: ravi2@example.com"), asked(works))
+        assertEquals("one person in two roles is one", listOf(off, "Take Ravi off as HR Head?"), asked(items = listOf(one, one + ("role" to "hr_head"))))
     }
 
     @Test
@@ -107,8 +148,8 @@ class InstalledTest {
         assertEquals(listOf("Was the HR Head before. One person cannot be both."), Installed.marks(row(admin + ("was_hr_head" to true))))
         val lists = read(ended = listOf(mapOf("user" to "ravi@example.com", "full_name" to "Ravi", "department" to "Stores - X", "at" to "2026-12-27T10:15:00")))!!
         assertEquals("Ravi is no longer the head of Stores. It ended at the handover.", Installed.endedLine(lists, lists.ended.single()))
-        // The account in the other role is never said, nor any other account.
-        val words = lists.rows.flatMap { listOf(Installed.rowTitle(lists, it), Installed.chosen(it), Installed.takeQuestion(lists, it)) } + Installed.marks(row(both))
+        // Nobody looks like another one here: no account is said, that in the other role neither.
+        val words = lists.rows.flatMap { listOf(Installed.rowTitle(lists, it), Installed.rowText(lists, it), Installed.chosen(it), Installed.takeQuestion(lists, it)) } + Installed.marks(row(both))
         assertFalse("$words", words.any { '@' in it })
     }
 
@@ -126,12 +167,12 @@ class InstalledTest {
         assertNull(Installed.untilHandover(lists, self, InstalledRole.ADMINISTRATOR))
         assertNull("after the handover", Installed.untilHandover(read()!!, self, InstalledRole.HR_HEAD))
         // The fingerprint's line says all that the page says.
-        assertEquals("Priya will be the head of Accounts. Sign-in name: priya", Installed.signs(lists, who, InstalledRole.HEAD, "Accounts - X"))
+        assertEquals("Priya will be the head of Accounts.\nWorks in: Accounts\nSign-in name: priya", Installed.signs(lists, who, InstalledRole.HEAD, "Accounts - X"))
         assertEquals(
-            "Asha will be the HR Head. This person sees everybody's pay and personal records. Until the handover only. Has not signed in yet.", Installed.signs(lists, self, InstalledRole.HR_HEAD, null),
+            "Asha will be the HR Head. This person sees everybody's pay and personal records.\nUntil the handover only.\nHas not signed in yet.", Installed.signs(lists, self, InstalledRole.HR_HEAD, null),
         )
         assertEquals("Take Priya off as head of Accounts?", Installed.takeQuestion(lists, row(head)))
-        assertEquals("Take Priya off as head of Accounts? Sign-in name: priya", Installed.takeSigns(lists, row(head)))
+        assertEquals("Take Priya off as head of Accounts?\nWorks in: Accounts\nSign-in name: priya", Installed.takeSigns(lists, row(head)))
         assertEquals("Take Meena off as HR Head?", Installed.takeSigns(lists, row(hr)))
         assertEquals("a name that would hide the line", "Priya Rao will be an administrator.", Installed.question(lists, who.copy(name = "Priya\n\u202E\u0007Rao"), InstalledRole.ADMINISTRATOR, null).substringBefore(" This"))
     }
@@ -156,7 +197,11 @@ class InstalledTest {
             for (bare in listOf(code, null)) Installed.refusal(code, bare).let { assertTrue("$code: $it", ' ' in it && '_' !in it) }
         }
         assertEquals("One person cannot be administrator and HR Head. Choose another person. Nothing was changed.", Installed.refusal("two_roles", "two_roles"))
-        assertEquals("This could not be done. Nothing was changed.", Installed.refusal("person_inactive", null))
+        // Agreed for the same situation: said also when the server sends the code alone.
+        for (code in listOf("already_admin", "not_admin", "already_paused")) assertEquals("This is already done. Nothing was changed.", Installed.refusal(code, code))
+        for (code in listOf("person_inactive", "not_found")) assertEquals("This person was not found or cannot sign in. Nothing was changed.", Installed.refusal(code, null))
+        assertEquals("This request is too old. Start again. Nothing was changed.", Installed.refusal("request_too_old", null))
+        assertEquals("This could not be done. Nothing was changed.", Installed.refusal("last_admin", null))
         // A sentence of the system itself may hold a name: it is not shown.
         for (code in listOf("account_rule", "strange_code", null)) assertEquals("$code", Installed.NOT_DONE, Installed.refusal(code, "User priya@example.com is not allowed"))
         for (code in listOf("no_check_in", "away_today", "key_suspended", "signin_service_error", "signature_invalid", "request_id_used")) Installed.refusal(code, code).let { assertTrue("$code: $it", ' ' in it && '_' !in it) }
@@ -175,16 +220,23 @@ class InstalledTest {
         val lists = read()!!
         val who = lists.people[1]
         val done = mapOf<String, String?>("code" to "done")
-        assertEquals(true to "Priya is now the head of Accounts.", Installed.given(lists, who, InstalledRole.HEAD, "Accounts - X", done))
-        assertEquals(true to "Priya is now the HR Head.", Installed.given(lists, who, InstalledRole.HR_HEAD, null, done))
-        assertEquals(true to "Priya is now an administrator.", Installed.given(lists, who, InstalledRole.ADMINISTRATOR, null, done))
+        assertEquals(true to "Priya is now the head of Accounts.", Installed.given(lists, who, InstalledRole.HEAD, "Accounts - X", "anita@example.com", done))
+        assertEquals(true to "Priya is now the HR Head.", Installed.given(lists, who, InstalledRole.HR_HEAD, null, null, done))
+        for (me in listOf(null, "anita@example.com")) assertEquals(true to "Priya is now an administrator.", Installed.given(lists, who, InstalledRole.ADMINISTRATOR, null, me, done))
+        assertEquals("the owner chose themselves", true to "You are now an administrator.", Installed.given(lists, who, InstalledRole.ADMINISTRATOR, null, "PRIYA@example.com", done))
+        assertEquals(true to "Priya is now the HR Head.", Installed.given(lists, who, InstalledRole.HR_HEAD, null, "priya@example.com", done))
         assertEquals(true to "Priya is no longer the head of Accounts.", Installed.taken(lists, row(head), done))
         assertEquals(true to "Ravi is no longer an administrator.", Installed.taken(lists, row(admin), done + ("owner_is_administrator" to "false")))
         assertEquals(
             true to "Ravi is no longer an administrator. You are now the administrator, because the last one left.", Installed.taken(lists, row(admin), done + ("owner_is_administrator" to "true")),
         )
+        assertEquals(
+            "after a lost answer", "Saved. The company system already had this request, so it was done only once. You are now the administrator, because the last one left.",
+            Installed.takenBefore(done + mapOf("repeated" to "true", "owner_is_administrator" to "true")),
+        )
+        for (no in listOf(null, "false")) assertEquals(SAVED_BEFORE, Installed.takenBefore(done + ("owner_is_administrator" to no)))
         assertEquals(true to "The list is confirmed.", Installed.confirmed(done))
-        for (answer in listOf(Installed.given(lists, who, InstalledRole.HR_HEAD, null, emptyMap()), Installed.taken(lists, row(hr), emptyMap()), Installed.confirmed(emptyMap()))) assertFalse(answer.first)
+        for (answer in listOf(Installed.given(lists, who, InstalledRole.HR_HEAD, null, null, emptyMap()), Installed.taken(lists, row(hr), emptyMap()), Installed.confirmed(emptyMap()))) assertFalse(answer.first)
     }
 
     @Test
@@ -196,19 +248,25 @@ class InstalledTest {
             read(items = items, people = people, departments = departments, fields = arrayOf("both_until_handover" to "priya@example.com"))!!
         assertNull(give(same()))
         assertNull(give(same(), InstalledRole.HR_HEAD))
-        assertEquals("cannot be chosen any more", Installed.CHANGED, give(same(people = listOf(asha))))
+        assertEquals("cannot be chosen any more", Installed.NOT_FOUND, give(same(people = listOf(asha))))
+        assertEquals("or only not read", Installed.CHANGED, give(same(people = listOf(asha, "x"))))
+        assertEquals("works elsewhere now", Installed.CHANGED, give(same(people = listOf(asha, priya + ("department" to "Stores - X")))))
+        assertEquals("one who looks the same came", Installed.CHANGED, give(same(people = listOf(asha, priya, priya + ("user" to "priya2@example.com")))))
         assertEquals("another name", Installed.CHANGED, give(same(people = listOf(priya + ("full_name" to "Priya K")))))
         assertEquals("the department is gone", Installed.CHANGED, give(same(departments = listOf(stores))))
         assertEquals("the department has another label", Installed.CHANGED, give(same(departments = listOf(accounts + ("label" to "Finance")))))
         assertEquals("the handover came meanwhile", Installed.CHANGED, give(read()!!, InstalledRole.HR_HEAD))
         val row = was.rows[2]
         assertNull(Installed.takeMoved(was, same(items = listOf(head)), row))
-        assertEquals("taken off by somebody else", Installed.CHANGED, Installed.takeMoved(was, same(items = listOf(admin)), row))
+        assertEquals("taken off by somebody else", Installed.DONE_ALREADY, Installed.takeMoved(was, same(items = listOf(admin)), row))
+        assertEquals("or only not read", Installed.CHANGED, Installed.takeMoved(was, same(items = listOf(admin, "x")), row))
+        assertEquals("head of another department only", Installed.DONE_ALREADY, Installed.takeMoved(was, same(items = listOf(head + ("department" to "Stores - X"))), row))
         assertEquals(Installed.CHANGED, Installed.takeMoved(was, same(items = listOf(head + ("enabled" to false))), row))
         assertNull(Installed.confirmMoved(was, same()))
-        assertEquals("somebody came", Installed.CHANGED, Installed.confirmMoved(was, read(fields = arrayOf("mark" to "m2"))!!))
-        assertEquals("a row could not be read this time", Installed.CHANGED, Installed.confirmMoved(was, same(items = listOf(admin, hr, head, "x"))))
-        assertEquals("confirmed already", Installed.CHANGED, Installed.confirmMoved(was, read(fields = arrayOf("to_confirm" to "false"))!!))
+        assertEquals("somebody came", Installed.TOO_OLD, Installed.confirmMoved(was, read(fields = arrayOf("mark" to "m2"))!!))
+        assertEquals("another sign-in name beside a name", Installed.TOO_OLD, Installed.confirmMoved(was, same(people = listOf(asha, priya + ("sign_in_name" to "priya.k")))))
+        assertEquals("a row could not be read this time", Installed.TOO_OLD, Installed.confirmMoved(was, same(items = listOf(admin, hr, head, "x"))))
+        assertEquals("confirmed already", Installed.DONE_ALREADY, Installed.confirmMoved(was, read(fields = arrayOf("to_confirm" to "false"))!!))
     }
 
     @Test

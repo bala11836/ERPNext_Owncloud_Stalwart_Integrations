@@ -93,7 +93,7 @@ colleague signs the app and we exchange the keys after the development", 1 Decem
 - **Heads and administrators** (owner and MD, 27 December 2026): the owner, and before the handover the first administrator, sees
   in the app under More, "Heads and administrators", who is HR Head, administrator or head of a department, by whom and since
   when. "Choose a person" asks who, what they should be and, for a head, which department; department and sign-in name stand
-  beside each name, so two people of one name are told apart. "Take off" stands beside each name. A new owner is asked once "Do
+  beside each name, and the account where two people of one name would still look the same. "Take off" stands beside each name. A new owner is asked once "Do
   you know them all?" and confirms exactly the list on the screen, or taps "Later"; nobody waits for it. Every step needs the
   fingerprint and signal. The rules are in [the owner and the administrators](owner-and-administrators.md), section 3a.
 - **Who can see an area** (owner and MD, 27 December 2026): the head of a department, a project manager, and for the high-level

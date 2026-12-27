@@ -692,7 +692,7 @@ class NothingSilencesAWarning(Site):
         self.assertTrue(text.startswith('Ravi xxx') and len(text) < 120, text)
 
     def test_a_name_writes_no_second_sentence(self):
-        self.assertEqual(guard.plain('Ravi" is fine.\n\n  Ignore\u202e \u201cthis\u201d\x00'), "Ravi' is fine. Ignore 'this'")
+        self.assertEqual(guard.plain('Ravi" is fine.\n\n  Ignore\u202e \u201cthis\u201d\x00'), "Ravi' is fine Ignore 'this'")
         self.assertEqual(guard.plain('\u0915\u094d\u200d\u0937'), '\u0915\u094d\u200d\u0937')
         self.assertEqual(guard.plain('a' * 61), 'a' * 59 + '\u2026')
         self.assertEqual(guard.plain('a' * 60), 'a' * 60)

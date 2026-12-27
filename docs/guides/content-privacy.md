@@ -78,7 +78,7 @@ minute apart), also after the stop.
      **The person hears it,** in the Desk and by mail to their own mailbox: who, from when to when, and the reason. When, an administrator sets
      (`mailbox_opened_message`): at once, which it starts with (owner, 27 December 2026; replaces ~~when it is over~~ of the same day), and again only if it ended earlier than said; or when it is over. There is no "never".
    - **The owner alone holds that message back,** for an investigation. The HR Head asks, when opening (with "at once" later is too late for the first message) or later; the owner signs. Until the owner has
-     answered it waits, but no longer than the end of the opening. After 14 days (the owner's setting) the owner is asked again, every day; without an answer the person is told 7 days after that first question (the same number as for a personal record, `NO_ANSWER_DAYS` in `personal_told.py`).
+     answered it waits, but no longer than the end of the opening. After 14 days (the owner's setting) the owner is asked again, every day; without an answer the person is told 7 days after that first question (the same number as for a personal record, `NO_ANSWER_DAYS` in `owner_rules.py`).
    - **An HR Head's own mailbox:** the owner decides, under the same rules; also about somebody who was an HR Head or the owner before, when the role is off and after they have left. An HR Head who should read something themselves asks another HR Head, or the owner.
 3. **One person follows another** (owner, 27 December 2026: "build"). Priya has left, Meena takes over:
    - The HR Head opens Priya's mailbox for Meena, once. It stands beside Meena's own as "Priya (left)", with the name the mail server has. Nothing is moved, copied or redirected.

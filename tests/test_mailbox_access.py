@@ -1142,9 +1142,9 @@ class ThePersonIsTold(Site):
             hold('1234567890123458')                    # an answer: the days begin again after the next first question
             self.world.notices.clear()
             self.pass_time(14 * 86400 + 60)
-            for _ in range(message.no_answer_days() - 1):
+            for _ in range(owner_rules.NO_ANSWER_DAYS - 1):
                 self.pass_time(86400)
-            self.assertEqual((self.said(), self.world.notices), (([], []), [(OWNER, 'again Priya')] * message.no_answer_days()))
+            self.assertEqual((self.said(), self.world.notices), (([], []), [(OWNER, 'again Priya')] * owner_rules.NO_ANSWER_DAYS))
             self.pass_time(86400)
             self.assertRegex(self.said()[0][0], '^Your mailbox was opened')
             self.world.notices.clear()
@@ -1159,14 +1159,12 @@ class ThePersonIsTold(Site):
             with mock.patch.object(guard, '_say', return_value=0):
                 self.pass_time(14 * 86400 + 60)
                 self.assertEqual(self.said(), ([], []))
-                self.pass_time(message.no_answer_days() * 86400)
+                self.pass_time(owner_rules.NO_ANSWER_DAYS * 86400)
             self.assertEqual(len(self.said()[0]), 1)
 
     def test_the_days_are_those_of_a_personal_record(self):
         from erpnext_drive_integrations.custom_hr import personal_told
-        self.assertEqual(message.no_answer_days(), 7)
-        with mock.patch.object(personal_told, 'NO_ANSWER_DAYS', 9, create=True):
-            self.assertEqual(message.no_answer_days(), 9)
+        self.assertEqual((owner_rules.NO_ANSWER_DAYS, personal_told.NO_ANSWER_DAYS), (7, 7))
 
     def test_nothing_is_held_back_while_the_owner_could_not_be_asked_again(self):
         mark = self.emergency()['id']

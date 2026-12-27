@@ -10,7 +10,7 @@ discussion that led to a decision is not repeated here.
 - **State (27 December 2026):** all parts are joined on one branch. **Nothing is merged to main, released or run on our servers.** Tried with unit tests, stand-ins and GitHub's computers, the app on real Windows there.
   Not tried together: a real Desk, sign-in service, mail server, scanner, relay, phone and thin client.
 - **How it was checked:** each part by a reader who had not built it, then the places where two parts meet. The second look found what no part's own tests could, for example an address for the help picture that one side made and the other refused.
-- **Tests:** one check is red on purpose until the owner has answered whether approving a website also needs the phone.
+- **Where:** guides `docs/guides/desktop-client.md`, `docs/guides/sign-in.md`, `docs/guides/owner-and-administrators.md`; each entry below names its own.
 
 ### The Windows client: who approves updates, and the owner's lost phone (P198, 27 December 2026)
 
@@ -17891,5 +17891,6 @@ check themselves in keep their existing workflows.
   mail, 26 December 2026). After the code the sender may say "I will not send it", and our people are told. A file waits for
   the virus scanner without a time limit, within a total size (replaces: dropped after a day); one alert and one notice after an
   hour. The link in a reminder is derived from the site's key, so it is never stored readable. Alternative: a new link each time.
+- **Where:** guides `docs/guides/file-requests.md`, `docs/guides/file-archive.md`, `docs/guides/sign-in.md`; SOP `docs/sop/website-approval.md`.
 
 AI-assisted by Claude Code.

@@ -319,7 +319,7 @@ class AccountTest {
     private val first = pool(2)
 
     /** [limitMs]: every call's total time limit (b59) instead of the real ones; [renewWaitMs]: a call's wait for a renewal on its way. */
-    private fun account(server: Pretend, version: String = "0.1.0", config: SignInConfig = server.config, tracer: Tracer = Tracer(), askAddress: (() -> String?)? = null, limitMs: Long? = null, renewWaitMs: Long = 25_000) =
+    private fun account(server: Pretend, version: String = "0.1.0", config: SignInConfig = server.config, tracer: Tracer = Tracer(), askAddress: (() -> String?)? = null, limitMs: Long? = null, renewWaitMs: Long = 25_000, mail: () -> MailLink = { MailLink.of(app) }) =
         Account(app, config, version, PhoneLock(app), tracer, wall = { wall }, running = { running }, askAddress = askAddress, boot = { boot }, autoTime = { autoTime }, renewWaitMs = renewWaitMs, busyPause = { busyPauses += it; onBusyPause(it) }, transport = { base, v ->
             object : HttpTransport(base, v, limit = { method, save -> com.example.erp.core.CallLimits.totalMs(method, save)?.let { limitMs ?: it } }, calls = calls, first = first) {
                 override fun form(method: String, fields: String, trackingId: String, bearer: String?, streamed: Boolean): Reply =
@@ -335,7 +335,7 @@ class AccountTest {
                 override fun picture(bearer: String?, method: String, args: Map<String, String?>, trackingId: String, go: () -> Boolean, refused: (com.example.erp.core.Reply.Answer) -> Unit): ByteArray? =
                     duringPicture().let { "JPEG".toByteArray() }
             }
-        })
+        }, mail = mail)
 
     private fun param(address: String, name: String) = address.substringAfter("?").split("&").first { it.startsWith("$name=") }.substringAfter("=")
 
@@ -2642,6 +2642,87 @@ class AccountTest {
         assertFalse(java.io.File(app.noBackupFilesDir, "crash-report.txt").exists())
     }
 
+    /** P384, item 18 of the wipe, and U37: a left-over goes with a start answer that offers nothing, and everything at sign-out. */
+    @Test
+    fun updateALeftOverGoesWithoutAnOfferAndEverythingOfItAtSignOut() = Pretend().use { server ->
+        val left = java.io.File(app.noBackupFilesDir, "update/${"a".repeat(64)}.apk")
+        fun leave() { left.parentFile!!.mkdirs(); left.writeText("part") }
+        leave()
+        val account = signedInAndOpen(server)
+        until("the left-over is gone") { account.door is Door.In && !left.parentFile!!.exists() }
+        leave()
+        displaySettings(app).edit().putString("update-wanted", "a".repeat(64)).putBoolean(AppUpdate.DONE, true).putLong(UpdateDesk.LATER, 5).putString("update-refused", "${"a".repeat(64)} OTHER_KEY 35").commit()
+        account.signOut()
+        assertFalse(left.parentFile!!.exists())
+        for (entry in listOf("update-wanted", AppUpdate.DONE, UpdateDesk.LATER, "update-refused")) assertFalse(entry, displaySettings(app).contains(entry))
+    }
+
+    /** U40: what the company system names now; without an answer the last one stays, and it is said that none came. */
+    @Test
+    fun updateTheReleaseIsAskedForAgain() = Pretend().use { server ->
+        val account = signedInAndOpen(server)
+        fun names(sum: String) { server.boot = """{"user": "a@example.com", "minimum_app_version": "0.0.0", "latest_app_version": "0.2.0", "latest_app_sha256": "$sum"}""" }
+        names("a".repeat(64))
+        // The pretend server is not encrypted, so no release is offered from it (U4): only that there is a new answer is looked at.
+        val before = account.update
+        assertTrue(account.askUpdate())
+        assertTrue("a new answer, though it says the same", before !== account.update)
+        val last = account.update
+        server.boot = null
+        server.bootstrapStatus = 503
+        assertFalse("no answer", account.askUpdate())
+        assertTrue(last === account.update)
+        server.bootstrapStatus = 200
+        val asked = server.asked.size
+        Session.lock()
+        assertTrue("locked: the last one is all there is", account.askUpdate())
+        assertEquals("and nothing is asked", asked, server.asked.size)
+    }
+
+    /**
+     * U39: the private network's hold (PN20) and the update. A signed-in phone that has not joined: its calls are held, and
+     * only the update's file is asked for, with no token (PN25). On the page "Update the app" nobody counts as signed in.
+     */
+    @Test
+    fun updateTheHoldOfThePrivateNetworkLetsOnlyTheFilePass() = Pretend().use { server ->
+        val phone = object : UpdatePhone by RealPhone {
+            override fun mayInstall(app: Context) = true
+            override fun abandon(app: Context) = Unit
+            override fun free(dir: File) = Long.MAX_VALUE
+            override fun metered(context: Context) = false
+        }
+        val waits = mutableListOf<Long>()
+        fun load() = AppUpdate.run(app, HttpTransport(server.base, route = { null }), com.example.erp.core.UpdateOffer("0.2.0", "a".repeat(64)), UnsentWork({ 0 }, {}, { false }), phone = phone, pause = { waits += it })
+        fun loads() = server.requests.count { it.path == com.example.erp.core.SelfUpdate.PATH }
+        server.settings = """{"private_network": "yes", "private_network_fallback": "no"}"""
+        val account = signedInAndOpen(server)
+        AppUpdate.stopped = false
+        PrivateLink.server = "127.0.0.1"
+        PrivateLink.signedIn = { account.signedIn }
+        try {
+            account.start()
+            assertTrue("${account.door}", account.door is Door.In)
+            val before = server.requests.size
+            val http = HttpTransport(server.base, route = { null }) { "token-abc" }
+            assertTrue("a call is held", http.call(ping, emptyMap(), callId) is com.example.erp.core.Reply.NoConnection)
+            assertEquals("held: nothing was sent", before, server.requests.size)
+            load()
+            assertEquals("only the file is asked for", listOf(com.example.erp.core.SelfUpdate.PATH), server.requests.drop(before).map { it.path })
+            assertEquals("without a token", null, server.requests.last().bearer)
+            assertTrue("and no waiting for a signal: $waits", waits.isEmpty())
+            server.minimum = "0.2.0"
+            account.start()
+            assertTrue("${account.door}", account.door is Door.Update)
+            load()
+            assertEquals("a required update is asked for", 2, loads())
+        } finally {
+            PrivateLink.server = null
+            PrivateLink.signedIn = { true }
+            PrivateLink.keep(app, false)
+            AppUpdate.forget(app)
+        }
+    }
+
     /** C7, C8, C9: kept while it may still go, the same report under the same ID; gone once refused for good. */
     @Test
     fun crashAReportThatCouldNotGoIsKeptAndOneRefusedForGoodGoes() = Pretend().use { server ->
@@ -2904,6 +2985,143 @@ class AccountTest {
         assertEquals(Door.Stuck(SignInFailure.NOT_ALLOWED.sentence, retry = false), account.door)
         mailGone()
         assertFalse("P298: the kept site maps go on `no_access` too", maps.exists())
+    }
+
+    /** Mail as a mail sign-in leaves it, and what the sign-in service and the mail server are asked afterwards. */
+    private fun mailLink(asked: MutableList<String>) = MailLink(
+        app, com.example.erp.core.MailSignInConfig("https:" + "//sso.example.com", "office-mail", "erp.example.com", "/mail-signed-in", "https:" + "//mail.example.com/jmap"),
+        object : HttpTransport("https:" + "//mail.example.com", signIn = "https:" + "//sso.example.com") {
+            override fun signInForm(path: String, fields: String): Reply = Reply.Answer(200).also { asked += "$path $fields" }
+            override fun mail(address: String, json: Map<String, Any?>?, bearer: String): com.example.erp.core.MailReply = com.example.erp.core.MailReply.Answer(503, null).also { asked += "mail server" }
+        }, { running }, { "a@example.com" }, { wall },
+    )
+
+    private fun mailPair() = assertTrue(Safe(app, Safe.MAIL).put(MailLink.TOKENS, com.example.erp.core.Tokens("mail-access", "mail-refresh", wall + 86_400_000).sealed()))
+
+    /** P392 (C5): any ending by the server revokes mail's renewal at the sign-in service too, after mail left the phone. */
+    @Test
+    fun p392_theServersEndingRevokesTheMailSignIn() {
+        for ((status, code) in listOf(401 to "account_disabled", 403 to "no_access", 401 to null)) Pretend().use { server ->
+            OutboxStoreTest.newStore()
+            val asked = CopyOnWriteArrayList<String>()
+            val account = account(server, mail = { mailLink(asked) }).also { signIn(it, server); open(it) }
+            mailPair()
+            if (status == 403) {
+                server.bootstrapStatus = 403
+                server.bootstrapCode = code
+                account.start()
+            } else {
+                server.valid.clear()
+                server.tokenCode = code
+                server.renewStatus = 400
+                account.reader.call(ping, emptyMap(), callId)
+            }
+            mailGone()
+            // The start answer of the opening may have asked the mail server meanwhile (no mailbox): only the revoking counts here.
+            fun revoked() = asked.filter { it.startsWith(com.example.erp.core.MailSignIn.REVOKE + " ") }
+            until("$code: the renewal is revoked") { revoked().isNotEmpty() }
+            assertTrue("$code", revoked().single().let { "token=mail-refresh" in it && "office-mail" in it })
+        }
+    }
+
+    /** P392: a start answer without a mailbox has the mail server asked; its failure takes nothing, and with a mailbox or no pair nothing is asked. */
+    @Test
+    fun p392_aStartAnswerWithoutAMailboxAsksTheMailServerOnlyWhereMailIsKept(): Unit = Pretend().use { server ->
+        val asked = CopyOnWriteArrayList<String>()
+        val account = account(server, mail = { mailLink(asked) }).also { signIn(it, server); open(it) }
+        account.start()
+        Thread.sleep(200)
+        assertEquals("no pair: nothing to ask about", emptyList<String>(), asked.toList())
+        mailPair()
+        server.boot = serverBoot("a@example.com", hr = false, sites = "[]").dropLast(1) + ", \"has_mailbox\": true, \"mailboxes\": [\"a@example.com\"]}"
+        account.start()
+        Thread.sleep(200)
+        assertEquals("a mailbox: nothing to ask about", emptyList<String>(), asked.toList())
+        server.boot = null
+        account.start()
+        until("asked") { asked.isNotEmpty() }
+        assertEquals(listOf("mail server"), asked.toList())
+        assertNotNull("a failure is no answer: mail stays", Safe(app, Safe.MAIL).get(MailLink.TOKENS))
+        MailLink.wipe(app)
+    }
+
+    /** P392, the owner's rule on a block: ERP, Chat and Mail end together; the unsent work stays, sealed. */
+    @Test
+    fun aBlockEndsAllThreeAndKeepsTheUnsentWork() = Pretend().use { server ->
+        OutboxStoreTest.newStore()
+        val account = signedInAndOpen(server)
+        until("the start answer is used") { account.door is Door.In }
+        val chat = chatHeld()
+        mailKept()
+        assertTrue(OutboxStore.of(app).keep(waitingCheckIn()))
+        val round = SignInJar().held()
+        server.valid.clear()
+        server.renewStatus = 401
+        server.renewCode = "sign_in_ended"
+        account.reader.call(ping, emptyMap(), callId)
+        assertEquals(Door.Out(SignIn.ENDING_CODES.getValue("sign_in_ended").sentence), account.door)
+        assertNull(stored(Account.TOKENS))
+        chatGone(chat)
+        mailGone()
+        assertTrue("a chat or mail sign-in under way ends too", round.over)
+        assertNotNull("the unsent work stays", Safe(app).sealed(OutboxStore.NAME))
+    }
+
+    private fun bootWithChatName(name: String?) = serverBoot("a@example.com", hr = false, sites = "[]").dropLast(1) + ", \"chat_name\": ${name?.let { "\"$it\"" }}}"
+
+    /** P392: the server says the chat name is empty: chat goes from this phone, and nothing else does. */
+    @Test
+    fun aChatNameTakenAwayWipesChatOnly() {
+        for (empty in listOf(null, " ")) Pretend().use { server ->
+            OutboxStoreTest.newStore()
+            server.boot = bootWithChatName("name")
+            val account = signedInAndOpen(server)
+            account.start()
+            val chat = chatHeld()
+            mailKept()
+            assertTrue(OutboxStore.of(app).keep(waitingCheckIn()))
+            account.start()
+            assertTrue("the name is still there", chat.exists())
+            val before = stored(Account.TOKENS)
+            server.boot = bootWithChatName(empty)
+            account.start()
+            chatGone(chat)
+            assertTrue("signed in as before", account.door is Door.In)
+            assertEquals(before, stored(Account.TOKENS))
+            assertNotNull("mail stays", plain(Safe.MAIL)[MailLink.TOKENS])
+            assertNotNull("the unsent work stays", Safe(app).sealed(OutboxStore.NAME))
+            // The kept answer says it again at the next unlock: only the server's own word counts, so chat signed in since stays.
+            val again = chatHeld()
+            Session.lock()
+            open(account)
+            assertTrue(again.exists())
+            ChatStore.forget(app)
+            MailLink.wipe(app)
+        }
+    }
+
+    /** P392: "not known" is never "taken away": a server without the field, a failure, a page, no signal. */
+    @Test
+    fun aMissingChatNameFieldOrNoAnswerWipesNothing() = Pretend().use { server ->
+        server.boot = bootWithChatName("name")
+        val account = signedInAndOpen(server)
+        account.start()
+        val chat = chatHeld()
+        server.boot = null // the field is not sent at all
+        account.start()
+        assertTrue("no such field", chat.exists())
+        for (status in listOf(403, 429, 500, 502)) {
+            server.bootstrapStatus = status
+            account.start()
+            assertTrue("$status", chat.exists())
+        }
+        server.bootstrapStatus = 200
+        onTheWay = { method -> Reply.NoConnection("no signal").takeIf { method == SignIn.BOOTSTRAP } }
+        account.start()
+        assertTrue("no signal", chat.exists())
+        assertEquals("a chat session", stored(ChatStore.SESSION))
+        ChatStore.forget(app)
+        Unit
     }
 
     @Test
@@ -3788,6 +4006,50 @@ class AccountTest {
                     assertFalse(eraseDue())
                 }
             }
+        }
+    }
+
+    /** P392: chat signed in by itself and was never opened: its count is 0, not "not known", so the sentence names how many things went. */
+    @Test
+    fun p392_theErasedCountIsNamedWhenChatWasNeverOpened() {
+        val (signInHost, appHost, chatHost) = listOf("chat-signin.example.com", "app.example.com", "chat.example.com")
+        val config = com.example.erp.core.ChatSignInConfig("https://$signInHost", "chat-app-client", "https://$appHost/chat-signed-in")
+        val address = "https://$signInHost/authorize?response_type=code&client_id=chat-app-client&redirect_uri=" +
+            java.net.URLEncoder.encode(config.returnLink, "UTF-8") + "&state=state-1&code_challenge=E9Melhoa2OwvFrEMTJguCHaoeK1t8URWbuGJSstw-cM&code_challenge_method=S256" +
+            "&scope=urn%3Amatrix%3Aclient%3Aapi%3A*+urn%3Amatrix%3Aclient%3Adevice%3AAbCdEf1234"
+        for (code in listOf("account_disabled", "no_access")) Pretend().use { server ->
+            OutboxStoreTest.newStore()
+            val account = signedInAndOpen(server)
+            until("the start answer is used") { account.door is Door.In }
+            for (n in 1..3) assertTrue(OutboxStore.of(app).keep(waitingCheckIn().copy(id = "req-000000000000000$n", doc = "own|SITE-$n|2026-12-06", key = "in|SITE-$n|2026-12-06")))
+            val chat = ChatLink(
+                app, config, who = { ChatWho(1, "a") }, connect = { error("Chat is never opened") },
+                round = { dir, _, _ ->
+                    object : ChatSignInRound {
+                        override suspend fun address() = address.also { File(dir, "data").mkdirs() }
+                        override suspend fun finish(link: String) = com.example.erp.core.ChatSession("@a:chat.example.com", "DEVICE1", "access-1", "refresh-1", "https://$chatHost", null)
+                        override fun close() = Unit
+                    }
+                },
+            )
+            val signedIn = java.util.concurrent.CountDownLatch(1)
+            chat.signIn({ 1_000L }, { _, back -> back(config.returnLink + "?code=code-1&state=state-1#") }) { signedIn.countDown() }
+            assertTrue(signedIn.await(5, java.util.concurrent.TimeUnit.SECONDS))
+            assertTrue("chat signed in by itself", ChatStore.SESSION in Safe(app).names())
+            val says = SignInFailure.NOT_ALLOWED.sentence + " 3 things saved on this phone and not sent were erased."
+            if (code == "no_access") {
+                server.bootstrapStatus = 403
+                server.bootstrapCode = code
+                account.start()
+                assertEquals(code, Door.Stuck(says, retry = false), account.door)
+            } else {
+                server.valid.clear()
+                server.tokenCode = code
+                account.reader.call(ping, emptyMap(), callId)
+                assertEquals(code, Door.Out(says), account.door)
+            }
+            assertFalse("chat goes as before", ChatStore.dir(app).exists())
+            assertFalse(ChatStore.SESSION in Safe(app).names())
         }
     }
 
@@ -5626,6 +5888,15 @@ class AccountTest {
         for (name in listOf("state", "pause", "1-5-rows.bin", "batch-1-5.bin")) File(dir, name).writeText("x")
     }
 
+    /** P384: where the app's own update is loaded, and a begun one. */
+    private val updateFolder get() = File(app.noBackupFilesDir, "update")
+
+    private fun begunUpdate() {
+        updateFolder.mkdirs()
+        File(updateFolder, "${"a".repeat(64)}.apk").writeText("part")
+        assertTrue(displaySettings(app).edit().putString("update-wanted", "a".repeat(64)).putString("update-refused", "${"b".repeat(64)} OTHER_KEY 35").commit())
+    }
+
     /** P349: where the person's own face is kept; beside it the plain files with its times and with the role answer. */
     private val ownFace get() = File(app.noBackupFilesDir, "own-face/own.sealed")
 
@@ -5764,6 +6035,9 @@ class AccountTest {
         assertFalse("$why: the kept site maps are gone (P298)", ServerSiteMaps.dir(app).exists())
         assertEquals("$why: no drawn fence is said to wait (P298)", 0, DrawnWaiting.count)
         assertNoOwnFace(why)
+        assertFalse("$why: the update's folder is gone (P384)", updateFolder.exists())
+        assertFalse("$why: no update is asked for (P384)", displaySettings(app).contains("update-wanted"))
+        assertFalse("$why: nor one called refused (P384)", displaySettings(app).contains("update-refused"))
         // Condition 2: the stored sign-in is never taken up again, even with the fingerprint matched.
         assertFalse("$why: no sign-in resumes", open(next))
         assertTrue("$why: the door is out", next.door is Door.Out)
@@ -5782,6 +6056,7 @@ class AccountTest {
             assertTrue(Safe(app).put(ServerWalk.DRAWN, "[]")) // P298: a signed fence that still waits
             DrawnWaiting.count = 1
             keepOwnFace(server, account)
+            begunUpdate()
             Account.afterWipeStep = { if (it == stop) throw Stopped() }
             assertTrue("stopped after step $stop", runCatching { account.signOut(null) }.exceptionOrNull() is Stopped)
             Account.afterWipeStep = {}
@@ -5861,6 +6136,7 @@ class AccountTest {
             assertTrue(Safe(app).put(ServerWalk.DRAWN, "[]")) // P298: a signed fence that still waits
             DrawnWaiting.count = 1
             keepOwnFace(server, account)
+            begunUpdate()
             val ran = mutableListOf<Int>()
             Account.afterWipeStep = { ran += it }
             Account.wipeStepFault = { if (it == bad) throw Broken() }
@@ -7678,38 +7954,61 @@ class AccountTest {
         }
     }
 
+    /** The calls at the server that asked for the number, whoever made them. */
+    private fun OpenScreen.asks() = server.requests.count { "X-Unformat-Access: 1" in it.head }
+
     /** Point 3: the alert was lost: at the return to the front the next call asks for the number; no call is added for it. */
     @Test
-    fun p396_aLostAlertIsFoundByTheNumberAtTheFront() = onTheOpenScreenWithAccess { shown ->
+    fun p396_aLostAlertIsFoundByTheNumberAtTheFront() = aLostAlertIsFound(screenFirst = false)
+
+    /** The same when a reading of the open screen leaves before the test's own call: that one asks, and no other while its answer is late. */
+    @Test
+    fun p396_aLostAlertIsFoundAlsoWhenAReadingOfTheScreenLeavesFirst() = aLostAlertIsFound(screenFirst = true)
+
+    private fun aLostAlertIsFound(screenFirst: Boolean) = onTheOpenScreenWithAccess { shown ->
         val first = asked()
         server.boot = bootWith(8, hr = true)
         server.access = "8"
         account.transport.call(ping, emptyMap(), callId)
         assertFalse("not asked for within the few minutes", "X-Unformat-Access" in server.requests.last { it.path.endsWith(ping) }.head)
         assertFalse(account.accessOwed)
+        val before = asks()
         account.accessFront()
-        account.transport.call(ping, emptyMap(), callId)
-        assertTrue("X-Unformat-Access: 1" in server.requests.last { it.path.endsWith(ping) }.head)
+        val late = java.util.concurrent.CountDownLatch(1)
+        val reading = if (!screenFirst) null else {
+            val waited = server.gateWaits.get()
+            server.gate = "frappe.screen_reading" to late
+            thread { account.reader.call("frappe.screen_reading", emptyMap(), callId) }.also { until("the screen's reading is at the server") { server.gateWaits.get() > waited } }
+        }
+        repeat(2) { account.transport.call(ping, emptyMap(), callId) }
+        // Whichever signed-in call left first has it: the screen reads by itself too, so it need not be the test's own.
+        until("the question went after the return to the front") { asks() > before }
+        assertEquals("with one call only", before + 1, asks())
+        late.countDown()
+        reading?.join()
         went(first + 1, "another number: the start answer is read again")
         later(5_000)
         assertTrue(shown().facts!!.hr)
         assertEquals(1, rounds(this))
         assertFalse(account.accessOwed)
+        assertEquals("and not asked again", before + 1, asks())
     }
 
     /** Point 3: every few minutes while the app is open, with a call it makes anyway; the same number is nothing. */
     @Test
     fun p396_everyFewMinutesACallAsksForTheNumber() = onTheOpenScreenWithAccess { _ ->
         server.access = "7"
-        fun asks() = server.requests.count { "X-Unformat-Access: 1" in it.head }
+        val earlier = asks()
         account.accessFront()
         account.transport.call(ping, emptyMap(), callId)
+        until("asked at the front, by this call or one of the screen's") { asks() > earlier }
         val before = asks()
         val first = asked()
         repeat(3) { account.transport.call(ping, emptyMap(), callId) }
         assertEquals(before, asks())
         running += 5 * minute
         repeat(3) { account.transport.call(ping, emptyMap(), callId) }
+        until("asked again") { asks() > before }
         assertEquals("one of the calls", before + 1, asks())
         later(3_000)
         assertEquals("the same access: nothing is read again", first, asked())
@@ -7759,6 +8058,37 @@ class AccountTest {
         later(3_000)
         assertTrue(shown().facts!!.hr)
         assertEquals(1, rounds(this))
+    }
+
+    /**
+     * P384 with P396: the changed access comes with a minimum version this app does not have. "Update the app" is shown at once,
+     * also over an open question, and nothing is said of the access; it is said once, when the app may go on.
+     */
+    @Test
+    fun p396_aRequiredUpdateGoesBeforeTheChangedAccess() = onTheOpenScreenWithAccess { shown ->
+        fun door() = MainActivity::class.java.getDeclaredMethod("getDoor").apply { isAccessible = true }.invoke(screen.get())
+        fun question(open: Boolean) = MainActivity::class.java.getDeclaredMethod("setAsking", Boolean::class.java).apply { isAccessible = true }.invoke(screen.get(), open)
+        val first = asked()
+        val none = "\"minimum_app_version\": \"0.0.0\""
+        server.boot = bootWith(8, hr = true).also { assertTrue(none in it) }.replace(none, "\"minimum_app_version\": \"0.2.0\"")
+        question(true)
+        accessPush()
+        account.start(byItself = true) // on its way before the question opened
+        later(1)
+        assertEquals("not held back", Door.Update("0.1.0", "0.2.0"), door())
+        question(false)
+        later(minute)
+        assertEquals("the page asks at its own times, not for the access", first + 1, asked())
+        assertEquals(Door.Update("0.1.0", "0.2.0"), door())
+        assertEquals(0, rounds(this))
+        assertTrue("still owed", account.accessOwed)
+        server.boot = bootWith(8, hr = true)
+        account.start(byItself = true)
+        later(5_000)
+        assertTrue(shown().facts!!.hr)
+        assertEquals("said once", 1, rounds(this))
+        assertFalse(account.accessOwed)
+        assertEquals(first + 2, asked())
     }
 
     /** Point 4: a decision on its way ends before the pages follow. */

@@ -11,8 +11,9 @@ Built for P398; nothing released yet. By hand: [the SOP](../sop/admin-record.md)
 3. **Every Monday** the owner gets a mail without any name or detail. The page has one part for each administrator: "Please ask",
    "Unusual", "Normal", "Refused", and "During the migration" for work inside a window the owner opened.
    One more page, "Who was let in", says what others decided that the owner is not told at once: who opened which second mailbox, by
-   whose decision, why and until when, and what was changed in the sign-in service. Each line begins with whose act it was: "(HR Head)",
-   "(owner)", or the name in the sign-in service. **Not shown yet:** its sentences wait for the owner (`rules.SAID_AGREED`).
+   whose decision, why and until when, what was changed in the sign-in service, each 24-hour browser pass, who became or is no longer
+   administrator, HR Head or head of a department, and a list of these people the owner has not confirmed. Each line begins with whose act
+   it was: "(HR Head)", "(owner)", "(administrator)", or only the name. **Not shown yet:** its sentences wait for the owner (`rules.SAID_AGREED`).
 4. **At once** the owner is told when somebody tries to change the records, when a day is missing or was closed more than a day
    late, when the records do not fit together, and when an act could be recorded nowhere: by mail to the owner's own address and in the Desk.
 5. **Every hour** another server fetches a copy, compares it and tells the owner by itself, also when the ERP is silent.
@@ -73,9 +74,13 @@ the server does not know are counted together, so nobody fills the registry with
 switched on (`rules.WARN_OWNER`): its sentence is not agreed yet.
 
 **What others decided.** The HR Head is no administrator, so this record does not watch them. The module that carries the decision out
-keeps it, sealed in the sign-in registry (at most 1000 lines and 100 days), and hands it to the report by the hook
-`admin_record_told`. These lines are **not** in the chain of marks and not in the copy on the other server. If they cannot be read, or an
-event has no sentence, the page says that it is not complete.
+keeps it, and every ten minutes the job takes what is new by the hook `admin_record_told` and writes it as sealed lines of this record:
+in the chain of marks, in the copy on the other server and kept as long. An event is taken when it is ten minutes old, so until then only
+the module has it. A module that cannot be read is asked again from the same moment; until it answers, and when an event has no sentence,
+the page says that it is not complete.
+
+**One personal record that was approved** for an administrator is a line on that administrator's page, one for each case, with who approved
+it once the module says so (`by` and `role` in `service.note`).
 
 ## Logic
 

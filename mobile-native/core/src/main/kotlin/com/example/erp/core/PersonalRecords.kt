@@ -17,7 +17,7 @@ import java.time.LocalDateTime
  * |     |                   |                                                            | without what it must have: left out, never guessed  |
  * | OR2 | whose record      | the name the server sends, cleaned as other names          | missing, null, blank, no text, a sign-in name: the  |
  * |     |                   |                                                            | page says that the name is not shown                |
- * | OR3 | who asks          | the name                                                   | a sign-in name is never shown: "An administrator"   |
+ * | OR3 | who asks          | the name                                                   | a sign-in name is never shown: "An admin"           |
  * | OR4 | times             | with a blank or a "T" between day and time, with fractions | anything else: none                                 |
  * | OR5 | the minutes       | a whole number from 5 to 60 (the setting's own limits)     | anything else: nothing is said of the length        |
  * | OR6 | what is sent      | `case` and `approve` (`request_id` joins them once signed) | `hold_back` is never sent                           |
@@ -59,7 +59,7 @@ object PersonalRecords {
     const val CLOSED = "This request has already ended. Nothing was changed." // NEW TEXT, needs both words
     const val GONE = "This request is not there any more. Nothing was changed." // NEW TEXT, needs both words
     const val ASKER_GONE = "The person who asked can no longer sign in. Nothing was changed." // NEW TEXT, needs both words
-    const val ADMINISTRATOR = "An administrator cannot answer this. Nothing was changed." // NEW TEXT, needs both words
+    const val ADMINISTRATOR = "An admin cannot answer this. Nothing was changed." // NEW TEXT, needs both words
     const val NOT_DONE = "This could not be done. Nothing was changed." // NEW TEXT, needs both words
 
     /** The words of the drawn fence while its page asks again. */
@@ -67,7 +67,7 @@ object PersonalRecords {
 
     private const val UNREADABLE = "The answer could not be read. Read the list again."
 
-    private fun asker(row: RecordRequest) = row.asker ?: "An administrator" // NEW TEXT, needs both words
+    private fun asker(row: RecordRequest, first: Boolean = true) = row.asker ?: if (first) "An admin" else "an admin" // NEW TEXT, needs both words
 
     /** "Salary Slip SAL-0001", in one safe line. */
     fun record(row: RecordRequest): String = "${Inbox.short(row.type)} ${Inbox.short(row.number)}"
@@ -90,11 +90,11 @@ object PersonalRecords {
     fun limits(minutes: Int?): String =
         "Read only, and only this one record. It ends by itself" + (if (minutes == null) "." else " after $minutes minutes.") // NEW TEXT, needs both words
 
-    fun yes(row: RecordRequest): String = "Yes, let ${asker(row)} read it" // NEW TEXT, needs both words
+    fun yes(row: RecordRequest): String = "Yes, let ${asker(row, first = false)} read it" // NEW TEXT, needs both words
 
     /** The fingerprint question's line: what is answered, and whose record it is or that its name is not shown. */
     fun signs(row: RecordRequest, yes: Boolean): String {
-        val what = "${asker(row)} read ${record(row)}, " + (row.whose?.let { "about $it" } ?: "name not shown") // NEW TEXT, needs both words
+        val what = "${asker(row, first = false)} read ${record(row)}, " + (row.whose?.let { "about $it" } ?: "name not shown") // NEW TEXT, needs both words
         return if (yes) "Let $what. Reason: ${Inbox.short(row.reason.orEmpty())}" else "Do not let $what" // NEW TEXT, needs both words
     }
 

@@ -217,7 +217,7 @@ internal fun ChangePage(
             stale -> MainButton("Read the list again", back)
             held -> Notice(StatusKind.WAIT, keptWords?.invoke() ?: SignedDecision.KEPT)
             again != null -> {
-                Text("Reason: ${again.args["reason"]}", style = MaterialTheme.typography.bodyLarge, color = Look.Ink)
+                again.args["reason"]?.let { Text("Reason: $it", style = MaterialTheme.typography.bodyLarge, color = Look.Ink) }
                 if (askAgain == null) MainButton("Try again", { send(again) })
                 else if (timeOver) SmallAction("Try again", { send(again, SIGNED) })
                 else {

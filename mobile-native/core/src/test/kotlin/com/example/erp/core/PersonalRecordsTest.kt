@@ -59,7 +59,9 @@ class PersonalRecordsTest {
                 PersonalRecords.rowTitle(row), PersonalRecords.question(row), PersonalRecords.yes(row), PersonalRecords.signs(row, true), PersonalRecords.signs(row, false),
                 PersonalRecords.openText(row), PersonalRecords.endQuestion(row),
             )
-            for (words in said) assertTrue(words, "An administrator" in words && "@" !in words)
+            for (words in said) assertTrue(words, "admin" in words && "@" !in words)
+            assertEquals("Yes, let an admin read it", PersonalRecords.yes(row))
+            assertEquals("Do not let an admin read Salary Slip SAL-0001, about Ravi", PersonalRecords.signs(row, false))
         }
     }
 
@@ -105,7 +107,7 @@ class PersonalRecordsTest {
             "case_unknown" to "This request is not there any more. Nothing was changed.",
             "record_not_found" to "This request is not there any more. Nothing was changed.",
             "administrator_unknown" to "The person who asked can no longer sign in. Nothing was changed.",
-            "administrator_no_approval" to "An administrator cannot answer this. Nothing was changed.",
+            "administrator_no_approval" to "An admin cannot answer this. Nothing was changed.",
             "hold_not_ready" to "This could not be done. Nothing was changed.",
             "server_only" to "This could not be done. Nothing was changed.",
             "a_new_code" to "This could not be done. Nothing was changed.",

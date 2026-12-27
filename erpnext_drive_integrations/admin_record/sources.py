@@ -14,11 +14,11 @@ def _name(account):
     return called(account) if account and account not in ownership.SERVER else None
 
 
-def called(user, own=()):
-    """The full name, and the sign-in name with it when somebody else has the same. `own`: other accounts of this person."""
+def called(user):
+    """The full name, and the sign-in name with it when somebody else has the same."""
     import frappe
     name = ownership.full_name(user)
-    return f'{name} ({user})' if set(frappe.get_all('User', filters={'full_name': name}, pluck='name')) - {user, *own} else name
+    return f'{name} ({user})' if set(frappe.get_all('User', filters={'full_name': name}, pluck='name')) - {user} else name
 
 
 def passes(first, until):

@@ -19,18 +19,19 @@ discussion that led to a decision is not repeated here.
   signal back, the app in front again, then after about 5, 15 and 60 seconds and every 5 minutes) while Chat is open. No timer
   of its own; out of sight nothing is tried again. A room whose timeline could not even be opened is also tried every 30 to 60 seconds, as before.
 - **How much:** pages of 50 until the start is reached or 50 messages show, at most 4 pages at a time, one room after the other.
-  If they held only answers, the next pass goes on where they stopped. The first read of a room follows the same rule. Where
+  If they held only answers, the next pass goes on where they stopped. The first read of a room or conversation follows the same rule. Where
   something shows, older messages wait until the room is opened again.
 - **Also without a `Clear`:** beside a message not sent yet the library may take the older messages out one by one. So a message
   of the server that leaves the list counts as a restart too. A single deleted message costs at most one such read.
 - **No tight loop:** a room restarted during its read, or within 30 to 60 seconds after it, waits for the next pass.
 - **Nothing is held up:** the reads have a job of their own; one without an answer stops neither a send, nor the other rooms'
-  new messages, nor the closing of chat, and after 60 seconds the next room is read. The first page of a room has the same 60 seconds.
+  new messages, nor the closing of chat, and after 60 seconds the next room is read. That holds for the first page too: rooms
+  and conversations are there at once with what the phone has, and without a signal an answer is taken in one not opened before.
 - **An open conversation stays open and keeps the typed text** while the restarted list lacks it. It closes, and the text goes, when the server
-  deleted it, when the room was read to its start without it, when the room is left, and at the lock, the sign-out and every wipe. The text is
+  deleted it, when neither the room, read to its start, nor its own messages have it, when the room is left, and at the lock, the sign-out and every wipe. The text is
   in memory only, as before.
 - **Known limits:** a conversation deleted during a gap stays open until the room is read to its start. The library may
-  answer a page before its messages are in the list; the app waits up to one second for them. Both to be looked at on the phone run.
+  answer a page before its messages are in the list; the app waits until the list was quiet for half a second, at most 3 seconds. Both to be looked at on the phone run.
 - **Where:** no manual step: the app does it by itself. `mobile-native` `MatrixChat.kt` (`readBack`, `read`, `page`, `readOn`),
   `ChatScreen.kt` (`nothingShown`, `stillOpen`), `ServerChatScreen.kt`, core `Chat.kt` (`RoomRead`); guide `docs/guides/phone-app.md`;
   tests `p406*` in `MatrixChatTest` and `ChatScreensTest`. AI-assisted by Claude Code.

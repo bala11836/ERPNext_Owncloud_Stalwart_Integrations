@@ -177,8 +177,8 @@ fun ChatScreen(
     // P406: every way into a room (list, pinned, alert, restored) passes here.
     LaunchedEffect(room?.id) { room?.let { actions.opened(it.id) } }
     // And "tries again by itself": the signal back, the app in front again, then the recovery's growing waits.
-    val unread = shown.flatMap { it.rooms }.filter { it.read == RoomRead.NOT_YET }
-    AutoRecover(unread.isNotEmpty()) { for (r in unread) actions.opened(r.id) }
+    val unread = shown.flatMap { it.rooms }.flatMap { r -> listOfNotNull(r.id.takeIf { r.read == RoomRead.NOT_YET }) + r.failed }
+    AutoRecover(unread.isNotEmpty()) { for (id in unread) actions.opened(id) }
     // An alert for one room leads to that room; a room that is not there leaves the list as it is.
     LaunchedEffect(asked) {
         if (asked != null) {
@@ -266,14 +266,20 @@ private fun nothingShown(room: Room, online: Boolean) = when {
 }
 
 /**
- * P406: the open conversation [last] while the list of [room] does not have it: as last shown, with what its own timeline
- * has now. Null (it closes, and what is typed goes): deleted, or the room was read to its start without it. One the
- * person just started has only the phone's own ID, which ends when the server has it.
+ * P406: the open conversation [last] while the list of [room] does not have it: its own timeline once that has the first
+ * message, until then what was last shown with it. Null (it closes, and what is typed goes): deleted, or neither the room,
+ * read to its start, nor its own timeline has it. One the person just started has only the phone's own ID, which ends
+ * when the server has it.
  */
 private fun stillOpen(room: Room, last: ChatThread): ChatThread? {
-    if (room.read == RoomRead.WHOLE || last.id in room.gone || last.messages.first().clientId != null) return null
-    val now = room.open.firstOrNull { it.id == last.id } ?: return last
-    return last.copy(messages = (last.messages.filter { it.sent } + now.messages).distinctBy { it.id })
+    if (last.id in room.gone || last.messages.first().clientId != null) return null
+    val now = room.open.firstOrNull { it.id == last.id }?.messages.orEmpty()
+    if (now.any { it.id == last.id }) return last.copy(messages = now)
+    if (room.read == RoomRead.WHOLE) return null
+    if (now.isEmpty()) return last
+    // By time, the person's own unsent ones last; those of [last] are left out: sent meanwhile, they have a new ID.
+    val both = (now + last.messages.filter { it.clientId == null }).distinctBy { it.id }
+    return last.copy(messages = both.sortedWith(compareBy({ it.clientId != null }, { it.at })))
 }
 
 @Composable

@@ -102,11 +102,13 @@ data class ChatThread(val id: String, val messages: List<Message>, val unread: I
  * A room as the server describes it to this person. [member] and [mayPost] are the server's answers (membership,
  * and the room's posting level against the person's); there is no default, so a room never says yes by omission.
  * P406: [read] is how far its messages were read, so no [threads] alone does not mean an empty room. [open]: conversations
- * opened on this phone that [threads] does not have now, as far as they are known; [gone]: those deleted at the server.
+ * opened on this phone that [threads] does not have now, as far as they are known; [gone]: those deleted at the server; [failed]: opened ones whose own older
+ * messages could not be read yet.
  */
 data class Room(
     val id: String, val name: String, val kind: RoomKind, val member: Boolean, val mayPost: Boolean, val threads: List<ChatThread> = emptyList(),
     val read: RoomRead = RoomRead.WHOLE, val open: List<ChatThread> = emptyList(), val gone: Set<String> = emptySet(),
+    val failed: Set<String> = emptySet(),
 )
 
 /** P406: how far a room's messages were read on this phone. */

@@ -497,6 +497,65 @@ class ChatScreensTest {
         assertEquals("back in the list", 1, typed("On my way"))
     }
 
+    /** P406: the room was read to its start and the list still lacks it, but its own timeline has it: it stays open, with the text. */
+    @Test
+    fun p406AConversationItsOwnTimelineStillHasStaysOpen() {
+        val first = Message("t", "Engineer", false, "Pour on Friday?", now)
+        room = room!!.copy(threads = listOf(ChatThread("t", listOf(first))))
+        showRoom()
+        tap("Site A")
+        tap("Pour on Friday?")
+        reach(compose.onNode(hasSetTextAction())).performTextInput("On my way")
+        room = room!!.copy(threads = emptyList(), read = RoomRead.WHOLE, open = listOf(ChatThread("t", listOf(first))))
+        compose.waitForIdle()
+        heading("Pour on Friday?")
+        assertEquals(1, typed("On my way"))
+    }
+
+    /** P406: kept open, it shows no answer the server deleted, no sent message twice, and everything by its time. */
+    @Test
+    fun p406AConversationKeptOpenShowsWhatItsOwnTimelineHas() {
+        val first = Message("t", "Engineer", false, "Pour on Friday?", now.minusMinutes(9))
+        val deleted = Message("d", "Keeper", false, "Wrong room", now.minusMinutes(8))
+        val mine = Message("c1", "Me", true, "I have it", now.minusMinutes(5), waiting = true, clientId = "c1")
+        val sent = mine.copy(id = "e1", waiting = false, clientId = null)
+        val older = Message("o", "Keeper", false, "Gate is open", now.minusMinutes(7))
+        room = room!!.copy(threads = listOf(ChatThread("t", listOf(first, deleted, mine))))
+        showRoom()
+        tap("Site A")
+        tap("Pour on Friday?")
+        fun top(text: String) = compose.onNodeWithText(text).fetchSemanticsNode().positionInRoot.y
+        // Its own timeline does not reach back to the first message yet.
+        room = room!!.copy(threads = emptyList(), read = RoomRead.PART, open = listOf(ChatThread("t", listOf(sent, older))))
+        compose.waitForIdle()
+        assertEquals("once", 1, compose.onAllNodesWithText("I have it").fetchSemanticsNodes().size)
+        assertTrue("by time", top("Wrong room") < top("Gate is open") && top("Gate is open") < top("I have it"))
+        room = room!!.copy(open = listOf(ChatThread("t", listOf(first, older, sent))))
+        compose.waitForIdle()
+        absent("Wrong room")
+        shown("I have it")
+    }
+
+    /** P406: a pass asks only for the opened conversation that failed, not for its room, which is fine. */
+    @Test
+    fun p406APassReadsOnlyWhatFailed() {
+        val clock = 1_000_000L
+        Recover.reset()
+        Recover.clock = { clock }
+        try {
+            room = room!!.copy(read = RoomRead.PART, failed = setOf("t"), threads = listOf(ChatThread("t", listOf(Message("t", "Engineer", false, "Pour on Friday?", now)))))
+            showRoom()
+            compose.waitForIdle()
+            Recover.arrived()
+            Recover.tick(open = true)
+            compose.waitForIdle()
+            assertEquals(listOf("t"), told)
+        } finally {
+            Recover.reset()
+            Recover.clock = android.os.SystemClock::elapsedRealtime
+        }
+    }
+
     /** P406: a conversation deleted, one missing once the room was read to its start, and a room left close it; the typed text goes. */
     @Test
     fun p406AConversationReallyGoneStillClosesAndDropsTheText() {

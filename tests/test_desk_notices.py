@@ -646,6 +646,8 @@ accept:[...document.querySelectorAll('#ph-notice-acts button')].every(b=>{const 
         down = lambda d: page.evaluate('d=>ON.download(Object.assign(d,d.text?{blob:new Blob([d.text])}:{}))', d)
         down({'name': 'In Drive.pdf', 'from': 'https://drive.example.com/dav/spaces/a/In%20Drive.pdf', 'text': 'x'})
         self.run_on(page, 2000)
+        self.assertEqual(self.notice(page), 'This file is already in Drive.')
+        self.run_on(page, 6000)
         self.assertEqual(self.notice(page), '')
         page.evaluate("document.querySelector('[data-app-id=drive]').click()")
         self.run_on(page, 1000)

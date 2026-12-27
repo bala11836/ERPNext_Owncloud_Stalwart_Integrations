@@ -52,7 +52,7 @@ def refuse(code, exc=None):
 
 def refuse_suspended():
     from erpnext_drive_integrations.custom_hr import presence
-    presence.refuse('Your sign-in key is suspended. HR or the admin will contact you.', 'key_suspended',
+    presence.refuse('Your sign-in key is suspended. HR will contact you.', 'key_suspended',
                     frappe.AuthenticationError)
 
 
@@ -446,6 +446,26 @@ def tell(people, code, link=None, mail=True, line=None, **values):
     return told
 
 
+def tell_once(book, keys, send):
+    """For a notice about something that goes on: sent once while it is so, and again when it begins anew. `book`: a dict the caller keeps in a
+    sealed record and holds locked, changed here; `keys`: text for each thing that is so at this moment; `send(key, mail)` sends one and answers
+    how many of those who must hear got it (`tell`). A key counts as told only when somebody got it: otherwise the next look sends it again.
+    `mail` is true at most once in 24 hours for a key, the bell comes every time. Answers the keys that were told now."""
+    day_ago, moment = now() - datetime.timedelta(days=1), now().isoformat()
+    mailed = {key: at for key, at in (book.get('mailed') or {}).items() if when(at) > day_ago}
+    before = set(book.get('told') or [])
+    new = [key for key in sorted(set(keys) - before) if send(key, key not in mailed)]
+    book['told'] = sorted(before & set(keys) | set(new))
+    book['mailed'] = {**{key: moment for key in new}, **mailed}
+    return new
+
+
+def short(name):
+    """A name somebody typed, for one line of a message: one space between words, no double quote, at most 60 characters."""
+    line = ' '.join(str(name or '').split()).replace('"', "'")
+    return line if len(line) <= 60 else line[:59].rstrip() + '\u2026'
+
+
 def _busy():
     from erpnext_drive_integrations.custom_hr import request_log
     return request_log._busy()
@@ -496,7 +516,7 @@ def name_owner(user):
         state['next'] = {'user': person, 'by': actor, 'at': now().isoformat()}
     record(f'{person} named as the owner')
     tell([person], 'notice_owner_named')
-    tell([u for u in administrators.active(state, but=actor) if not rules.one_account(u, person)], 'notice_owner_named_others')
+    tell([u for u in administrators.told(state, but=actor) if not rules.one_account(u, person)], 'notice_owner_named_others')
     return {'code': 'done', 'user': person}
 
 
@@ -581,8 +601,8 @@ def confirm(master_password):
                      private={'password': kept})
         owner_recovery.keep_face(state)
         from erpnext_drive_integrations.custom_hr import installed
-        installed.handover(state)
-        admins = administrators.active(state, but=user)
+        installed.handover(state, before)
+        admins = administrators.told(state, but=user)
     _owner_records()
     personal_roles.settle_now()   # before there was an owner nothing was taken from the administrators
     personal_window.tell_new_owner(user)
@@ -643,7 +663,7 @@ def take_from_server():
     with change() as state:
         before = state['owner']
         state.update(owner=None, private={}, next=None, recovery=None, handed=state.get('handed') or now().isoformat())   # no set-up again
-        admins = administrators.active(state)
+        admins = administrators.told(state)
     _owner_records()
     record('taken back on the server' + (f', from {before["user"]}' if before else ''))
     now_owner, was = users(), [before['user']] if before and not is_owner_account(before['user']) else []

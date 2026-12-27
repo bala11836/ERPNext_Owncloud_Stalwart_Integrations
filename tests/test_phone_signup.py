@@ -44,6 +44,7 @@ fake.clear_messages = lambda: None
 NOW = [datetime(2026, 12, 2, 10, 0, 0)]
 utils = types.ModuleType('frappe.utils')
 utils.now_datetime = lambda: NOW[0]
+utils.nowdate = lambda: str(NOW[0].date())
 utils.add_to_date = lambda value, hours=0, minutes=0, days=0, **_: value + timedelta(days=days, hours=hours, minutes=minutes)
 utils.add_days = lambda value, days: value + timedelta(days=days)
 utils.get_datetime = lambda value: value if isinstance(value, datetime) else datetime.fromisoformat(str(value))

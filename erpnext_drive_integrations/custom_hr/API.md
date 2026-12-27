@@ -2913,7 +2913,7 @@ runs on the phone alone, and the invitation is made only after the face check an
    sign-in service is checked and the person's ERP Mobile keys are noted as the old keys, as at an approval.
    **Answer:** `{code: "done", name, state: "Approved", kind: "Re-key", account, confirmer_role, version,
    invitation_expires_at}`. The person's other waiting requests close, and the person is told by mail.
-   **Refusals:** `key_suspended` (403: the person's key is suspended; HR or the admin lifts it first; RK-S4, added
+   **Refusals:** `key_suspended` (403: the person's key is suspended; HR lifts it first; RK-S4, added
    6 December 2026), `not_found`, `not_allowed` (not a re-key, not one who may confirm it, or the account never had a
    key), `version_needed`,
    `decided`, `changed`, `own_request`, `expired`, `person_inactive`, `account_changed`, `no_signin_account`,
@@ -3534,7 +3534,7 @@ These calls are not yet in the list the `contract` number is made of (`contract.
 | `installed_choices` (GET) | nothing | `code`, `people`: `user` (what `installed_give` takes), `full_name`, `department` (its record name, or null), `sign_in_name` (or null until the person has signed in once), enabled accounts only; `departments`: `name` (what `installed_give` takes) and `label` (what to show) |
 | `installed_give` (POST, signed) | `user`; `role`: `administrator`, `hr_head` or `department_head`; `department`: only for `department_head`; `request_id` | `code` `done`, `user`, `role` |
 | `installed_take` (POST, signed) | the same | the same; an administrator taken off by the owner: also what `administrator_remove` answers |
-| `installed_confirm` (POST, signed) | `mark` of the list that was shown; `request_id` | `code` `done`; `request_too_old`: the list changed since, read it again |
+| `installed_confirm` (POST, signed) | `mark` of the list that was shown; `request_id` | `code` `done`; `request_too_old`: the list changed since, read it again ("The list has changed. Please look again. Nothing was changed.") |
 
 | `installed_list` answers | What it is |
 |:--|:--|
@@ -3542,13 +3542,14 @@ These calls are not yet in the list the `contract` number is made of (`contract.
 | `items` | one row for each role a person holds, as below |
 | `to_confirm` | true for an owner who has not confirmed the list yet |
 | `mark` | goes back with `installed_confirm` |
-| `no_hr_head` | true: nobody with an enabled account is the HR Head |
+| `no_hr_head` | true: no HR Head is there: the account is off, or the staff record says that they have left (its state, or a leaving date that has passed) |
 | `handover_done` | false until the first owner has confirmed |
 | `both_until_handover` | the caller's own account while they may choose themselves as HR Head although they are an administrator (show "Until the handover only."), else null |
-| `setup_line` | for the first owner until they confirm the list: one line on what was done during set-up without a message, else null |
-| `setup_uncounted` | the parts that could not be counted or read; there is no text for it, show nothing |
+| `setup_line` | for the first owner until they confirm the list: one line on what was done during set-up without a message, or "What was done during set-up could not be counted completely. Call the person who runs the server.", else null |
+| `merged_lines` | new, for the owner until they confirm the list: one sentence for each department that became part of another ("Stores is now part of Accounts. Its head was taken off. Please look at the list again."); missing or empty means none. While it is not empty show these instead of the question about people chosen before |
+| `setup_uncounted` | the parts that could not be counted or read; `setup_line` says it for what was done during set-up, for `areas` show nothing |
 | `no_top_line` | for the first owner until they confirm the list: one line naming the departments without a head and the projects without a project manager, else null (its wording is proposed) |
-| `ended` | for the owner until they confirm the list: what ended at the handover, each `user`, `full_name`, `department`, `at` (the first administrator had chosen themselves as its head); else empty |
+| `ended` | for the owner until they confirm the list: who ended as a head at the handover, each `user`, `full_name`, `department`, `at`: administrators, by whichever account, whom no owner had chosen, and what the first administrator had chosen for themselves; else empty |
 
 | A row of `items` | What it is |
 |:--|:--|
@@ -3560,7 +3561,7 @@ These calls are not yet in the list the `contract` number is made of (`contract.
 | `owner` | whether it is the owner's account |
 | `unknown` | true: holds the role, but the record does not know them (given in the database) |
 | `both_roles` | the account of the same person in the other role (their own when one account holds both), or null |
-| `until_handover` | true for one person who holds both while the site is set up, and for a department the first administrator chose themselves as the head of: it ends at the handover |
+| `until_handover` | true for one person who holds both while the site is set up, and for a head who ends at the handover: an administrator by whichever account, or what the first administrator chose for themselves; not what the person already named as the owner chose |
 | `same_name` | true: an administrator and an HR Head have the same name; it may be two people |
 | `was_hr_head` | true: the HR Head's role was taken off this administrator |
 
@@ -3702,7 +3703,7 @@ decision and payment through the Desk or REST), and of every submit:
 | `phone_only` | verify, approve or pay not on the key phone (submit works on any signed-in device); also the payment apps' own paying calls (bulk pay and submit, a RazorpayX payout), and a decision in a leave application's, expense claim's or shift request's own approval field. A member of the Apple exception group signed in with Apple counts as their phone while the owner's `apple_signin_approvals` is on; each such action is recorded as `apple-signin` |
 | `no_check_in` | no check-in today, after `check_in_grace_minutes` (default 60) from the person's shift start; a check-in waiting to sync on the key phone counts when the phone sends it in the header `X-Unformat-Pending-Check-In` (`<signed>.<signature>`, the same as the check-in's own) |
 | `away_today` | the person is absent or on leave today (without approved work from home): their sessions end, the day is flagged and HR is told; the key is suspended only when HR confirms |
-| `key_suspended` | HR confirmed an incident: the key is suspended, every request is refused and signed out until HR or the admin lifts it |
+| `key_suspended` | HR confirmed an incident: the key is suspended, every request is refused and signed out until HR lifts it |
 | `signature_needed`, `signature_invalid`, `signature_mismatch`, `signature_expired`, `signature_used`, `stale_decision`, `decision_too_old` | **a signed decision** (P217, S10; owner, 11 December 2026): from the key phone's app, every verify, approve or pay also carries the header `X-Signed-Decision: <signed>.<signature>`, signed by the phone's key (kind `decision`, the check-in's scheme) over `{user, method, request_id, body_sha256, signed_at}`: `method` the called method (or the request path), `body_sha256` the SHA-256 hex of the raw request body as sent, `signed_at` the phone's clock (ISO 8601). Refused when missing or not checkable (`signature_needed`, `signature_invalid`), when a signed field differs from the request (`signature_mismatch`), when `signed_at` lies more than `decision_signature_seconds` (120, owner only, 30-600) ahead of the server's clock or behind it, except the app's resend of the same request up to its kind's hours after it (P311: `decision_resend_hours_<kind>`, owner only, see `bootstrap`'s `decision_windows`; `decision_resend_hours`, 24, 1-72, for a call of no kind; a document of no kind: the fewest hours of any kind; a call of a fixed kind deciding a document of a known kind: the fewer hours of the two; a later guard of the same request, a bulk call or a hook that pays, is checked against its own kind with the same age; with 0 hours, payments by default, the refusal says the decision needs signal; signed ahead of the server's clock, it says the phone's clock is ahead and the answer carries `reason`: `clock_ahead` beside the code, so the app tells the two apart without reading the sentence) (MD, 11 December 2026: after a lost answer or no signal the app sends the signed request again by itself, no second fingerprint) (`signature_expired`), or when the same signature comes again while its first request is still being carried out, or after one that kept no request ID (`signature_used`; kept for twice `decision_signature_seconds`, the resend time and a minute). A resend of a carried-out request gets its first answer; a request refused after its signature passed keeps nothing, so the app's automatic resend of it passes with the same signature. A pay without an outside payout too; a pay with a RazorpayX payout keeps its mark unless the owner's `pay_resend_after_rollback` (no) is yes and RazorpayX still keys the payout by the Payment Entry's name; a Payment Entry made in the same request always keeps it. The payment apps' paying calls take `request_id` and answer a repeat with the first answer. A resend older than `decision_signature_seconds` (a late resend) must name the revision of what it decides, still current, else `stale_decision`; a late resend of a call that names no document is refused `decision_too_old` ("Open it again and decide again"). The field each call sends on a late resend is in the table below ("Late resends of signed decisions"). Owner-only switches: `decision_signature` (`yes`; `no`, the owner's exception of 14 December 2026 until the app that signs ships, accepts these decisions unsigned on any site, with a standing notice in the admin alert inbox; `test_site_only` is retired) and `decision_web_view_unsigned` (O3, the owner: `no`: a decision from the phone's own browser session, without the app's token, is refused `signature_needed`; signed approvals are on in production only when no decision is made from a web view, so every decision screen is native before production). An Apple-exception sign-in cannot sign: its decisions pass unsigned only while the owner's `apple_signin_approvals` is on (O2, the owner), each recorded for the owner's daily summary; otherwise `signature_needed` |
 
 #### Late resends of signed decisions
@@ -4293,7 +4294,8 @@ alert, with its own mark.
 
 ### `presence_incidents` (GET) and `presence_incident_decide` (POST)
 
-The incidents (a person away today who acted) for HR and the admin: `name`, `user`, `employee`, `employee_name`
+The incidents (a person away today who acted) for HR: the HR Head, or the HR Exec of the person's site. An administrator gets an empty list, and
+`not_allowed` for a decision, except the owner while one (27 December 2026; until then the admin too). The shape is unchanged: `name`, `user`, `employee`, `employee_name`
 (the person's name; null when it is not known), `site`, `site_label` (the site's name as in bootstrap's
 `sites[].label`; null without a site), `day`, `why`
 (`absent`, `on_leave`), `state` (`Open`, `Suspended`, `Cleared`, `Lifted`), `suspended`, `actions`, `decided_by`,

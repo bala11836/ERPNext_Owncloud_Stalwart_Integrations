@@ -62,7 +62,8 @@ def _administrator(user):
 
 
 def _active_employee(user):
-    return bool(frappe.db.get_value('Employee', {'user_id': ownership.stored(user), 'status': 'Active'}, 'name'))
+    from erpnext_drive_integrations.custom_hr import access
+    return access.works_here(ownership.stored(user)) and bool(frappe.db.get_value('Employee', {'user_id': ownership.stored(user), 'status': 'Active'}, 'name'))
 
 
 def _refuse_roles(user, gained, actor):
@@ -287,9 +288,9 @@ def before_confirming(user, state):
 
 
 def heads(but=()):
-    """The accounts in use that are HR Head."""
-    from erpnext_drive_integrations.custom_hr import installed
-    return [each for each in installed.holders() if not owner_rules.among(each, but) and frappe.db.get_value('User', each, 'enabled')]
+    """The HR Heads who are there: the account is on and they still work here."""
+    from erpnext_drive_integrations.custom_hr import access, installed
+    return [each for each in installed.holders() if not owner_rules.among(each, but) and access.works_here(each)]
 
 
 def take(state, user, roles):

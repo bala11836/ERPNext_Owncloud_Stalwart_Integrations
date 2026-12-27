@@ -5,6 +5,7 @@ switch per site; restricted hours per company or site; short sessions during the
 retention jobs), the admin page's reads and the Desk page's half of the agreement with the thin client's helper.
 Frappe is faked; the module's own code is imported for real. Written with AI assistance (Claude).
 """
+import contextlib
 import datetime
 import json
 import re
@@ -42,6 +43,10 @@ def _match(doc, filters):
         have = doc.get(key)
         if isinstance(want, list):
             op, value = want
+            if op == 'in' and have not in value or op == '!=' and have == value:
+                return False
+            if op == '>=' and not (have is not None and have >= value):
+                return False
             if op == '<' and not (have is not None and have < value):
                 return False
             if op == '>' and not (have is not None and have > value):
@@ -55,6 +60,7 @@ class Store:
     def __init__(self):
         self.rows = {}
         self.transfers = {}      # P311: LocalSend Transfer
+        self.locked, self.at_lock, self.locked_reads = [], lambda: None, []
 
     def get_all(self, doctype, filters=None, fields=None, limit=None, order_by=None, limit_start=0,
                 limit_page_length=None, pluck=None):
@@ -83,6 +89,7 @@ def make_frappe():
     frappe.roles = {}
     frappe.single = {}
     frappe.users = []
+    frappe.enabled = {}
     frappe.existing_roles = set()
     frappe.inserted = []
     frappe.whitelist = lambda **kw: (lambda f: f)
@@ -90,6 +97,8 @@ def make_frappe():
     frappe.local = types.SimpleNamespace(response={}, flags=types.SimpleNamespace())
     frappe.form_dict = {}
     frappe.PermissionError = PermissionError_
+    frappe.QueryDeadlockError = type('QueryDeadlockError', (Exception,), {})
+    frappe.log_error = lambda *a, **k: None
 
     def throw(message, exc=None, title=None):
         raise (exc or ValidationError)(message)
@@ -108,6 +117,7 @@ def make_frappe():
             rows = store.transfers if self['doctype'] == 'LocalSend Transfer' else store.rows
             assert self['name'] not in rows, 'a duplicate row'
             rows[self['name']] = {k: v for k, v in self.items() if k != 'doctype'}
+            rows[self['name']].setdefault('creation', api._dt(api.clock()))    # the server's time, as Frappe writes it
             return self
 
         def db_insert(self):
@@ -116,14 +126,32 @@ def make_frappe():
     frappe.get_doc = lambda data: Doc(data)
     frappe.clear_cache = lambda **kw: None
 
-    def set_value(doctype, name, values, update_modified=True):
-        store.rows[name].update(values)
+    def set_value(doctype, name, values, value=None, update_modified=True):
+        store.rows[name].update(values if isinstance(values, dict) else {values: value})
+
+    def get_value(doctype, name, fields, as_dict=False, for_update=False):
+        if doctype == 'User':
+            return frappe.enabled.get(name, 0)
+        if for_update:
+            store.locked.append(name)
+            store.at_lock()
+        row = store.rows.get(name)
+        if row is None or not as_dict:
+            return row and row.get(fields)
+        return {k: row.get(k) for k in fields}
+
+    def get_values(doctype, filters, fields='name', as_dict=False, for_update=False, order_by=None, limit=None):
+        if for_update:
+            store.locked_reads.append(dict(filters))
+        found = store.get_all(doctype, filters, [fields] if isinstance(fields, str) else fields, limit)
+        return found if as_dict else [tuple(d.values()) for d in found]
+
     def exists(doctype, name):
         return name in frappe.existing_roles if doctype == 'Role' else True
 
     def set_single_value(doctype, field, value):
         frappe.single[field] = value
-    frappe.db = types.SimpleNamespace(set_value=set_value, exists=exists, set_single_value=set_single_value,
+    frappe.db = types.SimpleNamespace(set_value=set_value, get_value=get_value, get_values=get_values, rollback=lambda: None, commit=lambda: None, exists=exists, set_single_value=set_single_value,
                                       get_single_value=lambda doctype, field: frappe.single.get(field),
                                       sql_list=lambda query, values=(): [k for k in frappe.single
                                                                          if not isinstance(frappe.single[k], list)])
@@ -295,7 +323,7 @@ class Settings(unittest.TestCase):
         # who, where, which profile and when; nothing about what was done
         self.assertEqual(names, {'session_id', 'user', 'full_name', 'profile', 'device', 'site', 'status',
                                  'started_at', 'last_seen', 'ended_at', 'duration_seconds', 'end_reason',
-                                 'closed_by_server', 'short', 'planned_end', 'proof'})
+                                 'closed_by_server', 'short', 'planned_end', 'proof', 'signin'})
         reasons = [f for f in session['fields'] if f['fieldname'] == 'end_reason'][0]['options'].split('\n')
         self.assertEqual(reasons, [''] + list(rules.END_REASONS))
         self.assertEqual(rules.END_REASONS, ('sign-out', 'idle', 'restart', 'short-session', 'restricted-hours',
@@ -879,6 +907,463 @@ class CallsMore(CallsBase):
         self.assertEqual(len(api.sessions()['sessions']), 1)
         FRAPPE.session.user = 'boss@example.com'                 # System Manager always reads
         self.assertEqual(api.sessions(limit=1)['sessions'][0]['profile'], 'Work')
+
+
+class OpenedAgain(CallsBase):
+    """A session the server closed for silence opens again at its own next beat (P198), and at nothing else."""
+
+    def setUp(self):
+        super().setUp()
+        FRAPPE.enabled = {'ann@example.com': 1, 'boss@example.com': 1}
+        FRAPPE.store.locked, FRAPPE.store.at_lock, FRAPPE.store.locked_reads = [], lambda: None, []
+        self.signin, self.stands, self.asked, self.enforced = 'key-1', True, [], True
+
+        def current(key, user):
+            self.asked.append((key, user))
+            if isinstance(self.stands, Exception):
+                raise self.stands
+            return self.stands
+        portal = types.ModuleType('erpnext_drive_integrations.portal')
+        portal.sso = types.SimpleNamespace(enabled=lambda: self.enforced, computer_session=lambda: self.signin,
+                                           computer_session_current=current)
+        patch = mock.patch.dict(sys.modules, {'erpnext_drive_integrations.portal': portal})
+        patch.start()
+        self.addCleanup(patch.stop)
+
+    def silent(self, profile='work', **more):
+        """Heard from until 10:10, closed by the hourly job at 11:00, and now it is 11:30."""
+        self.now = self.T0
+        self.t = self.ticket(profile, **more)['ticket']
+        self.now = self.T0 + 600
+        self.event(self.t, 'beat', self.now)
+        self.now = self.T0 + 3600
+        self.assertEqual(api.close_stale(), 1)
+        self.now = self.T0 + 5400
+
+    def beat(self, at_=None):
+        return self.event(self.t, 'beat', self.now if at_ is None else at_)
+
+    def final(self):
+        before = dict(self.row())
+        self.assertTrue(self.beat()['ok'])
+        self.assertEqual(self.row(), before)
+        self.assertEqual(before['status'], 'ended')
+
+    def test_a_beat_opens_it(self):
+        self.silent()
+        self.assertEqual(self.beat(), {'ok': True, 'policy': {}})        # the answer is as before
+        row = self.row()
+        self.assertEqual((row['status'], row['ended'], row['reason'], row['closed_by_server'], row['duration'],
+                          row['last_seen']), ('open', None, '', False, 0, self.now))
+        self.assertEqual(self.asked, [('key-1', 'ann@example.com')] * 2, 'also behind the lock')
+        self.assertEqual(api.close_stale(), 0)
+        self.now += 600                                                   # it can end, as any other
+        self.event(self.t, 'end', self.now, 'sign-out')
+        self.assertEqual((self.row()['reason'], self.row()['duration']), ('sign-out', 6000))
+        self.final()
+
+    def test_again_after_a_second_break(self):
+        self.silent()
+        self.beat()
+        self.now += 3600
+        self.assertEqual(api.close_stale(), 1)
+        self.beat()
+        self.assertEqual(self.row()['status'], 'open')
+
+    def test_only_a_beat(self):
+        self.silent()
+        before = self.row()
+        for kind, reason in (('start', None), ('end', 'unknown')):
+            self.event(self.t, kind, self.now, reason)
+            self.assertEqual(self.row(), before)
+
+    def test_what_the_web_window_sends_is_taken_again(self):
+        """`ask_from_pc`, `mark_for_pc` and `blocked` all read the ticket through this one."""
+        from erpnext_drive_integrations.thinclient_sessions import web_sites_api
+        self.silent()
+        self.assertEqual(web_sites_api._work_ticket({'ticket': self.t})[1]['error'], 'tc_session_ended')
+        self.beat()
+        claim, refusal = web_sites_api._work_ticket({'ticket': self.t})
+        self.assertEqual((claim['u'], refusal), ('ann@example.com', None))
+
+    def test_a_beat_kept_from_long_ago_says_nothing_about_now(self):
+        self.silent()
+        self.beat(self.now - 1800)
+        self.assertEqual(self.row()['status'], 'ended')
+        self.beat(self.now - 1799)
+        self.assertEqual(self.row()['status'], 'open')
+
+    def test_an_end_the_thin_client_said_is_final(self):
+        for reason in rules.END_REASONS:
+            FRAPPE.store.rows.clear()
+            self.now = self.T0
+            self.t = self.ticket()['ticket']
+            self.event(self.t, 'end', self.T0 + 60, reason)
+            self.now += 600
+            self.final()
+
+    def test_a_late_end_replaces_the_silence_and_is_final(self):
+        self.silent()
+        self.event(self.t, 'end', self.T0 + 1200, 'sign-out')
+        self.final()
+
+    def test_a_newer_session_on_that_thin_client_is_final(self):
+        self.silent()
+        newer = self.ticket(sid=SID2, user='boss@example.com')['ticket']
+        self.final()
+        self.event(newer, 'end', self.now, 'sign-out')
+        self.final()                                                      # also when that one is over
+        FRAPPE.store.rows[SID2]['started_at'] = api._dt(self.T0 - 7200)   # and when its PC's clock was behind
+        self.final()
+
+    def test_a_newer_session_that_closed_it_is_final(self):
+        self.t = self.ticket()['ticket']
+        self.now += 60
+        self.ticket(sid=SID2, user='boss@example.com')
+        self.assertTrue(self.row()['closed_by_server'])
+        self.final()
+
+    def test_a_newer_session_under_the_thin_clients_other_name_is_final(self):
+        FRAPPE.session.user = 'ann@example.com'
+        self.t = api.ticket('work', SID, 'thinclient-a1b2c3', 'UTC', was='thinclient-old')['ticket']
+        self.now += 3600
+        self.assertEqual(api.close_stale(), 1)
+        self.ticket(sid=SID2, user='boss@example.com', device='thinclient-old')
+        self.final()
+
+    def test_a_newer_session_of_the_person_elsewhere_is_final(self):
+        self.silent()
+        self.ticket(sid=SID2, device='thinclient-other')
+        self.final()
+
+    def test_an_older_session_or_somebody_elses_elsewhere_does_not_matter(self):
+        self.now = self.T0 - 7200
+        self.ticket(sid='c' * 32, device='thinclient-other')
+        self.ticket(sid='d' * 32, user='boss@example.com')
+        self.now = self.T0
+        self.t = self.ticket()['ticket']
+        self.ticket(sid=SID2, user='boss@example.com', device='thinclient-other')
+        self.now += 3600
+        api.close_stale()
+        self.beat()
+        self.assertEqual(self.row()['status'], 'open')
+
+    def test_a_sign_in_that_no_longer_stands_is_final(self):
+        self.silent()
+        for stands in (False, None, OSError('the registry cannot be read')):
+            self.stands = stands
+            self.final()
+
+    def test_a_session_without_its_sign_in_is_final(self):
+        self.signin = None
+        self.silent()
+        self.final()
+        self.assertEqual(self.asked, [])
+
+    def test_asking_the_ticket_again_keeps_the_newer_sign_in_of_the_same_person(self):
+        self.silent()
+        self.signin = 'key-2'
+        self.ticket()
+        self.assertEqual(self.row()['status'], 'ended', 'only the beat opens')
+        self.signin = None
+        self.ticket()
+        self.beat()
+        self.assertEqual(set(self.asked), {('key-2', 'ann@example.com')})
+
+    def test_a_site_without_the_sign_in_service_has_only_its_own_rows(self):
+        self.enforced = False
+        self.silent()
+        self.beat()
+        self.assertEqual(self.row()['status'], 'open')
+
+    def test_an_account_switched_off_is_final(self):
+        self.silent()
+        for enabled in ({'ann@example.com': 0}, {}):
+            FRAPPE.enabled = enabled
+            self.final()
+
+    def test_a_ticket_of_somebody_else_or_too_old_opens_nothing(self):
+        self.silent()
+        mine = self.t
+        self.t = rules.make_ticket(api._key(), SID, 'boss@example.com', 'work', 'thinclient-a1b2c3', 'UTC', self.T0)
+        self.assertEqual(self.beat()['error'], 'tc_bad_ticket')
+        self.t = 'v1.e30.AAAA'
+        self.assertEqual(self.beat()['error'], 'tc_bad_ticket')
+        self.t, self.now = mine, self.T0 + 25 * 3600
+        self.assertEqual(self.beat()['error'], 'tc_old_ticket')
+        self.assertEqual(self.row()['status'], 'ended')
+
+    def test_a_beat_never_writes_open_over_a_sign_out(self):
+        """The end comes in between the beat's arrival and its reading: read behind the lock, the end stays."""
+        for closed in (False, True):
+            with self.subTest(closed_by_the_server=closed):
+                FRAPPE.store.rows.clear()
+                self.silent()
+                if not closed:
+                    self.beat()
+                steps = []
+
+                def at_lock():
+                    FRAPPE.store.at_lock = lambda: None
+                    steps.append('lock')
+                    FRAPPE.store.rows[SID].update(status='ended', end_reason='sign-out', closed_by_server=0)
+                FRAPPE.store.at_lock = at_lock
+                with mock.patch.object(FRAPPE.db, 'commit', lambda: steps.append('commit')):
+                    self.assertTrue(self.beat()['ok'])
+                self.assertEqual(steps, ['commit', 'lock'], 'the row is the first thing read')
+                self.assertEqual((self.row()['status'], self.row()['reason']), ('ended', 'sign-out'))
+
+    def test_a_sign_out_during_a_deadlock_stays(self):
+        self.silent()
+        real = FRAPPE.db.get_values
+
+        def deadlock(*a, **k):
+            if k.get('for_update'):
+                raise FRAPPE.QueryDeadlockError
+            return real(*a, **k)
+
+        def undone():
+            FRAPPE.store.rows[SID].update(status='ended', end_reason='sign-out', closed_by_server=0)
+        with mock.patch.object(FRAPPE.db, 'get_values', deadlock), mock.patch.object(FRAPPE.db, 'rollback', undone):
+            self.assertTrue(self.beat()['ok'])
+        self.assertEqual(self.row()['reason'], 'sign-out')
+
+    def test_an_event_the_database_undid_is_written_once_more(self):
+        self.silent()
+        self.beat()
+        for times in (1, 2):
+            real, left = api._save, [times]
+
+            def stopped(row):
+                left[0] -= 1
+                if left[0] >= 0:
+                    raise FRAPPE.QueryDeadlockError
+                real(row)
+            self.now += 60
+            with mock.patch.object(api, '_save', stopped), mock.patch.object(FRAPPE.db, 'rollback') as back:
+                if times == 1:
+                    self.assertTrue(self.beat()['ok'])
+                    self.assertEqual(self.row()['last_seen'], self.now)
+                else:
+                    self.assertRaises(FRAPPE.QueryDeadlockError, self.beat)
+            self.assertEqual(back.call_count, times)
+
+    def test_the_hourly_job_closes_a_replaced_session_that_is_still_heard_from(self):
+        self.silent()
+        self.beat()
+        with mock.patch.object(api, '_close', side_effect=RuntimeError):
+            self.ticket(sid=SID2, user='boss@example.com')
+        self.ticket(sid='c' * 32, device='thinclient-other')
+        self.now += 60
+        self.beat()
+        self.assertEqual(self.row()['status'], 'open')
+        self.assertEqual(api.close_stale(), 1)
+        self.assertEqual((self.row()['status'], self.row()['reason'], self.row()['last_seen']), ('ended', 'unknown', self.now))
+        self.assertEqual([self.row(sid)['status'] for sid in (SID2, 'c' * 32)], ['open', 'open'])
+        self.beat()
+        self.assertEqual((self.row()['status'], api.close_stale()), ('ended', 0), 'for good')
+
+    def test_a_replaced_session_on_a_pc_with_a_fast_clock_is_closed_too(self):
+        """Its last word may lie up to two minutes ahead of the server's time (`CLOCK_AHEAD_SECONDS`)."""
+        for by_the_job in (False, True):
+            with self.subTest(by_the_job=by_the_job):
+                FRAPPE.store.rows.clear()
+                self.now = self.T0
+                self.t = self.ticket()['ticket']
+                self.now += 60
+                self.beat(self.now + 90)
+                self.assertEqual(self.row()['last_seen'], self.now + 90)
+                with mock.patch.object(api, '_close', side_effect=RuntimeError) if by_the_job else contextlib.nullcontext():
+                    self.ticket(sid=SID2, user='boss@example.com')
+                if by_the_job:
+                    self.assertEqual((self.row()['status'], api.close_stale()), ('open', 1))
+                self.assertEqual((self.row()['status'], self.row()['reason'], self.row(SID2)['status']), ('ended', 'unknown', 'open'))
+
+    def test_a_session_the_job_cannot_close_stops_no_other(self):
+        self.ticket(sid=SID2, device='thinclient-other')
+        self.ticket()
+        self.now += 3600
+        real = api._save
+        with mock.patch.object(api, '_save', lambda row: real(row) if row['session_id'] == SID else 1 / 0), mock.patch.object(FRAPPE, 'log_error') as log:
+            self.assertEqual(api.close_stale(), 1)
+        self.assertEqual((self.row()['status'], self.row(SID2)['status'], log.call_count), ('ended', 'open', 1))
+
+    def test_two_beats_at_once_open_it_once(self):
+        """The second read the closed row too, and meets the first one's work behind the lock."""
+        self.silent()
+        FRAPPE.store.locked.clear()
+        opened, inner, real = [], [], rules.opened
+
+        def at_lock():
+            if not inner:
+                inner.append(1)
+                self.event(self.t, 'beat', self.now + 5)
+        FRAPPE.store.at_lock = at_lock
+        with mock.patch.object(rules, 'opened', side_effect=lambda row: opened.append(1) or real(row)):
+            self.beat()
+        self.assertEqual((FRAPPE.store.locked, len(opened)), ([SID, SID], 1))
+        self.assertEqual((self.row()['status'], self.row()['last_seen']), ('open', self.now + 5))
+
+    def test_an_end_that_came_first_behind_the_lock_stays(self):
+        self.silent()
+
+        def at_lock():
+            FRAPPE.store.at_lock = lambda: None
+            self.event(self.t, 'end', self.now, 'sign-out')
+        FRAPPE.store.at_lock = at_lock
+        self.beat()
+        self.assertEqual((self.row()['status'], self.row()['reason']), ('ended', 'sign-out'))
+
+    def test_what_happened_while_it_waited_for_the_lock_counts(self):
+        def ended():
+            self.stands = False
+
+        def newer_here():
+            self.ticket(sid=SID2, user='boss@example.com')
+
+        def newer_elsewhere():
+            self.ticket(sid=SID2, device='thinclient-other')
+        for happens in (ended, newer_here, newer_elsewhere):
+            with self.subTest(happens.__name__):
+                FRAPPE.store.rows.clear()
+                self.stands = True
+                self.silent()
+
+                def at_lock():
+                    FRAPPE.store.at_lock = lambda: None
+                    happens()
+                FRAPPE.store.at_lock = at_lock
+                self.beat()
+                self.assertEqual(self.row()['status'], 'ended')
+
+    def test_a_session_being_written_just_now_is_waited_for(self):
+        """Plain reads show the database as it was when the request began: behind the lock both sides read what is there now."""
+        self.silent()
+        FRAPPE.store.locked_reads.clear()
+        self.beat()
+        newer = [set(f) for f in FRAPPE.store.locked_reads]
+        self.assertEqual(newer, [{'device', 'name', 'creation'}, {'user', 'name', 'creation'}])
+
+    def test_a_ticket_locks_nobody_elses_rows_and_looks_for_older_sessions_after_its_commit(self):
+        """A locking read by `device` and `status` may lock every open row: two people signing in would stop each other."""
+        self.silent()
+        self.beat()
+        FRAPPE.store.locked_reads.clear()
+        steps, real = [], FRAPPE.db.get_values
+
+        def read(*a, **k):
+            steps.append('read')
+            return real(*a, **k)
+
+        def commit():
+            steps.append(('commit', FRAPPE.store.rows[SID2]['status'], self.row()['status']))
+        with mock.patch.object(FRAPPE.db, 'commit', commit), mock.patch.object(FRAPPE.db, 'get_values', read):
+            self.assertTrue(self.ticket(sid=SID2, user='boss@example.com')['ok'])
+        self.assertEqual(steps, [('commit', 'open', 'open'), 'read', ('commit', 'open', 'ended')])
+        self.assertEqual(FRAPPE.store.locked_reads, [])
+
+    def test_an_end_that_came_while_the_older_session_is_closed_stays(self):
+        self.silent()
+        self.beat()
+        FRAPPE.store.at_lock = lambda: FRAPPE.store.rows[SID].update(status='ended', end_reason='sign-out')
+        self.ticket(sid=SID2)
+        self.assertEqual(self.row()['reason'], 'sign-out')
+
+    def test_a_deadlock_costs_no_ticket(self):
+        """The database undoes the whole of it: the row and its sign-in are written once more, together."""
+        for at_ in ('insert', 'signin'):
+            with self.subTest(at_):
+                FRAPPE.store.rows.clear()
+                self.now, undone = self.T0, []
+                create, value = api._create, FRAPPE.db.set_value
+
+                def stopped(*a, **k):
+                    if not undone:
+                        raise FRAPPE.QueryDeadlockError
+                    return create(*a, **k)
+
+                def stopped_later(doctype, name, field, *a, **k):
+                    if not undone and field == 'signin':
+                        raise FRAPPE.QueryDeadlockError
+                    return value(doctype, name, field, *a, **k)
+
+                def rollback():
+                    undone.append(1)
+                    FRAPPE.store.rows.clear()
+                with mock.patch.object(FRAPPE.db, 'rollback', rollback), \
+                        mock.patch.object(*((api, '_create', stopped) if at_ == 'insert' else (FRAPPE.db, 'set_value', stopped_later))):
+                    self.assertTrue(self.ticket()['ok'])
+                self.assertEqual((len(undone), self.row()['status'], FRAPPE.store.rows[SID]['signin']), (1, 'open', 'key-1'))
+
+    def test_a_second_deadlock_keeps_nothing(self):
+        with mock.patch.object(api, '_create', side_effect=FRAPPE.QueryDeadlockError) as create, mock.patch.object(FRAPPE.db, 'commit') as commit:
+            with self.assertRaises(FRAPPE.QueryDeadlockError):
+                self.ticket()
+        self.assertEqual((create.call_count, commit.called, FRAPPE.store.rows), (2, False, {}))
+
+    def test_what_fails_before_the_commit_keeps_no_session(self):
+        with mock.patch.object(api.rules, 'make_ticket', side_effect=RuntimeError), mock.patch.object(FRAPPE.db, 'commit') as commit:
+            with self.assertRaises(RuntimeError):
+                self.ticket()
+        commit.assert_not_called()
+
+    def test_an_older_session_that_cannot_be_closed_costs_no_ticket(self):
+        for times, closed in ((1, True), (2, False)):
+            with self.subTest(times=times):
+                FRAPPE.store.rows.clear()
+                self.silent()
+                self.beat()
+                real, left = FRAPPE.db.get_values, [times]
+
+                def stopped(*a, **k):
+                    left[0] -= 1
+                    if left[0] >= 0:
+                        raise FRAPPE.QueryDeadlockError
+                    return real(*a, **k)
+                with mock.patch.object(FRAPPE.db, 'get_values', stopped), mock.patch.object(FRAPPE, 'log_error') as log:
+                    self.assertTrue(self.ticket(sid=SID2)['ok'])
+                self.assertEqual((self.row()['status'], log.called), ('ended' if closed else 'open', not closed))
+
+    def test_two_that_block_each_other_end_no_beat_with_an_error(self):
+        self.silent()
+        real = FRAPPE.db.get_values
+
+        def deadlock(*a, **k):
+            if k.get('for_update'):
+                raise RuntimeError('Deadlock found')
+            return real(*a, **k)
+        with mock.patch.object(FRAPPE.db, 'get_values', deadlock), mock.patch.object(FRAPPE.db, 'rollback') as back:
+            self.final()
+        back.assert_called_once()
+        self.beat()
+        self.assertEqual(self.row()['status'], 'open', 'the next one does')
+
+    def test_the_time_is_the_same_whether_the_job_ran_in_between_or_not(self):
+        seen = []
+        for job in (True, False):
+            FRAPPE.store.rows.clear()
+            self.now = self.T0
+            self.t = self.ticket()['ticket']
+            self.now = self.T0 + 3600
+            if job:
+                self.assertEqual(api.close_stale(), 1)
+            self.now = self.T0 + 5400
+            self.beat()
+            FRAPPE.session.user = 'boss@example.com'
+            running = api.totals('day')['people']
+            self.now += 600
+            self.event(self.t, 'end', self.now, 'sign-out')
+            FRAPPE.session.user = 'boss@example.com'
+            seen.append((running, api.totals('day')['people'], api.sessions()['sessions']))
+        self.assertEqual(seen[0], seen[1])
+        running, over, log = seen[0]
+        self.assertEqual([running[0]['Work'], over[0]['Work'], log[0]['duration'], len(log)], [5400, 6000, 6000, 1])
+
+    def test_a_personal_session_opens_and_its_policy_still_decides(self):
+        self.silent('personal')
+        FRAPPE.roles['ann@example.com'] = ['Employee']
+        self.assertFalse(self.beat()['policy']['allowed'])
+        self.assertEqual(self.row()['status'], 'open')
 
 
 class TwoNames(CallsBase):

@@ -337,7 +337,15 @@ class TheWeek(unittest.TestCase):
 
     def test_the_window_stands_apart_and_is_never_unusual(self):
         found = self.page(*[did('change', window='W1')] * 500, *[did('open', what='salary', window='W1')] * 9, did('refused', what='bank', window='W1'))
-        self.assertEqual(found, {'During the migration': ['500 records changed.'], 'Refused': ['tried once to open bank details.']})
+        self.assertEqual(found, {'Normal': ['Set-up and data moving, 21 to 27 December: 509 actions.'], 'Refused': ['tried once to open bank details.']})
+
+    def test_what_was_done_in_a_window_is_one_line(self):
+        acts = [*(did('file', d, hour=23, window='W1') for d in range(5) for _ in range(40)), *(did('change', 1, window='W1', times=7) for _ in range(2)),
+                did('rights', 2, window='W1'), did('refused', 2, 'salary', window='W1'), did('tamper', 3, hour=10, window='W1'), did('change', 4)]
+        self.assertEqual(self.page(*acts), {
+            'Please ask': ['tried to change the records on Thursday at 10:00. It was refused.'],
+            'Normal': ['1 record changed, 1 change of accounts and rights.', 'Set-up and data moving, 21 to 27 December: 214 actions.'],
+            'Refused': ['tried once to open a salary slip.']})
 
 
 class Doc(dict):
@@ -968,7 +976,7 @@ class TheReport(Site):
             self.request(PERSON)
         with mock.patch.object(service, 'report_on', return_value=True):
             self.later(days=7)
-            pages = {p['title'].split(',')[0]: p for p in self.owner(api.report)['pages'] if ',' in p['title']}
+            pages = {p['title'].split(',')[0]: p for p in self.owner(api.report)['pages'] if not p['title'].startswith('Who')}
         self.assertEqual(sorted(pages), ['Anna', 'Bina', 'Carl'], 'the administrators, and nobody else')
         self.assertEqual(pages['Anna']['parts'], [{'heading': 'Normal', 'lines': ['1 record changed.']}])
 
@@ -991,9 +999,9 @@ class TheReport(Site):
         return mock.patch.multiple(fake, get_hooks=lambda name: [str(n) for n in range(len(sources))] if name == 'admin_record_told' else [],
                                    get_attr=lambda n: source(sources[int(n)]))
 
-    def decided(self, sources, agreed=True, waits=False):
+    def decided(self, sources, waits=False):
         """The page of what others decided."""
-        with mock.patch.object(rules, 'SAID_AGREED', agreed), mock.patch.object(service, 'report_on', return_value=True), \
+        with mock.patch.object(service, 'report_on', return_value=True), \
                 mock.patch.object(service.sources, 'list_waits', return_value=waits), self.parts(sources):
             pages = self.owner(api.report)['pages']
         return {p['heading']: p['lines'] for page in pages if page['title'] == 'Who was let in, 21 to 27 December' for p in page['parts']}
@@ -1013,22 +1021,20 @@ class TheReport(Site):
         self.later(days=7)
         self.taken(mailboxes, others)
         self.assertEqual(self.decided((mailboxes, others), waits=True), {
-            'Mailboxes': ['Thursday at 10:15: Anita (HR Head) let Meena read the mailbox priya@x of Priya, as an emergency, until Friday at 10:15. Reason: a client waits {by}',
+            'Mailboxes': ['Thursday at 10:15: Anita (HR Head) let Meena read the mailbox of Priya, as an emergency, until Friday at 10:15. Reason: a client waits {by}',
                           'Thursday at 10:16: Olga (owner) closed the mailbox accounts@x for Meena.',
                           'Thursday at 10:17: Anita let Meena open the shared mailbox accounts@x.'],
             'Sign-in service': ['Thursday at 10:15: Ravi gave Priya the mail address p@x. Also used by: Carl.'],
             'Browser passes': ['Thursday at 10:15: Ravi (administrator) gave Meena a pass for normal browsers until Friday at 10:15. Reason: phone broken'],
             'Administrators and heads': ['Thursday at 10:15: Ravi (administrator) chose Priya as head of Accounts.',
                                          'You have not confirmed the list of heads and administrators yet. Open it on your phone.']})
-        self.assertEqual(self.decided((mailboxes, others), agreed=rules.SAID_AGREED), {}, 'nothing before the owner agreed the sentences')
 
-    def test_the_list_that_is_not_confirmed_is_said_already(self):
+    def test_the_list_that_is_not_confirmed_is_said_on_last_weeks_page(self):
         self.later(days=7)
-        for waits, week, found in ((True, None, [('21 to 27 December', ['You have not confirmed the list of heads and administrators yet. Open it on your phone.'])]),
-                                   (True, '2026-12-14', []), (False, None, [])):
+        for waits, week, found in ((True, None, {'Administrators and heads': [rules.LIST_WAITS]}), (True, '2026-12-14', {}), (False, None, {})):
             with mock.patch.object(service, 'report_on', return_value=True), mock.patch.object(service.sources, 'list_waits', return_value=waits):
                 pages = self.owner(api.report, week)['pages']
-            self.assertEqual([(p['title'], p['parts'][0]['lines']) for p in pages if ',' not in p['title']], found, (waits, week))
+            self.assertEqual({p['heading']: p['lines'] for page in pages if page['title'].startswith('Who was let in') for p in page['parts']}, found, (waits, week))
 
     def test_what_others_decided_is_in_the_chain_once_and_on_no_administrators_page(self):
         line = [self.THURSDAY, 'line_mailbox_ended', {'name': 'Meena', 'mailbox': 'priya@x'}]
@@ -1045,11 +1051,11 @@ class TheReport(Site):
         self.later(days=5)
         self.taken([])
         with mock.patch.object(service, 'report_on', return_value=True):
-            self.assertEqual(sorted(p['title'].split(',')[0] for p in self.owner(api.report)['pages'] if ',' in p['title']), ['Anna', 'Bina', 'Carl'], 'the administrators')
+            self.assertEqual(sorted(p['title'].split(',')[0] for p in self.owner(api.report)['pages'] if not p['title'].startswith('Who')), ['Anna', 'Bina', 'Carl'], 'the administrators')
 
     def test_a_part_that_cannot_be_read_is_said_asked_again_and_the_rest_stands(self):
         line = [self.THURSDAY, 'line_mailbox_ended', {'name': 'Meena', 'mailbox': 'priya@x'}]
-        there, lost = {'Mailboxes': ['Thursday at 10:15: Meena can no longer open priya@x. It ended by itself.']}, {'Not complete': [rules.SAID_LOST]}
+        there, lost = {'Mailboxes': ['Thursday at 10:15: Meena can no longer open the mailbox priya@x. It ended by itself.']}, {'Not complete': [rules.SAID_LOST]}
         self.tick()   # the record begins
         self.later(days=7)
         self.taken(ValueError('x'), [line])
@@ -1075,7 +1081,7 @@ class TheReport(Site):
         self.assertEqual(sorted(self.told_lines()), ['line_damaged'] * 4 + ['line_mailbox_ended'], 'each once')
         self.later(days=5)
         self.taken([good])
-        self.assertEqual(self.decided((0,)), {'Mailboxes': ['Thursday at 10:15: Meena can no longer open priya@x. It ended by itself.'], 'Not complete': [rules.SAID_LOST]})
+        self.assertEqual(self.decided((0,)), {'Mailboxes': ['Thursday at 10:15: Meena can no longer open the mailbox priya@x. It ended by itself.'], 'Not complete': [rules.SAID_LOST]})
 
     def test_an_event_stored_late_or_while_the_clock_was_wrong_is_taken_once(self):
         event = lambda hours, name: [self.THURSDAY + 3600 * hours, 'line_mailbox_ended', {'name': name, 'mailbox': 'p@x'}]
@@ -1113,9 +1119,14 @@ class TheReport(Site):
     def test_changes_that_fell_out_of_the_log_are_said(self):
         from erpnext_drive_integrations.custom_hr import installed
         with self.on_server(), ownership.change() as state:
-            for _ in range(installed.KEPT + 1):
+            for _ in range(201):
                 installed._log(installed._book(state), 'on', installed.HEAD, PERSON, A, 'Accounts')
         codes = lambda first: {row[1] for row in service.sources.installed_changes(first, at(9))}
+        with mock.patch.object(installed, 'KEPT', 0, create=True):
+            self.assertEqual(codes(at(0)), {'line_installed_on_department_head'}, 'a log that is kept by age loses none')
+        patch = mock.patch.object(installed, 'KEPT', 200, create=True)
+        patch.start()
+        self.addCleanup(patch.stop)
         self.assertEqual(codes(at(0)), {'line_installed_on_department_head', 'line_lost'})
         self.assertNotIn('line_lost', rules.SAID)
         self.assertEqual(codes(at(2, 23)), set(), 'nothing of these days is gone')
@@ -1157,12 +1168,19 @@ class TheReport(Site):
         real = rules.page
         broken = lambda acts, *more: 1 / 0 if any(a['user'] == A for a in acts) else real(acts, *more)
         with mock.patch.object(rules, 'page', broken), mock.patch.object(service, 'report_on', return_value=True), \
-                mock.patch.object(rules, 'SAID_AGREED', True), mock.patch.object(service, 'told', side_effect=ValueError):
+                mock.patch.object(service, 'told', side_effect=ValueError):
             pages = {p['title'].split(',')[0]: p for p in self.owner(api.report)['pages']}
         self.assertEqual((pages['Anna']['nothing'], pages['Bina']['nothing']), (rules.TEXTS['failed'], 'Nothing was recorded for Bina this week.'))
         self.assertEqual(pages['Who was let in']['parts'], [{'heading': 'Not complete', 'lines': [rules.SAID_LOST]}])
 
+    def test_a_long_time_ends_on_a_day_and_a_short_one_at_an_hour(self):
+        said = lambda code, hours: rules.said([(at(3), code, {'by': 'Anita', 'role': 'hr_head', 'name': 'Meena', 'mailbox': 'p@x', 'whose': 'Priya', 'hours': hours})])[0]['lines'][0]
+        self.assertTrue(said('line_mailbox_left', 90 * 24).endswith('who has left, until 24 March.'))
+        self.assertTrue(said('line_mailbox_emergency', 24).endswith('until Friday at 10:00.'))
+
     def test_a_damaged_event_takes_no_other_away(self):
+        self.assertEqual(rules.said([(at(4), 'line_mailbox_ended', {'name': 'Meena', 'mailbox': 'p@x', 'whose': 'Priya'})])[0]['lines'],
+                         ['Friday at 10:00: Meena can no longer open the mailbox of Priya. It ended by itself.'])
         parts = rules.said([(at(3), 'line_pass', {'until': 'x'}), (at(3), 'line_mailbox_ended', {'name': 'M', 'mailbox': 'p@x'})])
         self.assertEqual([p['heading'] for p in parts], ['Mailboxes', 'Not complete'])
 

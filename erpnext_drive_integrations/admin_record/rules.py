@@ -481,7 +481,10 @@ def page(acts, first, since, name=''):
         if n >= 2 and n > _highest(others):
             usual = _usual(others)
             unusual.append(f'worked at night on {n} days, between 22:00 and 05:00. Usually {f"on {usual}" if usual else "never"}.')
-    found = {'Please ask': ask, 'Unusual': unusual, 'Normal': _counted(week) + [_approved(a, name) for a in cases.values()], 'Refused': refused, 'During the migration': _counted(inside)}
+    # Data moving is one line. Rights, approvals, passes and the console are no data moving: they are counted as always.
+    moved = sum(_times_done(a) for a in inside if a['kind'] not in NOT_MOVING and not a.get('case'))
+    normal = _counted(week + [a for a in inside if a['kind'] in NOT_MOVING]) + ([MOVING.format(week=week_text(first), n='1 action' if moved == 1 else f'{moved} actions')] if moved else [])
+    found = {'Please ask': ask, 'Unusual': unusual, 'Normal': normal + [_approved(a, name) for a in cases.values()], 'Refused': refused}
     return {heading: lines for heading, lines in found.items() if lines}
 
 
@@ -511,16 +514,16 @@ def text(code, **values):
 
 # ---------- what others decided ----------
 
-# Proposals for the owner; the page is not shown before they are agreed. LIST_WAITS is agreed (27 December 2026) and shown all the same. The code of an event: under which heading, and the sentence.
-SAID_AGREED = False
+# Agreed by the owner on 27 December 2026: the page with its headings and this pattern of sentences. The code of an event: under which
+# heading, and the sentence.
 SAID_TITLE = 'Who was let in, {week}'
 SAID_LOST = 'This page is not complete. Call the person who runs the server.'
 MAILBOXES, SIGN_IN, PASSES, INSTALLED = 'Mailboxes', 'Sign-in service', 'Browser passes', 'Administrators and heads'
 SAID = {
     'line_mailbox_shared': (MAILBOXES, '{by} let {name} open the shared mailbox {mailbox}.{why}'),
-    'line_mailbox_left': (MAILBOXES, '{by} let {name} read {box}, who has left. It stays open until it is closed.{why}'),
+    'line_mailbox_left': (MAILBOXES, '{by} let {name} read {box}, who has left, until {until}.{why}'),
     'line_mailbox_emergency': (MAILBOXES, '{by} let {name} read {box}, as an emergency, until {until}.{why}'),
-    'line_mailbox_ended': (MAILBOXES, '{name} can no longer open {mailbox}. It ended by itself.'),
+    'line_mailbox_ended': (MAILBOXES, '{name} can no longer open {box}. It ended by itself.'),
     'line_mailbox_closed': (MAILBOXES, '{by} closed the mailbox {mailbox} for {name}.'),
     'line_mailbox_own': (MAILBOXES, '{by} approved {mailbox} as the own mailbox of {name}.'),
     'line_mailbox_unknown': (MAILBOXES, '{name} was given the mailbox {mailbox} on the mail server. The HR Head did not decide this.'),
@@ -541,6 +544,8 @@ SAID = {
     'line_installed_off_department_head': (INSTALLED, '{by}: {name} is no longer head of {department}.'),
 }
 ROLES = {'hr_head': 'HR Head', 'owner': 'owner', 'administrator': 'administrator', 'server': 'on the server'}
+MOVING = 'Set-up and data moving, {week}: {n}.'   # what an administrator did in a window the owner opened
+NOT_MOVING = ('rights', 'approve', 'pass', 'console')
 LIST_WAITS = 'You have not confirmed the list of heads and administrators yet. Open it on your phone.'
 
 
@@ -557,7 +562,8 @@ def _sentence(at, code, values):
     words = dict.fromkeys(('name', 'mailbox', 'value', 'department'), 'not known')
     words.update(given, by=doer(given), why=f' Reason: {given["reason"]}' if 'reason' in given else '',
                  used=f' Also used by: {given["others"]}.' if 'others' in given else '',
-                 box=f'the mailbox {given.get("mailbox")} of {given.get("whose") or "somebody not known"}', until=moment(end))
+                 box='the mailbox ' + (f'of {given["whose"]}' if 'whose' in given else given.get('mailbox', 'not known')), 
+                 until=moment(end) if end - at < timedelta(days=7) else day_text(end.date()))
     return heading, sentence.format(**words)
 
 

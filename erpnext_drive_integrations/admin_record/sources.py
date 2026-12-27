@@ -37,7 +37,8 @@ def installed_changes(first, until):
     found = [[int(ownership.when(row['at']).timestamp()), f'line_installed_{row["act"]}_{row["role"]}',
               {'by': _name(row['by']), 'role': _role(row['by']), 'name': ownership.full_name(row['user']), 'department': row.get('department')}, row]
              for row in installed.changes(first, until)]
-    if len(log) >= installed.KEPT and ownership.when(log[0]['at']) > first:   # full: older changes of these days may be gone
+    # While that log is cut by number (`KEPT`): it is full, and older changes of these days may be gone.
+    if 0 < getattr(installed, 'KEPT', 0) <= len(log) and ownership.when(log[0]['at']) > first:
         found.append([int(first.timestamp()), 'line_lost', {}, 'full'])
     return found
 

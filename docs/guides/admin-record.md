@@ -9,12 +9,12 @@ Built for P398; nothing released yet. By hand: [the SOP](../sop/admin-record.md)
 2. **The administrators are told in writing** that their actions are recorded (the draft notice is in the SOP). Then the owner
    opens `/admin-report` and turns the report on.
 3. **Every Monday** the owner gets a mail without any name or detail. The page has one part for each administrator: "Please ask",
-   "Unusual", "Normal", "Refused", and "During the migration" for work inside a window the owner opened.
+   "Unusual", "Normal" and "Refused". Work inside a window the owner opened is one line under "Normal".
    One more page, "Who was let in", says what others decided that the owner is not told at once: who opened which second mailbox, by
    whose decision, why and until when, what was changed in the sign-in service, each 24-hour browser pass, who became or is no longer
    administrator, HR Head or head of a department, and a list of these people the owner has not confirmed. Each line begins with whose act
-   it was: "(HR Head)", "(owner)", "(administrator)", "(on the server)", or only the name. A page that fails takes no other away. **Not shown yet:** its sentences wait for the owner
-   (`rules.SAID_AGREED`). Agreed and shown already is the sentence that the list is not confirmed.
+   it was: "(HR Head)", "(owner)", "(administrator)", "(on the server)", or only the name. A page
+   that fails takes no other away. Its sentences were agreed by the owner on 27 December 2026.
 4. **At once** the owner is told when somebody tries to change the records, when a day is missing or was closed more than a day
    late, when the records do not fit together, and when an act could be recorded nowhere: by mail to the owner's own address and in the Desk.
 5. **Every hour** another server fetches a copy, compares it and tells the owner by itself, also when the ERP is silent.
@@ -97,7 +97,7 @@ salary slip on Tuesday at 11:05. Priya approved it." (owner, 27 December 2026). 
 | "Unusual": 5 reports, 10 deletions, 10 settings or 50 files at least, **and** more than three times this person's highest week of the last eight, the busiest one left out; night work on 2 days at least and more than in any of them, the busiest one left out | a few more than usual is no news, and one busy week does not hide the eight after it | default of the build |
 | Under four whole weeks of records nothing is called unusual; the page says so | no comparison is possible | default of the build |
 | Three refused tries of one kind in a week move from "Refused" to "Please ask" | once is a mistake | default of the build |
-| Work inside a migration window stands apart and is never unusual; refusals inside it are shown as always | the owner opened the window | owner, 27 December 2026 |
+| Work inside a set-up or migration window stands apart and is never unusual (night work, many files, many changes); refusals inside it are shown as always. It is one line with the number of actions; changes of rights, approvals, passes and the console are still counted as always. Every line stays in the sealed record | the owner opened the window, and nobody should get too many messages | owner, 27 December 2026 |
 | Mail once a week, with a check number for each day; no daily mail. A missing day is told at once | fewer mails | owner, 27 December 2026 |
 | One year; never under 180 days | the time the law asks for logs | owner, 27 December 2026 |
 | The report starts only when the owner turns it on, after the notice | people must know first | owner, 27 December 2026 |

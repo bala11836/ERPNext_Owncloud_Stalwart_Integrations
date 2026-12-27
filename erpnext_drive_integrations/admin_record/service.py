@@ -764,7 +764,7 @@ def report(first):
         return pages + told(first)
     except Exception:  # noqa: BLE001
         frappe.log_error(title='A page of the weekly report could not be made')
-        return pages + ([_told_page(first, rules.said([], False))] if rules.SAID_AGREED else [])
+        return [*pages, _told_page(first, rules.said([], False))]
 
 
 def _told_page(first, parts):
@@ -773,9 +773,6 @@ def _told_page(first, parts):
 
 def told(first):
     """The week's page of what others decided, the HR Head above all, whom this record does not watch: [] or one page."""
-    if not rules.SAID_AGREED:   # of all these only the sentence on the list is agreed
-        waits = first == last_week() and sources.list_waits()
-        return [dict(_told_page(first, [{'heading': '', 'lines': [rules.LIST_WAITS]}]), title=rules.week_text(first))] if waits else []
     begin, until = (datetime(d.year, d.month, d.day, tzinfo=ownership.zone()) for d in (first, first + timedelta(weeks=1)))
     # A line written later than it happened stands behind the week.
     found = [(a['at'], a['code'], a['values']) for a in acts(first, first + timedelta(weeks=2)) if a['kind'] == 'told' and begin <= a['at'] < until]

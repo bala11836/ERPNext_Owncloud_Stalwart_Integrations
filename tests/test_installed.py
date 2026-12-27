@@ -456,6 +456,29 @@ class Installed(OwnerSite):
         self.world.commit()
         self.assertEqual(self.state()['installed']['hr_head'], {})
 
+    def test_a_head_hears_it_on_the_phone_and_the_app_sees_another_number(self):
+        """The app's own alert "your access changed": its kind, nobody's name and no role. For the HR Head and an administrator the save of the
+        account sends it (mobile_push/hooks.py, tests/test_access_changed.py)."""
+        from erpnext_drive_integrations.mobile_push import hooks, sender
+        self.assertTrue(hooks.doc_events['User']['on_update'].endswith('.on_user_update'))
+        jobs = []
+        def told(call, *args, **kwargs):
+            jobs.clear()
+            fake.flags = type(fake.flags)()   # another request
+            self.done(OWNER, call, *args, **kwargs)
+            return [(method, job['users'], job['kind']) for method, job in jobs]
+        self.make_owner()
+        with mock.patch.object(sender, 'configured', return_value=True), mock.patch.object(sender, 'queue', return_value='short'), \
+                mock.patch.object(fake, 'enqueue', lambda method, **job: jobs.append((method, job)), create=True):
+            alert = [(sender.JOB + 'deliver', [PERSON], 'access_changed')]
+            self.assertEqual(told(installed.give, PERSON, 'department_head', 'Accounts'), alert)
+            self.assertEqual((installed.headed(PERSON), installed.headed(HR)), (['Accounts'], []))
+            self.assertEqual(told(installed.give, PERSON, 'department_head', 'Stores'), alert)
+            self.assertEqual(told(installed.take, PERSON, 'department_head', 'Accounts'), alert)
+            self.assertEqual(told(installed.department_renamed, None, 'after_rename', 'Stores', 'Accounts', merge=True), alert)
+            with mock.patch.dict(fake.conf, {'cloud_features': {'mobile_push': False}}):
+                self.assertEqual(told(installed.give, PERSON, 'department_head', 'Accounts'), [])
+
     def test_the_calls_are_signed_and_once(self):
         self.done(A, installed.give, PERSON, 'department_head', 'Accounts')
         self.guard.assert_called_with('approve')

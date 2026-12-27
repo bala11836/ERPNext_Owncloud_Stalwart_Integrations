@@ -7,8 +7,8 @@ the front and every few minutes while it is in use; never with a call of its own
 start answer: the app reads the start answer again.
 
 The number is a fingerprint of the person's own access: their roles, their places in the teams of the switched-on sites
-(with the departments they mark for), where supervisors are assigned to them as engineer, the teams they lead, and their
-Employee record. It names nothing and nobody, it is answered only to the person themselves, and it gives no permission:
+(with the departments they mark for), where supervisors are assigned to them as engineer, the teams they lead, the
+departments they head, and their Employee record. It names nothing and nobody, it is answered only to the person themselves, and it gives no permission:
 every call checks for itself, as before. Not in it: what the admin gave beyond the roles (`granted`) and the settings.
 """
 import hashlib
@@ -21,7 +21,7 @@ HEADER = 'X-Unformat-Access'
 
 def number(user):
     """The person's access as one whole number (below 2^48). The same access always gives the same number."""
-    from erpnext_drive_integrations.custom_hr import teams
+    from erpnext_drive_integrations.custom_hr import installed, teams
     places = frappe.db.sql('''SELECT m.parent, m.team_role, COALESCE(m.department, '') FROM `tabField Site Member` m
         JOIN `tabField Site` s ON s.name=m.parent WHERE m.user=%s AND m.enabled=1 AND s.enabled=1''', (user,))
     engineer = frappe.db.sql('''SELECT DISTINCT m.parent FROM `tabField Site Member` m
@@ -31,6 +31,8 @@ def number(user):
     managed = bool(employee and frappe.db.exists('Field Worker Assignment', {'employee': employee}))
     access = [sorted(set(frappe.get_roles(user))), sorted(map(list, places)), sorted(map(list, engineer)),
               sorted(teams.led_sites(user)), employee or '', managed]
+    if (headed := installed.headed(user)):   # added only for a head: everybody else's number stays as it was
+        access.append(headed)
     return int(hashlib.sha256(json.dumps(access).encode()).hexdigest()[:12], 16)
 
 

@@ -302,6 +302,20 @@ def heads():
     return out
 
 
+def headed(user):
+    """The departments this account heads, sorted."""
+    known = heads() or {}
+    return sorted(known.get(_mine(user, known), ()))
+
+
+def _tell_access(people):
+    """The phone app's alert "your access changed" to heads who were chosen or taken off: its kind only. For a role the save of the account
+    sends it. Nothing where the phone channel is switched off."""
+    if (frappe.conf.get('cloud_features') or {}).get('mobile_push', True) is not False:
+        from erpnext_drive_integrations.mobile_push import events
+        events.access_changed(people)
+
+
 def level(user, level, departments, known, top, head, manager, supervisor):
     """(level, departments) of a person for Team Tasks and Chat. `known`: `heads()`; the words of the calling module's levels follow."""
     if known is None:
@@ -323,6 +337,7 @@ def department_renamed(doc, method=None, old=None, new=None, merge=False):
         elif gone:   # two departments became one: only the heads of the one that stays; the owner looks again
             for user in gone:
                 _log(book, 'off', HEAD, user, frappe.session.user, old)
+            _tell_access(gone)
             if state['owner']:
                 book['list'] = {'since': ownership.now().isoformat()}
 
@@ -437,6 +452,8 @@ def give(user, role, department=None):
             else:   # an HR Head the record did not know is known from now on
                 people[person] = {'by': actor, 'at': ownership.now().isoformat()}
                 _log(book, 'on', role, person, actor, department)
+                if role == HEAD:
+                    _tell_access([person])
         others = administrators.active(state, but=actor)
     ownership.record(f'{person} installed as {role}' + (f' of {department}' if department else ''))
     if role == ADMIN:
@@ -482,6 +499,7 @@ def take(user, role, department=None):
                 if not people:
                     book[HEAD].pop(department)
                 _log(book, 'off', role, person, actor, department)
+                _tell_access([person])
         others = administrators.active(state, but=actor)
     ownership.record(f'{person} is no longer {role}' + (f' of {department}' if department else ''))
     if role == ADMIN:

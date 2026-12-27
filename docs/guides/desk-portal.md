@@ -558,7 +558,7 @@ the lower / upper header) in documents.
 
 ## The name and the time over the Desk (P198, fourth build)
 
-**State:** built 27 December 2026, **off** until the owner has seen it; on no server yet. Tried in a headless browser only.
+**State:** built 27 December 2026, **on** by default at the middle strength, which the owner chose from pictures; on no server yet. Tried in a headless browser only.
 
 **Why:** a photo of the screen taken with a phone cannot be prevented. It then shows whose screen it was, and when: "Ravi Kumar · 27 Dec 2026 · 14:30".
 
@@ -567,12 +567,13 @@ the whole screen, and a file in its own window; on each screen where a Desk is o
 search and not selected, and is never printed. Dark letters with a light edge, so it shows on light and on dark pages. It goes on every minute
 without loading anything; the time is the server's, shown in the computer's time zone.
 
-**Who switches it on** (System Manager): **Desk Web Settings**, "Name on the screen". Changes are in the screen's history. An open Desk takes a
-change when it is loaded again.
+**When it starts:** with the release that carries it, nobody has to switch it on; an open Desk shows it when it is loaded again. **Who can switch
+it off or change its strength** (System Manager): **Desk Web Settings**, "Name on the screen". Changes are in the screen's history and also take a
+reload of the Desk.
 
 | Setting | Default | Allowed |
 | --- | --- | --- |
-| `name_on_screen` | off | off, on |
+| `name_on_screen` | on | off, on |
 | `name_on_screen_strength` | 2 | 1 faint, 2 middle, 3 strong; else `web_setting_out_of_range`, `web_setting_not_a_number` |
 
 **What it does not cover:**
@@ -582,7 +583,7 @@ change when it is loaded again.
 - **An ordinary browser:** a person who knows the developer tools can take it away there. The two clients have none.
 - It names who was signed in, not who held the phone.
 
-**Code:** `www/place_holder.html` (`NAME-ON-SCREEN`), `portal/web_app.py` (`NAME_SETTINGS`, `name_for_desk`). **Tests:** `tests/test_desk_notices.py`, `tests/test_desk_web_app.py`.
+**Code:** `www/place_holder.html` (`NAME-ON-SCREEN`), `portal/web_app.py` (`NAME_SETTINGS`, `name_for_desk`). **Tests:** `tests/test_desk_notices_mail.py`, `tests/test_desk_web_app.py`.
 
 ## The Desk's keys, the menu, the command box and links (P198, third build)
 
@@ -662,7 +663,7 @@ client's side is built and was tried with a stand-in Desk; the thin client's sid
 - `portal/commands.py`, doctypes **Commands** and **Desk Command** (at most 200 rows; only the administrators' role reads and writes; changes are kept in its history). Refusal:
   `NotOurPage`. Checked at saving, each time the Desk opens, and by the Desk.
 - Between the Desk and the two programs: `integrations/desktop-client/CONTRACT.md`, sections 9 and 10; `portal/README.md`.
-- Tests: `tests/test_desk_keys.py`, `tests/test_desk_commands.py`.
+- Tests: `tests/test_desk_keys.py`, `tests/test_desk_keys_links.py`, `tests/test_desk_commands.py`.
 
 ### Setup checklist
 
@@ -790,8 +791,9 @@ allowed are the ERP's settings (`support_help/README.md`); the websites and thei
 1. The ERP with `support_help`, the websites' page and the support relay; then this page.
 2. A thin client image or Windows client that says `support` and `web`. An older one keeps working without the new parts.
 3. Try it: ask for help on one computer and answer on another; open Mail while the helper looks: the helper sees grey.
-4. Tests: `python -m unittest tests.test_desk_notices tests.test_desk_windows_client tests.test_desk_keys` (the browser tests need
-   Playwright and Chrome, headless).
+4. Tests: `tests/test_desk_notices.py` and its parts `_web`, `_help`, `_helper`, `_files` and `_mail`, `tests/test_desk_keys.py`,
+   `tests/test_desk_keys_links.py` and `tests/test_desk_windows_client.py`: each file on its own (`python -m unittest tests.test_desk_notices_web`), so
+   several can run side by side. The browser tests need Playwright and Chrome, headless.
 
 ## The person's menu on a thin client: desk and version (P277; owner, 20 December 2026)
 

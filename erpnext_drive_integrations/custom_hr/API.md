@@ -3479,7 +3479,7 @@ not away). The owner's own calls do not hang on them, so nobody can lock the own
 
 | Screen | Call | Takes | Answers |
 |---|---|---|---|
-| Profile: what am I | `owner_state` (GET) | | `owner`, `administrator`, `named` (asked to become the owner), `has_owner`, `owner_name`; for the owner also `to_confirm`, `master_password` (true once made), `recovery_mail`, `face_ready`; `named_user`, `named_name` for who may take a naming back; `list_to_confirm` (27 December 2026) |
+| Profile: what am I | `owner_state` (GET) | | `owner`, `administrator`, `named` (asked to become the owner), `has_owner`, `owner_name`; for the owner also `to_confirm`, `master_password` (true once made), `recovery_mail`, `face_ready`; `named_user`, `named_name` for who may take a naming back; `list_to_confirm` (27 December 2026). For the person who may confirm, before the first owner confirmed (27 December 2026): `roles_to_go` (a list of `user`, `full_name`, `roles`: which administrators lose which roles by it) and `no_hr_head_then` (true: nobody is HR Head after it). Show both before `owner_confirm` |
 | An administrator names the owner (only while there is none) | `owner_name` (approval) | `user` | `code`, `user`; ends by itself after 7 days |
 | Take the naming back (an administrator, the owner, or the person named) | `owner_name_withdraw` | | `code` |
 | "Make your master password" (text `make_password`), for the person named, and for the owner of the site config (`to_confirm`) | `owner_confirm` | `master_password` | `code` and the fields of `owner_state` |

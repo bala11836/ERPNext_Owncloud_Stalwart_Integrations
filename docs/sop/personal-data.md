@@ -28,7 +28,7 @@ administrator works and ends, the HR Head checks the result.
    `bench --site <site> execute erpnext_drive_integrations.custom_hr.personal_roles.affected --kwargs "{'unconfirmed': True}"`. It changes nothing.
 2. Show the owner the list **before** they confirm. No migrate takes a role while no owner has confirmed, also when an owner stands in the site config
    (`custom_hr_owners`). The roles come off the moment the owner confirms, and wait for the owner, who gives back on the phone the ones that are needed.
-   The role HR Manager comes off every administrator then too, and does not wait.
+   The role HR Manager comes off every administrator then too, and does not wait. **Tell each of these people yourself** before the owner confirms.
 3. Tell the person who runs Insights which reports stop (guide, "Personal data").
 4. Make sure at least one HR Head is not an administrator **before the release**. An administrator who does HR's work today without the role HR Manager loses
    sight of the personal records at the migrate; who has both roles loses HR Manager when the owner confirms. Only an HR Head links accounts to employees. The owner links the
@@ -62,6 +62,8 @@ Possible once the phone app has the page for it and `personal_record_answers` st
 3. The administrator reads the record within the hour. At the first look the person gets a message: who read what, when, who approved it and why. So write
    the reason so that this person may read it. It closes by itself; the HR Head can end it earlier.
 4. The owner reads the opened records in the Monday report and asks the HR Head about one they do not expect.
+   Does the report say that somebody could not be told? Their account was off or missing when the record was read. Ask the administrator why; the message goes out when
+   the account is on again.
 5. The person asks HR about the message: the HR Head explains. A record about several people (a payroll run) sends no message: the HR Head tells those people
    where it is needed. No message goes out during set-up, or about
    work inside a window (part C). A single record that was approved is always told, also while a window is open.

@@ -260,7 +260,40 @@ def settle_now(copy=False):
     for user, roles in found.items():
         waits = [role for role in roles if role != rules.HEAD]
         ownership.record(f'{user} is an administrator: taken {", ".join(roles)}' + (f'; {", ".join(waits)} waits for the owner' if waits else ''))
+    if not copy:
+        tell_taken(found)
     return found
+
+
+def tell_taken(found):
+    """Who lost a role by the rule hears of it; HR Manager by itself, because nobody can give that one back. Not sent before its text is agreed."""
+    from erpnext_drive_integrations.custom_hr import personal_window
+    for user, roles in found.items():
+        others = [role for role in roles if role != rules.HEAD]
+        if others:
+            personal_window.say([user], 'notice_roles_taken', roles=', '.join(others))
+        if rules.HEAD in roles:
+            personal_window.say([user], 'notice_hr_head_taken')
+
+
+def tell_no_head(owner):
+    """The new owner, right after confirming, when nobody is HR Head."""
+    from erpnext_drive_integrations.custom_hr import personal_window
+    if not heads():
+        personal_window.say([owner], 'notice_no_hr_head_left')
+
+
+def before_confirming(user, state):
+    """For the person who is about to confirm as the owner: which administrators lose which roles by it, and whether nobody is HR Head then."""
+    lose = {each: roles for each, roles in affected(state, unconfirmed=True).items() if not owner_rules.one_account(each, user)}
+    return {'roles_to_go': [{'user': each, 'full_name': ownership.full_name(each), 'roles': roles} for each, roles in sorted(lose.items())],
+            'no_hr_head_then': not heads(but={each for each, roles in lose.items() if rules.HEAD in roles})}
+
+
+def heads(but=()):
+    """The accounts in use that are HR Head."""
+    from erpnext_drive_integrations.custom_hr import installed
+    return [each for each in installed.holders() if not owner_rules.among(each, but) and frappe.db.get_value('User', each, 'enabled')]
 
 
 def take(state, user, roles):

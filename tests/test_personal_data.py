@@ -22,7 +22,9 @@ from erpnext_drive_integrations.notifications import service as notifications  #
 from erpnext_drive_integrations.custom_hr import (access, permissions, personal_data, personal_hooks,  # noqa: E402
                                                    personal_insights, personal_roles, personal_rules, presence)
 from erpnext_drive_integrations.custom_hr import personal_rules as rules  # noqa: E402
+from erpnext_drive_integrations.custom_hr import personal_told  # noqa: E402
 from erpnext_drive_integrations.custom_hr import personal_window as window  # noqa: E402
+from erpnext_drive_integrations.admin_record import rules as record_rules  # noqa: E402
 from owner_site import gates  # noqa: E402
 
 HEAD, EXEC = 'HR Manager', 'HR User'
@@ -1077,19 +1079,63 @@ class Windows(OwnerSite):
         self.assertIn('told', [k.get('code') for _a, k in self.pushed], 'and that is written down')
 
     def test_who_is_not_told(self):
-        self.world.committed['Employee']['EMP-NO'] = {'status': 'Active'}
-        self.assertEqual(self.looks(self.slip('EMP-NO')), [], 'no account')
         self.world.committed['Employee'][f'EMP-{PERSON}']['status'] = 'Left'
         self.assertEqual(self.looks(self.slip()), [], 'has left')
         self.world.committed['Employee'][f'EMP-{PERSON}']['status'] = 'Active'
-        self.world.committed['User'][PERSON]['enabled'] = 0
-        self.assertEqual(self.looks(self.slip()), [], 'switched off')
-        self.world.committed['User'][PERSON]['enabled'] = 1
+        self.assertEqual(self.looks(self.slip('EMP-NOBODY')), [], 'nobody known')
         self.assertEqual(self.looks(self.slip(f'EMP-{A}')), [], 'their own record')
         rows = [Row(doctype='Payroll Employee Detail', employee=each) for each in (f'EMP-{PERSON}', f'EMP-{B}')]
         self.assertEqual(self.looks(self.slip(None, kind='Payroll Entry', employees=rows)), [], 'about several people')
         self.assertEqual([n[0] for n in self.looks(self.slip(None, kind='Payroll Entry', employees=rows[:1]))], [PERSON], 'a run for one')
         self.assertEqual(self.state()['tell'], {})
+
+    def lines(self, **ago):
+        until = ownership.now() + datetime.timedelta(minutes=1)
+        with mock.patch.dict(record_rules.SAID, {personal_told.UNTOLD: ('Normal', '{whose} {name}')}):
+            return personal_told.report_lines(until - datetime.timedelta(**ago or {'days': 7}), until)
+
+    def test_an_account_that_is_off_at_the_reading_only_delays_the_message(self):
+        """An administrator can switch an account off, or take it off the staff record, just before they read."""
+        staff, account = self.world.committed['Employee'][f'EMP-{PERSON}'], self.world.committed['User'][PERSON]
+        for off, on in ((lambda: account.update(enabled=0), lambda: account.update(enabled=1)),
+                        (lambda: staff.update(user_id=None), lambda: staff.update(user_id=PERSON))):
+            off()
+            case = self.slip()
+            self.assertEqual(self.looks(case), [])
+            self.assertEqual(self.ticks(days=3), [])
+            self.assertIn(case, self.state()['tell'], 'it waits')
+            on()
+            self.assertEqual([n[0] for n in self.ticks(minutes=10)], [PERSON], 'and is told as soon as the account is there')
+            self.world.notices.clear()
+            self.assertEqual((self.state()['tell'], self.ticks(minutes=10)), ({}, []), 'once')
+
+    def test_somebody_who_left_meanwhile_is_not_waited_for(self):
+        self.world.committed['User'][PERSON]['enabled'] = 0
+        self.looks(self.slip())
+        self.world.committed['Employee'][f'EMP-{PERSON}']['status'] = 'Left'
+        self.assertEqual((self.ticks(minutes=10), self.state()['tell']), ([], {}))
+
+    def test_the_owner_reads_every_week_who_could_not_be_told(self):
+        self.world.committed['User'][PERSON]['enabled'] = 0
+        self.world.committed['Employee'][f'EMP-{PERSON}']['employee_name'] = 'Meena'
+        case = self.slip()
+        self.assertEqual(self.lines(), [], 'not read yet')
+        self.looks(case)
+        found, = self.lines()
+        self.assertEqual((found[1], found[2]), (personal_told.UNTOLD, {'whose': 'Meena', 'name': ownership.full_name(A)}))
+        self.ticks(days=1)
+        self.assertEqual(self.lines(), [found], 'one event, however often it is tried')
+        self.ticks(days=6, minutes=10)
+        self.assertEqual(len(self.lines(days=1)), 1, 'it still lasts: anew')
+        self.assertNotEqual(self.lines(days=1)[0][3], found[3])
+        until = ownership.now()
+        self.assertEqual(personal_told.report_lines(until - datetime.timedelta(days=9), until + datetime.timedelta(days=1)), [],
+                         'the sentence is not agreed: no line, and the page stays complete')
+        self.world.committed['User'][PERSON]['enabled'] = 1
+        self.ticks(minutes=10)
+        self.assertEqual(self.lines(), [])
+        with mock.patch.object(ownership, 'read', lambda: ownership.UNREADABLE):
+            self.assertRaises(ValueError, personal_told.report_lines, until, until)
 
     def test_until_the_app_can_answer_there_is_no_question_and_a_window_still_opens(self):
         fake.conf.pop(window.ANSWERED)

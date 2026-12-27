@@ -89,11 +89,18 @@ TEXTS.update({
     'notice_time_zone': '{by} changed the time zone from {before} to {after}.',
 })
 # Codes shown without a sentence; tests/test_owner_and_administrators.py names each. Those of content_guard.py wait for the owner's texts
-# (proposals in docs/guides/content-privacy.md, section 8).
+# and those of mailbox_access.py too (proposals in docs/guides/content-privacy.md, section 8).
 NO_TEXT_YET = ('notice_content_username', 'notice_content_email', 'notice_content_mailbox', 'notice_content_chat', 'notice_content_groups',
                'notice_content_drive_admin', 'notice_content_rules', 'notice_content_impersonate', 'notice_content_silent',
                'notice_content_unreadable', 'notice_content_account', 'notice_content_setup', 'notice_content_secret',
-               'notice_content_recovery', 'notice_content_log', 'notice_content_more')
+               'notice_content_recovery', 'notice_content_log', 'notice_content_more', 'notice_content_lowered',
+               'notice_mailbox_waits', 'notice_mailbox_two_roles',
+               # mailbox_access.py: the lines of Monday's report, then what the phone app is refused with
+               'line_mailbox_title', 'line_mailbox_shared', 'line_mailbox_left', 'line_mailbox_emergency', 'line_mailbox_ended',
+               'line_mailbox_closed', 'line_mailbox_own', 'line_mailbox_unknown') + (MAILBOX_CODES := (
+               'mailbox_hr_head_only', 'mailbox_no_hr_head', 'mailbox_two_roles', 'mailbox_owner_decides', 'mailbox_not_for_yourself',
+               'mailbox_reason', 'mailbox_still_here', 'mailbox_open_already', 'mailbox_own_already', 'mailbox_reader_own',
+               'mailbox_reader_admin', 'mailbox_second_only', 'mailbox_of_the_owner', 'mailbox_not_ready'))
 
 
 def text(code, /, **values):

@@ -1,13 +1,14 @@
 """Nobody opens another person's mail, files or chat by a change in the sign-in service.
 
 The mailbox a person opens, the names Drive and chat know them by, and the groups that open content are fields on the person in the
-sign-in service, and whoever administers it can write them. This module keeps what the owner approved, outside the database and
-sealed, and
+sign-in service, and whoever administers it can write them. This module keeps what was approved, outside the database and sealed: a
+person's own mailbox by the HR Head (mailbox_access.py, where a second mailbox is opened too), everything else by the owner. It
 * **signs** each approved mailbox for that one person (Ed25519; the key comes from the site's own encryption key and never leaves the
   business system). With the owner's setting `mailbox_approval` at `on` the sign-in service gives mail only with such a signature
   (integrations/authentik/content-guard), so a field typed there opens nothing: that is the prevention. At `watch` (the default) it opens
   and the owner is told; at `off` nobody is told of a mailbox. Several people may share one mailbox; each has a signature of their own;
-* **compares** every five minutes and tells the owner of each difference once. A change that only takes away is accepted at once;
+* **compares** every five minutes and tells the owner of each difference once: at once what breaks a protection (`AT_ONCE`), everything else in
+  Monday's report. A change that only takes away is accepted at once;
 * **reads the sign-in service's own event log** since the last comparison, so what was changed and put back in between is told too, and
   what administrators do there to flows, policies, sources, providers, tokens, passkeys, passwords and secret keys.
 
@@ -45,6 +46,12 @@ RECOVERY = 'cloud-passkey-recovery-invitation'     # our own flow; the brand's r
 EVENTS = ('model_created', 'model_updated', 'model_deleted', 'password_set', 'secret_view', 'secret_rotate', 'impersonation_started', 'login')
 OVERLAP = datetime.timedelta(minutes=10)     # read again each time: an event may be stored late, and one that is gone is noticed
 AGAIN_SECONDS = 3600                   # the same administrator at the same thing is told again after an hour, not every five minutes
+# Told at once (owner, 27 December 2026); everything else is a line in Monday's report. So is a changed sign-in flow or rule, and somebody
+# who became an administrator or Drive's administrator without the owner.
+AT_ONCE = ('rules', 'impersonate', 'recovery', 'log', 'drive_admin')
+RULE_WORDS = ('sign-in flow', 'rule')
+KEEP_SECONDS, LINES = 100 * 86400, 1000     # the lines of Monday's report, which shows twelve weeks
+ORDER = ('off', 'watch', 'on')
 KEPT = 200                             # so many made-up or changed things of one kind stand in the list; people who are there always do
 # What an owner reads instead of the name of a table.
 WORDS = {'flow': 'sign-in flow', 'flowstagebinding': 'sign-in flow', 'expressionpolicy': 'rule', 'policybinding': 'rule', 'oauth2provider': "app's sign-in",
@@ -229,7 +236,7 @@ def entries(new, people, caller, changed):
             if path.startswith(FLOW) and path[len(FLOW):].split('/')[0] in recovery:
                 out.append(('recovery', '', by, known(actor)))
         elif action == 'impersonation_started':
-            out.append(('account', by, str((user.get('on_behalf_of') or {}).get('username') or by), known(str((user.get('on_behalf_of') or {}).get('pk')))))
+            out.append(('impersonate', by, str((user.get('on_behalf_of') or {}).get('username') or by), known(str((user.get('on_behalf_of') or {}).get('pk')))))
         elif not path.startswith(SIGN_IN_API) or path.startswith(FLOW):
             continue
         elif action == 'password_set':     # the log names the person here, not who did it
@@ -329,14 +336,22 @@ def differences(state, people, digests, impersonate):
 
 # ---------- every five minutes ----------
 
+def _of_an_administrator(state, change):
+    who = state['people'].get(change['person'])
+    return bool(change['kind'] in ('groups', 'account') and who and '*' in who['groups'] or change['kind'] == 'groups' and '*' in (change['after'] or ()))
+
+
+def _at_once(state, change):
+    return change['kind'] in AT_ONCE or _of_an_administrator(state, change) or change['kind'] == 'setup' and change['name'].startswith(RULE_WORDS)
+
+
 def _in_turn(state, new):
     """The gravest kind first, then one of each kind in turn, so that no flood of one kind holds back another. Within a kind the
     accounts that are there longest come first: made-up ones have the highest numbers."""
     kinds = {}
     for change in new:
         who = state['people'].get(change['person'])
-        kind = 'administrators' if change['kind'] in ('groups', 'account') and (who and '*' in who['groups'] or change['kind'] == 'groups' and '*' in (change['after'] or ())) \
-            else change['kind']
+        kind = 'administrators' if _of_an_administrator(state, change) else change['kind']
         kinds.setdefault(kind, []).append((who['pk'] if who else float('inf'), change))
     turns = []
     for kind, rows in kinds.items():
@@ -355,6 +370,16 @@ def _told(state, found):
     again = lambda c: entry(c) and entry(c)['at'] > entry(c)['told_at'] and now - entry(c)['told_at'] >= AGAIN_SECONDS
     known, sent = set(state['told']), 0
     new = _in_turn(state, [c for c in found if mark(c) not in known or again(c)])
+    urgent = [c for c in new if _at_once(state, c)]
+    for change in [c for c in new if c not in urgent]:      # for Monday; a line is kept, so nothing has to wait for its turn
+        _line(state, 'notice_content_' + change['kind'], name=change['name'], by=change.get('by') or 'Somebody', value=shown(change['after']),
+              others=', '.join(change['others']))
+        known.add(mark(change))
+        if entry(change):
+            entry(change)['told_at'] = now
+        if change['kind'] == 'mailbox':
+            _mailbox_waits(change)
+    new = urgent
     for change in new[:NOTICES]:
         done = _say('notice_content_' + change['kind'], name=change['name'], by=change.get('by') or 'Somebody', value=shown(change['after']),
                     others=', '.join(change['others']))
@@ -400,8 +425,29 @@ def _say(code, **values):
     code on a screen."""
     if code in rules.TEXTS:
         return ownership.tell(ownership.users(), code, **values)
-    frappe.log_error(title=f'Content guard: {code}, no agreed text, the owner was not told', message=json.dumps(values, default=str))
+    unsaid(code, values)
     return None
+
+
+def unsaid(code, values):
+    if code not in rules.TEXTS:
+        frappe.log_error(title=f'Content guard: {code}, no agreed text, nobody was told', message=json.dumps({k: v for k, v in values.items() if k != 'reason'}, default=str))      # administrators read this log
+
+
+def _line(state, code, **values):
+    """One line of Monday's report (mailbox_access.report_lines)."""
+    now = int(time.time())
+    state['lines'] = [one for one in state.get('lines', []) if now - one[0] < KEEP_SECONDS][1 - LINES:] + [[now, code, values]]
+    unsaid(code, values)
+
+
+def _mailbox_waits(change):
+    """The HR Heads decide about a person's own mailbox: they are told, not the owner."""
+    from erpnext_drive_integrations.custom_hr import mailbox_access
+    code = 'notice_mailbox_waits'
+    if code in rules.TEXTS:
+        ownership.tell(mailbox_access.access_holders(), code, name=change['name'], value=shown(change['after']))
+    unsaid(code, {'name': change['name']})
 
 
 # ---------- the owner's setting ----------
@@ -419,6 +465,9 @@ def _keep_mode(state, people):
     if _mode_of(says)[0] == want and LASTS / 2 < _mode_of(says)[1] - now <= LASTS:     # also `on`: what is written must show in the log
         state['mode'] = says
         return
+    was = _mode_of(state['mode'])[0]
+    if was in ORDER and ORDER.index(want) < ORDER.index(was):      # the owner's own act, or somebody's with the owner's session
+        _say('notice_content_lowered', value=want)
     text = f'{want} {now + LASTS}'
     state['unheard'] = state['unheard'] or now
     _store(people[state['caller']]['pk'], state['caller'], 'mode', text)
@@ -556,7 +605,24 @@ def _store(pk, uuid, kind, value):
         raise signin_service.Refused('refused')
 
 
-def _decide(ids, approve):
+def _owner_may(user):
+    """The owner decides everything but a mailbox; that only for an HR Head."""
+    def may(change, people):
+        from erpnext_drive_integrations.custom_hr import mailbox_access
+        if change['kind'] == 'mailbox':
+            mailbox_access.may_change(user, change, None, people)
+    return may
+
+
+def _server_may(approve):
+    """Whoever has access to the server takes a mailbox back, and never gives one: that is the HR Head's."""
+    def may(change, people):
+        if change['kind'] == 'mailbox' and approve:
+            ownership.refuse('mailbox_hr_head_only')
+    return may
+
+
+def _decide(ids, approve, may):
     """Every named difference, or none: one that is no longer there is refused, because the owner decided about something else."""
     ids = json.loads(ids) if isinstance(ids, str) else ids
     if not isinstance(ids, list) or not ids or not all(isinstance(i, str) for i in ids):
@@ -565,6 +631,8 @@ def _decide(ids, approve):
     chosen = [c for c in found if c['id'] in ids]
     if len(chosen) != len(set(ids)):
         ownership.refuse('not_found')
+    for change in chosen:
+        may(change, people)
     stays = []
     for change in chosen:
         who, kind = change['person'], change['kind']
@@ -584,6 +652,8 @@ def _decide(ids, approve):
         elif not approve or kind in ('impersonate', 'drive_admin'):
             stays.append(change['id'])     # only the sign-in service can put it back: it stays in the list
             continue
+        if kind == 'mailbox' and approve:
+            _line(state, 'line_mailbox_own', by=ownership.full_name(frappe.session.user), name=change['name'], mailbox=value)
         if kind == 'rules':
             state['rules'] = {k: v for k, v in dict(state['rules'], **{who: value}).items() if v is not None}
         elif kind != 'drive_admin':
@@ -607,7 +677,9 @@ def content_changes():
         ownership.refuse('owner_only')
     if read() is None:
         return {'code': 'done', 'started': False, 'items': []}
-    _, _, found = _open()
+    _, people, found = _open()
+    from erpnext_drive_integrations.custom_hr import mailbox_access
+    found = [c for c in found if c['kind'] != 'mailbox' or mailbox_access.whose_answer(c, people) == 'owner']
     return {'code': 'done', 'started': True, 'items': [
         {'id': c['id'], 'kind': c['kind'], 'name': c['name'], 'by': c.get('by', ''), 'others': c['others'],
          'before': '' if c['kind'] == 'rules' else shown(c['before']), 'after': '' if c['kind'] == 'rules' else shown(c['after'])} for c in found]}
@@ -615,13 +687,12 @@ def content_changes():
 
 @frappe.whitelist(methods=['POST'])
 def content_change_decide(ids, approve, request_id=None):
-    """The owner accepts or refuses differences by their `id`. `stays`: those only the sign-in service can put back.
+    """The owner accepts or refuses differences by their `id`; a mailbox only for an HR Head (else `mailbox_hr_head_only`). `stays`: those only the sign-in service can put back.
     Refusals: those of every owner decision, not_found, server_only, signin_service_error, request_too_old."""
     yes = str(approve).lower() in ('1', 'true')
 
     def decide():
-        ownership.signed_owner()
-        return _decide(ids, yes)
+        return _decide(ids, yes, _owner_may(ownership.signed_owner()))
     return request_log.once('content_change_decide', request_id, decide, content={'ids': ids, 'approve': yes})
 
 
@@ -643,7 +714,7 @@ def start():
     place = events(None)[1]
     people, digests, impersonate = look()
     state = {'v': 0, 'people': people, 'rules': digests, 'told': [], 'silent': 0, 'silent_told': 0, 'more_at': 0, 'unheard': 0, 'drive_admin': '', 'caller': '', 'mode': '',
-             'had': {}, 'entries': {}, 'log': place, 'last': {uuid: _digest(p) for uuid, p in people.items()}}
+             'had': {}, 'entries': {}, 'lines': [], 'log': place, 'last': {uuid: _digest(p) for uuid, p in people.items()}}
     unsigned = _sign_again(state, people)
     _keep_mode(state, people)
     _keep(state)
@@ -675,7 +746,8 @@ def drive_admin(user):
 def decide_on_server(ids, approve):
     """The way when the owner's phone cannot: the person with access to the server, on the owner's word."""
     _server()
-    return _decide(ids, str(approve).lower() in ('1', 'true'))
+    yes = str(approve).lower() in ('1', 'true')
+    return _decide(ids, yes, _server_may(yes))
 
 
 def changes_on_server():
@@ -699,6 +771,8 @@ def after_test_refresh():
 
 
 def _forget():
+    from erpnext_drive_integrations.custom_hr import mailbox_access
+    mailbox_access.forget()
     with _registry() as db:
         db.execute('DELETE FROM content_guard WHERE site=?', (frappe.local.site,))
     frappe.db.set_global(STARTED, None)

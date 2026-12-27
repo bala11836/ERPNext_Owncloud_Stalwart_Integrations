@@ -3588,6 +3588,7 @@ is over is not in the list any more:
 | `state` | `Waiting` or `Open` |
 | `administrator`, `administrator_name` | who asks: the account and the name to show |
 | `whose` | the name of the person whose record it is. Null when it is about several people or about somebody unknown, in a row that somebody else answers, and for a window |
+| `person_is` | only in `waiting`: `left` (the staff record says that the person has left) or `asker` (they count as the one who asks: the same account, mail address or number). The person is not told then. Null otherwise, and when it is about several people or somebody unknown. Show it before the yes; an unknown value like null |
 | `may_end` | only in `open`: whether **this** person may end it; the same check as `owner_data_end`, also where `whose` is null. Show the button by this field alone |
 | `reason` | what the administrator wrote |
 | `record_type`, `record_name` | the kind of record ("Salary Slip") and its ID; null for a window |

@@ -1,7 +1,8 @@
 """Who made a record, and when, is never written again.
 
-Frappe (v16.63.1) sets `owner` and `creation` when a record is made. An ordinary save of a record that exists writes both back as they were
-sent (`frappe.client.save`, a Data Import that updates), and it asks for the rights on the sent record too, where `owner` counts. Many rules
+Frappe (v16.63.1) sets `owner` and `creation` when a record is made. A save, submit or change after the submit that sends others is refused by
+Frappe itself ("Value cannot be changed", `Document.validate_set_only_once`). It does not look at a cancel (`frappe.client.save` with docstatus 2)
+nor at the rows of a record, and stores what was sent there; and it asks for the rights on the sent record, where `owner` counts. Many rules
 rest on the two: who made it never approves it, who linked an account, what somebody may read because they made it. So they are put back from
 the database in one place, for every record type and everybody:
 
@@ -10,7 +11,7 @@ the database in one place, for every record type and everybody:
 * `keep`: before every save, submit, cancel and change after the submit, also where no rights are asked. It covers the rows of a record too: a
   row that is there keeps its own two, a new one has who adds it, now.
 
-Work on the server itself (`ownership.console`: a bench command) may write them. Nothing is refused: what was sent is not taken.
+Work on the server itself (`ownership.console`: a bench command) may write them. Nothing is refused: what was sent is not taken. So a save that Frappe would refuse for these two goes through, with the real ones.
 """
 import frappe
 

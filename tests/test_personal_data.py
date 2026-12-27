@@ -1500,6 +1500,68 @@ class Windows(OwnerSite):
         self.assertNotIn(one['whose'], str(logged))
         self.assertEqual(reminded, [1])
 
+    def fails_for(self, name, broken, error=ValueError):
+        """`window.<name>` fails for this account or case, inside the step and after what the step wrote before it."""
+        was, logged = getattr(window, name), []
+
+        def call(*args, **more):
+            if broken in (args[0], args[1] if len(args) > 1 else None, getattr(args[1] if len(args) > 1 else None, 'name', None)):
+                raise error('a name')
+            return was(*args, **more)
+        patches = [mock.patch.object(window, name, call), mock.patch.object(fake, 'log_error', lambda title=None, message=None, **_: logged.append(message))]
+        for patch in patches:
+            patch.start()
+            self.addCleanup(patch.stop)
+        self.put_right = patches[0].stop
+        return logged
+
+    def test_a_window_that_cannot_be_closed_stops_no_other_and_is_closed_later(self):
+        first, second = self.opened(user=A), self.opened(user=B)
+        logged = self.fails_for('_put_roles', A)
+        self.ticks(days=8)
+        cases = self.world.committed['Personal Data Case']
+        self.assertEqual((cases[first]['state'], cases[second]['state']), ('Open', 'Ended'))
+        self.assertEqual(list(self.state()['open']), [first], 'nothing half done')
+        self.assertEqual(self.roles(B), {'System Manager'})
+        self.assertEqual([to for to, _ in self.notes('Your window is closed.')], [B])
+        self.assertEqual(logged, [f'the end of case {first}: ValueError', 'the window roles of one account: ValueError'])
+        self.put_right()
+        self.ticks(minutes=10)
+        self.assertEqual((self.state()['open'], self.world.committed['Personal Data Case'][first]['state']), ({}, 'Ended'))
+
+    def test_roles_that_cannot_be_put_right_stop_no_other(self):
+        for user in (A, B):
+            self.world.committed['User'][user]['roles'].append('Records Window Pay')
+        logged = self.fails_for('_put_roles', A)
+        self.ticks(minutes=10)
+        self.assertEqual([self.roles(user) for user in (A, B)], [{'System Manager', 'Records Window Pay'}, {'System Manager'}])
+        self.assertEqual(logged, ['the window roles of one account: ValueError'])
+
+    def test_a_question_that_cannot_be_ended_stops_no_other(self):
+        first, second = self.asked(A), self.asked(B)
+        logged = self.fails_for('_step', first)
+        self.ticks(days=8)
+        cases = self.world.committed['Personal Data Case']
+        self.assertEqual((cases[first]['state'], cases[second]['state']), ('Waiting', 'Ended'), 'what the failed one wrote is undone')
+        self.assertEqual(logged, [f'the question of case {first}: ValueError'])
+
+    def test_a_deadlock_ends_the_run(self):
+        class Busy(Exception):
+            pass
+
+        def told_as_in_progress(_):
+            try:
+                raise Busy
+            except Busy:
+                raise fake.ValidationError('in progress')
+        self.opened()
+        with mock.patch.object(ownership, '_busy', lambda: (Busy,)):
+            for error, seen in ((Busy, Busy), (told_as_in_progress, fake.ValidationError)):
+                logged = self.fails_for('_put_roles', A, error)
+                self.assertRaises(seen, self.ticks, days=8)
+                self.assertEqual(logged, [], 'the database has given up everything; the next run does it again')
+                self.put_right()
+
     def test_nobody_is_asked_to_hold_back_a_message_that_nobody_gets(self):
         self.slip(hold_back='An investigation')
         for employee in (f'EMP-{A}', None):

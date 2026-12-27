@@ -37,7 +37,10 @@ and what to check, and what the bot does on its own so nobody does it by hand.
 2. Wait for the next run (at most an hour) or save any Field Site to start one.
 3. Check in the Desk's chat screen that the space and its rooms appear, with the right people.
 4. **A wrong list is refused as a whole** and logged ("Chat spaces not updated"): fix it and save again. **A space or
-   room taken out of the list is not deleted**: its messages stay.
+   room taken out of the list is not deleted**: its messages stay, and so do its people. Better: leave it in the list and mark it `closed`. The alert
+   inbox names such rooms ("Chat room not updated") until step 5 is done.
+5. **To end a room for good:** put it back in the list as `closed`, wait for the next run, then have the chat server's administrator close it. Then take it off
+   the list.
 
 ## Checks
 

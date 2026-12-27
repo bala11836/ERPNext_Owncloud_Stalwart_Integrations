@@ -637,6 +637,11 @@ with `{type: "state", state, helper}` and `{type: "ended", reason}`. App and nod
   again. So another hash, during the question or the view, is another helper or another attempt and ends the running one; an empty hash alone ends nothing.
 - When the Desk's page goes away (another document, a closed tab, a lost connection to it), the device covers everything at once and ends the view.
 
+**In the next build of both clients (owner, 27 December 2026: "yes, counter in next build for both"; not built, this build keeps the one-time secret).** The secret goes. The relay's first
+line becomes `support-v1 <view> <attempt>`; the ERP's `view` answer gives `attempt`, a number that rises whenever a helper takes the request or asks again, in place of `secret_sha256`. Another number
+ends the running question or view, and the device accepts exactly one connection for each attempt. Given up with it: a node that has the relay's tag, but not the relay's key to the ERP, is then stopped
+only by the tag, the network's policy and the ERP's answer every 20 seconds.
+
 **Who sees "Get help".** Only where the device can be viewed: a thin client whose `tc-info` lists `support` in `can`, or a Windows client whose `desktopClient.can` has it. An older image and a plain browser do not
 show it. Taking a request and seeing the picture needs neither: every helper's Desk has that.
 

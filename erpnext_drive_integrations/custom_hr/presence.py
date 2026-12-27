@@ -500,8 +500,7 @@ def require_signed_decision(action, doctype=None, name=None, strict=False):
                frappe.ValidationError)
     signed, signature = value.rsplit('.', 1)
     user = frappe.session.user
-    key = _key_of(user)
-    document = verified(rules.DECISION, user, signed, signature, key)
+    document, key = _verified_by(rules.DECISION, user, signed, signature)
     from erpnext_drive_integrations.custom_hr import late_save, request_log
     form = getattr(frappe.local, 'form_dict', None) or {}
     given = form.get('request_id') if isinstance(form.get('request_id'), str) else None
@@ -1430,18 +1429,23 @@ def _key_of(user):
                frappe.ValidationError)
 
 
-def verified(kind, user, signed, signature, key=None):
-    """The document the key phone signed, after its signature is checked against the person's enrolled phone key.
-    `key`: that key, when the caller has read it already."""
+def verified(kind, user, signed, signature):
+    """The document the key phone signed, after its signature is checked against the person's enrolled phone key."""
+    return _verified_by(kind, user, signed, signature)[0]
+
+
+def _verified_by(kind, user, signed, signature):
+    """(the document, the key that verified it). The document is read first: one that is none needs no key."""
     try:
         raw, document = rules.signed_document(signed)
-        ok = rules.verify_signature(key or _key_of(user), kind, raw, signature)
+        key = _key_of(user)
+        ok = rules.verify_signature(key, kind, raw, signature)
     except rules.RuleError as error:
         refuse(str(error), error.code, frappe.ValidationError)
     if not ok:
         refuse(_('The phone\'s key did not sign this. Sign in again on your phone.'), 'signature_invalid',
                frappe.ValidationError)
-    return document
+    return document, key
 
 
 def heartbeat_authentic():

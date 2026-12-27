@@ -750,21 +750,35 @@ def report(first):
     since = date.fromisoformat(state['began']) if state['began'] else None
     pages = []
     for name, user in sorted((ownership.full_name(u), u) for u in people):
-        found = rules.page(by.get(user, []), first, since)
+        try:
+            found = rules.page(by.get(user, []), first, since, name)
+        except Exception:  # noqa: BLE001 - one page that fails takes no other away, and says so
+            frappe.log_error(title='A page of the weekly report could not be made')
+            pages.append({'title': f'{name}, {rules.week_text(first)}', 'parts': [], 'nothing': rules.text('failed'), 'too_little': None})
+            continue
         pages.append({'title': f'{name}, {rules.week_text(first)}', 'parts': [{'heading': h, 'lines': t} for h, t in found.items()],
                       'nothing': None if found else rules.text('nothing', name=name),
                       'too_little': rules.text('too_little') if rules.whole_weeks(first, since) < rules.ENOUGH_WEEKS else None})
-    return pages + told(first)
+    try:
+        return pages + told(first)
+    except Exception:  # noqa: BLE001
+        frappe.log_error(title='A page of the weekly report could not be made')
+        return pages + ([_told_page(first, rules.said([], False))] if rules.SAID_AGREED else [])
+
+
+def _told_page(first, parts):
+    return {'title': rules.SAID_TITLE.format(week=rules.week_text(first)), 'parts': parts, 'nothing': None, 'too_little': None}
 
 
 def told(first):
     """The week's page of what others decided, the HR Head above all, whom this record does not watch: [] or one page."""
-    if not rules.SAID_AGREED:
-        return []
+    if not rules.SAID_AGREED:   # of all these only the sentence on the list is agreed
+        waits = first == last_week() and sources.list_waits()
+        return [dict(_told_page(first, [{'heading': '', 'lines': [rules.LIST_WAITS]}]), title=rules.week_text(first))] if waits else []
     begin, until = (datetime(d.year, d.month, d.day, tzinfo=ownership.zone()) for d in (first, first + timedelta(weeks=1)))
     # A line written later than it happened stands behind the week.
     found = [(a['at'], a['code'], a['values']) for a in acts(first, first + timedelta(weeks=2)) if a['kind'] == 'told' and begin <= a['at'] < until]
-    taken, waits = _state()['taken'], None
+    taken, waits = _state()['taken'], False
     needed = min(until.timestamp(), ownership.now().timestamp() - 3600)
     whole = all(taken.get(path, 0) >= needed for path in frappe.get_hooks('admin_record_told') or [])
     if first == last_week():
@@ -772,8 +786,8 @@ def told(first):
             waits = sources.list_waits()
         except Exception:  # noqa: BLE001
             whole = False
-    parts = rules.said(found, whole, _local(waits) if waits else None)
-    return [{'title': rules.SAID_TITLE.format(week=rules.week_text(first)), 'parts': parts, 'nothing': None, 'too_little': None}] if parts else []
+    parts = rules.said(found, whole, waits)
+    return [_told_page(first, parts)] if parts else []
 
 
 def _take():

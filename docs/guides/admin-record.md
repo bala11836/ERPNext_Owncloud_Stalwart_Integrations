@@ -13,7 +13,8 @@ Built for P398; nothing released yet. By hand: [the SOP](../sop/admin-record.md)
    One more page, "Who was let in", says what others decided that the owner is not told at once: who opened which second mailbox, by
    whose decision, why and until when, what was changed in the sign-in service, each 24-hour browser pass, who became or is no longer
    administrator, HR Head or head of a department, and a list of these people the owner has not confirmed. Each line begins with whose act
-   it was: "(HR Head)", "(owner)", "(administrator)", or only the name. **Not shown yet:** its sentences wait for the owner (`rules.SAID_AGREED`).
+   it was: "(HR Head)", "(owner)", "(administrator)", "(on the server)", or only the name. A page that fails takes no other away. **Not shown yet:** its sentences wait for the owner
+   (`rules.SAID_AGREED`). Agreed and shown already is the sentence that the list is not confirmed.
 4. **At once** the owner is told when somebody tries to change the records, when a day is missing or was closed more than a day
    late, when the records do not fit together, and when an act could be recorded nowhere: by mail to the owner's own address and in the Desk.
 5. **Every hour** another server fetches a copy, compares it and tells the owner by itself, also when the ERP is silent.
@@ -79,8 +80,9 @@ in the chain of marks, in the copy on the other server and kept as long. An even
 the module has it. A module that cannot be read is asked again from the same moment; until it answers, and when an event has no sentence,
 the page says that it is not complete.
 
-**One personal record that was approved** for an administrator is a line on that administrator's page, one for each case, with who approved
-it once the module says so (`by` and `role` in `service.note`).
+**One personal record that was approved** for an administrator is a line on that administrator's page, one for each case: "Ravi read Meena's
+salary slip on Tuesday at 11:05. Priya approved it." (owner, 27 December 2026). Whose record it is and who approved it come with the line
+(`whose` and `by`, two names); what was in the record never does.
 
 ## Logic
 

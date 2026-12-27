@@ -118,7 +118,8 @@ class WhatIsWrittenDown(unittest.TestCase):
         method = '/api/method/'
         for path, form in ((method + 'frappe.client.save', {'doc': '{"doctype": "User"}'}), ('/api/resource/Has Role', {}),
                            (method + 'frappe.core.page.permission_manager.permission_manager.remove', {'parent': 'Item'}), (method + 'frappe.share.add', {'doctype': 'Item'}),
-                           (method + 'erpnext_drive_integrations.custom_hr.api.admin_role_set', {}), (method + 'erpnext_drive_integrations.custom_hr.owner_api.administrator_add', {})):
+                           (method + 'erpnext_drive_integrations.custom_hr.api.admin_role_set', {}), (method + 'erpnext_drive_integrations.custom_hr.owner_api.administrator_add', {}),
+                           *((f'{method}erpnext_drive_integrations.custom_hr.installed.installed_{act}', {}) for act in ('give', 'take', 'confirm'))):
             self.assertEqual(self.kind('POST', path, form)[0], 'rights', path)
 
     def test_personal_records_are_the_one_list(self):
@@ -283,11 +284,11 @@ class TheWeek(unittest.TestCase):
         self.assertEqual(self.page(*[did('refused', what='salary')] * 5), {'Please ask': ['tried 5 times to open salary slips. It was refused.']})
         self.assertEqual(self.page(did('open', 1, 'salary', 23, name='S1'), did('open', 1, 'salary', 23, name='S2')),
                          {'Please ask': ['opened 2 salary slips on Tuesday at 23:00.']}, 'if a door was left open the owner sees it')
-        once = did('open', 1, 'salary', 11, case='C1', by='Priya', role='hr_head')
-        self.assertEqual(self.page(once, dict(once)), {'Normal': ['opened a salary slip on Tuesday at 11:00.']}, 'one line for each approved record')
-        with mock.patch.object(rules, 'SAID_AGREED', True):
-            self.assertEqual(self.page(once), {'Normal': ['read one salary slip on Tuesday at 11:00. Priya (HR Head) approved it.']})
-            self.assertEqual(self.page(did('open', 1, 'salary', 11, case='C1')), {'Normal': ['opened a salary slip on Tuesday at 11:00.']}, 'by whom is not known')
+        once = did('open', 1, 'salary', 11, case='C1', by='Priya', whose='Meena')
+        said = lambda *acts: rules.page(list(acts), MONDAY, None, 'Ravi')
+        self.assertEqual(said(once, dict(once)), {'Normal': ["Ravi read Meena's salary slip on Tuesday at 11:00. Priya approved it."]}, 'agreed; one line for each case')
+        self.assertEqual(said(dict(once, what='id_paper', window='W1')), {'Normal': ["Ravi read Meena's ID paper on Tuesday at 11:00. Priya approved it."]}, 'in a window too')
+        self.assertEqual(said(did('open', 1, 'salary', 11, case='C1')), {'Normal': ['Ravi read a salary slip on Tuesday at 11:00.']}, 'nothing is made up')
 
     def test_unusual_is_against_the_same_persons_own_weeks(self):
         before = [did('export', -7 * n) for n in range(1, 9)]
@@ -967,7 +968,7 @@ class TheReport(Site):
             self.request(PERSON)
         with mock.patch.object(service, 'report_on', return_value=True):
             self.later(days=7)
-            pages = {p['title'].split(',')[0]: p for p in self.owner(api.report)['pages']}
+            pages = {p['title'].split(',')[0]: p for p in self.owner(api.report)['pages'] if ',' in p['title']}
         self.assertEqual(sorted(pages), ['Anna', 'Bina', 'Carl'], 'the administrators, and nobody else')
         self.assertEqual(pages['Anna']['parts'], [{'heading': 'Normal', 'lines': ['1 record changed.']}])
 
@@ -990,7 +991,7 @@ class TheReport(Site):
         return mock.patch.multiple(fake, get_hooks=lambda name: [str(n) for n in range(len(sources))] if name == 'admin_record_told' else [],
                                    get_attr=lambda n: source(sources[int(n)]))
 
-    def decided(self, sources, agreed=True, waits=None):
+    def decided(self, sources, agreed=True, waits=False):
         """The page of what others decided."""
         with mock.patch.object(rules, 'SAID_AGREED', agreed), mock.patch.object(service, 'report_on', return_value=True), \
                 mock.patch.object(service.sources, 'list_waits', return_value=waits), self.parts(sources):
@@ -1011,16 +1012,23 @@ class TheReport(Site):
         self.tick()   # the record begins
         self.later(days=7)
         self.taken(mailboxes, others)
-        waits = datetime.datetime(2026, 12, 20, 9, tzinfo=datetime.timezone.utc)
-        self.assertEqual(self.decided((mailboxes, others), waits=waits), {
+        self.assertEqual(self.decided((mailboxes, others), waits=True), {
             'Mailboxes': ['Thursday at 10:15: Anita (HR Head) let Meena read the mailbox priya@x of Priya, as an emergency, until Friday at 10:15. Reason: a client waits {by}',
                           'Thursday at 10:16: Olga (owner) closed the mailbox accounts@x for Meena.',
                           'Thursday at 10:17: Anita let Meena open the shared mailbox accounts@x.'],
             'Sign-in service': ['Thursday at 10:15: Ravi gave Priya the mail address p@x. Also used by: Carl.'],
-            'Browser passes': ['Thursday at 10:15: Ravi (administrator) let Meena use an ordinary browser until Friday at 10:15. Reason: phone broken'],
-            'Administrators and heads': ['Thursday at 10:15: Ravi (administrator) made Priya head of Accounts.',
-                                         'The list of administrators, HR Heads and heads of departments has not been confirmed since 20 December.']})
+            'Browser passes': ['Thursday at 10:15: Ravi (administrator) gave Meena a pass for normal browsers until Friday at 10:15. Reason: phone broken'],
+            'Administrators and heads': ['Thursday at 10:15: Ravi (administrator) chose Priya as head of Accounts.',
+                                         'You have not confirmed the list of heads and administrators yet. Open it on your phone.']})
         self.assertEqual(self.decided((mailboxes, others), agreed=rules.SAID_AGREED), {}, 'nothing before the owner agreed the sentences')
+
+    def test_the_list_that_is_not_confirmed_is_said_already(self):
+        self.later(days=7)
+        for waits, week, found in ((True, None, [('21 to 27 December', ['You have not confirmed the list of heads and administrators yet. Open it on your phone.'])]),
+                                   (True, '2026-12-14', []), (False, None, [])):
+            with mock.patch.object(service, 'report_on', return_value=True), mock.patch.object(service.sources, 'list_waits', return_value=waits):
+                pages = self.owner(api.report, week)['pages']
+            self.assertEqual([(p['title'], p['parts'][0]['lines']) for p in pages if ',' not in p['title']], found, (waits, week))
 
     def test_what_others_decided_is_in_the_chain_once_and_on_no_administrators_page(self):
         line = [self.THURSDAY, 'line_mailbox_ended', {'name': 'Meena', 'mailbox': 'priya@x'}]
@@ -1037,7 +1045,7 @@ class TheReport(Site):
         self.later(days=5)
         self.taken([])
         with mock.patch.object(service, 'report_on', return_value=True):
-            self.assertEqual(sorted(p['title'].split(',')[0] for p in self.owner(api.report)['pages']), ['Anna', 'Bina', 'Carl'], 'the administrators')
+            self.assertEqual(sorted(p['title'].split(',')[0] for p in self.owner(api.report)['pages'] if ',' in p['title']), ['Anna', 'Bina', 'Carl'], 'the administrators')
 
     def test_a_part_that_cannot_be_read_is_said_asked_again_and_the_rest_stands(self):
         line = [self.THURSDAY, 'line_mailbox_ended', {'name': 'Meena', 'mailbox': 'priya@x'}]
@@ -1062,10 +1070,39 @@ class TheReport(Site):
                 mock.patch.dict(sys.modules, {'erpnext_drive_integrations.portal.browser_block': block}):
             passes, people, waits = sources.passes(when, when), sources.installed_changes(when, when), sources.list_waits()
         self.assertEqual([(at, code, v['by'], v['role'], v['until']) for at, code, v in passes],
-                         [(self.THURSDAY, 'line_pass', by, role, self.THURSDAY + 9) for by, role in (('Anna', 'administrator'), (None, None))])
+                         [(self.THURSDAY, 'line_pass', by, role, self.THURSDAY + 9) for by, role in (('Anna', 'administrator'), (None, 'server'))])
         self.assertEqual([(at, code, v['role']) for at, code, v in people],
-                         [(self.THURSDAY, 'line_installed_on_hr_head', role) for role in ('owner', 'administrator', None)])
-        self.assertEqual(waits, when)
+                         [(self.THURSDAY, 'line_installed_on_hr_head', role) for role in ('owner', 'administrator', 'server')])
+        self.assertIs(waits, True)
+        self.assertEqual(rules.doer(passes[1][2]), 'Somebody (on the server)')
+
+    def test_the_parts_have_what_the_report_asks_them_for(self):
+        from erpnext_drive_integrations.custom_hr import installed
+        from erpnext_drive_integrations.portal import browser_block
+        self.assertTrue(callable(browser_block.passes_between))
+        first, until = at(0), at(9)
+        self.assertEqual(service.sources.installed_changes(first, until), [])
+        with self.on_server(), ownership.change() as state:
+            installed._log(installed._book(state), 'on', installed.HEAD, PERSON, A, 'Accounts')
+        (_, code, values), = service.sources.installed_changes(first, until)
+        self.assertEqual((code, values['by'], values['role'], values['department']), ('line_installed_on_department_head', 'Anna', 'administrator', 'Accounts'))
+        with mock.patch.object(ownership, 'read', return_value=ownership.UNREADABLE), self.assertRaises(ValueError):
+            service.sources.installed_changes(first, until)
+
+    def test_a_page_that_fails_takes_no_other_away(self):
+        self.request(A)
+        self.later(days=7)
+        real = rules.page
+        broken = lambda acts, *more: 1 / 0 if any(a['user'] == A for a in acts) else real(acts, *more)
+        with mock.patch.object(rules, 'page', broken), mock.patch.object(service, 'report_on', return_value=True), \
+                mock.patch.object(rules, 'SAID_AGREED', True), mock.patch.object(service, 'told', side_effect=ValueError):
+            pages = {p['title'].split(',')[0]: p for p in self.owner(api.report)['pages']}
+        self.assertEqual((pages['Anna']['nothing'], pages['Bina']['nothing']), (rules.TEXTS['failed'], 'Nothing was recorded for Bina this week.'))
+        self.assertEqual(pages['Who was let in']['parts'], [{'heading': 'Not complete', 'lines': [rules.SAID_LOST]}])
+
+    def test_a_damaged_event_takes_no_other_away(self):
+        parts = rules.said([(at(3), 'line_pass', {'until': 'x'}), (at(3), 'line_mailbox_ended', {'name': 'M', 'mailbox': 'p@x'})])
+        self.assertEqual([p['heading'] for p in parts], ['Mailboxes', 'Not complete'])
 
     def test_every_event_kept_for_monday_has_a_sentence_and_the_app_loads_the_hook(self):
         from erpnext_drive_integrations import hooks as root

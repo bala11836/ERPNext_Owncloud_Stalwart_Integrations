@@ -284,8 +284,20 @@ def page_before(text):
 
 
 def hosts_only(text):
-    """Somebody's own words with every full address in them cut to its host, for a log and an alert."""
-    return re.sub(r'(?i)(?:https?://)?(?:[^\s/?#@]*@)?([^\s/?#@]+\.[^\s/?#@]+)[/?#]\S+', r'\1', text)
+    """Somebody's own words with everything in them that may be an address cut to its host, for a log and an alert. When in
+    doubt more is cut, not less: "GST/TDS" becomes "GST…"."""
+    return re.sub(r'\S+', lambda word: _host_of_word(word[0]), text)
+
+
+def _host_of_word(word):
+    plain = unicodedata.normalize('NFKC', word)
+    for _ in range(5):                       # %2F, and %252F
+        plain = urllib.parse.unquote(plain)
+    if not re.search(r'[/\\?#=@]\S', plain) and '%' not in word.rstrip('%.,;:!?)'):
+        return word
+    found = re.search(r'[/\\]{2,}([^\s/\\?#]*)', plain)
+    host = (found[1] if found else re.split(r'[\s/\\?#=]', plain, maxsplit=1)[0]).rpartition('@')[2].partition(':')[0].strip('.,;()<>"\'')
+    return host if found and host or '.' in host else host + '…'
 
 
 def make_id(name, host, taken):

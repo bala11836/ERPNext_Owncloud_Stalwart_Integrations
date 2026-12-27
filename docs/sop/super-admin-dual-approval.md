@@ -1,6 +1,6 @@
 # Dual approval for super-administrator access (A13)
 
-**Status:** decided 1 December 2026, to be built (P28) · **Owner of this SOP:** owner · **Last reviewed:** 1 December 2026
+**Status:** decided 1 December 2026 (P28); for the sign-in service built 27 December 2026, not in use yet · **Owner of this SOP:** owner · **Last reviewed:** 27 December 2026
 
 ## Purpose
 
@@ -23,6 +23,30 @@ Until P28 is built there is no second approval in the system. Today:
 2. The owner is told **every time**, before it starts, and the work is recorded afterwards.
 3. Direct `Administrator` sign-in, API tokens and impersonation ([A6](admin-impersonation.md)) follow the same rule.
 
+## Full rights in the sign-in service (owner, 27 December 2026)
+
+In use after the move ([guide](../guides/full-rights.md)). Until then the steps above hold.
+
+**The administrator**
+1. Ask with a reason that says what for.
+2. After the owner's yes, within 30 minutes: open the page for full rights in the browser you are signed in with, and use your passkey.
+3. Do only that work. End it when done; it ends by itself after 30 minutes.
+
+**The owner**
+1. Before the yes: do you know this administrator asked, and does the reason fit? When in doubt, call them.
+2. After the end: read what was done. Something that does not fit the reason: ask the administrator the same day.
+3. Something was found and taken back, or the rules were changed: treat it as an incident. Run `check(profile)` on the server, then the
+   comparison's list ([content privacy](../guides/content-privacy.md)). Change every secret the list says was looked at.
+
+**Emergency on the server** (the business system is down, or the owner cannot be reached and it cannot wait)
+1. Tell the owner first, or as soon as they can be reached.
+2. `open_on_server('<username>', '<reason>', 30)`: the same page, passkey and end. The owner is told, with the reason, when the business
+   system runs.
+3. `close_on_server()` when done.
+4. The administrator has no passkey any more: `ak create_recovery_key 10 <username>`, they add a passkey, then step 2.
+
+**Every three months,** with the recovery check: open one window each way, and `check(profile)` is `[]`.
+
 ## Checks
 
 - Every privileged session has a named person, a reason and a record.
@@ -41,8 +65,8 @@ The named people are in the private operations repository.
 
 ## The decided rule (owner, 1 December 2026; to be built under P28)
 
-- Top-level admin rights are given for **one short session, about an hour**.
-- Each session is approved by **a second person the owner names**; nobody approves their own.
+- Top-level admin rights are given for **one short session, about an hour**. In the sign-in service: 30 minutes (owner, 27 December 2026).
+- Each session is approved by **a second person the owner names**; nobody approves their own. In the sign-in service: by the owner (27 December 2026).
 - **Signing in as another user** (impersonation, [A6](admin-impersonation.md)) follows the same rule.
 - **The same rule covers the server, deployment-tool and database administrators**, not only the business system.
 - **Until it is built, the owner is told every time** (the steps above).

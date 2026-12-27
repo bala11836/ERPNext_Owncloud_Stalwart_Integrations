@@ -29,7 +29,8 @@ allowed = ["fbfc3007-154e-4ecc-8c0b-6e020557d7bd", "dd4ec289-e01d-41c9-bb89-70fa
 types = list(WebAuthnDeviceType.objects.filter(aaguid__in=allowed))
 assert {str(t.aaguid) for t in types} == set(allowed), "Required approved-provider metadata is missing"
 admin = User.objects.get(username="alex@example.com", is_active=True)
-assert admin.is_superuser and WebAuthnDevice.objects.filter(user=admin, confirmed=True, aaguid__in=allowed).exists(), "No allowed administrator key"
+# After the move to integrations/authentik/full-rights the group of the administrators gives no full rights any more.
+assert (admin.is_superuser or admin.groups.filter(name="authentik Admins").exists()) and WebAuthnDevice.objects.filter(user=admin, confirmed=True, aaguid__in=allowed).exists(), "No allowed administrator key"
 baseline = Flow.objects.get(slug="cloud-first-time-enrollment")
 assert baseline.authentication == "require_unauthenticated"
 backup = ROOT / "native-before.json"

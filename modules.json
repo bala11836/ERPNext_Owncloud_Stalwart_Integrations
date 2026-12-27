@@ -1224,6 +1224,8 @@
         "tests/test_browser_block_signin.py",
         "tests/test_signin_settings.py",
         "tests/test_content_guard.py",
+        "tests/test_full_rights.py",
+        ".github/workflows/full-rights-real.yml",
         "tests/test_archive_reader_signin.py",
         "tests/test_signin_text.py"
       ],
@@ -1236,6 +1238,8 @@
         "tests/test_invitation_page.py",
         "tests/test_restore_identity.py",
         "integrations/authentik/invite-recovery/test_native.py",
+        "integrations/authentik/full-rights/test_native.py",
+        "tests/test_full_rights.py",
         "tests/test_browser_block_signin.py",
         "tests/test_authentik_card_corners.py",
         "tests/test_login_claim.py",

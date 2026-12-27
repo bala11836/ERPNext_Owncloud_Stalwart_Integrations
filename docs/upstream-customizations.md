@@ -2675,6 +2675,21 @@ every authentik upgrade.**
 - **Workaround to retire:** when authentik can keep one attribute from its administrators.
 - **Tests:** `tests/test_content_guard.py` (the real texts, authentik as a stand-in).
 
+### AUTHENTIK-25 Full rights only for a while, through one separate account
+
+- **What and why:** nobody holds full rights in daily work (owner, 27 December 2026; P28). `integrations/authentik/full-rights/full_rights.py` makes the
+  account, group and flow `full-rights`, the application `full-rights-commands` (checks the business system's Ed25519 signature), a notification
+  rule without recipients that ends what is over at the next event, and a role that lets the business system read events and expression policies.
+  `move` takes `is_superuser` off every other group. The invitation service also accepts an invitation the business system signed. Live objects, with
+  receipts, a rollback and a way back.
+- **Relies on (2026.8.7):** the login stage storing the end of the session as a fixed time; sessions being looked up by `expires`; an inactive
+  person being signed out at the next request; a policy changing `pending_user` in the plan before the login stage; `re_evaluate_policies`;
+  policies running inside the request; notification rules evaluating their policies for every event (worker); `GroupParentageNode`; `Role.assign_perms`.
+- **Upgrade:** **re-check:** "Real authentik" (`.github/workflows/full-rights-real.yml`) passes with the new version, then `check(profile)` is `[]`
+  and one window opens and ends. An update could make a group superuser again: `state()` shows `only_way_to_full_rights`.
+- **Workaround to retire:** when authentik can give full rights for a limited time.
+- **Tests:** `tests/test_full_rights.py`, `integrations/authentik/full-rights/test_native.py`.
+
 ## ownCloud oCIS and ownCloud Web (Drive)
 
 Made against: oCIS 8.2.3, ownCloud Web 12.5.0. Being moved to 9.0 (P126): checked from the source of

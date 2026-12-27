@@ -57,6 +57,9 @@ import java.time.LocalDateTime
  * | R23 | Mailboxes under More, group Work                   | only who the server names (`decides_mailboxes`: an HR Head who is no           |
  * |     |                                                    | administrator, the owner); never worked out from a role here                   |
  * |     |                                                    | ([decidesMailboxes]). The server checks every call again                       |
+ * | R24 | Heads and administrators under More, group Admin   | only who the server names (`chooses_heads`: the owner; before the handover     |
+ * |     |                                                    | the first administrator); never worked out from a role here ([choosesHeads]).  |
+ * |     |                                                    | The server checks every call again                                             |
  *
  * Faces of the team (FACES) has its own entry under More for everyone who may register faces (`sites[].may_register`,
  * P159); inside My team, "Mark by face" shows at a site where the person is the supervisor or the engineer, and "Faces
@@ -84,6 +87,8 @@ data class Facts(
     val answersRecords: Boolean = false,
     /** R23: `decides_mailboxes`: decides who opens a mailbox that is not their own. */
     val decidesMailboxes: Boolean = false,
+    /** R24: `chooses_heads`: chooses the HR Head, the administrators and the heads of the departments. */
+    val choosesHeads: Boolean = false,
 )
 
 /**
@@ -134,6 +139,7 @@ object Access {
             registers = any("may_register"), hrHead = answer["hr_head"] == true, requestsTeam = any("may_request_team"),
             answersRecords = answer["answers_personal_records"] == true,
             decidesMailboxes = answer["decides_mailboxes"] == true,
+            choosesHeads = answer["chooses_heads"] == true,
         )
     }
 
@@ -196,6 +202,9 @@ object Access {
 
     /** R23: who opens a mailbox that is not their own (core Mailboxes): only a clear yes of the server. */
     fun decidesMailboxes(facts: Facts?): Boolean = facts?.decidesMailboxes == true
+
+    /** R24: who is HR Head, administrator or head of a department (core Installed): only a clear yes of the server. */
+    fun choosesHeads(facts: Facts?): Boolean = facts?.choosesHeads == true
 
     /**
      * R19: Faces to check (piece 2): a project manager; and the HR Head (P290: the first face of a site's only project

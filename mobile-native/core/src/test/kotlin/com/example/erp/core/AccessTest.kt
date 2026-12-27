@@ -280,6 +280,15 @@ class AccessTest {
     }
 
     @Test
+    fun r24_headsAndAdministratorsOnlyForWhoTheServerNames() {
+        assertEquals(true, Access.choosesHeads(Access.facts(answer("chooses_heads" to true))))
+        for (no in listOf(false, null, "yes", "true", 1)) assertEquals("$no", false, Access.choosesHeads(Access.facts(answer("chooses_heads" to no))))
+        // An older server does not send it; no role stands in for it, the administrator's neither.
+        assertEquals(false, Access.choosesHeads(Access.facts(answer("hr_head" to true, "hr" to true, "manager" to true, "decides_mailboxes" to true))))
+        assertEquals(false, Access.choosesHeads(null))
+    }
+
+    @Test
     fun siteZonesForTheAdminAndTheProjectManagerOnly() {
         assertEquals(true, Access.zones(Facts(manager = true)))
         assertEquals(true, Access.zones(Facts(approves = true)))

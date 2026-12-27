@@ -37,7 +37,7 @@ deleted.
 |---|---|
 | Everyone with a login | their own place: the field sites they are an enabled member of, or the head-office space when on none; there, the room of their own department (employee record); and every room marked "everyone" |
 | Top management | every room of every space |
-| Department head | the rooms of their departments in every space |
+| Department head (installed by the owner, 27 December 2026) | the rooms of their departments in every space |
 | Project manager | every room of the spaces of their projects (a space's projects are its sites' projects) |
 | Site supervisor or engineer, team member | their own place only |
 | A designation without a login | nothing |

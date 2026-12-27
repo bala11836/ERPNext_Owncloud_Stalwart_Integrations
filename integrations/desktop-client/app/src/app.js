@@ -342,11 +342,17 @@ class App {
 
   nameUs() { const c = core.clientCookie(this.config); return c && !this.state.ending ? this.session.cookies.set(c).catch(() => this.log('sign-in: the name of this program could not be left')) : Promise.resolve(); }
 
-  // The bytes a cancelled download leaves for a moment: in our own folder, and never for long.
+  // The bytes a cancelled download leaves for a moment: in our own folder, and never for long. A file that something holds is tried again each minute.
   emptyDrop() {
-    const empty = () => { try { for (const f of fs.readdirSync(this.drop)) fs.rmSync(path.join(this.drop, f), { force: true, recursive: true }); } catch { /* at the next one */ } };
-    empty();
-    setTimeout(empty, 2000);
+    win.emptyFolder(this.drop);
+    const again = () => {
+      const stay = win.emptyFolder(this.drop);
+      if (stay && !this.dropStays) this.log(`download: ${stay} left behind and not deleted yet`);
+      this.dropStays = stay;
+      if (stay && !this.state.ending) this.dropping = setTimeout(again, MINUTE);
+    };
+    clearTimeout(this.dropping);
+    this.dropping = setTimeout(again, 2000);
   }
 
   async useProxy(port, password) {
@@ -533,6 +539,7 @@ class App {
     this.cancelPick();
     this.closeFind();
     this.webOut().catch(() => {});      // the wipe below waits for it
+    this.emptyDrop();
     this.nameUs();
     this.block.clear();
     this.block.setting(true);
@@ -672,6 +679,7 @@ class App {
     const done = await Promise.allSettled([...workers.map(w => w.status === 'fulfilled' ? 0 : Promise.reject(w.reason)), timed('storage', s.clearStorageData({ storages: ['filesystem', 'indexdb', 'localstorage', 'shadercache', 'websql', 'cachestorage'] })), timed('cache', s.clearCache()), timed('code', s.clearCodeCaches({})), timed('names', s.clearHostResolverCache()), timed('cookies on the disk', s.cookies.flushStore()), timed('outside websites', this.webOut())]);
     if (lives(this.desk)) this.desk.webContents.navigationHistory.clear();
     await soon(this.cookiesOut()).catch(() => { this.leftover = true; });      // one may have come meanwhile
+    this.emptyDrop();
     clearTimeout(late);
     this.unfinished = done.some(d => d.status !== 'fulfilled');
     this.incomplete = this.leftover || this.unfinished;

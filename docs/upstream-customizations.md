@@ -1830,9 +1830,9 @@ clean upload 200, the EICAR test file 400).
   itself, answers 403 at the proxy. MAS has no setting that closes registration itself (its policy, version
   1.30.0, has none), so the proxy does it.
 - **The phone app's return address (P147; owner, 6 December 2026, C2 on #225):** the app's client lists one
-  redirect URI, the verified https App Link `https://<ERP host>/chat-signed-in` (`APP_REDIRECT`; `configure.py`
-  refuses anything else, a private scheme included). MAS compares it exactly. The ERP serves the App Link file and
-  the browser page for it (P134, P148), so MAS itself serves nothing new.
+  redirect URI, the https address `https://<ERP host>/chat-signed-in` (`APP_REDIRECT`; `configure.py`
+  refuses anything else, a private scheme included). MAS compares it exactly. The app reads this return inside its own
+  sign-in (P392; until then a verified App Link opened the app for it). The ERP serves the browser page for it (P148), so MAS itself serves nothing new.
 - **How:** `integrations/chat/configure.py` (`mas`: `clients`, `APP_REDIRECT`, the listener's resources without `compat`,
   `oauth.device_code_grant_enabled`), `integrations/chat/element-config.json` (`oidc_static_clients`),
   `tools/prepare_ingress.py` (`chat-auth-registration`).
@@ -1855,6 +1855,12 @@ clean upload 200, the EICAR test file 400).
   mounts MAS's own templates with one change: `pages/consent.html` submits its own Continue form when the client
   is one of our two (`DESK_CLIENT_ID`, `APP_CLIENT_ID`); for any other client the page is unchanged. The first
   sign-in's "import your data" page goes through MAS's own setting `claims_imports.skip_confirmation`.
+- **The phone app reads this page itself (P392, 24 December 2026):** it walks the chat sign-in without a browser, so the
+  page's script does not run there. The app posts the page's own Continue form, once, and only when the page is at
+  `/consent/<id>` on the chat sign-in host, carries this attempt's state in its cancel link and this person's chat name,
+  and has exactly one form `cloud-continue` (a POST with no address of its own) with one hidden field, `csrf`; then it
+  accepts only a 303 to its return address (`mobile-native`: core `AuthFlow.consentCsrf`, app `KeyFlow`). Anything else
+  ends the round with "Chat could not be opened. Tap Sign in to chat to try again."; the ERP sign-in stays.
 - **How:** `integrations/chat/mas-templates/` (the image's 49 template files, identical to the v1.30.0 release's
   `templates/`, plus our change), `integrations/chat/mas-templates-base.json` (the image, and the checksum of every
   upstream file), `integrations/chat/configure.py` (`templates.path`, `skip_confirmation`),
@@ -1868,10 +1874,16 @@ clean upload 200, the EICAR test file 400).
 - **Upgrade:** **re-apply every MAS upgrade.** **Loud:** `tests/test_chat_mas_templates.py` fails when the MAS
   image pin changes, and when any copied file differs from the recorded upstream checksum; MAS refuses to start if
   a template it needs is missing. To redo: copy `/usr/local/share/mas-cli/templates` from the new image, make the
-  same change in `pages/consent.html`, update the base record. **Silent** if MAS renames the consent form or the
-  client's field in the template. **Retire** when MAS lets trusted clients skip consent (#6199): remove the copy,
+  same change in `pages/consent.html`, update the base record. **Re-check the consent page for the phone app too:** the
+  form, its `csrf` field, the chat name and the cancel link's state, which the app reads.
+  `tests/test_chat_mas_templates.py` (`test_the_app_reads_the_pinned_consent_form`) is the check: it fails when
+  these parts of the template and of the app's sample page (`mobile-native/core/src/test/resources/consent-page.html`)
+  differ. A changed page then needs a new app build on the phones before the new MAS. **Silent** if MAS changes the
+  page's address or its answer to the form (303): sign in to chat on a test phone. **Silent** if MAS renames the consent
+  form or the client's field in the template. **Retire** when MAS lets trusted clients skip consent (#6199): remove the copy,
   the mount and `templates.path`.
-- **Tests:** `tests/test_chat_mas_templates.py`; live: a fresh sign-in inside the Desk frame shows neither page.
+- **Tests:** `tests/test_chat_mas_templates.py`; live: a fresh sign-in inside the Desk frame shows neither page,
+  and a chat sign-in in the phone app ends in Chat.
 
 ### CHAT-11 Calls: Element Call with our own call server (LiveKit) and its token service (P140)
 
@@ -2449,8 +2461,8 @@ every authentik upgrade.**
 - **What:** in `integrations/authentik/configuration.json` no OAuth client offers the `password` grant and nothing
   is listed twice. `office-mail` serves both the webmail and the phone app: it keeps `issuer_mode: per_provider`
   (one issuer, because Stalwart has `lenientIssuerMatch: False`) and gains the app's return link
-  `https://<ERP host>/mail-signed-in` (strict), the App Link on the ERP's host where `assetlinks.json` is
-  served (P134). The test site's copy gets the same path from `app_return_host` in `configure_test_clients.py`'s
+  `https://<ERP host>/mail-signed-in` (strict), which the app reads inside its own sign-in (P392; until then an App
+  Link opened the app for it). The test site's copy gets the same path from `app_return_host` in `configure_test_clients.py`'s
   private profile. The gateways (proxy providers) keep authentik's own grant set: authentik resets it on every start
   (`ProxyProvider.set_oauth_defaults`).
 - **Tokens for the app (ML-2 on #225; owner, 6 December 2026):** `office-mail` is a public client (no secret on

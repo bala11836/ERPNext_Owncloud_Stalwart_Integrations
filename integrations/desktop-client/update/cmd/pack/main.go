@@ -98,6 +98,9 @@ func build(f *flag.FlagSet, args []string) error {
 	if c, err = wcu.ParseConfig(settings); err != nil {
 		return err
 	}
+	if err := checkPhones(c, filepath.Join(filepath.Dir(*engine), "config.example.json")); err != nil {
+		return err
+	}
 	if err := errors.Join(checkNetwork(settings), checkNode(*node, *nodeTags)); err != nil {
 		return err
 	}

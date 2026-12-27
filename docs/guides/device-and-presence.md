@@ -79,6 +79,7 @@ nor reads a request to register a face again, except the owner while an administ
 (until then). Whoever sets the system up alone and holds both roles does it until the handover. An administrator's phone still has the place "Away-day incidents"; it says that there is none for them.
 The owner while an administrator decides them on the phone; in the Desk the list opens for HR only (System Manager has no right on the record type). An administrator who is also a project manager is told, as every project manager of that site,
 that something happened there, without a name; they open and decide nothing.
+Who may not decide reads "Only HR decides this."; whose key is suspended reads "Your sign-in key is suspended. HR will contact you." (owner, 27 December 2026; before: ~~"HR or the admin"~~).
 
 **Apple users** (until the iPhone app): a member of the Apple exception group signed in with Apple counts as their
 key phone for verify, approve and pay while the owner's switch is on; each such action is recorded as

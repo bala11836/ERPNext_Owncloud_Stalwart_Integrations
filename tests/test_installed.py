@@ -660,7 +660,7 @@ class Installed(OwnerSite):
             self.assertEqual(line(), (None, []))
         for bad in (broken, lambda: None, lambda: -1):
             with during(bad, lambda: 5):
-                self.assertEqual(line(), (None, ['mailbox_access']), 'never a wrong 0')
+                self.assertEqual(line(), (owner_rules.TEXTS['list_uncounted'], ['mailbox_access']), 'never a wrong 0')
         with during(lambda: 3, lambda: 5):
             self.done(OWNER, installed.confirm, self.done(OWNER, installed.installed_list)['mark'])
             self.assertEqual(line(), (None, []), 'confirmed')
@@ -985,6 +985,15 @@ class Installed(OwnerSite):
         self.world.commit()
         self.assertEqual(installed.heads(), {PERSON: {'Accounts'}})
         self.assertTrue(installed.waiting(self.state()), 'the owner looks again')
+        found = self.done(OWNER, installed.installed_list)
+        self.assertEqual(found['merged_lines'], ['Stores is now part of Accounts. Its head was taken off. Please look at the list again.'])
+        with self.assertRaises(Exception) as refused:
+            self.done(OWNER, installed.confirm, 'old')
+        self.assertIn('The list has changed. Please look again. Nothing was changed.', str(refused.exception))
+        self.done(OWNER, installed.confirm, found['mark'])
+        self.assertEqual(self.done(OWNER, installed.installed_list)['merged_lines'], [])
+        with mock.patch.object(installed.frappe.db, 'get_value', lambda *a, **k: 'Accounts'):
+            self.assertEqual(installed._labels('Stores - AB', 'Accounts - AB'), ['Stores', 'Accounts'])
         self.act(A)
         installed.deleted(PERSON)
         self.world.commit()

@@ -154,7 +154,7 @@ pass. The owner, 27 December 2026: "exempt all this ethic stuff from implementat
 handover the message about a missing HR Head goes out once, if it is true. Alarms go on (a role changed around the system, a pause, the browser rule switched off). Asked in one place: `installed.quiet`, which asks `personal_window.quiet`.
 Set-up lasts as long as no owner is named and confirmed, and there is no time limit yet: an administrator could put it off. So the list says that the handover has not happened (`handover_done`).
 The first owner's list carries one line without names until they confirm it (agreed with the MD's agent, 27 December 2026): "During set-up, 3 mailboxes were opened in an emergency and 5 personal records were read." It is
-left out when both are 0. The numbers come from `during_setup()` of `mailbox_access.py` and `personal_window.py`; if one cannot be read there is no line and `setup_uncounted` names it, never a 0.
+left out when both are 0. The numbers come from `during_setup()` of `mailbox_access.py` and `personal_window.py`; if one cannot be read the line says instead that it could not be counted completely (`setup_uncounted` names it), never a 0.
 A second line (proposed) names the departments without a head and the projects without a project manager: "Nobody can let people in here yet: project A, Stores." (`areas.without_top()` of Team Tasks, which answers `projects` and `departments`). It blocks nothing.
 
 **The person hears of it** after that: the phone app's own alert "Your access in the app has changed." (`access_changed`), its kind only, for all three roles; an administrator also gets the messages agreed before.
@@ -173,9 +173,19 @@ A second line (proposed) names the departments without a head and the projects w
 | Taking off | Take Priya off as head of Accounts? | Take off, Cancel |
 | Both roles in one person | One person cannot be administrator and HR Head. Choose another person. Nothing was changed. | choose another |
 | The new owner's list, once | These people were chosen before you became the owner. Do you know them all? | Yes, confirm the list; Take off (beside each name); Later |
+| The same, after Later | The list waits for you. Everybody can work. | Yes, confirm the list; Later |
+| Before the handover, at the top of the list | The handover has not happened yet. The owner has not confirmed. | |
 | No HR Head | There is no HR Head. Choose one. | Choose a person |
+| An administrator and the HR Head with one name | The administrator and the HR Head have the same name. Make sure these are two people. | |
+| A department became part of another | Stores is now part of Accounts. Its head was taken off. Please look at the list again. | Yes, confirm the list; Later |
+| A head who ended at the handover | It ended at the handover. | |
+| Set-up could not be counted | What was done during set-up could not be counted completely. Call the person who runs the server. | |
+| The list changed while it was open | The list has changed. Please look again. Nothing was changed. | the list again |
+| The weekly report, on Monday | You have not confirmed the list of heads and administrators yet. Open it on your phone. | |
 
-When two departments are merged, the heads of the one that goes are taken off and the owner gets the list again.
+The last nine were agreed by the owner on 27 December 2026 ("yes, these texts are fine, send them").
+
+When two departments are merged, the heads of the one that goes are taken off and the owner gets the list again, with one sentence for each (`merged_lines`).
 
 Once the owner switches `areas_by_top_person` on, the level "Top management" opens nothing by itself: the head or the project manager lets people in ([team tasks](team-tasks-and-inbox.md), 3a). Not closed: administrators and HR
 still write the rows that make a project manager. Somebody with two accounts that share nothing of

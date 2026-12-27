@@ -527,6 +527,13 @@ def level(user, level, departments, known, top, head, manager, supervisor):
     return (supervisor if level == head else level), set()   # a head's designation alone still opens the people who report to them
 
 
+def _labels(old, new):
+    """The names people know: a department's record is called "Stores - AB", with the company's short name behind it."""
+    label = frappe.db.get_value('Department', new, 'department_name') or new
+    behind = new[len(label):] if new.startswith(label) else ''
+    return [old[:-len(behind)] if behind and old.endswith(behind) else old, label]
+
+
 def department_renamed(doc, method=None, old=None, new=None, merge=False):
     if (heads() is None) or not old or not new:
         return
@@ -541,6 +548,7 @@ def department_renamed(doc, method=None, old=None, new=None, merge=False):
             _tell_access(gone)
             if state['owner']:
                 book['list'] = {'since': ownership.now().isoformat()}
+                book['merged'] = [*(book.get('merged') or []), _labels(old, new)]
 
 
 def renamed(state, old, new):
@@ -769,7 +777,7 @@ def _done_in_setup(module):
 
 def done_quietly(state):
     """For the first owner, until they confirm the list: (one line about what was done during set-up without a message, the parts that could
-    not be counted). No line when nothing was done, when a part does not count yet, or when one could not be counted: never a wrong 0."""
+    not be counted). No line when nothing was done or a part does not count yet; when one could not be counted the line says so: never a wrong 0."""
     if not _first_owner_reads(state):
         return None, []
     found, failed = {}, []
@@ -780,8 +788,10 @@ def done_quietly(state):
             frappe.log_error(title=f'P398: what was done during set-up could not be counted ({module})')
             failed.append(module)
     mailboxes, records = found.get('mailbox_access'), found.get('personal_window')
-    if failed or mailboxes is None or records is None or not mailboxes + records:
-        return None, failed
+    if failed:
+        return rules.text('list_uncounted'), failed
+    if mailboxes is None or records is None or not mailboxes + records:
+        return None, []
     return (f"During set-up, {mailboxes} {'mailbox was' if mailboxes == 1 else 'mailboxes were'} opened in an emergency and "
             f"{records} personal {'record was' if records == 1 else 'records were'} read."), []
 
@@ -878,7 +888,8 @@ def installed_list():
     `full_name`, `department`, `by`, `by_name`, `at`, `enabled`, `owner`, `unknown`, `both_roles`, `until_handover`, `same_name`, `was_hr_head`),
     `to_confirm`, `mark`, `no_hr_head`, `both_until_handover`: the one account that may be chosen as HR Head although it is an administrator,
     until the handover only; `handover_done`: false until the first owner has confirmed (nobody is told anything meanwhile, `quiet`); `setup_line`: for the
-    first owner until they confirm, what was done during set-up without a message, or null; `setup_uncounted`: what could not be counted or
+    first owner until they confirm, what was done during set-up without a message (or that it could not be counted), or null; `merged_lines`: until the
+    owner confirms, one sentence for each department that became part of another; `setup_uncounted`: what could not be counted or
     read; `no_top_line`: for the first owner too, the departments and projects nobody is the top person of, or null; `ended`
     (`user`, `full_name`, `department`, `at`): until the owner confirms, who ended as a head at the handover (`_ends`). Refusals: phone_only, owner_only, admin_paused."""
     from erpnext_drive_integrations.custom_hr import access
@@ -892,18 +903,20 @@ def installed_list():
             'handover_done': bool(state['owner'] or state.get('handed')),
             'ended': [dict(each, full_name=ownership.full_name(each['user']), at=ownership.shown(each['at']))
                       for each in _book(state).get('ended', [])] if owner else [],
+            'merged_lines': [rules.text('list_merged', old=old, new=new) for old, new in _book(state).get('merged') or []] if owner else [],
             'setup_line': line, 'setup_uncounted': uncounted + ([] if read else ['areas']), 'no_top_line': no_top,
             'both_until_handover': user if _sets_up(user, state) else None}
 
 
 def confirm(mark):
+    from erpnext_drive_integrations.custom_hr import presence
     ownership.signed_owner()
     with ownership.change() as state:
         if not waiting(state):
             refuse('already_admin', frappe.ValidationError)
         if not rules.same(mark, _mark(items(state))):
-            refuse('request_too_old', frappe.ValidationError)   # somebody came or went since: look again
-        _book(state).update(list=None, ended=[], confirmed={'by': frappe.session.user, 'at': ownership.now().isoformat()})
+            presence.refuse(rules.text('list_changed'), 'request_too_old', frappe.ValidationError)   # somebody came or went since
+        _book(state).update(list=None, ended=[], merged=[], confirmed={'by': frappe.session.user, 'at': ownership.now().isoformat()})
     ownership.record('the list of heads and administrators was confirmed')
     return {'code': 'done'}
 

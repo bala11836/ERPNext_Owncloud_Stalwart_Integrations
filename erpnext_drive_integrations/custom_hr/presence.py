@@ -397,7 +397,7 @@ def guard(action, doctype=None, name=None, amount=None, check_in=True, *, by_sta
         return
     user = frappe.session.user
     if suspended(user):
-        refuse(_('Your sign-in key is suspended. HR or the admin will contact you.'), 'key_suspended',
+        refuse(_('Your sign-in key is suspended. HR will contact you.'), 'key_suspended',
                frappe.AuthenticationError)
     if not exempt(user):
         employee = employee_of(user)
@@ -1245,7 +1245,7 @@ def decide_incident(name, decision, reason, version=None):
         refuse(_('There is no such incident.'), 'not_found', frappe.DoesNotExistError)
     doc = frappe.get_doc(INCIDENT, name, for_update=True)
     if not may_decide_incident(doc, user):
-        refuse(_('Only HR or the admin decides this.'), 'not_allowed')
+        refuse(_('Only HR decides this.'), 'not_allowed')
     if version not in (None, '') and str(version) != str(doc.modified):
         refuse(_('This incident changed after you opened it. Refresh before deciding.'), 'changed',
                frappe.TimestampMismatchError)
@@ -1334,7 +1334,7 @@ def check_request():
         end_all_sessions(user)
         if _first_refusal(user):
             end_what_they_opened(user)
-        refuse(_('Your sign-in key is suspended. HR or the admin will contact you.'), 'key_suspended',
+        refuse(_('Your sign-in key is suspended. HR will contact you.'), 'key_suspended',
                frappe.AuthenticationError)
     device = request_device()
     if rules.is_second_device(device):

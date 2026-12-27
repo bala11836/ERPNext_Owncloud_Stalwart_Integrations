@@ -52,7 +52,7 @@ def refuse(code, exc=None):
 
 def refuse_suspended():
     from erpnext_drive_integrations.custom_hr import presence
-    presence.refuse('Your sign-in key is suspended. HR or the admin will contact you.', 'key_suspended',
+    presence.refuse('Your sign-in key is suspended. HR will contact you.', 'key_suspended',
                     frappe.AuthenticationError)
 
 

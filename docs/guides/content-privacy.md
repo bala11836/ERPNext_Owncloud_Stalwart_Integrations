@@ -108,6 +108,8 @@ minute apart), also after the stop.
   roles, also by a second account, decides nothing, and the owner is told. Without an HR Head nobody decides; no administrator takes their place.
 - **Nobody decides for themselves,** neither about their own mailbox nor for their own reading, also not through a second account. One human is recognised
   by the staff record, its mail addresses and mobile number, and the mail address in the sign-in service.
+- **Who no longer works here reads nothing.** A second mailbox closes within a minute when its reader is locked in the sign-in service, or their account here is switched off, or no
+  staff record of theirs is Active. Any one of the three is enough. If they come back, the mailbox stays closed until somebody decides again.
 - **Only two kinds open at all:** the own mailbox of exactly one person we know, and a shared one on the list. Everything else is refused, also in an
   emergency and as somebody's own: the archive, whoever reads it, a program's account, an administrator's account on the mail server, a mailbox nobody
   is known for or two people have, a group with another role or with permissions (told to the owner when people use it). The business system refuses it, and the program on the mail host refuses it by itself.

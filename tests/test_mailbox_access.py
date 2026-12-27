@@ -1007,6 +1007,54 @@ class ThePersonIsTold(Site):
             self.no('mailbox_not_for_yourself', message.mailbox_message_hold, by=HR2, id=shown['messages'][0]['id'], reason='an investigation')
 
 
+class TheReaderIsGone(Site):
+    """Either says no: the sign-in service, the account here, or the staff record."""
+    LOCKED = staticmethod(lambda site: setattr(next(u for u in site.users if u.username == MEENA), 'is_active', False))
+    OFF = staticmethod(lambda site: site.world.committed['User'][MEENA].update(enabled=0))
+    LEFT = staticmethod(lambda site: site.world.committed['Employee'][f'EMP-{MEENA}'].update(status='Left'))      # the account is still on
+
+    def unlinked(self):
+        access_.tidy()       # whose record it is was learnt
+        self.world.commit()
+        self.world.committed['Employee'][f'EMP-{MEENA}'].update(status='Left', user_id=None)
+
+    def test_the_mailbox_closes_and_does_not_come_back(self):
+        for gone in (self.LOCKED, self.OFF, self.LEFT, type(self).unlinked):
+            for mailbox, more in (('accounts@x', {}), (PRIYA, {'reason': 'a client waits', 'emergency': 1})):
+                with self.subTest(gone=gone, mailbox=mailbox):
+                    self.assertTrue(self.open(mailbox, **more))
+                    self.assertTrue(self.mail.reads(MEENA, mailbox))
+                    gone(self)
+                    self.run_program()
+                    self.assertFalse(self.mail.reads(MEENA, mailbox))
+                    self.no('not_found', mailbox=mailbox, **more)
+                    self.act(HR)
+                    self.assertNotIn(MEENA, [r['user'] for r in access_.mailbox_list()['readers']])
+                    self.back()
+                    self.run_program()
+                    self.assertFalse(self.mail.reads(MEENA, mailbox), 'only a new decision opens it')
+
+    def back(self):
+        next(u for u in self.users if u.username == MEENA).is_active = True
+        self.world.committed['User'][MEENA]['enabled'] = 1
+        self.world.committed['Employee'][f'EMP-{MEENA}'].update(status='Active', user_id=MEENA)
+
+    def test_what_was_there_before_us_ends_too(self):
+        self.assertTrue(self.mail.reads(MEENA, 'old@x'))
+        self.LOCKED(self)
+        self.run_program()
+        self.assertFalse(self.mail.reads(MEENA, 'old@x'))
+
+    def test_a_silent_sign_in_service_and_an_old_staff_record_end_nothing(self):
+        self.open()
+        self.world.committed['Employee']['EMP-OLD'] = {'user_id': MEENA, 'status': 'Left', 'employee_name': 'Meena'}    # came back under a new number
+        self.down = True
+        access_.tidy()
+        self.down = False
+        self.run_program()
+        self.assertTrue(self.mail.reads(MEENA, 'accounts@x'))
+
+
 class DuringSetUp(Site):
     def test_it_is_asked_with_who_decided_and_a_missing_function_means_people_are_told(self):
         from erpnext_drive_integrations.custom_hr import personal_window

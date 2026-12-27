@@ -96,7 +96,7 @@ def address(user, state, approved, people):
         return ''
     uuid = boxes._person(user, approved, people)
     login = boxes._login(people[uuid]['mailbox']) if uuid else ''
-    if not uuid or uuid in state['off'] or boxes._name_waits(uuid, approved, people) or not boxes._own(uuid, login, state, approved, people):
+    if not uuid or uuid in state['off'] or not boxes._works(uuid, [user], state, people) or boxes._name_waits(uuid, approved, people) or not boxes._own(uuid, login, state, approved, people):
         return ''
     return login
 

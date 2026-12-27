@@ -241,6 +241,16 @@ def _records(users):
     return {row['name']: row['status'] for user in users for row in frappe.get_all('Employee', filters={'user_id': user}, fields=['name', 'status'])}
 
 
+def _works(uuid, users, state, people):
+    """Whether this person may still read: neither locked in the sign-in service, nor switched off here, nor without a staff record that is
+    Active if there are any (the linked ones, and those known as theirs). Who has no staff record is judged by the accounts. What is
+    not known because the sign-in service did not answer ends nothing."""
+    if not (people.get(uuid) or {}).get('active', True) or any(not frappe.db.get_value('User', user, 'enabled') for user in users):
+        return False
+    states = set(_records(users).values()) | {frappe.db.get_value('Employee', name, 'status') for name in state['staff'].get(uuid, [])}
+    return not (states - {None}) or 'Active' in states
+
+
 def _left(whose, state):
     """Every account of the person is switched off and every staff record says Left: those linked now, and those we knew as theirs before (`staff`),
     so neither a record of somebody else nor one that was linked away makes it so."""
@@ -339,6 +349,8 @@ def _open(mailbox, reader, reason, emergency, asked, hold_back=None, successor=F
     if not whose['kind']:
         ownership.refuse('mailbox_not_one_person')
     uuid = _person(reader, approved, people)
+    if not _works(uuid, [reader], state, people):
+        ownership.refuse('not_found')
     if any(each and _name_waits(each, approved, people) for each in (uuid, whose['uuid'])):
         ownership.refuse('mailbox_name_waits')
     if any(same(reader, each, approved, people) for each in whose['users']):
@@ -418,9 +430,10 @@ def _end(state, approved, people):
 
 
 def _over(one, state, admins, approved, people):
-    if one['kind'] == 'found':
-        return False
-    if one['until'] and time.time() >= one['until'] or not frappe.db.get_value('User', one['reader'], 'enabled'):
+    if one['kind'] == 'found':      # it was there before us: whoever signs in with this mail login now
+        reads = [uuid for uuid, p in people.items() if _login(p['mailbox']) == one['login']]
+        return bool(reads) and not any(_works(uuid, _users(uuid, approved, people), state, people) for uuid in reads)
+    if one['until'] and time.time() >= one['until'] or not _works(one['person'], [one['reader']], state, people):
         return True
     if one['kind'] == 'shared':
         return False
@@ -475,7 +488,7 @@ def mailbox_list():
     for uuid, p in people.items():
         if _own(uuid, _login(p['mailbox']), state, approved, people):
             for each in sorted(_users(uuid, approved, people)):
-                if frappe.db.get_value('User', each, 'enabled'):
+                if _works(uuid, [each], state, people):
                     shared = not (same(user, each, approved, people) or any(same(each, b, approved, people) for b in both) or _name_waits(uuid, approved, people))
                     readers.append({'user': each, 'name': ownership.full_name(each), 'shared': shared,
                                     'personal': shared and not _administers(each, admins, approved, people)})

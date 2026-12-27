@@ -113,9 +113,9 @@ def desk(js, seconds=20):
 
 def picture(name):
     # The window is kept out of pictures like these, so for a moment it is not.
-    main.run("(() => { it.window.setContentProtection(false) })()", 3)
+    main.run("(() => { for (const w of [it.window, it.markWindow]) if (w && !w.isDestroyed()) w.setContentProtection(false) })()", 3)
     win.picture(work / "pictures" / (name + ".png"))
-    main.run("(() => { it.window.setContentProtection(it.blocked) })()", 3)
+    main.run("(() => { for (const w of [it.window, it.markWindow]) if (w && !w.isDestroyed()) w.setContentProtection(it.blocked) })()", 3)
 
 
 def lay_out():
@@ -1474,10 +1474,16 @@ def outside(wc):
     clear()
     click = lambda js: (bank_js(f"document.getElementById('do').onclick = (e) => {{ {js} }}; 0"), win.click(300, tab + 40), time.sleep(1.5))
     click("location.href = 'https://other.example.com/x?secret=1'")
-    check("a link to an address that is not listed: blocked, the host only", events("blocked")[:1] == [{"type": "blocked", "host": "other.example.com"}] and bank_js("1") == 1, events())
+    page = lambda: main.run("(({n, ...p}) => p)(it.outside.state.page || {})")
+    check("a clicked link to an address that is not listed: our question in that tab, and nothing is sent", page() == {"kind": "ask", "url": "https://other.example.com/x?secret=1", "state": "form"} and not events() and bank_js("1") == 1, (page(), events()))
+    main.run("it.outside.askCancel()")
     clear()
     click("location.href = 'https://never.example.com/x'")
-    check("nor one that is never allowed, though it is listed", events("blocked")[:1] == [{"type": "blocked", "host": "never.example.com"}], events())
+    check("one that is never allowed, though it is listed: no question to ask", page().get("state") == "never" and not events(), (page(), events()))
+    main.run("it.outside.askCancel()")
+    time.sleep(5.5)
+    bank_js("setTimeout(() => { location.href = 'https://other.example.com/script' }, 0); 0")
+    check("a script without a click: only blocked, the host", until(lambda: events("blocked"), 5) == [{"type": "blocked", "host": "other.example.com"}] and page() == {}, (page(), events()))
 
     clear()
     bank_js("const f = document.createElement('iframe'); f.src = 'https://other.example.com/x'; document.body.append(f); 0")
@@ -1785,6 +1791,171 @@ def outside(wc):
     holds.communicate(b"\n", timeout=10)
     main.run("(() => { it.emptyDrop() })()")
     check("it goes when nothing holds it any more", until(lambda: not list(folder.iterdir()), 5), list(folder.iterdir()))
+
+
+BANK = {"id": "bank", "name": "Example Bank", "url": "https://bank.example.com/bank", "hosts": ["bank.example.com"], "media": False, "upload": False, "download": False}
+POST = {"id": "post", "name": "Post", "url": "https://post.example.com/page", "hosts": ["post.example.com"], "media": False, "upload": False, "download": False}
+
+
+def desk_again():
+    main.run("(() => { it.loadDesk() })()")
+    until(lambda: main.run(SETTLED + " && it.state.deskReady") is True, 40)
+    desk("got.length = 0; 0")
+
+
+def typed_address(wc):
+    """The + tab, and the question for a site that is not on the list."""
+    hint, asks = "Type or paste a website address", lambda: [g[1] for g in desk("got") if g[0] == "web" and g[1]["type"] == "ask"]
+    page = lambda: main.run("(({n, ...p}) => p)(it.outside.state.page || {})")
+    def paste(text):
+        win._powershell(f"Set-Clipboard -Value '{text}'")
+        win.press("ctrl+v")
+        time.sleep(0.5)
+    def plus():
+        found = until(lambda: [f for f in win.named(wc.window, hint) if f[0] == "Button"], 15)
+        if check("the row of tabs ends with a +", found, win.names(wc.window)):
+            win.click(*found[-1][1:])
+            check("a click on it: the box, with the keyboard in it", until(lambda: page().get("kind") == "new" and main.run("it.slots.web.view.webContents.isFocused()") is True, 10), page())
+            check("the box says the hint, for a screen reader too", until(lambda: any(f[0] == "Edit" for f in win.named(wc.window, hint)), 10), win.named(wc.window, hint))
+    desk_again()
+    desk(f"desktopClient.web.sites({json.dumps([BANK])}); desktopClient.web.show(); 0")
+    at = len(log())
+    plus()
+    picture("19-new-tab")
+    sites.jobs.pop("bank", None)
+    paste("bank.example.com/bank")
+    win.press("enter")
+    check("a pasted address on the list opens in that tab", until(lambda: "bank" in sites.jobs, 30) and page() == {} and not asks(), (page(), asks()))
+    plus()
+    paste("https://post.example.com/page?secret=7#part")
+    win.press("enter")
+    check("one that is not on the list: the Desk hears the full address, without what stands after the #", until(lambda: [a["url"] for a in asks()] == ["https://post.example.com/page?secret=7"], 10) and "reason" not in asks()[0], asks())
+    desk(f"desktopClient.web.answered({{id: {json.dumps(asks()[0]['id'])}, state: 'no_reason'}}); 0")
+    ask = lambda: until(lambda: [f for f in win.named(wc.window, "Ask admin to allow") if f[0] == "Button"], 15)
+    check("our question, with the address as text", ask() and win.named(wc.window, "https://post.example.com/page?secret=7"), win.names(wc.window))
+    paste("For the tender")
+    picture("19-ask")
+    win.click(*ask()[-1][1:])
+    second = until(lambda: len(asks()) == 2 and asks()[1], 10)
+    if check("a click sends the reason with it", second and second["reason"] == "For the tender" and "from_url" not in second, asks()):
+        sites.run("bank", f"window.desktopClient && desktopClient.web.answered({{id: '{second['id']}', state: 'never'}}); 0")
+        check("no other page can answer", page().get("state") == "sending", page())
+        desk(f"desktopClient.web.answered({{id: '{second['id']}', state: 'sent'}}); 0")
+        check("the answer is shown", until(lambda: win.named(wc.window, "Sent to your administrator."), 15), win.names(wc.window))
+    plus()
+    paste("post.example.com/page")
+    win.press("enter")
+    third = until(lambda: len(asks()) == 3 and asks()[2], 10)
+    sites.jobs.pop("page", None)
+    desk(f"desktopClient.web.answered({{id: '{third['id']}', state: 'allowed'}}); 0")
+    check("allowed before the list comes: it waits", until(lambda: page().get("state") == "opening", 5) and "page" not in sites.jobs, page())
+    desk(f"desktopClient.web.sites({json.dumps([BANK, POST])}); 0")
+    check("and opens in that tab with the new list", until(lambda: "page" in sites.jobs, 20) and page() == {}, page())
+    plus()
+    paste("cheap flights")
+    win.press("enter")
+    check("words are no address: nothing is asked or opened", until(lambda: page().get("wrong") is True, 5) and len(asks()) == 3, (page(), asks()))
+    check("the log has no address", not re.search("example|flights|tender", log()[at:]), log()[at:])
+    desk("desktopClient.signedOut(); 0")
+    check("nothing typed is left after the sign-out", until(lambda: main.run("it.outside.state.tabs.length === 0 && it.slots.web.view.webContents.executeJavaScript('document.querySelector(\"#own\").innerHTML')") == "", 10))
+    win._powershell("Set-Clipboard -Value ' '")
+
+
+def name_over(wc):
+    """The name and the time over the outside websites: a window of its own that no page, mouse or key reaches."""
+    desk_again()
+    scale, sent, bar = main.run("electron.screen.getPrimaryDisplay().scaleFactor"), 1700000000, 44
+    mark = lambda: int(main.run("it.markWindow && !it.markWindow.isDestroyed() ? String(it.markWindow.getNativeWindowHandle().readBigUInt64LE(0)) : '0'"))
+    shows = lambda: main.run("!!it.markWindow && !it.markWindow.isDestroyed() && it.markWindow.isVisible()") is True
+    line = lambda: str(main.run("it.slots.mark.view.webContents.executeJavaScript('decodeURIComponent(document.getElementById(\"mark\").style.backgroundImage)')"))
+    events = lambda kind: [g[1] for g in desk("got") if g[0] == "web" and g[1]["type"] == kind]
+    sites.jobs.pop("bank", None)
+    desk(f"desktopClient.web.sites({json.dumps([BANK])}); desktopClient.web.mark({{name: 'A. <Person>', strength: 3, now: {sent}}}); 0")
+    time.sleep(1)
+    check("no name while the Desk is in front", not shows())
+    desk("desktopClient.web.open('bank'); 0")
+    if not check("a website in front: the name is over it", until(lambda: "bank" in sites.jobs, 20) and until(shows, 10), log()[-400:]):
+        return
+    bank_js = lambda js, seconds=20: sites.run("bank", js, seconds)
+    check("the line of the server's time, as text", until(lambda: "A. &#60;Person&#62; \u00b7 " in line() and "2023" in line(), 10), line()[:300])
+    picture("20-name")
+    owner, style = win.style(mark())
+    check("ours is its owner, it is not above other programs, and takes neither mouse nor keyboard", owner == wc.window and not style & 0x8 and style & 0x20 and style & 0x08000000, (owner, wc.window, hex(style)))
+    same = lambda: main.run("(() => { const a = it.window.getContentBounds(), b = it.markWindow.getBounds(), y = it.deskTop + it.state.bar; return b.x === a.x && b.y === a.y + y && b.width === a.width && b.height === a.height - y })()") is True
+    where = lambda: main.run("[it.window.getContentBounds(), it.markWindow.getBounds()]")
+    check("from below the Desk's bar down", same(), where())
+    check("no copy of the screen has either", (win.affinity(wc.window), win.affinity(mark())) == (17, 17), (win.affinity(wc.window), win.affinity(mark())))
+    sites.copies = False
+    main.run("it.askCopies().then(() => 0)")
+    check("copies allowed: both", until(lambda: (win.affinity(wc.window), win.affinity(mark())) == (0, 0), 5), (win.affinity(wc.window), win.affinity(mark())))
+    sites.copies = True
+    main.run("it.askCopies().then(() => 0)")
+    check("copies blocked again: both", until(lambda: (win.affinity(wc.window), win.affinity(mark())) == (17, 17), 5), (win.affinity(wc.window), win.affinity(mark())))
+    sites.copies = None
+
+    tab = strip(wc) + round((main.run("it.state.bar") + bar) * scale)
+    clicked = lambda: (bank_js("window.hits = 0; document.getElementById('do').onclick = () => { window.hits++ }; 0"), win.click(300, tab + 40), time.sleep(0.7), bank_js("window.hits"))[-1]
+    check("a click reaches the page below", clicked() == 1)
+    check("Windows finds our main window at that place, for a dragged file too", win.root_at(300, tab + 40) == wc.window, win.root_at(300, tab + 40))
+    check("a screen reader finds the page's button there", win.under(300, tab + 40)[0] == "Button", win.under(300, tab + 40))
+    bank_js("document.body.insertAdjacentHTML('beforeend', '<div id=long style=\"position:fixed;left:500px;top:100px;width:200px;height:200px;overflow:auto\"><p style=\"height:3000px\">x</p></div>'); 0")
+    win.wheel(600, tab + round(200 * scale), -240)
+    check("so does the wheel", until(lambda: bank_js("document.getElementById('long').scrollTop") > 0, 5))
+    desk("got.length = 0; 0")
+    win.click(260, tab + 100)
+    check("and the box for a file", until(lambda: events("upload-off"), 5), events("upload-off"))
+    bank_js("document.body.insertAdjacentHTML('beforeend', '<input id=words style=\"position:fixed;left:200px;top:180px;width:200px;height:40px\">'); 0")
+    win.click(300, tab + round(200 * scale))
+    win.press("a")
+    check("the keyboard stays with the page", until(lambda: bank_js("document.getElementById('words').value") == "a", 5), bank_js("document.getElementById('words').value"))
+    check("a page's own script finds nothing of it", bank_js("[document.documentElement.outerHTML.includes('Person'), window.length, typeof wcPage]") == [False, 0, "undefined"])
+    main.run("(() => { const v = it.probe = new electron.WebContentsView(); v.setBackgroundColor('#00000000'); it.window.contentView.addChildView(v); v.setBounds(it.outside.front.getBounds()) })()")
+    time.sleep(1)
+    print("measured: with a view of the engine above the page, a click reaches the page", clicked(), "times")
+    main.run("(() => { it.window.contentView.removeChildView(it.probe); it.probe.webContents.close() })()")
+    check("the way back from that", clicked() == 1)
+    bank_js("document.getElementById('do').onclick = () => { document.documentElement.requestFullscreen() }; 0")
+    win.click(300, tab + 40)
+    check("a page that fills its area: the name stays over it", until(lambda: bank_js("!!document.fullscreenElement") is True, 5) and shows() and same(), where())
+    bank_js("document.exitFullscreen().then(() => 0)")
+    time.sleep(1)
+
+    main.run("(() => { it.window.setFullScreen(false); it.window.setBounds({x: 60, y: 50, width: 900, height: 600}) })()")
+    check("our window gets smaller: the name with it", until(lambda: main.run("it.window.getBounds().width") == 900 and same(), 5), where())
+    main.run("(() => { it.window.setPosition(90, 80) })()")
+    check("and moves: the name too", until(lambda: main.run("it.window.getBounds().x") == 90 and same(), 5), where())
+    main.run("(() => { it.fit() })()")
+    check("and is whole again", until(lambda: main.run("it.window.isFullScreen()") is True and same(), 5), where())
+    main.run("(() => { it.window.minimize() })()")
+    check("put away: the name does not stay behind alone", until(lambda: wc.away() and not win.user32.IsWindowVisible(mark()), 5))
+    back()
+    check("and comes back with it", until(lambda: win.user32.IsWindowVisible(mark()) and same(), 10), where())
+    plus = [f for f in win.named(wc.window, "Type or paste a website address") if f[0] == "Button"]
+    win.click(*plus[-1][1:])
+    check("our own page in a tab: the name is over it too, and the + is reached through it", until(lambda: main.run("(it.outside.state.page || {}).kind") == "new", 5) and shows())
+    desk("desktopClient.web.hide(); 0")
+    check("the Desk in front: no name of ours", until(lambda: not shows(), 5))
+    desk("desktopClient.web.show(); 0")
+    until(shows, 5)
+    node.say(t="support_ask", id="m1", name="Support person")
+    check("a page of ours over everything: no name over it", until(lambda: not shows(), 10))
+    node.say(t="support_ended", id="m1", reason="cancelled")
+    check("and back", until(shows, 10))
+
+    at = len(log())
+    main.run("(() => { it.slots.mark.view.webContents.forcefullyCrashRenderer() })()")
+    check("its page ends by itself: it comes again", logged("its process ended by itself", at) and until(lambda: "Person" in line(), 15) and shows(), log()[at:])
+    main.run("(() => { it.markWindow.destroy() })()")
+    check("its window goes: a new one", until(lambda: shows() and "Person" in line() and same(), 15), log()[at:])
+    check("still with its protection", win.affinity(mark()) == 17)
+    check("the log never has the name", "Person" not in log())
+    desk("desktopClient.web.mark(null); 0")
+    check("the Desk takes it back", until(lambda: not shows(), 5))
+    desk(f"desktopClient.web.mark({{name: 'A. Person', strength: 1, now: {sent}}}); 0")
+    until(shows, 5)
+    desk("desktopClient.signedOut(); 0")
+    check("gone with the sign-out", until(lambda: not shows() and main.run("it.nameMark") is None and "Person" not in line(), 5), line()[:200])
+    desk_again()
 
 
 def readable(path):
@@ -2562,7 +2733,7 @@ def shield(wc):
 
 
 PARTS = {"window": (bridge, keys, held_keys, find_and_zoom, sites_rule, elsewhere, sign_in_failed, print_closes, printing, away_and_back, update_ready, outside_link, quit_it),
-         "links": (one_window, ends_in_print), "files": (files, pdf, files_and_sign_out, node_ends, support, support_leaves, lock_windows, leaves_nothing, wipe_unfinished), "web": (outside,), "shield": (shield,), "calls": (calls, sign_outs, processes), "paused": (), "fix": (), "wait": (), "node": ()}
+         "links": (one_window, ends_in_print), "files": (files, pdf, files_and_sign_out, node_ends, support, support_leaves, lock_windows, leaves_nothing, wipe_unfinished), "web": (outside, typed_address, name_over), "shield": (shield,), "calls": (calls, sign_outs, processes), "paused": (), "fix": (), "wait": (), "node": ()}
 parts = sys.argv[5:] or list(PARTS)
 work.mkdir(parents=True, exist_ok=True)
 watch = threading.Timer(1500 * len(parts) if len(parts) < 3 else 2400, too_long)

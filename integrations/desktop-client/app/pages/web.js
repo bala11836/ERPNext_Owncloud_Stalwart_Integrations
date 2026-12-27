@@ -2,24 +2,78 @@
 // list is put in as text. Written with AI assistance (Claude).
 'use strict';
 (() => {
-  const wc = window.wcPage, strip = document.getElementById('tabs'), home = document.getElementById('home'), grid = document.querySelector('.grid');
+  const wc = window.wcPage, strip = document.getElementById('tabs'), home = document.getElementById('home'), grid = document.querySelector('.grid'), own = document.getElementById('own');
+  const HINT = 'Type or paste a website address';
   if (!wc) return;
   const make = (kind, name, text) => { const e = document.createElement(kind); e.className = name; if (text !== undefined) e.textContent = text; return e; };
   const letter = (site, name) => { const e = make('span', name, (site.name || '?').trim().charAt(0).toUpperCase()); e.setAttribute('aria-hidden', 'true'); return e; };
+  // Our page in the tab in front. It is made anew only for another one, so that what the person types stays; nothing of it stays after its tab.
+  let at = 0;
+  const button = (name, text, does) => { const b = make('button', name, text); b.type = 'button'; b.addEventListener('click', (e) => { if (e.isTrusted) does(); }); return b; };
+  function box(page) {
+    const input = make('input', 'address');
+    input.type = 'text';
+    input.placeholder = HINT;
+    input.setAttribute('aria-label', HINT);
+    input.autocomplete = 'off';
+    input.spellcheck = false;
+    input.value = page.address;
+    input.addEventListener('input', () => input.removeAttribute('aria-invalid'));
+    input.addEventListener('keydown', (e) => { const text = input.value.trim(); if (e.isTrusted && !e.isComposing && e.key === 'Enter' && text) wc.act('go', text.slice(0, 5000)); });
+    own.replaceChildren(input);
+    input.focus();
+    input.select();
+  }
+  function question(page) {
+    const title = make('h1', '', 'This site is not on our list. Why do you need it?'), why = make('textarea', 'why'), row = make('div', 'buttons');
+    title.id = 'q';
+    why.maxLength = 300;
+    why.rows = 3;
+    why.autocomplete = 'off';
+    why.setAttribute('aria-labelledby', 'q');
+    const ask = button('ask', 'Ask admin to allow', () => { if (why.value.trim()) wc.act('ask', why.value.trim()); });
+    why.addEventListener('input', () => { ask.disabled = !why.value.trim(); });
+    row.append(ask, button('other', 'Cancel', () => wc.act('ask_cancel')));
+    const said = make('p', 'said');
+    said.setAttribute('role', 'status');
+    own.replaceChildren(title, make('p', 'url', page.url), why, said, row);
+    why.focus();
+  }
+  const SAID = {sent: 'Sent to your administrator.', never: 'This site is not allowed.', too_many: 'You have asked for many sites today. Try again tomorrow, or talk to your administrator.'};
+  function ownPage(page) {
+    own.hidden = !page;
+    document.getElementById('tiles').hidden = !!page;
+    if (!page) { at = 0; own.replaceChildren(); return; }
+    if (page.n !== at) { at = page.n; if (page.kind === 'new') box(page); else question(page); }
+    if (page.kind === 'new') { const input = own.querySelector('input'); if (page.wrong) { input.setAttribute('aria-invalid', 'true'); input.select(); } return; }
+    if (SAID[page.state]) {
+      const p = make('p', 'said', SAID[page.state]);
+      p.setAttribute('role', 'status');
+      if (own.childElementCount !== 2) own.replaceChildren(p, make('p', 'url', page.url));
+      return;
+    }
+    const why = own.querySelector('.why'), waits = page.state !== 'form' && page.state !== 'failed';
+    why.disabled = waits;
+    own.querySelector('.ask').disabled = waits || !why.value.trim();
+    own.querySelector('.said').textContent = page.state === 'failed' ? 'Could not send. Nothing was sent.' : '';
+  }
   function show(state) {
-    const { tabs = [], sites = [], active = '' } = state || {};
+    const { tabs = [], sites = [], active = '', page = null } = state || {};
+    ownPage(page);
     strip.replaceChildren(...tabs.map((t) => {
       const b = make('div', 'tab');
       b.setAttribute('role', 'tab');
       b.setAttribute('aria-selected', String(t.id === active));
       b.tabIndex = 0;
-      b.title = t.name;
+      const name = t.name || HINT;
+      b.title = name;
       b.dataset.site = t.id;
       const x = make('button', 'close', '\u00d7');
       x.type = 'button';
-      x.title = 'Close ' + t.name;
+      x.title = t.name ? 'Close ' + t.name : 'Close';
       x.setAttribute('aria-label', x.title);
-      b.append(letter(t, 'icon'), make('span', 'name', t.name), x);
+      b.append(t.name ? letter(t, 'icon') : make('span', 'icon', '+'), make('span', 'name', t.name), x);
+      if (!t.name) b.setAttribute('aria-label', name);
       return b;
     }));
     home.setAttribute('aria-selected', String(!active));
@@ -36,6 +90,7 @@
   strip.addEventListener('auxclick', (e) => { const id = site(e); if (e.isTrusted && id && e.button === 1) wc.act('close_site', id); });
   strip.addEventListener('keydown', (e) => { if (e.isTrusted && e.key === 'Enter' && e.target.matches('.tab')) wc.act('show_site', site(e)); });
   home.addEventListener('click', (e) => { if (e.isTrusted) wc.act('show_site', '-'); });
+  document.getElementById('new').addEventListener('click', (e) => { if (e.isTrusted) wc.act('new_tab'); });
   grid.addEventListener('click', (e) => { const b = e.target.closest('[data-open]'); if (e.isTrusted && b) wc.act('open_site', b.dataset.open); });
   wc.on('state', show);
   Promise.resolve(wc.state()).then(show);

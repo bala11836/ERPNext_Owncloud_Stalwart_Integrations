@@ -43,7 +43,8 @@ class SiteShapes private constructor(val buildings: String?, val blocks: String?
 
         /**
          * The most numbers and lists read for one shape, and for all of a file's: a few MB of tiny lists would fill the memory. A
-         * building's places count twice, for its block too: [MAX_DETAILS] of nothing but places with six decimals are 2.2 million.
+         * building's places count twice, for its block too: [MAX_DETAILS] of nothing but places with six decimals are 2.2 million. One
+         * building may so have about 16,600 places.
          */
         private const val MAX_SHAPE = 100_000
         private const val MAX_ALL = 2_500_000

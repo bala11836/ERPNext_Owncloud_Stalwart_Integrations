@@ -208,6 +208,20 @@ class Calls(shared.Site):
         self.assertTrue(self.fake.versions, 'the record type keeps a history of its changes')
         self.nowhere_else()
 
+    def test_a_search_is_never_received_kept_or_told(self):
+        """DuckDuckGo (owner, 27 December 2026): what people search for is nobody's business; the address of it is cut to the host."""
+        for host in ('html.duckduckgo.com', 'duckduckgo.com', 'links.duckduckgo.com'):
+            for url in (f'https://{host}/html/?q={MARK}', f'https://{host}/{MARK}?ia=web', f'https://{host.upper()}./?q={MARK}#{MARK}', f'http://{host}:80/l/?uddg=https%3A%2F%2F{MARK}.example'):
+                self.assertEqual(W.asked_address(url, None), (f'https://{host}/', host), url)
+                self.assertEqual(W.page_before(url), f'https://{host}/', url)
+        self.assertEqual(W.asked_address(f'https://notduckduckgo.com/?q={MARK}', None)[0], f'https://notduckduckgo.com/?q={MARK}')
+        search = f'https://html.duckduckgo.com/html/?q={MARK}'
+        for name, fields in (('ask', {}), ('ask_from_pc', {'user': 'Guest', 'ticket': self.ticket(user='ann@example.com')})):
+            self.assertEqual(self.call(name, url=search, from_url=search, reason='For the order', **fields)['state'], 'sent')
+            self.assertEqual(self.call(name, url='https://shop.example/', from_url=search, reason='For the order', **fields)['state'], 'sent')
+        self.assertEqual({(r['url'], r['from_url']) for r in self.stored()}, {('https://html.duckduckgo.com/', 'https://html.duckduckgo.com/'), ('https://shop.example/', 'https://html.duckduckgo.com/')})
+        self.assertNotIn(MARK, json.dumps([self.fake.tables, self.fake.alerts, self.fake.errors, self.fake.versions, self.fake.sent], default=str))
+
     def test_failed_means_that_nothing_was_kept_wherever_it_broke(self):
         """The person reads "Nothing was sent. Please try again." for it; an ask that was kept says `sent`."""
         ticket = self.ticket()

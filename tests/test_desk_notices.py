@@ -263,6 +263,16 @@ accept:[...document.querySelectorAll('#ph-notice-acts button')].every(b=>{const 
                 route.fulfill(status=200, content_type='application/json', body=json.dumps({'message': state}))
         page.route('**/*web_sites_api.ask', ask)
 
+    def test_the_words_of_a_search_do_not_pass_through_the_desk(self):
+        self.answers('web_sites_api.sites', {'sites': [SITE]})
+        self.answers('web_sites_api.ask', {'ok': True, 'state': 'sent'})
+        page = self.client()
+        for url, kept in (('https://html.duckduckgo.com/html/?q=marker7', 'https://html.duckduckgo.com/'), ('HTTPS://DuckDuckGo.com./marker7', 'https://duckduckgo.com/'),
+                          ('https://notduckduckgo.com/?q=x', 'https://notduckduckgo.com/?q=x')):
+            self.calls.clear()
+            self.answered(page, id='a1', url=url, from_url=url, reason='For the tender')
+            self.assertEqual([(b['url'], b['from_url']) for b in self.called('ask')], [(kept, kept)])
+
     def test_nothing_was_sent_is_said_only_when_that_is_certain(self):
         """Agreed for both clients (27 December 2026): "Please try again" stands only where the ERP kept nothing."""
         waiting, nothing = {'ok': True, 'state': 'waiting'}, {'ok': False, 'error': 'no_reason'}

@@ -1,5 +1,5 @@
 """The calls for full rights in the sign-in service (full_rights.py; owner, 27 December 2026): first the Desk's, then those for a screen in
-the owner's phone app. No screen shows them yet: their texts wait for the owner. When the app gets its screen, this file joins the
+the owner's phone app. No screen shows them yet; their texts are agreed. When the app gets its screen, this file joins the
 contract the app knows (`contract.MODULES`); until then no app calls it."""
 import frappe
 

@@ -44,7 +44,10 @@ In use after the move ([guide](../guides/full-rights.md)). Until then the steps 
 3. An open invitation or recovery link for you or an administrator that you did not ask for: call at once. Whoever has the link can sign in
    as that person. Have it deleted.
    A new passkey that is not yours or that person's: the same.
-4. Something was found and taken back, or the rules were changed: treat it as an incident. Run `check(profile)` on the server, then the
+4. "Opened full rights on the server, not through you": if you did not know about it, call that administrator at once.
+5. "We could not check that ... have ended" (it comes every day until the end was seen) or "These people have full rights all the time": call the
+   person who runs the server the same day.
+6. Something was found and taken back, or the rules were changed: treat it as an incident. Run `check(profile)` on the server, then the
    comparison's list ([content privacy](../guides/content-privacy.md)). Change every secret the list says was looked at.
 
 **Emergency on the server** (the business system is down, or the owner cannot be reached and it cannot wait)

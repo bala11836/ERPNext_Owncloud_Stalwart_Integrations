@@ -162,8 +162,10 @@ class TheScript(unittest.TestCase):
                 self.assertEqual(seen['say'], 'No answer. Nothing was changed. Try again.', 'never the code')
                 self.assertNotIn('Ravi', seen['main'], 'the lists were read again')
                 self.assertEqual((seen['fields'][3], [call['method'] for call in self.calls]), ('We move the old data in', ['window_choices', 'question', 'window_choices']))
-        changed = 'It was changed by someone else since you opened it, so nothing was saved. Open it again and decide again.'
-        self.assertEqual(self.last(SHOWN, question=[{'code': 'administrator_unknown', 'says': changed}])['say'], changed)
+        for code, says in (('administrator_unknown', 'Ravi is not an active administrator any more. Nothing was changed.'),
+                           ('days_not_allowed', 'At most 5 days are allowed. Nothing was changed.'),
+                           ('kinds_needed', 'Choose at least one kind of records. Nothing was changed.')):
+            self.assertEqual(self.last(SHOWN, question=[{'code': code, 'says': says}])['say'], says)
         self.assertEqual(self.last([('wait', 1)], window_choices=[{'code': 'something_new'}])['say'], 'No answer. Nothing was changed. Try again.')
         self.assertEqual(self.last(SHOWN, question=['down'])['say'], 'No answer. Nothing was changed. Try again.')
         seen = self.last([('wait', 1)], window_choices=[{'code': 'sign_in_again', 'says': 'You signed in a long time ago. Sign in again to go on.'}])

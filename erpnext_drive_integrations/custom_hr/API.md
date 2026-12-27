@@ -3481,7 +3481,7 @@ not away). The owner's own calls do not hang on them, so nobody can lock the own
 
 | Screen | Call | Takes | Answers |
 |---|---|---|---|
-| Profile: what am I | `owner_state` (GET) | | `owner`, `administrator`, `named` (asked to become the owner), `has_owner`, `owner_name`; for the owner also `to_confirm`, `master_password` (true once made), `recovery_mail`, `face_ready`; `named_user`, `named_name` for who may take a naming back; `list_to_confirm` (27 December 2026). For the person who may confirm, before the first owner confirmed (27 December 2026): `roles_to_go` (a list of `user`, `full_name`, `roles`: which administrators lose which roles by it) and `no_hr_head_then` (true: nobody is HR Head after it). Show both before `owner_confirm` |
+| Profile: what am I | `owner_state` (GET) | | `owner`, `administrator`, `named` (asked to become the owner), `has_owner`, `owner_name`; for the owner also `to_confirm`, `master_password` (true once made), `recovery_mail`, `face_ready`; `named_user`, `named_name` for who may take a naming back; `list_to_confirm` (27 December 2026). For the person who may confirm, before the first owner confirmed (27 December 2026): `roles_to_go` (a list of `user`, `full_name`, `roles`: which administrators lose which roles by it; `line`: the agreed sentence for this row, to be shown as it is) and `no_hr_head_then` (true: nobody is HR Head after it) with `no_hr_head_line` (its agreed sentence, null when it is false). Show the lines before `owner_confirm` |
 | An administrator names the owner (only while there is none) | `owner_name` (approval) | `user` | `code`, `user`; ends by itself after 7 days |
 | Take the naming back (an administrator, the owner, or the person named) | `owner_name_withdraw` | | `code` |
 | "Make your master password" (text `make_password`), for the person named, and for the owner of the site config (`to_confirm`) | `owner_confirm` | `master_password` | `code` and the fields of `owner_state` |
@@ -3596,6 +3596,8 @@ administrator: show it when the start answer says `answers_personal_records`. An
 |:--|:--|:--|
 | `owner_data_list` (GET) | | `code`, `waiting` and `open` (rows as below), `minutes` (how long an approved record stays open, at most 60), `messages`; for the owner also `roles`, `kinds`, `days`, `most_days` (else `{}`, `[]`, null, null) |
 | `owner_data_decide` (approval, signed) | `case`: the row's `name`; `approve`: `1` or `0`; `hold_back`: only with `approve` 1, why the person should not be told yet (5 to 1,000 characters), left out for "tell them"; `request_id` | `code`, `case`, `state` (`Open` or `Refused`); with `Open` also `until` |
+| `message_hold` (approval, signed; the HR Head who answers for the record, or the owner) | `case`; `reason` (5 to 1,000 characters): why the person should not be told yet; `request_id` | `code`, `case`. Only while `hold` of the case's row in `messages` is null: the owner is asked. The owner's own word counts at once |
+| `message_decide` (approval, signed; the owner alone) | `case`; `hold`: `1` (yes, hold it back) or `0` (no, tell them); `request_id` | `code`, `case`, `until` (how long it is held back; null when the person is told: at once, or when the record is read for the first time) |
 | `owner_data_end` (POST, not signed: it only takes away) | `case`, `request_id` | `code`, `case`, `state`. Ending one that is over already answers the same |
 
 A row of `waiting` (what this person answers) and `open` (the owner: everything open; an HR Head: the single records). One whose time
@@ -3608,7 +3610,7 @@ is over is not in the list any more:
 | `state` | `Waiting` or `Open` |
 | `administrator`, `administrator_name` | who asks: the account and the name to show |
 | `whose` | the name of the person whose record it is. Null when it is about several people or about somebody unknown, in a row that somebody else answers, and for a window |
-| `person_is` | only in `waiting`: `left` (the staff record says that the person has left) or `asker` (they count as the one who asks: the same account, mail address or number). The person is not told then. Null otherwise, and when it is about several people or somebody unknown. Show it before the yes; an unknown value like null |
+| `person_is` | only in `waiting`: `left` (the staff record says that the person has left) or `asker` (they count as the one who asks: the same account, mail address or number). The person is not told then. Null otherwise, and when it is about several people or somebody unknown. Show it before the yes, in these words (agreed by the owner, 27 December 2026; `{whose}` is `whose`, `{name}` is `administrator_name`): `left`: "{whose} has left. They will not be told."; `asker`: "By the staff record, {whose} is the same person as {name}. Nobody will be told." An unknown value like null |
 | `may_end` | only in `open`: whether **this** person may end it; the same check as `owner_data_end`, also where `whose` is null. Show the button by this field alone |
 | `reason` | what the administrator wrote |
 | `record_type`, `record_name` | the kind of record ("Salary Slip") and its ID; null for a window |
@@ -3617,18 +3619,23 @@ is over is not in the list any more:
 | `closed_at`, `closed_because` | always null here |
 
 `messages`: whom an approved case was not told yet: `case`, `whose`, `administrator_name`, `read_at`, `hold` (null, `asked`, `held`), `hold_by`, `hold_reason`,
-`hold_until`.
+`hold_until`, `question`, `line`. **The owner's question:** where `question` is not null, show `line` (the whole sentence, ready), `hold_reason` under it, and Yes and No:
+`message_decide` with `hold` `1` and `0`. `question` is `hold` (an HR Head asks) or `longer` (the days are over); both fields are null for everybody else. An unknown value
+like `hold`. **Without an answer** the person is told: to `hold` when the case is over, an hour at most after it was opened, and up to ten minutes later; to `longer` 7 days
+after it was first asked. How long a yes holds is the owner's setting `mailbox_hold_days` (14; 1 to 90).
 
 **The alert.** A question comes as every other approval does: kind `approval`, no `about`, a `mark`, and nothing that says whose record, who asks or what waits. In
 `notifications.api.waiting` its item has `doctype` `Personal Data Case`, `docname` (the case), `reason` `approval`, `state` `Waiting`: open this page, never
 `approval`. It is reminded as every decision, and leaves the phone when somebody answered, the administrator took the question back, it is 7 days old, or this
 person may not answer it any more.
+**The owner's question about a message** comes the same way, with `state` `Hold`: open this page at the row of `messages` with that `case`.
 
-Refusals: `owner_data_list`: `phone_only`, `owner_only`, `administrator_no_approval`. `owner_data_decide`: `phone_only`, `signature_*`, `hr_head_only`,
+Refusals: `message_hold`: `phone_only`, `signature_*`, `hr_head_only`,
+`owner_only`, `own_request`, `administrator_no_approval`, `reason_needed`, `case_unknown`, `case_closed` (the person was told, or it is held already), `signin_service_error`, and those of every
+approval. `message_decide`: `phone_only`, `signature_*`, `owner_only`, `case_unknown`, `case_closed`, and those of every approval. `owner_data_list`: `phone_only`, `owner_only`, `administrator_no_approval`. `owner_data_decide`: `phone_only`, `signature_*`, `hr_head_only`,
 `owner_only`, `own_request`, `administrator_no_approval`, `case_unknown`, `case_closed` (somebody answered already, or it is over: read the list again),
-`record_not_found`, `administrator_unknown`, `reason_needed`, `hold_not_ready`, `signin_service_error`, `server_only`, and those of every approval (`no_check_in`,
-`away_today`). Until the texts for the owner's side of it are agreed, any `hold_back` answers `hold_not_ready` and nothing is decided: send the answer again
-without it only when the person says so. `owner_data_end`: `phone_only`, `case_unknown`. `hr_head_only`, `own_request` and `no_hr_head` have their agreed text; the message of the others here can be only the code.
+`record_not_found`, `administrator_unknown`, `reason_needed`, `signin_service_error`, `server_only`, and those of every approval (`no_check_in`,
+`away_today`). `owner_data_end`: `phone_only`, `case_unknown`. `hr_head_only`, `own_request` and `no_hr_head` have their agreed text; the message of the others here can be only the code.
 
 ### Refusals
 

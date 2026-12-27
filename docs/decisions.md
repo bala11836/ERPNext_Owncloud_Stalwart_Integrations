@@ -130,7 +130,10 @@ A review of our own code by AI agents, not an outside audit. Found and changed b
 - **Decided** (owner: "build the one-hour rule ... can we keep it 30min?"): an administrator asks with a reason, the owner approves on the phone, and after 30 minutes the rights end by themselves. Replaces "about an hour" of 1 December 2026
   for the sign-in service. Alternative: standing full rights, watched; dropped, because one stolen sign-in would then open everything at any hour.
 - **A lost passkey is no reason for full rights** (owner: the person first gets the chance to make a new key): the person makes a new key themselves.
-- **Switched off until its last messages are agreed** (`AGREED` in `custom_hr/full_rights_texts.py`): the move of the standing rights is refused before that.
+- **Its messages** (owner, 27 December 2026: "yes, these texts are fine, put them in"): the owner hears at once of full rights opened on the server, of an end nobody could check (every day until it is seen), of somebody who has them all the time and
+  of an open link for the owner or an administrator; the other administrators hear of every window. The first four also go out during set-up and while data is moved. Replaces: switched off until its last messages are agreed.
+  The extra mail from the sign-in service itself stays off.
+- **A warning counts as told only when somebody it is for got it** (design): until then it is kept and tried every hour, and the other administrators it is not about hear it once. Otherwise a switched-off owner account would silence it for good.
 - **Known limit:** whoever has full rights can run their own rules inside the sign-in service and so, in theory, use its key. New and changed rules are listed for the owner; that is told, not prevented.
 - **Where:** guide [full rights](guides/full-rights.md); `custom_hr/full_rights.py`, `full_rights_api.py`.
 

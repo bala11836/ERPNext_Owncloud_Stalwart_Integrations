@@ -465,6 +465,27 @@ class Installed(OwnerSite):
         self.assertEqual(self.missing(), everybody)
         self.assertEqual(self.done(OWNER, installed.installed_list)['no_hr_head'], True, 'the list goes on saying it')
 
+    def test_a_missing_hr_head_counts_as_told_only_when_somebody_got_it(self):
+        self.done(A, installed.give, HR, 'hr_head')
+        self.make_owner()
+        mails, everybody = [], sorted([A, B, C, OWNER])
+        role = self.world.committed['User'][HR]['roles']
+        with mock.patch.object(fake, 'sendmail', side_effect=lambda recipients, **_: mails.append(recipients[0]), create=True):
+            role.remove('HR Manager')   # by SQL
+            with mock.patch.object(ownership, 'tell', return_value=0) as nobody:
+                self.hourly()
+                self.assertIn('notice_no_hr_head', [call.args[1] for call in nobody.call_args_list])
+            self.hourly()
+            self.assertEqual((self.missing(), sorted(mails)), (everybody, everybody), 'nobody had got it: sent again')
+            self.hourly()
+            self.assertEqual(self.missing(), [], 'once')
+            mails.clear()
+            role.append('HR Manager')
+            self.hourly()
+            role.remove('HR Manager')
+            self.hourly()
+            self.assertEqual((self.missing(), mails), (everybody, []), 'another case the same day: the bell, no second mail')
+
     def test_an_hr_head_whose_leaving_date_has_passed_counts_as_none(self):
         """The account is still on and the staff record still says Active: the date alone says it."""
         self.done(A, installed.give, HR, 'hr_head')

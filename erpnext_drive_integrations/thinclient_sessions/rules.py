@@ -607,12 +607,15 @@ def apply_event(row, kind, at, reason, now):
 
 
 def stale(rows, now, minutes_=STALE_MINUTES):
-    """The open rows not heard from for `minutes_`: each closed as unknown at its last word."""
+    """The open rows not heard from for `minutes_`: each closed as unknown at its last word. 0: every open one, without looking at the
+    time, for a PC whose clock is fast (`clamp_at` lets its last word lie `CLOCK_AHEAD_SECONDS` ahead)."""
     out = []
     for row in rows:
-        if row.get('status') == 'open' and row.get('last_seen') is not None and now - row['last_seen'] >= minutes_ * 60:
-            out.append(dict(row, status='ended', ended=row['last_seen'], reason='unknown', closed_by_server=True,
-                            duration=max(0, row['last_seen'] - (row.get('started') or row['last_seen']))))
+        last = row.get('last_seen')
+        if row.get('status') == 'open' and (not minutes_ or last is not None and now - last >= minutes_ * 60):
+            last = last if last is not None else row.get('started') if row.get('started') is not None else now
+            out.append(dict(row, status='ended', ended=last, reason='unknown', closed_by_server=True,
+                            duration=max(0, last - (row['started'] if row.get('started') is not None else last))))
     return out
 
 

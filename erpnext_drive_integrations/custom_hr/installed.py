@@ -182,6 +182,7 @@ def separate(state):
     """Once somebody confirmed as the owner: an administrator who is the HR Head too stays the administrator. Not the owner's own account."""
     if not state['owner']:
         return []
+    from erpnext_drive_integrations.custom_hr import personal_roles
     both, response = [], frappe.local.response
     for user in holders():
         if not rules.among(user, state['admins']) or rules.among(user, [state['owner']['user']]):
@@ -201,6 +202,7 @@ def separate(state):
     if both:
         book = _book(state)
         book['was_both'] = sorted({*book.get('was_both', []), *both})
+        personal_roles.tell_taken({user: [HR_ROLE] for user in both})
     return both
 
 

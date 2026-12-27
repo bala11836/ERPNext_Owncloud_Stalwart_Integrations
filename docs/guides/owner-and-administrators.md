@@ -194,6 +194,11 @@ It replaces decisions 13 and 26 of 1 December 2026 ("the HR Head and the admin")
   may not answer any more. The page's calls and fields: `custom_hr/API.md`, "One personal record".
   *Known limit:* somebody who answers and has no phone with the app gets the usual mail "Something waits for your decision". Its link opens a record they may not
   read on the computer: they answer in the app only. Before the app has the page nobody can ask (`answers_not_ready`), so no such mail goes out.
+- **What the confirmation takes is shown before it and told after it.** The person who is about to confirm sees which administrators lose which roles, and
+  whether nobody is HR Head afterwards (`owner_state`: `roles_to_go`, `no_hr_head_then`). Whoever loses a role hears of it, and the new owner when no HR Head is left.
+- **Set-up has a reminder.** While nobody has confirmed as the owner, the person who is named (or stands in the site config) hears of it every 7 days, and the
+  operator in the inbox of alerts, until the owner confirms.
+  All of these messages go out once their texts are agreed (`personal_texts.TEXTS`); until then nothing is sent, and the two fields are in the answer.
 - **Attendance, check-ins, leave, shifts, expense claims, appraisals, grievances and the like open by person** (`personal_people.py`), not by the role
   Employee: one's own, those of the people below one, and those one is named to decide. An administrator gets one's own and what they are named for.
 - **Drivers (licence, address), Activity Cost and Timesheet (what an hour of a person costs)** are closed to administrators but their own, whatever other role
@@ -239,8 +244,10 @@ It replaces decisions 13 and 26 of 1 December 2026 ("the HR Head and the admin")
     approved it. The read is written with `whose` and `by` (names) for that sentence.
   - **The person is told at once** (owner, 27 December 2026: "tell her at once"; `personal_told.py`), once for each approved case, at the first reading:
     "Ravi read your salary slip on Tuesday at 11:05. Priya approved it. Reason: wrong amount. Questions? Ask HR." In the Desk and on the phone, not by
-    mail; the alert on the locked screen names nobody. Not told: somebody without an account or who has left, who read their own record, and everybody during
-    set-up, also not later. After the handover a single record that somebody approved is always told at once: an open window, whoever's it is, silences
+    mail; the alert on the locked screen names nobody. Not told: somebody whose staff record says that they left, who read their own record, and everybody during
+    set-up, also not later. While the person's account is off or missing the message waits, because an administrator can arrange that; it goes out as soon as the account is on. The
+    owner's Monday report names it once a week while it lasts (`line_record_untold`), and somebody who
+    never had an account only once, in the week of the reading (`line_record_no_account`). Both are printed once their sentences are agreed. After the handover a single record that somebody approved is always told at once: an open window, whoever's it is, silences
     only what is done inside it.
   - **A record about several people** (a payroll run, a training list) tells nobody: one look would write to the whole company, and the message says "your
     record". The Monday report still has the line. A record with a field `employee` is about that person, whoever else stands in it.

@@ -33,6 +33,8 @@ WAITING, OPEN, REFUSED, ENDED = 'Waiting', 'Open', 'Refused', 'Ended'
 MOST_DAYS = 14           # the owner's limit (27 December 2026); no setting goes past it
 ANSWERED = 'personal_record_answers'   # site config, set on the server once the phone app has the page on which an HR Head answers
 WAITS_DAYS = 7           # a question nobody answered ends
+REMIND_DAYS = 7          # nobody has confirmed as the owner yet
+NO_OWNER_ALERT = 'owner-not-confirmed'
 ROLES = {kind: f'Records Window {kind.title()}' for kind in rules.KINDS}
 ALLOWED = ('read', 'write', 'create', 'submit', 'import')
 NOT_SHOWN = {'Password', 'Attach', 'Attach Image', 'Signature', 'Barcode', 'HTML', 'Button', 'Image', 'Geolocation',
@@ -449,6 +451,32 @@ def tick():
         elif row.kind == RECORD:
             _ring_who_answers(row)
     personal_told.tidy()
+    _remind_to_confirm()
+
+
+def _remind_to_confirm():
+    """While nobody has confirmed as the owner, set-up has no end (`quiet`): every REMIND_DAYS the person named to be the owner, or who stands in
+    the site config, hears of it, and the operator in the inbox of alerts. Nothing goes out before the texts are agreed."""
+    from erpnext_drive_integrations.custom_hr import app_settings
+    codes, state = ('notice_owner_confirm', 'alert_no_owner', 'alert_no_owner_detail'), ownership.readable()
+    if not state or not personal_texts.agreed(*codes):
+        return
+    title, detail = (personal_texts.text(code) for code in codes[1:])
+    if state['owner']:
+        if state.get('reminded'):
+            app_settings.alert(NO_OWNER_ALERT, title, detail, state='resolved')
+            with ownership.change() as kept:
+                kept['reminded'] = None
+        return
+    since = state.get('reminded') or state.get('made')
+    if since and ownership.now() - ownership.when(since) < datetime.timedelta(days=REMIND_DAYS):
+        return
+    with ownership.change() as kept:
+        kept['reminded'] = ownership.now().isoformat()
+    if since:   # else the weeks are counted from now
+        named = ownership._named(state)
+        ownership.tell([named['user']] if named else ownership.users(), codes[0], line=personal_texts.text(codes[0]))
+        app_settings.alert(NO_OWNER_ALERT, title, detail)
 
 
 def before_work():
@@ -675,6 +703,12 @@ def _close(row, state, because):
                                             'closed_by': frappe.session.user})
     if row.kind == RECORD and row.state == WAITING:
         _ring_no_more(row.name)
+
+
+def say(people, code, **values):
+    """`_tell`, but nothing at all while the text is not agreed."""
+    if personal_texts.agreed(code):
+        _tell(people, code, **values)
 
 
 def _tell(people, code, **values):

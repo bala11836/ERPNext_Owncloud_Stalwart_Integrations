@@ -148,10 +148,11 @@ def apply(chat, wanted):
     return done
 
 
-def apply_spaces(chat, spaces, members=None, left=None):
+def apply_spaces(chat, spaces, members=None, left=None, groups=()):
     """Make each space and its rooms real, list each room in its space, and, given `members` ({alias: chat names},
     from `rules.space_members`), put people in and take out those no longer wanted. Returns counts; one failure does
-    not stop the others. `left` (a dict) is filled with what `_tell_left_alone` needs."""
+    not stop the others. `left` (a dict) is filled with what `_tell_left_alone` needs. `groups`: the rooms no log
+    and no alert names, beside the closed ones."""
     done = {'spaces_created': 0, 'rooms_created': 0, 'linked': 0, 'renamed': 0, 'invited': 0, 'removed': 0,
             'calls_allowed': 0, 'closed': 0, 'failed': 0, 'not_signed_in_yet': 0}
     known, waiting, stuck, seen, inside = {}, set(), [], set(), {}
@@ -201,6 +202,7 @@ def apply_spaces(chat, spaces, members=None, left=None):
                 stuck.append(space['name'])
             continue
         for room in space['rooms']:
+            unnamed = room['closed'] or room['alias'] in groups
             by_themselves = room['everyone'] and not room['closed']
             try:
                 room_id = chat.room_id(room['alias'])
@@ -226,9 +228,9 @@ def apply_spaces(chat, spaces, members=None, left=None):
                 people(room_id, room['alias'])
             except (ChatError, rules.RuleError) as error:
                 done['failed'] += 1
-                frappe.log_error(title='Chat room not updated', message='%s: %s' % ('a closed room' if room['closed'] else room['alias'], error))
+                frappe.log_error(title='Chat room not updated', message='%s: %s' % ('a group' if unnamed else room['alias'], error))
                 if getattr(error, 'status', None) == 403:
-                    stuck.append('a group' if room['closed'] else '%s: %s' % (space['name'], room['name']))
+                    stuck.append('a group' if unnamed else '%s: %s' % (space['name'], room['name']))
     if left is not None:
         left.update(seen=seen, inside=inside, stuck=stuck)
     done['not_signed_in_yet'] = len(waiting)
@@ -248,7 +250,7 @@ def _tell_left_alone(chat, spaces, seen, inside, stuck):
                 found[room_id] = '%s: %s' % (inside[room_id], name) if room_id in inside else name
         for room_id, space in inside.items():     # listed there before anybody wrote the rooms down
             if room_id not in seen and room_id not in found:
-                found[room_id] = '%s: %s' % (space, chat.name(room_id) or 'a room without a name')
+                found[room_id] = 'a room in %s' % space     # it may be a group: nobody can tell
         names = sorted({*stuck, *found.values()})
         app_settings.alert('chat-rooms-left-alone', 'Chat room not updated', '\n'.join(names)[:2000], state='open' if names else 'resolved')
     except Exception as error:  # noqa: BLE001
@@ -343,7 +345,7 @@ def sync_spaces():
     sites, chat_names = collect()
     members = rules.space_members(spaces, collect_people(chat_names), sites, _departments(), _ruled(), areas.kept_rooms())
     left = {}
-    done = apply_spaces(chat, spaces, members, left)
+    done = apply_spaces(chat, spaces, members, left, areas.unnamed_rooms())
     _tell_left_alone(chat, spaces, **left)
     return done
 
@@ -417,7 +419,8 @@ def _one_room(chat, alias, wanted, name, done):
             done['invited'] += 1
     except ChatError as error:
         done['failed'] += 1
-        frappe.log_error(title='Chat room not updated', message='%s: %s' % (alias, error))
+        from erpnext_drive_integrations.team_tasks import areas
+        frappe.log_error(title='Chat room not updated', message='%s: %s' % ('a group' if alias in areas.unnamed_rooms() else alias, error))
 
 
 def retry():

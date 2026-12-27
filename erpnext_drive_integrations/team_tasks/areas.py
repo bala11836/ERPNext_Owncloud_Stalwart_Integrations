@@ -333,6 +333,11 @@ def _facts():
     return {alias: dict({part: sorted(one[part]) for part in PARTS}, group=one['group'], name=one['name']) for alias, one in sync.facts().items()}
 
 
+def unnamed_rooms():
+    """The addresses of the groups, now or when they were last confirmed, whether the rule is on or off: no log and no alert names them."""
+    return {alias for alias, one in [*_now()[2]['rooms'].items(), *_facts().items()] if one['group']}
+
+
 def old_rooms(listed):
     """{address: name} of the rooms and spaces known from before that the server's list no longer has. A group is not named, as in the logs."""
     return {alias: 'a group' if one['group'] else one['name'] for alias, one in _now()[2]['rooms'].items() if alias not in listed}

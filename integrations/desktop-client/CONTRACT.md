@@ -588,24 +588,24 @@ payroll rights and everything unknown are always false.
 section 15 describes the road (same site, TLS, no cookie, no redirects, 10 seconds, the key of section 13 or 14). Without that key: no view.
 Module `support_help/device_api.py`:
 - `view` `{machine_key, name, view, signature}`. Signed: five lines joined by `\n`: `tc-support-view-v1` or `wc-support-view-v1`, the site, `machine_key`, `name`, `view`.
-  In `message`: `{ok: true, allowed, state, helper, kind, until, secret_sha256, challenge}` or `{ok: false, code}` with section 15's codes. Only for this device's
+  In `message`: `{ok: true, allowed, state, helper, kind, until, attempt, challenge}` or `{ok: false, code}` with section 15's codes. Only for this device's
   own view. `challenge` is fresh at each answer, good once, for 60 seconds.
 - `answer` `{machine_key, name, view, challenge, answer, signature}`. Signed: seven lines: `tc-support-answer-v1` or `wc-support-answer-v1`, the site, `machine_key`, `name`,
   `view`, `challenge`, `answer`. `answer`: `allow`, `decline`, `no_answer`, or `ended:<reason>`. `{ok: true}` or a code; a used or old challenge is `bad_proof`.
 
-**Order.** 1 the person asks. 2 A helper takes it; the ERP makes the one-time secret (32 random bytes, hex; it keeps the SHA-256 for the device). 3 The person's Desk sees
+**Order.** 1 the person asks. 2 A helper takes it; the ERP counts the `attempt` up. 3 The person's Desk sees
 `taken` and hands the id over: thin client `support-open` on the consent channel, Windows client `desktopClient.support.open(id)`. 4 The device asks `view`. 5 The question
 is drawn by the thin client's own extension or the Windows client's own window, **never by the Desk's page**, with the ERP's helper name; only a real click counts; 30 seconds. 6 The device sends
-`answer`. 7 Only then the ERP gives the relay the secret and the helper a ticket. 8 The relay dials the device. The device asks `view` every 20 seconds; `allowed: false` ends the
+`answer`. 7 Only then the ERP gives the helper a ticket, and the relay the device's name and the `attempt` for it. 8 The relay dials the device. The device asks `view` every 20 seconds; `allowed: false` ends the
 view at once, no usable answer ends it 50 seconds after the last yes. 60 minutes at most.
 
 **The relay** (`integrations/support-relay/`, Go, one small container): a node of the private network with the tag `tag:support-relay`. The policy opens TCP 5900 of `tag:thinclient` and
 `tag:desktopclient` to this tag only. The helper's Desk connects by WebSocket to the `url` the ERP gives, used exactly as it is: `/support-relay/<id>/<attempt>-<ticket's hash>-<the ERP's signature>`, on the site's own address or on the relay's own name (`cloud_support_relay.host`, so that a helper at a thin client gets the picture through the gate). An unsigned address is refused. Origin checked (the Desk's only), with the ticket in the first message, never in the
-address. The relay asks the ERP (`support_help/relay_api.py`, `redeem` and `still`, a secret from its environment) which device it is, dials that node by name, checks
-its tag, and writes one line, `support-v1 <view> <secret>\n`, before the picture's protocol (RFB, no password). After the protocol's opening it passes `SetPixelFormat`, `SetEncodings` and `FramebufferUpdateRequest` from the viewer and
+address. The relay asks the ERP (`support_help/relay_api.py`, `redeem` and `still`, the relay's own key to the ERP) which device it is, dials that node by name, checks
+its tag, and writes one line, `support-v1 <view> <attempt>\n`, before the picture's protocol (RFB, no password). After the protocol's opening it passes `SetPixelFormat`, `SetEncodings` and `FramebufferUpdateRequest` from the viewer and
 drops `KeyEvent`, `PointerEvent`, `ClientCutText`; an unknown message ends the view, because its length is not known. The device filters the same way again, and rewrites
 `SetEncodings` to uncompressed pictures, so that it can paint the boxes. The port is 5900 on both clients: from this version on the thin client's `tailnet.vnc_port` is fixed at it. It keeps no picture and logs no content.
-The device accepts a connection only from a node with this tag, only while an allowed view is open, the secret once, compared by its SHA-256 in constant time.
+The device accepts a connection only from a node with this tag, only while an allowed view is open, only with this view's id and its present attempt, and once for each attempt; anything else is closed without a byte.
 
 **Covering.** A view **starts covered**. The Desk sends `cover` with a rising `seq`: either `all: true`, or `boxes: [[x, y, w, h], ...]` in pixels of the picture (at most 32), and the
 device answers `ok` with that `seq` once no picture without these boxes can leave any more. An empty `boxes` shows everything. The picture is the whole screen on a thin client
@@ -623,24 +623,23 @@ with `{type: "state", state, helper}` and `{type: "ended", reason}`. App and nod
 `support_answer`, `support_bar` stay, with the ERP's helper name.
 
 **Exact forms.**
-- A view's id is 32 lower-case hex; a challenge and the one-time secret are 64 lower-case hex. `secret_sha256` is over the secret's text as the relay sends it, not over the bytes it stands for.
+- A view's id is 32 lower-case hex; a challenge is 64 lower-case hex. `attempt` is a number in the ERP's answers and decimal text in the relay's line; it is 0 when `allowed` is false. With `allowed: true` and no usable `attempt` there is no view.
 - `until` is in seconds since 1970, 0 before the Allow; `seconds` is the time left, for a device whose clock is wrong; the device ends at the earlier of `seconds` and its own 60 minutes.
 - `answer_seconds` (10 to 120, the ERP's setting `support_help_answer_seconds`): how long the person has for the question, on both devices. Without a usable number the device takes its own setting.
 - After the ERP took an Allow the device asks `view` again at once, so that the Desk hears `allowed` without waiting for the next look.
 - Both sides speak RFB 3.8, security type None. Pictures: Raw on the thin client; Raw or ZRLE on the Windows client, whose node paints the boxes before it packs. The relay passes both.
 - **What is covered** goes from the device to the relay in the protocol's `ServerCutText`: exactly `support-covered-v1 all`, `support-covered-v1 part` or `support-covered-v1 none`, before the first picture it is about.
   The relay takes it out, tells the helper's Desk `{"covered": ...}`, and passes no `ServerCutText` on, whatever it says.
-- **Asked again.** After `no_answer` the helper may ask again: the same id with a new secret and a new challenge. So a device takes `support-open` for an id it has had before, and asks the person anew.
+- **Asked again.** After `no_answer` the helper may ask again: the same id with the next `attempt` and a new challenge. So a device takes `support-open` for an id it has had before, and asks the person anew.
 - **Who reports an end.** The ERP takes `ended:` with any reason of this section; the first one it has stands. The thin client's gate reports the ends it decides itself: `ended_person` (End now), `time_limit`, `lost`; nothing after
   the ERP's no. For `support-close` the Desk tells the ERP and the gate answers `support-ended {reason: "ended_person"}`; the Windows client's node asks `view` first and reports `lost` when the ERP has no reason yet. A broken connection is noticed by the relay too, which tells the ERP.
-- Another helper's name in the middle of a view ends it (`not_allowed`). `secret_sha256` is the same from the question to the end of a view: the ERP makes a new secret only when a helper takes or asks
-  again. So another hash, during the question or the view, is another helper or another attempt and ends the running one; an empty hash alone ends nothing.
+- Another helper's name in the middle of a view ends it (`not_allowed`). `attempt` is the same from the question to the end of a view.
+  Another one, during the question or the view, is another helper or another try and ends the running one (`not_allowed`); a 0 with `allowed: false` ends it by the ERP's own reason.
 - When the Desk's page goes away (another document, a closed tab, a lost connection to it), the device covers everything at once and ends the view.
 
-**In the next build of both clients (owner, 27 December 2026: "yes, counter in next build for both"; not built, this build keeps the one-time secret).** The secret goes. The relay's first
-line becomes `support-v1 <view> <attempt>`; the ERP's `view` answer gives `attempt`, a number that rises whenever a helper takes the request or asks again, in place of `secret_sha256`. Another number
-ends the running question or view, and the device accepts exactly one connection for each attempt. Given up with it: a node that has the relay's tag, but not the relay's key to the ERP, is then stopped
-only by the tag, the network's policy and the ERP's answer every 20 seconds.
+**A counter, no secret (owner, 27 December 2026: "no, in this build only").** It replaces the one-time secret of 26 December. `attempt` is a whole number, 1 to 9999, written without a leading zero;
+it rises by one whenever a helper takes the request or asks again. The device takes exactly one connection for each attempt, and the relay gets a device's name from the ERP once for each attempt (`redeem`).
+What guards the port: the network's policy, the relay's tag, an allowed view that is open now, its id and attempt, and the ERP's yes every 20 seconds. No person ever sees, gets or types a password.
 
 **Who sees "Get help".** Only where the device can be viewed: a thin client whose `tc-info` lists `support` in `can`, or a Windows client whose `desktopClient.can` has it. An older image and a plain browser do not
 show it. Taking a request and seeing the picture needs neither: every helper's Desk has that.

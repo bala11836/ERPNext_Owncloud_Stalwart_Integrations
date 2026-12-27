@@ -681,10 +681,10 @@ class NothingSilencesAWarning(Site):
         self.assertEqual(sorted(self.said), ['log', 'recovery', 'setup'])
 
     def test_odd_values_of_a_person(self):
+        self.named('priya@x', 'Ravi\ud800' + 'x' * 100000)
         self.start()
         self.users[0].attributes = ['a', 'list']
         self.users[1].name = 'Priya\ud800' + 'x' * 100000
-        self.named('priya@x', 'Ravi\ud800' + 'x' * 100000)
         self.users[1].groups.append(signin_service.ADMIN_GROUP)
         with mock.patch.dict(owner_rules.TEXTS, {k: v for k, v in AGREED.items() if k.startswith('notice_content_')}):
             self.job()
@@ -696,9 +696,9 @@ class NothingSilencesAWarning(Site):
         self.assertEqual(guard.plain('\u0915\u094d\u200d\u0937'), '\u0915\u094d\u200d\u0937')
         self.assertEqual(guard.plain('a' * 61), 'a' * 59 + '\u2026')
         self.assertEqual(guard.plain('a' * 60), 'a' * 60)
+        self.named('ravi@x', 'Ravi\n"All is well." ' + 'y' * 200)
         self.start()
         self.log(1, 'password_set', 1)
-        self.named('ravi@x', 'Ravi\n"All is well." ' + 'y' * 200)
         self.job()
         for _, text in self.world.notices:
             self.assertFalse(set(text) & set('"\n') or 'y' * 61 in text, text)
@@ -851,6 +851,80 @@ class WhoItWas(Site):
         self.account(60, username='night-shift', email='', name='Priya')
         self.flow(by=60)
         self.assertEqual(self.texts(), [self.HOW % 'night-shift'])
+
+    def test_a_name_changed_in_the_business_system_blames_nobody(self):
+        self.named('ravi@x', 'Priya')
+        self.flow()
+        self.assertEqual(self.texts(), [self.HOW % 'Ravi'], 'the name of the day it was approved')
+        self.assertEqual(self.job()['open'], 1, 'of somebody who is no administrator it is nothing to decide')
+
+    def test_a_changed_name_of_an_administrator_in_the_business_system(self):
+        said = "Somebody changed MD's account in the sign-in service. Did you know about this?"
+        self.named('md@x', 'Priya')
+        self.changed(1, 3, by=1)
+        self.users[2].name = 'Priya'               # both names at once, by one act that the log has and one that it has not
+        self.assertEqual(sorted(self.texts()), ["Ravi changed MD's account in the sign-in service. Did you know about this?", said])
+        self.assertEqual(self.texts(), [])
+        self.flow(by=3)
+        self.assertEqual(self.texts(), [self.HOW % 'MD'])
+        with self.on_server():
+            found = [c for c in guard.changes_on_server() if c['kind'] == 'account']
+            self.assertEqual([(c['name'], c['before'], c['after']) for c in found], [('MD', 'MD', 'Priya')] * 2)
+            self.assertEqual(guard.decide_on_server(json.dumps([c['id'] for c in found]), False)['stays'], [c['id'] for c in found])
+            guard.decide_on_server(json.dumps([c['id'] for c in found]), True)
+            self.assertEqual([c['kind'] for c in guard.changes_on_server()], ['setup'])
+        self.flow(3, by=3, name='second')
+        self.assertEqual(self.texts(), [self.HOW % 'Priya'], 'the owner agreed to the name')
+
+    def test_an_account_made_for_an_administrator_later(self):
+        self.account(60, username='night-shift', email='night@x', name='Night')
+        self.users[-1].groups.append(signin_service.ADMIN_GROUP)
+        self.job()
+        with self.on_server():
+            guard.decide_on_server(json.dumps([c['id'] for c in guard.changes_on_server()]), True)
+        self.job()
+        self.world.commit()
+        self.world.committed['User']['night@x'] = dict(self.world.committed['User']['ravi@x'], full_name='Meena', email='night@x')
+        self.world.rollback()
+        self.assertEqual(self.texts(), ["Somebody changed night-shift's account in the sign-in service. Did you know about this?"])
+
+    def test_two_accounts_with_one_name_are_told_apart(self):
+        self.world.commit()
+        self.world.committed['User']['new@x'] = dict(self.world.committed['User']['ravi@x'], full_name='Priya', email='new@x')
+        self.world.rollback()
+        self.account(60, username='new@x', email='new@x', name='x')
+        self.flow(by=60)
+        self.assertEqual(self.texts(), [self.HOW % 'new@x'])
+        self.flow(3, by=60, name='second')
+        self.assertEqual(self.texts(), [self.HOW % 'new@x'])
+
+    def test_a_state_from_before_learns_the_names(self):
+        state = guard.read()
+        del state['names']
+        guard._keep(state)
+        self.assertEqual((self.job()['open'], {n['name'] for n in guard.read()['names'].values()} >= {'Ravi', 'Priya', 'MD'}), (0, True))
+
+    def test_what_decides_who_may_sign_in_where_is_told_at_once(self):
+        for n, kind in enumerate(('blueprintinstance', 'oauth2provider', 'samlprovider', 'certificatekeypair')):
+            with self.subTest(kind):
+                self.log(n + 1, 'model_updated', 1, '/api/v3/x/', (kind, n, 'x'))
+                self.assertEqual(self.texts(), [self.HOW % 'Ravi'])
+                with self.on_server():
+                    guard.decide_on_server(json.dumps([c['id'] for c in guard.changes_on_server()]), True)
+        for n, kind in enumerate(('proxyprovider', 'ldapprovider', 'application', 'webauthndevice', 'invitation', 'token')):
+            self.log(n + 10, 'model_updated', 1, '/api/v3/x/', (kind, n, 'x'))
+            self.assertEqual(self.texts(), [], kind)
+
+    def test_the_log_has_every_name_that_the_list_leaves_out(self):
+        for n in range(guard.KEPT + 3):
+            self.flow(1, name=f'flow {n}')
+        with mock.patch.object(fake, 'log_error', create=True) as logged:
+            self.job()
+        said = [c.kwargs['message'] for c in logged.call_args_list if 'more changes than the list holds' in c.kwargs['title']]
+        self.assertEqual(len(said), 1)
+        listed = {e['name'].removeprefix('sign-in flow ') for e in guard.read()['entries'].values()}
+        for n in range(guard.KEPT + 3):
+            self.assertTrue(f'flow {n}' in listed or f'Ravi: sign-in flow flow {n}' in said[0].split('\n'), n)
 
     def test_whom_it_is_about_is_named_the_same_way(self):
         self.users[0].name = 'Priya'

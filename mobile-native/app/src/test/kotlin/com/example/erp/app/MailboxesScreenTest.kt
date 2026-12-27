@@ -222,8 +222,31 @@ class MailboxesScreenTest {
         assertEquals("a leaver's only", 2, count(says("Extend", whole = true) and hasClickAction()))
         assertEquals(4, count(says("Close", whole = true) and hasClickAction()))
         assertEquals("the list is asked for without any field", emptyMap<String, String?>(), reads.single())
+        absent("For:") // an older server names no account
         absent("new@example.com")
         assertEquals("nothing is asked or sent by looking", 0, asked.size + sent.size)
+    }
+
+    /** Two readers of the same name: the account under each row, and again before "Extend" and "Close". */
+    @Test
+    fun twoReadersOfTheSameNameAreToldApart() {
+        read = list(open = listOf(left + ("user" to "meena.rao@example.com"), left + mapOf("id" to "l2", "user" to "meena.das@example.com")))
+        open()
+        shown("For: meena.rao@example.com")
+        shown("For: meena.das@example.com")
+        fun second(label: String, question: String) {
+            compose.onAllNodes(says(label, whole = true) and hasClickAction())[1].performScrollTo().performClick()
+            shown(question)
+            shown("For: meena.das@example.com")
+            absent("meena.rao@example.com")
+        }
+        second("Extend", "Why does Meena still need this mailbox?")
+        tap("Cancel")
+        waitFor("For: meena.rao@example.com")
+        second("Close", "Close Priya's mailbox for Meena?")
+        tap("Close")
+        shown("Closed. ")
+        assertEquals("l2", sent.single().args["id"])
     }
 
     @Test

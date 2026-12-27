@@ -318,7 +318,7 @@ class WholeWordsTest {
         val until = 1_790_000_000L
         val group = "accounts.payable@site.example.com"
         fun open(kind: String, more: String = "") =
-            """{"id": "$kind", "mailbox": "$group", "kind": "$kind", "whose": "Priya", "name": "Meena", "until": $until, "may_extend": ${kind == "left"}, "ends_soon": false$more}"""
+            """{"id": "$kind", "mailbox": "$group", "kind": "$kind", "whose": "Priya", "name": "Meena", "user": "meena.rao@site.example.com", "until": $until, "may_extend": ${kind == "left"}, "ends_soon": false$more}"""
         val fields = mapOf(
             "decides" to "hr_head", "hours" to "24", "left_days" to "90",
             "open" to "[${open("left")}]",

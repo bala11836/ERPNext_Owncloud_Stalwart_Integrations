@@ -429,7 +429,7 @@ class WholeWordsTest {
             // Another person of the same name: the accounts are shown too.
             "items" to "[${row("administrator", "\"department\": null")}, ${row("administrator", "\"department\": null", "priya.raghunathan@site.example.com")}, ${row("department_head", "\"department\": \"Accounts and Purchasing - X\"")}]",
             "ended" to """[{"full_name": "Priya Raghunathan", "department": "Accounts and Purchasing - X"}]""",
-            "people" to """[{"user": "p@example.com", "full_name": "Priya Raghunathan", "department": "Accounts and Purchasing - X", "sign_in_name": "priya"}]""",
+            "people" to """[{"user": "p@example.com", "full_name": "Priya Raghunathan", "department": "Accounts and Purchasing - X", "sign_in_name": "priya", "head_until_handover": true}]""",
             "departments" to """[{"name": "Accounts and Purchasing - X", "label": "Accounts and Purchasing"}]""",
         )
         val said = with(com.example.erp.core.Installed) {

@@ -221,7 +221,7 @@ def end_everything(user, at=None):
     their chat sign-ins. One try now; False: not all of it, and `retry` goes on, unless that part is not set up there."""
     from erpnext_drive_integrations.custom_hr import signin_service
     if at and not _ends('SELECT 1 FROM signin_ends WHERE site=? AND user=? AND sessions=? AND at=?', frappe.local.site, user, EVERYTHING, at):
-        return True     # done by `retry`, or the person was let back in before this job ran
+        return True     # done by `retry` before this job ran
     at = at or _remember(user, EVERYTHING)
     try:
         result = end_there(user, EVERYTHING, at)
@@ -230,18 +230,6 @@ def end_everything(user, at=None):
     if result != OPEN:
         _forget(user, EVERYTHING, at)
     return result == DONE
-
-
-def let_back_in(user):
-    """The person may sign in again (a suspension lifted, an account switched on): an "all" that is still open would end what they
-    sign in to from now on, so it goes, and it is said that it was not finished."""
-    _ends()
-    rows = _ends('SELECT at FROM signin_ends WHERE site=? AND user=? AND sessions=?', frappe.local.site, user, EVERYTHING)
-    for row in rows:
-        _forget(user, EVERYTHING, row['at'])
-    if rows:
-        frappe.log_error(title='P198: a sign-out was not finished', message=f'{user} was let back in first: look at their sessions in '
-                         'Drive, mail and chat by hand')
 
 
 # ---------- a newer sign-in, and a second device's limits ----------

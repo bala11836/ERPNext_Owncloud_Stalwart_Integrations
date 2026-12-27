@@ -132,7 +132,10 @@ server ended it, the person's thin-client, Windows-client and browser sessions e
 - **A sign-in without its login event** at the sign-in service cannot be told apart from the phone's: "end all other sessions" keeps it and says it is not done; blocking a person ends it.
 - **A thin client's lock** signs in at the sign-in service only. An unlock is no new computer sign-in here and ends nothing. The sessions it leaves there end with the Desk's own sign-out, and
   when the Desk's session is ended for another reason. The thin client's own session log knows no reason "a newer sign-in" yet: it writes "unknown".
-- **Somebody let back in** (a suspension or pause lifted, an account switched on) is not signed out by an "end everything" that was still waiting; the error log says it was not finished.
+- **Somebody let back in** (a suspension or pause lifted, an account switched on): an "end everything" that is not finished goes on, so nothing of before stays open. It spares every sign-in made
+  since, by its time.
+- **For 90 days after the set-up** "end all other sessions" says it is not done (`other_apps`), because a chat sign-in from before the sign-in service remembered them may still be open; it is asked again
+  for a day and then written in the error log. The operator can shorten this (`end_old_chats`, optional, `integrations/authentik/browser-block/README.md`).
 - The phone's own question at the sign-out, a tablet's, and a phone without signal are the phone app's side and not agreed yet.
 
 **An ordinary browser can be blocked for a person** (owner, 25 and 26 December 2026, P198; built and **off**; not tried with a real sign-in service yet): a person on the list signs in
@@ -336,15 +339,15 @@ sign-ins of 30 days, how many had no key, of how many people, how many are signe
 |:--|:--|:--|
 | every ordinary page and call, also from ERP Desktop and a thin client (their gates pass the connection on unopened, to the same proxy) | the proxy, from the sign-in service (forward auth); what a browser sent under these names is overwritten | yes |
 | the pages before and after a sign-in (`/login`, `/signed-in`, `/signed-out`, `/assets/` ...) | nobody; the proxy empties the names (`public-no-name`; in production it did not before) | no |
-| the phone app, sign-up, links for outsiders, alerts and other programs | their own token or code; the proxy empties the names | no: that token is the proof |
+| the phone app, sign-up, links for outsiders, alerts and other programs | their own token or code; the proxy empties the names | no: that token is the proof. With a browser's cookie beside it the proxy asks about the token alone and refuses an unknown one; any other `Authorization` header goes the first way and is compared |
 | a container on the server's inner network | could send any name; our own programs only | as sent |
 
 - **Compared is the account's own mark** (`X-authentik-uid` with the session's `sub`: one for each account number), never the e-mail address, which two accounts may share. A session that has no mark is
   compared by the sign-in name; one with neither is not compared. A missing name is no difference.
-- **An administrator acting as somebody else** at the sign-in service: the business system signs that person in, does not see the administrator, and that sign-in ends the person's older computer. The
-  claim `unformat_acting` now says it, and it counts as a difference.
-- **`watch`** (default): one line in the administrators' alert inbox, at most once a day for each person, with a code (`other_account`, `acting`, `old_session`) and no page. **`on`**: that session ends, also
-  at the sign-in gateway, and the person signs in again. At most 5 sessions an hour end; the rest is only reported. `old_session` (signed in before this release) is never ended.
+- **An administrator acting as somebody else** at the sign-in service: the claim `unformat_acting` says it at the sign-in. It is reported in every mode, also `off`, to the administrators
+  and the owner (also when the owner was the one acted for), and in `on` refused before anything is stored. It never ends the person's own computer, Drive, mail or chat, and gets no token of the phone app.
+- **`watch`** (default): one line in the administrators' alert inbox, at most once a day for each person and code, with a code (`other_account`, `acting`, `old_session`) and no page. **`on`**: that session ends, also
+  at the sign-in gateway, and the person signs in again. At most 5 people an hour are signed out this way, each counted once; then the administrators read `limit_reached` and the rest is only reported. `old_session` (signed in before this release) is never ended.
   `not_comparable` (other mark, same sign-in name) means the two providers name accounts differently: one line for everybody, nobody is ended; correct `sub_mode` first.
 
 ## 4. The rules

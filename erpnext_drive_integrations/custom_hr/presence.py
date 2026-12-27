@@ -1263,9 +1263,6 @@ def decide_incident(name, decision, reason, version=None):
     if target == SUSPENDED:
         end_all_sessions(doc.user)
         end_what_they_opened(doc.user)
-    elif target == LIFTED:
-        from erpnext_drive_integrations.portal import phone_signout
-        phone_signout.safely(phone_signout.let_back_in, doc.user)
     try:
         from erpnext_drive_integrations.notifications import service as notices
         notices.resolve(INCIDENT, doc.name, doc.state)

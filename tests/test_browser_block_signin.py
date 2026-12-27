@@ -40,6 +40,9 @@ MARK = {'since': 'x', 'until': 0, 'by': 'erp', 'reason': 'x'}
 PK = itertools.count(100)
 
 
+SINCE = 'unformat-chat-since'
+
+
 def bb_kept(case):
     """The sessions that chat was not told of yet."""
     return [row for key, rows in case.kept.items() if key.startswith('unformat-chats-') for row in rows]
@@ -149,7 +152,7 @@ class Authentik(unittest.TestCase):
         self.app_class = Application
         self.logins = Rows()        # authentik's log of logins
         self.events, self.left, self.cache_seconds, self.chat, self.chat_says = [], [], 0, [], 200
-        self.kept = {}
+        self.kept = {SINCE: 1}        # it has remembered for long
         t.OAuth.create(client_id='chat', name='Chat')
 
         def post(url, data, timeout, allow_redirects):
@@ -177,7 +180,7 @@ class Authentik(unittest.TestCase):
             'authentik.lib.config': dict(CONFIG=types.SimpleNamespace(get_int=lambda key: self.cache_seconds)),
             'django.db': dict(transaction=types.SimpleNamespace(atomic=contextlib.nullcontext)),
             'django.core.cache': dict(cache=types.SimpleNamespace(keys=lambda pattern: ['plan'], delete_many=lambda keys: self.left.append('plans'), get=self.kept.get,
-                                                                  set=lambda key, value, seconds: self.kept.update({key: value}), delete=lambda key: self.kept.pop(key, None))),
+                                                                  set=lambda key, value, seconds: self.kept.update({key: value}), add=lambda key, value, seconds: self.kept.setdefault(key, value), delete=lambda key: self.kept.pop(key, None))),
             'django.contrib.auth': dict(logout=lambda http: self.left.append('session')),
         }
         for name in list(put):
@@ -553,7 +556,50 @@ class TheErpsCall(Authentik):
 
     def test_what_is_remembered_for_chat_stops_nobody(self):
         self.assertFalse(self.application(self.staff, self.event()), 'no session to read: nothing is kept, nobody is refused')
-        self.assertEqual(self.kept, {})
+        self.assertEqual(self.kept, {SINCE: 1})
+
+    def test_until_it_has_remembered_for_long_enough_not_all_is_said_to_be_done(self):
+        del self.kept[SINCE]
+        self.used(self.signed_in('c'))
+        self.assertAlmostEqual(self.kept[SINCE], time.time(), delta=5)
+        others = lambda: self.call(self.staff, 'end', sessions='others', at=2000)
+        self.assertEqual((others(), len(self.t.Session)), ((False, 'chat'), 0), 'it ends what it can, and says that it is not all')
+        self.kept[SINCE] = time.time() - 90 * 86400 - 5
+        self.assertTrue(others()[0])
+        self.kept.clear()
+        self.assertFalse(others()[0], 'a cache that was emptied begins again')
+        self.chat.clear()
+        self.assertEqual(self.chat, [], 'nothing ends by itself')
+        self.chat_says = 500
+        self.assertIn('staff', bb.end_old_chats(PROFILE))
+        self.assertFalse(others()[0])
+        self.chat_says = 200
+        self.assertEqual(bb.end_old_chats(PROFILE), [])
+        self.assertIn(('sub-staff', None), [c[3:] for c in self.chat])
+        self.assertTrue(others()[0])
+
+    def test_without_chat_the_sessions_are_remembered_all_the_same(self):
+        """Otherwise a thin client's Desk would look like an unlock that was left behind."""
+        now = time.time()
+        run, quiet = self.run_policy, {**PROFILE, 'chat': None}
+        self.run_policy = lambda kind, request: run(kind, request, quiet)
+        desk, unlock, before = (self.gate(self.signed_in(c, None, now - at)) for c, at in (('a', 900), ('b', 600), ('c', 9000)))
+        for table in (self.t.Refresh, self.t.Device, self.t.Access):
+            del table[:]
+        self.used(desk)
+        self.kept[SINCE] = now - 5000
+        self.assertEqual(bb_kept(self), [desk.uuid])
+        self.assertTrue(self.call(self.staff, 'end', sessions='unlocks', at=int(now))[0])
+        self.assertEqual(list(self.t.Session), [desk, before], 'one from before anything was remembered may be a Desk')
+
+    def test_an_all_asked_again_spares_a_chat_whose_newer_session_is_over(self):
+        self.signed_in('c', None, 1000)
+        self.chat_says = None
+        self.assertFalse(self.call(self.staff, 'end', sessions='all', at=2000)[0])
+        self.chat_says = 200
+        self.used(self.signed_in('d', 'phone', 2100)).delete()       # let back in, signed in, that session has run out
+        self.assertTrue(self.call(self.staff, 'end', sessions='all', at=2000)[0])
+        self.assertEqual([c[4] for c in self.chat], ['key-c'], 'never everything of the person')
 
     def test_the_unlocks_of_a_thin_client_go_with_its_desk_and_end_nothing_themselves(self):
         now = time.time()

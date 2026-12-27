@@ -546,25 +546,16 @@ class AtTheSignInService(Case):
         self.assertFalse(phone_signout.end_everything('pm@x'), 'Drive, mail and chat may still be open')
         self.assertEqual((sorted(self.gone), self.left(later=60)), (['a', 'b', 'c', 'e', 'f'], []))
 
-    def test_somebody_let_back_in_is_not_signed_out_again(self):
+    def test_an_unfinished_all_goes_on_when_the_person_is_let_back_in(self):
+        """It spares later sign-ins by its time (test_browser_block_signin); dropped, Drive, mail and chat would stay open."""
+        self.assertFalse(hasattr(phone_signout, 'let_back_in'))
         with mock.patch.object(signin_service, 'config', return_value=('x', 'y')):
             phone_signout.end_everything_later('pm@x')
-            phone_signout.end_everything_later('hr@x')
-        phone_signout._remember('pm@x', UUIDS['a'])
-        phone_signout.let_back_in('pm@x')
-        self.assertEqual(self.logged, ['P198: a sign-out was not finished'], 'said, not silent')
-        for method, kwargs in self.jobs:                    # a job that was still waiting
-            if kwargs['user'] == 'pm@x':
-                self.assertTrue(phone_signout.end_everything('pm@x', kwargs['at']))
-        self.assertEqual(self.asked, [])
-        self.assertEqual(self.left(later=60), [])
-        self.assertEqual(sorted(self.asked), sorted(['all', UUIDS['a']]), 'the other person, and what was named')
-
-    def test_everyone_who_lets_a_person_back_in_says_so(self):
-        for name, function in (('presence', 'decide_incident'), ('administrators', 'lift'), ('admin_phone', None)):
+        for name in ('presence', 'administrators', 'admin_phone'):
             code = (Path(__file__).resolve().parents[1] / f'erpnext_drive_integrations/custom_hr/{name}.py').read_text(encoding='utf-8')
-            part = code if function is None else code[code.index(f'def {function}('):].partition('\ndef ')[0]
-            self.assertIn('phone_signout.let_back_in', part, name)
+            self.assertNotIn('let_back_in', code, name)
+        self.assertEqual(self.left(later=60), [])
+        self.assertEqual(self.asked, ['all'])
 
     def test_everything_later_is_kept_before_the_job(self):
         with mock.patch.object(signin_service, 'config', return_value=('x', 'y')):

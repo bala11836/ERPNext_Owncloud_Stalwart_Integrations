@@ -18,7 +18,7 @@ import yaml
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import test_presence_gates as gates  # noqa: E402
 
-from erpnext_drive_integrations.custom_hr import app_settings  # noqa: E402
+from erpnext_drive_integrations.custom_hr import app_settings, ownership  # noqa: E402
 from erpnext_drive_integrations.portal import same_person, sso  # noqa: E402
 
 fake, Bag = gates.fake, gates.Bag
@@ -52,6 +52,21 @@ class Case(gates.Site):
         sso.on_session_creation(types.SimpleNamespace(user=user))
         fake.flags.cloud_oidc_claims = None
         self.jobs.clear()
+
+    def callback(self, user='pm@x', **claims):
+        """The sign-in service's answer comes back; "stored" says whether anything of the person was looked up or made."""
+        self.stored = []
+        claims = {'sid': 'x', 'sub': MINE, 'cloud_approved': True, **claims}
+        web = types.SimpleNamespace(access_token_response=types.SimpleNamespace(text='{"id_token": "x"}'), get=lambda *a, **k: types.SimpleNamespace(
+            raise_for_status=lambda: None, json=lambda: {'email': user, 'sub': MINE}))
+        fake.local.request = fake.request = types.SimpleNamespace(path='/api/method/' + sso.__name__ + '.callback', method='GET', headers={}, cookies={})
+        fake.local.response, fake.local.headers = {}, {}
+        with mock.patch.object(sso, 'is_callback', return_value=True), mock.patch.object(sso, 'consume_oauth_state', return_value='/x'), \
+                mock.patch.object(sso, 'decode_token', return_value=claims), mock.patch.object(sso, 'get_oauth2_flow', return_value=types.SimpleNamespace(get_auth_session=lambda **_: web)), \
+                mock.patch.object(sso, 'get_oauth2_providers', return_value={'authentik': {'api_endpoint': 'x'}}), \
+                mock.patch.object(sso, 'ensure_app_user', side_effect=lambda *a: self.stored.append('user')), \
+                mock.patch.object(sso, 'complete_signin', side_effect=lambda *a: self.stored.append('session')):
+            sso.callback('code', 'state')
 
     def ask(self, uid=MINE, name='pm', path='/desk/x', **headers):
         """One request as the business system gets it from the proxy. True: it went through."""
@@ -97,8 +112,8 @@ class WhatDiffers(Case):
 
     def test_an_administrator_acting_as_somebody_else(self):
         self.signed_in(unformat_acting=True)
-        self.ask()
-        self.assertEqual(self.codes(), ['acting'])
+        self.ask(None, None)
+        self.assertEqual(self.codes(), ['acting'], 'also where no name came')
         self.signed_in(sid='2', unformat_acting='yes')
         self.kept.clear()
         self.ask()
@@ -108,11 +123,84 @@ class WhatDiffers(Case):
         self.signed_in()
         for path in ('/signed-in', '/mail-signed-in', '/assets/x.js', '/api/method/erpnext_drive_integrations.portal.sso.session_status'):
             self.ask(THEIRS, 'other', path=path)
-        self.ask(THEIRS, 'other', Authorization='Bearer x')
         self.assertEqual(self.jobs, [])
+        fake.session = Bag(user='Guest', sid='Guest')
+        self.ask(THEIRS, 'other', Authorization='Bearer real')
+        self.assertEqual(self.jobs, [], 'a program with only its token has no browser session to compare')
+
+    def test_a_header_beside_the_cookie_hides_nothing(self):
+        """Frappe v16.63.1 goes on with the cookie's person for an unknown token and for a header that is none."""
+        self.how = 'on'
+        for junk in ('Bearer junk', 'junk', 'Basic x', 'token x', ''):
+            self.signed_in(sid='j' + junk)
+            self.assertEqual(self.ask(THEIRS, 'other', Authorization=junk), sso.FINISH, junk)
+
+
+class Acting(Case):
+    def test_it_is_reported_at_the_sign_in_whatever_the_mode_and_refused_when_on(self):
+        for how in ('off', 'watch', 'on'):
+            self.how = how
+            self.kept.clear(), self.jobs.clear()
+            if how == 'on':
+                with self.assertRaises(fake.AuthenticationError):
+                    self.callback(unformat_acting=True)
+                self.assertEqual((self.stored, fake.local.response['code']), ([], 'acting'), 'before anything is stored')
+            else:
+                self.callback(unformat_acting=True)
+                self.assertEqual(self.stored, ['user', 'session'])
+            self.assertEqual(self.codes(), ['acting'], how)
+        self.jobs.clear()
+        self.callback()
+        self.assertEqual((self.jobs, self.stored), ([], ['user', 'session']))
+
+    def test_neither_a_cache_nor_a_queue_that_is_down_hides_it(self):
+        self.how = 'on'
+        with mock.patch.object(same_person, '_once', side_effect=OSError), self.assertRaises(fake.AuthenticationError):
+            self.callback(unformat_acting=True)
+        self.assertEqual(self.codes(), ['acting'])
+        with mock.patch.object(fake, 'enqueue', side_effect=OSError), mock.patch.object(fake, 'log_error') as logged, self.assertRaises(fake.AuthenticationError):
+            self.callback('hr@x', unformat_acting=True)
+        self.assertIn('hr@x', logged.call_args.kwargs['message'])
+
+    def test_one_from_before_the_switch_ends_and_no_limit_spares_it(self):
+        for number in range(8):
+            self.how = 'watch'
+            self.signed_in(user=f'p{number}@x', sid=str(number), unformat_acting=True)
+            self.how = 'on'
+            self.assertEqual(self.ask(None, None), sso.FINISH)
+
+    def test_the_owner_hears_it_also_when_it_was_the_owner(self):
+        for told, more in ((1, ''), (0, ', owner_not_told')):
+            with mock.patch.object(ownership, 'users', return_value=['owner@x']), mock.patch.object(ownership, 'tell', return_value=told) as tell, \
+                    mock.patch.object(app_settings, 'alert') as inbox:
+                same_person.report('owner@x', 'acting')
+                self.assertEqual((tell.call_args.args[0], tell.call_args.kwargs), (['owner@x'], {'said': 'signin_owner@x: acting'}))
+                self.assertEqual(inbox.call_args.args[2], 'owner@x: acting' + more)
+                same_person.report('owner@x', 'other_account')
+                self.assertEqual(tell.call_count, 1)
+                self.assertNotEqual(*[call.args[0] for call in inbox.call_args_list], 'one line does not overwrite the other')
 
 
 class TheModes(Case):
+    def test_one_difference_does_not_hide_another(self):
+        self.signed_in()
+        self.ask(THEIRS, 'other')
+        self.signed_in(sid='2', unformat_acting=True)
+        self.ask()
+        self.assertEqual(self.codes(), ['acting'])
+
+    def test_one_person_does_not_use_up_the_limit(self):
+        self.how = 'on'
+        for number in range(12):
+            self.signed_in(sid=f'same{number}')
+            self.assertEqual(self.ask(THEIRS, 'other'), sso.FINISH, number)
+        said = []
+        for number in range(7):
+            self.signed_in(user=f'p{number}@x', sid=str(number), name=f'p{number}')
+            self.ask(THEIRS, 'other')
+            said += self.codes()
+        self.assertEqual(said.count('limit_reached'), 1, 'the administrators hear it, once an hour')
+
     def test_the_setting(self):
         setting = app_settings.BY_KEY[same_person.SETTING]
         self.assertEqual((setting.default, setting.choices, setting.owner_only, setting.phone), ('watch', ('off', 'watch', 'on'), True, False))

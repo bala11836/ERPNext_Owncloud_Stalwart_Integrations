@@ -31,9 +31,11 @@ made behind a gate works only behind that gate.
 refresh tokens and with the chat sign-in made through it; "end all sessions" (`sessions=all`) ends everything of the person; the kill switch on the
 phone (`sessions=others`) everything but what was signed in with the phone's key on the phone (the login event says so, also for a token whose session is over). So this tool is applied also where nobody is to be blocked.
 
-- **Chat is found through the session that opened it.** The first time a session opens chat, its name is kept (cache, 90 days), so chat is told also when that session was over before.
+- **Chat is found through the session that opened it.** The first time a session opens chat, its name is kept (cache, 90 days), so chat is told also when that session was over before. Sessions are remembered
+  also where `chat` is not set up. For the first 90 days (and again after the cache was emptied) `sessions=others` answers "not whole": a chat sign-in from before may still be open.
 - **No login event** (deleted, or never written): `sessions=others` keeps that sign-in and answers "not whole"; `sessions=all` ends it. `logins_missing()` counts them, read only.
 - **The unlocks of a thin client** (`sessions=unlocks`): sessions made through the thin clients' gate that opened no application and are older than 2 minutes. They end with the Desk's.
+  One from before anything was remembered stays: it may be a Desk.
 
 So a new sign-in at Drive, mail, chat and the ERP is covered, and Drive's desktop and phone programs stop for
 people on the list: they sign in through an ordinary browser. The QR sign-in works in ERP Desktop and on a thin client, not in another browser.
@@ -65,6 +67,9 @@ people on the list: they sign in through an ordinary browser. The QR sign-in wor
 6. The ERP needs nothing more: it calls with the account of the phone sign-up (`cloud_signup_authentik`). That account must be of the type *service account* and in
    `caller_group`; it is heard only with its token in `Authorization: Bearer`. An administrator, or any browser's session, is not: the call is a GET, and a link could carry it.
    `plan`, `check` and `apply` say so and stop when the group holds no such active account: every call of the ERP would be refused.
+
+7. **Optional, only when the owner wants it:** `end_old_chats(profile)` ends every person's chat sign-ins once, the phones' too, so everybody signs in to chat again. Then "end all other sessions" can say
+   "done" at once instead of after 90 days. It answers whose chat did not answer: run it again until the list is empty. Nothing runs it by itself.
 
 Run `check` again after every change of a flow, an application or authentik's version (register: AUTHENTIK-23).
 
@@ -103,4 +108,4 @@ On the test site, in this order; every line must be seen, not assumed:
     is when an event could go missing. If a number is not 0, note the kind of sign-in before "end all other sessions" is relied on.
 16. A person signs in on a second PC: the new Desk opens at once; on the first one Drive, mail and chat end, chat within seconds; on the new one nothing ends. The same with a second device after its idle time.
 17. A thin client is locked and unlocked three times: the Desk, Drive, mail and chat go on, and no alert `signin_person_differs` appears. After the Desk's sign-out no session of that person from the thin gate is left.
-18. An administrator uses "impersonate" and opens the ERP: the alert inbox shows `acting`. With `signin_person_check` on, a test person's session ends once, they sign in again, and no loop follows.
+18. An administrator uses "impersonate" and opens the ERP: the alert inbox shows `acting`, the owner has a notice, and the person's own Desk, Drive, mail and chat go on. With `signin_person_check` on it is refused. Then a test person's session ends once, they sign in again, and no loop follows.

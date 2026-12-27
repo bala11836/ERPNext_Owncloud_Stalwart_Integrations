@@ -210,6 +210,8 @@ def callback(code, state):
                 frappe.flags.cloud_reset_local_browser = True
             elif old and (old["revoked"] or old["user"] != email):
                 redirect(FINISH)
+    from . import same_person
+    same_person.acting(email, claims)       # reported; in its mode `on` refused here, before anything is stored
     ensure_app_user(email, info, claims)
     # P198: a person who has our Windows client is let in on a computer only there, when that is switched on.
     from . import browser_block
@@ -390,9 +392,11 @@ def on_session_creation(login_manager):
         except sqlite3.OperationalError as error:
             if "no such column" not in str(error).lower():
                 raise
+        # P198: an administrator acting as this person (same_person.py) is not the person: nothing of theirs ends with it.
+        theirs = claims.get(ACTING_CLAIM) is not True
         # P172: one second device at a time: a new laptop, desktop, thin client or tablet ends the person's older
         # second-device browsers here (the sign-in service ends its own); the phone's sign-in is never pushed out.
-        if claim_device(claims) in SECOND_DEVICES:
+        if theirs and claim_device(claims) in SECOND_DEVICES:
             try:
                 found = db.execute("SELECT DISTINCT b.id FROM browsers b JOIN sessions s ON s.browser=b.id WHERE s.site=? AND"
                                    " s.user=? AND s.device IN ('tablet','qr') AND b.id!=? AND b.revoked=0",
@@ -405,7 +409,7 @@ def on_session_creation(login_manager):
                 if "no such column" not in str(error).lower():
                     raise
         # P172 (owner, 24 December 2026): one computer session per person; the phone app is not counted.
-        if computer_signin(claims):
+        if theirs and computer_signin(claims):
             ended += end_older_computers(db, login_manager.user, bid)
     if ended:       # P198: also what they opened (Drive, mail, chat), by a job: this sign-in does not wait for it
         from . import phone_signout

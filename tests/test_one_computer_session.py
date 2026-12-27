@@ -66,12 +66,12 @@ class Rule(gates.Site):
         if table == 'mobile_tokens' and live:
             self.live_tokens.append(token)
 
-    def on(self, raw, claim, user='pm@x', sid='sid-1', app=False, site='site1', idp=None, way=None):
+    def on(self, raw, claim, user='pm@x', sid='sid-1', app=False, site='site1', idp=None, way=None, more=None):
         """A verified sign-in in the browser whose cookie is `raw` (64 hex digits, or '' for a new browser)."""
         fake.local.site = site
         fake.session = gates.Bag(user=user, sid=sid)
         fake.flags.cloud_oidc_claims = {'sid': 'oidc-' + sid, 'sub': 'sub-' + user, **(
-            {'unformat_device': claim} if claim is not None else {}), **({'unformat_session': idp} if idp else {})}
+            {'unformat_device': claim} if claim is not None else {}), **({'unformat_session': idp} if idp else {}), **(more or {})}
         fake.flags.cloud_app_signin = app
         fake.flags.cloud_signin_way = way or 'app' if way or app else 'phone' if claim in ('phone', 'tablet') else 'browser'   # as sso.callback
         fake.local.request = types.SimpleNamespace(path='/api/method/x', method='GET', headers={},
@@ -252,6 +252,19 @@ class WhatTheOlderOneOpened(Rule):
             sso.on_logout(None)
         self.run_jobs()
         self.assertEqual(self.asked, ['unlocks'])
+
+
+    def test_an_administrator_acting_as_the_person_ends_nothing_of_theirs(self):
+        def over(raw):
+            with sso.registry() as db:
+                return db.execute('SELECT revoked FROM browsers WHERE id=?', (sso.digest(raw),)).fetchone()['revoked']
+        for device in (None, 'qr'):
+            mine = self.on('', device, sid=f'mine{device}', idp=self.A)
+            self.jobs.clear()
+            self.on('', device, sid=f'admin{device}', idp=self.B, more={'unformat_acting': True})
+            self.assertEqual((over(mine), self.jobs), (0, []), device)
+            self.on('', device, sid=f'again{device}', idp=self.C, more={'unformat_acting': 'yes'})
+            self.assertEqual(over(mine), 1, 'only a literal true')
 
 
 class OnlyTheKeyProvesAPhone(Rule):

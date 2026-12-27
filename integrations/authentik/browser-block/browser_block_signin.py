@@ -15,6 +15,7 @@ Run inside `ak shell` on an existing authentik (written for 2026.8.7). Load this
     off()                          # THE WAY BACK: the check does nothing for anybody, at once, whatever the ERP says
     on_again()                     # the check works again
     logins_missing()               # counts only: sessions and tokens whose login event is missing (the kill switch keeps them)
+    end_old_chats(profile)         # optional, once after the first set-up: ends everybody's chat sign-ins, the phones' too
     let_in(username, hours=4)      # a pass for one person (the ERP may write its own state over it later)
     unmark(username)               # takes one person's mark away (the ERP may set it again)
 
@@ -207,14 +208,27 @@ def keep_chats(user, add=None, drop=()):
         cache.set(f"unformat-chats-{user.pk}", rows, CHAT_SECONDS)
 
 
+def remembering_since(known=False):
+    """When remember_chat began here. A chat sign-in from before is not known, so for CHAT_SECONDS end_others cannot say that all
+    is done. A cache that was emptied begins again. `known`: every older chat sign-in was ended by hand (end_old_chats)."""
+    import time
+    from django.core.cache import cache
+    if known:
+        cache.set("unformat-chat-since", time.time() - CHAT_SECONDS, None)
+    else:
+        cache.add("unformat-chat-since", time.time(), None)
+    return cache.get("unformat-chat-since") or time.time()
+
+
 def remember_chat(http, user):
-    """At an application's sign-in, for everybody: the key by which chat knows this session. The session may end elsewhere first
+    """At an application's sign-in, for everybody, also where chat is not set up (end_unlocks reads it too): the key by which chat knows this session. The session may end elsewhere first
     (signed out, run out, ended by the app-keys rule), and then nobody could tell chat any more."""
     try:
         import time
         from authentik.events.signals import get_login_event
         auth = http.session["authenticatedsession"]
-        if not SETTINGS["chat"] or str(auth.uuid) in chats_of(user):
+        remembering_since()
+        if str(auth.uuid) in chats_of(user):
             return
         event = get_login_event(http)
         created = getattr(event, "created", None)
@@ -245,16 +259,17 @@ def session_row(auth, at=0):
 
 def end_unlocks(user, _at=None):
     """The sign-ins the thin clients' lock left behind: each unlock signs in here, through the gate, and opens nothing. They end
-    with the Desk. One that has opened an application, or is not two minutes old (somebody may be signing in), stays."""
+    with the Desk. One that has opened an application, is not two minutes old (somebody may be signing in), or is from before anything was remembered
+    (it may be a Desk), stays."""
     import time
     from authentik.core.models import AuthenticatedSession
     from authentik.events.signals import get_login_event
     from authentik.providers.oauth2.models import AccessToken, DeviceToken, RefreshToken
-    ended, opened = 0, chats_of(user)
+    ended, opened, since = 0, chats_of(user), remembering_since()
     for auth in list(AuthenticatedSession.objects.filter(user=user).select_related("session")):
         try:
             event = get_login_event(auth)
-            if (gate_of(getattr(event, "client_ip", None)) != "thin" or event.created.timestamp() > time.time() - 120 or str(auth.uuid) in opened
+            if (gate_of(getattr(event, "client_ip", None)) != "thin" or not since <= event.created.timestamp() <= time.time() - 120 or str(auth.uuid) in opened
                     or any(model.objects.filter(session=auth).exists() for model in (AccessToken, RefreshToken, DeviceToken))):
                 continue
         except Exception:
@@ -312,7 +327,7 @@ def end_everything(user, at):
                     token.delete()
         cache.set(slot, True, 2 * 86400)
     names = [name for name, row in chats_of(user).items() if row[2] <= int(at) + LATER_SECONDS]
-    if newer:
+    if newer or len(names) < len(chats_of(user)):       # also where that newer session is over by now: its chat may go on
         return ended, tell_chats(user, names)
     told = tell_chat(user)
     if told:
@@ -325,6 +340,7 @@ def end_others(user, at):
     chat sign-ins whose session is over: authentik keeps the time of the login in a token, so its login event says which device
     it was. (how many, whether that is all.) A sign-in whose event is missing or cannot be read is kept and said, never guessed:
     it could be the phone's."""
+    import time
     from authentik.core.models import AuthenticatedSession
     from authentik.events.models import Event
     from authentik.events.signals import get_login_event
@@ -356,6 +372,8 @@ def end_others(user, at):
     live = {str(auth.uuid) for auth in AuthenticatedSession.objects.filter(user=user)}
     over = {name: row for name, row in chats_of(user).items() if name not in live and row[2] <= int(at) + LATER_SECONDS}
     whole = whole and all(row[1] is not None for row in over.values())
+    if SETTINGS["chat"] and remembering_since() > time.time() - CHAT_SECONDS:
+        whole = False       # a chat sign-in from before this was remembered may still be open
     return ended, tell_chats(user, [name for name, row in over.items() if row[1] is False]) and whole
 
 
@@ -866,6 +884,20 @@ def rollback(receipt_path):
 def marked():
     from authentik.core.models import User
     return sorted(u.username for u in User.objects.all() if (u.attributes or {}).get(ATTRIBUTE))
+
+
+def end_old_chats(profile):
+    """Optional, by the operator, never by itself: every person's chat sign-ins end once, the phones' too, so none is left that
+    nobody remembers. Answers the people whose chat did not answer: run it again until there are none."""
+    from authentik.core.models import User
+    profile, space = checked(profile), {}
+    if not profile['chat']:
+        return []
+    exec(compile('SETTINGS = ' + repr({'chat': profile['chat']}) + '\n' + RULE, 'rule', 'exec'), space)
+    left = [user.username for user in User.objects.filter(is_active=True) if user.type in ('internal', 'external') and not space['tell_chat'](user)]
+    if not left:
+        space['remembering_since'](known=True)
+    return left
 
 
 def logins_missing():

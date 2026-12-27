@@ -619,13 +619,13 @@ class InstalledScreenTest {
     fun refusedAtTheSecondLookTheOldListIsGone() {
         open()
         chooseHead()
-        val words = "Only the owner can do this. Nothing was changed."
-        read = refusal("owner_only", words)
+        val words = "Only the owner can do this."
+        read = refusal("owner_only", "$words Nothing was changed.")
         tap("Choose")
         waitFor("Try again")
         assertEquals("said once", 1, count(says(words)))
         fun gone() {
-            for (text in listOf("As of ", WILL_HEAD, "Meena", "owner_only")) absent(text)
+            for (text in listOf("As of ", WILL_HEAD, "Meena", "owner_only", "Nothing was changed")) absent(text)
             for (none in listOf("Choose", "Choose a person", "Take off")) noButton(none)
         }
         gone()

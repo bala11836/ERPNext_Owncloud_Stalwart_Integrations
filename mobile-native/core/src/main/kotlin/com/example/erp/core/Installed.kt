@@ -344,7 +344,7 @@ object Installed {
         "signin_service_error" -> Mailboxes.SIGN_IN_SERVICE
         in SAID -> sentence(said) ?: NOT_DONE
         else -> null
-    }
+    }?.let(Mailboxes::onlyRead)
 
     // ---------- IN1, IN2: the answers ----------
 

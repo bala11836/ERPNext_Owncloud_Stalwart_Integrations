@@ -254,8 +254,8 @@ class InstalledTest {
         }
         assertEquals(listOf("signin_service_error"), (Installed.SAID + "signin_service_error" + "strange_code").filter(Installed::stays))
         // The list itself.
-        assertEquals("Only the owner can do this. Nothing was changed.", Installed.listRefusal("owner_only", "Only the owner can do this. Nothing was changed."))
-        assertEquals(Installed.NOT_DONE, Installed.listRefusal("admin_paused", "admin_paused"))
+        assertEquals("Only the owner can do this.", Installed.listRefusal("owner_only", "Only the owner can do this. Nothing was changed."))
+        assertEquals("This could not be done.", Installed.listRefusal("admin_paused", "admin_paused"))
         assertEquals("Open this on your key phone.", Installed.listRefusal("phone_only", null))
         for (code in listOf(null, "strange_code")) assertNull(Installed.listRefusal(code, "Some words"))
     }

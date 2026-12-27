@@ -144,7 +144,7 @@ class InABrowser(shared.Browser):
         self.assertFalse(page.locator('#ph-web-ask').is_visible(), 'the click alone asks nothing')
         self.refused(page)
         self.assertTrue(page.locator('#ph-web-ask').is_visible())
-        self.assertEqual(self.called('ask'), [{'host': host, 'reason': ''}])
+        self.assertEqual(self.called('ask'), [{'host': host, 'client': 'thin', 'reason': ''}])
         self.assertNotIn(host, page.locator('#ph-web-ask').inner_text(), 'shown nowhere before the person asks')
 
     def links(self, page, frame, origin):

@@ -1026,11 +1026,11 @@ class Windows(OwnerSite):
             'hr_head_only': 'Only the HR Head can answer this. Nothing was changed.',
             'own_request': 'You cannot answer your own request. Nothing was changed.',
             'no_hr_head': 'There is no HR Head who can answer. Ask the owner to name one. Nothing was changed.'})
-        for code in ('administrator_no_approval', 'heading_case_read', 'case_closed'):
+        for code in ('administrator_no_approval', 'heading_case_read', 'heading_window_open', 'line_window_open', 'case_closed'):
             self.assertEqual(personal_texts.text(code), code, 'not agreed: the code')
         self.world.committed['User'][A]['full_name'] = 'Anna <b>'
         case = self.asked()
-        self.assertEqual(window.heading(types.SimpleNamespace(setting_key=case)), 'heading_case_read')
+        self.assertIsNone(window.heading(types.SimpleNamespace(setting_key=case)), 'not agreed: no code on the phone')
         self.assertNotIn('<', self.world.notices[-1][1])
 
     # ---------- the person is told (personal_told.py) ----------
@@ -1091,7 +1091,8 @@ class Windows(OwnerSite):
 
     def lines(self, **ago):
         until = ownership.now() + datetime.timedelta(minutes=1)
-        with mock.patch.dict(record_rules.SAID, {each: ('Normal', '{whose} {name}') for each in (personal_told.UNTOLD, personal_told.NO_ACCOUNT, 'line_record_changed')}):
+        with mock.patch.dict(record_rules.SAID, {each: ('Normal', '{whose} {name}') for each in (personal_told.UNTOLD, personal_told.NO_ACCOUNT, 'line_record_changed', 'line_record_had_left',
+                                                                                                    'line_record_is_reader', 'line_record_new_account')}):
             return personal_told.report_lines(until - datetime.timedelta(**ago or {'days': 7}), until)
 
     def test_an_account_that_is_off_at_the_reading_only_delays_the_message(self):
@@ -1163,7 +1164,90 @@ class Windows(OwnerSite):
         staff['status'] = 'Left'
         case = self.slip()
         staff['status'] = 'Active'
-        self.assertEqual((self.looks(case), self.lines(), self.state()['tell']), ([], [], {}))
+        self.assertEqual((self.looks(case), self.codes(), self.state()['tell']), ([], ['line_record_had_left'], {}))
+
+    def test_what_was_arranged_before_the_yes_and_put_back_is_a_line(self):
+        staff = self.world.committed['Employee'][f'EMP-{PERSON}']
+        before = dict(staff)
+        for change, says, code in (({'status': 'Left'}, 'left', 'line_record_had_left'), ({'personal_email': A}, 'asker', 'line_record_is_reader'),
+                                   ({'user_id': A}, 'asker', 'line_record_is_reader'),
+                                   ({'status': 'Left', 'personal_email': A}, 'asker', 'line_record_is_reader')):
+            with self.subTest(change):
+                staff.update(change)
+                self.world.committed['Salary Slip']['TOLD'] = {'employee': f'EMP-{PERSON}'}
+                case = self.done(A, window.ask, 'Salary Slip', 'TOLD', self.WHY)['case']
+                self.act(HR)
+                self.assertEqual({each['name']: each['person_is'] for each in window.waiting()['waiting']}, {case: says}, 'before the yes')
+                self.world.rollback()
+                self.done(HR, window.decide, case, True)
+                self.world.notices.clear()
+                staff.clear()
+                staff.update(before)
+                self.assertEqual((self.looks(case), self.codes(minutes=5)), ([], [code]))
+                self.done(A, window.read, case)
+                self.ticks(days=1)
+                self.assertEqual(self.codes(days=2), [code], 'once')
+                self.ticks(days=2)
+
+    def test_the_list_says_nothing_of_a_person_who_will_be_told_or_of_several(self):
+        rows = [Row(doctype='Payroll Employee Detail', employee=each) for each in (f'EMP-{PERSON}', f'EMP-{B}')]
+        self.world.committed['Employee'][f'EMP-{B}']['status'] = 'Left'
+        self.world.committed['Salary Slip'].update(ONE={'employee': f'EMP-{PERSON}'}, MANY={'employees': rows})
+        for record in ('ONE', 'MANY'):
+            self.done(A, window.ask, 'Salary Slip', record, self.WHY)
+        self.act(HR)
+        self.assertEqual([each['person_is'] for each in window.waiting()['waiting']], [None, None])
+
+    def test_an_account_linked_in_the_90_days_before_the_yes_is_a_line(self):
+        staff = self.world.committed['Employee'][f'EMP-{PERSON}']
+        second = {'second@x': {'enabled': 1, 'roles': [], 'full_name': 'Second'}}
+        change = lambda **ago: {'V-1': {'ref_doctype': 'Employee', 'docname': f'EMP-{PERSON}', 'owner': A, 'creation': gates.NOW[0] - datetime.timedelta(**ago),
+                                        'data': '{"changed": [["user_id", "pm@x", "second@x"]]}'}}
+        for ago, back, code in (({'days': 89}, False, ['line_record_new_account']), ({'days': 6}, True, ['line_record_changed']), ({'days': 91}, False, [])):
+            with self.subTest(ago=ago, back=back), mock.patch.dict(self.world.committed, Version=change(**ago), User=dict(self.world.committed['User'], **second)):
+                staff['user_id'] = 'second@x'
+                case = self.slip()
+                if back:
+                    staff['user_id'] = PERSON
+                self.assertEqual(sorted(n[0] for n in self.looks(case)), [PERSON, 'second@x'] if code else ['second@x'], 'the one before too')
+                self.assertEqual(self.codes(minutes=5), code)
+                staff['user_id'] = PERSON
+                self.world.notices.clear()
+                self.ticks(days=1)
+
+    def test_which_of_the_accounts_before_are_told(self):
+        """Two hops too. Not one that is off, the reader's own, or on somebody else's staff record; and the person's own message still waits."""
+        staff = self.world.committed['Employee'][f'EMP-{PERSON}']
+        hop = lambda n, old, new: {f'V-{n}': {'ref_doctype': 'Employee', 'docname': f'EMP-{PERSON}', 'owner': A, 'creation': gates.NOW[0] - datetime.timedelta(days=n),
+                                              'data': json.dumps({'changed': [['user_id', old, new]]})}}
+        account = lambda on=1: {'enabled': on, 'roles': [], 'full_name': 'Some'}
+        hops = {**hop(9, PERSON, 'off@x'), **hop(8, 'off@x', A), **hop(7, A, B), **hop(6, B, 'third@x'), **hop(5, 'third@x', 'second@x')}
+        users = dict(self.world.committed['User'], **{'second@x': account(), 'third@x': account(), 'off@x': account(0)})
+        self.world.committed['Employee'][f'EMP-{B}']['user_id'] = B
+        with mock.patch.dict(self.world.committed, Version=hops, User=users):
+            staff['user_id'] = 'second@x'
+            self.assertEqual(sorted(n[0] for n in self.looks(self.slip())), [PERSON, 'second@x', 'third@x'])
+            users['second@x']['enabled'] = 0
+            case = self.slip()
+            self.world.committed['User']['second@x']['enabled'] = 0
+            self.assertEqual(sorted(n[0] for n in self.looks(case)), [PERSON, 'third@x'])
+            self.assertEqual(self.codes(minutes=5)[-1:], [personal_told.UNTOLD], 'their account now is off')
+            self.world.notices.clear()
+            self.assertEqual(self.ticks(minutes=10), [], 'the others only once')
+            self.world.committed['User']['second@x']['enabled'] = 1
+            self.assertEqual([n[0] for n in self.ticks(minutes=10)], ['second@x'])
+            self.assertEqual(self.state()['tell'], {})
+
+    def test_a_staff_record_made_in_the_week_before_the_yes_is_a_line(self):
+        self.world.committed['Employee'][f'EMP-{PERSON}']['creation'] = gates.NOW[0] - datetime.timedelta(days=2)
+        self.assertEqual([n[0] for n in self.looks(self.slip())], [PERSON])
+        self.assertEqual(self.codes(), ['line_record_new_account'])
+
+    def test_set_up_writes_no_line_either(self):
+        self.world.committed['Employee'][f'EMP-{PERSON}']['status'] = 'Left'
+        case = self.slip()
+        with mock.patch.object(window, 'set_up', lambda: True):
+            self.assertEqual((self.looks(case), self.lines()), ([], []))
 
     def test_the_owner_reads_every_week_who_could_not_be_told(self):
         self.world.committed['User'][PERSON]['enabled'] = 0
@@ -1702,6 +1786,43 @@ class Windows(OwnerSite):
         self.assertEqual(self.code(window.approve, change, A, ''), 'owner_only')
         self.done(OWNER, window.approve, change, OWNER, '')
         self.assertIn(window.ROLES['pay'], self.roles())
+
+    def test_no_internal_name_reaches_the_phone(self):
+        from erpnext_drive_integrations.custom_hr import computer_changes, personal_texts
+        kept, case = [], self.asked()
+        with mock.patch.object(computer_changes, 'require_admin_computer', lambda **_: (fake.session.user, {})), \
+                mock.patch.object(computer_changes, 'keep', lambda *a: kept.append(a) or {'change': 'x'}):
+            self.done(HR, window.question, case)
+            self.done(OWNER, window.question, None, A, 'pay,leave', 1, self.WHY)
+        record, opening = (Row(setting_page=each[2], setting_key=each[3], new_value=each[5]) for each in kept)
+        self.assertEqual(window.about(record)[0], 'Anna asks to read one personal record.')
+        self.assertEqual(window.about(opening), ('Open a window for data moving', '', None))
+        self.assertEqual(opening.new_value, f'Anna ({A})\nLeave and attendance, Pay\n1 day')
+        self.assertEqual((window.heading(opening), window.line(opening), window.line(record)), (None, None, None))
+        with mock.patch.dict(personal_texts.TEXTS, heading_window_open='H', line_window_open='{name} until {day}: {kinds}.'):
+            until = gates.NOW[0] + datetime.timedelta(days=1)
+            self.assertEqual((window.heading(opening), window.line(opening), window.line(record)),
+                             ('H', f'Anna until {until.day} {until:%B}: Leave and attendance, Pay.', None))
+
+    def test_what_the_owner_can_choose_on_the_page(self):
+        from erpnext_drive_integrations.custom_hr import computer_changes
+        case = self.opened(user=B)
+        with mock.patch.object(computer_changes, 'require_admin_computer', lambda **_: (fake.session.user, {})):
+            for user in (A, HR):
+                self.act(user, 'qr')
+                self.assertEqual(self.code(window.choices), 'owner_only')
+            self.act(OWNER, 'qr')
+            found = window.choices()
+            self.assertEqual((found['kinds'], found['days'], found['most_days']), (['employees', 'leave', 'pay'], 7, 14))
+            self.assertEqual({A, B} - {each['user'] for each in found['administrators']}, set())
+            self.assertEqual([(each['case'], each['user']) for each in found['open']], [(case, B)])
+            self.world.committed['User'][A]['enabled'] = 0
+            self.world.rollback()
+            self.later(days=8)
+            self.act(OWNER, 'qr')
+            found = window.choices()
+            self.assertNotIn(A, [each['user'] for each in found['administrators']])
+            self.assertEqual(found['open'], [], 'over')
 
     def test_the_template_with_records_needs_the_right_to_export(self):
         with mock.patch.object(fake, 'has_permission', lambda doctype, right, **_: right != 'export', create=True), \

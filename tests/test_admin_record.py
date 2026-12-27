@@ -701,15 +701,21 @@ class TheRecord(Site):
 
     def test_far_more_is_measured_by_the_persons_own_usual_day(self):
         few, day = (5, 200, 500, 2000), lambda n: MONDAY + datetime.timedelta(days=n)
-        usual = lambda days: rules.usual(days, 100, 40)
+        def usual(days, start=100, floor=40):
+            lines, last = {}, max(days, default=day(0))
+            for one in (day(n) for n in range((last - day(0)).days + 1)):   # each day is closed after the other
+                lines[one] = {'by': {A: days[one]} if days.get(one) else {}}
+                lines[one]['usual'] = {'by': rules.usual(one, lines, 'by', start, floor)}
+                lines.pop(one - datetime.timedelta(days=28), None)          # no older line is needed
+            return lines[last]['usual']['by'].get(A)
         self.assertEqual([rules.many_from(usual({day(n): each for n, each in enumerate(days)}), *few)
                           for days in ([], [50] * 4, [50] * 4 + [0, None], [50] * 5, [150] * 5, [900] * 9, [50, 50, 50, 90000, 90000], [5] * 9)],
                          [500, 500, 500, 250, 750, 1000, 250, 200])
         before = {day(n): 60 for n in range(5)}
         self.assertEqual(usual({**before, day(90): 700, day(91): 700}), 60, 'after a pause the last known one')
         # Nobody raises their own usual day in a few days: at most twice that of 28 days before.
-        self.assertEqual([usual({**before, **{day(90 + n): 700 for n in range(length)}}) for length in (5, 28, 29, 56, 57, 90)], [120, 120, 120, 240, 240, 700])
-        self.assertEqual(rules.many_from(rules.usual({day(n): 999 for n in range(5)}, 400, 200), 5, 1000, 2000, 5000), 4000)
+        self.assertEqual([usual({**before, **{day(90 + n): 700 for n in range(length)}}) for length in (5, 28, 32, 33, 61, 90)], [120, 120, 120, 240, 480, 700])
+        self.assertEqual(rules.many_from(usual({day(n): 999 for n in range(5)}, 400, 200), 5, 1000, 2000, 5000), 4000)
         self.assertEqual(rules.per_account([did(kind, window='W1', user=A) for kind in ('rights', 'console', 'refused', 'tamper', 'change')], 'by'), {A: 4},
                          'a window is for moving data')
         self.assertEqual(rules.per_account([did('export', rows=9000, user=A), did('list', rows=500, had=400, user=A), did('delete', user=A), did('change', rows=70, user=A),
@@ -850,15 +856,49 @@ class TheRecord(Site):
         with mock.patch.object(fake, 'get_all', return_value=[A, B]):
             self.assertEqual(name(), f'Anna ({A})')
 
-    def test_the_closing_lines_are_read_only_for_somebody_above_the_floor(self):
+    def test_one_closing_line_a_day_is_read_and_only_for_somebody_above_the_floor(self):
+        for _ in range(40):
+            self.request(A)
+            self.later(days=1)
+            self.tick()
         self.request(A)
         plain, read = fake.db.sql, []
-        with mock.patch.object(fake.db, 'sql', lambda query, *args, **more: read.append(query) or plain(query, *args, **more)):
+
+        def sql(query, *args, **more):
+            found = plain(query, *args, **more)
+            read.append(len(found) if '`day`<' in query else 0)
+            return found
+        with mock.patch.object(fake.db, 'sql', sql):
             service._many()
-            self.assertFalse([q for q in read if '`day` IS NOT NULL' in q])
+            self.assertEqual(sum(read), 0)
             with mock.patch.object(rules, 'MANY_LEAST', (1, 1, 1)):
                 service._many()
-            self.assertEqual(len([q for q in read if '`day` IS NOT NULL' in q]), 1)
+            self.assertEqual(sum(read), 2, 'one for yesterday and one for today, however long the record is')
+            self.later(days=1)
+            read.clear()
+            service._counts(service._utc().date())
+            self.assertEqual(sum(read), 28, 'to close a day')
+
+    def test_one_act_of_a_seldom_used_account_alarms_nobody(self):
+        self.assertEqual([rules.measured(by) for by in ({A: 400, B: 1}, {A: 300, B: 100}, {A: 5, B: 1}, dict.fromkeys('vwxyz', 1))], [[A], [A, B], [A], ['v']])
+        with mock.patch.object(rules, 'MANY_LEAST', (4, 4, 4)), mock.patch.object(rules, 'MANY_TIMES', (3, 3, 3)), \
+                mock.patch.object(service, '_surely', lambda account: {'one'} if account in (A, B) else set()):
+            for _ in range(5):
+                for user, n in ((A, 10), (B, 1)):
+                    for _ in range(n):
+                        self.request(user)
+                self.later(days=1)
+            self.tick()
+            self.mails.clear()
+            for _ in range(12):
+                self.request(A)
+            self.request(B)
+            self.tick()
+            self.assertEqual(self.far(), [], 'twelve and one, by somebody who usually does ten')
+            for _ in range(4):
+                self.request(B)
+            self.tick()
+            self.assertEqual(len(self.far()), 1, 'five by the account that usually does one')
 
     def test_nobody_waits_for_more_than_the_writing(self):
         self.request(A, form={'doctype': 'Item', 'name': 'I'}, path='/api/method/frappe.client.delete')
@@ -1424,15 +1464,48 @@ class TheReport(Site):
         codes |= {'notice_content_' + kind for kind in kinds - set(content_guard.AT_ONCE) - {'silent', 'unreadable', 'more', 'lowered'}}
         codes |= {'line_pass', 'line_late', 'line_full_rights_ended'} | {f'line_installed_{act}_{role}' for act in ('on', 'off') for role in ('administrator', 'hr_head', 'department_head')}
         codes |= {f'line_area_{act}_{kind}' for act in ('in', 'off', 'no', 'over', 'own', 'not') for kind in ('department', 'project', 'group')}
-        codes |= {'line_area_' + one for one in ('switch_on', 'switch_off', 'own_manager', 'not_manager', 'room', 'changed', 'changed_more', 'afresh')}   # team_tasks/areas.py
+        codes |= {'line_area_' + one for one in ('switch_on', 'switch_off', 'own_manager', 'not_manager', 'own_level', 'not_level', 'room', 'changed', 'changed_more', 'afresh')}   # team_tasks/areas.py
         self.assertEqual(codes, set(rules.SAID))
 
-    def test_a_sentence_the_owner_has_not_agreed_is_not_drawn(self):
+    def test_the_sentences_of_departments_projects_and_groups_are_drawn_as_agreed(self):
+        """Agreed by the owner on 27 December 2026."""
+        head, manager, hr = {'by': 'Priya', 'department': 'Accounts'}, {'by': 'Ravi', 'project': 'A'}, {'by': 'Priya', 'role': 'hr_head', 'group': 'Management'}
+        owner, name = {'by': 'Ravi', 'role': 'owner'}, {'name': 'Anil'}
+        asked = {
+            'in_department': (head, 'Priya (head of Accounts) let Anil into Accounts.'),
+            'off_department': (head, 'Priya (head of Accounts) took Anil out of Accounts.'),
+            'no_department': (head, 'Priya (head of Accounts) did not let Anil into Accounts.'),
+            'over_department': (head, 'Anil can no longer see Accounts. It ended by itself.'),
+            'own_department': (head, 'Priya (head of Accounts) confirmed Anil in Accounts.'),
+            'not_department': (head, 'Priya (head of Accounts) did not confirm Anil in Accounts.'),
+            'in_project': (manager, 'Ravi (project manager of project A) let Anil into project A.'),
+            'off_project': (manager, 'Ravi (project manager of project A) took Anil out of project A.'),
+            'no_project': (manager, 'Ravi (project manager of project A) did not let Anil into project A.'),
+            'over_project': (manager, 'Anil can no longer see project A. It ended by itself.'),
+            'own_project': (manager, 'Ravi (project manager of project A) confirmed Anil in project A.'),
+            'not_project': (manager, 'Ravi (project manager of project A) did not confirm Anil in project A.'),
+            'in_group': (hr, 'Priya (HR Head) let Anil into Management.'),
+            'off_group': (hr, 'Priya (HR Head) took Anil out of Management.'),
+            'no_group': (hr, 'Priya (HR Head) did not let Anil into Management.'),
+            'over_group': (hr, 'Anil can no longer see Management. It ended by itself.'),
+            'own_group': (hr, 'Priya (HR Head) confirmed Anil at the site Management.'),
+            'not_group': (hr, 'Priya (HR Head) did not confirm Anil at the site Management.'),
+            'own_manager': (dict(owner, manager='A'), 'Ravi (owner) confirmed Anil as project manager of project A.'),
+            'not_manager': (dict(owner, manager='A'), 'Ravi (owner) did not confirm Anil as project manager of project A.'),
+            'own_level': (dict(owner, level='Site supervisor or engineer'), 'Ravi (owner) confirmed Anil as Site supervisor or engineer.'),
+            'not_level': (dict(owner, level='Site supervisor or engineer'), 'Ravi (owner) did not confirm Anil as Site supervisor or engineer.'),
+            'switch_on': (owner, 'Ravi (owner) switched on that only the top person of a department or project lets people in.'),
+            'switch_off': (owner, 'Ravi (owner) switched off that only the top person of a department or project lets people in.'),
+            'room': (hr, 'Priya (HR Head) confirmed what the chat room Management belongs to.'),
+            'changed': ({'by': 'Ravi', 'role': 'administrator', 'part': 'department', 'before': 'Stores', 'after': 'Accounts'},
+                        'Ravi (administrator) changed the department of Anil: Stores to Accounts.'),
+            'changed_more': ({'by': 'Ravi', 'role': 'administrator', 'count': 12}, 'Ravi (administrator) changed 12 more of them on that day.'),
+            'afresh': ({}, 'The list of who was let in was lost and begun afresh on the server.')}
+        self.assertEqual({'line_area_' + code for code in asked}, {code for code in rules.SAID if code.startswith('line_area_')})
         at = datetime.datetime(2026, 12, 24, 10, 15, tzinfo=datetime.timezone.utc)
-        page = rules.said([(at, 'line_area_off_department', {'by': 'Priya', 'role': 'hr_head', 'name': 'Anil', 'department': 'Accounts'}),
-                           (at, 'line_area_in_department', {'by': 'Priya', 'name': 'Anil', 'department': 'Accounts'})])
-        self.assertEqual(page, [{'heading': 'Administrators and heads', 'lines': ['Thursday at 10:15: Priya (head of Accounts) let Anil into Accounts.']}])
-        self.assertEqual(rules.NOT_AGREED, {code for code in rules.SAID if code.startswith('line_area_')} - {'line_area_in_department'})
+        for code, (values, sentence) in asked.items():
+            self.assertEqual(rules.said([(at, 'line_area_' + code, dict(name, **values))]),
+                             [{'heading': 'Administrators and heads', 'lines': ['Thursday at 10:15: ' + sentence]}], code)
 
     def test_a_week_that_is_no_week(self):
         with mock.patch.object(service, 'report_on', return_value=True):

@@ -486,6 +486,19 @@ class TheMailServer(Site):
         self.act(A)
         self.assertEqual(self.code(access_.mailbox_list), 'mailbox_hr_head_only')
 
+    def test_two_readers_of_the_same_name_are_told_apart(self):
+        self.world.committed['User'][PRIYA]['full_name'] = 'Meena'
+        for reader in (MEENA, PRIYA):
+            self.open(reader=reader)
+        lines = lambda: [(o['name'], o['user']) for o in access_.mailbox_list()['open'] if o['mailbox'] == 'accounts@x']  # noqa: E731
+        self.act(HR)
+        self.assertEqual(sorted(lines()), [('Meena', MEENA), ('Meena', PRIYA)])
+        self.assertEqual([(o['name'], o['user']) for o in access_.mailbox_list()['open'] if o['kind'] == 'found'], [(MEENA, None)],
+                         'whom nobody here let in has only the login')
+        for user in (A, MEENA):
+            self.act(user)
+            self.assertEqual(self.code(access_.mailbox_list), 'mailbox_hr_head_only', 'nobody else sees more than before')
+
     def test_the_way_back(self):
         self.open()
         self.leave(PRIYA)

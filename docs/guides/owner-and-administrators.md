@@ -287,7 +287,11 @@ It replaces decisions 13 and 26 of 1 December 2026 ("the HR Head and the admin")
     had left and whether they are the reader is sealed with the yes: what an administrator changes on the staff record or the account later takes no message away. It
     goes to the account they had, else to the one on the staff record, never to the reader's; while neither is there it waits (after leaving, 90 days). The
     owner's Monday report then has a line: every week while an account is off or was taken away (`line_record_untold`), once for somebody who never had one
-    (`line_record_no_account`) or has left since, and once when the person was told although their staff record had changed (`line_record_changed`). They are printed once their sentences are agreed. After the handover a single record that somebody approved is always told at once: an open window, whoever's it is, silences
+    (`line_record_no_account`) or has left since, and once when the person was told although their staff record had changed (`line_record_changed`). What was arranged before the yes shows as
+    well: who approves sees that the person has left or counts as who asks (`person_is`), and the owner has a line when nobody was told because of that
+    (`line_record_had_left`, `line_record_is_reader`) or when the account told was linked to the person in the 90 days before the yes (`line_record_new_account`).
+    The accounts that stood on the staff record in those days are told too, when they are on, not the reader's and on nobody else's record.
+    Known limit: a link written past the ERP (SQL on the server) leaves no history. All lines are printed once their sentences are agreed. After the handover a single record that somebody approved is always told at once: an open window, whoever's it is, silences
     only what is done inside it.
   - **A record about several people** (a payroll run, a training list) tells nobody: one look would write to the whole company, and the message says "your
     record". The Monday report still has the line. A record with a field `employee` is about that person, whoever else stands in it.
@@ -323,6 +327,11 @@ It replaces decisions 13 and 26 of 1 December 2026 ("the HR Head and the admin")
   the Accounts roles. Every other table, also one a new version brings, answers only to the HR Head, in their own request. It stops for charts of
   such data shown to others, alerts by mail and copies in the data store, which are cleared at every migrate.
 - **A new owner** is told of a window that is open, and can end it.
+- **The owner's page for a window** (`/data-window`, "Open a window for data moving"; owner, 27 December 2026): on the owner's own computer, an entry of
+  Admin in the Desk. Who, what (Employees, Leave and attendance, Pay), days and why; then a QR code for the key phone, which opens it. The page and its entry
+  exist for the owner alone; the server asks again at every call (`personal_api.window_choices`, `question`, `computer_change_status`,
+  `computer_change_cancel`). The page says that a window is open only after the server said so. No internal name reaches the phone: it is sent the page's title
+  and the kinds by their agreed names; `heading` and `line` (a sentence for a window) stay null until their texts are agreed.
 - **How a question is answered until the app has a screen:** on their own computer the owner, or the HR Head for one record, starts the answer and gets a QR
   code; the app's "Confirm a change from the computer" shows who, what and for how long, and signs it. The app shows that page to administrators only: the
   owner must be one for this way, and an HR Head can answer only once the app shows the page to them. The server is ready for it.

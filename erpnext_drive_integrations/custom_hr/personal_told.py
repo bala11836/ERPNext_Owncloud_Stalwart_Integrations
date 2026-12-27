@@ -8,6 +8,9 @@
 * **After such a change** the message goes to the account they had, else to the one on their staff record now, but never to the reader's. While
   neither is there it waits. Either way the owner reads it on Monday (`report_lines`): once when the person was told although something changed
   (CHANGED), every week while an account is off or was taken away (UNTOLD), once for somebody who has left since or never had an account (NO_ACCOUNT).
+* **What was arranged before the yes** is seen too: who approves is shown that the person has left or counts as who asks (`person_is` in the
+  list), and the owner has a line when nobody was told because of it (HAD_LEFT, IS_READER), and when the account that was told was linked to
+  the person in the LINKED_DAYS before the yes (NEW_ACCOUNT). Then every account the staff record had in that time is told as well (`_before`). Silent only: several people, nobody known, set-up.
   An open window silences nothing here: the act is that of who approved it.
 * **Only the owner holds it back,** as with a mailbox opened in an emergency (mailbox_message.py): the HR Head asks, with the approval or
   before the first reading, and the owner signs. While nobody answered it waits no longer than the case is open. After HOLD_DAYS the owner is asked again,
@@ -16,6 +19,7 @@
 It stands in the sealed owner record under `tell`, by case. A message that could not be written is tried again every ten minutes.
 """
 import datetime
+import json
 
 import frappe
 
@@ -24,6 +28,8 @@ from erpnext_drive_integrations.custom_hr import ownership, personal_texts
 HOLD_DAYS = 14   # as `mailbox_hold_days` starts with
 # Their sentences are not agreed yet: no line until they stand in admin_record.rules.SAID.
 UNTOLD, NO_ACCOUNT, CHANGED = 'line_record_untold', 'line_record_no_account', 'line_record_changed'
+HAD_LEFT, IS_READER, NEW_ACCOUNT = 'line_record_had_left', 'line_record_is_reader', 'line_record_new_account'
+LINKED_DAYS = 90
 TOLD = 'erpnext_drive_integrations.custom_hr.personal_told.report_lines'
 LEFT_DAYS = 90   # so long the message still waits for somebody who left after the yes: they may be back
 AGAIN_DAYS = 7
@@ -41,12 +47,47 @@ def begins(state, row, until, whose):
 
 
 def _who(row, doc):
-    """Whom the record is about, as sealed with the yes. `nobody`: they had left, or are the reader."""
+    """Whom the record is about, as sealed with the yes. `person_is`: why nobody is told, `left` or `asker` (they count as the reader)."""
     from erpnext_drive_integrations.custom_hr import personal_who
     employee = personal_who.subject(doc)
     now = _staff(employee)
-    return {'employee': employee if now else None, 'account': (now or {}).get('user_id') or None,
-            'nobody': bool(now) and (now.status == 'Left' or _reads_own(row, employee))}
+    account = (now or {}).get('user_id') or None
+    person_is = None if not now else 'asker' if _reads_own(row, employee) or personal_who.same_person(account, row.administrator) else \
+        'left' if now.status == 'Left' else None
+    return {'employee': employee if now else None, 'account': account, 'person_is': person_is, **_links(employee, account)}
+
+
+def person_is(row):
+    """For who answers, before the yes: the same answer that is sealed with it."""
+    return _who(row, frappe.get_doc(row.record_type, row.record_name))['person_is']
+
+
+def _links(employee, account):
+    """`linked`: whether the account came onto the staff record, or the record itself was made, in the last LINKED_DAYS. `before`: the other
+    accounts that stood on it in that time."""
+    if not account:
+        return {'linked': False, 'before': []}
+    since, before, linked = frappe.utils.now_datetime() - datetime.timedelta(days=LINKED_DAYS), set(), False
+    for row in frappe.get_all('Version', filters={'ref_doctype': 'Employee', 'docname': employee, 'data': ['like', '%"user_id"%']}, fields=['data', 'creation']):
+        if not row.get('creation') or frappe.utils.get_datetime(row['creation']) < since:
+            continue
+        try:
+            changed = json.loads(row.get('data') or '{}').get('changed') or []
+        except ValueError:
+            continue
+        for each in changed:
+            if isinstance(each, (list, tuple)) and each and each[0] == 'user_id':
+                linked = True
+                before.update(str(user) for user in each[1:3] if user)
+    made = frappe.db.get_value('Employee', employee, 'creation')
+    return {'linked': linked or bool(made) and frappe.utils.get_datetime(made) >= since, 'before': sorted(before - {account})}
+
+
+def _before(row, one):
+    """Of the accounts linked before: switched on, not the reader's, and on nobody else's staff record."""
+    from erpnext_drive_integrations.custom_hr import personal_who
+    return [user for user in one.get('before') or [] if frappe.db.get_value('User', user, 'enabled') and not personal_who.same_person(user, row.administrator)
+            and not set(frappe.get_all('Employee', filters={'user_id': user}, pluck='name')) - {one['employee']}]
 
 
 def _staff(employee):
@@ -78,7 +119,9 @@ def first_read(case, row, doc):
             return
         if not one['employee']:   # about several people or nobody known at the yes: as it is now
             one.update(_who(row, doc))
-        if not one['employee'] or one['nobody'] or _window().set_up():
+        if not one['employee'] or one['person_is'] or _window().set_up():
+            if one['employee'] and not _window().set_up():
+                _line(state, row, one, IS_READER if one['person_is'] == 'asker' else HAD_LEFT)
             del state['tell'][case]
             return
         one['read'] = ownership.now().isoformat()
@@ -121,8 +164,8 @@ def _told(state, row, one):
     """Tells the person, and the owner's weekly report where that did not simply work. True when nothing is left to do."""
     changed, now = _changed(row, one), ownership.now()
     if _tell(row, one):
-        if changed and not one['untold']:
-            _line(state, row, one, CHANGED)
+        if (changed or one['linked']) and not one['untold']:
+            _line(state, row, one, CHANGED if changed else NEW_ACCOUNT)
         return True
     staff = _staff(one['employee'])
     left = not staff or staff.status == 'Left'
@@ -150,15 +193,19 @@ def _moment(read):
 
 
 def _tell(row, one):
-    """Whether the message is written."""
-    account = _reach(row, one)
-    if not account:
-        return False
+    """Whether the message is written to the person's account. An account that was linked before gets its own once, and never counts as the person."""
+    account, told = _reach(row, one), one.setdefault('told', [])
+    people = [user for user in dict.fromkeys([account, *_before(row, one)]) if user and user not in told]
+    if not people:
+        return bool(account)
     from erpnext_drive_integrations.admin_record import rules
     what = rules.TRIED.get(rules.PRIVATE.get(row.record_type), rules.TRIED['personnel'])[0]
     line = personal_texts.text('notice_record_read', name=ownership.full_name(row.administrator), record=what.removeprefix('a ').removeprefix('an '),
                                moment=_moment(one['read']), by=ownership.full_name(one['approver']), reason=str(row.reason or '').rstrip(' .'))
-    if not ownership.tell([account], 'notice_record_read', mail=False, line=line):
+    for user in people:
+        if ownership.tell([user], 'notice_record_read', mail=False, line=line):
+            told.append(user)
+    if account not in told or set(people) - set(told):
         return False
     _window()._step('told', row)
     return True
@@ -260,7 +307,7 @@ def tidy():
 
 
 def report_lines(first, until):
-    """The hook `admin_record_told`: whose message did not simply arrive (UNTOLD, NO_ACCOUNT, CHANGED). `whose` and `name` (who read it). Fails when
+    """The hook `admin_record_told`: whose message did not simply arrive or went to nobody (the codes above). `whose` and `name` (who read it). Fails when
     it cannot be read: then it is asked again."""
     from erpnext_drive_integrations.admin_record import rules
     state = ownership.read()

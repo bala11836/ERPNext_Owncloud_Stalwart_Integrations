@@ -274,7 +274,7 @@ class InstalledScreenTest {
         assertEquals("nothing is asked or sent before the last page", 0, asked.size + sent.size)
         tap("Choose")
         shown(DONE_HEAD)
-        assertEquals(listOf("$WILL_HEAD\nWorks in: Stores\nSign-in name: asha"), asked)
+        assertEquals(listOf("$WILL_HEAD\nSign-in name: asha\nWorks in: Stores"), asked)
         assertEquals("looked at once more before the fingerprint", 2, reads.size)
         val one = sent.single()
         assertEquals(Installed.GIVE, one.method)
@@ -293,12 +293,12 @@ class InstalledScreenTest {
         tap("Choose a person")
         tap("Asha")
         tap("HR Head")
-        val question = "Asha will be the HR Head. This person sees everybody's pay and personal records."
-        shown(question)
+        val pay = "This person sees everybody's pay and personal records."
+        for (words in listOf("Asha will be the HR Head.", pay)) shown(words)
         absent("Until the handover")
         tap("Choose")
         shown("Asha is now the HR Head.")
-        assertEquals(listOf("$question\nWorks in: Stores\nSign-in name: asha"), asked)
+        assertEquals(listOf("Asha will be the HR Head.\nSign-in name: asha\nWorks in: Stores\n$pay"), asked)
         assertEquals("""{"request_id":"${sent.single().id}","role":"hr_head","user":"asha@example.com"}""", SignedDecision.body(sent.single().args))
     }
 
@@ -380,7 +380,7 @@ class InstalledScreenTest {
         tap("Choose")
         shown("Asha is now the HR Head.")
         assertEquals("asha2@example.com", sent.single().args["user"])
-        assertTrue(asked.single().endsWith("Sign-in name: asha.k"))
+        assertTrue(asked.single(), asked.single().startsWith("Asha will be the HR Head.\nSign-in name: asha.k\n"))
     }
 
     /** Neither signed in yet, one department: the account stands on every page and in the fingerprint's question. */
@@ -401,7 +401,7 @@ class InstalledScreenTest {
         tap("Choose")
         shown("Asha is now an administrator.")
         assertEquals("asha2@example.com", sent.single().args["user"])
-        assertTrue(asked.single(), asked.single().endsWith("\nWorks in: Stores\nHas not signed in yet.\nAccount: asha2@example.com"))
+        assertTrue(asked.single(), asked.single().startsWith("Asha will be an administrator.\nAccount: asha2@example.com\nHas not signed in yet.\nWorks in: Stores\n"))
     }
 
     @Test
@@ -426,7 +426,7 @@ class InstalledScreenTest {
         readAfter = list(items = listOf(admin, hr))
         tap("Take off")
         shown("Priya is no longer the head of Accounts.")
-        assertEquals(listOf("Take Priya off as head of Accounts?\nWorks in: Accounts\nSign-in name: priya"), asked)
+        assertEquals(listOf("Take Priya off as head of Accounts?\nSign-in name: priya\nWorks in: Accounts"), asked)
         val one = sent.single()
         assertEquals(Installed.TAKE, one.method)
         assertEquals("""{"department":"Accounts - X","request_id":"${one.id}","role":"department_head","user":"priya@example.com"}""", SignedDecision.body(one.args))
@@ -449,7 +449,7 @@ class InstalledScreenTest {
         tap("Take off")
         shown("Ravi is no longer an administrator.")
         assertEquals("ravi2@example.com", sent.single().args["user"])
-        assertTrue(asked.single(), asked.single().endsWith("\nAccount: ravi2@example.com"))
+        assertTrue(asked.single(), asked.single().startsWith("Take Ravi off as administrator?\nAccount: ravi2@example.com"))
     }
 
     @Test
@@ -718,6 +718,40 @@ class InstalledScreenTest {
         assertEquals("a new fingerprint", 2, asked.size)
         assertFalse("and a new request ID", sent[2].id == sent[0].id)
     }
+
+    /** The first answer was lost, then [reply] refuses: the right may be given already, so "Nothing was changed" is said only when the server knows it. */
+    private fun refusedAfterALostOne(reply: Reply.Answer, words: String) {
+        answers += Reply.NoConnection("lost", sent = true)
+        answers += reply
+        open()
+        chooseHead()
+        tap("Choose")
+        shown("No answer yet.")
+        nextTry()
+        shown(words)
+        if (words == Installed.TOO_LATE) for (never in listOf("Nothing was changed", "nothing was saved", "was not found")) absent(never)
+        shown("Meena")
+        assertEquals("one fingerprint, one request ID", 1 to 1, asked.size to sent.map { it.id }.toSet().size)
+    }
+
+    @Test
+    fun aGateways404AfterALostOneSaysNothingOfTheChange() = refusedAfterALostOne(Reply.Answer(404, null), Installed.TOO_LATE)
+
+    @Test
+    fun signedOutAfterALostOneSaysNothingOfTheChange() = refusedAfterALostOne(Reply.Answer(401, null), Installed.TOO_LATE)
+
+    @Test
+    fun theSignInPageAfterALostOneSaysNothingOfTheChange() = refusedAfterALostOne(Reply.Answer(302, null), Installed.TOO_LATE)
+
+    @Test
+    fun aBare403AfterALostOneSaysNothingOfTheChange() = refusedAfterALostOne(Reply.Answer(403, null), Installed.TOO_LATE)
+
+    /** Given before the server looks at the request ID. */
+    @Test
+    fun pausedAfterALostOneSaysNothingOfTheChange() = refusedAfterALostOne(refusal("admin_paused", "You are paused. Nothing was changed."), Installed.TOO_LATE)
+
+    @Test
+    fun theServersOwnNoAfterALostOneKeepsItsWords() = refusedAfterALostOne(refusal("two_roles"), Installed.TWO_ROLES)
 
     /** The server no longer takes the signature: nothing is sent again from here, and only the list says what became of it. */
     @Test

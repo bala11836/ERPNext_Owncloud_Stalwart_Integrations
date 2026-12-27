@@ -1,5 +1,6 @@
 package com.example.erp.core
 
+import java.text.Normalizer
 import java.time.LocalDateTime
 
 /*
@@ -21,10 +22,12 @@ import java.time.LocalDateTime
  * | IN4  | times             | with a "T" or a blank                                      | none: from before the list; damaged: IN1            |
  * | IN5  | the marks of a row| each in its own words                                      | "take one off" never while it is allowed            |
  * | IN6  | the question      | person, role and department; the HR Head's what they see;  |                                                     |
- * |      |                   | "Until the handover only." for the caller themselves       | nobody else                                         |
+ * |      |                   | "Until the handover only." for the caller themselves       | nobody else; what tells two apart stands before the |
+ * |      |                   |                                                            | explanation: some phones show the first lines only  |
  * | IN7  | what is sent      | `department` only for a head; the `mark` of the list shown |                                                     |
  * | IN8  | a refusal         | the server's agreed sentence for the codes of [SAID]       | any other: one general sentence, never the code     |
- * |      | too late          |                                                            | never "nothing was changed" (as in Mailboxes)       |
+ * |      | too late          |                                                            | never "nothing was changed" (as in Mailboxes); the  |
+ * |      |                   |                                                            | phone's clock ahead: the server's sentence          |
  * | IN9  | the second look   | the same words, person, department, row or mark            | anything else: nothing is signed; done already,     |
  * |      |                   |                                                            | gone or too old: in the agreed words                |
  * | IN10 | never kept        | the three steps are signed and only sent while their page  | the two readings are not signed; none is kept       |
@@ -91,19 +94,19 @@ object Installed {
     const val NOT_FOUND = "This person was not found or cannot sign in. Nothing was changed."
     const val TOO_OLD = "This request is too old. Start again. Nothing was changed."
 
-    const val ROW = "Who is HR Head, head of a department or administrator. Choose or take off." // NEW TEXT, needs both words
-    const val CONFIRMED = "The list is confirmed." // NEW TEXT, needs both words
+    const val ROW = "Who is HR Head, head of a department or administrator. Choose or take off." // the owner agreed, 8125820418; the MD's word is asked
+    const val CONFIRMED = "The list is confirmed." // the owner agreed, 8125820418; the MD's word is asked
     const val OWNER = "Owner" // NEW TEXT, needs both words
-    const val UNKNOWN = "Was not chosen in the app. Choose this person again or take them off." // NEW TEXT, needs both words
-    const val OFF = "Cannot sign in at the moment." // NEW TEXT, needs both words
-    const val BOTH = "The same person is administrator and HR Head. Take one off." // NEW TEXT, needs both words
-    const val SAME_NAME = "Another person on this list has the same name." // NEW TEXT, needs both words
-    const val WAS_HR_HEAD = "Was the HR Head before. One person cannot be both." // NEW TEXT, needs both words
-    const val BEFORE = "Chosen before this list began." // NEW TEXT, needs both words
-    const val NOT_SIGNED_IN = "Has not signed in yet." // NEW TEXT, needs both words
-    const val SEARCH_PERSON = "Search a name or department" // NEW TEXT, needs both words
-    const val SEARCH_DEPARTMENT = "Search a department" // NEW TEXT, needs both words
-    const val NO_DEPARTMENT = "No department with this name." // NEW TEXT, needs both words
+    const val UNKNOWN = "Was not chosen in the app. Choose this person again or take them off." // the owner agreed, 8125820418; the MD's word is asked
+    const val OFF = "Cannot sign in at the moment." // the owner agreed, 8125820418; the MD's word is asked
+    const val BOTH = "The same person is administrator and HR Head. Take one off." // the owner agreed, 8125820418; the MD's word is asked
+    const val SAME_NAME = "Another person on this list has the same name." // the owner agreed, 8125820418; the MD's word is asked
+    const val WAS_HR_HEAD = "Was the HR Head before. One person cannot be both." // the owner agreed, 8125820418; the MD's word is asked
+    const val BEFORE = "Chosen before this list began." // the owner agreed, 8125820418; the MD's word is asked
+    const val NOT_SIGNED_IN = "Has not signed in yet." // the owner agreed, 8125820418; the MD's word is asked
+    const val SEARCH_PERSON = "Search a name or department" // the owner agreed, 8125820418; the MD's word is asked
+    const val SEARCH_DEPARTMENT = "Search a department" // the owner agreed, 8125820418; the MD's word is asked
+    const val NO_DEPARTMENT = "No department with this name." // the owner agreed, 8125820418; the MD's word is asked
 
     /** As on the page "Mailboxes", marked there. */
     const val READING = Mailboxes.READING
@@ -124,32 +127,41 @@ object Installed {
     /** IN3: the label, where it names one department only; else the record name. */
     fun department(lists: InstalledLists, record: String): String {
         val label = lists.departments.firstOrNull { it.name == record }?.label ?: return safe(record)
-        return safe(if (lists.departments.count { it.label.equals(label, ignoreCase = true) } == 1) label else record)
+        val read = sameName(label)
+        return safe(if (read.isNotEmpty() && lists.departments.count { sameName(it.label) == read } == 1) label else record)
     }
 
     fun rowTitle(lists: InstalledLists, row: InstalledRow): String = safe(row.name) + row.department?.let { ", ${department(lists, it)}" }.orEmpty()
 
-    internal fun sameName(name: String): String = safe(name).lowercase()
+    /** Signs that take no place or show nothing: format signs (the joiners too), fillers, variation selectors. */
+    private val UNSEEN = Regex("[\\p{Cf}\\u034F\\u115F\\u1160\\u17B4\\u17B5\\u180B-\\u180F\\u2800\\u3164\\uFFA0\\uFE00-\\uFE0F\\x{E0100}-\\x{E01EF}]")
+    private val SPACES = Regex("\\s+")
+
+    /**
+     * IN2: [name] as an eye reads it, only to compare, never shown; empty: nothing of it can be seen.
+     * ponytail: letters of other alphabets that look alike stay different; Unicode's table of look-alikes if that ever happens.
+     */
+    internal fun sameName(name: String): String = Normalizer.normalize(UNSEEN.replace(safe(name), ""), Normalizer.Form.NFKC).replace(SPACES, " ").trim().lowercase()
 
     /** What `installed_choices` says of an account; nothing of one that is switched off. */
     private fun known(lists: InstalledLists, user: String): List<String> = lists.people.firstOrNull { it.user.equals(user, ignoreCase = true) }?.let { person ->
         listOfNotNull(
-            person.department?.let { "Works in: ${department(lists, it)}" }, // NEW TEXT, needs both words
-            person.signIn?.let { "Sign-in name: ${safe(it)}" } ?: NOT_SIGNED_IN, // NEW TEXT, needs both words
+            person.signIn?.let { "Sign-in name: ${safe(it)}" } ?: NOT_SIGNED_IN, // the owner agreed, 8125820418; the MD's word is asked
+            person.department?.let { "Works in: ${department(lists, it)}" }, // the owner agreed, 8125820418; the MD's word is asked
         )
     }.orEmpty()
 
     /**
      * IN2: who this is, beside the name: the wrong one of two would get or lose the rights. The account too, where another
-     * person of the same name is there and what is known of one says nothing against the other.
+     * person of the same name is there and what is known of one says nothing against the other. What tells two apart comes first.
      */
     private fun who(lists: InstalledLists, user: String, name: String): List<String> {
         val own = known(lists, user)
-        val words = own.map { it.lowercase() }
+        val words = own.map(::sameName)
         val alike = lists.accounts[sameName(name)].orEmpty().any { other ->
-            other != user.lowercase() && known(lists, other).map { it.lowercase() }.let { it.containsAll(words) || words.containsAll(it) }
+            other != user.lowercase() && known(lists, other).map(::sameName).let { it.containsAll(words) || words.containsAll(it) }
         }
-        return if (alike) own + "Account: ${safe(user)}" else own // NEW TEXT, needs both words
+        return if (alike) listOf("Account: ${safe(user)}") + own else own // the owner agreed, 8125820418; the MD's word is asked
     }
 
     fun rowText(lists: InstalledLists, row: InstalledRow): String = who(lists, row.user, row.name).joinToString("\n")
@@ -157,8 +169,8 @@ object Installed {
     fun chosen(row: InstalledRow): String = when {
         row.unknown -> UNKNOWN
         row.at == null -> BEFORE
-        row.by == null -> "Chosen on ${Format.date(row.at.toLocalDate())}." // NEW TEXT, needs both words
-        else -> "Chosen by ${safe(row.by)} on ${Format.date(row.at.toLocalDate())}." // NEW TEXT, needs both words
+        row.by == null -> "Chosen on ${Format.date(row.at.toLocalDate())}." // the owner agreed, 8125820418; the MD's word is asked
+        else -> "Chosen by ${safe(row.by)} on ${Format.date(row.at.toLocalDate())}." // the owner agreed, 8125820418; the MD's word is asked
     }
 
     /** IN5: what the owner should look at, one sentence each. */
@@ -168,7 +180,7 @@ object Installed {
     )
 
     fun endedLine(lists: InstalledLists, end: InstalledEnd): String =
-        "${safe(end.name)} is no longer the head of ${department(lists, end.department)}. It ended at the handover." // NEW TEXT, needs both words
+        "${safe(end.name)} is no longer the head of ${department(lists, end.department)}. It ended at the handover." // the owner agreed, 8125820418; the MD's word is asked
 
     // ---------- choosing ----------
 
@@ -194,27 +206,34 @@ object Installed {
         val name = safe(person.name)
         return when (role) {
             InstalledRole.HEAD -> "$name will be the head of ${department(lists, record.orEmpty())}."
-            InstalledRole.HR_HEAD -> "$name will be the HR Head. This person sees everybody's pay and personal records."
-            InstalledRole.ADMINISTRATOR -> "$name will be an administrator. This person can change settings and accounts." // NEW TEXT, needs both words
+            InstalledRole.HR_HEAD -> "$name will be the HR Head."
+            InstalledRole.ADMINISTRATOR -> "$name will be an administrator." // the owner agreed, 8125820418; the MD's word is asked
         }
+    }
+
+    /** IN6: what the role lets a person do; it stands after who the person is. */
+    fun explained(role: InstalledRole): String? = when (role) {
+        InstalledRole.HEAD -> null
+        InstalledRole.HR_HEAD -> "This person sees everybody's pay and personal records."
+        InstalledRole.ADMINISTRATOR -> "This person can change settings and accounts." // the owner agreed, 8125820418; the MD's word is asked
     }
 
     /** IN6: what the first administrator chooses for themselves ends at the handover. */
     fun untilHandover(lists: InstalledLists, person: InstalledPerson, role: InstalledRole): String? =
         UNTIL_HANDOVER.takeIf { role != InstalledRole.ADMINISTRATOR && person.user.equals(lists.self, ignoreCase = true) }
 
-    /** The fingerprint's question: all that the page says, who it is on lines of their own. */
+    /** The fingerprint's question: all that the page says, in its order. Android 9 cuts it after a few lines and says nothing of it. */
     private fun asked(vararg lines: String?) = lines.filterNot { it.isNullOrEmpty() }.joinToString("\n").replace("\u200B", "")
 
     fun signs(lists: InstalledLists, person: InstalledPerson, role: InstalledRole, record: String?): String =
-        asked(question(lists, person, role, record), untilHandover(lists, person, role), personText(lists, person))
+        asked(question(lists, person, role, record), personText(lists, person), explained(role), untilHandover(lists, person, role))
 
     fun takeQuestion(lists: InstalledLists, row: InstalledRow): String {
         val name = safe(row.name)
         return when (row.role) {
             InstalledRole.HEAD -> "Take $name off as head of ${department(lists, row.department.orEmpty())}?"
-            InstalledRole.HR_HEAD -> "Take $name off as HR Head?" // NEW TEXT, needs both words
-            InstalledRole.ADMINISTRATOR -> "Take $name off as administrator?" // NEW TEXT, needs both words
+            InstalledRole.HR_HEAD -> "Take $name off as HR Head?" // the owner agreed, 8125820418; the MD's word is asked
+            InstalledRole.ADMINISTRATOR -> "Take $name off as administrator?" // the owner agreed, 8125820418; the MD's word is asked
         }
     }
 
@@ -241,7 +260,9 @@ object Installed {
     }
 
     fun takeMoved(was: InstalledLists, now: InstalledLists, row: InstalledRow): String? = when {
-        !now.unread && now.rows.none { it.user.equals(row.user, ignoreCase = true) && it.role == row.role && it.department == row.department } -> DONE_ALREADY
+        !now.unread && now.rows.none { it.user.equals(row.user, ignoreCase = true) && it.role == row.role && it.department == row.department } ->
+            // A department that is not there under this name any more may have a new one, with the same head.
+            if (row.department == null || now.departments.any { it.name == row.department }) DONE_ALREADY else CHANGED
         else -> CHANGED.takeIf { row !in now.rows || takeSigns(now, row) != takeSigns(was, row) }
     }
 
@@ -262,7 +283,7 @@ object Installed {
             fields,
             when (role) {
                 InstalledRole.HEAD -> "$name is now the head of ${department(lists, record.orEmpty())}."
-                InstalledRole.HR_HEAD -> "$name is now the HR Head." // NEW TEXT, needs both words
+                InstalledRole.HR_HEAD -> "$name is now the HR Head." // the owner agreed, 8125820418; the MD's word is asked
                 InstalledRole.ADMINISTRATOR -> if (person.user.equals(me, ignoreCase = true)) YOU_ARE_ONE else "$name is now an administrator."
             },
         )
@@ -271,8 +292,8 @@ object Installed {
     fun taken(lists: InstalledLists, row: InstalledRow, fields: Map<String, String?>): Pair<Boolean, String> {
         val name = safe(row.name)
         val words = when (row.role) {
-            InstalledRole.HEAD -> "$name is no longer the head of ${department(lists, row.department.orEmpty())}." // NEW TEXT, needs both words
-            InstalledRole.HR_HEAD -> "$name is no longer the HR Head." // NEW TEXT, needs both words
+            InstalledRole.HEAD -> "$name is no longer the head of ${department(lists, row.department.orEmpty())}." // the owner agreed, 8125820418; the MD's word is asked
+            InstalledRole.HR_HEAD -> "$name is no longer the HR Head." // the owner agreed, 8125820418; the MD's word is asked
             InstalledRole.ADMINISTRATOR -> "$name is no longer an administrator."
         }
         return done(fields, words + ownerToo(fields))
@@ -311,6 +332,7 @@ object Installed {
     /** IN8: a refused step in words. [said]: the server's own sentence, taken for the codes of [SAID] only: any other may hold a name. */
     fun refusal(code: String?, said: String?): String = when (code) {
         in SAID -> sentence(said) ?: AGREED[code] ?: SignedDecision.sentence(code)
+        ApprovedDays.CLOCK_AHEAD_CODE -> sentence(said)
         in LATE -> TOO_LATE
         in AS_ELSEWHERE -> AdminPhone.refusal(code)
         else -> SignedDecision.sentence(code) ?: Requests.sentence(code)
@@ -346,6 +368,9 @@ object Installed {
 
     private fun Map<*, *>.text(key: String): String? = (this[key] as? String)?.trim()?.takeIf { it.isNotEmpty() }
 
+    /** The name; the account where nothing of the name could be seen. */
+    private fun Map<*, *>.named(): String? = text("full_name")?.let { if (sameName(it).isEmpty()) text("user") else it }
+
     private fun row(item: Any?): InstalledRow? {
         val row = item as? Map<*, *> ?: return null
         val role = InstalledRole.entries.firstOrNull { it.server == row["role"] } ?: return null
@@ -356,7 +381,7 @@ object Installed {
         if (at == null && row["at"] != null) return null
         fun yes(key: String) = row[key] as? Boolean
         return InstalledRow(
-            role, row.text("user") ?: return null, row.text("full_name") ?: return null, record, row.text("by_name"), at,
+            role, row.text("user") ?: return null, row.named() ?: return null, record, row.text("by_name"), at,
             enabled = yes("enabled") ?: return null, owner = yes("owner") ?: return null, unknown = yes("unknown") ?: return null, both = row["both_roles"] != null,
             untilHandover = yes("until_handover") ?: return null, sameName = yes("same_name") ?: return null, wasHrHead = yes("was_hr_head") ?: return null,
         )
@@ -364,12 +389,12 @@ object Installed {
 
     private fun end(item: Any?): InstalledEnd? {
         val row = item as? Map<*, *> ?: return null
-        return InstalledEnd(row.text("full_name") ?: return null, row.text("department") ?: return null)
+        return InstalledEnd(row.named() ?: return null, row.text("department") ?: return null)
     }
 
     private fun person(item: Any?): InstalledPerson? {
         val row = item as? Map<*, *> ?: return null
-        return InstalledPerson(row.text("user") ?: return null, row.text("full_name") ?: return null, row.text("department"), row.text("sign_in_name"))
+        return InstalledPerson(row.text("user") ?: return null, row.named() ?: return null, row.text("department"), row.text("sign_in_name"))
     }
 
     private fun place(item: Any?): InstalledDepartment? {

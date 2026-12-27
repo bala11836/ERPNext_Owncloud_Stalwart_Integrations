@@ -163,9 +163,9 @@ object ApprovedDays {
     /** The phone's own code for `signature_expired` because the phone's clock is ahead: nothing came too late (never a server code). */
     const val CLOCK_AHEAD_CODE = "phone_clock_ahead"
 
-    /** CD7: the cancel's [reply] told apart by the server's `reason`, so that its own sentence about the clock is shown; any other unchanged. */
+    /** CD7: the [reply] to a call of [SignedDecision.CLOCK_APART] told apart by the server's `reason`, so that its own sentence about the clock is shown; any other unchanged. */
     fun clockAhead(method: String, reply: Reply): Reply =
-        if (method == CANCEL && reply is Reply.Answer && reply.fields["code"] == SignedDecision.EXPIRED_CODE && reply.fields["reason"] == SignedDecision.CLOCK_AHEAD)
+        if (method in SignedDecision.CLOCK_APART && reply is Reply.Answer && reply.fields["code"] == SignedDecision.EXPIRED_CODE && reply.fields["reason"] == SignedDecision.CLOCK_AHEAD)
             reply.copy(fields = reply.fields + ("code" to CLOCK_AHEAD_CODE))
         else reply
 

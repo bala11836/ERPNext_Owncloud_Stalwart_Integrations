@@ -414,14 +414,15 @@ class WholeWordsTest {
 
     @Test @Config(qualifiers = "w360dp-h640dp") fun s8_mailboxesPagesAndSentencesAreNeverBrokenAt360() = mailboxes()
 
-    /** "Heads and administrators": every page and every sentence it can say, with a long name and a long department. */
+    /** "Heads and administrators": every page and every sentence it can say, with a long name and a long department. As in Mailboxes, a long address goes on in the next line at an "@" or a dot. */
     private fun headsAndAdministrators() {
-        fun row(role: String, more: String) =
-            """{"role": "$role", "user": "p@example.com", "full_name": "Priya Raghunathan", "by_name": "Anita", "at": "2026-12-27T10:15:00", "enabled": false, "owner": true, "unknown": false, "both_roles": null, "until_handover": false, "same_name": true, "was_hr_head": true, $more}"""
+        fun row(role: String, more: String, user: String = "p@example.com") =
+            """{"role": "$role", "user": "$user", "full_name": "Priya Raghunathan", "by_name": "Anita", "at": "2026-12-27T10:15:00", "enabled": false, "owner": true, "unknown": false, "both_roles": null, "until_handover": false, "same_name": true, "was_hr_head": true, $more}"""
         val fields = mapOf(
             "code" to "done", "mark" to "m1", "to_confirm" to "true", "no_hr_head" to "true", "both_until_handover" to "p@example.com",
             "setup_line" to "During set-up, 3 mailboxes were opened in an emergency and 5 personal records were read.", "no_top_line" to "Nobody can let people in here yet: project A, Stores.",
-            "items" to "[${row("administrator", "\"department\": null")}, ${row("department_head", "\"department\": \"Accounts and Purchasing - X\"")}]",
+            // Another person of the same name: the accounts are shown too.
+            "items" to "[${row("administrator", "\"department\": null")}, ${row("administrator", "\"department\": null", "priya.raghunathan@site.example.com")}, ${row("department_head", "\"department\": \"Accounts and Purchasing - X\"")}]",
             "ended" to """[{"full_name": "Priya Raghunathan", "department": "Accounts and Purchasing - X"}]""",
             "people" to """[{"user": "p@example.com", "full_name": "Priya Raghunathan", "department": "Accounts and Purchasing - X", "sign_in_name": "priya"}]""",
             "departments" to """[{"name": "Accounts and Purchasing - X", "label": "Accounts and Purchasing"}]""",
@@ -431,7 +432,7 @@ class WholeWordsTest {
             val who = all.people.single()
             val done = mapOf<String, String?>("code" to "done", "owner_is_administrator" to "true")
             listOf(ROW, READING, UNREAD_ROW, NO_PERSON, NO_DEPARTMENT, UNKNOWN, OFF, BOTH, SAME_NAME, WAS_HR_HEAD, BEFORE, NOT_SIGNED_IN, YOU_ARE_ONE, DONE_ALREADY, NOT_FOUND, TOO_OLD, CHANGED, TOO_LATE, NOT_DONE, TWO_ROLES, CONFIRMED, UNTIL_HANDOVER) +
-                com.example.erp.core.InstalledRole.entries.flatMap { listOf(question(all, who, it, "Accounts and Purchasing - X"), given(all, who, it, "Accounts and Purchasing - X", null, done).second) } +
+                com.example.erp.core.InstalledRole.entries.flatMap { listOfNotNull(question(all, who, it, "Accounts and Purchasing - X"), explained(it), given(all, who, it, "Accounts and Purchasing - X", null, done).second) } +
                 all.rows.flatMap { row -> listOf(row, row.copy(role = com.example.erp.core.InstalledRole.HR_HEAD)).flatMap { listOf(takeQuestion(all, it), taken(all, it, done).second, takenBefore(done), chosen(it.copy(by = null))) } }
         }
         val lists = Transport { _, _, _ -> Reply.Answer(200, fields = fields) }
@@ -445,7 +446,7 @@ class WholeWordsTest {
                 val words = laid.layoutInput.text.text
                 val lines = (0 until laid.lineCount).map { words.substring(laid.getLineStart(it), laid.getLineEnd(it)) }
                 assertFalse("$look: cut off: $lines", cutOff(laid))
-                assertTrue("$look: broken inside a word: $lines", lines.dropLast(1).all { it.isEmpty() || it.last().isWhitespace() || it.last() == '-' })
+                assertTrue("$look: broken inside a word: $lines", lines.dropLast(1).all { it.isEmpty() || it.last().isWhitespace() || it.last() == '-' || it.last() == '\u200B' })
             }
         }
         fun tap(label: String) {
@@ -496,7 +497,7 @@ class WholeWordsTest {
             everyWord(look)
             tap("Back")
             waitFor("Take off")
-            compose.onAllNodes(hasText("Take off") and hasClickAction())[1].performScrollTo().performClick()
+            compose.onAllNodes(hasText("Take off") and hasClickAction())[2].performScrollTo().performClick()
             waitFor("off as head of")
             everyWord(look)
         }

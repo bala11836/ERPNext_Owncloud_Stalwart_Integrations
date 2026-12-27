@@ -103,6 +103,9 @@ object SignedDecision {
         Installed.GIVE, Installed.TAKE, Installed.CONFIRM,
     )
 
+    /** The calls whose page shows no sentence of the server without a code (it may hold a name): the phone's clock ahead has the phone's own code there ([ApprovedDays.clockAhead]). */
+    val CLOCK_APART: Set<String> = setOf(ApprovedDays.CANCEL, Installed.GIVE, Installed.TAKE, Installed.CONFIRM)
+
     /**
      * SD20: the calls the server refuses (`decision_too_old`) once `signal_seconds` passed since the signature, since they
      * name no document whose revision it could compare. The same list as API.md "No late resend" (test_decision_windows

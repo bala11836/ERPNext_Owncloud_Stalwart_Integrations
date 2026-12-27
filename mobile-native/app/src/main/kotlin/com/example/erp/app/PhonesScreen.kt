@@ -2,6 +2,7 @@ package com.example.erp.app
 
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.fillMaxSize
@@ -23,7 +24,10 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import com.example.erp.core.AdminLists
 import com.example.erp.core.AdminPhone
 import com.example.erp.core.AdminUsers
@@ -213,12 +217,27 @@ internal fun AdminPage(onBack: () -> Unit, title: String, foot: (@Composable () 
         Column(Modifier.weight(1f).fillMaxWidth().verticalScroll(rememberScrollState()).padding(Look.Gap)) {
             Column(Modifier.widthIn(max = 640.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
                 TopBar(onBack = onBack)
-                Text(title, style = MaterialTheme.typography.headlineMedium, color = Look.Ink)
+                PageTitle(title)
                 content()
             }
         }
         foot?.invoke()
     }
+}
+
+/** A page's title; a little smaller only where its longest word would not fit in a line (a narrow phone with very large text). */
+@Composable
+private fun PageTitle(title: String) = BoxWithConstraints {
+    val style = MaterialTheme.typography.headlineMedium
+    val density = LocalDensity.current
+    val measurer = rememberTextMeasurer()
+    val room = constraints.maxWidth
+    val size = remember(title, style, density, room) {
+        generateSequence(style.fontSize.value) { it - 1f }.first { sp ->
+            sp <= 15f || title.split(' ').all { measurer.measure(it, style.copy(fontSize = sp.sp), softWrap = false).size.width <= room }
+        }
+    }
+    Text(title, style = style.copy(fontSize = size.sp), color = Look.Ink)
 }
 
 /** "As of 10:42, no connection.": a list read earlier on this screen, shown while a new reading finds no signal. */

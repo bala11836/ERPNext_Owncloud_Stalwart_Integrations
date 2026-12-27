@@ -1,6 +1,16 @@
 package com.example.erp.app
 
+import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -10,6 +20,11 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.unit.dp
 import com.example.erp.core.Installed
 import com.example.erp.core.InstalledDepartment
 import com.example.erp.core.InstalledLists
@@ -171,7 +186,7 @@ private fun ChoosePages(steps: SignedSteps<InstalledLists>, lists: InstalledList
         who == null -> ChoosePerson(lists, steps.onBack) { role = null; place = null; person = it }
         what == null -> AdminPage({ person = null }, Installed.whatShouldBe(who)) {
             Text(Installed.personText(lists, who), style = MaterialTheme.typography.bodyLarge, color = Look.Ink)
-            for (each in listOf(InstalledRole.HEAD, InstalledRole.HR_HEAD, InstalledRole.ADMINISTRATOR)) RowCard(R.drawable.ic_person, each.words, "", chevron = true, onClick = { place = null; role = each })
+            for (each in listOf(InstalledRole.HEAD, InstalledRole.HR_HEAD, InstalledRole.ADMINISTRATOR)) ChoiceCard(R.drawable.ic_person, each.words, "") { place = null; role = each }
             OutlineButton(Installed.CANCEL, steps.onBack)
         }
         what == InstalledRole.HEAD && where == null -> ChooseDepartment(lists, who, onBack = { role = null }) { place = it }
@@ -183,11 +198,31 @@ private fun ChoosePages(steps: SignedSteps<InstalledLists>, lists: InstalledList
                 result = { Installed.given(lists, who, what, record, steps.writes.user(), it) }, refusal = Installed::refusal, onBack = { if (where != null) place = null else role = null }, doneLabel = Installed.BACK,
             ) { key, submit ->
                 Text(Installed.question(lists, who, what, record), style = MaterialTheme.typography.titleMedium, color = Look.Ink)
-                Installed.untilHandover(lists, who, what)?.let { Status(StatusKind.INFO, it) }
                 Text(Installed.personText(lists, who), style = MaterialTheme.typography.bodyLarge, color = Look.Ink)
+                Installed.explained(what)?.let { Text(it, style = MaterialTheme.typography.bodyLarge, color = Look.Ink) }
+                Installed.untilHandover(lists, who, what)?.let { Status(StatusKind.INFO, it) }
                 MainButton(Installed.CHOOSE, { submit(AdminChange(key, Installed.GIVE, Installed.CHOOSE, args, Installed.signs(lists, who, what, record)), null) }, icon = R.drawable.ic_fingerprint)
                 OutlineButton(Installed.CANCEL, steps.onFresh)
             }
+        }
+    }
+}
+
+/** One thing to choose; with very large text its picture and arrow stand over the words, so that no name is broken inside. */
+@Composable
+private fun ChoiceCard(icon: Int, title: String, text: String, onClick: () -> Unit) {
+    if (LocalDensity.current.fontScale <= 1.3f) {
+        RowCard(icon, title, text, chevron = true, onClick = onClick)
+        return
+    }
+    Surface(onClick, Modifier.fillMaxWidth(), shape = RoundedCornerShape(Look.Corner), color = Look.Surface, contentColor = Look.Ink, border = BorderStroke(Look.LineWidth, Look.Line), shadowElevation = Look.Shadow) {
+        Column(Modifier.padding(Look.Gap), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
+                IconTile(icon)
+                Icon(painterResource(R.drawable.ic_chevron), contentDescription = null, modifier = Modifier.size(24.dp), tint = Look.Muted)
+            }
+            Text(title, style = MaterialTheme.typography.titleMedium)
+            if (text.isNotEmpty()) Text(text, style = MaterialTheme.typography.bodyMedium, color = Look.Muted)
         }
     }
 }
@@ -202,7 +237,7 @@ private fun ChoosePerson(lists: InstalledLists, onBack: () -> Unit, onChoose: (I
         val found = Installed.findPerson(lists, typed)
         if (found.isEmpty()) Notice(StatusKind.INFO, Installed.NO_PERSON)
         for (person in found) {
-            RowCard(R.drawable.ic_person, Installed.personTitle(person), Installed.personText(lists, person), chevron = true, onClick = { onChoose(person) })
+            ChoiceCard(R.drawable.ic_person, Installed.personTitle(person), Installed.personText(lists, person)) { onChoose(person) }
         }
     }
 }
@@ -215,7 +250,7 @@ private fun ChooseDepartment(lists: InstalledLists, person: InstalledPerson, onB
         SearchField(typed, Installed.SEARCH_DEPARTMENT) { typed = it }
         val found = Installed.findDepartment(lists, typed)
         if (found.isEmpty()) Notice(StatusKind.INFO, Installed.NO_DEPARTMENT)
-        for (each in found) RowCard(R.drawable.ic_groups, Installed.department(lists, each.name), "", chevron = true, onClick = { onChoose(each) })
+        for (each in found) ChoiceCard(R.drawable.ic_groups, Installed.department(lists, each.name), "") { onChoose(each) }
     }
 }
 

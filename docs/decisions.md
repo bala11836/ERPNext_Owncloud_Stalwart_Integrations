@@ -1241,11 +1241,14 @@ affected. The points are design, not the owner's words.
 - **Two people of one name:** the department they work in and the sign-in name stand beside each name, on the page before the
   fingerprint and in its question too, for choosing and for taking off. Where these do not tell two people apart (neither has signed
   in yet, or one is switched off), the account stands there as well; agreed on #225, 8125299031, because only who may open this list
-  sees it.
+  sees it. The question says it before it explains the role: Android 9 shows only the first lines of it. Two names are compared as
+  they read (invisible signs and other ways to write a letter do not count).
+- **Known limit:** letters of another alphabet that look the same count as different ones, so such a name gets no account beside it.
 - **Left out:** what an administrator loses when an owner confirms the ownership (`roles_to_go`; it belongs to that step, which the
   app does not have), "Confirm a change from the computer" for the owner, the parts of the set-up that could not be counted, and
   `no_top_line` (read, hidden until its words are agreed).
-- **Open:** lines that the owner and the MD have not agreed yet are marked in `Installed.kt` (`needs both words`). (P198, P398)
+- **Open:** the owner agreed the texts on 27 December 2026 (#225, 8125820418); the MD is asked. The marks stand in `Installed.kt`; the label
+  "Owner" is agreed by neither yet. (P198, P398)
 - **Where:** `mobile-native` core `Installed.kt` (path table IN1 to IN10), `Access.kt` (R24), app `InstalledScreen.kt`,
   `SignedStep.kt` (shared with Mailboxes); tests `InstalledTest`, `InstalledScreenTest`; guides `docs/guides/phone-app.md`,
   `docs/guides/owner-and-administrators.md`. No server change here. AI-assisted by Claude Code.

@@ -8,6 +8,7 @@ import {existsSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSyn
 import {tmpdir} from 'node:os';
 import {join} from 'node:path';
 import {fileURLToPath} from 'node:url';
+import colours from '../../src/colours.js';
 
 const pages = fileURLToPath(new URL('..', import.meta.url));
 const chrome = [process.env.CHROME, 'C:/Program Files/Google/Chrome/Application/chrome.exe',
@@ -27,9 +28,9 @@ before(async () => {
   assert.ok(chrome, 'no Chrome or Edge found; set CHROME');
   server = createServer((q, r) => {
     asked.push(q.url);
-    const name = q.url.slice(1).split('?')[0];
+    const name = q.url.slice(1).split('?')[0], theme = new URL(q.url, 'http://x').searchParams;
     if (!readdirSync(pages).includes(name) || !types[name.split('.').pop()]) { r.writeHead(404).end(); return; }
-    r.writeHead(200, {'content-type': types[name.split('.').pop()]}).end(readFileSync(join(pages, name)));
+    r.writeHead(200, {'content-type': types[name.split('.').pop()]}).end(name.endsWith('.html') ? colours.themed(readFileSync(join(pages, name), 'utf8'), {colour: theme.get('colour'), dark: theme.get('dark') === 'true'}) : readFileSync(join(pages, name)));
   });
   await new Promise((r) => server.listen(0, '127.0.0.1', r));
   base = `http://127.0.0.1:${server.address().port}/`;
@@ -57,7 +58,7 @@ after(async () => {
   rmSync(profile, {recursive: true, force: true, maxRetries: 10, retryDelay: 200});
 });
 
-async function open(name, state, {width = 1920, height = 1080, dark = false} = {}) {
+async function open(name, state, {width = 1920, height = 1080, dark = false, colour = 'unformat'} = {}) {
   const {targetId} = await send('Target.createTarget', {url: 'about:blank'});
   const {sessionId} = await send('Target.attachToTarget', {targetId, flatten: true});
   const s = (m, p) => send(m, p, sessionId);
@@ -67,7 +68,7 @@ async function open(name, state, {width = 1920, height = 1080, dark = false} = {
   await s('Page.addScriptToEvaluateOnNewDocument', {source: `window.said=[];let st=${JSON.stringify(state)},fn=[];
     window.wcPage=Object.freeze({state:()=>st,on:(e,f)=>{if(e==='state')fn.push(f)},act:(n,id)=>said.push(id===undefined?n:n+' '+id)});
     window.tell=n=>{st=n;fn.forEach(f=>f(st))}`});
-  await s('Page.navigate', {url: base + name + '.html'});
+  await s('Page.navigate', {url: `${base}${name}.html?colour=${colour}&dark=${dark}`});
   const run = async (expression) => {
     const r = await s('Runtime.evaluate', {expression, returnByValue: true, awaitPromise: true});
     assert.ok(!r.exceptionDetails, r.exceptionDetails && r.exceptionDetails.text);
@@ -216,17 +217,30 @@ test('the start page says after 8 seconds that it waits for the network', async 
 
 test('a new tab and the question for a site that is not on the list', async () => {
   const HINT = 'Type or paste a website address', tab = [{id: 'new.1', name: '', n: 1}];
-  const p = await open('web', {active: 'new.1', tabs: tab, sites: [], page: {n: 1, kind: 'new', address: '', wrong: false}});
+  const p = await open('web', {active: 'new.1', tabs: tab, sites: [], page: {n: 1, kind: 'new', address: '', wrong: 0}});
   if (process.env.PICTURES) await p.picture(join(process.env.PICTURES, 'web-new-tab.png'));
   assert.deepEqual(await p.run(`(()=>{const i=document.querySelector('#own input');return [i.placeholder,i.getAttribute('aria-label'),i.autocomplete,document.activeElement===i]})()`), [HINT, HINT, 'off', true]);
+  assert.deepEqual(await p.run(`(()=>{const t=document.querySelector('[data-site]'),n=document.getElementById('new');return [t.querySelector('.name').textContent,t.title,t.getAttribute('aria-label'),n.title,n.getAttribute('aria-label')]})()`), Array(5).fill('New tab'));
   await p.s('Input.insertText', {text: ' other.example.org/x '});
   await p.run(`tell({...wcPage.state(),tabs:[]})`);
   await p.key('Enter', 13);
   assert.deepEqual(await p.run('said'), ['go other.example.org/x'], 'what was typed stays when only the tabs change');
-  await p.run(`said.length=0;tell({...wcPage.state(),page:{n:1,kind:'new',address:'',wrong:true}})`);
+  await p.run(`said.length=0;tell({...wcPage.state(),page:{n:1,kind:'new',address:'',wrong:1}})`);
+  const under = () => p.run(`[document.querySelector('#own .said').textContent,document.querySelector('#own input').value.trim()]`), NOT = 'This is not a website address. Check it and try again.';
+  assert.deepEqual(await under(), [NOT, 'other.example.org/x'], 'what was typed stays');
   assert.equal(await p.run(`document.querySelector('#own input').getAttribute('aria-invalid')`), 'true');
+  await p.s('Input.insertText', {text: 'cheap <b>flights</b>'});
+  await p.run(`tell({...wcPage.state(),tabs:[]})`);
+  assert.deepEqual(await under(), ['', 'cheap <b>flights</b>'], 'the line goes when the person types again, and does not come back by itself');
+  await p.run(`tell({...wcPage.state(),page:{n:1,kind:'new',address:'',wrong:2}})`);
+  assert.deepEqual(await under(), [NOT, 'cheap <b>flights</b>']);
+  const [x, y] = await p.run(`(()=>{const r=document.getElementById('new').getBoundingClientRect();return [r.x+r.width/2,r.y+r.height/2]})()`);
+  for (const type of ['mousePressed', 'mouseReleased']) await p.s('Input.dispatchMouseEvent', {type, x, y, button: 'left', clickCount: 1});
+  await p.s('Input.insertText', {text: 'typed'});
+  assert.deepEqual(await under(), ['', 'typed'], 'the + with its box there already: the keyboard goes back into it');
+  assert.deepEqual(await p.run('said.splice(0)'), ['new_tab']);
   const url = 'https://other.example.org/<b>x</b>?id=7';
-  const ask = async (state, n = 2) => { await p.run(`tell(${JSON.stringify({active: 'new.1', tabs: [{id: 'new.1', name: 'other.example.org', n}], sites: [], page: {n, kind: 'ask', url, state}})})`); await wait(50); };
+  const ask = async (state, n = 2, back = false) => { await p.run(`tell(${JSON.stringify({active: 'new.1', tabs: [{id: 'new.1', name: 'other.example.org', n}], sites: [], page: {n, kind: 'ask', url, state, back}})})`); await wait(50); };
   const own = () => p.run(`document.getElementById('own').innerText.replace(/\\s*\\n+\\s*/g,'\\n').trim()`);
   await ask('form');
   assert.equal(await own(), `This site is not on our list. Why do you need it?\n${url}\nAsk admin to allow\nCancel`);
@@ -242,15 +256,28 @@ test('a new tab and the question for a site that is not on the list', async () =
   await ask('sending');
   assert.equal(await p.run(`document.querySelector('#own .ask').disabled`), true);
   await ask('failed');
-  assert.match(await own(), /Could not send\. Nothing was sent\./);
+  assert.match(await own(), /Could not send\. Nothing was sent\. Please try again\./);
   assert.equal(await p.run(`document.querySelector('#own .why').value`), 'For the tender', 'the reason is still there');
+  await ask('unanswered');
+  assert.match(await own(), /\nNo answer yet\. It may have been sent\. Ask again only if nobody answers\.\n/);
+  assert.deepEqual(await p.run(`[document.querySelector('#own .why').value,document.querySelector('#own .why').disabled,document.querySelector('#own .ask').disabled]`), ['For the tender', false, false]);
+  if (process.env.PICTURES) await p.picture(join(process.env.PICTURES, 'web-no-answer.png'));
   for (const [state, text] of [['sent', 'Sent to your administrator.'], ['never', 'This site is not allowed.'], ['too_many', 'You have asked for many sites today. Try again tomorrow, or talk to your administrator.']]) {
     await ask(state);
     assert.equal(await own(), `${text}\n${url}`);
     await ask('form', 3);
+    await ask(state, 3, true);
+    assert.equal(await own(), `${text}\n${url}\nBack`, 'a website is behind it');
+    await p.run('said.length=0');
+    await p.click('Back');
+    assert.deepEqual(await p.run('said'), ['ask_cancel']);
+    if (process.env.PICTURES && state === 'sent') await p.picture(join(process.env.PICTURES, 'web-sent-back.png'));
+    await ask('form', 4);
   }
   await p.run(`tell({active:'',tabs:[],sites:[]})`);
   assert.equal(await p.run(`document.documentElement.innerHTML.includes('example')`), false, 'nothing typed is left');
+  await p.run(`tell({active:'bank',tabs:[{id:'bank',name:'Bank',n:0}],sites:[{id:'bank',name:'Bank'}],covered:true})`);
+  assert.equal(await p.run(`document.getElementById('tiles').hidden`), true, 'a covered website: nothing in its place');
   await p.run('said.length=0');
   await p.click('+');
   assert.deepEqual(await p.run('said'), ['new_tab']);
@@ -260,6 +287,7 @@ test('a new tab and the question for a site that is not on the list', async () =
 test('the name over the outside websites', async () => {
   const p = await open('mark', {name: 'A. <Person> \u00b7 27 Dec 2026 \u00b7 09:05', strength: 2});
   await wait(100);
+  assert.deepEqual(await p.run('said'), ['drawn']);
   assert.match(await p.run(`decodeURIComponent(document.getElementById('mark').style.backgroundImage)`), /opacity="0\.13".*A\. &#60;Person&#62; \u00b7 27 Dec 2026/);
   assert.deepEqual(await p.run(`[document.body.innerText.trim(),getComputedStyle(document.body).backgroundColor]`), ['', 'rgba(0, 0, 0, 0)']);
   await p.close();
@@ -300,6 +328,29 @@ test('the find bar and the picture of what to share', async () => {
   await p.close();
 });
 
+test('pages in every colour, light and dark', async () => {
+  const rgb = (h) => `rgb(${[1, 3, 5].map((i) => parseInt(h.slice(i, i + 2), 16)).join(', ')})`;
+  for (const name of ['web', 'strip', 'paused']) for (const [colour, modes] of Object.entries(colours.DESK_COLOURS)) for (const dark of [false, true]) {
+    const p = await open(name, name === 'web' ? {page: {n: 1, kind: 'ask', url: 'https://other.example.org/', state: 'form'}} : {product: 'X'}, {colour, dark, height: name === 'strip' ? 22 : 600}), c = modes[dark ? 'dark' : 'light'];
+    assert.equal(await p.run('getComputedStyle(document.body).backgroundColor'), rgb(name === 'strip' ? c.bar : c.canvas), `${name} ${colour} ${dark}`);
+    if (name === 'web') assert.deepEqual(await p.run(`[getComputedStyle(document.getElementById('row')).backgroundColor,getComputedStyle(document.querySelector('.ask')).backgroundColor]`), [rgb(c.side), rgb(c.button)]);
+    await p.close();
+  }
+});
+
+test('a name whose picture cannot be drawn is not said to be there', async () => {
+  const p = await open('mark', {name: 'A\ufffe', strength: 2});      // no character of an SVG: the engine refuses the picture
+  await wait(500);
+  assert.deepEqual(await p.run(`[said, document.getElementById('mark').style.backgroundImage]`), [[], '']);
+  await p.run(`tell({name: 'A. Person', strength: 2})`);
+  await wait(500);
+  assert.deepEqual(await p.run('said'), ['drawn']);
+  await p.run(`tell({name: 'B\ufffe', strength: 2})`);
+  await wait(500);
+  assert.deepEqual(await p.run(`[said.length, decodeURIComponent(document.getElementById('mark').style.backgroundImage).includes('A. Person')]`), [1, true], 'the one before stays');
+  await p.close();
+});
+
 test('nothing from outside, and no error in any page', () => {
   const own = readdirSync(pages).filter((n) => /\.(html|css|js|svg)$/.test(n));
   for (const n of own.filter((n) => n.endsWith('.html'))) {
@@ -307,7 +358,7 @@ test('nothing from outside, and no error in any page', () => {
     assert.match(s, /http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self'( data:)?; base-uri 'none'; form-action 'none'"/, n);
     assert.doesNotMatch(s, /https?:|<script>|<style|style="|\son\w+=/, n);
   }
-  assert.deepEqual([...new Set(asked)].filter((u) => !own.includes(u.slice(1)) && u !== '/favicon.ico'), []);
+  assert.deepEqual([...new Set(asked)].filter((u) => !own.includes(u.slice(1).split('?')[0]) && u !== '/favicon.ico'), []);
   assert.deepEqual(problems.filter((p) => !/favicon|404/.test(p)), []);
   const brand = fileURLToPath(new URL('../../../../../branding/unformat/logo.svg', import.meta.url));
   assert.equal(readFileSync(join(pages, 'logo.svg'), 'utf8'), readFileSync(brand, 'utf8'));

@@ -19,6 +19,7 @@
   the app shows to administrators only: an HR Head can use it once the app shows it to them.
 * It gives no other role and opens neither the records of administrators nor their guard, and nothing in Drive, mail or chat.
 """
+import contextlib
 import datetime
 
 import frappe
@@ -462,11 +463,7 @@ def _works_here(user):
     """It never stops the end of a window: whoever cannot be looked up is told."""
     from erpnext_drive_integrations.custom_hr import access
     try:
-        if hasattr(access, 'works_here'):   # the one rule for everybody; what follows only stands in until it is there
-            return access.works_here(user)
-        today = str(frappe.utils.now_datetime().date())
-        records = frappe.get_all('Employee', filters={'user_id': user}, fields=['status', 'relieving_date']) or []
-        return not records or any(row.get('status') != 'Left' and not (row.get('relieving_date') and str(row['relieving_date'])[:10] < today) for row in records)
+        return access.works_here(user)
     except Exception:  # noqa: BLE001
         frappe.log_error(title='Whether an HR Head still works here could not be read')
         return True
@@ -480,23 +477,66 @@ def over(user=None):
 
 
 def tick():
-    """Every ten minutes: what is over ends. Also a window role that no open window explains, and a question nobody answered."""
+    """Every ten minutes: what is over ends. Also a window role that no open window explains, and a question nobody answered. Each case, account and
+    question is a step by itself (`_alone`): one that fails stops no other."""
     from erpnext_drive_integrations.custom_hr import personal_told
-    for case in over():
-        _end(case, 'time')
-    held = frappe.get_all('Has Role', filters={'role': ['in', sorted(ROLES.values())], 'parenttype': 'User'}, fields=['parent', 'role']) or []
-    for user in sorted({row['parent'] for row in held if row['role'] in ROLES.values()}):
-        if {row['role'] for row in held if row['parent'] == user} & set(ROLES.values()) != live_roles(user):
-            _put_roles(user, live_roles(user))
-    limit = frappe.utils.now_datetime() - datetime.timedelta(days=WAITS_DAYS)
-    for row in _rows({'state': WAITING}):
-        if frappe.utils.get_datetime(row.creation) < limit:
-            _close(row, ENDED, 'time')
-            _step('ended', row, 'time')
-        elif row.kind == RECORD:
-            _ring_who_answers(row)
+    for case in list((ownership.readable() or {}).get('open') or {}):
+        _alone(f'the end of case {case}', lambda: _end_when_over(case))
+    for user in _alone('the accounts with a window role', _with_window_roles) or ():
+        _alone('the window roles of one account', lambda: _right_roles(user))
+    for row in _alone('the questions that wait', lambda: _rows({'state': WAITING})) or ():
+        _alone(f'the question of case {row.name}', lambda: _still_waits(row))
     personal_told.tidy()
-    _remind_to_confirm()
+    _alone('the reminder to confirm as the owner', _remind_to_confirm)
+
+
+def _end_when_over(case):
+    if case not in over():
+        return
+    with ownership.change():   # around all of it, so that the record is written last (`_alone`)
+        _end(case, 'time')
+
+
+def _with_window_roles():
+    return sorted({row['parent'] for row in frappe.get_all(
+        'Has Role', filters={'role': ['in', sorted(ROLES.values())], 'parenttype': 'User'}, fields=['parent', 'role']) or [] if row['role'] in ROLES.values()})
+
+
+def _right_roles(user):
+    held = {row['role'] for row in frappe.get_all('Has Role', filters={'parent': user, 'parenttype': 'User'}, fields=['parent', 'role']) or []}
+    if held & set(ROLES.values()) != live_roles(user):
+        # Saving the account can change the record too: written last (`_alone`). A record that cannot be read keeps no role alive.
+        with ownership.change() if ownership.readable() else contextlib.nullcontext():
+            _put_roles(user, live_roles(user))
+
+
+def _still_waits(row):
+    if frappe.utils.get_datetime(row.creation) < frappe.utils.now_datetime() - datetime.timedelta(days=WAITS_DAYS):
+        _close(row, ENDED, 'time')
+        _step('ended', row, 'time')
+    elif row.kind == RECORD:
+        _ring_who_answers(row)
+
+
+def _alone(what, step):
+    """One step of the ten-minute job by itself: when it fails, what it wrote is undone, a line says so without any name, and the next one runs. It
+    answers what the step answers. Nothing may follow `ownership.change` in a step: the copy of the record is written with the commit."""
+    frappe.db.savepoint('personal_step')
+    try:
+        return step()
+    except Exception as error:  # noqa: BLE001 - tried again in ten minutes
+        if _was_busy(error):
+            raise   # the database has given up the whole transaction
+        frappe.db.rollback(save_point='personal_step')
+        frappe.log_error(title='A step of the ten-minute job for personal data failed', message=f'{what}: {type(error).__name__}')
+        return None
+
+
+def _was_busy(error):
+    """Also when it was turned into "in progress" for an app on the way up (`request_log.in_progress`)."""
+    while error is not None and not isinstance(error, ownership._busy()):
+        error = error.__cause__ or error.__context__
+    return error is not None
 
 
 def _remind_to_confirm():
@@ -520,10 +560,10 @@ def _remind_to_confirm():
         if kept.get('reminded') != state.get('reminded') or kept['owner']:
             return   # another run of this job was first, or the owner has just confirmed
         kept['reminded'] = ownership.now().isoformat()
-    if since:   # else the weeks are counted from now
-        named = ownership._named(state)
-        ownership.tell([named['user']] if named else ownership.users(), codes[0], line=personal_texts.text(codes[0]))
-        app_settings.alert(NO_OWNER_ALERT, title, detail)
+        if since:   # else the weeks are counted from now
+            named = ownership._named(state)
+            ownership.tell([named['user']] if named else ownership.users(), codes[0], line=personal_texts.text(codes[0]))
+            app_settings.alert(NO_OWNER_ALERT, title, detail)
 
 
 def before_work():

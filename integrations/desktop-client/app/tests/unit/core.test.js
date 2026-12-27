@@ -102,6 +102,10 @@ test('links', () => {
     ['/place', ''], ['/place/', ''], ['/place#drive', ''], ['/place?x=1', ''], ['/place#open:/desk/x', '/desk/x'], ['/place?a=1&open=%2Fdesk%2Fx%3Fy#z', '/desk/x?y'],
     ['/place#open:https://other.example.com/desk/', ''], ['/place?open=%2Fdesk%2Fa%20b', ''], ['/place?reopen=/desk/x', '']]) assert.equal(of(erp + s), '|' + want, s);
   for (const s of ['/desk', '/insightsx', '/files/a.pdf', '/api/method/x', '/printview?a', '/login', '/', '/desk/a b', '/desk/a\\b', '/place2', '//desk/x', '/desk/' + 'x'.repeat(5000)]) assert.equal(of(erp + s), 'no', s);
+  // Never one that calls something on the server, however it is written.
+  for (const s of ['/desk/x?cmd=logout', '/desk/x?a=1&cmd=x', '/desk/x?CMD=x', '/desk/x?%63md=x', '/desk/x?%2563md=x', '/desk/x?a=1%26cmd=x', '/desk/x?cmd', '/desk/x?+cmd+=x', '/desk/x?a;cmd=x', '/desk/x#?cmd=x', '/insights?cmd=x', '/app/x?cmd=x', '/place?cmd=x', '/place#open:/desk/x?cmd=x', '/place?open=%2Fdesk%2Fx%3Fcmd%3Dx']) { assert.equal(of(erp + s), 'no', s); yes(c.hasCommand(erp + s), s); }
+  assert.equal(of(files + '/f?cmd=x'), 'no');
+  for (const s of ['/desk/cmd', '/desk/x?command=1', '/desk/x?a=cmd', '/desk/x?xcmd=1', '/desk/x?q=100%']) assert.equal(of(erp + s), '|' + s, s);
   // A file somebody sent: exactly this address.
   const sent = '/received-file?id=' + 'aZ0_-'.repeat(4);
   for (const s of [sent, sent + 'x'.repeat(120), '/place#open:' + sent]) assert.equal(of(erp + s), '|' + s.replace('/place#open:', ''), s);
@@ -497,4 +501,32 @@ test('the outside window: the answer to a question, the name over it, and what i
   assert.equal(page('go'), null);
   assert.equal(c.parsePageCall('mark', 'act', ['new_tab']), null);
   assert.equal(c.nameText('A. Person', new Date(2026, 11, 27, 9, 5).getTime()), 'A. Person \u00b7 27 Dec 2026 \u00b7 09:05');
+});
+
+test('no website without the name over it, for at most 10 seconds', () => {
+  const x = (more = {}) => ({ said: true, wanted: true, drawn: false, ours: true, ...more }), n = new c.NameCover();
+  same([n.look(0, x({ said: false })), n.look(9999, x({ said: false })), n.look(10000, x({ said: false })), n.look(10001, x({ said: false }))], ['', '', 'silent', 'open']);
+  n.clear();
+  same([n.look(20000, x({ said: false })), n.look(20001, x({ wanted: false }))], ['', 'open']);
+  same([n.look(30000, x()), n.look(30500, x({ drawn: true })), n.look(50000, x()), n.look(59999, x()), n.look(60000, x()), n.look(60001, x())], ['', 'open', '', '', 'missing', 'open']);
+  same([n.look(61000, x({ drawn: true })), n.look(62000, x())], ['open', ''], 'one that comes back late counts again');
+  same([n.look(63000, x({ ours: false })), n.look(99000, x({ ours: false })), n.look(99001, x())], ['', '', ''], 'the time does not run while another program is in front');
+  n.rest();
+  same([n.look(200000, x()), n.look(210000, x())], ['', 'missing']);
+});
+
+test('the colours: only a name from the list, and the page has them before it is drawn', () => {
+  const k = require('../../src/colours.js'), html = '<!doctype html>\n<html lang="en">';
+  same(c.parseDeskCall('look', ['ocean', true]), { what: 'look', colour: 'ocean', dark: true });
+  for (const bad of [['ocean'], [1, true], ['x'.repeat(21), true], ['ocean', 'dark']]) same(c.parseDeskCall('look', bad), null);
+  for (const odd of ['', 'Ocean', '__proto__', 'constructor', undefined, '"><script>']) {
+    same([k.known(odd), k.themed(html, { colour: odd, dark: false })], ['unformat', '<!doctype html>\n<html lang="en" data-colour="unformat" data-theme="light">']);
+    same(k.deskColours(odd, true), k.DESK_COLOURS.unformat.dark);
+  }
+  same(k.themed(html, { colour: 'plum', dark: true }), '<!doctype html>\n<html lang="en" data-colour="plum" data-theme="dark">');
+  const pages = path.join(__dirname, '../../pages');
+  for (const f of fs.readdirSync(pages).filter(f => f.endsWith('.html') && f !== 'mark.html')) {
+    const s = fs.readFileSync(path.join(pages, f), 'utf8');
+    yes(s.includes('<html lang="en">') && s.indexOf('href="colours.css"') > 0 && s.indexOf('href="colours.css"') < s.search(/href="(?:pages|web)\.css"/), f);
+  }
 });

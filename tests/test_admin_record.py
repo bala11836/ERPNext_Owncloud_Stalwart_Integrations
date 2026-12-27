@@ -1460,8 +1460,7 @@ class TheReport(Site):
         folder = ROOT / 'erpnext_drive_integrations/custom_hr'
         source = ''.join((folder / name).read_text(encoding='utf-8') for name in ('mailbox_access.py', 'mailbox_left.py', 'mailbox_message.py', 'content_guard.py'))
         codes = set(re.findall(r"'(line_mailbox_[a-z]+)'", source)) | {'line_mailbox_' + kind for kind in ('shared', 'left', 'emergency')}
-        kinds = {code[len('notice_content_'):] for code in owner_rules.NO_TEXT_YET if code.startswith('notice_content_')}
-        codes |= {'notice_content_' + kind for kind in kinds - set(content_guard.AT_ONCE) - {'silent', 'unreadable', 'more', 'lowered'}}
+        codes |= {'notice_content_' + kind for kind in set(content_guard.FIRST) - set(content_guard.AT_ONCE) - {'administrators'}}
         codes |= {'line_pass', 'line_late', 'line_full_rights_ended'} | {f'line_installed_{act}_{role}' for act in ('on', 'off') for role in ('administrator', 'hr_head', 'department_head')}
         codes |= {f'line_area_{act}_{kind}' for act in ('in', 'off', 'no', 'over', 'own', 'not') for kind in ('department', 'project', 'group')}
         codes |= {'line_area_' + one for one in ('switch_on', 'switch_off', 'own_manager', 'not_manager', 'own_level', 'not_level', 'room', 'changed', 'changed_more', 'afresh')}   # team_tasks/areas.py

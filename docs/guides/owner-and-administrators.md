@@ -189,6 +189,9 @@ It replaces decisions 13 and 26 of 1 December 2026 ("the HR Head and the admin")
   before loses it once an owner has confirmed on the phone, and it waits for that owner. Before that nothing is taken, also when an owner stands in
   the site config. HR Manager comes off then too and does not wait: an administrator is not the HR Head. An HR Head who is no administrator keeps the role.
   *Changed 27 December 2026:* ~~the owner may give an administrator the HR Head's role too~~; that is refused (`two_roles`, section 3a).
+- **A question about one personal record rings on the phone of who answers it,** like every other approval, with the usual reminders. The alert says only that an
+  approval waits: not whose record, who asks or what. It leaves the phone when somebody answered, the question was taken back or is 7 days old, or when this person
+  may not answer any more. The page's calls and fields: `custom_hr/API.md`, "One personal record".
 - **Attendance, check-ins, leave, shifts, expense claims, appraisals, grievances and the like open by person** (`personal_people.py`), not by the role
   Employee: one's own, those of the people below one, and those one is named to decide. An administrator gets one's own and what they are named for.
 - **Drivers (licence, address), Activity Cost and Timesheet (what an hour of a person costs)** are closed to administrators but their own, whatever other role

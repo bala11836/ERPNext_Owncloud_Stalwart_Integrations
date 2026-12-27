@@ -1,6 +1,6 @@
 """The calls for one personal record or a window (personal_window.py; owner, 27 December 2026): first the Desk's, then those for
-a screen in the owner's phone app. No screen shows them yet: their texts wait for the owner. When the app gets its screen, this
-file joins the contract the app knows (`contract.MODULES`); until then no app calls it."""
+the phone app's page "Read one personal record". The app knows this file by its contract (`contract.MODULES`): a change of a call here
+needs a new number there. Arguments and answers: API.md, "One personal record"."""
 import frappe
 
 from erpnext_drive_integrations.custom_hr import ownership, personal_roles, personal_told, personal_window, presence
@@ -58,7 +58,8 @@ def question(case=None, user=None, kinds=None, days=None, reason=None):
 
 @frappe.whitelist(methods=['GET'])
 def owner_data_list():
-    """For the owner and an HR Head: `waiting` (the single cases this person answers), `open` (cases, for the owner windows too), and for
+    """For the owner and an HR Head: `waiting` (the single cases this person answers), `open` (cases, for the owner windows too), each row with
+    `whose` (the person's name; null for several people, and in a row somebody else answers), `minutes` (how long a record opens), and for
     the owner only `roles` (roles that open personal data and wait, by administrator), `kinds`, `days`, `most_days` (else empty).
     Refusals: phone_only, owner_only, administrator_no_approval."""
     ownership.require_app()

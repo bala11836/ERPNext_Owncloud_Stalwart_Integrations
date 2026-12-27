@@ -18,6 +18,7 @@ sys.path.insert(0, str(ROOT))
 sys.path.insert(0, str(ROOT / 'tests'))
 from owner_site import (A, B, C, OWNER, PERSON, Account, OwnerSite, Row, administrators, fake, owner_rules,  # noqa: E402
                         ownership)
+from erpnext_drive_integrations.notifications import service as notifications  # noqa: E402
 from erpnext_drive_integrations.custom_hr import (access, permissions, personal_data, personal_hooks,  # noqa: E402
                                                    personal_insights, personal_roles, personal_rules, presence)
 from erpnext_drive_integrations.custom_hr import personal_rules as rules  # noqa: E402
@@ -809,7 +810,7 @@ class Windows(OwnerSite):
         self.pushed = []
         for patch in (mock.patch.object(presence, 'setting', side_effect=lambda key: self.numbers[key] if key in self.numbers else before(key)),
                       mock.patch.object(window, '_note', side_effect=lambda *a, **k: self.pushed.append((a, k))),
-                      mock.patch.object(fake, 'get_meta', self.meta, create=True)):
+                      mock.patch.object(fake, 'get_meta', self.meta, create=True), *self.phones()):
             patch.start()
             self.addCleanup(patch.stop)
         self.world.committed['Salary Slip'] = {'SLIP-1': {'employee': 'EMP-1', 'employee_name': 'Some One', 'net_pay': 5, 'secret': 'x'},
@@ -821,6 +822,20 @@ class Windows(OwnerSite):
         self.addCleanup(fake.conf.pop, window.ANSWERED, None)
         self.world.committed['Personal Data Case'] = {}
         self.make_owner()
+
+    def phones(self):
+        """The notification service: `ringing` is {case: the people whose phone shows its alert}, `rang` every call of it."""
+        self.ringing, self.rang = {}, []
+
+        def notify(users, kind, doctype, name, **more):
+            new = {u for u in users if u != fake.session.user} - self.ringing.setdefault(name, set())
+            self.ringing[name] |= new
+            self.rang += [(user, kind, doctype, name, more) for user in sorted(new)]
+
+        def close_others(doctype, name, keep):
+            self.ringing[name] = self.ringing.get(name, set()) & set(keep)
+        return [mock.patch.object(notifications, 'notify', notify), mock.patch.object(notifications, 'close_others', close_others),
+                mock.patch.object(notifications, 'resolve', lambda doctype, name: self.ringing.pop(name, None))]
 
     HIRING = {'Job Applicant': [('email_id', 'Data', 'Email'), ('phone_number', 'Data', 'Phone')],
               'Employee Referral': [('email', 'Data', 'Email'), ('referrer', 'Link', 'Employee')],
@@ -1268,6 +1283,76 @@ class Windows(OwnerSite):
         self.done(HR, window.finish, theirs)
         self.act(A, 'qr')
         self.assertEqual(self.code(window.read, theirs), 'case_closed', 'the HR Head ended it')
+
+    def test_whose_record_it_is_stands_only_where_one_answers(self):
+        self.world.committed['Employee'].update({'EMP-1': {'employee_name': 'Some One'}, f'EMP-{HR}': dict(self.world.committed['Employee'][f'EMP-{HR}'], employee_name='The Head')})
+        self.world.committed['Salary Slip']['SLIP-9'] = {'employees': [Row(doctype='Payroll Employee Detail', employee=e) for e in ('EMP-1', 'EMP-2')]}
+        theirs, owners = self.asked(), self.done(A, window.ask, 'Salary Slip', 'SLIP-H', self.WHY)['case']
+        several = self.done(A, window.ask, 'Salary Slip', 'SLIP-9', self.WHY)['case']
+        self.opened(user=B)
+        rows = lambda key: {each['record_name']: each['whose'] for each in window.waiting()[key]}
+        self.act(HR)
+        self.assertEqual(rows('waiting'), {'SLIP-1': 'Some One', 'SLIP-9': None}, 'none for several people')
+        self.act(OWNER)
+        self.assertEqual((rows('waiting'), rows('open')), ({'SLIP-H': 'The Head'}, {None: None}))
+        self.done(HR, window.decide, theirs, True)
+        self.done(HR, window.decide, several, True)
+        self.done(OWNER, window.decide, owners, True)
+        self.act(HR)
+        self.assertEqual(rows('open'), {'SLIP-1': 'Some One', 'SLIP-9': None, 'SLIP-H': None}, "the HR Head's own: the owner answers it")
+        self.act(OWNER)
+        self.assertEqual(rows('open'), {'SLIP-1': None, 'SLIP-9': None, 'SLIP-H': 'The Head', None: None})
+        self.act(A)
+        self.assertNotIn('whose', str(window.mine()))
+
+    def test_the_list_says_how_long_a_record_opens(self):
+        for setting, minutes in ((60, 60), (15, 15), (600, 60)):
+            self.numbers['personal_case_minutes'] = setting
+            self.act(HR)
+            self.assertEqual(window.waiting()['minutes'], minutes)
+
+    # ---------- the alert on the phone ----------
+    def test_a_question_rings_on_the_phone_of_who_answers_and_names_nobody(self):
+        case, owners = self.asked(), self.done(A, window.ask, 'Salary Slip', 'SLIP-H', self.WHY)['case']
+        self.assertEqual(self.rang, [(HR, 'decide', 'Personal Data Case', case, {'reason': 'approval', 'state': 'Waiting'}),
+                                     (OWNER, 'decide', 'Personal Data Case', owners, {'reason': 'approval', 'state': 'Waiting'})])
+        self.opened(user=B)
+        self.assertEqual(len(self.rang), 2, 'a window asks nobody')
+
+    def test_the_alert_goes_with_the_question(self):
+        for answer in (lambda case: self.done(HR, window.decide, case, True), lambda case: self.done(HR, window.decide, case, False),
+                       lambda case: self.done(A, window.finish, case)):
+            case = self.asked()
+            self.assertEqual(self.ringing, {case: {HR}})
+            answer(case)
+            self.assertEqual(self.ringing, {})
+            self.done(HR, window.finish, case)
+        self.asked()
+        self.later(days=8)
+        with self.on_server():
+            self.world.rollback()
+            window.tick()
+        self.assertEqual(self.ringing, {}, 'nobody answered it')
+
+    def test_the_alert_follows_who_may_answer(self):
+        case = self.asked()
+        self.make_head('hari@x')
+        with self.on_server():
+            self.world.rollback()
+            window.tick()
+            window.tick()
+        self.assertEqual((self.ringing, [each[0] for each in self.rang]), ({case: {HR, 'hari@x'}}, [HR, 'hari@x']), 'each once')
+        self.world.committed['User'][HR]['roles'].remove(HEAD)
+        with self.on_server():
+            self.world.rollback()
+            window.tick()
+        self.assertEqual(self.ringing, {case: {'hari@x'}})
+
+    def test_phones_that_cannot_be_told_stop_no_question(self):
+        with mock.patch.object(notifications, 'notify', side_effect=RuntimeError), mock.patch.object(notifications, 'resolve', side_effect=RuntimeError):
+            case = self.asked()
+            self.done(HR, window.decide, case, True)
+        self.assertEqual(self.world.committed['Personal Data Case'][case]['state'], 'Open')
 
     def test_what_can_be_asked(self):
         self.act(PERSON)

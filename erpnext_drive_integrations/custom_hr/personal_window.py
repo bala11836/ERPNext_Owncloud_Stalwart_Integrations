@@ -147,7 +147,38 @@ def ask(record_type, record_name, reason):
     case = _write(kind=RECORD, state=WAITING, administrator=user, reason=reason, record_type=record_type, record_name=record_name)
     _step('asked', _row(case))
     _tell(people, 'notice_case_asked', name=ownership.full_name(user))
+    _ring(case, people)
     return {'code': 'done', 'case': case}
+
+
+def _ring(case, people):
+    """The alert on the phone of who answers, with its reminders, as for every other approval (notifications/service.py): it carries no name and
+    says not what waits. Set-up does not silence it: it is the question itself. It never stops the question."""
+    try:
+        from erpnext_drive_integrations.notifications import rules as theirs
+        from erpnext_drive_integrations.notifications import service
+        service.notify(people, theirs.DECIDE, DOCTYPE, case, reason='approval', state=WAITING)
+    except Exception:  # noqa: BLE001
+        frappe.log_error(title='The phones were not told of a question about a personal record')
+
+
+def _ring_no_more(case, keep=None):
+    """Nobody has to answer it any more, or only those in `keep`: the alert leaves the other phones."""
+    try:
+        from erpnext_drive_integrations.notifications import service
+        service.resolve(DOCTYPE, case) if keep is None else service.close_others(DOCTYPE, case, keep)
+    except Exception:  # noqa: BLE001
+        frappe.log_error(title='The alert of a question about a personal record was not taken away')
+
+
+def _ring_who_answers(row):
+    """Who may answer can change while a question waits: another HR Head, another owner."""
+    try:
+        people = [each for each in {*_heads(), *ownership.users()} if frappe.db.get_value('User', each, 'enabled') and not _why_not(row, each)]
+    except (frappe.PermissionError, frappe.ValidationError):   # the sign-in service does not answer: all stays as it is
+        return
+    _ring_no_more(row.name, people)
+    _ring(row.name, people)
 
 
 def read(case):
@@ -228,7 +259,7 @@ def _may_answer(row, user):
 
 def waiting():
     """For the owner: the questions they answer, all that is open, and which roles of administrators wait (personal_roles). For an
-    HR Head: the questions they answer and the single cases that are open. `messages`: who was not told yet that their record was opened."""
+    HR Head: the questions they answer and the single cases that are open. `whose`: the person's name, only for who answers that row. `messages`: who was not told yet that their record was opened."""
     from erpnext_drive_integrations.custom_hr import access, personal_told, personal_who
     state, user = ownership.current() or {}, frappe.session.user
     owner = access.is_owner()
@@ -237,7 +268,8 @@ def waiting():
     if not owner and personal_who.is_administrator(user):
         refuse('administrator_no_approval')
     opened = [row for row in _rows({'state': OPEN}) if owner or row.kind == RECORD]
-    found = {'messages': personal_told.waiting(user, owner), 'waiting': [_public(row) for row in _rows({'state': WAITING}) if not _why_not(row, user)], 'open': [_public(row) for row in opened],
+    found = {'messages': personal_told.waiting(user, owner), 'waiting': [_named(row) for row in _rows({'state': WAITING}) if not _why_not(row, user)],
+             'open': [_public(row) | {'whose': None} if _why_not(row, user) else _named(row) for row in opened], 'minutes': _minutes(),
              'roles': {}, 'kinds': [], 'days': None, 'most_days': None}
     if owner:
         found.update(roles={each: list(roles) for each, roles in (state.get('waiting') or {}).items()}, kinds=list(rules.KINDS),
@@ -253,7 +285,7 @@ def decide(case, approve, hold_back=None):
 
 
 def _decide(case, approve, hold_back=None):
-    from erpnext_drive_integrations.custom_hr import access, presence
+    from erpnext_drive_integrations.custom_hr import access
     row = _locked(case)
     if row.state != WAITING:
         refuse('case_closed')
@@ -263,16 +295,21 @@ def _decide(case, approve, hold_back=None):
         _step('refused', row)
         _tell([row.administrator], 'notice_case_refused')
         return {'code': 'done', 'case': row.name, 'state': REFUSED}
-    minutes = min(60, int(presence.setting('personal_case_minutes')))
     return _open(row, {'user': _administrator(row.administrator), 'kind': RECORD, 'type': row.record_type, 'name': row.record_name,
                        'by': 'owner' if access.is_owner() else 'hr_head', 'approver': frappe.session.user},
-                 datetime.timedelta(minutes=minutes), 'notice_case_opened', hold_back)
+                 datetime.timedelta(minutes=_minutes()), 'notice_case_opened', hold_back)
 
 
 def open_window(user, kinds, days, reason):
     """The owner's signed call on the phone."""
     ownership.signed_owner()
     return _open_window(*_window(user, kinds, days), _reason(reason))
+
+
+def _minutes():
+    """How long an approved record stays open."""
+    from erpnext_drive_integrations.custom_hr import presence
+    return min(60, int(presence.setting('personal_case_minutes')))
 
 
 def _most():
@@ -320,6 +357,8 @@ def _open(row, entry, lasts, notice, hold_back=None):
                 personal_told.hold_back(state, row, hold_back)
     frappe.db.set_value(DOCTYPE, row.name, {'state': OPEN, 'opened_at': frappe.utils.now_datetime(), 'opened_by': frappe.session.user,
                                             'ends_at': ownership.shown(until.isoformat())})
+    if row.kind == RECORD:
+        _ring_no_more(row.name)
     _step('opened', row, ownership.shown(until.isoformat()))
     _tell([entry['user']], notice)
     return {'code': 'done', 'case': row.name, 'state': OPEN, 'until': ownership.shown(until.isoformat())}
@@ -407,6 +446,8 @@ def tick():
         if frappe.utils.get_datetime(row.creation) < limit:
             _close(row, ENDED, 'time')
             _step('ended', row, 'time')
+        elif row.kind == RECORD:
+            _ring_who_answers(row)
     personal_told.tidy()
 
 
@@ -624,9 +665,16 @@ def _public(row):
             for key in FIELDS} | {'administrator_name': ownership.full_name(row.get('administrator'))}
 
 
+def _named(row):
+    from erpnext_drive_integrations.custom_hr import personal_who
+    return _public(row) | {'whose': personal_who.whose(frappe.get_doc(row.record_type, row.record_name))}
+
+
 def _close(row, state, because):
     frappe.db.set_value(DOCTYPE, row.name, {'state': state, 'closed_because': because, 'closed_at': frappe.utils.now_datetime(),
                                             'closed_by': frappe.session.user})
+    if row.kind == RECORD and row.state == WAITING:
+        _ring_no_more(row.name)
 
 
 def _tell(people, code, **values):

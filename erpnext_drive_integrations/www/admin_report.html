@@ -12,6 +12,8 @@ button:focus-visible{outline:3px solid #7dd3fc;outline-offset:2px}
 :root[data-colour] body{background:var(--desk-canvas);color:var(--desk-text)}:root[data-colour] .muted{color:var(--desk-muted)}:root[data-colour] a{color:var(--desk-link)}
 :root[data-colour] section{background:var(--desk-surface);border-color:var(--desk-line)}:root[data-colour] button{background:var(--desk-surface);border-color:var(--desk-edge)}
 :root[data-theme=dark] h3.ask{color:#f2a19b}:root[data-theme=dark] h3.unusual{color:#f2c94c}
+/* The sign beside a warning, on the screen only: the printed report stays as it was. */
+@media screen{h3.ask::before,h3.unusual::before{content:"";content:"" / "Warning";display:inline-block;flex:none;width:1.15em;height:1.15em;margin-inline-end:.4em;vertical-align:-.2em;background:linear-gradient(currentColor,currentColor);clip-path:polygon(evenodd,50% 4%,100% 96%,0 96%,50% 4%,43% 36%,43% 68%,57% 68%,57% 36%,43% 36%,50% 4%,43% 75%,43% 88%,57% 88%,57% 75%,43% 75%,50% 4%)}}
 </style></head>
 <body><main id="report" aria-live="polite"></main>
 <script>

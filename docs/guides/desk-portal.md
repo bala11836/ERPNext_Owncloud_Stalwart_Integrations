@@ -830,6 +830,7 @@ there on another computer too. If the server does not answer, the colour stays u
 | Six colours; each person chooses; kept with the person. | Owner, 27 December 2026, from a picture: the app should look like an app of its own. |
 | Text has a contrast of at least 4.5 and controls 3, in all twelve combinations; our administration pages keep 7. | Owner's condition, checked by the test. Where the picture could not be read (buttons in dark), the colour is as much lighter as needed. |
 | Red, amber and green keep their meaning: no theme changes them. Numbers on the coloured bar get a white ring. | Same day. |
+| Red is never the only difference. An error or a warning has a drawn warning sign beside its text (screen readers say "Warning"). A deleting button has the page's own ground, a red border, red text and the sign; it never looks like a main button. A status with its word in a pill stays as it is. | Same day: in Brick the red of an error is nearly the colour of a link, and some people cannot tell red from green. |
 | Printouts, mails and the name over the screen do not change. | Same day. The colours are set for the screen only; a mail's text stands in its own frame. |
 | A client's own colours in webmail (upstream's brand palette) stay the default; only another colour that the person chose replaces them. | Same day. |
 
@@ -837,6 +838,9 @@ there on another computer too. If the server does not answer, the colour stays u
 - The one list: `portal/colours.json` (name, the colour, the link's colour in light and dark). `portal/colours.py` works out every
   other value. `python tools/desk_colours.py` writes the values into the six files that use them, between `DESK-COLOURS-BEGIN` and
   `DESK-COLOURS-END`; run it after every change of the list. The test fails when a copy is not current.
+- The sign is one CSS rule (`content:"" / "Warning"` with a drawn shape), written the same in every page that has red or amber text.
+  A new page with such text copies it; `tests/test_desk_colours.py` fails when it is missing or differs. Deleting buttons:
+  `ph-danger` in the Desk, `pn-danger` and `ac-danger` in our administration pages.
 - The Desk's `look` message carries `colour`, only the name. Each application looks the name up in its own copy; a name that is not
   there gives the default. Nothing of a message reaches a style.
 - Kept by `portal.desk.keep_colour` (POST, the person signed in, for themselves only) as the user default `cloud_desk_colour`.

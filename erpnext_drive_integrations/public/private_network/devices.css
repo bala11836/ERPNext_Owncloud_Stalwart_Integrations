@@ -25,4 +25,5 @@ button:hover{border-color:var(--accent)}button:focus-visible,input:focus-visible
 .pn-on{color:var(--accent);font-weight:600}.pn-off{color:var(--muted)}
 .pn-tools{display:flex;gap:6px;flex-wrap:wrap}
 .pn-flag{margin-left:6px;font-size:11px;padding:1px 6px;border-radius:999px;background:var(--warn-bg);color:var(--warn)}
-.pn-status{min-height:1.4em;color:var(--muted);font-size:13px}.pn-status.pn-bad{color:var(--bad)}
+.pn-status{min-height:1.4em;color:var(--muted);font-size:13px}.pn-status.pn-bad{color:var(--bad)}.pn-status.pn-bad:not(:empty)::before{content:"";content:"" / "Warning";display:inline-block;flex:none;width:1.15em;height:1.15em;margin-inline-end:.4em;vertical-align:-.2em;background:linear-gradient(currentColor,currentColor);clip-path:polygon(evenodd,50% 4%,100% 96%,0 96%,50% 4%,43% 36%,43% 68%,57% 68%,57% 36%,43% 36%,50% 4%,43% 75%,43% 88%,57% 88%,57% 75%,43% 75%,50% 4%)}
+.pn-danger{background:var(--card);border:2px solid var(--bad);color:var(--bad)}.pn-danger::before{content:"";content:"" / "Warning";display:inline-block;flex:none;width:1.15em;height:1.15em;margin-inline-end:.4em;vertical-align:-.2em;background:linear-gradient(currentColor,currentColor);clip-path:polygon(evenodd,50% 4%,100% 96%,0 96%,50% 4%,43% 36%,43% 68%,57% 68%,57% 36%,43% 36%,50% 4%,43% 75%,43% 88%,57% 88%,57% 75%,43% 75%,50% 4%)}

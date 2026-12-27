@@ -89,6 +89,8 @@ a.ac-row:hover,button.ac-row:hover{background:var(--track)}
 @media (max-width:599.98px){.ac-row:has(>.ac-pill)>.ac-row-text{flex-basis:100%}}
 .ac-line{display:flex;gap:10px;align-items:flex-start}
 .ac-ok{color:var(--ok)}.ac-warn{color:var(--warn)}.ac-bad{color:var(--bad)}
+/* The page draws the sign itself in most lines (.ac-icon); its name comes from here, and the sign too where a line has none. */
+.ac-line:is(.ac-bad,.ac-warn)::before{content:"";content:"" / "Warning";display:inline-block;flex:none;width:1.15em;height:1.15em;margin-inline-end:.4em;vertical-align:-.2em;background:linear-gradient(currentColor,currentColor);clip-path:polygon(evenodd,50% 4%,100% 96%,0 96%,50% 4%,43% 36%,43% 68%,57% 68%,57% 36%,43% 36%,50% 4%,43% 75%,43% 88%,57% 88%,57% 75%,43% 75%,50% 4%)}.ac-line:is(.ac-bad,.ac-warn):has(.ac-icon)::before{position:absolute;width:1px;height:1px;margin:0;opacity:0}
 .ac-state{display:grid;gap:12px;justify-items:start}
 .ac-card .ac-state{padding:8px 0;border:0;border-radius:0}
 

@@ -1,4 +1,5 @@
 """The Desk's six colour themes: readable in all twelve combinations, one list, names only in messages, kept per person."""
+import colorsys
 import json
 import re
 import shutil
@@ -85,6 +86,89 @@ class Readable(unittest.TestCase):
         self.assertEqual([m['light']['link'] for m in TABLE.values()], ['#1d5fa8', '#0a6375', '#1c6b49', '#7b3576', '#9a3a28', '#2f5fb3'])
         self.assertEqual([m['dark']['link'] for m in TABLE.values()], ['#93bff2', '#7fd3e2', '#8ad3ae', '#e0a6da', '#f2ab9b', '#a5c1f0'])
         self.assertEqual(own.DEFAULT, 'unformat')
+
+
+class NeverTheColourAlone(unittest.TestCase):
+    """Owner, 27 December 2026: a warning sign beside errors and warnings, and a deleting button of another form."""
+    OWN = ROOT / 'erpnext_drive_integrations'
+    # Red or amber letters without the sign: a status with its word in a pill, marks that are drawn already, a button that
+    # is not for deleting (it has a red border and its own cross), and the lines of the administration pages (below).
+    PILLS = {'.sev', '.new', '.pill.', '.pn-flag', '.ph-ib-example', '.ph-ib-warning'}
+    DRAWN = {'.ph-ls-unknown', '#hov button.danger', '.ac-warn', '.ac-bad'}
+    RED = r'(?<![-\w])color:\s*(var\(--(?:ph-)?(?:bad|warn|red)\)|#[0-9a-fA-F]{6}\b)'
+
+    @classmethod
+    def setUpClass(cls):
+        cls.sheets = {}
+        for path in [*cls.OWN.glob('www/*.html'), *(p for p in cls.OWN.glob('public/**/*.css') if 'novnc' not in p.parts)]:
+            text = path.read_text(encoding='utf-8')
+            if path.suffix == '.html':
+                text = '\n'.join(re.findall(r'<style>(.*?)</style>', text, re.S))
+            cls.sheets[path.name] = re.sub(r'/\*.*?\*/', '', text, flags=re.S)
+
+    @staticmethod
+    def warm(value):
+        if value.startswith('var'):
+            return True
+        r, g, b = (int(value[i:i + 2], 16) / 255 for i in (1, 3, 5))
+        hue, full, _ = colorsys.rgb_to_hsv(r, g, b)
+        return full >= .25 and not 50 / 360 < hue < 340 / 360
+
+    def signs(self, css):
+        return [(one.strip(), body) for selectors, body in re.findall(r'([^{}]+)\{([^{}]*)\}', css) if '"Warning"' in body
+                for one in re.split(r',(?![^(]*\))', selectors)]
+
+    def test_the_sign_is_one_drawing_with_a_name(self):
+        bodies = {body.strip().rstrip(';') for css in self.sheets.values() for _, body in self.signs(css)}
+        self.assertEqual(len(bodies), 1, bodies)
+        body = bodies.pop()
+        self.assertIn('content:"";content:"" / "Warning"', body, 'a browser that does not know the name still draws the sign')
+        self.assertIn('clip-path:polygon(evenodd', body)
+        self.assertIn('currentColor', body)
+
+    def test_red_and_amber_text_has_the_sign_in_every_page(self):
+        found = 0
+        for name, css in self.sheets.items():
+            signed = [one for one, _ in self.signs(css)]
+            for selectors, body in re.findall(r'([^{}]+)\{([^{}]*)\}', css):
+                colour = re.search(self.RED, body)
+                if not colour or not self.warm(colour[1]):
+                    continue
+                for one in (each.strip() for each in selectors.split(',')):
+                    if '::before' in one or any(each in one for each in self.PILLS | self.DRAWN):
+                        continue
+                    found += 1
+                    last = one.split()[-1].split(')')[-1]
+                    if last == '#ph-notice-text':
+                        last = '#ph-notice-open'   # the text is cut off when long, so the sign stands before it
+                    self.assertTrue(any(last in each for each in signed), (name, one))
+        self.assertGreater(found, 10)
+
+    def test_the_lines_of_the_administration_pages(self):
+        for name, both in (('console.css', '.ac-bad,.ac-warn'), ('admin-computer.css', '.ac-bad')):
+            self.assertIn('.ac-line:is(%s)::before' % both, self.sheets[name])
+            self.assertIn('.ac-line:is(%s):has(.ac-icon)::before{position:absolute' % both, self.sheets[name], 'not drawn twice')
+
+    def test_a_deleting_button_is_not_a_main_button_in_another_colour(self):
+        rule = re.search(r'#ph-web-leave\.ph-dialog button\.ph-danger\{([^}]*)\}', PAGE)[1]
+        self.assertEqual(rule, 'background:var(--ph-card);border:2px solid var(--ph-bad);color:var(--ph-bad);font-weight:600')
+        self.assertIn('id="ph-web-leave" class="ph-dialog"', PAGE)
+        self.assertIn('#ph-web-leave button.ph-danger::before', PAGE)
+        self.assertNotRegex(PAGE, r'background:(#b3261e|var\(--ph-bad\))')
+        for name, button in (('devices.css', '.pn-danger'), ('admin-computer.css', '.ac-danger')):
+            self.assertIn(button + '{background:var(--card);border:2px solid var(--bad);color:var(--bad)}', self.sheets[name])
+            self.assertIn(button + '::before', self.sheets[name])
+
+    def test_the_sign_is_read_beside_links_and_buttons_in_all_twelve(self):
+        for red in ("--ph-bad:#b3261e", "[data-theme=dark]{--ph-bad:#f2a19b}", "[data-theme=auto]{--ph-bad:#f2a19b}"):
+            self.assertIn(red, PAGE)
+        for name, modes in TABLE.items():
+            for mode, c in modes.items():
+                red = {'light': '#b3261e', 'dark': '#f2a19b'}[mode]
+                for ground in ('surface', 'canvas', 'side', 'hover'):
+                    self.assertGreaterEqual(own.contrast(red, c[ground]), 4.5, (name, mode, ground))
+                # The ground of a deleting button against the ground of a main button: seen without any colour.
+                self.assertGreaterEqual(own.contrast(c['surface'], c['button']), 3, (name, mode))
 
 
 class OneList(unittest.TestCase):

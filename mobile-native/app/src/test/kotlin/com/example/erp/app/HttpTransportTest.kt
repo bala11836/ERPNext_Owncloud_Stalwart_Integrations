@@ -876,6 +876,17 @@ class HttpTransportTest {
         }
     }
 
+    /** P392: the mail server's well-known address answers 307. The app follows no redirect, so its session address is the direct one. */
+    @Test
+    fun aMailRedirectIsNotFollowed() {
+        Pretend(200, "{}").use { target ->
+            Pretend(307, "", "Location: ${target.base}/jmap/session\r\n").use { server ->
+                assertEquals(MailReply.Answer(307, null), HttpTransport(server.base).mail(server.base + "/.well-known/jmap", null, "t"))
+                assertEquals("the token goes nowhere else", "", target.request)
+            }
+        }
+    }
+
     /** b74 review 2: a mail attachment, streamed to its file from the mail host only, never more than the mail said. */
     @Test
     fun aMailAttachmentIsStreamedFromTheMailHostOnly() {

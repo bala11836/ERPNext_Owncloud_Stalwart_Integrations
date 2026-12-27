@@ -17,7 +17,8 @@ is a switch for the administrator (`FEDERATION`), off unless the profile turns i
 (P18, P73): chat is used only in the Desk's chat screen and in our phone app, so MAS knows exactly those two
 clients (`DESK_CLIENT_ID`, `APP_CLIENT_ID`), the old-style login other chat apps use is not served, and no other
 app can register itself (the proxy refuses MAS's registration address; `tools/prepare_ingress.py`); the app's sign-in
-returns only through its verified https App Link (`APP_REDIRECT`, P147, 6 December 2026). Owner, 1 December
+returns only to an https address on the ERP's host (`APP_REDIRECT`, P147, 6 December 2026), which the app reads itself
+since P392 (24 December 2026). Owner, 1 December
 2026 (P140): calls through our own call server, a switch for the administrator (`CALLS`); with it on, this script
 also writes `/call-config/livekit.yaml` for the call server. Owner, 16 December 2026 (P273): every uploaded file is
 scanned by the shared virus scanner before it is stored, and refused when infected or when it cannot be scanned
@@ -69,11 +70,11 @@ DESK_CLIENT_ID = '01JDESKCHATWEB000000000000'
 APP_CLIENT_ID = '01JAPPCHAT0000000000000000'
 # Where the stack mounts our copy of MAS's page templates (integrations/chat/mas-templates, CHAT-10).
 TEMPLATES = '/cloud-templates/'
-# The phone app's chat sign-in returns through a verified https App Link (P147; owner, 6 December 2026, C2 on #225):
-# `https://<ERP host>/chat-signed-in`, on the business system's host, which already serves the app's
-# `/.well-known/assetlinks.json` with its signing key fingerprints (portal/native_app.py, P134), as the mail sign-in's
-# `/mail-signed-in` does (P148). Android hands such a link only to the app whose key that file names. A private scheme
-# (com.example.app:/chat, accepted until 6 December 2026) can be claimed by any app on the phone, so it is refused.
+# The phone app's chat sign-in returns to `https://<ERP host>/chat-signed-in` (P147; owner, 6 December 2026, C2 on
+# #225), on the business system's host, as the mail sign-in's `/mail-signed-in` does (P148). Since P392 (24 December
+# 2026) the app walks this sign-in itself and reads the return inside the app: no browser and no App Link takes part. A
+# private scheme (com.example.app:/chat, accepted until 6 December 2026) can be claimed by any app on the phone, so it
+# is refused.
 APP_LINK_PATH = '/chat-signed-in'
 APP_REDIRECT = re.compile(r'https://[a-z0-9]([a-z0-9.-]*[a-z0-9])?' + re.escape(APP_LINK_PATH))
 # What the `links` service serves (written into the `links` volume; see `links()` below), and what it no longer
@@ -478,7 +479,8 @@ def mas(values):
         # No signing in on one device by typing a code shown on another.
         'oauth': {'device_code_grant_enabled': False},
         # MAS's own pages, with a consent page that continues by itself for our two clients (CHAT-10): MAS 1.30
-        # asks for consent at every sign-in and has no setting to skip it (upstream #6199).
+        # asks for consent at every sign-in and has no setting to skip it (upstream #6199). In the phone app no script
+        # runs: the app posts that page's form itself (P392).
         'templates': {'path': TEMPLATES},
         'account': {'email_change_allowed': False, 'displayname_change_allowed': False,
                     'password_registration_enabled': False, 'password_change_allowed': False,

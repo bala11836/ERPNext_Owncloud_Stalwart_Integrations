@@ -38,9 +38,9 @@ Site config keys: `cloud_sso_enforced`, `cloud_sso_auto_provision`, `cloud_oidc_
 
 ### Our native app's sign-in (P134)
 
-The native Android app signs in in the phone's browser with Frappe's own OAuth (`frappe.integrations.oauth2.authorize`,
-`get_token`, `revoke_token`; PKCE S256, required by our own hook `mobile.code_created` because Frappe alone does not require it; a public client without a secret) and comes back through the https App Link
-`https://<this site's host><link_path>`. `portal/native_app.py` does the server's part from the site config key
+The native Android app signs in with Frappe's own OAuth (`frappe.integrations.oauth2.authorize`,
+`get_token`, `revoke_token`; PKCE S256, required by our own hook `mobile.code_created` because Frappe alone does not require it; a public client without a secret). It walks that sign-in itself with the phone's own sign-in key and reads the return address
+`https://<this site's host><link_path>` inside the app; no browser opens. In debug builds only, "Sign in in the browser" still uses the phone's browser and comes back through that address as an https App Link. `portal/native_app.py` does the server's part from the site config key
 **`cloud_native_app`** (set from the private deployment profile; on the test site the profile's `native_app`):
 
 | Key | Needed | Meaning |
@@ -65,7 +65,7 @@ The native Android app signs in in the phone's browser with Frappe's own OAuth (
   the profile no longer names (the key removed, or another `client_id`) is blocked the same way: no usable client is
   left outside `mobile.clients()`.
 - **Its tokens are accepted** by `portal/mobile.py` like those of `cloud_native_mobile_clients` (the master switch
-  `cloud_native_mobile_enabled` stays needed), bound to the browser's sign-in session and PKCE S256.
+  `cloud_native_mobile_enabled` stays needed), bound to the sign-in session they came from (called the browser session below, also when the app walked it itself) and PKCE S256.
 - **`/.well-known/assetlinks.json`** answers the Digital Asset Links statement (`handle_all_urls` for `package` and
   `fingerprints`) to anyone, GET only; without a package and a fingerprint it answers 404. Frappe answers every
   `/.well-known/` path itself, so the proxy route `cloud-native-app-links` (`cloud-native-clients.yaml`) takes exactly

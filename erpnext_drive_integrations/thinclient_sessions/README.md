@@ -275,7 +275,8 @@ Add and Ignore). Guide: [Thin clients](../../docs/guides/thin-clients.md), secti
 | site config `cloud_thinclient_settings_publisher` | not set: Save answers "Not saved" | `url` `http://` to a private address or `https://`, no path; `token` 32 to 200 of `A-Za-z0-9._~-` | the deployment profile |
 
 **Calls** (`thinclient_sessions.web_sites_api`): `get` (GET), `save` (POST `{version, sites: [{id, name, address, media,
-upload, download, addresses}]}`; answers `{ok, message, sites}` or `{ok: false, error, message}`: `not_address` for an address that is not one,
+upload, download, addresses}]}`; answers `{ok, message, sites}` or `{ok: false, error, message}`: `needs_confirm` (`hosts`) for an address
+added beneath a site with the upload tick that the entry's `confirmed` list does not name, `not_address` for an address that is not one,
 `not_saved` for anything else, a limit included, and when the publisher did not take it), `ignore` (POST `{site, host}`), and the thin client's `blocked` (guest, POST `{ticket, items: [{site,
 host, count, last}]}`, at most 600 calls a minute per address, refused (`ws_unavailable`, 503) on a Frappe without its rate limiter; answers `{ok, new}`; `tc_bad_ticket`, `tc_old_ticket` and
 `ws_not_work`, all 403). The texts are the agreed ones: "Saved. Thin clients use it within a minute.", "Not saved.

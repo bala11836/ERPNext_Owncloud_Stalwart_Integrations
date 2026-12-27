@@ -234,14 +234,14 @@ def raw_slip(sender=SENDER, to=(OURS[0],), ident='first@supplier.example', dmarc
     return mail.as_bytes()
 
 
-def arrive(people=(OURS[0],), slip=None, **more):
+def arrive(people=(OURS[0],), slip=None, run=None, **more):
     """One mail with its slip, as the mailbox hands them over; answers its record."""
     ident = more.setdefault('ident', 'first@supplier.example')
     sender = more.setdefault('sender', SENDER)
     more.setdefault('to', people[:1])
     mail = asks.read_mail(raw_mail(**more), asks.file_hosts())
     given = asks.read_slip(raw_slip(**dict({'sender': sender, 'to': people, 'ident': ident}, **(slip or {}))), KEY)
-    done = file_requests.arrived(mail, [given])
+    done = file_requests.arrived(mail, [given], timedelta(0), run)
     rows = [r for r in base.TABLES[asks.DOCTYPE].values() if r['mail_id'] == ident]
     return (rows[0] if rows else None), done
 
@@ -1090,6 +1090,25 @@ class Sender(Case):
         file_requests.scan_waiting()
         self.assertEqual(told, [('file-requests-scanner', 'open'), ('file-requests-scanner', 'resolved')])
 
+    def test_the_alert_says_unreachable_only_when_it_is(self):
+        _, told = self.alerts()
+        scanner.silent = True
+        upload(self.secret)
+        self.late()
+        scanner.silent = False          # it answers, and fails on the file
+        base.LOGGED.clear()
+        with mock.patch.object(incoming, 'scan', lambda path: (incoming.NOT_SCANNED, "Can't allocate memory ERROR")):
+            file_requests.scan_waiting()
+        self.assertEqual(told, [('file-requests-scanner', 'open'), ('file-requests-scanner', 'resolved')])
+        self.assertIn('answers but did not check', str(base.LOGGED))
+
+    def test_the_words_of_the_alerts(self):
+        with mock.patch.object(intake, 'tell_admins') as tell:
+            file_requests.scan_waiting()
+        self.assertEqual([(c.args[0], c.args[2]) for c in tell.call_args_list], [
+            ('file-requests-scanner', 'Files from senders are waiting for the virus check. The virus scanner cannot be reached.'),
+            ('file-requests-waiting-full', 'There is no more room for files waiting for the virus check. New ones are not accepted.')])
+
     def test_not_a_second_alert_beside_the_monitor_s_own(self):
         rows, told = self.alerts()
         rows['m'] = {'name': 'm', 'alert_key': 'host:virus-scanner', 'status': 'Open'}
@@ -1113,16 +1132,16 @@ class Sender(Case):
             second = token()
             file_requests.scan_waiting()
             self.assertEqual(told, [], 'there is room for one more')
+            request_public.open_link(second)
+            ticket = request_public.confirm(second, the_code())['ticket']
+            self.assertTrue(file_requests.part(second, ticket, '0', b'%PDF 78901')['ok'])
             with mock.patch.object(file_requests, '_waiting_max', lambda: 15):
                 file_requests.scan_waiting()
                 self.assertEqual(told, [('file-requests-waiting-full', 'open')])
-                self.assertEqual(upload(second, b'%PDF 78901'), {'ok': False, 'code': 'waiting_full'})
+                self.assertEqual(file_requests.finish(second, ticket, 'a.pdf', 10), {'ok': False, 'code': 'waiting_full'})
                 self.assertEqual(len(stored()), 1, 'the second is not kept')
             self.assertEqual([r['state'] for r in base.TABLES[asks.DOCTYPE].values()], ['Received', 'Asked'], 'the sender may try again')
             with mock.patch.object(file_requests, '_waiting_max', lambda: 10):
-                base.NOW[0] += timedelta(minutes=2)
-                request_public.open_link(second)
-                ticket = request_public.confirm(second, the_code())['ticket']
                 self.assertEqual(file_requests.part(second, ticket, '0', b'x')['code'], 'waiting_full', 'before the bytes are sent')
             scanner.silent = False
             file_requests.scan_waiting()
@@ -1163,7 +1182,7 @@ class Sender(Case):
         ident = self.row['name']
         for person in OURS[:2]:
             base.as_user(person)
-            self.assertEqual(file_requests.news(), {'ok': True, 'news': [{'id': ident, 'event': 'declined'}]})
+            self.assertEqual(file_requests.news(), {'ok': True, 'news': [{'id': ident, 'event': 'declined', 'sender': SENDER, 'subject': 'Plan'}]})
             self.assertEqual(file_requests.seen(ident), {'ok': True})
             self.assertEqual(file_requests.news()['news'], [])
             self.assertEqual(file_requests.seen(ident), {'ok': False, 'code': 'not_found'})
@@ -1178,12 +1197,124 @@ class Sender(Case):
             with self.assertRaises(fake.PermissionError):
                 call()
 
-    def test_a_locked_link_is_not_called_late(self):
-        base.TABLES[asks.DOCTYPE][self.row['name']]['state'] = 'Locked'
+    def beside(self):
         base.as_user(OURS[0])
-        self.assertEqual(file_requests.state('first@supplier.example'), {'state': 'asked'})
+        found = file_requests.state('first@supplier.example')['state']
+        base.as_user('Guest')
+        return found
+
+    def test_a_locked_link_is_shown_as_locked(self):
+        request_public.open_link(self.secret)
+        wrong = f'{(int(the_code()) + 1) % 1000000:06d}'
+        for _ in range(5):
+            request_public.confirm(self.secret, wrong)
+        self.assertEqual(self.beside(), 'locked')
         base.NOW[0] += timedelta(days=8)
-        self.assertEqual(file_requests.state('first@supplier.example'), {'state': 'ended'})
+        file_requests.sweep()
+        self.assertEqual(self.beside(), 'locked')
+
+    def test_a_virus_is_shown_until_a_clean_file_comes(self):
+        upload(self.secret, b'VIRUS one')
+        self.assertEqual(self.beside(), 'virus')
+        base.NOW[0] += timedelta(minutes=2)
+        upload(self.secret)
+        self.assertEqual(self.beside(), 'received')
+
+    def test_a_virus_and_nothing_after_it(self):
+        upload(self.secret, b'VIRUS one')
+        base.NOW[0] += timedelta(days=8)
+        file_requests.sweep()
+        self.assertEqual(self.beside(), 'virus')
+
+    def test_a_virus_found_after_the_wait(self):
+        scanner.silent = True
+        upload(self.secret, b'VIRUS one')
+        self.assertEqual(self.beside(), 'received')
+        self.late()
+        scanner.silent = False
+        file_requests.scan_waiting()
+        self.assertEqual(self.beside(), 'virus')
+        self.assertEqual((sum('had a virus' in m['message'] for m in MAILS), self.sorry()), (3, []), 'a virus keeps its own mail')
+
+    def test_a_second_virus_after_a_promise_is_told_too(self):
+        upload(self.secret, b'VIRUS one')
+        base.NOW[0] += timedelta(minutes=2)
+        scanner.silent = True
+        upload(self.secret, b'VIRUS two')
+        self.late()
+        scanner.silent = False
+        file_requests.scan_waiting()
+        self.assertEqual(sum('had a virus' in m['message'] for m in MAILS), 6)
+
+    def late(self):
+        base.NOW[0] += timedelta(minutes=61)
+        file_requests.scan_waiting()
+
+    @staticmethod
+    def sorry():
+        return [m for m in MAILS if 'could not accept' in m['message']]
+
+    def test_our_people_hear_of_a_refusal_only_when_they_were_told_to_wait(self):
+        for hour in (False, True):
+            with self.subTest(hour):
+                self.addCleanup(setup().stop)
+                know()
+                self.row, _ = arrive(people=OURS)
+                base.as_user('Guest')
+                scanner.silent = True
+                upload(token(), name='<b>Plan.pdf')
+                if hour:
+                    self.late()
+                scanner.silent = False
+                with mock.patch.object(incoming, 'scan', lambda path: ('locked_archive', 'too deep')):
+                    file_requests.scan_waiting()
+                    file_requests.scan_waiting()
+                self.assertEqual([m['recipients'] for m in self.sorry()], [[p] for p in OURS] if hour else [])
+        self.assertEqual(self.sorry()[0]['message'],
+                         '<p>We could not accept -b-Plan.pdf. Please ask the sender for another file.</p>')
+        self.assertEqual(self.sorry()[0]['headers']['In-Reply-To'], '<first@supplier.example>')
+
+    def test_a_file_refused_or_lost_after_the_wait_does_not_count_as_received(self):
+        for lost in (False, True):
+            with self.subTest(lost):
+                self.addCleanup(setup().stop)
+                know()
+                self.row, _ = arrive(people=OURS)
+                self.secret = token()
+                base.as_user('Guest')
+                scanner.silent = True
+                upload(self.secret)
+                self.late()
+                scanner.silent = False
+                if lost:
+                    os.unlink(kept_files.place(self.row['name'], '.wait'))
+                with mock.patch.object(incoming, 'scan', lambda path: ('locked_archive', 'too deep')):
+                    file_requests.scan_waiting()
+                self.assertEqual(self.beside(), 'refused')
+                self.assertEqual(len(self.sorry()), 3)
+                base.NOW[0] += timedelta(minutes=2)
+                self.assertEqual(request_public.open_link(self.secret), {'ok': False, 'code': 'link_ended', 'person': 'Ravi'},
+                                 'never "Your file was sent."')
+                base.as_user(OURS[0])
+                self.assertEqual(file_requests.ask('first@supplier.example'), {'state': 'asked_before'})
+
+    def test_the_words_from_outside_are_plain_and_short(self):
+        self.assertEqual(asks.plain('  Ku\u202emar\r\n\x00 <b>\u200b ', 80), 'Kumar <b>')
+        self.assertEqual(asks.plain('x' * 200, 80), 'x' * 79 + '\u2026')
+        self.assertEqual(asks.plain(None, 80), '')
+
+    def test_the_news_name_the_sender_and_the_mail(self):
+        for given, shown in (('Kumar <vendor@supplier.example>', 'Kumar'), (SENDER, SENDER),
+                             ('"\u202eravi@example.com" <vendor@supplier.example>', SENDER)):
+            with self.subTest(given):
+                self.addCleanup(setup().stop)
+                know()
+                mail = asks.read_mail(raw_mail(sender=given, subject='Drawings\u202e for gate 4'), asks.file_hosts())
+                file_requests.arrived(mail, [asks.read_slip(raw_slip(), KEY)])
+                self.secret = token()
+                request_public.decline(self.secret, self.ticket())
+                base.as_user(OURS[0])
+                self.assertEqual([(n['sender'], n['subject']) for n in file_requests.news()['news']], [(shown, 'Drawings for gate 4')])
 
     # ---- reminders
 
@@ -1521,6 +1652,36 @@ class Answered(Case):
         self.assertEqual([(k['file_name'], k['source']) for k in base.TABLES[asks.KEPT].values()],
                          [(n, 'Attached to an answer') for n in ('Plan.pdf', 'Two.pdf')])
         self.assertEqual([n.rpartition('.')[2] for n in stored()], ['file', 'file'])
+
+    def test_a_scanner_that_is_away_is_asked_once_in_a_run_whatever_a_mail_brings(self):
+        scanner.silent = True
+        files = [(f'{n}.pdf', b'%%PDF %d' % n) for n in range(10)]
+        run = incoming.Run()
+        scanner.pings = scanner.scans = 0
+        mail = asks.read_mail(raw_mail(ident='answer@x.example', text='Here.', files=files, In_Reply_To=f'<{self.ours}>'),
+                              asks.file_hosts())
+        slip = asks.read_slip(raw_slip(ident='answer@x.example'), KEY)
+        with mock.patch.object(file_requests, '_waiting_max', lambda: 3):
+            for _ in range(3):
+                self.assertFalse(file_requests.arrived(mail, [slip], timedelta(0), run))
+            file_requests.scan_waiting(run)
+        self.assertEqual((scanner.pings, scanner.scans, stored()), (1, 0, []))
+        self.assertTrue(file_requests.arrived(mail, [slip], timedelta(0), run), 'with room they wait here')
+        self.assertEqual((scanner.scans, len(stored())), (0, 10))
+
+    def test_a_scanner_that_hangs_holds_a_run_for_a_limited_time(self):
+        clock, asked = [0.0], []
+
+        def scan(path):
+            asked.append(path)
+            clock[0] += 45
+            return incoming.NOT_SCANNED, 'timeout'
+        with mock.patch.object(incoming.time, 'monotonic', lambda: clock[0]), mock.patch.object(incoming, 'scan', scan):
+            run = incoming.Run()
+            self.answer([(f'{n}.pdf', b'%%PDF %d' % n) for n in range(10)], run=run)
+            file_requests.scan_waiting(run)
+        self.assertLessEqual(clock[0], 90)
+        self.assertEqual(len(stored()), 10, 'none is lost')
 
     def test_without_room_the_mail_waits_and_the_request_stays_open(self):
         scanner.silent = True
@@ -1868,10 +2029,10 @@ class Mailbox(Case):
         self.put(raw_slip())
         real = file_requests.arrived
 
-        def arrived(mail, slips, age):
+        def arrived(mail, *more):
             if mail.id.startswith('bad'):
                 raise RuntimeError('broken')
-            return real(mail, slips, age)
+            return real(mail, *more)
         with mock.patch.object(file_requests, 'arrived', arrived):
             intake.poll()
         self.assertEqual((len(self.server.mails), len(MAILS)), (2, 1), 'the bad one is tried again')
@@ -1920,6 +2081,21 @@ class Mailbox(Case):
             intake.poll()
         self.assertEqual(len(self.server.mails), 2)
         intake.poll()
+        self.assertEqual((self.server.mails, len(MAILS)), ({}, 1))
+
+    def test_a_mail_and_its_slip_in_two_batches_belong_together(self):
+        know()
+        self.put(raw_mail(ident='alone@x.example'), 60 * 24 * 3)
+        self.put(raw_mail(), 60 * 24 * 3)
+        self.put(raw_slip(), 60 * 24 * 3)
+        for n in range(3):
+            self.put(raw_slip(sender=OURS[0], to=(f'p{n}@x.example',), user=OURS[0], ident=f'{n}@example.com'))
+        with mock.patch.object(intake, 'BATCH', 2):
+            with mock.patch.object(file_requests, 'arrived', lambda *a: False):
+                intake.poll()
+                intake.poll()
+            self.assertEqual(list(self.server.mails), [2, 3], 'held for its file, both stay')
+            intake.poll()
         self.assertEqual((self.server.mails, len(MAILS)), ({}, 1))
 
     def test_a_mail_the_server_does_not_hand_over_is_dropped_after_a_day(self):

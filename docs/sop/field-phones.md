@@ -1,7 +1,7 @@
 # Field attendance phones: registering, losing and replacing them
 
 **Status:** in use on the test site; production with the first release · **Owner of this SOP:** HR · **Last
-reviewed:** 1 December 2026 (P162)
+reviewed:** 27 December 2026
 
 ## Purpose
 

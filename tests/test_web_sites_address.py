@@ -228,6 +228,7 @@ class Calls(shared.Site):
         searched for, and give the administrators a line for every result somebody clicks."""
         self.add(address='html.duckduckgo.com', name='DuckDuckGo')
         self.add()
+        self.add(address='tools.example', name='Tools', addresses=['duckduckgo.com'])
         ids = [s['id'] for s in self.api.get()['sites']]
         self.fake.alerts.clear()
         items = [{'site': sid, 'host': 'result.example', 'count': 1} for sid in ids]

@@ -257,7 +257,9 @@ accept:[...document.querySelectorAll('#ph-notice-acts button')].every(b=>{const 
         def ask(route):
             body = json.loads(route.request.post_data)
             self.calls.append(('ask', body))
-            if body['reason'] or state is None:
+            if not body['reason'] and isinstance(state, list):
+                route.fulfill(status=200, content_type='application/json', body=json.dumps({'message': state.pop(0)}))
+            elif body['reason'] or state is None:
                 route.abort()
             else:
                 route.fulfill(status=200, content_type='application/json', body=json.dumps({'message': state}))
@@ -277,16 +279,31 @@ accept:[...document.querySelectorAll('#ph-notice-acts button')].every(b=>{const 
         """Agreed for both clients (27 December 2026): "Please try again" stands only where the ERP kept nothing."""
         waiting, nothing = {'ok': True, 'state': 'waiting'}, {'ok': False, 'error': 'no_reason'}
         for state, tab, words in ((waiting, ['waiting'], 'Sent to your administrator.'), (nothing, ['failed'], AGAIN),
-                                  ({'ok': False, 'error': 'failed'}, [], 'Could not send. Nothing was sent.'), (None, [], 'Could not send. Nothing was sent.')):
+                                  ([nothing, waiting], ['waiting'], 'Sent to your administrator.'), ([nothing, {'ok': False, 'error': 'failed'}], [], ''),
+                                  ({'ok': False, 'error': 'failed'}, [], ''), (None, [], '')):
             with self.subTest(state=state):
                 self.answers('web_sites_api.sites', {'sites': [SITE]})
                 page = self.client()
-                self.lose_the_answer(page, state)
+                says = lambda: list(state) if isinstance(state, list) else state
+                self.lose_the_answer(page, says())
                 got = self.answered(page, id='a1', url='https://tender.example.org/x', reason='For the tender')
-                self.assertEqual([g['state'] for g in got], tab, 'not known: the tab gets no answer, and says so itself')
+                if state == nothing or isinstance(state, list):
+                    self.assertEqual(got, [], 'the ask may still be on its way: not said at once')
+                self.run_on(page, 3000)
+                self.assertEqual([g['state'] for g in page.evaluate('SAID')], tab, 'not known: the tab gets no answer, and puts its question again')
                 page.unroute('**/*web_sites_api.ask')
-                self.ask_in_the_box(page, lambda: self.lose_the_answer(page, state))
+                self.ask_in_the_box(page, lambda: self.lose_the_answer(page, says()))
+                self.run_on(page, 3000)
                 self.assertEqual(self.notice(page), words)
+                box = page.locator('#ph-web-ask')
+                self.assertEqual(box.is_visible(), not words, 'not known: the question stands there again, without a sentence')
+                if not words:
+                    self.assertEqual((page.input_value('#ph-web-ask-why'), page.locator('#ph-web-ask-go').is_disabled()), ('For the tender', False))
+                    page.unroute('**/*web_sites_api.ask')
+                    self.answers('web_sites_api.ask', waiting)
+                    page.click('#ph-web-ask-go')
+                    self.run_on(page, 1000)
+                    self.assertEqual((self.called('ask')[-1]['host'], self.notice(page), box.is_visible()), ('tender.example.org', 'Sent to your administrator.', False))
 
     def test_an_ask_the_erp_dropped_or_without_a_connection(self):
         self.answers('web_sites_api.sites', {'sites': [SITE]})

@@ -505,6 +505,31 @@ class TheSearch(Site):
             self.api.publish_if_behind()
         self.assertNotIn(self.HOST, self.hosts())
 
+    def test_added_or_removed_by_hand_before_the_job_came(self):
+        self.add(address=self.HOST, name='Search')
+        self.assertEqual(FAKE.single['search'], 'set')
+        self.save()
+        self.api.publish_if_behind()
+        self.assertEqual(self.hosts(), [])
+        FAKE.single.update(search='', sites=[{'site_id': 'd', 'site_name': 'D', 'url': 'https://duckduckgo.com/'}])      # from before `search`
+        self.save()
+        self.api.publish_if_behind()
+        self.assertEqual(self.hosts(), [])
+
+    def test_another_change_or_one_that_was_not_saved_does_not_count(self):
+        self.add()
+        self.assertEqual(FAKE.single['search'], '')
+        before, FAKE.publisher = FAKE.publisher, (0, {})
+        self.frappe_commit()
+        self.assertEqual(self.save(*self.api.get()['sites'], site(**{**YES, 'address': self.HOST, 'name': 'Search'}))['error'], 'not_saved')
+        self.assertEqual(FAKE.single['search'], '')
+        FAKE.publisher = before
+        self.api.publish_if_behind()
+        self.assertIn(self.HOST, self.hosts())
+
+    def frappe_commit(self):
+        FAKE.committed = FAKE.state()
+
     def test_added_again_it_needs_the_questions_like_any_site(self):
         self.api.publish_if_behind()
         self.save()

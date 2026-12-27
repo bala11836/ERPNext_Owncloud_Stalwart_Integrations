@@ -59,7 +59,7 @@ class Store:
     def __init__(self):
         self.rows = {}
         self.transfers = {}      # P311: LocalSend Transfer
-        self.locked, self.at_lock = [], lambda: None
+        self.locked, self.at_lock, self.locked_reads = [], lambda: None, []
 
     def get_all(self, doctype, filters=None, fields=None, limit=None, order_by=None, limit_start=0,
                 limit_page_length=None, pluck=None):
@@ -137,12 +137,18 @@ def make_frappe():
             return row and row.get(fields)
         return {k: row.get(k) for k in fields}
 
+    def get_values(doctype, filters, fields='name', as_dict=False, for_update=False, order_by=None, limit=None):
+        if for_update:
+            store.locked_reads.append(dict(filters))
+        found = store.get_all(doctype, filters, [fields] if isinstance(fields, str) else fields, limit)
+        return found if as_dict else [tuple(d.values()) for d in found]
+
     def exists(doctype, name):
         return name in frappe.existing_roles if doctype == 'Role' else True
 
     def set_single_value(doctype, field, value):
         frappe.single[field] = value
-    frappe.db = types.SimpleNamespace(set_value=set_value, get_value=get_value, exists=exists, set_single_value=set_single_value,
+    frappe.db = types.SimpleNamespace(set_value=set_value, get_value=get_value, get_values=get_values, rollback=lambda: None, exists=exists, set_single_value=set_single_value,
                                       get_single_value=lambda doctype, field: frappe.single.get(field),
                                       sql_list=lambda query, values=(): [k for k in frappe.single
                                                                          if not isinstance(frappe.single[k], list)])
@@ -906,7 +912,7 @@ class OpenedAgain(CallsBase):
     def setUp(self):
         super().setUp()
         FRAPPE.enabled = {'ann@example.com': 1, 'boss@example.com': 1}
-        FRAPPE.store.locked, FRAPPE.store.at_lock = [], lambda: None
+        FRAPPE.store.locked, FRAPPE.store.at_lock, FRAPPE.store.locked_reads = [], lambda: None, []
         self.signin, self.stands, self.asked, self.enforced = 'key-1', True, [], True
 
         def current(key, user):
@@ -1108,6 +1114,54 @@ class OpenedAgain(CallsBase):
         FRAPPE.store.at_lock = at_lock
         self.beat()
         self.assertEqual((self.row()['status'], self.row()['reason']), ('ended', 'sign-out'))
+
+    def test_what_happened_while_it_waited_for_the_lock_counts(self):
+        def ended():
+            self.stands = False
+
+        def newer_here():
+            self.ticket(sid=SID2, user='boss@example.com')
+
+        def newer_elsewhere():
+            self.ticket(sid=SID2, device='thinclient-other')
+        for happens in (ended, newer_here, newer_elsewhere):
+            with self.subTest(happens.__name__):
+                FRAPPE.store.rows.clear()
+                self.stands = True
+                self.silent()
+
+                def at_lock():
+                    FRAPPE.store.at_lock = lambda: None
+                    happens()
+                FRAPPE.store.at_lock = at_lock
+                self.beat()
+                self.assertEqual(self.row()['status'], 'ended')
+
+    def test_a_session_being_written_just_now_is_waited_for(self):
+        """Plain reads show the database as it was when the request began: behind the lock both sides read what is there now."""
+        self.silent()
+        FRAPPE.store.locked_reads.clear()
+        self.beat()
+        newer = [set(f) for f in FRAPPE.store.locked_reads]
+        self.assertEqual(newer, [{'device', 'name', 'creation'}, {'user', 'name', 'creation'}])
+        FRAPPE.store.locked_reads.clear()
+        self.ticket(sid=SID2, user='boss@example.com')
+        self.assertEqual(FRAPPE.store.locked_reads, [{'device': 'thinclient-a1b2c3', 'status': 'open'}])
+        self.assertEqual(self.row()['status'], 'ended')
+
+    def test_two_that_block_each_other_end_no_beat_with_an_error(self):
+        self.silent()
+        real = FRAPPE.db.get_values
+
+        def deadlock(*a, **k):
+            if k.get('for_update'):
+                raise RuntimeError('Deadlock found')
+            return real(*a, **k)
+        with mock.patch.object(FRAPPE.db, 'get_values', deadlock), mock.patch.object(FRAPPE.db, 'rollback') as back:
+            self.final()
+        back.assert_called_once()
+        self.beat()
+        self.assertEqual(self.row()['status'], 'open', 'the next one does')
 
     def test_the_time_is_the_same_whether_the_job_ran_in_between_or_not(self):
         seen = []

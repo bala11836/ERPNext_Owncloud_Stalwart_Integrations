@@ -298,7 +298,7 @@ on this PC"; the log names the rule, never the value.
 | `publisher` | none, needed to install | up to 60 characters: installed apps and file properties. The real one stands only in the private profile. Windows' warning on a downloaded setup file says "unknown publisher" until the file has a Windows signature |
 | `update_url` | none, needed to install | the `https` address of `updates.list`; the package lies beside it. On the ordinary internet: a name that is in `hosts` (on any port), or an address of a private network, is refused when packing and when signing. What a name resolves to is not checked: try it from outside |
 | `update_channel` | `stable` | small letters, digits, `-`, up to 20; a name that begins with `trial` is refused (a trial build sets its own) |
-| `trusted_phones` | none, needed to install | the first list of phones that approve updates, as the business system gives it: `owner`, and at most one `admin` and one `helper`, all different; a test site has the owner alone ~~1 to 20 phones without roles~~ ([guide](updates-approved-on-a-phone.md)). ~~`update_key`, `update_key_spare`~~ |
+| `trusted_phones` | none, needed to install | the first list of phones that approve updates, as the business system gives it: `owner`, and at most one `admin` and one `helper`, all different; the owner alone is refused, except on a test site and in a trial build ~~1 to 20 phones without roles~~ ([guide](updates-approved-on-a-phone.md)). ~~`update_key`, `update_key_spare`~~ |
 
 **Set in the business system** (Phone App Settings), without a new version:
 
@@ -310,6 +310,7 @@ on this PC"; the log names the rule, never the value.
 | `windows_client_name`, the shown name on `/admin-updates` | ERP Desktop | up to 60 characters; the same as `name` below | administrators |
 | `browser_signin_block` | no | yes or no; for everybody; switched on only after the Windows client is in production ([guide](sign-in.md)) | owner |
 | `browser_apple_phone`, `browser_apple_mac` | yes | yes or no; the Apple group's browser until our apps for these devices are out | owner |
+| `screen_copies_blocked` | yes | yes or no; an open program follows within 10 minutes. It is blocked until the server has answered that copies are allowed, and again after two missed answers in a row (no answer, a refusal or an error; it asks again after a minute), so at most about 12 minutes after the last answer. A change is recorded and the owner is told | owner |
 
 **Support viewing** is help inside the Desk since 26 December 2026 ([guide](support-help.md)): no list of viewers, no viewer program, and only the relay (`tag:support-relay`) reaches the viewing port. ~~The owner's list,
 the group of administrators and their own viewer, 25 December 2026.~~

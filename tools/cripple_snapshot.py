@@ -148,7 +148,9 @@ WIPE = ['Version', 'Activity Log', 'Access Log', 'Error Log', 'Email Queue', 'Em
         'Notification Log', 'Route History', 'Deleted Document', 'Prepared Report', 'Integration Request',
         'Webhook Request Log', 'Data Import Log', 'Submission Queue', 'Scheduled Job Log', 'Unhandled Email',
         'Energy Point Log', 'Console Log', 'Document Follow', 'View Log', 'Transaction Log', 'Email Unsubscribe',
-        'Data Import', 'OAuth Bearer Token', 'OAuth Authorization Code', 'Sessions']
+        'Data Import', 'OAuth Bearer Token', 'OAuth Authorization Code', 'Sessions',
+        # Sealed with production's key; the test site starts its own record (restore_test_data.py: service.start_again).
+        'Admin Record Line', 'Admin Record State']
 # Not submittable, but transactional: cut to the window as well.
 CUT_EXTRA = ['Communication', 'Comment', 'ToDo', 'Event', 'Note', 'Raven Message', 'Raven Mention',
              'Raven Message Reaction', 'Timesheet', 'Task', 'Issue', 'Attendance Request', 'Leave Application',

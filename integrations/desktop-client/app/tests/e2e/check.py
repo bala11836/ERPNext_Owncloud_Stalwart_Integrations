@@ -725,6 +725,11 @@ def leaves_nothing(wc):
         sites.slow = False
         return still
 
+    def wiped():
+        """Whoever comes while the wipe still runs gets the Desk a second time, and what a check asked the first page is lost with it."""
+        time.sleep(1)
+        until(lambda: main.run("!it.due && !it.wiping && !it.holds") is True, 20)
+
     def signs_out(js):
         sites.jobs.pop("login", None)
         desk("setTimeout(() => { %s }, 100); 0" % js)
@@ -746,7 +751,7 @@ def leaves_nothing(wc):
     word = "desktopClient.signedOut(); location.href = '/login'"
     for name, js, rest in (("the next one is quick", word, 0), ("the next one comes later", word, 6), ("nobody said so", "location.href = '/login'", 0)):
         signs_out(word)
-        time.sleep(6)
+        wiped()
         check(f"a sign-out before the Desk has finished, {name}: it had not", slowly("slow") and main.run("!it.due && !it.wiping") is True)
         signs_out(js)
         time.sleep(rest)
@@ -755,7 +760,7 @@ def leaves_nothing(wc):
     pauses = "(() => { it.state.paused = %s; it.stop(); it.state.retryAt = 0; it.refresh() })()"
     for user in ("slow", "after"):
         signs_out(word)
-        time.sleep(6)
+        wiped()
         slowly("slow")
         main.run(pauses % "true")
         time.sleep(1)
@@ -1027,8 +1032,14 @@ def wipe_unfinished(_):
         win.user32.SendMessageW(int(re.sub(r"[^0-9]", "", str(window)) or 0), 0x16, 1, 0)
         until(lambda: not alive(pid), 20)
 
-    for name, how in (("fails", fails), ("never ends", hangs)):
+    # An outside website that the last person used counts as much as our own sites.
+    bank = {"id": "bank", "name": "Example Bank", "url": "https://bank.example.com/bank", "hosts": ["bank.example.com"], "media": False, "upload": False, "download": False}
+    ours, web = stub, stub.replace("it.session.clearStorageData", "it.outside.session.clearData")
+    for name, how, stub in (("fails", fails, ours), ("never ends", hangs, ours), ("never ends for an outside website", hangs, web)):
         wc, at = starts("first"), len(log())
+        if stub is web:
+            desk(f"desktopClient.web.sites([{json.dumps(bank)}]); desktopClient.web.open('bank'); 0")
+            check("an outside website is open", until(lambda: "bank" in sites.jobs, 20), log()[at:])
         check(f"a wipe that {name}: the program starts again, before any Desk", leaves(wc, how, "second"), (log()[at:], len(sites.opened)))
         node.up()
         until(lambda: main.run(SETTLED) is True, 40)
@@ -1036,6 +1047,7 @@ def wipe_unfinished(_):
         check(f"a wipe that {name}: once, and the next one finds nothing", kept == "" and log()[at:].count("start: 0.1.0") == 1 and not mark.exists(), (kept, log()[at:]))
         ends()
 
+    stub = ours
     # The folder cannot go either: something else holds a file in it.
     wc, at = starts("first"), len(log())
     with open(folder / "held.txt", "w") as held:
@@ -1731,9 +1743,17 @@ def outside(wc):
     until(lambda: "bank" in sites.jobs)
     bank_js("document.cookie = 'who=me; max-age=9999'; localStorage.who = 'me'; 0")
     check("the site keeps its own things while the person works", bank_js("[document.cookie, localStorage.who]") == ["who=me", "me"])
+    # Its clearing takes 5 seconds, and the next one does not wait for that: a session nobody had.
+    main.run("(() => { const o = it.outside.session, clear = o.clearData.bind(o); it.lastWeb = o; it.webCleared = 0; o.clearData = () => new Promise((d) => setTimeout(d, 5000)).then(clear).then(() => { it.webCleared++ }) })()")
+    at = len(log())
     desk("desktopClient.signedOut(); 0")
     check("the sign-out closes every site", until(lambda: main.run("it.outside.views.length") == 0, 5))
-    time.sleep(2)
+    check("and the next website opens in a session that nobody had, before the old one is cleared", main.run("it.outside.session !== it.lastWeb && it.webCleared === 0") is True)
+    main.run("(() => { it.loadDesk() })()")
+    check("the wipe waits until the old one is cleared", logged("sign-out: what our sites kept is wiped", at, 25) and main.run("it.webCleared > 0") is True, log()[at:])
+    left = main.run("Promise.all([it.lastWeb.cookies.get({}), it.lastWeb.getCacheSize()])")
+    check("nothing is left in it", left == [[], 0], left)
+    until(lambda: main.run(SETTLED + " && it.state.deskReady") is True, 40)
     give(bank)
     sites.jobs.pop("bank", None)
     desk("desktopClient.web.open('bank'); 0")
@@ -1750,6 +1770,9 @@ def outside(wc):
     check("the last site closed: the Desk is in front again, and hears it", until(lambda: main.run("it.outside.shown") is False and events("tabs")[-1:] == [{"type": "tabs", "tabs": []}], 5), events())
     profile = root / "data" / "browser"
     check("no trace of a site on the disk", not any(b"bank.example" in p.read_bytes() for p in profile.rglob("*") if p.is_file() and readable(p)), [str(p) for p in profile.rglob("*") if p.is_file() and readable(p) and b"bank.example" in p.read_bytes()])
+    took = main.run("(() => { const from = Date.now(); return it.outside.wipe().then(() => Date.now() - from) })()")
+    print("measured: clearing the outside websites takes", took, "ms")
+    check("the real clearing takes less than 3 seconds", isinstance(took, int) and took < 3000, took)
 
 
 def readable(path):
@@ -1798,13 +1821,14 @@ CAMERA = "navigator.mediaDevices.getUserMedia({audio: true, video: true}).then((
 
 
 def open_chat():
-    desk("""for (const [src, left, sandbox] of [['https://chat.example.com/chat', 450, 1], ['https://app.example.com/mail', 960, 0]]) {
+    before = len(sites.opened), sites.loads.get("desk")
+    said = desk("""for (const [src, left, sandbox] of [['https://chat.example.com/chat', 450, 1], ['https://app.example.com/mail', 960, 0]]) {
       const f = document.createElement('iframe'); f.src = src; f.style = `position:fixed;left:${left}px;top:200px;width:500px;height:350px;border:0`;
       f.allow = 'fullscreen; clipboard-read; clipboard-write; camera; microphone; display-capture; autoplay';
       if (sandbox) f.sandbox = 'allow-same-origin allow-scripts allow-forms allow-popups allow-popups-to-escape-sandbox allow-downloads allow-modals allow-top-navigation-by-user-activation';
       document.body.append(f); } 0""")
     return check("Chat, a call in it and another site are there", until(lambda: {"chat", "call", "mail"} <= set(sites.jobs)),
-                 lambda: (sorted(sites.jobs), main.run("[it.page, it.veiled, it.desk.webContents.isLoading(), it.state.deskReady, ...it.desk.webContents.mainFrame.framesInSubtree.map((f) => f.url)]"), log()[-600:]))
+                 lambda: (said, before, (len(sites.opened), sites.loads.get("desk")), sorted(sites.jobs), main.run("[it.page, it.veiled, it.desk.webContents.isLoading(), it.state.deskReady, ...it.desk.webContents.mainFrame.framesInSubtree.map((f) => f.url)]"), log()[-600:]))
 
 
 def calls(wc):
@@ -2371,8 +2395,9 @@ def next_start():
     node.up()
     check("the Desk loads while put away", until(lambda: "desk" in sites.jobs, 40), log()[at:])
     check("the update is announced", until(lambda: ["update", {"version": "0.2.0"}] in desk("got"), 10), desk("got"))
-    pages = [win.rights(p) for p in win.tree(wc.process.pid) if win.kind(p) == "renderer"]
-    check("the pages are sandboxed", pages and all(r and r["integrity"] == "0x0" and r["restricting"] for r in pages), pages)
+    # The engine starts a page's process at a low level and takes the rest away before any page runs in it: one that has just begun gets a moment.
+    pages = lambda: [win.rights(p) for p in win.tree(wc.process.pid) if win.kind(p) == "renderer"]
+    check("the pages are sandboxed", until(lambda: (now := pages()) and all(r and r["integrity"] == "0x0" and r["restricting"] for r in now), 5), pages())
     check("no secret in the log", not any(m[k] in log() for m in node.said("config") for k in ("proxy_password", "helper_token", "call_password")))
     node.end()
     until(lambda: "page: offline" in log()[at:], 15)
@@ -2498,10 +2523,23 @@ def shield(wc):
     until(lambda: main.run(SETTLED + " && it.state.deskReady") is True, 60)
     for value, name, is_blocked in ((False, "copies are allowed", False), (True, "copies are blocked", True), (False, "allowed once more", False), ("no", "nonsense changes nothing", False)):
         sites.copies = value
-        until(lambda: main.run("it.session.fetch('https://desk.example.com/sw.js', {cache: 'no-store'}).then((r) => r.ok, () => false)") is True)      # the way there is back
+        asked = lambda: main.run("it.session.fetch('https://desk.example.com/api/method/erpnext_drive_integrations.thinclient_sessions.desktop_client_api.settings', {cache: 'no-store', signal: AbortSignal.timeout(3000)}).then((r) => r.json()).catch(() => null)")
+        until(lambda: asked() == {"message": {"screen_copies_blocked": value}}, 40)      # the way there may still be coming back
         main.run("it.askCopies().then(() => 0)")
-        time.sleep(1)
-        check(f"the server says: {name}", blocked() is is_blocked, win.affinity(wc.window))
+        check(f"the server says: {name}", until(lambda: blocked() is is_blocked, 5), lambda: (win.affinity(wc.window), log()[-400:]))
+    asks = lambda: main.run("it.askCopies().then(() => 0)")
+    for status in (403, 500):
+        sites.copies, sites.copies_status = False, 200
+        asks()
+        check(f"copies are allowed, before the {status}", until(lambda: not blocked(), 5))
+        sites.copies_status = status
+        asks()
+        check(f"one {status}: nothing changes, and it asks again within a minute", not blocked() and main.run("it.copiesAt - require('node:os').uptime() * 1000 < 61000") is True, lambda: log()[-300:])
+        asks()
+        check(f"two {status} in a row: blocked again", shuts())
+    sites.copies_status = 200
+    asks()
+    check("the server answers again: allowed", until(lambda: not blocked(), 5))
     desk("desktopClient.signedOut(); 0")
     check("a sign-out: blocked until the next person's server says something else", shuts())
     sites.copies = None

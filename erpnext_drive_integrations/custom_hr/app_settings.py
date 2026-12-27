@@ -318,6 +318,11 @@ SETTINGS = (
             'with their Apple passkey; no: it ends at once', owner_only=True, phone=False),
     Setting('browser_apple_mac', 'yes', 'yes_no', 'Apple group: browser on a Mac', 'until the Apple client is out; '
             'with their Apple passkey; no: it ends at once', owner_only=True, phone=False),
+    # Owner, 27 December 2026: thinclient_sessions/desktop_client_api.py; the program itself blocks until it hears "no".
+    Setting('screen_copies_blocked', 'yes', 'yes_no', 'Block copies of the screen in ERP Desktop',
+            'a screenshot or a recording by another program does not show its window; it pauses only while the person '
+            'shares the whole screen or a helper looks. A program that is open follows within 10 minutes',
+            owner_only=True, phone=False),
     Setting('phone_key_only', 'no', 'yes_no', 'Only the phone app\'s own key proves a phone', 'yes: a sign-in of the phone app '
             'without its key counts as a computer; look first at how many have none',
             owner_only=True, phone=False),

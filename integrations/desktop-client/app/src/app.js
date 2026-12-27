@@ -13,6 +13,7 @@ const { Outside } = require('./outside.js');
 const win = require('./win.js');
 
 const CLEARS = 10000;      // the engine's time for all of a wipe
+const SLOW = 3000;      // a part that ends later than this is named in the log
 const COPIES = '/api/method/erpnext_drive_integrations.thinclient_sessions.desktop_client_api.settings', COPIES_AGAIN = 10;      // minutes
 const LEAVES = 2000, UNLOADS = 800;      // a page's time to give way before a wipe; the engine ends what is left of it 500 ms after the next one is there
 const SETTLED = 3000;      // milliseconds a page of a sign-out or a sign-in has been there: nothing of the sign-out is on its way any more
@@ -531,7 +532,7 @@ class App {
     s.noteLeft = 0;
     this.cancelPick();
     this.closeFind();
-    if (this.outside) this.outside.wipe();
+    this.webOut().catch(() => {});      // the wipe below waits for it
     this.nameUs();
     this.block.clear();
     this.block.setting(true);
@@ -539,6 +540,8 @@ class App {
     this.copies();
     this.refresh();
   }
+
+  webOut() { return this.outside ? this.outside.wipe() : Promise.resolve(); }
 
   // What our sites keep in the engine (sign-ins, lists, drafts, what works without a connection) goes at a sign-out, as on a thin client: the next
   // person may sit at the same PC. Not at once: the Desk's sign-out still needs it, and so does each app's own. It goes when the Desk has been
@@ -663,16 +666,17 @@ class App {
     let late = null;
     const over = new Promise((_, no) => { late = setTimeout(() => no(new Error('late')), CLEARS); }), soon = p => Promise.race([p, over]);
     over.catch(() => {});
-    const go = await soon(this.cookiesOut()).catch(() => []);
-    const workers = await Promise.allSettled([soon(s.clearStorageData({ storages: ['serviceworkers'] }))]);      // before what they could write to
-    const done = await Promise.allSettled([...workers.map(w => w.status === 'fulfilled' ? 0 : Promise.reject(w.reason)), s.clearStorageData({ storages: ['filesystem', 'indexdb', 'localstorage', 'shadercache', 'websql', 'cachestorage'] }), s.clearCache(), s.clearCodeCaches({}), s.clearHostResolverCache(), s.cookies.flushStore()].map(soon));
+    const began = up(), slow = [], timed = (name, p) => soon(p).finally(() => { const ms = up() - began; if (ms > SLOW) slow.push(`${name} ${Math.round(ms / 1000)} s`); });      // for the log: what kept it
+    const go = await timed('cookies', this.cookiesOut()).catch(() => []);
+    const workers = await Promise.allSettled([timed('workers', s.clearStorageData({ storages: ['serviceworkers'] }))]);      // before what they could write to
+    const done = await Promise.allSettled([...workers.map(w => w.status === 'fulfilled' ? 0 : Promise.reject(w.reason)), timed('storage', s.clearStorageData({ storages: ['filesystem', 'indexdb', 'localstorage', 'shadercache', 'websql', 'cachestorage'] })), timed('cache', s.clearCache()), timed('code', s.clearCodeCaches({})), timed('names', s.clearHostResolverCache()), timed('cookies on the disk', s.cookies.flushStore()), timed('outside websites', this.webOut())]);
     if (lives(this.desk)) this.desk.webContents.navigationHistory.clear();
     await soon(this.cookiesOut()).catch(() => { this.leftover = true; });      // one may have come meanwhile
     clearTimeout(late);
     this.unfinished = done.some(d => d.status !== 'fulfilled');
     this.incomplete = this.leftover || this.unfinished;
     if (!this.unfinished) this.restarts = true;
-    this.log('sign-out: what our sites kept is wiped' + (this.incomplete ? ', not all of it' : ''));
+    this.log('sign-out: what our sites kept is wiped' + (this.incomplete ? ', not all of it' : '') + (slow.length ? `; slow: ${slow.join(', ')}` : ''));
     // The sign-in page in front had begun with a cookie of before: it begins again, but never under somebody's hands.
     const here = lives(this.desk) ? this.desk.webContents.getURL() : '';
     if (!this.state.ending && !this.touched && !this.passkeys && at && here === at && core.atSignIn(this.config, at) && (this.unfinished || go.some(c => core.reaches(c, at)))) this.loadDesk();
@@ -1161,7 +1165,7 @@ class App {
     this.window.setContentProtection(blocked);
     this.log('screen: copies of it are ' + (blocked ? 'blocked' : 'allowed, by the ' + why));
   }
-  // The ERP has the setting. It is asked here and not by the Desk's page, so that no script in a page can say it. Without an answer it stays.
+  // The ERP has the setting. It is asked here and not by the Desk's page, so that no script in a page can say it. CopyBlock.said: what no answer means.
   async askCopies() {
     const { turn } = this.state;
     this.copiesAt = up() + COPIES_AGAIN * MINUTE;
@@ -1169,9 +1173,9 @@ class App {
     try {
       const r = await this.session.fetch(this.config.deskOrigin + COPIES, { cache: 'no-store', redirect: 'error', signal: AbortSignal.timeout(10000) });
       if (r.status === 200) said = ((await r.json()).message || {}).screen_copies_blocked;
-    } catch { if (turn === this.state.turn) this.copiesAt = up() + MINUTE; }      // no answer at all: soon again
-    if (turn !== this.state.turn || this.state.ending || typeof said !== 'boolean') return;
-    this.block.setting(said);
+    } catch { /* no answer at all */ }
+    if (turn !== this.state.turn || this.state.ending) return;
+    if (!this.block.said(said)) this.copiesAt = up() + MINUTE;      // soon again
     this.copies();
   }
 
@@ -1350,7 +1354,7 @@ class App {
     Object.assign(s, { asking: false, forPause: false, pauseWaits: false, unsaved: [], deskLoaded: false, deskTrying: false, deskReady: false });
     this.cancelPick();
     this.closeFind();
-    if (this.outside) this.outside.wipe();
+    this.webOut().catch(() => {});      // the next wipe tries again
     if (lives(this.desk)) this.desk.webContents.loadURL('about:blank').catch(() => {});
   }
 

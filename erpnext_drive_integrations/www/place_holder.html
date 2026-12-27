@@ -1543,20 +1543,24 @@ function offers(list){const now=new Map();for(const r of list.filter(r=>r&&r.min
 async function list(now){const hidden=document.hidden;if((hidden&&!wc)||listing||(!now&&Date.now()<nextList))return;nextList=Date.now()+(misses>2?600000:hidden?60000:EVERY_MS);listing=true;const a=await helpErp('list');listing=false;if(!a||!Array.isArray(a.requests)){misses++;return;}misses=0;resume(a.requests);offers(a.requests);}
 const helpNote=(text,actions,stay,bad)=>notices.put({key:'helping',text,actions:actions||[],stay:stay||'act',bad});
 /* This tab's own help, so that a reload while the person is being asked goes on; another tab leaves it alone. */
-/* id: the request in the list, good for `take` only. view: what `take` answered, for every other call; an ERP from before gives none. */
-const viewId=v=>typeof v==='string'&&v.length>0&&v.length<=200?v:'',isOf=(h,r)=>!!r&&(r.id===h.id||r.id===h.view);
+/* id: the request in the list, good for `take` only. view: what `take` answered, for every other call, also in the helper's own line of
+   the list; an ERP from before gives none. */
+const viewId=v=>typeof v==='string'&&v.length>0&&v.length<=200?v:'',isOf=(h,r)=>!!r&&(r.id===h.id||(!!viewId(r.view)&&r.view===h.view));
 const keepTaken=h=>{try{h?sessionStorage.setItem(TAKEN,JSON.stringify([h.id,h.view])):sessionStorage.removeItem(TAKEN);}catch(_){}};let looked=false;
 function resume(all){if(looked)return;looked=true;let id='',kept='';try{[id,kept]=JSON.parse(sessionStorage.getItem(TAKEN)||'["",""]');}catch(_){}id=viewId(id);kept=viewId(kept)||id;const r=id&&!helping&&all.find(r=>isOf({id,view:kept},r)&&r.mine===true&&(r.state==='taken'||r.state==='allowed')),name=r&&helpName(r.name);if(!name){if(!helping)keepTaken('');return;}
- const h=helping={id,view:kept,name,kind:r.kind,open:null};waitFor(h);}
-function waitFor(h){keepTaken(h);for(const x of offered.keys())notices.drop('help:'+x);helpNote('Waiting for '+h.name+' to allow it.',[{label:'Cancel',run:()=>letGo(h)}]);void answerOf(h);}
-async function take(id,r,tries){if(helping)return;const h=helping={id,view:id,name:r.name,kind:r.kind,open:null};let a=await helpErp('take',{id});
- /* after a lost connection the ERP may hear of it a moment later than this page */
- for(let n=tries||0;n>0&&helping===h&&a&&a.code==='not_allowed'&&!problemText(a);n--){await new Promise(f=>setTimeout(f,3000));a=await helpErp('take',{id});}if(helping!==h)return;
- if(!a||a.ok!==true){helping=null;const fault=problemText(a);/* it would only fail again: not offered to this helper once more */offered.delete(id);if(fault)faulty.add(id);if(fault)helpNote(fault,[{label:'OK',run(){}}],'seen',true);else if((a&&a.code)==='taken_by_other')helpNote('Someone else is already helping '+r.name+'.',[],'short');else helpNote('The help has ended.',[],'short');void list(true);return;}
+ const h=helping={id:r.id,view:viewId(r.view)||kept,name,kind:r.kind,open:null};waitFor(h);}
+const waitNote=h=>helpNote('Waiting for '+h.name+' to allow it.',[{label:'Cancel',run:()=>letGo(h)}]);
+function waitFor(h){keepTaken(h);for(const x of offered.keys())notices.drop('help:'+x);waitNote(h);void answerOf(h);}
+async function take(id,r,lost){if(helping)return;const h=helping={id,view:r.view||id,name:r.name,kind:r.kind,open:null};
+ /* After a lost connection the ERP may hear of it a moment later than this page: the list says when, at the latest when it has not heard
+    of the device for 75 seconds. Every `take` counts there, so it is sent once. */
+ if(lost)waitNote(h);for(let n=lost?28:0;n>0;n--){const l=await helpErp('list'),own=l&&Array.isArray(l.requests)&&l.requests.find(x=>isOf(h,x));if(helping!==h)return;if(own&&own.state!=='allowed')break;await new Promise(f=>setTimeout(f,3000));if(helping!==h)return;}
+ const a=await helpErp('take',{id});if(helping!==h)return;
+ if(!a||a.ok!==true){helping=null;const fault=problemText(a);/* it would only fail again: not offered to this helper once more */offered.delete(id);if(fault)faulty.add(id);else if(a&&a.code==='too_many'){faulty.add(id);setTimeout(()=>faulty.delete(id),600000);}/* the ERP's own time */if(fault)helpNote(fault,[{label:'OK',run(){}}],'seen',true);else if((a&&a.code)==='taken_by_other')helpNote('Someone else is already helping '+r.name+'.',[],'short');else helpNote('The help has ended.',[],'short');void list(true);return;}
  h.view=viewId(a.id)||id;waitFor(h);}
 /* Back to the other helpers. */
 function letGo(h){if(helping===h)helping=null;keepTaken('');void helpErp('drop',{id:h.view}).then(()=>{offered.clear();void list(true);});}
-const again=(h,tries)=>[{label:'Ask again',main:true,run:()=>{if(helping===h)helping=null;void take(h.id,h,tries);}},{label:'Close',run:()=>letGo(h)}];
+const again=(h,lost)=>[{label:'Ask again',main:true,run:()=>{if(helping===h)helping=null;void take(h.id,h,lost);}},{label:'Close',run:()=>letGo(h)}];
 /* What became of the question, from the helper's own line in the list; the ticket is there once the person pressed Allow on their own
    screen. A line that is gone went back to the other helpers. */
 async function answerOf(h){let gone=0;while(helping===h&&!h.open){await new Promise(r=>setTimeout(r,2000));if(helping!==h)return;const l=await helpErp('list');if(helping!==h)return;if(!l||!Array.isArray(l.requests))continue;
@@ -1568,7 +1572,7 @@ async function answerOf(h){let gone=0;while(helping===h&&!h.open){await new Prom
 /* The picture could not be opened: the view ends on the person's side too, and there is nothing to ask again for. */
 function failed(h){void helpErp('end',{id:h.view});done(h,'failed');}
 function done(h,reason){if(helping!==h)return;const v=h.open;h.open=null;helping=null;keepTaken('');view.hidden=true;$('ph-help-picture').replaceChildren();try{v&&v.close&&v.close();}catch(_){}
- if(reason==='lost'){helping=h;helpNote('The connection was lost.',again(h,4),'act',true);}else if(reason==='failed'){helpNote('The connection was lost.',[{label:'Close',run(){}}],'act',true);void list(true);}else{helpNote('The help has ended.',[],'short');offered.clear();void list(true);}}
+ if(reason==='lost'){helping=h;helpNote('The connection was lost.',again(h,true),'act',true);}else if(reason==='failed'){helpNote('The connection was lost.',[{label:'Close',run(){}}],'act',true);void list(true);}else{helpNote('The help has ended.',[],'short');offered.clear();void list(true);}}
 const seeing=h=>'You are seeing '+h.name+"'s window. You can only look, not click or type.";
 const endView=()=>{const h=helping;if(!h)return;void helpErp('end',{id:h.view});done(h,'ended');};$('ph-help-end').addEventListener('click',endView);
 function showView(h){if(helping!==h||!h.open)return;webForSwitch.hide?.();if(calcForSwitch.hide)calcForSwitch.hide();view.hidden=false;notices.drop('helping');}

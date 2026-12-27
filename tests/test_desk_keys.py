@@ -10,35 +10,16 @@ Desk, the same on a thin client and in the Windows client (integrations/desktop-
 | Ctrl+PageUp/PageDown, Alt+PageUp/PageDown | not ours |
 
 A plain browser keeps all its own keys. `InNode` runs everywhere, `InABrowser` needs Playwright and Chrome (headless).
-Written with AI assistance.
+
+This file: the keys. `test_desk_keys_links.py`: the menu, links and unsaved work; common: `desk_keys_page.py`. Written with AI assistance.
 """
 import json
 import re
 import unittest
-from pathlib import Path
 
+from tests import desk_keys_page as shared
 from tests import test_desk_windows_client as wc
-
-ROOT = Path(__file__).resolve().parents[1]
-SCRIPT = wc.SCRIPT
-BEGIN, END = '/* DESK-KEYS-BEGIN */', '/* DESK-KEYS-END */'
-PAGES = ('erpnext_drive_integrations/public/session.js', 'integrations/chat/web-module/index.js',
-         'integrations/dms/cloud_session/session.js', 'integrations/drive/workspace.js',
-         'integrations/mail/overlay/components/cloud-session-guard.tsx', 'integrations/onlyoffice/editor-wopi.ejs')
-ORIGIN = 'https://erp.example.com'
-APPS = [{'id': 'erpnext', 'url': '/desk/setup/home?uf_entry=erpnext'}, {'id': 'hrms', 'url': '/desk/hr-setup'},
-        {'id': 'insights', 'url': '/insights'}, {'id': 'drive', 'url': 'https://drive.example.com/files/spaces/projects'},
-        {'id': 'admin', 'url': '/admin-board', 'tabs': [{'url': '/admin-board'}, {'url': '/admin-alerts'}]}]
-
-
-def part(name):
-    return SCRIPT[SCRIPT.index('/* P198-%s-BEGIN */' % name):SCRIPT.index('/* P198-%s-END */' % name)]
-
-
-def keys_of(text):
-    text = text[text.index(BEGIN):text.index(END)]
-    return re.sub(r'\s+', ' ', text.replace('(e: KeyboardEvent): string {', '(e){').replace('(w: Window, on: () => boolean): void {', '(w,on){')
-                  .replace(': HTMLElement | null', '').replace(' as HTMLElement', ''))
+from tests.desk_keys_page import APPS, BEGIN, ERP_PAGE, ORIGIN, PAGES, ROOT, SCRIPT, keys_of, part
 
 
 @unittest.skipUnless(wc.shutil.which('node'), 'needs node')
@@ -149,56 +130,8 @@ for(const [at,name,from] of [[0,'tab-next','app'],[5,'tab-next','page'],[35,'tab
         self.assertEqual(out[3:], [['Dark mode'], ['Switch off'], ['Café list'], []])
 
 
-# A page of the business system with the real shared script; DIRTY: a form with unsaved work.
-ERP_PAGE = ('<!doctype html><title>erp</title><input id="f"><script>window.LOADED=Math.random();window.frappe={app:{},session:'
-            "{user:'a'},router:{route(){}}};window.ROUTED=[];addEventListener('popstate',()=>ROUTED.push(location.pathname));"
-            'window.cur_frm={is_dirty:()=>window.DIRTY===true};</script><script>' + wc.SESSION.replace('</script', '<\\/script') + '</script>')
-ADMIN = {'id': 'admin', 'name': 'Admin', 'url': '/admin-board', 'logo': 'x', 'tabs': [
-    {'id': 'admin', 'name': 'Admin', 'url': '/admin-board'}, {'id': 'alerts', 'name': 'Alerts', 'url': '/admin-alerts'},
-    {'id': 'devices', 'name': 'Devices', 'url': '/private-network'}]}
-THIN = "if(window.top===window){window.SENT=[];addEventListener('message',e=>{const d=e.data,k=/^thinclient-(lock|switch-off)-ask$/.exec(d&&d.type);if(e.source===window&&d&&(d.source==='desk'||k)){SENT.push(d);const a=k&&(window.ANSWERS||{})[k[1]];if(a)postMessage({type:'thinclient-'+k[1],id:d.id,...a},location.origin);}});}"
-CAN = "window.thinclientInfo={tc_desk:'',tc_version:'v1.20',can:['lock','switch-off','keys-1225']};dispatchEvent(new Event('thinclient-info'));"
-
-
 @unittest.skipUnless(wc.CHROME and wc.sync_playwright, 'needs Playwright for Python and Chrome')
-class InABrowser(unittest.TestCase):
-    """Real key presses in the whole page, headless; every request is answered in the test."""
-    setUpClass = classmethod(wc.InABrowser.setUpClass.__func__)
-    tearDownClass = classmethod(wc.InABrowser.tearDownClass.__func__)
-    base = wc.InABrowser.desk
-    run_on = staticmethod(wc.InABrowser.run_on)
-    said = wc.InABrowser.said
-
-    def desk(self, **over):
-        over.setdefault('own', ERP_PAGE)
-        over.setdefault('apps', wc.APPS + [ADMIN])
-        page = self.base(**over)
-        self.addCleanup(lambda: self.assertEqual(self.errors, []))
-        return page
-
-    def thin(self, **over):
-        page = self.desk(client=False, query='?thinclient=1', first=THIN, **over)
-        page.evaluate(CAN)
-        return page
-
-    def frame(self, page, part_):
-        for _ in range(100):
-            found = [f for f in page.frames if f is not page.main_frame and part_ in f.url]
-            if found:
-                return found[0]
-            page.wait_for_timeout(20)
-        self.fail(part_)
-
-    def settle(self, page, ms=1000):
-        page.wait_for_timeout(30)
-        self.run_on(page, ms)
-
-    def at(self, page):
-        return page.evaluate('location.hash')
-
-    def strip(self, page):
-        return page.locator('#ph-switcher button span').all_inner_texts()
-
+class InABrowser(shared.Browser):
     def test_applications_in_rotation_with_the_users_menu_as_a_stop(self):
         for page in (self.desk(), self.thin()):
             page.evaluate("document.querySelector('[data-status=mail]').click();document.querySelector('[data-app-id=drive]').click()")
@@ -311,29 +244,6 @@ class InABrowser(unittest.TestCase):
         page.click('#ph-commands-open')
         self.assertTrue(page.locator('#ph-commands').is_visible())
 
-    # A page that takes the keyboard in every way a page can, as it finishes loading, and writes down each key it gets.
-    GRABS = ERP_PAGE + ('<input id="g" autofocus><script>window.GOT=[];addEventListener("keydown",e=>GOT.push(e.key));const g=document.getElementById("g"),'
-                        'take=()=>{window.focus();g.focus();};take();setTimeout(take,50);addEventListener("load",take);</script>')
-
-    def late(self, page, where='/admin-alerts'):
-        """The page at `where` is asked for and answered only when the returned function is called."""
-        held = []
-        page.route(lambda url: where in url, lambda route: held.append(route))
-
-        def answer():
-            for _ in range(100):
-                if held:
-                    break
-                page.wait_for_timeout(20)
-            for route in held:
-                route.fulfill(status=200, content_type='text/html; charset=utf-8', body=self.GRABS)
-            found = self.frame(page, where)
-            found.wait_for_function('window.GOT&&document.readyState==="complete"')
-            page.wait_for_timeout(200)       # its last focus() comes 50 ms after it loaded
-            self.settle(page, 300)
-            return found
-        return answer
-
     def test_keys_work_while_a_page_is_still_loading(self):
         for where, name in (('/admin-alerts', 'alerts'), ('drive.example.com', 'drive')):
             page = self.desk()
@@ -352,11 +262,6 @@ class InABrowser(unittest.TestCase):
             self.settle(page, 1600)
             page.keyboard.type('x')
             self.assertEqual(behind.evaluate('GOT'), ['x'], name)
-
-    # What the pages tell the Desk about keys is held back until the test lets it go (a busy computer: 54 ms were seen).
-    HELD = ("if(window.top===window){window.HELD=[];addEventListener('message',e=>{if(e.data&&e.data.source==='cloud-desk-keys'&&!e.freed&&window.HOLD)"
-            "{e.stopImmediatePropagation();HELD.push(e);}});window.FREE=()=>{window.HOLD=false;for(const e of HELD.splice(0)){const c=new MessageEvent('message',"
-            "{data:e.data,origin:e.origin,source:e.source});c.freed=true;dispatchEvent(c);}};}")
 
     def test_what_is_typed_before_the_command_box_is_there_goes_to_it(self):
         for app, where in (('erpnext', '/desk/setup/home'), ('drive', 'drive.example.com')):
@@ -387,10 +292,6 @@ class InABrowser(unittest.TestCase):
             self.settle(page)
             self.assertFalse(page.locator('#ph-commands').is_visible())
             self.assertEqual(self.at(page), '#' + app)
-
-    NESTED = ('()=>{const i=document.createElement("iframe");i.name="inner";i.srcdoc=%s;document.body.append(i);}' % json.dumps(
-        "<input id=g><script>" + wc.DESK_KEY + "deskField(window,()=>true);addEventListener('keydown',e=>{const k=deskKey(e);if(k){e.preventDefault();e.stopImmediatePropagation();"
-        "if(k!=='none')top.postMessage({source:'cloud-desk-keys',type:'key',key:k},'*');}},true);</script>"))
 
     def test_the_page_in_front_has_the_keyboard_again_when_something_closes(self):
         def box(page):
@@ -458,10 +359,6 @@ class InABrowser(unittest.TestCase):
                     self.settle(page, 300)
                     page.keyboard.type('z')
                     self.assertEqual((page.input_value('#own'), front.input_value('#f')), ('z', text))
-
-    def opens(self, page):
-        """The command box after Alt+Space in an application's page: the Desk hears of the key by a message, a moment later."""
-        page.locator('#ph-commands').wait_for(state='visible')
 
     def test_only_the_person_moves_the_keyboard_while_something_is_open(self):
         def box(page):
@@ -587,334 +484,6 @@ class InABrowser(unittest.TestCase):
         self.settle(page)
         self.assertEqual(self.said(page, 'lock'), [[]])
         self.assertFalse(page.locator('#ph-say').is_visible())
-
-    def test_lock_in_the_menu_and_when_it_did_not_work(self):
-        page = self.desk()
-        page.click('#ph-user')
-        self.assertEqual(page.locator('#ph-user-menu .ph-row:visible').all_inner_texts(), ['About', 'Commands', 'Lock', 'Sign out'])
-        page.evaluate('LOCKS=false')
-        page.click('#ph-lock')
-        self.assertEqual(page.locator('#ph-say-text').inner_text(), 'It did not work. The screen is not locked. Try again.')
-        page.keyboard.press('Enter')
-        self.assertFalse(page.locator('#ph-say').is_visible())
-        old = self.desk(first='window.CAN=[];')
-        old.click('#ph-user')
-        self.assertEqual(old.locator('#ph-user-menu .ph-row:visible').all_inner_texts(), ['About', 'Commands', 'Sign out'])
-
-    def test_switch_off_on_a_thin_client(self):
-        page = self.thin()
-        page.click('#ph-user')
-        self.assertEqual(page.locator('#ph-user-menu .ph-row:visible').all_inner_texts(), ['About', 'Commands', 'Lock', 'Sign out', 'Switch off'])
-        asked = lambda: [m['type'] for m in page.evaluate('SENT') if m['type'].endswith('-ask')]
-        self.frame(page, 'mail.example').evaluate("document.title='dirty'")
-
-        def off(answer=''):
-            page.evaluate("document.getElementById('ph-switch-off').click()")
-            for _ in range(20):
-                page.clock.run_for(100)
-                page.wait_for_timeout(10)
-        off()
-        self.assertEqual(page.locator('#ph-off-text').inner_text(), 'You have unsaved work in Mail. If you switch off now, it will be lost.')
-        self.assertEqual(page.locator('#ph-off button').all_inner_texts(), ['Keep working', 'Switch off anyway'])
-        page.keyboard.press('Enter')
-        self.assertEqual(asked(), [], 'Keep working is the first choice')
-        off()
-        page.keyboard.press('Escape')
-        self.assertEqual(asked(), [])
-        for code, text in (('busy', 'The thin client is installing something. Try again in a few minutes.'),
-                           ('other-desk-signed-in', 'Someone else is still signed in on this thin client. It was not switched off.'),
-                           *((c, 'It did not work. The thin client is still on. Try again.') for c in ('failed', 'kept-on', 'not-signed-in'))):
-            page.evaluate("c=>{ANSWERS={'switch-off':{ok:false,error:c}}}", code)
-            off()
-            page.click('#ph-off button[value=leave]')
-            page.wait_for_timeout(50)
-            self.assertEqual(page.locator('#ph-say-text').inner_text(), text)
-            page.click('#ph-say button')
-        page.evaluate("ANSWERS={'switch-off':{ok:true},lock:{ok:true}}")
-        page.evaluate("document.getElementById('ph-lock').click()")
-        page.wait_for_timeout(50)
-        self.assertEqual(asked()[-1:], ['thinclient-lock-ask'])
-        self.assertFalse(page.locator('#ph-say').is_visible())
-        # an answer to another question, or from an application's page, is not taken; still signed in
-        page.evaluate("ANSWERS={}")
-        off()
-        page.click('#ph-off button[value=leave]')
-        page.wait_for_timeout(50)
-        ident = page.evaluate('SENT').pop()['id']
-        page.evaluate("postMessage({type:'thinclient-switch-off',id:'h0',ok:true},location.origin)")
-        self.frame(page, 'mail.example').evaluate("i=>top.postMessage({type:'thinclient-switch-off',id:i,ok:true},'*')", ident)
-        self.settle(page, 3000)
-        signed_out = lambda: any('finish_logout' in a[1] for a in self.asked)
-        self.assertFalse(signed_out())
-        # yes: the Desk signs out by itself, and does not ask about the unsaved work a second time
-        page.evaluate("i=>postMessage({type:'thinclient-switch-off',id:i,ok:true},location.origin)", ident)
-        page.wait_for_timeout(50)
-        self.assertFalse(page.locator('#ph-leave').is_visible())
-        self.run_on(page, 3000)
-        page.wait_for_timeout(200)
-        self.assertTrue(signed_out())
-
-    def test_a_link_opens_in_the_running_desk_and_replaces_nothing_unsaved(self):
-        page = self.desk()
-        page.evaluate("window.MARK=1;document.querySelector('[data-app-id=erpnext]').click()")
-        self.settle(page, 2000)
-        erp = self.frame(page, '/desk/setup/home')
-        loaded = erp.evaluate('LOADED')
-        page.evaluate("document.querySelector('[data-app-id=drive]').click();ON['open-link']({path:'/desk/task/T-1'})")
-        self.settle(page)
-        self.assertEqual((self.at(page), erp.evaluate('location.pathname'), erp.evaluate('ROUTED')), ('#erpnext', '/desk/task/T-1', ['/desk/task/T-1']))
-        erp.evaluate('DIRTY=true')
-        page.evaluate("ON['open-link']({path:'/desk/task/T-2'});ON['open-link']({path:'/desk/../api/method/x'})")
-        self.settle(page, 8000)
-        self.assertEqual(erp.evaluate('location.pathname'), '/desk/task/T-1')
-        erp.evaluate('DIRTY=false')
-        self.settle(page, 3000)
-        self.assertEqual((erp.evaluate('location.pathname'), erp.evaluate('LOADED')), ('/desk/task/T-2', loaded))
-        # a file opens beside, in a tab of its own; another site's page is told where to go
-        page.evaluate("ON['open-link']({site:'drive',path:'/external-onlyoffice/personal/a/x.xlsx?fileId=f1'})")
-        self.settle(page)
-        self.assertEqual(page.locator('#ph-filetabs [role=tab]').all_inner_texts(), ['Drive', 'x.xlsx'])
-        page.evaluate("ON['open-link']({site:'mail',path:'/mail/message/1'})")
-        self.settle(page)
-        self.assertEqual((self.at(page), self.frame(page, 'mail.example').evaluate('OPENED')), ('#mail', '/mail/message/1'))
-        self.assertEqual(page.evaluate('MARK'), 1, 'the Desk was never loaded again')
-
-    def test_a_link_from_one_of_our_sites_to_another(self):
-        page = self.desk()
-        page.evaluate("window.MARK=1;document.querySelector('[data-status=mail]').click()")
-        self.settle(page, 2000)
-        drive, mail = 'https://drive.example.com', 'https://mail.example.com'
-        link = lambda site, path: (page.evaluate("d=>ON['open-link'](d)", {'site': site, 'path': path}), self.settle(page, 2000))
-        tabs = lambda: page.locator('#ph-filetabs [role=tab]').all_inner_texts()
-        link(drive, '/external-onlyoffice/personal/a/x.xlsx?fileId=f1')
-        link(drive, '/vault/external-onlyoffice/personal/a/y.docx?fileId=f2')
-        self.assertEqual((self.at(page), tabs()), ('#drive', ['Drive', 'x.xlsx', 'y.docx']))
-        link(mail, '/mail/folder/inbox/message/1')
-        self.assertEqual((self.at(page), self.frame(page, 'mail.example').evaluate('OPENED')), ('#mail', '/mail/folder/inbox/message/1'))
-        # Drive's own link to a file: Drive's page for browsing opens it, the open files stay
-        link(drive, '/f/123')
-        browsing = [f for f in page.frames if f.name == 'place-holder-drive']
-        self.assertEqual((self.at(page), len(browsing), tabs()), ('#drive', 1, ['Drive', 'x.xlsx', 'y.docx']))
-        self.assertTrue(browsing[0].url.endswith('/f/123') or browsing[0].evaluate('window.OPENED') == '/f/123')
-        for site, path in (('https://other.example.com', '/x'), ('http://mail.example.com', '/mail/x'), (mail + ':443', '/mail/x')):
-            link(site, path)
-            self.assertEqual(self.at(page), '#drive', site)
-        self.assertEqual(page.evaluate('MARK'), 1)
-        page = self.thin()       # the thin client's message may carry the same
-        page.evaluate("s=>postMessage({source:'thinclient',type:'open-link',site:s,path:'/mail/folder/inbox/message/2'},location.origin)", mail)
-        page.evaluate("postMessage({source:'thinclient',type:'open-link',site:'https://other.example.com',path:'/x'},location.origin)")
-        self.settle(page, 2000)
-        self.assertEqual(([m['ok'] for m in page.evaluate('SENT') if m['type'] == 'open-link'], self.at(page)), ([True, False], '#mail'))
-
-    def test_a_file_waits_for_room(self):
-        page = self.desk()
-        for i in range(5):
-            page.evaluate("i=>ON['open-link']({site:'drive',path:'/external-onlyoffice/personal/a/x'+i+'.xlsx?fileId=f'+i})", i)
-        self.settle(page, 3000)
-        tabs = lambda: page.locator('#ph-filetabs [role=tab]').all_inner_texts()
-        self.assertEqual(tabs(), ['Drive', 'x0.xlsx', 'x1.xlsx', 'x2.xlsx', 'x3.xlsx'])
-        page.locator('#ph-filetabs [aria-label="Close x1.xlsx"]').click()
-        self.settle(page, 3000)
-        self.assertEqual(tabs(), ['Drive', 'x0.xlsx', 'x2.xlsx', 'x3.xlsx', 'x4.xlsx'])
-
-    def test_a_link_from_the_thin_client(self):
-        page = self.thin()
-        sent = lambda kind: [m for m in page.evaluate('SENT') if m['type'] == kind]
-        self.assertEqual(sent('hello'), [{'source': 'desk', 'type': 'hello', 'can': ['open-link', 'blocked', 'upload-off', 'download-off', 'uploaded', 'download']}])
-        page.evaluate("postMessage({source:'thinclient',type:'hello'},location.origin);postMessage({source:'thinclient',type:'open-link',path:'/desk/task/T-9'},location.origin);postMessage({source:'thinclient',type:'open-link',path:'/api/x'},location.origin)")
-        self.settle(page)
-        self.assertEqual(len(sent('hello')), 2)
-        self.assertEqual([m['ok'] for m in sent('open-link')], [True, False])
-        self.assertEqual(self.at(page), '#erpnext')
-        # a message from an application's page is not taken
-        self.frame(page, 'mail.example').evaluate("top.postMessage({source:'thinclient',type:'open-link',path:'/desk/x'},'*')")
-        self.settle(page)
-        self.assertEqual(len(sent('open-link')), 2)
-
-    def test_the_thin_client_is_answered_before_unsaved_work_is_asked_about(self):
-        # it loads the Desk again after 2 seconds without an answer, which would lose the work
-        page = self.thin()
-        page.evaluate("window.MARK=1;document.querySelector('[data-app-id=erpnext]').click()")
-        self.settle(page, 2000)
-        erp = self.frame(page, '/desk/setup/home')
-        erp.evaluate('DIRTY=true')
-        sent = lambda: [m['ok'] for m in page.evaluate('SENT') if m['type'] == 'open-link']
-        page.evaluate("postMessage({source:'thinclient',type:'open-link',path:'/desk/task/T-9'},location.origin)")
-        page.wait_for_timeout(50)     # the page's own clock stands still: the pages were not asked yet
-        self.assertEqual((sent(), erp.evaluate('location.pathname')), ([True], '/desk/setup/home'))
-        self.settle(page, 8000)
-        self.assertEqual((sent(), erp.evaluate('location.pathname')), ([True], '/desk/setup/home'))
-        # the same with the sign-out question open
-        page.evaluate("document.getElementById('ph-signout').click()")
-        self.settle(page, 2000)
-        self.assertTrue(page.is_visible('#ph-leave'))
-        page.evaluate("postMessage({source:'thinclient',type:'open-link',path:'/desk/task/T-10'},location.origin)")
-        page.wait_for_timeout(50)
-        self.assertEqual(sent(), [True, True])
-        page.click('#ph-leave button[value=stay]')
-        erp.evaluate('DIRTY=false')
-        self.settle(page, 3000)
-        self.assertEqual((erp.evaluate('location.pathname'), page.evaluate('MARK')), ('/desk/task/T-10', 1))
-
-    def test_a_link_to_the_desk_itself_never_loads_it_again(self):
-        page = self.thin()
-        page.evaluate("window.MARK=1;document.querySelector('[data-app-id=erpnext]').click()")
-        self.settle(page, 2000)
-        erp = self.frame(page, '/desk/setup/home')
-        page.evaluate("document.querySelector('[data-status=mail]').click()")
-        self.settle(page)
-        ok = lambda: [m['ok'] for m in page.evaluate('SENT') if m['type'] == 'open-link']
-
-        def link(path):
-            page.evaluate("p=>postMessage({source:'thinclient',type:'open-link',path:p},location.origin)", path)
-            page.wait_for_timeout(50)
-            self.assertTrue(ok()[-1], path)
-            self.settle(page)
-            return self.at(page), erp.evaluate('location.pathname')
-        # to the front as it is; a place it names that is not ours opens nothing
-        for path in ('/', '/place_holder', '/#open:/api/method/x', '/?open=/desk/../api/x', '/place_holder#nothing', '/#open:https://evil.example/'):
-            self.assertEqual(link(path), ('#mail', '/desk/setup/home'), path)
-        self.assertEqual(link('/?open=/desk/task/T-1'), ('#erpnext', '/desk/task/T-1'))
-        self.assertEqual(link('/place_holder#mail')[0], '#mail')
-        self.assertEqual(link('/place_holder#open:/desk/task/T-2'), ('#erpnext', '/desk/task/T-2'))
-        erp.evaluate('DIRTY=true')
-        self.assertEqual(link('/#open:/desk/task/T-3')[1], '/desk/task/T-2', 'waits for the unsaved work')
-        for path in ('/login', '/place_holder/x', '//evil.example/', '/\\\\evil.example', '/api/x'):
-            page.evaluate("p=>postMessage({source:'thinclient',type:'open-link',path:p},location.origin)", path)
-            page.wait_for_timeout(50)
-            self.assertFalse(ok()[-1], path)
-        self.assertEqual(page.evaluate('MARK'), 1)
-        # the Windows client's event goes the same way
-        page = self.desk()
-        page.evaluate("window.MARK=1;ON['open-link']({path:'/place_holder?open=/desk/task/T-5'})")
-        self.settle(page, 2000)
-        self.assertEqual((self.at(page), page.evaluate('MARK')), ('#erpnext', 1))
-
-    def question(self, page, off=False):
-        """The question's sentence at Sign out (or Switch off), answered with "stay"; '' when it is not asked."""
-        page.evaluate("id=>document.getElementById(id).click()", 'ph-switch-off' if off else 'ph-signout')
-        for _ in range(25):
-            page.clock.run_for(100)
-            page.wait_for_timeout(10)
-        box = '#ph-off' if off else '#ph-leave'
-        if not page.is_visible(box):
-            return ''
-        text = page.inner_text(box + '-text')
-        page.click(box + ' button[value=stay]')
-        return text
-
-    def test_unsaved_work_in_a_file_tab_and_in_an_admin_tab_is_named(self):
-        page = self.thin()
-        ask = 'You have unsaved work in %s. If you sign out now, it will be lost.'
-        off = 'You have unsaved work in %s. If you switch off now, it will be lost.'
-        link = lambda path: page.evaluate("p=>postMessage({source:'thinclient',type:'open-link',path:p},location.origin)", path)
-        link('/#drive:/external-onlyoffice/personal/a/x.xlsx?fileId=f1')
-        self.settle(page, 2000)
-        page.evaluate("document.querySelector('[data-app-id=admin]').click()")
-        self.settle(page, 2000)
-        page.get_by_role('tab', name='Devices').click()
-        self.settle(page, 2000)
-        file, devices = self.frame(page, 'x.xlsx'), self.frame(page, '/private-network')
-        says = "s=>tell({type:'file',open:true,path:'/external-onlyoffice/personal/a/x.xlsx?fileId=f1',at:'',saving:s})"
-        file.evaluate(says, False)
-        page.evaluate("document.querySelector('[data-status=mail]').click()")     # neither is in front
-        self.settle(page)
-        file.evaluate('DIRTY=true')
-        self.assertEqual((self.question(page), self.question(page, True)), (ask % 'Drive', off % 'Drive'))
-        devices.evaluate('cur_frm=null;cloudUnsaved=()=>true')
-        self.assertEqual(sorted(re.search('in (.*?)[.]', self.question(page))[1].split(', ')), ['Admin', 'Drive'])
-        file.evaluate('DIRTY=false')
-        self.assertEqual((self.question(page), self.question(page, True)), (ask % 'Admin', off % 'Admin'))
-        devices.evaluate("cloudUnsaved=()=>{throw new Error('x')};0")
-        self.assertEqual(self.question(page), ask % 'Admin', 'a page that cannot say counts as unsaved')
-        devices.evaluate('cloudUnsaved=()=>false')
-        file.evaluate(says, True)
-        self.assertEqual(self.question(page), ask % 'Drive', 'changes on their way to the server')
-        file.evaluate(says, False)
-        file.evaluate('SILENT=true')
-        self.assertEqual((self.question(page), self.question(page, True)), (ask % 'Drive', off % 'Drive'), 'an open file that does not answer')
-        self.assertFalse(any('finish_logout' in a[1] for a in self.asked))
-        file.evaluate('SILENT=false')
-        self.assertEqual(self.question(page), '')
-        self.settle(page, 3000)
-        self.assertTrue(any('finish_logout' in a[1] for a in self.asked), 'nothing unsaved: signed out without a question')
-
-    def test_the_windows_client_is_told_about_the_tabs_too(self):
-        page = self.desk()
-        page.evaluate("ON['open-link']({site:'drive',path:'/external-onlyoffice/personal/a/x.xlsx?fileId=f1'})")
-        self.settle(page, 2000)
-        file = self.frame(page, 'x.xlsx')
-        file.evaluate("tell({type:'file',open:true,path:'/external-onlyoffice/personal/a/x.xlsx?fileId=f1',at:'',saving:false});SILENT=true")
-        self.settle(page, 8000)
-        self.assertEqual(self.said(page, 'unsaved')[-1], [['Drive']])
-        file.evaluate('SILENT=false')
-        self.settle(page, 8000)
-        self.assertEqual(self.said(page, 'unsaved')[-1], [[]])
-
-    ADMIN_PAGES = {
-        'private_network/devices.js': ('<p id=pn-status></p><form id=pn-approve><input name=code><input name=confirm></form><form id=pn-key><select name=tag>'
-                                       '<option>a</select><input name=hours value=1><input name=confirm></form><p id=pn-key-out></p><table><tbody id=pn-devices></table><button id=pn-refresh>',
-                                       {'message': {'devices': []}}, ['#pn-approve [name=code]', '#pn-key [name=confirm]']),
-        'private_network/waiting.js': ('<p id=tw-status></p><table><tbody id=tw-rows></table><button id=tw-refresh>',
-                                       {'message': {'typed': 6, 'waiting': [{'id': 'e', 'name': 'n', 'code': 'c', 'asked': 1, 'minutes_left': 5}]}}, ['tbody input']),
-        'thin_client_sessions/web_sites.js': ('<p id=ws-status></p><table><tbody id=ws-sites></table><input id=ws-new-name><input id=ws-new-address><button id=ws-add-site></button><button id=ws-save></button>',
-                                              {'message': {'ok': True, 'sites': [{'id': 's', 'name': 'S', 'host': 'a.example', 'address': 'https://a.example', 'media': 0, 'addresses': ['b.example'], 'blocked': []}]}},
-                                              ['#ws-new-name', '.ws-add input'])}
-
-    def test_admins_pages_say_whether_something_is_not_saved(self):
-        context = self.browser.new_context()
-        self.addCleanup(context.close)
-        for name, (body, answer, fields) in self.ADMIN_PAGES.items():
-            page = context.new_page()
-            script = (ROOT / 'erpnext_drive_integrations/public' / name).read_text(encoding='utf-8')
-            html = '<!doctype html>' + body + '<script>' + script + '</script>'
-
-            def reply(route, html=html, answer=answer):
-                if '/api/' in route.request.url:
-                    route.fulfill(status=200, content_type='application/json', body=json.dumps(answer))
-                else:
-                    route.fulfill(status=200, content_type='text/html; charset=utf-8', body=html)
-            page.route('**/*', lambda route, _request, reply=reply: reply(route))
-            page.goto('https://erp.example.com/x')
-            page.wait_for_timeout(200)
-            unsaved = lambda: page.evaluate('cloudUnsaved()')
-            self.assertIs(unsaved(), False, name)
-            for field in fields:
-                page.fill(field, 'abc')
-                self.assertIs(unsaved(), True, (name, field))
-                page.fill(field, '')
-                self.assertIs(unsaved(), False, (name, field))
-            if 'web_sites' in name:
-                page.click('text=Camera and microphone')
-                self.assertIs(unsaved(), True, 'a tick')
-                page.click('text=Camera and microphone')
-                self.assertIs(unsaved(), False)
-                page.click('.ws-sub + td + td button')
-                self.assertIs(unsaved(), True, 'an address taken away')
-                page.click('#ws-save')
-                page.wait_for_timeout(100)
-                self.assertIs(unsaved(), False, 'saved')
-            page.close()
-
-    BLOCKED = "postMessage({source:'thinclient',type:'blocked'},%s)"
-
-    def test_a_page_that_is_not_allowed(self):
-        page = self.thin()
-        # not from an application's page
-        self.frame(page, 'mail.example').evaluate("top." + self.BLOCKED % "'*'")
-        self.settle(page)
-        self.assertFalse(page.is_visible('#ph-say'))
-        page.evaluate(self.BLOCKED % 'location.origin')
-        self.settle(page)
-        self.assertEqual(page.inner_text('#ph-notice-text'), 'This site is not allowed.')
-        page.keyboard.press('Enter')
-        self.assertFalse(page.is_visible('#ph-say'))
-
-    def test_the_windows_client_has_no_such_message(self):
-        page = self.desk()
-        page.evaluate(self.BLOCKED % 'location.origin')
-        self.settle(page)
-        self.assertFalse(page.is_visible('#ph-say'))
 
 
 if __name__ == '__main__':

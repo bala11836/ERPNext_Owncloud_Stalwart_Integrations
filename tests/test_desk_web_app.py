@@ -74,16 +74,20 @@ class Settings(unittest.TestCase):
         with mock.patch.dict(sys.modules, {'frappe': frappe}):
             self.assertEqual(web_app.settings()['downloads_check_seconds'], 4)
 
-    def test_the_name_on_the_screen_is_off_until_it_is_switched_on(self):
-        web_app, frappe = load_web_app({})
-        self.assertIsNone(web_app.name_for_desk('Asha Rao'))
+    def test_the_name_on_the_screen_is_on_until_it_is_switched_off(self):
+        # nothing stored (a new site, or one whose page is older than the setting) and a value that is not allowed: on, middle
+        for stored in ({}, {'handover_max_mb': '50'}, {'name_on_screen': None}, {'name_on_screen': 7}):
+            self.assertEqual(load_web_app(stored)[0].name_for_desk('Asha Rao')['strength'], 2, stored)
+        for stored in ({'name_on_screen': 0}, {'name_on_screen': '0', 'name_on_screen_strength': 3}):
+            self.assertIsNone(load_web_app(stored)[0].name_for_desk('Asha Rao'), stored)
+        fields = {f['fieldname']: f.get('default') for f in json.loads((SETTINGS_DIR / 'desk_web_settings.json').read_text(encoding='utf-8'))['fields']}
+        self.assertEqual((fields['name_on_screen'], fields['name_on_screen_strength']), ('1', '2'))
         for stored, strength in (({'name_on_screen': 1}, 2), ({'name_on_screen': '1', 'name_on_screen_strength': 3}, 3), ({'name_on_screen': 1, 'name_on_screen_strength': 9}, 2)):
             web_app, _ = load_web_app(stored)
             out = web_app.name_for_desk('A' * 100)
             self.assertEqual((out['name'], out['strength']), ('A' * 60, strength))
             self.assertIsInstance(out['now'], int)
             self.assertIsNone(web_app.name_for_desk(''))
-        self.assertIsNone(load_web_app({'name_on_screen': 7})[0].name_for_desk('Asha Rao'))
         for bad in ({'name_on_screen_strength': 0}, {'name_on_screen_strength': 4}, {'name_on_screen': 2}):
             with self.assertRaises(web_app.SettingError):
                 web_app.check(bad, web_app.NAME_SETTINGS)

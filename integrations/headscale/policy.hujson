@@ -46,6 +46,9 @@
     // Phones reach the ERP only, on 443 (P241; owner, 14 December 2026: "the ERP only, no other server"). Only the
     // ERP's node carries tag:erp (beside tag:server); phones never reach another server, each other or admin devices.
     {"action": "accept", "src": ["tag:phone"], "dst": ["tag:erp:443"]},
+    // Calls in Chat on phones (P140; owner, 25 December 2026: calls only over the private network): the call server's UDP
+    // port on the ERP's node, as for the thin clients and the Windows client. One way; still no other server.
+    {"action": "accept", "src": ["tag:phone"], "proto": "udp", "dst": ["tag:erp:7882"]},
     // A build VM for app test builds (owner, 8 December 2026): only the developer's PC reaches it, only on SSH. The VM
     // itself reaches nothing, and the developer's PC reaches nothing else.
     {"action": "accept", "src": ["tag:builddev"], "dst": ["tag:buildvm:22"]},

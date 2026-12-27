@@ -175,4 +175,6 @@ even a site's name (only "desk", "own site 2", "outside"), a password, a key, a 
   trusts a test certificate and uses the mouse. The parts run a second package with `tests/e2e/checks.js` in it, a line into the running app; the part `window` also starts the package as it is, and a changed one.
   `package.py` refuses a package with that file. The part `node` uses the real `wc-node.exe` on Tailscale's test network, all on this computer.
 - **The full package** (`tests/e2e/package.ps1`), there too: installed as an ordinary user, started, updated, paused, brought back and removed.
+- **A trial on a test site** (`tests/trial/trial.py`): what a script can check there, from outside (`web`) and on the server (`numbers`, `compare`, `server`). It only reads, takes names from the profile or arguments,
+  and shows counts. Its own test, `tests/trial/test_trial.py`, uses stand-ins.
 - **By hand:** a call with a real camera, a real call server and Element Call, phone sign-in, a real printer, Windows' own keys, two monitors, how a notification looks, the real node with a real control server.

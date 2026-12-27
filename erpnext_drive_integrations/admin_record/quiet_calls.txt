@@ -628,6 +628,7 @@ erpnext_drive_integrations.team_tasks.api.finished
 erpnext_drive_integrations.team_tasks.api.mine
 erpnext_drive_integrations.team_tasks.api.people
 erpnext_drive_integrations.team_tasks.api.task
+erpnext_drive_integrations.team_tasks.areas.areas_list
 erpnext_drive_integrations.team_tasks.inbox.home
 erpnext_drive_integrations.team_tasks.inbox.items
 erpnext_drive_integrations.team_tasks.inbox.read

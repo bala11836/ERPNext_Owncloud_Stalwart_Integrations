@@ -113,6 +113,7 @@
   "screen_copies_blocked",
   "phone_key_only",
   "signin_person_check",
+  "areas_by_top_person",
   "mailbox_approval",
   "mailbox_emergency_hours",
   "mailbox_left_days",
@@ -955,6 +956,15 @@
    "default": "on",
    "permlevel": 1,
    "description": "Default on; allowed off, watch, on. On: a session of somebody else ends and the person signs in again; watch: only reported to the administrators, for a test site until its first clean run. The owner."
+  },
+  {
+   "fieldname": "areas_by_top_person",
+   "label": "Only the top person of a department or project lets people in",
+   "fieldtype": "Select",
+   "options": "yes\nno",
+   "default": "no",
+   "permlevel": 1,
+   "description": "Default no; allowed yes or no. Yes: the level \"Top management\" opens nothing; the head, the project manager and the HR Head let people in on the phone. First every one of them needs the phone app that has the screen. The owner."
   },
   {
    "fieldname": "mailbox_approval",

@@ -24,7 +24,7 @@ The phone shows the same parts in three tabs: Cockpit (dashboards), Tasks (`mine
 
 | Level | Sees, besides their own tasks and the ones they gave |
 |---|---|
-| Top management | everything |
+| Top management | until the owner switches `areas_by_top_person` on: everything; from then on nothing by itself, only their own place and what its top person lets them into (`areas.py`) |
 | Department head | their departments, in every project |
 | Project manager | every department, in their projects |
 | Site supervisor or engineer | the tasks of the people who report to them |
@@ -44,7 +44,7 @@ A person at one of the three management levels who was given both projects and d
 | reopen | Done, Cancelled | Open | someone who manages the task | a reason |
 | cancel | Open, In progress, Waiting | Cancelled | someone who manages the task | a reason |
 | assign | Open, In progress, Waiting | unchanged | a manager to anyone with a login; a supervisor to their team or themselves | |
-| move_due | Open, In progress, Waiting | unchanged | the person who gave it or a manager; never the responsible person for themselves (top management aside) | a reason and the new date |
+| move_due | Open, In progress, Waiting | unchanged | the person who gave it or a manager; never the responsible person for themselves | a reason and the new date |
 
 "Manages the task" means: gave it, or it lies in the slice their level opens. "Overdue" and "due this week" are worked out from the due date, never stored. A task is cancelled with a reason, never deleted. Every action is one line on the trail: who, what, when, why, and the old and new value.
 
@@ -56,6 +56,7 @@ A person at one of the three management levels who was given both projects and d
   - `add(values, source=None)` and `act(name, action, ...)`: the only ways a task is made or changed. A `source` key makes a task once: the same thing is never picked up twice.
   - `assignable()`: active employees with a login whose designation is not "No login".
 - `api.py`: the calls, for the signed-in person only: `mine`, `board`, `task`, `people` (GET); `add`, `act` (POST). `add` takes `chat_room` and `chat_event` to make the task from a chat message (managers only; one task per message; the task carries `source_chat: {room, event}` to link back). A refusal by the rules is an answer `{"ok": false, "code", "message"}`, not an error. `act` takes the `revision` the screen showed and refuses a task that changed since (`changed`). Each task carries `can`: the actions that will work for this person now. Every user id has a display name next to it: `responsible_name`, `assigned_by_name`, `completed_by_name`, `checked_by_name`, and `by_name` on each trail step (the User's full name, else the id). `mine`, `board` and `finished` return the server's `today`. `task` answers the trail only to the people the admin setting `trace_visible_to` names (Phone App Settings, P141: `admin`, the default, or `all`); to others it answers an empty `trail` and `trail_hidden: true`. `finished(scope='mine'|'team', days=30, start=0, limit=50)` (GET) lists finished tasks of the last `days` days, newest finished first, with `completed_on`, `checked_by` and `total` for paging; `mine` is what I was responsible for or gave, `team` is my level's slice as on the board. `add` needs a `due_date`, today or later (`date_needed`). `act(..., action='done', photo=...)` takes an optional photo (a base64 data URL of a JPEG, PNG or WebP picture, at most about 3 MB): it is re-encoded as a JPEG of at most 1280 pixels a side and kept as a private File on the task (`proof_file`), readable only by people who may see the task, and it is the proof a task with `needs_proof = File` asks for.
+- `areas.py` (27 December 2026): who was let into a department, a project or a group by its top person, sealed in the sign-in registry; the signed calls, the first day's list, what ends by itself, the lines of the Monday report, and `without_top()`. The hook `person_locked` (function(user)) tells it of an administrator's block.
 - `permissions.py`: Frappe's own lists, reports and forms show a person the same slice. Nothing is written through them.
 - `inbox_rules.py`: the Inbox without Frappe: what goes into which part, once each, in which order; the examples; `turnaround` is in `rules.py`.
 - `inbox.py`: the Inbox calls, `home` (GET, the whole Desk Inbox) and `items` (GET, the phone's Inbox tab), and the readers of the records behind them. The notification service and the alert inbox are used only when installed.

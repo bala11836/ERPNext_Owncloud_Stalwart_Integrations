@@ -1355,7 +1355,8 @@ class TheReport(Site):
     def test_every_event_kept_for_monday_has_a_sentence_and_the_app_loads_the_hook(self):
         from erpnext_drive_integrations import hooks as root
         from erpnext_drive_integrations.custom_hr import content_guard, owner_hooks
-        self.assertEqual(root.admin_record_told, hooks.admin_record_told + owner_hooks.admin_record_told)
+        from erpnext_drive_integrations.team_tasks import hooks as team_hooks
+        self.assertEqual(sorted(root.admin_record_told), sorted(hooks.admin_record_told + owner_hooks.admin_record_told + team_hooks.admin_record_told))
         for path in hooks.admin_record_told:
             self.assertTrue(callable(getattr(service.sources, path.rpartition('.')[2])))
         folder = ROOT / 'erpnext_drive_integrations/custom_hr'
@@ -1364,7 +1365,16 @@ class TheReport(Site):
         kinds = {code[len('notice_content_'):] for code in owner_rules.NO_TEXT_YET if code.startswith('notice_content_')}
         codes |= {'notice_content_' + kind for kind in kinds - set(content_guard.AT_ONCE) - {'silent', 'unreadable', 'more', 'lowered'}}
         codes |= {'line_pass', 'line_late', 'line_full_rights_ended'} | {f'line_installed_{act}_{role}' for act in ('on', 'off') for role in ('administrator', 'hr_head', 'department_head')}
+        codes |= {f'line_area_{act}_{kind}' for act in ('in', 'off', 'no', 'over', 'own', 'not') for kind in ('department', 'project', 'group')}
+        codes |= {'line_area_' + one for one in ('switch_on', 'switch_off', 'own_manager', 'not_manager', 'room', 'changed', 'changed_more', 'afresh')}   # team_tasks/areas.py
         self.assertEqual(codes, set(rules.SAID))
+
+    def test_a_sentence_the_owner_has_not_agreed_is_not_drawn(self):
+        at = datetime.datetime(2026, 12, 24, 10, 15, tzinfo=datetime.timezone.utc)
+        page = rules.said([(at, 'line_area_off_department', {'by': 'Priya', 'role': 'hr_head', 'name': 'Anil', 'department': 'Accounts'}),
+                           (at, 'line_area_in_department', {'by': 'Priya', 'name': 'Anil', 'department': 'Accounts'})])
+        self.assertEqual(page, [{'heading': 'Administrators and heads', 'lines': ['Thursday at 10:15: Priya (head of Accounts) let Anil into Accounts.']}])
+        self.assertEqual(rules.NOT_AGREED, {code for code in rules.SAID if code.startswith('line_area_')} - {'line_area_in_department'})
 
     def test_a_week_that_is_no_week(self):
         with mock.patch.object(service, 'report_on', return_value=True):

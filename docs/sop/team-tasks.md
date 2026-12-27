@@ -18,7 +18,7 @@ whether a designation's people sign in: people tell it, at the moments below.
 
 - **HR Manager** (with the System Manager as stand-in): keeps the levels of the designations, and gives each
   person their projects and departments at onboarding.
-- **Managers** (top management, department heads, project managers) and **site supervisors and engineers**: give
+- **Managers** (department heads, project managers) and **site supervisors and engineers**: give
   tasks, follow them, confirm finished ones.
 - **Everyone with a login:** works their own tasks.
 
@@ -31,7 +31,8 @@ whether a designation's people sign in: people tell it, at the moments below.
    Team member, No login.
 3. A designation whose people do not sign in (workers recorded by a supervisor) gets **No login**. Such people
    cannot be given tasks.
-4. A designation without a row counts as Team member. Check the list against the designations once a quarter.
+4. "Top management" opens nothing by itself once the owner has switched `areas_by_top_person` on; the top person of an area lets such people in (section 7).
+5. A designation without a row counts as Team member. Check the list against the designations once a quarter.
 
 ### 2. When a person is onboarded, or moves (HR Manager)
 
@@ -74,7 +75,38 @@ Part of onboarding, after the employee record exists ([Invite a user](invite-a-u
 1. Before the account is closed, their manager reassigns every open task of theirs.
 2. The HR Manager removes the person's Team Task Scope.
 
+### 7. Letting somebody look into a department, a project or a group
+
+Who: the **head** for their department in every project, the **project manager** for their project, the **HR Head** for the company-wide and
+closed groups. Nobody else can, and nobody stands in while the post is empty. All of this starts when the **owner** switches
+`areas_by_top_person` on in Phone App Settings; before that they check that every top person's phone app has the screen.
+
+1. Check that the person needs to read there: they see all its tasks and chat rooms, with earlier messages. Then let them in on the key phone.
+2. **Take them out** the same day the need ends. It ends by itself only when they leave or are locked.
+3. **The first day:** answer the list of people who could see your area until now. Until you answer they see nothing.
+4. **When you take over** a department or a project: read who is let in, and take out who should not be.
+5. **HR Head:** your own entry into a group needs the owner's yes.
+6. **When somebody joins or moves** (new department, new site): their record alone opens nothing. The head confirms the department, the project
+   manager the site, the HR Head a site of no project. Check that you know the person and expected them; if not, say no and tell the owner.
+7. **New project manager:** the owner confirms each one (before the handover the first administrator), after asking whoever wanted it.
+8. **A chat room that a new department, project or site would open:** the HR Head or the owner confirms it, only when the change was wanted.
+   A room that was a group stays one until then.
+
+### 8. The list of who was let in is lost, damaged or missing in a restored copy
+
+Who: an administrator with access to the server, told to by the owner. Sign: a person is suddenly out of an area they were let into, and the
+error log says "Who was let into a department or project cannot be read" or "Chat spaces not updated". Chat rooms stay as they are meanwhile.
+
+1. First try to restore the sign-in registry from the backup of the same moment as the site. Then nothing below is needed.
+2. If there is none: `bench --site <site> execute erpnext_drive_integrations.team_tasks.areas.begin_again`. It refuses while the list can be read, and outside
+   the server.
+3. It is a first day again: the own places of today's records count, nobody is let in, and each top person is asked again. **Before running it,**
+   check departments, project managers and sites with the HR Head: what stands in the records at that moment counts without a further question.
+4. Tell the owner, the heads, the project managers and the HR Head. The owner's Monday report has a line.
+
 ## What is recorded, and where
+
+Each letting in and taking out stands on the area's list and in the owner's Monday report.
 
 Every action is on the task's trail (who, what, when, why). Changes to Team Task Level and Team Task Scope are
 kept in their own change history.
@@ -84,5 +116,5 @@ kept in their own change history.
 - **A person sees too much or too little:** check their designation's level, their Team Task Scope rows and who
   reports to them; correct the record, not the task.
 - **A task belongs to nobody who can act** (its person left, or lost their login): the department head or project
-  manager reassigns it; top management can reassign any task.
+  manager reassigns it.
 - **A task was finished wrongly:** reopen it with the reason; do not add a second task for the same thing.

@@ -163,7 +163,8 @@ A second line (proposed) names the departments without a head and the projects w
 
 When two departments are merged, the heads of the one that goes are taken off and the owner gets the list again.
 
-Not closed: a designation with the level "Top management" (Team Task Level) opens every task and chat room, and HR and administrators set designations. Somebody with two accounts that share nothing of
+Once the owner switches `areas_by_top_person` on, the level "Top management" opens nothing by itself: the head or the project manager lets people in ([team tasks](team-tasks-and-inbox.md), 3a). Not closed: administrators and HR
+still write the rows that make a project manager. Somebody with two accounts that share nothing of
 the above is not recognised: the owner knows the people on the list. After a refresh of the test site, or a record started afresh on the server, the heads are again those of the designations and rows.
 
 ## 4. The rules (logic)

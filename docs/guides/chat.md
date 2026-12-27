@@ -13,7 +13,10 @@ module). The ERP's bot `@erp` keeps the spaces and rooms in step with the sites 
 | Role | Sees |
 |:--|:--|
 | Everyone with a login and a chat name | their own place: the field sites they are an enabled member of, or the head-office space; their department's room; every room marked "everyone" |
-| Top management | every room of every space |
+| Top management | until the owner switches `areas_by_top_person` on: every room of every space; from then on only their own place and what its top person lets them into |
+| Somebody let in by a top person | the rooms of that department or project, or that one group ([how](team-tasks-and-inbox.md)) |
+| A space's members | nothing by that alone: only the bot's invitation opens a room, except one marked "everyone". A closed room is not listed in the space |
+| HR Head | decides who is in the groups: rooms of no project and no single department, and closed rooms; is in none of them without the owner's yes |
 | Department head | their departments' rooms in every space |
 | Project manager | every room of their projects' spaces |
 | Supervisor, engineer, team member | their own place only |
@@ -71,6 +74,9 @@ module). The ERP's bot `@erp` keeps the spaces and rooms in step with the sites 
    - makes the spaces and rooms;
    - invites the right people, and invitations from this server are accepted automatically;
    - removes those whose place ended.
+
+   One person's rooms follow at once when they are let in or taken out, locked, switched off or leave. The lock never waits for the chat
+   server: what it did not do is tried again every five minutes.
 3. People talk in their department's room. **Each conversation is a thread.** A thread is archived 72 hours after
    its last message and comes back on a new reply (the phone app does this).
 4. **Incidents** are posted in the department's room concerned; there is no incidents room or button.
@@ -189,7 +195,8 @@ module). The ERP's bot `@erp` keeps the spaces and rooms in step with the sites 
 | `CI_CHAT_CONFIGURE_CALL_PUBLIC_ADDRESS` | empty: calls only over the private network. For Yes above: the server's own single public IPv4 address; needs `FEDERATION` and `CALLS` on | operator (deployment setting, private profile) |
 | `CI_CHAT_CONFIGURE_CALL_AS_TOKEN`, `CI_CHAT_CONFIGURE_CALL_HS_TOKEN` | made by the renderer (at least 32 characters, different from each other and from the bot's); only used with calls on | deployment secret, never typed |
 | `chat_rooms` (`url`, `server_name`, `token`) | none: the module does nothing without them | admin, site config |
-| `chat_spaces` | none | admin, site config (private list) |
+| `chat_spaces` | none; a room may be `closed` (default no; counts once `areas_by_top_person` is on): only whom the HR Head lets in | admin, site config (private list) |
+| Trying again for one person | every 5 minutes, for 24 hours | fixed in code |
 | `cloud_chat_web_url` | none: no Desk entry; `https://` and a host name, with or without the `/` at the end (anything else: no entry) | admin, site config |
 | `cloud_features.chat_rooms` | on | admin |
 | Thread archive | 72 hours after the last message | the phone app |

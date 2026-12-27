@@ -92,7 +92,8 @@ def wanted_spaces(layout):
 
     Each space: {"space": "Name", "rooms": [...], "head_office": true|false, "sites": [...], "projects": [...]}.
     A room is a name, or {"name": "Name", "departments": [...], "everyone": true|false} ("everyone": every person
-    with a login, from every space, as for notices). Without "departments" a room is the department of
+    with a login, from every space, as for notices) and "closed": true|false (pay, one person's record, an
+    investigation: only whom the HR Head lets in, whatever department, project or level; stronger than "everyone"). Without "departments" a room is the department of
     the same name; without "sites" a space is the field site of the same name (its record name or its site name),
     and its projects are those sites' projects. Returns [{'alias', 'name', 'head_office', 'sites', 'projects',
     'rooms': [{'alias', 'name', 'departments'}]}] in the order given. A space or room left out of the setting later
@@ -126,6 +127,7 @@ def wanted_spaces(layout):
                 raise RuleError('A room is named twice in the space %s: %s' % (name, label))
             seen.add(child)
             children.append({'alias': child, 'name': label, 'everyone': room.get('everyone') is True,
+                             'closed': room.get('closed') is True,
                              'departments': names(room.get('departments'), 'A room\'s departments')})
         spaces.append({'alias': alias, 'name': name, 'head_office': entry.get('head_office') is True,
                        'sites': names(entry.get('sites'), 'A space\'s sites'),
@@ -147,33 +149,79 @@ def _department_label(name):
     return re.sub(r'\s+-\s+[^-]+$', '', str(name or '')).strip()
 
 
-def space_members(spaces, people, sites, departments):
-    """Who belongs in each space and room (owner, 29 November 2026), as {alias: sorted chat names}.
-
-    * A person's own place: the field sites they are an enabled member of (enabled sites only), and the head-office
-      space when they are on no site. There they are in the room of their own department (employee record).
-    * The level of their designation (P121) widens it: top management is in every room of every space; a department
-      head is in the rooms of their departments in every space; a project manager is in every room of the spaces of
-      their projects. A person whose designation has no login is in nothing.
-    * A person is in a space whenever they are in one of its rooms, and in the spaces of their own place.
-
-    `people`: [{'user', 'chat_name', 'level', 'projects', 'departments', 'department'}] (only people with a valid
-    chat name are used); `sites`: as for `wanted_rooms`, each with its 'project'; `departments`: [{'name', 'label'}].
-    """
+def belongs(spaces, sites, departments):
+    """What each space and room belongs to, as {alias: {'name', 'departments', 'single', 'projects', 'sites', 'closed', 'group'}}: the department
+    records a room is for, whether it is one department's room, the projects of its space, and a space's sites. A **group** is a room that is closed, or of no project and of
+    no single department: only the HR Head adds people there (owner, 27 December 2026; team_tasks/areas.py)."""
     by_key = {}
     for dept in departments:
         for text in (dept['name'], dept.get('label'), _department_label(dept['name'])):
             if text:
                 by_key.setdefault(_key(text), set()).add(dept['name'])
-    places, projects_of = {}, {}
+    out = {}
     for space in spaces:
-        wanted = {_key(n) for n in (space['sites'] if space['sites'] is not None else [space['name']])}
-        mine = [s for s in sites if _key(s['name']) in wanted or _key(s.get('label')) in wanted]
-        places[space['alias']] = mine
-        projects_of[space['alias']] = set(space['projects'] or ()) | {s.get('project') for s in mine if s.get('project')}
+        here = _places(space, sites)
+        projects = set(space['projects'] or ()) | {s.get('project') for s in here if s.get('project')}
+        out[space['alias']] = {'name': space['name'], 'departments': set(), 'single': False, 'projects': set(),
+                               'sites': {s['name'] for s in here}, 'closed': False, 'group': False}
         for room in space['rooms']:
-            keys = room['departments'] if room['departments'] is not None else [room['name']]
-            room['_departments'] = set().union(*[by_key.get(_key(k), set()) for k in keys]) if keys else set()
+            keys = {_key(k) for k in (room['departments'] if room['departments'] is not None else [room['name']])} & set(by_key)
+            out[room['alias']] = {'name': room['name'], 'departments': set().union(*[by_key[k] for k in keys]) if keys else set(),
+                                  'single': len(keys) == 1, 'projects': set(projects), 'sites': set(), 'closed': room['closed'],
+                                  'group': room['closed'] or not projects and len(keys) != 1 and not room['everyone']}
+    return out
+
+
+def as_kept(facts, kept):
+    """`belongs` with what the records said when the rooms were last confirmed (team_tasks/areas.py, sealed): a department, project or site that a
+    new record of the right name adds to a room opens nothing, and a group stays one, until the HR Head or the owner confirms it."""
+    out = {}
+    for alias, one in facts.items():
+        was = kept.get(alias)
+        if was is not None:
+            one = dict(one, **{part: one[part] & set(was[part]) for part in ('departments', 'projects', 'sites')})
+            one['group'] = one['group'] or was['group']
+            one['single'] = one['single'] and not was['group']
+        out[alias] = one
+    return out
+
+
+def _places(space, sites):
+    wanted = {_key(n) for n in (space['sites'] if space['sites'] is not None else [space['name']])}
+    return [s for s in sites if _key(s['name']) in wanted or _key(s.get('label')) in wanted]
+
+
+def _in_room(room, alias, own_department, wide, projects, let_departments, let_groups):
+    if room['group'] and alias in let_groups:
+        return True
+    if room['closed']:
+        return False
+    return bool(room['projects'] & projects or room['departments'] & wide or own_department in room['departments']
+                or room['single'] and room['departments'] & let_departments)
+
+
+def space_members(spaces, people, sites, departments, ruled=True, kept=None):
+    """Who belongs in each space and room (owner, 29 November 2026), as {alias: sorted chat names}.
+
+    * A person's own place: the field sites they are an enabled member of (enabled sites only), and the head-office
+      space when they are on no site. There they are in the room of their own department (employee record).
+    * The level of their designation (P121) widens it; "Top management" opens nothing by itself (owner, 27 December 2026): a department
+      head is in the rooms of their departments in every space; a project manager is in every room of the spaces of
+      their projects. A person whose designation has no login is in nothing.
+    * Whom the head of a department let in (`let_in`: departments, projects, groups; team_tasks/areas.py) is in that department's rooms in
+      every space, whom the project manager let in, in every room of the project's spaces, whom the HR Head let in, in that group.
+    * A closed room has only those the HR Head let in.
+    * `ruled` False (the owner has not switched the rule of areas.py on): as before, top management in every room of every space, and no room is closed.
+    * `kept`: what the rooms belonged to when they were last confirmed (`as_kept`).
+    * A person is in a space whenever they are in one of its rooms, and in the spaces of their own place.
+
+    `people`: [{'user', 'chat_name', 'level', 'projects', 'departments', 'department'}] (only people with a valid
+    chat name are used); `sites`: as for `wanted_rooms`, each with its 'project'; `departments`: [{'name', 'label'}].
+    """
+    of = as_kept(belongs(spaces, sites, departments), kept or {})
+    if not ruled:
+        of = {alias: dict(one, closed=False, group=False) for alias, one in of.items()}
+    places = {space['alias']: [s for s in _places(space, sites) if s['name'] in of[space['alias']]['sites']] for space in spaces}
     members = {space['alias']: set() for space in spaces}
     members.update({room['alias']: set() for space in spaces for room in space['rooms']})
     head_offices = [space['alias'] for space in spaces if space['head_office']]
@@ -185,19 +233,18 @@ def space_members(spaces, people, sites, departments):
                     if s.get('enabled') and any(m.get('user') == p['user'] and m.get('enabled')
                                                 for m in s.get('members') or [])}
         home = on_sites or set(head_offices)
+        let_departments, let_projects, let_groups = (set(one) for one in p.get('let_in') or ((), (), ()))
         wide = set(p.get('departments') or ()) if level in MANAGERS else set()
+        projects = (set(p.get('projects') or ()) if level == PM else set()) | let_projects
         for space in spaces:
-            everything = level == TOP or (level == PM and projects_of[space['alias']] & set(p.get('projects') or ()))
+            own = p.get('department') if space['alias'] in home else None
             for room in space['rooms']:
-                if (everything or room['everyone'] or room['_departments'] & wide
-                        or (space['alias'] in home and p.get('department') in room['_departments'])):
+                if (not ruled and level == TOP or room['everyone'] and not of[room['alias']]['closed']
+                        or _in_room(of[room['alias']], room['alias'], own, wide, projects, let_departments, let_groups)):
                     members[room['alias']].add(name)
                     members[space['alias']].add(name)
             if space['alias'] in home:
                 members[space['alias']].add(name)
-    for space in spaces:
-        for room in space['rooms']:
-            room.pop('_departments', None)
     return {alias: sorted(names) for alias, names in members.items()}
 
 

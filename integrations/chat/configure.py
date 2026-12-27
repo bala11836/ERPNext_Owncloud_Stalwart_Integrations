@@ -27,7 +27,7 @@ scanned by the shared virus scanner before it is stored, and refused when infect
 Owner, 1 December 2026 (P146): the `links` service of the stack serves the discovery files for the server name when
 that name is the company's own domain rather than the chat address. (Its https return link on the chat address,
 `/phone/chat`, and the assetlinks.json proving it were replaced on 6 December 2026 by the owner's decision C2: the
-app's sign-in returns through `https://<ERP host>/chat-signed-in`, whose proof the business system serves.)
+app's sign-in returns through `https://<ERP host>/chat-signed-in`, which the app reads itself since P392.)
 Alerts go to Google through our filter (`alerts_filter.py`), which keeps only IDs and counts (CHAT-16).
 """
 import hashlib

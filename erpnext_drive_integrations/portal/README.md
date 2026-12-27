@@ -123,7 +123,7 @@ The native Android app signs in with Frappe's own OAuth (`frappe.integrations.oa
 | Setting | Where | Default | Range | What it does |
 |---|---|---|---|---|
 | Keep the app request trace (days) (`trace_keep_days`) | Native Sign-in Settings | 14 | 1 to 30, refused on save | TR-1: how long App Request Trace rows are kept; older rows are removed daily. Why 14: enough for a fault reported a week later, little kept |
-| Maximum age of a phone sign-in (days) (`max_sign_in_days`) | Native Sign-in Settings | 30 | 1 to 90, refused on save | How long a native app sign-in lasts at most, from the sign-in itself. A change applies at once to the phones already signed in. Every change is kept in the record's versions (who, what, when). Why 30: the app asks for the fingerprint at every opening and an unused phone key is removed after 7 days, so this is only a backstop; 30 days means a field person signs in through the browser about once a month, which suits sites without signal |
+| Maximum age of a phone sign-in (days) (`max_sign_in_days`) | Native Sign-in Settings | 30 | 1 to 90, refused on save | How long a native app sign-in lasts at most, from the sign-in itself. A change applies at once to the phones already signed in. Every change is kept in the record's versions (who, what, when). Why 30: the app asks for the fingerprint at every opening and an unused phone key is removed after 7 days, so this is only a backstop; 30 days means a field person signs in again about once a month, which suits sites without signal |
 
 The record type lives in the Mobile Push module (`mobile_push/doctype/native_sign_in_settings`, a Frappe module
 folder); its default and range are kept in one place, `portal/mobile.py`, which also uses the default before the

@@ -236,6 +236,29 @@ def read():
     return state
 
 
+def at_the_start():
+    """`read`, where nothing of the request is written or locked yet. When the copy is newer than the row that this request sees, somebody changed the
+    record between the two looks, and `read` is refused: the database gives no lock on a row that changed after the first look. Then the row is
+    locked as the first statement of a new transaction, which waits its turn and sees the newest, so nobody is refused only because others are busy."""
+    from erpnext_drive_integrations.custom_hr import request_log
+    try:
+        return read()
+    except Exception as error:  # noqa: BLE001
+        if not request_log.undone(error):
+            raise
+    frappe.db.rollback()
+    forget()
+    frappe.clear_messages()
+    frappe.local.response.pop('code', None)
+    try:
+        frappe.db.sql(f'SELECT name FROM `tab{DOCTYPE}` WHERE name=%s LOCK IN SHARE MODE', (ROW,))
+        return read()   # kept for the request
+    except request_log._busy():
+        request_log.in_progress()
+    finally:
+        frappe.db.rollback()
+
+
 def current():
     """The record, or None on a site that never had one. One that cannot be read is a refusal of its own
     (`owner_record_unreadable`), never an answer: nobody then is or becomes an administrator, or passes as not paused,

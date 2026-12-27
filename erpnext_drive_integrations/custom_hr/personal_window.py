@@ -601,6 +601,7 @@ def before_work():
         return
     for tries_left in (2, 1, 0):
         try:
+            ownership.at_the_start()
             if _end_what_is_over(user):
                 frappe.db.commit()
                 ownership.right_cache(user, set(ROLES.values()) - live_roles(user))   # after it: the commit has the cache cleared once more

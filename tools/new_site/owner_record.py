@@ -27,7 +27,7 @@ ADMINS = [f'trial.admin{n}@example.com' for n in range(4)]
 MARK = 'trial_marks'                 # what "another change of the record" counts up
 WAIT = 60                            # no step may take longer: then something hangs
 ROUNDS, STOPS = 15, 8
-TRIES, SECONDS = 2, 5                 # the owner's stop of a takeover: through within these, however busy the record is
+TRIES, SECONDS = 1, 5                 # the owner's stop of a takeover: through within these, however busy the record is
 
 
 def tried(check):
@@ -524,16 +524,19 @@ def a_session_that_ended(way):
 
     def comes_with_it():
         import frappe
+        from frappe.auth import CookieManager
         from frappe.sessions import Session
-        frappe.local.request_ip = '127.0.0.1'
+        frappe.local.request_ip, frappe.local.cookie_manager = '127.0.0.1', CookieManager()
         frappe.form_dict.sid = sid
         frappe.local.session_obj = Session(user=None, resume=True)
         return frappe.local.session_obj
 
     def held():
+        import frappe
         session = comes_with_it()
         found.set()
         go.wait(WAIT)
+        frappe.db.commit()
         session.update(force=True)      # what Frappe does after the answer
         return session.user
     slow = Person('Guest', held)
@@ -582,7 +585,7 @@ def stops_a_takeover(way, others, pause):
         with ownership.change() as state:
             state['recovery'] = owner_recovery._asked(doc, owner_recovery.BY_MAIL, start=owner_recovery._in_a_day())
         return doc.name
-    over, made, waited = threading.Event(), [], []
+    over, made, waited, traces = threading.Event(), [], [], []
 
     def goes_on(request=None):
         def called():
@@ -603,8 +606,11 @@ def stops_a_takeover(way, others, pause):
 
     def stops(rid):
         def called():
-            began, hold = time.monotonic(), owner_recovery.hold_for_stop
-            hold()
+            from erpnext_drive_integrations.custom_hr import administrators, personal_window
+            began = time.monotonic()
+            administrators.check_request()       # the whole request, with what looks at the record before the call
+            personal_window.before_work()
+            owner_recovery.hold_for_stop()
             waited.append(time.monotonic() - began)
             return owner_api._once('owner_recovery_stop', rid, owner_recovery.stop)
         return called
@@ -617,7 +623,9 @@ def stops_a_takeover(way, others, pause):
         rid, began, count, said, had = str(uuid.uuid4()), time.monotonic(), 0, None, len(made)
         while count < TRIES:
             count += 1
-            said = does(OWNER, stops(rid))
+            person = Person(OWNER, stops(rid))
+            said = person.end()
+            traces.append(person.trace)
             if said[0] != 'in_progress':
                 break
             time.sleep(1)
@@ -629,10 +637,11 @@ def stops_a_takeover(way, others, pause):
         now = look()
         if said[0] != 'ok' or now['state']['recovery'] or not now['copy'] or times[-1] > SECONDS or any(each[0] != 'ok' for each in ends):
             bad.append((said, times[-1], now['state']['recovery'], now['copy'], ends))
+            print('    ' + traces[-1].replace('\n', '\n    ')[-2500:])
             must('Administrator', clears_the_takeover)
     print(f'    {way}, {others} others pause {pause * 1000:.0f} ms: tries {tries}; seconds in the middle {statistics.median(times):.2f}, at most {max(times):.2f}; '
           f'the wait for the locks at most {max(waited, default=0):.3f} s; {flood} other changes meanwhile ({flood / max(sum(times), 0.01):.0f} in a second)')
-    check(f'{way}: the owner stops a takeover while {others} others change the record ({pause * 1000:.0f} ms apart), within {TRIES} tries and {SECONDS} s',
+    check(f'{way}: the owner stops a takeover while {others} others change the record ({pause * 1000:.0f} ms apart), at the first try and within {SECONDS} s',
           not bad, bad[:3])
     now = look()
     check(f'{way}: no change of the others is lost', now['marks'] == before + len(made), (before, len(made), now['marks']))

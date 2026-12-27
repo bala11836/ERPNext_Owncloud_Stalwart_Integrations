@@ -666,7 +666,8 @@ def hold_for_stop():
     except signin_service.Unavailable:
         return   # the call itself refuses
     for _ in range(3):
-        name, _refusal = _stoppable(ownership.current(), user)
+        state = ownership.at_the_start()
+        name = isinstance(state, dict) and _stoppable(state, user)[0]
         if not name:
             return
         frappe.db.commit()

@@ -1707,6 +1707,30 @@ class Windows(OwnerSite):
             self.assertEqual(self.code(ownership.current), 'in_progress')
         self.assertEqual(len(self.world.alerts), alerts, 'nobody tampered')
 
+    def test_at_the_start_of_a_request_a_record_that_just_changed_is_read_again_under_a_lock(self):
+        class Busy(Exception):
+            pass
+        kept, sql, asked = self.state(), fake.db.sql, []
+        newer = [dict(kept, v=kept['v'] + 1), kept]
+
+        def refuses(query, *args, **more):
+            if 'SHARE MODE' in query:
+                asked.append(query.split(' FROM')[0])
+                if len(asked) == 1:
+                    raise Busy
+            return sql(query, *args, **more)
+        for check in (administrators.check_request, window.before_work):
+            asked.clear()
+            looks = iter(newer)
+            self.act(A)
+            ownership.forget()
+            with mock.patch.object(fake, 'QueryDeadlockError', Busy, create=True), mock.patch.object(fake.db, 'sql', refuses), \
+                    mock.patch.object(fake, 'clear_messages', lambda: None, create=True), \
+                    mock.patch.object(ownership, '_mirror', lambda: next(looks, kept)):
+                check()
+            self.assertEqual(asked, ['SELECT `sealed`', 'SELECT name'], check.__name__)
+            self.assertNotIn('code', fake.local.response)
+
     def test_a_click_while_somebody_else_ends_the_window_looks_again(self):
         """Refused by the database, or the account was saved in between: the click goes on, and the person sees nothing of it."""
         class Meanwhile(Exception):

@@ -387,7 +387,7 @@ def check_request():
         return refuse_built_in('a key or a token' if header else 'an open session')
     if user in (None, '', *BUILT_IN):
         return
-    state = ownership.read()
+    state = ownership.at_the_start()
     if state is None:
         return
     if state is ownership.UNREADABLE:   # who is paused is not known: nobody with the role goes on (the server repairs)

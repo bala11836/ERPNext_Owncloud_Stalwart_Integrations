@@ -34,7 +34,9 @@ WHATS = ('salary', 'bank', 'id_paper', 'personnel', 'report', 'owner', 'records'
 ACCOUNTS = frozenset({'User', 'Has Role', 'Role', 'Role Profile', 'Module Profile', 'User Type', 'User Group', 'User Permission', 'DocPerm',
                       'Custom DocPerm', 'Custom Role', 'DocShare', 'User Invitation', 'OAuth Client', 'Social Login Key', 'LDAP Settings'})
 
-READING = frozenset({'GET', 'HEAD', 'OPTIONS', 'QUERY'})   # Frappe undoes what such a request wrote in the database
+# Frappe undoes what such a request wrote in the database, unless the function commits itself. So a call by GET that is not in QUIET
+# is written down like any other; a page or a record asked for by GET is reading.
+READING = frozenset({'GET', 'HEAD', 'OPTIONS', 'QUERY'})
 QUIET = frozenset(line for line in Path(__file__).with_name('quiet_calls.txt').read_text(encoding='utf-8').splitlines()
                   if line and not line.startswith('#'))
 RIGHTS = re.compile(r'^frappe\.(core\.(page\.permission_manager|doctype\.(user|role|role_profile|user_permission|user_invitation)|api\.user_invitation)|'
@@ -46,10 +48,23 @@ DELETE = re.compile(r'^(delete|remove|clear|trash|purge|bulk_delete)')
 EXPORT = re.compile(r'export|download_(multi_pdf|template|report|backup)')
 OPEN = {'frappe.desk.form.load.getdoc', 'frappe.client.get', 'frappe.client.get_value', 'frappe.utils.print_format.download_pdf',
         'frappe.www.printview.get_html_and_style'}
-MANY = {'frappe.desk.reportview.get', 'frappe.desk.reportview.get_list', 'frappe.client.get_list', 'frappe.desk.query_report.run'}
+MANY = {'frappe.desk.reportview.get', 'frappe.desk.reportview.get_list', 'frappe.client.get_list', 'frappe.desk.query_report.run',
+        'frappe.desk.query_report.get_data_for_custom_field'}
+# Calls that run the function their caller names: {call: (where its name stands, its first argument, its second)}. That function is
+# what was done. `run_doc_method` names a method of a document instead.
+INNER = {'frappe.model.mapper.make_mapped_doc': ('method', 'source_name', None), 'frappe.model.mapper.map_docs': ('method', 'source_names', None),
+         'frappe.desk.treeview.get_all_nodes': ('tree_method', 'doctype', 'parent'),
+         'frappe.desk.search.search_link': ('query', 'doctype', 'txt'), 'frappe.desk.search.search_widget': ('query', 'doctype', 'txt'),
+         'frappe.client.validate_link_and_fetch': ('query', 'doctype', 'docname'),
+         'frappe.handler.upload_file': ('method', None, None), 'upload_file': ('method', None, None),
+         'erpnext.manufacturing.doctype.workstation.workstation.update_job_card': ('method', None, None)}
+# Our own calls that hand out a file, by names that do not say so.
+FILES = {'erpnext_drive_integrations.' + name for name in ('file_links.api.fetch', 'file_links.api.chat_file', 'file_links.file_requests.received', 'drive_store.api.file',
+                                                          'onboarding.respond.document_pdf')}
 BANK = {'hrms.hr.page.employee_profile.employee_profile.get_bank_number', 'erpnext_drive_integrations.custom_hr.pay_privacy.get_bank_number'}
 BEFORE = frozenset({'delete', 'rights', 'export'})             # written before the act too
-WHOLE = frozenset({'delete', 'rights', 'export', 'console', 'pass', 'tamper'})   # each one written, also in a flood
+# Each one written with its name, also in a flood; so is every personal record that was opened (`whole`).
+WHOLE = frozenset({'delete', 'rights', 'export', 'console', 'pass', 'tamper', 'approve', 'setting'})
 
 
 def _json(value):
@@ -69,7 +84,7 @@ def about(form, call=''):
     """What a call names: [(kind of record or None, name or None)], the one it acts on first, and how many records it lists.
     Never anything else of it. A document handed in (`doc`) is what gets saved, whatever `doctype` says beside it; only a method
     of a document takes `dt` first."""
-    found, given = [], [each for key in ('doc', 'docs') for each in _several(_json(form.get(key))) if isinstance(each, dict)]
+    found, given = [], [each for key in ('doc', 'docs', 'document') for each in _several(_json(form.get(key))) if isinstance(each, dict)]
     names = _json(form.get('items') or form.get('names') or form.get('docnames'))
     names = names if isinstance(names, list) else []
 
@@ -94,7 +109,49 @@ def _several(value):
     return value if isinstance(value, list) else [value]
 
 
+def whole(act):
+    return act['kind'] in WHOLE or act['kind'] in ('open', 'list') and act['what'] in PERSONAL
+
+
+def _handed(form, name, first, second):
+    """What the function `name` was given by a call that runs it, in the words of `about`."""
+    given = {key: value for key, value in form.items() if key not in (first, second)}
+    one, more = form.get(first), form.get(second)
+    parsed = _json(one)
+    if isinstance(parsed, dict) or isinstance(parsed, list) and any(isinstance(each, dict) for each in parsed):
+        given['doc'] = parsed
+    elif isinstance(parsed, list):
+        given['names'] = parsed
+    elif first == 'doctype' or name.startswith('frappe.client.') or name in OPEN or name in MANY:
+        given.update({key: value for key, value in (('doctype', one), ('name', more)) if value})
+    elif one:
+        given['name'] = one
+    return given
+
+
+def _follow(verb, call, form):
+    """(kind, call, form, the call it came through) of what really runs."""
+    last, quiet = re.split('[./]', call)[-1], call
+    if last == 'run_doc_method':
+        last = _word(form.get('method') or form.get('doc_method')) or ''
+        quiet = f'{about(form, call)[0][0][0]}:{last}'
+        return _kind(verb, call, last, quiet), f'{call}:{last}'[:140], form, None
+    kind = _kind(verb, call, last, quiet)
+    where, first, second = INNER.get(call) or (None, None, None)
+    name = where and form.get(where)
+    if not name:
+        return kind, call, form, None
+    if not isinstance(name, str):
+        return 'change', call, form, None
+    given, last = _handed({k: v for k, v in form.items() if k != where}, name, first, second), name.rpartition('.')[2]
+    # One that names a function again takes that name from another place of the form than when it is called itself.
+    inner = 'change' if name in INNER or last == 'run_doc_method' else _kind(verb, name, last, name)
+    return (kind, call, form, None) if inner is None else (inner, name[:140], given, call)
+
+
 def _kind(verb, call, last, quiet):
+    if verb == 'OPTIONS':   # Frappe answers it before it looks at the call
+        return None
     if call in OPEN or call in BANK:
         return 'open'
     if call in MANY:
@@ -105,10 +162,8 @@ def _kind(verb, call, last, quiet):
         return 'console'
     if EXPORT.search(last):
         return 'export'
-    if last.startswith('download'):
+    if last.startswith('download') or call in FILES:
         return 'file'
-    if verb in READING:
-        return None
     if RIGHTS.search(call):
         return 'rights'
     return next((kind for pattern, kind in ((DELETE, 'delete'), (APPROVE, 'approve'), (SETTING, 'setting')) if pattern.search(last)), 'change')
@@ -121,15 +176,18 @@ RECORD = re.compile(r'/api/(?:v\d/)?(?:resource|document)/([^/]+)(?:/(.+?))??(?:
 def act(verb, path, form, status, is_single=lambda doctype: False, personal_report=lambda name: False):
     """What one request was, or None when it is nothing to write down: {'kind', 'what', 'call', 'type', 'name', 'rows'}, and where
     it applies 'also' (what else it named), 'path' (when a `cmd` ran instead of it) and 'failed'. A refusal is always written;
-    reading only where it is personal or a record of what people did; anything else that is not in QUIET counts as a change, also
-    when it ended with an error."""
-    form = form if hasattr(form, 'get') else {}
+    reading only where it is personal or a record of what people did; any other call that is not in QUIET counts as a change, by GET
+    too, also when it ended with an error. A call that runs the function its caller names is what that function is."""
+    form = asked = form if hasattr(form, 'get') else {}
     path = unquote(path or '/')
     # Frappe runs `cmd` first, whatever the path says.
     call, method, record = str(form.get('cmd') or '')[:140], None, None
     if not call:
         method, record = METHOD.fullmatch(path), RECORD.fullmatch(path)
-        call = method and (method[1] or method[3]) or ''
+        call = method and (method[1] or (f'{method[2]}/{method[3]}' if method[2] else method[3])) or ''
+    kind = through = None
+    if call:
+        kind, call, form, through = _follow(verb, call, form)
     named, listed = about(form, call)
     if method and method[2]:
         named.insert(0, (_word(method[2]), None))
@@ -137,19 +195,16 @@ def act(verb, path, form, status, is_single=lambda doctype: False, personal_repo
     if record:
         named = [(_word(record[1]), _word(record[2]))] + [each for each in named if each[0] and each[0] != record[1]]
         doctype, name = named[0]
-        call = _word(record[3]) or name and verb == 'POST' and _word(form.get('method') or form.get('run_method')) or 'resource'
-        kind = ('open' if name or record[3] else 'list') if verb in READING else 'delete' if verb == 'DELETE' else \
-            'change' if call == 'resource' else _kind(verb, call, call, f'{doctype}:{call}')
-    elif not form.get('cmd') and path.startswith(('/private/files/', '/backups/')):
+        runs = verb not in ('PUT', 'PATCH', 'DELETE') and (record[3] or name and (form.get('run_method') or verb == 'POST' and form.get('method')))
+        call = _word(runs) or 'resource'
+        kind = _kind(verb, call, call, f'{doctype}:{call}') if runs else None
+        # Beside what the method did, its answer carries the record.
+        kind = kind or ('open' if name else 'list' if verb in READING else 'change') if runs or verb in READING else 'delete' if verb == 'DELETE' else 'change'
+    elif not call and path.startswith(('/private/files/', '/backups/')):
         kind, call, name = 'file', path.split('/')[1], path[-140:]
-    elif not form.get('cmd') and path.startswith('/printview'):
+    elif not call and path.startswith('/printview'):
         kind, call = 'open', 'printview'
     elif call:
-        last, quiet = call.rpartition('.')[2], call
-        if last == 'run_doc_method':
-            last = _word(form.get('method') or form.get('doc_method')) or ''
-            call, quiet = f'{call}:{last}'[:140], f'{doctype}:{last}'
-        kind = _kind(verb, call, last, quiet)
         if kind == 'file':
             name = name or _word(form.get('file_url') or form.get('fid'))
         if call in BANK:
@@ -176,7 +231,8 @@ def act(verb, path, form, status, is_single=lambda doctype: False, personal_repo
     if kind in ('open', 'list') and not what:
         return None
     others = ', '.join(' '.join(filter(None, each)) for each in named if each[0] and each != (doctype, name))
-    more = {'also': others[:140], 'path': path[:140] if form.get('cmd') and path != '/' else None, 'failed': failed}
+    more = {'also': others[:140], 'path': path[:140] if asked.get('cmd') and path != '/' else None, 'failed': failed,
+            'through': through}
     return dict({'kind': kind, 'what': what or 'other', 'call': (call or path)[:140], 'type': doctype, 'name': name, 'rows': listed},
                 **{key: value for key, value in more.items() if value})
 
@@ -345,6 +401,7 @@ TEXTS = {
     'tamper': '{name} tried to change the records about administrators on {moment}. It was refused.',
     'missing': 'The record of {day} is missing. Call the person who runs the server.',
     'late': 'The record of {day} was closed more than a day late.',
+    'lost': 'Something administrators did could not be recorded. Call the person who runs the server.',
     'changed': 'The records about administrators were changed. Call the person who runs the server.',
     'turned_on': 'The weekly report was turned on.',
     'turned_off': 'The weekly report was turned off.',

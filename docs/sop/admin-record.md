@@ -29,7 +29,7 @@ How it works: [the guide](../guides/admin-record.md).
 1. Open the page from the mail. Read "Please ask" first and **ask the person**; there is often a plain reason.
 2. Keep the mail: its check numbers prove later that no day was changed.
 
-## 3. "The record of ... is missing", "... was closed more than a day late" or "The records about administrators were changed"
+## 3. "The record of ... is missing", "... was closed more than a day late", "Something administrators did could not be recorded" or "The records about administrators were changed"
 
 1. The owner calls the person who runs the server, not the administrators.
 2. That person checks, and writes down with the time:
@@ -39,6 +39,9 @@ How it works: [the guide](../guides/admin-record.md).
      numbers of the Monday mails with the copy;
    - on the ERP server, `bench execute erpnext_drive_integrations.admin_record.service.read_copy --args '["<file of the copy>"]'`
      shows the lines of the copy.
+   - "Something administrators did could not be recorded" means that the database and the sign-in registry both refused a line, for
+     example because the disk is full. Put that right first; the mail comes again every ten minutes while it goes on. What was done
+     in that time is not in the record: look into the web server's log.
 3. The owner decides what follows. Each alarm comes once; the next one is a new event.
 
 ## 4. "... tried to change the records"

@@ -1246,7 +1246,9 @@ Made against: v16.60.0 (`886ab6a`). See also FRAPPE-5, -7, -8, -18.
   the first request of an administrator in a process, `rq.Queue.enqueue_call` also tells the record who queued a job that will run as `Administrator`; Frappe keeps that nowhere. The job itself is unchanged.
 - **Relies on:** the names of the log document types; `clear_old_logs` deleting without document events; `run_log_clean_up` saving Log Settings before it clears; `after_request` running after the
   rollback of a refused request and before the answer goes out; `after_job` running after failed jobs too; the names of Frappe's calls listed in `admin_record/rules.py` and `quiet_calls.txt`; `cmd` running before the path is looked at; `Queue.enqueue_call` getting the job as `kwargs` with `user` and `method`.
-- **Upgrade:** **re-check** on every Frappe release: new log document types, new ways to clear them, and renamed calls. A renamed call is still written, as a change. Read new calls that only read into `quiet_calls.txt`. **Silent** when `after_request`,
+- **Upgrade:** **re-check** on every Frappe release: new log document types, new ways to clear them, and renamed calls. A renamed call is still written, as a change. Read new calls that only read into `quiet_calls.txt`. Look for new calls
+  that run a function named by the caller (a parameter that reaches `frappe.get_attr`, `frappe.call` or `import_module`) and put them into `rules.INNER`; the quiet list may hold no name that
+  writes, commits or runs a template or condition of the caller. Last done on 27 December 2026 over the versions in `deployment/upstream-lock.json`. **Silent** when a quiet call starts to write, and when `after_request`,
   `auth_hooks` or `enqueue_call` move.
 - **Tests:** `tests/test_admin_record.py`, on a stand-in of Frappe. Not run on a real site yet.
 - **Upstream:** nothing to report: Frappe trusts a System Manager on purpose.

@@ -16,7 +16,9 @@ import functools
 import hashlib
 import hmac
 import json
+import os
 import secrets
+import time
 from datetime import date, datetime, timedelta, timezone
 
 import frappe
@@ -64,6 +66,8 @@ def _registry():
     with sso.registry() as db:
         db.execute('CREATE TABLE IF NOT EXISTS admin_record (site TEXT PRIMARY KEY, rev INTEGER NOT NULL, sealed TEXT NOT NULL)')
         db.execute('CREATE TABLE IF NOT EXISTS admin_record_waiting (site TEXT NOT NULL, sealed TEXT NOT NULL)')
+        db.execute('CREATE TABLE IF NOT EXISTS admin_record_counted (site TEXT NOT NULL, slot INTEGER NOT NULL, key TEXT NOT NULL, '
+                   'number INTEGER NOT NULL, sealed TEXT NOT NULL, PRIMARY KEY (site, slot, key))')
         yield db
 
 
@@ -116,12 +120,12 @@ def setup():
 def start_again():
     """On the server only, on a test site whose data was just replaced (tools/restore_test_data.py): the lines and both states are
     of another site or another day. Production has no such call: a restore there is told to the owner."""
-    if not ownership.console() or frappe.conf.get('cloud_test_copy') is not True:
+    if not ownership.console() or os.environ.get('CLOUD_DEPLOYMENT_TIER') != 'test' or frappe.conf.get('cloud_test_copy') is not True:
         raise frappe.PermissionError
     from erpnext_drive_integrations.portal import sso
     if sso.enabled():
         with _registry() as db:
-            for table in ('admin_record', 'admin_record_waiting'):
+            for table in ('admin_record', 'admin_record_waiting', 'admin_record_counted'):
                 db.execute(f'DELETE FROM {table} WHERE site=?', (frappe.local.site,))
     for table in (rules.LINE, rules.STATE):
         frappe.db.sql(f'DELETE FROM `tab{table}`')
@@ -383,40 +387,48 @@ def _slot():
 
 def _counted(act):
     """Above rules.FLOOD lines of one person in ten minutes: True when a repeat is only counted. Its 1st, 2nd, 4th, 8th ... is a
-    line with how many it stands for, the rest comes with `_floods`. A deletion, a right, an export or a try to change the
-    records is always a line of its own."""
+    line with how many it stands for, the rest comes with `_floods`. What counts most (`rules.whole`) is always a line of its own.
+    The number of a repeat stands in the sign-in registry, not in the cache: whoever clears the cache only starts the ten minutes anew."""
     try:
         slot, who = _slot(), _who()
         if _up(f'admin_record:lines:{slot}:{_key(who)}') <= rules.FLOOD:
             return False
         act['flood'] = True
-        if act.get('begun') or act['kind'] in rules.WHOLE and not act.get('failed'):
+        if act.get('begun') or rules.whole(act) and not act.get('failed'):
             return False
         same = {k: act.get(k) for k in ('user', 'kind', 'what', 'call', 'type', 'failed')}
-        key = f'admin_record:repeats:{slot}:{_key(who, same)}'
-        number = _up(key)
-        if number == 1:
-            frappe.cache.sadd('admin_record:floods', json.dumps({'slot': slot, 'key': key, 'act': dict(same, flood=True, behind=who[1])}))
+        from erpnext_drive_integrations.portal import sso
+        if not sso.enabled():   # nowhere to count
+            return False
+        key = (frappe.local.site, slot, _key(who, same))
+        with _registry() as db:
+            db.execute('INSERT INTO admin_record_counted (site, slot, key, number, sealed) VALUES (?, ?, ?, 1, ?) '
+                       'ON CONFLICT(site, slot, key) DO UPDATE SET number=number+1', (*key, _seal(dict(same, flood=True, behind=who[1]))))
+            number = db.execute('SELECT number FROM admin_record_counted WHERE site=? AND slot=? AND key=?', key).fetchone()['number']
         if number & (number - 1):
             return True
         act['times'] = max(1, number // 2)
-    except Exception:  # noqa: BLE001 - no cache: every line is written
+    except Exception:  # noqa: BLE001 - no cache or no registry: every line is written
         pass
     return False
 
 
 def _floods():
     """What was counted after the last line of a repeat, once its ten minutes are over."""
+    from erpnext_drive_integrations.portal import sso
+    if not sso.enabled():
+        return
     try:
-        for found in frappe.cache.smembers('admin_record:floods') or []:
-            each = json.loads(found)
-            if each['slot'] < _slot():
-                number = int(frappe.cache.get(frappe.cache.make_key(each['key'])) or 0)
-                left = number - (1 << number.bit_length() >> 1)
-                if left > 0:
-                    at = datetime.fromtimestamp((each['slot'] + 1) * rules.FLOOD_SECONDS - 1, timezone.utc).strftime(STAMP)
-                    _write([{k: v for k, v in dict(each['act'], times=left, happened=at).items() if v is not None}])
-                frappe.cache.srem('admin_record:floods', found)
+        with _registry() as db:
+            rows = db.execute('SELECT slot, key, number, sealed FROM admin_record_counted WHERE site=? AND slot<? ORDER BY slot',
+                              (frappe.local.site, _slot())).fetchall()
+        for row in rows:
+            left, act = row['number'] - (1 << row['number'].bit_length() >> 1), _open(row['sealed'])
+            if left > 0 and act:
+                at = datetime.fromtimestamp((row['slot'] + 1) * rules.FLOOD_SECONDS - 1, timezone.utc).strftime(STAMP)
+                _write([{k: v for k, v in dict(act, times=left, happened=at).items() if v is not None}])
+            with _registry() as db:
+                db.execute('DELETE FROM admin_record_counted WHERE site=? AND slot=? AND key=?', (frappe.local.site, row['slot'], row['key']))
     except Exception:  # noqa: BLE001 - the days are closed all the same
         frappe.db.rollback()
         frappe.log_error(title='What was counted in a flood was not written')
@@ -448,14 +460,48 @@ def _store(acts):
     now, behind = _utc().strftime(STAMP), _who()[1]
     whole = [{k: v for k, v in dict(a, address=getattr(frappe.local, 'request_ip', None), behind=behind, happened=now,
                                     window=_window(behind or a['user'])).items() if v not in (None, '')} for a in acts]
-    if frappe.flags.get('read_only'):   # maintenance: the database takes nothing
-        _wait(whole)
-        return
     try:
-        _write(whole)
-    except Exception:  # noqa: BLE001 - never lost: kept outside the database until the next job
+        if not frappe.flags.get('read_only'):   # maintenance: the database takes nothing
+            _write(whole)
+            return
+    except Exception:  # noqa: BLE001 - kept outside the database until the next job
         frappe.db.rollback()
+    try:
         _wait(whole)
+    except Exception:  # noqa: BLE001 - both took nothing
+        _lost()
+
+
+LOST = 'admin_record:lost'
+_told_lost = [0.0]   # by this process; for when the cache is gone too
+
+
+def _lost():
+    """Neither the database nor the registry took a line. The owner hears it now, once in ten minutes; when the mail cannot go
+    out either, the next job that can says it. The work goes on."""
+    try:
+        frappe.logger('admin_record').error('A line of the record of administrators could be written nowhere')
+    except Exception:  # noqa: BLE001
+        pass
+    try:
+        known = frappe.cache.get_value(LOST)
+    except Exception:  # noqa: BLE001
+        known = 'said' if time.monotonic() - _told_lost[0] < 600 and _told_lost[0] else None
+    if known != 'said':
+        _say_lost()
+
+
+def _say_lost():
+    try:
+        sent = _send([rules.text('lost')], bell=False)
+    except Exception:  # noqa: BLE001
+        sent = False
+    if sent:
+        _told_lost[0] = time.monotonic()
+    try:
+        frappe.cache.set_value(LOST, 'said' if sent else 'to say', expires_in_sec=600 if sent else 7 * 86400)
+    except Exception:  # noqa: BLE001
+        pass
 
 
 def _write(acts):
@@ -521,6 +567,8 @@ def tell_owner(sentences, bell=True):
 def tick():
     """Every ten minutes, a job of the scheduler."""
     frappe.db.commit()
+    if frappe.cache.get_value(LOST) == 'to say':
+        _say_lost()
     _waiting()
     _floods()
     today, one, late = _utc().date(), timedelta(days=1), []

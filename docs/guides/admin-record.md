@@ -11,7 +11,7 @@ Built for P398; nothing released yet. By hand: [the SOP](../sop/admin-record.md)
 3. **Every Monday** the owner gets a mail without any name or detail. The page has one part for each administrator: "Please ask",
    "Unusual", "Normal", "Refused", and "During the migration" for work inside a window the owner opened.
 4. **At once** the owner is told when somebody tries to change the records, when a day is missing or was closed more than a day
-   late, and when the records do not fit together: by mail to the owner's own address and in the Desk.
+   late, when the records do not fit together, and when an act could be recorded nowhere: by mail to the owner's own address and in the Desk.
 5. **Every hour** another server fetches a copy, compares it and tells the owner by itself, also when the ERP is silent.
 
 ## What a line holds
@@ -29,17 +29,25 @@ rows. **Never what was in the record.** Written down are:
 Not written: ordinary reading, and requests of people who are not administrators. The same refused try or the same record opened
 again within a minute is one line; a list with more rows than before is a line again.
 
-**What counts as reading.** A POST is a change unless its exact name stands in `admin_record/quiet_calls.txt`. So a new or renamed call
-shows up as a change until somebody has read it; it is not lost, but it may be counted under the wrong word. What this does **not**
-see: reading by GET through a call of another app that nobody has put into `rules.OPEN` or `rules.MANY` (the rule on personal data
-refuses that separately), and work done on the server itself with bench or in the database.
+**What counts as reading.** Pages and records asked for by GET, and the calls whose exact names stand in `admin_record/quiet_calls.txt`.
+Every other call is a change, by GET too: a function can save what a GET wrote. So a new or renamed call shows up as a change until
+somebody has read it; it is not lost, but it may be counted under the wrong word. Some calls that look like reading may write
+(the details of an item can save its price) and are counted as changes.
+
+**A call that runs another one.** Some calls run the function their caller names (`rules.INNER`: opening a document made from another
+one, trees, link fields, uploads). The line says what that function is, and `through` which call ran it.
+
+**Not seen:** reading through a call in the quiet list that nobody has put into `rules.OPEN` or `rules.MANY` (the rule on personal data
+refuses that separately), and work done on the server itself with bench or in the database. The quiet list was made by a program that
+follows the source of the pinned versions, and by reading; a call that hides its writing well can still stand in it.
 
 **Written twice.** A deletion, a change of rights and an export get a line before they start and one after. If the request is killed in
 between, the first line stays and counts as done. The page and the check numbers count the two as one.
 
 **A flood.** Above 600 lines of one person in ten minutes, repeats of the same call are counted: the 1st, 2nd, 4th, 8th ... is a line
-that says for how many it stands. Deletions, rights, exports, the console and tries to change the records always get their own line.
-The page shows the flood.
+that says for how many it stands, and the rest follows when the ten minutes are over. Deletions, rights, exports, approvals, settings,
+passes, the console, opened personal records and tries to change the records always get their own line with the name. The numbers
+stand in the sign-in registry, so a cleared cache loses none. The page shows the flood.
 
 ## Logic
 
@@ -64,6 +72,8 @@ The page shows the flood.
 - The job that does this cannot be stopped, put off, renamed or deleted, and the scheduler not switched off, except on the server.
 - The record never stops the work: if it cannot be written, the request goes on and the line waits.
 - What the database cannot take (maintenance) waits in the registry and is written later.
+- If the registry fails too, that act is lost: the owner gets a mail at once, one in ten minutes, and the server's log says it. If the
+  mail cannot go out either, the next job that can sends it.
 - No role may read the two records; the console, Insights and query reports refuse them.
 - **The logs of the ERP** (Version, Activity Log, Permission Log, Access Log, Deleted Document, Console Log, API Request Log, Route
   History, View Log, Thin Client Web Log, and these two) are not changed, renamed, deleted or shared, and no right or field on them
@@ -99,8 +109,8 @@ history goes with it; the deletion is a line here and the last version stays in 
 
 The nightly backup of the ERP holds the lines too, sealed.
 
-A refreshed **test** site starts its record again by itself (`tools/restore_test_data.py` calls `service.start_again`, which refuses on
-any site that is not a test copy).
+A refreshed **test** site starts its record again by itself (`tools/restore_test_data.py` calls `service.start_again`, which refuses
+unless the server is the test tier (`CLOUD_DEPLOYMENT_TIER=test`) and the site is a test copy (`cloud_test_copy`)).
 
 ## Later: Drive, mail and chat
 

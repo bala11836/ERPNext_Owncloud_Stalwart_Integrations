@@ -276,6 +276,48 @@ class Shared(Site):
         access_.tidy()
         self.assertEqual(told(), [(OWNER, said)] * 2)
 
+    def test_what_nobody_got_is_told_again_and_a_trouble_that_ended_anew(self):
+        state, got = json.loads(json.dumps(access_.EMPTY)), []
+        answer = 0
+        tell = lambda people, code, **values: got.append(code) or answer
+        state.update(lost=True, seen=1)
+        with mock.patch.object(guard.ownership, 'tell', tell):
+            access_._troubles(state)
+            access_._troubles(state)
+            self.assertEqual(got, ['notice_content_unreadable', 'notice_content_silent'] * 2, 'nobody got it: again')
+            answer = 1
+            got.clear()
+            access_._troubles(state)
+            access_._troubles(state)
+            self.assertEqual(got, ['notice_content_unreadable', 'notice_content_silent'])
+            state['seen'] = int(access_.time.time())
+            access_._troubles(state)
+            state['seen'] = 1
+            access_._troubles(state)
+            self.assertEqual(got[2:], ['notice_content_silent'], 'it had ended')
+
+    def test_the_question_to_hold_a_message_back_reaches_somebody(self):
+        one = {'whose_name': 'Priya "x"\n', 'hold': '', 'end': 0, 'when': 'over', 'told_start': False, 'asked_at': 0, 'hold_until': 0}
+        state, got, answer = {'tell': {'m': one}, 'lines': []}, [], 0
+        tell = lambda people, code, **values: got.append((code, values['whose'])) or answer
+        asked, again = ('notice_mailbox_hold_asked', "Priya 'x'"), ('notice_mailbox_hold_again', "Priya 'x'")
+        with mock.patch.object(guard.ownership, 'tell', tell), mock.patch.object(message, '_line') as line:
+            message.ask(state, 'm', HR, 'an investigation')
+            message.tidy(state, {}, {})
+            answer = 1
+            message.tidy(state, {}, {})
+            message.tidy(state, {}, {})
+            self.assertEqual(got, [asked] * 3)
+            got.clear()
+            one.update(hold='held', hold_until=1)
+            answer = 0
+            message.tidy(state, {}, {})
+            answer = 1
+            message.tidy(state, {}, {})
+            message.tidy(state, {}, {})
+            self.assertEqual(got, [again] * 2)
+            self.assertEqual([c.args[1] for c in line.call_args_list], ['line_mailbox_asked', 'line_mailbox_again'], 'the line once')
+
     def test_the_first_day_brings_one_notice_and_the_rest_one_a_day(self):
         said, tell = [], lambda each: said.append(each) or 1
         state, approved, now = json.loads(json.dumps(access_.EMPTY)), {'began': 1, 'held': ['x'], 'held_at': 0}, access_.time.time()

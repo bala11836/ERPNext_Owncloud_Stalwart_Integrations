@@ -138,6 +138,12 @@ minute apart), also after the stop.
   the account of somebody who is none, and a part of the sign-in service that is no rule and no sign-in flow. The report must be turned on (`/admin-report`).
 - **Each difference once,** as long as it is there, and those with the same sentence as one message; two roles in one person and a shared mailbox with other rights too, and again only after it had ended. What
   is no difference but a fault (nothing could be read, the list is missing, the mail server names too few) is told again every day it lasts.
+- **A warning counts as told only when somebody got it.** When the owner's account is switched off or the notice could not be made, it is tried again every five minutes. A
+  trouble that lasts has a mark of its own, which goes when it has ended: it never silences another one.
+- **Nobody writes into a warning about themselves.** Names and values from the sign-in service, the mail server and the accounts stand on one line, without
+  invisible characters and double quotes, cut at 60 characters (addresses and lists of names at 120). The whole value stands in the owner's list.
+- **One value nobody thought of stops nothing else.** Each event and each check fails by itself; an event that cannot be read is told as a part of the record that is
+  missing, and a comparison that fails counts as not made, which the owner hears after an hour. A date in the future hides no event that follows.
 - **The first day brings one notice.** On a site where this was silent before, and when set-up ends, what was there already is told one a day, the gravest first; all of it
   stands in the owner's list from the start. What happens from then on is told at once. The beginning is kept sealed, not in the database.
 - **A membership typed on the mail server** is a line in the report; with `mailbox_approval` at `on` it is taken away within a minute.

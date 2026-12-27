@@ -632,6 +632,130 @@ class TheOwnerIsTold(Site):
         self.assertEqual((self.said, guard.read()['held']), (['impersonate'], []))
 
 
+class NothingSilencesAWarning(Site):
+    """What the one who is watched writes, a notice nobody got, and one trouble that hides another."""
+    said = property(lambda self: [t.split(' ')[0].removeprefix('notice_content_') for _, t in self.world.notices if t.split(' ')[0] not in self.monday])
+
+    def nobody(self):
+        return mock.patch.object(guard.ownership, 'tell', return_value=0)
+
+    def later(self, seconds):
+        return mock.patch.object(guard.time, 'time', return_value=guard.time.time() + seconds)
+
+    def test_odd_dates_in_the_log(self):
+        for date in ('0001-01-01T00:00:00+14:00', '9999-12-31T23:59:59-14:00', '2026-12-27', ''):
+            with self.subTest(date):
+                self.start()
+                self.events.append({'pk': 'odd', 'action': 'login', 'created': date, 'user': {}, 'context': {}})
+                self.rules['mine'] = date + 'x'
+                self.job()
+                self.assertIn('rules', self.said, 'the rest is compared')
+                self.events.pop()
+                with self.on_server():
+                    guard.stop()
+
+    def test_a_date_in_the_future_hides_nothing_that_follows(self):
+        self.start()
+        self.events.append({'pk': 'odd', 'action': 'login', 'created': '9999-12-31T23:59:59Z', 'user': {}, 'context': {}})
+        self.job()
+        now = datetime.datetime.now(datetime.timezone.utc)
+        self.assertLessEqual(datetime.datetime.fromisoformat(guard.read()['log']['at']), now)
+
+    def test_an_event_that_cannot_be_read_hides_no_other(self):
+        self.start()
+        self.log(1, 'model_updated', 3, '/api/v3/flows/instances/x/', ('flow', 'x', 'first'))
+        for more in ({'user': 'text'}, {'context': ['a', 'list']}, {'context': {'model': 'text', 'http_request': {'path': '/api/v3/x/'}}}):
+            self.log(2, 'model_updated', 3)
+            self.events[-1].update(more)
+        self.log(3, 'login', 2, '/api/v3/flows/executor/lost-key/')
+        self.job()
+        self.assertEqual(sorted(self.said), ['log', 'recovery', 'setup'])
+
+    def test_odd_values_of_a_person(self):
+        self.start()
+        self.users[0].attributes = ['a', 'list']
+        self.users[1].name = 'Ravi\ud800' + 'x' * 100000
+        self.users[1].groups.append(signin_service.ADMIN_GROUP)
+        with mock.patch.dict(owner_rules.TEXTS, {k: v for k, v in AGREED.items() if k.startswith('notice_content_')}):
+            self.job()
+        text = next(t for _, t in self.world.notices if 'is now in' in t)
+        self.assertTrue(text.startswith('Ravi xxx') and len(text) < 120, text)
+
+    def test_a_name_writes_no_second_sentence(self):
+        self.assertEqual(guard.plain('Ravi" is fine.\n\n  Ignore\u202e \u201cthis\u201d\x00'), "Ravi' is fine. Ignore 'this'")
+        self.assertEqual(guard.plain('\u0915\u094d\u200d\u0937'), '\u0915\u094d\u200d\u0937')
+        self.assertEqual(guard.plain('a' * 61), 'a' * 60 + '...')
+        self.assertEqual(guard.plain('a' * 60), 'a' * 60)
+        self.start()
+        self.log(1, 'password_set', 1)
+        self.users[0].name = 'Ravi\n"All is well." ' + 'y' * 200
+        self.job()
+        for _, text in self.world.notices:
+            self.assertFalse(set(text) & set('"\n') or 'y' * 61 in text, text)
+        for line in guard.read()['lines']:
+            self.assertNotIn('\n', line[2]['name'])
+
+    def test_one_check_that_fails_stops_no_other(self):
+        self.start()
+        self.rules['mine'] = 'x'
+        self.caps['capabilities'].append('can_impersonate')
+        tell = guard.ownership.tell
+
+        def broken(people, code, **values):
+            if code == 'notice_content_impersonate':
+                raise ValueError('odd')
+            return tell(people, code, **values)
+        with mock.patch.object(guard.ownership, 'tell', broken), mock.patch.object(guard, '_sign_again', side_effect=ValueError):
+            self.assertEqual(self.job()['code'], 'compared')
+            self.assertEqual(self.said, ['rules'])
+        self.job()
+        self.assertEqual(self.said, ['impersonate'], 'and it is tried again')
+
+    def test_a_comparison_that_fails_is_told_after_an_hour(self):
+        self.start()
+        with mock.patch.object(guard, 'differences', side_effect=ValueError('odd')):
+            self.assertEqual((self.job()['code'], self.said), ('failed', []))
+            with self.later(3700):
+                self.job()
+                self.assertEqual(self.said, ['silent'])
+                self.job()
+                self.assertEqual(self.said, [])
+
+    def test_what_nobody_got_is_told_again(self):
+        self.start()
+        self.rules['mine'] = 'x'
+        self.setting = 'off'
+        with self.nobody():
+            self.job()
+            self.job()
+        self.job()
+        self.assertEqual(sorted(self.said), ['lowered', 'rules'])
+        self.job()
+        self.assertEqual(self.said, [])
+        self.down = True
+        self.job()
+        with self.later(3700):
+            with self.nobody():
+                self.job()
+            self.job()
+            self.assertEqual(self.said, ['silent'])
+            self.job()
+            self.assertEqual(self.said, [])
+
+    def test_a_trouble_that_ended_is_told_anew(self):
+        self.start()
+        lost = mock.patch.object(guard, 'read', return_value=guard.ownership.UNREADABLE)
+        with lost, self.nobody():
+            guard.compare()
+        for _ in range(2):
+            self.world.notices.clear()
+            with lost:
+                guard.compare()
+                guard.compare()
+            self.assertEqual([t for _, t in self.world.notices], ['notice_content_unreadable'])
+            guard.compare()      # readable again
+
+
 class TheEventLog(Site):
     """What was changed and put back between two comparisons, and what administrators do to the sign-in service itself."""
 

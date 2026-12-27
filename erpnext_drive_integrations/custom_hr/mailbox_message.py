@@ -93,7 +93,7 @@ def ask(state, mark, by, reason):
         ownership.refuse('mailbox_not_ready')
     one.update(hold='asked', hold_by=ownership.full_name(by), hold_reason=reason)
     _line(state, 'line_mailbox_asked', one, **boxes.doer(by), reason=reason)
-    guard._say('notice_mailbox_hold_asked', by=ownership.full_name(by), whose=one['whose_name'])
+    one['asked_told'] = bool(guard._say('notice_mailbox_hold_asked', by=one['hold_by'], whose=one['whose_name']))
 
 
 @frappe.whitelist(methods=['POST'])
@@ -130,7 +130,7 @@ def mailbox_message_decide(id, hold, request_id=None):   # noqa: A002
         if yes and 'notice_mailbox_hold_again' not in rules.TEXTS:
             ownership.refuse('mailbox_not_ready')
         until = int(time.time()) + _setting(HOLD_DAYS) * DAY if yes else 0
-        one.update(hold='held' if yes else '', hold_until=until, asked_at=0)
+        one.update(hold='held' if yes else '', hold_until=until, asked_at=0, again=False)
         _line(state, 'line_mailbox_held' if yes else 'line_mailbox_released', one, **boxes.doer(user),
               **({'value': shown(until), 'reason': one['hold_reason']} if yes else {}))
         boxes._save(state)
@@ -152,12 +152,15 @@ def tidy(state, approved, people):
     from erpnext_drive_integrations.custom_hr import mailbox_access as boxes
     now = int(time.time())
     for mark, one in list(state['tell'].items()):
+        if one['hold'] == 'asked' and not one.get('asked_told', True):      # nobody got the question: again
+            one['asked_told'] = bool(guard._say('notice_mailbox_hold_asked', by=one['hold_by'], whose=one['whose_name']))
         if one['hold'] == 'held':
             if now >= one['hold_until'] and now - one['asked_at'] >= DAY:
-                if not one['asked_at']:
+                if not one.get('again'):
+                    one['again'] = True
                     _line(state, 'line_mailbox_again', one)
-                one['asked_at'] = now
-                guard._say('notice_mailbox_hold_again', whose=one['whose_name'])
+                if guard._say('notice_mailbox_hold_again', whose=one['whose_name']):
+                    one['asked_at'] = now
             continue
         if not one['end']:
             if one['when'] == 'at_once' and not one['told_start'] and one['hold'] != 'asked':

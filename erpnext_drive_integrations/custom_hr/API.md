@@ -3675,6 +3675,28 @@ start answer says `decides_mailboxes`. The server checks every call again.
 | `changes[]` | own mailboxes that wait for an answer: `id`, `name`, `before`, `after`, `others` |
 | `message`, `messages[]` | when the person hears of an emergency (`at_once`, `over`); who has not heard yet: `id`, `whose`, `name`, `start`, `end`, `hold` (null, `asked`, `held`), `hold_by`, `hold_reason`, `hold_until` |
 
+**Refusals about a mailbox** (agreed by the owner on 27 December 2026; the codes are the same as before). Each sentence ends with "Nothing was changed.":
+
+| Code | Sentence |
+|:--|:--|
+| `mailbox_hr_head_only` | Only the HR Head decides this. |
+| `mailbox_no_hr_head` | There is no HR Head yet. Ask the owner. |
+| `mailbox_two_roles` | You are HR Head and administrator. Ask the owner to change one of the two. |
+| `mailbox_owner_decides` | Only the owner decides about this mailbox. |
+| `mailbox_not_for_yourself` | You cannot decide this for yourself. Ask another HR Head or the owner. |
+| `mailbox_reason` | Please write why. |
+| `mailbox_still_here` | This person still works here. It opens only in an emergency. |
+| `mailbox_open_already` | This mailbox is already open for this person. |
+| `mailbox_own_already` | This is already the person's own mailbox. |
+| `mailbox_reader_own` | This person needs a mailbox of their own first. |
+| `mailbox_reader_admin` | An administrator cannot open somebody's personal mailbox. |
+| `mailbox_second_only` | This could not be done. |
+| `mailbox_of_the_owner` | This mailbox cannot be opened. |
+| `mailbox_not_one_person` | This mailbox cannot be opened. |
+| `mailbox_not_ready` | This does not work at the moment. Try again in a few minutes. |
+| `mailbox_name_waits` | A name or mail address was changed and the owner has not answered yet. Try again after that. |
+| `mailbox_not_longer` | Only the mailbox of somebody who has left can stay open longer. |
+
 `may_decide` is this caller's, by the rule of the signed call: the owner for a mailbox with `owner_decides`, an HR Head who is no administrator for every other one, nobody for their own
 or for the owner's. For the owner, a reader with `owner_may` counts beside it. Closing is open to everybody who gets the list. The refusals and their texts: `owner_rules.MAILBOX_CODES` and
 the guide [content privacy](../../docs/guides/content-privacy.md).

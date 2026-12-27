@@ -1885,13 +1885,10 @@ def typed_address(wc):
         check("the Desk heard nothing of the words", len(asks()) == 0 and "gst" not in json.dumps(desk("got")), desk("got"))
     check("the log has no address and no word", not re.search("example|flights|tender|gst|duck", log()[at:]), log()[at:])
     # A tab that began with one website and shows another, which is then taken off the list.
-    sites.jobs.pop("bank", None)
-    sites.jobs.pop("page", None)
-    desk(f"desktopClient.web.sites({json.dumps([BANK, POST])}); desktopClient.web.open('bank'); 0")
-    until(lambda: "bank" in sites.jobs, 20)
+    desk(f"desktopClient.web.sites({json.dumps([BANK, POST])}); desktopClient.web.open('bank'); 0")      # its tab is open still: the page does not load again
     sites.run("bank", "setTimeout(() => { location.href = 'https://post.example.com/page' }, 100); 0")
-    until(lambda: "page" in sites.jobs, 20)
     there = lambda: main.run("it.outside.views.map((v) => v.webContents.getURL())")
+    check("a page leads its tab to another website on the list", until(lambda: any("post.example.com" in u for u in there()), 20), there())
     ids = lambda: [t["site"] for t in [g[1] for g in desk("got") if g[0] == "web" and g[1]["type"] == "tabs"][-1]["tabs"]]
     check("a tab that went to another website is that website, for the Desk too", until(lambda: "post" in ids(), 10), ids())
     desk(f"desktopClient.web.sites({json.dumps([BANK])}); 0")

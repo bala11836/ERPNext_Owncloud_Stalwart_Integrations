@@ -601,6 +601,26 @@ Desk, and the Desk shows the texts. Windows client: `desktopClient.can` has `web
 `{type: "tabs", tabs}`. Thin client: the same `type`s in the message the Desk already gets from its extension (`source: "thinclient"`); `host` is the host name only,
 never a path. The Desk decides by `ask` whether the person may ask or reads "This site is not allowed.".
 
+**A typed address, and asking with the full address** (owner, 27 December 2026: "yes, build the + tab and ask admin button"; replaces "no address bar" of 10 December 2026 and a separate "Ask for a website" button).
+A `+` at the end of the outside window's tabs opens a tab with one box to type or paste an address. An address on the list opens in that tab. For any other, and for a link that leads to one, the tab shows the client's own page
+"This site is not on our list. Why do you need it?" with the full address, a box for the reason, "Ask admin to allow" and "Cancel". Alt+Space is for commands only and offers no address.
+
+- **The address:** `https` or `http`, at most 2,000 characters, no name or password in it; the part after `#` is dropped by the client. The list is decided by the host alone, as before; `never` wins. A typed text without a scheme gets `https://`; it is never
+  sent to a search engine. The client's own rules (nothing on the private network, port 443) stay.
+- **`ask`** takes `url`, `from_url` (the page whose link led there, left out for a typed address), `client` (`windows` or `thin`) and `reason`; `host` alone still works. The server takes the host out of `url` itself and refuses `not_address` when a sent `host` differs.
+  Answers as in the table; without a reason it only says the state (`no_reason`: the person may ask).
+- **`ask_from_pc`** POST (guest, the Work session's `ticket`, limited as `blocked`): the same input and answers for the thin client's web helper; the person is the ticket's. Refused as `blocked` is.
+- **What is kept:** the request keeps `url` as it came and `from_url` without the part after `?`. Only administrators read them, on the page for websites. **Never** in a log, an alert, a mail, an error or the record of administrators: there the host only.
+  The part after `?` is deleted when the request is answered, the rest 30 days later.
+- **Windows client:** the page in the tab never calls the ERP. `on("web", fn)` gets `{type: "ask", id, url, from_url, reason}` (no `reason`: tell me the state); the Desk calls `ask` and answers with `desktopClient.web.answered({id, state})`, `state` one of
+  `sent`, `waiting`, `allowed`, `never`, `no_reason`, `too_many`, `not_address`, `failed`. `blocked` is still sent for a blocked address inside a page (not the tab itself). `id` is the client's, used once; an answer to an unknown `id` is ignored.
+- **Texts:** `sent`, `waiting`: "Sent to your administrator."; `never`: "This site is not allowed."; `too_many`: "You have asked for many sites today. Try again tomorrow, or talk to your administrator.".
+
+**Name and time over the outside window** (owner, 27 December 2026: the name on the screen covers it as it covers the Desk). The same line, strength and settings (`name_on_screen`, `name_on_screen_strength`).
+- **Drawn by the client in a layer of its own above the pages,** never put into a page: an outside website can neither read nor remove it, and no click goes to it. It also stands over the client's own pages in that window, not on printouts.
+- **Windows client:** the Desk calls `desktopClient.web.mark({name, strength, now})` when it opens and whenever the values change, or `mark(null)` when it is switched off; `now` is the server's time in seconds, the client counts on from it and never uses the PC's clock.
+- **Thin client:** `mark_for_pc` POST (guest, the Work session's `ticket`, limited as `blocked`) answers `{ok, name, strength, now}`, or `{ok, name: null}` when it is switched off. The name is not logged.
+
 **Files of the Desk's own apps in the Windows client.** A download from Mail, Drive, the editor or the ERP, and a file received by LocalSend, goes into the person's
 Drive, Personal, Downloads, as on the thin client; the bytes stay in memory, never in the PC's Downloads folder. A file already in Drive is not saved a second time.
 The app gives the Desk the event `download`: `{name, blob, from}` for a finished download, `{name, blocked: true}` for a kind of file that is not allowed.

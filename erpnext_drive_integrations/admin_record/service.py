@@ -622,27 +622,44 @@ def tick():
         _weekly()
 
 
-def _count(day):
-    """How many lines, and how many acts and records of each account: the usual day is known from it later."""
+def _count(day, lines=None):
+    """How many lines, and for the closing line how many acts and records of each account and its usual day. `lines`: the closing lines
+    of the 28 days before, and this one is added."""
     found = frappe.db.sql(f'SELECT `sealed` FROM `tab{rules.LINE}` WHERE `at`>=%s AND `at`<%s AND `day` IS NULL',
                           (f'{day} 00:00:00', f'{day + timedelta(days=1)} 00:00:00'))
     found = rules.settle([_open(sealed) or {} for sealed, in found])
-    return len(found), {kind: rules.per_account(found, kind) for kind in rules.COUNTED}
+    line = {kind: rules.per_account(found, kind) for kind in rules.COUNTED}
+    lines, (times, kinds) = _closed(day) if lines is None else lines, _limits()
+    lines[day] = line
+    line['usual'] = {kind: rules.usual(day, lines, kind, new / times, least / times) for kind, (least, new, _) in kinds.items()}
+    return len(found), line
+
+
+def _closed(day):
+    """{day: closing line} of the 28 days before `day`."""
+    return {date.fromisoformat(str(each)[:10]): _open(sealed) or {} for each, sealed in frappe.db.sql(
+        f'SELECT `day`, `sealed` FROM `tab{rules.LINE}` WHERE `day`>=%s AND `day`<%s', (str(day - timedelta(days=rules.USUAL_DAYS)), str(day)))}
 
 
 def _counts(today):
     """The lines of each day that is over and not closed, read before the row is locked: a day that is over gets no more lines."""
     state, one, counts = _state(), timedelta(days=1), {}
     day = date.fromisoformat(state['closed']) + one if state['closed'] else date.fromisoformat(state['began']) if state['began'] else today
+    lines = _closed(day) if day < today else {}
     while day < today:
-        counts[day] = _count(day)
+        counts[day] = _count(day, lines)
         day += one
     frappe.db.commit()   # the next reading sees the lines of the meantime
     return counts
 
 
-def _limits(name, *amongs):
-    return [rules.keep_days(frappe.conf.get(f'admin_record_{name}_{end}'), among) for end, among in zip(('least', 'new', 'lines'), amongs)]
+def _limits():
+    """The settings of "far more than usual": how many times, and for each kind the floor, the start value and the upper limit."""
+    def of(name, among):
+        return rules.keep_days(frappe.conf.get(f'admin_record_{name}'), among)
+    return of('many_times', rules.MANY_TIMES), {
+        'by': (of('many_least', rules.MANY_LEAST), of('many_new', rules.MANY_NEW), of('many_lines', rules.MANY_LINES)),
+        'rows': (of('rows_least', rules.ROWS_LEAST), of('rows_new', rules.ROWS_NEW), of('rows_lines', rules.ROWS_LINES))}
 
 
 def _surely(account):
@@ -673,12 +690,10 @@ def _persons(accounts):
 def _many():
     """Somebody who did far more in a day than usual, or opened, exported or deleted far more records: the owner hears it, and again each
     time the number has doubled. A day is a calendar day or any 24 hours. Each account is judged alone, and the accounts that surely belong
-    to one person together, against the lowest usual day among them. Data moving in a window the owner opened does not count. The usual
-    day comes from the closing lines, one for each day, and they are read only for somebody above the floor."""
-    today, lines, found = _local().date(), None, []
-    times = rules.keep_days(frappe.conf.get('admin_record_many_times'), rules.MANY_TIMES)
-    kinds = {'by': _limits('many', rules.MANY_LEAST, rules.MANY_NEW, rules.MANY_LINES),
-             'rows': _limits('rows', rules.ROWS_LEAST, rules.ROWS_NEW, rules.ROWS_LINES)}
+    to one person together, against the lowest usual day of those that did a real share. Data moving in a window the owner opened does not
+    count. The usual day stands in the closing line before, and it is read only for somebody above the floor."""
+    today, known, found = _local().date(), {}, []
+    times, kinds = _limits()
     lately = rules.settle(list(acts(today - timedelta(days=1), today + timedelta(days=1))))
     warned = _state()['warned']
     for kind, (least, new, most) in kinds.items():
@@ -694,11 +709,11 @@ def _many():
                     continue
                 for _, who, number in part:
                     by[who] = by.get(who, 0) + number
-                if lines is None:
-                    lines = [(str(day)[:10], _open(sealed) or {}) for day, sealed in frappe.db.sql(
-                        f'SELECT `day`, `sealed` FROM `tab{rules.LINE}` WHERE `day` IS NOT NULL')]
-                if n >= min(rules.many_from(rules.usual({date.fromisoformat(day): (line.get(kind) or {}).get(who) for day, line in lines if day < days[0]},
-                                                        new / times, least / times), times, least, new, most) for who in by):
+                if days[0] not in known:
+                    line = frappe.db.sql(f'SELECT `sealed` FROM `tab{rules.LINE}` WHERE `day`<%s ORDER BY `day` DESC LIMIT 1', (days[0],))
+                    known[days[0]] = (_open(line[0][0]) or {}).get('usual') or {} if line else {}
+                usual = known[days[0]].get(kind) or {}
+                if n >= min(rules.many_from(usual.get(who), times, least, new, most) for who in rules.measured(by)):
                     found.append((len(days), -n, kind, days, sorted(by, key=lambda who: (-by[who], who))))
     if not found:
         return

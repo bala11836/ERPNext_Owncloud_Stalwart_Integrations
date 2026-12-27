@@ -272,7 +272,7 @@ def waiting():
     # What is open is what the sealed record says now: a row whose time is over leaves the list here, and `tick` closes it.
     counts = {case for case, entry in (state.get('open') or {}).items() if _counts(state, entry)}
     opened = [row for row in _rows({'state': OPEN}) if row.name in counts and (owner or row.kind == RECORD)]
-    found = {'messages': personal_told.waiting(user, owner), 'waiting': [_named(row) for row in _rows({'state': WAITING}) if not _why_not(row, user)],
+    found = {'messages': personal_told.waiting(user, owner), 'waiting': [_named(row) | {'person_is': personal_told.person_is(row)} for row in _rows({'state': WAITING}) if not _why_not(row, user)],
              'open': [(_public(row) | {'whose': None} if _why_not(row, user) else _named(row)) | {'may_end': _may_end(row, user)} for row in opened], 'minutes': _minutes(),
              'roles': {}, 'kinds': [], 'days': None, 'most_days': None}
     if owner:

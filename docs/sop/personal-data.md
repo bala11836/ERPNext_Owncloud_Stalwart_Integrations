@@ -62,6 +62,7 @@ Possible once the phone app has the page for it and `personal_record_answers` st
 3. The administrator reads the record within the hour. At the first look the person gets a message: who read what, when, who approved it and why. So write
    the reason so that this person may read it. It closes by itself; the HR Head can end it earlier.
 4. The owner reads the opened records in the Monday report and asks the HR Head about one they do not expect.
+   Does the request say that the person has left, or counts as the one who asks? Check that with HR before you say yes: they will not be told.
    Does the report say that somebody could not be told? Their account was off or missing when the record was read. Ask the administrator why; the message goes out when
    the account is on again.
 5. The person asks HR about the message: the HR Head explains. A record about several people (a payroll run) sends no message: the HR Head tells those people

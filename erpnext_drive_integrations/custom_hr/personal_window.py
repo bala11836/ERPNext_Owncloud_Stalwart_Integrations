@@ -546,7 +546,8 @@ def _still_waits(row):
 
 def _alone(what, step):
     """One step of the ten-minute job by itself: when it fails, what it wrote is undone, a line says so without any name, and the next one runs. It
-    answers what the step answers. A change of the record that is undone leaves no copy (`ownership._keep_what_stands`)."""
+    answers what the step answers. A change of the record that is undone leaves no copy (`ownership.undone`)."""
+    before = ownership.copies()
     frappe.db.savepoint('personal_step')
     try:
         return step()
@@ -557,7 +558,7 @@ def _alone(what, step):
             frappe.db.rollback(save_point='personal_step')
         except Exception:  # noqa: BLE001 - something in the step committed (Frappe does when it ends sessions) and the savepoint went with it
             frappe.db.rollback()   # what was written since; a copy of the record that waits for the commit goes too
-        ownership.forget()   # what the step read of its own changes
+        ownership.undone(before)
         getattr(frappe.local, FAILING, []).append(what)
         frappe.log_error(title='A step of the ten-minute job for personal data failed', message=f'{what}: {type(error).__name__}')
         return None

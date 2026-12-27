@@ -37,7 +37,7 @@ from erpnext_drive_integrations.custom_hr import owner_rules as rules
 DOCTYPE, ROW, FIELD = 'Owner Record', 'owner', 'sealed'
 RECORD = 'owner'   # the Activity Log's subject
 PAD = 8192         # the sealed text's length tells nobody what is in it
-OPEN_LOCAL, READ_LOCAL = 'p398_open', 'p398_read'
+OPEN_LOCAL, READ_LOCAL, COPIES_LOCAL = 'p398_open', 'p398_read', 'p398_copies'
 UNREADABLE = object()
 EMPTY = {'v': 0, 'owner': None, 'private': {}, 'next': None, 'admins': [], 'paused': {}, 'recovery': None,
          'given': {}, 'waiting': {},   # personal_roles: the roles that open personal data, by account
@@ -189,16 +189,16 @@ def _keep_mirror(state, sealed):
         frappe.log_error(title='The copy of the owner record was not written')
 
 
-def _keep_what_stands(state, sealed):
-    """After the commit. A change that was undone up to a savepoint has left this call behind: only what the row holds is copied. A row that was
-    changed once more has a call of its own."""
-    try:
-        stands = frappe.db.get_value(DOCTYPE, ROW, FIELD) == sealed
-    except Exception:  # noqa: BLE001 - `check` says when the copy stays behind
-        frappe.log_error(title='The copy of the owner record was not written')
-        return
-    if stands:
-        _keep_mirror(state, sealed)
+def copies():
+    """The copies that this request's changes keep for the commit. Whoever goes back to a savepoint asks before it is set, and calls `undone` after:
+    Frappe does not forget what waits for the commit when it goes back to a savepoint, and the copy of an undone change would be newer than the row."""
+    return getattr(frappe.local, COPIES_LOCAL, None) or []
+
+
+def undone(before):
+    for copy in copies()[len(before):]:
+        copy['stands'] = False
+    forget()
 
 
 def _newer(stored, copy):
@@ -312,7 +312,9 @@ def change():
     frappe.db.set_value(DOCTYPE, ROW, FIELD, sealed)
     after_commit = getattr(frappe.db, 'after_commit', None)
     if after_commit is not None and hasattr(after_commit, 'add'):
-        after_commit.add(lambda: _keep_what_stands(state, sealed))
+        copy = {'stands': True}
+        setattr(frappe.local, COPIES_LOCAL, [*copies(), copy])
+        after_commit.add(lambda: copy['stands'] and _keep_mirror(state, sealed))
 
 
 def setup():

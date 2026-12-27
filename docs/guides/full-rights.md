@@ -87,8 +87,9 @@ programs and of administrators (also a recovery link for one, whoever's page mad
 on the account. **Only listed for the owner:** new administrators, who else got a role through a group, other people's new tokens and passkeys, open invitations and recovery links, every
 new, changed or deleted policy, mapping, flow, step, provider, sign-in page and blueprint, and secrets that were looked at.
 
-**What others wrote in a message:** a reason or a name stands on one line, without double quotes, a name with at most 60 characters, so that
-nobody can end the sentence and write their own (`full_rights_texts.line`).
+**What others wrote in a message:** a reason or a name stands on one line, without double quotes; a name has at most 60 characters and
+nothing in it ends a sentence, so that nobody can write their own behind it (`ownership.short`, for every message). Ten names stand in one
+message; more come in further ones. At most 20 warnings of each kind wait for an owner who cannot be reached; more stand in the error log.
 
 **Messages during set-up:** until the first owner has confirmed the handover nobody is told, except the warnings to the owner (`WARNINGS`: something
 was left behind; full rights without an approval; opened on the server; an end nobody could check; somebody with full rights all the time; an open link

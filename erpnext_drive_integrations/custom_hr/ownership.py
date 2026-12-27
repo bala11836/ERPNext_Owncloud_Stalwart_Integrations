@@ -27,6 +27,8 @@ import hashlib
 import hmac
 import html
 import json
+import re
+import unicodedata
 
 import frappe
 
@@ -460,9 +462,20 @@ def tell_once(book, keys, send):
     return new
 
 
+def one_line(text):
+    """Text somebody typed, inside a sentence of ours: one space between words, no double quote of any kind and no sign that hides or turns
+    text. The two joiners stay, because names in Indian scripts are written with them."""
+    text = ''.join(c for c in str(text or '') if c.isspace() or c in '\u200c\u200d' or unicodedata.category(c)[0] != 'C')
+    return re.sub('["\u201c\u201d\u201e\u201f\u00ab\u00bb\uff02]', "'", ' '.join(text.split()))
+
+
 def short(name):
-    """A name somebody typed, for one line of a message: one space between words, no double quote, at most 60 characters."""
-    line = ' '.join(str(name or '').split()).replace('"', "'")
+    """A name somebody typed, for one line of a message: as `one_line`, at most 60 characters, and nothing in it ends a sentence. Only the
+    full stop of a single initial stays ("A. Rao")."""
+    def end(found):
+        return '.' if found[0] == '.' and re.search(r'(?:^|[\s.])[^\W\d_]$', found.string[:found.start()]) else ''
+    line = re.sub('[.!?\u2026\u3002\uff01\uff0e\uff1f\u0964]+(?=\\s|$)', end, one_line(name))
+    line = ' '.join(line.split())
     return line if len(line) <= 60 else line[:59].rstrip() + '\u2026'
 
 

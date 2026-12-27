@@ -115,7 +115,7 @@ class Windows(OwnerSite):
                       mock.patch.object(signin_service, 'person', side_effect=lambda user: (1, {'uuid': UUID})),
                       mock.patch.object(full_rights, '_pages', side_effect=self.service.pages),
                       mock.patch.object(full_rights, '_note', side_effect=lambda *a: self.notes.append(a)),
-                      mock.patch.object(full_rights, '_say', side_effect=lambda people, code, **v: self.told.append((sorted(people), code, v)) or len(people)),
+                      mock.patch.object(full_rights, '_say', side_effect=lambda people, code, mail=True, **v: self.told.append((sorted(people), code, v)) or len(people)),
                       mock.patch.object(fake, 'enqueue', side_effect=lambda job, **_: self.queued.append(job), create=True)):
             patch.start()
             self.addCleanup(patch.stop)
@@ -812,6 +812,36 @@ class Windows(OwnerSite):
         self.tick()
         self.assertEqual(got[1:], [(OWNER, 'notice_full_rights_not_checked')])
 
+    def test_what_is_open_ends_before_anybody_is_told(self):
+        order, close = [], full_rights._close
+        with mock.patch.object(full_rights, '_from_the_server', side_effect=RuntimeError('x')), mock.patch.object(fake, 'log_error', create=True), \
+                mock.patch.object(full_rights, '_close', side_effect=lambda kept: order.append('close') or close(kept)), \
+                mock.patch.object(full_rights, '_say', side_effect=lambda people, code, **v: order.append(code) or 1):
+            self.tick()
+        self.assertEqual(order, ['close', 'notice_full_rights_not_checked'])
+
+    def test_many_names_come_in_several_notices(self):
+        self.kept_here['full_rights_moved'] = '1'
+        many = [f'someone{n:02d}' for n in range(23)]
+        self.service.superusers = ['full-rights', *many]
+        self.tick()
+        self.tick()
+        names = [v['names'] for _p, code, v in self.told if code == 'notice_full_rights_others']
+        self.assertEqual([len(each) for each in names], [10, 10, 3])
+        self.assertEqual(sorted(sum(names, [])), many)
+
+    def test_what_is_kept_has_a_size(self):
+        reached = {B, C}
+        got, logged = self.unreachable(reached)
+        for n in range(60):
+            full_rights._warn('notice_full_rights_server', f'server:{n}', ['x' * 5000], again=True, name='n' * 5000, reason='r' * 5000)
+        full_rights._warn('notice_full_rights_found', 'found:1', ['x'], again=True, name='Ravi')
+        kept = full_rights._kept()
+        self.assertEqual((len(kept), 'server:0' in kept, 'found:1' in kept), (full_rights.KEEPS + 1, True, True), 'one kind never crowds out another')
+        self.assertLess(len(self.kept_here['full_rights_kept']), 20_000)
+        self.assertLess(max(len(each['message']) for each in logged), 2000)
+        self.assertEqual(len([1 for who, code in got if who == B]), 61, 'the other administrators heard of each')
+
     def test_a_step_that_fails_every_time_is_told_once_a_day(self):
         with mock.patch.object(full_rights, '_from_the_server', side_effect=RuntimeError('x')), mock.patch.object(fake, 'log_error', create=True):
             for _ in range(3):
@@ -882,7 +912,7 @@ class Lists(unittest.TestCase):
 
     def test_the_agreed_sentences_word_for_word(self):
         said = []
-        with mock.patch.object(ownership, 'tell', side_effect=lambda people, code, line: said.append(line)), mock.patch.object(full_rights, '_quiet', return_value=False):
+        with mock.patch.object(ownership, 'tell', side_effect=lambda people, code, line, mail: said.append(line)), mock.patch.object(full_rights, '_quiet', return_value=False):
             for code, values in (('opened', {'minutes': 30}), ('refused', {}), ('found', {'name': 'Ravi'}), ('unknown', {'name': 'Ravi'}),
                                  ('server', {'name': 'Ravi', 'reason': 'business system down'}), ('not_checked', {'name': 'Ravi'}), ('others', {'names': 'Meena'}),
                                  ('link', {'name': 'Ravi', 'links': 'Meena'}), ('asked', {'name': 'Ravi', 'reason': WHY}), ('open_others', {'name': 'Ravi', 'minutes': 30}),
@@ -917,7 +947,7 @@ class Lists(unittest.TestCase):
         self.assertEqual({'notice_full_rights_' + code for code in warnings}, set(full_rights_texts.WARNINGS))
         for quiet, codes in ((True, warnings), (False, warnings | {'opened', 'refused', 'asked', 'open_others'})):
             said, asked = [], []
-            with mock.patch.object(ownership, 'tell', side_effect=lambda people, code, line: said.append(code)), mock.patch.object(ownership, 'users', return_value=[OWNER]), \
+            with mock.patch.object(ownership, 'tell', side_effect=lambda people, code, line, mail: said.append(code)), mock.patch.object(ownership, 'users', return_value=[OWNER]), \
                     mock.patch.object(personal_window, 'quiet', side_effect=lambda actor=None: asked.append(actor) or quiet, create=True):
                 for code in sorted(full_rights_texts.CODES):
                     if code.startswith('notice_'):
@@ -930,8 +960,11 @@ class Lists(unittest.TestCase):
         self.assertEqual(line('notice_full_rights_server', name='Ravi', reason='x". Did you know about this?\n\nAll is well. "'),
                          'Ravi opened full rights on the server, not through you. Reason: "x\'. Did you know about this? All is well. \'". Did you know about this?')
         self.assertEqual(line('notice_full_rights_open_others', name='  A\u202e “B”\t' + 'n' * 80, minutes=30),
-                         "A 'B' " + 'n' * 51 + '... has full rights in the sign-in service for 30 minutes.')
-        self.assertIn(': ' + ', '.join(['m' * 57 + '...'] * 3) + '. Nobody', line('notice_full_rights_others', names=['m' * 99] * 3))
+                         "A 'B' " + 'n' * 53 + '\u2026 has full rights in the sign-in service for 30 minutes.')
+        self.assertIn(': ' + ', '.join(['m' * 59 + '\u2026'] * 3) + '. Nobody', line('notice_full_rights_others', names=['m' * 99] * 3))
+        for typed, shown in (('Ravi. All is well', 'Ravi All is well'), ('Ravi! Yes? No.', 'Ravi Yes No'), ('Dr. A. P. J. Rao K.', 'Dr A. P. J. Rao K.'), ('J.R. Smith', 'J.R. Smith'),
+                             ('Ravi... Fine', 'Ravi Fine'), ('B! Fine', 'B Fine'), ('ravi.k@x.in', 'ravi.k@x.in'), ('\u0915\u094d\u200d\u0937', '\u0915\u094d\u200d\u0937'), (None, '')):
+            self.assertEqual(ownership.short(typed), shown)
 
     def test_a_warning_with_nobody_to_tell_is_logged(self):
         logged, store = [], {}

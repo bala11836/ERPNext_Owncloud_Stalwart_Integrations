@@ -43,8 +43,8 @@
       "fieldname": "name_on_screen",
       "fieldtype": "Check",
       "label": "Show the name and the time over the Desk",
-      "default": "0",
-      "description": "Off by default. The name of the person signed in, the date and the time stand faintly over the whole Desk, never on a printout. Each Desk takes a change when it is loaded again."
+      "default": "1",
+      "description": "On by default. The name of the person signed in, the date and the time stand faintly over the whole Desk, never on a printout. Each Desk takes a change when it is loaded again."
     },
     {
       "fieldname": "name_on_screen_strength",

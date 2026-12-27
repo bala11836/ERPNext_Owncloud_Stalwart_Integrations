@@ -1,9 +1,10 @@
 """P198: the browser block at the sign-in service (integrations/authentik/browser-block), with stand-ins for authentik.
 
-These checks fail if anybody without the mark is stopped, also when the policy, the mark or authentik's event breaks; if a
-person with it gets in by a browser, a phone's browser whatever it calls itself, a QR sign-in or an Apple passkey outside a
+These checks fail if anybody is stopped while the switch is off, or by a policy or a switch that breaks; if anybody, also a new
+account or an administrator, gets in while it is on by a browser, a phone's browser whatever it calls itself, a QR sign-in or an Apple passkey outside a
 gate, an ended or too long pass, or a session carried out of a gate; if a gate, the phone app's own key or a live pass does
-not let in; if the last administrator can be marked, or anybody but the ERP's account can mark; if the refusal can stand
+not let in; if anybody but the ERP's account can switch or give a pass; if an administrator can be exempt; if the switch leaves
+something open and does not say so; if the refusal can stand
 before the step that names the device; or if off() or rollback() leaves somebody stopped. `test_native.py` in that folder
 runs the same policies in a real authentik. Written with AI assistance (Claude).
 """
@@ -36,6 +37,8 @@ CHAT = {'client_id': 'chat', 'issuer': BASE + '/application/o/chat/',
 PROFILE = {'chat': CHAT, 'expect_base_url': BASE, 'thin_gate_addresses': [THIN], 'desktop_gate_addresses': [DESKTOP], 'caller_group': 'Issuers'}
 PC = 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) Chrome/140'
 ANDROID = 'Mozilla/5.0 (Linux; Android 16) Chrome/140 Mobile'
+IPHONE = 'Mozilla/5.0 (iPhone; CPU iPhone OS 26_0 like Mac OS X) Mobile/15E148 Safari'
+MAC = 'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) Safari'
 MARK = {'since': 'x', 'until': 0, 'by': 'erp', 'reason': 'x'}
 PK = itertools.count(100)
 
@@ -75,12 +78,16 @@ class Rows(list):
         self.table, self.defaults, self.gone = table if table is not None else self, defaults, []
 
     def _fits(self, row, key, want):
+        if key == 'groups__name':
+            return any(group.name == want for group in getattr(row, 'groups', ()))
         *path, last = key.split('__')
-        test = last if last in ('in', 'isnull') else None
+        test = last if last in ('in', 'isnull', 'gte') else None
         for part in path + ([] if test else [last]):
             row = getattr(row, part, None)
         if test == 'in':
             return row in list(want) or getattr(row, 'pk', None) in [getattr(w, 'pk', w) for w in want]
+        if test == 'gte':
+            return row >= want
         if test == 'isnull':
             return (row is None) == want
         return row is want or (row is not None and getattr(row, 'pk', row) == getattr(want, 'pk', want))
@@ -136,7 +143,7 @@ class Rows(list):
 class Authentik(unittest.TestCase):
     def setUp(self):
         self.t = t = types.SimpleNamespace(
-            User=Rows(), Group=Rows(), Application=Rows(provider=None, policy_engine_mode='any'), Provider=Rows(), Session=Rows(), Flow=Rows(policy_engine_mode='any'),
+            User=Rows(), Group=Rows(attributes={}), Application=Rows(provider=None, policy_engine_mode='any'), Provider=Rows(), Session=Rows(), Flow=Rows(policy_engine_mode='any'),
             Bound=Rows(evaluate_on_plan=False, re_evaluate_policies=True, policy_engine_mode='any'), Policy=Rows(execution_logging=False),
             PolicyBinding=Rows(enabled=True, negate=False, failure_result=False), Deny=Rows(), Login=Rows(), Other=Rows(),
             OAuth=Rows(logout_uri=''), Access=Rows(session=None), Refresh=Rows(session=None), Device=Rows(session=None))
@@ -217,8 +224,17 @@ class Authentik(unittest.TestCase):
 
     def person(self, name, admin, type='internal', groups=()):
         groups = Rows([r for r in self.t.Group if r.name in groups])
-        return self.t.User.create(username=name, is_superuser=admin, is_active=True, type=type, attributes={'mail': name}, is_authenticated=True,
+        return self.t.User.create(groups=groups, username=name, is_superuser=admin, is_active=True, type=type, attributes={'mail': name}, is_authenticated=True,
                                   all_groups=lambda: groups)
+
+    def switch(self, on=True):
+        """The state as the ERP's call leaves it once everything is done."""
+        self.t.Group.filter(name='browser-block-everybody').delete()
+        self.t.Group.create(name='browser-block-everybody', is_superuser=False, attributes={bb.ATTRIBUTE: {
+            'on': on, 'since': 'x', 'by': 'erp', 'after': 10 ** 9, 'again': [], 'owed': []}})
+
+    def state(self):
+        return self.t.Group.get(name='browser-block-everybody').attributes[bb.ATTRIBUTE]
 
     def mark(self, user, **over):
         user.attributes = {**user.attributes, bb.ATTRIBUTE: {**MARK, **over}}
@@ -251,7 +267,7 @@ class Authentik(unittest.TestCase):
         request = types.SimpleNamespace(user=user, http_request=self.http(address, agent, event), context={}, obj=self.flows['to-app'])
         return self.run_policy('application', request, **kw)[0]
 
-    def call(self, person, action='block', until=0, reason='ERP', caller=None, path=None, app=None, auth='Bearer t', **over):
+    def call(self, person=0, action='pass', until=0, reason='ERP', caller=None, path=None, app=None, auth='Bearer t', **over):
         app = app or self.app_class(self.t.Application, slug='browser-block-commands')
         path = path or '/api/v3/core/applications/browser-block-commands/check_access/'
         http = self.http(path=path, user=caller or self.erp, auth=auth, **{'person': str(getattr(person, 'pk', person)), 'action': action, 'until': str(until), 'reason': reason, **over})
@@ -259,23 +275,29 @@ class Authentik(unittest.TestCase):
         return done, (said or [''])[0].rpartition(' ')[2]
 
 
-class ThePersonWithoutTheMark(Authentik):
-    def test_is_never_stopped(self):
-        self.mark(self.anna)
-        for address, agent, device in itertools.product((OUTSIDE, THIN, DESKTOP, None), (PC, ANDROID, '', None), (None, 'qr', 'apple', 'phone')):
-            self.assertEqual(self.login(self.staff, address, agent, device), (False, None))
-            self.assertFalse(self.application(self.staff, self.event(address, device), address, agent))
-        self.assertFalse(self.application(self.staff, None))
-        nobody = types.SimpleNamespace(pk=None)
-        self.assertEqual((self.login(nobody)[0], self.application(nobody, None)), (False, False))
+class WhileItIsOff(Authentik):
+    def test_nobody_is_stopped(self):
+        for state in (None, False):
+            if state is not None:
+                self.switch(state)
+            self.mark(self.anna)                     # a pass that ended stops nobody either
+            for user, address, agent, device in itertools.product((self.staff, self.anna), (OUTSIDE, THIN, DESKTOP, None), (PC, ANDROID, '', None), (None, 'qr', 'apple', 'phone')):
+                self.assertEqual(self.login(user, address, agent, device), (False, None))
+                self.assertFalse(self.application(user, self.event(address, device), address, agent))
+            self.assertFalse(self.application(self.staff, None))
         self.assertEqual((self.events, self.left), ([], []))
 
-    def test_also_when_the_mark_cannot_be_read(self):
-        self.mark(self.staff)
-        self.modules['authentik.core.models'].User = None
-        self.assertFalse(self.login(self.staff)[0])
-        self.assertFalse(self.application(self.staff, self.event()))
-        self.staff.attributes = 'broken'
+    def test_also_when_the_switch_cannot_be_read(self):
+        self.switch()
+        nobody = types.SimpleNamespace(pk=None)
+        self.assertEqual((self.login(nobody)[0], self.application(nobody, None)), (False, False))
+        for name in ('User', 'Group'):
+            with mock.patch.object(self.modules['authentik.core.models'], name, None):
+                self.assertFalse(self.login(self.staff)[0])
+                self.assertFalse(self.application(self.staff, self.event()))
+        for odd in ('x', {'on': 1}, {'on': 'yes'}, None):
+            self.t.Group.get(name='browser-block-everybody').attributes = {bb.ATTRIBUTE: odd}
+            self.assertFalse(self.login(self.staff)[0], odd)
 
     def test_nor_by_a_policy_that_breaks(self):
         """authentik takes failure_result for an error, and false for anything odd: both let pass."""
@@ -287,10 +309,33 @@ class ThePersonWithoutTheMark(Authentik):
                 self.assertEqual((b.negate, b.failure_result), (True, True))
 
 
-class ThePersonWithIt(Authentik):
+class WhileItIsOn(Authentik):
     def setUp(self):
         super().setUp()
-        self.mark(self.staff)
+        self.switch()
+
+    def test_it_holds_for_everybody_and_for_a_new_account_at_once(self):
+        new = self.person('new today', False)
+        guest = self.person('from outside', False, type='external')
+        robot = self.person('robot', False, type='service_account')
+        for user in (self.staff, self.anna, self.bina, new, guest, robot):      # an API token runs no flow; a robot in a browser is refused
+            self.assertEqual(self.login(user), (True, bb.TEXTS['desktop']), user.username)
+            self.assertTrue(self.application(user, self.event()), user.username)
+            self.assertFalse(self.login(user, DESKTOP)[0])
+        self.staff.attributes = 'broken'
+        self.assertTrue(self.login(self.staff)[0], 'an odd note is no pass')
+
+    def test_an_account_the_operator_exempted_and_never_an_administrator(self):
+        reader = self.person('archive-reader', False)
+        profile = {**PROFILE, 'exempt': {'archive-reader': 'reads the mail archive', 'anna': 'x'}}
+        self.assertEqual(self.login(reader, profile=profile), (False, None))
+        self.assertFalse(self.application(reader, self.event(), profile=profile))
+        self.assertTrue(self.login(reader)[0])
+        self.assertTrue(self.login(self.anna, profile=profile)[0])
+        said = '; '.join(bb.plan({**profile, 'exempt': {**profile['exempt'], 'erp': 'x', 'nobody': 'x'}})['problems'])
+        for name in ('anna', 'erp', 'nobody'):
+            self.assertIn(f"exempt: '{name}'", said)
+        self.assertNotIn('archive-reader', said)
 
     def test_every_other_browser_is_refused_with_its_text(self):
         for agent, device, text in ((PC, None, 'desktop'), (PC, 'qr', 'desktop'), (PC, 'apple', 'desktop'), (ANDROID, None, 'phone'), (ANDROID, 'qr', 'phone'),
@@ -303,6 +348,49 @@ class ThePersonWithIt(Authentik):
         for address, device in ((THIN, None), (DESKTOP, None), (DESKTOP, 'qr'), (THIN, 'qr'), (OUTSIDE, 'phone'), (OUTSIDE, 'tablet')):
             self.assertEqual(self.login(self.staff, address, device=device), (False, None), (address, device))
             self.assertFalse(self.application(self.staff, self.event(address, device), address))
+
+    def apple(self, *kinds, profile=None):
+        self.t.Group.filter(name='Apples').first() or self.t.Group.create(name='Apples', is_superuser=False)
+        self.profile = {**PROFILE, 'apple_group': 'Apples'}
+        self.state()['apple'] = list(kinds)
+        return self.person('apple' + str(next(PK)), False, groups=['Apples'])
+
+    def test_the_apple_groups_exception(self):
+        member = self.apple('phone', 'mac')
+        for agent, kind in ((IPHONE, 'phone'), (MAC, 'mac')):
+            for on in ([], ['phone'], ['mac'], ['phone', 'mac']):
+                self.state()['apple'] = on
+                self.assertEqual(self.login(member, agent=agent, device='apple', profile=self.profile)[0], kind not in on, (kind, on))
+                self.assertEqual(self.application(member, self.event(device='apple'), agent=agent, profile=self.profile), kind not in on, (kind, on))
+        self.assertIn({'result': 'apple', 'where': 'login', 'device': 'mac', 'app': 'browser-block'}, self.events)
+        self.assertEqual(self.login(member, agent=IPHONE, device='apple')[0], True, 'no group in the profile: nobody has it')
+        for user, agent, device, why in ((member, PC, 'apple', 'the iPhone scanned a code on a PC'), (member, ANDROID, 'apple', 'no Apple device'), (member, None, 'apple', 'says nothing'),
+                                         (member, IPHONE, None, 'another key'), (member, MAC, 'qr', 'another key'), (self.staff, IPHONE, 'apple', 'not in the group'),
+                                         (self.anna, MAC, 'apple', 'an administrator who is not in the group')):
+            self.assertTrue(self.login(user, agent=agent, device=device, profile=self.profile)[0], why)
+            self.assertTrue(self.application(user, self.event(device=device), agent=agent, profile=self.profile), why)
+        member.groups = Rows()
+        self.assertTrue(self.application(member, self.event(device='apple'), agent=IPHONE, profile=self.profile), 'out of the group: at once')
+
+    def test_an_apple_switch_that_goes_off_ends_what_is_open_and_nobody_elses(self):
+        member = self.apple()
+        with mock.patch.object(bb, 'checked', lambda p, real=bb.checked: real({**p, 'apple_group': 'Apples'})):
+            self.assertTrue(self.call(0, 'everybody', apple='phone,mac')[0])
+
+            def opened(user, agent, device='apple'):
+                event = self.event(device=device)
+                event.context['http_request'] = {'user_agent': agent}
+                return self.t.Session.create(user=user, event=event)
+            phone, mac, pc, other = opened(member, IPHONE), opened(member, MAC), opened(member, PC), opened(self.staff, IPHONE)
+            self.chat.clear()
+            self.assertTrue(self.call(0, 'everybody', apple='phone,mac')[0])
+            self.assertEqual(len(self.t.Session), 4, 'nothing changed')
+            self.assertTrue(self.call(0, 'everybody', apple='phone')[0])
+            self.assertEqual(list(self.t.Session), [phone, other])
+            self.assertEqual([c[3] for c in self.chat], ['sub-' + member.username], "everybody else's chat goes on")
+            member.groups = Rows()
+            self.assertTrue(self.call(0, 'everybody', apple='phone')[0])
+            self.assertEqual(list(self.t.Session), [other], 'who left the group')
 
     def test_a_session_carried_out_of_its_gate_opens_nothing(self):
         for made, used in ((DESKTOP, OUTSIDE), (THIN, OUTSIDE), (DESKTOP, THIN), (THIN, DESKTOP)):
@@ -326,7 +414,6 @@ class ThePersonWithIt(Authentik):
     def test_our_own_clients_outside_their_gate_read_their_own_text_and_no_more(self):
         for cookie, agent, text in (('thin', PC, 'thin-client'), ('desktop', PC, 'erp-desktop'), ('phone', PC, 'desktop'), ('thin', ANDROID, 'phone')):
             self.assertEqual(self.login(self.staff, agent=agent, cookie=cookie), (True, bb.TEXTS[text]), cookie)
-        self.assertEqual(self.login(self.anna, cookie='thin'), (False, None))
 
     def test_a_refused_application_ends_only_that_session_in_chat_and_no_other_token(self):
         gone = self.t.Session.create(user=self.staff, event=self.event(), session=types.SimpleNamespace(session_key='k1'))
@@ -336,11 +423,10 @@ class ThePersonWithIt(Authentik):
         self.assertEqual((list(self.t.Session), list(self.t.Refresh)), ([], [phone_mail]))
         self.assertEqual(self.chat, [(CHAT['logout_uri'], 'chat', CHAT['issuer'], 'sub-staff', 'k1')])
 
-    def test_an_error_refuses_only_this_person(self):
+    def test_an_error_opens_nothing(self):
         self.modules['authentik.root.middleware'].ClientIPMiddleware.get_client_ip = lambda http: 1 / 0
         self.assertTrue(self.login(self.staff)[0])
         self.assertTrue(self.application(self.staff, self.event(THIN)))
-        self.assertFalse(self.login(self.anna)[0])
         self.modules['authentik.core.models'].AuthenticatedSession = None
         self.assertTrue(self.application(self.staff, self.event(THIN)))
 
@@ -362,7 +448,7 @@ class ThePersonWithIt(Authentik):
 
 
 class TheErpsCall(Authentik):
-    def test_it_marks_and_ends_what_is_not_allowed(self):
+    def test_a_passs_end_ends_what_is_not_allowed(self):
         self.staff.attributes['app_keys'] = {'1': 'kept'}
         sessions = {name: self.t.Session.create(user=self.staff, event=event) for name, event in (
             ('browser', self.event()), ('thin', self.event(THIN)), ('phone', self.event(device='phone')), ('qr', self.event(device='qr')), ('old', None))}
@@ -371,6 +457,7 @@ class TheErpsCall(Authentik):
             for table in (self.t.Refresh, self.t.Device, self.t.Access):
                 table.create(user=self.staff, session=session)
         self.t.Refresh.create(user=self.anna, session=None)
+        self.switch()
         self.assertEqual(self.call(self.staff), (True, 'BROWSER_BLOCK_OK'))
         self.assertEqual([s for s in self.t.Session], [sessions['thin'], sessions['phone'], other])
         for table in (self.t.Refresh, self.t.Device, self.t.Access):
@@ -380,19 +467,90 @@ class TheErpsCall(Authentik):
         self.assertEqual((mark['until'], mark['by'], mark['reason'], mark['ended'], mark['chat']), (0, 'erp', 'ERP', True, True))
         self.assertEqual([c[1:] for c in self.chat], [('chat', CHAT['issuer'], 'sub-staff', None)], 'all of the person: old chat sign-ins too')
         self.assertTrue(self.login(self.staff)[0])
-        self.assertEqual(self.call(self.staff, 'unblock'), (True, 'BROWSER_BLOCK_OK'))
-        self.assertEqual(self.staff.attributes, {'mail': 'staff', 'app_keys': {'1': 'kept'}})
+        self.assertEqual(self.staff.attributes['app_keys'], {'1': 'kept'})
+
+    def test_the_switch_ends_what_is_open_for_everybody_once(self):
+        thin, browser, hers = (self.t.Session.create(user=u, event=e) for u, e in (
+            (self.staff, self.event(THIN)), (self.staff, self.event()), (self.anna, self.event())))
+        passed = self.t.Session.create(user=self.bina, event=self.event())
+        robot = self.t.Refresh.create(user=self.erp, session=None)
+        self.mark(self.bina, until=int(time.time()) + 600)
+        self.assertEqual(self.call(0, 'everybody'), (True, 'BROWSER_BLOCK_OK'))
+        self.assertEqual(list(self.t.Session), [thin, passed], 'a live pass goes on')
+        self.assertEqual(list(self.t.Refresh), [robot], 'a program has its token still')
+        self.assertEqual(sorted(c[3] for c in self.chat), ['sub-anna', 'sub-staff'])
+        self.assertTrue(self.login(self.staff)[0])
+        late = self.t.Refresh.create(user=self.staff, session=None)
+        self.assertTrue(self.call(0, 'everybody')[0])
+        self.assertIn(late, self.t.Refresh, 'the same call again ends nothing')
+        self.assertEqual(self.call(0, 'nobody'), (True, 'BROWSER_BLOCK_OK'))
         self.assertFalse(self.login(self.staff)[0])
+        again = self.t.Session.create(user=self.staff, event=self.event())
+        self.assertTrue(self.call(0, 'everybody')[0])
+        self.assertNotIn(again, self.t.Session, 'what was opened while it was off')
+
+    def test_the_switch_says_what_is_not_done_yet_and_goes_on_there(self):
+        for user in (self.anna, self.bina, self.staff):
+            self.t.Session.create(user=user, event=self.event())
+        ticks = itertools.count(time.time(), 5)
+        with mock.patch.object(time, 'time', side_effect=lambda: next(ticks)):
+            self.assertEqual(self.call(0, 'everybody'), (False, 'more'))
+        self.assertTrue(self.login(self.staff)[0], 'it holds all the same')
+        self.assertGreater(len(self.t.Session), 0)
+        self.assertEqual(self.call(0, 'everybody'), (True, 'BROWSER_BLOCK_OK'))
+        self.assertEqual(len(self.t.Session), 0)
+
+    def test_the_switch_and_a_chat_that_does_not_answer(self):
+        self.chat_says = None
+        self.assertEqual(self.call(0, 'everybody'), (False, 'chat'))
+        self.assertEqual(len(self.state()['owed']), 3)
+        kept = self.t.Refresh.create(user=self.staff, session=None)
+        self.chat_says = 200
+        self.assertTrue(self.call(0, 'everybody')[0])
+        self.assertEqual((self.state()['owed'], len(self.chat)), ([], 3))
+        self.assertIn(kept, self.t.Refresh)
+
+    def test_one_person_whose_end_fails_is_tried_again_and_stops_nobody_elses(self):
+        for user in (self.anna, self.staff):
+            self.t.Session.create(user=user, event=self.event())
+        real = self.t.Refresh.filter
+
+        def broken(**want):
+            if want.get('user') is self.anna:
+                raise OSError('x')
+            return real(**want)
+        with mock.patch.object(self.t.Refresh, 'filter', broken):
+            self.assertEqual(self.call(0, 'everybody'), (False, 'again'))
+        self.assertEqual(self.state()['again'], [self.anna.pk])
+        self.assertEqual([s for s in self.t.Session if s.user is self.staff], [])
+        self.assertTrue(self.call(0, 'everybody')[0])
+        self.assertEqual(self.state()['again'], [])
+
+    def test_switched_off_here_the_erp_hears_it(self):
+        bb.apply(PROFILE, self.receipt)
+        with mock.patch.object(bb, 'expression', lambda *a, real=bb.expression: real(a[0], a[1], False)):
+            self.assertEqual(self.call(0, 'everybody'), (False, 'off-here'))
+            self.assertEqual(self.login(self.staff), (False, None))
+        self.t.Session.create(user=self.staff, event=self.event())
+        self.call(0, 'everybody')
+        late = self.t.Session.create(user=self.staff, event=self.event())
+        bb.off(), bb.on_again()
+        self.assertTrue(self.call(0, 'everybody')[0])
+        self.assertNotIn(late, self.t.Session, 'what was opened while it was off here')
 
     def test_a_pass_ends_nothing_and_its_end_does(self):
         self.t.Session.create(user=self.staff, event=self.event())
         now = int(time.time())
+        self.assertTrue(self.call(self.staff, until=now - 1)[0])
+        self.assertEqual(len(self.t.Session), 1, 'the switch is off')
+        self.switch()
         self.assertTrue(self.call(self.staff, until=now + 3600)[0])
         self.assertEqual(len(self.t.Session), 1)
         self.assertTrue(self.call(self.staff, until=now - 1)[0])
         self.assertEqual(len(self.t.Session), 0)
 
-    def test_tokens_without_a_session_go_once_at_the_listing_and_at_each_passs_end(self):
+    def test_tokens_without_a_session_go_once_at_each_passs_end(self):
+        self.switch()
         def again():
             return self.t.Refresh.create(user=self.staff, session=None)
         app = self.t.Refresh.create(user=self.staff, session=None, _id_token=json.dumps({'claims': {'unformat_device': 'phone'}}))
@@ -416,10 +574,11 @@ class TheErpsCall(Authentik):
         self.assertNotIn(kept, self.t.Refresh, 'after a pass from the command line too')
 
     def test_a_chat_that_does_not_answer_is_said_and_asked_again(self):
+        self.switch()
         for says in (None, 400):
             self.chat_says = says
             self.assertEqual(self.call(self.staff), (False, 'chat'))
-            self.assertTrue(self.login(self.staff)[0], 'marked all the same')
+            self.assertTrue(self.login(self.staff)[0], 'refused all the same')
         kept = self.t.Refresh.create(user=self.staff, session=None)
         self.chat_says = 200
         self.assertEqual(self.call(self.staff), (True, 'BROWSER_BLOCK_OK'))
@@ -647,6 +806,7 @@ class TheErpsCall(Authentik):
         self.erp.is_active = False
         self.assertEqual(self.call(self.staff), (False, 'caller'))
         self.assertNotIn(bb.ATTRIBUTE, self.staff.attributes)
+        self.assertFalse(self.login(self.staff)[0])
 
     def test_only_the_erps_own_account_with_its_token_is_heard(self):
         """A link opened by a signed-in administrator carries the cookie, never the header: it changes nothing."""
@@ -657,7 +817,7 @@ class TheErpsCall(Authentik):
         both = self.person('both', True, groups=['Issuers'])
         for caller, auth in ((self.erp, None), (self.erp, ''), (self.erp, 'Basic t'), (self.erp, 'Bearer '), (self.anna, None), (self.anna, 'Bearer t'),
                              (helper, 'Bearer t'), (admin, 'Bearer t'), (member, 'Bearer t'), (both, 'Bearer t'), (both, None)):
-            for action, more in (('block', {}), ('unblock', {}), ('end', {'sessions': pc.uuid}), ('end', {'sessions': 'all', 'at': '100'})):
+            for action, more in (('everybody', {}), ('nobody', {}), ('pass', {}), ('end', {'sessions': pc.uuid}), ('end', {'sessions': 'all', 'at': '100'})):
                 self.assertEqual(self.call(self.staff, action, caller=caller, auth=auth, **more), (False, 'caller'), (caller.username, auth, action))
         self.assertEqual((self.left_of(self.staff), self.staff.attributes), ([1, 1, 1, 1], {'mail': 'staff'}))
         self.assertTrue(self.call(self.staff, auth='bearer t')[0], 'the word in any case, as authentik reads it')
@@ -666,19 +826,9 @@ class TheErpsCall(Authentik):
         for over in (dict(path='/api/v3/core/applications/'), dict(path='/api/v3/policies/all/x/test/'), dict(app=self.app_class(self.t.Application, slug='erp')),
                      dict(app=self.flows['to-app'])):
             self.assertEqual(self.call(self.staff, **over), (False, ''))
+            self.assertEqual(self.call(0, 'everybody', **over), (False, ''))
         self.assertNotIn(bb.ATTRIBUTE, self.staff.attributes)
-
-    def test_the_last_administrator_is_never_marked(self):
-        self.assertTrue(self.call(self.anna)[0])
-        self.assertEqual(self.call(self.bina), (False, 'last-administrator'))
-        self.assertTrue(self.call(self.anna)[0], 'again: the same one')
-        self.assertTrue(self.call(self.anna, 'unblock')[0])
-        self.bina.is_active = False
-        self.assertEqual(self.call(self.anna), (False, 'last-administrator'))
-        self.person('akadmin', True)
-        self.assertEqual(self.call(self.anna), (False, 'last-administrator'), 'an account nobody uses')
-        self.person('other', True)
-        self.assertTrue(self.call(self.anna)[0])
+        self.assertFalse(self.login(self.staff)[0])
 
 
 class TheTool(Authentik):
@@ -698,7 +848,10 @@ class TheTool(Authentik):
         self.assertEqual(bb.apply(PROFILE, self.receipt), [])
         self.assertEqual(len(self.t.PolicyBinding), bindings, 'a rerun adds nothing')
         self.mark(self.staff)
+        groups = len(self.t.Group)
+        self.switch()
         self.assertEqual(bb.rollback(self.receipt), 'rolled back')
+        self.assertEqual(len(self.t.Group), groups)
         self.assertEqual([(f.slug, f.policy_engine_mode) for f in self.t.Flow], before)
         self.assertEqual(counts, [len(x) for x in (self.t.Bound, self.t.PolicyBinding, self.t.Policy, self.t.Deny, self.t.Application)])
         self.assertEqual(self.staff.attributes, {'mail': 'staff'})
@@ -712,12 +865,15 @@ class TheTool(Authentik):
         self.assertNotIn('ACTIVE', self.p173.expression)
         bb.on_again()
         self.assertEqual(bb.check(PROFILE), [])
-        self.mark(self.staff)
-        bb.let_in('staff', 2)
+        self.switch()
+        self.assertTrue(self.login(self.staff)[0])
+        bb.let_in('staff', 2)                        # nothing was noted on them before
         self.assertEqual(self.login(self.staff), (False, None))
+        self.assertEqual(self.staff.attributes[bb.ATTRIBUTE]['by'], 'server')
         with self.assertRaises(ValueError):
             bb.let_in('staff', 25)
         bb.unmark('staff')
+        self.assertTrue(self.login(self.staff)[0])
         self.assertEqual(bb.marked(), [])
 
     def test_the_refusal_stands_after_the_step_that_names_the_device(self):
@@ -752,6 +908,32 @@ class TheTool(Authentik):
         self.p173.expression = 'return True'
         self.assertIn('no sign-in flow names the device', '; '.join(bb.check(PROFILE)))
 
+    def test_who_signed_in_only_with_a_browser(self):
+        iphone, now = 'Mozilla/5.0 (iPhone; CPU iPhone OS 26_0 like Mac OS X) Mobile/15E148 Safari', datetime.datetime.now(datetime.timezone.utc)
+        reader, gone = self.person('reader', False), self.person('gone', False)
+        gone.is_active = False
+        for user, address, device, agent, days in ((self.staff, OUTSIDE, None, iphone, 1), (self.staff, OUTSIDE, 'qr', PC, 3), (self.staff, OUTSIDE, None, ANDROID, 31),
+                                                   (self.anna, OUTSIDE, None, PC, 1), (self.anna, DESKTOP, None, PC, 2), (self.bina, OUTSIDE, 'phone', ANDROID, 1),
+                                                   (reader, OUTSIDE, None, PC, 1), (gone, OUTSIDE, None, PC, 1), (self.erp, OUTSIDE, None, '', 1)):
+            event = self.event(address, device, user={'pk': user.pk}, created=now - datetime.timedelta(days=days))
+            event.context['http_request'] = {'user_agent': agent}
+            list.append(self.logins, event)
+        got = bb.browser_only({**PROFILE, 'exempt': {'reader': 'x'}})
+        self.assertEqual((got['apple_only'], got['group_without_apple']), ({}, []))
+        self.assertEqual(got['refused'], {'staff': {'logins': 2, 'last': (now - datetime.timedelta(days=1)).isoformat(), 'devices': {'iPhone': 1, 'Windows PC': 1}}})
+        self.t.Group.create(name='Apples')
+        in_it, without = (self.person(n, False, groups=['Apples']) for n in ('in it', 'without'))
+        for user, device, agent in ((in_it, 'apple', iphone), (reader, None, MAC), (without, 'phone', ANDROID)):
+            event = self.event(OUTSIDE, device, user={'pk': user.pk}, created=now)
+            event.context['http_request'] = {'user_agent': agent}
+            list.append(self.logins, event)
+        got = bb.browser_only({**PROFILE, 'apple_group': 'Apples'})
+        self.assertEqual(sorted(got['refused']), ['reader', 'staff'])
+        self.assertEqual((got['apple_only'], got['group_without_apple']), ({'in it': {'in_group': True, 'devices': {'iPhone': 1}}}, ['without']))
+        for agent, kind in ((iphone, 'iPhone'), ('iPad; CPU OS 18', 'iPad'), (ANDROID, 'Android phone'), ('Linux; Android 16; SM-X200', 'Android tablet'), (PC, 'Windows PC'),
+                            ('Macintosh; Intel Mac OS X', 'Mac or iPad'), ('X11; Linux x86_64', 'Linux PC'), (None, 'not known')):
+            self.assertEqual(bb.kind_of(agent), kind)
+
     def test_applications_without_a_logout_address_are_reported(self):
         self.t.OAuth.create(client_id='erp', name='ERP', logout_uri='https://erp.example.com/x')
         self.t.OAuth.create(client_id='dms', name='Documents')
@@ -769,7 +951,7 @@ class TheTool(Authentik):
         for says, over in (('desktop_gate_addresses: never', {'desktop_gate_addresses': [THIN]}), ('could not sign in', {'desktop_gate_addresses': []}),
                            ('no networks', {'thin_gate_addresses': ['10.0.1.0/24']}), ('no networks', {'thin_gate_addresses': [7]}), ('caller_group', {'caller_group': ''}),
                            ('chat: client_id', {'chat': {**CHAT, 'logout_uri': 'http://chat/upstream/backchannel-logout/x'}}), ('chat: client_id', {'chat': 'x'}),
-                           ('ends_otherwise', {'ends_otherwise': {'dms': ' '}}), ('uncounted', {'uncounted_administrators': 'akadmin'}),
+                           ('ends_otherwise', {'ends_otherwise': {'dms': ' '}}), ('exempt', {'exempt': ['reader']}), ('exempt', {'exempt': {'reader': ' '}}),
                            ('name', {'name': "x'y"})):
             with self.assertRaises(ValueError) as why:
                 bb.plan(dict(PROFILE, **over))

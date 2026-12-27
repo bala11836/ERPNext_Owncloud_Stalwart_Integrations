@@ -85,12 +85,16 @@ custom_hr.site_map.site_map_file
 custom_hr.site_map.upload
 desktop_updates.api.add_release
 desktop_updates.api.first_phones
+desktop_updates.api.news
 desktop_updates.api.overview
 desktop_updates.api.pc_told
 desktop_updates.api.published
 desktop_updates.api.restart_phones
+desktop_updates.api.seen
+desktop_updates.api.start_owner_phone
 desktop_updates.api.start_phones
 desktop_updates.api.start_release
+desktop_updates.api.stop_owner_phone
 drive_store.api.file
 drive_store.api.photo
 drive_store.api.photos
@@ -191,8 +195,10 @@ phone_app.test_reports.send_now
 phone_app.test_reports.speed_batches
 phone_app.vendor_check.start
 phone_app.vendor_check.status
+portal.browser_block.apple_sign_ins
 portal.browser_block.challenge
 portal.browser_block.no_client
+portal.browser_block.passes
 portal.browser_block.phones_without_key
 portal.browser_block.prove
 portal.browser_block.prove_session

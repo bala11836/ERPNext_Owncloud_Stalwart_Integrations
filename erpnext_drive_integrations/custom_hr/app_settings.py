@@ -309,10 +309,15 @@ SETTINGS = (
     Setting('thinclient_key_days', 7, 'number', 'Days a thin client\'s proof by its TPM lasts',
             'each start of the thin client proves it anew; one that runs longer without a start must prove itself again',
             1, 30, owner_only=True, phone=False),
-    # P198 (owner, 25 December 2026): portal/browser_block.py; on only after our Windows client is in production.
-    Setting('browser_signin_block', 'no', 'yes_no', 'People on the list "PC Browser Block" sign in on a computer only in '
-            'ERP Desktop', 'or on a thin client, and on a phone only with our phone app; no: everyone may use any browser',
+    # P198 (owner, 27 December 2026: for everybody): portal/browser_block.py; on only after our Windows client is in production.
+    Setting('browser_signin_block', 'no', 'yes_no', 'Everyone signs in on a computer only in ERP Desktop',
+            'or on a thin client, and on a phone only with our phone app; no: everyone may use any browser',
             owner_only=True, phone=False),
+    # The Apple group's exception (owner, 27 December 2026): each ends when ours is out for that device.
+    Setting('browser_apple_phone', 'yes', 'yes_no', 'Apple group: browser on an iPhone or iPad', 'until the iPhone app is out; '
+            'with their Apple passkey; no: it ends at once', owner_only=True, phone=False),
+    Setting('browser_apple_mac', 'yes', 'yes_no', 'Apple group: browser on a Mac', 'until the Apple client is out; '
+            'with their Apple passkey; no: it ends at once', owner_only=True, phone=False),
     # Owner, 27 December 2026: thinclient_sessions/desktop_client_api.py; the program itself blocks until it hears "no".
     Setting('screen_copies_blocked', 'yes', 'yes_no', 'Block copies of the screen in ERP Desktop',
             'a screenshot or a recording by another program does not show its window; it pauses only while the person '
@@ -321,8 +326,9 @@ SETTINGS = (
     Setting('phone_key_only', 'no', 'yes_no', 'Only the phone app\'s own key proves a phone', 'yes: a sign-in of the phone app '
             'without its key counts as a computer; look first at how many have none',
             owner_only=True, phone=False),
-    Setting('signin_person_check', 'watch', 'choice', 'Compare each session with the person at the sign-in service',
-            'watch: a difference is only reported to the administrators; on: that session ends and the person signs in again',
+    Setting('signin_person_check', 'on', 'choice', 'Compare each session with the person at the sign-in service',
+            'on: a session of somebody else ends and the person signs in again; watch: only reported to the administrators, for a '
+            'test site until its first clean run',
             choices=('off', 'watch', 'on'), owner_only=True, phone=False),
     # P302 (owner and MD, 19 December 2026, #225): a site's edge recorded by tapping its corners, with a typed distance
     # and direction for a corner nobody can reach (site_boundary_service `start` with `way=corners`).

@@ -5,6 +5,9 @@ from erpnext_drive_integrations.custom_hr import app_settings
 from erpnext_drive_integrations.custom_hr.access import is_owner
 
 
+BROWSER = ('browser_signin_block', 'browser_apple_phone', 'browser_apple_mac')      # P198: portal/browser_block.py
+
+
 class PhoneAppSettings(Document):
     """The phone app's operational settings (P141). Ranges, the modules by role and the owner-only security settings
     are enforced here, whatever screen or route saves them; Frappe's version history records who changed what and
@@ -34,6 +37,16 @@ class PhoneAppSettings(Document):
                 app_settings.trusted_users_problem(named, app_settings.effective(
                     app_settings.BY_KEY[key], previous.get(key)),
                     set(frappe.get_all('User', filters={'name': ['in', named or ['']], 'enabled': 1}, pluck='name')), key)
+            was = {key: app_settings.effective(app_settings.BY_KEY[key], previous.get(key)) for key in BROWSER}
+            self.flags.browser_changed = any(values[key] != was[key] for key in BROWSER)
+            check = 'signin_person_check'
+            if values[check] != app_settings.effective(app_settings.BY_KEY[check], previous.get(check)):
+                self.flags.person_check = values[check]
+            if values[BROWSER[0]] == 'yes' and was[BROWSER[0]] != 'yes':
+                from erpnext_drive_integrations.portal import browser_block      # the owner must have a way in themself
+                code = browser_block.why_not_on(frappe.session.user)
+                if code:
+                    browser_block.refuse_admin(code, frappe.session.user)
             seen = set()
             for row in self.get(app_settings.MODULE_RULES) or []:
                 role, modules = app_settings.module_rule(row.role, row.modules, roles)
@@ -49,6 +62,12 @@ class PhoneAppSettings(Document):
 
     def on_update(self):
         app_settings.record_version(self.doctype, trust=('app',))
+        if (self.flags or {}).get('browser_changed'):
+            from erpnext_drive_integrations.portal import browser_block
+            browser_block.changed()         # the sign-in service hears it at once, and ends what is over
+        if (self.flags or {}).get('person_check'):
+            from erpnext_drive_integrations.portal import same_person
+            same_person.lowered(self.flags.person_check)
         was = (self.flags or {}).get('signature_was')
         if was is not None and was != self.get('decision_signature'):
             app_settings.forget_newest()

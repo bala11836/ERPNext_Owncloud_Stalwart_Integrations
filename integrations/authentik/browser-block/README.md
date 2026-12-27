@@ -1,24 +1,26 @@
-# Browser block: people who sign in only with ERP Desktop, a thin client or the phone app
+# Browser block: everybody signs in only with ERP Desktop, a thin client or the phone app
 
-Off by default, and nobody is concerned until an administrator puts a person on the list in the ERP. How it is used is in the guide
+Off by default; one switch, the owner's, in the ERP, for everybody. How it is used is in the guide
 [sign-in](../../../docs/guides/sign-in.md); this page is for the person who runs the sign-in service. Made with AI assistance; tried with
 stand-ins only (`tests/test_browser_block_signin.py`), **not yet with a real authentik**: do [the list below](#before-the-switch-is-turned-on) first.
 
 ## What it does
 
-For a person on the list (a mark on the person here, written only by the ERP) a sign-in counts only
+While the switch is on (kept on the group `browser-block-everybody` here, written only by the ERP) a sign-in counts only, for everybody and for a new account at once,
 
 | Way | How this sign-in service knows it |
 |:--|:--|
 | a thin client | the request comes from the thin clients' gate (`tag:signin-gate`) |
 | ERP Desktop on a PC | the request comes from the Windows clients' own gate (`tag:signin-gate-desktop`); never the same gate |
 | the phone app on a phone or a tablet | the key itself signed which device it is on (the app-keys rule, P173). The app's OAuth client is not visible here, because the app signs in through the ERP; the ERP checks the client |
-| any browser, for a while | a pass of at most 24 hours |
+| any browser, for a while | a pass of at most 24 hours, noted on the person |
+| a member of the Apple group on an iPhone or iPad, or on a Mac, while the owner's switch for it is on | their Apple Passwords key (the app-keys rule, P173, class `apple`), the group as it is now (`apple_group`), and **what the browser says it runs on: no proof**. Each login is in the event log (`browser_block`, result `apple`) |
+| an account in `exempt`, never an administrator's | the profile |
 
 It is looked at twice: at the end of every sign-in, and each time an application asks for a sign-in with a session that is already there. A session
 made behind a gate works only behind that gate.
 
-**What ends, when somebody is listed and when a pass ends** (within about a minute): every session here that no gate and no key of the phone app made.
+**What ends, when the switch is turned on and when a pass ends** (within minutes: a call ends what it can in 8 seconds, the ERP calls again every minute; an application opens for nobody meanwhile): every session here that no gate and no key of the phone app made.
 - **ERP:** ends it itself. **Drive and mail:** their refresh tokens are deleted, so an open page stops when its last access token runs out (5 minutes by default).
 - **Chat** keeps a session of its own. It is told to end **all** chat sign-ins of the person, the phone app's too: which one is the phone's cannot be told
   once its session here is over. The person signs in to chat on the phone once more. If chat does not answer, the ERP asks again every minute (`chat_open` in its report).
@@ -27,9 +29,9 @@ made behind a gate works only behind that gate.
 - **Other applications without a logout address** (the documents, for example, where they are open without the Desk) may keep a browser signed in until their own session ends. `check` names each one; look
   at it and write how it ends into `ends_otherwise`.
 
-**The same part ends sessions for anybody, listed or not,** when the ERP asks (`action=end`), also after `off()`: a phone's sign-out names the computers' sessions, and each ends with its
+**The same part ends sessions for anybody, also while the switch is off,** when the ERP asks (`action=end`), also after `off()`: a phone's sign-out names the computers' sessions, and each ends with its
 refresh tokens and with the chat sign-in made through it; "end all sessions" (`sessions=all`) ends everything of the person; the kill switch on the
-phone (`sessions=others`) everything but what was signed in with the phone's key on the phone (the login event says so, also for a token whose session is over). So this tool is applied also where nobody is to be blocked.
+phone (`sessions=others`) everything but what was signed in with the phone's key on the phone (the login event says so, also for a token whose session is over). So this tool is applied also where the switch stays off.
 
 - **Chat is found through the session that opened it.** The first time a session opens chat, its name is kept (cache, 90 days), so chat is told also when that session was over before. Sessions are remembered
   also where `chat` is not set up. For the first 90 days (and again after the cache was emptied) `sessions=others` answers "not whole": a chat sign-in from before may still be open.
@@ -37,10 +39,11 @@ phone (`sessions=others`) everything but what was signed in with the phone's key
 - **The unlocks of a thin client** (`sessions=unlocks`): sessions made through the thin clients' gate that opened no application and are older than 2 minutes. They end with the Desk's.
   One from before anything was remembered stays: it may be a Desk.
 
-So a new sign-in at Drive, mail, chat and the ERP is covered, and Drive's desktop and phone programs stop for
-people on the list: they sign in through an ordinary browser. The QR sign-in works in ERP Desktop and on a thin client, not in another browser.
+So a new sign-in at Drive, mail, chat and the ERP is covered, and Drive's desktop and phone programs stop: they sign in through an ordinary browser. The QR sign-in works in ERP Desktop and on a thin client, not in another browser.
 
-**An error stops nobody who is not on the list.** One marked person may be refused by an error; the last administrator is never marked.
+**An error stops nobody while the switch is off or cannot be read.** Once it was read as on, an error refuses. Service accounts work with tokens and run no
+flow, so they go on; a recovery link made on this server (`ak create_recovery_key`) runs none either and opens this service's own administration, whatever the switch
+says. A new passkey by an invitation, or by `first-admin.sh`, is made; only the sign-in at the end of that page is refused in an ordinary browser.
 
 ## Setting it up
 
@@ -56,12 +59,13 @@ people on the list: they sign in through an ordinary browser. The QR sign-in wor
  "chat": {"client_id": "chat", "issuer": "https://signin.example.com/application/o/chat/",
           "logout_uri": "https://chat-auth.example.com/upstream/backchannel-logout/01KBCHATSS0PR0V1DERAAAAAAA"},
  "ends_otherwise": {"documents": "its own session of a day; accepted"},
- "uncounted_administrators": ["akadmin"]}
+ "apple_group": "Apple Passwords Exception",
+ "exempt": {"archive-reader": "reads the mail archive; reaches mail only"}}
 ```
 
    `chat`: the client, the issuer and the ID as in chat's own configuration (`UPSTREAM_CLIENT_ID`, `UPSTREAM_ISSUER`, `UPSTREAM_ID`); chat must run with
-   `on_backchannel_logout: logout_all` (`integrations/chat/configure.py`). `uncounted_administrators`: administrator accounts nobody uses; they do not count as
-   the one who is left (default: the built-in `akadmin`).
+   `on_backchannel_logout: logout_all` (`integrations/chat/configure.py`). `exempt`: accounts of no person that need a browser, each with the reason; an administrator
+   or the ERP's own account is refused there. `apple_group`: the group of the app-keys rule; empty: nobody has the Apple exception.
 4. In `ak shell`: load `browser_block_signin.py`, then `plan(profile)`, `apply(profile, '<receipt>')`, `check(profile)` (must be `[]`).
 5. `login-claim/`: put the same address into `desktop_gate_addresses` of its profile and apply it, so the ERP sees the gate too.
 6. The ERP needs nothing more: it calls with the account of the phone sign-up (`cloud_signup_authentik`). That account must be of the type *service account* and in
@@ -75,30 +79,34 @@ Run `check` again after every change of a flow, an application or authentik's ve
 
 ## The way back
 
-In `ak shell`: `off()` stops the check for everybody at once, whatever the ERP says; `on_again()`; `let_in('<user>', hours=4)`; `unmark('<user>')`;
-`rollback('<receipt>')` takes everything out. On the ERP's server: `browser_block.off` (see the guide), which also takes the marks away here within a minute.
+In `ak shell`: `off()` stops the check for everybody at once, whatever the ERP says; `on_again()`; `let_in('<user>', hours=4)`; `unmark('<user>')` ends a pass;
+`rollback('<receipt>')` takes everything out. On the ERP's server: `browser_block.off` (see the guide), which also takes the switch back here. The ERP tells the owner of a `let_in` here within the hour, and of `off()` within about two.
 
 ## Before the switch is turned on
 
 On the test site, in this order; every line must be seen, not assumed:
 
 1. `test_native.py` in `ak shell`: all checks pass.
-2. `plan`, `apply`, `check` = `[]`. Then a person who is **not** on the list signs in everywhere as before: ERP, Drive, mail, chat, a phone, a thin
+2. `plan`, `apply`, `check` = `[]`. Then, with the switch off, a person signs in everywhere as before: ERP, Drive, mail, chat, a phone, a thin
    client, the phone app (its sign-in still goes back by itself, without a page).
-3. The address: with a listed test person, sign in through ERP Desktop, and look at the login event here: its client address is the desktop gate's.
+3. `browser_only(profile)`: the names and kinds of device are right for three people you know (an iPhone among them). Then the switch on. The address: sign in through ERP Desktop, and look at the login event here: its client address is the desktop gate's.
    The same on a thin client: the thin clients' gate. Another container on the host must not get either address.
-4. The listed person on an ordinary PC browser, a phone's browser (also with "desktop site"), by QR and by Drive's desktop and phone programs: refused,
+4. A person on an ordinary PC browser, a phone's browser (also with "desktop site"), by QR and by Drive's desktop and phone programs: refused,
    with the agreed text at the sign-in. At Drive, mail and chat with an old session: refused, and the session is over.
    Our own clients outside their gate read "This thin client could not be confirmed..." and "This PC could not be confirmed..." (cookie `unformat_client`).
-5. The phone app of the listed person: signs in, stays signed in, and its mail, files and chat work. On a tablet too.
+5. The phone app: signs in, stays signed in, and its mail, files and chat work. On a tablet too.
 6. `auth_method_args.unformat_device` in the login event is `phone` for the app and `qr` for a computer that was signed in with it.
-7. What was open when the person was put on the list ends: chat within a minute, also a chat sign-in whose session here is long over; Drive and mail within the life of their
+7. What was open when the switch was turned on ends, for everybody (the ERP's report says `told` when it is whole): chat within a minute, also a chat sign-in whose session here is long over; Drive and mail within the life of their
    access token. The same at the end of a pass. Then the phone app: chat, and mail as described above, ask for a sign-in once and stay signed in after it.
    Chat's log says "Backchannel logout received, found N". Note what does not end.
 8. A pass of a few minutes: lets in at once, ends by itself, ends the browser's sessions, and the next try shows "Your pass has ended...".
-9. The last administrator cannot be put on the list, and taking the switch back frees everybody within a minute. Then `off()` here with the ERP stopped.
-10. The sign-in service stopped while the ERP marks somebody: the ERP says so in its report and does it later.
-11. Nobody listed: a person has Drive, mail, chat and the documents open on a PC and on a thin client, chat and mail in the phone app, and chat on a tablet. They sign out on the phone:
+9. An administrator, a new account made after the switch, and a person from outside are refused in a browser too. The switch off frees everybody within a minute. Then `off()` here
+   with the ERP stopped; start the ERP again: the owner hears of it within about two hours. `let_in` here: within the hour.
+   `ak create_recovery_key 10 <administrator>` on this server opens this service's administration while the switch is on.
+   The Apple group: a member on an iPhone, an iPad (its Safari says "Mac") and a Mac gets in, in the ERP, Drive, mail and chat; the same member with the iPhone's key on a Windows PC, and somebody not in the
+   group on an iPhone, are refused. Each switch off: the open sessions of that kind end within a minute, everybody else's chat goes on. The event log holds one line for each such login.
+10. The sign-in service stopped while the owner turns the switch on: the ERP says so in its report and does it later.
+11. The switch off: a person has Drive, mail, chat and the documents open on a PC and on a thin client, chat and mail in the phone app, and chat on a tablet. They sign out on the phone:
     on both computers chat ends within seconds, Drive and mail within the life of their access token, the documents with the Desk; **the tablet's chat stays**. Look here that the refresh
     tokens of those two sessions are gone and the tablet's are not. Sign in on the phone again: chat there works.
 12. The same with chat's sign-in service stopped, and started again after five minutes: the rest ends at once, chat within a minute of its return.
@@ -110,4 +118,4 @@ On the test site, in this order; every line must be seen, not assumed:
 17. A thin client is locked and unlocked three times: the Desk, Drive, mail and chat go on, and no alert `signin_person_differs` appears. After the Desk's sign-out no session of that person from the thin gate is left.
 18. An administrator uses "impersonate" and opens the ERP: they read "You cannot open the Desk as ...", the owner has the mail and the notice in the Desk, and
     the person's own Desk, Drive, mail and chat go on. The same with their own Desk open in that browser, and on a phone in our app. If the Desk opens instead, `login-claim` was not applied anew (its README,
-    step 5). With `signin_person_check` on, a test person's session ends once, they sign in again, and no loop follows.
+    step 5). With `signin_person_check` on (first `watch`, until `same_person.check` says `clean`), a test person's session ends once, they sign in again, and no loop follows.

@@ -61,6 +61,9 @@ func (Windows) Free(dir string) uint64 {
 	return free
 }
 
+// Uptime counts on in sleep, and no change of the clock touches it.
+func (Windows) Uptime() time.Duration { return windows.DurationSinceBoot() }
+
 type process struct {
 	pid  uint32
 	done chan struct{}

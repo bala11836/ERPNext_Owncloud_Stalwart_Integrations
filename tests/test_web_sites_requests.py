@@ -300,7 +300,7 @@ class Fake:
 
     def __init__(self):
         self.tables = {REQUEST: {}, LOG: {}}
-        self.single = {'doctype': SITES, 'name': SITES, 'seeded': 1, 'ticks': 'set', 'sites': [], 'addresses': []}
+        self.single = {'doctype': SITES, 'name': SITES, 'seeded': 1, 'ticks': 'set', 'search': 'set', 'sites': [], 'addresses': []}
         self.user, self.conf, self.errors, self.alerts, self.seen = 'admin@example.com', {}, [], {}, []
         self.calls, self.now, self.versions, self.enabled = {}, 1_798_300_000.0, [], {}
         self.committed = self.state()
@@ -466,6 +466,105 @@ class Site(unittest.TestCase):
 
     def actions(self):
         return [r['action'] for r in FAKE.tables[LOG].values()]
+
+
+class TheSearch(Site):
+    """DuckDuckGo stands on the list from the start (owner, 27 December 2026), put in once and removable like any site."""
+    HOST = 'html.duckduckgo.com'
+
+    def setUp(self):
+        super().setUp()
+        FAKE.single['search'] = ''
+
+    def hosts(self):
+        return [s['host'] for s in self.api.get()['sites']]
+
+    def test_the_next_hourly_job_puts_it_in_and_sends_the_list(self):
+        FAKE.single.update(search='set')
+        self.add()
+        FAKE.single.update(search='')
+        FAKE.sent.clear()
+        before = [dict(s) for s in FAKE.single['sites']]
+        FAKE.tables[LOG].clear()
+        self.as_user('Administrator', self.api.publish_if_behind)
+        self.assertEqual([dict(s) for s in FAKE.single['sites']][:-1], before, 'the others stay as they are, with their answers')
+        [found] = [s for s in self.api.get()['sites'] if s['host'] == self.HOST]
+        self.assertEqual({k: found[k] for k in ('id', 'name', 'address', 'addresses', 'media', 'upload', 'download')},
+                         {'id': 'duckduckgo', 'name': 'DuckDuckGo', 'address': 'https://html.duckduckgo.com/', 'addresses': [], 'media': False, 'upload': False, 'download': False})
+        [sent] = FAKE.sent
+        self.assertIn({'id': 'duckduckgo', 'name': 'DuckDuckGo', 'url': 'https://html.duckduckgo.com/', 'hosts': [self.HOST]}, sent['sites'], 'the thin clients')
+        self.assertNotIn('duckduckgo', sent['upload_sites'] + sent['download_sites'] + sent['media_sites'])
+        self.assertIn(self.HOST, [h for s in self.as_user('ravi@example.com', self.api.sites)['sites'] for h in s['hosts']], 'the Windows client')
+        self.assertEqual([(r['user'], r['action'], r['host']) for r in FAKE.tables[LOG].values()], [('Administrator', 'site_added', self.HOST)], 'nobody is named as the one who approved it')
+
+    def test_removed_it_stays_removed(self):
+        self.api.publish_if_behind()
+        got = self.save(*[s for s in self.api.get()['sites'] if s['host'] != self.HOST])
+        self.assertTrue(got['ok'], got)
+        for _ in range(3):
+            self.api.publish_if_behind()
+        self.assertNotIn(self.HOST, self.hosts())
+
+    def test_added_or_removed_by_hand_before_the_job_came(self):
+        self.add(address=self.HOST, name='Search')
+        self.assertEqual(FAKE.single['search'], 'set')
+        self.save()
+        self.api.publish_if_behind()
+        self.assertEqual(self.hosts(), [])
+        FAKE.single.update(search='', sites=[{'site_id': 'd', 'site_name': 'D', 'url': 'https://duckduckgo.com/'}])      # from before `search`
+        self.save()
+        self.api.publish_if_behind()
+        self.assertEqual(self.hosts(), [])
+
+    def test_another_change_or_one_that_was_not_saved_does_not_count(self):
+        self.add()
+        self.assertEqual(FAKE.single['search'], '')
+        before, FAKE.publisher = FAKE.publisher, (0, {})
+        self.frappe_commit()
+        self.assertEqual(self.save(*self.api.get()['sites'], site(**{**YES, 'address': self.HOST, 'name': 'Search'}))['error'], 'not_saved')
+        self.assertEqual(FAKE.single['search'], '')
+        FAKE.publisher = before
+        self.api.publish_if_behind()
+        self.assertIn(self.HOST, self.hosts())
+
+    def frappe_commit(self):
+        FAKE.committed = FAKE.state()
+
+    def test_added_again_it_needs_the_questions_like_any_site(self):
+        self.api.publish_if_behind()
+        self.save()
+        self.assertEqual(self.save({'name': 'DuckDuckGo', 'address': self.HOST})['error'], 'needs_answers')
+
+    def test_listed_already_nothing_is_added(self):
+        for listed in (self.HOST, 'duckduckgo.com'):
+            FAKE.single.update(search='set', sites=[])
+            self.add(address=listed, name='Search')
+            FAKE.single.update(search='')
+            self.api.publish_if_behind()
+            self.assertEqual((self.hosts(), FAKE.single['search']), ([listed], 'set'))
+
+    def test_a_full_list_waits_for_room(self):
+        FAKE.single['sites'] = [{'site_id': f's{n}', 'site_name': f'S{n}', 'url': f'https://s{n}.example/'} for n in range(W.FORMER_LIMITS[0])]
+        self.api.publish_if_behind()
+        self.assertEqual((len(self.hosts()), FAKE.single['search']), (20, ''))
+        FAKE.single['sites'].pop()
+        self.api.publish_if_behind()
+        self.assertIn(self.HOST, self.hosts())
+
+    def test_never_over_a_list_that_is_not_known(self):
+        """Nothing stored yet and the publisher silent, or its list refused: a list of one site would wipe the real one."""
+        for listed in ((0, {}), (200, {'ok': True, 'sites': [{'id': 'x'}]})):
+            FAKE.single.update(seeded='0', search='')
+            FAKE.listed = listed
+            self.api.publish_if_behind()
+            self.assertEqual((FAKE.sent, FAKE.single['sites'], FAKE.single['search']), ([], [], ''))
+        FAKE.listed = (200, {'ok': True, 'sites': []})
+        self.api.publish_if_behind()
+        self.assertEqual(self.hosts(), [self.HOST], 'a new installation')
+
+    def test_not_put_in_while_somebody_looks_at_the_page(self):
+        """An administrator who opens the page would stand in the log and the history as the one who added it."""
+        self.assertEqual(self.hosts(), [])
 
 
 class Page(Site):
@@ -961,7 +1060,7 @@ class OtherWays(Site):
         for change in (lambda d: d.append('sites', {'site_id': 'x', 'site_name': 'X', 'url': 'https://gmail.com/'}),
                        lambda d: d.append('addresses', {'site_id': 'tax', 'host': 'gmail.com', 'state': 'Address'}),
                        lambda d: d['sites'][0].update(upload=1), lambda d: d['sites'][0].update(url='https://x.example/'),
-                       lambda d: d['sites'][0].update(personal=1), lambda d: d.set('sites', []), lambda d: d.set('ticks', ''),
+                       lambda d: d['sites'][0].update(personal=1), lambda d: d.set('sites', []), lambda d: d.set('ticks', ''), lambda d: d.set('search', ''),
                        lambda d: d.set('seeded', 0), lambda d: d.set('published', 'x')):
             with self.assertRaises(Denied):
                 tried(change).save()

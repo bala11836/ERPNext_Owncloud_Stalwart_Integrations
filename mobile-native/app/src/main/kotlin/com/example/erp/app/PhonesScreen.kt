@@ -268,6 +268,8 @@ fun PhonesScreen(server: ServerAdminLists, sign: (String, (Boolean, String?) -> 
         PhonePage(server, phone, sign, onBack = { opened = null }, onFresh = { opened = null; again() }, onSent = { sentHere = true })
         return
     }
+    // Only here, with no phone open: without a connection the list is read again by itself once it is back; no step is ever sent by it.
+    AutoRecover(read?.offline == true && !AdminListIds.sending) { version++ }
     AdminPage(onLeave, "Phones") {
         when {
             read == null -> Status(StatusKind.WAIT, "Reading the phones.")

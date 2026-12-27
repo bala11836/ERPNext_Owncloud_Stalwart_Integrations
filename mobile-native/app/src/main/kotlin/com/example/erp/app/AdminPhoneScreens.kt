@@ -303,6 +303,8 @@ fun PeopleScreen(server: ServerAdminLists, sign: Sign, onLeave: () -> Unit, /** 
         }
         return
     }
+    // Only here, with no person open: read again by itself once the connection is back. Never [again]: that also changes who is searched for.
+    AutoRecover(read?.offline == true && !AdminListIds.sending) { version++ }
     AdminPage(onLeave, "People") {
         Field("Search by name", search, { search = it.take(100) })
         MainButton("Search", { asked = search; again() })
@@ -393,6 +395,8 @@ fun AdminSettingsScreen(
         SettingPage(server, sign, item, onBack = { opened = null }, onFresh = { opened = null; again() })
         return
     }
+    // Only here, with no setting open: read again by itself once the connection is back.
+    AutoRecover(read?.offline == true && !AdminListIds.sending) { version++ }
     AdminPage(onLeave, title) {
         AdminPhone.versionLine(settingsVersion, page)?.let { words -> Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
             Icon(painterResource(R.drawable.ic_rollout_pulse), contentDescription = null, modifier = Modifier.size(20.dp), tint = Look.Accent)
@@ -621,6 +625,8 @@ fun SiteSetupScreen(server: ServerAdminLists, sign: Sign, onLeave: () -> Unit, /
         }
         null -> Unit
     }
+    // Only here, with no site's form and no shifts page open: read again by itself once the connection is back.
+    AutoRecover(read?.offline == true && !AdminListIds.sending) { version++ }
     AdminPage(onLeave, "Site setup", test = TestPage.SITE_SETUP) {
         when {
             read == null -> Status(StatusKind.WAIT, "Reading the sites.")
@@ -649,6 +655,8 @@ private fun SitePage(server: ServerAdminLists, sign: Sign, name: String?, option
     val read = if (name != null) rememberListed(version) { server.site(name) } else null
     val start = if (name == null) SiteForm() else read?.value
     if (start == null || (read != null && read.problem != null)) {
+        // Only in here, where no form is yet: a reading while the form stands would start it anew and lose what was typed.
+        AutoRecover(read?.offline == true && !AdminListIds.sending) { version++ }
         AdminPage(onBack, "Site") {
             if (read == null) Status(StatusKind.WAIT, "Reading the site.")
             else ActionMessage(if (read.offline) StatusKind.NONE else StatusKind.BAD, read.problem ?: "", "Try again", onAct = { version++ })

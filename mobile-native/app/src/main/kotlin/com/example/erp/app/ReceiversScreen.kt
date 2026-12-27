@@ -69,6 +69,9 @@ fun ReceiversScreen(server: ServerAdminLists, sign: (String, (Boolean, String?) 
         ReceiverPage(server, open, sign, hears, onBack = { step = null }, onFresh = { step = null; again() })
         return
     }
+    // Only here, with no step open, and not while a test message is asked for: read again by itself once the connection is
+    // back. Never [again]: the last answer in words stays.
+    AutoRecover(read?.offline == true && asking == null && !AdminListIds.sending) { version++ }
 
     fun test(row: ReceiverRow) {
         if (asking != null) return

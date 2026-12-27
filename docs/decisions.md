@@ -1392,7 +1392,7 @@ discussion that led to a decision is not repeated here.
   - The button stands fixed on its own row while the map keeps 276 dp (its least height, 212 dp, and the row's own 64) and three lines
     of the words stay in sight. The words give the row its room, not the map, so that at the start the credit's sentence stays as whole as without it;
     the words that no longer fit scroll. Upright that is from about 495 dp of page at normal text, 580 dp at 1.3 and 625 dp at double
-    size, so on common phones at every text size; lying down, or on a tablet, from about 425, 465 and 560 dp. On a lower page, so on
+    size, so on common phones at normal and larger text (a page of 640 dp and more at every size); lying down, or on a tablet, from about 425, 465 and 560 dp. On a lower page, so on
     common phones lying down (up to about 410 dp), the button scrolls with the words.
   - After the tap the map zooms so that the whole building is in view, its middle under the cross. In a U-shaped building that middle may lie
     outside the walls, and then the building is marked only when the cross is near one of them.

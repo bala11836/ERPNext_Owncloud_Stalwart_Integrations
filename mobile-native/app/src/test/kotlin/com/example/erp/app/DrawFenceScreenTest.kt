@@ -1062,6 +1062,7 @@ class DrawFenceScreenTest {
             }
             waitFor("Corners: 0")
             stands("at the start")
+            for (words in listOf("Corners: 0", DRAW_MORE)) firstLineInSight(words, where)
             compose.onNodeWithText(DrawnFence.USE_BUILDING).performSemanticsAction(SemanticsActions.OnClick)
             waitFor(DrawnFence.USE_FLAT_NOW) // [Hands] hands no middle over, as a tilted map
             stands("after a tap")

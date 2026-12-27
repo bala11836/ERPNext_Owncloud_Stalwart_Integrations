@@ -29,7 +29,7 @@ discussion that led to a decision is not repeated here.
   and conversations are there at once with what the phone has, and without a signal an answer is taken in one not opened before.
 - **An open conversation stays open and keeps the typed text** while the restarted list lacks it. It closes, and the text goes, when the server
   deleted it, when neither the room, read to its start, nor its own messages have it, when the room is left, and at the lock, the sign-out and every wipe. The text is
-  in memory only, as before.
+  in memory only, as before. A conversation that closed so is forgotten: when the list restarts again its old copy does not come back; it opens when it is tapped.
 - **Known limits:** a conversation deleted during a gap stays open until the room is read to its start, or longer if the library still holds its first message. The library may
   answer a page before its messages are in the list; the app waits until the list was quiet for half a second, at most 3 seconds. Both to be looked at on the phone run.
 - **Where:** no manual step: the app does it by itself. `mobile-native` `MatrixChat.kt` (`readBack`, `read`, `page`, `readOn`),

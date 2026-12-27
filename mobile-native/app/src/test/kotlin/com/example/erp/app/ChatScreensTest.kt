@@ -7,6 +7,8 @@ import androidx.compose.ui.semantics.getOrNull
 import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.test.SemanticsNodeInteraction
 import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
@@ -15,6 +17,7 @@ import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.hasClickAction
 import androidx.compose.ui.test.hasSetTextAction
 import androidx.compose.ui.test.hasText
+import androidx.compose.ui.test.junit4.StateRestorationTester
 import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
 import androidx.compose.ui.test.onAllNodesWithContentDescription
 import androidx.compose.ui.test.onAllNodesWithText
@@ -376,12 +379,12 @@ class ChatScreensTest {
     private var online by mutableStateOf(true)
     private val told = mutableListOf<String>()
 
-    private fun showRoom() {
+    private fun showRoom(show: (@Composable () -> Unit) -> Unit = { compose.setContent(it) }) {
         val actions = ChatActions(
             opened = { told += it }, send = { _, _, _, _ -> SendResult.NotSent("stand-in") }, delete = {}, sign = sign, makeTask = { TaskResult.Saved(null, "stand-in") },
         )
         val other = Room("o", "Stores", RoomKind.DEPARTMENT, member = true, mayPost = true, threads = listOf(ChatThread("x", listOf(Message("x", "Keeper", false, "Cement is here", now)))))
-        compose.setContent {
+        show {
             ErpTheme(Palettes.LIGHT) { ChatScreen(listOf(Space("p1", "Project 1", listOfNotNull(room, other))), now, online = online, manager = false, people = emptyMap(), actions = actions) }
         }
         tap("Project 1")
@@ -572,10 +575,70 @@ class ChatScreensTest {
             room = gone
             compose.waitForIdle()
             assertEquals("closed: $gone", 0, compose.onAllNodes(hasSetTextAction()).fetchSemanticsNodes().size)
+            // Closed is closed: there again, it opens only when it is tapped.
             room = whole
             compose.waitForIdle()
+            assertEquals("still closed: $gone", 0, compose.onAllNodes(hasSetTextAction()).fetchSemanticsNodes().size)
+            tap("Pour on Friday?")
+            compose.waitForIdle()
+            assertEquals("open again: $gone", 1, compose.onAllNodes(hasSetTextAction()).fetchSemanticsNodes().size)
             assertEquals("the text is gone: $gone", 0, typed("On my way"))
         }
+    }
+
+    /** P406: closed, then the list restarts: a conversation that is gone does not come back from its old copy. */
+    @Test
+    fun p406AConversationThatClosedStaysClosedWhenTheListRestarts() {
+        val thread = ChatThread("t", listOf(Message("t", "Engineer", false, "Pour on Friday?", now)))
+        val whole = room!!.copy(threads = listOf(thread))
+        room = whole
+        showRoom()
+        tap("Site A")
+        for (gone in listOf(whole.copy(threads = emptyList(), read = RoomRead.PART, gone = setOf("t")), whole.copy(threads = emptyList()), null)) {
+            tap("Pour on Friday?")
+            compose.waitForIdle()
+            assertEquals("open: $gone", 1, compose.onAllNodes(hasSetTextAction()).fetchSemanticsNodes().size)
+            room = gone
+            compose.waitForIdle()
+            // The restarted list knows nothing yet, nor that it was deleted.
+            room = whole.copy(threads = emptyList(), read = RoomRead.READING)
+            compose.waitForIdle()
+            assertEquals("no reply box: $gone", 0, compose.onAllNodes(hasSetTextAction()).fetchSemanticsNodes().size)
+            absent("Pour on Friday?")
+            shown(ROOM_READING)
+            room = whole
+            compose.waitForIdle()
+        }
+    }
+
+    /** P406: the app was restored with a conversation open and its room comes a moment later: it still opens by itself. */
+    @Test
+    fun p406ARestoredConversationOpensOnceItArrives() {
+        val whole = room!!.copy(threads = listOf(ChatThread("t", listOf(Message("t", "Engineer", false, "Pour on Friday?", now)))))
+        room = whole
+        val app = StateRestorationTester(compose)
+        // The room is away from the moment the old page is gone, not before: that would be a room left.
+        showRoom { page ->
+            app.setContent {
+                page()
+                DisposableEffect(Unit) { onDispose { room = null } }
+            }
+        }
+        tap("Site A")
+        tap("Pour on Friday?")
+        compose.waitForIdle()
+        assertEquals("open", 1, compose.onAllNodes(hasSetTextAction()).fetchSemanticsNodes().size)
+        app.emulateSavedInstanceStateRestore()
+        compose.waitForIdle()
+        for (read in listOf(RoomRead.READING, RoomRead.PART)) {
+            room = whole.copy(threads = emptyList(), read = read)
+            compose.waitForIdle()
+            assertEquals("not there yet: $read", 0, compose.onAllNodes(hasSetTextAction()).fetchSemanticsNodes().size)
+        }
+        room = whole
+        compose.waitForIdle()
+        assertEquals("open again", 1, compose.onAllNodes(hasSetTextAction()).fetchSemanticsNodes().size)
+        heading("Pour on Friday?")
     }
 
     /** P406: a conversation just started has only the phone's own ID; when the server's takes its place it closes as before. */

@@ -24,6 +24,7 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateMapOf
@@ -161,6 +162,10 @@ fun ChatScreen(
     val task = thread?.messages?.firstOrNull { it.id == taskFor && mayTask(it) }
 
     val toRoom: () -> Unit = { threadId = null; writingNew = false; taskFor = null; taskNote = null }
+    // P406: a conversation that was shown and is gone (deleted, the room read to its start without it, the room left) is
+    // forgotten, so a list that restarts later does not bring its old copy back. One not shown yet (the app restored, a
+    // message just sent) may still arrive; one under the phone's own ID never comes back from a copy ([stillOpen]).
+    if (thread == null && last[0]?.let { it.messages.first().clientId == null } == true) SideEffect(toRoom)
     val toList: () -> Unit = { toRoom(); roomId = null; spaceId = null; choosing = false; fromList = false }
     val toSpace: () -> Unit = { if (fromList) toList() else { toRoom(); roomId = null } }
     val openThread: (String) -> Unit = { id -> toRoom(); threadId = id; actions.opened(id) }

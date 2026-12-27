@@ -342,7 +342,7 @@ def way_back():
         administrators.refuse('server_only')
     state = ownership.read()
     if isinstance(state, dict) and state.get('open'):
-        personal_window.refuse('window_open_already')   # end it first: what it opened is closed by this release only
+        personal_window.refuse('window_open_already', name=ownership.full_name(next(iter(state['open'].values()))['user']))   # end it first: what it opened is closed by this release only
     for doctype in (*rules.TYPES, *rules.WORK, 'Employee'):
         for row in _rows_of(doctype, rules.OWNER_ROLE):
             for other in _rows_of(doctype, rules.ADMIN_ROLE):

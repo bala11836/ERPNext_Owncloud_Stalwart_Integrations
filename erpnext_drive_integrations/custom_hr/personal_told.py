@@ -10,7 +10,8 @@
   (CHANGED), every week while an account is off or was taken away (UNTOLD), once for somebody who has left since or never had an account (NO_ACCOUNT).
 * **What was arranged before the yes** is seen too: who approves is shown that the person has left or counts as who asks (`person_is` in the
   list), and the owner has a line when nobody was told because of it (HAD_LEFT, IS_READER), and when the account that was told was linked to
-  the person in the LINKED_DAYS before the yes (NEW_ACCOUNT). Then every account the staff record had in that time is told as well (`_before`). Silent only: several people, nobody known, set-up.
+  the person in the LINKED_DAYS before the yes (NEW_ACCOUNT). Then every account the staff record had in that time is told as well (`_before`).
+  A linking that was itself part of moving the data in (`_moved_in`) is no such change: else every reading after a migration were a line. Silent only: several people, nobody known, set-up.
   An open window silences nothing here: the act is that of who approved it.
 * **Only the owner holds it back,** as with a mailbox opened in an emergency (mailbox_message.py): the HR Head asks, with the approval or
   before the first reading, and the owner signs. While nobody answered it waits no longer than the case is open. After HOLD_DAYS the owner is asked again,
@@ -68,19 +69,37 @@ def _links(employee, account):
     if not account:
         return {'linked': False, 'before': []}
     since, before, linked = frappe.utils.now_datetime() - datetime.timedelta(days=LINKED_DAYS), set(), False
-    for row in frappe.get_all('Version', filters={'ref_doctype': 'Employee', 'docname': employee, 'data': ['like', '%"user_id"%']}, fields=['data', 'creation']):
-        if not row.get('creation') or frappe.utils.get_datetime(row['creation']) < since:
-            continue
+    made = frappe.db.get_value('Employee', employee, ['creation', 'owner'], as_dict=True) or {}
+    first = True
+    for row in sorted(frappe.get_all('Version', filters={'ref_doctype': 'Employee', 'docname': employee, 'data': ['like', '%"user_id"%']},
+                                     fields=['data', 'creation', 'owner']), key=lambda each: str(each.get('creation') or '')):
         try:
             changed = json.loads(row.get('data') or '{}').get('changed') or []
         except ValueError:
             continue
         for each in changed:
-            if isinstance(each, (list, tuple)) and each and each[0] == 'user_id':
-                linked = True
-                before.update(str(user) for user in each[1:3] if user)
-    made = frappe.db.get_value('Employee', employee, 'creation')
-    return {'linked': linked or bool(made) and frappe.utils.get_datetime(made) >= since, 'before': sorted(before - {account})}
+            if isinstance(each, (list, tuple)) and len(each) > 2 and each[0] == 'user_id':
+                first_link, first = first and not each[1], False
+                at = row.get('creation') and frappe.utils.get_datetime(row['creation'])
+                if at and at >= since and not _moved_in(at, row.get('owner'), first_link):
+                    linked = True
+                    before.update(str(user) for user in each[1:3] if user)
+    at = made.get('creation') and frappe.utils.get_datetime(made['creation'])
+    new = bool(at) and at >= since and not _moved_in(at, made.get('owner'))   # made with its account, as far as anybody can tell
+    return {'linked': linked or new, 'before': sorted(before - {account})}
+
+
+def _moved_in(at, by, first=True):
+    """Whether what that account did at that moment (the site's time: made a staff record, linked an account) was part of the set-up, or, when
+    it was the first linking, done by the administrator of a window for Employees while it was open. When the record was made says nothing
+    about a later linking: an account linked after the set-up is news, however old the record."""
+    state = ownership.readable() or {}
+    ends = [ownership.when(each) for each in (state.get('handed'), (state.get('owner') or {}).get('since')) if each]
+    if _window().set_up() or ends and ownership.when(at.isoformat()) <= min(ends):
+        return True
+    return bool(first and by) and any(row.get('opened_at') and frappe.utils.get_datetime(row['opened_at']) <= at <= frappe.utils.get_datetime(row.get('closed_at') or row['ends_at'])
+               and 'employees' in str(row.get('data_kinds'))
+               for row in frappe.get_all(_window().DOCTYPE, filters={'kind': _window().WINDOW, 'administrator': by}, fields=['opened_at', 'closed_at', 'ends_at', 'data_kinds']))
 
 
 def _before(row, one):

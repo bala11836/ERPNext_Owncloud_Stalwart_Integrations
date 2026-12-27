@@ -80,7 +80,7 @@ Possible once the phone app has the page for it and `personal_record_answers` st
    (`owner_only`). Afterwards the HR Head links the accounts, many at once with Data Import (update; columns ID and User ID). Keep the source files in one folder on one computer.
 4. When finished, the administrator or the owner ends it the same day. Do not wait for the last day.
 5. **Delete the source files** from the computer, the download folder and the recycle bin. The system cannot do this.
-6. The HR Head is asked to check: open ten people and compare names, pay and bank accounts with the source.
+6. Tell the HR Head in person that the window is closed (the system sends no message yet) and ask them to check: open ten people and compare names, pay and bank accounts with the source.
 7. If more time is needed, the owner opens a new window.
 
 ## Checks

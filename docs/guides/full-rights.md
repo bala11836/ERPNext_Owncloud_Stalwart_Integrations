@@ -5,12 +5,13 @@ owner approves on the key phone, and the rights end by themselves after 30 minut
 
 ## What it is for, and who uses it
 
-- **Administrator:** asks, for example because Priya lost their passkey; does the work; ends it.
+- **Administrator:** asks, for example to connect the new mail program; does the work; ends it.
+  **A lost passkey is never a reason:** the person asks for a new key on their own phone, or shows their ID in person.
 - **Owner:** approves or refuses; reads afterwards what was done.
 - **Whoever runs the server:** opens a window with a command in an emergency, sets it up and moves today's administrators over.
 
-**State:** the rules and calls are built. No screen shows them until the owner has agreed the texts (`full_rights_texts.AGREED`);
-until then notices go to the error log.
+**State:** the rules and calls are built, no screen yet. A sentence the owner agreed (`full_rights_texts.TEXTS`, `SCREEN`) is used; a notice whose
+sentence still waits goes to the error log. The move waits until all are agreed (`AGREED`).
 
 ## Setting it up from scratch
 
@@ -31,7 +32,7 @@ Do it with a second person who keeps a server session open. The invitation servi
 
 ## The workflow
 
-1. The administrator asks with a reason. Nothing opens. A question nobody answers ends after 24 hours.
+1. The administrator asks with a reason. The page says first that a lost passkey needs a new key and no full rights. Nothing opens. A question nobody answers ends after 24 hours.
 2. The owner answers on the key phone, signed: at the computer with "Confirm a change from the computer", or in the app once it has a
    screen for it.
 3. Within 30 minutes the administrator opens the page `/if/flow/full-rights/` of the sign-in service in the browser in which they are
@@ -39,8 +40,8 @@ Do it with a second person who keeps a server session open. The invitation servi
    The other administrators are told of every window, also when the owner answered their own question.
 4. The rights end at a fixed time after that sign-in. The administrator or the owner can end them earlier. More time means a new question.
 5. At the end the sign-in service deletes the account's sessions and tokens, switches the account off and takes back what would keep the
-   rights. Within five minutes the owner is told what was done, what was found and which invitations and recovery links are open, and for
-   whom; one for the owner or an administrator comes in a notice of its own. The comparison of people and rules
+   rights. That it ended, with the number of changes, is a line in the owner's Monday report (`report_lines`), no message.
+   What was left behind, or changed rules, is told to the owner at once, also an open link for the owner or an administrator. The comparison of people and rules
    ([content privacy](content-privacy.md)) runs at once.
 
 **Exceptions**
@@ -77,12 +78,15 @@ Do it with a second person who keeps a server session open. The invitation servi
 | The other administrators are told of every window | Technical, against a window opened unseen | `_tell_the_others` |
 | One window at a time; one sign-in for each approval | Technical | the same |
 | The owner may approve their own question; it is recorded | Follows from "the owner approves"; differs from "nobody approves their own" (1 December 2026) | |
-| An invitation may be made by the business system's account when it is signed | 27 December 2026; people without the app go to the owner first, **not built** | `native_recovery.may_invite` |
+| An invitation may be made by the business system's account when it is signed | 27 December 2026. For somebody without the phone app: the HR executive sees their ID, two say yes, and what carries that out makes the invitation with `invitation_proof` after the second yes; no full rights and no question to the owner. **That part is not built here** | `native_recovery.may_invite` |
 
 **What the clean-up takes back:** people and groups that gained full rights during the window, tokens the account made, new tokens of
 programs and of administrators (also a recovery link for one, whoever's page made it), old tokens that got another key, new or changed blueprints (switched off), new roles, new holders and new permissions of authentik's own roles, passkeys and a password put
 on the account. **Only listed for the owner:** new administrators, who else got a role through a group, other people's new tokens and passkeys, open invitations and recovery links, every
 new, changed or deleted policy, mapping, flow, step, provider, sign-in page and blueprint, and secrets that were looked at.
+
+**Messages during set-up:** until the first owner has confirmed the handover nobody is told, except the two warnings (something was left behind;
+full rights without an approval). Everything is written down as always (owner, 27 December 2026).
 
 **Limits**
 
@@ -121,7 +125,7 @@ Business system: `custom_hr/full_rights.py`, its calls in `full_rights_api.py`, 
 | `owner_full_rights_decide(case, approve)` | owner, signed | `phone_only`, `owner_only`, `case_unknown`, `case_closed`, `administrator_unknown`, `window_open_already`, `others_have_full_rights`, `signin_unavailable` |
 | `finish(case)`, `owner_full_rights_end(case)` | that administrator or the owner | `case_unknown`, `signin_unavailable`, `phone_only` |
 
-Notices: `notice_full_rights_asked`, `notice_full_rights_opened`, `notice_full_rights_refused`, `notice_full_rights_ended`,
+Notices: `notice_full_rights_asked`, `notice_full_rights_opened`, `notice_full_rights_refused`,
 `notice_full_rights_found`, `notice_full_rights_link`, `notice_full_rights_open_others`, `notice_full_rights_others`, `notice_full_rights_server`, `notice_full_rights_unknown`, `notice_full_rights_not_checked`.
 
 **Setting (owner):** `full_rights_minutes` 30 (10 to 60). The sign-in service refuses anything outside this range too.

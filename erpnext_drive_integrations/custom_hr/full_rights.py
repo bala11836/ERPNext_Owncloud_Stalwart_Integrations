@@ -90,7 +90,8 @@ def texts_agreed():
 
 def invitation_proof(name, user_id, email, flow, expires, attempts=1):
     """For `fixed_data.erp_proof` of an invitation this system makes itself (native_recovery.may_invite); `expires`: whole seconds since 1970.
-    Nothing here makes one yet: people without the app are a question that waits for the owner."""
+    For somebody without the phone app: their passkey is renewed after the HR executive saw their ID and the two said yes, and nobody needs
+    full rights for it. What carries that out calls this after the second yes; nothing here does."""
     return _sign('unformat-invitation-2', site(), name, str(user_id), email, flow, int(expires), int(attempts))
 
 
@@ -237,7 +238,7 @@ def ask(reason):
 
 def mine():
     from erpnext_drive_integrations.custom_hr import personal_window
-    return {'cases': [_public(row) for row in _rows({'administrator': personal_window._administrator(frappe.session.user)})]}
+    return {'cases': [_public(row) for row in _rows({'administrator': personal_window._administrator(frappe.session.user)})], 'texts': dict(texts.SCREEN)}
 
 
 # ---------- the owner ----------
@@ -247,7 +248,7 @@ def waiting():
     from erpnext_drive_integrations.custom_hr import access
     if not access.is_owner():
         ownership.refuse('owner_only')
-    return {'waiting': [_public(r) for r in _rows({'state': WAITING})], 'open': [_public(r) for r in _rows({'state': OPEN})],
+    return {'waiting': [_public(r) | {'question': _question(r)} for r in _rows({'state': WAITING})], 'open': [_public(r) for r in _rows({'state': OPEN})],
             'ended': [_public(r) for r in _rows({'state': ENDED})[:20]], 'minutes': minutes()}
 
 
@@ -342,9 +343,14 @@ def question(case):
     return computer_changes.keep(owner, record, PAGE, row.name, '', _asked(row), row.reason)
 
 
+def _question(row):
+    return texts.QUESTION.format(name=ownership.full_name(row.administrator), minutes=minutes())
+
+
 def _asked(row):
-    """What the phone shows as the new value, and what the owner's signature then covers."""
-    return '\n'.join([f'{ownership.full_name(row.administrator)} ({row.administrator})', f'{minutes()} minutes'])
+    """What the phone shows as the new value, and what the owner's signature then covers; the reason stands below it, in its own place. The
+    account is named too: two people may have one name."""
+    return f'{_question(row)}\n({row.administrator})'
 
 
 def about(change):
@@ -565,11 +571,12 @@ def _write_end(row, kept, because):
          report=json.dumps(report, ensure_ascii=False, indent=1), **({'used_at': ownership.shown(done['used'])} if _moment(done.get('used')) else {}))
     name = row.server_name if row.on_server else ownership.full_name(row.administrator)
     ownership.record(f'{row.administrator or row.server_name}: full rights in the sign-in service ended ({because})')
-    _say(ownership.users(), 'notice_full_rights_ended', name=name, count=len(acts), links=', '.join(sorted({str(link.get('for') or '-') for link in links})))
-    if changed or set(found) & {'people', 'groups', 'tokens', 'own_tokens', 'devices', 'password', 'roles', 'setup', 'administrators', 'members', 'blueprints', 'name', 'late', 'superusers'}:
-        _say(ownership.users(), 'notice_full_rights_found', name=name)
+    # That it ended is a line in the Monday report and no message (`report_lines`; owner, 27 December 2026).
     mighty = [*ownership.users(), *((ownership.readable() or {}).get('admins') or ())]
     risky = sorted({str(link.get('for')) for link in links if link.get('admin') or owner_rules.among(str(link.get('for') or ''), mighty)})
+    # Until the text about such a link is agreed, the agreed warning says that there is something to look at.
+    if changed or risky and 'notice_full_rights_link' not in texts.TEXTS or set(found) & {'people', 'groups', 'tokens', 'own_tokens', 'devices', 'password', 'roles', 'setup', 'administrators', 'members', 'blueprints', 'name', 'late', 'superusers'}:
+        _say(ownership.users(), 'notice_full_rights_found', name=name)
     if risky:
         # With such a link somebody signs in as the owner or as an administrator: that comes in a notice of its own.
         _say(ownership.users(), 'notice_full_rights_link', name=name, links=', '.join(risky))
@@ -577,6 +584,20 @@ def _write_end(row, kept, because):
         frappe.enqueue('erpnext_drive_integrations.custom_hr.content_guard.compare', queue='short', enqueue_after_commit=True)
     except Exception:  # noqa: BLE001 - it runs every five minutes anyway
         pass
+
+
+def report_lines(first, until):
+    """The hook `admin_record_told`: every window that ended between two moments, for the owner's Monday report, as
+    [seconds, code, values, what tells it from others]. `links`: for whom an invitation or a recovery link was still open."""
+    lines = []
+    for row in _rows({'state': ENDED}):
+        ended = row.report and ownership.when(str(row.closed_at))     # a question that was taken back or ran out has no report
+        if ended and first <= ended < until:
+            report = json.loads(row.report)
+            lines.append([int(ended.timestamp()), 'line_full_rights_ended',
+                          {'name': row.server_name if row.on_server else ownership.full_name(row.administrator), 'count': len(report['acts']) + report['more'],
+                           'links': ', '.join(sorted({str(link.get('for') or '-') for link in report['links']}))}, row.name])
+    return lines
 
 
 def _acts(row, done):
@@ -633,12 +654,22 @@ def _public(row):
                     'report': json.loads(row['report']) if row.get('report') else None}
 
 
+def _quiet():
+    """During set-up, until the first owner has confirmed, nobody is told (owner, 27 December 2026). Everything is written down as always.
+    Asked for the owner, whose yes opens a window: one that an administrator has for private records silences nothing here."""
+    from erpnext_drive_integrations.custom_hr import personal_window
+    quiet = getattr(personal_window, 'quiet', None)       # it comes with another part of this build
+    return bool(quiet and quiet(next(iter(ownership.users()), None)))
+
+
 def _say(people, code, **values):
     """Only an agreed text reaches a person. Until then the error log has it, never the bare code on a screen."""
-    if texts.AGREED:
+    if code not in texts.WARNINGS and _quiet():
+        return
+    if code in texts.TEXTS and people:
         ownership.tell(people, code, line=texts.TEXTS[code].format(**values))
     else:
-        frappe.log_error(title=f'Full rights: {code}, no agreed text, nobody was told', message=json.dumps(values, default=str))
+        frappe.log_error(title=f'Full rights: {code}, no agreed text or nobody to tell', message=json.dumps(values, default=str))
 
 
 def _note(kind, case):

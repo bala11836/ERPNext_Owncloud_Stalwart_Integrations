@@ -26,7 +26,7 @@ spec = importlib.util.spec_from_file_location('full_rights_signin', ROOT / 'inte
 tool = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(tool)
 UUID = '00000001-0000-4000-8000-000000000000'
-WHY = 'Priya lost their passkey'
+WHY = 'connect the new mail program'
 SITE = 'erp.example.com'
 PROFILE = {'site': SITE, 'expect_base_url': 'https://sso.example.com', 'public_key': '', 'caller_group': 'ERP', 'staff_group': 'Staff', 'admin_group': 'authentik Admins',
            'passkey_providers': ['%08d-0000-4000-8000-000000000000' % n for n in (7, 8)], 'texts': {'title': 'T', 'refused': 'R', 'name': '{name} (x)'}}
@@ -158,6 +158,7 @@ class Windows(OwnerSite):
         answer = self.done(OWNER, full_rights.decide, case, True)
         self.assertEqual((answer['state'], self.service.calls), ('Open', [('open', case, 30)]))
         self.assertIn(([A], 'notice_full_rights_opened', {'minutes': 30}), self.told)
+        self.assertNotIn('question', self.row(case))
         self.assertIn(('open', case), self.notes)
         self.assertEqual(self.row(case)['reason'], WHY)
 
@@ -223,6 +224,8 @@ class Windows(OwnerSite):
             full_rights.question(case)
         _owner, _record, page, key, before, asked, reason = kept[0]
         self.assertEqual((page, before, reason), ('full_rights', '', WHY))
+        self.assertEqual(asked, f'Give Anna full rights in the sign-in service for 30 minutes?\n({A})')
+        self.assertEqual(self.done(OWNER, full_rights.waiting)['waiting'][0]['question'] + f'\n({A})', asked)
         self.assertIn(page, computer_changes.CARRIED)
         self.assertIs(computer_changes._carrier(page), full_rights)
         change = types.SimpleNamespace(setting_page=page, setting_key=key, new_value=asked)
@@ -253,7 +256,12 @@ class Windows(OwnerSite):
         report = json.loads(row['report'])
         self.assertEqual((row['state'], self.service.calls[-1]), ('Ended', ('close', 'any', 0)))
         self.assertEqual([(a['what'], a['thing']) for a in report['acts']], [('model_updated', 'group Friends'), ('model_created', 'invitation enroll-1')])
-        self.assertEqual((report['changed'], self.told[-1][1:]), ([], ('notice_full_rights_ended', {'name': 'Anna', 'count': 2, 'links': ''})))
+        self.assertEqual((report['changed'], self.codes()[-1]), ([], 'notice_full_rights_open_others'), 'that it ended is no message')
+        line = [int(ownership.now().timestamp()), 'line_full_rights_ended', {'name': 'Anna', 'count': 2, 'links': ''}, case]
+        now, week = ownership.now(), datetime.timedelta(days=7)
+        self.assertEqual(full_rights.report_lines(now - week, now + week), [line], 'the Monday report has it')
+        self.assertEqual((full_rights.report_lines(now - week, now), full_rights.report_lines(now + week, now + 2 * week)), ([], []))
+        self.assertIn('erpnext_drive_integrations.custom_hr.full_rights.report_lines', owner_hooks.admin_record_told)
         self.assertEqual(self.queued, [content_guard.__name__ + '.compare'], 'the comparison follows at once')
 
     def test_what_was_left_behind_and_changed_rules_are_told(self):
@@ -264,7 +272,7 @@ class Windows(OwnerSite):
         self.tick()
         report = json.loads(self.row(case)['report'])
         self.assertEqual((report['found']['people'], report['changed']), (['mallory'], ['rules']))
-        self.assertEqual(self.codes()[-2:], ['notice_full_rights_ended', 'notice_full_rights_found'])
+        self.assertEqual(self.codes()[-1:], ['notice_full_rights_found'])
 
     def test_somebody_added_to_the_record_of_before_is_told(self):
         for early in (True, False):
@@ -580,10 +588,16 @@ class Windows(OwnerSite):
         self.service.end('time', {'links': [link('ravi@x'), link(OWNER.upper()), link('chief@x', True), link(B)]})
         self.tick()
         told = {code: values for _people, code, values in self.told}
-        self.assertEqual(told['notice_full_rights_ended']['links'], ', '.join(sorted(['ravi@x', OWNER.upper(), 'chief@x', B])))
+        line = full_rights.report_lines(ownership.now() - datetime.timedelta(days=1), ownership.now() + datetime.timedelta(days=1))[0]
+        self.assertEqual(line[2]['links'], ', '.join(sorted(['ravi@x', OWNER.upper(), 'chief@x', B])))
         self.assertEqual(told['notice_full_rights_link']['links'], ', '.join(sorted([OWNER.upper(), 'chief@x', B])))
         self.assertEqual(len(json.loads(self.row(case)['report'])['links']), 4)
-        self.assertNotIn('notice_full_rights_found', told, 'an invitation is what a window is for')
+        self.assertIn('notice_full_rights_found', told, 'the text about such a link waits, so the agreed warning comes')
+        self.told.clear()
+        self.opened()
+        self.service.end('time', {'links': [link('ravi@x')]})
+        self.tick()
+        self.assertNotIn('notice_full_rights_found', self.codes(), 'an invitation for anybody else is only listed')
 
     def test_changed_steps_and_roles_are_told(self):
         for found in ({'setup': ['changed flow Welcome']}, {'roles': ['Helpers: view_user']}, {'administrators': ['mallory']}, {'late': {'people': ['mallory']}}):
@@ -642,12 +656,45 @@ class Lists(unittest.TestCase):
         self.assertFalse(full_rights_texts.AGREED)
         logged = []
         with mock.patch.object(ownership, 'tell') as tell, mock.patch.object(fake, 'log_error', side_effect=lambda **k: logged.append(k), create=True):
-            full_rights._say([OWNER], 'notice_full_rights_ended', name='x', count=1)
+            full_rights._say([OWNER], 'notice_full_rights_link', name='x', links='y')
         tell.assert_not_called()
         self.assertEqual(len(logged), 1)
         source = (ROOT / 'erpnext_drive_integrations/custom_hr/full_rights.py').read_text(encoding='utf-8')
         for code in full_rights_texts.CODES:
             self.assertIn(f"'{code}'", source)
+
+    def test_the_agreed_sentences_word_for_word(self):
+        said = []
+        with mock.patch.object(ownership, 'tell', side_effect=lambda people, code, line: said.append(line)), mock.patch.object(full_rights, '_quiet', return_value=False):
+            for code, values in (('opened', {'minutes': 30}), ('refused', {}), ('found', {'name': 'Ravi'}), ('unknown', {'name': 'Ravi'})):
+                full_rights._say([OWNER], 'notice_full_rights_' + code, **values)
+        self.assertEqual(said, [
+            'The owner agreed. Open full rights within 30 minutes. They end 30 minutes after you sign in.', 'The owner did not agree.',
+            "Ravi's full rights left something behind, or the rules were changed. Look at the list and call Ravi.",
+            'Somebody opened full rights without your approval. They were ended. Call the person who runs the server.'])
+        self.assertEqual(full_rights.START_MINUTES, 30, 'the sentence names it')
+        self.assertEqual(full_rights_texts.SCREEN, {'before': 'Has somebody lost their passkey? They ask for a new key on their own phone.',
+                                                    'reason': 'What do you need full rights for?', 'over': 'Full rights have ended. Ask again if you need more time.'})
+
+    def test_during_set_up_only_the_two_warnings_are_told(self):
+        from erpnext_drive_integrations.custom_hr import personal_window
+        for quiet, codes in ((True, ['found', 'unknown']), (False, ['found', 'opened', 'refused', 'unknown'])):
+            said, asked = [], []
+            with mock.patch.object(ownership, 'tell', side_effect=lambda people, code, line: said.append(code)), mock.patch.object(ownership, 'users', return_value=[OWNER]), \
+                    mock.patch.object(personal_window, 'quiet', side_effect=lambda actor=None: asked.append(actor) or quiet, create=True), \
+                    mock.patch.object(fake, 'log_error', create=True):
+                for code in sorted(full_rights_texts.CODES):
+                    if code.startswith('notice_'):
+                        full_rights._say([OWNER], code, name='Ravi', minutes=30)
+            self.assertEqual(said, ['notice_full_rights_' + code for code in codes])
+            self.assertEqual(set(asked), {OWNER}, "never for the administrator: their window for private records silences nothing here")
+
+    def test_a_warning_with_nobody_to_tell_is_logged(self):
+        logged = []
+        with mock.patch.object(ownership, 'tell') as tell, mock.patch.object(fake, 'log_error', side_effect=lambda **k: logged.append(k), create=True):
+            full_rights._say([], 'notice_full_rights_unknown', name='x')
+        tell.assert_not_called()
+        self.assertEqual(len(logged), 1)
 
     def test_every_code_and_setting_stands_in_the_guide(self):
         guide = (ROOT / 'docs/guides/full-rights.md').read_text(encoding='utf-8')

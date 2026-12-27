@@ -219,7 +219,9 @@ class MailboxesTest {
         assertFalse("after a lost answer nobody knows that", "Nothing" in Mailboxes.TOO_LATE)
         assertEquals("This could not be checked just now. Nothing was changed. Try again.", Mailboxes.refusal("signin_service_error", "signin_service_error"))
         // The list itself.
-        for (code in codes) assertEquals(code, words[code], Mailboxes.listRefusal(code))
+        for (code in codes) assertEquals(code, words[code]!!.removeSuffix(" Nothing was changed."), Mailboxes.listRefusal(code))
+        assertEquals("This could not be checked just now. Try again.", Mailboxes.listRefusal("signin_service_error"))
+        assertEquals("An administrator has to set this up first.", Mailboxes.listRefusal("server_only"))
         assertEquals("Open this on your key phone.", Mailboxes.listRefusal("phone_only"))
         for (code in listOf(null, "strange_code")) assertNull(Mailboxes.listRefusal(code))
     }

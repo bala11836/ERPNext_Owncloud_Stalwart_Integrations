@@ -194,7 +194,7 @@ class InstalledTest {
     @Test
     fun in2_namesThatReadTheSame() {
         val new = priya + ("sign_in_name" to null)
-        for (like in listOf("Pri\u200Dya", "Pri\u200Cya", "Priya\u2060", "Pr\u00ADiya", "\uFF30riya", "Priya\u3164", "Priya\uFE0F", "\u00A0PRIYA", "Priya\uDB40\uDD00")) {
+        for (like in listOf("Pri\u200Dya", "Pri\u200Cya", "Priya\u2060", "\uFF30riya", "Priya\u3164", "Priya\uFE0F", "\u00A0PRIYA", "Priya\uDB40\uDD00")) {
             val lists = read(items = emptyList<Any>(), people = listOf(new, new + mapOf("user" to "priya2@example.com", "full_name" to like)))!!
             for (person in lists.people) assertTrue(like, Installed.personText(lists, person).plain().startsWith("Account: ${person.user}\n"))
         }

@@ -998,7 +998,8 @@ class WhereItIsChecked(unittest.TestCase):
         # P398: the owner's own calls ask for the key phone and its signature (ownership.signed), not for the day's
         # rules (test_owner_and_administrators.py)
         ('custom_hr/owner_api.py', n) for n in ('owner_confirm', 'owner_mail_confirm', 'administrator_lift')} | {
-        ('custom_hr/content_guard.py', 'content_change_decide')}     # ownership.signed_owner, inside the request log
+        ('custom_hr/content_guard.py', 'content_change_decide'),     # ownership.signed_owner, inside the request log
+        ('custom_hr/mailbox_access.py', 'mailbox_change_decide')}    # ownership.signed, the same way
 
     # Decided on the administrators' page only, without the key phone, each with the owner's word. P374, P397: approving a
     # website (owner, 27 December 2026: "on the page only"). What stands in its place: administrators only, the never list,

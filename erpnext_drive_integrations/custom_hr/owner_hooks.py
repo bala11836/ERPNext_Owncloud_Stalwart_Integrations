@@ -48,7 +48,10 @@ auth_hooks = ["erpnext_drive_integrations.custom_hr.personal_insights.remember_c
 before_request = [A + "refuse_backup_download"]
 on_login = [A + "refuse_login"]
 scheduler_events = {"hourly": [A + "check"],
-                    "cron": {"*/5 * * * *": ["erpnext_drive_integrations.custom_hr.content_guard.compare"]}}
+                    "cron": {"*/5 * * * *": ["erpnext_drive_integrations.custom_hr.content_guard.compare",
+                                             "erpnext_drive_integrations.custom_hr.mailbox_access.tidy"]}}
+# The owner's weekly report (admin_record) shows these pages too.
+admin_record_pages = ["erpnext_drive_integrations.custom_hr.mailbox_access.report_pages"]
 after_install = [O + "setup"]
 after_migrate = [O + "setup", "erpnext_drive_integrations.custom_hr.personal_roles.settle",
                  "erpnext_drive_integrations.custom_hr.personal_insights.clear_copies"]

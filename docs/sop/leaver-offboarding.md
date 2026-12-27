@@ -44,7 +44,8 @@ told where that is possible; steps 2 and 3 first.
 5. **Mail (admin):** remove the person from every shared mailbox and send-as right. Mailboxes are shared in the
    present setup (owner, 26 November 2026). **A personal mailbox** (the few moved from the old provider, owner,
    27 November 2026) is not deleted or redirected: its sign-in is closed, it is kept under the retention rule, and only
-   the owner opens it (owner, 1 December 2026). Company mail is
+   the HR Head decides who may read it, on the key phone, with a reason, once the employee is set to Left (owner, 27 December 2026;
+   replaces ~~only the owner~~, 1 December 2026). Company mail is
    kept under the retention rule; do not delete it.
 6. **Drive, documents and chat (admin):** end their sessions and app tokens. Hand over shared spaces they managed to
    their manager. **Their personal files are kept for 90 days after the relieving date, then deleted** (owner,
@@ -84,7 +85,7 @@ separation record:
 |:--|:--|
 | Work files | The person's manager |
 | HR records | HR |
-| Mail | The owner |
+| Mail | Whom the HR Head names, read only, with a reason (owner, 27 December 2026; ~~the owner~~, 1 December 2026) |
 
 The same rule applies when a single item is restored for someone other than its owner (`restore-one-item.md`).
 

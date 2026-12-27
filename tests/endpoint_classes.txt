@@ -48,6 +48,11 @@ custom_hr.app_release.page
 custom_hr.content_guard.content_change_decide
 custom_hr.content_guard.content_changes
 custom_hr.guards.mark_employee_attendance
+custom_hr.mailbox_access.mailbox_change_decide
+custom_hr.mailbox_access.mailbox_close
+custom_hr.mailbox_access.mailbox_list
+custom_hr.mailbox_access.mailbox_open
+custom_hr.mailbox_access.openings
 custom_hr.owner_api.administrator_add
 custom_hr.owner_api.administrator_leave
 custom_hr.owner_api.administrator_lift

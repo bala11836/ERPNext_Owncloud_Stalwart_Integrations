@@ -32,6 +32,8 @@ Frappe on MariaDB with its scheduler, and `custom-hr`: who the owner is, the sea
 - A new call that only reads: add its full name to `quiet_calls.txt` (a test finds our own GET calls that are missing). One that hands out a file: `rules.FILES`.
   One that runs a function its caller names: `rules.INNER`.
 - Something the owner approved for one record: `service.note('open', what, call, doctype, name, case=<id>)`.
+- Another page in Monday's report: name a function in the hook `admin_record_pages`; it gets the Monday and answers a list of pages like
+  `service.report` makes (`title`, `parts`, `nothing`, `too_little`), only with agreed texts.
 - A migration window: name a function in the hook `admin_record_window`; it gets the user and answers the window's id or `None`.
 
 ## Configuration

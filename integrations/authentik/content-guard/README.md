@@ -6,7 +6,7 @@ stand-ins only (`tests/test_content_guard.py`), against the source of authentik 
 | Changed here | Effect |
 |:--|:--|
 | the tenant's "impersonation" | off. A blueprint cannot set it (the model is managed inside authentik), so this tool does |
-| the mapping "Office mail identity mapping" | with `signed_only` and the owner's setting `mailbox_approval` at `on` (signed too, on the business system's own account; missing or altered counts as `on`): gives `office_mailbox` only when the business system signed this mailbox for this account. Never to a session that acts as somebody else |
+| the mapping "Office mail identity mapping" | with `signed_only` and the owner's setting `mailbox_approval` at `on` (signed too, on the business system's own account; for one hour, renewed every half hour; missing, altered or old counts as `on`): gives `office_mailbox` only when the business system signed this mailbox for this account. Never to a session that acts as somebody else |
 | the mapping "Chat name" | never to a session that acts as somebody else |
 | the mapping `unformat-drive-roles` (only with `drive_providers`) | the claim `roles`: `ocisAdmin` for the person signed for, `ocisUser` for everybody else |
 | the application `content-guard-commands` | through its `check_access` the business system stores what it signed. The policy checks the signature again and takes the call only from a service account of `caller_group`, with its token in the header |

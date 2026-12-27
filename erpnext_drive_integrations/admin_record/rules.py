@@ -344,8 +344,20 @@ def moment(at):
     return f'{at:%A} at {at:%H:%M}'
 
 
+def _days_of(window, first):
+    """The days of this week on which a window was open, `window` being its first and last day; the week when they are not known."""
+    begin, end = window or (first, first + timedelta(days=6))
+    begin, end = max(begin, first), min(end, first + timedelta(days=6))
+    return days_text(begin, end) if begin <= end else week_text(first)
+
+
 def week_text(first):
-    last = first + timedelta(days=6)
+    return days_text(first, first + timedelta(days=6))
+
+
+def days_text(first, last):
+    if first == last:
+        return day_text(first)
     return f'{first.day}{"" if first.month == last.month else f" {first:%B}"} to {last.day} {last:%B}'
 
 
@@ -427,7 +439,7 @@ def whole_weeks(first, since):
     return max(0, (first - monday(since + timedelta(days=6))).days // 7) if since else 0
 
 
-def page(acts, first, since, name=''):
+def page(acts, first, since, name='', windows=None):
     """One administrator's week: {heading: [sentence, ...]}, only facts. `acts`: this person's lines with `at` in the site's
     time; `first`: the Monday; `since`: the day the record began."""
     weeks = {}
@@ -482,8 +494,12 @@ def page(acts, first, since, name=''):
             usual = _usual(others)
             unusual.append(f'worked at night on {n} days, between 22:00 and 05:00. Usually {f"on {usual}" if usual else "never"}.')
     # Data moving is one line. Rights, approvals, passes and the console are no data moving: they are counted as always.
-    moved = sum(_times_done(a) for a in inside if a['kind'] not in NOT_MOVING and not a.get('case'))
-    normal = _counted(week + [a for a in inside if a['kind'] in NOT_MOVING]) + ([MOVING.format(week=week_text(first), n='1 action' if moved == 1 else f'{moved} actions')] if moved else [])
+    moved = {}
+    for each in inside:
+        if each['kind'] not in NOT_MOVING and not each.get('case'):
+            moved[each['window']] = moved.get(each['window'], 0) + _times_done(each)
+    normal = _counted(week + [a for a in inside if a['kind'] in NOT_MOVING]) + [
+        MOVING.format(days=_days_of((windows or {}).get(window), first), n='1 action' if n == 1 else f'{n} actions') for window, n in moved.items()]
     found = {'Please ask': ask, 'Unusual': unusual, 'Normal': normal + [_approved(a, name) for a in cases.values()], 'Refused': refused}
     return {heading: lines for heading, lines in found.items() if lines}
 
@@ -544,7 +560,7 @@ SAID = {
     'line_installed_off_department_head': (INSTALLED, '{by}: {name} is no longer head of {department}.'),
 }
 ROLES = {'hr_head': 'HR Head', 'owner': 'owner', 'administrator': 'administrator', 'server': 'on the server'}
-MOVING = 'Set-up and data moving, {week}: {n}.'   # what an administrator did in a window the owner opened
+MOVING = 'Set-up and data moving, {days}: {n}.'   # what an administrator did in a window the owner opened
 NOT_MOVING = ('rights', 'approve', 'pass', 'console')
 LIST_WAITS = 'You have not confirmed the list of heads and administrators yet. Open it on your phone.'
 

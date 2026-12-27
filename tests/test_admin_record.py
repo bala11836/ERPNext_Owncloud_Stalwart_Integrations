@@ -346,6 +346,9 @@ class TheWeek(unittest.TestCase):
             'Please ask': ['tried to change the records on Thursday at 10:00. It was refused.'],
             'Normal': ['1 record changed, 1 change of accounts and rights.', 'Set-up and data moving, 21 to 27 December: 214 actions.'],
             'Refused': ['tried once to open a salary slip.']})
+        day = MONDAY + datetime.timedelta(days=2)
+        for window, said in (((day, day), '23 December'), ((day, day + datetime.timedelta(days=13)), '23 to 27 December'), ((MONDAY - datetime.timedelta(days=9), day), '21 to 23 December')):
+            self.assertEqual(rules.page([did('change', 2, window='W1')], MONDAY, None, windows={'W1': window}), {'Normal': [f'Set-up and data moving, {said}: 1 action.']})
 
 
 class Doc(dict):

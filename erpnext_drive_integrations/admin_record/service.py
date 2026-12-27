@@ -752,7 +752,7 @@ def report(first):
     pages = []
     for name, user in sorted((ownership.full_name(u), u) for u in people):
         try:
-            found = rules.page(by.get(user, []), first, since, name)
+            found = rules.page(by.get(user, []), first, since, name, _windows(by.get(user, []), first))
         except Exception:  # noqa: BLE001 - one page that fails takes no other away, and says so
             frappe.log_error(title='A page of the weekly report could not be made')
             pages.append({'title': f'{name}, {rules.week_text(first)}', 'parts': [], 'nothing': rules.text('failed'), 'too_little': None})
@@ -765,6 +765,18 @@ def report(first):
     except Exception:  # noqa: BLE001
         frappe.log_error(title='A page of the weekly report could not be made')
         return [*pages, _told_page(first, rules.said([], False))]
+
+
+def _windows(acts, first):
+    """{window: (its first day, its last)} of the windows in this week, as personal_window.py wrote them down."""
+    from erpnext_drive_integrations.custom_hr import personal_window
+    found = {}
+    for case in {a['window'] for a in acts if a.get('window') and a['at'].date() >= first}:
+        row = frappe.db.get_value(personal_window.DOCTYPE, case, ['opened_at', 'ends_at', 'closed_at'], as_dict=True) or {}
+        if row.get('opened_at') and row.get('ends_at'):
+            last = min(str(row[key])[:10] for key in ('ends_at', 'closed_at') if row.get(key))
+            found[case] = (date.fromisoformat(str(row['opened_at'])[:10]), date.fromisoformat(last))
+    return found
 
 
 def _told_page(first, parts):

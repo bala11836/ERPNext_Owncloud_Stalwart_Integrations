@@ -207,7 +207,7 @@ thin clients").
    **Known limit, thin client:** a link clicked in the business system, the documents app or an ONLYOFFICE plug-in opens a window that the thin client
    closes; its message to the Desk carries no address (`consent-extension/background.js`), so the person reads "This site is not allowed."
    and is not asked, also for a site on the list. Mail, Chat, Drive and the editor tell the Desk the host themselves ([The Desk](desk-portal.md)). A link clicked inside the Web window carries its host. In the Windows client both do.
-2. **The administrators** get a line in the alert inbox and see the request at the top of the page: who, why, the full address and the page whose link led
+2. **The administrators** get a line in the alert inbox and see the request at the top of the page: who, why, "Full address: ..." and "From the page: ...", the page whose link led
    there (both as text, never a link), from which client and when. They answer three questions (Is it for our
    work? Can people sign in with a personal account? Can files be sent out through it?), set the ticks and press "Allow", or "Deny" with a
    reason the person sees. How to judge: SOP [Approving a website](../sop/website-approval.md).

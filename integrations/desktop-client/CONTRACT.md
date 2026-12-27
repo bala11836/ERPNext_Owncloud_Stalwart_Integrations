@@ -616,6 +616,11 @@ A `+` at the end of the outside window's tabs opens a tab with one box to type o
   `sent`, `waiting`, `allowed`, `never`, `no_reason`, `too_many`, `not_address`, `failed`. `blocked` is still sent for a blocked address inside a page (not the tab itself). `id` is the client's, used once; an answer to an unknown `id` is ignored.
 - **Texts:** `sent`, `waiting`: "Sent to your administrator."; `never`: "This site is not allowed."; `too_many`: "You have asked for many sites today. Try again tomorrow, or talk to your administrator.".
 
+**Name and time over the outside window** (owner, 27 December 2026: the name on the screen covers it as it covers the Desk). The same line, strength and settings (`name_on_screen`, `name_on_screen_strength`).
+- **Drawn by the client in a layer of its own above the pages,** never put into a page: an outside website can neither read nor remove it, and no click goes to it. It also stands over the client's own pages in that window, not on printouts.
+- **Windows client:** the Desk calls `desktopClient.web.mark({name, strength, now})` when it opens and whenever the values change, or `mark(null)` when it is switched off; `now` is the server's time in seconds, the client counts on from it and never uses the PC's clock.
+- **Thin client:** `mark_for_pc` POST (guest, the Work session's `ticket`, limited as `blocked`) answers `{ok, name, strength, now}`, or `{ok, name: null}` when it is switched off. The name is not logged.
+
 **Files of the Desk's own apps in the Windows client.** A download from Mail, Drive, the editor or the ERP, and a file received by LocalSend, goes into the person's
 Drive, Personal, Downloads, as on the thin client; the bytes stay in memory, never in the PC's Downloads folder. A file already in Drive is not saved a second time.
 The app gives the Desk the event `download`: `{name, blob, from}` for a finished download, `{name, blocked: true}` for a kind of file that is not allowed.

@@ -1,6 +1,6 @@
 # Publish an app release on the download page
 
-**Status:** draft, applies when built (P143) · **Owner of this SOP:** admin · **Last reviewed:** 1 December 2026
+**Status:** draft, applies when built (P143) · **Owner of this SOP:** admin · **Last reviewed:** 27 December 2026
 
 ## Purpose
 
@@ -52,6 +52,9 @@ A test build and a release never offer each other, so the trial uses two test bu
    show the new version.
 5. If a phone did not update, note its model, its Android version and the sentence it shows, and do not enter the release in
    production before the reason is known.
+
+The trial with test builds does not show that Android 9 to 12 reads the certificates of the file signed with the release key:
+after the version is entered for everybody, look at one phone with Android 9 to 12 first.
 
 ## Steps
 

@@ -290,7 +290,7 @@ discussion that led to a decision is not repeated here.
 
 ### Phone app: a file without readable certificates, and the order of a release (follow-up of P384, 27 December 2026)
 
-- **Decided:** agreed: owner, 27 December 2026.
+- **Decided:** agreed: owner, 27 December 2026 (comment 8123404976 on #225).
 - **No signing certificates read is not another key.** When Android reads the file but gives no certificates of it, the app
   treats the file as unreadable. It is refused and deleted as before. A *required* release may then be tried again after a
   tap, because a passing problem of the phone may be behind it; any other stays remembered as refused. A file with other

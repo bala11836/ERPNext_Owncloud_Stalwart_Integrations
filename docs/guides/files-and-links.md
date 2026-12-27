@@ -226,6 +226,7 @@ Planned exceptions: without signal a file waits encrypted on the phone for at mo
 | ~~Mail links only over 200 KB~~ (24 November) | replaced 4 December | |
 | Videos at most 60 seconds, 720p | P106 | planned in the phone app; the server checks only the size (`chat_upload_mb`) |
 | Every link expires, inside too; default 30 days, at most 365 by setting | owner; numbers: agent proposal | built |
+| A link and its code end in real time: another time zone in System Settings moves neither | owner, 27 December 2026 | built: `ends_utc` and `code_ends_utc` (`file_links/times.py`). People read `expires_at` and the answers in the site's time; after a change of the zone the list in the Desk follows within the hour |
 | The validity line ("valid for N days, until <date>") | owner; the date: agent | built in the answer (`valid_text`), in the chat message (`message`) and in the lines for a mail (`mail_links`) |
 | IP address, time and browser recorded, and said on the page above the Download button | owner | built; the wording and the keeping time wait for the lawyer (P182) |
 | No password for ordinary files, a one-time code for sensitive ones | owner | built; the code goes by mail only (Telegram is planned) |

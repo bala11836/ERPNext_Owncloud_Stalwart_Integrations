@@ -76,7 +76,7 @@ class Computer(jobs.Jobs):
         self.values = {KEY: '3', 'computer_change_minutes': '5'}
         self.tables = {CHANGE: {}, LOG: {}}
         self.saves = self.validated = self.number = 0
-        self.busy = None
+        self.busy, self.ahead, self.migrated = None, datetime.timedelta(0), True
         super().setUp()
         self.page = self.values  # what Jobs' tabSingles read answers from
         self.told, self.alerts = [], []
@@ -95,6 +95,9 @@ class Computer(jobs.Jobs):
                 mock.patch.object(app_settings, 'alert',
                                   side_effect=lambda *a, **k: self.alerts.append((a, k))),
                 mock.patch.object(late_save, '_zone', return_value='UTC'),
+                # The real time. The site's clock (`gates.NOW`) shows it plus the zone's hours (`zone`).
+                mock.patch.object(computer_changes, '_utc_now', create=True, side_effect=lambda: gates.NOW[0] - self.ahead),
+                mock.patch.object(fake.db, 'has_column', create=True, side_effect=lambda doctype, column: self.migrated),
                 mock.patch.object(fake, 'enqueue', side_effect=self.queued),
                 mock.patch.object(access, 'is_owner', side_effect=lambda user=None: self.owner)):
             patch.start()
@@ -772,6 +775,55 @@ class InTime(Computer):
         gates.NOW[0] -= datetime.timedelta(seconds=1)
         self.phone()
         self.assertEqual(self.confirm(change)['code'], 'done')
+
+    def zone(self, hours):
+        """Another time zone in System Settings: the site's clock jumps, the real time does not."""
+        gates.NOW[0] += datetime.timedelta(hours=hours)
+        self.ahead += datetime.timedelta(hours=hours)
+        self.addCleanup(gates.NOW.__setitem__, 0, datetime.datetime(2026, 12, 2, 11, 0))
+
+    def test_a_new_time_zone_moves_no_end(self):
+        for hours in (-1, 1):       # the guard of an approval wants the day's check-in, so the clock stays within the day
+            with self.subTest(hours=hours):
+                self.doCleanups(), self.setUp()
+                change = self.start()['change']
+                self.zone(hours)
+                self.later(minutes=4)
+                self.assertEqual(self.request(api.computer_change_status, change)['expires_in_s'], 60)
+                self.phone()
+                self.assertEqual(self.request(api.computer_change, change)['expires_in_s'], 60)
+                self.later(minutes=1)
+                self.turned_away('change_gone', api.computer_change, change)
+                self.confirm_refused('change_gone', change)
+                self.back_to(ADMIN)
+                self.assertEqual(self.request(api.computer_change_status, change)['state'], 'expired')
+
+    def test_one_from_before_the_update_has_ended(self):
+        change = self.start()['change']
+        self.row(change)['ends_utc'] = None
+        self.assertEqual(self.request(api.computer_change_status, change)['state'], 'expired')
+        self.phone()
+        self.confirm_refused('change_gone', change)
+        self.back_to(ADMIN)
+        self.assertEqual(self.start()['state'], 'waiting', 'a new one starts at once')
+
+    def test_between_the_deploy_and_the_migrate_nothing_can_be_confirmed(self):
+        self.migrated = False
+        asked, value = [], fake.db.get_value
+
+        def get_value(doctype, filters, fields='name', **more):
+            if doctype == CHANGE:
+                asked.extend(fields)
+                row = value(doctype, filters, fields, **more)
+                return row and gates.Bag({key: row.get(key) for key in fields})     # the table has no other column
+            return value(doctype, filters, fields, **more)
+        with mock.patch.object(fake.db, 'get_value', get_value):
+            started = self.start()
+            self.assertEqual((started['state'], started['expires_in_s']), ('expired', 0))
+            self.phone()
+            self.confirm_refused('change_gone', started['change'])
+        self.assertNotIn('ends_utc', asked)
+        self.assertIn('expires_at', asked)
 
     def test_the_owners_minutes_count(self):
         for minutes in (2, 10):

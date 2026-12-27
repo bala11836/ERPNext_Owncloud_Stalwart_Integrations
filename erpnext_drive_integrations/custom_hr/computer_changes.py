@@ -7,7 +7,8 @@ key phone.
 * The admin scans it with the app on their key phone. The phone fetches the change with its own sign-in (`show`), shows
   now, after, the reason and where it was started, takes the fingerprint and sends the signed call every settings change
   of the phone uses (`admin_setting_set`) with the ID beside it (`computer_request`), which comes here (`confirm`).
-* `confirm` saves only that change, once, before `expires_at`, in one transaction and always in this order: the request
+* `confirm` saves only that change, once, before its end (`ends_utc`: real time, so another time zone of the site moves
+  no end; `expires_at` is the same as people read it), in one transaction and always in this order: the request
   ID (`request_log.once`), the guard of every approval (key phone, check-in, signature), this row locked and compared,
   the setting locked and compared (`admin_phone.change_setting`), the row closed. Any refusal undoes all of it.
 * "Not me" on the phone (`stop`) closes the change and tells the admins and the owners (no values, no names).
@@ -64,6 +65,7 @@ COMPUTER_DEVICES = (rules.QR,)
 
 ROW = ['name', 'user', 'state', 'setting_page', 'setting_key', 'before_value', 'new_value', 'reason', 'expires_at',
        'creation', 'computer_session', 'computer_mark', 'computer_signed_in_at', 'closed_because', 'public_id']
+ENDS = 'ends_utc'        # read beside ROW once `bench migrate` has made its column
 
 
 def _refuse(message, code, exc=None):
@@ -266,7 +268,7 @@ def keep(user, record, page, key, before, after, reason, also=None):
     qr = app_release.qr_svg(CODE + change, title=_('Code for your key phone'))
     if not qr:
         _refuse(_('The code could not be drawn. Make this change on your key phone.'), 'qr_unavailable')
-    now, minutes = frappe.utils.now_datetime(), int(presence.setting('computer_change_minutes'))
+    lasts = datetime.timedelta(minutes=int(presence.setting('computer_change_minutes')))
     try:
         for name in frappe.get_all(DOCTYPE, filters={'user': user, 'state': WAITING}, pluck='name'):
             older = _locked({'name': name})
@@ -274,7 +276,7 @@ def keep(user, record, page, key, before, after, reason, also=None):
                 _close(older, CANCELLED, REPLACED)
         doc = frappe.get_doc(dict(
             doctype=DOCTYPE, user=user, state=WAITING, setting_page=page, setting_key=key, before_value=before,
-            new_value=after, reason=reason, expires_at=now + datetime.timedelta(minutes=minutes), public_id=change,
+            new_value=after, reason=reason, expires_at=frappe.utils.now_datetime() + lasts, ends_utc=_utc_now() + lasts, public_id=change,
             open_key=user, computer_session=record['hash'], computer_mark=record['hash'][:12],
             computer_signed_in_at=_site_time(_signed_in(record))))
         doc.flags.field_service = True
@@ -393,25 +395,35 @@ def stop(change):
 
 # ---------- one row ----------
 
+def _utc_now():
+    return datetime.datetime.now(datetime.timezone.utc).replace(tzinfo=None)
+
+
+def _fields():
+    return [*ROW, ENDS] if frappe.db.has_column(DOCTYPE, ENDS) else ROW
+
+
 def _read(filters):
-    return frappe.db.get_value(DOCTYPE, filters, ROW, as_dict=True)
+    return frappe.db.get_value(DOCTYPE, filters, _fields(), as_dict=True)
 
 
 def _locked(filters):
     """The row, locked until this request ends. A row that changed after this request's first read, or a wait that ran
     out, is `in_progress`: nothing was done, and the same request sent again sees the row as it is then."""
     try:
-        return frappe.db.get_value(DOCTYPE, filters, ROW, as_dict=True, for_update=True)
+        return frappe.db.get_value(DOCTYPE, filters, _fields(), as_dict=True, for_update=True)
     except request_log._busy():
         request_log.in_progress()
 
 
 def _expired(row):
-    return frappe.utils.now_datetime() >= frappe.utils.get_datetime(row.expires_at)
+    """Also one without its real end: made before the update, or by an older version after a rollback. It lasted minutes, so
+    it is over, and a new one is started."""
+    return not row.get(ENDS) or _utc_now() >= frappe.utils.get_datetime(row.get(ENDS))
 
 
 def _seconds_left(row):
-    return int((frappe.utils.get_datetime(row.expires_at) - frappe.utils.now_datetime()).total_seconds())
+    return int((frappe.utils.get_datetime(row.get(ENDS)) - _utc_now()).total_seconds())
 
 
 def _open(row, user):

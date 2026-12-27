@@ -8,7 +8,6 @@ TEXTS = {
     'own_request': 'You cannot answer your own request. Nothing was changed.',
     'no_hr_head': 'There is no HR Head who can answer. Ask the owner to name one. Nothing was changed.',
     'window_open_already': '{name} already has an open window. Nothing was changed.',
-    'notice_window_opened': 'The window is open for {name} until {day}: {kinds}.',
     # To the person whose record was read (personal_told.py).
     'notice_record_read': '{name} read your {record} on {moment}. {by} approved it. Reason: {reason}. Questions? Ask HR.',
 }

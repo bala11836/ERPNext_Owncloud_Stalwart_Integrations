@@ -381,7 +381,7 @@ else works on, and only the server repairs it.
 `administrator_unknown`, `hr_head_only`, `no_hr_head`, `administrator_no_approval`, `kinds_needed`, `days_not_allowed`, `window_open_already`, `window_closed`, `owner_needed`, `hold_not_ready`, `answers_not_ready`, `export_not_allowed`,
 `role_not_allowed`, `own_request`. Agreed texts (owner, 27 December 2026) are in `personal_texts.py`: `notice_case_asked`, `hr_head_only`, `own_request`,
 `no_hr_head`, `window_open_already`. Nobody reads a code: until its own words are agreed a refusal says the nearest agreed sentence
-(`personal_texts.refusal`; the code stays in the answer) and a message to a person is not sent. So the HR Head gets no message yet to check what came in
+(`personal_texts.refusal`; the code stays in the answer) and a message to a person is not sent: nobody is told yet that a record or a window was opened, refused or ended. So the HR Head gets no message yet to check what came in
 through a window: the owner tells them (SOP, part C).
 
 **Refusal codes:** `owner_only`, `not_allowed`, `phone_only`, `signature_needed`, `phone_not_confirmed`, `owner_exists`, `owner_named_already`,

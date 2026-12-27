@@ -1022,7 +1022,6 @@ class Windows(OwnerSite):
         self.assertEqual({code: personal_texts.text(
                 code, name='Ravi', record='salary slip', moment='Tuesday at 11:05', by='Priya', reason='wrong amount', day='3 January', kinds='Pay') for code in personal_texts.TEXTS}, {
             'window_open_already': 'Ravi already has an open window. Nothing was changed.',
-            'notice_window_opened': 'The window is open for Ravi until 3 January: Pay.',
             'notice_record_read': 'Ravi read your salary slip on Tuesday at 11:05. Priya approved it. Reason: wrong amount. Questions? Ask HR.',
             'notice_case_asked': 'Ravi asks to read one personal record. Open the request to see which one and why.',
             'hr_head_only': 'Only the HR Head can answer this. Nothing was changed.',
@@ -1821,7 +1820,7 @@ class Windows(OwnerSite):
         changed = 'It was changed by someone else since you opened it, so nothing was saved. Open it again and decide again.'
         self.assertEqual(said, [('window_open_already', 'Anna already has an open window. Nothing was changed.'), ('administrator_unknown', changed),
                                 ('days_not_allowed', changed), ('administrator_unknown', 'Only the admin can do this.')])
-        self.assertRegex(str([n for n in self.world.notices if n[0] == A][-1][1]), r'^The window is open for Anna until \d+ \w+: Pay\.$')
+        self.assertNotRegex(str(self.world.notices), 'window|notice_', 'no message while its words are not agreed')
 
     def test_the_phone_shows_exactly_the_kinds_that_are_opened(self):
         from erpnext_drive_integrations.custom_hr import computer_changes

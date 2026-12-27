@@ -23,7 +23,7 @@ import erpnext_drive_integrations.custom_hr as custom_hr  # noqa: E402
 
 custom_hr.face_phone = face_phone
 from erpnext_drive_integrations.custom_hr import (access, admin_tools, administrators, app_settings, content_guard, owner_hooks,  # noqa: E402
-                                                       owner_recovery, owner_rules, ownership, presence, send_token,
+                                                       owner_recovery, owner_rules, ownership, presence, request_log, send_token,
                                                        signin_service)
 from erpnext_drive_integrations.portal import mobile, phone_signout  # noqa: E402
 
@@ -339,6 +339,7 @@ class OwnerSite(gates.Site):
                 mock.patch.object(fake, 'get_all', w.get_all),
                 mock.patch.object(fake, 'get_roles', create=True, side_effect=lambda user=None: list(
                     (w.rows('User').get(user or fake.session.user) or {}).get('roles', ()))),
+                mock.patch.object(fake, 'clear_cache', create=True, side_effect=lambda user=None, doctype=None: None),
                 mock.patch.object(fake, 'sendmail', create=True, side_effect=lambda recipients, **_: None),
                 mock.patch.dict(sys.modules, {'frappe.utils.password': password}),
                 mock.patch.object(app_settings, 'alert', side_effect=lambda key, title, detail, state='open', severity='warning':
@@ -404,6 +405,8 @@ class OwnerSite(gates.Site):
         """The call as this person, committed."""
         self.act(user)
         answer = call(*args, **kwargs)
+        self.world.commit()
+        request_log.then()   # what waited until the call was stored
         self.world.commit()
         return answer
 

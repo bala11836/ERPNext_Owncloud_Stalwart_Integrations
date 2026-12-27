@@ -24,7 +24,7 @@ sys.modules.setdefault('frappe.sessions', sessions)
 base.utils.getdate = lambda value=None: base.utils.get_datetime(value or NOW[0]).date()
 
 from erpnext_drive_integrations.custom_hr import (owner_api, owner_hooks, owner_recovery, owner_rules, ownership,  # noqa: E402
-                                                  presence, send_token, work_from_home)
+                                                  presence, request_log, send_token, work_from_home)
 from erpnext_drive_integrations.portal import sso  # noqa: E402
 
 OWNER, PASSWORD, MAIL = 'ravi@example.com', 'Quartz!Lemon7&Otter', 'ravi@mail.example.net'
@@ -104,7 +104,14 @@ class Site(unittest.TestCase):
         fake.session.user = 'Guest'
         fake.local.response = {}
         ownership.forget()
-        return call(signup_id or self.answer['signup_id'], install, *args)
+        return self.stored(call(signup_id or self.answer['signup_id'], install, *args))
+
+    def stored(self, answer):
+        """What follows once the call is stored: its own next step, then the job for the mails."""
+        request_log.then()
+        owner_recovery.send_mails()
+        ownership.forget()
+        return answer
 
     def refused(self, call, *args, **more):
         code = code_of(lambda: self.new(call, *args, **more))[0]
@@ -115,7 +122,7 @@ class Site(unittest.TestCase):
         fake.session.user = user
         fake.local.response = {}
         ownership.forget()
-        return call(*args)
+        return self.stored(call(*args))
 
     def as_refused(self, user, call, *args):
         code = code_of(lambda: self.as_(user, call, *args))[0]
@@ -226,7 +233,7 @@ class OldPhone(Site):
         self.assertIn('invitation_url', json.dumps(mobile_signup.status(signup_id=signup_id, install_id=INSTALL)))
         SERVICE[0].key('new-key', 7)
         NOW[0] += timedelta(minutes=1)
-        mobile_signup.status(signup_id=signup_id, install_id=INSTALL)
+        self.stored(mobile_signup.status(signup_id=signup_id, install_id=INSTALL))
         self.assertEqual(self.row()['state'], rules.ENROLLED)
         self.assertEqual(self.notices('new_phone'), sorted([*ADMINS, OWNER]))
         self.assertEqual([k['pk'] for k in SERVICE[0].keys], ['new-key'], 'the old phone key is gone')
@@ -776,6 +783,218 @@ class WhatIsTold(Site):
                 self.as_(user, owner_recovery.vote)
             self.as_(ADMINS[0], owner_recovery.stop)
         self.assertEqual(told, [('notice_owner_tries', False), ('asked', True), ('stopped', False), ('asked', True), ('stopped', False)])
+
+
+class AfterItIsStored(Site):
+    """What reaches outside the database waits for the commit, and is repeated or reported when it fails."""
+
+    def accepted(self):
+        signup_id = self.phone()
+        self.as_(OWNER, owner_recovery.by_old_phone)
+        fake.session.user = 'Guest'
+        mobile_signup.status(signup_id=signup_id, install_id=INSTALL)
+        return signup_id
+
+    def asked_mails(self):
+        return [m for m in self.mails if m[1] == owner_rules.TEXTS['asked']]
+
+    def test_a_mail_goes_only_after_the_commit_and_comes_again_until_it_went(self):
+        self.phone()
+        fake.session.user, fake.local.response = 'Guest', {}
+        ownership.forget()
+        base.QUEUED.clear()
+        with mock.patch.object(owner_recovery, '_send', return_value=False) as send:
+            owner_recovery.ask_vote(self.answer['signup_id'], INSTALL)
+            self.assertEqual(send.call_count, 0, 'nothing is sent inside the change')
+            jobs = [each for each in base.QUEUED if each[0].endswith('owner_recovery.send_mails')]
+            self.assertEqual([each[1] for each in jobs], [{'queue': 'short', 'enqueue_after_commit': True}], 'neither an address nor a text')
+            for minutes, tries in ((0, 1), (1, 1), (4, 2), (9, 2), (1, 3)):
+                NOW[0] += timedelta(minutes=minutes)
+                owner_recovery.send_mails()
+                self.assertEqual(send.call_count, tries, minutes)
+        self.assertEqual(self.asked_mails(), [])
+        NOW[0] += timedelta(minutes=20)
+        for _ in range(2):
+            owner_recovery.send_mails()
+        self.assertEqual(self.asked_mails(), [(MAIL, *[owner_rules.TEXTS['asked']] * 2)], 'once')
+        self.assertEqual(ownership.read()['mails'], [])
+
+    def waits(self):
+        with ownership.change() as state:
+            owner_recovery._mail_later(state, MAIL, 'asked')
+
+    def test_two_jobs_do_not_send_the_same_mail(self):
+        self.waits()
+
+        def meanwhile(*mail):
+            self.mails.append(mail)
+            if len(self.mails) == 1:
+                owner_recovery.send_mails()
+            return True
+        with mock.patch.object(owner_recovery, '_send', meanwhile):
+            owner_recovery.send_mails()
+        self.assertEqual(len(self.mails), 1)
+
+    def test_a_mail_that_never_goes_is_given_up_with_a_line(self):
+        self.waits()
+        NOW[0] += timedelta(hours=24, minutes=1)
+        base.LOGGED.clear()
+        owner_recovery.send_mails()
+        self.assertEqual((self.mails, ownership.read()['mails']), ([], []))
+        self.assertIn('The recovery email was not sent', str(base.LOGGED))
+        self.assertNotIn(MAIL, str(base.LOGGED))
+
+    def test_a_code_that_cannot_be_sent_was_never_asked_for(self):
+        self.phone()
+        self.new(owner_api.owner_recover_code_send)
+        first = self.code_mailed()
+        with mock.patch.object(owner_recovery, '_send', return_value=False):
+            for _ in range(6):
+                self.assertEqual(self.refused(owner_api.owner_recover_code_send), 'mail_not_sent')
+        self.assertEqual(list(ownership.read()['private']['codes_sent'].values()), [1])
+        self.assertEqual(self.new(owner_api.owner_recover_code, first)['state'], 'waiting', 'the code from before still counts')
+
+    def test_the_code_is_stored_before_it_is_sent(self):
+        self.phone()
+        base.COMMITS.clear()
+        seen = []
+        with mock.patch.object(owner_recovery, '_send', side_effect=lambda *m: seen.append(len(base.COMMITS)) or True):
+            self.new(owner_api.owner_recover_code_send)
+        self.assertEqual(seen, [1])
+
+    def test_a_new_address_whose_code_cannot_be_sent_keeps_no_answer(self):
+        taken, rid = [], '4f1c1a52-6f0e-4a63-9d5c-0c3b7f4f2a14'
+        with mock.patch.object(owner_recovery, '_send', return_value=False), \
+                mock.patch.object(request_log, 'once', side_effect=lambda method, rid, action, content=None: action()), \
+                mock.patch.object(fake.db, 'delete', lambda *a: taken.append(a), create=True):
+            self.assertEqual(self.as_refused(OWNER, lambda: owner_api.owner_mail_set('new@mail.example.net', request_id=rid)), 'mail_not_sent')
+        self.assertEqual(taken, [(request_log.LOG, {'request_id': rid, 'user': OWNER})], 'so the same ID is carried out when it comes again')
+        self.assertIsNone(ownership.read()['private'].get('code'))
+
+    def test_the_stop_stands_when_the_sign_in_service_is_away_and_the_old_invitation_gives_nothing(self):
+        signup_id = self.accepted()
+        self.assertFalse(signup.key_on_hold(OWNER, 'late-key'))
+        from erpnext_drive_integrations.custom_hr import signin_service
+        with mock.patch.object(signup, 'client', side_effect=base.authentik.SigninServiceError('away')), \
+                mock.patch.object(signin_service, 'forget_key') as forgets:
+            self.assertEqual(self.as_(OWNER, owner_recovery.stop)['code'], 'stopped')
+        forgets.assert_called_with(OWNER)
+        self.assertEqual(self.row()['state'], rules.REFUSED)
+        self.assertTrue(SERVICE[0].invitations and self.row()['invitation_name'], 'still there, and not forgotten')
+        self.assertTrue(signup.key_on_hold(OWNER, 'late-key'), 'a key that comes of it signs nothing')
+        self.assertFalse(signup.key_on_hold(OWNER, 'old-key'), 'the phone the owner has goes on')
+        fake.session.user = 'Guest'
+        self.assertNotIn('invitation_url', json.dumps(mobile_signup.status(signup_id=signup_id, install_id=INSTALL)))
+        SERVICE[0].key('late-key', 7)
+        with mock.patch.object(signup, 'end_access') as ends:
+            signup.sweep()
+        self.assertFalse(SERVICE[0].invitations, 'the sweep removed it')
+        self.assertEqual([k['pk'] for k in SERVICE[0].keys], ['old-key'], 'and the key that came of it')
+        self.assertEqual(ends.call_args.args, (OWNER,))
+
+    def test_nobody_else_is_watched_for_a_refusal(self):
+        self.accepted()
+        self.as_(OWNER, owner_recovery.stop)
+        self.assertEqual(signup.taken_back(), [self.name])
+        self.row()['rekey_confirmer_role'] = 'project_manager'
+        self.assertEqual(signup.taken_back(), [])
+
+    def test_what_a_new_acceptance_replaces_is_removed_after_the_commit(self):
+        order, later = [], []
+        doc = types.SimpleNamespace(name='PSU-OLD', get=lambda key, default=None: 'invitation')
+        with mock.patch.object(signup, 'remove_invitation', side_effect=lambda each, **_: order.append('removed')), \
+                mock.patch.object(signup, 'save', side_effect=lambda each: order.append('stored')), \
+                mock.patch.object(signup, 'drop_photo'), mock.patch.object(signup, 'settle'):
+            signup.close(doc, rules.EXPIRED, 'x', later.append)
+            self.assertEqual((order, later), (['stored'], ['PSU-OLD']))
+            signup.close(doc, rules.EXPIRED, 'x')
+        self.assertEqual(order, ['stored', 'removed', 'stored'], 'for everybody else as it was')
+
+    def test_an_undone_enrolment_is_refused_and_not_logged(self):
+        class Busy(Exception):
+            pass
+        self.accepted()
+        doc = fake.get_doc('Phone Sign-up Request', self.name)
+
+        def in_progress():
+            request_log.refuse(request_log.IN_PROGRESS, 'in_progress', fake.DuplicateEntryError)
+
+        def below():
+            try:
+                raise Busy
+            except Busy as error:
+                raise RuntimeError from error
+        base.LOGGED.clear()
+        with mock.patch.object(fake, 'QueryDeadlockError', Busy, create=True):
+            for fails in (in_progress, below):
+                with mock.patch.object(owner_recovery, '_tell_all', side_effect=lambda *a: fails()):
+                    ownership.forget()
+                    self.assertRaises(Exception, owner_recovery.enrolled, doc)
+            self.assertNotIn('could not be told', str(base.LOGGED))
+            ownership.forget()
+            with mock.patch.object(owner_recovery, '_tell_all', side_effect=ValueError):
+                owner_recovery.enrolled(doc)   # a notice that fails for its own reason undoes no enrolment
+        self.assertIn('could not be told', str(base.LOGGED))
+
+
+class TheLocksOfTheStop(Site):
+    def held(self, user, changes=0):
+        """The statements of `hold_for_stop`, as this person; `changes`: how often the request became another one while it waited for the lock."""
+        from erpnext_drive_integrations.custom_hr import signin_service
+        order, sql, commit, read = [], fake.db.sql, fake.db.commit, fake.db.get_value
+
+        def asks(query, values=None, **more):
+            order.append('record' if 'Owner Record' in query else 'request')
+            if order[-1] == 'record' and order.count('record') <= changes:
+                with mock.patch.object(fake.db, 'sql', sql):
+                    ownership.forget()
+                    with ownership.change() as state:
+                        state['recovery']['request'] += 'x'
+            return sql(query, values, **more)
+
+        def reads(doctype, *args, **more):
+            if doctype == ownership.DOCTYPE:
+                order.append('read')
+            return read(doctype, *args, **more)
+        fake.session.user, fake.local.response = user, {}
+        ownership.forget()
+        with mock.patch.object(fake.db, 'sql', asks), mock.patch.object(fake.db, 'commit', lambda: (order.append('commit'), commit())), \
+                mock.patch.object(fake.db, 'get_value', reads), mock.patch.object(signin_service, 'phone_public_key', return_value={}):
+            try:
+                owner_recovery.hold_for_stop()
+            except Exception:  # noqa: BLE001 - its code is looked at
+                return order, fake.local.response['code']
+        return order, None
+
+    def test_they_are_the_first_statements_of_a_transaction_in_the_order_of_every_step(self):
+        self.phone()
+        self.new(owner_api.owner_recover_vote_ask)
+        for user in (OWNER, ADMINS[0]):
+            order, code = self.held(user)
+            first = order.index('commit')
+            self.assertEqual(order[first:first + 4], ['commit', 'request', 'record', 'read'], user)
+            self.assertIsNone(code)
+
+    def test_who_has_nothing_to_stop_gets_none(self):
+        for user in (OWNER, ADMINS[0], 'pm@example.com'):
+            self.assertNotIn('request', self.held(user)[0], user)
+        self.phone()
+        self.new(owner_api.owner_recover_vote_ask)
+        self.assertNotIn('request', self.held('pm@example.com')[0])
+
+    def test_another_request_meanwhile_is_locked_anew_and_not_for_ever(self):
+        self.phone()
+        self.new(owner_api.owner_recover_vote_ask)
+        order, code = self.held(OWNER, changes=1)
+        self.assertEqual((order.count('request'), code), (2, None))
+        self.assertEqual(self.held(OWNER, changes=9)[1], 'in_progress')
+
+    def test_the_call_takes_them_before_its_id_is_looked_at(self):
+        order = []
+        with mock.patch.object(owner_recovery, 'hold_for_stop', side_effect=lambda: order.append('locks')), \
+                mock.patch.object(request_log, 'once', side_effect=lambda *a, **k: order.append('once') or {}):
+            owner_api.owner_recovery_stop(request_id='x')
+        self.assertEqual(order, ['locks', 'once'])
 
 
 class TheOwnersEmployeeRecord(Site):

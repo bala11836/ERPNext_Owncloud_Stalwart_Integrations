@@ -27,6 +27,7 @@ ADMINS = [f'trial.admin{n}@example.com' for n in range(4)]
 MARK = 'trial_marks'                 # what "another change of the record" counts up
 WAIT = 60                            # no step may take longer: then something hangs
 ROUNDS, STOPS = 15, 8
+TRIES, SECONDS = 2, 5                 # the owner's stop of a takeover: through within these, however busy the record is
 
 
 def tried(check):
@@ -139,6 +140,9 @@ def set_aside():
     personal_window._why_not = lambda row, user: None
     enabled = sso.enabled
     sso.enabled = lambda: getattr(frappe.local, 'trial_copy', False) or enabled()
+    ownership.require_app = lambda: frappe.session.user
+    from erpnext_drive_integrations.custom_hr import signin_service
+    signin_service.phone_public_key = lambda user: {'spki': ''}
     for name in ('_mirror', '_keep_mirror'):
         setattr(ownership, name, with_the_copy(getattr(ownership, name)))
     from frappe.core.doctype.user import user as user_module
@@ -204,12 +208,13 @@ def is_administrator(user):
 
 
 def signed_in(user):
-    """A session as Frappe stores it: under the hash of its ID."""
+    """A session as Frappe stores it: under the hash of its ID, which is the answer."""
     import frappe
     from frappe.sessions import hash_sid
-    table = frappe.qb.DocType('Sessions')
+    table, sid = frappe.qb.DocType('Sessions'), uuid.uuid4().hex
     frappe.qb.into(table).columns(table.user, table.sid, table.sessiondata, table.ipaddress, table.lastupdate, table.status).insert(
-        user, hash_sid(uuid.uuid4().hex), '{}', '', frappe.utils.now(), 'Active').run()
+        user, hash_sid(sid), '{}', '', frappe.utils.now(), 'Active').run()
+    return sid
 
 
 def a_window(user, over=False):
@@ -396,34 +401,172 @@ def answered_as_it_closes(way):
 
 
 def ends_while_they_click(way):
-    """The owner ends a window that is over at the moment its administrator clicks, and the job comes by too."""
+    """Two windows are over at once. The owner ends one, both administrators click, and the job comes by, all at the same moment."""
     from erpnext_drive_integrations.custom_hr import personal_window
     before, outcomes, times, bad = deadlocks(), collections.Counter(), [], []
     for turn in range(ROUNDS):
-        user = ADMINS[turn % 4]
-        case, gate = a_window(user, over=True), threading.Barrier(3)
+        users = [ADMINS[turn % 4], ADMINS[(turn + 1) % 4]]
+        cases, gate = [a_window(user, over=True) for user in users], threading.Barrier(4)
 
         def at_the_gate(call):
             def called():
                 gate.wait(WAIT)
                 return call()
             return called
-        all_three = [Person(who, at_the_gate(call)) for who, call in (
-            (OWNER, lambda: personal_window.finish(case)), (user, personal_window.before_work), ('Administrator', personal_window.tick))]
-        said, now = [each.end() for each in all_three], look(case)
+        # The last of the two in the job's order: the job has just ended the first one when it comes to this.
+        everybody = [Person(who, at_the_gate(call)) for who, call in (
+            (OWNER, lambda: personal_window.finish(max(cases))), (users[0], personal_window.before_work), (users[1], personal_window.before_work),
+            ('Administrator', personal_window.tick))]
+        said, now = [each.end() for each in everybody], [look(case) for case in cases]
         outcomes[tuple(each[0] for each in said)] += 1
-        times += [each.took for each in all_three]
-        if not ended(now, case) or said[1][0] != 'ok' or said[0][0] not in ('ok', 'in_progress') or said[2][0] not in ('ok', 'in_progress'):
+        times += [each.took for each in everybody]
+        if not all(ended(each, case) for each, case in zip(now, cases)) or [each[0] for each in said[1:]] != ['ok'] * 3 or said[0][0] not in ('ok', 'in_progress'):
             bad.append((said, now))
-    check(f'{way}: the owner, the click and the job end one window at the same moment, {ROUNDS} times', not bad, bad[:3])
+    print(f'    the owner, the two clicks, the job: {dict(outcomes)}; {max(times):.2f} s at most; deadlocks: {deadlocks() - before}')
+    check(f'{way}: the owner, two clicks and the job end two windows at the same moment, {ROUNDS} times', not bad, bad[:3])
     check(f'{way}: nobody waited long', max(times) < 20, max(times))
-    print(f'    the owner, the click, the job: {dict(outcomes)}; {max(times):.2f} s at most; deadlocks: {deadlocks() - before}')
+    check(f'{way}: and no two of them waited for each other', deadlocks() == before, deadlocks() - before)
 
 
-def stops_a_takeover(way, pause):
-    """The owner stops it while three others change the record all the time. The app's resend: the same ID, a second later. With no pause at all
-    this is a measurement: hundreds of changes in a second are no site's day, and with snapshot isolation the stop may then not get through."""
-    most = 30 if pause else 10
+def a_new_request():
+    """What Frappe has at the start of a request: nothing read yet."""
+    import frappe
+    from erpnext_drive_integrations.custom_hr import ownership
+    frappe.db.rollback()
+    ownership.forget()
+    frappe.local.cache, frappe.local.role_permissions, frappe.local.user_perms = {}, {}, None
+
+
+def hidden_field(employee):
+    """What this person gets of somebody's pay through Frappe's own call: the figure, or None when it is left out or refused."""
+    import frappe
+    from frappe import client
+    try:
+        return client.get('Employee', employee).get('ctc')
+    except frappe.PermissionError:
+        return None
+
+
+def roles_after_the_end(way):
+    """The window's role is gone for its administrator from the end on, also when requests of theirs from before the end write the old roles
+    back into the cache afterwards."""
+    from erpnext_drive_integrations.custom_hr import personal_window
+    user, role = ADMINS[0], personal_window.ROLES['pay']
+
+    def prepares():
+        import frappe
+        name = frappe.get_all('Employee', pluck='name', limit=1)[0]
+        frappe.db.set_value('Employee', name, 'ctc', 4321)
+        return name
+    employee, case = must('Administrator', prepares), a_window(user)
+    began, ended_now, over, seen = threading.Barrier(3), threading.Event(), threading.Event(), []
+
+    def from_before():
+        """A long request: its snapshot is older than the end, and it asks for the roles only after it."""
+        import frappe
+        frappe.get_all('Has Role', filters={'parent': user}, pluck='role')
+        began.wait(WAIT)
+        ended_now.wait(WAIT)
+        frappe.clear_cache(user=user)
+        return role in frappe.get_roles(user)
+
+    def clicks():
+        """One request after the other, as the browser of the same person sends them."""
+        began.wait(WAIT)
+        while not over.is_set():
+            finished = ended_now.is_set()
+            a_new_request()
+            personal_window.before_work()
+            import frappe
+            seen.append((finished, role in frappe.get_roles(user), hidden_field(employee)))
+            frappe.db.commit()
+    old, browser = Person(user, from_before), Person(user, clicks)
+    began.wait(WAIT)
+    time.sleep(0.5)
+    said = does(OWNER, lambda: personal_window.finish(case))
+    ended_now.set()
+    wrote = old.end()
+
+    def in_the_cache():
+        import frappe
+        return role in frappe.get_roles(user)
+    time.sleep(1)
+    over.set()
+    clicked = browser.end()
+
+    def once_more():
+        """Nobody clicked in between: the old roles lie in the cache, and this is the next request."""
+        import frappe
+        a_new_request()
+        frappe.cache.hset('roles', user, [role, 'System Manager', 'All', 'Guest'])
+        frappe.local.cache = {}
+        there = role in frappe.get_roles(user)
+        a_new_request()
+        personal_window.before_work()
+        return there, role in frappe.get_roles(user), hidden_field(employee)
+    later = does(user, once_more)
+    before, after = [each[1:] for each in seen if not each[0]], [each[1:] for each in seen if each[0]]
+    check(f'{way}: during the window its administrator has the role and sees the pay', (True, 4321.0) in before, (said, before[:3], len(before)))
+    check(f'{way}: a request from before the end does write the old roles into the cache after it', wrote == ('ok', True), wrote)
+    check(f'{way}: and no request after the end has the role or sees the field', clicked[0] == 'ok' and len(after) > 3 and set(after) == {(False, None)},
+          (clicked, len(after), collections.Counter(after)))
+    check(f'{way}: also the first one that comes later', later == ('ok', (True, False, None)), later)
+    check(f'{way}: then the cache is right', does('Administrator', in_the_cache) == ('ok', False))
+    print(f'    {len(before)} requests before the end, {len(after)} after it')
+
+
+def a_session_that_ended(way):
+    """A request that found the session before the end, and is done after it, writes the session back into Frappe's cache."""
+    from erpnext_drive_integrations.custom_hr import personal_window
+    user = ADMINS[1]
+    case, sid = a_window(user), must('Administrator', lambda: signed_in(user))
+    found, go = threading.Event(), threading.Event()
+
+    def comes_with_it():
+        import frappe
+        from frappe.sessions import Session
+        frappe.local.request_ip = '127.0.0.1'
+        frappe.form_dict.sid = sid
+        frappe.local.session_obj = Session(user=None, resume=True)
+        return frappe.local.session_obj
+
+    def held():
+        session = comes_with_it()
+        found.set()
+        go.wait(WAIT)
+        session.update(force=True)      # what Frappe does after the answer
+        return session.user
+    slow = Person('Guest', held)
+    found.wait(WAIT)
+    said = does(OWNER, lambda: personal_window.finish(case))
+    go.set()
+    wrote = slow.end()
+
+    def next_request():
+        import frappe
+        who = comes_with_it().user
+        try:
+            personal_window.before_work()
+        except frappe.AuthenticationError:
+            return who, 'refused', frappe.local.response.get('session_expired')
+        return who, 'let in', None
+    seen = [does('Guest', next_request) for _ in range(2)]
+    check(f'{way}: a request held over the end does write the ended session back into the cache', said[0] == wrote[0] == 'ok' and seen[0][1][0] == user, (said, wrote, seen))
+    check(f'{way}: and the session is refused all the same', seen[0][1][1:] == ('refused', 1), seen)
+    check(f'{way}: and is gone from the cache then', seen[1][1][0] == 'Guest', seen)
+
+    def good():
+        kept = signed_in(user)
+        import frappe
+        frappe.db.commit()
+        return kept
+    sid = must('Administrator', good)
+    check(f'{way}: a session that nobody ended goes on', does('Guest', next_request) == ('ok', (user, 'let in', None)))
+
+
+def stops_a_takeover(way, others, pause):
+    """The owner stops it while others change the record all the time, one of them as the new phone does: it holds the request first. The app's
+    resend: the same ID, a second later. RED when the stop is not through within TRIES and SECONDS, whatever the others do."""
     from erpnext_drive_integrations.custom_hr import owner_api, owner_recovery
     from erpnext_drive_integrations.phone_app import signup_rules
 
@@ -438,50 +581,67 @@ def stops_a_takeover(way, pause):
         doc.insert(ignore_permissions=True)
         with ownership.change() as state:
             state['recovery'] = owner_recovery._asked(doc, owner_recovery.BY_MAIL, start=owner_recovery._in_a_day())
-    over, made = threading.Event(), []
+        return doc.name
+    over, made, waited = threading.Event(), [], []
 
-    def goes_on():
-        import frappe
-        from erpnext_drive_integrations.custom_hr import ownership
-        while not over.is_set():
-            try:
-                one_more()
-                frappe.db.commit()
-                made.append(1)
-            except frappe.DuplicateEntryError:
-                frappe.db.rollback()
-                ownership.forget()
-            time.sleep(pause)
-    before, tries, times, bad, not_stopped = look()['marks'], [], [], [], 0
+    def goes_on(request=None):
+        def called():
+            import frappe
+            from erpnext_drive_integrations.custom_hr import ownership
+            while not over.is_set():
+                try:
+                    if request:
+                        frappe.db.sql(f'SELECT name FROM `tab{owner_recovery.REQUEST}` WHERE name=%s FOR UPDATE', (request,))
+                    one_more()
+                    frappe.db.commit()
+                    made.append(1)
+                except (frappe.DuplicateEntryError, frappe.QueryDeadlockError):
+                    frappe.db.rollback()
+                    ownership.forget()
+                time.sleep(pause)
+        return called
+
+    def stops(rid):
+        def called():
+            began, hold = time.monotonic(), owner_recovery.hold_for_stop
+            hold()
+            waited.append(time.monotonic() - began)
+            return owner_api._once('owner_recovery_stop', rid, owner_recovery.stop)
+        return called
+    before, tries, times, bad, flood = look()['marks'], [], [], [], 0
     for _ in range(STOPS):
-        must('Administrator', begins)
+        request = must('Administrator', begins)
         over.clear()
-        others = [Person(user, goes_on) for user in ADMINS[:3]]
-        rid, began, count, said = str(uuid.uuid4()), time.monotonic(), 0, None
-        while count < most:
+        busy = [Person(ADMINS[n % 4], goes_on(None if n else request)) for n in range(others)]
+        time.sleep(0.3)      # the flood is under way
+        rid, began, count, said, had = str(uuid.uuid4()), time.monotonic(), 0, None, len(made)
+        while count < TRIES:
             count += 1
-            said = does(OWNER, lambda: owner_api._once('owner_recovery_stop', rid, owner_recovery.stop))
+            said = does(OWNER, stops(rid))
             if said[0] != 'in_progress':
                 break
             time.sleep(1)
         times.append(time.monotonic() - began)
+        flood += len(made) - had
         tries.append(count)
         over.set()
-        ends = [each.end() for each in others]
+        ends = [each.end() for each in busy]
         now = look()
-        stopped = said[0] == 'ok' and not now['state']['recovery']
-        waits = not pause and said[0] == 'in_progress' and now['state']['recovery']      # refused with the agreed sentence, and nothing half done
-        if not (stopped or waits) or not now['copy'] or any(each[0] != 'ok' for each in ends):
-            bad.append((said, now['state']['recovery'], now['copy'], ends))
-        not_stopped += not stopped
-        if not stopped:
+        if said[0] != 'ok' or now['state']['recovery'] or not now['copy'] or times[-1] > SECONDS or any(each[0] != 'ok' for each in ends):
+            bad.append((said, times[-1], now['state']['recovery'], now['copy'], ends))
             must('Administrator', clears_the_takeover)
-    print(f'    {way}, the others pause {pause * 1000:.0f} ms: tries {tries}; seconds in the middle {statistics.median(times):.2f}, at most {max(times):.2f}; '
-          f'{len(made)} other changes; NOT STOPPED in {most} tries: {not_stopped} of {STOPS}')
-    check(f'{way}: the owner stops a takeover{"" if pause else ", or is told to send it again,"} while others change the record ({pause * 1000:.0f} ms apart)',
+    print(f'    {way}, {others} others pause {pause * 1000:.0f} ms: tries {tries}; seconds in the middle {statistics.median(times):.2f}, at most {max(times):.2f}; '
+          f'the wait for the locks at most {max(waited, default=0):.3f} s; {flood} other changes meanwhile ({flood / max(sum(times), 0.01):.0f} in a second)')
+    check(f'{way}: the owner stops a takeover while {others} others change the record ({pause * 1000:.0f} ms apart), within {TRIES} tries and {SECONDS} s',
           not bad, bad[:3])
     now = look()
     check(f'{way}: no change of the others is lost', now['marks'] == before + len(made), (before, len(made), now['marks']))
+
+    def again():
+        """The app did not get the answer and sends it once more: nothing to stop, and the kept answer."""
+        return owner_api.owner_recovery_stop(request_id=rid)
+    said = does(OWNER, again)
+    check(f'{way}: sent again after that, it gets the kept answer', said[0] == 'ok' and said[1].get('repeated') is True, said)
 
 
 def clears_the_takeover():
@@ -516,8 +676,9 @@ def run():
     for way in ('ON', 'OFF'):
         root(f'SET GLOBAL innodb_snapshot_isolation={way}')
         name = f'snapshot isolation {way.lower()}'
-        for step in (two_at_once, ends_by_the_owner, ends_by_time, answered_as_it_closes, ends_while_they_click,
-                     lambda way: stops_a_takeover(way, 0.05), lambda way: stops_a_takeover(way, 0)):
+        for step in (two_at_once, ends_by_the_owner, ends_by_time, answered_as_it_closes, ends_while_they_click, roles_after_the_end,
+                     a_session_that_ended, lambda way: stops_a_takeover(way, 3, 0.05), lambda way: stops_a_takeover(way, 3, 0),
+                     lambda way: stops_a_takeover(way, 12, 0)):
             began = time.monotonic()
             try:
                 step(name)

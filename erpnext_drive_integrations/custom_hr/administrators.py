@@ -18,6 +18,7 @@
   (`admin_not_confirmed`) while the owner is alerted (`check`, hourly).
 """
 import contextlib
+import datetime
 import re
 
 import frappe
@@ -228,6 +229,7 @@ def owner_changes(user, goes):
     with ownership.change() as state:
         if goes and rules.among(user, state['admins']):
             handed = _hand_to_owner(state, user)
+        ownership.sessions_end(user)
         with _authority():
             yield
         owners = [state['owner']['user']] if state['owner'] else ownership.users()
@@ -293,23 +295,62 @@ def _end_api_key(user):
 
 
 def lift(user):
-    """Only the owner lifts a pause. The phone key works again; the person signs in anew."""
-    from erpnext_drive_integrations.custom_hr import presence, signin_service
+    """Only the owner lifts a pause. The phone key works again; the person signs in anew. The owner's decision is stored first; the pause itself
+    goes only when the key is unlocked (`_unlock`), so at no moment does the account do anything while its key is still locked or the other way round."""
+    from erpnext_drive_integrations.custom_hr import request_log
     actor = ownership.signed_owner()
     with ownership.change() as state:
         person = next((u for u in state['paused'] if rules.one_account(u, str(user or '').strip())), None)
         if not person:
             refuse('not_paused', frappe.ValidationError)
-        by = state['paused'].pop(person)['by']
-        try:
-            signin_service.lift_suspension(person, 'administrator pause lifted by the owner')
-        except signin_service.Unavailable as error:
-            presence.refuse(f'The sign-in service could not be used: {error}', 'signin_service_error',
-                            frappe.ValidationError)
-    ownership.record(f'the pause of {person} was lifted')
-    ownership.tell([u for u in (person, by) if not rules.one_account(u, actor)], 'notice_admin_lifted',
-                   name=ownership.full_name(person))
+        state['paused'][person]['lifted'] = {'by': actor, 'at': ownership.now().isoformat()}
+    request_log.after_stored(lambda: _unlock(person), lambda: _stays_paused(person))
     return {'code': 'done', 'user': person}
+
+
+def _unlock(person):
+    from erpnext_drive_integrations.custom_hr import admin_tools, presence, signin_service
+    if not ((ownership.current() or {}).get('paused') or {}).get(person, {}).get('lifted'):
+        return   # done meanwhile (`finish_lifts`)
+    frappe.db.commit()
+    try:
+        signin_service.lift_suspension(person, 'administrator pause lifted by the owner')
+    except signin_service.Unavailable as error:
+        presence.refuse(f'The sign-in service could not be used: {error}', 'signin_service_error',
+                        frappe.ValidationError)
+    frappe.db.commit()   # the lock is the first thing the next transaction does
+    with ownership.change() as state:
+        pause = state['paused'].get(person)
+        lifted = pause and pause.get('lifted')
+        if lifted:
+            del state['paused'][person]
+    if not lifted:
+        if pause:   # somebody else finished it, and the person was paused anew in between
+            admin_tools._suspend_key(person, pause['reason'])
+        return
+    ownership.record(f'the pause of {person} was lifted')
+    ownership.tell([u for u in (person, pause['by']) if not rules.one_account(u, lifted['by'])], 'notice_admin_lifted',
+                   name=ownership.full_name(person))
+
+
+def _stays_paused(person):
+    with ownership.change() as state:
+        if person in state['paused']:
+            state['paused'][person].pop('lifted', None)
+
+
+def finish_lifts():
+    """Every five minutes: a lift that was stored, but whose call ended before the key was unlocked (a restart)."""
+    for person, pause in list(((ownership.readable() or {}).get('paused') or {}).items()):
+        if pause.get('lifted') and ownership.now() - ownership.when(pause['lifted']['at']) >= datetime.timedelta(minutes=5):
+            try:
+                _unlock(person)
+                frappe.db.commit()
+            except Exception as error:  # noqa: BLE001 - tried again in five minutes
+                frappe.db.rollback()
+                frappe.log_error(title='The lift of a pause could not be finished', message=type(error).__name__)
+                frappe.db.commit()
+            ownership.forget()
 
 
 def people():
@@ -356,6 +397,9 @@ def check_request():
     if rules.among(user, state['paused']):
         refuse('admin_paused', frappe.AuthenticationError)
     if not rules.among(user, state['admins']) and ADMIN_ROLE in set(frappe.get_roles(user)):
+        if not frappe.get_all('Has Role', filters={'parent': user, 'parenttype': 'User', 'role': ADMIN_ROLE}, pluck='parent'):
+            ownership.right_cache(user, {ADMIN_ROLE})   # taken off, and a request from before that put it back into the cache
+            return
         ownership.tampering('an account holds the administrator role without the owner')
         refuse('admin_not_confirmed')
 

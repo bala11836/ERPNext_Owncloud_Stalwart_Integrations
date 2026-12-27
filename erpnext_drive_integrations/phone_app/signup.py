@@ -803,15 +803,18 @@ def lock(name):
     return frappe.get_doc(DOCTYPE, name, for_update=True)
 
 
-def close(doc, state, why=None):
+def close(doc, state, why=None, later=None):
     """Close a request as Expired: its photo, Inbox items and invitation go (an invitation that cannot be removed now
-    is kept by name and removed by the sweep)."""
+    is kept by name and removed by the sweep). `later(name)`: the caller removes the invitation once this is stored."""
     doc.state = state
     if state == rules.EXPIRED:
         doc.expired_at = now_datetime()
         doc.closed_because = why
     drop_photo(doc)
-    remove_invitation(doc)
+    if later and doc.get('invitation_name'):
+        later(doc.name)
+    else:
+        remove_invitation(doc)
     save(doc)
     settle(doc)
 
@@ -1561,7 +1564,7 @@ def bootstrap_founding(name, check_code, id_document, issued_by, role=FIRST_ADMI
     return dict(answer, bootstrap=True, bootstrap_role=role)
 
 
-def supersede(doc):
+def supersede(doc, later=None):
     """One phone per person: the person's other open or approved requests close when one is approved."""
     users = person_users(doc)
     filters = {'name': ['!=', doc.name], 'state': ['in', list(rules.OPEN) + [rules.APPROVED]]}
@@ -1572,7 +1575,7 @@ def supersede(doc):
         names |= set(frappe.get_all(DOCTYPE, filters=dict(filters, user=user), pluck='name'))
         names |= set(frappe.get_all(DOCTYPE, filters=dict(filters, account=user), pluck='name'))
     for name in sorted(names):
-        close(lock(name), rules.EXPIRED, f'Replaced by {doc.name}')
+        close(lock(name), rules.EXPIRED, f'Replaced by {doc.name}', later)
 
 
 def refuse_request(name, reason, version):
@@ -2432,6 +2435,19 @@ def first_seen(key):
     return get_datetime(first)
 
 
+def taken_back(**filters):
+    """The re-keys whose phone may still finish an enrolment it had begun: the undone ones, and the owner's own that was stopped after its
+    acceptance (P398, `owner_recovery.stop`). A key that comes of one counts for nothing here and is removed."""
+    from erpnext_drive_integrations.custom_hr import owner_recovery
+    return [name for state in ({'state': rules.UNDONE}, {'state': rules.REFUSED, 'refused_in_state': rules.APPROVED,
+                                                         'rekey_confirmer_role': owner_recovery.CONFIRMED_BY})
+            for name in frappe.get_all(DOCTYPE, filters={'kind': rules.REKEY, **state, **filters}, pluck='name') or []]
+
+
+def taken_back_at(doc):
+    return doc.get('undone_at') or (doc.get('refused_at') if doc.get('state') == rules.REFUSED else None)
+
+
 def watch_until(doc, values):
     """Until when an undone re-key is watched for a late key (M2): its invitation's end (or the Undo, when it had none)
     plus `rekey_undo_watch_hours`. Seventh review, Q1: the watch may close while it still spares a proven key, and an
@@ -2439,7 +2455,7 @@ def watch_until(doc, values):
     flow already opened before could still add a key, and that flow lives at most the sign-in service's flow session
     lifetime, which `rekey_undo_watch_hours` is set to (24 by default, after the invitation's end, itself at most
     `invitation_valid_hours` after the approval)."""
-    end = doc.get('invitation_expires_at') or doc.get('undone_at')
+    end = doc.get('invitation_expires_at') or taken_back_at(doc)
     end = get_datetime(end) if end else now_datetime()
     return add_to_date(end, hours=values['rekey_undo_watch_hours'])
 
@@ -2461,7 +2477,7 @@ def watch_open(doc, values):
 def confirmed_after_undo(doc):
     """The person's later requests that a person (never the accept-at-once path) approved or confirmed after this
     Undo (fourth review, 1): only their keys are proper ones."""
-    person, undone = erp_user(doc), doc.get('undone_at')
+    person, undone = erp_user(doc), taken_back_at(doc)
     if not person or not undone:
         return []
     found = []
@@ -2487,8 +2503,7 @@ def open_watches(doc):
 
 def watches_of(person, other_than=None):
     values = settings()
-    names = frappe.get_all(DOCTYPE, filters={'account': person, 'kind': rules.REKEY, 'state': rules.UNDONE},
-                           pluck='name')
+    names = taken_back(account=person)
     found = [frappe.get_doc(DOCTYPE, name) for name in names if name != other_than]
     return [undone for undone in found if watch_open(undone, values)]
 
@@ -2503,8 +2518,7 @@ def key_on_hold(user, key_pk):
     proved signs nothing (no check-in, no decision); the sign-in service's phone key is refused. Anything that cannot
     be checked holds the key too, which touches only a person with an undone new phone."""
     try:
-        if not frappe.get_all(DOCTYPE, filters={'account': user, 'kind': rules.REKEY, 'state': rules.UNDONE},
-                              pluck='name', limit=1):
+        if not taken_back(account=user):
             return False
         for undone in watches_of(user):
             before = set(json.loads(undone.get('keys_before') or '[]'))
@@ -2526,8 +2540,7 @@ def watch_undone():
     # A watch lasts its hours past the invitation's end, and longer while a phone confirmed inside it waits for its
     # own invitation (at most `invitation_valid_hours`).
     since = add_to_date(now_datetime(), hours=-(values['rekey_undo_watch_hours'] + values['invitation_valid_hours']))
-    names = frappe.get_all(DOCTYPE, filters={'kind': rules.REKEY, 'state': rules.UNDONE,
-                                             'invitation_expires_at': ['>=', since]}, pluck='name')
+    names = taken_back(invitation_expires_at=['>=', since])
     for name in names:
         doc = frappe.get_doc(DOCTYPE, name)
         if not watch_open(doc, values):

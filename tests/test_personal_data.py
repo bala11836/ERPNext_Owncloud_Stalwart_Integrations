@@ -1836,22 +1836,169 @@ class Windows(OwnerSite):
             self.ticks(days=8)
         self.assertEqual(self.world.committed['Personal Data Case'][case]['state'], 'Open')
 
-    def test_a_deadlock_ends_the_run(self):
+    def test_a_deadlock_ends_its_own_step_only(self):
+        """The database gives up one transaction, and each step has its own: the others stand, and the next run does this one again."""
         class Busy(Exception):
             pass
+        first, second = self.opened(user=A), self.opened(user=B)
+        with mock.patch.object(fake, 'QueryDeadlockError', Busy, create=True):
+            logged = self.fails_for('_put_roles', A, Busy)
+            self.ticks(days=8)
+        self.assertEqual(logged, [f'the end of case {first}: Busy', 'the window roles of one account: Busy'])
+        self.assertEqual(list(self.state()['open']), [first])
+        self.assertEqual(self.world.committed['Personal Data Case'][second]['state'], 'Ended')
+        self.put_right()
+        self.ticks(minutes=10)
+        self.assertEqual(self.state()['open'], {})
 
-        def told_as_in_progress(_):
-            try:
-                raise Busy
-            except Busy:
-                raise fake.ValidationError('in progress')
-        self.opened()
-        with mock.patch.object(ownership, '_busy', lambda: (Busy,)):
-            for error, seen in ((Busy, Busy), (told_as_in_progress, fake.ValidationError)):
-                logged = self.fails_for('_put_roles', A, error)
-                self.assertRaises(seen, self.ticks, days=8)
-                self.assertEqual(logged, [], 'the database has given up everything; the next run does it again')
-                self.put_right()
+    def test_the_job_gives_its_locks_back_before_it_waits_for_the_next_case(self):
+        """Else it holds the record while it waits for a case, and whoever ends that case holds the case and waits for the record."""
+        cases, order = [self.opened(user=A), self.opened(user=B)], []
+        read, sql, commit = fake.db.get_value, fake.db.sql, self.world.commit
+
+        def reads(doctype, filters, *args, **more):
+            if doctype == window.DOCTYPE and more.get('for_update'):
+                self.assertFalse(self.world.tx().holds, 'the record is held while a case is asked for')
+                self.assertEqual(order[-1:], ['commit'], 'the lock is the first of its transaction')
+                order.append(filters)
+            return read(doctype, filters, *args, **more)
+
+        def asks(query, *args, **more):
+            order.append('record')
+            return sql(query, *args, **more)
+
+        def commits():
+            commit()
+            if not fake.db._disable_transaction_control:
+                order.append('commit')
+        with mock.patch.object(fake.db, 'get_value', reads), mock.patch.object(fake.db, 'sql', asks), mock.patch.object(fake.db, 'commit', commits):
+            self.ticks(days=8)
+        self.assertEqual([each for each in order if each in cases], sorted(cases))
+        self.assertEqual(self.state()['open'], {})
+
+    def test_a_read_that_ends_its_case_locks_the_case_first(self):
+        import inspect
+        text = inspect.getsource(window.read)
+        self.assertLess(text.index('_hold(case)'), text.index('_end(case'))
+
+    def old_cache(self, user, *roles):
+        """The cached roles as a request from before the change writes them again right after every clearing."""
+        kept = {user: list(roles)}
+        for patch in (mock.patch.object(fake, 'get_roles', lambda who=None: list(kept.get(who or fake.session.user, []))),
+                      mock.patch.object(fake.cache, 'hset', lambda name, key, value: kept.update({key: value}), create=True)):
+            patch.start()
+            self.addCleanup(patch.stop)
+        return kept
+
+    def test_a_role_that_is_only_left_in_the_cache_gives_nothing(self):
+        case = self.opened(user=A)
+        self.done(OWNER, window.finish, case)
+        kept = self.old_cache(A, 'System Manager', 'Employee', window.ROLES['pay'])
+        self.act(A)
+        window.before_work()
+        self.assertEqual(kept[A], ['System Manager', 'Employee'])
+
+    def test_an_administrators_role_that_is_only_left_in_the_cache_is_no_tampering(self):
+        self.done(OWNER, administrators.remove, A)
+        kept, alerts = self.old_cache(A, 'System Manager', 'Employee'), len(self.world.alerts)
+        self.act(A)
+        administrators.check_request()
+        self.assertEqual((kept[A], self.world.alerts[alerts:]), (['Employee'], []))
+        self.world.committed['User'][A]['roles'].append('System Manager')   # really there: refused as always
+        kept[A].append('System Manager')
+        self.act(A)
+        self.assertEqual(self.code(administrators.check_request), 'admin_not_confirmed')
+
+    def test_the_cached_roles_are_forgotten_after_the_commit_too(self):
+        case, cleared = self.opened(user=A), []
+        with mock.patch.object(fake, 'clear_cache', lambda user=None, **_: cleared.append(user)):
+            self.act(OWNER)
+            window.finish(case)
+            self.assertEqual(cleared, [])
+            self.world.commit()
+            self.assertEqual(set(cleared), {A})
+            self.done(OWNER, administrators.remove, B)
+            self.act(OWNER)
+            with administrators.owner_changes(C, False):
+                pass
+            self.world.commit()
+        self.assertEqual(set(cleared), {A, B, C}, 'also when the owner changes a role on the phone')
+
+    def test_a_session_whose_row_is_gone_is_over_whatever_the_cache_says(self):
+        import types
+        out, rows = [], {'hash of one'}
+        sessions = types.ModuleType('frappe.sessions')
+        sessions.hash_sid = lambda sid: f'hash of {sid}'
+        self.act(A)
+        with mock.patch.dict(sys.modules, {'frappe.sessions': sessions}),                 mock.patch.object(window, '_session_row', lambda kept: [[A]] if kept in rows else []),                 mock.patch.object(fake.cache, 'hdel', lambda *a: out.append(a), create=True):
+            fake.session.sid, fake.local.session_obj = 'one', types.SimpleNamespace(sid='one')
+            window._session_stands()
+            rows.clear()
+            with self.assertRaises(fake.AuthenticationError):
+                window.before_work()
+            self.assertEqual((out, fake.local.response.get('session_expired')), ([('session', 'hash of one')], 1))
+            for sid, session in ((A, types.SimpleNamespace(sid='one')), ('Guest', types.SimpleNamespace(sid='Guest')), ('one', None)):
+                fake.session.sid, fake.local.session_obj = sid, session   # a token, nobody, a job
+                window._session_stands()
+
+    def test_a_lift_unlocks_the_key_once_it_is_stored(self):
+        from erpnext_drive_integrations.custom_hr import owner_api, signin_service
+        self.done(C, administrators.pause, B, 'taken over by somebody')
+        rid, lifts = '4f1c1a52-6f0e-4a63-9d5c-0c3b7f4f2a12', []
+
+        def lifted(user, why):
+            lifts.append(bool(self.sealed()['paused'][B].get('lifted')))
+            if len(lifts) == 1:
+                raise signin_service.Unavailable('away')
+        with mock.patch.object(signin_service, 'lift_suspension', lifted):
+            self.act(OWNER)
+            self.assertEqual(self.code(owner_api.administrator_lift, B, request_id=rid), 'signin_service_error')
+            self.assertNotIn('lifted', self.state()['paused'][B], 'nothing of it stands')
+            self.assertEqual(self.world.committed.get('App Request') or {}, {})
+            self.assertEqual(self.done(OWNER, owner_api.administrator_lift, B, request_id=rid)['code'], 'done')
+            self.assertEqual(self.state()['paused'], {})
+            self.assertTrue(self.done(OWNER, owner_api.administrator_lift, B, request_id=rid)['repeated'])
+        self.assertEqual(lifts, [True, True])
+
+    def test_a_lift_that_was_cut_short_is_finished(self):
+        from erpnext_drive_integrations.custom_hr import signin_service
+        self.done(C, administrators.pause, B, 'taken over by somebody')
+        self.act(OWNER)
+        administrators.lift(B)
+        self.world.commit()   # and the server restarts here
+        self.act(B)
+        self.assertEqual(self.code(administrators.check_request), 'admin_paused', 'not half lifted')
+        with self.on_server(), mock.patch.object(signin_service, 'lift_suspension') as lifts:
+            administrators.finish_lifts()
+            self.assertEqual(lifts.call_count, 0, 'its call may still be under way')
+            self.later(minutes=5)
+            administrators.finish_lifts()
+            self.assertEqual(lifts.call_count, 1)
+            administrators.finish_lifts()
+        self.assertEqual((lifts.call_count, self.state()['paused']), (1, {}))
+
+    def test_leaving_is_finished_with_the_same_id_after_a_commit_that_got_through(self):
+        from erpnext_drive_integrations.custom_hr import owner_api
+        rid, put, lost = '4f1c1a52-6f0e-4a63-9d5c-0c3b7f4f2a13', administrators._set_role, []
+
+        def puts(user, give):
+            put(user, give)
+            if not lost:
+                lost.append(user)
+                held, fake.db._disable_transaction_control = fake.db._disable_transaction_control, 0
+                self.world.commit()
+                fake.db._disable_transaction_control = held
+                self.another_call()
+        alerts = len(self.world.alerts)
+        self.act(A)
+        with mock.patch.object(administrators, '_set_role', puts):
+            self.assertEqual(self.code(owner_api.administrator_leave, request_id=rid), 'in_progress')
+            self.assertEqual((self.roles(), A in self.state()['admins']), (set(), True), 'the role is off, the record not yet changed')
+            self.act(A)
+            administrators.check_request()
+            self.assertEqual(self.done(A, owner_api.administrator_leave, request_id=rid)['code'], 'done')
+            self.assertTrue(self.done(A, owner_api.administrator_leave, request_id=rid)['repeated'])
+        self.assertEqual((A in self.state()['admins'], self.sealed()['marker'], self.world.alerts[alerts:]), (False, 'kept', []))
 
     def test_nobody_is_asked_to_hold_back_a_message_that_nobody_gets(self):
         self.slip(hold_back='An investigation')

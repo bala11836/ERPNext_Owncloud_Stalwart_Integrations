@@ -29,6 +29,7 @@ import frappe
 
 LOG = 'App Request'
 RUNNING = 'p398_running_requests'   # the rows of the calls that run now (`lost`)
+AFTER = 'request_after_stored'   # frappe.local: what waits until the call is stored (`after_stored`)
 ENTRY = 'Field Attendance Entry'
 ID = re.compile(r'[A-Za-z0-9_-]{16,80}')
 # The key a call is kept under: the app's ID, or the app's ID with the call's own part (`<attempt_id>:pick`, P157
@@ -143,6 +144,40 @@ def give_back(restore):
         after_rollback.add(lambda: None if (frappe.local.response or {}).get('code') else restore())
 
 
+def after_stored(do, undo=None):
+    """`do` reaches outside the database (a mail, the sign-in service): it waits until what it belongs to is stored (`then`). Should `do` refuse,
+    `undo` takes the change back, so that nothing of the call stands, as for every refusal."""
+    setattr(frappe.local, AFTER, (*(getattr(frappe.local, AFTER, None) or ()), (do, undo)))
+
+
+def then(request_id=None):
+    """At the end of a call, outside `once`: stores it and carries out what waited for that. A step that refuses takes the kept answer with it,
+    so the same ID is carried out when it is sent again. What must happen all the same after a crash in between is also in a job of its own
+    (`owner_recovery.send_mails`, `administrators.finish_lifts`, `signup.sweep`)."""
+    steps = getattr(frappe.local, AFTER, None) or ()
+    setattr(frappe.local, AFTER, ())
+    if not steps:
+        return
+    from erpnext_drive_integrations.custom_hr import ownership
+    frappe.db.commit()
+    for do, undo in steps:
+        ownership.forget()
+        try:
+            do()
+        except Exception:
+            frappe.db.rollback()
+            ownership.forget()
+            kept = clean(given(request_id))
+            if kept:
+                frappe.db.delete(LOG, {'request_id': kept, 'user': frappe.session.user})
+                frappe.db.commit()
+            if undo:
+                undo()
+            frappe.db.commit()
+            raise
+        frappe.db.commit()
+
+
 def lost():
     """What this call had locked was changed by another one, because something inside committed half of it. Nothing more of this call is
     written, and what the commit kept of its being sent goes: its row in this log and the mark of its signature. So the app's resend with the
@@ -160,6 +195,16 @@ def in_progress():
     """The first call with this ID has not finished, or the database undid this one (`once`): the app waits a moment and
     sends the same call again (409, like a conflict; this call changed nothing in the database)."""
     refuse(IN_PROGRESS, 'in_progress', frappe.DuplicateEntryError)
+
+
+def undone(error):
+    """Whether the database undid this call: its own error, also below another one, or what this module made of it (`in_progress`, `lost`). Nothing
+    of the call stands then, so whoever catches errors to go on must not catch this one."""
+    while error is not None:
+        if isinstance(error, _busy()) or str(error) == IN_PROGRESS:
+            return True
+        error = error.__cause__ or error.__context__
+    return False
 
 
 def _busy():

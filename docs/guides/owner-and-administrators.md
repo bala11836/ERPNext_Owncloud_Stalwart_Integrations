@@ -416,6 +416,22 @@ and the alert inbox and the owner read "Ravi changed the time zone from Kolkata 
 **A record that cannot be read** is never taken as "no record yet". Administrators' calls answer `owner_record_unreadable`, nobody is the owner, everybody
 else works on, and only the server repairs it.
 
+**What reaches outside the database waits until the change is stored** (28 December 2026; `request_log.after_stored`, `request_log.then`):
+
+- Messages to the recovery email wait in the sealed record and go by a job (`owner_recovery.send_mails`: at once, then every five minutes; one that fails comes
+  again after 5 to 240 minutes, and is given up after 24 hours with a line in the Error Log). After a crash right after sending, a message may come twice.
+- A code is sent after it is stored. When it cannot be sent, the person reads `mail_not_sent` as before, and it is as if no code was asked for.
+- **Stopping a request always gets through.** The call takes its locks first, in the order of asking, so however often others change the record it waits its turn. A
+  sign-in service that is away stops no stop: from the stored stop on, a key that comes of the old invitation signs nothing and is removed (`signup.taken_back`); the
+  invitation itself is removed right after, or by the sweep every five minutes, with an alert to the operator. While this is watched, the owner's next new phone
+  proves its key, as after an undone new phone.
+- A pause is lifted in two steps: the owner's decision is stored, the key is unlocked, then the pause goes. Until then the person stays paused; a lift that a restart
+  cut short is finished within ten minutes (`administrators.finish_lifts`).
+
+**The end of a window holds from the next request on** (28 December 2026): Frappe keeps roles and sessions in a cache, and a request from before the end can write
+the old ones back later. So at every request the roles are compared with the sealed record and put right (`ownership.right_cache`), and a session whose row is gone is
+refused whatever the cache says (`personal_window._session_stands`). The ten-minute job stores each step by itself, so it never holds the record while it waits.
+
 **Settings (owner):** `personal_case_minutes` 60 (5 to 60), `personal_window_days` 7 (1 to 14), `personal_window_most_days` 14 (1 to 14).
 
 **Full rights in the sign-in service** follow the same way of asking: [their guide](full-rights.md).

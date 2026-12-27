@@ -1029,6 +1029,7 @@ list.
 | `browser_apple_mac` (owner) | yes | yes or no | The same on a Mac, until the Apple client is out. Not in `settings`. |
 | `phone_key_only` (owner) | no | yes or no | P198 (owner, 27 December 2026): yes: a sign-in of the phone app without its own key counts as a computer. Look first at how many have none (`portal/browser_block.py` `phones_without_key`, [guide](../../docs/guides/sign-in.md)). Not in `settings`. |
 | `signin_person_check` (owner) | on | off, watch, on | P198 (owner, 27 December 2026): compares each session with the person the sign-in service let in (`portal/same_person.py`). On: a session of somebody else ends and the person signs in again; watch: only reported to the administrators, for a test site until its first clean run. Set below on, the owner and the administrators are told. Not in `settings`. |
+| `mailbox_approval` (owner) | watch | off, watch, on | Owner, 26 December 2026 (no administrator opens somebody's mail): on: a mailbox typed in the sign-in service opens only when the owner approved it for that person; watch: it opens and the owner is told; off: nobody is told of it. The sign-in service gets it signed ([guide](../../docs/guides/content-privacy.md)). Not in `settings`. |
 | `api_key_accounts` (owner) | (empty) | user accounts, one a line | P198: the programs' accounts that may have an API key (`api_keys.py`). A key signs in with no passkey and no gate, so a person's, an administrator's and the owner's account can never have one (`api_key_person`); any other account that is not named here is refused too (`api_key_not_named`), when a key is made and when one is used, also an old one, and the owner is told. An account put on the list must be enabled (`user_unknown`). Not in `settings`. |
 | `boundary_corner_points` | yes | yes or no | P302 (owner and MD, 19 December 2026): yes: a site's edge (or a new zone) may be recorded by tapping its corners, with a typed distance and direction for a corner nobody can reach. No: the app offers only the walk along the edge and `site_boundary_service.start` with `way=corners` is refused `corner_points_off`. The admin. |
 | `boundary_corner_offset_max_m` | 50 | 5 to 100 | P302: the longest typed distance from where one stands to a corner nobody can reach; longer is refused `offset_too_far`. 50 m because the phone compass is good to a few degrees (5 degrees at 50 m is about 4 m sideways). The admin. |
@@ -1206,6 +1207,7 @@ reads the doctype on the Desk. Calls: API.md "Site entry and exit times"; guide 
 
 ## Tests
 
+- `tests/test_content_guard.py` (offline: `content_guard.py`, who may open which mailbox; guide `docs/guides/content-privacy.md`, with its calls and settings)
 - `tests/test_owner_and_administrators.py`, `tests/test_owner_recovery.py` (offline, P398: the sealed record, naming and
   passing on, administrators, the pause, two people at the same moment, every way round, getting ownership back)
 - `tests/test_custom_hr_fence_times.py` (offline: P288 fence times: kept only from the key phone, own site, in the shift; once per request ID; deleted after the keep days; who reads a day; the missed check-in claim)

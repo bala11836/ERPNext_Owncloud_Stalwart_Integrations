@@ -1,60 +1,54 @@
-# Admin impersonation in the sign-in service (A6)
+# Acting as somebody else in the sign-in service is off (A6)
 
-**Status:** in use · **Owner of this SOP:** admin · **Last reviewed:** 27 December 2026
+**Status:** draft, applies when the release that brings it is live; until then no administrator uses it either · **Owner of this SOP:** owner · **Last reviewed:** 27 December 2026
 
-The workflow and its rules are in the guide [roles and access](../guides/roles-and-access.md).
+The rules are in the guides [content privacy](../guides/content-privacy.md) and [roles and access](../guides/roles-and-access.md).
 
 ## Purpose
 
-The sign-in service lets an administrator act as another account. We use it for one thing: re-enrolling the
-passkey of a service account that cannot do it itself, such as the mail archive reader (self-service recovery is
-for staff only, `integrations/authentik/README.md`). Used for anything else, an administrator could act as a person
-without their knowledge.
-
-**The Desk refuses by itself** (owner, 27 December 2026): whoever acts as another account and opens the Desk or signs in to our phone
-app reads "You cannot open the Desk as Ravi. Sign in as yourself." The service account is set up in the sign-in service only;
-that still works.
+The sign-in service can let an administrator act as another account ("impersonate"). With it an administrator could open anybody's mail, files or chat.
+So it is off, for everybody. Its only use, the passkey of an account nobody signs in to by themselves, is done from the server.
 
 ## Who
 
-- **Admin** (sign-in administrator): impersonates.
-- **Owner:** is told each time: by the administrator for step 4, and automatically (mail and a message in the Desk) when somebody tried to open the Desk as another person.
+- **Owner:** decides that the account gets a new passkey, and is told when "impersonate" is on again.
+- **Operator:** makes the recovery key on the server.
+- **The person who will use the account** registers the passkey, never the operator.
 
 ## When
 
-Only to set up or re-enrol a service account's passkey. Never to act as a person, to read their data or to test as
-them (use a made-up account on the test site for that).
+A service account a person signs in to (the mail archive reader) needs its first or a new passkey.
 
 ## Steps
 
-1. Write down the reason before starting: which account, and why.
-2. Impersonate the account in the sign-in service's admin screen. Do not open the Desk, Drive, mail or chat meanwhile.
-3. Do only the one step (register the new passkey from an approved provider); end the impersonation at once.
-4. Tell the owner: which account, when, why. The automatic message covers only an attempt to open the Desk.
+1. The owner says yes: which account, why, and who will hold the passkey. Write it down.
+2. From a root shell on the server: `docker exec <server container> ak create_recovery_key 10 <username>`. It prints a path that works for 10 minutes.
+3. The person who will hold the passkey opens the path at once, in a private window, and is signed in as that account. They add a passkey from an approved
+   provider under their own MFA devices, remove the old one, and sign out. Nothing else is opened.
+4. Sign in once with the new passkey.
 
 ## Checks
 
-- The impersonation ended (the admin's own session is back).
-- The account's new passkey works, and the old one is removed.
-- After an update of the sign-in service or a change of its claims: the operator sees that the Desk still refuses (`integrations/authentik/login-claim/README.md`, step 5).
+- The account has exactly one passkey, and it works.
+- On the server, `check(profile)` of `integrations/authentik/content-guard` is `[]`: "impersonate" is off.
+- The path is in no log, ticket or chat.
 
 ## Record
 
-The sign-in service logs every impersonation. Write the reason, the account and the date in the private operations
-repository as well.
+The account, the reason, who made the key and who registered the passkey, with the date: in the private operations repository. The sign-in service's event log has
+the recovery key's use.
 
 ## When it goes wrong
 
-- **"MD tried to open the Desk as Ravi on 27 December at 14:30. It was refused." reaches the owner:** ask that administrator why. Nothing was opened in the Desk. Look in the sign-in service's
-  event log whether Drive, mail or chat was opened as that person: those are not refused by the Desk.
-- **The Desk opened as another person:** the claim is missing. Sign out, tell the operator (the README above) and the owner.
-- **An impersonation that was not on this list appears in the event log:** tell the owner at once; treat it as an
-  incident.
+- **The owner is told that administrators can sign in as other people again:** ask who switched it on and why, and run `apply` of the content guard. An incident
+  when nobody can say.
+- **"MD tried to open the Desk as Ravi on 27 December at 14:30. It was refused.":** the second lock of the business system worked. "Impersonate" must have been on: do both.
+- **The key ran out:** make a new one; the old one is void.
+- **A recovery key in the event log that is not written down:** somebody may have signed in as that person. Tell the owner at once; an incident.
 
 ## Private companion
 
 Which service accounts exist, and the log entries, are in the private operations repository.
 
-**Decided** (owner, 1 December 2026), to be built under P28: signing in as another user follows the rule for
-top-level admin rights ([A13](super-admin-dual-approval.md)): one short session, approved by a second person the owner
-names, never self-approved. Until it is built, the owner is told every time (step 4). The Desk refusing by itself (27 December 2026) stays also after that.
+**Replaced:** until 27 December 2026 an administrator impersonated the account for this and told the owner. The decision of 1 December 2026 (a second person approves,
+[A13](super-admin-dual-approval.md)) is not needed while it is off.

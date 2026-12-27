@@ -1,0 +1,636 @@
+"""Nobody opens another person's mail, files or chat by a change in the sign-in service.
+
+The mailbox a person opens, the names Drive and chat know them by, and the groups that open content are fields on the person in the
+sign-in service, and whoever administers it can write them. This module keeps what the owner approved, outside the database and
+sealed, and
+* **signs** each approved mailbox for that one person (Ed25519; the key comes from the site's own encryption key and never leaves the
+  business system). With the owner's setting `mailbox_approval` at `on` the sign-in service gives mail only with such a signature
+  (integrations/authentik/content-guard), so a field typed there opens nothing: that is the prevention. At `watch` (the default) it opens
+  and the owner is told; at `off` nobody is told of a mailbox. Several people may share one mailbox; each has a signature of their own;
+* **compares** every five minutes and tells the owner of each difference once. A change that only takes away is accepted at once;
+* **reads the sign-in service's own event log** since the last comparison, so what was changed and put back in between is told too, and
+  what administrators do there to flows, policies, sources, providers, tokens, passkeys, passwords and secret keys.
+
+Cost of one comparison: one request for each 100 people, one for the claims' rules, one for "impersonate" and one for each 100 events (two
+more only when somebody signed in).
+Calls (the owner, in the phone app): `content_changes`, `content_change_decide`. On the server: `start`, `public_key`,
+`drive_admin`, `decide_on_server`, `stop`. Guide: docs/guides/content-privacy.md. Written with AI assistance (Claude).
+"""
+import base64
+import contextlib
+import datetime
+import hashlib
+import json
+import time
+import urllib.parse
+
+import frappe
+
+from erpnext_drive_integrations.custom_hr import owner_rules as rules, ownership, request_log, signin_service
+
+CONFIG_KEY = 'cloud_content_guard'     # {"groups": [names]}: the groups that open content
+GROUPS = ('Mail Archive Readers', 'authentik Admins')
+APPLICATION = 'content-guard-commands'
+SETTING = 'mailbox_approval'           # off, watch, on (app_settings.py); the sign-in service takes a missing or altered one as `on`
+STARTED = 'content_guard_started'      # in the database, so a registry that was taken away is noticed
+FIELDS = ('username', 'email', 'mailbox', 'chat', 'groups')
+UNIQUE = ('username', 'email', 'mailbox', 'chat')
+SILENT_SECONDS = 3600                  # a sign-in service that cannot be read for so long is told, once
+NOTICES = 10                           # at most so many notices at one comparison, the gravest first; the rest at the next ones
+FIRST = ('log', 'impersonate', 'rules', 'drive_admin', 'administrators', 'recovery', 'secret', 'setup', 'account', 'mailbox', 'groups')
+SIGN_IN_API, FLOW = '/api/v3/', '/api/v3/flows/executor/'
+RECOVERY = 'cloud-passkey-recovery-invitation'     # our own flow; the brand's recovery flow counts too
+EVENTS = ('model_created', 'model_updated', 'model_deleted', 'password_set', 'secret_view', 'secret_rotate', 'impersonation_started', 'login')
+OVERLAP = datetime.timedelta(minutes=10)     # read again each time: an event may be stored late, and one that is gone is noticed
+AGAIN_SECONDS = 3600                   # the same administrator at the same thing is told again after an hour, not every five minutes
+KEPT = 500                             # so many entries of the log stand in the list
+# What an owner reads instead of the name of a table.
+WORDS = {'flow': 'sign-in flow', 'flowstagebinding': 'sign-in flow', 'expressionpolicy': 'rule', 'policybinding': 'rule', 'oauth2provider': "app's sign-in",
+         'proxyprovider': "app's sign-in", 'application': 'app', 'scopemapping': "rule for what an app is told", 'token': 'access key',
+         'webauthndevice': 'passkey', 'invitation': 'invitation', 'group': 'group', 'role': 'role', 'brand': 'sign-in page'}
+
+
+class Changed(Exception):
+    """Another comparison or decision was faster: this one is thrown away."""
+
+
+# ---------- the signature ----------
+
+def _key():
+    from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
+    return Ed25519PrivateKey.from_private_bytes(ownership._secret('content-guard').digest())
+
+
+def public_key():
+    """For the profile of integrations/authentik/content-guard. No secret."""
+    from cryptography.hazmat.primitives import serialization
+    raw = _key().public_key().public_bytes(serialization.Encoding.Raw, serialization.PublicFormat.Raw)
+    return base64.b64encode(raw).decode()
+
+
+def proof(kind, uuid, value):
+    text = json.dumps(['unformat-content-1', kind, str(uuid), value], separators=(',', ':')).encode()
+    return base64.b64encode(_key().sign(text)).decode()
+
+
+# ---------- what was approved ----------
+
+@contextlib.contextmanager
+def _registry():
+    from erpnext_drive_integrations.portal import sso
+    with sso.registry() as db:
+        db.execute('CREATE TABLE IF NOT EXISTS content_guard (site TEXT PRIMARY KEY, v INTEGER NOT NULL, sealed TEXT NOT NULL)')
+        yield db
+
+
+def read():
+    """The approved state; None when the guard was never started; ownership.UNREADABLE when it is gone or not ours."""
+    with _registry() as db:
+        row = db.execute('SELECT v, sealed FROM content_guard WHERE site=?', (frappe.local.site,)).fetchone()
+    if row is None:
+        return ownership.UNREADABLE if frappe.db.get_global(STARTED) else None
+    state = ownership.unseal(row['sealed'])
+    if state is ownership.UNREADABLE or not isinstance(state.get('people'), dict):
+        return ownership.UNREADABLE
+    return dict(state, v=row['v'])
+
+
+def _keep(state):
+    """Written only over the version it was made from."""
+    was = state['v']
+    sealed = ownership.seal(dict(state, v=was + 1))
+    with _registry() as db:
+        if was == 0:
+            db.execute('INSERT OR REPLACE INTO content_guard (site, v, sealed) VALUES (?, 1, ?)', (frappe.local.site, sealed))
+        elif db.execute('UPDATE content_guard SET v=?, sealed=? WHERE site=? AND v=?', (was + 1, sealed, frappe.local.site, was)).rowcount != 1:
+            raise Changed()
+    state['v'] = was + 1
+
+
+# ---------- what the sign-in service says now ----------
+
+def _groups():
+    given = frappe.conf.get(CONFIG_KEY) or {}
+    named = given.get('groups') if isinstance(given, dict) else None
+    return set(GROUPS) | {str(g) for g in named or ()}
+
+
+def _text(value):
+    """What a claim would hand on. Another form than text is shown as it is, so it never looks like nothing."""
+    return '' if value is None else value if isinstance(value, str) else json.dumps(value, sort_keys=True, default=str)
+
+
+def _says(attributes, uuid):
+    value = attributes.get('unformat_content_mode')
+    return value if _proved(attributes, uuid, 'mode', value) else ''
+
+
+def _proved(attributes, uuid, kind, value):
+    proofs = attributes.get('unformat_content_proof')
+    return isinstance(proofs, dict) and isinstance(value, str) and proofs.get(kind) == proof(kind, uuid, value)
+
+
+def person(row, watched):
+    attributes = row.get('attributes') or {}
+    groups = {str(g.get('name')) for g in row.get('groups_obj') or ()} & watched
+    if row.get('is_superuser'):
+        groups.add('*')     # administrator of the sign-in service, by whatever group
+    return {'pk': row['pk'], 'name': str(row.get('name') or ''), 'username': _text(row.get('username')), 'email': _text(row.get('email')).lower(),
+            'mailbox': _text(attributes.get('office_mailbox')), 'chat': _text(attributes.get('chat_name')), 'groups': sorted(groups),
+            'says': _says(attributes, row['uuid']), 'signed': _proved(attributes, row['uuid'], 'mailbox', attributes.get('office_mailbox')),
+            'drive': _proved(attributes, row['uuid'], 'drive_admin', 'yes')}
+
+
+def _rows(client, path, more=lambda rows: True):
+    """Every row of a list, without a fixed end: a page follows as long as the service names a later one and `more` says so."""
+    rows, page = [], 1
+    while True:
+        answer = client.call('GET', f'{path}&page={page}') or {}
+        rows.extend(answer.get('results') or [])
+        following = (answer.get('pagination') or {}).get('next')
+        if not isinstance(following, int) or isinstance(following, bool) or following <= page or not more(rows):
+            return rows
+        page = following
+
+
+def look():
+    """({uuid: person}, {rule: digest}, whether "impersonate" is on). Unavailable when any of it cannot be read."""
+    from erpnext_drive_integrations.phone_app import signup_authentik
+    client, watched = signin_service.client(), _groups()
+    try:
+        people = _rows(client, 'core/users/?include_groups=true&page_size=100')
+        mappings = _rows(client, 'propertymappings/provider/scope/?page_size=100')
+        able = (client.call('GET', 'root/config/') or {}).get('capabilities')
+    except signup_authentik.SigninServiceError as error:
+        raise signin_service.Unavailable(str(error)) from None
+    if not people or not mappings or not isinstance(able, list) or not all(r.get('uuid') and r.get('pk') is not None and 'groups_obj' in r for r in people):
+        raise signin_service.Unavailable('The sign-in service gave no complete list.')
+    digest = {str(m['name']): hashlib.sha256(json.dumps([m.get('scope_name'), m.get('expression')]).encode()).hexdigest() for m in mappings}
+    return {str(r['uuid']): person(r, watched) for r in people}, digest, 'can_impersonate' in able
+
+
+# ---------- its event log ----------
+
+def _at(event):
+    return datetime.datetime.fromisoformat(str(event['created']).replace('Z', '+00:00'))
+
+
+def events(log):
+    """(new events, the log's place afterwards, whether one that was read before is gone). `log` None: from here on."""
+    from erpnext_drive_integrations.phone_app import signup_authentik
+    client = signin_service.client()
+    path = 'events/events/?' + urllib.parse.urlencode([('ordering', '-created'), ('page_size', 100)] + [('actions', a) for a in EVENTS])
+    since = lambda rows: (datetime.datetime.fromisoformat(log['at']) if log else _at(rows[0])) - OVERLAP
+    try:
+        rows = _rows(client, path, lambda rows: _at(rows[-1]) >= since(rows))
+        found = {str(r['pk']): r for r in rows if _at(r) >= since(rows)}
+        newest = max([_at(r) for r in found.values()] + ([datetime.datetime.fromisoformat(log['at'])] if log else []),
+                     default=datetime.datetime.now(datetime.timezone.utc))
+    except signup_authentik.SigninServiceError as error:
+        raise signin_service.Unavailable(str(error)) from None
+    except (KeyError, TypeError, ValueError, AttributeError):
+        raise signin_service.Unavailable('The event log could not be read.') from None
+    seen = log['seen'] if log else {}
+    new = [r for pk, r in found.items() if pk not in seen] if log else []
+    place = {'at': newest.isoformat(), 'seen': {pk: str(r['created']) for pk, r in found.items() if _at(r) >= newest - OVERLAP}}
+    return sorted(new, key=_at), place, any(pk not in found for pk in seen)
+
+
+def _recovery_flows():
+    given = frappe.conf.get(CONFIG_KEY) or {}
+    named = given.get('recovery_flows') if isinstance(given, dict) else None
+    brand = signin_service._client_call('GET', 'core/brands/current/') or {}
+    return {RECOVERY, str(brand.get('flow_recovery') or RECOVERY)} | {str(f) for f in named or ()}
+
+
+def entries(new, people, caller, changed):
+    """What the owner is told of these events: [(kind, by, name or thing)]. Only what came through the administrators' interface counts; people
+    change their own things in a flow. `changed`: the people who look otherwise than at the last comparison. One single request about such a
+    person can hide nothing: the comparison itself judges it."""
+    by_pk = {str(p['pk']): (uuid, p) for uuid, p in people.items()}
+    called = lambda pk, fallback='': (lambda p: p['name'] or p['username'])(by_pk[pk][1]) if pk in by_pk else fallback
+    own, out, about = str(people[caller]['pk']) if caller in people else None, [], {}
+    recovery = _recovery_flows() if any(e.get('action') == 'login' for e in new) else set()
+    for event in new:
+        action, context, user = str(event.get('action')), event.get('context') or {}, event.get('user') or {}
+        request, model, actor = context.get('http_request') or {}, context.get('model') or {}, str(user.get('pk'))
+        path = str(request.get('path') or '')
+        by = called(actor, str(user.get('username') or ''))
+        if action == 'login':
+            if path.startswith(FLOW) and path[len(FLOW):].split('/')[0] in recovery:
+                out.append(('recovery', '', by))
+        elif action == 'impersonation_started':
+            out.append(('account', by, str((user.get('on_behalf_of') or {}).get('username') or by)))
+        elif not path.startswith(SIGN_IN_API) or path.startswith(FLOW):
+            continue
+        elif action == 'password_set':     # the log names the person here, not who did it
+            out.append(('account', '', by))
+        elif actor == own:
+            continue
+        elif action in ('secret_view', 'secret_rotate'):
+            out.append(('secret', by, ''))
+        elif (model.get('app'), model.get('model_name')) == ('authentik_core', 'user'):
+            pk = str(model.get('pk'))
+            about.setdefault(pk, []).append((str(request.get('request_id') or event.get('pk')), by, called(pk, str(model.get('name') or ''))))
+        else:
+            kind = str(model.get('model_name') or '')
+            out.append(('setup', by, f'{WORDS.get(kind, "setting")} {str(model.get("name") or "")[:80]}'.strip()))
+    for pk, seen in about.items():
+        if len({request for request, _, _ in seen}) > 1 or pk not in by_pk or by_pk[pk][0] not in changed:
+            out += [('account', by, name) for _, by, name in seen]
+    return out
+
+
+def _write_down(state, found):
+    """Into the list, where it stays until the owner has decided. The same thing again is counted."""
+    now = int(time.time())
+    for kind, by, what in found:
+        mark = 'e' + hashlib.sha256(json.dumps([kind, by, what]).encode()).hexdigest()[:15]
+        if mark not in state['entries'] and len(state['entries']) >= KEPT:
+            kind, by, what = 'log', by, f'more than {KEPT} changes'
+            mark = 'e' + hashlib.sha256(json.dumps([kind, by, what]).encode()).hexdigest()[:15]
+        entry = state['entries'].setdefault(mark, {'id': mark, 'kind': kind, 'by': by, 'name': what, 'count': 0, 'told_at': 0})
+        entry.update(count=entry['count'] + 1, at=now)
+
+
+def _standing(state):
+    return [{'id': e['id'], 'kind': e['kind'], 'person': '', 'name': e['name'], 'by': e['by'], 'before': '', 'after': e['count'], 'others': []}
+            for e in state['entries'].values()]
+
+
+def _digest(one):
+    return hashlib.sha256(json.dumps({k: v for k, v in one.items() if k not in ('says', 'signed')}, sort_keys=True).encode()).hexdigest()[:16]
+
+
+# ---------- the comparison (no Frappe, no network) ----------
+
+def _change(kind, who, before, after, **more):
+    mark = hashlib.sha256(json.dumps([kind, who, after], sort_keys=True).encode()).hexdigest()[:16]
+    return dict(more, id=mark, kind=kind, person=who, before=before, after=after)
+
+
+def differences(state, people, digests, impersonate):
+    """What the owner must decide, and the people as they may be kept without asking."""
+    found, kept = [], {uuid: dict(p) for uuid, p in state['people'].items()}
+    for uuid, now in people.items():
+        old = kept.get(uuid)
+        known = old or dict(now, mailbox='', groups=[], username='', email='', chat='')
+        next_one = dict(known, pk=now['pk'], name=now['name'], drive=now['drive'])
+        if now['drive'] and uuid != state['drive_admin']:     # an old approval that somebody put back
+            found.append(_change('drive_admin', uuid, False, True, name=now['name'] or now['username'], others=[]))
+        for field in FIELDS:
+            before, after = known[field], now[field]
+            if before == after:
+                continue
+            # The others who have it or had it: people who are gone still keep their names and mailbox.
+            had = state['had'].get(field, {}).get(after) if field in UNIQUE and after else None
+            others = sorted({p['name'] or p['username'] for u, p in state['people'].items() if u != uuid and p[field] == after}
+                            | ({had[1]} if had and had[0] != uuid else set())
+                            | {p['name'] or p['username'] for u, p in people.items() if u != uuid and p[field] == after}) if field in UNIQUE and after else []
+            takes_away = set(after) <= set(before) if field == 'groups' else not after
+            # A first name of one's own opens nothing, unless somebody else has or had it. A mailbox may hold mail without having a person.
+            harmless = takes_away or (not before and field in ('username', 'email', 'chat') and not others)
+            if harmless:
+                next_one[field] = after
+            else:
+                found.append(_change(field, uuid, before, after, name=now['name'] or now['username'], others=others))
+        kept[uuid] = next_one
+    for name in sorted(set(digests) | set(state['rules'])):
+        if digests.get(name) != state['rules'].get(name):
+            found.append(_change('rules', name, state['rules'].get(name), digests.get(name), name=name, others=[]))
+    if impersonate:
+        found.append(_change('impersonate', '', False, True, name='', others=[]))
+    return found, kept
+
+
+# ---------- every five minutes ----------
+
+def _rank(change):
+    kind = 'administrators' if change['kind'] == 'groups' and '*' in (change['after'] or ()) else change['kind']
+    return FIRST.index(kind) if kind in FIRST else len(FIRST)
+
+
+def _told(state, found):
+    """Tell the owner of what is new, the gravest first: a difference once as long as it is there, an entry of the log again when more came
+    after an hour. Only what was sent counts as told; the rest follows at the next comparisons. What was only written down because its text
+    was not agreed yet has another mark, so it is told as soon as the text is there."""
+    found, now = [c for c in found if c['kind'] != 'mailbox' or mode() != 'off'], int(time.time())
+    mark = lambda c: c['id'] if 'notice_content_' + c['kind'] in rules.TEXTS else c['id'] + '?'
+    entry = lambda c: state['entries'].get(c['id'])
+    again = lambda c: entry(c) and entry(c)['at'] > entry(c)['told_at'] and now - entry(c)['told_at'] >= AGAIN_SECONDS
+    known, sent = set(state['told']), 0
+    new = sorted((c for c in found if mark(c) not in known or again(c)), key=_rank)
+    for change in new[:NOTICES]:
+        done = _say('notice_content_' + change['kind'], name=change['name'], by=change.get('by') or 'Somebody', value=shown(change['after']),
+                    others=', '.join(change['others']))
+        if done is None or done:
+            known.add(mark(change))
+            sent += done or 0
+            if entry(change):
+                entry(change)['told_at'] = now
+    if len(new) > NOTICES:
+        _say('notice_content_more', count=len(new) - NOTICES)
+    state['told'] = [mark(c) for c in found if mark(c) in known]
+    return sent
+
+
+def _accept(state, kept):
+    """The people as they are kept from here on. A name or mailbox somebody no longer has stays theirs."""
+    for uuid, one in kept.items():
+        for field in UNIQUE:
+            _had(state, uuid, state['people'].get(uuid), field, one[field])
+    state['people'] = kept
+
+
+def _had(state, uuid, old, field, value):
+    if old and old[field] and old[field] != value:
+        state['had'].setdefault(field, {}).setdefault(old[field], [uuid, old['name'] or old['username']])
+
+
+def _sign_again(state, people):
+    """An approved mailbox without its signature would stay closed: it is stored again. Answers who still has none."""
+    left = []
+    for uuid, one in people.items():
+        if one['mailbox'] and not one['signed'] and one['mailbox'] == state['people'][uuid]['mailbox']:
+            try:
+                _store(one['pk'], uuid, 'mailbox', one['mailbox'])
+            except signin_service.Unavailable:
+                left.append(one['username'])
+    return left
+
+
+def _say(code, **values):
+    """How many were told. Only an agreed text reaches the owner. Until then the administrators' error log has it (None), never the bare
+    code on a screen."""
+    if code in rules.TEXTS:
+        return ownership.tell(ownership.users(), code, **values)
+    frappe.log_error(title=f'Content guard: {code}, no agreed text, the owner was not told', message=json.dumps(values, default=str))
+    return None
+
+
+# ---------- the owner's setting ----------
+
+def mode():
+    from erpnext_drive_integrations.custom_hr import app_settings
+    return app_settings.value(SETTING)
+
+
+def _keep_mode(state, people):
+    """The setting as the sign-in service holds it, signed, on this system's own account there. Put back when it differs."""
+    want = mode()
+    _caller(state, people)
+    says = people[state['caller']]['says']
+    if says == want:
+        state['mode'] = want
+        return
+    if state['mode'] and says != state['mode']:      # not our last word: somebody changed it there
+        _say('notice_content_rules', name=SETTING, value=says, others='')
+    _store(people[state['caller']]['pk'], state['caller'], 'mode', want)
+    state['mode'] = want
+
+
+def _caller(state, people):
+    """Our own account there, once."""
+    if state['caller'] not in people:
+        me = ((signin_service._client_call('GET', 'core/users/me/') or {}).get('user') or {}).get('pk')
+        state['caller'] = next((uuid for uuid, p in people.items() if me is not None and p['pk'] == me), '')
+        if not state['caller']:
+            raise signin_service.Unavailable('The sign-in service does not name our own account.')
+
+
+def setting_changed():
+    """The settings page was saved with another value: at once, not at the next five minutes."""
+    frappe.enqueue(__name__ + '.compare', queue='short', enqueue_after_commit=True)
+
+
+def shown(value):
+    return ', '.join('administrator' if v == '*' else str(v) for v in value) if isinstance(value, list) else str(value or '')
+
+
+def compare():
+    """The job. {'code', 'open', 'told'}; `not_started` until the server command `start` ran."""
+    state = read()
+    if state is None:
+        return {'code': 'not_started'}
+    if state is ownership.UNREADABLE:
+        from erpnext_drive_integrations.custom_hr import app_settings
+        if 'notice_content_unreadable' in rules.TEXTS:
+            app_settings.alert('content-guard-unreadable', rules.text('notice_content_unreadable'), '', severity='critical')
+        if not frappe.cache.get_value('content-guard:unreadable'):
+            frappe.cache.set_value('content-guard:unreadable', 1, expires_in_sec=86400)
+            _say('notice_content_unreadable')
+        return {'code': 'unreadable'}
+    before = json.dumps(state, sort_keys=True)
+    try:
+        # The log first: what happens between the two is then seen in the people now, or in the log next time, never in neither.
+        new, place, gone = events(state['log'])
+        people, digests, impersonate = look()
+        _caller(state, people)
+        last = {uuid: _digest(p) for uuid, p in people.items()}
+        noted = entries(new, people, state['caller'], {uuid for uuid in last if last[uuid] != state['last'].get(uuid)})
+    except signin_service.Unavailable:
+        state['silent'] = state['silent'] or int(time.time())
+        told = 0
+        if time.time() - state['silent'] >= SILENT_SECONDS and not state['silent_told']:
+            told = _say('notice_content_silent') or 0
+            state['silent_told'] = True
+        return _done(state, before, {'code': 'not_read', 'told': told})
+    found, kept = differences(state, people, digests, impersonate)
+    _accept(state, kept)
+    _write_down(state, noted + ([('log', '', 'missing')] if gone else []))
+    state.update(silent=0, silent_told=False, log=place, last=last)
+    found += _standing(state)
+    told = _told(state, found)
+    unsigned = _sign_again(state, people)
+    try:
+        _keep_mode(state, people)
+    except signin_service.Unavailable:
+        unsigned.append(SETTING)
+    if unsigned and not frappe.cache.get_value('content-guard:unsigned'):
+        frappe.cache.set_value('content-guard:unsigned', 1, expires_in_sec=86400)
+        frappe.log_error(title='Content guard: a signature was not stored at the sign-in service', message=', '.join(unsigned))
+    return _done(state, before, {'code': 'compared', 'open': len(found), 'told': told})
+
+
+def _done(state, before, answer):
+    if json.dumps(state, sort_keys=True) != before:
+        try:
+            _keep(state)
+        except Changed:      # the notices go back with it: the next comparison tells them
+            frappe.db.rollback()
+            return {'code': 'again'}
+    return answer
+
+
+# ---------- the owner decides ----------
+
+def _not_read(error):
+    from frappe import _
+    from erpnext_drive_integrations.custom_hr import presence
+    presence.refuse(_('The sign-in service could not be read: {0}').format(error), 'signin_service_error', frappe.ValidationError)
+
+
+def _open():
+    state = read()
+    if state is None or state is ownership.UNREADABLE:
+        ownership.refuse('server_only')
+    try:
+        people, digests, impersonate = look()
+    except signin_service.Unavailable as error:
+        _not_read(error)
+    found, kept = differences(state, people, digests, impersonate)
+    _accept(state, kept)
+    return state, people, found + _standing(state)
+
+
+def _store(pk, uuid, kind, value):
+    query = urllib.parse.urlencode({'person': pk, 'kind': kind, 'value': value, 'proof': proof(kind, uuid, value)})
+    answer = signin_service._client_call('GET', f'core/applications/{APPLICATION}/check_access/?{query}') or {}
+    if answer.get('passing') is not True:
+        raise signin_service.Refused('refused')
+
+
+def _decide(ids, approve):
+    """Every named difference, or none: one that is no longer there is refused, because the owner decided about something else."""
+    ids = json.loads(ids) if isinstance(ids, str) else ids
+    if not isinstance(ids, list) or not ids or not all(isinstance(i, str) for i in ids):
+        ownership.refuse('not_found')
+    state, people, found = _open()
+    chosen = [c for c in found if c['id'] in ids]
+    if len(chosen) != len(set(ids)):
+        ownership.refuse('not_found')
+    stays = []
+    for change in chosen:
+        who, kind = change['person'], change['kind']
+        if change['id'] in state['entries']:      # something that happened: read, and out of the list
+            del state['entries'][change['id']]
+            ownership.record(f'{"known" if approve else "not known"}: {change["by"]}: {kind}: {change["name"]}')
+            continue
+        value = change['after'] if approve else change['before']
+        if kind == 'mailbox' or (kind == 'drive_admin' and not approve):
+            try:
+                _store(people[who]['pk'], who, kind, value or '' if kind == 'mailbox' else 'no')
+            except signin_service.Unavailable as error:
+                _not_read(error)
+        elif not approve or kind in ('impersonate', 'drive_admin'):
+            stays.append(change['id'])     # only the sign-in service can put it back: it stays in the list
+            continue
+        if kind == 'rules':
+            state['rules'] = {k: v for k, v in dict(state['rules'], **{who: value}).items() if v is not None}
+        elif kind != 'drive_admin':
+            _had(state, who, state['people'][who], kind, value) if kind in UNIQUE else None
+            state['people'][who][kind] = value
+        ownership.record(f'{"approved" if approve else "refused"}: {kind} of {change["name"]}: {shown(change["after"])}')
+    state['told'] = [i for i in state['told'] if i.rstrip('?') not in ids or i.rstrip('?') in stays]
+    try:
+        _keep(state)
+    except Changed:
+        ownership.refuse('request_too_old')
+    return {'code': 'done', 'stays': stays}
+
+
+@frappe.whitelist(methods=['GET'])
+def content_changes():
+    """`items`: `id`, `kind` (username, email, mailbox, chat, groups, drive_admin, rules, impersonate; from the event log: account, setup,
+    secret, recovery, log, with `by`, and how often in `after`), `name`, `before`, `after`, `others` (who has or had the same); `started`. Refusals: phone_only, owner_only, server_only, signin_service_error."""
+    from erpnext_drive_integrations.custom_hr import access
+    if not access.is_owner(ownership.require_app()):
+        ownership.refuse('owner_only')
+    if read() is None:
+        return {'code': 'done', 'started': False, 'items': []}
+    _, _, found = _open()
+    return {'code': 'done', 'started': True, 'items': [
+        {'id': c['id'], 'kind': c['kind'], 'name': c['name'], 'by': c.get('by', ''), 'others': c['others'],
+         'before': '' if c['kind'] == 'rules' else shown(c['before']), 'after': '' if c['kind'] == 'rules' else shown(c['after'])} for c in found]}
+
+
+@frappe.whitelist(methods=['POST'])
+def content_change_decide(ids, approve, request_id=None):
+    """The owner accepts or refuses differences by their `id`. `stays`: those only the sign-in service can put back.
+    Refusals: those of every owner decision, not_found, server_only, signin_service_error, request_too_old."""
+    yes = str(approve).lower() in ('1', 'true')
+
+    def decide():
+        ownership.signed_owner()
+        return _decide(ids, yes)
+    return request_log.once('content_change_decide', request_id, decide, content={'ids': ids, 'approve': yes})
+
+
+# ---------- on the server ----------
+
+def _server():
+    if not ownership.console():
+        ownership.refuse('server_only')
+
+
+def start():
+    """What is there now becomes the approved state, and every mailbox gets its signature. Answers who has what, for the owner
+    to read. Again: only stores the signatures that are missing; `stop` first for a new beginning."""
+    _server()
+    state = read()
+    if isinstance(state, dict):
+        state, people, found = _open()
+        return {'code': 'already_started', 'open': len(found), 'without_signature': _sign_again(state, people)}
+    place = events(None)[1]
+    people, digests, impersonate = look()
+    state = {'v': 0, 'people': people, 'rules': digests, 'told': [], 'silent': 0, 'silent_told': False, 'drive_admin': '', 'caller': '', 'mode': '',
+             'had': {}, 'entries': {}, 'log': place, 'last': {uuid: _digest(p) for uuid, p in people.items()}}
+    unsigned = _sign_again(state, people)
+    _keep_mode(state, people)
+    _keep(state)
+    frappe.db.set_global(STARTED, '1')     # `bench execute` commits
+    return {'code': 'started', 'mailbox_approval': state['mode'], 'impersonate': impersonate, 'without_signature': unsigned,
+            'mailboxes': sorted([p['username'], p['mailbox']] for p in people.values() if p['mailbox']),
+            'groups': sorted([p['username'], shown(p['groups'])] for p in people.values() if p['groups'])}
+
+
+def drive_admin(user):
+    """The one person Drive's Admin role goes to: the owner. The one before loses it."""
+    _server()
+    if user not in ownership.users():
+        ownership.refuse('owner_only')
+    state, people, _ = _open()
+    name = signin_service.username(user)
+    found = [uuid for uuid, p in people.items() if name in (p['username'].lower(), p['email'])]
+    if len(found) != 1:
+        ownership.refuse('not_found')
+    before = state['drive_admin']
+    if before and before != found[0] and before in people:
+        _store(people[before]['pk'], before, 'drive_admin', 'no')
+    _store(people[found[0]]['pk'], found[0], 'drive_admin', 'yes')
+    state['drive_admin'] = found[0]
+    _keep(state)
+    return {'code': 'done', 'before': before != found[0] and people.get(before, {}).get('username') or None}
+
+
+def decide_on_server(ids, approve):
+    """The way when the owner's phone cannot: the person with access to the server, on the owner's word."""
+    _server()
+    return _decide(ids, str(approve).lower() in ('1', 'true'))
+
+
+def changes_on_server():
+    _server()
+    return _open()[2]
+
+
+def stop():
+    """The way back: nothing is compared any more. First take the key out of the sign-in service's profile, or mail stops for new people."""
+    _server()
+    return _forget()
+
+
+def after_test_refresh():
+    """The refresh of the test site from production (operations/quarantine.py): production says "started", but its approved state never
+    comes along. The test site starts its own (docs/sop/test-data-refresh.md)."""
+    if not ownership.console() or frappe.conf.get('cloud_test_copy') is not True:
+        ownership.refuse('server_only')
+    from erpnext_drive_integrations.portal import sso
+    return _forget() if sso.enabled() else frappe.db.set_global(STARTED, None)
+
+
+def _forget():
+    with _registry() as db:
+        db.execute('DELETE FROM content_guard WHERE site=?', (frappe.local.site,))
+    frappe.db.set_global(STARTED, None)
+    return {'code': 'stopped'}

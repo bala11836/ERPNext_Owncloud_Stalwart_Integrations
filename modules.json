@@ -846,6 +846,7 @@
       "readme": "integrations/dms/README.md",
       "paths": [
         "integrations/dms/**",
+        "tests/test_content_privacy_setup.py",
         "deployment/stacks/dms.compose.json",
         "tests/test_gotenberg_isolation.py"
       ],
@@ -854,6 +855,7 @@
       ],
       "tests": [
         "tests/test_rebuild_templates.py",
+        "tests/test_content_privacy_setup.py",
         "tests/test_gotenberg_isolation.py"
       ],
       "upstream": [
@@ -1228,6 +1230,7 @@
         "tests/test_login_claim.py",
         "tests/test_browser_block_signin.py",
         "tests/test_signin_settings.py",
+        "tests/test_content_guard.py",
         "tests/test_archive_reader_signin.py",
         "tests/test_signin_text.py"
       ],

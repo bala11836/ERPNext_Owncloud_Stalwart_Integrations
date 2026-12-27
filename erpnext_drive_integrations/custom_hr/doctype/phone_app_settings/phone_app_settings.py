@@ -41,6 +41,8 @@ class PhoneAppSettings(Document):
                     raise app_settings.SettingError(f'{app_settings.BY_KEY[api_keys.SETTING].label}: {user} is the account of a person.', 'api_key_person')
             was = {key: app_settings.effective(app_settings.BY_KEY[key], previous.get(key)) for key in BROWSER}
             self.flags.browser_changed = any(values[key] != was[key] for key in BROWSER)
+            self.flags.mailbox_approval = values['mailbox_approval'] != app_settings.effective(
+                app_settings.BY_KEY['mailbox_approval'], previous.get('mailbox_approval'))
             check = 'signin_person_check'
             if values[check] != app_settings.effective(app_settings.BY_KEY[check], previous.get(check)):
                 self.flags.person_check = values[check]
@@ -64,6 +66,9 @@ class PhoneAppSettings(Document):
 
     def on_update(self):
         app_settings.record_version(self.doctype, trust=('app',))
+        if (self.flags or {}).get('mailbox_approval'):
+            from erpnext_drive_integrations.custom_hr import content_guard
+            content_guard.setting_changed()
         if (self.flags or {}).get('browser_changed'):
             from erpnext_drive_integrations.portal import browser_block
             browser_block.changed()         # the sign-in service hears it at once, and ends what is over

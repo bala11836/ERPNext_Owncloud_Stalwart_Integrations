@@ -14,7 +14,8 @@ it is recorded are written here. The reader's sign-ins are the access log.
   1 December 2026; [leavers](leaver-offboarding.md)).
 - **The archive reader:** one dedicated account in the group Mail Archive Readers; it signs in with a passkey, to
   mail only.
-- **Admin:** keeps the reader account and its group membership.
+- **Admin:** keeps the reader account. A change of its group is told to the owner, who approves it ([content privacy](../guides/content-privacy.md)).
+- **The reader's passkey** is made from the server, with a recovery key of 10 minutes ([how](admin-impersonation.md)); nobody acts as the reader.
 
 ## When
 
@@ -42,6 +43,7 @@ server's log on its data volume, which is backed up.
 ## When it goes wrong
 
 - **A sign-in with no approved request:** tell the owner at once; remove the reader's passkey; find who used it.
+- **The owner is told that somebody is in Mail Archive Readers:** refuse it unless you asked for it, and have the person taken out of the group.
 - **The log is missing:** the log folder must be on the data volume ([mail server after a restart](mail-server-restart.md)).
 
 ## Decisions behind this SOP

@@ -3609,6 +3609,7 @@ No late resend (`decision_too_old`; these name no document; a test finds them in
 the phone's own list with it): `custom_hr.api.admin_role_set`, `custom_hr.api.admin_setting_set`,
 `custom_hr.api.admin_user_enable`, `custom_hr.api.create_shifts`, `custom_hr.api.person_block`,
 `custom_hr.api.pn_join`, `custom_hr.api.review_many`, `custom_hr.api.save_site`, `custom_hr.api.tablet_allow`,
+`custom_hr.content_guard.content_change_decide`,
 `custom_hr.face_api.face_phone_lift`, `custom_hr.face_api.face_unblock`, `custom_hr.pay_privacy.review_document`,
 `custom_hr.owner_api.administrator_add`, `custom_hr.owner_api.administrator_leave`,
 `custom_hr.owner_api.administrator_lift`, `custom_hr.owner_api.administrator_pause`,

@@ -1,5 +1,6 @@
 """Writes the example files of the update list v2 (P198; integrations/desktop-client/CONTRACT.md, section 11), for every program that
-reads such lists: the Windows client's updater (Go, `vectors_test.go`) and the thin client. Its keys are thrown away.
+reads such lists: the Windows client's updater (Go, `vectors_test.go`) and the thin client. Its keys are made of
+fixed words and good for nothing else, so the same rules always write the same file; `test_desktop_updates.py` compares it.
 
     python tests/desktop_update_vectors.py   ->  integrations/desktop-client/update/internal/wcu/testdata/list-roles.json
 
@@ -20,7 +21,7 @@ from erpnext_drive_integrations.desktop_updates import rules  # noqa: E402
 
 OUT = ROOT / 'integrations/desktop-client/update/internal/wcu/testdata/list-roles.json'
 HOUR, DAY = datetime.timedelta(hours=1), datetime.timedelta(days=1)
-A, B, C, STRANGE, FRESH = Phone(), Phone(), Phone(), Phone(), Phone()     # A the owner, B the administrator, C the second one
+A, B, C, STRANGE, FRESH = (Phone(word) for word in ('owner', 'admin', 'helper', 'strange', 'fresh'))     # A the owner, B the administrator, C the second one
 FIRST = rules.phones_list('stand-in', SERIAL - 400000, A.spki)
 BOTH = rules.phones_list('stand-in', SERIAL - 300000, A.spki, B.spki, before=FIRST)
 ONLY_B = rules.phones_list('stand-in', SERIAL - 1800, B.spki, C.spki, before=BOTH)      # the ownership passed on
@@ -88,9 +89,7 @@ def file(data=None, approval=None, chain=(), phone=A, raw=None, **more):
 
 def signed_bytes(phone, body, document):
     """Any bytes, with a good signature."""
-    from cryptography.hazmat.primitives import hashes
-    from cryptography.hazmat.primitives.asymmetric import ec
-    made = phone.key.sign(b'unformat-decision-v1\n' + document, ec.ECDSA(hashes.SHA256()))
+    made = phone.sign(b'unformat-decision-v1\n' + document)
     return rules.approval(base64.urlsafe_b64encode(document).decode(), base64.urlsafe_b64encode(made).decode(), body)
 
 
@@ -99,7 +98,9 @@ def unpack(approval):
     return base64.b64decode(approval['body']), base64.urlsafe_b64decode(pad)
 
 
-def main():
+def made():
+    """The file's text."""
+    CASES.clear()
     good = file()
     case('good: DER signature', 'ok', good)
     case('good: signature as r and s, 64 bytes', 'ok', file(pair=True))
@@ -204,7 +205,7 @@ def main():
     minute = datetime.timedelta(minutes=1)
     day_s, new = 86400, new_owner()
     known = dict(known=ALL, recovery=new)
-    case("the owner's new phone after 24 hours", 'ok', file(phone=FRESH, chain=[*start, new]), counts=NEW, waited=day_s, **known)
+    case("the owner's new phone after 24 hours", 'ok', file(phone=FRESH, chain=[*start, new]), phones=NEW, waited=day_s, **known)
     case("the owner's new phone, signed a day ago and read now", 'approval_unknown', file(phone=FRESH, chain=[*start, new]), phones=ALL)
     case("the owner's new phone, a second less than 24 hours here", 'approval_unknown', file(phone=FRESH, chain=[*start, new]), waited=day_s - 1, **known)
     fresh = new_owner(at=NOW - DAY + minute)
@@ -214,7 +215,8 @@ def main():
     case("the new phone's own list, before it counts here", 'list_not_yet', file(phone=FRESH, chain=[*start, new, follows]), phones=ALL)
     case("the same, approved by the administrator of before", 'ok', file(phone=B, chain=[*start, new, follows]), phones=ALL)
     case("the new phone's own list, once it counts here", 'ok', file(phone=FRESH, chain=[*start, new, follows]), phones=gone_on, waited=day_s, **known)
-    alone = rules.phones_list('stand-in', SERIAL - 1800, A.spki, before=BOTH)
+    alone = dict(rules.phones_list('stand-in', SERIAL - 1800, A.spki), prev=rules.digest(rules.written(BOTH)))     # the server makes none
+    alone = {name: alone[name] for name in ('v', 'product', 'channel', 'serial', 'prev', 'owner')}
     case('a list without an administrator after one with', 'chain_broken', file(chain=[link(BOTH, A), link(alone, A)]), phones=BOTH)
     case('the administrator goes on in the 24 hours', 'ok', file(phone=B, chain=[*start, new_owner(at=NOW - HOUR)]), phones=ALL)
     case("the owner's new phone, stopped", 'approval_unknown', file(phone=FRESH, chain=[*start, new_owner(stop=stop())]), phones=ALL)
@@ -228,6 +230,12 @@ def main():
     case('a stop by the new phone', 'approval_unknown', file(phone=B, chain=[*start, new_owner(stop=stop(FRESH))]), phones=ALL)
     case('a stop by the administrator after the 24 hours', 'chain_broken', file(phone=B, chain=[*start, (*new[:3], stop(B, at=NOW))]), counts=NEW, waited=day_s, **known)
     case('a stop after the hours of the phones, but within those of this reader', 'ok', file(phone=A, chain=[*start, (*new[:3], stop(at=NOW))]), waited=3600, **known)
+    stopped = (*new[:3], stop(at=NOW - DAY))
+    thiefs = rules.phones_list('stand-in', SERIAL - 60, A.spki, STRANGE.spki, C.spki, ALL)
+    case('a stop once the change is final, by a clock that was set back', 'ok', file(phone=FRESH, chain=[*start, stopped]), known=NEW)
+    case('the same, approved by the phone that was lost', 'approval_unknown', file(phone=A, chain=[*start, stopped]), known=NEW)
+    case('the same, and a list of the phone that was lost', 'chain_broken', file(phone=A, chain=[*start, stopped, link(thiefs, A, at=NOW - minute)]), known=NEW)
+    case('the first file after the hours of this reader brings the stop', 'ok', file(phone=A, chain=[*start, stopped]), waited=day_s, **known)
     case("the owner's new phone by the administrator twice", 'approval_unknown', file(phone=B, chain=[*start, new_owner(two=B)]), phones=ALL)
     more_changed = rules.phones_list('stand-in', SERIAL - 100000, FRESH.spki, B.spki, STRANGE.spki, ALL)
     case("the owner's new phone and another helper", 'chain_broken', file(phone=B, chain=[*start, new_owner(more_changed)]), phones=ALL)
@@ -235,8 +243,11 @@ def main():
     case('approved for other phones', 'approval_other', file(chain=[(rules.written(with_thief), approve(A, BOTH))]))
     case('a good chain, and then an expired list', 'list_expired', file(phone=B, chain=[link(BOTH, A)]), now=NOW + 61 * DAY, phones=BOTH)
 
-    OUT.write_text(json.dumps({'about': 'CONTRACT.md, section 11. Made by tests/desktop_update_vectors.py.', 'cases': CASES}, indent=1) + '\n',
-                   'utf-8', newline='\n')
+    return json.dumps({'about': 'CONTRACT.md, section 11. Made by tests/desktop_update_vectors.py.', 'cases': CASES}, indent=1) + '\n'
+
+
+def main():
+    OUT.write_text(made(), 'utf-8', newline='\n')
     print(len(CASES), 'cases:', ' '.join(sorted({c['want'] for c in CASES})))
 
 

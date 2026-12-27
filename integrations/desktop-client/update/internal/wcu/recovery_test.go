@@ -90,7 +90,7 @@ func TestThePCCountsTheHoursItself(t *testing.T) {
 	stopped, err := w.once(trust, w.owner, now.Add(time.Hour), w.step(w.stop(now.Add(time.Hour))))
 	code(t, "stopped within the PC's hours", err, "ok")
 	w.want("stopped within the PC's hours", stopped, now.Add(3*waits), w.owner)
-	// The same stop reaches a PC that was off meanwhile, and where the new phone counted already.
+	// The same stop reaches a PC that was off meanwhile, so the new phone counts there, but it has read no file since.
 	w.want("counted", waited(trust, now), now, w.fresh)
 	late, err := w.once(waited(trust, now.Add(waits)), w.owner, now.Add(waits), w.step(w.stop(now.Add(time.Hour))))
 	code(t, "the stop comes after the PC's hours", err, "ok")
@@ -139,6 +139,64 @@ func TestThePCCountsTheHoursItself(t *testing.T) {
 	}
 }
 
+// Once a PC has waited its own 24 hours and then read a file without a stop, the change is final there. The time in a stop is its
+// signer's word: a thief with the old phone sets the clock back, and the lost phone would count again.
+func TestNoStopOnceTheChangeIsFinal(t *testing.T) {
+	w := newLost(t)
+	h := time.Hour
+	known, err := w.once(Trust{Phones: w.first}, w.admin, w.at, w.step(nil))
+	code(t, "read", err, "ok")
+	next := w.all.Next(w.at.Add(9*waits).Unix(), w.owner, NewPhone(), w.helper)
+	thief := NewLink(next, w.owner.ApprovePhones(next, w.at.Add(9*waits)))
+	stops := map[string]*Approval{"the old phone": w.stop(w.at.Add(h)), "the administrator": ptr(w.admin.StopNewOwner(w.new, w.at.Add(h))),
+		"the helper": ptr(w.helper.StopNewOwner(w.new, w.at.Add(h)))}
+
+	// 23 hours, and a file without a stop: nothing is final, each of the three still stops it.
+	early := known.passed(w.at.Add(23*h), known.Wait.Boot+23*h)
+	early, err = w.once(early, w.admin, w.at.Add(23*h), w.step(nil))
+	code(t, "after 23 hours", err, "ok")
+	for who, stop := range stops {
+		got, err := w.once(early, w.owner, w.at.Add(23*h), w.step(stop))
+		code(t, who+" after 23 hours", err, "ok")
+		w.want(who+" after 23 hours", got, w.at.Add(9*waits), w.owner)
+	}
+	// The hours are over, and the first file after them brings the stop, signed in time: it holds, as agreed.
+	late := early.passed(w.at.Add(30*h), early.Wait.Boot+7*h)
+	got, err := w.once(late, w.owner, w.at.Add(30*h), w.step(stops["the helper"]))
+	code(t, "the first file after the hours has the stop", err, "ok")
+	w.want("the first file after the hours has the stop", got, w.at.Add(9*waits), w.owner)
+
+	// The first file after them has none: final, for every later file, after a restart, whatever the clock says.
+	final, err := w.once(late, w.fresh, w.at.Add(30*h), w.step(nil))
+	code(t, "the first file after the hours has no stop", err, "ok")
+	s := &Store{Root: t.TempDir()}
+	if err := s.writeJSON(phonesIn, late); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.keepPhones(w.c, final); err != nil {
+		t.Fatal(err)
+	}
+	c := w.c
+	c.Phones = w.all // an update came with a list from before the change
+	for what, now := range map[string]time.Time{"soon": w.at.Add(31 * h), "ten days later": w.at.Add(10 * waits), "with the clock set back": w.at.Add(2 * h)} {
+		for boot, pc := range map[string]Trust{"": final, ", started anew": s.trust(c).passed(now, h)} {
+			w.want(what+boot, pc, now, w.fresh)
+			for who, stop := range stops {
+				got, err := w.once(pc, w.fresh, now, w.step(stop))
+				code(t, who+" "+what+boot, err, "ok")
+				w.want(who+" "+what+boot, got, now, w.fresh)
+				_, err = w.once(pc, w.owner, now, w.step(stop))
+				code(t, "the lost phone's update "+what+boot, err, "approval_unknown")
+			}
+			if what == "ten days later" {
+				got, err := w.once(pc, w.owner, now, w.step(stops["the old phone"]), thief)
+				code(t, "the lost phone's own list"+boot, err, "chain_broken")
+				w.want("the lost phone's own list"+boot, got, now, w.fresh)
+			}
+		}
+	}
+}
+
 // Once a list has an administrator, the PC takes none without: a real site always has two people.
 func TestNoListWithoutTheAdministratorAnyMore(t *testing.T) {
 	w := newLost(t)
@@ -169,8 +227,8 @@ func TestAnUpdateBringsNoOtherPhones(t *testing.T) {
 		w.files["updates.list"], w.files[l.Package.Name] = Publish(l, by.Approve(l, l.Issued), chain), pack
 	}
 	for what, p := range map[string]Phones{
-		"another beginning, with a higher serial": TrustedPhones("stand-in", "stable", day.Unix(), thief),
-		"another beginning, with a lower one":     TrustedPhones("stand-in", "stable", 1, thief),
+		"another beginning, with a higher serial": TrustedPhones("stand-in", "stable", day.Unix(), thief, NewPhone()),
+		"another beginning, with a lower one":     TrustedPhones("stand-in", "stable", 1, thief, NewPhone()),
 		"a later list that nobody signed":         later,
 	} {
 		with(p)
@@ -195,8 +253,8 @@ func TestAnUpdateBringsNoOtherPhones(t *testing.T) {
 	// A setup file that knows more than the next update's package: nothing goes back either.
 	w = installed(t)
 	owner = w.phone
-	all = TrustedPhones("stand-in", "stable", 1, owner).Next(day.Add(-9*time.Hour).Unix(), owner, admin)
 	first := w.conf["trusted_phones"]
+	all = first.(Phones).Next(day.Add(-9*time.Hour).Unix(), owner, admin)
 	with(all)
 	w.must("setup " + w.setupFile("1.1.0", "good"))
 	with(first.(Phones))
@@ -343,9 +401,11 @@ func TestTheOldPhoneStopsIt(t *testing.T) {
 	_, err = w.reads(start, w.fresh, now, stopped)
 	code(t, "the phone that was stopped", err, "approval_unknown")
 
-	// A hacked server hides the stop: the PC takes the new phone. The next honest file takes it back.
-	hidden, err := w.reads(start, w.fresh, now, w.step(nil))
-	code(t, "the stop was hidden", err, "ok")
+	// The PC was off when the hours ended: the new phone counts there, and the first file it reads then has the stop.
+	hidden, err := w.once(start, w.admin, now, w.step(nil))
+	code(t, "read without the stop", err, "ok")
+	hidden = waited(hidden, now)
+	w.want("the hours are over", hidden, now, w.fresh)
 	trust, err = w.reads(hidden, w.owner, now, stopped)
 	code(t, "the stop came late", err, "ok")
 	w.want("the stop came late", trust, now, w.owner)
@@ -426,8 +486,11 @@ func TestAnyOfTheThreeStopsIt(t *testing.T) {
 		code(t, who+": the stopped phone", err, "approval_unknown")
 		// Afterwards, while the PC still waits, and when the new phone counted there already.
 		for _, read := range []time.Time{w.at.Add(time.Hour), now} {
-			known, err := w.reads(start, w.admin, read, w.step(nil))
+			known, err := w.once(start, w.admin, read, w.step(nil))
 			code(t, who+": the change first", err, "ok")
+			if read == now {
+				known = waited(known, now)
+			}
 			trust, err = w.reads(known, w.owner, now, stopped)
 			code(t, who+": afterwards", err, "ok")
 			w.want(who+": afterwards", trust, now, w.owner)
@@ -488,8 +551,14 @@ func TestTwoReplacementsAtOnce(t *testing.T) {
 	trust, err := w.reads(start, w.admin, now, w.step(nil), replace(w.all, w.at.Add(time.Hour)))
 	code(t, "two for the same list", err, "chain_broken")
 	w.want("two for the same list", trust, now, w.fresh)
-	_, err = w.reads(start, w.admin, now, w.step(nil), replace(w.new, w.at.Add(time.Hour)))
-	code(t, "on top of one that does not count yet", err, "chain_broken")
+	// Signed before the first one counted: it waits till that one is final, and then its own hours.
+	tooSoon := []Link{w.step(nil), replace(w.new, w.at.Add(time.Hour))}
+	trust, err = w.once(start, w.admin, now, tooSoon...)
+	code(t, "on top of one that does not count yet", err, "ok")
+	w.want("on top of one that does not count yet", trust, now, w.owner)
+	trust, err = w.once(waited(trust, now), w.admin, now, tooSoon...)
+	code(t, "on top of one that has just become final", err, "ok")
+	w.want("on top of one that has just become final", trust, now, w.fresh)
 	trust, err = w.reads(start, w.admin, now, w.step(nil), replace(w.new, w.at.Add(2*waits)))
 	code(t, "on top of one that counts", err, "ok")
 	w.want("on top of one that counts", trust, now, second)
@@ -507,10 +576,14 @@ func TestClocks(t *testing.T) {
 	w.want("5 hours behind", trust, w.at.Add(-5*time.Hour), w.owner)
 	_, err = w.reads(start, w.admin, w.at.Add(-3*waits), w.step(nil))
 	code(t, "3 days behind", err, "list_not_yet")
-	// Ahead: too early there, and a stop takes it back.
-	ahead, err := w.reads(start, w.fresh, w.at.Add(2*waits), w.step(nil))
+	// Ahead over a new start of Windows: too early there. A stop in the next file takes it back; a file without one makes it final.
+	ahead, err := w.once(start, w.admin, w.at.Add(2*waits), w.step(nil))
 	code(t, "2 days ahead", err, "ok")
-	trust, _ = w.reads(ahead, w.owner, w.at.Add(2*waits+time.Hour), w.step(w.stop(w.at.Add(3*time.Hour))))
+	ahead = waited(ahead, w.at.Add(2*waits))
+	final, err := w.once(ahead, w.fresh, w.at.Add(2*waits), w.step(nil))
+	code(t, "2 days ahead, the next file", err, "ok")
+	w.want("ahead, and final", final, w.at.Add(time.Hour), w.fresh)
+	trust, _ = w.once(ahead, w.owner, w.at.Add(2*waits+time.Hour), w.step(w.stop(w.at.Add(3*time.Hour))))
 	w.want("ahead, and then the stop", trust, w.at.Add(3*waits), w.owner)
 	// The clock is put right again: the new phone waits for its time.
 	w.want("ahead, and then right", ahead, w.at.Add(time.Hour), w.owner)
@@ -548,8 +621,13 @@ func TestThePhonesOnTheDisk(t *testing.T) {
 	w := newLost(t)
 	s := &Store{Root: t.TempDir()}
 	now := w.at.Add(2 * waits)
-	hidden, _ := w.reads(Trust{Phones: w.first}, w.admin, now, w.step(nil))
-	stopped, _ := w.reads(hidden, w.admin, now, w.step(w.stop(w.at)))
+	hidden, _ := w.once(Trust{Phones: w.first}, w.admin, now, w.step(nil))
+	hidden = waited(hidden, now)
+	stopped, _ := w.once(hidden, w.admin, now, w.step(w.stop(w.at)))
+	final, _ := w.once(hidden, w.fresh, now, w.step(nil))
+	if final.Phones.Sum() != w.new.Sum() || !final.newer(hidden, w.c) || !final.newer(stopped, w.c) || stopped.newer(final, w.c) {
+		t.Error("the final one is newer than all")
+	}
 	if !stopped.newer(hidden, w.c) || hidden.newer(stopped, w.c) || hidden.newer(hidden, w.c) || !hidden.newer(Trust{Phones: w.all}, w.c) {
 		t.Error("which one is newer")
 	}

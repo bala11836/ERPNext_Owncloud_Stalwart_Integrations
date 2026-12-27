@@ -6,6 +6,7 @@ import datetime
 import json
 import sys
 import unittest
+from unittest import mock
 from pathlib import Path
 
 from cryptography.hazmat.primitives import hashes, serialization
@@ -25,8 +26,11 @@ BUILD = {'v': 1, 'product': 'stand-in', 'channel': 'stable', 'version': '1.2.0',
 class Phone:
     """As the phone app signs: SignedDecision.kt and its request."""
 
-    def __init__(self):
-        self.key = ec.generate_private_key(ec.SECP256R1())
+    def __init__(self, word=None):
+        """`word`: always the same key and the same signatures, for the example file."""
+        self.fixed = word is not None
+        self.key = ec.derive_private_key(int(rules.digest(f'example {word}'.encode()), 16) >> 1, ec.SECP256R1()) if self.fixed \
+            else ec.generate_private_key(ec.SECP256R1())
         self.spki = base64.b64encode(self.key.public_key().public_bytes(
             serialization.Encoding.DER, serialization.PublicFormat.SubjectPublicKeyInfo)).decode()
 
@@ -38,10 +42,13 @@ class Phone:
                      'body_sha256': rules.digest(body), 'signed_at': at.astimezone(datetime.timezone(
                          datetime.timedelta(hours=5, minutes=30))).isoformat(), 'clock_offset_s': 2}, **(document or {}))
         raw = json.dumps(said, separators=(',', ':')).encode()
-        made = self.key.sign(b'unformat-decision-v1\n' + raw, ec.ECDSA(hashes.SHA256()))
+        made = self.sign(b'unformat-decision-v1\n' + raw)
         if pair:
             made = b''.join(n.to_bytes(32, 'big') for n in utils.decode_dss_signature(made))
         return _b64(raw), _b64(made), body
+
+    def sign(self, message):
+        return self.key.sign(message, ec.ECDSA(hashes.SHA256(), deterministic_signing=self.fixed))
 
 
 def _b64(data):
@@ -50,7 +57,7 @@ def _b64(data):
 
 def write():
     first, second = Phone(), Phone()
-    config = rules.phones_list('stand-in', SERIAL - 7200, first.spki)
+    config = rules.phones_list('stand-in', SERIAL - 7200, first.spki, Phone().spki)      # a real site's setup file names two people
     phones = rules.phones_list('stand-in', SERIAL - 3600, first.spki, second.spki, before=config)
     step = first.send(rules.PHONES, rules.shown_phones(phones), NOW - datetime.timedelta(hours=1))
     data = rules.release_list(BUILD, SERIAL, NOW, '2027-01-31', paused_below='1.1.0')
@@ -217,6 +224,16 @@ class Approvals(unittest.TestCase):
         self.assertEqual(rules.counts_from(sent(NOW, -7200), sent(NOW - hour)), NOW + day)
         self.assertEqual(rules.counts_from(sent(NOW, 7200), sent(NOW)), NOW + day + 2 * hour)
         self.assertEqual(rules.moments(sent(NOW, -7200)), (NOW - 2 * hour, NOW))
+
+
+class TheExampleFile(unittest.TestCase):
+    def test_the_committed_file_is_what_the_rules_write(self):
+        """`python tests/desktop_update_vectors.py` writes it anew after a change of the rules."""
+        with mock.patch.object(sys, 'path', [str(Path(__file__).resolve().parent), *sys.path]):
+            import desktop_update_vectors as vectors
+        first = vectors.made()
+        self.assertEqual(first, vectors.made(), 'the same each time')
+        self.assertTrue(first == vectors.OUT.read_text('utf-8'), 'list-roles.json is not what desktop_update_vectors.py writes now')
 
 
 if __name__ == '__main__':

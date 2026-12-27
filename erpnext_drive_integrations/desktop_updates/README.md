@@ -60,7 +60,7 @@ An approval counts for 60 days. Approve the same version again before; the code 
   also while their phone is still in the list. `overview` says for each phone whose it is and whether that person can act now (`administrator`:
   true, false, or null while the sign-in service does not answer). The daily job tells the administrators of each phone with false
   (texts in the guide), so that the owner changes the list.
-- **Different people:** whoever is put in as `admin` or `helper` needs an active employee record (`person_unknown`), and nobody on the list may share one (`person_same`). Checked again when the two help.
+- **Different people:** when somebody is put on the list, everybody on it needs an active employee record, the owner too (`person_unknown`), and nobody may share one (`person_same`). Checked again when the two help.
 - **A test site has its own channel, `test`.** Every record carries its channel, and a site reads, signs and publishes only its own. So a copy of the real database shows none of the real lists there, and no real PC takes
   a list signed there.
 - An owner who is not an administrator approves no updates; they may make themselves one first.
@@ -69,7 +69,7 @@ An approval counts for 60 days. Approve the same version again before; the code 
 ### When the owner's phone is lost
 
 `start_owner_phone` by `admin` and by `helper`, each on their own computer and phone, in any order, within 3 days. The list with the owner's present key phone counts 24 hours after the later signature. Until then the old list holds
-and nobody changes it (`recovery_waiting`). `stop_owner_phone` by any one of the three phones on the old list stops it within that time. Each PC counts 24 hours from its own first reading as well. The published chain carries both signatures, and the stop, so every PC decides by itself.
+and nobody changes it (`recovery_waiting`). `stop_owner_phone` by any one of the three phones on the old list stops it within that time. Each PC counts 24 hours from its own first reading as well; after those, the first file without a stop makes the change final there. The published chain carries both signatures, and the stop, so every PC decides by itself.
 
 ### When the two cannot help either
 

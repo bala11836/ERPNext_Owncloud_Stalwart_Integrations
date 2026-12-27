@@ -64,7 +64,7 @@ class Site(changes.Computer):
         self.owner_is, self.test = ADMIN, True      # who the owner is; whether this is a test site
         self.channel = 'stable'     # the tests go from one phone to two on one site, so its channel is a setting of its own here
         self.users[self.THIRD] = copy.copy(self.users[ADMIN2])
-        fake.db.employees[self.THIRD] = 'EMP-SECOND'
+        fake.db.employees.update({self.THIRD: 'EMP-SECOND', ADMIN: 'EMP-OWNER'})
         self.new_phone(self.THIRD)
         owner = mock.patch.object(access, 'is_owner', side_effect=lambda user=None: (user or fake.session.user) == self.owner_is)
         users = mock.patch.object(ownership, 'users', side_effect=lambda: [self.owner_is])
@@ -965,12 +965,17 @@ class TheOwnersPhoneIsLost(Site):
         self.lose()
         self.mails.clear()
         self.put_in(ADMIN2)
-        first = f'owner_phone_first: {ownership.full_name(ADMIN2)}'
-        self.assertEqual([(m['recipients'], m['message']) for m in self.mails], [([ADMIN], service_html(first))], 'at the first signature already')
+        # No sentence is agreed for the first signature, and a code reaches nobody.
+        self.assertEqual(self.mails, [])
         self.computer(ADMIN)
-        self.assertEqual([each['text'] for each in self.request(updates.news)['news']][-1:], [first])
-        self.computer(self.THIRD)
-        self.assertEqual(self.request(updates.news)['news'], [])
+        self.assertFalse([each for each in self.request(updates.news)['news'] if '_' in each['text']])
+        with mock.patch.object(service, 'ONE_OF_TWO', 'first: {by}, then {other}'):        # once it is agreed, it goes out at once
+            self.later(days=4)
+            self.put_in(ADMIN2)
+            first = f'first: {ownership.full_name(ADMIN2)}, then {ownership.full_name(self.THIRD)}'
+            self.assertEqual([(m['recipients'], m['message']) for m in self.mails], [([ADMIN], service_html(first))])
+            self.computer(ADMIN)
+            self.assertEqual([each['text'] for each in self.request(updates.news)['news']][-1:], [first])
         self.mails.clear()
         self.put_in(self.THIRD)
         owner, admin, helper = map(ownership.full_name, (ADMIN, ADMIN2, self.THIRD))
@@ -983,7 +988,7 @@ class TheOwnersPhoneIsLost(Site):
             self.computer(user)
             return [each['text'] for each in self.request(updates.news)['news']][-1:]
         self.assertEqual(news(ADMIN), [text])
-        self.assertFalse([each for each in self.request(updates.news)['news'] if 'owner_phone_first' in each['text']], 'the agreed notice takes its place')
+        self.assertFalse([each for each in self.request(updates.news)['news'] if 'first: ' in each['text']], 'the agreed notice takes its place')
         self.assertEqual(news(ADMIN2), [])
         self.mails.clear()
         self.stop(self.THIRD)
@@ -1074,11 +1079,17 @@ class TheOwnersPhoneIsLost(Site):
                 self.refused(code, started)     # and when it changed after the question was asked
                 fake.db.employees[self.THIRD] = 'EMP-SECOND'
                 self.phones(helper=self.THIRD)
-        # The owner's own second account as the administrator.
+        # The owner's own second account as the administrator, also when the record hangs on that one and the owner's has none.
+        for owner, code in (('EMP-OWNER', 'person_same'), (None, 'person_unknown')):
+            fake.db.employees[ADMIN] = 'EMP-REAL'
+            self.computer(ADMIN)
+            self.later(minutes=1)
+            started = self.request(updates.start_phones, 'windows', WHY, add=self.THIRD)
+            fake.db.employees.update({ADMIN: owner, self.THIRD: 'EMP-OWNER'})
+            self.turned_away(code, updates.start_phones, 'windows', WHY, add=self.THIRD)
+            self.refused(code if owner else 'no_check_in', started)
+            fake.db.employees[self.THIRD] = 'EMP-SECOND'
         fake.db.employees[ADMIN] = 'EMP-OWNER'
-        fake.db.employees[self.THIRD] = 'EMP-OWNER'
-        self.turned_away('person_same', updates.start_phones, 'windows', WHY, add=self.THIRD)
-        fake.db.employees[ADMIN] = None
         # On the list from before, and the same person after all: the two put in no phone of the owner, and nobody waits for them.
         self.lose()
         fake.db.employees[self.THIRD] = 'EMP-SECOND'

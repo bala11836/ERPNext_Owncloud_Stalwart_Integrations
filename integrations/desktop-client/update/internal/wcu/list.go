@@ -91,6 +91,9 @@ func Compare(a, b string) int {
 	return 0
 }
 
+// TestChannel is a test site's, as the ERP names it.
+const TestChannel = "test"
+
 func ParseConfig(data []byte) (Config, error) {
 	c := Config{Channel: "stable"}
 	if json.Unmarshal(bytes.TrimPrefix(data, []byte("\ufeff")), &c) != nil { // as the app: a mark at the start does not count
@@ -102,7 +105,9 @@ func ParseConfig(data []byte) (Config, error) {
 		!labelRE.MatchString(c.Name) || strings.Trim(c.Name, " .") != c.Name || !labelRE.MatchString(c.Publisher) {
 		return c, Error("config_invalid")
 	}
-	if !c.Phones.valid(c) {
+	// A real site has two people from its first setup file on. Only a test site and a trial build have the owner's phone alone.
+	alone := c.Channel == TestChannel || strings.HasPrefix(c.Channel, TrialChannel)
+	if !c.Phones.valid(c) || (c.Phones.Admin == "" && !alone) {
 		return c, Error("config_phones")
 	}
 	return c, nil

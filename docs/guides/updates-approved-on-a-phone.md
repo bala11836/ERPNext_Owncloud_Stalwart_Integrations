@@ -23,7 +23,7 @@ once for all PCs. No signing key of ours lies on a server, on GitHub or on a com
    ~~1 to 20 phones, nothing enforced~~ (replaced 27 December 2026).
 2. The owner, on their own signed-in computer, opens `/admin-updates` and chooses "Use my phone". **Today only an owner who is an administrator too can do
    this** (section 6). Its `product` is the operator's `desktop_updates_product` (section 5); without it, the shown name without spaces.
-3. "Download" gives `trusted_phones.json`. The operator puts what is in it into `config.json` in the private deployment profile as `trusted_phones`; `product` there **must be the same word**
+3. **Production: first do step 4,** at least the administrator; the page offers "Download" only then. "Download" gives `trusted_phones.json`. The operator puts what is in it into `config.json` in the private deployment profile as `trusted_phones`; `product` there **must be the same word**
    as `product` in the file. It reaches the PCs with the setup file. The button stays until a build that knows these phones was added.
 4. **Production only:** the owner adds the administrator's phone on `/admin-updates` and approves that on their own, then the second administrator's ([SOP](../sop/update-approval-phones.md)). On a test site
    leave this out (`test_site`); when that one phone is lost, every test PC needs a visit. A site is a test site when its site config says `cloud_test_copy` or `onboarding_test_copy`, or its
@@ -131,7 +131,7 @@ a false alarm for another version, one without a pause, and one that also asks f
 and the second one each open `/admin-updates` on their own computer and approve the owner's new phone on their own. It counts 24 hours after the second approval. Until then the old list holds, nobody changes it
 (`recovery_waiting`), and the administrator goes on approving updates. Within that time the administrator, the second one or the owner's old phone can each stop it alone. A first approval that nobody joins ends after 3 days.
 
-The owner is told by mail and on the Desk: at the first approval (still the code `owner_phone_first`), and when both have approved, with the time from which it counts. When it is stopped, all three are told.
+The owner is told by mail and on the Desk when both have approved, with the time from which it counts. When it is stopped, all three are told. A notice at the first approval already is built, but goes out only once a sentence for it is agreed.
 
 **Without a second administrator, or when one of the two cannot act,** the owner starts a new beginning on the page and approves it on the new phone. It is refused with `recovery_possible` while the two can help, and
 with `phones_exist` while the owner's phone on the list works. A paused administrator counts as one who cannot act. **After a new beginning every PC needs a visit** with a new setup file; until then it goes on with the
@@ -183,8 +183,10 @@ No phone stands in two places. A real site has an owner and an administrator, an
 one in the same step. The first administrator is the server's rule: a real site asks for no approval of an update without one (`admin_needed`), except for a pause. **Once a list has an administrator, no PC takes a later one without**
 (`chain_broken`), whoever signed it. So nobody is only taken off: another administrator takes the place in the same step.
 
-**They are different people:** the server compares the employee records, when they are put on the list and again when the two help. A second account has no employee record of its own, so an administrator without one
-is refused (`person_unknown`), and so are two with the same (`person_same`). A PC sees phones only and cannot check this.
+**They are different people:** the server compares the employee records, when somebody is put on the list and again when the two help. A second account has no employee record of its own, so nobody is put on while one of
+the people on the list has none, **the owner included** (`person_unknown`), nor when two have the same (`person_same`). The page says "It did not work. Nothing was changed. Try again." to both; no better text is agreed. A PC sees phones only and cannot check this.
+
+**A real site's setup file names two people.** Packing and every PC refuse one with the owner alone (`config_phones`), except for a test site and a trial build. So the page gives the file only after the administrator was added.
 
 **A test site has its own channel.** Its lists and builds say `test`, a real site's say `stable`, and each PC takes only what its `update_channel` says. A test site is a copy of the real database with the same
 phones, so without this its owner could sign there, alone, what real PCs would take. In a copy the real lists, builds and waiting requests stay unseen: the owner begins with "Use my phone" again.
@@ -196,8 +198,10 @@ counts, the old list holds, so updates go on.
 
 **What each PC does, whatever the server says**
 
-- It keeps the last list that an owner's phone signed, and beside it a replacement and its stop, once read. A file that leaves out the stop later does not undo it, and a stop that comes late in
-  a later file still takes the new phone back, until that new phone has signed a list of its own or a second replacement follows.
+- It keeps the last list that an owner's phone signed, and beside it a replacement and its stop, once read. A file that leaves out the stop later does not undo it.
+- **The change becomes final.** When the PC's own 24 hours are over and the file it reads then has no stop, the new list is the one it keeps, and it takes no stop any more, whatever time the stop names. A restart, a changed clock
+  or an update of the client does not open it again. A PC that was off when its hours ended still takes a stop from the first file it reads. ~~"A stop that comes late still takes the new phone back"~~ (replaced 27 December
+  2026: a thief with the old phone and a clock set back could have brought the lost phone back.)
 - **Each PC counts the 24 hours itself too.** The phones' own times are not enough: two clocks set back, or a server that lies about how wrong they are, would skip them. So the PC keeps in `phones.json` when it first
   read the replacement and how long that is ago. It goes by the time since Windows started, sleep counted, which nobody can change; only over a restart it uses the clock, and never counts backwards. A restart or an
   update of the client begins nothing anew. ~~"A lying server cannot make a signature older"~~ (wrong, corrected 27 December 2026).
@@ -208,7 +212,7 @@ counts, the old list holds, so updates go on.
 |:--|:--|
 | A PC was off for weeks | the file has every step since the beginning; it reads them in order. A replacement of long ago counts 24 hours after this PC read it. Till then the administrator's updates go on there; one that the new phone signed waits (`list_not_yet`) |
 | The PC's clock is behind | the new phone counts later there; the administrator's updates go on. Over a day behind: `list_not_yet`, as before |
-| The PC's clock is ahead, or is moved | nothing is shortened while Windows runs. Moved ahead and then restarted, that PC can count too early; a stop takes the phone back at the next check |
+| The PC's clock is ahead, or is moved | nothing is shortened while Windows runs. Moved ahead and then restarted, that PC can count too early, and the change can become final there too early. Then only a visit takes it back |
 | The owner changes the phone as planned | the account's new key phone ends the old one on the server, so it goes the way of a lost phone: two signatures, 24 hours, no visit |
 | Ownership is passed on | the old owner's phone signs the new owner in; if it does not, the two do |
 | One person would be both `admin` and `helper` | refused: one phone cannot stand twice, and the server compares the people |
@@ -218,10 +222,13 @@ counts, the old list holds, so updates go on.
 **Open by design:**
 
 - **A hacked server can withhold a stop.** It can keep a new list, a replacement or its stop from a PC; the PC cannot know. If `admin` and `helper` act together against the owner *and* the stop is hidden, that PC takes
-  their phone after 24 hours, until it reads the stop. It cannot do it with one of the two, and it can invent nothing. The notices come from the same server.
+  their phone after 24 hours, and only a visit takes it back. **This limit waits for the owner's word.** It cannot do it with one of the two, and it can invent nothing. The notices come from the same server.
 - **One approved bad package controls a PC.** The package has no signature of its own. The phone signs its SHA-256, and nothing else says that it is ours. So one approving phone, the owner's or the administrator's, and
   a file on the update server are enough. Such a program can change anything in the client's folder, the list of phones too. What stands against it is the code, compared on GitHub's own page.
-- **Each of the three can stop every replacement,** also a thief with the owner's old phone and its unlocked fingerprint. Then only the visit is left.
+- **A thief with the owner's old phone, and a hacked server,** can keep a PC that never read the replacement with the old phone: the server hides the new list, and the thief approves updates and new lists for it there. That PC
+  is the thief's until somebody visits it with a new setup file. A PC on which the change is final is safe from this.
+- **Each of the three can stop every replacement.** If the administrator or the second one does it, the owner first pauses or removes that person's account as an administrator; the two are then not enough, so the way goes
+  on with a new beginning and a visit. A thief with the old phone and its unlocked fingerprint can do the same.
 - **The administrator's lost phone** counts until another administrator is added. When nobody is there for that, pause the updates.
 
 **Who can stop it from which phone:** the administrator and the second one from their normal signed-in phones. The old phone is signed out by the server as soon as the owner's account has its new key phone, so it can only
@@ -282,7 +289,7 @@ rights, so such a program can change its files, the updater and the phones it tr
 | `desktop_updates_folder` (site config) | none: nothing is written | a whole path that exists and that only the business system can write to | the operator |
 | `desktop_updates_product` (site config) | none: `windows_client_name` without spaces and signs | 2 to 40 letters, digits, `.`, `_`, `-`; the same as `product` in `config.json`. Set it before the first phone | the operator |
 | `update_channel` (`config.json`) | `stable` | `stable` for a real site, `test` for a test site | the operator |
-| `trusted_phones` (`config.json`) | none, needed | the owner, the administrator and the second one, each at most once, as `first_phones` gives them |
+| `trusted_phones` (`config.json`) | none, needed; a real site needs owner and administrator | the owner, the administrator and the second one, each at most once, as `first_phones` gives them |
 | `cloud_test_copy`, `onboarding_test_copy` (site config), `CLOUD_DEPLOYMENT_TIER` | not a test site | on or off; `test` | the operator, with a new setup file |
 | the product `thinclient` (`products.py`) | off | on or off | the developer, after the owner's decision |
 

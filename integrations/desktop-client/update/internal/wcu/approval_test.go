@@ -312,7 +312,7 @@ func TestAVisitAfterAllPhonesWereLost(t *testing.T) {
 		t.Fatal("the later list was not kept")
 	}
 
-	fresh := TrustedPhones(old.Product, old.Channel, day.Add(-4*time.Hour).Unix(), owner)
+	fresh := TrustedPhones(old.Product, old.Channel, day.Add(-4*time.Hour).Unix(), owner, NewPhone())
 	w.conf["trusted_phones"] = fresh
 	w.phone = owner
 	setup := w.setupFile("1.1.0", "good")

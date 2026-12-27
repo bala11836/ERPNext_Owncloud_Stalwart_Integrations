@@ -189,7 +189,8 @@
     else cards.push(...ownersPhone());
     if (out && out.paused) cards.push(text(SAY.paused(name)), row(button('End the pause', endPause)));
     // The new list of phones is in no setup file yet, so it is offered until a version is here that knows it.
-    if (seen.config && you.owner && !out && !next.length) cards.push(text(SAY.setUp), row(download()));
+    // A real site's setup file names two people, or packing and every PC refuse it; so first the administrator, then the file.
+    if (seen.config && you.owner && !out && !next.length) cards.push(...(seen.admin_needed ? [text(SAY.adminNeeded)] : [text(SAY.setUp), row(download())]));
     // A real site needs two people: without the second one nothing can be approved but a pause.
     if (seen.admin_needed) {
       if (next.length || out && (out.phone_removed || out.over || out.ending)) cards.push(text(SAY.adminNeeded));

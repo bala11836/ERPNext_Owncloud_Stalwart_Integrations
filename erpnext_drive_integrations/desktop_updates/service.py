@@ -48,7 +48,7 @@ NEWS_DAYS = 30       # so long the owner's notice stands in the Desk's fixed pla
 CAN = ("{person}'s phone can now approve updates. {by} approved this on {day} at {time}. If this is not right, open the updates page and "
        'take the phone off the list.')
 CANNOT = "{person}'s phone can no longer approve updates. {by} approved this on {day} at {time}."
-ONE_OF_TWO = 'owner_phone_first: {by}'      # no text is agreed yet
+ONE_OF_TWO = None       # the owner at the first signature, with {by} and {other}: goes out as soon as a sentence is agreed, and no code before
 NEW_OWNER = ('{admin} and {helper} put in a new phone for you to approve updates. It counts from {day} at {time}. If this is not right, call '
              '{helper} or {admin} now. Either of them can stop it.')
 STOPPED = "{person}'s new phone for updates was stopped. The old one stays on the list."
@@ -114,23 +114,21 @@ def _new_beginning_needed(phones):
 
 
 def _can_help(phones, present):
-    """Whether the administrator and the second one can put in the owner's new phone now: both can act, and they are two people."""
-    pair = _pair(phones)
-    return bool(pair) and all(key in present for key in pair) and not _one_person({role: present[phones[role]] for role in (rules.ADMIN, rules.HELPER)})
+    """Whether the administrator and the second one can put in the owner's new phone now: both can act, and the three are three people."""
+    pair, owners = _pair(phones), ownership.users()
+    return bool(pair) and all(key in present for key in pair) and len(owners) == 1 \
+        and not _one_person([*owners, *(present[key] for key in pair)])
 
 
-def _one_person(users, placed=(rules.ADMIN, rules.HELPER)):
-    """Why these accounts, {role: account}, are not as many people: a refusal code, or None. An employee has one account, so whoever is
-    `placed` as administrator or second one needs an employee record; without it nobody knows whose second account it is."""
-    who = {role: user and presence.employee_of(user) for role, user in users.items()}
-    if any(role in users and not who[role] for role in placed if role != rules.OWNER):
-        return 'person_unknown'
-    known = [name for name in who.values() if name]
-    return 'person_same' if len(set(known)) != len(known) else None
+def _one_person(users):
+    """Why these accounts are not as many people: a refusal code, or None. An employee has one account, so whoever has no employee
+    record may be anybody's second account, the owner too: an owner without one could be their own administrator."""
+    who = [user and presence.employee_of(user) for user in users]
+    return 'person_unknown' if not all(who) else 'person_same' if len(set(who)) != len(who) else None
 
 
-def _two_people(users, placed=(rules.ADMIN, rules.HELPER)):
-    code = _one_person(users, placed) if placed else None
+def _two_people(users):
+    code = _one_person(users.values())
     if code:
         _refuse(rules.RuleError('Each phone on the list belongs to another person, with an employee record.', code))
 
@@ -433,7 +431,8 @@ def start_phones(product, reason, add=None, remove=None, helper=None, owner=0):
     except rules.RuleError as error:
         _refuse(error)
     people = _named(before, data, new)
-    _two_people(_users(json.loads(people), data), _placed(phones, data))
+    if _placed(phones, data):
+        _two_people(_users(json.loads(people), data))
     reason = computer_changes.typed_reason(reason)
     return computer_changes.keep(user, record, rules.PAGE, rules.PHONES, _short(rules.shown_phones(phones)),
                                  rules.shown_phones(data), REASON,
@@ -679,7 +678,7 @@ def approve(row, user, note):
         values['second_approval' if key == rules.RECOVERY and by == phones[rules.HELPER] else 'approval'] = said
         if key == rules.RECOVERY and waiting.state == WAITING:
             values['state'] = HALF
-            values['notice'] = _tell(product, [ONE_OF_TWO.format(by=ownership.full_name(user))])     # the first sign of it, before any hour counts
+            values['notice'] = _first_notice(product, phones_row, phones, by)
         if key == rules.PHONES and not _begins(waiting):
             values['notice'] = _notice(product, user, phones_row, phones, waiting, data, now)
         if key == rules.RECOVERY and values['state'] == APPROVED:
@@ -721,7 +720,8 @@ def _may_sign(key, product, phones_row, phones, waiting, data, new):
     if _begins(waiting):
         _new_beginning_needed(phones)
         return [data['owner']]      # the owner's own new phone: it proves that the key in the list is this phone's
-    _two_people(_users(_people(waiting), data), _placed(phones, data))
+    if _placed(phones, data):
+        _two_people(_users(_people(waiting), data))
     return [phones['owner']]
 
 
@@ -747,6 +747,15 @@ def _tell(product, texts, others=()):
     for text in texts:
         _mail(_(product.label), text, others)
     return json.dumps([{'text': text, 'others': list(others), 'seen': []} for text in texts])
+
+
+def _first_notice(product, before_row, before, by):
+    """One of the two has approved: the owner hears it before any hour counts. None while no sentence is agreed."""
+    if not ONE_OF_TWO:
+        return None
+    names = _people(before_row)
+    first, other = (names.get(rules.phone_code(key)) for key in (by, next(key for key in _pair(before) if key != by)))
+    return _tell(product, [ONE_OF_TWO.format(by=ownership.full_name(first), other=ownership.full_name(other))])
 
 
 def _recovery_notice(product, before_row, before, row, now):

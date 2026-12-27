@@ -371,6 +371,13 @@ class TheScript(unittest.TestCase):
         self.assertEqual(names(you={'owner': True, 'phone': 'NEW'}), [], "the owner's new phone, which does not count yet")
         self.assertEqual(names(test_site=True, **OWNER), [], 'a test site has one phone')
 
+    def test_the_file_for_the_setup_file_names_two_people(self):
+        config = {'v': 2, 'owner': 'k'}
+        alone = self.last([], view(None, (), others=[RAVI], admin_needed=True, config=config, **OWNER))
+        self.assertEqual((alone['texts'][0], 'Download' in alone['all'], "Add Ravi's phone?" in alone['buttons']), (TWO, False, True))
+        for more in ({}, {'test_site': True}):
+            self.assertIn('Download', self.last([], view(None, (), config=config, **more, **OWNER))['all'])
+
     def test_two_people_are_needed(self):
         seen = self.last([], view({}, [V14, V15], others=[RAVI], admin_needed=True, **OWNER))
         self.assertEqual((seen['texts'], seen['buttons']), ([TWO, FILE], ['Pause', CHOOSE, "Add Ravi's phone?"]))

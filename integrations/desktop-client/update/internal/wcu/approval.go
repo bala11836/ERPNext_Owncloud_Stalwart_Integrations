@@ -461,14 +461,19 @@ func (t Trust) replaceOwner(link Link, next Phones, c Config, now time.Time, fre
 		switch {
 		case err != nil:
 			return t, err
-		case link.List == known.List && link.Stop == nil: // a file that leaves the stop out takes none back
-			return t, nil
+		case link.List == known.List && link.Stop == nil:
+			// This PC's own hours are over and it reads no stop: the change is final here, and this step is never read again. The time
+			// in a stop is its signer's word, so later nothing could tell one of today from one of then.
+			if _, from, stands := t.newOwner(c); stands && t.waited(from, now) {
+				return Trust{Phones: next}, nil
+			}
+			return t, nil // and a file that leaves a known stop out takes none back
 		case link.List == known.List:
 			from, stop, err := t.verify(link, next, now, fresh)
 			if err != nil {
 				return t, err
 			}
-			// Once the new phone counts here, only a stop that was signed in time takes it back, by the phones' hours or by this PC's.
+			// The hours are over, but this PC has read no file since: a stop that says it was signed in time still holds.
 			if own := t.Wait.Read.Add(recoveryWait); own.After(from) {
 				from = own
 			}

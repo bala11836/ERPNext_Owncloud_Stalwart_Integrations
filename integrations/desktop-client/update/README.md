@@ -87,7 +87,7 @@ collects these files can see that: it compares `version` and `list_issued` with 
 | `publisher` | none | up to 60 characters |
 | `update_url` | none | the `https` address of `updates.list`; the package lies beside it. On the ordinary internet, at a name of its own: a name of `hosts` or a private network's address is refused, because the updater does not go through the node and a paused PC has lost the private way to the ERP |
 | `update_channel` | `stable` | small letters, digits, `-`, up to 20; `trial...` belongs to trial builds and is refused. A test site's builds need `test`: the ERP there signs for that channel only |
-| `trusted_phones` | none | the phones whose approval counts, as the ERP gives them (`first_phones`, later `config` of `overview`): `owner`, and at most one `admin` and one `helper`, all different P-256 keys |
+| `trusted_phones` | none | the phones whose approval counts, as the ERP gives them (`first_phones`, later `config` of `overview`): `owner`, and at most one `admin` and one `helper`, all different P-256 keys. Without `admin` only for the channels `test` and `trial` (`config_phones`) |
 
 ## Who approves an update: a phone, and no key of ours
 
@@ -108,7 +108,7 @@ itself (`internal/wcu/approval.go`):
 3. The signature must come from a phone the PC trusts: those in `config.json`, or of a later list of phones. Updates count from `owner` and `admin`,
    never from `helper`. Each later list is signed by the `owner` of the list before it and names that one; the PC goes along this chain, keeps the newest list
    (`phones.json`) and never goes back. One other step counts: `owner` replaced and nothing else, signed by `admin` and `helper`, 24 hours after the later signature and after this PC first read it, unless one of the three
-   phones of the list before stopped it. `phones.json` keeps that moment and how long it is ago, by the time since Windows started, so a changed clock shortens nothing. After a list with `admin` none without counts.
+   phones of the list before stopped it. `phones.json` keeps that moment and how long it is ago, by the time since Windows started, so a changed clock shortens nothing. After those hours, the first file without a stop makes the change final: no stop counts on that PC any more. After a list with `admin` none without counts.
    A removed phone counts no more, also for an update that waits already.
 4. An approval counts for 60 days. A date more than a day ahead, a clock difference above a day and a serial from the future
    are refused. DER signatures and the 64-byte form are both read; a name twice, bytes behind the end or another spelling

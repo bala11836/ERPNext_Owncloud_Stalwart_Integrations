@@ -55,10 +55,24 @@ func TestTheExamplesOfTheList(t *testing.T) {
 	}
 }
 
+// A real site's setup file always names two people; the owner alone is for a test site and a trial build.
+func TestTheOwnerAloneIsForATestSite(t *testing.T) {
+	for channel, alone := range map[string]string{"stable": "config_phones", "early": "config_phones", "test": "ok", "trial": "ok"} {
+		for _, c := range []struct {
+			phones []*Phone
+			want   string
+		}{{[]*Phone{NewPhone()}, alone}, {[]*Phone{NewPhone(), nil, NewPhone()}, alone}, {[]*Phone{NewPhone(), NewPhone()}, "ok"}} {
+			data, _ := json.Marshal(map[string]any{"product": "stand-in", "name": "x", "publisher": "x", "update_channel": channel,
+				"update_url": "https://updates.example.com/updates.list", "trusted_phones": TrustedPhones("stand-in", channel, 1, c.phones...)})
+			code(t, channel, second(ParseConfig(data)), c.want)
+		}
+	}
+}
+
 func TestTheThinClientsNameIsTaken(t *testing.T) {
 	for product, want := range map[string]string{"thinclient": "config_invalid", "ThinClient": "config_invalid", "thinclient2": "ok"} {
 		data, _ := json.Marshal(map[string]any{"product": product, "name": "x", "publisher": "x", "update_url": "https://updates.example.com/updates.list",
-			"trusted_phones": TrustedPhones(product, "stable", 1, NewPhone())})
+			"trusted_phones": TrustedPhones(product, "stable", 1, NewPhone(), NewPhone())})
 		code(t, product, second(ParseConfig(data)), want)
 	}
 }

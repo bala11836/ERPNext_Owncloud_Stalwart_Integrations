@@ -119,7 +119,7 @@ func newWorld(t *testing.T) *world {
 	w.server.StartTLS()
 	t.Cleanup(w.server.Close)
 	w.conf = map[string]any{"product": "stand-in", "name": "Stand-in", "publisher": "Test", "server": "https://erp.example.com",
-		"update_url": w.server.URL + "/wc/updates.list", "trusted_phones": TrustedPhones("stand-in", "stable", 1, phone)}
+		"update_url": w.server.URL + "/wc/updates.list", "trusted_phones": TrustedPhones("stand-in", "stable", 1, phone, NewPhone())}
 	pool := x509.NewCertPool()
 	pool.AddCert(w.server.Certificate())
 	w.fetch = Fetcher{TLS: &tls.Config{RootCAs: pool}, Stall: 5 * time.Second}

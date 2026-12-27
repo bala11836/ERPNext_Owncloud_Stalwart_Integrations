@@ -24,7 +24,8 @@ do C by itself;** it tells the administrators every day until it is done. D: the
 
 ### A. The first phone
 
-The owner, signed in on their own computer, opens `/admin-updates` and chooses "Use my phone". They must be an administrator too. "Download" gives `trusted_phones.json`; the operator puts it into the private
+The owner, signed in on their own computer, opens `/admin-updates` and chooses "Use my phone". They must be an administrator too and have an employee record. **In production the administrator comes next (B); "Download" is there only after
+that.** It gives `trusted_phones.json`; the operator puts it into the private
 `config.json` as `trusted_phones`, and checks that `product` is the same in both. It can be made again until the first update is approved.
 
 **A test site stops here:** it has the owner's phone only (`test_site`). After the real database was copied to it, do A again there: nothing of the real site's lists counts on it. Its `config.json` says
@@ -32,7 +33,7 @@ The owner, signed in on their own computer, opens `/admin-updates` and chooses "
 
 ### B. The administrator and the second administrator (production)
 
-1. The owner and the person sit together. The person is an administrator, has an employee record and has set up their key phone. A second account of somebody who is on the list already is refused (`person_same`, `person_unknown`).
+1. The owner and the person sit together. Everybody on the list needs an employee record, the owner too. The person is an administrator, has an employee record and has set up their key phone. A second account of somebody who is on the list already is refused (`person_same`, `person_unknown`).
 2. The owner opens `/admin-updates` on their own computer, chooses the person, and approves on their phone with the fingerprint. **A request on your phone that you did not start just now: "Not me".**
 3. There is one administrator who signs updates. A new one takes the place of the one before in the same step; the page names both.
 4. The second administrator signs no updates. Choose somebody who is not close to the first: the two together can put in a new phone for the owner.
@@ -55,8 +56,11 @@ The owner, signed in on their own computer, opens `/admin-updates` and chooses "
 3. Each opens `/admin-updates` on their own computer and approves the owner's new phone on their own phone. The second within 3 days of the first.
 4. It counts 24 hours after the second approval. Until then nobody changes the list; the administrator goes on approving updates. No PC is visited.
    Every PC counts these hours from its own first look, so one that was off takes the phone later.
-5. **Was it not the owner?** The administrator or the second one opens `/admin-updates`, chooses "Stop ...'s new phone?" and approves on their own phone. **One is enough.** The owner gets a notice at the first approval already
-   and calls one of them. Tell the operator at once in any case.
+5. **Was it not the owner?** The administrator or the second one opens `/admin-updates`, chooses "Stop ...'s new phone?" and approves on their own phone. **One is enough.** The owner gets a notice when both have approved
+   and calls one of them. Tell the operator at once in any case. **After the 24 hours nobody can stop it any more:** then only a new list by the owner's phone that counts, or a visit.
+6. **Did the administrator or the second one stop the right phone?** The owner first pauses or removes that person as an administrator. The two are then not enough, so go on with E.
+7. **Was the old phone stolen, and the server broken into as well?** A PC that never read the change goes on trusting the old phone, and the thief can approve for it. Visit those PCs with a new setup file (E, step 5); the
+   page's list of PCs shows which have not checked since, but a hacked server can show it wrongly, so visit all when in doubt.
 
 ### E. The owner's phone is lost, and the two cannot help
 

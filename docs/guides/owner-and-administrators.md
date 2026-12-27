@@ -111,17 +111,20 @@ Decided by the owner on 27 December 2026: "administrator and HR head are two sep
 delegate ownership to the real owner) installs heads of each dept", then "build the table with both safeguards". The phone app has no screen for it yet.
 
 1. **Before the handover** the first administrator installs the heads of the departments, the HR Head and further administrators, on the key phone. The first
-   administrator is whoever holds the role without having got it from another person: the setup wizard or the server gave it. An administrator installed by them installs nobody.
+   administrator is whoever holds the role without having got it from another person: the setup wizard or the server gave it, or they held it before the update that brought this rule
+   (then there may be several). An administrator installed by them installs nobody. The HR Head's role is given and taken by these calls and on the server only (`owner_phone_only`).
 2. **At the handover** (the owner confirmed) this ends in the same moment: from then on only the owner installs and takes off.
 3. **The new owner sees the list once:** name, role, by whom, when. They confirm it, or take somebody off first. Until then the list is shown again and the weekly report says so. It
    blocks nobody's work. If somebody came or went since the owner opened the list, the confirmation is refused (`request_too_old`) and the list read again. The next owner sees it once too; and so does
    an owner from before this rule, after the update.
 4. **An administrator is never the HR Head,** with a second account neither. Two accounts count as one person when they share the employee record, a mobile number, a private mail address, a
    passport or PAN number, the same sign-in, or the name together with the day of birth. The same name alone is only marked on the list. Both the HR Head and a head of a department need an active employee record.
-5. **Somebody who holds both today,** one person setting up everything: they keep both while the site has no owner. At the handover, and at an update of a site with an owner, they stay administrator
+5. **Somebody who holds both today,** one person setting up everything: they keep both while the site has no owner. At the handover, and at an update of a site whose owner has confirmed, they stay administrator
    and the HR Head's role comes off. The list shows it, and that there is no HR Head: the owner installs one. Two accounts of one person found later stand on the list; nothing is taken by itself.
 6. **The owner's own account may hold both.** The owner stands above them, and becomes the administrator by itself when the last one goes: that must never fail.
 7. **A head of a department** sees the department's tasks and chat rooms in every project. Who was one before the update by designation or `Team Task Scope` stays one; afterwards neither makes one.
+
+When two departments are merged, the heads of the one that goes are taken off and the owner gets the list again.
 
 Not closed: a designation with the level "Top management" (Team Task Level) opens every task and chat room, and HR and administrators set designations. Somebody with two accounts that share nothing of
 the above is not recognised: the owner knows the people on the list. After a refresh of the test site, or a record started afresh on the server, the heads are again those of the designations and rows.

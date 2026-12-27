@@ -15,7 +15,7 @@ from owner_site import (A, B, C, OWNER, PASSWORD, PERSON, Account, OwnerSite, ad
                         owner_rules, ownership, presence)
 from erpnext_drive_integrations.custom_hr import installed  # noqa: E402
 
-HR = 'hr@x'
+HR, fake_row = 'hr@x', gates._Row
 
 
 class Installed(OwnerSite):
@@ -171,7 +171,7 @@ class Installed(OwnerSite):
         account, admin = self.world.committed['User']['second@x'], self.world.committed['User'][A]
         own = self.world.committed['Employee'][f'EMP-{A}']
         for where, mine, field, theirs in ((second, own, 'cell_number', ('+91 98450 12345', '9845012345')), (second, own, 'personal_email', ('Anna@home.example', 'anna@home.example')),
-                                           (second, own, 'passport_number', ('Z1', 'z1')), (account, admin, 'mobile_no', ('09845012345', '+91-9845012345'))):
+                                           (second, own, 'passport_number', ('Z 123-4567', 'z1234567')), (account, admin, 'mobile_no', ('09845012345', '+91-9845012345'))):
             where[field], mine[field] = theirs
             self.act(A)
             self.assertEqual(self.code(installed.give, 'second@x', 'hr_head'), 'two_roles', field)
@@ -187,6 +187,68 @@ class Installed(OwnerSite):
         self.assertEqual(found['hr_head', 'second@x']['both_roles'], A, 'found out later, it stands on the list')
         self.assertEqual(found['administrator', A]['both_roles'], 'second@x')
 
+    def test_the_account_being_saved_counts_too_and_no_number_is_no_mark(self):
+        self.world.committed['User'][A]['mobile_no'] = '9845012345'
+        self.world.committed['Employee'][f'EMP-{A}'].update(passport_number='NA', cell_number='0000000000', personal_email='none')
+        self.make_owner()
+        new = Account(self.world, 'new@x', {'enabled': 1, 'user_type': 'System User', 'mobile_no': '+91 98450 12345', 'roles': ['HR Manager']})
+        self.act(OWNER)
+        with administrators._authority():
+            self.assertEqual(self.code(installed.guard_two_roles, new), 'two_roles')
+        self.world.committed['Employee'][f'EMP-{HR}'].update(passport_number='NA', cell_number='0000000000', personal_email='none')
+        self.done(OWNER, installed.give, HR, 'hr_head')
+
+    def test_two_installed_at_the_same_moment(self):
+        """The second waited for the lock with an old view of the accounts: the record under the lock knows the first."""
+        for user in (HR, 'second@x'):
+            self.world.committed['User'][user]['mobile_no'] = '9845012345'
+        self.done(A, installed.give, HR, 'hr_head')
+        self.act(B)
+        with mock.patch.object(installed, 'holders', return_value=[]):
+            self.assertEqual(self.code(installed.give, 'second@x', 'administrator'), 'two_roles')
+
+    def test_nobody_else_gives_or_takes_the_hr_heads_role(self):
+        self.done(A, installed.give, HR, 'hr_head')
+        self.make_owner()
+        self.act(A, 'qr')
+        doc = Account(self.world, PERSON)
+        doc.append('roles', {'role': 'HR Manager'})
+        self.assertEqual(self.code(installed.guard_two_roles, doc), 'owner_phone_only')
+        self.act(A, 'qr')
+        doc = Account(self.world, HR)
+        doc.set('roles', [])
+        self.assertEqual(self.code(installed.guard_two_roles, doc), 'owner_phone_only')
+        row = fake_row(role='HR Manager', parenttype='User', parent=PERSON)
+        for event in ('on_update', 'after_delete'):
+            self.act(A, 'qr')
+            self.assertEqual(owner_hooks.doc_events['Has Role'][event], 'erpnext_drive_integrations.custom_hr.installed.guard_role_row')
+            self.assertEqual(self.code(installed.guard_role_row, row, event), 'owner_phone_only')
+
+    def test_who_gave_the_role_is_true_whatever_way_it_was_given(self):
+        self.make_owner()
+        self.done(OWNER, installed.give, HR, 'hr_head')
+        self.act(OWNER)   # another of the owner's calls (personal_roles.give): under the same authority, not through `give`
+        for roles in ([], [{'role': 'HR Manager'}]):
+            doc = Account(self.world, HR)
+            doc.set('roles', [fake_row(**r) for r in roles])
+            with administrators._authority():
+                doc.save()
+        self.world.commit()
+        self.assertEqual(self.rows(), [('hr_head', HR, None, OWNER)])
+        self.assertEqual([c['act'] for c in self.state()['installed']['log'] if c['role'] == 'hr_head'], ['on', 'off', 'on'])
+
+    def test_a_record_nobody_can_read_counts_as_power(self):
+        with mock.patch.object(ownership, 'read', return_value=ownership.UNREADABLE):
+            self.assertTrue(installed.holds_power(PERSON))
+
+    def test_an_owner_of_the_site_config_who_has_not_confirmed_loses_nobody_their_role(self):
+        self.world.committed['User'][A]['roles'].append('HR Manager')
+        with self.on_server(), mock.patch.object(ownership, 'users', return_value=[OWNER]):
+            self.world.rollback()
+            ownership.setup()
+            self.world.commit()
+        self.assertIn('HR Manager', self.roles(A))
+
     def test_the_same_name_alone_is_only_shown(self):
         self.world.committed['User'][HR]['full_name'] = 'Anna'
         self.done(A, installed.give, HR, 'hr_head')
@@ -200,7 +262,12 @@ class Installed(OwnerSite):
         self.act(OWNER)
         doc = Account(self.world, B)
         doc.append('roles', {'role': 'HR Manager'})
-        self.assertEqual(self.code(installed.guard_two_roles, doc), 'two_roles')
+        self.assertEqual(self.code(doc.save), 'owner_phone_only')
+        self.act(OWNER)
+        doc = Account(self.world, B)
+        doc.append('roles', {'role': 'HR Manager'})
+        with administrators._authority():
+            self.assertEqual(self.code(doc.save), 'two_roles')
 
     def test_one_person_may_set_up_everything_and_keeps_only_one_role_at_the_handover(self):
         with self.on_server():
@@ -222,8 +289,12 @@ class Installed(OwnerSite):
 
     def test_the_handover_goes_on_when_the_role_cannot_be_taken(self):
         self.world.committed['User'][A].update(roles=['System Manager', 'HR Manager'])
-        with mock.patch.object(installed, '_role', side_effect=fake.ValidationError('a role profile')), mock.patch.object(fake, 'log_error', create=True):
+        def profile(*_):
+            fake.local.response['code'] = 'role_profile'
+            raise fake.ValidationError('a role profile')
+        with mock.patch.object(installed, '_role', side_effect=profile), mock.patch.object(fake, 'log_error', create=True):
             self.make_owner()
+            self.assertNotIn('code', fake.local.response, 'the answer reads as done')
             self.assertEqual(self.state()['owner']['user'], OWNER)
             self.world.write('User', A, dict(self.world.rows('User')[A], roles=['System Manager', 'HR Manager']))
             self.assertEqual({r['user']: r['both_roles'] for r in installed.items(self.state_now()) if r['both_roles']}, {A: A})
@@ -269,6 +340,27 @@ class Installed(OwnerSite):
             administrators.after_rename(None, 'after_rename', PERSON, 'pm2@x')
             self.world.commit()
         self.assertEqual(installed.heads(), {'pm2@x': {'Finance'}})
+        self.done(A, installed.give, 'second@x', 'administrator')
+        with self.on_server():
+            self.world.rollback()
+            administrators.after_rename(None, 'after_rename', 'second@x', 'third@x')
+            self.world.commit()
+        self.assertFalse(installed.is_first('third@x', self.state()), 'a new name makes no first administrator')
+
+    def test_a_merged_department_brings_no_head_along_and_a_deleted_account_none(self):
+        self.done(A, installed.give, PERSON, 'department_head', 'Accounts')
+        self.done(A, installed.give, HR, 'department_head', 'Stores')
+        self.make_owner()
+        self.done(OWNER, installed.confirm, self.done(OWNER, installed.installed_list)['mark'])
+        self.act(HR)
+        installed.department_renamed(None, 'after_rename', 'Stores', 'Accounts', merge=True)
+        self.world.commit()
+        self.assertEqual(installed.heads(), {PERSON: {'Accounts'}})
+        self.assertTrue(installed.waiting(self.state()), 'the owner looks again')
+        self.act(A)
+        installed.deleted(PERSON)
+        self.world.commit()
+        self.assertEqual(installed.heads(), {})
 
     def test_the_calls_are_signed_and_once(self):
         self.done(A, installed.give, PERSON, 'department_head', 'Accounts')

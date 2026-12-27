@@ -59,10 +59,14 @@ def stamp(state, before):
     if not (gone or new):
         return
     book, by = _book(state), frappe.session.user
+    renames = [u for u in new if _mine(u, book[ADMIN])]   # `renamed` moved the entry already: the same person
     for user in gone:
         book[ADMIN].pop(_mine(user, book[ADMIN]), None)
-        _log(book, 'off', ADMIN, user, by)
+        if not renames:
+            _log(book, 'off', ADMIN, user, by)
     for user in new:
+        if user in renames:
+            continue
         book[ADMIN][user] = {'by': by, 'at': ownership.now().isoformat()}
         _log(book, 'on', ADMIN, user, by)
 
@@ -71,84 +75,130 @@ def stamp(state, before):
 
 def _digits(value):
     found = re.sub(r'\D', '', str(value or ''))[-10:]
-    return found if len(found) == 10 else None
+    return found if len(found) == 10 and len(set(found)) > 1 else None
+
+
+def _paper(value):
+    """The number of a passport or PAN; not what somebody writes for none (NA, NIL, 0000)."""
+    found = re.sub(r'[^a-z0-9]', '', str(value or '').casefold())
+    return found if len(found) >= 5 and len(set(found)) > 1 and re.search(r'\d', found) else None
+
+
+def _mail(value):
+    return _word(value) if '@' in str(value or '') else None
 
 
 def _word(value):
     return re.sub(r'\s+', ' ', str(value or '')).strip().casefold() or None
 
 
-def _marks(user):
+def _marks(user, doc=None):
     """What tells that two accounts belong to one person: the employee record, a mobile number, a private mail address, an ID paper, the
-    same name with the same day of birth, or the same sign-in."""
+    same name with the same day of birth, or the same sign-in. `doc`: the account as it is being saved."""
     found = set()
     account = (frappe.get_all('User', filters={'name': user}, fields=['*']) or [{}])[0]
+    accounts = [account, *([{key: doc.get(key) for key in ('mobile_no', 'email', 'full_name', 'birth_date')}] if doc else [])]
     records = frappe.get_all('Employee', filters={'user_id': user}, fields=['*']) or []
-    found |= {('mobile', _digits(account.get('mobile_no'))), ('mail', _word(account.get('email')))}
+    for each in accounts:
+        found |= {('mobile', _digits(each.get('mobile_no'))), ('mail', _mail(each.get('email')))}
+        if each.get('birth_date'):
+            found.add(('born', (_word(each.get('full_name')), str(each['birth_date']))))
     found |= {('sign-in', (row.get('provider'), row.get('userid'))) for row in frappe.get_all(
         'User Social Login', filters={'parent': user, 'parenttype': 'User'}, fields=['provider', 'userid']) or [] if row.get('userid')}
-    if account.get('birth_date'):
-        found.add(('born', (_word(account.get('full_name')), str(account['birth_date']))))
+    found |= {('sign-in', (row.get('provider'), row.get('userid'))) for row in (doc.get('social_logins') if doc else None) or [] if row.get('userid')}
     for row in records:
-        found |= {('employee', row.get('name')), ('mobile', _digits(row.get('cell_number'))), ('mail', _word(row.get('personal_email'))),
-                  ('paper', _word(row.get('passport_number'))), ('paper', _word(row.get('pan_number')))}
+        found |= {('employee', row.get('name')), ('mobile', _digits(row.get('cell_number'))), ('mail', _mail(row.get('personal_email'))),
+                  ('paper', _paper(row.get('passport_number'))), ('paper', _paper(row.get('pan_number')))}
         if row.get('date_of_birth'):
             found.add(('born', (_word(row.get('employee_name')), str(row['date_of_birth']))))
     return {mark for mark in found if mark[1]}
 
 
-def same_person(user, others):
+def same_person(user, others, doc=None):
     """The first of `others` that belongs to the same person as `user`, or None."""
     others = [each for each in others if each]
     own = _mine(user, others)
     if own or not others:
         return own
-    marks = _marks(user)
+    marks = _marks(user, doc)
     return next((each for each in others if marks & _marks(each)), None)
 
 
 def guard_two_roles(doc, method=None):
-    """User before_save, after every other rule on the account: nobody becomes the HR Head who is an administrator, nor the other way."""
+    """User before_save, after every other rule on the account: only the owner's signed call, the first administrator's (`give`) and the
+    server give or take the HR Head's role; nobody holds it who is an administrator, nor the other way; and who gave it is written down."""
     has = {row.get('role') for row in doc.get('roles') or []}
-    if not has & {rules.ADMIN_ROLE, HR_ROLE} or doc.name in administrators.BUILT_IN:
+    if doc.name in administrators.BUILT_IN:
         return
     before = None if doc.is_new() else (doc.get_doc_before_save() or frappe.get_doc('User', doc.name))
-    gained = has - {row.get('role') for row in (before.get('roles') if before else None) or []}
-    if not gained & {rules.ADMIN_ROLE, HR_ROLE}:
+    had = {row.get('role') for row in (before.get('roles') if before else None) or []}
+    gained, lost = has - had, had - has
+    if HR_ROLE not in gained | lost and rules.ADMIN_ROLE not in gained:
         return
-    if not ownership.users() and (frappe.session.user == 'Administrator' or ownership.console()):
-        return   # the setup wizard and the server's own steps on a new site
-    if ownership.read() is not ownership.UNREADABLE and ownership.is_owner_account(doc.name):
-        return
+    setting_up = not ownership.users() and (frappe.session.user == 'Administrator' or ownership.console())
+    if HR_ROLE in gained | lost and not setting_up and not administrators._may() and not (
+            before and administrators._from_profiles(doc, before, {HR_ROLE})):
+        refuse('owner_phone_only')
+    if not setting_up:   # the setup wizard and the server's own steps on a new site give one person every role
+        _refuse_both(doc, has, gained)
+    if HR_ROLE in gained | lost and ownership.readable() is not None:
+        with ownership.change() as state:
+            book, by = _book(state), frappe.session.user
+            book[HR].pop(_mine(doc.name, book[HR]), None)
+            if HR_ROLE in gained:
+                book[HR][doc.name] = {'by': by, 'at': ownership.now().isoformat()}
+                book['was_both'] = [u for u in book.get('was_both', []) if not rules.one_account(u, doc.name)]
+            _log(book, 'on' if HR_ROLE in gained else 'off', HR, doc.name, by)
+
+
+def _refuse_both(doc, has, gained):
+    if not gained & {rules.ADMIN_ROLE, HR_ROLE} or ownership.read() is not ownership.UNREADABLE and ownership.is_owner_account(doc.name):
+        return   # the owner's own account may hold both
     if {rules.ADMIN_ROLE, HR_ROLE} <= has:
         refuse('two_roles')
-    # The owner's own account counts for neither side.
-    others = holders(HR_ROLE if rules.ADMIN_ROLE in gained else rules.ADMIN_ROLE)
-    if same_person(doc.name, [u for u in others if not rules.among(u, ownership.users())]):
+    # The record too: under its lock it is newer than what this request read of the accounts.
+    state = ownership.readable() or {}
+    others = {*holders(HR_ROLE), *(state.get('installed') or {}).get(HR, ())} if rules.ADMIN_ROLE in gained else \
+        {*holders(rules.ADMIN_ROLE), *(state.get('admins') or ())}
+    if same_person(doc.name, sorted(u for u in others if not rules.among(u, ownership.users())), doc):
         refuse('two_roles')
+
+
+def guard_role_row(doc, method=None):
+    """Has Role on_update and after_delete: a row written or deleted on its own (Frappe's REST) passes no rule of the account."""
+    if doc.get('role') == HR_ROLE and doc.get('parenttype') in ('User', 'Role Profile') and not administrators._may():
+        refuse('owner_phone_only')
 
 
 def separate(state):
-    """Once there is an owner: an administrator who is the HR Head too stays the administrator. Not the owner's own account."""
-    owners = [state['owner']['user']] if state['owner'] else ownership.users()
-    both = [u for u in holders() if rules.among(u, state['admins']) and not rules.among(u, owners)] if owners else []
-    book = _book(state)
-    for user in list(both):
+    """Once somebody confirmed as the owner: an administrator who is the HR Head too stays the administrator. Not the owner's own account."""
+    if not state['owner']:
+        return []
+    both, response = [], frappe.local.response
+    for user in holders():
+        if not rules.among(user, state['admins']) or rules.among(user, [state['owner']['user']]):
+            continue
+        code = response.get('code')
         try:
             _role(user, HR_ROLE, False)
         except (frappe.PermissionError, frappe.ValidationError):   # a role profile puts it back: the handover goes on, the list shows both
             frappe.log_error(title='P398: an administrator is still the HR Head too')
-            both.remove(user)
+            response.pop('code', None) if code is None else response.update(code=code)
+            if callable(getattr(frappe, 'clear_last_message', None)):
+                frappe.clear_last_message()
             continue
-        book[HR].pop(_mine(user, book[HR]), None)
-        book['was_both'] = sorted({*book.get('was_both', []), user})
-        _log(book, 'off', HR, user, 'Administrator')
+        both.append(user)
+        ownership.record(f'{user} is an administrator and no longer the HR Head')
+    if both:
+        book = _book(state)
+        book['was_both'] = sorted({*book.get('was_both', []), *both})
     return both
 
 
 def holds_power(user):
-    """The owner, an administrator or the HR Head."""
-    return ownership.is_owner_account(user) or bool({rules.ADMIN_ROLE, HR_ROLE} & set(frappe.get_roles(user)))
+    """The owner, an administrator or the HR Head. A record that cannot be read: yes, so that somebody hears of it."""
+    return ownership.read() is ownership.UNREADABLE or ownership.is_owner_account(user) or \
+        bool({rules.ADMIN_ROLE, HR_ROLE} & set(frappe.get_roles(user)))
 
 
 # ---------- set-up and handover ----------
@@ -233,9 +283,15 @@ def department_renamed(doc, method=None, old=None, new=None, merge=False):
     if (heads() is None) or not old or not new:
         return
     with ownership.change() as state:
-        found = state['installed'][HEAD]
-        if old in found:
-            found[new] = {**found.pop(old), **found.get(new, {})}
+        book = _book(state)
+        gone = book[HEAD].pop(old, None)
+        if gone and not merge:
+            book[HEAD][new] = gone
+        elif gone:   # two departments became one: only the heads of the one that stays; the owner looks again
+            for user in gone:
+                _log(book, 'off', HEAD, user, frappe.session.user, old)
+            if state['owner']:
+                book['list'] = {'since': ownership.now().isoformat()}
 
 
 def renamed(state, old, new):
@@ -244,6 +300,20 @@ def renamed(state, old, new):
     for people in (book[ADMIN], book[HR], *(book.get(HEAD) or {}).values()):
         if (kept := _mine(old, people)):
             people[new] = people.pop(kept)
+
+
+def deleted(user):
+    """An account was deleted (administrators.after_user_deleted): a new one of the same name heads nothing."""
+    if not any(rules.one_account(user, each) for each in heads() or ()):
+        return
+    with ownership.change() as state:
+        book = _book(state)
+        for department, people in list(book[HEAD].items()):
+            if (kept := _mine(user, people)):
+                people.pop(kept)
+                _log(book, 'off', HEAD, kept, frappe.session.user, department)
+            if not people:
+                book[HEAD].pop(department)
 
 
 # ---------- installing and taking off ----------
@@ -326,10 +396,10 @@ def give(user, role, department=None):
             if rules.among(person, holders() if role == HR else people):
                 refuse('already_admin', frappe.ValidationError)
             if role == HR:
-                _role(person, HR_ROLE, True)
-                book['was_both'] = [u for u in book.get('was_both', []) if not rules.one_account(u, person)]
-            people[person] = {'by': actor, 'at': ownership.now().isoformat()}
-            _log(book, 'on', role, person, actor, department)
+                _role(person, HR_ROLE, True)   # `guard_two_roles` writes down by whom and when
+            else:
+                people[person] = {'by': actor, 'at': ownership.now().isoformat()}
+                _log(book, 'on', role, person, actor, department)
         others = administrators.active(state, but=actor)
     ownership.record(f'{person} installed as {role}' + (f' of {department}' if department else ''))
     if role == ADMIN:
@@ -363,12 +433,11 @@ def take(user, role, department=None):
         else:
             if role == HR:
                 _role(person, HR_ROLE, False)
-                book[HR].pop(_mine(person, book[HR]), None)
             else:
                 people.pop(person)
                 if not people:
                     book[HEAD].pop(department)
-            _log(book, 'off', role, person, actor, department)
+                _log(book, 'off', role, person, actor, department)
         others = administrators.active(state, but=actor)
     ownership.record(f'{person} is no longer {role}' + (f' of {department}' if department else ''))
     if role == ADMIN:

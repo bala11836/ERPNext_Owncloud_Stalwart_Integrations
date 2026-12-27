@@ -534,6 +534,8 @@ def after_user(doc, method=None):
 
 def after_user_deleted(doc, method=None):
     after_user(doc, 'after_delete')
+    from erpnext_drive_integrations.custom_hr import installed
+    installed.deleted(doc.name)
 
 
 def after_rename(doc, method=None, old=None, new=None, merge=False):

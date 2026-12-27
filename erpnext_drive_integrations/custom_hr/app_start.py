@@ -19,6 +19,7 @@
   none: the app opens Chat only with one, and takes chat off the phone when it is null (P392). Left out when the site has
   no such field (no chat): the app then knows nothing about the name and removes nothing.
 * `access_number` (P396): one number for what the person may do now (access_number.py); the app compares it later.
+* `decides_mailboxes` (P398): whether the screen for mailboxes is for this person (mailbox_access.for_start).
 * `chooses_heads` (P398): whether the person has the page "Heads and administrators" (installed.py).
 """
 from erpnext_drive_integrations.custom_hr import app_settings, mail_reach
@@ -49,7 +50,7 @@ def role_words(roles, admin=False, approver=False, engineer=False, supervisor=Fa
 def extras(user, employee=None, approver=False, engineer=False, supervisor=False):
     import frappe
     from frappe.utils import get_url
-    from erpnext_drive_integrations.custom_hr import access_number, app_grants, app_release, installed
+    from erpnext_drive_integrations.custom_hr import access_number, app_grants, app_release, installed, mailbox_access, personal_window
     from erpnext_drive_integrations.custom_hr.access import is_manager
     roles = sorted(set(frappe.get_roles(user)))
     words = role_words(roles, is_manager(user), approver, engineer, supervisor)
@@ -62,7 +63,10 @@ def extras(user, employee=None, approver=False, engineer=False, supervisor=False
            'office_mailbox': boxes[0] if boxes else None,
            # Owner, 5 December 2026: what the admin gave this person's app beyond their roles' modules.
            'granted': app_grants.granted(user), **chat_name(user),
+           # Owner, 27 December 2026: whether the app shows the questions about one personal record.
+           'answers_personal_records': personal_window.may_answer(user),
            'access_number': access_number.for_start(user),
+           'decides_mailboxes': mailbox_access.for_start(user),
            'chooses_heads': installed.chooses_heads(user)}
     release = app_release.current_release()
     if release:

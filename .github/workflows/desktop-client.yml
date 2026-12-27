@@ -26,6 +26,9 @@ jobs:
       - name: The app's own pages, in a browser without a window
         shell: pwsh
         run: node --test integrations/desktop-client/app/pages/tests/pages.test.mjs
+      - name: The scripts for a trial on a test site, against stand-ins
+        shell: pwsh
+        run: python integrations/desktop-client/app/tests/trial/test_trial.py
       - name: Size and checksums
         shell: pwsh
         run: |

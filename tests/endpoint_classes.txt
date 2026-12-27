@@ -47,6 +47,14 @@ custom_hr.app_release.file
 custom_hr.app_release.page
 custom_hr.content_guard.content_change_decide
 custom_hr.content_guard.content_changes
+custom_hr.full_rights_api.ask
+custom_hr.full_rights_api.finish
+custom_hr.full_rights_api.mine
+custom_hr.full_rights_api.owner_full_rights_decide
+custom_hr.full_rights_api.owner_full_rights_end
+custom_hr.full_rights_api.owner_full_rights_list
+custom_hr.full_rights_api.question
+custom_hr.full_rights_api.waiting
 custom_hr.guards.mark_employee_attendance
 custom_hr.installed.installed_choices
 custom_hr.installed.installed_confirm
@@ -99,6 +107,8 @@ custom_hr.pay_privacy.save_details
 custom_hr.pay_privacy.upload_document
 custom_hr.personal_api.ask
 custom_hr.personal_api.finish
+custom_hr.personal_api.message_decide
+custom_hr.personal_api.message_hold
 custom_hr.personal_api.mine
 custom_hr.personal_api.owner_data_decide
 custom_hr.personal_api.owner_data_end

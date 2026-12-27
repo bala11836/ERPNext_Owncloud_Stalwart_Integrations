@@ -34,8 +34,9 @@ class HeadscaleModuleTest(unittest.TestCase):
         for rule in policy["acls"]:
             self.assertEqual(rule["action"], "accept")
         client_rules = [r for r in policy["acls"] if "tag:phone" in r["src"]]
-        self.assertEqual(client_rules, [{"action": "accept", "src": ["tag:phone"], "dst": ["tag:erp:443"]}],
-                         "P241: phones reach the ERP only, on 443")
+        self.assertEqual(client_rules, [{"action": "accept", "src": ["tag:phone"], "dst": ["tag:erp:443"]},
+                                        {"action": "accept", "src": ["tag:phone"], "proto": "udp", "dst": ["tag:erp:7882"]}],
+                         "P241: phones reach the ERP only, on 443; P140: and the call server's one port there, UDP only")
         self.assertEqual([r for r in policy["acls"] if r["src"] == ["tag:thinclient"]][0]["dst"], ["tag:server:443"])
         self.assertEqual(policy["tagOwners"]["tag:erp"], ["group:admins"])
         # P308 (owner, 20 December 2026): LocalSend between thin clients only, on its port only.
@@ -168,12 +169,12 @@ class RenderTest(unittest.TestCase):
             for port in (1, 22, 443, 5899, 5901, 53317, 65535):
                 self.assertTrue(any(holds(p, port) for p in mine), (src, port))
 
-    def test_calls_from_thin_and_windows_clients_only_and_one_way(self):
+    def test_calls_from_thin_clients_phones_and_windows_clients_only_and_one_way(self):
         # P140, P198 (owner, 25 December 2026): the call server's UDP port, on the ERP's node; nobody else's rule names it.
         text = (MODULE / "policy.hujson").read_text(encoding="utf-8")
         policy = _policy(text)
         self.assertEqual([(r["src"], r["proto"], r["dst"]) for r in policy["acls"] if any(":7882" in d for d in r["dst"])],
-                         [(["tag:thinclient"], "udp", ["tag:erp:7882"]), (["tag:desktopclient"], "udp", ["tag:erp:7882"])])
+                         [([tag], "udp", ["tag:erp:7882"]) for tag in ("tag:thinclient", "tag:phone", "tag:desktopclient")])
         self.assertEqual([r for r in policy["acls"] if "tag:erp" in r["src"]], [])
         # A pause takes out exactly these two lines (docs/sop/windows-client-late-browser-fix.md): then no rule joins a
         # Windows client and the ERP, and the rest is as before.

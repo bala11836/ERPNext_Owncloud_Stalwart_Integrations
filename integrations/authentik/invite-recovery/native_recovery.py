@@ -14,6 +14,10 @@ from authentik.stages.authenticator_webauthn.models import WebAuthnDevice
 from authentik.stages.invitation.models import Invitation
 
 RECOVERY_SLUG = "cloud-passkey-recovery-invitation"
+FULL_RIGHTS = "full-rights"  # the account of integrations/authentik/full-rights: switched off outside a window
+ERP_KEY = ""    # the business system's public key and the group of its account; install_native.py puts them in from
+ERP_SITE = ""   # its site: a test copy holds the same key
+ERP_GROUP = ""  # erp-invitations.json. Empty: an invitation the business system made opens nothing
 MAX_ATTEMPTS = 5  # P78: the administrator chooses 1 to 5 attempts per link
 ALLOWED_AAGUIDS = {
     "fbfc3007-154e-4ecc-8c0b-6e020557d7bd",
@@ -29,6 +33,28 @@ def approved_user(user):
                 and user.ak_groups.filter(name="Workspace Users").exists())
 
 
+def may_invite(creator, invite):
+    """An administrator; the full-rights account, also after its window has ended; or the business system, with its signature
+    over exactly this invitation: whoever only holds that account's token cannot make one that works."""
+    if not creator:
+        return False
+    if creator.is_superuser:
+        return bool(creator.is_active or creator.username == FULL_RIGHTS)
+    if not (ERP_KEY and ERP_SITE and ERP_GROUP and creator.is_active and creator.type == "service_account"
+            and creator.all_groups().filter(name=ERP_GROUP).exists()):
+        return False
+    try:
+        import base64
+        from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PublicKey
+        data = invite.fixed_data
+        text = json.dumps(["unformat-invitation-2", ERP_SITE, invite.name, str(data["user_id"]), data["email"], invite.flow.slug,
+                           int(invite.expires.timestamp()), 1 if invite.single_use else data["attempts"]], separators=(",", ":")).encode()
+        Ed25519PublicKey.from_public_bytes(base64.b64decode(ERP_KEY)).verify(base64.b64decode(data["erp_proof"], validate=True), text)
+        return True
+    except Exception:
+        return False
+
+
 def invitation_identity(ctx, expected_slug=RECOVERY_SLUG):
     invite = ctx.get("invitation")
     if not ctx.get("invitation_in_effect") or not invite:
@@ -39,8 +65,7 @@ def invitation_identity(ctx, expected_slug=RECOVERY_SLUG):
         return None
     if not invite.flow_id or invite.flow.slug != expected_slug:
         return None
-    creator = User.objects.filter(pk=invite.created_by_id, is_active=True).first()
-    if not creator or not creator.is_superuser:
+    if not may_invite(User.objects.filter(pk=invite.created_by_id).first(), invite):
         return None
     data = invite.fixed_data or {}
     email = data.get("email")

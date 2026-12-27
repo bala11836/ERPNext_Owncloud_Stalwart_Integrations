@@ -39,7 +39,8 @@ OPEN_LOCAL, READ_LOCAL = 'p398_open', 'p398_read'
 UNREADABLE = object()
 EMPTY = {'v': 0, 'owner': None, 'private': {}, 'next': None, 'admins': [], 'paused': {}, 'recovery': None,
          'given': {}, 'waiting': {},   # personal_roles: the roles that open personal data, by account
-         'open': {}}                   # personal_window: the single cases and windows that are open now
+         'open': {},                   # personal_window: the single cases and windows that are open now
+         'handed': None}               # when the first owner had confirmed; never taken off again (personal_window.quiet)
 SERVER = ('Administrator', 'Guest')
 
 
@@ -278,6 +279,8 @@ def change():
         yield state
     finally:
         forget()
+    if not state.get('handed') and (state['owner'] or json.loads(before)['owner']):
+        state['handed'] = now().isoformat()
     if json.dumps(state, sort_keys=True, default=str) == before:
         return
     from erpnext_drive_integrations.custom_hr import installed
@@ -304,7 +307,6 @@ def setup():
     with contextlib.suppress(frappe.PermissionError), change() as state:   # one that cannot be read waits for its repair
         _in_utc(state)
         installed.setup(state)
-    administrators.check()
 
 
 def _insert(sealed):
@@ -337,6 +339,11 @@ def users():
     if state and state['owner']:
         return [state['owner']['user']]
     return sorted({str(e['user']) for e in _config()})
+
+
+def confirmed(state):
+    """Whether an owner has ever confirmed on their phone. One who only stands in the site config has not. Stays true for good."""
+    return bool(state and (state.get('owner') or state.get('handed')))
 
 
 def is_owner_account(user):
@@ -579,6 +586,7 @@ def confirm(master_password):
     _owner_records()
     personal_roles.settle_now()   # before there was an owner nothing was taken from the administrators
     personal_window.tell_new_owner(user)
+    personal_roles.tell_no_head(user)
     record(f'{user} is the owner' + (f', after {before["user"]}' if before else ''))
     tell(admins if not before else [u for u in admins if not rules.one_account(u, before['user'])],
          'notice_owner_changed', name=full_name(user))
@@ -611,6 +619,9 @@ def view():
                       recovery_mail=private.get('mail'), face_ready=owner_recovery.face_ready(state))
         from erpnext_drive_integrations.custom_hr import installed
         answer['list_to_confirm'] = bool(installed.waiting(state))
+    if state and not confirmed(state) and (owner_now or answer['named']):
+        from erpnext_drive_integrations.custom_hr import personal_roles
+        answer.update(personal_roles.before_confirming(user, state))
     return answer
 
 
@@ -632,7 +643,7 @@ def take_from_server():
         _afresh(administrators.holders())
     with change() as state:
         before = state['owner']
-        state.update(owner=None, private={}, next=None, recovery=None)
+        state.update(owner=None, private={}, next=None, recovery=None, handed=state.get('handed') or now().isoformat())   # no set-up again
         admins = administrators.active(state)
     _owner_records()
     record('taken back on the server' + (f', from {before["user"]}' if before else ''))
@@ -673,7 +684,7 @@ def after_test_refresh():
         _drop_mirror()
         return None
     found = administrators.holders()
-    _afresh(found)
+    _afresh(found, handed=None)   # a test copy is set up anew
     from erpnext_drive_integrations.custom_hr import personal_roles
     personal_roles.settle(copy=True)
     return found
@@ -686,15 +697,16 @@ def _drop_mirror():
             db.execute('DELETE FROM owner_record WHERE site=?', (frappe.local.site,))
 
 
-def _afresh(admins):
-    """A new record with these administrators and no owner, newer than the copy; server steps only."""
+def _afresh(admins, handed=''):
+    """A new record with these administrators and no owner, newer than the copy; server steps only. After damage nobody knows whether
+    there was an owner: the site then counts as handed over."""
     from erpnext_drive_integrations.portal import sso
     version = 0
     if sso.enabled():
         with _registry() as db:
             row = db.execute('SELECT v FROM owner_record WHERE site=?', (frappe.local.site,)).fetchone()
             version = row['v'] if row else 0
-    state = dict(json.loads(json.dumps(EMPTY)), v=version + 1, admins=list(admins))
+    state = dict(json.loads(json.dumps(EMPTY)), v=version + 1, admins=list(admins), handed=now().isoformat() if handed == '' else handed)
     from erpnext_drive_integrations.custom_hr import installed
     installed.accept(state)
     sealed = seal(state)

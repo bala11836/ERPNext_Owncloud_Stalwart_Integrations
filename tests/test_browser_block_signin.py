@@ -360,6 +360,12 @@ class WhileItIsOn(Authentik):
         for name in ('anna', 'erp', 'nobody'):
             self.assertIn(f"exempt: '{name}'", said)
         self.assertNotIn('archive-reader', said)
+        # After the move to full-rights nobody has full rights in daily work: the group says who is an administrator.
+        self.t.Group.create(name='authentik Admins', is_superuser=False)
+        carl = self.person('carl', False, groups=['authentik Admins'])
+        profile['exempt'] = {'carl': 'x'}
+        self.assertTrue(self.login(carl, profile=profile)[0])
+        self.assertIn("exempt: 'carl'", '; '.join(bb.plan(profile)['problems']))
 
     def test_every_other_browser_is_refused_with_its_text(self):
         for agent, device, text in ((PC, None, 'desktop'), (PC, 'qr', 'desktop'), (PC, 'apple', 'desktop'), (ANDROID, None, 'phone'), (ANDROID, 'qr', 'phone'),

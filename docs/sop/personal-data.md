@@ -12,7 +12,8 @@ cannot see whether the reason is good, whether the right records came in, or whe
 
 ## Who
 
-The owner opens. The administrator asks, works and ends. The HR Head checks the result.
+**One record:** the administrator asks, the HR Head answers; the owner answers when the record is about the owner or an HR Head. **A window:** the owner opens, the
+administrator works and ends, the HR Head checks the result.
 
 ## When
 
@@ -24,16 +25,16 @@ The owner opens. The administrator asks, works and ends. The HR Head checks the 
 ### A. Before the release that brings these rules
 
 1. On the server, list the administrators who would lose a role that opens personal data:
-   `bench --site <site> execute erpnext_drive_integrations.custom_hr.personal_roles.affected`. It changes nothing.
-2. Show the owner the list **before** the migrate. When the roles come off depends on the site:
-   - its owner already stands in the site config (`custom_hr_owners`): at the migrate of this release;
-   - no owner yet: the moment the named owner confirms.
-   They then wait for the owner, who gives back on the phone the ones that are needed.
+   `bench --site <site> execute erpnext_drive_integrations.custom_hr.personal_roles.affected --kwargs "{'unconfirmed': True}"`. It changes nothing.
+2. Show the owner the list **before** they confirm. No migrate takes a role while no owner has confirmed, also when an owner stands in the site config
+   (`custom_hr_owners`). The roles come off the moment the owner confirms, and wait for the owner, who gives back on the phone the ones that are needed.
+   The role HR Manager comes off every administrator then too, and does not wait. **Tell each of these people yourself** before the owner confirms.
 3. Tell the person who runs Insights which reports stop (guide, "Personal data").
-4. Make sure at least one HR Head is not an administrator, or the owner gives that role back the same day: only an HR Head links accounts to employees. The owner links the
+4. Make sure at least one HR Head is not an administrator **before the release**. An administrator who does HR's work today without the role HR Manager loses
+   sight of the personal records at the migrate; who has both roles loses HR Manager when the owner confirms. Only an HR Head links accounts to employees. The owner links the
    HR Head's own record and the administrators' ([first day](hr-requests-for-someone.md)); the HR Head's account stands in Phone App Settings before that.
-5. The order on the day: the release and its migrate; with the owner in the site config the roles come off there and then. Without one, the owner is
-   named and confirms on the phone, and the roles settle by themselves. If the migrate prints "Roles
+5. The order on the day: the release and its migrate; the owner confirms on the phone (one who does not stand in the site config is named first), and the
+   roles settle by themselves. If the migrate prints "Roles
    of administrators were left as they are", the site has no confirmed owner yet: do that step, nothing else is needed.
 6. **Before the release,** on the test site with this release and a fresh copy of production's data, list the company's own print formats, letter heads,
    notifications, mail templates and web pages that stop, by name and with the reason:
@@ -48,9 +49,24 @@ The owner opens. The administrator asks, works and ends. The HR Head checks the 
 
 ### B. One record
 
-1. Ask the HR Head first. Only if that does not help, the administrator asks for the one record and writes the reason.
-2. The owner speaks to the administrator, then says yes with the fingerprint, or no.
-3. The administrator reads the record within the hour. It closes by itself.
+Possible once the phone app has the page for it and `personal_record_answers` stands in the site config. Until then the HR Head does the repair (step 1).
+
+1. Ask the HR Head to repair it first. Only if that does not help, the administrator asks for the one record and writes the reason.
+2. The HR Head speaks to the administrator, then says yes with the fingerprint, or no. Is the record about the owner or an HR Head, also a hiring paper or
+   a payroll run that lists them, the owner does this.
+   - Nobody answers their own question, also not with a second account. If you know that two accounts are one person and the system let it through, tell the owner.
+   - An administrator who also has the role HR Head cannot answer. Ask an HR Head who is no administrator.
+   - No HR Head: nobody can answer. The owner gives a person the role HR Head first. Do not use a window instead.
+   - **An investigation:** if the person must not hear of it yet, the HR Head asks the owner while saying yes, before the record is read; later is too late.
+     Only the owner can agree. After 14 days the owner is asked again every day.
+3. The administrator reads the record within the hour. At the first look the person gets a message: who read what, when, who approved it and why. So write
+   the reason so that this person may read it. It closes by itself; the HR Head can end it earlier.
+4. The owner reads the opened records in the Monday report and asks the HR Head about one they do not expect.
+   Does the report say that somebody could not be told? Their account was off or missing when the record was read. Ask the administrator why; the message goes out when
+   the account is on again.
+5. The person asks HR about the message: the HR Head explains. A record about several people (a payroll run) sends no message: the HR Head tells those people
+   where it is needed. No message goes out during set-up, or about
+   work inside a window (part C). A single record that was approved is always told, also while a window is open.
 
 ### C. A window
 
@@ -99,6 +115,8 @@ Not covered by the tests in the repository; do them before the first release and
 18. A person with Purchase User only runs Accounts Payable: suppliers, no employees; with the party type Employee it is refused.
 19. An HR Exec saves an office worker as Inactive without an account, and submits an Employee Transfer to another company ("Create New Employee Id") for a person
     with an account: the new record has the account, and `release_report` does not list it.
+20. An administrator asks for a payslip: the HR Head is told, the owner is not. The HR Head says yes, the administrator reads it, and the next Monday report has
+    one line for it. The same for the payslip and the hiring papers of the HR Head and of the owner: only the owner can say yes. An administrator with the role HR Head is refused.
 
 ## If it goes wrong
 

@@ -235,6 +235,7 @@ def separate(state, only=None):
     `only`: these accounts, whether anybody confirmed or not."""
     if not state['owner'] and only is None:
         return []
+    from erpnext_drive_integrations.custom_hr import personal_roles
     both, response = [], frappe.local.response
     for user in holders():
         if not rules.among(user, state['admins']) or only is not None and not rules.among(user, only):
@@ -260,6 +261,7 @@ def separate(state, only=None):
     if both:
         book = _book(state)
         book['was_both'] = sorted({*book.get('was_both', []), *both})
+        personal_roles.tell_taken({user: [HR_ROLE] for user in both})
     return both
 
 

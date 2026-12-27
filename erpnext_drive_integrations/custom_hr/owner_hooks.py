@@ -49,12 +49,16 @@ before_request = [A + "refuse_backup_download"]
 on_login = [A + "refuse_login"]
 scheduler_events = {"hourly": [A + "check"],
                     "cron": {"*/5 * * * *": ["erpnext_drive_integrations.custom_hr.content_guard.compare",
-                                             "erpnext_drive_integrations.custom_hr.mailbox_access.tidy"]}}
+                                             "erpnext_drive_integrations.custom_hr.mailbox_access.tidy",
+                                             "erpnext_drive_integrations.custom_hr.full_rights.tick"]}}
 # What the owner reads on Monday beside the administrators' own pages (admin_record).
 admin_record_told = ["erpnext_drive_integrations.custom_hr.mailbox_access.report_lines",
-                     "erpnext_drive_integrations.custom_hr.content_guard.report_lines"]
+                     "erpnext_drive_integrations.custom_hr.content_guard.report_lines",
+                     "erpnext_drive_integrations.custom_hr.personal_told.report_lines",
+                     "erpnext_drive_integrations.custom_hr.full_rights.report_lines"]
 after_install = [O + "setup"]
 after_migrate = [O + "setup", "erpnext_drive_integrations.custom_hr.personal_roles.settle",
+                 A + "check",   # after settle: what a migrate takes is nobody's attack
                  "erpnext_drive_integrations.custom_hr.personal_insights.clear_copies"]
 U = "frappe.core.doctype.user_permission.user_permission."
 W = "frappe.desk.page.setup_wizard.setup_wizard."

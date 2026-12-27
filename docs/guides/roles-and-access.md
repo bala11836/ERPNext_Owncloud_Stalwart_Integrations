@@ -23,7 +23,7 @@ A menu that is hidden is never the security. The business system's permission ch
    - **the approved-user group** (portable name `Workspace Users`): staff and agreed collaborators. Only its members
      pass the passkey gate and get the approval claim;
    - **Mail Archive Readers:** the one archive account; it reaches mail only;
-   - **authentik Admins:** the sign-in administrators;
+   - **authentik Admins:** the sign-in administrators (after the move without [full rights](full-rights.md));
    - **Testers** (on the test sign-in service, or bound to each test application): the people who may open the
      test site, in one flat group with no parents;
    - **the Apple exception group:** every Apple user until the Apple version of the app exists (its name is in the
@@ -89,7 +89,7 @@ Field Site, not by sign-in groups:
 | No made-up roles or designations. | Owner, 1 December 2026, after a "Field Attendance Manager" role had been invented; retired for the admin (System Manager). | P155 |
 | HR Head = HR Manager, all projects; HR Exec = HR User named on the project's member list, one project. | Owner, 1 December 2026 (P159). **Being built.** | P159 |
 | The first administrator is chosen at setup; `akadmin` is off. | Owner, 25 November 2026 (P77). | "Choose the first administrator at setup…" |
-| Top-level admin rights for one short session (about an hour), approved by a second person the owner names, never self-approved; signing in as another user follows the same rule; it covers the server, deployment-tool and database administrators too. Until built, the owner is told every time. | Owner, 1 December 2026 (P28). **Decided, to be built.** | "The owner's answers to the open points of the SOPs" |
+| Top-level admin rights for one short session (about an hour; in the sign-in service 30 minutes and approved by the owner, 27 December 2026: [full rights](full-rights.md)), approved by a second person the owner names, never self-approved; signing in as another user follows the same rule; it covers the server, deployment-tool and database administrators too. Until built, the owner is told every time. | Owner, 1 December 2026 (P28). **Decided, to be built.** | "The owner's answers to the open points of the SOPs" |
 | One phone per person holds the app's key. Verify, approve and pay only on that phone; submit on any signed-in device. | Owner, 2 December 2026 (P172). **Decided, to be built.** | "Device and presence security… (P172)" |
 | Second devices: laptops, desktops and thin clients by QR from the phone, one at a time; a tablet with its own key only for top executives, allowed by the admin. | Owner, 2 December 2026 (P172). **Decided, to be built.** | "Device and presence security… (P172)" |
 | No check-in today (after a grace window, default 60 min, admin 15–240): no submit, verify, approve or pay. The daily check-in is a photo with a one-second random cue, a server-issued single-use cue online (`check_in_cue_seconds`, default 30, owner 10–120), signed by the key. Promoters are exempt by an admin control. Offline check-ins are accepted, kept signed on the phone and matched by the server on reconnect (or sent to an approver). | Owner, 2 December 2026 (P172). **Decided, to be built.** | "Device and presence security… (P172)" |

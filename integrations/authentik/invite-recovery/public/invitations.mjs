@@ -141,7 +141,8 @@ export class InvitationClient {
     const eligible = candidates.map((user) => ({ ...user,
       invitationKind: this.test ? "enrollment" : invitationKind(user, owners.has(String(user.pk))) }));
     eligible.sort((a, b) => (a.name || a.username).localeCompare(b.name || b.username));
-    return { users: eligible, flow, recoveryFlow, delivery: this.test ? admin.email : undefined };
+    return { users: eligible, flow, recoveryFlow, // The full-rights account has no mail address of its own.
+      delivery: this.test ? admin.email || admin.settings?.full_rights?.mail : undefined };
   }
 
   async expire(pk) {

@@ -2,17 +2,27 @@
 
 No Frappe here. The texts are the owner's agreed ones (27 December 2026), word for word.
 """
+import csv
+import io
 import json
 import re
+import zipfile
 from datetime import date, datetime, timedelta
+from math import ceil
 from pathlib import Path
+from statistics import median
 from urllib.parse import unquote
 
 from erpnext_drive_integrations.custom_hr import personal_rules
 
 LINE, STATE = 'Admin Record Line', 'Admin Record State'
 KEEP_DAYS = (365, 180, 3650)   # default, least, most; the least is the shortest time the law allows for logs
-MANY_LINES = (2000, 200, 1000000)   # acts of one person in a day that call for a look: default, least, most
+# Far more than usual: so many times the person's usual day, never below the floor, and from the upper limit on always. NEW is for
+# somebody with too few earlier days. Each: default, least, most.
+MANY_TIMES, MANY_LEAST, MANY_NEW, MANY_LINES = (5, 2, 20), (200, 50, 2000), (500, 200, 2000), (2000, 200, 10000)
+# The same for the records opened, exported or deleted.
+ROWS_LEAST, ROWS_NEW, ROWS_LINES = (1000, 200, 5000), (2000, 500, 5000), (5000, 1000, 20000)
+USUAL_DAYS, USUAL_NEEDS = 28, 5   # the days looked back, and on how many of them the person must have done something
 LEAST_DAYS = KEEP_DAYS[1]
 AGAIN_SECONDS = 60             # the same refused try, or the same record opened again, within this time is one
 FLOOD, FLOOD_SECONDS = 600, 600   # more lines than this of one person in ten minutes: repeats are counted, not written one by one
@@ -330,7 +340,27 @@ def rows(answer):
             found = next((found[k] for k in ('values', 'result', 'data') if isinstance(found.get(k), (list, tuple))), None)
         if isinstance(found, (list, tuple)):
             return len(found)
+    if answer.get('type') == 'csv' or str(answer.get('filename')).endswith(('.csv', '.xlsx')):
+        return _file_rows(answer.get('filecontent') or answer.get('result'))
     return None
+
+
+def _file_rows(content):
+    """The rows of an exported file, without its heading: Frappe answers an Excel or a CSV file."""
+    try:
+        if isinstance(content, bytes) and content[:2] == b'PK':
+            number, end = 0, b''
+            with zipfile.ZipFile(io.BytesIO(content)) as book, book.open('xl/worksheets/sheet1.xml') as sheet:
+                while part := sheet.read(1 << 20):
+                    number += len(re.findall(rb'<row[ >]', end + part))
+                    end = part[-4:]   # shorter than what is looked for
+        elif isinstance(content, (bytes, str)) and content:
+            number = sum(1 for _ in csv.reader(io.StringIO(content if isinstance(content, str) else content.decode('utf-8', 'replace'), newline='')))
+        else:
+            return None
+    except Exception:  # noqa: BLE001 - another kind of file
+        return None
+    return max(0, number - 1)
 
 
 # ---------- the week ----------
@@ -392,6 +422,11 @@ def _times_done(each):
     return each.get('times') or 1
 
 
+def _rows_done(each):
+    """The records an act touched: a list of 400 is 400."""
+    return ((each.get('rows') or 1) - each.get('had', 0)) * _times_done(each)
+
+
 def _sums(acts):
     found = {}
     for each in acts:
@@ -399,6 +434,41 @@ def _sums(acts):
             'log' if each['kind'] in ('open', 'list') and each['what'] == 'records' else each['kind']
         found[kind] = found.get(kind, 0) + (each.get('rows') or 1 if kind == 'delete' else 1) * _times_done(each)
     return found
+
+
+def _people(acts, number):
+    by = {}
+    for each in acts:
+        who = each.get('behind') or each.get('user')
+        if who and each.get('kind') != 'told' and (not each.get('window') or each['kind'] in NOT_MOVING + ('refused', 'tamper')):
+            by[who] = by.get(who, 0) + number(each)
+    return {who: n for who, n in by.items() if n}
+
+
+def done(acts):
+    """{account: acts}, without what other parts told and the data moving in a window the owner opened. A refused try counts there too."""
+    return _people(acts, _times_done)
+
+
+def touched(acts):
+    """{account: records opened, exported or deleted}: one export of 9,000 rows is one act and 9,000 records."""
+    return _people(acts, lambda each: _rows_done(each) if each['kind'] in ('open', 'list', 'export', 'delete') else 0)
+
+
+def usual(days):
+    """The usual day of {day: number}: the middle one of the days with any, the busiest fifth left out, in the 28 days up to the last
+    one. With too few there, as after a pause, the 28 days before count: the last usual day that was known. None when there is none."""
+    days = {day: n for day, n in days.items() if n}
+    for last in sorted(days, reverse=True):
+        near = sorted(n for day, n in days.items() if last - timedelta(days=USUAL_DAYS) < day <= last)
+        if len(near) >= USUAL_NEEDS:
+            return median(near[:-ceil(len(near) / 5)])
+    return None
+
+
+def many_from(known, times, least, new, most):
+    """From which number a day is far more than usual, `known` being the usual day."""
+    return min(most, max(least, new if known is None else times * known))
 
 
 def settle(acts):
@@ -414,7 +484,8 @@ def _counted(acts):
 
 
 def _nights(acts):
-    return len({(a['at'] - timedelta(hours=NIGHT[1])).date() for a in acts if a['at'].hour >= NIGHT[0] or a['at'].hour < NIGHT[1]})
+    # `case`: a step of a question about one personal record; somebody else may have done it.
+    return len({(a['at'] - timedelta(hours=NIGHT[1])).date() for a in acts if a['kind'] != 'case' and a['at'].hour >= NIGHT[0] or a['at'].hour < NIGHT[1]})
 
 
 def _usual(numbers):
@@ -459,7 +530,7 @@ def page(acts, first, since, name='', windows=None):
         if each['kind'] in ('open', 'list', 'export') and each['what'] in PERSONAL and not each.get('case'):
             opened.setdefault((each['what'], each['at'].date()), []).append(each)
     for (what, _day), found in opened.items():
-        n, (one, many) = sum(((a.get('rows') or 1) - a.get('had', 0)) * _times_done(a) for a in found), TRIED[what]
+        n, (one, many) = sum(_rows_done(a) for a in found), TRIED[what]
         ask.append(f'opened {one if n == 1 or one == many else f"{n} {many}"} on {moment(found[0]["at"])}.')
     for what, (one, many) in TRIED.items():
         n = sum(_times_done(a) for a in week if a['kind'] == 'refused' and a['what'] == what)
@@ -496,7 +567,7 @@ def page(acts, first, since, name='', windows=None):
     moved = {}
     for each in inside:
         if each['kind'] not in NOT_MOVING and not each.get('case'):
-            moved[each['window']] = moved.get(each['window'], 0) + _times_done(each)
+            moved[each['window']] = moved.get(each['window'], 0) + _rows_done(each)
     normal = _counted(week + [a for a in inside if a['kind'] in NOT_MOVING]) + [
         MOVING.format(days=_days_of((windows or {}).get(window), first), n='1 action' if n == 1 else f'{n} actions') for window, n in moved.items()]
     found = {'Please ask': ask, 'Unusual': unusual, 'Normal': normal + [_approved(a, name) for a in cases.values()], 'Refused': refused}
@@ -535,6 +606,8 @@ SAID_TITLE = 'Who was let in, {week}'
 SAID_LOST = 'This page is not complete. Call the person who runs the server.'
 MAILBOXES, SIGN_IN, SETTINGS = 'Mailboxes', 'Sign-in service', 'Settings'
 PASSES, INSTALLED = 'Browser passes', 'Administrators and heads'
+LINKS = ' Open invitations for: {links}.'
+LINKS_SHOWN = False   # a proposal the owner has not seen: not shown before it is agreed
 SAID = {
     'line_mailbox_shared': (MAILBOXES, '{by} let {name} open the shared mailbox {mailbox}.{why}'),
     'line_mailbox_left': (MAILBOXES, '{by} let {name} read {box}, who has left, until {until}.{why}'),
@@ -564,6 +637,7 @@ SAID = {
     'notice_content_account': (SIGN_IN, '{by} changed the account of {name}, or its password.'),
     'notice_content_setup': (SIGN_IN, '{by} changed the sign-in service: {name}.'),
     'notice_content_secret': (SIGN_IN, '{by} looked at or renewed a secret key of the sign-in service.'),
+    'line_full_rights_ended': (SIGN_IN, "{name}'s full rights have ended. {changes}{open}"),
     'line_late': (NOT_COMPLETE, 'The record of {day} was closed more than a day late.'),
     'line_pass': (PASSES, '{by} gave {name} a pass for normal browsers until {until}.{why}'),
     'line_installed_on_administrator': (INSTALLED, '{by} chose {name} as administrator.'),
@@ -591,6 +665,10 @@ def _sentence(at, code, values):
     end = datetime.fromtimestamp(int(given['until']), at.tzinfo) if 'until' in given else at + timedelta(hours=int(given.get('hours') or 0))
     if 'day' in given:
         given['day'] = day_text(given['day'])
+    if 'count' in given:
+        n = int(given['count'])
+        given['changes'] = 'Nothing was changed.' if n == 0 else '1 change was made.' if n == 1 else f'{n:,} changes were made.'
+    given['open'] = LINKS.format(links=given['links']) if LINKS_SHOWN and 'links' in given else ''
     words = dict.fromkeys(('name', 'mailbox', 'value', 'department', 'whose'), 'not known')
     words.update(given, by=doer(given), why=f' Reason: {given["reason"]}' if 'reason' in given else '',
                  used=f' Also used by: {given["others"]}.' if 'others' in given else '',

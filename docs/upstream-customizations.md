@@ -2702,6 +2702,24 @@ every authentik upgrade.**
 - **Workaround to retire:** when authentik can keep one attribute from its administrators.
 - **Tests:** `tests/test_content_guard.py` (the real texts, authentik as a stand-in).
 
+### AUTHENTIK-25 Full rights only for a while, through one separate account
+
+- **What and why:** nobody holds full rights in daily work (owner, 27 December 2026; P28). `integrations/authentik/full-rights/full_rights.py` makes the
+  account, group and flow `full-rights`, the application `full-rights-commands` (checks the business system's Ed25519 signature), a notification
+  rule without recipients that ends what is over at the next event, and a role that lets the business system read events and expression policies.
+  `move` takes `is_superuser` off every other group. The invitation service also accepts an invitation the business system signed. Live objects, with
+  receipts, a rollback and a way back.
+- **Relies on (2026.8.7):** the login stage storing the end of the session as a fixed time; sessions being looked up by `expires`; an inactive
+  person being signed out at the next request; a policy changing `pending_user` in the plan before the login stage; `re_evaluate_policies`;
+  policies running inside the request; notification rules evaluating their policies for every event (worker); `GroupParentageNode`; `Role.assign_perms`;
+  guardian's `RoleModelPermission` and `RoleObjectPermission` with rising numbers; authentik's managed role `ak-managed-role--user-<number>`; the names
+  `authentik Admins` and `default-email-transport`; the recovery link of authentik's own page being a `FlowToken`; `BlueprintInstance.enabled`; `User.uuid` staying
+  the same when an account is renamed; an event with an action of our own (`custom_full_rights_open`) reaching the notification rules.
+- **Upgrade:** **re-check:** "Real authentik" (`.github/workflows/full-rights-real.yml`) passes with the new version, then `check(profile)` is `[]`
+  and one window opens and ends. An update could make a group superuser again: `state()` shows `only_way_to_full_rights`.
+- **Workaround to retire:** when authentik can give full rights for a limited time.
+- **Tests:** `tests/test_full_rights.py`, `integrations/authentik/full-rights/test_native.py`.
+
 ## ownCloud oCIS and ownCloud Web (Drive)
 
 Made against: oCIS 8.2.3, ownCloud Web 12.5.0. Being moved to 9.0 (P126): checked from the source of
@@ -3635,11 +3653,14 @@ Made against: commit `c843a4a` (1.22.1, re-applied 2 December 2026, P163), `inte
 ### MAIL-12 The mailbox of somebody who has left takes no mail and sends none (P198; made against Stalwart 1.3.2, from its source)
 
 - **What and why:** `integrations/mail/mailbox_left.py`, run by the program of MAIL-11 (owner, 27 December 2026). One system Sieve script, `p198-left`, at the RCPT stage
-  (`x:MtaStageRcpt`, `script`) refuses the addresses; the account's `permissions` become `Merge` with `authenticate`, `authenticateWithAlias`, `emailSend` and `jmapEmailSubmissionCreate` denied; its
-  `description` gets " (left)".
+  (`x:MtaStageRcpt`, `script`) refuses the addresses; the account's `permissions` become `Merge` with `authenticate`, `authenticateWithAlias`, `emailSend` and `jmapEmailSubmissionCreate` denied, and `emailReceive`
+  while the script refuses the address; its `description` gets " (left)". The account's running script is switched off (`SieveScript/set`), its addresses go from `x:MailingList`, waiting mail is cancelled
+  (`EmailSubmission/set`, and `x:QueuedMessage` for what its rules sent).
 - **Relies on:** a script's `reject` text that begins with three digits and a space being the SMTP answer; `envelope "to"` being the one recipient at that stage; the variables
   `env.authenticated_as` and `env.spf.result`; the same stage running for a mail sent over JMAP; a denied permission winning over the role's, and app passwords
-  and API keys holding no more than their account; `x:Action/set` with `ReloadSettings` taking over a changed script; `Principal/get` answering `description` to whoever the folders are shared with.
+  and API keys holding no more than their account; `x:Action/set` with `ReloadSettings` taking over a changed script; `Principal/get` answering `description` to whoever the folders are shared with;
+  delivery to an account without `emailReceive` failing for good before its rules run, and the notice going to the return path, which for a rule is the colleague; one running script per account, which
+  holds the forwarding, filters and automatic replies of the webmail too; `onSuccessDeactivateScript` and `onSuccessActivateScript`; a query of the queue by `returnPath` finding parts of an address.
 - **Upgrade:** **re-check** on the test site, with one account and an alias of it:
   1. mail from outside to the address, the alias and `address+x`: refused with the sentence, the successor's address only with an SPF pass (**silent** otherwise);
   2. mail from a colleague in the webmail and the phone app: the same sentence on the screen, and the other recipients still get it;
@@ -3647,7 +3668,9 @@ Made against: commit `c843a4a` (1.22.1, re-applied 2 December 2026, P163), `inte
   4. a second change of the script counts without a restart;
   5. an open session, an app password made before, and SMTP with it all stop; reading and sending;
   6. the reader sees the mailbox as "... (left)", read only, and is offered no sender of that name;
-  7. taken back: mail, sign-in, the old name; retention's `status` stays clean throughout.
+  7. a colleague's rule and a list of the server that name the address: nothing arrives, the colleague gets one notice, an outside sender none;
+  8. a forwarding rule and an automatic reply of the account: nothing leaves; a mail timed for later is shown as cancelled and does not go;
+  9. taken back: mail, sign-in, the old name, the list, the rule that ran (and only that one); retention's `status` stays clean throughout.
 - **Not proved yet:** nothing of this has run on a server (27 December 2026).
 - **Tests:** `tests/test_mailbox_left.py` (stand-in; the script's text is compared, not run).
 

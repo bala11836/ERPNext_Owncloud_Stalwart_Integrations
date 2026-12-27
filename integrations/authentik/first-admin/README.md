@@ -22,6 +22,9 @@ Rerun the same command to issue a new link, for example after a lost passkey;
 the previous link stops working. Remove the lost passkey under the user's MFA
 devices in the admin interface.
 
+After the move to [full rights for a while](../full-rights/README.md) the new administrator joins the administrators' group without full
+rights, and gets those with `open_on_server`.
+
 ## Existing instances: switch off `akadmin` only
 
     ./first-admin.sh --akadmin-only <authentik server container>

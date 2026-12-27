@@ -79,7 +79,7 @@ def _problems_before(profile, snap):
     if group and (group.is_superuser or group.parents.exists()):
         problems.append("the reader group exists with superuser rights or parents")
     reader = User.objects.get(username=profile["reader"])
-    if reader.is_superuser or reader.ak_groups.filter(name=profile["staff_group"]).exists():
+    if reader.is_superuser or reader.ak_groups.filter(name__in=[profile["staff_group"], "authentik Admins"]).exists():
         problems.append("the reader is a superuser or a staff member; it must be a separate account")
     return problems
 

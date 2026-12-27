@@ -31,7 +31,7 @@ import frappe
 from erpnext_drive_integrations.custom_hr import owner_rules as rules, ownership, request_log, signin_service
 
 CONFIG_KEY = 'cloud_content_guard'     # {"groups": [names]}: the groups that open content
-GROUPS = ('Mail Archive Readers', 'authentik Admins')
+GROUPS = ('Mail Archive Readers', signin_service.ADMIN_GROUP)
 APPLICATION = 'content-guard-commands'
 SETTING = 'mailbox_approval'           # off, watch, on (app_settings.py); the sign-in service takes a missing, altered or old one as `on`
 STARTED = 'content_guard_started'      # in the database, so a registry that was taken away is noticed
@@ -148,9 +148,9 @@ def _proved(attributes, uuid, kind, value):
 def person(row, watched):
     attributes = row.get('attributes') or {}
     groups = {str(g.get('name')) for g in row.get('groups_obj') or ()} & watched
-    if row.get('is_superuser'):
-        groups.add('*')     # administrator of the sign-in service, by whatever group
-    return {'pk': row['pk'], 'name': str(row.get('name') or ''), 'username': _text(row.get('username')), 'email': _text(row.get('email')).lower(),
+    if row.get('is_superuser') or signin_service.ADMIN_GROUP in {str(g.get('name')) for g in row.get('groups_obj') or ()}:
+        groups.add('*')     # administrator of the sign-in service, by whatever group; after the move (full_rights.py) only the group says so
+    return {'pk': row['pk'], 'active': row.get('is_active') is not False, 'name': str(row.get('name') or ''), 'username': _text(row.get('username')), 'email': _text(row.get('email')).lower(),
             'mailbox': _text(attributes.get('office_mailbox')), 'chat': _text(attributes.get('chat_name')), 'groups': sorted(groups),
             'says': _says(attributes, row['uuid']), 'signed': _proved(attributes, row['uuid'], 'mailbox', attributes.get('office_mailbox')),
             'drive': _proved(attributes, row['uuid'], 'drive_admin', 'yes')}
@@ -290,7 +290,7 @@ def _standing(state):
 
 
 def _digest(one):
-    return hashlib.sha256(json.dumps({k: v for k, v in one.items() if k not in ('says', 'signed')}, sort_keys=True).encode()).hexdigest()[:16]
+    return hashlib.sha256(json.dumps({k: v for k, v in one.items() if k not in ('says', 'signed', 'active')}, sort_keys=True).encode()).hexdigest()[:16]
 
 
 # ---------- the comparison (no Frappe, no network) ----------

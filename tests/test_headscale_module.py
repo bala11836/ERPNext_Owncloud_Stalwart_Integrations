@@ -34,8 +34,9 @@ class HeadscaleModuleTest(unittest.TestCase):
         for rule in policy["acls"]:
             self.assertEqual(rule["action"], "accept")
         client_rules = [r for r in policy["acls"] if "tag:phone" in r["src"]]
-        self.assertEqual(client_rules, [{"action": "accept", "src": ["tag:phone"], "dst": ["tag:erp:443"]}],
-                         "P241: phones reach the ERP only, on 443")
+        self.assertEqual(client_rules, [{"action": "accept", "src": ["tag:phone"], "dst": ["tag:erp:443"]},
+                                        {"action": "accept", "src": ["tag:phone"], "proto": "udp", "dst": ["tag:erp:7882"]}],
+                         "P241: phones reach the ERP only, on 443; P140: and the call server's one port there, UDP only")
         self.assertEqual([r for r in policy["acls"] if r["src"] == ["tag:thinclient"]][0]["dst"], ["tag:server:443"])
         self.assertEqual(policy["tagOwners"]["tag:erp"], ["group:admins"])
         # P308 (owner, 20 December 2026): LocalSend between thin clients only, on its port only.
@@ -52,8 +53,9 @@ class HeadscaleModuleTest(unittest.TestCase):
                          ["tag:desktopclient:53317", "tag:erp:7882", "tag:server:443", "tag:signin-gate:443", "tag:thinclient:53317"])
         # P140 (owner, 25 December 2026): calls run only over the private network: UDP to the call server's one port, on
         # the ERP's node; the server's own check that it carries the tag is integrations/chat/check_calls.py.
-        self.assertEqual([r for r in policy["acls"] if any(":7882" in d for d in r["dst"]) and "tag:thinclient" in r["src"]],
-                         [{"action": "accept", "src": ["tag:thinclient"], "proto": "udp", "dst": ["tag:erp:7882"]}])
+        # Every kind of device that people call from, each by a line of its own, and nobody else.
+        self.assertEqual(sorted((r["src"], r.get("proto"), r["dst"]) for r in policy["acls"] if any(":7882" in d for d in r["dst"])),
+                         [([tag], "udp", ["tag:erp:7882"]) for tag in ("tag:desktopclient", "tag:phone", "tag:thinclient")])
         for tag in ("tag:admin", "tag:phone", "tag:thinclient", "tag:server", "tag:erp"):
             self.assertIn(tag, policy["tagOwners"])
 

@@ -1174,6 +1174,8 @@ class TheReview(OwnerSite):
         queries = ('select sid from tabSessions', 'select password from __Auth', 'SELECT * FROM `tabOAuth Bearer Token`',
                    'select 1 from `TABOAUTH AUTHORIZATION CODE`', 'select sid from tabsessions s')
         with mock.patch.dict('sys.modules', WaysRound.console(self)):
+            self.world.committed['DocType'] = {'Customer': {}}
+            self.world.rollback()
             for query in queries:
                 self.act(A, 'qr', app=False)
                 self.assertEqual(self.code(administrators.console_execute, json.dumps({'type': 'SQL', 'console': query})), 'server_only')

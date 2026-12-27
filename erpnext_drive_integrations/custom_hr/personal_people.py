@@ -166,7 +166,11 @@ def may_run(report, user):
         return True
     if about in rules.KIND_OF or about == 'Employee':
         return reads_all(user, about)
-    return about not in rules.RIGHTS and about not in rules.COPIES
+    from erpnext_drive_integrations.custom_hr import personal_insights
+    if about in rules.RIGHTS or about in rules.COPIES or about not in personal_insights.open_types() | rules.OPEN_REPORTS:
+        return False
+    # A query the company wrote may read other tables than the type it is filed under.
+    return report.get('is_standard') == 'Yes' or not report.get('query') or personal_insights.only_open(report.get('query'), rules.OPEN_REPORTS)
 
 
 def guard_run(report):

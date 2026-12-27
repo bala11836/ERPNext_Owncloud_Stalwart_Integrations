@@ -1370,10 +1370,10 @@ Made against: v16.60.0 (`1b2d7e0`). See also FRAPPE-5, -7, -8.
   (`Insights Data Source v3`, read again in 3.51.0) and `data_import.download_template` (it can carry records and asks only for read).
   Since the review of 27 December 2026 also (read in Frappe 16.63.1, ERPNext 16.62.0, Frappe HR 16.60.2): `frappe.utils.jinja.get_jenv`,
   `Database.sql` (only while a foreign text is rendered), `workflow.get_workflow_safe_globals`, `TemplatePage.render_template` and
-  `desk.search.sanitize_searchfield` (`personal_templates.install`, once in a process); mixins on Report, Employee and User; `clear_user_permissions` and
-  `add_user_permissions`; HR Manager reads Email Queue, personal mails only. Frappe checks the level of a field in filters, `order_by` and `group_by`
+  `desk.search.sanitize_searchfield` (`personal_templates.install`, once in a process; the fingerprints of the apps' own texts are kept in Redis per release, `remember`); mixins on Report, Employee and User; `clear_user_permissions` and
+  `add_user_permissions`; ERPNext's `employee.create_user`, which writes `user_id` past every check (only HR Head, owner or server); HR Manager reads Email Queue, personal mails only. Frappe checks the level of a field in filters, `order_by` and `group_by`
   itself (`database/query.py`, `check_filter_field_permission`): look at it again, our guide relies on it.
-  **Upgrade: re-check** each of these, new modules for Insights' list (`personal_rules.OPEN_MODULES`), new personal types and fields, and the tests of the SOP [personal data](sop/personal-data.md), "Checks on the test site".
+  **Upgrade: re-check** each of these, new modules for Insights' list (`personal_rules.OPEN_MODULES`, also for texts and reports: `OPEN_TEXT`, `OPEN_REPORTS`), new personal types and fields, and the tests of the SOP [personal data](sop/personal-data.md), "Checks on the test site".
   **Silent** if a wrapped function moves: old values or files show again.
 
 

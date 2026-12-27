@@ -270,7 +270,7 @@ class RightsAndLevels(OwnerSite):
 
 
 # Record types of the business modules, as World.get_all answers them (it does not look at the module).
-OPEN_TYPES = {each: {} for each in ('Project', 'Sales Invoice', 'Customer', 'Department', 'GL Entry', 'Activity Cost')}
+OPEN_TYPES = {each: {} for each in ('Project', 'Sales Invoice', 'Customer', 'Department', 'Employee Group', 'GL Entry', 'Activity Cost')}
 
 
 class Rights:
@@ -432,6 +432,12 @@ class Insights(OwnerSite):
                       'select 1 from `tabProject` p join `tabLeave Adjustment` l', 'select bio from tabEmployee e, `tabProject`'):
             self.act(A, 'qr', app=False)
             self.assertEqual(self.code(self.ask, query), 'server_only', query)
+        for query in ('select * from tabUser', 'select pas\u017fport_number from tabEmployee', 'select x from `tab\u017falary Slip`', 'select u.* from `tabUser` u', 'select name from `tabEmployee Group`'):
+            self.act(A, 'qr', app=False)
+            self.assertEqual(self.code(self.ask, query), 'server_only', query)
+        self.act(A, 'qr', app=False)
+        self.ask('select tabular, table_no as tablet from tabProject where x = "a"')
+        self.ask('select count(*) from tabUser')
         self.world.committed['User'][C]['roles'] = ['Accounts User']
         self.act(C, 'qr', app=False)
         self.ask('select debit from `tabGL Entry`')

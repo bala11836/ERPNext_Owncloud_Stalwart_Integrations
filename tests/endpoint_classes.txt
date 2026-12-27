@@ -22,6 +22,7 @@ custom_hr.administrators.add_user_permissions
 custom_hr.administrators.clear_user_permissions
 custom_hr.administrators.complete_app_setup
 custom_hr.administrators.console_execute
+custom_hr.administrators.create_user
 custom_hr.administrators.initialize_system_settings_and_user
 custom_hr.administrators.pilot_request
 custom_hr.administrators.setup_complete

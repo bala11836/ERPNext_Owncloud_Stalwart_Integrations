@@ -274,6 +274,8 @@ class OwnerSite(gates.Site):
         self.enrolled = {A, B, C, OWNER, PERSON}
         self.signatures, self.mails = [], w.mails
         db = types.SimpleNamespace(
+            get_tables=lambda cached=True: [f'tab{each}' for each in (
+                'Singles', 'Sessions', 'User', 'Employee', 'Customer', 'File', 'Communication', *w.rows('DocType'))],
             sql=w.sql, get_value=w.get_value, set_value=w.set_value, exists=w.exists, commit=w.commit, rollback=w.rollback,
             escape=lambda value: "'" + str(value).replace("'", "''") + "'",
             after_commit=types.SimpleNamespace(add=lambda call: w.tx().after.append(call)), is_table_missing=lambda e: False)

@@ -641,6 +641,8 @@ def guard_profile_row(doc, method=None):
     given = _stored_roles(doc.get('role_profile'), 'Role Profile')
     if given & power_roles() or given & personal_roles.opening_roles() and method != 'on_trash':
         refuse('owner_phone_only')
+    if method != 'on_trash':
+        personal_roles._refuse_roles(doc.get('parent'), given, frappe.session.user)
 
 
 def guard_account_row(doc, method=None):
@@ -666,9 +668,14 @@ def guard_profile(doc, method=None, old=None, new=None, merge=False):
         refuse('server_only')
     if (has - had) & personal_roles.opening_roles():
         refuse('owner_phone_only')
-    if has != had and any(_protected(u) for u in frappe.get_all(
-            'User Role Profile', filters={'role_profile': doc.name, 'parenttype': 'User'}, pluck='parent') or []):
+    gained = _stored_roles(new, 'Role Profile') - had if merge else has - had
+    if has == had and not gained:
+        return
+    holders = frappe.get_all('User Role Profile', filters={'role_profile': doc.name, 'parenttype': 'User'}, pluck='parent') or []
+    if any(_protected(user) for user in holders):
         refuse('administrator_protected')
+    for user in holders:   # their accounts are saved by a job of Frappe later, as nobody's doing
+        personal_roles._refuse_roles(user, gained, frappe.session.user)
 
 
 def guard_role(doc, method=None, old=None, new=None, merge=False):
@@ -777,7 +784,8 @@ def guard_report(doc, method=None):
     """Report: no query reads what signs somebody in (sessions, tokens, the table of passwords), nor a personal table (a
     report runs past the record rights, for every role on it)."""
     query = str(doc.get('query') or '')
-    if not _may() and (rules.SIGN_IN_TABLES.search(query) or personal_rules.reads_personal(query) or personal_rules.reads_money(query)):
+    if not _may() and (rules.SIGN_IN_TABLES.search(query) or personal_rules.reads_personal(query) or personal_rules.reads_money(query)
+                         or personal_rules.reads_inside(query) or not personal_insights.only_open(query, personal_rules.OPEN_REPORTS)):
         refuse('server_only')
 
 
@@ -874,23 +882,34 @@ def add_user_permissions(data):
     return user_permission.add_user_permissions(data)
 
 
+@frappe.whitelist(methods=['POST'])
+def create_user(employee, email=None, create_user_permission=0):
+    """ERPNext's button on an employee writes the link straight into the table, before any rule is asked."""
+    if not (_may() or personal_data_sees_all(frappe.session.user)):
+        refuse('owner_only')
+    from erpnext.setup.doctype.employee import employee as original
+    return original.create_user(employee, email, create_user_permission)
+
+
 def _to_an_administrator(value, actor):
     """Whether this account is an administrator's or belongs to no employee."""
     return bool(value) and (rules.one_account(value, actor) or _protected(value) or not personal_roles._active_employee(value))
 
 
 def guard_employee(doc, method=None):
-    """Employee validate: an administrator, in a window or with another role too, links no account to an employee and changes no such
-    link (whoever holds the account sees that person's records); and puts no administrator above others. The HR Head does."""
+    """Employee validate: only the HR Head, the owner and the server link an account to an employee or change such a link (whoever holds
+    the account sees that person's records); and an administrator puts no administrator above others."""
     actor = frappe.session.user
-    if _may() or not personal_roles._administrator(actor) or personal_data_sees_all(actor):
+    if _may() or personal_data_sees_all(actor):
         return
     before = None if doc.is_new() else (doc.get_doc_before_save() or frappe.get_doc('Employee', doc.name))
 
     def changed(field):
         return (doc.get(field) or None) != ((before.get(field) if before else None) or None)
-    if changed('user_id'):
+    if changed('user_id') or before is None and doc.get('create_user_automatically'):
         refuse('owner_only')
+    if not personal_roles._administrator(actor):
+        return
     if any(changed(field) and _to_an_administrator(doc.get(field), actor) for field in ('leave_approver', 'expense_approver', 'shift_request_approver')):
         refuse('owner_only')
     if changed('reports_to') and doc.get('reports_to') and _to_an_administrator(

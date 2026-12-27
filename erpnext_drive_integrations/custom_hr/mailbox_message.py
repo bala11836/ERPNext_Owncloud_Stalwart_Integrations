@@ -141,7 +141,7 @@ def waiting(state, sees):
     """For the list: what is not told yet, only of people `sees` says yes to."""
     return [{'id': one['id'], 'whose': one['whose_name'], 'name': one['name'], 'start': one['start'], 'end': one['end'] or None, 'hold': one['hold'] or None,
              'hold_by': one['hold_by'] or None, 'hold_reason': one['hold_reason'] or None, 'hold_until': one['hold_until'] or None}
-            for one in state['tell'].values() if sees(one['whose'])]
+            for one in sorted(state['tell'].values(), key=lambda one: one['start']) if sees(one['whose'])]
 
 
 # ---------- every five minutes ----------

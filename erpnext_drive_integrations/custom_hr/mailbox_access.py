@@ -415,7 +415,7 @@ def mailbox_list():
     return {'code': 'done', 'message': mailbox_message._setting(mailbox_message.WHEN), 'messages': mailbox_message.waiting(state, sees), 'decides': mine, 'hours': _hours(), 'mailboxes': boxes, 'readers': readers,
             'new_shared': _unlisted(state),
             'open': [{'id': o['id'], 'mailbox': o['mailbox'], 'kind': o['kind'], 'whose': o['whose_name'], 'until': o['until'] or None,
-                      'name': ownership.full_name(o['reader']) if o['reader'] else o['login']} for o in state['open'].values()
+                      'name': ownership.full_name(o['reader']) if o['reader'] else o['login']} for o in sorted(state['open'].values(), key=lambda o: (o['mailbox'], o['login']))
                      if not _over(o, state, admins, approved, people) and (not o['whose'] or sees(o['whose']))],
             'changes': [{'id': c['id'], 'name': c['name'], 'before': c['before'], 'after': c['after'], 'others': c['others']}
                         for c in guard._open()[2] if c['kind'] == 'mailbox' and whose_answer(c, approved, people) == mine]}

@@ -2384,7 +2384,7 @@ class MobileNativeTests(unittest.TestCase):
         # The app knows every refusal of the server: it sends the bare code.
         codes = re.findall(r"'(mailbox_\w+)'", (ROOT / 'erpnext_drive_integrations/custom_hr/owner_rules.py').read_text(encoding='utf-8').split('MAILBOX_CODES := (')[1].split('))')[0])
         self.assertEqual(len(codes), 17)
-        self.assertEqual(set(re.findall(r'^        "(mailbox_\w+)",$', rules, re.M)), set(codes))
+        self.assertEqual(set(re.findall(r'"(mailbox_\w+)" to ', rules)), set(codes))
 
     def test_heads_and_administrators_open_from_their_row_only(self):
         # The owner and the MD, 27 Dec 2026: the highest rights there are. The row under More is the only way to the page: no alert,

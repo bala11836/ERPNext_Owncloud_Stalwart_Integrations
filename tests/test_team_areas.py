@@ -378,7 +378,7 @@ class Areas(OwnerSite):
             row[sync.CHAT_NAME_FIELD] = named.get(user)
         for space in chat_rules.wanted_spaces(LAYOUT):
             for alias in (space['alias'], *(room['alias'] for room in space['rooms'])):
-                server.rooms[alias] = {'name': alias, 'members': {server.user_id}}
+                server.rooms[alias] = {'name': alias, 'members': {server.user_id}, 'children': set()}
         for patch in (mock.patch.object(sync, 'settings', return_value={'url': 'x'}), mock.patch.object(sync, 'bot', return_value=server),
                       mock.patch.object(server, 'exists', return_value=True)):
             patch.start()
@@ -496,6 +496,36 @@ class Areas(OwnerSite):
         self.assertTrue(all('boss.d' in names for names in found.values()), 'every room')
         self.assertIn('pm.m', found[PAY], 'no room is closed yet')
         self.assertFalse(sync._ruled())
+
+    def test_off_a_new_department_named_like_a_group_room_opens_it_as_before(self):
+        self.switch('no')
+        server, w = self.chat(), self.world.committed
+        self.act(A)
+        areas.keep_rooms()
+        w['Department']['Management - X'] = {'department_name': 'Management', 'is_group': 0, 'disabled': 0}
+        for user in (MEENA, BOSS):
+            w['Employee'][f'EMP-{user}'].update(department='Management - X', designation='Clerk')
+        self.act(A)
+        sync.sync_person(MEENA)
+        self.assertIn(MANAGEMENT, self.in_rooms(server, 'meena.k'))
+        self.act(A)
+        sync.sync_spaces()
+        self.assertIn(MANAGEMENT, self.in_rooms(server, 'boss.d'))
+        self.act(A)
+        self.assertNotIn(MANAGEMENT, sync.groups())
+        self.assertTrue(areas._read()['rooms'][MANAGEMENT]['group'], 'written on: it is asked for once the rule is on')
+        self.switch('yes')
+        self.act(HR)
+        self.assertIn(MANAGEMENT, sync.groups())
+
+    def test_off_a_record_that_cannot_be_written_stops_no_room(self):
+        self.switch('no')
+        server = self.chat()
+        self.world.committed['Employee'][f'EMP-{MEENA}']['department'] = 'Accounts - X'
+        self.act(A)
+        with mock.patch.object(areas, '_keep', side_effect=OSError('no registry')):
+            sync.sync_spaces()
+        self.assertIn('room-head-office-accounts', self.in_rooms(server, 'meena.k'))
 
     def test_a_site_that_never_switched_it_on_goes_on_when_the_record_cannot_be_read(self):
         with areas._registry() as db:

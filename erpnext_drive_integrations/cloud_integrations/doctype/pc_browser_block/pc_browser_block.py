@@ -21,6 +21,7 @@ class PCBrowserBlock(Document):
             self.pass_reason = None
         if self.pass_until and self.has_value_changed('pass_until'):
             from frappe.utils import get_datetime, now_datetime
+            browser_block.not_to_oneself(self.user)
             left = int((get_datetime(self.pass_until) - now_datetime()).total_seconds())
             if left > browser_block.PASS_HOURS * 3600:
                 browser_block.refuse_admin('pass_too_long', self.user)

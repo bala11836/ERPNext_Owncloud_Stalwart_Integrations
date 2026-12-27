@@ -152,6 +152,7 @@ browser says of itself, and for a new account at once. There is no list, and no 
 | ERP Desktop, but the PC did not prove itself, or it is outside its gate | "This PC could not be confirmed. Close ERP Desktop and open it again. If it still fails, tell your administrator." and [Try again] |
 | a thin client without its gate, in every application | "This thin client could not be confirmed. Switch it off and on again. If it still fails, tell your administrator." and [Try again] |
 | the owner switches it on without ever having signed in through ERP Desktop or a thin client | "... has not used ERP Desktop yet. They would be locked out. Nothing was changed." |
+| the sign-in service would refuse the owner's own session by its list of gates, or does not answer | "They would be locked out. Nothing was changed." (code `signin_service_refuses`) |
 
 1. The operator sets up the second gate and the check at the sign-in service (`integrations/authentik/browser-block/README.md`) and sees every line of its test list.
 2. **The report before the switch.** The administrator or the owner reads `browser_block.report` (30 days, the business system) and the operator `browser_only` at the sign-in service (all
@@ -162,16 +163,16 @@ browser says of itself, and for a new account at once. There is no list, and no 
 4. Somebody without their PC: a **pass** for that one person of at most 24 hours, with a reason of its own (also when a running pass is made longer), given by an administrator in "PC Browser
    Block" ([SOP](../sop/browser-block-and-pass.md)). It ends by itself, and with it the sign-ins made in an ordinary browser; deleting the row ends it at once. The owner is told at once; if
    nobody could be told, the administrator and the alert inbox read "Ravi's pass works, but the owner could not be told. Please tell them." The owner sees in `browser_block.passes` how often
-   each administrator gave one, to whom and why, and how often to themselves; administrators cannot see or change that list.
+   each administrator gave one, to whom and why; administrators cannot see or change that list.
 5. **Members of the Apple group keep the browser** until our own apps for Apple devices are out: on an iPhone or iPad (`browser_apple_phone`) and on a Mac (`browser_apple_mac`), with their
-   Apple Passwords key. Each switch, off, ends it at once, open sessions too; so does leaving the group. On any other device a member is refused as everybody. The owner sees each such
+   Apple Passwords key. Each switch, off, ends it at once, open sessions too. Who leaves the group opens nothing new from that moment; what is open ends within the hour. On any other device a member is refused as everybody. The owner sees each such
    sign-in in `browser_block.apple_sign_ins`; at Drive, mail and chat it stands in the sign-in service's event log. Approvals made this way stay marked `apple-signin`.
 6. All our clients fail: the operator, on the server, `browser_block.off` (all, here and at the sign-in service), `on_again`, or `let_in` for one person
    (`bench --site <site> execute erpnext_drive_integrations.portal.browser_block.let_in --kwargs "{'user': '...', 'hours': 4}"`). With the business system down: `off()` or `let_in()` in the
    sign-in service itself. The owner is told of each: here at once; what was done at the sign-in service within about an hour (`off()` there: within about two), as soon as the business system runs.
 
 **What protects against everybody being locked out** (it replaces the rule that one administrator must still be able to use a browser): the owner can switch it on only after having signed in
-through a computer of ours, through its gate; a switch or a check that cannot be read stops nobody; the phone app does not depend on the gates; the ways back on both servers need no sign-in;
+through a computer of ours, through its gate, and only while the sign-in service answers that it would let in the very session the owner uses at that moment (a wrong gate address there would shut out everybody); a switch or a check that cannot be read stops nobody; the phone app does not depend on the gates; the ways back on both servers need no sign-in;
 and a recovery link made on the sign-in service's server opens that service's own administration.
 
 **What goes on without a client of ours** (nobody sits at a Desk there, or there is no sign-in):
@@ -191,15 +192,19 @@ and a recovery link made on the sign-in service's server opens that service's ow
 | Way | Now |
 |:--|:--|
 | a phone's or tablet's browser, "desktop site", a browser that calls itself our app | refused: only the app's own key counts at the sign-in service |
+| **the phone's browser with the app's own key** (the app signs in to chat and mail through it, so the browser has a session) | that session finishes the app's own sign-ins and nothing else: the Desk, Drive, the web mail and the documents are refused with the phone's text. **Open: the chat screen for browsers** in that same browser, because chat's own service signs in both under one name; the same person reads the same chat in the app |
+| **an administrator acting as somebody** ("impersonate") at Drive, mail or chat, from any client | refused whether the switch is on or not ("Sign in as yourself."); the owner is told within the hour. The Desk refuses it itself, and tells the owner at once |
 | Drive's own desktop and phone programs | refused: they sign in through a browser, and their old sign-ins end at the switch |
 | mail programs with an app password | refused by the mail server already: people cannot make one |
 | the QR code or an iPhone's passkey for a PC's browser | refused outside a gate |
 | a session from before | ends at the switch; also refused at the next application |
 | **a Mac or iPhone that is none:** a member of the Apple group makes a PC's browser say it is a Mac and signs in with their iPhone's key | **open** until the switch is off: no server can see the true kind of device. Only members can, and each sign-in is written down |
 | **an iPad that says "Mac"** | counts as a Mac (Safari's default), so `browser_apple_mac` decides for it |
-| **a Drive app token:** whoever is signed in can have the file store make one, for use in any program | **open**: the front door has to refuse it from outside the servers |
-| **an API key in the business system,** which an administrator can make for a person; the phone app's own token taken out of a phone | **open**: they open the interface for programs, not the Desk |
-| **a pass again and again,** also to oneself | possible; the owner is told each time and sees the numbers |
+| **a Drive app token:** whoever is signed in could have the file store make one, for use in any program | the front door refuses `/auth-app` and every sign-in with name and password (Basic) at Drive's public address; only a public link's own password passes. Our own programs use Drive's inner address. **Tokens people already made** end when their maker said, without an upper limit, and are worth nothing outside from that day; the operator deletes them at the switch ([SOP](../sop/browser-block-and-pass.md)). Our own live 30 days |
+| **an API key in the business system,** which an administrator could make for a person | refused when it is made and when it is used, also an old one: only a program's account that the owner named in `api_key_accounts` may have one, never a person's. The owner is told (`custom_hr/api_keys.py`, codes `api_key_person`, `api_key_not_named`) |
+| **the phone app's own token** taken out of a phone | **open**: it opens the interface for programs, not the Desk |
+| **a pass again and again** | possible; the owner is told each time and sees the numbers |
+| **a pass to oneself** | refused for everybody, the owner too (`pass_to_self`): another administrator or the owner gives it. With one administrator only the owner can, or the operator on the server (`let_in`) |
 | **an administrator of the sign-in service** can change the check or the Apple group itself | open by its nature: as few people as possible, and its event log is read |
 | a cookie copied out of ERP Desktop and used behind the same gate; an administrator's own device, which reaches every node of the private network | open |
 | an application without a logout address (the documents opened without the Desk) | may stay signed in until its own session ends; `check` at the sign-in service names them |
@@ -385,7 +390,7 @@ sign-ins of 30 days, how many had no key, of how many people, how many are signe
   tells it; without it nobody is refused, so `same_person.check` counts the sign-ins that came without. **Not covered:** Drive, mail and chat opened as that person directly at the sign-in service.
 - **`on`** (default, in production from day one): that session ends, also at the sign-in gateway, and the person signs in again. **`watch`**: only for the test site until a clean run there: one line in the
   administrators' alert inbox, at most once a day for each person and code, with a code (`other_account`, `old_session`) and no page (`on` writes it too). Only the owner sets it below `on`; the owner by mail and in the
-  Desk, and the administrators in the alert inbox, are told (`signin_person_check_lowered`), and the alert stands until it is on again. At most 5 people an hour are signed out this way, each counted once; then the administrators read `limit_reached` and the rest is only reported. `old_session` (signed in before this release) is never ended.
+  Desk, and the administrators in the alert inbox, are told (`signin_person_check_lowered`), and the alert stands until it is on again. At most 5 people an hour and 10 in 24 hours are signed out this way, each counted once (at the ten the check only reports, and the owner is told at once: `signin_person_check_day_limit`); then the administrators read `limit_reached` and the rest is only reported. `old_session` (signed in before this release) is never ended.
   `not_comparable` (other mark, same sign-in name) means the two providers name accounts differently: one line for everybody, nobody is ended; correct `sub_mode` first.
 
 ## 4. The rules
@@ -494,6 +499,7 @@ sign-ins of 30 days, how many had no key, of how many people, how many are signe
 | `browser_signin_block` (Phone App Settings) | no | yes or no | owner |
 | `phone_key_only` (Phone App Settings) | no | yes or no | owner |
 | `signin_person_check` (Phone App Settings) | on; the test site sets watch until its first clean run | off, watch, on | owner; below `on` is told to the owner and the administrators |
+| `api_key_accounts` (Phone App Settings) | empty: no account may have an API key | enabled accounts of programs; never a person's, an administrator's or the owner's | owner |
 | `browser_apple_phone`, `browser_apple_mac` (Phone App Settings) | yes, yes; only used while the block is on | yes or no | owner |
 | passes ("PC Browser Block") | none | one person each; at most 24 hours, counted in real time, so another time zone in the System Settings makes none longer; a reason each | administrators; the owner is told |
 | `browser_block.passes`, `browser_block.apple_sign_ins` | 90 days | 1 to 730 days back; older ones are deleted | owner reads; nobody changes |

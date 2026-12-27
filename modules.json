@@ -360,6 +360,7 @@
         "tests/test_custom_hr_face_privacy.py",
         "tests/test_mobile_contract.py",
         "tests/owner_site.py",
+        "tests/test_api_keys.py",
         "tests/test_owner_and_administrators.py",
         "tests/test_personal_data.py",
         "tests/test_full_rights.py",
@@ -1178,6 +1179,8 @@
         "deployment/stacks/processing.compose.json",
         "tools/enroll_worker.py",
         "tools/retarget_worker.py",
+        "tools/drive_direct.py",
+        "tests/test_drive_front_door.py",
         "tests/test_retarget_worker.py"
       ],
       "depends_on": [
@@ -1185,6 +1188,7 @@
         "dms"
       ],
       "tests": [
+        "tests/test_drive_front_door.py",
         "tests/test_retarget_worker.py"
       ],
       "upstream": [

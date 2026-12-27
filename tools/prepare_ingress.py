@@ -52,6 +52,23 @@ def test_identity_origin(profile):
 MAIL_PASSWORD_HEADER = 'HeaderRegexp(`Authorization`, `(?i)^[ \\t]*basic`)'
 
 
+# P198 (27 December 2026): a Drive app token opens Drive in any program, for as long as it lives, whatever way its owner has to
+# sign in. Drive makes them at /auth-app and takes them only as a password (HTTP Basic; oCIS app_auth.go), so both are refused
+# on Drive's own address, for everybody. Our own programs use Drive's inner address (http://drive-ocis:9200, or this server's
+# loopback port). What stays: a password-protected public link, whose user name is always "public". Traefik knows no "all but",
+# so the pattern spells out every other beginning; a second header beside the first one hides nothing. The same rule guards
+# production (deployment/production/drive.traefik.yaml); tests/test_drive_front_door.py reads every route.
+def _all_but(text,last):
+    """Matches what does not begin with `text` and one character of `last`."""
+    pattern='($|[^'+last+'])'
+    for letter in reversed(text):pattern='($|[^'+letter+']|'+letter+pattern+')'
+    return pattern
+
+
+DRIVE_CLOSED=('(PathRegexp(`(?i)^/+auth-app`) || HeaderRegexp(`Authorization`, `^[ \\t]*(?i:basic)($|[^ ]| '
+              +_all_but('cHVibGljO','g-v')+')`))')      # base64 of "public:"
+
+
 # P112: an application is not opened on its own. A person's page visit to an application's own address (a browser
 # says so: a GET with "Sec-Fetch-Dest: document"; inside the Desk it says "iframe") goes to the Desk, which opens that
 # application at the same place ("#drive:/files/..."). Only the listed page addresses are redirected. Everything a
@@ -184,6 +201,8 @@ def prepare(source, profile):
                 'sso.session_status','sso.backchannel','push.worker']]
     route('erp-bootstrap',hosts['erp'],'erp',250,'('+' || '.join(public)+')',middleware=['identity-clean'])
     route('drive',hosts['drive'],'drive',middleware=['frame'])
+    middlewares['drive-closed']={'ipAllowList':{'sourceRange':['127.0.0.1/32']}}
+    route('drive-app-tokens',hosts['drive'],'noop@internal',400,DRIVE_CLOSED,middleware=['drive-closed'])
     route('office',hosts['office'],'office',middleware=['frame'])
     # ONLYOFFICE 10 has no admin panel; its status page (/info) and cluster
     # interface (/internal), also under a /<version>/ prefix, stay private even if

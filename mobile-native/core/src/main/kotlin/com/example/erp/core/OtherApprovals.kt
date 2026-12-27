@@ -9,7 +9,8 @@ import java.time.LocalDateTime
  * `approval` (one item, read live) and `approval_decide` (one workflow action, on the version and state the person
  * saw, once per request ID). ERPNext's workflow decides who may act; the buttons are exactly the item's `actions`.
  * Nothing here is kept on the phone. R12 (MD, 13 Dec: everything in the app): any workflow document the server lists
- * opens and is decided here; only a kind code this app does not know is not decided, never a guess.
+ * opens and is decided here; only a kind code this app does not know, or a document without a kind that waits for
+ * another reason than an approval (P3c), is not decided, never a guess.
  *
  * Path table (one test per row in OtherApprovalsTest; the screen's side in ServerApprovalsTest):
  *

@@ -1,5 +1,6 @@
 """The admin alert inbox at /admin-alerts (P72, P53): open alerts, those resolved in the last week, admin tools."""
 import frappe
+from frappe.sessions import get_csrf_token
 from frappe.utils.oauth import get_oauth2_authorize_url
 
 from erpnext_drive_integrations.admin_alerts import api
@@ -16,6 +17,7 @@ def get_context(context):
         frappe.throw('Only administrators can see the alerts.', frappe.PermissionError)
     context.no_cache = 1
     context.title = 'Alerts'
+    context.csrf_token = get_csrf_token()
     context.open_alerts, context.resolved_alerts = api.page_alerts(frappe.session.user)
     context.admin_links = api.links()
     context.links_note = api.LINKS_NOTE

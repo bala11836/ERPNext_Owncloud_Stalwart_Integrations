@@ -402,6 +402,8 @@ SETTINGS = (
             'no answer: nothing is shown', 10, 120, owner_only=True, phone=False),
     Setting('support_help_wait_minutes', 10, 'number', 'Minutes before a person hears that nobody answered their request for help',
             'they may keep waiting or cancel', 1, 60, owner_only=True, phone=False),
+    Setting('support_help_admin_minutes', 10, 'number', 'Minutes before a request for help with work also goes to the administrators',
+            'when nobody of the department took it', 1, 60, owner_only=True, phone=False),
     Setting('support_help_keep_days', 365, 'number', 'Days a request for help is kept',
             'who asked, who helped, the answers and times; never a picture or a page', 30, 3650, owner_only=True, phone=False),
     # P364 (the owner's agent, #225, 22 December 2026: "our rule that times are settings"): custom_hr/computer_changes.py.
@@ -416,6 +418,9 @@ SETTINGS = (
     # P198 (owner, 26 December 2026: the page /admin-updates): desktop_updates/service.py.
     Setting('update_approval_remind_days', 15, 'number', 'Days before the end of an update\'s approval the page asks for it again',
             'an approval counts for 60 days', 7, 30, phone=False),
+    # Owner, 27 December 2026: a numbered problem nobody took within an hour is told again, once (admin_alerts/problems.py).
+    Setting('problem_remind_minutes', 60, 'number', 'Minutes before a problem nobody took is told to the administrators again',
+            'once; a problem is a fault with a number of its own, such as HELP-4', 10, 1440, phone=False),
     Setting('windows_client_name', 'ERP Desktop', 'text', 'Name of the Windows client',
             'as `name` in its config.json; shown on the page for its updates', pattern=SHOWN_NAME, phone=False),
 )

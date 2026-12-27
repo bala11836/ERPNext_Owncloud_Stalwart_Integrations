@@ -3,9 +3,7 @@ package support
 import (
 	"bytes"
 	"context"
-	"crypto/sha256"
 	"encoding/binary"
-	"encoding/hex"
 	"errors"
 	"io"
 	"math/rand/v2"
@@ -124,9 +122,7 @@ func (e *fakeERP) said() string {
 	return strings.Join(e.answers, ", ")
 }
 
-const viewID, secret = "cccccccccccccccccccccccccccccccc", "abababababababababababababababababababababababababababababababab"
-
-func hashOf(s string) string { sum := sha256.Sum256([]byte(s)); return hex.EncodeToString(sum[:]) }
+const viewID, attempt = "cccccccccccccccccccccccccccccccc", "1"
 
 type rig struct {
 	*Support
@@ -147,7 +143,7 @@ func relay(tags ...string) *apitype.WhoIsResponse {
 
 func newRig(t *testing.T, more ...func(*Support)) *rig {
 	r := &rig{t: t, win: &fakeWindow{ok: true}, msgs: make(chan Message, 100), who: relay(RelayTag),
-		erp: &fakeERP{grants: 3600, s: State{Allowed: true, State: "taken", Helper: "Priya", SecretSHA256: hashOf(secret), AnswerSeconds: 30}}}
+		erp: &fakeERP{grants: 3600, s: State{Allowed: true, State: "taken", Helper: "Priya", Attempt: 1, AnswerSeconds: 30}}}
 	r.win.size(300, 200)
 	o := Options{ERP: r.erp, Title: "Windows client",
 		WhoIs: func(context.Context, string) (*apitype.WhoIsResponse, error) {
@@ -197,9 +193,9 @@ func (r *rig) dial() *viewer {
 }
 
 // relayed is a connection as the relay makes it.
-func (r *rig) relayed(id, secret string) *viewer {
+func (r *rig) relayed(id, attempt string) *viewer {
 	v := r.dial()
-	io.WriteString(v.c, "support-v1 "+id+" "+secret+"\n")
+	io.WriteString(v.c, "support-v1 "+id+" "+attempt+"\n")
 	return v
 }
 
@@ -292,7 +288,7 @@ func (v *viewer) ends(t *testing.T) {
 func (r *rig) open(encodings ...int32) (*viewer, string) {
 	r.t.Helper()
 	r.allowed()
-	v := r.relayed(viewID, secret)
+	v := r.relayed(viewID, attempt)
 	r.Bar(viewID, true)
 	if err := v.handshake(); err != nil {
 		r.t.Fatal(err)
@@ -335,7 +331,7 @@ func faster(change func(*timing)) func(*Support) {
 	}
 }
 
-// Only the relay's own tag, only the line, only the secret of an allowed view, and only once.
+// Only the relay's own tag, only the line, only the attempt of an allowed view, and only once.
 func TestWhoIsHeard(t *testing.T) {
 	person := relay()
 	person.UserProfile.LoginName = "boss@example.com"
@@ -351,15 +347,14 @@ func TestWhoIsHeard(t *testing.T) {
 			r.mu.Lock()
 			r.who = who
 			r.mu.Unlock()
-			r.relayed(viewID, secret).closed(t)
+			r.relayed(viewID, attempt).closed(t)
 			r.quiet()
 			r.wantLog("accept, refused: not the relay")
 		})
 	}
 	other := strings.Repeat("0", 32)
 	for name, line := range map[string]string{
-		"another secret": "support-v1 " + viewID + " " + strings.Repeat("0", 64) + "\n", "another view": "support-v1 " + other + " " + secret + "\n",
-		"the hash": "support-v1 " + viewID + " " + hashOf(secret) + "\n",
+		"another attempt": "support-v1 " + viewID + " 2\n", "another view": "support-v1 " + other + " 1\n",
 	} {
 		t.Run(name, func(t *testing.T) {
 			r := newRig(t)
@@ -369,11 +364,18 @@ func TestWhoIsHeard(t *testing.T) {
 			io.WriteString(v.c, line)
 			v.closed(t)
 			r.wantLog("accept, refused: no such view")
+			if err := r.relayed(viewID, attempt).handshake(); err != nil {
+				t.Fatal("the wrong line took the relay's place: ", err)
+			}
 		})
 	}
 	for name, line := range map[string]string{
-		"another word": "support-v2 " + viewID + " " + secret + "\n", "no line feed": "support-v1 " + viewID + " " + secret + "R",
-		"web": strings.Repeat("GET / HTTP/1.1\r\n", 10),
+		"another word": "support-v2 " + viewID + " 1\n", "no line feed": "support-v1 " + viewID + " 1RFB 003.008\n",
+		"no attempt": "support-v1 " + viewID + "\n", "an empty one": "support-v1 " + viewID + " \n", "0": "support-v1 " + viewID + " 0\n",
+		"01": "support-v1 " + viewID + " 01\n", "10000": "support-v1 " + viewID + " 10000\n", "text": "support-v1 " + viewID + " one\n",
+		"+1": "support-v1 " + viewID + " +1\n", "a space after it": "support-v1 " + viewID + " 1 \n", "a carriage return": "support-v1 " + viewID + " 1\r\n",
+		"the secret of before": "support-v1 " + viewID + " " + strings.Repeat("ab", 32) + "\n",
+		"web":                  strings.Repeat("GET / HTTP/1.1\r\n", 10),
 	} {
 		t.Run(name, func(t *testing.T) {
 			r := newRig(t)
@@ -386,19 +388,88 @@ func TestWhoIsHeard(t *testing.T) {
 	}
 }
 
-func TestTheSecretIsGoodOnceAndOnlyAfterAllow(t *testing.T) {
+// The same request again: the helper asked anew, or let go and another one with the same name took it.
+func TestTheNextAttempt(t *testing.T) {
 	r := newRig(t, faster(nil))
-	r.relayed(viewID, secret).closed(t) // nothing is open
+	r.allowed()
+	r.Bar(viewID, true)
+	r.End(viewID)
+	r.next("support_ended") // the relay of attempt 1 never came
+	next := func(n int) {
+		t.Helper()
+		r.erp.set(func(s *State) { *s = State{Allowed: true, State: "taken", Helper: "Priya", Attempt: n} })
+		r.allowed()
+		r.Bar(viewID, true)
+	}
+	next(2)
+	r.relayed(viewID, "1").closed(t) // it comes now
+	v := r.relayed(viewID, "2")
+	if err := v.handshake(); err != nil {
+		t.Fatal("the late one took the place: ", err)
+	}
+	r.End(viewID)
+	v.ends(t)
+	r.next("support_ended")
+	said := r.erp.said()
+	r.erp.set(func(s *State) { *s = State{Allowed: true, State: "taken", Helper: "Priya", Attempt: 2} })
+	r.Open(viewID) // the ERP counts up; if it ever did not, a used attempt is refused before the person is asked
+	if m := r.next("support_ended"); m.Reason != "not_allowed" || r.erp.said() != said {
+		t.Fatalf("%+v %q", m, r.erp.said())
+	}
+	next(9999)
+	v = r.relayed(viewID, "9999")
+	if err := v.handshake(); err != nil {
+		t.Fatal(err)
+	}
+	for n := range 2 * kept { // the memory has an end, the newest stay
+		r.Support.mu.Lock()
+		r.cur.expected = viewID + " " + strconv.Itoa(n+1000)
+		r.Support.mu.Unlock()
+		c, relay := net.Pipe()
+		go io.WriteString(relay, "support-v1 "+viewID+" "+strconv.Itoa(n+1000)+"\n")
+		r.Support.cur.conn = make(chan net.Conn, 1)
+		r.meet(pipeFrom{c})
+	}
+	if len(r.used) != kept || !r.wasUsed(viewID, 1000+2*kept-1) || r.wasUsed(viewID, 9999) {
+		t.Fatal(r.used)
+	}
+}
+
+// pipeFrom is a connection with an address, as the network's have.
+type pipeFrom struct{ net.Conn }
+
+func (pipeFrom) RemoteAddr() net.Addr { return &net.TCPAddr{IP: net.IPv4(100, 64, 0, 9), Port: 5} }
+
+// Another attempt was seen while the question was open: withdrawn, whatever the ERP says a moment later and whatever is clicked.
+func TestAWithdrawnQuestionIsNotAnswered(t *testing.T) {
+	for _, click := range []bool{true, false} {
+		r := newRig(t, func(s *Support) { s.time.lookEvery = 30 * time.Millisecond })
+		r.Open(viewID)
+		r.next("support_ask")
+		r.erp.set(func(s *State) { s.Attempt = 2 })
+		m := r.next("support_ended") // the look saw it, nobody clicked
+		r.erp.set(func(s *State) { s.Attempt = 1 })
+		r.Answer(viewID, click)
+		time.Sleep(50 * time.Millisecond)
+		if m.Reason != "not_allowed" || r.erp.said() != "" {
+			t.Fatalf("%+v %q", m, r.erp.said())
+		}
+	}
+}
+
+func TestAnAttemptIsGoodOnceAndOnlyAfterAllow(t *testing.T) {
+	r := newRig(t, faster(nil))
+	r.relayed(viewID, attempt).closed(t) // nothing is open
 	r.wantLog("refused: no such view")
 	r.Open(viewID)
 	r.next("support_ask")
-	r.relayed(viewID, secret).closed(t) // the question is
+	r.relayed(viewID, attempt).closed(t) // the question is
 	r.Answer(viewID, true)
 	r.next("support_started")
-	first := r.relayed(viewID, secret)
+	first := r.relayed(viewID, attempt)
 	r.wantLog("refused: no such view, refused: no such view, accept")
 	time.Sleep(50 * time.Millisecond)
-	r.relayed(viewID, secret).closed(t) // a second time
+	r.relayed(viewID, attempt).closed(t) // a second time
 	r.Bar(viewID, true)
 	if err := first.handshake(); err != nil {
 		t.Fatal(err)
@@ -408,7 +479,7 @@ func TestTheSecretIsGoodOnceAndOnlyAfterAllow(t *testing.T) {
 	if m := r.next("support_ended"); m.Reason != "ended_person" {
 		t.Fatal(m)
 	}
-	r.relayed(viewID, secret).closed(t)
+	r.relayed(viewID, attempt).closed(t)
 	if got := r.erp.said(); got != "allow, ended:ended_person" {
 		t.Fatal(got)
 	}
@@ -422,7 +493,7 @@ func TestSilentConnections(t *testing.T) {
 		r.dial()
 	}
 	time.Sleep(50 * time.Millisecond)
-	r.relayed(viewID, secret).closed(t) // all places are taken for the moment
+	r.relayed(viewID, attempt).closed(t) // all places are taken for the moment
 	r.quiet()
 }
 
@@ -434,7 +505,8 @@ func TestTheERPDecides(t *testing.T) {
 		"not allowed":   {func(e *fakeERP) { e.s = State{State: "ended", Reason: "cancelled"} }, "refused: not allowed by the ERP", "cancelled"},
 		"no answer":     {func(e *fakeERP) { e.silent = true }, "refused: the ERP gave no answer", "lost"},
 		"runs already":  {func(e *fakeERP) { e.s.State = "allowed" }, "refused: not allowed by the ERP", "lost"},
-		"no hash":       {func(e *fakeERP) { e.s.SecretSHA256 = "" }, "refused: not allowed by the ERP", "not_allowed"},
+		"no attempt":    {func(e *fakeERP) { e.s.Attempt = 0 }, "refused: not allowed by the ERP", "not_allowed"},
+		"attempt 10000": {func(e *fakeERP) { e.s.Attempt = 10000 }, "refused: not allowed by the ERP", "not_allowed"},
 		"nobody's name": {func(e *fakeERP) { e.s.Helper = "\u202e \n" }, "refused: the helper has no name", "not_allowed"},
 	} {
 		t.Run(name, func(t *testing.T) {
@@ -480,22 +552,17 @@ func TestConsent(t *testing.T) {
 			r.erp.set(func(s *State) { s.Helper = "Ravi" })
 			r.Answer(viewID, true)
 		}, "refused: the question was over", "not_allowed", ""},
-		"another question": {func(r *rig) {
-			r.erp.set(func(s *State) { s.SecretSHA256 = hashOf("x") })
+		"another helper of the same name": {func(r *rig) {
+			r.erp.set(func(s *State) { s.Attempt = 2 })
 			r.Answer(viewID, true)
 		}, "refused: the question was over", "not_allowed", ""},
-		"another helper, seen while asking": {func(r *rig) { r.erp.set(func(s *State) { s.Helper = "Ravi" }) }, "not_allowed", "not_allowed", ""},
-		"another secret, seen while asking": {func(r *rig) { r.erp.set(func(s *State) { s.SecretSHA256 = hashOf("x") }) }, "not_allowed", "not_allowed", ""},
+		"another helper, seen while asking":  {func(r *rig) { r.erp.set(func(s *State) { s.Helper = "Ravi" }) }, "not_allowed", "not_allowed", ""},
+		"another attempt, seen while asking": {func(r *rig) { r.erp.set(func(s *State) { s.Attempt = 2 }) }, "not_allowed", "not_allowed", ""},
 		"another attempt, and the person declines the old one": {func(r *rig) {
-			r.erp.set(func(s *State) { s.SecretSHA256 = hashOf("x") })
+			r.erp.set(func(s *State) { s.Attempt = 2 })
 			r.Answer(viewID, false)
-		}, "declined", "declined", ""},
-		"no hash ends nothing": {func(r *rig) {
-			r.erp.set(func(s *State) { s.SecretSHA256 = "" })
-			time.Sleep(150 * time.Millisecond)
-			r.quiet()
-			r.End(viewID)
-		}, "ended_person", "ended_person", "ended:ended_person"},
+		}, "refused: the question was over", "not_allowed", ""},
+		"allowed without an attempt, seen while asking": {func(r *rig) { r.erp.set(func(s *State) { s.Attempt = 0 }) }, "not_allowed", "not_allowed", ""},
 		"the ERP says no to Allow": {func(r *rig) {
 			r.erp.mu.Lock()
 			r.erp.refuse = true
@@ -509,7 +576,7 @@ func TestConsent(t *testing.T) {
 			if m := r.next("support_ask"); m.Name != "Priya" || m.ID != viewID {
 				t.Fatalf("%+v", m)
 			}
-			r.relayed(viewID, secret).closed(t)
+			r.relayed(viewID, attempt).closed(t)
 			r.wantLog("refused: no such view")
 			c.do(r)
 			if m := r.next("support_ended"); m.ID != viewID || m.Reason != c.reason {
@@ -543,7 +610,7 @@ func TestOneAtATimeAndAskedEachTime(t *testing.T) {
 	r.End("")
 	r.next("support_ended")
 	r.erp.set(func(s *State) {
-		*s = State{Allowed: true, State: "taken", Helper: "Priya", SecretSHA256: hashOf(secret)}
+		*s = State{Allowed: true, State: "taken", Helper: "Priya", Attempt: 2}
 	})
 	r.Open(viewID) // the helper asks again: the person is asked again
 	r.next("support_ask")
@@ -556,12 +623,13 @@ func TestTheERPDuringAView(t *testing.T) {
 		change func(*fakeERP)
 		reason string
 	}{
-		"ended by the helper": {func(e *fakeERP) { e.s = State{State: "ended", Reason: "ended_helper"} }, "ended_helper"},
-		"no right any more":   {func(e *fakeERP) { e.s = State{State: "ended", Reason: "not_allowed"} }, "not_allowed"},
-		"silent":              {func(e *fakeERP) { e.silent = true }, "lost"},
-		"time limit":          {func(e *fakeERP) { e.s = State{State: "ended", Reason: "time_limit"} }, "time_limit"},
-		"another helper":      {func(e *fakeERP) { e.s.Helper = "Ravi" }, "not_allowed"},
-		"another secret":      {func(e *fakeERP) { e.s.SecretSHA256 = hashOf("x") }, "not_allowed"},
+		"ended by the helper":        {func(e *fakeERP) { e.s = State{State: "ended", Reason: "ended_helper"} }, "ended_helper"},
+		"no right any more":          {func(e *fakeERP) { e.s = State{State: "ended", Reason: "not_allowed"} }, "not_allowed"},
+		"silent":                     {func(e *fakeERP) { e.silent = true }, "lost"},
+		"time limit":                 {func(e *fakeERP) { e.s = State{State: "ended", Reason: "time_limit"} }, "time_limit"},
+		"another helper":             {func(e *fakeERP) { e.s.Helper = "Ravi" }, "not_allowed"},
+		"no attempt":                 {func(e *fakeERP) { e.s.Attempt = 0 }, "not_allowed"},
+		"same name, another attempt": {func(e *fakeERP) { e.s.Attempt = 2 }, "not_allowed"},
 	} {
 		t.Run(name, func(t *testing.T) {
 			r := newRig(t, quick)
@@ -577,13 +645,6 @@ func TestTheERPDuringAView(t *testing.T) {
 			}
 		})
 	}
-	t.Run("no hash ends nothing", func(t *testing.T) {
-		r := newRig(t, quick)
-		r.open(16)
-		r.erp.set(func(s *State) { s.SecretSHA256 = "" })
-		time.Sleep(600 * time.Millisecond)
-		r.quiet()
-	})
 	t.Run("sixty minutes at most, whatever the ERP says", func(t *testing.T) {
 		if maxSession != time.Hour {
 			t.Fatal(maxSession)
@@ -623,7 +684,7 @@ func TestTheERPDuringAView(t *testing.T) {
 func TestStartsCovered(t *testing.T) {
 	r := newRig(t, faster(nil))
 	r.allowed()
-	v := r.relayed(viewID, secret)
+	v := r.relayed(viewID, attempt)
 	r.Bar(viewID, true)
 	if err := v.handshake(); err != nil {
 		t.Fatal(err)
@@ -736,7 +797,7 @@ func TestCoverSequence(t *testing.T) {
 	v.ends(t)
 	r.next("support_ended")
 	r.erp.set(func(s *State) {
-		*s = State{Allowed: true, State: "taken", Helper: "Priya", SecretSHA256: hashOf(secret)}
+		*s = State{Allowed: true, State: "taken", Helper: "Priya", Attempt: 2}
 	})
 	r.allowed()
 	if _, _, c, _ := r.view(); !c.all || c.seq != -1 {
@@ -874,7 +935,7 @@ func TestNothingBeforeTheBar(t *testing.T) {
 		r.Answer(viewID, true)
 		r.next("support_started")
 		defer time.Sleep(50 * time.Millisecond) // until it was let in
-		return r, r.relayed(viewID, secret)
+		return r, r.relayed(viewID, attempt)
 	}
 	for name, do := range map[string]func(r *rig){
 		"never said":     func(*rig) {},
@@ -1059,7 +1120,7 @@ func TestSlowMessageAndSlowHandshakeEnd(t *testing.T) {
 
 	r = newRig(t, faster(func(w *timing) { w.handshakeWait = 150 * time.Millisecond }))
 	r.allowed()
-	v = r.relayed(viewID, secret)
+	v = r.relayed(viewID, attempt)
 	r.Bar(viewID, true)
 	v.ends(t) // it never says its version
 	r.next("support_ended")
@@ -1069,7 +1130,7 @@ func TestBadHandshake(t *testing.T) {
 	for _, reply := range []string{"RFB 003.003\n", "RFB 003.007\n", "GET / HTTP/1", "RFB 003.008\n\x02", "RFB 003.008\n\x10"} {
 		r := newRig(t)
 		r.allowed()
-		v := r.relayed(viewID, secret)
+		v := r.relayed(viewID, attempt)
 		r.Bar(viewID, true)
 		v.c.Write([]byte(reply))
 		v.ends(t)

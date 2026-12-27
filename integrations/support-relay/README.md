@@ -27,11 +27,11 @@ and whether a view may go on; the device itself asks the person. The whole workf
    whole, whatever name leads here; no cookie is read). The signature is HMAC-SHA256 with the relay's key over `support-relay-v1 <id>/<attempt>-<hash>`. Anything
    else is 403 or 404 before it takes a place; a third waiting connection of one attempt is 503.
 2. The first message, within 10 seconds, is `{"ticket": "..."}`: the one the address was made for, not shown before, or the ERP is not asked. The ERP takes it once (`relay_api.redeem`) and names the
-   device, its tag and the one-time word for it.
+   device, its tag and the attempt, which must be the one of the address.
 3. The device is looked up by the control server's name, never by what a device calls itself. It must be the only one of that
    name and have exactly the tag the ERP named, `tag:thinclient` or `tag:desktopclient`. TCP 5900 is dialled and no other
    port; the network's policy allows no other either.
-4. The relay writes `support-v1 <id> <one-time word>` to the device and `{"ok": true}` to the Desk. From then on pictures are
+4. The relay writes `support-v1 <id> <attempt>` to the device and `{"ok": true}` to the Desk. From then on pictures are
    binary messages.
 5. Text messages to the Desk: `{"covered": "all" | "part" | "none"}` before the picture it is about, and one
    `{"ended": "<reason>"}` at the end.

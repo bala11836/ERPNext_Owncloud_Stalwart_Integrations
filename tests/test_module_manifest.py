@@ -67,6 +67,9 @@ FILL = "after an update the shell asks each module's own settings reader what ap
 # P390: the borders between modules that are crossed without a declared dependency: (from, to): (why, the files, relative
 # to the app's folder). Not a pattern to follow: a new file here needs a reason, and an entry that is no longer true fails.
 CROSSED = {
+    ('admin-alerts', 'custom-hr'): ("after how long a numbered problem is told again is a phone app setting", 'admin_alerts/problems.py'),
+    ('support-help', 'admin-alerts'): (ALERT, 'support_help/api.py'),
+    ('team-tasks', 'admin-alerts'): ("the Inbox says who has a numbered problem in the words of the alert inbox", 'team_tasks/inbox.py'),
     ('chat-rooms', 'team-tasks'): ("the levels and projects that decide who is in which room are the team tasks' records", 'chat_rooms/sync.py'),
     ('custom-hr', 'admin-board'): (
         "the computer's list of settings shows the accounts in a security setting by name, never by address, with the admin "

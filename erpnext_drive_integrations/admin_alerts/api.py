@@ -279,11 +279,13 @@ def mark_seen(names, user):
 def page_alerts(user):
     """Open alerts (newest first, with `unread`) and those resolved in the last 7 days."""
     fields = ["name", "source", "host", "severity", "status", "title", "detail", "link", "first_seen", "last_seen",
-              "resolved_at", "repeat_count", "_seen"]
+              "resolved_at", "repeat_count", "_seen", "problem", "taken_by", "reminded_at", "cause"]
     open_alerts = frappe.get_all(DOCTYPE, filters={"status": "Open"}, fields=fields, order_by="last_seen desc")
     resolved = frappe.get_all(DOCTYPE, filters={"status": "Resolved", "resolved_at": [">", add_days(now_datetime(), -7)]},
                               fields=fields, order_by="resolved_at desc")
+    from erpnext_drive_integrations.admin_alerts import problems
     for alert in open_alerts + resolved:
+        alert["shown"] = problems.shown(alert, user) if alert.get("problem") and alert["status"] == "Open" else None
         alert["unread"] = alert["status"] == "Open" and user not in _seen_by(alert.get("_seen"))
         alert["link"] = alert.get("link") if LINK.fullmatch(alert.get("link") or "") else ""
     return open_alerts, resolved

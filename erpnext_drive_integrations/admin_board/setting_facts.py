@@ -63,12 +63,12 @@ _BY_TOPIC = {
     'alerts': {'app': '''remind_hours latest_app_version latest_app_sha256 app_download_per_hour test_reports_per_hour
         test_reports_per_day test_reports_kept_per_phone test_report_store_mb phone_report_screens speed_record
         speed_record_people_off windows_update_alert_days
-        update_approval_remind_days windows_client_name''',
+        update_approval_remind_days problem_remind_minutes windows_client_name''',
                'crash': 'retention_days max_report_kb reports_per_person_hour rising_per_hour new_kind_alerts_per_hour',
                'notifications': '''day_start day_end notice_mail reminder_hours notice_mail_after_hours
         notice_mail_within_days keep_days'''},
     'network': {'app': '''thinclient_waiting_minutes thinclient_tpm_self_approve thinclient_tpm_renew
-        support_help_minutes support_help_answer_seconds support_help_wait_minutes support_help_keep_days
+        support_help_minutes support_help_answer_seconds support_help_wait_minutes support_help_admin_minutes support_help_keep_days
         thinclient_ticket_proof thinclient_key_days browser_signin_block phone_key_only signin_person_check private_network
         private_network_roles private_network_key_minutes private_network_joins_per_day'''},
     'display': {'app': 'modules language date_format time_format photo_max_side_px'},
@@ -82,12 +82,12 @@ _NOW = {
         second_device_max_hours phone_request_keep_hours apple_pay_limit apple_signin_approvals decision_signature
         decision_signature_seconds pay_resend_after_rollback decision_web_view_unsigned send_key_idle_days
         late_signature_kinds thinclient_tpm_self_approve thinclient_tpm_renew
-        support_help_minutes support_help_answer_seconds support_help_wait_minutes support_help_keep_days
+        support_help_minutes support_help_answer_seconds support_help_wait_minutes support_help_admin_minutes support_help_keep_days
         thinclient_ticket_proof thinclient_key_days browser_signin_block phone_key_only signin_person_check
         thinclient_waiting_minutes phone_admin_roles face_report_roles private_network_roles
         private_network_joins_per_day test_reports_per_hour test_reports_per_day test_reports_kept_per_phone
         test_report_store_mb phone_report_screens computer_change_keep_days hr_link_stamp_since windows_update_alert_days
-        update_approval_remind_days windows_client_name''',
+        update_approval_remind_days problem_remind_minutes windows_client_name''',
     'face': '''hand_mark_review_percent attestation_list_max_days identify_per_hour capture_per_hour enrol_per_hour
         queue_photo_per_hour request_keep_days recheck_tries report_close_margin''',
     'signup': '''requests_per_address_hour requests_per_install_day requests_per_person_day status_per_install_hour

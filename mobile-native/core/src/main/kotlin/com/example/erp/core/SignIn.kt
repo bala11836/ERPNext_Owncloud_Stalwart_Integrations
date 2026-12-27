@@ -151,7 +151,9 @@ data class Tokens(val access: String, val refresh: String?, val expiresAt: Long)
 
 /** The return link, checked. */
 sealed interface Returned {
-    data class Code(val code: String) : Returned
+    data class Code(val code: String) : Returned {
+        override fun toString(): String = "Code(…)" // P392: never a code in a log
+    }
 
     data class Refused(val why: SignInFailure) : Returned
 }
@@ -265,7 +267,8 @@ sealed interface Door {
 
     /** Signed in. [problems] are the settings the server sent wrongly. */
     /** [contract]: the start answer's `contract`, so a screen is offered only where the server has its calls (b113). */
-    data class In(val person: SignedIn, val newerServer: Boolean = false, val problems: List<String> = emptyList(), val facts: Facts? = null, val contract: String? = null) : Door
+    /** [accessChanged] (P396): this start answer's access is not the one the app showed before; the person is told. */
+    data class In(val person: SignedIn, val newerServer: Boolean = false, val problems: List<String> = emptyList(), val facts: Facts? = null, val contract: String? = null, val accessChanged: Boolean = false) : Door
 
     data class Update(val have: String, val need: String) : Door
 

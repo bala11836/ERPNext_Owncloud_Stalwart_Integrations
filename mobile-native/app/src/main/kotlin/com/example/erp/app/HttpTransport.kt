@@ -1,5 +1,6 @@
 package com.example.erp.app
 
+import com.example.erp.core.AccessWatch
 import com.example.erp.core.CallLimits
 import com.example.erp.core.CallTimes
 import com.example.erp.core.FaceAddon
@@ -86,6 +87,10 @@ open class HttpTransport(
     @Volatile
     var signDecision: (method: String, requestId: String, body: String) -> String? = { _, _, _ -> null }
 
+    /** P396 (core [AccessWatch]): whether the call that leaves now also asks for the number of what the person may do. */
+    @Volatile
+    var asksAccess: () -> Boolean = { false }
+
     init {
         // API.md: at most 40 of A-Z a-z 0-9 . _ + -; a build with another version name is a build fault.
         require(VERSION.matches(appVersion)) { "the app version is 1 to 40 of A-Z a-z 0-9 . _ + -" }
@@ -123,10 +128,25 @@ open class HttpTransport(
      * One step of the app's own sign-in or key enrolment (P82, [KeyFlow]): a GET, or a POST of [json], to the ERP or
      * the sign-in service only, in the session [jar] (its cookies sent and kept; on a POST the `authentik_csrf`
      * cookie's value as `X-authentik-CSRF`, as the sign-in service asks). A redirect is never followed: its Location
-     * is handed back for the rules to decide. No `X-App-Version` or token goes with it, and nothing of it is logged.
+     * is handed back for the rules to decide. No `X-App-Version` or token goes with it, and nothing of it is logged but
+     * (P395) the class name of the error when no answer came: never its message, which can hold an address.
      * Null: no answer (no connection, a timeout, an address that is not one of the two).
      */
-    open fun hop(jar: CookieManager, address: String, json: Map<String, Any?>? = null, enrol: Boolean = false): Page? {
+    open fun hop(jar: CookieManager, address: String, json: Map<String, Any?>? = null, enrol: Boolean = false): Page? = step(jar, address, json, enrol, null)
+
+    /**
+     * P392: one step of a chat or mail sign-in after the ERP's ([KeyFlow.Round]), as [hop] but for four things: it waits in
+     * the ordinary lane ([CALLS]), so a slow service never holds up a decision or a renewal; [form] is posted as a plain form,
+     * without the sign-in service's own header; a 200 page's text is handed back ([Page.html]); and the cookies stay with
+     * their hosts ([roundCookies], [keepRoundCookies]). [go] (the round goes on) is asked as the request leaves and again
+     * before its answer's cookies are kept.
+     */
+    open fun roundHop(jar: CookieManager, address: String, json: Map<String, Any?>? = null, form: String? = null, go: () -> Boolean = { true }): Page? =
+        step(jar, address, json, false, InRound(form, go))
+
+    private class InRound(val form: String?, val go: () -> Boolean)
+
+    private fun step(jar: CookieManager, address: String, json: Map<String, Any?>?, enrol: Boolean, round: InRound?): Page? {
         val uri = try {
             URI(address)
         } catch (e: java.net.URISyntaxException) {
@@ -136,17 +156,34 @@ open class HttpTransport(
         val connection = try {
             open(uri, signIn = true)
         } catch (e: IOException) {
+            KeyFlow.note(lostLine(e))
             return null
         } catch (e: IllegalArgumentException) {
+            KeyFlow.note(lostLine(e))
             return null
         }
-        // b121: a key enrolment's step ([enrol]) waits CallLimits.ENROL's longer total: its invitation is used once.
-        return bounded(limit(if (enrol) CallLimits.ENROL else "", false), connection, { null }, urgent = true) { gate -> hopOn(connection, gate, jar, uri, json, enrol) }
+        // P395: why no answer came. The first reason counts: past the limit the connection is ended, which is an error too.
+        val why = java.util.concurrent.atomic.AtomicReference<Exception?>()
+        val lost: (Exception) -> Unit = { why.compareAndSet(null, it) }
+        val page = if (round != null) {
+            // P392: a chat or mail round's step: the ordinary lane, never recorded either.
+            unrecorded().bounded(limit("", false), connection, { lost(TimeoutException()); null }, go = round.go) { gate -> hopOn(connection, gate, jar, uri, json, enrol, round, lost) }
+        } else {
+            // b121: a key enrolment's step ([enrol]) waits CallLimits.ENROL's longer total: its invitation is used once.
+            bounded(limit(if (enrol) CallLimits.ENROL else "", false), connection, { lost(TimeoutException()); null }, urgent = true) { gate -> hopOn(connection, gate, jar, uri, json, enrol, null, lost) }
+        }
+        if (page == null) why.get()?.let { KeyFlow.note(lostLine(it)) }
+        return page
     }
 
-    private fun hopOn(connection: HttpURLConnection, gate: Gate, jar: CookieManager, uri: URI, json: Map<String, Any?>?, enrol: Boolean): Page? {
+    /** P395: the error's class name and nothing else of it. */
+    private fun lostLine(e: Exception) = "no answer: ${e.javaClass.simpleName}"
+
+    private fun hopOn(connection: HttpURLConnection, gate: Gate, jar: CookieManager, uri: URI, json: Map<String, Any?>?, enrol: Boolean, round: InRound?, lost: (Exception) -> Unit): Page? {
         try {
-            connection.requestMethod = if (json == null) "GET" else "POST"
+            val form = round?.form
+            val cookies = if (round == null) sessionCookies(jar, uri) else roundCookies(jar, uri, root, signInRoot)
+            connection.requestMethod = if (json == null && form == null) "GET" else "POST"
             connection.instanceFollowRedirects = false
             // b121: an enrolment's step waits as long for its connection and each read as its total ([CallLimits.ENROL]):
             // a slow service is never cut by the shorter per-read limit before it (bounded still caps the whole hop).
@@ -154,12 +191,12 @@ open class HttpTransport(
             connection.readTimeout = if (enrol) CallLimits.SAVE_MS.toInt() else READ_MS
             connection.useCaches = false
             // JSON for every step, as the owner's reference client (p82/android-key-reference) does against the same service.
-            connection.setRequestProperty("Accept", "application/json")
-            cookieHeader(jar, uri)?.let { connection.setRequestProperty("Cookie", it) }
-            if (json != null) {
-                sessionCookies(jar, uri).firstOrNull { it.name == "authentik_csrf" }?.let { connection.setRequestProperty("X-authentik-CSRF", it.value) }
-                val bytes = JSONObject(json).toString().toByteArray()
-                connection.setRequestProperty("Content-Type", "application/json")
+            connection.setRequestProperty("Accept", if (form == null) "application/json" else "text/html")
+            cookieLine(cookies)?.let { connection.setRequestProperty("Cookie", it) }
+            if (json != null || form != null) {
+                if (form == null) cookies.firstOrNull { it.name == "authentik_csrf" }?.let { connection.setRequestProperty("X-authentik-CSRF", it.value) }
+                val bytes = (form ?: JSONObject(json!!).toString()).toByteArray()
+                connection.setRequestProperty("Content-Type", if (form == null) "application/json" else "application/x-www-form-urlencoded")
                 connection.doOutput = true
                 connection.setFixedLengthStreamingMode(bytes.size)
                 connection.connect()
@@ -172,8 +209,14 @@ open class HttpTransport(
             val status = connection.responseCode
             // Past the limit nothing of a late answer is kept in the session.
             gate.pass(body = false)
-            keepCookies(jar, uri, connection.headerFields)
+            if (round == null) keepCookies(jar, uri, connection.headerFields) else synchronized(jar) {
+                if (!round.go()) return null // over meanwhile: the jar may be empty already, and stays so ([KeyFlow.emptyJar])
+                keepRoundCookies(jar, uri, connection.headerFields, signInRoot)
+            }
             val text = (if (status < 400) connection.inputStream else connection.errorStream)?.use { readCapped(it, gate = gate) }.orEmpty()
+            if (round != null && status == 200 && connection.contentType?.substringBefore(';')?.trim().equals("text/html", ignoreCase = true)) {
+                return Page(status, null, null, text)
+            }
             // Nested too deep (b64, L3: JsonDepth) is unreadable as a page is, never a crash of the app.
             val body = if (com.example.erp.core.JsonDepth.tooDeep(text)) null else try {
                 settingsMap(JSONObject(text))
@@ -184,8 +227,10 @@ open class HttpTransport(
             }
             return Page(status, connection.getHeaderField("Location"), body)
         } catch (e: IOException) {
+            lost(e)
             return null
         } catch (e: RuntimeException) {
+            lost(e)
             return null // some phones' network code throws unchecked errors (as in [send])
         } finally {
             connection.disconnect()
@@ -300,6 +345,7 @@ open class HttpTransport(
             // reads too; never on a sign-in form.
             if (wrapped && bearer != null) pendingCheckIn()?.takeIf(::headerText)?.let { connection.setRequestProperty(PENDING_CHECK_IN, it) }
             decision?.let { connection.setRequestProperty(SignedDecision.HEADER, it) }
+            if (wrapped && bearer != null && asksAccess()) connection.setRequestProperty(AccessWatch.HEADER, "1")
             if (body != null) {
                 val bytes = body.toByteArray()
                 connection.doOutput = true
@@ -334,7 +380,7 @@ open class HttpTransport(
             if (document && bytes.size > cap) return Reply.Answer(413, fields = mapOf("code" to com.example.erp.core.ApprovalDocument.TOO_LARGE_CODE), tookMs = took())
             val text = String(bytes, Charsets.UTF_8)
             // P321: the server's own time, for a reading that must not trust the phone's clock (0: no `Date` header).
-            val got = answer(status, text, took(), wrapped).let { if (it is Reply.Answer) it.copy(serverMs = connection.date.takeIf { ms -> ms > 0 }) else it }
+            val got = answer(status, text, took(), wrapped).let { if (it is Reply.Answer) it.copy(serverMs = connection.date.takeIf { ms -> ms > 0 }, access = connection.getHeaderField(AccessWatch.HEADER)) else it }
             // DA-1 (Opus M1): a 401's code may also come in a header; the body's code wins. Only a 401: every other
             // refusal is read as before (a gateway's 5xx or 429 without a code means "no answer", Signup, Recovery).
             val header = if (status == 401 && wrapped) headerCode(ownCode(connection.getHeaderField(UNFORMAT_CODE), connection.getHeaderField(ERROR_CODE)), connection.getHeaderField("WWW-Authenticate")) else null
@@ -1024,7 +1070,29 @@ internal fun sessionCookies(jar: java.net.CookieManager, uri: URI): List<java.ne
 
 /** b124: the Cookie header for [uri] from the session [jar] ([sessionCookies]), `name=value; ...`; null for none. */
 internal fun cookieHeader(jar: java.net.CookieManager, uri: URI): String? =
-    sessionCookies(jar, uri).joinToString("; ") { "${it.name}=${it.value}" }.takeIf { it.isNotEmpty() }
+    cookieLine(sessionCookies(jar, uri))
+
+private fun cookieLine(cookies: List<java.net.HttpCookie>): String? = cookies.joinToString("; ") { "${it.name}=${it.value}" }.takeIf { it.isNotEmpty() }
+
+private fun sameHost(domain: String?, uri: URI?): Boolean = domain != null && uri?.host != null && domain.removePrefix(".").equals(uri.host, ignoreCase = true)
+
+/**
+ * P392: [sessionCookies] in a chat or mail round. The sign-in service ([signIn]) gets its cookies as before, but never one of
+ * the other host's ([other]); any other host gets only the cookies of exactly its own name, so none that the ERP or the
+ * sign-in service set for a domain they share with it.
+ */
+internal fun roundCookies(jar: java.net.CookieManager, uri: URI, other: URI, signIn: URI?): List<java.net.HttpCookie> =
+    sessionCookies(jar, uri).filter { sameHost(it.domain, uri) || (sameHost(uri.host, signIn) && !sameHost(it.domain, other)) }
+
+/** P392: [keepCookies] in a round: of any host but the sign-in service, only cookies for exactly that host are kept. */
+internal fun keepRoundCookies(jar: java.net.CookieManager, uri: URI, headers: Map<String, List<String>>, signIn: URI?) {
+    if (sameHost(uri.host, signIn)) return keepCookies(jar, uri, headers)
+    val own = headers.entries.filter { "Set-Cookie".equals(it.key, ignoreCase = true) }.flatMap { it.value }.filter { line ->
+        val set = runCatching { java.net.HttpCookie.parse(line) }.getOrNull().orEmpty()
+        set.isNotEmpty() && set.all { it.domain == null || sameHost(it.domain, uri) }
+    }
+    keepCookies(jar, uri, mapOf("Set-Cookie" to own))
+}
 
 /** What one face file request ended with ([HttpTransport.fetch]). */
 sealed interface Fetched {

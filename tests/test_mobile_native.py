@@ -61,17 +61,15 @@ class MobileNativeTests(unittest.TestCase):
         manifest = (APP / 'AndroidManifest.xml').read_text(encoding='utf-8')
         self.assertIn('<data android:path="${appLinkPath}" />', manifest)
         self.assertNotIn('/app/signed-in', manifest)
-        # The owner, C2 (6 Dec): the chat client returns to /chat-signed-in on the same host, a verified App Link, and no
-        # private scheme in any build (every <data android:scheme> is https).
+        # P392: the chat and mail clients' returns are read inside the app, so no link opens it for them; no private
+        # scheme in any build (every <data android:scheme> is https).
         self.assertIn('providers.gradleProperty("erpChatLinkPath").getOrElse("/chat-signed-in")', build)
-        self.assertIn('manifestPlaceholders["chatLinkPath"] = chatLinkPath', build)
-        chat = manifest.split('<data android:path="${chatLinkPath}" />')[0].rsplit('<intent-filter', 1)[1]
-        self.assertIn('android:autoVerify="true"', chat)
-        self.assertIn('<data android:scheme="https" />', chat)
-        self.assertIn('<data android:host="${appLinkHost}" />', chat)
+        self.assertEqual(re.findall(r'<data android:path="([^"]+)"', manifest), ['${appLinkPath}', '/erp-mobile-invite'])
+        self.assertNotRegex(build, r'manifestPlaceholders\["(chat|mail)LinkPath"\]')
+        self.assertIn('check(returns == linkPaths)', build)
         self.assertEqual(set(re.findall(r'android:scheme="([^"]+)"', manifest)), {'https'})
         activity = (KOTLIN / 'MainActivity.kt').read_text(encoding='utf-8')
-        self.assertLess(activity.index('ChatAttempt.isChatReturn(link) -> chatLink.returned('), activity.index('work { account.returned(link) }'))
+        self.assertNotRegex(activity, r'isChatReturn|isReturn|chatLink\.returned|mail\.returned')
         core = (NATIVE / 'core/src/main/kotlin/com/example/erp/core/ChatConnect.kt').read_text(encoding='utf-8')
         self.assertIn('fun returnAllowed(link: String): Boolean = httpsLink(link)', core)
 
@@ -847,7 +845,7 @@ class MobileNativeTests(unittest.TestCase):
         notes = re.findall(r'(?<!fun )\bnote\((.*?)\)(?: else |\n| ?\})', flow + desk)
         self.assertEqual(len(notes), len(re.findall(r'(?<!fun )\bnote\(', flow + desk)), notes)  # none missed by the pattern
         for arg in notes:
-            if arg in ('sentLine(what, page)', 'AttestationCheck.of(key).line()', 'walkLine(at, erpBase, now, hop)'):
+            if arg in ('sentLine(what, page)', 'AttestationCheck.of(key).line()', 'walkLine(at, erpBase, now, hop, host)'):
                 continue
             self.assertRegex(arg, r'^"[^"]*(?:"none"[^"]*)?"$', arg)
             for used in re.findall(r'\$\{[^}]*\}|\$[A-Za-z]+', arg):
@@ -1001,6 +999,13 @@ class MobileNativeTests(unittest.TestCase):
         self.assertNotIn('now.asContextElement', within)
         self.assertEqual(hr.count('OfflineReads.read('), 1)
 
+    def test_the_pages_put_a_walk_a_leave_draft_or_a_drawn_fence_in_the_safe_only_for_a_person_who_is_in(self):
+        # P370: every write goes through the account's door and lock, so an open page puts nothing back after the erase.
+        for name in ('ServerHr.DRAFT', 'ServerWalk.KEPT', 'ServerWalk.DRAWN'):
+            puts = [line.strip() for p in KOTLIN.rglob('*.kt') for line in p.read_text(encoding='utf-8').splitlines() if f'put({name}' in line]
+            self.assertEqual(len(puts), 1, name)
+            self.assertIn('else account.whileIn { Safe(this).put(' + name + ', text) }', puts[0])
+
     def test_the_safe_stores_nothing_in_the_clear_and_goes_with_the_key(self):
         safe = (KOTLIN / 'Safe.kt').read_text(encoding='utf-8')
         # Every write is sealed with the data key first, and a locked app writes nothing.
@@ -1066,6 +1071,7 @@ class MobileNativeTests(unittest.TestCase):
         # clock, the time since boot, the boot count): numbers only. And a fingerprint of the registered address (never
         # the address), so the Alerts screen can say whether this run's address is the one registered (second review of b87ff11).
         # And (S-b, Opus on e94e6986) a yes that the unsent work is still to be erased at the next opening: no content.
+        # And (P370) how many unsent things such an erase took, until the person read it: a number only.
         # And (P331, the owner's review of 259da64e4) a yes that a sign-out was asked for, until a whole wipe clears this file;
         # and (the owner, 22 Dec 2026) a yes that this person read the reports' notice, and
         # (P336, 23 Dec 2026) a second one for the text that names the speed records.
@@ -1074,7 +1080,7 @@ class MobileNativeTests(unittest.TestCase):
         # And (P321, #473) the site's time zone name from the start answer: the closed app's check reads `seq` in it and
         # cannot open the safe. It names no person and no server.
         self.assertEqual(re.findall(r'put(?:String|Int|Long|Boolean|StringSet)\((\w+),', account),
-                         ['REPORTS_NOTICE', 'SPEED_NOTICE', 'ERASE_DUE', 'LAST_USED', 'LAST_USED_WALL', 'LAST_USED_SINCE_BOOT', 'LAST_USED_BOOT', 'ALERTS_TOLD', 'ALERTS_FOR', 'USER', 'NAME', 'ANSWER_SERVER', 'ANSWER_WALL', 'ANSWER_SINCE_BOOT', 'ANSWER_BOOT', 'SITE_ZONE', 'AWAY', 'MISSES', 'OFFLINE', 'UNUSED_DAYS', 'SIGNOUT_ON_UNAUTHORIZED_CLIENT', 'SIGN_OUT_DUE', 'WIPE_STARTED', 'SIGN_OUT_DUE', 'WIPE_STARTED', 'FAILED_STARTS'])
+                         ['REPORTS_NOTICE', 'SPEED_NOTICE', 'ERASE_DUE', 'ERASE_UNSAID', 'LAST_USED', 'LAST_USED_WALL', 'LAST_USED_SINCE_BOOT', 'LAST_USED_BOOT', 'ALERTS_TOLD', 'ALERTS_FOR', 'USER', 'NAME', 'ANSWER_SERVER', 'ANSWER_WALL', 'ANSWER_SINCE_BOOT', 'ANSWER_BOOT', 'SITE_ZONE', 'AWAY', 'MISSES', 'OFFLINE', 'UNUSED_DAYS', 'SIGNOUT_ON_UNAUTHORIZED_CLIENT', 'SIGN_OUT_DUE', 'WIPE_STARTED', 'SIGN_OUT_DUE', 'WIPE_STARTED', 'FAILED_STARTS'])
         # P323 (Opus review, finding 1): the note is written and removed at once (commit = true), never later (apply).
         self.assertIn('fun note() = written(true) { wiping(app).edit().putBoolean(WIPE_STARTED, true).commit() }\n        var noted = note() || note()', account)
         # P323 (owner's review of 3086bd617): the note's removal is checked too; a note the storage keeps holds this run.
@@ -1142,7 +1148,8 @@ class MobileNativeTests(unittest.TestCase):
         self.assertIn('putInt(UNUSED_DAYS, start.settings.settings.keyUnusedDays)', account)
         # SF2 (second review of b5014ac8): the server's own time, never a ratchet.
         self.assertNotIn('maxOf(', account.split('private fun keepUse(')[1].split('\n    }\n')[0])
-        self.assertEqual(sorted(set(re.findall(r'safe\.put\((\w+),', account))), ['START', 'TOKENS'])
+        # P370: done, the numbers of the due erases that are done, sealed too.
+        self.assertEqual(sorted(set(re.findall(r'safe\.put\((\w+),', account))), ['START', 'TOKENS', 'done'])
         self.assertNotRegex(account, r'prefs\.[^\n]*(TOKENS|START|access|refresh)')
         # What the alerts remember unsealed are two sets of short fingerprints, nothing else.
         # Fingerprints of what waits and of chats with something unread, and two plain counts: nothing readable.
@@ -1237,7 +1244,7 @@ class MobileNativeTests(unittest.TestCase):
     def test_the_real_mail_asks_the_gate_first_and_keeps_nothing_of_a_mail(self):
         """b74 (mail phase 3): the list, one mail and its attachments only after the gate; nothing of a mail kept."""
         screen = (KOTLIN / 'ServerMailScreen.kt').read_text(encoding='utf-8')
-        loop = screen.split('LaunchedEffect(here.version, tick, chosenAccount) {')[1].split('    // An alert for one mail')[0]
+        loop = screen.split('LaunchedEffect(here.version, tick, chosenAccount, link.signingIn) {')[1].split('    // An alert for one mail')[0]
         # The gate first, every time: the kept copy and every read only inside its RUN.
         self.assertLess(loop.index('current.gate()'), loop.index('link.session('))
         self.assertNotIn('here.gate()', loop)
@@ -1326,14 +1333,15 @@ class MobileNativeTests(unittest.TestCase):
         self.assertIn('Place.COCKPIT -> when {\n                    tool != null -> more()', frame)
         # Design stage 2: the vault card counts the server's Inbox list (the bar's number) and the tasks card the server's tasks.
         # Both are the frame's own readings (one reading, one number), and only for a person who has the place.
-        self.assertIn('state.attendance != null -> ServerCockpitScreen(\n                        state.attendance, onOpen = onLead, open = leads, figures = state.cockpit,\n'
+        # P396: read anew when the person's access changed (the key), never a screen opened over it.
+        self.assertIn('state.attendance != null -> androidx.compose.runtime.key(accessRound) { ServerCockpitScreen(\n                        state.attendance, onOpen = onLead, open = leads, figures = state.cockpit,\n'
                       '                        inbox = inboxRead.takeIf { state.inbox != null && inboxShown }, tasks = tasksRead.takeIf { state.tasks != null && tasksShown }?.let { it to settings.tasksCount },\n'
                       '                        faces = (if (facesOffline) Reading<FaceWork>(true, null) else facesRead).takeIf { facesServer != null },\n'
                       '                        onReload = { inboxRead = Reading(); tasksRead = Reading(); facesRead = Reading(); facesOffline = false; reload++ }, person = state.person, onAccount = toMore,\n'
                       '                        onComputer = toComputer, computerNote = computerNote, onList = { cardList = it }, admin = state.adminLists != null,\n', frame)
         # P334: the maker's battery card is the frame's own, handed in the same call. P382: the alerts line wins its place.
         self.assertIn('notice = if (cannotRing != null) ({ AlertLine(cannotRing, state.alerts, alertActions) })\n'
-                      '                        else if (state.battery == BatteryStep.CARD) ({ BatteryCard(state.alerts, alertActions) }) else null,\n                    )', frame)
+                      '                        else if (state.battery == BatteryStep.CARD) ({ BatteryCard(state.alerts, alertActions) }) else null,\n                    ) }', frame)
         self.assertIn('val cannotRing = alertLine(state.alerts)', frame)
         # The QR button is drawn in every build (the owner, 5 Dec). It opens "Sign in on a computer" only where the route
         # is offered (the tool is listed); elsewhere it says one fixed sentence, why not, and nothing else (cleanup 2.74).
@@ -1574,13 +1582,14 @@ class MobileNativeTests(unittest.TestCase):
         frame = (KOTLIN / 'AppFrame.kt').read_text(encoding='utf-8')
         inbox = (KOTLIN / 'ServerInbox.kt').read_text(encoding='utf-8')
         center = (KOTLIN / 'AlertCenter.kt').read_text(encoding='utf-8')
-        # The three bumps, in MainActivity: an arrival, a removal (b11), a return with the app still open.
+        # The four bumps, in MainActivity: an arrival, a removal (b11), a return with the app still open, and pages that
+        # follow a changed access (P396).
         self.assertIn('private val inApp: (AlertAction.Show) -> Unit = { alert -> runOnUiThread { line = alert; inboxChanged++ } }', main)
         self.assertIn('private val inAppGone: () -> Unit = { runOnUiThread { inboxChanged++ } }', main)
         self.assertIn('AlertCenter.inApp = inApp\n', main)
         self.assertIn('AlertCenter.inAppGone = inAppGone\n', main)
         self.assertIn('if (Session.isOpen) inboxChanged++', main)
-        self.assertEqual(main.count('inboxChanged++'), 3)
+        self.assertEqual(main.count('inboxChanged++'), 4)
         # Both hooks go when the app leaves the front, and the counter reaches the frame.
         # Only its own: an older activity instance stopping late cannot clear a newer one's hooks.
         self.assertIn('if (AlertCenter.inApp === inApp) AlertCenter.inApp = null', main)
@@ -1786,7 +1795,7 @@ class MobileNativeTests(unittest.TestCase):
             self.assertNotIn('deleteToken', text, name)
         parts = (KOTLIN / 'Parts.kt').read_text(encoding='utf-8')
         self.assertIn('const val SIGN_OUT_QUESTION = "Sign out? Your private key and your data on this phone will be erased."', parts)
-        self.assertIn('confirmButton = { SmallAction("Sign out", onSignOut, danger = true) }', parts)
+        self.assertIn('confirmButton = { SmallAction("Sign out", onSignOut, enabled = unsent != null, danger = true) }', parts)
         self.assertIn('dismissButton = { SmallAction("Cancel", onCancel) }', parts)
         for name in ('PhoneScreen.kt', 'WelcomeScreen.kt'):  # every place that offers sign-out asks through the one dialog
             text = (KOTLIN / name).read_text(encoding='utf-8')
@@ -1894,14 +1903,12 @@ class MobileNativeTests(unittest.TestCase):
         # The return: one https App Link, verified by the phone, set privately; no private scheme.
         manifest = (APP / 'AndroidManifest.xml').read_text(encoding='utf-8')
         link = manifest.split('<intent-filter android:autoVerify="true">')[1].split('</intent-filter>')[0]
-        # Four verified App Links: the sign-in's return, the chat sign-in's return (the owner, C2), the mail sign-in's return
-        # (b61) and the sign-up's invitation (P82, L9).
-        self.assertEqual(manifest.count('android:autoVerify='), 4)
-        mail = manifest.split('<intent-filter android:autoVerify="true">')[3].split('</intent-filter>')[0]
-        self.assertEqual(re.findall(r'<data android:(\w+)="([^"]+)"', mail), [('scheme', 'https'), ('host', '${appLinkHost}'), ('path', '${mailLinkPath}')])
+        # Two verified App Links: the sign-in's return and the sign-up's invitation (P82, L9); chat's and mail's returns
+        # never leave the app (P392).
+        self.assertEqual(manifest.count('android:autoVerify='), 2)
         self.assertIn('MailLink.wipe(context)', (KOTLIN / 'Safe.kt').read_text(encoding='utf-8'))
         self.assertEqual(re.findall(r'<data android:(\w+)="([^"]+)"', link), [('scheme', 'https'), ('host', '${appLinkHost}'), ('path', '${appLinkPath}')])
-        self.assertEqual(re.findall(r'android:scheme="(\w+)"', manifest), ['https', 'https', 'https', 'https'])
+        self.assertEqual(re.findall(r'android:scheme="(\w+)"', manifest), ['https', 'https'])
         self.assertIn('android:launchMode="singleTask"', manifest)
         build = (NATIVE / 'app/build.gradle.kts').read_text(encoding='utf-8')
         for name in ('erpClientId', 'erpAppLinkHost', 'erpAppLinkPath'):
@@ -1953,7 +1960,7 @@ class MobileNativeTests(unittest.TestCase):
         self.assertIn('        val expect = begun.signIn\n', account.split('private fun decided(')[1])
         self.assertIn('        stillTheirs(begun) && synchronized(this) { stillTheirs(begun) && outbox.keepDecision(method, args, requestId, header) }\n', account)
         self.assertEqual(account.count('outbox.keepDecision('), 1)
-        self.assertIn('!signOutDue && PhoneLock.keyId(app) == begun.keyId && outbox.erasures == begun.erasures && !prefs.getBoolean(ERASE_DUE, false)\n', account)
+        self.assertIn('!signOutDue && PhoneLock.keyId(app) == begun.keyId && outbox.erasures == begun.erasures && !eraseDue\n', account)
         transport = account.split('private fun signedOnce(')[1].split('\n    }\n')[0]
         self.assertEqual(transport.count('http.callAs('), 2)
         self.assertEqual(transport.count('renew(first, mine)'), 1)
@@ -2151,7 +2158,9 @@ class MobileNativeTests(unittest.TestCase):
         # (a restored, older count would end every sign-in) and are replaced whole, in one move.
         main = (KOTLIN / 'MainActivity.kt').read_text(encoding='utf-8')
         self.assertIn('appKey.getAssertion(this@MainActivity, request, route = AppKey.Route.OWN, done = done)', main)
-        self.assertEqual(main.count('appKey.getAssertion('), 1)
+        # P392: and a chat or mail sign-in the person tapped, the same own sign-in through the one guard of every question.
+        self.assertIn('title, AppKey.Route.OWN) { o ->', main)
+        self.assertEqual(main.count('appKey.getAssertion('), 2)
         self.assertIn('Counters(java.io.File(app.noBackupFilesDir, COUNTERS))', key)
         self.assertIn('java.nio.file.StandardCopyOption.ATOMIC_MOVE', key)
         # The sign-in key signs nothing a caller chose freely: fixed purposes, each with its own first line.
@@ -2430,11 +2439,11 @@ class MobileNativeTests(unittest.TestCase):
         self.assertIn('if (!Outbox.keeps(item.method, item.args["action"], item.own)) return false', store)
         # Nothing opened stays in memory after the lock.
         self.assertIn('OutboxStore.dropMemory()', (KOTLIN / 'PhoneLock.kt').read_text(encoding='utf-8'))
-        # Chat's client closes with the lock too (C6), and a real build has no chat name until the server sends one (C5).
+        # Chat's client closes with the lock too (C6), and no build has a chat name until the server sends one (C5, P392).
         self.assertIn('OutboxStore.dropMemory()\n        // C6: chat', (KOTLIN / 'PhoneLock.kt').read_text(encoding='utf-8'))
         # b58: the lanes' answers just read go last (core `Lanes` L5); the busy hold stays.
         self.assertIn('ChatStore.locked()\n        // b58 (core `Lanes` L5): the background answers just read go too; the server\'s busy hold stays.\n        APP_LANES.tap()\n        // b94: the private-network node stops (its state stays sealed in the safe for the next unlock).\n        PrivateLink.locked()\n    }', (KOTLIN / 'PhoneLock.kt').read_text(encoding='utf-8'))
-        self.assertIn('private fun chatName(): String? = ChatConnect.chatName(account.keptStart()) ?: if (BuildConfig.DEBUG) TEST_CHAT_NAME else null', (KOTLIN / 'MainActivity.kt').read_text(encoding='utf-8'))
+        self.assertIn('private fun chatName(): String? = ChatConnect.chatName(account.keptStart())\n', (KOTLIN / 'MainActivity.kt').read_text(encoding='utf-8'))
         for banned in ('Cipher', 'KeyStore', 'openFileOutput', 'File(', 'putString(', 'runCatching'):
             self.assertNotIn(banned, store)
         # The status is asked before a resend of anything that may have left the phone.
@@ -2576,6 +2585,11 @@ class MobileNativeTests(unittest.TestCase):
         self.assertIn('File(context.applicationContext.noBackupFilesDir, DIR)', link)
         self.assertIn('Safe(context).remove(SESSION)', link)
         self.assertIn('Safe(context).remove(STORE_KEY)', link)
+        # P370: chat's own files hold one thing in the clear, the number of unsent messages, in the store's own folder.
+        self.assertEqual(link.count('FileOutputStream('), 1)
+        self.assertIn('out.write((count?.toString() ?: "?").toByteArray())', link)
+        matrix = (KOTLIN / 'MatrixChat.kt').read_text(encoding='utf-8')
+        self.assertNotRegex(matrix, r'FileOutputStream|writeText|writeBytes|openFileOutput')
         # The chat library's TLS helper is never fetched from a repository other than Google's and Maven Central.
         settings = (NATIVE / 'settings.gradle.kts').read_text(encoding='utf-8')
         self.assertNotIn('maven(', settings)
@@ -2611,6 +2625,23 @@ class MobileNativeTests(unittest.TestCase):
         self.assertIn('askAlerts = now is Door.In && alertAsk.pageDue(alerts),', main)
         self.assertEqual(main.count('Manifest.permission.POST_NOTIFICATIONS'), 1)
         self.assertIn('desk.left()', main.split('override fun onStop()')[1].split('\n    }\n')[0])
+
+    def test_p392_a_chat_or_mail_round_cannot_touch_the_erp_sign_in(self):
+        kotlin = {p.name: p.read_text(encoding='utf-8') for p in KOTLIN.glob('*.kt')}
+        rounds = re.sub(r'/\*.*?\*/|//[^\n]*', '', kotlin['OneSignIn.kt'], flags=re.S)
+        # Of the account it only asks; the sign-up's store it only reads; nothing is kept or logged.
+        self.assertEqual(set(re.findall(r'\baccount\.(\w+)', rounds)), {'signedInAs', 'waiting', 'signingOut', 'signOutDue', 'signInNumber', 'user', 'keptStart'})
+        self.assertEqual(set(re.findall(r'\bstore\.(\w+)', rounds)), {'name'})
+        self.assertNotRegex(rounds, r'\bSafe\(|getSharedPreferences|\bFile\(|\bLog\.|println|SignupDesk|giveUp|forgetKey|discard')
+        # Everything that ends the sign-in or closes the app ends the rounds, each in its own function.
+        account = kotlin['Account.kt']
+        for start, end in (('fun beginSignOut()', '\n    }\n'), ('private fun ended(', '\n    }\n'), ('private fun wipe()', '\n    }\n'), ('Outcome.NOT_ALLOWED -> {', 'KeptCopies.wipe(app)')):
+            self.assertIn('SignInJar.endAll()', account.split(start)[1].split(end)[0], start)
+        self.assertIn('SignInJar.endAll()', kotlin['PhoneLock.kt'].split('fun lock() {')[1].split('\n    }\n')[0])
+        # Only a build with Chat and Mail keeps the cookies or starts a round.
+        self.assertIn('keep = if (BuildConfig.CHAT_AND_MAIL) OneSignIn.of(context, account)::keep else SignInJar::end,', kotlin['SignUp.kt'])
+        self.assertIn('if (BuildConfig.CHAT_AND_MAIL) {\n                    signInToTheRest()', kotlin['MainActivity.kt'])
+        self.assertNotRegex(''.join(kotlin.values()), r'"grant_type" to "password"|oauth2/registration|/register"')
 
     def test_the_apps_own_connections_trust_only_the_four_roots(self):
         # CH3-ERP (owner, 6 Dec 2026): the ERP and mail connections trust only ISRG Root YR and X1, backups X2 and YE,
@@ -2732,6 +2763,7 @@ class MobileNativeTests(unittest.TestCase):
         self.assertIn('buildConfigField("boolean", "CHAT_AND_MAIL", "true")', debug)
         self.assertIn('buildConfigField("boolean", "CHAT_AND_MAIL", "true")', release.split('if (testRelease) {')[1].split('            }')[0])
         self.assertIn('check(pages.size == if (testNumber != null) 2 else 0)', build)
+        self.assertIn('check(returns == linkPaths)', build)
         # Reworded buttons must be reworded in the check too, else it finds nothing for the wrong reason.
         pages = re.findall(r'"([^"]+)"', build.split('val pages = listOf(')[1].split(')')[0])
         self.assertEqual(pages, [re.search(rf'const val {name} = "([^"]+)"', (KOTLIN / page).read_text(encoding='utf-8')).group(1)

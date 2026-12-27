@@ -204,6 +204,12 @@ class WhichSession(Authentik):
             self.assertNotIn('unformat_gate', self.got(address, **more), (address, more))
             self.assertEqual(self.got(address, **more)['unformat_session'], self.UUID)
 
+    def test_an_administrator_who_acts_as_somebody_else_is_said(self):
+        """authentik gives the token to the person, in the administrator's own session."""
+        for who, more in ((9, {'unformat_acting': True}), (5, {})):
+            session = types.SimpleNamespace(uuid=self.UUID, user=types.SimpleNamespace(pk=who))
+            self.assertEqual(self.claim(None, session=session, text=lc.expression([FLOW])), {'unformat_session': self.UUID, **more})
+
     def test_the_windows_clients_gate_is_another_one(self):
         found = event()
         for address, claim in ((self.GATE, 'unformat_gate'), ('10.0.1.251', 'unformat_desktop_gate'), ('10.0.1.252', None)):

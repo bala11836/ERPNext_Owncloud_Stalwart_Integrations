@@ -31,6 +31,10 @@ made behind a gate works only behind that gate.
 refresh tokens and with the chat sign-in made through it; "end all sessions" (`sessions=all`) ends everything of the person; the kill switch on the
 phone (`sessions=others`) everything but what was signed in with the phone's key on the phone (the login event says so, also for a token whose session is over). So this tool is applied also where nobody is to be blocked.
 
+- **Chat is found through the session that opened it.** The first time a session opens chat, its name is kept (cache, 90 days), so chat is told also when that session was over before.
+- **No login event** (deleted, or never written): `sessions=others` keeps that sign-in and answers "not whole"; `sessions=all` ends it. `logins_missing()` counts them, read only.
+- **The unlocks of a thin client** (`sessions=unlocks`): sessions made through the thin clients' gate that opened no application and are older than 2 minutes. They end with the Desk's.
+
 So a new sign-in at Drive, mail, chat and the ERP is covered, and Drive's desktop and phone programs stop for
 people on the list: they sign in through an ordinary browser. The QR sign-in works in ERP Desktop and on a thin client, not in another browser.
 
@@ -95,3 +99,8 @@ On the test site, in this order; every line must be seen, not assumed:
 12. The same with chat's sign-in service stopped, and started again after five minutes: the rest ends at once, chat within a minute of its return.
 13. An administrator blocks a test person: everything ends, the phone and the tablet too. A renewal of the app, a phone without network and an empty battery end nothing.
 14. After an update of authentik or a new application: `check` again.
+15. `logins_missing()`: `sessions_without` and `tokens_without` are 0. Look again after the events' retention time (`event_retention` of the brand) has passed once for a session that is still open: that
+    is when an event could go missing. If a number is not 0, note the kind of sign-in before "end all other sessions" is relied on.
+16. A person signs in on a second PC: the new Desk opens at once; on the first one Drive, mail and chat end, chat within seconds; on the new one nothing ends. The same with a second device after its idle time.
+17. A thin client is locked and unlocked three times: the Desk, Drive, mail and chat go on, and no alert `signin_person_differs` appears. After the Desk's sign-out no session of that person from the thin gate is left.
+18. An administrator uses "impersonate" and opens the ERP: the alert inbox shows `acting`. With `signin_person_check` on, a test person's session ends once, they sign in again, and no loop follows.

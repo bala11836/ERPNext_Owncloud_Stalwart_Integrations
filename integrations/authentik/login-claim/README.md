@@ -10,6 +10,7 @@ difference before it renews a Windows client's approval. `login_claim.py` adds o
 | `"unformat_session": "<uuid>"` | always: the name under which authentik lists this session (`core/authenticated_sessions`), not its key; the ERP ends exactly this one when the phone signs out |
 | `"unformat_gate": true` | this session's own login came from an address in the profile's `gate_addresses` (the thin clients' gate node, `../thinclient-only/`); without that list never |
 | `"unformat_desktop_gate": true` | the same for the profile's `desktop_gate_addresses` (the Windows clients' own gate, `../browser-block/`); an address in both lists is refused |
+| `"unformat_acting": true` | the session is an administrator's who acts as this person ("impersonate"); the ERP counts it as a difference (`portal/same_person.py`) |
 | absent | everything else, and whenever it is not certain |
 
 **Absent for:** a code, a static token, SMS, mail or Duo; a password, also with a passkey after it; a recovery link; a

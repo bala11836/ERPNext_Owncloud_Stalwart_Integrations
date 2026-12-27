@@ -6,7 +6,8 @@ ERP cannot tell them apart. A Windows client's approval is renewed only after a 
 Two more claims of the same session, each on its own (P198, the phone's sign-out and the browser block):
 `"unformat_session": "<uuid>"`: the name under which this sign-in service lists the session (not its key), so the ERP can
 end exactly this one; `"unformat_gate": true`: the login came through the thin clients' gate node (`gate_addresses`);
-`"unformat_desktop_gate": true`: through the Windows clients' own gate (`desktop_gate_addresses`), which is never the same.
+`"unformat_desktop_gate": true`: through the Windows clients' own gate (`desktop_gate_addresses`), which is never the same;
+`"unformat_acting": true`: the session is an administrator's who acts as this person ("impersonate").
 
 Run inside `ak shell` on an existing authentik. Load this file, then call one of:
 
@@ -35,7 +36,7 @@ import re
 from pathlib import Path
 
 CLAIM = 'unformat_login'
-CLAIMS = (CLAIM, 'unformat_session', 'unformat_gate', 'unformat_desktop_gate')
+CLAIMS = (CLAIM, 'unformat_session', 'unformat_gate', 'unformat_desktop_gate', 'unformat_acting')
 MAPPING = 'unformat-login-claim'
 SCOPE = 'openid'      # every OpenID sign-in asks for it
 SLUG = re.compile(r'[a-z0-9][a-z0-9_-]{0,99}')
@@ -105,6 +106,8 @@ def session_claims(token, gates, desktop_gates=()):
         session, user = getattr(token, "session", None), getattr(token, "user", None)
         if session and user:
             out["unformat_session"] = str(session.uuid)
+            if getattr(getattr(session, "user", user), "pk", None) != user.pk:      # an administrator's own session, acting as this person
+                out["unformat_acting"] = True
             event = get_login_event(session) if gates or desktop_gates else None
             person = getattr(event, "user", None)
             if getattr(event, "action", None) == "login" and isinstance(person, dict) and str(person.get("pk")) == str(user.pk):

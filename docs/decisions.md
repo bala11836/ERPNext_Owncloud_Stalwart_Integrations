@@ -122,6 +122,21 @@ A review of our own code by AI agents, not an outside audit. Found and changed b
 
 AI-assisted by Claude Code.
 
+### A save never writes who made a record, or when (design, 27 December 2026, P398)
+
+- **Decided:** both are put back at every save, for every record type and its rows; the save itself is not refused. Only a command on the server may write them.
+- **Why:** that whoever made a record never approves it, who linked an account, and what somebody may read as the maker all rest on these two, and Frappe takes them as a client sends them.
+- **Where:** guide [the owner](guides/owner-and-administrators.md); `custom_hr/record_maker.py`; `docs/upstream-customizations.md`, HRMS-6; tests `tests/test_record_maker.py`.
+  AI-assisted by Claude Code.
+
+### A held message about a read record does not wait for ever (design, 27 December 2026, P398)
+
+- **Decided:** only the owner may hold back the message to a person whose record was read (the owner's decision, above). It waits for the owner's first answer no longer than the case is open. After the owner's yes it waits
+  `mailbox_hold_days` (14; 1 to 90). Then the owner is asked every day, and without an answer the person is told 7 days after the first of these questions.
+- **Why:** nobody may be left untold for ever. **The 7 days are our default, not the owner's words.**
+- **Where:** guide [the owner](guides/owner-and-administrators.md); SOP [personal data](sop/personal-data.md); `custom_hr/personal_told.py`, `NO_ANSWER_DAYS` in `custom_hr/owner_rules.py`; tests `tests/test_personal_data.py`.
+  AI-assisted by Claude Code.
+
 ### The record of administrators, and the owner's report every Monday (owner, 27 December 2026, P398)
 
 - **Decided** (owner: "keep watching an admin's log, sumnmarize and build an integrity report"; "Is this the report you have in mind? / yes"): what administrators do is written to a record they can neither read nor change. Every Monday the owner

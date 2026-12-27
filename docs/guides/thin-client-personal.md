@@ -97,7 +97,7 @@ screen with the next ERP release; the thin client's part with the next thin-clie
 | Personal: a short session's time is up | `short-session` ("short session ended") | warning one minute before; wiped |
 | Personal: the site switched off or the person's role taken away | `sign-out` | at the next beat (five minutes at most); wiped |
 | The kiosk restarts, the PC shuts down or restarts | `restart` | wiped (a restart wipes everything anyway: it lives in memory) |
-| Power lost, network gone, a crash | `unknown` | the thin client closes it at its next start at the last beat; the ERP closes a session it has not heard from for 30 minutes |
+| Power lost, network gone, a crash | `unknown` | the thin client closes it at its next start at the last beat; the ERP closes a session it has not heard from for 30 minutes, and opens it again at its next beat when nothing newer began and its sign-in still stands |
 
 **The wipe:** the personal browser and its DNS filter are stopped, every process of the personal user is killed, its
 memory folder (profile, extensions, cache, downloads) is unmounted and removed, its firewall rule is dropped.

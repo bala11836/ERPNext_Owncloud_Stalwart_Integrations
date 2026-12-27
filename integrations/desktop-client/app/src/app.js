@@ -1169,7 +1169,7 @@ class App {
     try {
       const r = await this.session.fetch(this.config.deskOrigin + COPIES, { cache: 'no-store', redirect: 'error', signal: AbortSignal.timeout(10000) });
       if (r.status === 200) said = ((await r.json()).message || {}).screen_copies_blocked;
-    } catch { /* the next time */ }
+    } catch { if (turn === this.state.turn) this.copiesAt = up() + MINUTE; }      // no answer at all: soon again
     if (turn !== this.state.turn || this.state.ending || typeof said !== 'boolean') return;
     this.block.setting(said);
     this.copies();

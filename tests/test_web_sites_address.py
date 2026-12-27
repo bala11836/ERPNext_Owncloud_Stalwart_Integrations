@@ -96,6 +96,23 @@ class Calls(shared.Site):
         [row] = self.stored()
         self.assertEqual((row['url'], row['from_url'], row['client']), ('', '', ''))
 
+    def test_our_own_addresses_cannot_be_asked_for(self):
+        self.fake.conf.update(host_name='https://erp.example.com', cloud_chat_web_url='https://talk.partner.example/', hov_respond_host='forms.second.example',
+                              hov_respond_url='https://reply.second.example', cloud_test_identity_origin='https://id.third.example', cloud_private_network={'base_url': 'https://vpn.fourth.example'},
+                              cloud_signup_authentik={'url': 'http://100.64.0.5:9000', 'token': 'x'})
+        self.assertEqual(self.api._own_host(), 'erp.example.com')
+        hosts = {re.sub(r'^https://|/$', '', a) for a in self.api.OUR_SITES} | {'example.com', 'new.example.com', 'x.drive.example.com', 'talk.partner.example', 'forms.second.example', 'reply.second.example',
+                                                                               'id.third.example', 'vpn.fourth.example', 'a.vpn.fourth.example'}
+        self.assertGreater(len(hosts), 15)
+        for host in sorted(hosts):
+            for url in (f'https://{host}', f'https://{host}:443/f/x?y=1', f'HTTPS://{host.upper()}/', f'https://{host}./', f'https://{host.upper()}.:443/', f'http://{host}/', f'https://{host}:8443/'):
+                for name, fields in (('ask', {}), ('ask_from_pc', {'user': 'Guest', 'ticket': self.ticket()})):
+                    self.assertEqual(self.call(name, url=url, reason='x', **fields), {'ok': False, 'error': 'not_address'}, (name, url))
+            self.assertEqual(self.call('ask', host=host.upper() + '.', reason='x'), {'ok': False, 'error': 'not_address'}, host)
+        self.assertEqual((self.stored(), self.fake.errors), ([], []))
+        for other in ('https://notexample.com/', 'https://partner.example/', 'https://mytalk.partner.example/'):
+            self.assertEqual(self.call('ask', url=other, reason='x')['state'], 'sent', other)
+
     def test_from_a_thin_client(self):
         self.assertEqual(self.call('ask_from_pc', user='Guest', ticket=self.ticket(), url=URL), {'ok': False, 'error': 'no_reason'})
         self.assertEqual(self.call('ask_from_pc', user='Guest', ticket=self.ticket(), url=URL, from_url=FROM, reason='For the order', client='windows'), {'ok': True, 'state': 'sent'})
@@ -124,7 +141,7 @@ class Calls(shared.Site):
 
     def test_the_name_over_the_outside_window(self):
         web_app = types.ModuleType(APP + '.portal.web_app')
-        web_app.person_on_screen = lambda user, name: f'{name}/{user}'
+        web_app.person_on_screen = lambda user, name, here: f'{name}/{user}' if here is False else 'the wrong sign-in'
         web_app.name_for_desk = lambda name: {'name': name, 'strength': 2, 'now': 5}
         import erpnext_drive_integrations.portal as portal
         with mock.patch.dict(sys.modules, {web_app.__name__: web_app}), mock.patch.object(portal, 'web_app', web_app, create=True):

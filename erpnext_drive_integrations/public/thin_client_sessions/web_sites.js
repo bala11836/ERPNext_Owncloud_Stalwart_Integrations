@@ -91,7 +91,7 @@
       if (box) area.focus();
     });
   }
-  const askWhy = (broken) => tell(broken.map((code) => BROKEN[code]).filter(Boolean).concat(WHY).join(' '), 'Approve anyway', true);
+  const askWhy = (broken) => tell(broken.map((code) => BROKEN[code]).filter(Boolean).concat(WHY).join(' '), 'Allow anyway', true);
 
   // ---------- what people asked for ----------
 
@@ -111,11 +111,11 @@
       const form = make('div', '', 'pn-form'); form.append(label);
       const tickRow = make('div', '', 'ws-ask'); tickRow.append(...ticks(it));
       const buttons = make('div', '', 'ws-add');
-      buttons.append(button('Approve', async () => {
+      buttons.append(button('Allow', async () => {
         if (!answered(it, box)) return;
         await decide({...it, name: name.value.trim(), id: r.id, approve: true});
-      }), button('Refuse', async () => {
-        const why = await tell('Why do you refuse? ' + r.person + ' will see this.', 'Refuse', true);
+      }), button('Deny', async () => {
+        const why = await tell('Why do you refuse? ' + r.person + ' will see this.', 'Deny', true);
         if (why !== null) await decide({id: r.id, approve: false, why});
       }));
       // The full address is text to read, never a link: it is judged here and opened by hand.

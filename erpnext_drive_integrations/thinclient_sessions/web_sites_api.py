@@ -48,6 +48,10 @@ READ_MAX = 512 * 1024            # the publisher's answer: as much as it takes i
 DAY = 86400
 SHA256 = re.compile(r'[0-9a-f]{64}')
 RECORDS_PER_HOUR = 600           # files per person: far above any day's work, a floor against filling the log
+# Our own applications, as the build puts this company's addresses in; with those of the site config (`_our_addresses`).
+OUR_SITES = ('https://erp.example.com', 'https://sso.example.com', 'https://drive.example.com', 'https://office.example.com',
+             'https://mail.example.com', 'https://dms.example.com', 'https://chat.example.com', 'https://respond.example.com',
+             'https://www.example.com/')
 BLOCKED_CALLS_PER_MINUTE = 600   # per address: a few hundred thin clients behind one office address, each once a minute
 
 
@@ -289,6 +293,13 @@ def _own_host():
     return (urllib.parse.urlsplit(frappe.utils.get_url()).hostname or '').lower()
 
 
+def _our_addresses():
+    conf = frappe.conf
+    inside = [(conf.get('cloud_private_network') or {}).get('base_url'), (conf.get('cloud_signup_authentik') or {}).get('url')]
+    return [*OUR_SITES, *inside, *(conf.get(key) for key in (
+        'host_name', 'cloud_chat_web_url', 'hov_respond_host', 'hov_respond_url', 'cloud_test_identity_origin'))]
+
+
 def _change(doc, old, blocked_, new, given):
     """The one way the list changes: checked, judged by the guidelines, stored, logged, told to the other administrators
     and published. (rows, None), or (None, the refusal) with nothing changed."""
@@ -495,7 +506,7 @@ def _ask(user, host, reason, url, from_url, client):
     doc = frappe.get_single(DOCTYPE)
     if web_sites.allowed(host, _rows(doc)[0]):
         return {'ok': True, 'state': 'allowed'}
-    if web_sites.public_suffix(host):
+    if web_sites.public_suffix(host) or web_sites.ours(host, _own_host(), _our_addresses()):
         return {'ok': False, 'error': 'not_address'}
     if frappe.db.exists(REQUEST, {'user': user, 'host': host, 'state': 'Waiting'}):
         return {'ok': True, 'state': 'waiting'}
@@ -634,7 +645,7 @@ def mark_for_pc(**_ignored):
     if refusal:
         return refusal
     from erpnext_drive_integrations.portal import web_app
-    mark = web_app.name_for_desk(web_app.person_on_screen(user, sessions._full_name(user)))
+    mark = web_app.name_for_desk(web_app.person_on_screen(user, sessions._full_name(user), here=False))
     return {'ok': True, **(mark or {'name': None})}
 
 

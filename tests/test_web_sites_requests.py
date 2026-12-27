@@ -1040,7 +1040,7 @@ class Texts(unittest.TestCase):
         page = (ROOT / APP / 'public/thin_client_sessions/web_sites.js').read_text(encoding='utf-8')
         for text in ('Is it for our work?', 'Can people sign in with a personal account?', 'Can files be sent out through it?',
                      'Upload files', 'Download files', W.TEXT_NEVER, *W.TEXT_GUIDELINE.values(),
-                     'Write why it is still needed. The other administrators will see it.', "'Approve anyway'", "'Go back'",
+                     'Write why it is still needed. The other administrators will see it.', "'Allow anyway'", "'Go back'",
                      "'Why do you refuse? '", ' will see this.', ' asks for ', '. Reason: '):
             self.assertIn(text, page)
 
@@ -1115,20 +1115,20 @@ class InABrowser(unittest.TestCase):
                           'decide': [{'ok': False, 'error': 'needs_why', 'broken': ['personal_send_out']}, {'ok': True}]})
         card = page.locator('#ws-requests')
         self.assertIn('Ravi asks for shop.example. Reason: <b>order</b>', card.inner_text())
-        card.locator('text=Approve').click()
+        card.locator('button:text-is("Allow")').click()
         self.assertEqual(self.sent, [], 'not before the three answers')
         for row, answer in enumerate(('Yes', 'Yes', 'No')):
             card.locator('.ws-ask').nth(row).locator(f'text={answer}').click()
         card.locator('text=Upload files').click()
-        card.locator('text=Approve').click()
+        card.locator('button:text-is("Allow")').click()
         page.wait_for_selector('#ws-say')
         self.assertEqual(page.inner_text('#ws-say-text'),
                          'This does not follow the guidelines: people can send files out with a personal account. '
                          'Write why it is still needed. The other administrators will see it.')
-        page.click('text=Approve anyway')
+        page.click('text=Allow anyway')
         self.assertEqual(len(self.sent), 1, 'not without a reason')
         page.fill('#ws-say textarea', 'Tender')
-        page.click('text=Approve anyway')
+        page.click('text=Allow anyway')
         page.wait_for_timeout(200)
         self.assertEqual(self.sent[1], ('decide', {'id': 'r1', 'approve': True, 'name': 'shop.example', 'work': True,
                                                    'personal': True, 'send_out': False, 'upload': True, 'why': 'Tender'}))
@@ -1141,9 +1141,9 @@ class InABrowser(unittest.TestCase):
         second.locator('.ws-ask').nth(1).locator('text=Yes').click()
         second.locator('text=Download files').click()
         second.locator('.pn-form input').fill('Our bank')
-        first.locator('button:has-text("Refuse")').click()
+        first.locator('button:has-text("Deny")').click()
         page.fill('#ws-say textarea', 'No')
-        page.click('#ws-say button:has-text("Refuse")')
+        page.click('#ws-say button:has-text("Deny")')
         page.wait_for_timeout(200)
         [card] = page.locator('.ws-request').all()
         self.assertIn('bank.example', card.inner_text())
@@ -1151,7 +1151,7 @@ class InABrowser(unittest.TestCase):
         self.assertEqual(card.locator('input:checked').count(), 2)
         for row in (0, 2):
             card.locator('.ws-ask').nth(row).locator('text=No').click()
-        card.locator('text=Approve').click()
+        card.locator('button:text-is("Allow")').click()
         page.wait_for_timeout(200)
         self.assertEqual(self.sent[-1], ('decide', {'id': 'r2', 'approve': True, 'name': 'Our bank', 'work': False, 'personal': True,
                                                     'send_out': False, 'download': True}))
@@ -1264,7 +1264,7 @@ class InABrowser(unittest.TestCase):
         page.click('#ws-say >> text=OK')
         for row in range(3):
             page.locator('#ws-requests .ws-ask').nth(row).locator('text=No').click()
-        page.locator('#ws-requests >> text=Approve').click()
+        page.locator('#ws-requests >> text=Allow').click()
         page.wait_for_selector('#ws-say')
         self.assertEqual(page.inner_text('#ws-say-text'), 'This is our own site. It does not need to be on this list.')
         page.click('#ws-say >> text=OK')
@@ -1273,18 +1273,18 @@ class InABrowser(unittest.TestCase):
     def test_refuse_and_never(self):
         page = self.page({'get': [self.LIST], 'requests': [self.ASKED],
                           'decide': [{'ok': True}, {'ok': False, 'error': 'never', 'message': W.TEXT_NEVER}]})
-        page.locator('#ws-requests button:has-text("Refuse")').click()
+        page.locator('#ws-requests button:has-text("Deny")').click()
         self.assertEqual(page.inner_text('#ws-say-text'), 'Why do you refuse? Ravi will see this.')
         page.click('#ws-say >> text=Go back')
         self.assertEqual(self.sent, [])
-        page.locator('#ws-requests button:has-text("Refuse")').click()
+        page.locator('#ws-requests button:has-text("Deny")').click()
         page.fill('#ws-say textarea', 'Use Drive')
-        page.click('#ws-say button:has-text("Refuse")')
+        page.click('#ws-say button:has-text("Deny")')
         page.wait_for_timeout(200)
         self.assertEqual(self.sent, [('decide', {'id': 'r1', 'approve': False, 'why': 'Use Drive'})])
         for row in range(3):
             page.locator('#ws-requests .ws-ask').nth(row).locator('text=No').click()
-        page.locator('#ws-requests >> text=Approve').click()
+        page.locator('#ws-requests >> text=Allow').click()
         page.wait_for_selector('#ws-say')
         self.assertEqual(page.inner_text('#ws-say-text'), W.TEXT_NEVER)
         page.click('#ws-say >> text=OK')
@@ -1300,7 +1300,7 @@ class InABrowser(unittest.TestCase):
         page.locator('#ws-sites >> text=Upload files').first.click()
         for row in range(3):
             page.locator('#ws-requests .ws-ask').nth(row).locator('text=No').click()
-        page.locator('#ws-requests >> text=Approve').click()
+        page.locator('#ws-requests >> text=Allow').click()
         page.wait_for_timeout(200)
         self.assertEqual(page.locator('.ws-site').count(), 2)
         self.assertTrue(page.evaluate('cloudUnsaved()'), 'the tick still waits')
@@ -1312,7 +1312,7 @@ class InABrowser(unittest.TestCase):
             page.locator('.ws-questions .ws-ask').nth(row).locator('text=No').click()
         page.click('#ws-save')
         page.fill('#ws-say textarea', 'Needed')
-        page.click('text=Approve anyway')
+        page.click('text=Allow anyway')
         page.wait_for_timeout(200)
         name, body = self.sent[-1]
         self.assertEqual((name, body['version'], [s['id'] for s in body['sites']]), ('save', 'v2', ['tax', 'shop', '']))

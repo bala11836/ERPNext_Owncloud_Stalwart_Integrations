@@ -221,6 +221,12 @@ def own_domain(host):
     return '.'.join(labels[-2:])
 
 
+def ours(host, own, addresses):
+    """One of our own hosts: below the domain this site is registered under, or below a host of our other applications."""
+    named = [(urllib.parse.urlsplit(a if '://' in a else 'https://' + a).hostname or '') for a in addresses if isinstance(a, str) and a]
+    return host_ok(own) and _under(host, own_domain(own)) or any(_under(host, h) for h in named if host_ok(h))
+
+
 def refused_hosts(words, hosts, own):
     """The hosts a refusal of the settings publisher is about. Everything else it checks is checked here first, so what is
     left is the Desk's own domains (the company's profile, allowed_hosts), which only it knows: the hosts its answer names,

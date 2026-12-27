@@ -203,6 +203,10 @@ def over_the_web(stamp):
     first.get('/api/method/erpnext_drive_integrations.portal.sso.finish_logout')
     check('the end of the sign-out signs out, so nothing goes round', first.get('/signed_out').status_code == 200)
 
+    print('The first sign-in after the cache was emptied')
+    frappe_command('--site', SITE, 'clear-cache')
+    Browser(FIRST, password)
+
     print('Personal records in the other apps')
     import records
     first = Browser(FIRST, password)   # the step before signed this account out

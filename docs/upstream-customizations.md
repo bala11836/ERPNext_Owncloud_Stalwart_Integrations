@@ -263,7 +263,9 @@ Made against: v16.60.2 (`2df0425`).
   report reader role off the first administrator; `www/signed_out.py` raises `frappe.Redirect(302)`. In `custom_hr/administrators.py`,
   `guard_share` lets through the row by which Frappe shares an account with its own person at every save (`User.share_with_self`), and
   `guard_custom_role` the report rights ERPNext and Frappe HR write for the first company of a country, only word for word as
-  they ship them (`COUNTRY_REPORTS`; read in their `regional/*/setup.py`).
+  they ship them (`COUNTRY_REPORTS`; read in their `regional/*/setup.py`). `keep_level` gives the fields Frappe HR adds to Employee their
+  level at once, and makes ERPNext's two bank fields for Italy (`ITALY`) without "fetch from". `refuse_login` takes "Administrator"
+  without a session (`frappe.local.session_obj`) for nobody: with an empty cache `frappe.init` connects as Administrator.
 - **Upgrade:** **re-check:** "New site" (`.github/workflows/new-site.yml`) runs by itself when a pin changes and must pass.
 - **Made against:** Frappe 16.63.1, ERPNext 16.62.0, Frappe HR 16.60.2.
 

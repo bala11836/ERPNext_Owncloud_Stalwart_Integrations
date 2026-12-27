@@ -33,6 +33,7 @@ _BOOKS = frozenset({'Accounts User', 'Accounts Manager'})
 # The rows ERPNext and Frappe HR write themselves for the first company of a country (their `regional/*/setup.py`), role by role.
 COUNTRY_REPORTS = {'Income Tax Deductions': {'HR User', 'HR Manager', 'Employee'}, 'UAE VAT 201': _BOOKS | {'Auditor'},
                    'VAT Audit Report': _BOOKS | {'Auditor'}, 'Electronic Invoice Register': _BOOKS}
+ITALY = {'bank_account_no': 'bank_account.bank_account_no', 'bank_account_iban': 'bank_account.iban'}
 refuse = ownership.refuse
 
 
@@ -393,6 +394,10 @@ def refuse_login(login_manager):
     """on_login: a signed-in person never takes on another account (Frappe's "Impersonate" and `login_as`); and nobody
     signs in as a paused person. The one exception is the setup wizard of a new site, whose last step signs in as the administrator it just made (`_made_by_wizard`)."""
     target, user = ownership.stored(login_manager.user), frappe.session.user
+    if user == 'Administrator' and getattr(frappe.local, 'session_obj', None) is None:
+        # Nobody is signed in: with an empty cache `frappe.init` connects as Administrator (`get_installed_apps`), and a sign-in is the
+        # one request that begins no session of its own first. Impersonation and `login_as` come from a request that has one.
+        user = 'Guest'
     if target == 'Guest' or getattr(frappe.local, 'request', None) is None:
         return
     if rules.one_account(target, 'Administrator'):
@@ -769,6 +774,11 @@ def keep_level(doc, method=None):
     first company in India, so they have their level from the first moment and not only after the next migrate."""
     if doc.get('dt') == 'Employee' and doc.get('fieldname') in personal_rules.EMPLOYEE_LEVELS:
         doc.set('permlevel', personal_rules.EMPLOYEE_LEVELS[doc.get('fieldname')])
+    # ERPNext's fields for Italy copy the number of any bank account, also a person's, into an invoice without asking who may read
+    # it. They are made without the copying, and whoever writes the invoice types the number.
+    elif doc.get('dt') == 'Payment Schedule' and doc.get('fetch_from') and ITALY.get(doc.get('fieldname')) == doc.get('fetch_from'):
+        doc.set('fetch_from', None)
+        doc.set('read_only', 0)
 
 
 def guard_custom_field(doc, method=None):

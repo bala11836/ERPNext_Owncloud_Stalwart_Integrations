@@ -93,6 +93,8 @@ A review of our own code by AI agents, not an outside audit. Found and changed b
 - **What a new site is:** nobody is administrator and no owner is recorded. Frappe's own mark "set-up complete" does not count, because an administrator could clear it. Nothing is let through because a site is new; roles are only taken away.
 - **Form 16, TDS Return and TDS Challan are pay** (design, same decision of the owner). The HR Head reads them; the role Payroll Manager makes and files them. Alternative: HR Head files too; left out, because nobody asked for it and the owner can give the role.
 - **Report rights for a country** pass only word for word as the apps ship them. Replaces: whatever the wizard wrote passed, and a first company in another country was refused later. Alternative: such companies on the server only; dropped, because it is ordinary work.
+- **Invoices in Italy** (design): ERPNext's fields there copy the number of any bank account, also a person's, into an invoice without asking who may read it. They are made without the copying; the number is typed.
+- **The first password sign-in after the cache was emptied** was refused with "Only the owner can do this", because Frappe has Administrator in the session at that moment. It passes now; sign-ins through the sign-in service were not affected.
 - **A list that must be complete:** the check asks the real site which records with pay, tax, bank, identity, health or family fields an administrator reads. One that is not on the reviewed list stops it, also when it comes with a new app version.
 - **Where:** guide [the owner](guides/owner-and-administrators.md); `tools/new_site/`, `.github/workflows/new-site.yml`; `custom_hr/personal_rules.py`, `personal_roles.py`, `administrators.py`.
 

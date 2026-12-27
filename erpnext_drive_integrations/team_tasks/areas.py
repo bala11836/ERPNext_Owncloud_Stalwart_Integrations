@@ -333,6 +333,16 @@ def _facts():
     return {alias: dict({part: sorted(one[part]) for part in PARTS}, group=one['group'], name=one['name']) for alias, one in sync.facts().items()}
 
 
+def unnamed_rooms():
+    """The addresses of the groups, now or when they were last confirmed, whether the rule is on or off: no log and no alert names them."""
+    return {alias for alias, one in [*_now()[2]['rooms'].items(), *_facts().items()] if one['group']}
+
+
+def old_rooms(listed):
+    """{address: name} of the rooms and spaces known from before that the server's list no longer has. A group is not named, as in the logs."""
+    return {alias: 'a group' if one['group'] else one['name'] for alias, one in _now()[2]['rooms'].items() if alias not in listed}
+
+
 def _keep_rooms(state):
     """A new room is taken as it is. A room that is known loses what the records no longer say; while the rule is off it also gains what they say. A
     group stays one."""
@@ -712,7 +722,8 @@ def _confirm(state, key, good, bad, by):
 @frappe.whitelist(methods=['POST'])
 def area_room(area, mark, request_id=None):
     """A chat room (`rooms` of areas_list) belongs from now on to what the records say. Signed, by the HR Head or the owner. `mark`: what they saw.
-    Refusals: those of every signed decision, area_not_on, area_hr_head_only, request_too_old, server_only."""
+    Refusals: those of every signed decision, area_not_on, area_hr_head_only, owner_only (it would let the HR Head in, by any account of theirs),
+    request_too_old, server_only."""
     def act():
         from erpnext_drive_integrations.custom_hr import access
         user = ownership.signed()
@@ -724,6 +735,8 @@ def area_room(area, mark, request_id=None):
         one = _room_news(state).get(area)
         if not one or one.pop('mark') != mark:
             refuse('request_too_old')
+        if not access.is_owner(user) and _would_enter(user, one, state['rooms'][area]):
+            refuse('owner_only')
         state['rooms'][area] = one
         state['lines'].append([int(time.time()), 'line_area_room', {'by': ownership.full_name(user), 'group': one['name'], 'area': _key(GROUP, area),
                                                                     'user': '', 'role': 'owner' if access.is_owner(user) else 'hr_head'}])
@@ -732,6 +745,31 @@ def area_room(area, mark, request_id=None):
         _sync()
         return {'code': 'done'}
     return _once('area_room', request_id, act, area=area, mark=mark)
+
+
+def _would_enter(user, one, was):
+    """Whether this change of a room would let this person in, by any account and by whatever the records say of them, confirmed or not."""
+    sites = {site['name']: site.get('project') for site in frappe.get_all('Field Site', fields=['name', 'project'])}
+    known, mine = heads() or {}, {}
+
+    def has(account, part, value):
+        if account and value:
+            mine.setdefault(account, {each: set() for each in PARTS})[part].add(value)
+    for row in frappe.get_all('Employee', filters={'status': 'Active'}, fields=['user_id', 'department']):
+        has(row.get('user_id'), 'departments', row.get('department'))
+    for row in _rows():
+        has(row['parent'], 'departments', row.get('department'))
+        has(row['parent'], 'projects', row.get('project'))
+    for account, departments in known.items():
+        for department in departments:
+            has(account, 'departments', department)
+    for row in frappe.get_all('Field Site Member', filters={'parenttype': 'Field Site', 'enabled': 1}, fields=['parent', 'user', 'department']):
+        has(row.get('user'), 'sites', row['parent'])
+        has(row.get('user'), 'projects', sites.get(row['parent']))
+        has(row.get('user'), 'departments', row.get('department'))
+    opened_now = was['group'] and not one['group']
+    new = {part: set(one[part]) - (set() if opened_now else set(was[part])) for part in PARTS}
+    return any(any(new[part] & places[part] for part in PARTS) and installed.same_person(account, [user]) for account, places in mine.items())
 
 
 # ---------- by itself ----------
@@ -888,10 +926,12 @@ def _sync():
 
 
 def _begin(state):
-    """The own places of today count, so nobody loses theirs. Not that of a project manager who may write the rows: the owner is asked."""
-    state['places'] = {}
-    for key, people in _claims().items():
-        kept = {user: claim for user, claim in people.items() if not (key.startswith(MANAGER) and _writes_rows(user))}
+    """The own places of today count, so nobody loses theirs. Not those of administrators and HR, by any account: they may have written them
+    themselves the day before, so the top person is asked (for a project manager the owner)."""
+    state['places'], claims = {}, _claims()
+    writers = {user for user in {user for people in claims.values() for user in people} if _writes_rows(user)}
+    for key, people in claims.items():
+        kept = {user: claim for user, claim in people.items() if user not in writers}
         if kept:
             state['places'][key] = kept
     _keep_rooms(state)

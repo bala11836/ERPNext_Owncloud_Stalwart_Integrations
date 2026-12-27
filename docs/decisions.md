@@ -10,7 +10,22 @@ discussion that led to a decision is not repeated here.
 - **State (27 December 2026):** all parts are joined on one branch. **Nothing is merged to main, released or run on our servers.** Tried with unit tests, stand-ins and GitHub's computers, the app on real Windows there.
   Not tried together: a real Desk, sign-in service, mail server, scanner, relay, phone and thin client.
 - **How it was checked:** each part by a reader who had not built it, then the places where two parts meet. The second look found what no part's own tests could, for example an address for the help picture that one side made and the other refused.
-- **Tests:** one check is red on purpose until the owner has answered whether approving a website also needs the phone.
+- **Where:** guides `docs/guides/desktop-client.md`, `docs/guides/sign-in.md`, `docs/guides/owner-and-administrators.md`; each entry below names its own.
+
+### Who may look into a department, a project or a group (P121, P73, P198, 27 December 2026)
+
+- **Projects and departments are two dimensions** (owner: "pm for projects and dept.head for the dept across the projects"). The project manager lets people into the tasks and chat rooms of their project, the head into those of
+  their department in every project. Groups outside projects (company-wide, management, and rooms marked closed): only the HR Head (owner: "some high level groups those are not project specific, only hr head can add").
+  Not the owner's job and not an administrator's. Replaces: the level "Top management" opened every task and room.
+- **Off until the owner switches it on** (`areas_by_top_person`), because the phone app needs its screen first. That day is the first day: whoever saw an area through the old level is out until its top person says yes.
+- **Being in a chat space opens no room** (design; in force whatever the switch says). A room is entered by the bot's invitation only, except one marked "everyone"; a closed room is not listed in its space. Replaces: every member
+  of a space could open its rooms. Alternative: the old join rule with a faster run; dropped, because earlier messages could be read until then.
+- **With the switch on, a record alone opens nothing** (design). A department, level or site written later counts after the area's top person said yes, a new project manager after the owner did (before the handover the first
+  administrator), a room that a new record would open after the HR Head or the owner did; never by the one it lets in. Of administrators and HR nothing counts by itself on the first day. Why: they can write those records.
+  Alternative: only report such changes; dropped, because the person would have read everything by Monday.
+- **Known limit:** who reports to whom counts at once, and includes giving tasks. Changes of it by administrators and HR are a line of the Monday report, whose new sentences wait for the owner.
+- **Where:** guide `docs/guides/team-tasks-and-inbox.md`, 3a; SOPs `docs/sop/team-tasks.md`, 7 and 8, and `docs/sop/chat-spaces-and-rooms.md`; code `team_tasks/areas.py`, `chat_rooms/sync.py`; tests `tests/test_team_areas.py`.
+  AI-assisted by Claude Code.
 
 ### The Windows client: who approves updates, and the owner's lost phone (P198, 27 December 2026)
 
@@ -17891,5 +17906,6 @@ check themselves in keep their existing workflows.
   mail, 26 December 2026). After the code the sender may say "I will not send it", and our people are told. A file waits for
   the virus scanner without a time limit, within a total size (replaces: dropped after a day); one alert and one notice after an
   hour. The link in a reminder is derived from the site's key, so it is never stored readable. Alternative: a new link each time.
+- **Where:** guides `docs/guides/file-requests.md`, `docs/guides/file-archive.md`, `docs/guides/sign-in.md`; SOP `docs/sop/website-approval.md`.
 
 AI-assisted by Claude Code.

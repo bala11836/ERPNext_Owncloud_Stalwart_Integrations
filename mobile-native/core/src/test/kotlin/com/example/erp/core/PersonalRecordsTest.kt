@@ -159,6 +159,9 @@ class PersonalRecordsTest {
         assertEquals(NotMeSaid(false, "The app's words."), PersonalRecords.ended(one(), answer(Outcome.NOT_SIGNED_IN), null))
         assertTrue(PersonalRecords.ends(one()))
         assertFalse("somebody else answers it", PersonalRecords.ends(one("whose" to null)))
+        assertTrue("the server says it: about several people", PersonalRecords.ends(one("whose" to null, "may_end" to true)))
+        assertFalse("the server says no", PersonalRecords.ends(one("may_end" to false)))
+        assertFalse("no clear yes or no: as without the field", PersonalRecords.ends(one("whose" to null, "may_end" to "yes")))
     }
 
     @Test

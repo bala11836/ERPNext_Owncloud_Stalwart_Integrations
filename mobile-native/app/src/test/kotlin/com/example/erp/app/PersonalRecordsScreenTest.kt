@@ -486,6 +486,17 @@ class PersonalRecordsScreenTest {
         noButton("End it now")
     }
 
+    /** About several people, so without a name, but the server says that this person may end it. */
+    @Test
+    fun theServersWordOffersTheEndWithoutAName() {
+        read = list(waiting = "[]", open = rows(runs + mapOf("whose" to null, "may_end" to true)))
+        open()
+        tap("End it now")
+        tap("End")
+        shown("Ended.")
+        assertEquals(PersonalRecords.END, sent.single().method)
+    }
+
     /** A damaged row is said, never "No request waits". */
     @Test
     fun aDamagedRowIsSaid() {

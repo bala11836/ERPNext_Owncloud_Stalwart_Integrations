@@ -27,8 +27,8 @@ import java.time.LocalDateTime
  * |     | too late          |                                                            | after a lost answer the yes may stand: the words    |
  * |     |                   |                                                            | never say that nothing was changed                  |
  * | OR8 | the answer        | yes with its end; no                                       | anything else: it could not be read                 |
- * | OR9 | the end           | ended; offered only where `whose` is named: a row that     | no clear answer: asked again with the same ID; the  |
- * |     |                   | somebody else answers comes without it                     | server's no: this person cannot end it, or it is    |
+ * | OR9 | the end           | ended; offered where `may_end` says so, else where `whose`  | no clear answer: asked again with the same ID; the  |
+ * |     |                   | is named: a row somebody else answers comes without it     | server's no: this person cannot end it, or it is    |
  * |     |                   |                                                            | gone                                                |
  * | OR10| never kept        | the decision is signed and only sent while its page is     | the end is not signed; none of the three is kept    |
  * |     |                   | open (SignedDecision.NOT_RESENT)                           | on the phone                                        |
@@ -36,10 +36,10 @@ import java.time.LocalDateTime
  * |     |                   | open this page (Approvals.lead)                            |                                                     |
  */
 
-/** One question about one record. [name]: the case to send; [asker] and [whose] ready to show (null: no name to show); [until]: the end of an open one. */
+/** One question about one record. [name]: the case to send; [asker] and [whose] ready to show (null: no name to show); [until]: the end of an open one; [mayEnd]: the server's word, null from a server that does not send it. */
 data class RecordRequest(
     val name: String, val asker: String?, val whose: String?, val type: String, val number: String,
-    val reason: String?, val askedAt: LocalDateTime?, val until: LocalDateTime?,
+    val reason: String?, val askedAt: LocalDateTime?, val until: LocalDateTime?, val mayEnd: Boolean? = null,
 )
 
 /** The questions this person answers and the records that can be read now. [minutes]: how long a yes lasts; null: not known. [unread]: a row could not be read. */
@@ -129,8 +129,8 @@ object PersonalRecords {
         )
     }
 
-    /** OR9: whether "End it now" is offered: [RecordRequest.whose] is null in a row that somebody else answers. */
-    fun ends(row: RecordRequest): Boolean = row.whose != null
+    /** OR9: whether "End it now" is offered: the server says it (`may_end`); without its word only where [RecordRequest.whose] is named, which is null in a row that somebody else answers. */
+    fun ends(row: RecordRequest): Boolean = row.mayEnd ?: (row.whose != null)
 
     private fun row(item: Any?, state: String): RecordRequest? {
         val fields = item as? Map<*, *> ?: return null
@@ -139,7 +139,7 @@ object PersonalRecords {
         return RecordRequest(
             name = text("name") ?: return null, asker = person(text("administrator_name")), whose = person(text("whose")),
             type = text("record_type") ?: return null, number = text("record_name") ?: return null,
-            reason = text("reason"), askedAt = time(text("creation")), until = time(text("ends_at")),
+            reason = text("reason"), askedAt = time(text("creation")), until = time(text("ends_at")), mayEnd = fields["may_end"] as? Boolean,
         )
     }
 

@@ -16,6 +16,10 @@ pre{white-space:pre-wrap;word-break:break-word;background:#f1f5f9;border-radius:
 a{color:#075985}a:focus-visible{outline:3px solid #7dd3fc;outline-offset:2px}
 ul.tools{padding-left:20px}
 button,input{font:inherit;padding:4px 10px;border:1px solid #94a3b8;border-radius:8px;background:#fff;color:inherit}button{cursor:pointer}
+/* Inside the Desk: the person's colour theme (session.js sets --desk-*). */
+:root[data-colour] body{background:var(--desk-canvas);color:var(--desk-text)}:root[data-colour] .muted{color:var(--desk-muted)}:root[data-colour] a{color:var(--desk-link)}
+:root[data-colour] :is(.empty,.alert){background-color:var(--desk-surface);border-top-color:var(--desk-line);border-right-color:var(--desk-line);border-bottom-color:var(--desk-line)}:root[data-colour] .empty{border-left-color:var(--desk-line)}:root[data-colour] pre{background:var(--desk-hover)}:root[data-colour] :is(button,input){background:var(--desk-surface);border-color:var(--desk-edge)}
+.sev{color:#1e293b}:root[data-theme=dark] .new{color:#f2a19b}
 </style></head>
 <body><main>
 <h1>Alerts</h1>

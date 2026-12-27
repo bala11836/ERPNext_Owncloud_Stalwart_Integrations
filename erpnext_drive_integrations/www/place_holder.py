@@ -60,6 +60,10 @@ def get_context(context):
     context.entity_logo = '/assets/erpnext_drive_integrations/company-logo-approved-v6.svg'
     context.user_name = fullname
     context.user_login = frappe.session.user
+    # The colour theme this person chose (kept on the server, so it is there on another computer too).
+    from erpnext_drive_integrations.portal import colours
+    context.desk_colour = colours.of(frappe.session.user)
+    context.desk_colours = colours.NAMES
     from erpnext_drive_integrations.portal import test_refresh
     context.test_refresh_enabled = test_refresh.enabled()
     context.test_refresh_can_request = test_refresh.can_request()

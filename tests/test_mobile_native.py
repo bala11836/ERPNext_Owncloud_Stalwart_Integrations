@@ -602,8 +602,8 @@ class MobileNativeTests(unittest.TestCase):
         self.assertEqual(len(made_up), 3)
         self.assertTrue(made_up[0].startswith('else mutableStateMapOf'), made_up[0])
         # Walk R2: with the server's Inbox the stand-in's Inbox number is never put in.
-        # ... nor, with the server's Tasks, the stand-in's Tasks number.
-        self.assertIn(".filterKeys { (it != Place.INBOX || state.inbox == null) && (it != Place.TASKS || state.tasks == null) }", made_up[0])
+        # ... nor, with the server's Tasks, the stand-in's Tasks number; nor, with the real Chat or Mail, theirs (More's is Mail's).
+        self.assertIn(".filterKeys { (it != Place.INBOX || state.inbox == null) && (it != Place.TASKS || state.tasks == null) && (it != Place.CHAT || state.chat == null) && (it != Place.MORE || state.mail == null) }", made_up[0])
         self.assertTrue(made_up[1].startswith('if (state.testBuild) TestParts.counts('), made_up[1])
         self.assertIn('{ if (state.testBuild && state.tasks == null) TestParts.counts(', made_up[2])
         # b120: read as Inbox reads it; from the kept copy (no connection) the bar keeps its last number.

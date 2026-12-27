@@ -144,6 +144,19 @@ class NeverTheColourAlone(unittest.TestCase):
                     self.assertTrue(any(last in each for each in signed), (name, one))
         self.assertGreater(found, 10)
 
+    def test_every_desk_text_about_something_that_failed_has_the_sign(self):
+        self.assertIn('[data-sign]::before{content', PAGE)
+        self.assertIn("box.toggleAttribute('data-sign',!!bad)", PAGE)
+        self.assertIn("const sayIt=(text,calm)=>{signed($('ph-say-text'),text,!calm);", PAGE)
+        calm = re.findall(r"sayIt\([^;]*?'([^';]*)',true\)", PAGE)
+        self.assertEqual(calm, [' is saved.', ' is in the archive. It will be here within 24 hours. We will tell you.'], 'nothing else is without it')
+        for text in ("siteNote(host,'This site is not allowed.',true)", "TOO_MANY:st==='failed'?NOT_ASKED:NOT_SENT,true)", "siteNote(host,NOT_SENT,true)",
+                     "siteNote(host,'Sent to your administrator.')", "run:()=>{tcWork(null);}},true)", "if(bad)s.setAttribute('data-sign','')",
+                     """signed(pickNote,'Could not read "'+it.name+'" ('+why(d.reason)+').',true)""", "will be lost when you sign out.',problem)"):
+            self.assertEqual(PAGE.count(text), 1, text)
+        for box in ('pickNote', 'leaveText', "$('ph-say-text')"):
+            self.assertNotIn(box + '.textContent=', PAGE, 'written without a word on whether it failed')
+
     def test_the_lines_of_the_administration_pages(self):
         for name, both in (('console.css', '.ac-bad,.ac-warn'), ('admin-computer.css', '.ac-bad')):
             self.assertIn('.ac-line:is(%s)::before' % both, self.sheets[name])

@@ -90,6 +90,7 @@ class Site(unittest.TestCase):
             set=lambda key, value, nx=False, ex=None: None if nx and self.kept(key) is not None else (self.keep(key, value, ex) or True))
         utils = types.ModuleType('frappe.utils')
         utils.now_datetime = lambda: self.at
+        utils.nowdate = lambda: str(self.at)[:10]
         utils.add_days = utils.escape_html = utils.get_url = lambda *_: None
         f.utils = utils
         limiter = types.ModuleType('frappe.rate_limiter')
@@ -264,7 +265,7 @@ class Who(Site):
 
     def test_nobody_else_in_the_department_means_those_above(self):
         self.department('peer@example.com')
-        for change in (lambda: self.db['Employee'][-1].update(status='Left'), lambda: self.db['User'][-1].update(enabled=0),
+        for change in (lambda: self.db['Employee'][-1].update(status='Left'), lambda: self.db['Employee'][-1].update(relieving_date='2020-01-31'), lambda: self.db['User'][-1].update(enabled=0),
                        lambda: self.paused.add('peer@example.com'), lambda: self.db['Employee'][-1].update(user_id=None),
                        lambda: self.db['Employee'][-1].update(department='Stores'), lambda: self.db['Employee'][0].update(department=None)):
             before = copy.deepcopy(self.db), set(self.paused)

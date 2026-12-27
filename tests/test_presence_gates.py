@@ -87,6 +87,7 @@ fake.cache = Cache()
 utils = types.ModuleType('frappe.utils')
 NOW = [datetime.datetime(2026, 12, 2, 11, 0)]
 utils.now_datetime = lambda: NOW[0]
+utils.nowdate = lambda: str(NOW[0].date())
 utils.get_datetime = lambda v: v if isinstance(v, datetime.datetime) else datetime.datetime.fromisoformat(str(v))
 fake.utils = utils
 oauth = types.ModuleType('frappe.utils.oauth')
@@ -353,6 +354,26 @@ class IncidentNames(Site):
                          [('INC-1', 'Asha Rao', 'North Yard', '2026-12-02 11:00:00'),
                           ('INC-2', 'Hari K', None, '2026-12-02 11:05:00')])
         self.assertNotIn('modified', found[0])
+
+
+class WhoDecidesAnIncident(Site):
+    """Owner, 27 December 2026: an administrator has no business in personal records; HR reads and decides these."""
+
+    def test_hr_and_no_administrator(self):
+        from erpnext_drive_integrations.custom_hr import access, teams
+        roles = {'admin@x': ['System Manager'], 'adminexec@x': ['System Manager', 'HR User'], 'owner@x': ['System Manager'],
+                 'head@x': ['HR Manager'], 'exec@x': ['HR User'], 'both@x': ['System Manager', 'HR Manager'], 'pm@x': ['Employee']}
+        doc = Bag(user='pm@x', site='SITE-1')
+        with mock.patch.object(fake, 'get_roles', new=lambda user=None: roles[user], create=True), \
+                mock.patch.object(access, 'sees_people', lambda user=None: user == 'owner@x'), \
+                mock.patch.object(teams, 'is_hr_exec', lambda site, user: site == 'SITE-1' and 'HR User' in roles[user]):
+            may = [user for user in roles if presence.may_decide_incident(doc, user)]
+            self.assertEqual(may, ['owner@x', 'head@x', 'exec@x', 'both@x'], 'both@x: one person who sets everything up, until the handover')
+            self.assertFalse(presence.may_decide_incident(Bag(user='head@x', site='SITE-1'), 'head@x'), 'never one\'s own')
+            self.assertFalse(presence.may_decide_incident(Bag(user='pm@x', site=None), 'exec@x'))
+            with mock.patch.object(fake, 'get_all', new=lambda doctype, **_: [dict(name='INC-1', user='pm@x', site='SITE-1', modified='x')]):
+                fake.session.user = 'admin@x'
+                self.assertEqual(presence.incidents(), [], 'the phone app then says that there is none for them')
 
 
 class _Row(dict):

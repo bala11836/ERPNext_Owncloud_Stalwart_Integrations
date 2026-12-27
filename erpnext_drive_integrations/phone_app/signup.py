@@ -2038,7 +2038,7 @@ def confirm_rekey(name, version):
         refuse('This is not a re-key.', 'not_allowed', frappe.PermissionError)
     person = erp_user(doc)
     if person and presence.suspended(person):  # P172: HR lifts a suspension before a new key is made
-        refuse("This person's key is suspended. HR or the admin must lift the suspension first.", 'key_suspended',
+        refuse("This person's key is suspended. Only HR decides this.", 'key_suspended',
                frappe.PermissionError)
     _current(doc, version, (rules.FACE_MATCHED,))
     _not_own(doc, user)
@@ -2189,7 +2189,7 @@ def rekey_start(reason=None, install_id=None, request_id=None):
             refuse('Sign in again with your passkey on this phone, then start at once.', 'signin_too_old',
                    frappe.AuthenticationError)
         if presence.suspended(user):
-            refuse('Your sign-in key is suspended. HR or the admin will contact you.', 'key_suspended',
+            refuse('Your sign-in key is suspended. HR will contact you.', 'key_suspended',
                    frappe.PermissionError)
         if holds_role(user, ADMIN_ROLE):
             refuse("An administrator's new phone is confirmed in person.", 'signin_admin_account',

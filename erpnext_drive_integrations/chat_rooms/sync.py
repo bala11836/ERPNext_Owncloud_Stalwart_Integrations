@@ -218,6 +218,8 @@ def collect_people(chat_names):
     employees = {row['user_id']: row for row in frappe.get_all(
         'Employee', filters={'status': 'Active', 'user_id': ['is', 'set']},
         fields=['user_id', 'designation', 'department'])}
+    from erpnext_drive_integrations.custom_hr import installed
+    known = installed.heads() if level_of else None
     people = []
     for user, chat_name in sorted(chat_names.items()):
         employee = employees.get(user) or {}
@@ -228,6 +230,8 @@ def collect_people(chat_names):
         departments = {row['department'] for row in mine if row.get('department')}
         if level == rules.HEAD and not departments and employee.get('department'):
             departments = {employee['department']}
+        if employee:   # who heads a department is installed by the owner (27 December 2026), as in Team Tasks
+            level, departments = installed.level(user, level, departments, known, rules.TOP, rules.HEAD, rules.PM, rules.SUPERVISOR)
         people.append({'user': user, 'chat_name': chat_name, 'level': level,
                        'projects': {row['project'] for row in mine if row.get('project')},
                        'departments': departments, 'department': employee.get('department')})

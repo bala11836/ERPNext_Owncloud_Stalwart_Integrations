@@ -310,7 +310,7 @@ on this PC"; the log names the rule, never the value.
 | `windows_client_name`, the shown name on `/admin-updates` | ERP Desktop | up to 60 characters; the same as `name` below | administrators |
 | `browser_signin_block` | no | yes or no; for everybody; switched on only after the Windows client is in production ([guide](sign-in.md)) | owner |
 | `browser_apple_phone`, `browser_apple_mac` | yes | yes or no; the Apple group's browser until our apps for these devices are out | owner |
-| `screen_copies_blocked` | yes | yes or no; an open program follows within 10 minutes, and without an answer it stays blocked. A change is recorded and the owner is told | owner |
+| `screen_copies_blocked` | yes | yes or no; an open program follows within 10 minutes. It is blocked until the server has answered that copies are allowed, and again after two missed answers in a row (no answer, a refusal or an error; it asks again after a minute), so at most about 12 minutes after the last answer. A change is recorded and the owner is told | owner |
 
 **Support viewing** is help inside the Desk since 26 December 2026 ([guide](support-help.md)): no list of viewers, no viewer program, and only the relay (`tag:support-relay`) reaches the viewing port. ~~The owner's list,
 the group of administrators and their own viewer, 25 December 2026.~~

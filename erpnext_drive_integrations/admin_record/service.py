@@ -23,16 +23,17 @@ from datetime import date, datetime, timedelta, timezone
 
 import frappe
 
-from erpnext_drive_integrations.admin_record import rules
+from erpnext_drive_integrations.admin_record import rules, sources
 from erpnext_drive_integrations.custom_hr import owner_recovery, owner_rules, ownership
 
 HELD = 'admin_record_acts'
 WHO, ASKED, BEGUN = 'admin_record_who', 'admin_record_asked', 'admin_record_begun'
 ROW = 'state'
+HOLD = 600       # seconds an event of another part may need until it is kept there: only older ones are taken
 AT_ONCE = 200   # lines written while everybody else's next line waits
 FIRST = {'rev': 0, 'seq': 0, 'chain': '', 'anchor': [0, ''], 'began': None, 'closed': None, 'first_day': None, 'verified': None,
          'series': None, 'told': [], 'untold': [], 'mailed_week': None, 'on_week': None, 'report_on': False,
-         'day_seq': 0, 'warned': None}
+         'day_seq': 0, 'warned': None, 'taken': {}}
 STAMP = '%Y-%m-%d %H:%M:%S'
 
 
@@ -588,6 +589,7 @@ def tick():
         _say_lost()
     _waiting()
     _floods()
+    _take()
     today, one, late = _utc().date(), timedelta(days=1), []
     counts = _counts(today)
     with _change() as state:
@@ -642,6 +644,8 @@ def _many(today):
     by = {}
     for (sealed,) in frappe.db.sql(f'SELECT `sealed` FROM `tab{rules.LINE}` WHERE `at`>=%s AND `day` IS NULL', (f'{today} 00:00:00',)):
         line = _open(sealed) or {}
+        if line.get('kind') == 'told':
+            continue
         by[line.get('behind') or line.get('user')] = by.get(line.get('behind') or line.get('user'), 0) + 1
     who = max(by, key=by.get, default=None)
     try:
@@ -740,34 +744,81 @@ def report(first):
     from erpnext_drive_integrations.custom_hr import administrators
     state, by = _state(), {}
     for each in acts(first - timedelta(weeks=rules.EARLIER_WEEKS), first + timedelta(weeks=1)):
-        by.setdefault(each.get('behind') or each['user'], []).append(each)   # an act as somebody else is the doer's
+        if each['kind'] != 'told':
+            by.setdefault(each.get('behind') or each['user'], []).append(each)   # an act as somebody else is the doer's
     people = {u for u, found in by.items() if any(a['at'].date() >= first for a in found)} | set(administrators.holders())
     since = date.fromisoformat(state['began']) if state['began'] else None
     pages = []
     for name, user in sorted((ownership.full_name(u), u) for u in people):
-        found = rules.page(by.get(user, []), first, since)
+        try:
+            found = rules.page(by.get(user, []), first, since, name)
+        except Exception:  # noqa: BLE001 - one page that fails takes no other away, and says so
+            frappe.log_error(title='A page of the weekly report could not be made')
+            pages.append({'title': f'{name}, {rules.week_text(first)}', 'parts': [], 'nothing': rules.text('failed'), 'too_little': None})
+            continue
         pages.append({'title': f'{name}, {rules.week_text(first)}', 'parts': [{'heading': h, 'lines': t} for h, t in found.items()],
                       'nothing': None if found else rules.text('nothing', name=name),
                       'too_little': rules.text('too_little') if rules.whole_weeks(first, since) < rules.ENOUGH_WEEKS else None})
-    return pages + told(first)
+    try:
+        return pages + told(first)
+    except Exception:  # noqa: BLE001
+        frappe.log_error(title='A page of the weekly report could not be made')
+        return pages + ([_told_page(first, rules.said([], False))] if rules.SAID_AGREED else [])
+
+
+def _told_page(first, parts):
+    return {'title': rules.SAID_TITLE.format(week=rules.week_text(first)), 'parts': parts, 'nothing': None, 'too_little': None}
 
 
 def told(first):
-    """The week's page of what others decided, the HR Head above all, whom this record does not watch: [] or one page. The modules keep
-    these events themselves, sealed, and hand them over by the hook `admin_record_told`: function(first, until), two aware
-    datetimes, answers [seconds, code, values]. One that fails is said on the page and does not take the report away."""
-    if not rules.SAID_AGREED:
-        return []
-    bounds = [datetime(d.year, d.month, d.day, tzinfo=ownership.zone()) for d in (first, first + timedelta(weeks=1))]
-    found, whole = [], True
-    for path in frappe.get_hooks('admin_record_told') or []:
+    """The week's page of what others decided, the HR Head above all, whom this record does not watch: [] or one page."""
+    if not rules.SAID_AGREED:   # of all these only the sentence on the list is agreed
+        waits = first == last_week() and sources.list_waits()
+        return [dict(_told_page(first, [{'heading': '', 'lines': [rules.LIST_WAITS]}]), title=rules.week_text(first))] if waits else []
+    begin, until = (datetime(d.year, d.month, d.day, tzinfo=ownership.zone()) for d in (first, first + timedelta(weeks=1)))
+    # A line written later than it happened stands behind the week.
+    found = [(a['at'], a['code'], a['values']) for a in acts(first, first + timedelta(weeks=2)) if a['kind'] == 'told' and begin <= a['at'] < until]
+    taken, waits = _state()['taken'], False
+    needed = min(until.timestamp(), ownership.now().timestamp() - 3600)
+    whole = all(taken.get(path, 0) >= needed for path in frappe.get_hooks('admin_record_told') or [])
+    if first == last_week():
         try:
-            found += [(_local(datetime.fromtimestamp(at, timezone.utc)), code, dict(values)) for at, code, values in frappe.get_attr(path)(*bounds)]
+            waits = sources.list_waits()
         except Exception:  # noqa: BLE001
             whole = False
-            frappe.log_error(title='A part of the weekly report could not be read')
-    parts = rules.said(found, {ownership.full_name(user) for user in ownership.users()}, whole)
-    return [{'title': rules.SAID_TITLE.format(week=rules.week_text(first)), 'parts': parts, 'nothing': None, 'too_little': None}] if parts else []
+    parts = rules.said(found, whole, waits)
+    return [_told_page(first, parts)] if parts else []
+
+
+def _take():
+    """What others decided becomes lines of this record, in the chain and in the copy outside. The parts that carry it out keep it
+    themselves, sealed or out of an administrator's reach, and hand it over by the hook `admin_record_told`: function(first, until), two
+    aware datetimes, answers [seconds, code, values] and raises when it cannot read. Each is asked from where it was last read; one that
+    fails is asked again, and the page says that it is not complete."""
+    until = int(ownership.now().timestamp()) - HOLD
+    for path in frappe.get_hooks('admin_record_told') or []:
+        state = _state()
+        since = state['taken'].get(path)
+        if since is None:
+            since = int(datetime.fromisoformat(state['began'] or str(_utc().date())).replace(tzinfo=timezone.utc).timestamp())
+        if since >= until:
+            continue
+        try:
+            rows = frappe.get_attr(path)(*(datetime.fromtimestamp(each, timezone.utc) for each in (since, until)))
+            lines = [{'kind': 'told', 'what': 'other', 'code': str(code), 'values': {k: v for k, v in values.items() if v not in (None, '')},
+                      'happened': datetime.fromtimestamp(at, timezone.utc).strftime(STAMP)} for at, code, values in sorted(rows, key=lambda row: row[0])]
+        except Exception:  # noqa: BLE001
+            frappe.db.rollback()
+            if not frappe.cache.get_value(f'admin_record:source:{path}'):
+                frappe.cache.set_value(f'admin_record:source:{path}', 1, expires_in_sec=86400)
+                frappe.log_error(title='A part of the weekly report could not be read')
+            continue
+        frappe.db.commit()
+        with _change() as state:
+            if state['taken'].get(path) in (None, since):   # else another job was faster
+                for line in lines:
+                    _line(state, line)
+                state['taken'] = dict(state['taken'], **{path: until})
 
 
 def report_on():

@@ -474,8 +474,10 @@ class OfflineCopy {
 // a pick by the person, and when it stops, for whatever reason, the block is back.
 class CopyBlock {
   static BEGINS = 10000; static BEAT = 3500;
-  #off = false; #shares = new Map();
-  setting(blocked) { this.#off = blocked === false; }
+  #off = false; #missed = 0; #shares = new Map();
+  setting(blocked) { this.#off = blocked === false; this.#missed = 0; }
+  // What the ERP said. One missed answer (none at all, a refusal, nonsense) changes nothing; after two in a row it is blocked again. Gives whether it was an answer.
+  said(answer) { const yes = typeof answer === 'boolean'; if (yes) this.setting(answer); else if (++this.#missed >= 2) this.#off = false; return yes; }
   // display: of the picked screen, '' when it is not known. Anything but a screen needs no pause: our own window is never offered.
   picked(frame, source, now) { if (String(source.id).startsWith('screen:')) this.#shares.set(frame, { display: String(source.display_id || ''), begins: now + CopyBlock.BEGINS, until: null }); }
   runs(frame, yes, now) {

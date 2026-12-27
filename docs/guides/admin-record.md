@@ -11,8 +11,10 @@ Built for P398; nothing released yet. By hand: [the SOP](../sop/admin-record.md)
 3. **Every Monday** the owner gets a mail without any name or detail. The page has one part for each administrator: "Please ask",
    "Unusual", "Normal", "Refused", and "During the migration" for work inside a window the owner opened.
    One more page, "Who was let in", says what others decided that the owner is not told at once: who opened which second mailbox, by
-   whose decision, why and until when, and what was changed in the sign-in service. Each line begins with whose act it was: "(HR Head)",
-   "(owner)", or the name in the sign-in service. **Not shown yet:** its sentences wait for the owner (`rules.SAID_AGREED`).
+   whose decision, why and until when, what was changed in the sign-in service, each 24-hour browser pass, who became or is no longer
+   administrator, HR Head or head of a department, and a list of these people the owner has not confirmed. Each line begins with whose act
+   it was: "(HR Head)", "(owner)", "(administrator)", "(on the server)", or only the name. A page that fails takes no other away. **Not shown yet:** its sentences wait for the owner
+   (`rules.SAID_AGREED`). Agreed and shown already is the sentence that the list is not confirmed.
 4. **At once** the owner is told when somebody tries to change the records, when a day is missing or was closed more than a day
    late, when the records do not fit together, and when an act could be recorded nowhere: by mail to the owner's own address and in the Desk.
 5. **Every hour** another server fetches a copy, compares it and tells the owner by itself, also when the ERP is silent.
@@ -73,10 +75,14 @@ the server does not know are counted together, so nobody fills the registry with
 switched on (`rules.WARN_OWNER`): its sentence is not agreed yet.
 
 **What others decided.** The HR Head is no administrator, so this record does not watch them. The module that carries the decision out
-keeps it, sealed in the sign-in registry, and hands it to the report by the hook `admin_record_told`. **Mailboxes:** every opening and closing
-stays as long as this record, never less than a year and without a cap, in a chain of marks of its own (`mailbox_access.py`). What the comparison of the sign-in service
-found stays 100 days, at most 1000 lines. Neither is in the copy on the other server yet: `mailbox_access.lines_after` gives the mailbox lines in the form of
-`service.lines_after`. If lines are missing or changed, or an event has no sentence, the page says that it is not complete.
+keeps it, and every ten minutes the job takes what is new by the hook `admin_record_told` and writes it as sealed lines of this record:
+in the chain of marks, in the copy on the other server and kept as long. An event is taken when it is ten minutes old, so until then only
+the module has it. A module that cannot be read is asked again from the same moment; until it answers, and when an event has no sentence,
+the page says that it is not complete.
+
+**One personal record that was approved** for an administrator is a line on that administrator's page, one for each case: "Ravi read Meena's
+salary slip on Tuesday at 11:05. Priya approved it." (owner, 27 December 2026). Whose record it is and who approved it come with the line
+(`whose` and `by`, two names); what was in the record never does.
 
 ## Logic
 

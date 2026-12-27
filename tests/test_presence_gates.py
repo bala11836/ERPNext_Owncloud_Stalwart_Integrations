@@ -998,6 +998,7 @@ class WhereItIsChecked(unittest.TestCase):
         # P398: the owner's own calls ask for the key phone and its signature (ownership.signed), not for the day's
         # rules (test_owner_and_administrators.py)
         ('custom_hr/owner_api.py', n) for n in ('owner_confirm', 'owner_mail_confirm', 'administrator_lift')} | {
+        ('custom_hr/installed.py', 'installed_confirm'),
         ('custom_hr/content_guard.py', 'content_change_decide'),     # ownership.signed_owner, inside the request log
         ('custom_hr/mailbox_message.py', 'mailbox_message_decide'),  # ownership.signed_owner, the same way
         ('custom_hr/mailbox_access.py', 'mailbox_change_decide')}    # ownership.signed, the same way

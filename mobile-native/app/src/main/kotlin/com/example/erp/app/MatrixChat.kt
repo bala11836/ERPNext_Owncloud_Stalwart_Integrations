@@ -255,7 +255,11 @@ class MatrixChat internal constructor(
     /** Something the library told changed: the main job makes the snapshot again (one wake-up for many changes). */
     private val changed = Channel<Unit>(Channel.CONFLATED)
 
+    /** The spaces and rooms are to be read again too; a wake-up without it ([readBack]'s) only makes the snapshot. */
+    private val stale = java.util.concurrent.atomic.AtomicBoolean(true)
+
     private fun poke() {
+        stale.set(true)
         changed.trySend(Unit)
     }
 
@@ -517,8 +521,10 @@ class MatrixChat internal constructor(
         sync = s
         currentCoroutineContext().ensureActive() // S1: chat closed while it opened: no sync starts
         held(s) { s.start() }
+        var ok = true
         while (true) {
-            val ok = readStructure(c)
+            // Out of sight [readBack]'s progress is no reason to try a failed room again (M1).
+            if (stale.getAndSet(false) || (!ok && inFront)) ok = readStructure(c)
             val next = assemble()
             if (next != snapshot) {
                 snapshot = next
@@ -690,7 +696,7 @@ class MatrixChat internal constructor(
             while (true) {
                 val w = (threads.values + rooms.values).firstOrNull { it.isBehind && !it.paused } ?: break
                 if (w.readAt?.let { now() - it < retryMs() } == true) w.paused = true else read(w)
-                poke()
+                changed.trySend(Unit)
             }
         }
     }

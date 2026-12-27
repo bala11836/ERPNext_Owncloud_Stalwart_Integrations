@@ -524,6 +524,7 @@ class ChatScreensTest {
         showRoom()
         tap("Site A")
         tap("Pour on Friday?")
+        compose.waitForIdle() // the conversation is open before its room changes
         fun top(text: String) = compose.onNodeWithText(text).fetchSemanticsNode().positionInRoot.y
         // Its own timeline does not reach back to the first message yet.
         room = room!!.copy(threads = emptyList(), read = RoomRead.PART, open = listOf(ChatThread("t", listOf(sent, older))))

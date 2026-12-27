@@ -52,9 +52,9 @@ class StillOpen(signin_service.Unavailable):
     """The sign-in service said yes and full rights are open all the same."""
 
 
-def refuse(code, exc=None):
+def refuse(code, exc=None, text=None):
     from erpnext_drive_integrations.custom_hr import presence
-    presence.refuse(texts.text(code), code, exc or frappe.PermissionError)
+    presence.refuse(text or texts.text(code), code, exc or frappe.PermissionError)
 
 
 # ---------- the signature ----------
@@ -164,16 +164,18 @@ def _moved():
 
 
 def _others():
-    """Everybody but the account who has full rights there, also through a group in a group."""
-    return sorted(str(r.get('username')) for r in _pages('core/users/?include_groups=false&page_size=100') if r.get('is_superuser') and r.get('username') != ACCOUNT)
+    """Everybody but the account who has full rights there, also through a group in a group: {account: name}."""
+    return dict(sorted((str(r.get('username')), str(r.get('name') or r.get('username'))) for r in _pages('core/users/?include_groups=false&page_size=100') if r.get('is_superuser') and r.get('username') != ACCOUNT))
 
 
 def _watch_the_others():
     """After the move, while no window is open: nobody else may have full rights. The owner is told once of each change."""
-    found = _others()
-    if found and str(frappe.db.get_global(TOLD) or '') != _digest(found):
-        _say(ownership.users(), 'notice_full_rights_others', names=', '.join(found))
-    frappe.db.set_global(TOLD, _digest(found) if found else None)
+    found, owner = _others(), ownership.users()
+    if found and not owner:
+        return                                        # told as soon as there is an owner
+    if found and str(frappe.db.get_global(TOLD) or '') != _digest(list(found)):
+        _say(owner, 'notice_full_rights_others', names=', '.join(found.values()))
+    frappe.db.set_global(TOLD, _digest(list(found)) if found else None)
 
 
 def _look_for_the_move():
@@ -233,7 +235,8 @@ def ask(reason):
     doc.flags.field_service = True
     doc.insert(ignore_permissions=True)
     _note('change', doc.name)
-    _say(ownership.users(), 'notice_full_rights_asked', name=ownership.full_name(user), reason=reason)
+    if not _moves_data(user):
+        _say(ownership.users(), 'notice_full_rights_asked', name=ownership.full_name(user), reason=reason)
     return {'code': 'done', 'case': doc.name}
 
 
@@ -279,7 +282,7 @@ def _decide(case, approve):
 
 def _open(row, user):
     lasts = minutes()
-    latest = ownership.now() + datetime.timedelta(minutes=START_MINUTES + lasts)
+    latest, sent = ownership.now() + datetime.timedelta(minutes=START_MINUTES + lasts), False
     try:
         if _on(_settle()):
             refuse('window_open_already')
@@ -293,11 +296,17 @@ def _open(row, user):
         ownership.record(f'{user}: full rights in the sign-in service for {lasts} minutes', row.reason)
         # Last: whatever fails after this line leaves a window without its record here, which `tick` ends.
         frappe.db.set_global(UNTIL, latest.isoformat())
+        sent = True
         _command('open', row.name, str(person.get('uuid') or ''), lasts)
         kept = standing() or {}
+        if _shown(kept) != row.name:
+            raise signin_service.Unavailable('Another window stands there.')
     except signin_service.Unavailable:       # also when it refused, for example a person without a passkey
-        refuse('signin_unavailable', frappe.ValidationError)
-    if _shown(kept) != row.name:
+        if sent:
+            try:
+                _command('close', 'any')     # the answer says that nothing is open; what this misses, `tick` ends
+            except signin_service.Unavailable:
+                pass
         refuse('signin_unavailable', frappe.ValidationError)
     _set(row.name, before_digest=_digest(kept.get('before')))
     _note('open', row.name)
@@ -307,10 +316,11 @@ def _open(row, user):
 
 
 def _tell_the_others(user, name, lasts):
-    """Every other administrator hears of every window, also when the owner answered their own question: so nobody opens one unseen."""
+    """Every other administrator hears of every window, also when the owner answered their own question: so nobody opens one unseen. The
+    owner, who may be an administrator too, said yes or gets a message of their own."""
     state = ownership.readable() or {}
-    others = [u for u in state.get('admins') or () if _counts(u) and not (user and owner_rules.one_account(u, user))]
-    if others:
+    others = [u for u in state.get('admins') or () if _counts(u) and not owner_rules.among(u, [user, *ownership.users()])]
+    if others and not (user and _moves_data(user)):
         _say(others, 'notice_full_rights_open_others', name=name, minutes=lasts)
 
 
@@ -326,7 +336,8 @@ def finish(case):
         try:
             _end(row, 'finished')
         except signin_service.Unavailable:
-            refuse('signin_unavailable', frappe.ValidationError)
+            # "Nothing was opened" would be wrong here: they may still be open.
+            refuse('signin_unavailable', frappe.ValidationError, texts.line('notice_full_rights_not_checked', name=ownership.full_name(row.administrator)))
     return {'code': 'done', 'case': row.name, 'state': _row(row.name).state}
 
 
@@ -557,8 +568,10 @@ def _server_row(kept, state):
                           'opened_at': frappe.utils.now_datetime()})
     doc.flags.field_service = True
     doc.insert(ignore_permissions=True)
-    _say(ownership.users(), 'notice_full_rights_server', name=str(kept.get('name') or ''), reason=str(kept.get('reason') or ''))
-    _tell_the_others('', str(kept.get('name') or ''), lasts)
+    name = str(kept.get('name') or '')[:140]
+    _say(ownership.users(), 'notice_full_rights_server', name=name, reason=str(kept.get('reason') or '')[:280])
+    if state == OPEN:                                 # "has full rights" is wrong for one that is over
+        _tell_the_others('', name, lasts)
     return _row(doc.name)
 
 
@@ -584,12 +597,11 @@ def _write_end(row, kept, because):
     # That it ended is a line in the Monday report and no message (`report_lines`; owner, 27 December 2026).
     mighty = [*ownership.users(), *((ownership.readable() or {}).get('admins') or ())]
     risky = sorted({str(link.get('for')) for link in links if link.get('admin') or owner_rules.among(str(link.get('for') or ''), mighty)})
-    # Until the text about such a link is agreed, the agreed warning says that there is something to look at.
-    if changed or risky and 'notice_full_rights_link' not in texts.TEXTS or set(found) & {'people', 'groups', 'tokens', 'own_tokens', 'devices', 'password', 'roles', 'setup', 'administrators', 'members', 'blueprints', 'name', 'late', 'superusers'}:
+    if changed or set(found) & {'people', 'groups', 'tokens', 'own_tokens', 'devices', 'password', 'roles', 'setup', 'administrators', 'members', 'blueprints', 'name', 'late', 'superusers'}:
         _say(ownership.users(), 'notice_full_rights_found', name=name)
     if risky:
         # With such a link somebody signs in as the owner or as an administrator: that comes in a notice of its own.
-        _say(ownership.users(), 'notice_full_rights_link', name=name, links=', '.join(risky))
+        _say(ownership.users(), 'notice_full_rights_link', name=name, links=', '.join(ownership.full_name(who) for who in risky))
     try:
         frappe.enqueue('erpnext_drive_integrations.custom_hr.content_guard.compare', queue='short', enqueue_after_commit=True)
     except Exception:  # noqa: BLE001 - it runs every five minutes anyway
@@ -672,14 +684,22 @@ def _quiet():
     return bool(quiet and quiet(next(iter(ownership.users()), None)))
 
 
+def _moves_data(user):
+    """Whether the owner opened a window for this administrator to move data: then neither their question nor their full rights are told of
+    (owner, 27 December 2026). The owner's list has both, and the warnings always go out."""
+    from erpnext_drive_integrations.custom_hr import personal_window
+    quiet = getattr(personal_window, 'quiet', None)
+    return bool(quiet and quiet(user))
+
+
 def _say(people, code, **values):
-    """Only an agreed text reaches a person. Until then the error log has it, never the bare code on a screen."""
+    """One notice. With nobody to tell it stands in the error log."""
     if code not in texts.WARNINGS and _quiet():
         return
-    if code in texts.TEXTS and people:
-        ownership.tell(people, code, line=texts.TEXTS[code].format(**values))
+    if people:
+        ownership.tell(people, code, line=texts.line(code, **values))
     else:
-        frappe.log_error(title=f'Full rights: {code}, no agreed text or nobody to tell', message=json.dumps(values, default=str))
+        frappe.log_error(title=f'Full rights: {code}, nobody to tell', message=json.dumps(values, default=str))
 
 
 def _note(kind, case):

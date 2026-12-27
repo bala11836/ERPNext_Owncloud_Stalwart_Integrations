@@ -484,22 +484,29 @@ def stretches(events):
     return [*days.values(), *([best] if best and best[0][0].date() != best[-1][0].date() else [])]
 
 
-def usual(days, start, floor=0):
-    """The usual day of {day: number}: the middle one of the days with any, the busiest fifth left out, in the 28 days up to the last
-    one. With too few there, as after a pause, the 28 days before count: the last usual day that was known. It is never more than twice
-    that of 28 days before, or twice `start` when none was known then (`floor`: a lower one counts as this), so nobody raises
-    their own in a few days. None when there is none."""
-    days, known = {day: n for day, n in days.items() if n}, None
-    ends = []   # the last days of the stretches of 28 days, the newest first
-    for last in sorted(days, reverse=True):
-        if ends and last > ends[-1][0] - timedelta(days=USUAL_DAYS):
-            continue
-        near = sorted(n for day, n in days.items() if last - timedelta(days=USUAL_DAYS) < day <= last)
-        if len(near) >= USUAL_NEEDS:
-            ends.append((last, median(near[:-ceil(len(near) / 5)])))
-    for _, middle in reversed(ends):
-        known = min(middle, 2 * max(start if known is None else known, floor))
+def usual(day, lines, kind, start, floor=0):
+    """{account: its usual day} as known at the end of `day`, `lines` being {day: closing line} of this day and the 28 before it. It is the
+    middle one of the days with any act in 28 days, the busiest fifth left out. With too few there, as after a pause, the line before
+    says what was known. It is never more than twice that of 28 days before, or twice `start` when none was known then (`floor`: a
+    lower one counts as this), so nobody raises their own in a few days."""
+    near, one = {}, timedelta(days=1)
+    for back in range(USUAL_DAYS):
+        for who, n in ((lines.get(day - back * one) or {}).get(kind) or {}).items():
+            near.setdefault(who, []).append(n)
+    kept = lambda back: ((lines.get(day - back * one) or {}).get('usual') or {}).get(kind) or {}
+    known, before = dict(kept(1)), kept(USUAL_DAYS)
+    for who, numbers in near.items():
+        if len(numbers) >= USUAL_NEEDS:
+            numbers.sort()
+            known[who] = min(median(numbers[:-ceil(len(numbers) / 5)]), 2 * max(before.get(who, start), floor))
     return known
+
+
+def measured(by):
+    """The accounts of {account: number} whose usual day counts: those that did a quarter or more, so that one act of a seldom used
+    account alarms nobody. An account that did much alone is judged alone as well."""
+    whole = sum(by.values())
+    return [who for who, n in by.items() if 4 * n >= whole] or [max(by, key=by.get)]
 
 
 def many_from(known, times, least, new, most):

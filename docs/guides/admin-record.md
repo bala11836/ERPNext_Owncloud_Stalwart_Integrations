@@ -72,8 +72,12 @@ passes, the console, opened personal records and tries to change the records alw
 stand in the sign-in registry, so a cleared cache loses none. Names
 the server does not know are counted together, so nobody fills the registry with made-up ones. The page shows the flood.
 
-**Many acts in a day.** When one person does more than `admin_record_many_lines` (2000) in a day, the owner is told once that day: "MD did 2,140
-things on Thursday, far more than usual. Please ask why." What is done in a window the owner opened does not count.
+**Far more than usual.** The owner is told once a day for each person: "MD did 2,140 things on Thursday, far more than usual. Please ask
+why." It takes `admin_record_many_times` (5) times the person's usual day, and at least `admin_record_many_least` (200) acts. The usual day
+is the middle one of the days with any act in the last 28; one wild day does not move it. With fewer than 5 such days the fixed number
+`admin_record_many_lines` (2000) counts instead. What is done in a window the owner opened counts neither way. Each day's closing line
+keeps the number for each person, sealed like the rest, so no old lines are read again; its day is the day in UTC. **Limit:** somebody
+who does a little more every week raises the usual day with it; the weekly report still shows the work.
 
 **What others decided.** The HR Head is no administrator, so this record does not watch them. The module that carries the decision out
 keeps it, and every ten minutes the job takes what is new by the hook `admin_record_told` and writes it as sealed lines of this record:

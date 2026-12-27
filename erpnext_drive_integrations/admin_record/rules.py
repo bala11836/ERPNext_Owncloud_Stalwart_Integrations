@@ -6,13 +6,17 @@ import json
 import re
 from datetime import date, datetime, timedelta
 from pathlib import Path
+from statistics import median
 from urllib.parse import unquote
 
 from erpnext_drive_integrations.custom_hr import personal_rules
 
 LINE, STATE = 'Admin Record Line', 'Admin Record State'
 KEEP_DAYS = (365, 180, 3650)   # default, least, most; the least is the shortest time the law allows for logs
-MANY_LINES = (2000, 200, 1000000)   # acts of one person in a day that call for a look: default, least, most
+# Far more than usual: so many times the person's usual day, and never below the floor. The fixed number is for somebody with too few
+# earlier days. Each: default, least, most.
+MANY_TIMES, MANY_LEAST, MANY_LINES = (5, 2, 20), (200, 50, 2000), (2000, 200, 10000)
+USUAL_DAYS, USUAL_NEEDS = 28, 5   # the days looked back, and on how many of them the person must have done something
 LEAST_DAYS = KEEP_DAYS[1]
 AGAIN_SECONDS = 60             # the same refused try, or the same record opened again, within this time is one
 FLOOD, FLOOD_SECONDS = 600, 600   # more lines than this of one person in ten minutes: repeats are counted, not written one by one
@@ -399,6 +403,23 @@ def _sums(acts):
             'log' if each['kind'] in ('open', 'list') and each['what'] == 'records' else each['kind']
         found[kind] = found.get(kind, 0) + (each.get('rows') or 1 if kind == 'delete' else 1) * _times_done(each)
     return found
+
+
+def done(acts):
+    """{person: acts}, without what was done in a window the owner opened and what other parts told."""
+    by = {}
+    for each in acts:
+        who = each.get('behind') or each.get('user')
+        if who and each.get('kind') != 'told' and not each.get('window'):
+            by[who] = by.get(who, 0) + (each.get('times') or 1)
+    return by
+
+
+def many_from(days, times, least, fixed):
+    """From how many acts a day is far more than usual, `days` being the person's earlier days. The usual day is the middle one of those
+    with any act, so one wild day does not move it."""
+    days = [n for n in days if n]
+    return max(least, times * median(days)) if len(days) >= USUAL_NEEDS else fixed
 
 
 def settle(acts):

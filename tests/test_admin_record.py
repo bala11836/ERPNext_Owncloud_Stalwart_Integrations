@@ -649,9 +649,10 @@ class TheRecord(Site):
         self.assertEqual([a['name'] for a in self.lines()], ['S1', 'S2'])
 
     def test_one_who_does_far_more_than_usual_in_a_day_is_told_once(self):
-        self.assertEqual([rules.keep_days(v, rules.MANY_LINES) for v in (None, 'x', 1, 5000, 10 ** 9)], [2000, 2000, 200, 5000, 1000000])
+        for among, seen in ((rules.MANY_LINES, [2000, 2000, 200, 10000]), (rules.MANY_TIMES, [5, 5, 2, 20]), (rules.MANY_LEAST, [200, 200, 50, 2000])):
+            self.assertEqual([rules.keep_days(v, among) for v in (None, 'x', 1, 10 ** 9)], seen)
         self.assertEqual(rules.text('many_lines', name='MD', n=f'{2000:,}', day='Thursday'), 'MD did 2,000 things on Thursday, far more than usual. Please ask why.')
-        with mock.patch.object(service, 'many_lines', return_value=3):
+        with mock.patch.object(rules, 'MANY_LINES', (4, 4, 4)):
             for _ in range(3):
                 self.request(A)
                 self.request(B)
@@ -672,6 +673,47 @@ class TheRecord(Site):
             self.later(minutes=10)
             self.tick()
             self.assertEqual([m[1] for m in self.mails][1:], ['Anna did 5 things on Thursday, far more than usual. Please ask why.'])
+
+    def test_far_more_is_measured_by_the_persons_own_usual_day(self):
+        few = (5, 200, 2000)
+        self.assertEqual([rules.many_from(days, *few) for days in ([], [50] * 4, [50] * 4 + [0, None], [50] * 5, [400] * 5, [50] * 5 + [90000])],
+                         [2000, 2000, 2000, 250, 2000, 250])
+        self.assertEqual(rules.many_from([5] * 9, *few), 200, 'the floor')
+        with mock.patch.object(rules, 'MANY_LEAST', (4, 4, 4)), mock.patch.object(rules, 'MANY_LINES', (50, 50, 50)), \
+                mock.patch.object(rules, 'MANY_TIMES', (3, 3, 3)):
+            for _ in range(5):
+                for user, n in ((A, 2), (B, 4)):
+                    for _ in range(n):
+                        self.request(user)
+                self.windows[A] = 'W1'
+                for _ in range(9):
+                    self.request(A)          # moving data makes no day usual
+                self.windows.clear()
+                self.later(days=1)
+                self.tick()
+            self.assertEqual([a['by'] for a in self.lines() if a['kind'] == 'day'][-5:], [{A: 2, B: 4}] * 5)
+            for _ in range(5):
+                self.request(A)
+                self.request(B)
+            self.tick()
+            self.assertEqual(self.mails, [])
+            self.request(A)
+            for _ in range(6):
+                self.request(B)
+            self.tick()
+            self.tick()
+            self.assertEqual([m[1] for m in self.mails], ['Anna did 6 things on Monday, far more than usual. Please ask why.'], 'eleven are not three times four')
+            self.assertEqual(service.verify(), [])
+
+    def test_the_closing_lines_are_read_only_for_somebody_above_the_floor(self):
+        self.request(A)
+        plain, read = fake.db.sql, []
+        with mock.patch.object(fake.db, 'sql', lambda query, *args, **more: read.append(query) or plain(query, *args, **more)):
+            service._many()
+            self.assertFalse([q for q in read if '`day`>=' in q])
+            with mock.patch.object(rules, 'MANY_LEAST', (1, 1, 1)):
+                service._many()
+            self.assertEqual(len([q for q in read if '`day`>=' in q]), 1)
 
     def test_nobody_waits_for_more_than_the_writing(self):
         self.request(A, form={'doctype': 'Item', 'name': 'I'}, path='/api/method/frappe.client.delete')

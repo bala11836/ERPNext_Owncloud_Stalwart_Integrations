@@ -54,6 +54,7 @@
     const button = document.createElement('button');
     button.type = 'button';
     button.textContent = label;
+    if (method === 'remove') button.className = 'pn-danger';
     button.addEventListener('click', async () => {
       const typed = window.prompt(`${label} "${device.name}"? Type the device name to confirm.`);
       if (typed === null) return;

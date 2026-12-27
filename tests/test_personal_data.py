@@ -1634,6 +1634,44 @@ class Windows(OwnerSite):
         self.assertEqual((self.state()['open'], self.roles()), ({}, {'System Manager'}))
         self.assertEqual(ownership._mirror(), self.sealed())
 
+    def test_a_change_that_was_undone_leaves_no_copy(self):
+        """Two changes in one step: the first is written, the second fails, the step is undone."""
+        first, second = self.opened(user=A), self.opened(user=B)
+        put, end = window._put_roles, window._end
+
+        def puts(user, roles):
+            put(user, roles)
+            if user == A:
+                with ownership.change() as state:
+                    state['marker'] = 'undone'
+
+        def ends(case, because):
+            if case == first:
+                raise ValueError('a name')
+            end(case, because)
+        kept = ownership._mirror()
+        with mock.patch.object(window, '_put_roles', puts), mock.patch.object(window, '_end', ends), mock.patch.object(fake, 'log_error'):
+            self.later(days=8)
+            with self.on_server():
+                self.world.rollback()
+                window._alone('one', lambda: window._end_when_over(first))
+                self.world.commit()
+                self.assertEqual(ownership._mirror(), kept, 'the copy of what was undone is not written')
+                self.assertNotIn('marker', self.sealed())
+                window._alone('two', lambda: window._end_when_over(second))
+                self.world.commit()
+        self.assertEqual(list(self.state()['open']), [first])
+        self.assertEqual(ownership._mirror(), self.sealed())
+
+    def test_the_roles_come_off_before_the_record_at_the_next_click_too(self):
+        self.opened(user=A)
+        self.later(days=8)
+        with self.commits_inside(self.another_call):
+            self.act(A)
+            window.before_work()
+        self.assertEqual((self.state()['open'], self.sealed()['marker'], self.roles()), ({}, 'kept', {'System Manager'}))
+        self.assertEqual(ownership._mirror(), self.sealed())
+
     def test_two_changes_in_one_request_are_one_after_the_other(self):
         self.act(OWNER)
         for value in ('one', 'two'):

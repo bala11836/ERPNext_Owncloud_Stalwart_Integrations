@@ -517,7 +517,7 @@ def _end_when_over(case):
         # First, while nothing of the record is changed yet: when the save changes the user type, Frappe ends the sessions and commits, and the
         # lock on the record is gone. What another call wrote then would be written over.
         _right_roles(entry['user'])
-    with ownership.change():   # around all of it, so that the record is written last (`_alone`)
+    with ownership.change():   # around all of it: one change
         _end(case, 'time')
 
 
@@ -529,7 +529,7 @@ def _with_window_roles():
 def _right_roles(user):
     held = {row['role'] for row in frappe.get_all('Has Role', filters={'parent': user, 'parenttype': 'User'}, fields=['parent', 'role']) or []}
     if held & set(ROLES.values()) != live_roles(user):
-        # Saving the account can change the record too: written last (`_alone`). A record that cannot be read keeps no role alive.
+        # Saving the account can change the record too: one change. A record that cannot be read keeps no role alive.
         with ownership.change() if ownership.readable() else contextlib.nullcontext():
             _put_roles(user, live_roles(user))
 
@@ -546,7 +546,7 @@ def _still_waits(row):
 
 def _alone(what, step):
     """One step of the ten-minute job by itself: when it fails, what it wrote is undone, a line says so without any name, and the next one runs. It
-    answers what the step answers. Nothing may follow `ownership.change` in a step: the copy of the record is written with the commit."""
+    answers what the step answers. A change of the record that is undone leaves no copy (`ownership._keep_what_stands`)."""
     frappe.db.savepoint('personal_step')
     try:
         return step()
@@ -604,12 +604,13 @@ def before_work():
     if user in (None, '', *ownership.SERVER):
         return
     ended = over(user)
-    for case in ended:
-        _end(case, 'time')
-    # A role that no open window explains, also because the owner record cannot be read: it comes off all the same.
+    # A role that no open window explains, also because the owner record cannot be read: it comes off all the same. Before the record is changed, as in
+    # `_end_when_over`.
     left = set(frappe.get_roles(user)) & set(ROLES.values()) - live_roles(user)
     if left:
         _put_roles(user, live_roles(user))
+    for case in ended:
+        _end(case, 'time')
     if ended or left:
         frappe.db.commit()
 

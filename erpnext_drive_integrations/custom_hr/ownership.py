@@ -189,6 +189,18 @@ def _keep_mirror(state, sealed):
         frappe.log_error(title='The copy of the owner record was not written')
 
 
+def _keep_what_stands(state, sealed):
+    """After the commit. A change that was undone up to a savepoint has left this call behind: only what the row holds is copied. A row that was
+    changed once more has a call of its own."""
+    try:
+        stands = frappe.db.get_value(DOCTYPE, ROW, FIELD) == sealed
+    except Exception:  # noqa: BLE001 - `check` says when the copy stays behind
+        frappe.log_error(title='The copy of the owner record was not written')
+        return
+    if stands:
+        _keep_mirror(state, sealed)
+
+
 def _newer(stored, copy):
     """The one that counts, and whether the row was tampered with or put back older."""
     if copy is None:
@@ -300,7 +312,7 @@ def change():
     frappe.db.set_value(DOCTYPE, ROW, FIELD, sealed)
     after_commit = getattr(frappe.db, 'after_commit', None)
     if after_commit is not None and hasattr(after_commit, 'add'):
-        after_commit.add(lambda: _keep_mirror(state, sealed))
+        after_commit.add(lambda: _keep_what_stands(state, sealed))
 
 
 def setup():

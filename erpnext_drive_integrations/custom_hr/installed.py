@@ -200,11 +200,17 @@ def separate(state):
     for user in holders():
         if not rules.among(user, state['admins']) or rules.among(user, [state['owner']['user']]):
             continue
-        code, book = response.get('code'), json.dumps(_book(state))
+        code, kept = response.get('code'), json.dumps(state)
+        frappe.db.savepoint('one_of_two_roles')
         try:
             _role(user, HR_ROLE, False)
         except (frappe.PermissionError, frappe.ValidationError):   # a role profile puts it back: the handover goes on, the list shows both
-            state['installed'] = json.loads(book)   # the save may have failed after the change was written down
+            # The save may have failed after the roles were written: the account, the list and its log go back together.
+            frappe.db.rollback(save_point='one_of_two_roles')
+            state.clear()
+            state.update(json.loads(kept))
+            if callable(getattr(frappe, 'clear_cache', None)):
+                frappe.clear_cache(user=user)   # the save forgot the roles kept for this account; nobody may have read the new ones
             frappe.log_error(title='P398: an administrator is still the HR Head too')
             response.pop('code', None) if code is None else response.update(code=code)
             if callable(getattr(frappe, 'clear_last_message', None)):

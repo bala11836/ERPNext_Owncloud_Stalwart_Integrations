@@ -13,7 +13,7 @@ from unittest import mock
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from owner_site import (A, B, C, OWNER, PASSWORD, PERSON, Account, OwnerSite, Row, administrators, fake, gates, owner_hooks,  # noqa: E402
                         owner_rules, ownership, presence)
-from erpnext_drive_integrations.custom_hr import installed  # noqa: E402
+from erpnext_drive_integrations.custom_hr import installed, personal_roles  # noqa: E402
 
 HR = 'hr@x'
 
@@ -370,6 +370,23 @@ class Installed(OwnerSite):
             self.assertEqual(self.state()['owner']['user'], OWNER)
             self.world.write('User', A, dict(self.world.rows('User')[A], roles=['System Manager', 'HR Manager']))
             self.assertEqual({r['user']: r['both_roles'] for r in installed.items(self.state_now()) if r['both_roles']}, {A: A})
+
+    def test_a_save_that_fails_after_the_roles_were_written_leaves_account_list_and_log_as_they_were(self):
+        self.around(A, 'HR Manager')
+        saved = Account.save
+        def late(doc, **more):
+            saved(doc, **more)
+            if doc.name == A:
+                raise fake.ValidationError('a rule after the save')
+        # `personal_roles.settle_now` saves the same account once more, right after this part: not looked at here.
+        with mock.patch.object(Account, 'save', late), mock.patch.object(fake, 'log_error', create=True), \
+                mock.patch.object(personal_roles, 'settle_now'):
+            self.make_owner()
+        self.assertEqual(self.roles(A), ['System Manager', 'HR Manager'])
+        book = self.state()['installed']
+        self.assertNotIn(('off', A), [(c['act'], c['user']) for c in book.get('log', [])])
+        self.assertNotIn(A, book.get('was_both', []))
+        self.assertEqual(self.listed()['hr_head', A]['both_roles'], A)
 
     def test_the_owner_may_hold_both(self):
         """The owner becomes the administrator when the last one goes: that must work for an owner who is the HR Head too."""

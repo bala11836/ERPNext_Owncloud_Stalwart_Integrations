@@ -121,6 +121,10 @@ class Settings(unittest.TestCase):
                 record[0] = kept
                 self.assertEqual(says('Ravi Kumar'), 'Ravi Kumar (asha@x)', kept)
             self.assertEqual(web_app.person_on_screen('a' * 90, 'Ravi'), 'a' * 60)
+            # a thin client's ticket: the person's newest sign-in, whoever this request belongs to
+            record[0] = {'user': 'asha@x', 'signin_name': 'someone'}
+            sso.newest_signin_name = {'asha@x': 'asha'}.get
+            self.assertEqual([web_app.person_on_screen(u, 'Ravi Kumar', here=False) for u in ('asha@x', 'ravi@x')], ['Ravi Kumar (asha)', 'Ravi Kumar (ravi@x)'])
         self.assertIn('web_app.name_for_desk(web_app.person_on_screen(frappe.session.user, fullname))', CODE)
 
     def test_only_people_allowed_the_web_app_get_it(self):

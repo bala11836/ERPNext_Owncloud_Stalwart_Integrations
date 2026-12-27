@@ -46,6 +46,7 @@ MOST = 200                   # names in one answer to the first day's list
 # that count; `refused`: the same, of those that got a no. `rooms`: {address: what it belonged to when it was last confirmed}.
 CHANGES_A_DAY = 50           # lines of one person's changes; more are counted in one line, so nobody pushes older lines out
 OWNERS = (MANAGER, LEVEL)    # what the owner confirms (before the handover the first administrator); nobody is let into these
+HR_CONFIRMS_MANAGERS = False   # the owner has not decided yet; True: the HR Head confirms OWNERS (`_by_hr`)
 SITE = 'site:'               # a site of no project is confirmed by the HR Head, as {group:site:NAME}
 PARTS = ('departments', 'projects', 'sites')
 EMPTY = {'v': 0, 'asked': {}, 'places': {}, 'refused': {}, 'rooms': {}, 'on': False, 'open': {}, 'before': None, 'answered': {}, 'lines': []}
@@ -90,7 +91,10 @@ def _read():
 def _keep(state):
     """Written only over the version it was made from."""
     was, now = state['v'], int(time.time())
-    state['lines'] = [one for one in state['lines'] if now - one[0] < KEEP_SECONDS][-LINES:]
+    good = _lines(state)
+    if len(good) < len(state['lines']):
+        good.append([int(now), 'line_area_damaged', {}])     # no sentence: that week's page says it is not complete
+    state['lines'] = [one for one in good if now - one[0] < KEEP_SECONDS][-LINES:]
     sealed = ownership.seal(dict(state, v=was + 1))
     with _registry() as db:
         if was == 0:
@@ -138,10 +142,21 @@ def _line(state, act, key, user, by=None):
     if by:
         values.update(by=ownership.full_name(by), role='owner' if ownership.is_owner_account(by) and kind == GROUP else 'hr_head')
         if kind in OWNERS:
-            values['role'] = 'owner' if ownership.is_owner_account(by) else 'administrator'
+            values['role'] = 'owner' if ownership.is_owner_account(by) else 'hr_head' if _by_hr(kind) else 'administrator'
         elif kind != GROUP:
             values.pop('role')   # the sentence says it: head of Accounts, project manager of project A
     state['lines'].append([int(time.time()), f'line_area_{act}_{kind}', values])
+
+
+# The lines an area's own list shows: those about a person. The others (a room, the switch, a change of a record, one of a later version) stand
+# only in the Monday report.
+ACTS = {f'line_area_{act}_{kind}': act for act in ('in', 'off', 'no', 'over', 'own', 'not') for kind in ONLY}
+
+
+def _lines(state):
+    """The lines that can be read: a damaged one takes no list from anybody and stops no change."""
+    return [one for one in state['lines'] if isinstance(one, list) and len(one) == 3 and isinstance(one[0], (int, float))
+            and isinstance(one[1], str) and isinstance(one[2], dict)]
 
 
 # ---------- who is who ----------
@@ -399,6 +414,12 @@ def _hr_head(user):
         user, installed.holders(owner_rules.ADMIN_ROLE))
 
 
+def _by_hr(kind):
+    """Whether the HR Head confirms this kind, and not the owner: once HR_CONFIRMS_MANAGERS is on, while there is an HR Head who can. Of an HR Head
+    or an administrator, by any account (`_writes_rows`), the owner is asked all the same."""
+    return HR_CONFIRMS_MANAGERS and kind in OWNERS and any(_hr_head(user) and _here(user, _employee(user)) for user in _hr_heads())
+
+
 def top_of(user):
     """[(kind, area)] this person is the top person of."""
     if not _here(user, _employee(user)):
@@ -489,7 +510,8 @@ def _top(kind, area, people=()):
     """The signed top person of this area, or a refusal. Of an HR Head in a group the owner decides, also when there are two HR Heads. An
     administrator's try is a line of the record of administrators."""
     from erpnext_drive_integrations.custom_hr import access
-    if kind in OWNERS:     # as a head is installed: by the owner, before the handover by the first administrator
+    by_hr = _by_hr(kind)
+    if kind in OWNERS and (not by_hr or people and all(_writes_rows(each) for each in people)):     # as a head is installed: by the owner, before the handover by the first administrator
         user = installed._actor()[0]
         if not on():
             refuse('area_not_on')
@@ -497,26 +519,29 @@ def _top(kind, area, people=()):
     user = ownership.signed()
     if not on():
         refuse('area_not_on')
-    if kind not in ONLY or not area or not (area in _groups() if kind == GROUP else frappe.db.exists(DOCTYPES[kind][0], area)):
+    if kind not in ONLY or not area or not (area in _groups() if kind == GROUP else area in WIDER if kind == LEVEL else frappe.db.exists(
+            DOCTYPES[PROJECT if by_hr else kind][0], area)):
         refuse('not_found')
-    of_hr_heads = [bool(installed.same_person(each, _hr_heads())) for each in people if kind == GROUP]
+    mine = _hr_head(user) if by_hr else (kind, area) in top_of(user)
+    of_hr_heads = [_writes_rows(each) if by_hr else bool(installed.same_person(each, _hr_heads())) for each in people if kind == GROUP or by_hr]
     if any(of_hr_heads):
         if all(of_hr_heads) and access.is_owner(user):
             return user
-        if (kind, area) in top_of(user):
+        if mine:
             refuse('owner_only')
-    elif (kind, area) in top_of(user):
+    elif mine:
         return user
     return _not_top(user, kind, area)
 
 
 def _not_top(user, kind, area):
     from erpnext_drive_integrations.custom_hr import administrators
+    code = ONLY[GROUP if _by_hr(kind) else kind]
     if owner_rules.among(user, administrators.holders()):
         from erpnext_drive_integrations.admin_record import service as record
-        record.refused('other', code=ONLY[kind], call='team_tasks.areas')
+        record.refused('other', code=code, call='team_tasks.areas')
     from erpnext_drive_integrations.custom_hr import presence
-    presence.refuse(owner_rules.text(ONLY[kind], area=label(kind, area)), ONLY[kind], frappe.PermissionError)
+    presence.refuse(owner_rules.text(code, area=label(kind, area)), code, frappe.PermissionError)
 
 
 def _put(state, key, user, by):
@@ -609,20 +634,27 @@ def areas_list():
     heads_of_hr = {u for u in service.assignable() if installed.same_person(u, hr)}
     if owner:
         mine += [(GROUP, area) for area in _groups()]
-    if owner or not ownership.users() and installed.is_first(user, ownership.current()):
-        mine += [(key.partition(':')[0], key.partition(':')[2]) for key in sorted(claims) if key.startswith(OWNERS) and _unconfirmed(state, key, claims)]
+    asked, only = owner or not ownership.users() and installed.is_first(user, ownership.current()), {}
+    shared, decides = _by_hr(MANAGER), _hr_head(user)       # shared: the owner sees administrators and HR, the HR Head the others
+    for key in sorted(claims):
+        kind, _, area = key.partition(':')
+        if kind in OWNERS and (asked or shared and decides):
+            who = {u for u in _unconfirmed(state, key, claims) if not shared or _writes_rows(u) == bool(asked)}
+            if who:
+                mine.append((kind, area))
+                only.update({(kind, area): who} if shared else {})
     for kind, area in mine:
         key = _key(kind, area)
         inside = {u: one for u, one in state['open'].get(key, {}).items() if _here(u, one['employee'])}
-        shown = heads_of_hr if owner and kind == GROUP else None   # the owner decides for the HR Heads, and sees only them
+        shown = heads_of_hr if owner and kind == GROUP else only.get((kind, area))   # the owner decides for the HR Heads, and sees only them
         out.append({
             'kind': kind, 'area': area, 'label': label(kind, area),
             'people': [{'user': u, 'name': ownership.full_name(u), 'by': ownership.full_name(one['by']), 'at': one['at']}
                        for u, one in sorted(inside.items()) if shown is None or u in shown],
             'waiting': [{'user': u, 'name': ownership.full_name(u)} for u in _waiting(state, key) if shown is None or u in shown],
             'placed': [{'user': u, 'name': ownership.full_name(u)} for u in _unconfirmed(state, key, claims) if shown is None or u in shown],
-            'history': [{'act': code.split('_')[2], 'name': values['name'], 'by': values.get('by'), 'at': at}
-                        for at, code, values in reversed(state['lines']) if values.get('area') == key and (shown is None or values['user'] in shown)]})
+            'history': [{'act': ACTS[code], 'name': values['name'], 'by': values.get('by'), 'at': at} for at, code, values in reversed(_lines(state))
+                        if values.get('area') == key and values.get('name') and code in ACTS and (shown is None or values.get('user') in shown)]})
     people = [{'user': u, 'name': p['label'], 'owner_decides': u in heads_of_hr} for u, p in sorted(service.assignable().items()) if u != user] if mine else []
     named = lambda doctype, field, names: [frappe.db.get_value(doctype, name, field) or name for name in names]  # noqa: E731
     return {'code': 'done', 'on': True, 'areas': out, 'people': people, 'rooms': [
@@ -888,7 +920,7 @@ def _move(kind, old, new, into=None):
                     state[part][after] = state[part].pop(before_)
         for one in state['rooms'].values():
             one[kind + 's'] = sorted(new if each == old else each for each in one[kind + 's'])
-        for _at, _code, values in state['lines']:
+        for _at, _code, values in _lines(state):
             if values.get('area') == was:
                 values['area'] = now
     if kind == PROJECT:
@@ -1019,7 +1051,7 @@ def _what_changed(doc):
 
 def _changed_lines(state, user, role, what):
     now = int(time.time())
-    today = [one for one in state['lines'] if one[1] in ('line_area_changed', 'line_area_changed_more') and one[2].get('user') == user and one[0] > now - 86400]
+    today = [one for one in _lines(state) if one[1] in ('line_area_changed', 'line_area_changed_more') and one[2].get('user') == user and one[0] > now - 86400]
     for name, part, before, after in what:
         if len(today) < CHANGES_A_DAY:
             line = [now, 'line_area_changed', {'by': ownership.full_name(user), 'role': role, 'user': user, 'name': str(name)[:80], 'part': part,
@@ -1056,4 +1088,5 @@ def report_lines(first, until):
     if state is ownership.UNREADABLE:
         raise ValueError('who was let into an area cannot be read')
     return [[at, code, {key: value for key, value in values.items() if key not in ('area', 'user')}]
-            for at, code, values in state['lines'] if first.timestamp() <= at < until.timestamp()]
+            for at, code, values in _lines(state) if first.timestamp() <= at < until.timestamp()] + (
+        [] if len(_lines(state)) == len(state['lines']) else [[int(first.timestamp()), 'line_area_damaged', {}]])

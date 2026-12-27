@@ -1,0 +1,8 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">{% if not refusal %}<meta name="csrf-token" content="{{ csrf_token|e }}"><title>{{ title|e }}</title>{% endif %}<meta name="robots" content="noindex,nofollow"><link rel="icon" type="image/svg+xml" href="/assets/erpnext_drive_integrations/company-favicon.svg"><link rel="stylesheet" href="/assets/erpnext_drive_integrations/custom_hr/admin-computer.css?v=2"><link rel="stylesheet" href="/assets/erpnext_drive_integrations/custom_hr/data-window.css?v=1"><script defer src="/assets/erpnext_drive_integrations/session.js"></script>{% if not refusal %}<script defer src="/assets/erpnext_drive_integrations/custom_hr/data-window.js?v=1"></script>{% endif %}</head><body>
+{% if refusal %}<main><p class="ac-line ac-bad">{{ refusal|e }}</p></main>
+{% else %}<header><h1>{{ title|e }}</h1><p>One administrator may work with personal records until the window closes. Everything is recorded.</p></header>
+<noscript><p class="ac-line ac-bad">This page needs JavaScript. Switch it on in the browser.</p></noscript>
+<div id="ac-say" role="status"></div>
+<main id="ac-main"></main>
+{% endif %}</body></html>

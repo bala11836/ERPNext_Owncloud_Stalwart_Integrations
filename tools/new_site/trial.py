@@ -1,0 +1,215 @@
+"""P403: our app on a brand-new site, with the real Frappe, ERPNext, Frappe HR and the two apps for India of the versions we pin.
+
+Run by .github/workflows/new-site.yml inside a throwaway container, from the folder `sites`. It installs, migrates twice, runs the setup
+wizard over the web as the built-in Administrator and then tries to bring the set-up about again. Made-up names only.
+"""
+import json
+import os
+import secrets
+import subprocess
+import sys
+import time
+
+import requests
+
+SITE, WEB = 'new.localhost', 'http://127.0.0.1:8000'
+FIRST, SECOND, THIRD = 'first@example.com', 'second@example.com', 'third@example.com'
+BUILT_IN = secrets.token_hex(12)
+W = '/api/method/frappe.desk.page.setup_wizard.setup_wizard.'
+failed = []
+
+
+def check(what, good, seen=''):
+    print(('  ok      ' if good else '  FAILED  ') + what + ('' if good else f': {seen}'))
+    if not good:
+        failed.append(what)
+
+
+def frappe_command(*words, fine=True):
+    done = subprocess.run([sys.executable, '-m', 'frappe.utils.bench_helper', 'frappe', *words], capture_output=True, text=True)
+    if done.returncode and fine:
+        print(done.stdout[-3000:], done.stderr[-6000:])
+        sys.exit(f'STOPPED: {words[:3]} answered {done.returncode}')
+    return done
+
+
+LOOK = '''
+import json, frappe
+frappe.init(site=%r); frappe.connect()
+from erpnext_drive_integrations.custom_hr import administrators, app_settings, ownership
+stored = frappe.db.get_singles_dict("Phone App Settings")
+newest = app_settings.newest_record() or {}
+app_settings.check_settings()
+system = frappe.db.get_singles_dict("System Settings")
+state = ownership.read()
+print("LOOK" + json.dumps({
+  "stamp": stored.get("hr_link_stamp_since"), "official": (newest.get("app") or {}).get("hr_link_stamp_since"),
+  "versions": frappe.db.count("Phone App Settings Version"), "held": app_settings.check_settings()["held"],
+  "alerts": frappe.get_all("System Alert", fields=["*"], limit=50) if frappe.db.exists("DocType", "System Alert") else None,
+  "number_format": system.get("number_format"), "language": system.get("language"), "time_zone": system.get("time_zone"),
+  "complete": frappe.is_setup_complete(), "holders": administrators.holders(),
+  "admins": state.get("admins") if isinstance(state, dict) else str(state),
+  "roles": {u: frappe.get_all("Has Role", filters={"parent": u, "parenttype": "User"}, pluck="role") for u in frappe.get_all("User", pluck="name")},
+  "errors": frappe.get_all("Error Log", fields=["method", "error"], order_by="creation asc"),
+}, default=str))
+frappe.db.commit()
+'''
+
+
+def look():
+    done = subprocess.run([sys.executable, '-c', LOOK % SITE], capture_output=True, text=True)
+    line = next((line for line in done.stdout.splitlines() if line.startswith('LOOK')), None)
+    if not line:
+        sys.exit(f'STOPPED: the site cannot be read\n{done.stderr[-4000:]}')
+    return json.loads(line[4:])
+
+
+def settings_are_well(when, now, stamp=None):
+    check(f'{when}: the time stamp is in the settings version', now['stamp'] and now['stamp'] == now['official'], (now['stamp'], now['official']))
+    check(f'{when}: no security setting counts as written around the page', now['held'] == [], now['held'])
+    alarms = [a for a in now['alerts'] or [] if 'outside its page' in json.dumps(a) and str(a.get('status', '')).lower() == 'open']
+    check(f'{when}: no alarm', not alarms, alarms)
+    if stamp:
+        check(f'{when}: the time stamp has not moved', now['stamp'] == stamp, (stamp, now['stamp']))
+
+
+class Browser:
+    def __init__(self, user=None, password=None):
+        self.http = requests.Session()
+        self.http.headers['Host'] = SITE
+        if user:
+            answer = self.post('/api/method/login', usr=user, pwd=password)
+            check(f'{user.split("@")[0]} signs in', answer.status_code == 200, answer.text[-600:])
+
+    def post(self, path, **values):
+        return self.http.post(WEB + path, data=values, timeout=600, allow_redirects=False)
+
+    def get(self, path):
+        return self.http.get(WEB + path, timeout=60, allow_redirects=False)
+
+    def rest(self, how, path, **values):
+        return self.http.request(how, WEB + '/api/resource/' + path, json=values, timeout=60)
+
+    def who(self):
+        return self.get('/api/method/frappe.auth.get_logged_user').json().get('message')
+
+
+def wizard_args(email, password):
+    year = time.gmtime().tm_year
+    return json.dumps({'language': 'English', 'country': 'India', 'timezone': 'Asia/Kolkata', 'currency': 'INR', 'full_name': 'First Person',
+                       'email': email, 'password': password, 'company_name': 'Example Works', 'company_abbr': 'EW',
+                       'chart_of_accounts': 'Standard', 'fy_start_date': f'{year}-04-01', 'fy_end_date': f'{year + 1}-03-31', 'setup_demo': 0})
+
+
+def main():
+    print('A new site')
+    frappe_command('new-site', SITE, '--db-root-password', os.environ.get('DB_ROOT', 'throwaway'), '--admin-password', BUILT_IN,
+                   '--mariadb-user-host-login-scope=%')
+    for app in ('erpnext', 'hrms', 'india_compliance', 'india_payroll'):
+        frappe_command('--site', SITE, 'install-app', app)
+    done = frappe_command('--site', SITE, 'install-app', 'erpnext_drive_integrations', fine=False)
+    check('our app installs before the wizard', done.returncode == 0, (done.stdout + done.stderr)[-3000:])
+    if failed:
+        return
+    now = look()
+    check('the formats of India are set although no language is chosen', now['number_format'] == '#,##,###.##' and not now['language'],
+          (now['number_format'], now['language']))
+    settings_are_well('after the install', now)
+    stamp = now['stamp']
+    print('The first migrate')
+    frappe_command('--site', SITE, 'migrate', '--skip-search-index')
+    settings_are_well('after the first migrate', look(), stamp)
+
+    print('The setup wizard, over the web')
+    web = open('/bench/logs/web.txt', 'w')
+    server = subprocess.Popen([sys.executable, '-m', 'frappe.utils.bench_helper', 'frappe', '--site', SITE, 'serve', '--port', '8000', '--noreload'],
+                              stdout=web, stderr=web)
+    try:
+        for _ in range(60):
+            try:
+                requests.get(WEB + '/api/method/ping', headers={'Host': SITE}, timeout=5)
+                break
+            except requests.RequestException:
+                time.sleep(1)
+        over_the_web(stamp)
+    finally:
+        server.terminate()
+
+
+def over_the_web(stamp):
+    built_in, password = Browser('Administrator', BUILT_IN), secrets.token_hex(12) + 'Aa!'
+    answer = built_in.post(W + 'setup_complete', args=wizard_args(FIRST, password))
+    check('the wizard ends well', answer.status_code == 200 and (answer.json().get('message') or {}).get('status') == 'ok', answer.text[-3000:])
+    if failed:
+        return print(json.dumps(look()['errors'], indent=1).replace('\\n', '\n')[-6000:])
+    now = look()
+    held = now['roles'].get(FIRST) or []
+    check('the site is set up', now['complete'] and now['language'], now['complete'])
+    check('its first user is the administrator, in the record too', now['holders'] == [FIRST] == now['admins'], (now['holders'], now['admins']))
+    check('without the report reader role', 'System Manager' in held and 'Phone Report Reader' not in held, held)
+    print('  the first user holds:', ', '.join(sorted(held)))
+    check('the browser goes on as the first user', built_in.who() == FIRST, built_in.who())
+
+    print('Set-up cannot be brought about again')
+    first, again = Browser(FIRST, password), Browser('Administrator', BUILT_IN)
+    for who, browser in (('the first user', first), ('the built-in account', again)):
+        for call, values in (('setup_complete', {'args': wizard_args(SECOND, password)}),
+                             ('initialize_system_settings_and_user', {'system_settings_data': '{}', 'user_data': wizard_args(SECOND, password)}),
+                             ('complete_app_setup', {'country': 'India'})):
+            answer = browser.post(W + call, **values)
+            check(f'{who}: {call} is refused', answer.status_code == 403 and 'server_only' in answer.text, (answer.status_code, answer.text[-300:]))
+    row = first.get('/api/resource/Installed Applications/Installed Applications').json().get('data', {}).get('installed_applications', [])
+    for each in row:
+        if each.get('app_name') in ('frappe', 'erpnext'):
+            answer = first.rest('PUT', f'Installed Application/{each["name"]}', is_setup_complete=0)
+            check(f'{each["app_name"]} is not marked as new again', answer.status_code >= 400, (answer.status_code, answer.text[-200:]))
+    first.rest('PUT', 'System Settings/System Settings', setup_complete=0)   # a field nobody decides by: the wizard stays shut
+    for who, browser in (('the first user', first), ('the built-in account', again)):
+        answer = browser.post(W + 'setup_complete', args=wizard_args(SECOND, password))
+        check(f'{who}: the wizard is refused after that too', answer.status_code == 403, answer.status_code)
+        answer = browser.rest('POST', 'User', email=SECOND, first_name='Second', send_welcome_email=0,
+                              roles=[{'role': 'Phone Report Reader'}, {'role': 'System Manager'}])
+        check(f'{who} makes no second one with both roles', answer.status_code >= 400, (answer.status_code, answer.text[-300:]))
+        answer = browser.rest('POST', 'User', email=SECOND, first_name='Second', send_welcome_email=0, roles=[{'role': 'Phone Report Reader'}])
+        check(f'{who} does not give the report reader role', answer.status_code >= 400 and 'owner_only' in answer.text, (answer.status_code, answer.text[-300:]))
+    now = look()
+    check('nobody holds the report reader role and no second user is there',
+          SECOND not in now['roles'] and not [u for u, r in now['roles'].items() if 'Phone Report Reader' in r], list(now['roles']))
+
+    print('Ordinary work goes on')
+    answer = first.rest('POST', 'User', email=THIRD, first_name='Third', send_welcome_email=0)
+    check('the administrator makes an ordinary account', answer.status_code == 200, (answer.status_code, answer.text[-900:]))
+    answer = first.rest('PUT', f'User/{FIRST}', first_name='Priya')
+    check('the first user changes their own name', answer.status_code == 200, (answer.status_code, answer.text[-900:]))
+    now = look()
+    # Every new account gets the profile role of the thin clients; it opens nothing of others.
+    check('which gives nobody a role', now['holders'] == [FIRST] and 'Phone Report Reader' not in now['roles'][FIRST]
+          and not set(now['roles'].get(THIRD) or []) - {'All', 'Guest', 'Desk User', 'Personal profile on thin clients'}, now['roles'].get(THIRD))
+
+    print('The signed-out page')
+    for path in ('/signed_out', '/signed-out'):
+        answer = first.get(path)
+        check(f'{path}, signed in: on to the end of the sign-out', answer.status_code == 302 and answer.headers.get('Location') ==
+              'https://erp.example.com/api/method/erpnext_drive_integrations.portal.sso.finish_logout', (answer.status_code, answer.headers.get('Location')))
+        answer = first.get(path + '?redirect-to=https://evil.example.net/&location=https://evil.example.net/')
+        check(f'{path}: no address from the link is followed', 'evil' not in str(answer.headers.get('Location')), answer.headers.get('Location'))
+    answer = Browser().get('/signed_out')
+    check('/signed_out, signed out: the page', answer.status_code == 200 and 'You’re signed out' in answer.content.decode(), answer.status_code)
+    first.get('/api/method/erpnext_drive_integrations.portal.sso.finish_logout')
+    check('the end of the sign-out signs out, so nothing goes round', first.get('/signed_out').status_code == 200)
+
+    print('Two more migrates')
+    for turn in ('second', 'third'):
+        frappe_command('--site', SITE, 'migrate', '--skip-search-index')
+        now = look()
+        settings_are_well(f'after the {turn} migrate', now, stamp)
+        check(f'after the {turn} migrate: the same administrator', now['holders'] == [FIRST] == now['admins'], (now['holders'], now['admins']))
+    print('The error log of the site:')
+    for row in now['errors']:
+        print('   ', row['method'], '|', str(row['error']).strip().splitlines()[-1][:300] if row['error'] else '')
+
+
+if __name__ == '__main__':
+    main()
+    print('NEW_SITE_FAILED: ' + '; '.join(failed) if failed else 'NEW_SITE_OK')
+    sys.exit(bool(failed))

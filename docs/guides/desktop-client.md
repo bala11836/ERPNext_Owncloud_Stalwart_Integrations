@@ -124,7 +124,8 @@ on 25 December 2026, the pause and Lock once more that day; the texts are in `ap
 | A page's download (the Desk's) | the same words. It did not come through: "The file was not downloaded. Try again." ~~"The file is in your downloads.", "Open", "Show in folder"~~ (replaced 26 December 2026: nothing is saved on the PC) | "Close" |
 | A download from another site is blocked | "This file was blocked. It is not from one of our sites." | |
 | A download of a refused type (the Desk's; section 4) | "This file was blocked. This kind of file is not allowed." (owner, 26 December 2026) | "Close" |
-| A website that is not on the list, or not allowed to take or give files | the Desk says it ([outside websites](thin-client-web.md)) | ask, where asking is possible |
+| A website that is not on the list, typed or clicked | the tab's own page asks why it is needed ([outside websites](thin-client-web.md)) | "Ask admin to allow", "Cancel" |
+| A website not allowed to take or give files | the Desk says it ([outside websites](thin-client-web.md)) | |
 | Paused | "<name> is paused for a security update. Use your phone for now." ~~"Use the ERP in your browser for now."~~ | "Close" |
 | A pause comes, with unsaved work | "<name> will pause for a security update at 14:30. Save your work in <app> before then, or it will be lost." | "Keep working", "Close anyway" |
 | Lock did not work (the Desk's) | "It did not work. The screen is not locked. Try again." | "OK" |
@@ -147,8 +148,10 @@ unless a line says otherwise.
 | Notifications on by default, only while the window is put away, no names and no amounts | Owner: "so the user knows if something is waiting for him"; other people can see the screen |
 | Sign-in by phone only | As on thin clients; no secret on the PC |
 | Electron, with Chromium's sandbox on for every page and no Node.js in any page (owner, 26 December 2026, after a trial; sections 5 and 6) | The sandbox keeps a page that exploits a flaw away from the person's files |
-| Only our own sites load in the Desk. Another address the person clicks goes to the Desk, one per click: a listed website opens inside the window, for any other the person can ask. Nothing opens in the PC's own browser (owner, 26 December 2026) | One rule for thin clients and Windows clients |
+| Only our own sites load in the Desk. Another address the person clicks goes to the Desk, one per click: a listed website opens inside the window, for any other the person can ask. An address may be typed in a new tab (owner, 27 December 2026). Nothing opens in the PC's own browser (owner, 26 December 2026) | One rule for thin clients and Windows clients |
 | **Outside websites** open below the Desk's bar, one tab for each. They have a memory of their own that is wiped at the sign-out, share nothing with the Desk, and reach only the hosts on the list, never this PC or a private network. Uploads and downloads only where an administrator ticked them; a file for an upload comes from Drive, never from the PC (owner, 26 December 2026) | An outside page must not reach our data or carry a file away |
+| The **+** at the end of the outside websites' tabs takes a typed or pasted address. On the list it opens in that tab; otherwise the person can ask an administrator, with a reason and the full address. No search engine, no history, nothing kept after the sign-out (owner, 27 December 2026) | People ask for the page they need, and the administrator sees which one |
+| The name and the time stand over the outside websites too, as over the Desk (owner, 27 December 2026) | A photo of the screen shows whose screen it was, there as well |
 | An outside website never fills the whole screen (design) | Without our tabs above it, a site could pass for the Desk |
 | Downloads only from our own sites (`desk`, `sites`, `sign_in_site`), or made by one of their pages; checked again after a redirect (security review, 25 December 2026). **They stay in memory and go to the person's Drive, Personal, Downloads, never to the PC's disk** (owner, 26 December 2026) | Files of ours never land on the PC, and a page cannot bring a stranger's file |
 | Scripts, pictures, fonts and connections that our own sites take from elsewhere are **not** blocked by the program (design) | It could not stop every kind (WebSockets), and it would break pictures in mail and Drive's maps. Each site's own content security policy decides |
@@ -219,7 +222,7 @@ unless a line says otherwise.
 |:--|:--|
 | Ctrl + the key above Tab, by its place (Shift: back) | the applications in rotation; the person's menu, "User", is one of the stops |
 | Ctrl+Tab (Shift: back) | the tabs of the application in front |
-| Alt+Space | the command box, only while the window is in front. Ctrl+Shift+Space is on record only, not built |
+| Alt+Space | the command box, for commands only, only while the window is in front. Ctrl+Shift+Space is on record only, not built |
 | Alt+Home | the Desk's Home |
 | Ctrl+PageUp / PageDown | the editor's own: previous / next sheet |
 | Alt+PageUp / PageDown | no job from us; the editor's own stays |
@@ -373,6 +376,7 @@ Desk's calls to the node on this PC.
 - **A file on its way is held in memory,** 500 MB at most for one; a larger one does not come through.
 - **Until the program starts again, the engine's own files can still hold remains of what was deleted at a sign-out.** Pages cannot read them; the next start deletes the whole folder if nobody has signed in since, or if the deletion did not finish.
 - **A sign-in page can load once more** a few seconds after a sign-out, when it had begun with something of the last person.
+- **The name over the outside websites is not in help's picture:** it is a window of its own, and help sees only our main one. The helper knows who it is from the Desk and from the request.
 - **Outside websites:** their own "Leave this page?" does not come; a question of theirs (OK, Cancel; the title is the website's host) comes at most three times until the person clicks in the page, and never while the window is put away or a page of ours is in front; a window they open cannot lead the page that opened it to another address; they do not work without a connection.
 - **A website that sends a file as plain bytes, without a file's name, is refused without a message:** page statistics look the same.
 - **A click on a website's upload box shows nothing** when no file was picked in the Desk first ("Add a file from Drive").
@@ -437,7 +441,7 @@ Desk's calls to the node on this PC.
 | Node's call relay | none of ours: the browser gets TURN's own answers; after 3 wrong passwords the connection is closed |
 | Node, `/renewal/proof` | `bad-request` (400), `not-ready`, `no-key` (the chip was cleared), `new-key` (another key waits for its approval) (409), `too-many` (429) |
 | Node, `/localsend/statement` | `bad-request` (400), `not-signed-in` (409) |
-| The Desk's calls for outside websites | `web.open`: `not_listed`, `never_allowed`; `web.give`: `no_file`, `upload_off`, `failed` |
+| The Desk's calls for outside websites | `web.open`: `not_listed`, `never_allowed`; `web.give`: `no_file`, `upload_off`, `failed`; the Desk's answers to a question for a website (`web.answered`): `sent`, `waiting`, `allowed`, `never`, `no_reason`, `too_many`, `not_address`, `failed` |
 | LocalSend helper | the thin client's codes ([guide](thin-client-localsend.md)); new: `old-session` (409), and 500 to the sender when the file could not be saved |
 | Support record | the reasons of [help inside the Desk](support-help.md), section 3 |
 | Update: the list and its approval | `list_missing`, `list_too_large`, `list_damaged`, `list_invalid`, `list_product`, `list_channel`, `list_serial`, `list_expired`, `list_not_yet`, `chain_broken`, `approval_unknown`, `approval_other`, `approval_damaged`, `approval_clock` |

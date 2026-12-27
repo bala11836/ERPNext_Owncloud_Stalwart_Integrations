@@ -549,6 +549,47 @@ class SignatureException(SiteTest):
         self.assertIn(('phone-app-settings-held', 'open', 'critical'), self.site.alerts)
 
 
+class NewSite(SiteTest):
+    """P403: at the install Frappe saves every settings page before our own step sets the time of the link stamp."""
+    STAMP = 'hr_link_stamp_since'
+
+    def step(self, moment):
+        """hr_writes.install and what custom_hr/setup.py does after it, at every install and migrate."""
+        writes = self.fresh('hr_writes')
+        fields = types.ModuleType('frappe.custom.doctype.custom_field.custom_field')
+        fields.create_custom_fields = lambda spec, update=False: None
+        self.frappe.db.exists = lambda *a: True
+        self.frappe.db.set_single_value = lambda doctype, key, value: self.site.singles[doctype].__setitem__(key, value)
+        self.frappe.utils.now = lambda: moment
+        self.a.forget_newest()
+        with mock.patch.dict(sys.modules, {fields.__name__: fields}), mock.patch.object(writes, 'frappe', self.frappe):
+            writes.install()
+        self.a.record_version('Install or migrate')
+        return self.a.check_settings()['held']
+
+    def test_the_time_is_official_once_never_moves_and_raises_no_alarm(self):
+        self.save_page('Phone App Settings', {}, 'Administrator')   # init_singles
+        self.assertEqual(json.loads(self.site.versions[-1].settings)['app'][self.STAMP], '')
+        for moment in ('2026-12-27 09:00:00.1', '2026-12-28 09:00:00.1', '2026-12-29 09:00:00.1'):   # the install, two migrates
+            self.assertEqual(self.step(moment), [])
+        self.assertEqual(self.site.singles['Phone App Settings'][self.STAMP], '2026-12-27 09:00:00')
+        self.assertEqual(json.loads(self.site.versions[-1].settings)['app'][self.STAMP], '2026-12-27 09:00:00')
+        self.assertEqual(len(self.site.versions), 2)
+        self.assertNotIn('open', [state for key, state, _ in self.site.alerts if key == 'phone-app-settings-held'])
+
+    def test_a_time_written_around_the_page_stays_unused_and_reported(self):
+        self.save_page('Phone App Settings', {}, 'Administrator')
+        self.step('2026-12-27 09:00:00')
+        self.site.singles['Phone App Settings'].update({self.STAMP: '2030-01-01 00:00:00', 'lock_misses': 10})   # a script
+        self.assertEqual(sorted(self.step('2026-12-28 09:00:00')), sorted([self.STAMP, 'lock_misses']))
+        self.assertEqual(self.a.values()[self.STAMP], '2026-12-27 09:00:00')
+
+    def test_the_step_makes_nothing_else_official(self):
+        self.save_page('Phone App Settings', {}, 'Administrator')
+        self.site.singles['Phone App Settings']['lock_misses'] = 10   # a script, before the step
+        self.assertEqual(self.step('2026-12-27 09:00:00'), ['lock_misses'])
+
+
 class AroundThePage(SiteTest):
     def test_a_security_value_written_without_the_page_is_not_used_and_alerted_hourly(self):
         self.save_page('Phone App Settings', {'lock_misses': 5}, 'admin@x')

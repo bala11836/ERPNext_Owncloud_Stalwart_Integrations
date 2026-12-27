@@ -700,13 +700,14 @@ class BeforeAndAfterAnOwner(OwnerSite):
     def test_a_new_owner_hears_of_an_open_window_and_can_end_it(self):
         self.make_owner()
         with ownership.change() as state:
-            state['open'] = {'CASE-1': {'user': A, 'kind': 'window', 'kinds': ['pay'], 'until': '2999-01-01T00:00:00+00:00'}}
+            state['open'] = {'CASE-1': {'user': A, 'kind': 'window', 'kinds': ['pay'], 'until': '2999-01-03T00:00:00+00:00'}}
         self.world.commit()
+        self.world.committed['Personal Data Case'] = {'CASE-1': {'name': 'CASE-1', 'kind': 'window', 'administrator': A, 'data_kinds': 'pay', 'days': 7}}
         told = []
-        with mock.patch.object(window, '_tell', lambda users, code, **_: told.append((list(users), code))):
+        with mock.patch.object(window, '_tell', lambda users, code, **words: told.append((list(users), code, words))):
             self.act(OWNER)
             window.tell_new_owner(PERSON)
-        self.assertEqual(told, [([PERSON], 'notice_window_opened')])
+        self.assertEqual(told, [([PERSON], 'notice_window_opened', {'name': 'Anna', 'day': '3 January', 'kinds': 'Pay'})])
 
 
 class Lists(unittest.TestCase):

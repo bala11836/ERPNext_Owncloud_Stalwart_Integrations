@@ -23,7 +23,10 @@ discussion that led to a decision is not repeated here.
 - **With the switch on, a record alone opens nothing** (design). A department, level or site written later counts after the area's top person said yes, a new project manager after the owner did (before the handover the first
   administrator), a room that a new record would open after the HR Head or the owner did; never by the one it lets in. Of administrators and HR nothing counts by itself on the first day. The owner's own places count at once. Why: they can write those records.
   Alternative: only report such changes; dropped, because the person would have read everything by Monday.
-- **Known limit:** who reports to whom counts at once, and includes giving tasks. Changes of it by administrators and HR are a line of the Monday report, whose new sentences wait for the owner.
+- **Known limit:** who reports to whom counts at once, and includes giving tasks. Changes of it by administrators and HR are a line of the Monday report. Its sentences are agreed (owner, 27 December 2026: "yes, these sentences are fine").
+- **Open:** whether the HR Head confirms a new project manager, and a wider level of somebody without a department, instead of the owner; prepared and off (`HR_CONFIRMS_MANAGERS`). Of administrators
+  and HR the owner stays the one who answers. A heading of their own for these lines; until
+  then they stand under "Administrators and heads".
 - **Where:** guide `docs/guides/team-tasks-and-inbox.md`, 3a; SOPs `docs/sop/team-tasks.md`, 7 and 8, and `docs/sop/chat-spaces-and-rooms.md`; code `team_tasks/areas.py`, `chat_rooms/sync.py`; tests `tests/test_team_areas.py`.
   AI-assisted by Claude Code.
 
@@ -121,11 +124,24 @@ A review of our own code by AI agents, not an outside audit. Found and changed b
   locked for everyone"); only the system's own jobs use it.
 - **Where:** guide [sign-in](guides/sign-in.md); SOP [browser off](sop/browser-block-and-pass.md), [acting as somebody else](sop/admin-impersonation.md).
 
+### Outside websites: an address may be typed, and asked for with one button (owner, 27 December 2026, P374)
+
+- **Decided** (owner: "yes, build the + tab and ask admin button"): the outside window has a `+` for a new tab with one box for an address. A listed site opens there; for any other the tab shows "This site is not on our list. Why do you
+  need it?" with "Ask admin to allow". Alt+Space stays for commands only.
+- **Replaces** "no address bar" of 10 December 2026, and the web address in the command box of 27 December 2026.
+- **Why:** a full address is long to type, and the administrator needs all of it to decide quickly. What opens is still only what is on the list; nothing goes to a search engine.
+- **The full address stands in the request only;** logs, alerts and errors hold the host. The part after `?` is deleted with the answer, the rest 30 days later.
+- **Alternative:** a separate "Ask for a website" button.
+- **Where:** guide [outside websites](guides/thin-client-web.md); SOP [approving a website](sop/website-approval.md).
+
+_AI-assisted by Claude Code._
+
 ### The Windows client refuses screen copies and shows the person's name on the screen (owner, 27 December 2026, P198)
 
 - **Decided** (owner: "yes, block screen copies with that exception"): the window refuses screen copies. It pauses that while the person shares their screen in a call or a helper looks, and starts again by itself.
 - **A photo with a phone cannot be prevented,** so name and time stand faintly over the whole Desk on both clients, not on printouts (owner: "yes, add the name on the screen"; strength "middle"). Alternative: a picture that disturbs cameras but
   not eyes; we know of none that works on ordinary screens. Both are settings, and a change is logged.
+- **The outside window is covered too** (owner, 27 December 2026): the client draws the line in a layer of its own above the pages, on both clients. Guide [the Desk](guides/desk-portal.md).
 - **Where:** guide [the Windows client](guides/desktop-client.md), [thin clients](guides/thin-clients.md).
 
 _AI-assisted by Claude Code (the six entries above)._
@@ -1087,6 +1103,38 @@ affected. The points are design, not the owner's words.
 - **Where:** guide `docs/guides/desktop-client.md`; `integrations/desktop-client/` (README; the browser window
   in `shell/`, the node in `node/`); `integrations/headscale/policy.hujson`; `modules.json`;
   `docs/open-source.json`; tests `tests/test_desktop_client.py`, `tests/test_headscale_module.py`.
+
+### The contract fingerprint covers everything the phone app calls — P390, the wider contract (24 December 2026)
+
+- **Decided:** ordered by the MD in writing, 24 December 2026; registered as P390 by the owner the same day (#225, "go",
+  comment 8037114588). A small change of its own, after #541, #542, #564, #569 and #565, so the value is renewed once
+  (agreed on #225, 25 December 2026, comment 8061413649).
+- **Before:** the fingerprint covered the calls of 12 modules, the shape of a phone alert and the fields of three records.
+- **Now also:** the app's calls in `file_links/api.py` and `custom_hr/pay_privacy.py`; what the admin's calls answer and take
+  (`admin_phone.py`); the settings part of the start answer (`app_settings.py`); the lists of checks that run before the app's
+  requests; and 12 more records whose own fields the app reads: Field Site with its members and assets, Field Site Zone,
+  Field Attendance Exception, Field Face Enrolment, Field Team Request, Presence Incident, Phone Sign-up Request, Number Check
+  Receiver, Team Task with its steps.
+- **Left out, with the reason:** `phone_app/vendor_check.py` (only the open web page `/verify-my-number` calls it); the whole
+  list of settings (it is changed often, and an app leaves a setting it does not know aside); Phone Number Check (the app knows
+  its name, and `number_check.py` turns every field into an answer of its own); Phone App Module Rule and Phone Send Token (no
+  field of theirs reaches the app).
+- **Kept so by a test:** it reads the app's source, and fails when the app names a call of ours, or a record, that is not covered,
+  and when a module's list of checks before a request is not. A record whose rows a call gives on without the app naming it is
+  added by hand.
+- **No call, field or answer changed.** The value is new (`0782269b987a`, on `2e05b45a4edb`), the new app knows it, no minimum app
+  version is raised.
+- **What an installed app does with a value it does not know:** it works on. This phone says: "The company system is newer
+  than this app. If something looks wrong, ask for the new version of the app." Until the new app is installed **and opened**
+  it records no site entry and exit times (and offers no missed check-in with them), offers no corner way in a walk, and does
+  not go on with a walk by itself after a lost answer. So this change goes to a server only together with, or after, the app
+  that knows the value.
+- **How often it will be renewed:** counted on 25 December 2026 over the last 30 days of the main branch, 53 merges instead of
+  49 would have renewed it.
+- **Where:** `custom_hr/contract.py`, `custom_hr/API.md`, `custom_hr/README.md`; guide `docs/guides/phone-app.md`; the known
+  values in `mobile-native` core (`SignIn.KNOWN_CONTRACTS` and the sets of each part); tests `tests/test_mobile_contract.py`,
+  `AppHomeContractTest`, `ApprovedDaysTest`. AI-assisted by Claude Code.
+
 ### The sign-up survives a second tap and a late answer — P395 (25 December 2026)
 
 - **Decided:** agreed: owner, 25 December 2026 (#225, comment 8062644230: "Yes: P395"), points 1 to 4 of comment 8023865377,
@@ -1343,6 +1391,63 @@ affected. The points are design, not the owner's words.
 - **Where:** `www/admin-computer.html`, `www/admin_computer.py`, `public/custom_hr/admin-computer.js` and `.css`; tests
   `tests/test_admin_computer_page.py`; guide [device and presence](guides/device-and-presence.md); SOP
   [admin work on a computer](sop/admin-on-a-computer.md). AI-assisted by Claude Code.
+
+### Phone app: the app updates itself (P384, 24 December 2026)
+
+- **Decided:** agreed: owner, 24 December 2026 (#225, 8032500598 and 8033295542). The first is the yes to the piece and its
+  order; the second is the table of every situation and its sentence (comment 8032969484): "Yes, as written". The texts
+  changed since then are agreed: owner, 25 December 2026 (#572).
+- **What it does:** when the server names a newer release and its SHA-256, the app offers it on a card. After "Update now" it
+  downloads the file from our own download page, checks it and hands it to Android, which asks the person. An app below
+  `mobile_minimum_app_version` offers the same on the page "Update the app".
+- **Three checks, each refusing:** the SHA-256 the owner entered, the same signing certificate as the running app, a higher
+  versionCode (and the same package). A refused file is deleted. Without a SHA-256 the app installs nothing and shows the
+  line with the page's address, as before.
+- **One new permission:** `REQUEST_INSTALL_PACKAGES`, which lets the app hand a file to Android's installer. The person must
+  also switch it on once in the phone's settings. `UPDATE_PACKAGES_WITHOUT_USER_ACTION` is not used (the owner's answer to
+  question 2: A), so Android asks at every update.
+- **Nothing is erased:** the sign-in, the key and unsent work stay. Unsent work is sent first, or the person is told how much
+  waits and decides. A locked app sends nothing, so there the question comes at once.
+- **What counts as unsent:** what waits in the outbox, each by itself, and what is kept outside it, as in the sign-out
+  question (P370): a kept site walk (signed or not finished), a leave request kept as a draft, site entry and exit times,
+  number-check messages and chat messages, each kind once, and each signed fence drawn on the map by itself. What of this
+  cannot be read counts too. One of them may stand for several, so the question says "at least". Not counted: what the company
+  system refused, chat messages whose number is not known, an outbox that cannot be read, and a page's own save that is still
+  on its way. While the app is locked most of it cannot be read: then the last count seen is used, or what is known without
+  the key if that is more.
+- **Two sentences changed** (agreed: owner, 25 December 2026, #572):
+  - *Unsent work:* "At least 3 things on this phone are not sent yet. They stay on this phone after the update."; for one, "At
+    least 1 thing on this phone is not sent yet. It stays on this phone after the update." The older sentence said that all of
+    it is sent after the update; a kept site walk goes on only when the person opens the walk page.
+  - *The connection is not safe:* "The new version was not downloaded, because the connection is not safe. Try again later, or
+    tell your admin.", with "Try again". Only the update says this; everywhere else "This app cannot connect safely. Update the
+    app." stays.
+- **Three points from the review by the owner's agent** (#225, 25 December 2026, 8066173693):
+  - *The release was replaced on the server:* when a file was not the one the owner entered, "Try again" asks for the start
+    answer first and loads the release it names; without an answer nothing is loaded.
+  - *A release this phone refused for good* (not our app, another key, not newer, unreadable, or it does not work on the
+    phone) is remembered by its SHA-256, with the reason and the phone's Android version. It is not loaded again; its
+    sentence stays on "This phone" and on "Update the app". A release with another SHA-256 is offered as ever. A *required*
+    release that was unreadable or did not work on the phone is offered again after OK, and loaded only after a tap: a passing
+    problem of the phone may be behind it, and "Update the app" has no other way on (security review, 25 December 2026). Once
+    the release passes every check after all, the refusal is forgotten.
+  - *"Later"* is not offered for a required update.
+- **Sign-out and every other wipe** delete the update folder and the few entries about it, and stop a download. One more step
+  of the wipe; agreed: the MD, 25 December 2026. The other steps are unchanged.
+- **A test build and a release** never offer each other, and no phone goes back to an older release.
+- **The private network** (`private_network` on with `private_network_fallback` "no"): the app holds the calls of a signed-in
+  phone that has not joined. **Exempt from the hold: exactly GET `/app-download/app.apk`** (agreed: owner, 25 December 2026,
+  8073148533; the MD, 26 December 2026, 8085244528; both on #225). The address is compared as it is sent: no other method, no
+  query, nothing below or beside it. No sign-in token goes with it, every check of the file is unchanged, and a test checks
+  the near misses (other methods, and addresses beside, below or spelled another way), which all stay held. So an optional update loads as well, and the proposed sentence for a phone that has not
+  joined is not needed. A *required* update was never held: on the page "Update the app" nobody counts as signed in. While a
+  phone is joined, the file comes through the private network like every call; after the app's lock, or before the join
+  is done, it comes over the public address like on a phone that has not joined, with the same checks of the file. No server or gateway change: the gateway
+  already let exactly this file pass without a sign-in (P143).
+- **Why not a store or a library:** the release is on our own page already (P143) and Android's own installer does the rest.
+- **Where:** `mobile-native` `core` `SelfUpdate.kt` and `PrivateNetwork.kt` (`publicFile`), `app` `AppUpdate.kt`,
+  `UpdateCard.kt` and `HttpTransport.kt`; no server change;
+  guide `docs/guides/phone-app.md`; SOPs `docs/sop/app-release.md` and `docs/sop/field-phones.md`.
 
 ### Phone app: Chat and Mail open again by themselves when the signal is back (24 December 2026)
 

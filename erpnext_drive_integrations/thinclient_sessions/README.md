@@ -281,8 +281,9 @@ upload, download, addresses}]}`; answers `{ok, message, sites}` or `{ok: false, 
 that would get uploads (new
 beneath a site with the upload tick, or there when the tick comes) and that the entry's `confirmed` list does not name, `not_address` for an address that is not one,
 `not_saved` for anything else, a limit included, and when the publisher did not take it), `ignore` (POST `{site, host}`), and the thin client's `blocked` (guest, POST `{ticket, items: [{site,
-host, count, last}]}`, at most 600 calls a minute per address, refused (`ws_unavailable`, 503) on a Frappe without its rate limiter; answers `{ok, new}`; `tc_bad_ticket`, `tc_old_ticket` and
-`ws_not_work`, all 403). The texts are the agreed ones: "Saved. Thin clients use it within a minute.", "Not saved.
+host, count, last}]}`, at most 600 calls a minute per address, refused (`ws_unavailable`, 503) on a Frappe without its rate limiter; answers `{ok, new}`; `tc_bad_ticket`, `tc_old_ticket`, `tc_session_ended` and
+`ws_not_work`, all 403), and with the same ticket and limit `ask_from_pc` (POST `{ticket, url, from_url, reason}`) and `mark_for_pc` (POST `{ticket}`; answers `{ok, name, strength, now}`): guide
+`docs/guides/thin-client-web.md`, section 6. The texts are the agreed ones: "Saved. Thin clients use it within a minute.", "Not saved.
 Nothing was changed. Try again.", "This is not a web address: {text}.", and the alert line "{site} needed an address
 that is not allowed: {host}." (source `thinclient-web`, linked to the page; one per site and address). No person is
 stored with a blocked address. Changes to the list are in the doctype's version history (who, what, when).

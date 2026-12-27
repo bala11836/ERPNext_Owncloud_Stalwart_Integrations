@@ -98,6 +98,17 @@ class WhatDiffers(Case):
             self.assertTrue(self.ask(uid, name) is True)
         self.assertEqual(self.jobs, [])
 
+    def test_the_newest_sign_in_of_a_person_without_a_session(self):
+        """For the name a thin client draws (web_app.person_on_screen): not another person's, not one that was ended."""
+        self.assertIsNone(sso.newest_signin_name('pm@x'))
+        self.signed_in(name='pm-before', sid='1')
+        self.signed_in(name='pm', sid='2')
+        self.signed_in(user='other@x', name='other', sid='3')
+        self.assertEqual([sso.newest_signin_name(u) for u in ('pm@x', 'other@x', 'nobody@x')], ['pm', 'other', None])
+        with sso.registry() as db:
+            db.execute("UPDATE browsers SET revoked=1 WHERE id IN (SELECT browser FROM sessions WHERE signin_name='pm')")
+        self.assertNotEqual(sso.newest_signin_name('pm@x'), 'pm')
+
     def test_an_unlock_by_the_same_account_is_no_difference(self):
         """The lock's own browser signs in at the sign-in service; the gateway goes on saying the same account."""
         self.how = 'on'

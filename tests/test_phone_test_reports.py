@@ -589,6 +589,9 @@ class UserDoc:
     def get(self, key):
         return self.values.get(key)
 
+    def set(self, key, value):
+        self.values[key] = value
+
 
 class RoleGuard(Base):
     # blocking 1 (c): only an owner gives or takes the role or changes the reader's keys, and the owners hear of it
@@ -620,6 +623,29 @@ class RoleGuard(Base):
         self.assertIn('phone_app.test_reports.guard_reader_account', hooks)
         self.assertIn('phone_app.test_reports.guard_reader_role_row', hooks)
         self.assertEqual(hooks.count('phone_app.test_reports.refuse_reader_session'), 2, 'at sign-in and at session')
+
+    def test_the_first_administrator_goes_without_the_role(self):
+        """P403: Frappe's setup wizard gives every role there is. This one is taken away, never let through: also when it all happens
+        again, with the wizard's flag or without."""
+        from erpnext_drive_integrations.custom_hr import access, administrators
+        everything = ['HR User', 'Phone Report Reader', 'System Manager']
+
+        def made(roles, by='Administrator', there=(), before=None):
+            doc = UserDoc('first@example.com', roles, before=before)
+            fake.session.user = by
+            with mock.patch.object(administrators, 'holders', lambda: list(there)):
+                test_reports.guard_reader_account(doc)
+            return {row.role for row in doc.get('roles')}
+        flags = {}
+        with mock.patch.object(access, 'is_owner', lambda *a: False), mock.patch.object(app_settings, 'tell_owners') as told, \
+                mock.patch.object(fake, 'flags', flags, create=True):
+            for flags['in_setup_wizard'] in (False, True):
+                self.assertEqual(made(everything), {'HR User', 'System Manager'})
+                for more in ({'there': ['admin@example.com']}, {'by': 'admin@example.com'}, {'by': 'x@example.com'},
+                             {'before': UserDoc('first@example.com')}):
+                    self.refused('owner_only', made, everything, exc=fake.PermissionError, **more)
+                self.refused('owner_only', made, ['Phone Report Reader'], exc=fake.PermissionError)
+            told.assert_not_called()
 
     def test_a_reader_role_row_on_its_own_is_the_owners_too(self):
         from erpnext_drive_integrations.custom_hr import access

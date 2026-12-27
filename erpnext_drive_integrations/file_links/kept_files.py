@@ -26,6 +26,7 @@ from frappe.utils import get_url, now_datetime
 
 from erpnext_drive_integrations.file_links import incoming, request_rules as asks, rules
 
+WAITING = ('.wait', *(f'.wait{n}' for n in range(1, asks.ANSWER_FILES_MAX)))     # a request's files not scanned yet
 FIELDS = ['name', 'request', 'file_name', 'size', 'sha256', 'received_at', 'in_archive']
 LINK, PERSONAL = r'[A-Za-z0-9_-]{43}', r'([A-Za-z0-9-]{4,70})_([0-9a-f]{64})'      # the two ids a page may bring
 
@@ -230,7 +231,7 @@ def forget_old(days, now=None):
         for row in frappe.get_all(asks.EVENT, filters={'request': name}, pluck='name'):
             _delete(asks.EVENT, row)
         _delete(asks.DOCTYPE, name)
-        for ending in ('.part', '.wait'):
+        for ending in ('.part', *WAITING):
             remove_later(place(name, ending))
         requests += 1
     for name in frappe.get_all(asks.WRITTEN, filters={'last_at': ['<', oldest]}, pluck='name'):

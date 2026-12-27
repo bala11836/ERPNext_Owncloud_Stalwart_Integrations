@@ -119,6 +119,12 @@ SETTINGS = (
     {'key': 'file_request_max_mb', 'label': 'Largest file a sender may upload, in MB', 'default': 100, 'low': 1,
      'high': 500},
     {'key': 'file_request_days', 'label': 'Days a file request stays open', 'default': 7, 'low': 1, 'high': 30},
+    # Reminders (owner, 27 December 2026): one reply and up to two reminders, 24 hours apart.
+    {'key': 'file_request_reminders', 'label': 'Reminders of a file request (0 = none)', 'default': 2, 'low': 0,
+     'high': 2, 'empty_is_default': True},
+    {'key': 'file_request_reminder_hours', 'label': 'Hours before each reminder', 'default': 24, 'low': 12, 'high': 168},
+    {'key': 'file_request_waiting_max_mb', 'label': 'Space for files waiting for the virus scanner, in MB',
+     'default': 5000, 'low': 500, 'high': 100000},
     {'key': 'erp_mail_print_as_link', 'label': 'The PDF of a mailed ERP document goes as a link (1) or stays '
                                                'attached (0)', 'default': 1, 'low': 0, 'high': 1},
 )

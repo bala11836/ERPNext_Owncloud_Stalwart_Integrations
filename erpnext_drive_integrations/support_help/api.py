@@ -55,7 +55,7 @@ def ask(kind=None):
     device = devices.of(session, user, record['way'] if 'way' in record.keys() else None)
     if not device:
         return _no('device_unknown')
-    if not people.helpers(user, kind):
+    if next(people.helpers(user, kind), None) is None:
         return _no('nobody')
     return {'ok': True, 'id': requests.create(kind, user, session, device)}
 
@@ -131,7 +131,7 @@ def list():  # noqa: A001 - the contract's name
         own = _is(row, 'helper', user) or (_is(before, 'helper', user) and row['state'] == requests.ENDED)
         state = row['state']
         if not own:
-            if state == requests.ENDED or not people.may_help(user, row['person'], row['kind']):
+            if state == requests.ENDED or not people.may_help(user, row['person'], row['kind'], requests.late(row)):
                 continue
             if state != requests.WAITING:
                 if requests.older(row, 'taken_at', seconds=SHOWN_SECONDS):
@@ -150,7 +150,7 @@ def take(id=None):  # noqa: A002
     from erpnext_drive_integrations.portal import sso
     user, session = _user(), sso.computer_session()
     row = requests.locked(id) if user else None
-    if not row or not session or not people.may_help(user, row['person'], row['kind']):   # no session that can end: no view could end with it
+    if not row or not session or not people.may_help(user, row['person'], row['kind'], requests.late(row)):   # no session that can end: no view could end with it
         return _refused(row, user, 'not_allowed' if session else 'no_session')
     own, state = _is(row, 'helper', user), row['state']
     if state in (requests.TAKEN, requests.ALLOWED) and not own:

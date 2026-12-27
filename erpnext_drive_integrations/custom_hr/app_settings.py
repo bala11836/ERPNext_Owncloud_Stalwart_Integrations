@@ -396,6 +396,8 @@ SETTINGS = (
             'no answer: nothing is shown', 10, 120, owner_only=True, phone=False),
     Setting('support_help_wait_minutes', 10, 'number', 'Minutes before a person hears that nobody answered their request for help',
             'they may keep waiting or cancel', 1, 60, owner_only=True, phone=False),
+    Setting('support_help_admin_minutes', 10, 'number', 'Minutes before a request for help with work also goes to the administrators',
+            'when nobody of the department took it', 1, 60, owner_only=True, phone=False),
     Setting('support_help_keep_days', 365, 'number', 'Days a request for help is kept',
             'who asked, who helped, the answers and times; never a picture or a page', 30, 3650, owner_only=True, phone=False),
     # P364 (the owner's agent, #225, 22 December 2026: "our rule that times are settings"): custom_hr/computer_changes.py.

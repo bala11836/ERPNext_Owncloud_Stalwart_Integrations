@@ -2,7 +2,7 @@
 
 ## Purpose
 
-A person on a thin client or in our Windows client asks for help from the Desk. Someone above them, or an administrator, takes the
+A person on a thin client or in our Windows client asks for help from the Desk. Someone of their department, or an administrator, takes the
 request and, after the person allowed it on the device itself, sees that screen inside their own Desk: view only, never a key or a click,
 and only the pages the helper could open with their own sign-in. The workflow, every rule with who decided it, and the setup are in the
 guide [help inside the Desk](../../docs/guides/support-help.md); the interface between the parts is section 17 of
@@ -10,7 +10,7 @@ guide [help inside the Desk](../../docs/guides/support-help.md); the interface b
 
 ## Contents
 
-- `people.py`: who may help: everyone above the person by `Employee.reports_to`, else the administrators.
+- `people.py`: who may help: the person's department, else everyone above them by `Employee.reports_to`, else the administrators; the administrators too when nobody took it in time.
 - `devices.py`: which device a session is on, from the proofs the ERP holds, and the key that device signs with.
 - `requests.py`: the record's states, the locks, what the time does to a request, and the two jobs.
 - `pages.py`: `may_show`, whether the helper could open a page themselves. Unsure is no.
@@ -39,6 +39,7 @@ guide [help inside the Desk](../../docs/guides/support-help.md); the interface b
 | `support_help_minutes` (Phone App Settings) | 60 | 5 to 60 | owner |
 | `support_help_answer_seconds` (Phone App Settings) | 30 | 10 to 120 | owner |
 | `support_help_wait_minutes` (Phone App Settings) | 10 | 1 to 60 | owner |
+| `support_help_admin_minutes` (Phone App Settings) | 10 | 1 to 60 | owner |
 | `support_help_keep_days` (Phone App Settings) | 365 | 30 to 3650 | owner |
 | `cloud_support_relay` (site configuration) `{"key": ...}` | none: no view | 32 characters or more, a secret | operator |
 | the same, `"host"`: the relay's own name | empty: the Desk's name | a name below the Desk's, or beside it under the same parent domain; anything else: `not_available` and an entry in the error log | operator |

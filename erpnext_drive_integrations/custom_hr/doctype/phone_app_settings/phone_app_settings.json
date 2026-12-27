@@ -103,6 +103,7 @@
   "support_help_minutes",
   "support_help_answer_seconds",
   "support_help_wait_minutes",
+  "support_help_admin_minutes",
   "support_help_keep_days",
   "thinclient_ticket_proof",
   "thinclient_key_days",
@@ -852,6 +853,14 @@
    "default": "10",
    "permlevel": 1,
    "description": "Default 10; allowed 1 to 60. They may keep waiting or cancel. The owner."
+  },
+  {
+   "fieldname": "support_help_admin_minutes",
+   "label": "Minutes before a request for help with work also goes to the administrators",
+   "fieldtype": "Int",
+   "default": "10",
+   "permlevel": 1,
+   "description": "Default 10; allowed 1 to 60. When nobody of the department took it. The owner."
   },
   {
    "fieldname": "support_help_keep_days",

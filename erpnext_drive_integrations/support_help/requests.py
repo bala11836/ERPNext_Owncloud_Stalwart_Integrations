@@ -69,6 +69,11 @@ def older(row, field, **span):
     return at is None or time.time() - at > datetime.timedelta(**span).total_seconds()
 
 
+def late(row):
+    """Nobody took it for `support_help_admin_minutes` since it was asked: the administrators may help too, and that stays so."""
+    return older(row, 'asked_at', minutes=setting('support_help_admin_minutes'))
+
+
 def ended(reason, at=None):
     return {'state': ENDED, 'reason': reason, 'ended_at': at or now(), 'secret_sha256': None}
 
@@ -94,7 +99,7 @@ def _changes(row):
         return ended('signed_out')
     if row['state'] == WAITING:
         return ended('no_answer') if older(row, 'waiting_since', hours=WAIT_HOURS) else {}
-    helps = people.may_help(row['helper'], row['person'], row['kind']) and sso.computer_session_live(row['helper_session'], row['helper'])
+    helps = people.may_help(row['helper'], row['person'], row['kind'], late(row)) and sso.computer_session_live(row['helper_session'], row['helper'])
     if row['state'] == TAKEN:
         if not helps:
             return back('not_allowed')

@@ -8,6 +8,7 @@ import datetime
 import hashlib
 import importlib
 import json
+import random
 import re
 import shutil
 import sqlite3
@@ -48,7 +49,7 @@ def matches(row, filters):
         have = row.get(field)
         op, value = want if isinstance(want, (list, tuple)) else ('=', want)
         if op == '=' and have != value or op == 'in' and have not in value or op == '>' and not (have and have > value) \
-                or op == '<' and not (have and have < value):
+                or op == '<' and not (have and have < value) or op == 'is' and value == 'set' and not have:
             return False
     return True
 
@@ -218,43 +219,121 @@ class Site(unittest.TestCase):
 
 class Who(Site):
     def test_everyone_up_the_line_and_only_them(self):
-        self.assertEqual(self.people.helpers(ASKER, 'work'), [LEAD, HEAD])
-        self.assertEqual(self.people.helpers(ASKER, 'computer'), [ADMIN, ADMIN2])
-        self.assertEqual(self.people.helpers(ASKER, 'anything'), [])
+        self.assertEqual(list(self.people.helpers(ASKER, 'work')), [LEAD, HEAD])
+        self.assertEqual(list(self.people.helpers(ASKER, 'computer')), [ADMIN, ADMIN2])
+        self.assertEqual(list(self.people.helpers(ASKER, 'anything')), [])
+
+    # ---- the department first (owner, 27 December 2026)
+    def department(self, *users, name='Accounts'):
+        """The asker and these people work in one department, on other projects and at other levels."""
+        self.db['Employee'][0]['department'] = name
+        for n, user in enumerate(users):
+            if not any(row['name'] == user for row in self.db['User']):
+                self.db['User'].append(Row(name=user, enabled=1, full_name=user.split('@')[0].title()))
+            self.db['Employee'].append(Row(name=f'D{n}', user_id=user, status='Active', reports_to=None, department=name))
+
+    def agree(self, *more):
+        """`may_help` says of everybody what the list of `helpers` says."""
+        for late in (False, True):
+            for person in (ASKER, HEAD, ADMIN):
+                for kind in ('work', 'computer', 'anything'):
+                    found = list(self.people.helpers(person, kind, late))
+                    self.assertEqual(len(found), len(set(found)))
+                    for user in [row['name'] for row in self.db['User']]:
+                        self.assertEqual(self.people.may_help(user, person, kind, late), user in found, (user, person, kind, late))
+
+    def test_the_department_comes_first_then_the_administrators(self):
+        self.department(*(peers := ['site2@example.com', 'office@example.com']))
+        self.assertEqual(list(self.people.helpers(ASKER, 'work')), peers, 'not those above, who are in another department')
+        self.assertEqual(list(self.people.helpers(ASKER, 'work', late=True)), peers + [ADMIN, ADMIN2])
+        self.assertEqual(list(self.people.helpers(ASKER, 'computer')), [ADMIN, ADMIN2])
+        self.agree()
+
+    def test_nobody_else_in_the_department_means_those_above(self):
+        self.department('peer@example.com')
+        for change in (lambda: self.db['Employee'][-1].update(status='Left'), lambda: self.db['User'][-1].update(enabled=0),
+                       lambda: self.paused.add('peer@example.com'), lambda: self.db['Employee'][-1].update(user_id=None),
+                       lambda: self.db['Employee'][-1].update(department='Stores'), lambda: self.db['Employee'][0].update(department=None)):
+            before = copy.deepcopy(self.db), set(self.paused)
+            change()
+            self.assertEqual(list(self.people.helpers(ASKER, 'work')), [LEAD, HEAD])
+            self.assertEqual(list(self.people.helpers(ASKER, 'work', late=True)), [LEAD, HEAD, ADMIN, ADMIN2])
+            self.agree()
+            self.db, self.paused = before
+            self.people._administrators = lambda: types.SimpleNamespace(paused=lambda user: user in self.paused,
+                                                                       is_admin=lambda user: user in self.administrators)
+
+    def test_two_without_a_department_are_not_in_the_same_one(self):
+        self.db['Employee'].append(Row(name='D9', user_id=ADMIN, status='Active', reports_to=None, department=None))
+        self.assertFalse(self.people.may_help(ADMIN, ASKER, 'work'))
+
+    def test_the_quick_answer_is_that_of_the_list_for_any_staff_record(self):
+        dice = random.Random(27)
+        users = [row['name'] for row in self.db['User']]
+        for _ in range(150):
+            self.db['Employee'] = [Row(name=f'E{n}', user_id=dice.choice([*users, None]), status=dice.choice(['Active', 'Active', 'Left']),
+                                       department=dice.choice([None, 'A', 'B']), reports_to=dice.choice([None, 'E0', 'E1', 'E2', 'E3', 'E4'])) for n in range(6)]
+            for row in self.db['User']:
+                row['enabled'] = int(dice.random() > .2)
+            self.paused.clear()
+            self.paused.update(user for user in users if dice.random() < .2)
+            self.agree()
+
+    def test_a_large_department_costs_no_more(self):
+        asked = []
+        for name in ('get_all', 'get_value'):
+            real = getattr(self, name)
+            for place in (self.frappe, self.frappe.db):
+                if hasattr(place, name):
+                    setattr(place, name, lambda *a, _real=real, **k: asked.append(a) or _real(*a, **k))
+
+        def cost(user):
+            asked.clear()
+            self.people.may_help(user, ASKER, 'work')
+            return len(asked)
+        self.department('peer0@example.com')
+        small = [cost(user) for user in ('peer0@example.com', LEAD, ADMIN)]
+        self.db['Employee'].pop()
+        self.department(*(f'peer{n}@example.com' for n in range(500)))
+        self.assertEqual([cost(user) for user in ('peer0@example.com', LEAD, ADMIN)], small)
+        self.assertLess(max(small), 25)
+        asked.clear()
+        self.as_(ASKER, self.api.ask, 'work')
+        self.assertLess(len(asked), 25)
 
     def test_nobody_above_means_the_administrators(self):
-        self.assertEqual(self.people.helpers(HEAD, 'work'), [ADMIN, ADMIN2])
+        self.assertEqual(list(self.people.helpers(HEAD, 'work')), [ADMIN, ADMIN2])
         self.db['Employee'] = []
-        self.assertEqual(self.people.helpers(ASKER, 'work'), [ADMIN, ADMIN2])
-        self.assertEqual(self.people.helpers(ADMIN, 'work'), [ADMIN2], 'never the person themselves')
+        self.assertEqual(list(self.people.helpers(ASKER, 'work')), [ADMIN, ADMIN2])
+        self.assertEqual(list(self.people.helpers(ADMIN, 'work')), [ADMIN2], 'never the person themselves')
 
     def test_a_loop_ends(self):
         self.db['Employee'][2]['reports_to'] = 'E2'
-        self.assertEqual(self.people.helpers(ASKER, 'work'), [LEAD, HEAD])
+        self.assertEqual(list(self.people.helpers(ASKER, 'work')), [LEAD, HEAD])
         self.db['Employee'][2]['reports_to'] = 'E1'
-        self.assertEqual(self.people.helpers(ASKER, 'work'), [LEAD, HEAD], 'never the person themselves')
+        self.assertEqual(list(self.people.helpers(ASKER, 'work')), [LEAD, HEAD], 'never the person themselves')
         self.db['Employee'][0]['reports_to'] = 'E1'
-        self.assertEqual(self.people.helpers(ASKER, 'work'), [ADMIN, ADMIN2])
+        self.assertEqual(list(self.people.helpers(ASKER, 'work')), [ADMIN, ADMIN2])
 
     def test_the_walk_ends_at_who_left_or_is_switched_off(self):
         self.db['Employee'][1]['status'] = 'Left'
-        self.assertEqual(self.people.helpers(ASKER, 'work'), [ADMIN, ADMIN2])
+        self.assertEqual(list(self.people.helpers(ASKER, 'work')), [ADMIN, ADMIN2])
         self.db['Employee'][1]['status'] = 'Active'
         self.db['User'][1]['enabled'] = 0
-        self.assertEqual(self.people.helpers(ASKER, 'work'), [ADMIN, ADMIN2])
+        self.assertEqual(list(self.people.helpers(ASKER, 'work')), [ADMIN, ADMIN2])
 
     def test_someone_without_an_account_is_passed_over_and_a_paused_one_does_not_count(self):
         self.db['Employee'][1]['user_id'] = None
-        self.assertEqual(self.people.helpers(ASKER, 'work'), [HEAD])
+        self.assertEqual(list(self.people.helpers(ASKER, 'work')), [HEAD])
         self.db['Employee'][1]['user_id'] = LEAD
         self.paused.add(LEAD)
-        self.assertEqual(self.people.helpers(ASKER, 'work'), [HEAD])
+        self.assertEqual(list(self.people.helpers(ASKER, 'work')), [HEAD])
 
     def test_administrators_by_role_and_by_the_sealed_record(self):
         self.administrators.discard(ADMIN)
-        self.assertEqual(self.people.helpers(ASKER, 'computer'), [ADMIN2])
+        self.assertEqual(list(self.people.helpers(ASKER, 'computer')), [ADMIN2])
         self.db['Has Role'].clear()
-        self.assertEqual(self.people.helpers(ASKER, 'computer'), [])
+        self.assertEqual(list(self.people.helpers(ASKER, 'computer')), [])
         self.assertEqual(self.as_(ASKER, self.api.ask, 'computer')['code'], 'nobody')
 
 
@@ -451,6 +530,45 @@ class Requests(Site):
             self.assertEqual(self.as_(user, self.api.take, id_)['code'], 'not_allowed', user)
         for bad in (None, '', 'x' * 32, [id_], {'name': id_}):
             self.assertEqual(self.as_(LEAD, self.api.take, bad)['code'], 'not_allowed')
+
+    def test_who_sees_and_takes_a_request_for_work_and_when(self):   # owner, 27 December 2026
+        self.db['Employee'][0]['department'] = 'Accounts'
+        self.db['Employee'].append(Row(name='E9', user_id=HEAD, status='Active', reports_to=None, department='Accounts'))
+        id_ = self.ask()
+        sees = lambda: [user for user in (ASKER, LEAD, HEAD, ADMIN) if self.as_(user, self.api.list)['requests']]
+        self.assertEqual(sees(), [HEAD])
+        self.assertEqual(self.as_(ADMIN, self.api.take, id_)['code'], 'not_allowed', 'not yet')
+        self.later(minutes=9, seconds=59)
+        self.assertEqual(sees(), [HEAD])
+        self.later(seconds=2)
+        self.assertEqual(sees(), [HEAD, ADMIN])
+        self.as_(ASKER, self.api.keep_waiting, id_)
+        self.assertEqual(sees(), [HEAD, ADMIN], 'waiting on takes it from nobody')
+        self.assertEqual(self.as_(ASKER, self.api.take, id_)['code'], 'not_allowed', 'never their own')
+        self.assertEqual(self.as_(ADMIN, self.api.take, id_), {'ok': True})
+        self.assertEqual(self.answer(id_), {'ok': True})
+        self.assertEqual(self.as_(ADMIN, self.api.list)['requests'][0]['state'], 'allowed')
+
+    def test_the_time_until_the_administrators_is_a_setting(self):
+        self.settings['support_help_admin_minutes'] = 1
+        self.ask()
+        self.later(seconds=61)
+        self.assertEqual(len(self.as_(ADMIN, self.api.list)['requests']), 1)
+
+    def test_a_department_change_in_between(self):
+        self.db['Employee'][0]['department'] = 'Accounts'
+        peer = Row(name='E9', user_id=HEAD, status='Active', reports_to=None, department='Accounts')
+        self.db['Employee'].append(peer)
+        id_ = self.ask()
+        self.as_(HEAD, self.api.list)
+        peer['department'] = 'Stores'
+        self.db['Employee'][2]['status'] = 'Left'     # nor above any more
+        self.assertEqual(self.as_(HEAD, self.api.take, id_)['code'], 'not_allowed')
+        peer['department'] = 'Accounts'
+        self.assertEqual(self.as_(HEAD, self.api.take, id_), {'ok': True})
+        self.assertEqual(self.answer(id_), {'ok': True})
+        peer['department'] = 'Stores'
+        self.assertEqual(self.ticket(id_, HEAD)['code'], 'not_allowed', 'the view ends')
 
     def refused_after_the_list(self):
         """The lead is shown the request; then the line in the staff records changes."""

@@ -155,6 +155,16 @@ class TheScript(unittest.TestCase):
     def test_refusals(self):
         seen = self.last(SHOWN, question=[{'code': 'window_open_already', 'says': 'window_open_already'}])
         self.assertEqual((seen['say'], seen['fields'][3]), ('Ravi already has an open window. Nothing was changed.', 'We move the old data in'))
+        for code in ('administrator_unknown', 'days_not_allowed', 'something_new'):
+            with self.subTest(code):
+                fewer = dict(CHOICES, administrators=CHOICES['administrators'][1:], most_days=5, days=5)
+                seen = self.last(SHOWN, question=[{'code': code, 'says': code}], window_choices=[CHOICES, fewer])
+                self.assertEqual(seen['say'], 'No answer. Nothing was changed. Try again.', 'never the code')
+                self.assertNotIn('Ravi', seen['main'], 'the lists were read again')
+                self.assertEqual((seen['fields'][3], [call['method'] for call in self.calls]), ('We move the old data in', ['window_choices', 'question', 'window_choices']))
+        changed = 'It was changed by someone else since you opened it, so nothing was saved. Open it again and decide again.'
+        self.assertEqual(self.last(SHOWN, question=[{'code': 'administrator_unknown', 'says': changed}])['say'], changed)
+        self.assertEqual(self.last([('wait', 1)], window_choices=[{'code': 'something_new'}])['say'], 'No answer. Nothing was changed. Try again.')
         self.assertEqual(self.last(SHOWN, question=['down'])['say'], 'No answer. Nothing was changed. Try again.')
         seen = self.last([('wait', 1)], window_choices=[{'code': 'sign_in_again', 'says': 'You signed in a long time ago. Sign in again to go on.'}])
         self.assertEqual((seen['say'], seen['buttons']), ('You signed in a long time ago. Sign in again to go on.', ['Sign in']))

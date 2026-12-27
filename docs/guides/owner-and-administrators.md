@@ -297,6 +297,8 @@ It replaces decisions 13 and 26 of 1 December 2026 ("the HR Head and the admin")
     well: who approves sees that the person has left or counts as who asks (`person_is`), and the owner has a line when nobody was told because of that
     (`line_record_had_left`, `line_record_is_reader`) or when the account told was linked to the person in the 90 days before the yes (`line_record_new_account`).
     The accounts that stood on the staff record in those days are told too, when they are on, not the reader's and on nobody else's record.
+    For a staff record made during set-up, or by the administrator of a window for data moving while it was open, the first linking of an account does not count,
+    only a change after it.
     Known limit: a link written past the ERP (SQL on the server) leaves no history. All lines are printed once their sentences are agreed. After the handover a single record that somebody approved is always told at once: an open window, whoever's it is, silences
     only what is done inside it.
   - **A record about several people** (a payroll run, a training list) tells nobody: one look would write to the whole company, and the message says "your
@@ -384,7 +386,9 @@ else works on, and only the server repairs it.
 **Refusal codes of personal data:** `reason_needed`, `record_type_not_personal`, `record_not_found`, `case_unknown`, `case_waits_already`, `case_closed`,
 `administrator_unknown`, `hr_head_only`, `no_hr_head`, `administrator_no_approval`, `kinds_needed`, `days_not_allowed`, `window_open_already`, `window_closed`, `owner_needed`, `hold_not_ready`, `answers_not_ready`, `export_not_allowed`,
 `role_not_allowed`, `own_request`. Agreed texts (owner, 27 December 2026) are in `personal_texts.py`: `notice_case_asked`, `hr_head_only`, `own_request`,
-`no_hr_head`. For the others people see the code until their text is agreed, and no screen shows them.
+`no_hr_head`, `window_open_already`. Nobody reads a code: until its own words are agreed a refusal says the nearest agreed sentence
+(`personal_texts.refusal`; the code stays in the answer) and a message to a person is not sent. So the HR Head gets no message yet to check what came in
+through a window: the owner tells them (SOP, part C).
 
 **Refusal codes:** `owner_only`, `not_allowed`, `phone_only`, `signature_needed`, `phone_not_confirmed`, `owner_exists`, `owner_named_already`,
 `not_named`, `no_owner`, `several_owners`, `own_request`, `two_roles`, `not_found`, `person_inactive`, `already_admin`, `not_admin`, `last_admin`, `role_profile`,

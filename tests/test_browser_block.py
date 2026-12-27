@@ -31,7 +31,7 @@ import test_presence_gates as gates  # noqa: E402
 
 from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey  # noqa: E402
 
-from erpnext_drive_integrations.portal import browser_block as block, mobile, phone_signout, sso  # noqa: E402
+from erpnext_drive_integrations.portal import browser_block as block, mobile, phone_signout, same_person, sso  # noqa: E402
 from erpnext_drive_integrations.private_network import client_renewal, once  # noqa: E402
 from erpnext_drive_integrations.support_help import devices  # noqa: E402
 from erpnext_drive_integrations.custom_hr import access, owner_rules, ownership, signin_service  # noqa: E402
@@ -197,8 +197,30 @@ class AtTheSignIn(Case):
             with self.subTest(given):
                 self.jar.clear()
                 self.assertEqual(self.sign_in(**given), want)
-                self.open()
+                if want == 'thin-client':
+                    self.open()
                 self.assertEqual(fake.session.user, 'pm@x')
+
+    def test_the_apps_key_in_the_phones_browser_finishes_the_apps_sign_in_and_opens_no_desk(self):
+        for device in ('phone', 'tablet'):
+            self.jar.clear()
+            self.assertEqual(self.sign_in(unformat_device=device, agent=ANDROID), 'phone')
+            for path in set(block.APP_PATHS) - {'/login', '/signed-out'}:        # these two lead on by themselves
+                self.open(path, 'GET', ANDROID)
+            with self.assertRaises(Page) as shown:
+                self.open('/place_holder', 'GET', ANDROID)
+            self.assertIn('Use our phone app to sign in. Ask your administrator if you do not have it.', shown.exception.html)
+            for path in ('/api/method/frappe.client.get_list', '/api/resource/User', '/api/v2/document/User', '/private/files/a.pdf'):
+                with self.assertRaises((fake.AuthenticationError, Page), msg=path):
+                    self.open(path, 'GET', ANDROID)
+            self.assertEqual(fake.session.user, 'pm@x', 'the app stays signed in')
+            self.people['pm@x'] = '2026-12-02 12:00:00'
+            block.forget_list()
+            self.open('/place_holder', 'GET', ANDROID)              # a live pass
+            self.people.clear()
+            block.forget_list()
+        self.on = 'no'
+        self.open('/place_holder', 'GET', ANDROID)
 
     def test_the_apple_groups_exception(self):
         fake.conf.cloud_apple_exception_group = 'Apples'
@@ -576,7 +598,8 @@ class TheAdministrator(Case):
                 with self.assertRaises(ValueError) as said:
                     block.refuse_admin(code, 'pm@x')
                 self.assertEqual((str(said.exception), fake.local.response['code']), (text, code))
-        self.assertEqual(len(block.ADMIN_TEXTS), 3)
+        self.assertEqual(sorted(block.ADMIN_TEXTS), ['no_windows_client', 'pass_needs_reason', 'pass_to_self', 'pass_too_long', 'signin_service_refuses'])
+        self.assertEqual(block.ADMIN_TEXTS['pass_to_self'], owner_rules.text('own_request'), 'the nearest agreed text')
 
     def test_the_setting_is_off_and_the_owners(self):
         setting = gates.app_settings.BY_KEY['browser_signin_block']
@@ -791,6 +814,44 @@ class TheSignInService(Case):
             self.assertEqual([c for c in self.told() if c[0] == 'pass'], [('pass', 'hr@x', False)], 'and its sessions end')
             self.assertEqual(len(notes), 1)
 
+    def test_the_sign_in_service_must_let_in_the_owners_own_session_first(self):
+        self.on = 'no'
+        self.sign_in(unformat_gate=True)
+        self.assertIsNone(block.why_not_on('pm@x'))
+        (asked,) = self.calls
+        self.assertEqual((asked['action'], asked['person'], asked['sessions']), ('mine', 'pm@x', UUID))
+        for answer in (False, signin_service.Unavailable('down')):
+            self.answer = answer
+            self.assertEqual(block.why_not_on('pm@x'), 'signin_service_refuses', 'a wrong gate address there would shut out everybody')
+        self.answer = True
+        with mock.patch.object(sso, 'current_record', return_value=None):
+            self.assertEqual(block.why_not_on('pm@x'), 'signin_service_refuses')
+        with mock.patch.object(signin_service, 'config', side_effect=signin_service.Unavailable('no')):
+            self.assertIsNone(block.why_not_on('pm@x'), 'not set up: it stops nobody')
+
+    def test_who_acted_as_somebody_at_drive_mail_or_chat_is_told_to_the_owner_once(self):
+        at = int(time.time()) - 1800
+        self.rows = [{'username': 'ravi', 'name': 'Ravi', 'attributes': {'unformat_acted_as': [{'as': 'priya', 'at': at}, 'odd', {'as': 'priya', 'at': 'x'}]}},
+                     {'username': 'priya', 'name': 'Priya', 'attributes': {}}]
+        for self.on in ('no', 'yes'):          # whether the switch is on or not
+            block.compare()
+        rows = same_person._tries('SELECT * FROM acting_tries')
+        self.assertEqual([(row['user'], row['by_user'], row['at']) for row in rows], [('priya', 'ravi', at)])
+        self.assertRegex(rows[0]['text'], r'^Ravi tried to open the Desk as Priya on 2 December at 10:30\. It was refused\.$')
+        self.assertIn(same_person.TELL_JOB, [method for method, _ in self.jobs])
+
+    def test_nobody_gives_themself_a_pass(self):
+        with mock.patch.object(ownership, 'full_name', side_effect=str):
+            for me in ('pm@x', 'PM@x'):
+                fake.session = Bag(user=me)
+                with self.assertRaises(fake.ValidationError):
+                    self.row(pass_until='2026-12-02 14:30:00', pass_reason='laptop broken').validate()
+                self.assertEqual(fake.local.response['code'], 'pass_to_self')
+                self.row(pass_until='2026-12-02 14:30:00', changed=False).validate()
+                self.row().validate()          # ending one's own is allowed
+            fake.session = Bag(user='Administrator')          # the server's `let_in`
+            self.row(pass_until='2026-12-02 14:30:00', pass_reason='laptop broken').validate()
+
     def row(self, new=False, changed=True, before=None, **values):
         model = types.ModuleType('frappe.model.document')
         model.Document = type('Document', (), {})
@@ -840,6 +901,7 @@ class TheSignInService(Case):
 
     def test_a_new_time_zone_makes_no_pass_longer(self):
         """The site's clock goes back 18 hours, as with another zone in System Settings: the pass ends when it was to end."""
+        fake.session = Bag(user='admin@x')
         with mock.patch.object(ownership, 'tell', return_value=1), mock.patch.object(ownership, 'users', return_value=['owner@x']), \
                 mock.patch.object(ownership, 'full_name', side_effect=str):
             given = self.row(pass_until='2026-12-02 14:30:00', pass_reason='laptop broken')

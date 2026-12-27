@@ -9,6 +9,7 @@ import time
 import urllib.request
 from urllib.parse import urlsplit
 
+from drive_direct import direct
 from test_refresh_worker import private_profile
 
 
@@ -25,7 +26,7 @@ def verify(config):
     authorization='Basic '+base64.b64encode((user['email']+':'+user['files_token']).encode()).decode()
     for attempt in range(60):
         try:
-            request=urllib.request.Request(worker['files_url'].rstrip('/')+'/app/list',headers={'Authorization':authorization})
+            request=urllib.request.Request(direct(worker['files_url'].rstrip('/')+'/app/list',enrollment,worker['files_url']),headers={'Authorization':authorization})
             with urllib.request.urlopen(request,timeout=10) as response:rows=json.load(response)['mime-types']
             extensions={row['ext'] for row in rows if row.get('allow_creation') is True}
             icons=[urlsplit(p['icon']).hostname for row in rows for p in row.get('app_providers',[]) if p.get('icon')]

@@ -40,12 +40,13 @@ def _feature_enabled(name, configured):
 # features are switched off.
 _ALWAYS = {"pay": "erpnext_drive_integrations.custom_hr.pay_hooks",
            "presence": "erpnext_drive_integrations.custom_hr.presence_hooks",
+           "api_keys": "erpnext_drive_integrations.custom_hr.api_key_hooks",      # P198
            # P398: what administrators do is written down, and the logs stay as they are.
            "admin_record": "erpnext_drive_integrations.admin_record.hooks",
            # P398: the owner and the administrators. Last of all: its check of the caller runs after every hook that signs
            # one in (the phone app's token, the send-only token of presence_hooks).
            "owner": "erpnext_drive_integrations.custom_hr.owner_hooks"}
-for _feature in ("portal", "custom_hr", "onboarding", "drive_store", "chat_rooms", "mobile_push", "notifications", "team_tasks", "admin_alerts", "thinclient_sessions", "phone_app", "file_links", "file_archive", "outside_chat", "support_help", "pay", "presence", "admin_record", "owner"):
+for _feature in ("portal", "custom_hr", "onboarding", "drive_store", "chat_rooms", "mobile_push", "notifications", "team_tasks", "admin_alerts", "thinclient_sessions", "phone_app", "file_links", "file_archive", "outside_chat", "support_help", "pay", "presence", "api_keys", "admin_record", "owner"):
     if _feature not in _ALWAYS and not _feature_enabled(_feature, _configured):
         continue
     _fragment = import_module(_ALWAYS.get(_feature) or f"erpnext_drive_integrations.{_feature}.hooks")

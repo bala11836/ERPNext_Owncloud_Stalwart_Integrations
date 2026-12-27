@@ -19,6 +19,18 @@ http:
       - drive-desk-only
       tls:
         certResolver: letsencrypt
+    drive-app-tokens:
+      # P198: Drive's app tokens (/auth-app) and a password (HTTP Basic) are refused here for everybody; only a public link's
+      # own password passes. Our programs use Drive's inner address. Same rule as tools/prepare_ingress.py (DRIVE_CLOSED).
+      rule: 'Host(`drive.example.com`) && (PathRegexp(`(?i)^/+auth-app`) || HeaderRegexp(`Authorization`, `^[ \t]*(?i:basic)($|[^ ]| ($|[^c]|c($|[^H]|H($|[^V]|V($|[^i]|i($|[^b]|b($|[^G]|G($|[^l]|l($|[^j]|j($|[^O]|O($|[^g-v])))))))))))`))'
+      entryPoints:
+      - https
+      priority: 400
+      service: noop@internal
+      middlewares:
+      - drive-closed
+      tls:
+        certResolver: letsencrypt
     drive-repository:
       rule: Host(`drive.example.com`)
       entryPoints:
@@ -39,6 +51,10 @@ http:
       middlewares:
       - drive-repository-https
   middlewares:
+    drive-closed:
+      ipAllowList:
+        sourceRange:
+        - 127.0.0.1/32
     drive-desk-only:
       redirectRegex:
         regex: '^https://drive\.example\.com(/.*)?$'

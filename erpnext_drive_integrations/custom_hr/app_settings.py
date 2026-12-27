@@ -328,6 +328,8 @@ SETTINGS = (
     Setting('mailbox_approval', 'watch', 'choice', 'A mailbox opens only when the owner approved it for that person',
             'on: a mailbox typed in the sign-in service stays closed until then; watch: it opens and the owner is told; off: nobody is told',
             choices=('off', 'watch', 'on'), owner_only=True, phone=False),
+    Setting('api_key_accounts', [], 'users', 'Programs\' accounts that may have an API key',
+            'user accounts, one a line; empty: no account may have one. Never a person\'s', owner_only=True, phone=False),
     # P302 (owner and MD, 19 December 2026, #225): a site's edge recorded by tapping its corners, with a typed distance
     # and direction for a corner nobody can reach (site_boundary_service `start` with `way=corners`).
     Setting('boundary_corner_points', 'yes', 'yes_no', 'Site edges may be recorded by tapping the corners',

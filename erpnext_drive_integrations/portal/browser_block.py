@@ -56,6 +56,9 @@ ADMIN_TEXTS = {     # refusals at the switch and at a pass; the code stands besi
     'no_windows_client': '{name} has not used ERP Desktop yet. They would be locked out. Nothing was changed.',
     'pass_too_long': 'A pass can last 24 hours at most.',
     'pass_needs_reason': 'Write why {name} needs a pass.',
+    # No text of their own is agreed yet: the nearest agreed one, and the code beside it.
+    'signin_service_refuses': 'They would be locked out. Nothing was changed.',
+    'pass_to_self': 'Choose another person. Nothing was changed.',
 }
 SETTING = 'browser_signin_block'
 OFF_KEY = 'cloud_browser_block_off'     # site config: the way back
@@ -67,9 +70,10 @@ OWN_KEY = ('phone', 'tablet')     # the phone app signed in on that very device 
 PHONE, PHONE_BROWSER, APP, APP_ELSEWHERE, THIN, WINDOWS, BROWSER, APPLE = 'phone', 'phone-browser', 'app', 'app-not-a-phone', 'thin-client', 'windows-client', 'browser', 'apple-browser'
 PHONES = re.compile(r'Android|iPhone|iPad|iPod')
 APPS = re.compile(PHONES.pattern + '|okhttp/|CFNetwork/')      # what the phone app's own calls say, not its browser's
-# A phone app's sign-in that names no device may be finished, and nothing else: in a PC's browser it opens no Desk.
+# The phone app's sign-in may be finished in a browser, and nothing else: no Desk opens there, on a phone or a PC. The app's own calls
+# carry its token and no session, so none of them comes here. The last three are the app's open pages.
 APP_PATHS = ('/api/method/frappe.integrations.oauth2.authorize', '/api/method/frappe.integrations.oauth2.approve',
-             '/api/method/logout', '/signed-in', '/login', '/signed-out')
+             '/api/method/logout', '/signed-in', '/login', '/signed-out', '/mail-signed-in', '/chat-signed-in', '/erp-mobile-invite')
 END, REFUSE = 'end', 'refuse'
 COOKIE = '__Secure-cloud_signin_check'
 HELD, CHALLENGES = 'held-sign-in', 'desktop-client'     # the kinds in once.py
@@ -203,7 +207,7 @@ def stops(record, path):
         return False
     keys = record.keys()
     if 'device' in keys and record['device'] in OWN_KEY:
-        return False
+        return refuse_but_app(path)       # the key opens the app; its browser is a browser like any other
     if 'apple_group' in keys and record['device'] == 'apple' and record['apple_group'] and apple_open(apple_kind()):
         return False
     made = record['way'] if 'way' in keys else None
@@ -211,8 +215,10 @@ def stops(record, path):
         return False
     with sso.registry() as db:
         app = made in (APP, APP_ELSEWHERE) and not sso.phone_key_only() or record['browser'] in sso.app_browsers(db, record['user'])
-    if not app:
-        return END
+    return refuse_but_app(path) if app else END
+
+
+def refuse_but_app(path):
     # guard.refuse_rpc_cmd refuses `cmd` everywhere before this; here again, because one kept path must not carry another call
     return REFUSE if path.rstrip('/') not in APP_PATHS or 'cmd' in (frappe.form_dict or {}) else False
 
@@ -515,11 +521,12 @@ def compare():
             tell_owner_code('browser_block_not_everywhere')
     elif switch and not switch['problem']:
         _keep(EVERYBODY, 'ask again')
-    if not switched_on():
-        return
     try:
         rows = signin_service.client().pages('core/users/?' + urlencode({'page_size': 200}))
     except Exception:  # noqa: BLE001 - a list that cannot be read in full changes nothing; `sync` logs what fails
+        return
+    tell_acted(rows)
+    if not switched_on():
         return
     marks = {signin_service.username(row.get('username')): (row.get('attributes') or {}).get('unformat_browser_block') for row in rows}
     ours = {signin_service.username(user): user for user in {*told, *passes_now()}}
@@ -536,6 +543,23 @@ def compare():
             _keep(user, 'unlike')
         elif not kept and until and (until > now or mark.get('ended') is not True):
             _keep(user, 'left over')
+
+
+def tell_acted(rows):
+    """Drive, mail and chat are refused at the sign-in service to an administrator who acts as somebody; it keeps that on the
+    administrator, and the owner is told here, each time once."""
+    from erpnext_drive_integrations.custom_hr import ownership, signin_service
+    from . import same_person
+    people = {signin_service.username(row.get('username')): row.get('name') for row in rows}
+    for row in rows:
+        kept = (row.get('attributes') or {}).get('unformat_acted_as')
+        for one in kept if isinstance(kept, list) else ():
+            try:
+                who, at = one['as'], int(one['at'])
+                name = people.get(signin_service.username(who)) or ownership.full_name(who)
+                same_person.keep_acting(who, name, {'name': row.get('name'), 'username': row.get('username')}, at)
+            except Exception:  # noqa: BLE001 - one odd note hides no other
+                frappe.log_error(title='An administrator who acted as somebody was refused at the sign-in service, the owner was not told')
 
 
 def _once_an_hour(what):
@@ -620,10 +644,32 @@ def refuse_admin(code, user):
     frappe.throw(ADMIN_TEXTS[code].format(name=html.escape(ownership.full_name(user))))   # the Desk shows it as HTML
 
 
+def not_to_oneself(user):
+    """Another administrator or the owner gives a pass; with one administrator only the owner, or the server (`let_in`)."""
+    from erpnext_drive_integrations.custom_hr import owner_rules
+    if owner_rules.one_account(user, frappe.session.user):
+        refuse_admin('pass_to_self', user)
+
+
 def why_not_on(user):
     """Why the owner may not switch it on yet, as a code, or None: a computer of ours must have brought them here in the last
-    days, through its own gate, or nobody could be sure of a way to switch it off again."""
-    return None if any(row['way'] == THIN or row['way'] == WINDOWS and row['gate'] for row in sign_ins(user)) else 'no_windows_client'
+    days, through its own gate, or nobody could be sure of a way to switch it off again. And the sign-in service must say, by its own
+    list of gates, that it would let in the very session the owner uses now: a wrong address there would lock out everybody. No answer
+    is no."""
+    if not any(row['way'] == THIN or row['way'] == WINDOWS and row['gate'] for row in sign_ins(user)):
+        return 'no_windows_client'
+    from erpnext_drive_integrations.custom_hr import signin_service
+    try:
+        signin_service.config()
+    except signin_service.Unavailable:
+        return None         # not set up on this site: it refuses nobody, and the check here stands alone
+    try:
+        record = sso.current_record()
+        if record and record['user'] == user and record['idp'] and ask(user, 'mine', 'before the switch', sessions=record['idp']):
+            return None
+    except Exception:  # noqa: BLE001
+        pass
+    return 'signin_service_refuses'
 
 
 def sign_ins(user):

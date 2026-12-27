@@ -16,6 +16,7 @@ import urllib.request
 from urllib.parse import urlsplit
 import uuid
 
+from drive_direct import direct
 from test_refresh_worker import private_profile
 
 
@@ -49,7 +50,7 @@ def verify(path,timeout=240):
         def redirect_request(self,*args):raise ValueError('Probe endpoint attempted a redirect')
     opener=urllib.request.build_opener(NoRedirect)
     def request(method,url,authorization,data=None):
-        with opener.open(urllib.request.Request(url,data=data,method=method,
+        with opener.open(urllib.request.Request(direct(url,enrollment,worker['files_url']),data=data,method=method,
                 headers={'Authorization':authorization,'Content-Type':'application/pdf' if data else 'application/json'}),timeout=30) as response:
             body=response.read()
             return body

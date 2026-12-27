@@ -254,7 +254,7 @@ class RenderTests(unittest.TestCase):
 
     def test_hosts_with_drive_get_the_editor_check_every_five_minutes(self):
         names, cfg, timer, service = self.rendered(self.PROFILE)
-        self.assertEqual(cfg['editor'], {'url': 'https://drive.example.com'})
+        self.assertEqual(cfg['editor'], {'url': 'http://localhost:9200'}, 'P198: Drive\'s own address refuses the check\'s token')
         self.assertIn('OnUnitActiveSec=5min', timer)
         self.assertIn('host_check.py editor --config', service)
 
@@ -264,10 +264,10 @@ class RenderTests(unittest.TestCase):
             self.assertNotIn('editor', cfg); self.assertNotIn('cloud-editor-check.timer', names)
 
     def test_overrides_and_bad_values(self):
-        _, cfg, _, _ = self.rendered(dict(self.PROFILE, host_checks={'editor': {'url': 'https://files.example.com:8443',
+        _, cfg, _, _ = self.rendered(dict(self.PROFILE, host_checks={'editor': {'url': 'http://localhost:9300',
                                                                              'repair': False}}))
-        self.assertEqual(cfg['editor'], {'url': 'https://files.example.com:8443', 'repair': False})
-        for bad in [{'url': 'http://drive.example.com'}, {'account': 'a b'}, {'unknown': 1}, 'yes']:
+        self.assertEqual(cfg['editor'], {'url': 'http://localhost:9300', 'repair': False})
+        for bad in [{'url': 'http://drive.example.com'}, {'url': 'https://drive.example.com'}, {'account': 'a b'}, {'unknown': 1}, 'yes']:
             with self.assertRaises(ValueError):
                 self.rendered(dict(self.PROFILE, host_checks={'editor': bad}))
 

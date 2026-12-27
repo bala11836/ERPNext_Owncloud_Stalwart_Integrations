@@ -41,6 +41,15 @@ def sections():
     return out
 
 
+def _weekly_report():
+    """P398 (owner, 27 December 2026): the report on the administrators is the owner's alone; whatever cannot be told is no."""
+    try:
+        from erpnext_drive_integrations.custom_hr import access
+        return access.is_owner() is True
+    except Exception:  # noqa: BLE001 - never stops the Desk
+        return False
+
+
 def tabs():
     """The Admin tabs this person may open: [{id, name, url}], in the agreed order."""
     from erpnext_drive_integrations.admin_board import api
@@ -52,6 +61,8 @@ def tabs():
         out.append({'id': 'devices', 'name': 'Devices', 'url': '/private-network'})
     if sections():
         out.append({'id': 'thin-clients', 'name': 'Thin clients', 'url': '/thin-clients'})
+    if _weekly_report():
+        out.append({'id': 'weekly-report', 'name': 'Weekly report', 'url': '/admin-report'})
     return out
 
 

@@ -1404,6 +1404,8 @@ erpNews('file_links.file_requests','declined','file-request',declinedText);
 erpNews('desktop_updates.api','updates_phone','updates-phone',m=>typeof m.text==='string'?m.text:'');
 /* The owner too: somebody tried to work as another person and was refused. */
 erpNews('portal.same_person','acting_refused','acting-refused',m=>typeof m.text==='string'?m.text:'');
+/* Mondays, the owner's weekly report (P398): asked only where the tab was given, so nobody else's Desk makes this call. */
+{const a=manifest.get('admin');if(a&&Array.isArray(a.tabs)&&a.tabs.some(t=>t&&t.url==='/admin-report'))erpNews('portal.report_notice','weekly_report','weekly-report',m=>typeof m.text==='string'?m.text:'');}
 /* P347 (owner, 26 December 2026): help. A person asks ("Get help", first in their menu); a helper sees this window inside their own
    Desk, view only (CONTRACT.md, section 17). This page asks, says what the ERP says, and covers. The question "Allow / Decline" and the
    strip while somebody looks are drawn by the thin client or the Windows client itself, never by this page: a page could be made to

@@ -258,6 +258,8 @@ Desk menu; their pages stay where they are, so links and bookmarks still open th
 | The file's own window closed | The file is closed; no tab comes back | — |
 | A thin client | No "Open in its own window" (P276: one window) | — |
 | Admin in front | Tabs Admin · Alerts · Devices · Thin clients, only those this person may open; Admin opens on the first | Click a tab |
+| The owner, Admin in front | One more tab, the last: Weekly report ([the record of administrators](admin-record.md)). Nobody else sees it, and their Desk asks nothing about it | Click it |
+| Monday, the owner's report is ready | In the fixed place, until closed: "The weekly report on the administrators is ready. Open it in the Desk." It is the bell's own notice (`portal/report_notice.py`): read in one, read in the other | Open the tab |
 | One of Admin's pages did not open (no answer in 20 seconds, an error page, or no page) | "This page did not open. Nothing was changed." and a button "Try again" | Try again |
 | A page refuses the person (access removed) | The page's own refusal, as before | — |
 | A list inside a page did not load (Devices, Sessions, Thin clients, LocalSend transfers) | "The list did not load. Nothing was changed. Press Refresh to try again." (was "The request failed.") | Refresh |

@@ -705,6 +705,8 @@ def _afresh(admins, handed=''):
             row = db.execute('SELECT v FROM owner_record WHERE site=?', (frappe.local.site,)).fetchone()
             version = row['v'] if row else 0
     state = dict(json.loads(json.dumps(EMPTY)), v=version + 1, admins=list(admins), handed=now().isoformat() if handed == '' else handed)
+    if handed == '':
+        state['rebuilt'] = True   # nobody knows any more when set-up really ended (personal_told._moved_in)
     from erpnext_drive_integrations.custom_hr import installed
     installed.accept(state)
     sealed = seal(state)

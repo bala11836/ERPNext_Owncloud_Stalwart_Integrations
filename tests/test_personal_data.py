@@ -2005,6 +2005,20 @@ class Windows(OwnerSite):
                     state['tell_lines'] = []
                 self.world.commit()
 
+    def test_the_end_of_set_up_of_a_rebuilt_record_counts_for_nothing(self):
+        staff, now = self.world.committed['Employee'][f'EMP-{PERSON}'], gates.NOW[0]
+        days = lambda n: now - datetime.timedelta(days=n)
+        staff.update(creation=days(50), owner=HR)
+        self.world.committed['Version'] = {'V': {'ref_doctype': 'Employee', 'docname': f'EMP-{PERSON}', 'owner': HR, 'creation': days(10),
+                                                 'data': json.dumps({'changed': [['user_id', None, PERSON]]})}}
+        self.handed_over(5)   # the day of the rebuilding: set-up may have ended long before the linking
+        for rebuilt, lines in ((False, []), (True, ['line_record_new_account'])):
+            with ownership.change() as state:
+                state.update(rebuilt=rebuilt, tell_lines=[])
+            self.world.commit()
+            self.looks(self.slip())
+            self.assertEqual(self.codes(minutes=5), lines, rebuilt)
+
     def test_no_internal_name_reaches_the_phone(self):
         from erpnext_drive_integrations.custom_hr import computer_changes, personal_texts
         kept, case = [], self.asked()

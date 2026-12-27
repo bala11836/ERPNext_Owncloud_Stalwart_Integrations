@@ -95,9 +95,10 @@ def _links(employee, account):
 def _moved_in(at, by, first=True):
     """Whether what that account did at that moment (the site's time: made a staff record, linked an account) was part of the set-up, or, when
     it was the first linking, done by the administrator of a window for Employees while it was open. When the record was made says nothing
-    about a later linking: an account linked after the set-up is news, however old the record."""
+    about a later linking: an account linked after the set-up is news, however old the record. In a record that was rebuilt after damage
+    the end of set-up is only the moment of the rebuilding: it counts for nothing, a few lines too many rather than one too few."""
     state = ownership.readable() or {}
-    ends = [ownership.when(each) for each in (state.get('handed'), (state.get('owner') or {}).get('since')) if each]
+    ends = [] if state.get('rebuilt') else [ownership.when(each) for each in (state.get('handed'), (state.get('owner') or {}).get('since')) if each]
     if _window().set_up() or ends and ownership.when(at.isoformat()) <= min(ends):
         return True
     return bool(first and by) and any(row.get('opened_at') and frappe.utils.get_datetime(row['opened_at']) <= at <= frappe.utils.get_datetime(row.get('closed_at') or row['ends_at'])

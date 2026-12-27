@@ -300,7 +300,8 @@ It replaces decisions 13 and 26 of 1 December 2026 ("the HR Head and the admin")
     The accounts that stood on the staff record in those days are told too, when they are on, not the reader's and on nobody else's record.
     A linking done during set-up does not count, nor a first linking done by the administrator of a window for Employees while it was open. It is the time of
     the linking that counts, not when the staff record was made: every later one gives the line.
-    Known limit: a link written past the ERP (SQL on the server) leaves no history. All lines are printed once their sentences are agreed. After the handover a single record that somebody approved is always told at once: an open window, whoever's it is, silences
+    In a record rebuilt on the server after damage nobody knows when set-up ended: then every linking of the last 90 days gives the line, but one done in a window.
+    Who made a record, and when, cannot be written by a save (`record_maker.py`, below), so a staff record cannot be dated back. Known limit: a link written past the ERP (SQL on the server) leaves no history. All lines are printed once their sentences are agreed. After the handover a single record that somebody approved is always told at once: an open window, whoever's it is, silences
     only what is done inside it.
   - **A record about several people** (a payroll run, a training list) tells nobody: one look would write to the whole company, and the message says "your
     record". The Monday report still has the line. A record with a field `employee` is about that person, whoever else stands in it.
@@ -309,6 +310,9 @@ It replaces decisions 13 and 26 of 1 December 2026 ("the HR Head and the admin")
     it waits `mailbox_hold_days` (14; 1 to 90; the owner's setting, the same as for mailboxes); then the owner is asked again every day. Without an answer the person is told 7 days
     after that first question. The question is on the owner's phone too (state `Hold`).
   - Every step (asked, refused, opened, ended, told, and what the owner decided about the message) is a line with its reason in the owner's log and, sealed, in the record of what administrators do.
+  - **Who made a record, and when, is never written again** (`custom_hr/record_maker.py`, every record type and its rows). A save that sends another `owner` or `creation` is
+    not refused, the two are put back; so "who made it never approves it", "who linked this account" and "they may read it, they made it" cannot be got round. Only a command on
+    the server itself may write them; a data import may not.
   - The phone app shows the entry only where `bootstrap` says `answers_personal_records`: the owner, and an HR Head who is no administrator.
   - **Until the phone app has the page on which an HR Head answers,** nobody gets a single record: the question is refused at once (`answers_not_ready`),
     nothing waits and nobody is told. Once the app has it: `personal_record_answers` = 1 in the site config, on the server. Windows do not depend on it: the

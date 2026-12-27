@@ -91,6 +91,7 @@ def init_state():
         for column in ('sub TEXT', 'device TEXT', 'last_seen INTEGER', 'last_address TEXT', 'apple_group INTEGER',
                        'auth_time INTEGER', 'amr TEXT', 'login TEXT', 'login_at INTEGER', 'idp TEXT', 'way TEXT', 'gate INTEGER',
                        'client TEXT',      # P347: which of our Windows clients it proved to be (support_help.devices)
+                       'kind TEXT',        # the kind of device the browser said it ran on (browser_block.report)
                        'signin_name TEXT', 'acting INTEGER'):      # same_person.py; acting: 0, or empty when the claim did not come
             add_column(db, 'sessions', column)
         # P172 (one computer session per person): why a browser was ended (ENDED_BY_NEWER_SIGNIN), so the computer it
@@ -213,7 +214,7 @@ def callback(code, state):
             elif old and (old["revoked"] or old["user"] != email):
                 redirect(FINISH)
     ensure_app_user(email, info, claims)
-    # P198: a person who has our Windows client is let in on a computer only there, when that is switched on.
+    # P198: in an ordinary browser nobody is let in, when that is switched on.
     from . import browser_block
     app = bool(native_app_authorize_target(redirect_to, native_client_id(), frappe.conf.get("host_name")))
     way = browser_block.way(claims, app)
@@ -348,6 +349,7 @@ def on_session_creation(login_manager):
         return
     if claims.get(ACTING_CLAIM) is True:        # refused in `callback` already (same_person.refuse_acting)
         raise frappe.AuthenticationError("This identity is not approved")
+    from . import browser_block
     ended = []
     raw = "" if frappe.flags.get("cloud_reset_local_browser") else frappe.request.cookies.get(BROWSER_COOKIE, "")
     if len(raw) != 64:
@@ -391,6 +393,8 @@ def on_session_creation(login_manager):
                 db.execute("UPDATE sessions SET gate=1 WHERE site=? AND hash=?", row[:2])
             db.execute("UPDATE sessions SET signin_name=?, acting=? WHERE site=? AND hash=?",   # same_person
                        (signin_username(claims), None if claims.get(ACTING_CLAIM) is None else 0, *row[:2]))
+            db.execute("UPDATE sessions SET kind=? WHERE site=? AND hash=?",
+                       (browser_block.kind_here(), *row[:2]))
         except sqlite3.OperationalError as error:
             if "no such column" not in str(error).lower():
                 raise
@@ -411,6 +415,11 @@ def on_session_creation(login_manager):
         # P172 (owner, 24 December 2026): one computer session per person; the phone app is not counted.
         if computer_signin(claims):
             ended += end_older_computers(db, login_manager.user, bid)
+    if frappe.flags.get("cloud_signin_way") == browser_block.APPLE:       # P198: the owner's list of these sign-ins
+        try:
+            browser_block.keep_apple(login_manager.user, browser_block.kind_here())
+        except Exception:  # noqa: BLE001 - how it was made stands with the session too
+            frappe.log_error(title="P198: a sign-in by the Apple exception was not written into the owner's list")
     if ended:       # P198: also what they opened (Drive, mail, chat), by a job: this sign-in does not wait for it
         from . import phone_signout
         phone_signout.safely(phone_signout.end_older, login_manager.user, ended)

@@ -43,6 +43,8 @@ open (anyone could make themselves administrator), or nobody can administer acco
    stops working.
 2. **Any administrator:** from a root shell on the server, run `docker exec <server container> ak create_recovery_key
    10 <username>` and open the printed path within 10 minutes.
+   While ordinary browsers are closed ([SOP](browser-block-and-pass.md)): this link opens the sign-in service's own administration all the same; for the business system the operator
+   gives a pass on the server (`let_in`), or they use a computer of ours.
 3. Signed in once, the administrator adds a passkey from an approved provider, then removes the lost one under
    their own MFA devices.
 

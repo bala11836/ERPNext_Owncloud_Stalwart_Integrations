@@ -1,13 +1,13 @@
-"""A person with our Windows client signs in on a computer only there (P198): the real `portal.browser_block`, `portal.sso`
+"""The browser is off for everybody, with a pass of at most a day (P198): the real `portal.browser_block`, `portal.sso`
 and `private_network.client_renewal` on the fake site of `test_presence_gates`, with the client's real signing key.
 
-These checks fail if the block does anything while it is off or to a person who is not listed; if an ordinary browser of a
-listed person, a phone's too, gets a session, by its User-Agent, by the page's own word, with another PC's, an old, a used
-or a foreign proof; if the phone app, a thin client or our Windows client is stopped; if the sign-in service is not told of
-the list, a pass or its end, or a failure to read anything changes what it holds; if the owner does not hear of a pass or of
-somebody taken off, or either goes without a reason; if one proof signs in twice; if a session from
-before the switch goes on, or the phone app is signed out by it; if the list can lock out the last administrator; or if
-there is no way back without a browser. Written with AI assistance (Claude).
+These checks fail if the block does anything while it is off; if, while it is on, an ordinary browser, a phone's too, gets a session
+without a pass, for whomever, also a new account or an administrator, by its User-Agent, by the page's own word, with another PC's,
+an old, a used or a foreign proof; if the phone app, a thin client or our Windows client is stopped; if the sign-in service is not
+told of the switch, a pass or its end, or a failure to read anything changes what it holds; if the owner does not hear of a pass, of
+one given on the server, or of the switch not holding there; if a pass goes without a reason or is missing in the owner's list; if
+one proof signs in twice; if a session from before the switch goes on, or the phone app is signed out by it; if the owner can switch
+it on without a way in; or if there is no way back without a browser. Written with AI assistance (Claude).
 """
 import contextlib
 import datetime
@@ -34,7 +34,7 @@ from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey 
 from erpnext_drive_integrations.portal import browser_block as block, mobile, phone_signout, sso  # noqa: E402
 from erpnext_drive_integrations.private_network import client_renewal, once  # noqa: E402
 from erpnext_drive_integrations.support_help import devices  # noqa: E402
-from erpnext_drive_integrations.custom_hr import owner_rules, ownership, signin_service  # noqa: E402
+from erpnext_drive_integrations.custom_hr import access, owner_rules, ownership, signin_service  # noqa: E402
 
 ROW = 'erpnext_drive_integrations.cloud_integrations.doctype.pc_browser_block.pc_browser_block'
 
@@ -44,6 +44,7 @@ MKEY, NAME, ORIGIN = 'ab' * 16, 'wc-0a1b2c3d', 'https://erp.example.com'
 UUID = 'aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa'
 WINDOWS = 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) Chrome/140'
 ANDROID = 'Mozilla/5.0 (Linux; Android 16; Pixel) Chrome/140 Mobile'
+IPHONE, MAC = 'Mozilla/5.0 (iPhone; CPU iPhone OS 26_0) Mobile Safari', 'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) Safari'
 CALLBACK = '/api/method/frappe.integrations.oauth2_logins.custom/authentik'
 APP_TARGET = '/api/method/frappe.integrations.oauth2.authorize?client_id=app&response_type=code'
 
@@ -62,7 +63,8 @@ class Case(gates.Site):
     def setUp(self):
         super().setUp()
         fake.conf = Bag(cloud_sso_enforced=True, host_name=ORIGIN, cloud_native_mobile_enabled=1, cloud_native_mobile_clients=['app'])
-        self.people, self.on, self.jar, self.jobs, self.tokens, self.after = {'pm@x': ''}, 'yes', {}, [], 0, []
+        self.apple = {'browser_apple_phone': 'yes', 'browser_apple_mac': 'yes'}
+        self.people, self.on, self.jar, self.jobs, self.tokens, self.after = {}, 'yes', {}, [], 0, []
         self.client = Bag(machine_key=MKEY, node_name=NAME, until='2027-01-24', renew_key=KEY.public_key().public_bytes_raw().hex())
         real_exists, real_get, real_all = fake.db.exists, fake.get_doc, fake.get_all
         self.started = int(time.time()), gates.NOW[0]
@@ -75,7 +77,7 @@ class Case(gates.Site):
             fake.session = Bag(user=info['email'], sid=f'sid-{self.tokens}')
             sso.on_session_creation(types.SimpleNamespace(user=info['email']))
             fake.flags.cloud_oidc_claims = None
-        settings = mock.patch.object(gates.app_settings, 'value', side_effect=lambda key: {'browser_signin_block': self.on}[key])
+        settings = mock.patch.object(gates.app_settings, 'value', side_effect=lambda key: {'browser_signin_block': self.on, **self.apple}[key])
         for patch in (
                 settings, mock.patch.object(block, 'clock', create=True, side_effect=lambda: self.epoch(gates.NOW[0])),
                 mock.patch.object(sso, 'cookie', side_effect=cookie),
@@ -152,22 +154,30 @@ class Case(gates.Site):
 
 
 class AtTheSignIn(Case):
-    def test_off_or_not_listed_changes_nothing(self):
+    def test_off_changes_nothing(self):
         self.on = 'no'
         self.assertEqual(self.sign_in(), 'browser')
         self.on = 'yes'
         self.jar.clear()
-        self.assertEqual(self.sign_in(user='hr@x'), 'browser')
-        self.jar.clear()
         fake.conf[block.OFF_KEY] = 1                       # the way back, whatever the setting says
         self.assertEqual(self.sign_in(sid='o2'), 'browser')
 
-    def test_a_setting_or_a_list_that_cannot_be_read_stops_nobody(self):
+    def test_a_setting_that_cannot_be_read_stops_nobody(self):
         with mock.patch.object(gates.app_settings, 'value', side_effect=OSError):
             self.assertEqual(self.sign_in(), 'browser')
         fake.cache.data.clear()
-        with mock.patch.object(fake, 'get_all', side_effect=OSError):
-            self.assertEqual(self.sign_in(sid='o2'), 'browser')
+        self.jar.clear()
+        with mock.patch.object(fake, 'get_all', side_effect=OSError):       # no pass can be read: nobody has one
+            self.assertEqual(self.sign_in(sid='o2', unformat_device='phone'), 'phone')
+            with self.assertRaises(Page):
+                self.sign_in(sid='o3')
+
+    def test_it_holds_for_everybody_without_any_list(self):
+        for user in ('hr@x', 'owner@x', 'admin@x', 'new-today@x'):
+            with self.assertRaises(Page, msg=user):
+                self.sign_in(user=user)
+            self.assertTrue(block.blocked(user))
+        self.assertFalse(any('PC Browser Block' in str(call) for call in self.jobs))
 
     def test_an_ordinary_browser_gets_the_agreed_text_and_no_session(self):
         with self.assertRaises(Page) as caught:
@@ -190,6 +200,36 @@ class AtTheSignIn(Case):
                 self.open()
                 self.assertEqual(fake.session.user, 'pm@x')
 
+    def test_the_apple_groups_exception(self):
+        fake.conf.cloud_apple_exception_group = 'Apples'
+        member = {'unformat_device': 'apple', 'groups': ['Apples']}
+        for agent, key in ((IPHONE, 'browser_apple_phone'), (MAC, 'browser_apple_mac')):
+            self.jar.clear()
+            self.apple[key] = 'yes'
+            self.assertEqual(self.sign_in(agent=agent, **member), 'apple-browser')
+            self.open(agent=agent)
+            self.assertEqual(fake.session.user, 'pm@x')
+            with self.assertRaises(fake.AuthenticationError):
+                self.open(agent=WINDOWS)                       # its cookie on a PC
+            self.jar.clear()
+            self.sign_in(agent=agent, sid='2' + key, **member)
+            self.apple[key] = 'no'
+            with self.assertRaises(fake.AuthenticationError):   # the switch goes off: the open session too
+                self.open(agent=agent)
+            self.jar.clear()
+            with self.assertRaises(Page):
+                self.sign_in(agent=agent, sid='3' + key, **member)
+            self.apple[key] = 'yes'
+        for agent, claims in ((WINDOWS, member), (ANDROID, member), (IPHONE, {**member, 'groups': []}), (IPHONE, {'groups': ['Apples']}), (MAC, {**member, 'unformat_device': 'qr'})):
+            self.jar.clear()
+            with self.assertRaises(Page, msg=(agent, claims)):
+                self.sign_in(agent=agent, **claims)
+        with mock.patch.object(access, 'is_owner', return_value=True):
+            self.assertEqual([(row['user'], row['kind']) for row in block.apple_sign_ins()['sign_ins']], [('pm@x', kind) for kind in ('Mac or iPad',) * 2 + ('iPhone',) * 2])
+        with mock.patch.object(access, 'is_owner', return_value=False), mock.patch.object(ownership, 'refuse', side_effect=lambda code: (_ for _ in ()).throw(ValueError(code))):
+            with self.assertRaisesRegex(ValueError, 'owner_only'):
+                block.apple_sign_ins()
+
     def test_a_phones_browser_is_refused_whatever_it_says(self):
         for given in ({}, {'unformat_device': 'qr'}, {'unformat_device': 'apple'}):
             self.jobs.clear()
@@ -199,8 +239,6 @@ class AtTheSignIn(Case):
             self.assertIn('Use our phone app to sign in. Ask your administrator if you do not have it.', caught.exception.html)
             self.assertNotIn('Try again', caught.exception.html)
             self.assertEqual((fake.session.user, len(self.jobs)), ('Guest', 1), 'and the one at the sign-in service ends')
-        self.jar.clear()
-        self.assertEqual(self.sign_in(user='hr@x', agent=ANDROID), 'phone-browser', 'nobody else')
 
     def test_a_session_of_a_phones_browser_or_an_apple_passkey_ends(self):
         for given in ({'agent': ANDROID}, {'unformat_device': 'apple'}):
@@ -467,46 +505,66 @@ class TheAdministrator(Case):
                                   else self.listed_rows() if doctype == block.LIST else ['x']):
             yield
 
-    def test_who_may_be_listed(self):
-        self.people = {}
-        with self.site():
-            self.assertEqual(block.why_not('pm@x'), 'no_windows_client', 'the client has not been seen through its own gate')
-        self.sign_in(unformat_desktop_gate=True)
-        with self.site():
-            self.assertIsNone(block.why_not('pm@x'))
-            self.assertEqual(block.why_not('hr@x'), 'no_windows_client')
-        with self.site(thin=True):
-            self.assertEqual(block.why_not('pm@x'), 'thin_client_not_ready', 'the gate has not been seen for this person')
-            self.sign_in(unformat_gate=True)
-            self.assertIsNone(block.why_not('pm@x'))
-        with self.site(admins=('pm@x',)):
-            self.assertEqual(block.why_not('pm@x'), 'last_administrator')
-        with self.site(admins=('pm@x', 'hr@x')):
-            self.assertIsNone(block.why_not('pm@x'))
-            self.people = {'hr@x': ''}
-            block.forget_list()
-            self.assertEqual(block.why_not('pm@x'), 'last_administrator')
+    def test_the_owner_needs_a_way_in_before_it_goes_on(self):
+        self.on = 'no'
+        self.assertEqual(block.why_not_on('pm@x'), 'no_windows_client')
+        self.sign_in()
+        self.sign_in(sid='2', unformat_device='phone')
+        self.assertEqual(block.why_not_on('pm@x'), 'no_windows_client', 'the switch is not on the phone')
+        self.sign_in(sid='3')
+        self.assertTrue(block.prove_session(**self.proof(block.challenge()['challenge']))['ok'])
+        self.assertEqual(block.why_not_on('pm@x'), 'no_windows_client', 'a client that did not come through its gate is refused there')
+        self.sign_in(sid='4', unformat_desktop_gate=True)
+        self.assertTrue(block.prove_session(**self.proof(block.challenge()['challenge']))['ok'])
+        self.assertIsNone(block.why_not_on('pm@x'))
+        self.jar.clear()
+        self.assertEqual(self.sign_in(user='hr@x', unformat_gate=True), 'thin-client')
+        self.assertIsNone(block.why_not_on('hr@x'))
 
     def test_the_report_says_beforehand_who_would_be_refused(self):
         self.on = 'no'
         self.sign_in(sid='1', unformat_desktop_gate=True)
         self.sign_in(sid='2', unformat_device='phone')
         self.jar.clear()
-        self.sign_in(sid='3', user='hr@x')
+        self.sign_in(sid='3', user='hr@x', agent='Mozilla/5.0 (iPhone; CPU iPhone OS 26_0) Mobile Safari')
         with self.site():
             got = block.report()
-            self.assertEqual((got['on'], [p['user'] for p in got['people']]), (False, ['pm@x']))
-            row = got['people'][0]
-            self.assertEqual((row['desktop_gate'], row['signin_service']), (True, 'not_told'))
-            self.assertEqual((row['sign_ins'], row['refused'], row['not_known'], row['may_be_listed']), ({'browser': 1, 'phone': 1}, 1, 0, 'yes'))
-            self.assertEqual([(p['user'], p['listed'], p['refused']) for p in block.report(everyone=1)['people']],
-                             [('hr@x', False, 1), ('pm@x', True, 1)])
+        self.assertEqual((got['on'], got['signin_service'], [p['user'] for p in got['people']]), (False, 'not_told', ['hr@x', 'pm@x']), 'first who could not work any more')
+        hr, pm = got['people']
+        self.assertEqual((hr['browser_only'], hr['devices'], hr['refused']), (True, {'iPhone': 1}, 1))
+        self.assertEqual([(p['apple_only'], p['apple_device'], p['in_apple_group']) for p in (hr, pm)], [(True, True, False), (False, False, False)])
+        self.assertEqual((pm['browser_only'], pm['devices'], pm['refused'], pm['desktop_gate'], pm['pass']), (False, {'Windows PC': 1}, 1, True, False))
+        self.assertEqual(pm['sign_ins'], {'browser': 1, 'phone': 1})
+
+    def test_the_kinds_of_device_are_those_of_the_sign_in_service(self):
+        file = (Path(block.__file__).resolve().parents[2] / 'integrations/authentik/browser-block/browser_block_signin.py').read_text(encoding='utf-8')
+        there = {}
+        exec(file[file.index('KINDS = ('):file.index('\n\n\ndef kind_of')], there)
+        self.assertEqual(there['KINDS'], block.KINDS)
+        self.assertIsNone(block.kind_of('curl/8'))
+
+    def test_the_owners_list_of_passes(self):
+        with mock.patch.object(ownership, 'tell', return_value=1), mock.patch.object(ownership, 'users', return_value=['owner@x']), \
+                mock.patch.object(ownership, 'full_name', side_effect=str):
+            now = block.clock()
+            for by, user, until in (('ravi@x', 'pm@x', 100), ('ravi@x', 'pm@x', 200), ('ravi@x', 'ravi@x', 300), ('hr@x', 'pm@x', 100), ('ravi@x', 'pm@x', 200)):
+                block.pass_given(user, now + until, '12:00', 'laptop broken', by=by)
+            with mock.patch.object(access, 'is_owner', return_value=True):
+                got = block.passes()
+                self.assertEqual([(a['by'], a['passes'], a['to_themself'], a['to']) for a in got['administrators']],
+                                 [('ravi@x', 3, 1, {'pm@x': 2, 'ravi@x': 1}), ('hr@x', 1, 0, {'pm@x': 1})])
+                self.assertEqual((len(got['passes']), got['passes'][0]['reason']), (4, 'laptop broken'))
+            with mock.patch.object(access, 'is_owner', return_value=False), mock.patch.object(ownership, 'refuse', side_effect=lambda code: (_ for _ in ()).throw(ValueError(code))):
+                with self.assertRaisesRegex(ValueError, 'owner_only'):
+                    block.passes()
 
     def test_the_way_back_from_the_command_line(self):
         installer, wrote = types.ModuleType('frappe.installer'), []
         installer.update_site_config = lambda key, value: wrote.append((key, value))
-        with mock.patch.dict(sys.modules, {'frappe.installer': installer}):
+        with mock.patch.dict(sys.modules, {'frappe.installer': installer}), mock.patch.object(ownership, 'users', return_value=['owner@x']), \
+                mock.patch.object(ownership, 'tell', return_value=1) as told, mock.patch.object(gates.app_settings, 'alert'), mock.patch.object(fake.db, 'commit', create=True):
             block.off(), block.on_again()
+        told.assert_called_once_with(['owner@x'], 'browser_block_off', line='browser_block_off')
         self.assertEqual(wrote, [('cloud_browser_block_off', 1), ('cloud_browser_block_off', 'None')])
 
     def test_the_agreed_refusals(self):
@@ -514,14 +572,11 @@ class TheAdministrator(Case):
                 mock.patch.object(fake, 'throw', side_effect=lambda text, *_: (_ for _ in ()).throw(ValueError(text))):
             for code, text in {
                     'no_windows_client': 'Priya has not used ERP Desktop yet. They would be locked out. Nothing was changed.',
-                    'thin_client_not_ready': "Priya's thin client is not ready for this yet. They would be locked out. Nothing was changed.",
-                    'last_administrator': 'At least one administrator must still be able to sign in with a browser. Nothing was changed.',
-                    'pass_too_long': 'A pass can last 24 hours at most.', 'pass_needs_reason': 'Write why Priya needs a pass.',
-                    'off_needs_reason': 'Write why Priya is taken off the list.'}.items():
+                    'pass_too_long': 'A pass can last 24 hours at most.', 'pass_needs_reason': 'Write why Priya needs a pass.'}.items():
                 with self.assertRaises(ValueError) as said:
                     block.refuse_admin(code, 'pm@x')
                 self.assertEqual((str(said.exception), fake.local.response['code']), (text, code))
-        self.assertEqual(len(block.ADMIN_TEXTS), 6)
+        self.assertEqual(len(block.ADMIN_TEXTS), 3)
 
     def test_the_setting_is_off_and_the_owners(self):
         setting = gates.app_settings.BY_KEY['browser_signin_block']
@@ -529,7 +584,7 @@ class TheAdministrator(Case):
 
 
 class TheSignInService(Case):
-    """What the sign-in service is told (`sync`, `compare`), and the list's own record."""
+    """What the sign-in service is told (`sync`, `compare`), and a pass's own record."""
     def setUp(self):
         super().setUp()
         self.calls, self.answer, self.rows, self.mark = [], True, [], None
@@ -556,54 +611,98 @@ class TheSignInService(Case):
 
     def told(self):
         """The calls since the last look, as (action, person, seconds of the pass or 0)."""
-        out = [(c['action'], c['person'], c['until'] != '0' and round(int(c['until']) - block.clock(), -1)) for c in self.calls]
+        out = [(c['action'], c.get('person', ''), c.get('until', '0') != '0' and round(int(c['until']) - block.clock(), -1)) for c in self.calls]
         self.calls.clear()
         return out
 
-    def test_the_list_a_pass_its_end_and_the_way_off(self):
-        self.assertEqual((block.sync(), self.told()), ([], [('block', 'pm@x', False)]))
+    def test_the_switch_a_pass_and_its_end(self):
+        self.assertEqual((block.sync(), self.told()), ([], [('everybody', '', False)]))
         self.assertEqual((block.sync(), self.told()), ([], []), 'once')
         self.people['pm@x'], self.reasons['pm@x'] = '2026-12-02 12:00:00', 'laptop broken'
         block.sync()
-        self.assertEqual(self.told(), [('block', 'pm@x', 3600)])
+        self.assertEqual(self.told(), [('pass', 'pm@x', 3600)])
         self.assertIn('pm@x', self.reasons)
         gates.NOW[0] = datetime.datetime(2026, 12, 2, 12, 1)
         block.sync()
-        self.assertEqual(self.told(), [('block', 'pm@x', -60)], 'the sign-in service ends the browser there')
+        self.assertEqual(self.told(), [('pass', 'pm@x', -60)], 'the sign-in service ends the browser there')
         self.assertEqual(self.reasons, {}, 'the next pass needs a reason of its own')
         self.people.clear()
         block.sync()
-        self.assertEqual(self.told(), [('unblock', 'pm@x', False)])
+        self.assertEqual(self.told(), [('pass', 'pm@x', False)])
         self.assertEqual((block.sync(), self.told()), ([], []))
 
+    def test_an_apple_switch_is_told_at_once(self):
+        def told():
+            out = [(c['action'], c.get('apple')) for c in self.calls]
+            self.calls.clear()
+            return out
+        block.sync()
+        self.assertEqual(told(), [('everybody', 'phone,mac')])
+        self.apple['browser_apple_phone'] = 'no'
+        block.sync()
+        self.assertEqual(told(), [('everybody', 'mac')])
+        self.apple['browser_apple_mac'] = 'no'
+        block.sync()
+        self.assertEqual(told(), [('everybody', None)])
+
+    def test_a_pass_taken_away_while_it_runs_ends(self):
+        self.people['pm@x'] = '2026-12-02 12:00:00'
+        block.sync()
+        self.assertEqual(self.told(), [('pass', 'pm@x', 3600), ('everybody', '', False)], "first the pass, so that its sessions are not ended with everybody's")
+        self.people.clear()
+        block.sync()
+        self.assertEqual(self.told(), [('pass', 'pm@x', False)])
+
     def test_the_switch_and_the_way_back_free_everybody(self):
+        self.people['pm@x'] = '2026-12-02 12:00:00'
         block.sync()
         self.told()
         self.on = 'no'
         block.sync()
-        self.assertEqual(self.told(), [('unblock', 'pm@x', False)])
+        self.assertEqual(self.told(), [('nobody', '', False), ('pass', 'pm@x', False)])
+        self.people.clear()
         self.on = 'yes'
         block.sync()
         self.told()
         installer = types.ModuleType('frappe.installer')
         installer.update_site_config = lambda key, value: None
-        with mock.patch.dict(sys.modules, {'frappe.installer': installer}):
+        with mock.patch.dict(sys.modules, {'frappe.installer': installer}), mock.patch.object(block, 'tell_owner_code') as notice, mock.patch.object(fake.db, 'commit', create=True):
             self.assertIn('and at the sign-in service', block.off())
-            self.assertEqual(self.told(), [('unblock', 'pm@x', False)])
+            notice.assert_called_once_with('browser_block_off')
+            self.assertEqual(self.told(), [('nobody', '', False)])
             block.on_again()
             block.sync()
             self.told()
             self.answer = signin_service.Unavailable('down')
-            self.assertIn('still holds pm@x', block.off())
+            self.assertIn('still holds everybody', block.off())
             with mock.patch.object(block, '_told', side_effect=OSError):
                 self.assertIn('could not be read', block.off())
             with mock.patch.object(signin_service, 'config', side_effect=signin_service.Unavailable('no')):
                 self.assertIn('was not asked', block.off())
         self.answer = True
         block.sync()
-        self.assertEqual(self.told(), [('unblock', 'pm@x', False)], 'asked again until it is done')
+        self.assertEqual(self.told(), [('nobody', '', False)], 'asked again until it is done')
+
+    def test_the_owner_hears_when_the_switch_does_not_hold_there(self):
+        self.answer = False
+        for _ in range(3):
+            self.assertEqual(block.sync(), [''])
+            self.assertEqual(len(self.told()), 1, 'asked every minute')
+        self.assertEqual(block._told()['']['problem'], 'not_whole')
+        with mock.patch.object(block, 'tell_owner_code') as notice:
+            block.compare()
+            notice.assert_not_called()                     # some minutes are normal
+            gates.NOW[0] += datetime.timedelta(minutes=61)
+            block.sync(), block.compare(), block.compare()
+            notice.assert_called_once_with('browser_block_not_everywhere')
+        self.answer = True
+        self.assertEqual(block.sync(), [])
+        self.told()
+        block.compare(), block.sync()
+        self.assertEqual(self.told(), [('everybody', '', False)], 'every hour it is asked again: off() there is noticed')
 
     def test_what_cannot_be_read_changes_nothing_there(self):
+        self.people['pm@x'] = '2026-12-02 12:00:00'
         block.sync()
         self.told()
         with mock.patch.object(gates.app_settings, 'value', side_effect=OSError):
@@ -616,6 +715,8 @@ class TheSignInService(Case):
         self.assertEqual(self.told(), [])
 
     def test_a_refusal_or_a_failure_is_shown_and_asked_again(self):
+        block.sync()
+        self.people['pm@x'] = '2026-12-02 12:00:00'
         self.answer = False
         self.assertEqual(block.sync(), ['pm@x'])
         self.told()
@@ -630,44 +731,65 @@ class TheSignInService(Case):
         self.assertIsNone(block._told()['pm@x']['problem'])
 
     def test_a_chat_that_stays_open_is_shown_and_asked_again_each_minute(self):
-        self.answer, self.mark = False, {'until': 0, 'ended': True, 'chat': False}
+        block.sync()
+        self.told()
+        self.people['pm@x'] = '2026-12-02 10:59:00'
+        self.answer, self.mark = False, {'until': self.epoch('2026-12-02 10:59:00'), 'ended': True, 'chat': False}
         for _ in range(2):
             self.assertEqual(block.sync(), ['pm@x'])
             self.assertEqual(len(self.told()), 1)
         self.assertEqual(block._told()['pm@x']['problem'], 'chat_open')
 
-    def test_a_list_read_before_the_commit_is_forgotten_after_it(self):
+    def test_a_pass_read_before_the_commit_is_forgotten_after_it(self):
         block.changed()
-        block.listed()                     # another request, between the save and its commit
-        self.people['hr@x'] = ''
-        self.assertNotIn('hr@x', block.listed())
+        block.passes_now()                     # another request, between the save and its commit
+        self.people['hr@x'] = '2026-12-02 12:00:00'
+        self.assertNotIn('hr@x', block.passes_now())
         [step() for step in self.after]
-        self.assertIn('hr@x', block.listed())
+        self.assertIn('hr@x', block.passes_now())
 
     def test_a_site_without_the_sign_in_services_part(self):
         with mock.patch.object(signin_service, 'config', side_effect=signin_service.Unavailable('no')):
-            self.assertEqual(block.sync(), ['pm@x'])
+            self.assertEqual(block.sync(), [''])
         self.assertEqual((self.told(), block._told()), ([], {}))
 
     def test_the_hourly_comparison(self):
+        self.people['pm@x'] = '2026-12-02 12:00:00'
+        ends = self.epoch('2026-12-02 12:00:00')
         block.sync()
         self.told()
-        self.rows = [{'username': 'PM@x', 'attributes': {'unformat_browser_block': {'until': 0, 'by': 'erp'}}}, {'username': 'hr@x', 'attributes': {}}]
-        block.compare(), block.sync()
-        self.assertEqual(self.told(), [], 'as told')
-        for mark in (None, {'until': int(time.time()) + 9, 'by': 'someone'}):
+
+        def hour():
+            block.compare(), block.sync()
+            return [call for call in self.told() if call[0] != 'everybody']
+        self.rows = [{'username': 'PM@x', 'attributes': {'unformat_browser_block': {'until': ends, 'by': 'erp'}}}, {'username': 'hr@x', 'attributes': {}}]
+        self.assertEqual(hour(), [], 'as told')
+        for mark in (None, {'until': ends + 9, 'by': 'someone'}):
             self.rows[0]['attributes'] = {'unformat_browser_block': mark}
-            block.compare(), block.sync()
-            self.assertEqual(self.told(), [('block', 'pm@x', False)], mark)
-        self.rows[0]['attributes'] = {'unformat_browser_block': {'until': int(time.time()) + 900, 'by': 'server'}}
-        block.compare(), block.sync()
-        self.assertEqual(self.told(), [], 'a pass from the command line there stays')
-        self.rows = [{'username': 'hr@x', 'attributes': {'unformat_browser_block': {'until': 0}}}]
-        block.compare(), block.sync()
-        self.assertEqual(self.told(), [('unblock', 'hr@x', False)], 'a mark nobody here made')
+            self.assertEqual(hour(), [('pass', 'pm@x', 3600)], mark)
+        self.rows = [{'username': 'hr@x', 'attributes': {'unformat_browser_block': {'until': ends, 'by': 'x'}}}]
+        self.people.clear()
+        block.sync(), self.told()
+        self.assertEqual(hour(), [('pass', 'hr@x', False)], 'a pass nobody here gave')
+        self.rows[0]['attributes'] = {'unformat_browser_block': {'until': self.epoch('2026-12-02 10:00:00'), 'by': 'erp', 'ended': True}}
+        self.assertEqual(hour(), [], 'one that is over')
         with mock.patch.object(signin_service, 'client', side_effect=signin_service.Unavailable('down')):
+            self.assertEqual(hour(), [], 'a list that cannot be read changes nothing')
+
+    def test_a_pass_from_the_sign_in_services_server_is_told_to_the_owner_once(self):
+        block.sync()
+        ends, notes = self.epoch('2026-12-02 14:30:00'), []
+        self.rows = [{'username': 'hr@x', 'attributes': {'unformat_browser_block': {'until': ends, 'by': 'server', 'ended': False}}}]
+        with mock.patch.object(ownership, 'tell', side_effect=lambda people, code, **v: notes.append(owner_rules.text(code, **v)) or 1), \
+                mock.patch.object(ownership, 'users', return_value=['owner@x']), mock.patch.object(ownership, 'full_name', side_effect=str):
+            self.told()
+            block.compare(), block.sync(), block.compare(), block.sync()
+            self.assertEqual(notes, ['Administrator gave hr@x a pass for normal browsers until 14:30. Reason: From the command line.'])
+            self.assertEqual([c for c in self.told() if c[0] == 'pass'], [], 'it stays until it ends')
+            gates.NOW[0] = datetime.datetime(2026, 12, 2, 14, 31)
             block.compare(), block.sync()
-        self.assertEqual(self.told(), [], 'a list that cannot be read changes nothing')
+            self.assertEqual([c for c in self.told() if c[0] == 'pass'], [('pass', 'hr@x', False)], 'and its sessions end')
+            self.assertEqual(len(notes), 1)
 
     def row(self, new=False, changed=True, before=None, **values):
         model = types.ModuleType('frappe.model.document')
@@ -676,11 +798,11 @@ class TheSignInService(Case):
             sys.modules.pop(ROW, None)
             made = importlib.import_module(ROW).PCBrowserBlock()
             sys.modules.pop(ROW, None)
-        made.__dict__.update({'user': 'pm@x', 'pass_until': None, 'pass_reason': None, 'off_reason': None, 'pass_ends': None, 'off_reason_at': str(self.epoch('2026-12-02 10:30:00')), 'flags': Bag(), 'is_new': lambda: new, 'get_doc_before_save': lambda: before,
+        made.__dict__.update({'user': 'pm@x', 'pass_until': None, 'pass_reason': None, 'pass_ends': None, 'flags': Bag(), 'is_new': lambda: new, 'get_doc_before_save': lambda: before,
                               'has_value_changed': lambda key: key in changed if isinstance(changed, tuple) else changed, **values})
         return made
 
-    def test_the_lists_record(self):
+    def test_a_passs_record(self):
         fake.session = Bag(user='admin@x')
         notes = []
         with mock.patch.object(ownership, 'tell', side_effect=lambda people, code, **v: notes.append((people, owner_rules.text(code, **v))) or 1), \
@@ -689,15 +811,10 @@ class TheSignInService(Case):
                 mock.patch.object(fake, 'throw', side_effect=lambda text, *_: (_ for _ in ()).throw(ValueError(text))):
             for code, row, step in (('pass_too_long', self.row(pass_until='2026-12-03 11:00:01', pass_reason='x'), 'validate'),
                                     ('pass_needs_reason', self.row(pass_until='2026-12-02 14:30:00', pass_reason=' '), 'validate'),
-                                    ('pass_needs_reason', self.row(pass_until='2026-12-02 14:30:00', pass_reason='old', changed=('pass_until',)), 'validate'),
-                                    ('off_needs_reason', self.row(off_reason='old', off_reason_at=str(self.epoch('2026-12-02 09:59:00'))), 'on_trash'),
-                                    ('off_needs_reason', self.row(off_reason='old', off_reason_at=None), 'on_trash'),
-                                    ('off_needs_reason', self.row(off_reason=' \n'), 'on_trash')):
+                                    ('pass_needs_reason', self.row(pass_until='2026-12-02 14:30:00', pass_reason='old', changed=('pass_until',)), 'validate')):
                 with self.assertRaises(ValueError):
                     getattr(row, step)()
                 self.assertEqual(fake.local.response['code'], code)
-            with mock.patch.object(block, 'why_not', return_value='last_administrator'), self.assertRaises(ValueError):
-                self.row(new=True).validate()
             self.assertEqual((notes, self.jobs), ([], []))
             given = self.row(pass_until='2026-12-02 14:30:00', pass_reason='laptop\nbroken')
             given.validate(), given.on_update()
@@ -705,22 +822,20 @@ class TheSignInService(Case):
             same = self.row(pass_until='2026-12-02 14:30:00', changed=False)
             same.validate(), same.on_update()
             self.assertEqual(notes, [], 'saved again, nothing new')
-            emptied = self.row(pass_reason='old', off_reason='old', changed=('pass_until',))
+            emptied = self.row(pass_reason='old', changed=('pass_until',))
             emptied.validate()
-            self.assertEqual((emptied.pass_reason, emptied.off_reason), (None, None), 'an old reason serves nothing new')
+            self.assertIsNone(emptied.pass_reason, 'an old reason serves nothing new')
             with mock.patch.object(ownership, 'tell', return_value=0), mock.patch.object(fake, 'msgprint', create=True) as shown, \
                     mock.patch.object(gates.app_settings, 'alert') as inbox:
-                given.validate(), given.on_update()
+                more = self.row(pass_until='2026-12-02 15:30:00', pass_reason='still broken')
+                more.validate(), more.on_update()
                 said = "Priya's pass works, but the owner could not be told. Please tell them."
                 shown.assert_called_once_with(said.replace("'", '&#x27;'))
                 self.assertEqual(inbox.call_args.args[1:], (said, ''))
-                block.tell_owner('notice_browser_off_list', 'pm@x', reason='x')
-                self.assertEqual((shown.call_args.args, inbox.call_count), (('owner_not_told',), 1), 'no text is agreed for this one')
             self.assertEqual(fake.local.response['code'], 'owner_not_told')
             self.jobs.pop()
-            gone = self.row(off_reason='left the field')
-            gone.on_trash(), gone.after_delete()
-            self.assertEqual(notes, [(['owner@x'], 'Ravi took Priya off the list. Priya can use any browser now. Reason: left the field.')])
+            self.row().after_delete()          # it ends the pass; nobody has to be told
+            self.assertEqual(notes, [])
             self.assertEqual([m for m, _ in self.jobs], [block.JOB] * 3)
 
     def test_a_new_time_zone_makes_no_pass_longer(self):
@@ -731,14 +846,11 @@ class TheSignInService(Case):
             given.validate()
             ends = str(self.epoch('2026-12-02 14:30:00'))
             self.assertEqual(given.pass_ends, ends)
-            before = Bag(pass_ends=ends, off_reason_at='7')
+            before = Bag(pass_ends=ends)
             for sent in (str(int(ends) + 900000), None):      # what a caller sends for the hidden fields counts for nothing
-                again = self.row(pass_until='2026-12-02 14:30:00', changed=False, before=before, pass_ends=sent, off_reason='x', off_reason_at=str(self.epoch('2026-12-02 11:00:00')))
+                again = self.row(pass_until='2026-12-02 14:30:00', changed=False, before=before, pass_ends=sent)
                 again.validate()
-                self.assertEqual((again.pass_ends, again.off_reason_at), (ends, None))
-            sent = self.row(pass_ends=ends, off_reason='left', changed=('off_reason',), before=before)
-            sent.validate()
-            self.assertEqual((sent.pass_ends, sent.off_reason_at), (None, str(self.epoch('2026-12-02 11:00:00'))))
+                self.assertEqual(again.pass_ends, ends)
         self.people['pm@x'] = '2026-12-02 14:30:00'
         with mock.patch.object(block, 'switched_on', return_value=True):
             self.assertFalse(block.blocked('pm@x'))
@@ -749,7 +861,7 @@ class TheSignInService(Case):
                 self.assertTrue(block.wanted()['pm@x'].startswith('ended '))
         with mock.patch.object(fake, 'get_all', side_effect=lambda *a, **k: [{'user': 'pm@x', 'pass_until': '2030-01-01 00:00:00', 'pass_ends': None}]):
             block.forget_list()
-            self.assertEqual(block.listed(), {'pm@x': ''}, 'a time written around the form is no pass')
+            self.assertEqual(block.passes_now(), {'pm@x': ''}, 'a time written around the form is no pass')
 
 
 @unittest.skipUnless(shutil.which('node'), 'needs node')

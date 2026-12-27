@@ -6,25 +6,33 @@ discussion that led to a decision is not repeated here.
 
 ### Phone app: a chat room is read back after a gap — P406 (27 December 2026)
 
-- **Decided:** when the chat library restarts a room's list of messages (it sends `Clear` or `Reset`, as its source does after a
+- **Decided:** agreed: the owner, 27 December 2026 (#225, comment 8119398639, from his agent: "go"), with the table of texts of
+  comment 8119159129. When the chat library restarts a room's list of messages (`Clear` or `Reset`, as its source does after a
   gap in the signal), the app asks for the older messages again. An opened conversation is read back the same way.
 - **Why:** the library then keeps only the newest messages in the list and the app never asked for the others. The room
-  lacked messages, or said "No conversations yet.", until the app was started again.
+  lacked messages, or said "No conversations yet.", until the app was started again; an open conversation closed and typed text was lost.
+- **What a room that shows nothing says**, on its page and in the room list:
+  "Reading." while it is read; "No conversations yet." only once it was read to its start; "The conversations could not be read
+  yet. The app tries again by itself." after a failed read or four pages of only answers. A room that shows something says
+  nothing more. Without a signal the notice "No connection. You can read the last ..." stands above, and the second or third text.
+- **It tries again by itself:** when the room is opened, when Chat comes to the front, and at the passes of the app's one automatic recovery (the
+  signal back, the app in front again, then after about 5, 15 and 60 seconds and every 5 minutes) while Chat is open. No timer
+  of its own; out of sight nothing is tried again. A room whose timeline could not even be opened is also tried every 30 to 60 seconds, as before.
 - **How much:** pages of 50 until the start is reached or 50 messages show, at most 4 pages at a time, one room after the other.
-  A page may hold only answers, which a room does not show, so one page is not always enough. Opening the room or the
-  conversation again reads on from there. The first read of a room follows the same rule.
+  If they held only answers, the next pass goes on where they stopped. The first read of a room follows the same rule. Where
+  something shows, older messages wait until the room is opened again.
 - **Also without a `Clear`:** beside a message not sent yet the library may take the older messages out one by one. So a message
   of the server that leaves the list counts as a restart too. A single deleted message costs at most one such read.
+- **No tight loop:** a room restarted during its read, or within 30 to 60 seconds after it, waits for the next pass.
 - **Nothing is held up:** the reads have a job of their own; one without an answer stops neither a send, nor the other rooms'
-  new messages, nor the closing of chat, and after 60 seconds the next room is read. A failed read, and a room restarted again
-  during its own read, is tried again after 30 to 60 seconds, only while Chat is in front. A room the library does not have yet
-  counts as a failed read.
-- **On the screen:** a room without a conversation that is still being read says "Reading.", not "No conversations yet.".
-- **Not changed:** text typed in a conversation that leaves the list during a restart is still lost; an opened conversation has
-  no "Reading." line; a conversation that began further back than the limit stays out of sight until the room is opened again.
-- **Known limit:** the library may answer a page before its messages are in the app's list. The app may then ask for one page
-  more, or show "No conversations yet." for a moment. To be looked at on the phone run.
-- **Where:** no manual step: the app does it by itself. `mobile-native` `MatrixChat.kt` (`readBack`, `page`, `readOn`), `ChatScreen.kt`, core `Chat.kt` (`Room.reading`);
+  new messages, nor the closing of chat, and after 60 seconds the next room is read. The first page of a room has the same 60 seconds.
+- **An open conversation stays open and keeps the typed text** while the restarted list lacks it. It closes, and the text goes, when the server
+  deleted it, when the room was read to its start without it, when the room is left, and at the lock, the sign-out and every wipe. The text is
+  in memory only, as before.
+- **Known limits:** a conversation deleted during a gap stays open until the room is read to its start. The library may
+  answer a page before its messages are in the list; the app waits up to one second for them. Both to be looked at on the phone run.
+- **Where:** no manual step: the app does it by itself. `mobile-native` `MatrixChat.kt` (`readBack`, `read`, `page`, `readOn`),
+  `ChatScreen.kt` (`nothingShown`, `stillOpen`), `ServerChatScreen.kt`, core `Chat.kt` (`RoomRead`); guide `docs/guides/phone-app.md`;
   tests `p406*` in `MatrixChatTest` and `ChatScreensTest`. AI-assisted by Claude Code.
 
 ### The sign-up survives a second tap and a late answer — P395 (25 December 2026)

@@ -136,7 +136,7 @@ def _back(uuid, state, approved, people):
     changed name, not a record that somebody links."""
     known = state['staff'].get(uuid) or []
     return any(frappe.db.get_value('User', user, 'enabled') for user in boxes._users(uuid, approved, people)) \
-        or any(frappe.db.get_value('Employee', name, 'status') not in ('Left', None) for name in known)
+        or any(boxes._status_of(name) not in ('Left', None) for name in known)
 
 
 def sent_off(state, approved, people):

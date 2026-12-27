@@ -26,6 +26,7 @@ class InABrowser(shared.Browser):
             self.outside(page, {'type': 'blocked'})
         self.assertEqual(self.notice(page), 'This site is not allowed.')
         self.assertFalse(page.locator('#ph-notice-more').is_visible())
+        self.assertIn('polygon', page.evaluate("getComputedStyle(document.getElementById('ph-notice-open'),'::before').clipPath"), 'the warning sign')
         self.assertEqual(self.called('ask'), [])
 
     def test_a_listed_site_opens_and_a_refused_one_never_goes_round_in_circles(self):
@@ -212,6 +213,7 @@ class InABrowser(shared.Browser):
         page.evaluate("ON['open-link']({site:'https://mail.example.com',path:'/mail/folder/sent'})")
         self.run_on(page, 1000)
         self.assertEqual(page.inner_text('#ph-say-text'), 'This link opens when your work in Mail is saved.')
+        self.assertIsNone(page.get_attribute('#ph-say-text', 'data-sign'), 'nothing went wrong')
         page.click('#ph-say button')
         self.run_on(page, 6000)
         self.assertFalse(page.locator('#ph-say').is_visible(), 'said once')

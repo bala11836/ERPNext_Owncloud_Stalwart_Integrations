@@ -51,7 +51,7 @@ and the reports. They sign in once, open each application inside the Desk, and s
 - the **brand icon**, which is the Home button: it minimises every application and shows the Desk's home;
 - the **applications**, in a strip that scrolls in its own space;
 - on the test site, the **refresh** button;
-- the **person's button**: About, font size, mode (light, dark, automatic) and **Sign out**.
+- the **person's button**: About, font size, mode (light, dark, automatic), colour (see "The colour themes") and **Sign out**.
 
 There is no full-screen button, no bell and no search box. Each application keeps its own search (owner,
 30 November 2026); in the business applications it is a Search row above My Settings (P138).
@@ -129,7 +129,8 @@ There is no full-screen button, no bell and no search box. Each application keep
 - `tests/test_app_menu_link.py`;
 - `tests/test_brand_assets.py`;
 - `tests/test_desk_web_app.py` (P219);
-- `tests/test_desk_localsend.py` (P326).
+- `tests/test_desk_localsend.py` (P326);
+- `tests/test_desk_colours.py` (the colour themes).
 
 ## 6. SOPs and related guides
 
@@ -814,6 +815,43 @@ allowed are the ERP's settings (`support_help/README.md`); the websites and thei
    (the helper's side against the ERP's own `support_help.api`), `tests/test_desk_keys.py`,
    `tests/test_desk_keys_links.py` and `tests/test_desk_windows_client.py`: each file on its own (`python -m unittest tests.test_desk_notices_web`), so
    several can run side by side. The browser tests need Playwright and Chrome, headless.
+
+## The colour themes (P198; owner, 27 December 2026)
+
+**Workflow.** A person opens their own menu in the Desk's bar. Under Mode stands "Colour" with the name of the colour and six
+dots: Unformat (the default), Ocean, Forest, Plum, Brick, Graphite. One click changes the bar, links, buttons and plain areas of
+the Desk and of every open application at once, in light and in dark. The choice is kept with the person on the server, so it is
+there on another computer too. If the server does not answer, the colour stays until the Desk is opened again.
+
+**Logic.**
+
+| Rule | Who decided, when, why |
+|:--|:--|
+| Six colours; each person chooses; kept with the person. | Owner, 27 December 2026, from a picture: the app should look like an app of its own. |
+| Text has a contrast of at least 4.5 and controls 3, in all twelve combinations; our administration pages keep 7. | Owner's condition, checked by the test. Where the picture could not be read (buttons in dark), the colour is as much lighter as needed. |
+| Red, amber and green keep their meaning: no theme changes them. Numbers on the coloured bar get a white ring. | Same day. |
+| Red is never the only difference. An error or a warning has a drawn warning sign beside its text (screen readers say "Warning"). A deleting button has the page's own ground, a red border, red text and the sign; it never looks like a main button. A status with its word in a pill stays as it is. | Same day: in Brick the red of an error is nearly the colour of a link, and some people cannot tell red from green. |
+| Printouts, mails and the name over the screen do not change. | Same day. The colours are set for the screen only; a mail's text stands in its own frame. |
+| A client's own colours in webmail (upstream's brand palette) stay the default; only another colour that the person chose replaces them. | Same day. |
+
+**Code.**
+- The one list: `portal/colours.json` (name, the colour, the link's colour in light and dark). `portal/colours.py` works out every
+  other value. `python tools/desk_colours.py` writes the values into the six files that use them, between `DESK-COLOURS-BEGIN` and
+  `DESK-COLOURS-END`; run it after every change of the list. The test fails when a copy is not current.
+- The sign is one CSS rule (`content:"" / "Warning"` with a drawn shape), written the same in every page that has red or amber text.
+  A new page with such text copies it; `tests/test_desk_colours.py` fails when it is missing or differs. In the Desk, `signed(box, text, bad)`
+  and a notice's `bad` set it; `sayIt` always shows it, unless the text says that nothing went wrong. Deleting buttons:
+  `ph-danger` in the Desk, `pn-danger` and `ac-danger` in our administration pages.
+- The Desk's `look` message carries `colour`, only the name. Each application looks the name up in its own copy; a name that is not
+  there gives the default. Nothing of a message reaches a style.
+- Kept by `portal.desk.keep_colour` (POST, the person signed in, for themselves only) as the user default `cloud_desk_colour`.
+  Refused with `DESK_COLOUR_UNKNOWN` when the name is not in the list. There is no other setting: who changes it is each person.
+- Our own pages use `--desk-*`, which `public/session.js` sets. A page opened outside the Desk keeps its own colours, and so does an
+  administration page on which the person chose a look of its own (light, dark, outdoor).
+- The Windows client: the Desk calls `window.desktopClient.look(name, dark)` when the client has it.
+- Upgrades: the variables of the applications are in the register (FRAPPE-47, DRIVE-1, DMS-1, CHAT-8, WEBMAIL-1).
+
+**Setup checklist.** Nothing to set. To change a colour: edit the list, run the tool, run `tests/test_desk_colours.py`.
 
 ## The person's menu on a thin client: desk and version (P277; owner, 20 December 2026)
 

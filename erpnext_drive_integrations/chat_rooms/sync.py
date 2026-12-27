@@ -73,20 +73,23 @@ def collect():
 
 
 def _gone():
-    """Who left or is suspended by every employee record of theirs: in no room, though the account is still enabled."""
+    """Who left (by the state or by a leaving date that has passed) or is suspended by every employee record of theirs: in no room, though
+    the account is still enabled."""
+    from erpnext_drive_integrations.custom_hr import access
     states = {}
-    for row in frappe.get_all('Employee', filters={'user_id': ['is', 'set']}, fields=['user_id', 'status']):
-        states.setdefault(row['user_id'], set()).add(row['status'])
+    for row in frappe.get_all('Employee', filters={'user_id': ['is', 'set']}, fields=['user_id', 'status', 'relieving_date']):
+        states.setdefault(row['user_id'], set()).add('Left' if access.leaving_date_passed(row) else row['status'])
     return {user for user, found in states.items() if user and found <= set(GONE)}
 
 
 def team_workers(site):
     """The approved teams' active workers at this site who have a login (P159): who leads their team and their
     department, for the team and department rooms."""
+    from erpnext_drive_integrations.custom_hr import access
     out = []
     for row in frappe.get_all('Field Worker Assignment', filters={'site': site}, fields=['employee', 'supervisor']):
-        worker = frappe.db.get_value('Employee', row['employee'], ['user_id', 'department', 'status'], as_dict=True)
-        if worker and worker.get('status') == 'Active' and worker.get('user_id'):
+        worker = frappe.db.get_value('Employee', row['employee'], ['user_id', 'department', 'status', 'relieving_date'], as_dict=True)
+        if worker and worker.get('status') == 'Active' and worker.get('user_id') and not access.leaving_date_passed(worker):
             out.append({'user': worker['user_id'], 'supervisor': row['supervisor'],
                         'department': worker.get('department')})
     return out
@@ -470,7 +473,7 @@ def site_changed(doc, method=None):
 
 def employee_changed(doc, method=None):
     """Employee on_update: who leaves, is suspended or moves to another department."""
-    if any(doc.has_value_changed(field) for field in ('status', 'department', 'user_id')):
+    if any(doc.has_value_changed(field) for field in ('status', 'relieving_date', 'department', 'user_id')):
         before = doc.get_doc_before_save()
         for user in {doc.get('user_id'), before.get('user_id') if before else None} - {None, ''}:
             follow(user)

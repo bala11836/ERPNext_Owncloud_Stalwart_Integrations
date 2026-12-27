@@ -288,7 +288,7 @@ class Texts(unittest.TestCase):
     def test_the_own_window(self):
         code = (ROOT / 'erpnext_drive_integrations/www/place_holder.py').read_text(encoding='utf-8')
         self.assertIn("context.own_window = frappe.form_dict.get('own_window') == '1'", code)
-        self.assertIn('<html lang="en"{% if own_window %} class="ph-own"{% endif %}>', PAGE)
+        self.assertIn('<html lang="en"{% if own_window %} class="ph-own"{% endif %} data-colour="{{ desk_colour | e }}">', PAGE)
         self.assertIn('.ph-own{--ph-bar:0px}.ph-own #ph-top,.ph-own #ph-filetabs{display:none!important}', PAGE)
         self.assertIn('{% if not own_window %}<script defer src="/assets/erpnext_drive_integrations/team_tasks/inbox.js">'
                       '</script>{% endif %}', PAGE)

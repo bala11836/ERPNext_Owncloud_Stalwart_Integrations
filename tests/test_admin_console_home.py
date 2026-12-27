@@ -275,8 +275,12 @@ class Map(Site):
 
     def test_the_admin_gets_every_link_there_is(self):
         self.conf['cloud_private_network'] = self.NETWORK
-        self.assertEqual({k: j['url'] for k, j in self.jobs().items()},
-                         {j['id']: j['url'] for _, _, _, group in jobs.GROUPS for j in group})
+        every = {j['id']: j['url'] for _, _, _, group in jobs.GROUPS for j in group}
+        self.assertEqual({k: j['url'] for k, j in self.jobs().items()}, {k: url for k, url in every.items() if k != 'presence'},
+                         'away-day incidents are HR\'s, not an administrator\'s (27 December 2026)')
+        from erpnext_drive_integrations.custom_hr import presence
+        with mock.patch.object(presence, 'may_decide_incidents', lambda user: True):
+            self.assertEqual({k: j['url'] for k, j in self.jobs().items()}, every, 'the owner while an administrator')
 
     def test_a_page_that_is_not_set_up_here_has_no_link(self):
         self.conf.clear()

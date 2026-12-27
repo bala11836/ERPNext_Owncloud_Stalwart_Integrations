@@ -243,7 +243,7 @@ class Outside {
     this.#still(tab);
     // Nobody knows then whether it was sent: the question stands there again, says nothing about it, and an answer that comes later still counts.
     page.late = setTimeout(() => { if (tab.page === page && page.state === 'sending') { page.state = 'form'; this.#changed(); } }, ANSWER_FOR);
-    this.app.tell({ type: 'ask', id, url: page.url, ...(page.from ? { from_url: page.from } : {}), ...(reason ? { reason } : {}) });
+    if (this.app.tell({ type: 'ask', id, url: page.url, ...(page.from ? { from_url: page.from } : {}), ...(reason ? { reason } : {}) }) === false) this.answered(id, 'failed');
   }
   #still(tab) { if (tab.page) { clearTimeout(tab.page.late); tab.page.late = null; } }
   // The Desk's answer. Each question is answered once; an answer to any other counts for nothing.

@@ -242,7 +242,7 @@ test('a new tab and the question for a site that is not on the list', async () =
   await ask('sending');
   assert.equal(await p.run(`document.querySelector('#own .ask').disabled`), true);
   await ask('failed');
-  assert.match(await own(), /Could not send\. Nothing was sent\./);
+  assert.match(await own(), /Could not send\. Nothing was sent\. Please try again\./);
   assert.equal(await p.run(`document.querySelector('#own .why').value`), 'For the tender', 'the reason is still there');
   for (const [state, text] of [['sent', 'Sent to your administrator.'], ['never', 'This site is not allowed.'], ['too_many', 'You have asked for many sites today. Try again tomorrow, or talk to your administrator.']]) {
     await ask(state);

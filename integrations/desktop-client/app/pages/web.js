@@ -54,7 +54,7 @@
     const why = own.querySelector('.why'), waits = page.state !== 'form' && page.state !== 'failed';
     why.disabled = waits;
     own.querySelector('.ask').disabled = waits || !why.value.trim();
-    own.querySelector('.said').textContent = page.state === 'failed' ? 'Could not send. Nothing was sent.' : '';
+    own.querySelector('.said').textContent = page.state === 'failed' ? 'Could not send. Nothing was sent. Please try again.' : '';
   }
   function show(state) {
     const { tabs = [], sites = [], active = '', page = null, covered = false } = state || {};

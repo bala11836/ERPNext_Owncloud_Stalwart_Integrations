@@ -33,7 +33,7 @@ async function make(t) {
   sessions.length = views.length = 0;
   clears = way = () => Promise.resolve();
   ipcMain.removeAllListeners();
-  const log = [], told = [], o = new Outside({ config: { hostNames: [], deskHost: 'erp.example.com', sites: [] }, log: x => log.push(x), layout: nothing, tell: x => told.push(x), removeView: nothing, emptyDrop: nothing, calm: () => true, window: () => null, onKey: nothing, fit: nothing },
+  const log = [], told = [], o = new Outside({ config: { hostNames: [], deskHost: 'erp.example.com', sites: [] }, log: x => log.push(x), layout: nothing, tell: x => { if (told.away) return false; told.push(x); }, removeView: nothing, emptyDrop: nothing, calm: () => true, window: () => null, onKey: nothing, fit: nothing },
     { never: path.join(__dirname, '../../../../../erpnext_drive_integrations/thinclient_sessions/web_never.json'), dropFolder: '.' });
   await o.start();
   t.after(() => o.filter.stop());
@@ -243,4 +243,19 @@ test('no answer in time: nothing is said that may be untrue, and a late answer s
   const { id } = asksOf(told).pop();
   o.answered(id, 'sent');
   assert.equal(o.state.page.state, 'sent');
+});
+
+test('no Desk to tell: nothing was sent, and that is said at once', async t => {
+  const { o, told, opens } = await make(t);
+  await opens();
+  o.show();
+  o.newTab();
+  told.away = true;
+  o.go('other.example.org');
+  assert.equal(o.state.page.state, 'form', 'nothing was to be sent yet');
+  o.ask('For work');
+  assert.equal(o.state.page.state, 'failed');
+  told.away = false;
+  o.ask('For work');
+  assert.deepEqual([o.state.page.state, asksOf(told).length], ['sending', 1]);
 });

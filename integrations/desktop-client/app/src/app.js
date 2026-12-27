@@ -469,7 +469,8 @@ class App {
 
   tellPage(slot) { if (slot.ready && lives(slot.view)) slot.view.webContents.send('wc', 'state', slot.state); }
   onDesk() { const wc = lives(this.desk) && this.desk.webContents; return !!wc && core.originOf(wc.getURL()) === this.config.deskOrigin; }
-  tellDesk(name, value, bytes) { if (this.state.deskReady && this.onDesk()) this.desk.webContents.mainFrame.send('wc', name, JSON.stringify(value === undefined ? null : value), bytes); }
+  // false: the Desk is not there, and nothing was said.
+  tellDesk(name, value, bytes) { if (!this.state.deskReady || !this.onDesk()) return false; this.desk.webContents.mainFrame.send('wc', name, JSON.stringify(value === undefined ? null : value), bytes); return true; }
 
   pageSaid(slot, name, args) {
     const call = core.parsePageCall(slot.page, name, args);

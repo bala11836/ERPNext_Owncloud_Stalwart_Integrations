@@ -111,7 +111,7 @@ even a site's name (only "desk", "own site 2", "outside"), a password, a key, a 
 - **Printing** opens Windows' print window, without a preview. What the business system writes into "a new window", or opens at `/printview`, is a frame nobody sees, and that is printed.
 - **Files** (`src/files.js`). Nothing is written to the PC. A server's answer that is a file is read through the engine's own developer interface, from inside this
   program, into memory (500 MB at most), and the download is ended before it begins; a file a page makes itself is read in the page; what the engine still takes for a
-  download (Save in the PDF reader, Alt and a click) is ended and asked again into memory. The few bytes that leaves behind are in `data\drop`, emptied at once. The Desk gets
+  download (Save in the PDF reader, Alt and a click) is ended and asked again into memory. The few bytes that leaves behind are in `data\drop`, emptied at once and at every sign-out; a file that something holds is a line in the log and is tried again each minute. The Desk gets
   the event `download` `{name, from, blob}` (`from`: site and path, without the part after `?`) and stores it in Drive. Only from `desk`, `sites` and `sign_in_site` (`mayDownload`).
   Types that make Explorer ask a server (`reachesOut`: lnk, url, scf, library-ms, theme and their like) are refused, `{name, blocked: true}`. A sign-out drops every file on its way.
   A file received by LocalSend goes from the node to the Desk's page; the app has no part in it.

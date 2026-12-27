@@ -2419,6 +2419,9 @@ class MobileNativeTests(unittest.TestCase):
         # Agreed: nothing is shown for this one. The calls of ownership are no part of this page.
         for other in ('"setup_uncounted"', 'owner_api', 'roles_to_go'):
             self.assertNotIn(other, screen + rules, other)
+        # Read, but hidden until its words are agreed.
+        self.assertIn('"no_top_line"', rules)
+        self.assertNotIn('noTopLine', screen)
         # Every code whose sentence is taken from the server has an agreed one there.
         said = rules.split('SAID: Set<String> = setOf(')[1].split(')\n')[0]
         texts = (ROOT / 'erpnext_drive_integrations/custom_hr/owner_rules.py').read_text(encoding='utf-8').split('REFUSALS = {')[1].split('\n}\n')[0]

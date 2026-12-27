@@ -6,7 +6,8 @@ import java.time.LocalDateTime
  * "Heads and administrators" (owner and MD, 27 December 2026; the server's `custom_hr/installed.py`): the owner, and before the
  * handover the first administrator, sees who is HR Head, administrator or head of a department, chooses a person and takes one
  * off; a new owner confirms the list once. These are the highest rights there are: each step is signed, and the server decides
- * everything again at each call. An account name is only sent, never shown: a sign-in name and the department tell people apart.
+ * everything again at each call. The department and the sign-in name tell people apart; an account name is shown only where two
+ * people of one name would look the same without it (agreed on the thread of the Windows client).
  *
  * Path table (one test per row in InstalledTest, named by its number):
  *
@@ -14,8 +15,8 @@ import java.time.LocalDateTime
  * |------|-------------------|------------------------------------------------------------|-----------------------------------------------------|
  * | IN1  | the list          | `items` with `mark`                                        | no list: null; a damaged row: left out and said,    |
  * |      |                   |                                                            | and such a list can never be confirmed              |
- * | IN2  | whom to choose    | `people`, `departments` of `installed_choices`             | a damaged one: left out and said; two people whom   |
- * |      |                   |                                                            | nothing tells apart: neither can be chosen          |
+ * | IN2  | whom to choose    | `people`, `departments` of `installed_choices`             | a damaged one: left out and said; two people who    |
+ * |      | who is who        | the department they work in, the sign-in name              | look the same, on the list too: the account as well |
  * | IN3  | a department      | its label                                                  | two of one label, or not in the list: record name   |
  * | IN4  | times             | with a "T" or a blank                                      | none: from before the list; damaged: IN1            |
  * | IN5  | the marks of a row| each in its own words                                      | "take one off" never while it is allowed            |
@@ -24,7 +25,8 @@ import java.time.LocalDateTime
  * | IN7  | what is sent      | `department` only for a head; the `mark` of the list shown |                                                     |
  * | IN8  | a refusal         | the server's agreed sentence for the codes of [SAID]       | any other: one general sentence, never the code     |
  * |      | too late          |                                                            | never "nothing was changed" (as in Mailboxes)       |
- * | IN9  | the second look   | the same words, person, department, row or mark            | anything else: nothing is signed                    |
+ * | IN9  | the second look   | the same words, person, department, row or mark            | anything else: nothing is signed; done already,     |
+ * |      |                   |                                                            | gone or too old: in the agreed words                |
  * | IN10 | never kept        | the three steps are signed and only sent while their page  | the two readings are not signed; none is kept       |
  * |      |                   | is open (SignedDecision.NOT_RESENT)                        |                                                     |
  */
@@ -47,7 +49,7 @@ data class InstalledPerson(val user: String, val name: String, val department: S
 
 data class InstalledDepartment(val name: String, val label: String)
 
-/** [mark]: of exactly these [rows]; [self]: the caller's account while they may choose themselves as HR Head; [unread], [choicesUnread]: a part could not be read. */
+/** [mark]: of exactly these [rows]; [noTopLine]: read, not shown before its words are agreed; [self]: the caller's account while they may choose themselves as HR Head; [unread], [choicesUnread]: a part could not be read. */
 data class InstalledLists(
     val rows: List<InstalledRow>, val mark: String?, val toConfirm: Boolean, val noHrHead: Boolean, val self: String?,
     val setupLine: String?, val noTopLine: String?, val ended: List<InstalledEnd>, val unread: Boolean,
@@ -55,6 +57,11 @@ data class InstalledLists(
 ) {
     /** IN1: a row left out would be a person the owner did not see. */
     val confirmable: Boolean get() = toConfirm && !unread && mark != null
+
+    /** IN2: the accounts behind each name as it is read, of the people to choose from and of those on the list. */
+    internal val accounts: Map<String, Set<String>> by lazy {
+        (people.map { it.name to it.user } + rows.map { it.name to it.user }).groupBy({ Installed.sameName(it.first) }, { it.second.lowercase() }).mapValues { it.value.toSet() }
+    }
 }
 
 object Installed {
@@ -79,6 +86,10 @@ object Installed {
     const val UNTIL_HANDOVER = "Until the handover only."
     const val TWO_ROLES = "One person cannot be administrator and HR Head. Choose another person. Nothing was changed."
     const val YOU_ARE_ADMINISTRATOR = "You are now the administrator, because the last one left."
+    const val YOU_ARE_ONE = "You are now an administrator."
+    const val DONE_ALREADY = "This is already done. Nothing was changed."
+    const val NOT_FOUND = "This person was not found or cannot sign in. Nothing was changed."
+    const val TOO_OLD = "This request is too old. Start again. Nothing was changed."
 
     const val ROW = "Who is HR Head, head of a department or administrator. Choose or take off." // NEW TEXT, needs both words
     const val CONFIRMED = "The list is confirmed." // NEW TEXT, needs both words
@@ -90,7 +101,6 @@ object Installed {
     const val WAS_HR_HEAD = "Was the HR Head before. One person cannot be both." // NEW TEXT, needs both words
     const val BEFORE = "Chosen before this list began." // NEW TEXT, needs both words
     const val NOT_SIGNED_IN = "Has not signed in yet." // NEW TEXT, needs both words
-    const val LOOKS_THE_SAME = "Another person looks the same here. Choose this person after their first sign-in." // NEW TEXT, needs both words
     const val SEARCH_PERSON = "Search a name or department" // NEW TEXT, needs both words
     const val SEARCH_DEPARTMENT = "Search a department" // NEW TEXT, needs both words
     const val NO_DEPARTMENT = "No department with this name." // NEW TEXT, needs both words
@@ -119,8 +129,30 @@ object Installed {
 
     fun rowTitle(lists: InstalledLists, row: InstalledRow): String = safe(row.name) + row.department?.let { ", ${department(lists, it)}" }.orEmpty()
 
-    /** IN2: what tells two people of one name apart, as far as the list of people knows this one. */
-    fun rowSignIn(lists: InstalledLists, row: InstalledRow): String? = lists.people.firstOrNull { it.user.equals(row.user, ignoreCase = true) }?.let(::signIn)
+    internal fun sameName(name: String): String = safe(name).lowercase()
+
+    /** What `installed_choices` says of an account; nothing of one that is switched off. */
+    private fun known(lists: InstalledLists, user: String): List<String> = lists.people.firstOrNull { it.user.equals(user, ignoreCase = true) }?.let { person ->
+        listOfNotNull(
+            person.department?.let { "Works in: ${department(lists, it)}" }, // NEW TEXT, needs both words
+            person.signIn?.let { "Sign-in name: ${safe(it)}" } ?: NOT_SIGNED_IN, // NEW TEXT, needs both words
+        )
+    }.orEmpty()
+
+    /**
+     * IN2: who this is, beside the name: the wrong one of two would get or lose the rights. The account too, where another
+     * person of the same name is there and what is known of one says nothing against the other.
+     */
+    private fun who(lists: InstalledLists, user: String, name: String): List<String> {
+        val own = known(lists, user)
+        val words = own.map { it.lowercase() }
+        val alike = lists.accounts[sameName(name)].orEmpty().any { other ->
+            other != user.lowercase() && known(lists, other).map { it.lowercase() }.let { it.containsAll(words) || words.containsAll(it) }
+        }
+        return if (alike) own + "Account: ${safe(user)}" else own // NEW TEXT, needs both words
+    }
+
+    fun rowText(lists: InstalledLists, row: InstalledRow): String = who(lists, row.user, row.name).joinToString("\n")
 
     fun chosen(row: InstalledRow): String = when {
         row.unknown -> UNKNOWN
@@ -142,15 +174,8 @@ object Installed {
 
     fun personTitle(person: InstalledPerson): String = safe(person.name)
 
-    private fun signIn(person: InstalledPerson) = person.signIn?.let { "Sign-in name: ${safe(it)}" } ?: NOT_SIGNED_IN // NEW TEXT, needs both words
-
     /** IN2: shown wherever the person is chosen, the page before the fingerprint too. */
-    fun personText(lists: InstalledLists, person: InstalledPerson): String = listOfNotNull(person.department?.let { department(lists, it) }, signIn(person)).joinToString("\n")
-
-    /** IN2: the wrong one of two would get the rights. */
-    fun offered(lists: InstalledLists, person: InstalledPerson): Boolean = person.signIn != null || lists.people.count {
-        safe(it.name).equals(safe(person.name), ignoreCase = true) && personText(lists, it) == personText(lists, person)
-    } == 1
+    fun personText(lists: InstalledLists, person: InstalledPerson): String = who(lists, person.user, person.name).joinToString("\n")
 
     fun findPerson(lists: InstalledLists, typed: String): List<InstalledPerson> = typed.trim().let { word ->
         lists.people.filter { person -> listOfNotNull(person.name, person.signIn, person.department?.let { department(lists, it) }).any { it.contains(word, ignoreCase = true) } }
@@ -178,9 +203,11 @@ object Installed {
     fun untilHandover(lists: InstalledLists, person: InstalledPerson, role: InstalledRole): String? =
         UNTIL_HANDOVER.takeIf { role != InstalledRole.ADMINISTRATOR && person.user.equals(lists.self, ignoreCase = true) }
 
-    /** The fingerprint question's line: all that the page says. */
+    /** The fingerprint's question: all that the page says, who it is on lines of their own. */
+    private fun asked(vararg lines: String?) = lines.filterNot { it.isNullOrEmpty() }.joinToString("\n").replace("\u200B", "")
+
     fun signs(lists: InstalledLists, person: InstalledPerson, role: InstalledRole, record: String?): String =
-        listOfNotNull(question(lists, person, role, record), untilHandover(lists, person, role), signIn(person)).joinToString(" ").replace("\u200B", "")
+        asked(question(lists, person, role, record), untilHandover(lists, person, role), personText(lists, person))
 
     fun takeQuestion(lists: InstalledLists, row: InstalledRow): String {
         val name = safe(row.name)
@@ -191,7 +218,7 @@ object Installed {
         }
     }
 
-    fun takeSigns(lists: InstalledLists, row: InstalledRow): String = listOfNotNull(takeQuestion(lists, row), rowSignIn(lists, row)).joinToString(" ").replace("\u200B", "")
+    fun takeSigns(lists: InstalledLists, row: InstalledRow): String = asked(takeQuestion(lists, row), rowText(lists, row))
 
     /** IN7: of a person to choose and of one to take off. */
     fun args(user: String, role: InstalledRole, record: String?): Map<String, String?> = buildMap {
@@ -207,27 +234,36 @@ object Installed {
 
     // ---------- IN9: read once more before the fingerprint; null: as it was ----------
 
-    fun giveMoved(was: InstalledLists, now: InstalledLists, person: InstalledPerson, role: InstalledRole, record: String?): String? = CHANGED.takeUnless {
-        person in now.people && offered(now, person) && (role != InstalledRole.HEAD || now.departments.any { it.name == record }) &&
-            signs(now, person, role, record) == signs(was, person, role, record) && personText(now, person) == personText(was, person)
+    fun giveMoved(was: InstalledLists, now: InstalledLists, person: InstalledPerson, role: InstalledRole, record: String?): String? = when {
+        !now.choicesUnread && now.people.none { it.user.equals(person.user, ignoreCase = true) } -> NOT_FOUND
+        person !in now.people || role == InstalledRole.HEAD && now.departments.none { it.name == record } -> CHANGED
+        else -> CHANGED.takeIf { signs(now, person, role, record) != signs(was, person, role, record) }
     }
 
-    fun takeMoved(was: InstalledLists, now: InstalledLists, row: InstalledRow): String? = CHANGED.takeUnless { row in now.rows && takeSigns(now, row) == takeSigns(was, row) }
+    fun takeMoved(was: InstalledLists, now: InstalledLists, row: InstalledRow): String? = when {
+        !now.unread && now.rows.none { it.user.equals(row.user, ignoreCase = true) && it.role == row.role && it.department == row.department } -> DONE_ALREADY
+        else -> CHANGED.takeIf { row !in now.rows || takeSigns(now, row) != takeSigns(was, row) }
+    }
 
-    fun confirmMoved(was: InstalledLists, now: InstalledLists): String? = CHANGED.takeUnless { now.confirmable && now.mark == was.mark && now.rows == was.rows }
+    /** The mark covers neither where somebody works nor the sign-in name, so what stands beside each name is compared too. */
+    fun confirmMoved(was: InstalledLists, now: InstalledLists): String? = when {
+        !now.toConfirm -> DONE_ALREADY
+        else -> TOO_OLD.takeUnless { now.confirmable && now.mark == was.mark && now.rows == was.rows && now.rows.all { takeSigns(now, it) == takeSigns(was, it) } }
+    }
 
     // ---------- answers ----------
 
     private fun done(fields: Map<String, String?>, words: String) = if (fields["code"] == "done") true to words else false to UNREADABLE
 
-    fun given(lists: InstalledLists, person: InstalledPerson, role: InstalledRole, record: String?, fields: Map<String, String?>): Pair<Boolean, String> {
+    /** [me]: the caller's account; the owner may make themselves an administrator. */
+    fun given(lists: InstalledLists, person: InstalledPerson, role: InstalledRole, record: String?, me: String?, fields: Map<String, String?>): Pair<Boolean, String> {
         val name = safe(person.name)
         return done(
             fields,
             when (role) {
                 InstalledRole.HEAD -> "$name is now the head of ${department(lists, record.orEmpty())}."
                 InstalledRole.HR_HEAD -> "$name is now the HR Head." // NEW TEXT, needs both words
-                InstalledRole.ADMINISTRATOR -> "$name is now an administrator."
+                InstalledRole.ADMINISTRATOR -> if (person.user.equals(me, ignoreCase = true)) YOU_ARE_ONE else "$name is now an administrator."
             },
         )
     }
@@ -239,8 +275,13 @@ object Installed {
             InstalledRole.HR_HEAD -> "$name is no longer the HR Head." // NEW TEXT, needs both words
             InstalledRole.ADMINISTRATOR -> "$name is no longer an administrator."
         }
-        return done(fields, words + if (fields["owner_is_administrator"] == "true") " $YOU_ARE_ADMINISTRATOR" else "")
+        return done(fields, words + ownerToo(fields))
     }
+
+    private fun ownerToo(fields: Map<String, String?>) = if (fields["owner_is_administrator"] == "true") " $YOU_ARE_ADMINISTRATOR" else ""
+
+    /** The same after a lost answer, when the server repeats the first one: the owner must not miss what they became. */
+    fun takenBefore(fields: Map<String, String?>): String = SAVED_BEFORE + ownerToo(fields)
 
     fun confirmed(fields: Map<String, String?>): Pair<Boolean, String> = done(fields, CONFIRMED)
 
@@ -248,6 +289,12 @@ object Installed {
     internal val SAID: Set<String> = setOf(
         "owner_only", "not_allowed", "phone_only", "owner_phone_only", "phone_not_confirmed", "signature_needed", "two_roles", "already_admin", "not_admin", "already_paused",
         "not_found", "person_inactive", "role_profile", "administrator_protected", "admin_paused", "last_admin", "no_owner", "owner_phone_needed", "request_too_old", "server_only", "owner_record_unreadable",
+    )
+
+    /** The agreed sentence of a code of [SAID] when the server sent the code alone. */
+    private val AGREED = mapOf(
+        "two_roles" to TWO_ROLES, "already_admin" to DONE_ALREADY, "not_admin" to DONE_ALREADY, "already_paused" to DONE_ALREADY,
+        "not_found" to NOT_FOUND, "person_inactive" to NOT_FOUND, "request_too_old" to TOO_OLD,
     )
 
     /** Refused only for its time: an earlier try of the same decision, whose answer was lost, may have been carried out. */
@@ -263,7 +310,7 @@ object Installed {
 
     /** IN8: a refused step in words. [said]: the server's own sentence, taken for the codes of [SAID] only: any other may hold a name. */
     fun refusal(code: String?, said: String?): String = when (code) {
-        in SAID -> sentence(said) ?: if (code == "two_roles") TWO_ROLES else SignedDecision.sentence(code)
+        in SAID -> sentence(said) ?: AGREED[code] ?: SignedDecision.sentence(code)
         in LATE -> TOO_LATE
         in AS_ELSEWHERE -> AdminPhone.refusal(code)
         else -> SignedDecision.sentence(code) ?: Requests.sentence(code)
@@ -284,16 +331,16 @@ object Installed {
         val all = items as? List<*> ?: return null
         val everybody = people as? List<*> ?: return null
         val places = departments as? List<*> ?: return null
-        val over = ended as? List<*> ?: emptyList<Any?>()
+        val over = ended as? List<*> // the server always sends one: without it somebody may be missing
         val rows = all.mapNotNull(::row)
-        val ends = over.mapNotNull(::end)
+        val ends = over.orEmpty().mapNotNull(::end)
         val persons = everybody.mapNotNull(::person)
         val known = places.mapNotNull(::place)
         fun line(key: String) = fields[key]?.let(Inbox::clean)?.takeIf { it.isNotBlank() }
         return InstalledLists(
             rows, fields["mark"]?.trim()?.takeIf { it.isNotEmpty() }, toConfirm = fields["to_confirm"] == "true", noHrHead = fields["no_hr_head"] == "true",
             self = fields["both_until_handover"]?.trim()?.takeIf { it.isNotEmpty() }, setupLine = line("setup_line"), noTopLine = line("no_top_line"), ended = ends,
-            unread = rows.size + ends.size < all.size + over.size, people = persons, departments = known, choicesUnread = persons.size + known.size < everybody.size + places.size,
+            unread = over == null || rows.size + ends.size < all.size + over.size, people = persons, departments = known, choicesUnread = persons.size + known.size < everybody.size + places.size,
         )
     }
 

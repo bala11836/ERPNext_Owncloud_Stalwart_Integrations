@@ -108,6 +108,8 @@ internal fun ChangePage(
     asksItself: () -> Boolean = { true },
     /** With [askAgain]: true: once the time is over nothing is sent again from here, only "Back to the list", read again. */
     leavesWhenOver: Boolean = false,
+    /** The words of a done answer that the server only repeats: an earlier try was carried out. */
+    repeated: (Map<String, String?>) -> String = { SAVED_BEFORE },
     form: @Composable ColumnScope.(submit: (AdminChange?, String?) -> Unit) -> Unit,
 ) {
     val scope = rememberCoroutineScope()
@@ -172,7 +174,7 @@ internal fun ChangePage(
                             val (ok, words) = result(got.fields)
                             lines = parts(got.fields)
                             if (!ok && againWhenPartly) partly = change
-                            answer = (if (ok) StatusKind.OK else StatusKind.WARN) to (if (ok && Requests.repeated(got.fields)) SAVED_BEFORE else words)
+                            answer = (if (ok) StatusKind.OK else StatusKind.WARN) to (if (ok && Requests.repeated(got.fields)) repeated(got.fields) else words)
                         }
                         Outcome.NO_CONNECTION, Outcome.SERVER_FAILED -> if (got.unsafe) {
                             AdminListIds.forget(change.key)

@@ -1236,10 +1236,13 @@ affected. The points are design, not the owner's words.
 - **Why online only:** these are the highest rights there are. So nothing of the page is kept on the phone, nobody decides from
   an older list, and a step the server did not confirm is never sent later: only the open page repeats it, with the same
   request ID, while the server still takes the signature.
-- **Two people of one name:** department and sign-in name stand beside each name, on the page before the fingerprint and in its
-  question too. Two whom nothing tells apart cannot be chosen until one has signed in.
+- **Two people of one name:** the department they work in and the sign-in name stand beside each name, on the page before the
+  fingerprint and in its question too, for choosing and for taking off. Where these do not tell two people apart (neither has signed
+  in yet, or one is switched off), the account stands there as well; agreed on #225, 8125299031, because only who may open this list
+  sees it.
 - **Left out:** what an administrator loses when an owner confirms the ownership (`roles_to_go`; it belongs to that step, which the
-  app does not have), "Confirm a change from the computer" for the owner, and the parts of the set-up that could not be counted.
+  app does not have), "Confirm a change from the computer" for the owner, the parts of the set-up that could not be counted, and
+  `no_top_line` (read, hidden until its words are agreed).
 - **Open:** lines that the owner and the MD have not agreed yet are marked in `Installed.kt` (`needs both words`). (P198, P398)
 - **Where:** `mobile-native` core `Installed.kt` (path table IN1 to IN10), `Access.kt` (R24), app `InstalledScreen.kt`,
   `SignedStep.kt` (shared with Mailboxes); tests `InstalledTest`, `InstalledScreenTest`; guides `docs/guides/phone-app.md`,

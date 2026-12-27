@@ -11,6 +11,7 @@ import androidx.compose.runtime.setValue
 import com.example.erp.core.ComputerChanges
 import com.example.erp.core.HrRead
 import com.example.erp.core.Reply
+import com.example.erp.core.SAVED_BEFORE
 import com.example.erp.core.SignedDecision
 import com.example.erp.core.TeamDecisions
 import com.example.erp.core.Why
@@ -49,6 +50,7 @@ internal class SignedSteps<T>(
 internal fun <T> SecondLookStep(
     steps: SignedSteps<T>, title: String, key: String, moved: (T) -> String?, result: (Map<String, String?>) -> Pair<Boolean, String>,
     refusal: (code: String?, said: String?) -> String, onBack: () -> Unit, doneLabel: String = "Back to the list",
+    repeated: (Map<String, String?>) -> String = { SAVED_BEFORE },
     form: @Composable ColumnScope.(key: String, submit: (AdminChange?, String?) -> Unit) -> Unit,
 ) {
     val scope = rememberCoroutineScope()
@@ -80,7 +82,7 @@ internal fun <T> SecondLookStep(
     ChangePage(
         steps.writes, lookThenSign, title, held = false, onBack = onBack, onFresh = steps.onFresh, result = result, refusal = refusal, doneLabel = doneLabel,
         onRefused = { code, words -> (!steps.stays(code)).also { if (it) steps.onRefused(words) } },
-        askAgain = steps.askAgain, askedOut = SignedDecision.noAnswer(), asksItself = { Recover.clock() < until[0] }, leavesWhenOver = true,
+        askAgain = steps.askAgain, askedOut = SignedDecision.noAnswer(), asksItself = { Recover.clock() < until[0] }, leavesWhenOver = true, repeated = repeated,
     ) { submit ->
         if (looking) Status(StatusKind.WAIT, steps.reading) else form(key, submit)
     }

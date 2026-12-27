@@ -139,8 +139,10 @@ def _hand_to_owner(state, leaving):
     if not owner:
         refuse('owner_phone_needed', frappe.ValidationError)
     if not rules.among(owner, state['admins']):
-        _set_role(owner, True)
-        state['admins'] = sorted({*state['admins'], owner})
+        from erpnext_drive_integrations.custom_hr import installed
+        with installed.owner_takes_over(state, owner):   # an owner who is the HR Head loses that role here, never the other way round
+            _set_role(owner, True)
+            state['admins'] = sorted({*state['admins'], owner})
     return True
 
 
@@ -481,7 +483,7 @@ def check():
         return ['unreadable']
     ownership._owner_records()
     from erpnext_drive_integrations.custom_hr import installed
-    installed.look_for_hr_head()   # what no save showed: a role taken or an account switched off by SQL
+    installed.look_again()
     found, kept = set(holders()), set(state['admins'])
     wrong = sorted(found ^ kept | set(personal_roles.affected(state)))
     if wrong:

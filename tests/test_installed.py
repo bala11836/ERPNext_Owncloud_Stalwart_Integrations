@@ -226,7 +226,7 @@ class Installed(OwnerSite):
 
     def test_an_administrator_is_never_the_hr_head_nor_the_other_way(self):
         self.done(A, installed.give, HR, 'hr_head')
-        for args in ((B, 'hr_head'), (HR, 'administrator'), (A, 'hr_head')):
+        for args in ((B, 'hr_head'), (HR, 'administrator')):
             self.act(A)
             self.assertEqual(self.code(installed.give, *args), 'two_roles', args)
         self.make_owner()
@@ -447,13 +447,114 @@ class Installed(OwnerSite):
         self.done(PERSON, ownership.confirm, PASSWORD)
         self.assertIn(PERSON, self.missing())
 
-    def test_the_owner_may_hold_both(self):
-        """The owner becomes the administrator when the last one goes: that must work for an owner who is the HR Head too."""
-        self.world.committed['User'][OWNER]['roles'] = ['Employee', 'HR Manager']
+    def test_the_owner_never_holds_both_either(self):
+        self.done(A, installed.give, OWNER, 'hr_head')   # an owner who is no administrator may be the HR Head
         self.make_owner()
-        self.done(OWNER, administrators.add, OWNER)
-        self.assertIn('System Manager', self.roles(OWNER))
         self.assertIn('HR Manager', self.roles(OWNER))
+        self.act(OWNER)
+        self.assertEqual(self.code(administrators.add, OWNER), 'two_roles', 'they take the HR Head off first')
+        self.done(OWNER, installed.take, OWNER, 'hr_head')
+        self.done(OWNER, administrators.add, OWNER)
+        for call in (lambda: installed.give(OWNER, 'hr_head'), lambda: personal_roles.set_role(OWNER, 'HR Manager', 'add')):
+            self.act(OWNER)
+            self.assertEqual(self.code(call), 'two_roles')
+        self.world.committed['User']['second@x']['mobile_no'] = self.world.committed['User'][OWNER]['mobile_no'] = '9845012345'
+        self.act(OWNER)
+        self.assertEqual(self.code(installed.give, 'second@x', 'hr_head'), 'two_roles', "nor the owner's second account")
+
+    def last_one_goes(self):
+        """The owner is the HR Head; B and C are gone; A, the last administrator, steps down."""
+        self.done(A, installed.give, OWNER, 'hr_head')
+        self.make_owner()
+        for user in (B, C):
+            self.done(OWNER, administrators.remove, user)
+        self.missing()
+        return self.done(A, administrators.leave)
+
+    def test_the_last_administrator_goes_and_an_owner_who_is_the_hr_head_loses_that_role(self):
+        self.assertTrue(self.last_one_goes()['owner_is_administrator'])
+        self.assertEqual((self.roles(OWNER), self.state()['admins']), (['Employee', 'System Manager'], [OWNER]))
+        self.assertIn(('off', 'hr_head', OWNER), [(c['act'], c['role'], c['user']) for c in self.state()['installed']['log']])
+        self.assertEqual(self.missing(), [A, OWNER], 'the one who goes is still one at that moment')
+        found = self.done(OWNER, installed.installed_list)
+        self.assertEqual([(r['role'], r['was_hr_head'], r['both_roles']) for r in found['items']], [('administrator', True, None)])
+        self.assertTrue(found['no_hr_head'])
+
+    def test_the_owner_takes_over_also_when_the_role_cannot_be_taken_and_it_is_tried_again(self):
+        def profile(*_):
+            raise fake.ValidationError('a role profile')
+        with mock.patch.object(installed, '_role', side_effect=profile), mock.patch.object(fake, 'log_error', create=True):
+            # `_role` gives no role here either: written as the set-up would have left it.
+            self.around(OWNER, 'HR Manager')
+            self.make_owner()
+            for user in (B, C):
+                self.done(OWNER, administrators.remove, user)
+            self.assertTrue(self.done(A, administrators.leave)['owner_is_administrator'])
+            self.assertEqual(sorted(self.roles(OWNER)), ['Employee', 'HR Manager', 'System Manager'])
+            self.assertEqual(self.listed()['administrator', OWNER]['both_roles'], OWNER)
+            self.assertEqual([(r['user'], r['until_handover']) for r in installed.both_roles()], [(OWNER, False)])
+            self.hourly()
+            self.assertIn('HR Manager', self.roles(OWNER))
+        self.missing()
+        self.hourly()
+        self.assertNotIn('HR Manager', self.roles(OWNER))
+        self.assertEqual((installed.both_roles(), self.missing()), ([], [OWNER]))
+
+    def test_the_owner_takes_over_with_a_second_account_that_is_the_hr_head(self):
+        for user in (OWNER, HR):
+            self.world.committed['User'][user]['mobile_no'] = '9845012345'
+        self.done(A, installed.give, HR, 'hr_head')
+        self.make_owner()
+        for user in (B, C):
+            self.done(OWNER, administrators.remove, user)
+        self.assertTrue(self.done(A, administrators.leave)['owner_is_administrator'])
+        self.assertEqual(self.listed()['administrator', OWNER]['both_roles'], HR, 'the owner sees it and decides')
+
+    def test_an_administrator_and_hr_head_who_becomes_the_owner_keeps_one_role(self):
+        self.done(A, installed.give, A, 'hr_head')
+        self.make_owner(A, B)
+        self.assertEqual(self.roles(A), ['Employee', 'System Manager'] if 'Employee' in self.roles(A) else ['System Manager'])
+        self.assertIn(A, self.missing())
+
+    def test_an_owner_of_the_site_config_who_takes_over_loses_it_too(self):
+        self.around(OWNER, 'HR Manager')
+        self.act(A)
+        with mock.patch.object(ownership, 'users', return_value=[OWNER]):
+            with ownership.change() as state:
+                with mock.patch.object(administrators, '_others_can_act', return_value=False):
+                    self.assertTrue(administrators._hand_to_owner(state, A))
+            self.world.commit()
+        self.assertEqual(self.roles(OWNER), ['Employee', 'System Manager'])
+
+    # ---------- one person sets up everything ----------
+
+    def test_the_first_administrator_may_be_the_hr_head_until_the_handover_and_never_again(self):
+        found = self.done(A, installed.installed_list)
+        self.assertEqual((found['both_until_handover'], installed.both_roles()), (A, []))
+        self.act(A)
+        self.assertEqual(self.code(installed.give, B, 'hr_head'), 'two_roles', 'only for themselves')
+        self.done(A, installed.give, A, 'hr_head')
+        self.assertEqual({key[1] for key, row in self.listed(A).items() if row['until_handover']}, {A})
+        self.assertEqual([(r['user'], r['until_handover'], bool(r['since'])) for r in installed.both_roles()], [(A, True, True)])
+        self.make_owner()
+        self.assertEqual((self.roles(A), installed.both_roles()), (['System Manager'], []))
+        self.assertIsNone(self.done(OWNER, installed.installed_list)['both_until_handover'])
+        for who, call in ((OWNER, lambda: installed.give(A, 'hr_head')), (OWNER, lambda: personal_roles.set_role(A, 'HR Manager', 'add'))):
+            self.act(who)
+            self.assertEqual(self.code(call), 'two_roles')
+        self.act(A)
+        self.assertEqual(self.code(installed.give, A, 'hr_head'), 'owner_only')
+        with self.on_server():
+            self.world.rollback()
+            doc = Account(self.world, A)
+            doc.append('roles', {'role': 'HR Manager'})
+            self.assertEqual(self.code(doc.save), 'two_roles', 'on the server neither')
+
+    def test_an_installed_administrator_does_not_choose_themselves_as_hr_head(self):
+        self.done(A, installed.give, 'second@x', 'administrator')
+        self.enrolled.add('second@x')
+        self.act('second@x')
+        self.assertEqual(self.code(installed.give, 'second@x', 'hr_head'), 'owner_only')
 
     # ---------- the heads ----------
 

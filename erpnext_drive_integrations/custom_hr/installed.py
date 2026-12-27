@@ -5,9 +5,10 @@
 * **The new owner sees the list once** (name, role, by whom, when) and confirms it or takes somebody off. Until then it is shown again and
   `waiting` tells the weekly report. Nobody's work waits for it.
 * **An administrator is never the HR Head,** with a second account neither (`same_person`). `guard_two_roles` stands behind every way an
-  account is saved. The owner's own account may hold both: the owner stands above them, and becomes the administrator when the last one goes.
-  While a site has no owner, who already holds both keeps them: one person may be setting up everything. At the handover, and at a migrate
-  of a site with an owner, the HR Head's role comes off such an administrator (`separate`) and the owner's list says so.
+  account is saved, the owner's too. When the last administrator goes, the owner still becomes one and loses the HR Head's role in the same
+  step (`owner_takes_over`). While a site has no owner, the first administrator may hold both: one person may be setting up everything. At
+  the handover, and at a migrate of a site with an owner, the HR Head's role comes off (`separate`) and the owner's list says so; where that
+  fails it is tried again every hour.
 * **A head of a department** is who was installed as one: the levels of Team Tasks and Chat ask here (`departments`). A designation or a
   row of `Team Task Scope` no longer makes one. Who was one before stays one (`setup`).
 
@@ -16,6 +17,7 @@ Everything is kept in the sealed owner record, under `installed`: {role: {accoun
 two roles without standing there got it around the system (SQL on the server): the list shows them as `unknown`.
 Guide: docs/guides/owner-and-administrators.md, section 3a.
 """
+import contextlib
 import hashlib
 import json
 import re
@@ -27,6 +29,7 @@ from erpnext_drive_integrations.custom_hr import owner_rules as rules
 
 ADMIN, HR, HEAD = 'administrator', 'hr_head', 'department_head'
 HR_ROLE = 'HR Manager'
+TAKES_OVER = 'p398_owner_takes_over'
 KEPT = 200   # changes in the log
 refuse = ownership.refuse
 
@@ -153,7 +156,7 @@ def guard_two_roles(doc, method=None):
     if HR_ROLE in gained | lost and not setting_up and not administrators._may() and not (
             before and administrators._from_profiles(doc, before, {HR_ROLE})):
         refuse('owner_phone_only')
-    if not setting_up:   # the setup wizard and the server's own steps on a new site give one person every role
+    if not setting_up and not getattr(frappe.local, TAKES_OVER, None):   # the setup wizard and the server's own steps on a new site give one person every role
         _refuse_both(doc, has, gained)
     if HR_ROLE in gained | lost and ownership.readable() is not None:
         with ownership.change() as state:
@@ -165,16 +168,21 @@ def guard_two_roles(doc, method=None):
             _log(book, 'on' if HR_ROLE in gained else 'off', HR, doc.name, by)
 
 
+def _sets_up(user, state):
+    """The first administrator, choosing for themselves, while the site has no owner: one person may be setting up everything."""
+    return bool(state) and not ownership.users() and rules.one_account(user, frappe.session.user) and is_first(user, state)
+
+
 def _refuse_both(doc, has, gained):
-    if not gained & {rules.ADMIN_ROLE, HR_ROLE} or ownership.read() is not ownership.UNREADABLE and ownership.is_owner_account(doc.name):
-        return   # the owner's own account may hold both
+    if not gained & {rules.ADMIN_ROLE, HR_ROLE} or HR_ROLE in gained and administrators._may() and _sets_up(doc.name, ownership.readable()):
+        return
     if {rules.ADMIN_ROLE, HR_ROLE} <= has:
         refuse('two_roles')
     # The record too: under its lock it is newer than what this request read of the accounts.
     state = ownership.readable() or {}
     others = {*holders(HR_ROLE), *(state.get('installed') or {}).get(HR, ())} if rules.ADMIN_ROLE in gained else \
         {*holders(rules.ADMIN_ROLE), *(state.get('admins') or ())}
-    if same_person(doc.name, sorted(u for u in others if not rules.among(u, ownership.users())), doc):
+    if same_person(doc.name, sorted(others), doc):
         refuse('two_roles')
 
 
@@ -192,13 +200,26 @@ def guard_profile(doc, method=None):
         refuse('owner_phone_only')
 
 
-def separate(state):
-    """Once somebody confirmed as the owner: an administrator who is the HR Head too stays the administrator. Not the owner's own account."""
-    if not state['owner']:
+@contextlib.contextmanager
+def owner_takes_over(state, owner):
+    """The last administrator goes and the owner becomes one (`administrators._hand_to_owner`): that never fails for the owner being the HR
+    Head too, or having a second account that is. Their own HR Head's role comes off right after it."""
+    setattr(frappe.local, TAKES_OVER, True)
+    try:
+        yield
+    finally:
+        setattr(frappe.local, TAKES_OVER, None)
+    separate(state, [owner])   # also an owner of the site config who has not confirmed yet
+
+
+def separate(state, only=None):
+    """Once somebody confirmed as the owner: an administrator who is the HR Head too stays the administrator, the owner like everybody.
+    `only`: these accounts, whether anybody confirmed or not."""
+    if not state['owner'] and only is None:
         return []
     both, response = [], frappe.local.response
     for user in holders():
-        if not rules.among(user, state['admins']) or rules.among(user, [state['owner']['user']]):
+        if not rules.among(user, state['admins']) or only is not None and not rules.among(user, only):
             continue
         code, kept = response.get('code'), json.dumps(state)
         frappe.db.savepoint('one_of_two_roles')
@@ -245,6 +266,15 @@ def look_for_hr_head(left=False):
         ownership.tell(people, 'notice_no_hr_head')
 
 
+def look_again():
+    """Hourly: an HR Head's role that could not be taken off an administrator is tried again, and what no save showed (SQL) is seen."""
+    state = ownership.readable()
+    if state and state['owner'] and any(rules.among(user, state['admins']) for user in holders()):
+        with ownership.change() as state:
+            separate(state)
+    look_for_hr_head()
+
+
 def after_account(doc, method=None):
     """User on_update: the HR Head's role was given or taken, or an HR Head's account switched off or on."""
     before = doc.get_doc_before_save()
@@ -284,6 +314,17 @@ def handover(state):
     book.update(list={'since': ownership.now().isoformat()}, confirmed=None, no_hr_head=None)   # a new owner hears it too
     separate(state)
     look_for_hr_head()
+
+
+def both_roles():
+    """For the weekly report: who holds both roles now: `user`, `since` (UTC; None: from before this rule) and `until_handover`: the site is
+    being set up and it ends at the handover. False: the HR Head's role could not be taken off yet; it is tried again every hour."""
+    state = ownership.readable()
+    if state is None:
+        return []
+    book, admins, setting_up = _book(state), _admins(state), not ownership.users()
+    return [{'user': user, 'since': (book[HR].get(_mine(user, book[HR])) or {}).get('at'), 'until_handover': setting_up}
+            for user in holders() if rules.among(user, admins)]
 
 
 def waiting(state=None):
@@ -559,12 +600,13 @@ def items(state):
             row(HEAD, user, kept, department)
     names = {}
     for each in found:
-        if each['role'] in (ADMIN, HR) and not each['owner']:
+        if each['role'] in (ADMIN, HR):
             names.setdefault(_word(each['full_name']), set()).add((each['role'], each['user']))
     for each in found:
-        other = [u for u in (hr if each['role'] == ADMIN else admins if each['role'] == HR else []) if not rules.among(u, owners)]
-        each['both_roles'] = not each['owner'] and same_person(each['user'], other) or None
-        each['same_name'] = not each['owner'] and len({role for role, _u in names.get(_word(each['full_name']), ())}) > 1
+        other = [u for u in (hr if each['role'] == ADMIN else admins if each['role'] == HR else [])]
+        each['both_roles'] = same_person(each['user'], other) if other else None
+        each['until_handover'] = not owners and rules.one_account(each['both_roles'], each['user'])
+        each['same_name'] = len({role for role, _u in names.get(_word(each['full_name']), ())}) > 1
         each['was_hr_head'] = each['role'] == ADMIN and (rules.among(each['user'], book.get('was_both')) or HR_ROLE in (
             (state.get('waiting') or {}).get(each['user']) or ()))   # personal_roles took it at a migrate
     return found
@@ -580,8 +622,9 @@ def _mark(found):
 @frappe.whitelist(methods=['GET'])
 def installed_list():
     """For the owner, and before the handover for the first administrator. `items` (`role`: administrator, hr_head, department_head; `user`,
-    `full_name`, `department`, `by`, `by_name`, `at`, `enabled`, `owner`, `unknown`, `both_roles`, `same_name`, `was_hr_head`), `to_confirm`, `mark`,
-    `no_hr_head`. Refusals: phone_only, owner_only."""
+    `full_name`, `department`, `by`, `by_name`, `at`, `enabled`, `owner`, `unknown`, `both_roles`, `until_handover`, `same_name`, `was_hr_head`),
+    `to_confirm`, `mark`, `no_hr_head`, `both_until_handover`: the one account that may be chosen as HR Head although it is an administrator,
+    until the handover only. Refusals: phone_only, owner_only."""
     from erpnext_drive_integrations.custom_hr import access
     user, state = ownership.require_app(), ownership.current()
     owner = access.is_owner(user)
@@ -589,7 +632,8 @@ def installed_list():
         refuse('owner_only')
     found = items(state)
     return {'code': 'done', 'items': found, 'to_confirm': owner and bool(waiting(state)), 'mark': _mark(found),
-            'no_hr_head': not any(each['role'] == HR and each['enabled'] for each in found)}
+            'no_hr_head': not any(each['role'] == HR and each['enabled'] for each in found),
+            'both_until_handover': user if _sets_up(user, state) else None}
 
 
 def confirm(mark):

@@ -140,6 +140,11 @@ minute apart), also after the stop.
   is no difference but a fault (nothing could be read, the list is missing, the mail server names too few) is told again every day it lasts.
 - **A warning counts as told only when somebody got it.** When the owner's account is switched off or the notice could not be made, it is tried again every five minutes. A
   trouble that lasts has a mark of its own, which goes when it has ended: it never silences another one.
+- **How people sign in** is every flow, stage (the second factor, who somebody is), sign-in from outside (a source, and its links to accounts here), policy, prompt and brand of the
+  sign-in service: known by the ending of its kind, so a new kind counts too. All of it is told at once.
+- **A warning names people as the business system knows them:** by the full name of the account here with the sign-in name or address their account there was approved with;
+  without one, by that sign-in name. Never by the name shown in the sign-in service, which everybody can write. A new account with a name or address that is or was
+  somebody else's is "Somebody". An administrator's changed shown name is told like any other change of their account.
 - **Nobody writes into a warning about themselves.** Names and values from the sign-in service, the mail server and the accounts stand on one line, without
   invisible characters and double quotes, cut at 60 characters (addresses and lists of names at 120). The whole value stands in the owner's list.
 - **One value nobody thought of stops nothing else.** Each event and each check fails by itself; an event that cannot be read is told as a part of the record that is
@@ -152,7 +157,8 @@ minute apart), also after the stop.
   chat name, sign-in name or mail address nobody has or had is not. A first mailbox always is: it may hold mail without having a person.
 - **The gravest first, and one of each kind in turn.** Of what is told at once, at most ten notices at one comparison: "impersonate", rules and administrators first, then
   one of each other kind in turn, the oldest accounts first. So no flood of made-up changes holds back a real one. "More changes wait" says so, at most
-  once an hour. Of made-up or set-up things 200 of a kind stand in the list, and one line says there were more; accounts that exist always stand in it.
+  once an hour. Of made-up or set-up things 200 of a kind stand in the list, and one line says there were more. Changed sign-in
+  flows and rules are counted apart from apps and keys, and their line is told at once too, so 200 harmless changes hide no grave one; accounts that exist always stand in it.
 - **A lost signature** of an approved mailbox is stored again at the next comparison.
 - **A missing, altered or old setting at the sign-in service counts as `on`,** and is put back within five minutes. `off` and `watch` are signed
   for one hour and renewed every half hour, because every site begins at `watch`: without an end, an administrator could keep that signature and put it back for
@@ -370,29 +376,34 @@ To the person:
 | `notice_mailbox_opened` | Your mailbox was opened for {name} from {start} to {end}. Reason: {reason}. Questions? Ask HR. |
 | `notice_mailbox_open_now` | Your mailbox is open for {name} until {end}. Reason: {reason}. Questions? Ask HR. |
 
-**These still wait for the owner.** The first two reach nobody until then: they stand in the administrators' error log. The others are lines of Monday's report, which is drawn
-with the sentences of `admin_record/rules.py`: their pattern is agreed, each sentence by itself was not shown to the owner.
+**These still wait for the owner.** The first two reach nobody until then: they stand in the administrators' error log. The next three are already drawn in Monday's report
+with the sentences of `admin_record/rules.py`, which the owner has not seen.
 
 | Code | Proposal, or what Monday shows |
 |:--|:--|
 | `notice_content_more` | {count} more changes wait in the list. |
 | `notice_mailbox_waits` | HR Head: {name} was given the mailbox {value} as their own. Do you agree? |
+| `line_mailbox_listed` | {by} put {mailbox} on the list of shared mailboxes. |
+| `line_mailbox_when` | {by} changed when people hear that their mailbox was opened in an emergency: {value}. |
+| `line_mailbox_again` | {whose} still does not know that {name} opened the mailbox. The time is over, and the owner was asked again. |
+| `line_mailbox_no_answer` | {whose} is told now that {name} opened the mailbox: the owner did not answer for {value} days. (Proposal; until it is agreed there is no line, only the error log.) |
+| `line_mailbox_title` | Not used: the page has its agreed title, "Who was let in, ...". |
+
+**Lines of Monday's report that the owner agreed with the page** on 27 December 2026 ("yes, the page is fine as it is"):
+
+| Code | Text |
+|:--|:--|
 | `notice_content_username` | {by} gave {name} the sign-in name {value}.{used} |
 | `notice_content_email` | {by} gave {name} the mail address {value}.{used} |
 | `notice_content_mailbox` | {by} gave {name} the mailbox {value} as their own.{used} |
 | `notice_content_chat` | {by} gave {name} the chat name {value}.{used} |
 | `notice_content_secret` | {by} looked at or renewed a secret key of the sign-in service. |
-| `line_mailbox_title` | Who may open mail and files |
 | `line_mailbox_shared` | {by} let {name} open the shared mailbox {mailbox}.{why} |
 | `line_mailbox_emergency` | {by} let {name} read {box}, as an emergency, until {until}.{why} |
 | `line_mailbox_ended` | {name} can no longer open {box}. It ended by itself. |
 | `line_mailbox_closed` | {by} closed the mailbox {mailbox} for {name}. |
 | `line_mailbox_own` | {by} approved {mailbox} as the own mailbox of {name}. |
 | `line_mailbox_unknown` | {name} was given the mailbox {mailbox} on the mail server. The HR Head did not decide this. |
-| `line_mailbox_listed` | {by} put {mailbox} on the list of shared mailboxes. |
-| `line_mailbox_again` | {whose} still does not know that {name} opened the mailbox. The time is over, and the owner was asked again. |
-| `line_mailbox_no_answer` | {whose} is told now that {name} opened the mailbox: the owner did not answer for {value} days. (Proposal; until it is agreed there is no line, only the error log.) |
-| `line_mailbox_when` | {by} changed when people hear that their mailbox was opened in an emergency: {value}. |
 | `notice_content_groups`, on Monday | {by} changed the groups of {name}. They are now: {value}. |
 | `notice_content_account`, on Monday | {by} changed the account of {name}, or its password. |
 | `notice_content_setup`, on Monday | {by} changed the sign-in service: {name}. |

@@ -157,44 +157,48 @@ def waiting(state, sees):
 
 def tidy(state, approved, people):
     """Tells who can be told now. The caller keeps the state."""
+    for mark, one in list(state['tell'].items()):
+        guard.apart(None, _look, state, mark, one, approved, people)      # one that is broken stops no other
+
+
+def _look(state, mark, one, approved, people):
     from erpnext_drive_integrations.custom_hr import mailbox_access as boxes
     now = int(time.time())
-    for mark, one in list(state['tell'].items()):
-        if one['hold'] == 'asked' and not one.get('asked_told', True):      # nobody got the question: again
-            one['asked_told'] = bool(guard._say('notice_mailbox_hold_asked', by=one['hold_by'], whose=one['whose_name']))
-        if one['hold'] == 'held' and one.get('again') and now - one['again'] >= no_answer_days() * DAY:
-            one.update(hold='', hold_until=0, asked_at=0, again=0)      # nobody is left untold for ever
-            guard.unsaid('line_mailbox_no_answer', {})
-        if one['hold'] == 'held':
-            if now >= one['hold_until'] and now - one['asked_at'] >= DAY:
-                if not one.get('again'):
-                    one['again'] = now
-                    _line(state, 'line_mailbox_again', one)
-                if guard._say('notice_mailbox_hold_again', whose=one['whose_name']):
-                    one['asked_at'] = now
-            continue
-        if not one['end']:
-            if one['when'] == 'at_once' and not one['told_start'] and one['hold'] != 'asked':
-                one['told_start'] = _tell(state, one, approved, people, 'notice_mailbox_open_now', name=one['name'], end=shown(one['until']), reason=one['reason'])
-            continue
-        if one['told_start'] and one['end'] >= one['until'] - 60:
+    if one['hold'] == 'asked' and not one.get('asked_told', True):      # nobody got the question: again
+        one['asked_told'] = bool(guard._say('notice_mailbox_hold_asked', by=one['hold_by'], whose=one['whose_name']))
+    if one['hold'] == 'held' and one.get('again') and now - one['again'] >= no_answer_days() * DAY:
+        one.update(hold='', hold_until=0, asked_at=0, again=0)      # nobody is left untold for ever
+        guard.unsaid('line_mailbox_no_answer', {})
+    if one['hold'] == 'held':
+        if now >= one['hold_until'] and now - one['asked_at'] >= DAY:
+            if not one.get('again'):
+                one['again'] = now
+                _line(state, 'line_mailbox_again', one)
+            if guard._say('notice_mailbox_hold_again', whose=one['whose_name']):
+                one['asked_at'] = now
+        return
+    if not one['end']:
+        if one['when'] == 'at_once' and not one['told_start'] and one['hold'] != 'asked':
+            one['told_start'] = _tell(state, one, approved, people, 'notice_mailbox_open_now', name=one['name'], end=shown(one['until']), reason=one['reason'])
+        return
+    if one['told_start'] and one['end'] >= one['until'] - 60:
+        del state['tell'][mark]
+        return
+    if boxes._left({'uuid': one['whose'], 'users': boxes._users(one['whose'], approved, people)}, state):
+        if not one['left']:
+            one['left'] = True
+            _line(state, 'line_mailbox_gone', one)
+        elif now - one['end'] > KEEP_LEFT:
             del state['tell'][mark]
-            continue
-        if boxes._left({'uuid': one['whose'], 'users': boxes._users(one['whose'], approved, people)}, state):
-            if not one['left']:
-                one['left'] = True
-                _line(state, 'line_mailbox_gone', one)
-            elif now - one['end'] > KEEP_LEFT:
-                del state['tell'][mark]
-            continue
-        # Nobody hears it while the mailbox is still read: until the mail server has taken it away, or while a second emergency runs.
-        if now - one['end'] < GONE_WAIT and any((t['login_id'], t['mailbox_id']) == (one['login_id'], one['mailbox_id']) for t in state['taken']):
-            continue
-        if one['when'] == 'over' and now - one['end'] < _setting(HOLD_DAYS) * DAY and any(
-                o['kind'] == 'emergency' and o['whose'] == one['whose'] for o in state['open'].values()):
-            continue
-        if _tell(state, one, approved, people, 'notice_mailbox_opened', name=one['name'], start=shown(one['start']), end=shown(one['end']), reason=one['reason']):
-            del state['tell'][mark]
+        return
+    # Nobody hears it while the mailbox is still read: until the mail server has taken it away, or while a second emergency runs.
+    if now - one['end'] < GONE_WAIT and any((t['login_id'], t['mailbox_id']) == (one['login_id'], one['mailbox_id']) for t in state['taken']):
+        return
+    if one['when'] == 'over' and now - one['end'] < _setting(HOLD_DAYS) * DAY and any(
+            o['kind'] == 'emergency' and o['whose'] == one['whose'] for o in state['open'].values()):
+        return
+    if _tell(state, one, approved, people, 'notice_mailbox_opened', name=one['name'], start=shown(one['start']), end=shown(one['end']), reason=one['reason']):
+        del state['tell'][mark]
 
 
 def _tell(state, one, approved, people, code, **values):

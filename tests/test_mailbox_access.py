@@ -1111,6 +1111,20 @@ class ThePersonIsTold(Site):
             self.pass_time(24 * 3600)
             self.assertRegex(self.said()[0][0], '^Your mailbox was opened')
 
+    def test_a_broken_message_stops_no_other(self):
+        self.when = 'at_once'
+        self.emergency()
+        state = access_.read()
+        good = next(iter(state['tell'].values()))
+        good.update(told_start=False, sent={}, next=0)
+        state['tell'] = {'broken': dict(good, id='broken', until='soon'), good['id']: good}
+        told, logged = [], []
+        with mock.patch.object(message, '_tell', side_effect=lambda state, one, *_, **values: told.append(one['id']) or True), \
+                mock.patch.object(fake, 'log_error', side_effect=lambda **k: logged.append(k['title'])):
+            message.tidy(state, *access_._now())
+        self.assertEqual((told, len(logged)), ([good['id']], 1))
+        self.assertIn('broken', state['tell'], 'and it is looked at again')
+
     def test_without_an_answer_the_person_is_told_after_seven_days(self):
         with mock.patch.dict(owner_rules.TEXTS, self.HELD):
             mark = self.emergency()['id']

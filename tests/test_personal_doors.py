@@ -221,6 +221,22 @@ class Printed(Doors):
         self.assertEqual((shown['doc'].__dict__['name'], shown['title'], shown['other']['subject']), ('E-1', 'x', 's'))
         self.assertEqual(whole.__dict__['pan_number'], 'SECRET', 'the record itself stays as it is')
 
+    def test_a_letter_head_gets_the_record_as_a_dictionary_that_answers_to_every_name(self):
+        class Theirs(dict):
+            __getattr__ = dict.get          # frappe._dict: hasattr() is always true
+
+        class Employee(Row):
+            def apply_fieldlevel_read_permissions(self):
+                self.pop('pan_number')
+
+            def as_dict(self):
+                return Theirs(self)
+        self.put(fake, 'get_doc', Employee)
+        self.act(A, 'qr')
+        whole = Theirs(doctype='Employee', name='E-1', pan_number='SECRET')
+        self.assertEqual(personal_templates.without_hidden({'doc': whole})['doc'], {'doctype': 'Employee', 'name': 'E-1'})
+        self.assertEqual(whole['pan_number'], 'SECRET')
+
 
 class Stored(Doors):
     def test_a_migrate_tells_what_is_there_already_and_deletes_nothing(self):
@@ -230,17 +246,19 @@ class Stored(Doors):
                    Row(name='PS-4', doc_type='Task', field_name='subject', property='options', value='x'),
                    Row(name='PS-5', doc_type='Employee', field_name='x', property='is_virtual', value='1')]
         customs = [Row(name='CF-1', dt='Employee', fieldname='x', is_virtual=1), Row(name='CF-2', dt='Task', fieldname='y', is_virtual=1),
-                   Row(name='CF-3', dt='Task', fieldname='z', fetch_from='employee.pan_number')]
+                   Row(name='CF-3', dt='Task', fieldname='z', fetch_from='employee.pan_number'),
+                   Row(name='CF-4', dt='Payment Entry', fieldname='party_bank_account_no', fetch_from='party_bank_account.bank_account_no'),
+                   Row(name='CF-5', dt='Payment Entry', fieldname='party_bank_ifsc', fetch_from='employee.pan_number')]
         naming = [Row(name='NR-1', document_type='Employee', prefix='X-'), Row(name='NR-2', document_type='Task', prefix='X-')]
         rows, kept, records = {'Property Setter': setters, 'Custom Field': customs, 'Document Naming Rule': naming}, {}, []
         self.put(fake, 'get_all', lambda kind, **_: rows.get(kind, []))
         self.put(fake.db, 'get_global', kept.get)
         self.put(fake.db, 'set_global', kept.__setitem__)
         self.put(ownership, 'record', lambda text, *_: records.append(text))
-        self.put(administrators, '_fetches', lambda about, path, also=None: 'pan_number' in str(path))
+        self.put(administrators, '_fetches', lambda about, path, also=None: 'pan_number' in str(path) or 'bank_account_no' in str(path))
         for name in ('delete_doc', 'delete_doc_if_exists'):
             self.put(fake, name, lambda *a, **k: self.fail('nothing is deleted'))
-        self.assertEqual(doors.stored(), ['Custom Field CF-1', 'Custom Field CF-3', 'Document Naming Rule NR-1',
+        self.assertEqual(doors.stored(), ['Custom Field CF-1', 'Custom Field CF-3', 'Custom Field CF-5', 'Document Naming Rule NR-1',
                                           'Property Setter PS-1', 'Property Setter PS-2', 'Property Setter PS-5'])
         doors.tell_stored()
         doors.tell_stored()

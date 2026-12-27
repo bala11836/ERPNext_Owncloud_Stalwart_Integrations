@@ -246,14 +246,14 @@ def without_hidden(given):
         about = value.get('doctype') if isinstance(value, dict) else getattr(value, 'doctype', None)
         if not isinstance(about, str) or about not in rules.HIDDEN:
             continue
-        if hasattr(value, 'apply_fieldlevel_read_permissions'):
-            shown = object.__new__(type(value))
-            shown.__dict__.update(value.__dict__)
-            shown.apply_fieldlevel_read_permissions()
-        else:
+        if isinstance(value, dict):          # a letter head gets `as_dict()`; a frappe._dict answers to every name, so do not ask it for one
             shown = frappe.get_doc(dict(value))
             shown.apply_fieldlevel_read_permissions()
             shown = shown.as_dict()
+        else:
+            shown = object.__new__(type(value))
+            shown.__dict__.update(value.__dict__)
+            shown.apply_fieldlevel_read_permissions()
         out[name] = shown
     return out
 

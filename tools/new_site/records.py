@@ -196,8 +196,13 @@ def doors(first, head, employee, check):
     def of_a_form(doc, method, b=first, **args):
         return b.post('/api/method/run_doc_method', docs=json.dumps(doc), method=method, args=json.dumps(args))
 
+    def opened(kind, **values):
+        """A settings form as the Desk opens and changes it."""
+        answer = first.http.get(f'{first.web}/api/method/frappe.desk.form.load.getdoc', params={'doctype': kind, 'name': kind}, timeout=60)
+        return {**answer.json()['docs'][0], '__unsaved': 1, **values}
+
     series = 'X.-.pan_number.-.####'
-    answer = of_a_form({'doctype': 'Document Naming Settings', 'name': 'Document Naming Settings', '__unsaved': 1, 'transaction_type': 'Employee', 'try_naming_series': series}, 'preview_series')
+    answer = of_a_form(opened('Document Naming Settings', transaction_type='Employee', try_naming_series=series), 'preview_series')
     check('the preview of a series works and shows no record', answer.status_code == 200 and '0001' in answer.text and PAN not in answer.text, (answer.status_code, answer.text[-500:]))
     refused('a name made of the PAN', first.rest('POST', 'Property Setter', doctype_or_field='DocType', doc_type='Employee', property='autoname', value=series, property_type='Data'))
     refused('a series with the PAN', first.rest('POST', 'Property Setter', doctype_or_field='DocField', doc_type='Employee', field_name='naming_series', property='options',
@@ -213,11 +218,11 @@ def doors(first, head, employee, check):
             'request_structure': 'JSON', 'webhook_json': '{"x": "{{ doc.pan_number }}"}', 'condition': "doc.pan_number > 'A'"}
     for call in ('preview_request_body', 'preview_meets_condition'):
         refused(f'a web hook never saved, {call}', of_a_form(hook, call, preview_document=employee))
-    refused('Audit Trail', of_a_form({'doctype': 'Audit Trail', 'name': 'Audit Trail', '__unsaved': 1, 'doctype_name': 'Employee', 'document': employee}, 'compare_document'))
+    refused('Audit Trail', of_a_form(opened('Audit Trail', doctype_name='Employee', document=employee), 'compare_document'))
     call = '/api/method/frappe.desk.doctype.dashboard_chart.dashboard_chart.get'
     heat = {'name': 'x', 'chart_name': 'x', 'type': 'Heatmap', 'chart_type': 'Sum', 'document_type': 'Employee', 'based_on': 'creation', 'value_based_on': 'ctc', 'filters_json': '[]'}
     refused('a heatmap over the pay of employees', first.post(call, chart=json.dumps(heat)))
-    answer = first.post(call, chart=json.dumps(dict(heat, chart_type='Count', document_type='ToDo', value_based_on='')))
+    answer = first.post(call, no_cache=1, chart=json.dumps(dict(heat, chart_type='Count', document_type='ToDo', value_based_on='')))
     check('a heatmap of ordinary records still works', answer.status_code == 200, (answer.status_code, answer.text[-500:]))
     after = {'doctype': 'Employee', 'value': employee, 'prev': 0}
     refused('the next employee by PAN', first.post('/api/method/frappe.desk.form.utils.get_next', sort_field='pan_number', **after))

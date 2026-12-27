@@ -24,6 +24,11 @@ from erpnext_drive_integrations.custom_hr import personal_rules as rules
 # What may stand in the name of a personal record. Everything else in one is a person's.
 NAMING = frozenset({'naming_series', 'employee', 'company', 'department', 'branch', 'posting_date', 'payroll_date', 'payroll_period', 'start_date', 'end_date',
                     'from_date', 'to_date'})
+# Custom fields that the apps we install make themselves (Payment Integration Utils, India Compliance), with the source they ship: the
+# bank details of a payment stand on level 7, the driver's name on an invoice is printed. With another source they are told of.
+OF_THE_APPS = {('Payment Entry', 'party_bank_account_no'): 'party_bank_account.bank_account_no',
+               ('Payment Entry', 'party_bank_ifsc'): 'party_bank_account.branch_code',
+               **{(about, 'driver_name'): 'driver.full_name' for about in ('Purchase Invoice', 'Purchase Receipt', 'Sales Invoice')}}
 FOUND = 'personal_doors_found'      # in the database: what the record was told of last
 
 
@@ -222,7 +227,9 @@ def stored():
             found.append(f"Property Setter {row['name']}")
     settings = ('is_virtual', 'fetch_from', 'options', 'default', *rules.SHOWN[:-1])
     for row in frappe.get_all('Custom Field', fields=['name', 'dt', 'fieldname', *settings]) or []:
-        if any(_shows(row.get('dt'), row.get('fieldname'), what, row.get(what)) for what in settings):
+        ours = OF_THE_APPS.get((row.get('dt'), row.get('fieldname')))
+        if any(_shows(row.get('dt'), row.get('fieldname'), what, row.get(what)) for what in settings
+               if not (what == 'fetch_from' and ours and row.get(what) == ours)):
             found.append(f"Custom Field {row['name']}")
     for row in frappe.get_all('Document Naming Rule', fields=['name', 'document_type', 'prefix']) or []:
         if row.get('document_type') in rules.RIGHTS or row.get('document_type') in rules.HIDDEN or names_hidden(row.get('document_type'), row.get('prefix')):

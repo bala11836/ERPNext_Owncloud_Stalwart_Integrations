@@ -36,9 +36,9 @@ TYPES = tuple(doctype for kind in KINDS.values() for doctype in kind)
 # Closed to administrators; whoever has a role of the fleet or of projects works as before, and an administrator still gives those roles.
 WORK = ('Driver', 'Activity Cost', 'Timesheet')
 KIND_OF = {**{doctype: kind for kind, types in KINDS.items() for doctype in types}, **dict.fromkeys(WORK, 'employees')}
-# Our own records with a person's picture, face, face score or place. Their code decides who opens which (permissions.py).
-FACE_TYPES = ('Field Face Enrolment', 'Field Face Capture', 'Field Face Attempt', 'Field Face Change', 'Biometric Consent',
-              'Blocked Face', 'Field Attendance Entry', 'Field Fence Event')
+# Our own records with a person's picture, face, face score, place or away-day incident. Their code decides who opens which (permissions.py).
+FACE_TYPES = ('Field Face Enrolment', 'Field Face Capture', 'Field Face Attempt', 'Field Face Change', 'Field Face Reregistration',
+              'Biometric Consent', 'Blocked Face', 'Field Attendance Entry', 'Field Fence Event', 'Presence Incident')
 
 # Employee. Level 0 is what an administrator sees: name, department, designation, project, work phone and mail, account.
 PAY_LEVEL, PERSONAL_LEVEL = 1, 2

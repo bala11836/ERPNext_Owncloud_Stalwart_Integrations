@@ -30,6 +30,26 @@ discussion that led to a decision is not repeated here.
 - **Where:** guide `docs/guides/team-tasks-and-inbox.md`, 3a; SOPs `docs/sop/team-tasks.md`, 7 and 8, and `docs/sop/chat-spaces-and-rooms.md`; code `team_tasks/areas.py`, `chat_rooms/sync.py`; tests `tests/test_team_areas.py`.
   AI-assisted by Claude Code.
 
+### Heads who are administrators end at the handover, and whoever has left does not count (owner, 27 December 2026, P398)
+
+- **Decided** (owner: "go", 27 December 2026, to "When the handover ends, should every department head who is also an administrator lose the head role, unless you chose them yourself? Yes."): when an owner confirms, every head of a
+  department who is an administrator, by whichever account, is no longer the head. Why: two administrators could have made each other heads during set-up. Replaces: only what the first administrator had chosen for themselves ended.
+- **Who made the entry decides** (design), not a mark on it: the owner who confirms, or an earlier owner, by that very account. An entry from the server or from before this rule has no known maker and counts as not chosen by the owner. The new owner sees
+  who ended and may choose them again. It holds at every confirmation, also when ownership is passed on later. Alternative: only at the first handover; dropped, because a head who became an administrator in between would never be looked at.
+- **Whoever has left does not count as being there** (design): the leaving date in the staff record is enough, the last day still counts as a working day. It is asked wherever only "is the account on" was asked: whether there is an HR Head, who answers
+  for a personal record or a mailbox, which administrators can act or vote on the owner's new phone, who helps, chat rooms and areas. Such an administrator still counts in how many votes are needed, and may still stop a request for the owner's
+  new phone: others write the staff records. No staff record takes the owner's place away, and only the owner (or the server) changes the leaving date in the owner's own.
+- **The owner and the person hear it at once** (owner: "go", 27 December 2026, to the two sentences): "By the staff record, Ravi has left and no longer counts as administrator. If this is wrong, ask HR.", and the same with "HR Head". Once for each change, on the
+  day it begins to count; not before the handover; with the account off, only the owner.
+- **A staff record silences no warning** (design, after a review by an AI agent): a request for the owner's new phone, a new owner, a new administrator: every administrator hears of it whose account is on and who is not paused, also one with a leaving date. Else
+  whoever writes staff records could give the administrators a leaving date first.
+- **Away-day incidents and requests to register a face again are HR's** (the rule "Administrators look after the system" below, applied to two records it had missed): no administrator reads or decides them, except the owner while one. Replaces the words "HR (or the
+  admin)" in the entry of 2 December 2026, which described the build; the owner's own words there are "only after HR confirms".
+- **Known limit:** the incident of the only HR Head waits until there is another one, an HR Exec of their site, or an owner who is an administrator. Their sessions end at once all the same.
+- **If the approved list of the sign-in service cannot be read at the handover,** a head who is an administrator only there stays for the moment; it is looked at again every hour until it could be read, and the owner gets the list again if somebody ended.
+- **Where:** guides [the owner](guides/owner-and-administrators.md), section 3a, and [device and presence](guides/device-and-presence.md); SOP [the owner](sop/owner-setup-and-passing-on.md); `custom_hr/installed.py` (`_end_heads`), `access.py` (`works_here`), `presence.py`
+  (`may_decide_incidents`); tests `tests/test_installed.py`, `tests/test_presence_gates.py`, `tests/test_owner_recovery.py`. AI-assisted by Claude Code.
+
 ### The Windows client: who approves updates, and the owner's lost phone (P198, 27 December 2026)
 
 - **Three places on the list of phones.** The owner's and the administrator's phone each approve updates alone; the second administrator's approves none. Only the owner's phone changes the list. This replaces the list of 25 December 2026, on
@@ -6378,8 +6398,8 @@ own phone; the server decides the match as below.)*
   - refuses submit, verify, approve and pay without a check-in today after the grace window (`no_check_in`), counting
     an own check-in waiting for an approver or waiting to sync on the key phone (shown, signed, with the request);
   - on activity on a day absent or on leave: ends every session (and asks the sign-in service to end the second
-    devices'), lists the day's documents on a Presence Incident and tells the project manager and HR; HR (or the
-    admin) suspends the key (Suspend) or clears the day (Clear), with a reason; a suspension is lifted with a reason;
+    devices'), lists the day's documents on a Presence Incident and tells the project manager and HR; HR ~~(or the
+    admin)~~ (no administrator since 27 December 2026) suspends the key (Suspend) or clears the day (Clear), with a reason; a suspension is lifted with a reason;
   - photo self check-in everywhere, from the key phone, signed by its key, with the server's single-use random cue
     online and the app's own cue offline (recorded, always to an approver); the two site switches are removed and the
     sites are migrated (`photo_check_in_everywhere`); at a Poor GPS site a check-in without a location stays allowed;

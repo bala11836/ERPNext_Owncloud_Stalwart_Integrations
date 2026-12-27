@@ -664,6 +664,14 @@ class Records(OwnerSite):
         self.assertFalse(permissions.record_permission(Row(), 'read', A))
         self.assertTrue(permissions.record_permission(Row(), 'read', PERSON))
 
+    def test_away_day_incidents_and_requests_to_register_a_face_again(self):
+        for doctype in ('Presence Incident', 'Field Face Reregistration'):
+            self.assertEqual(personal_hooks.joined_query_conditions[doctype], personal_hooks.P + 'record_query', doctype)
+            self.assertEqual(personal_hooks.joined_has_permission[doctype], personal_hooks.P + 'record_permission', doctype)
+            self.assertIn(doctype, personal_rules.RIGHTS, 'and no administrator gives himself the right')
+        kept = json.loads((Path(personal_hooks.__file__).parent / 'doctype/presence_incident/presence_incident.json').read_text(encoding='utf-8'))
+        self.assertEqual([row['role'] for row in kept['permissions']], ['HR Manager', 'HR User'])
+
     def test_the_lists_agree(self):
         self.assertEqual(set(personal_hooks.KEPT), set(personal_data.KEPT))
         self.assertLessEqual(set(personal_hooks.FACES), set(personal_rules.FACE_TYPES))
@@ -801,13 +809,16 @@ class TheBuiltInAccount(OwnerSite):
             self.assertEqual(self.code(administrators.check_request), 'server_only')
 
 
+CHECK = 'The window for Anna is closed. Please open ten people and check what came in.'
+
+
 class Windows(OwnerSite):
     """A single case and the window (owner, 27 December 2026; personal_window.py)."""
     WHY = 'Payslip shows the wrong bank'
 
     def setUp(self):
         super().setUp()
-        self.numbers = {'personal_case_minutes': 60, 'personal_window_days': 7, 'personal_window_most_days': 14}
+        self.numbers = {'personal_case_minutes': 60, 'personal_window_days': 7, 'personal_window_most_days': 14, 'mailbox_hold_days': 14}
         before = presence.setting
         self.pushed = []
         for patch in (mock.patch.object(presence, 'setting', side_effect=lambda key: self.numbers[key] if key in self.numbers else before(key)),
@@ -915,7 +926,7 @@ class Windows(OwnerSite):
         case = self.asked()
         self.world.notices.clear()
         self.done(HR, window.decide, case, True)
-        self.assertEqual(self.world.notices, [], 'its text is not agreed: nothing, never the code')
+        self.assertEqual(self.world.notices, [(A, 'You can read the record now, for 60 minutes.')])
 
     def test_the_owner_answers_for_a_record_of_an_hr_head(self):
         other = self.make_head('hana@x')
@@ -1026,18 +1037,39 @@ class Windows(OwnerSite):
     def test_the_agreed_texts_and_the_codes_that_wait(self):
         from erpnext_drive_integrations.custom_hr import personal_texts
         self.assertEqual({code: personal_texts.text(
-                code, name='Ravi', record='salary slip', moment='Tuesday at 11:05', by='Priya', reason='wrong amount', day='3 January', kinds='Pay') for code in personal_texts.TEXTS}, {
+                code, name='Ravi', record='salary slip', moment='Tuesday at 11:05', by='Priya', reason='wrong amount', day='3 January', kinds='Pay', most=14, roles='HR User, Accounts Manager',
+            minutes=60, whose='Anil') for code in personal_texts.TEXTS}, {
+            'roles_to_go': 'When you confirm, these roles are taken off, because administrators do not hold them: Ravi: HR User, Accounts Manager.',
+            'no_hr_head_then': 'After this, nobody is HR Head. Choose one right after you confirm.',
+            'notice_roles_taken': 'You are an administrator, so these roles were taken off your account: HR User, Accounts Manager. Ask the owner if you still need them.',
+            'notice_hr_head_taken': 'You are an administrator, so you are no longer HR Head. One person cannot be both.',
+            'notice_owner_confirm': 'You are named as the owner of the system but have not confirmed yet. Open the app on your phone and confirm.',
+            'alert_no_owner': 'Nobody has confirmed as owner yet.',
+            'alert_no_owner_detail': 'Set-up ends only when the owner confirms on the phone.',
+            'heading_window_open': 'Open this window?',
+            'line_window_open': 'Ravi may work with personal records until 3 January: Pay.',
+            'notice_window_opened': 'The window is open for you until 3 January: Pay.',
+            'notice_window_ended': 'Your window is closed.',
+            'notice_window_check': 'The window for Ravi is closed. Please open ten people and check what came in.',
+            'days_not_allowed': 'At most 14 days are allowed. Nothing was changed.',
+            'kinds_needed': 'Choose at least one kind of records. Nothing was changed.',
+            'administrator_unknown': 'Ravi is not an active administrator any more. Nothing was changed.',
             'window_open_already': 'Ravi already has an open window. Nothing was changed.',
             'notice_record_read': 'Ravi read your salary slip on Tuesday at 11:05. Priya approved it. Reason: wrong amount. Questions? Ask HR.',
             'notice_case_asked': 'Ravi asks to read one personal record. Open the request to see which one and why.',
+            'notice_case_opened': 'You can read the record now, for 60 minutes.',
+            'notice_case_refused': 'Your request to read one record was refused.',
+            'heading_case_read': 'Read one personal record',
+            'notice_record_hold_asked': 'Priya asks not to tell Anil yet that their record was read. Do you agree?',
+            'notice_record_hold_again': 'Anil still does not know that their record was read. Hold the message back longer?',
             'hr_head_only': 'Only the HR Head can answer this. Nothing was changed.',
             'own_request': 'You cannot answer your own request. Nothing was changed.',
             'no_hr_head': 'There is no HR Head who can answer. Ask the owner to name one. Nothing was changed.'})
-        for code in ('administrator_no_approval', 'heading_case_read', 'heading_window_open', 'line_window_open', 'case_closed'):
+        for code in ('administrator_no_approval', 'case_closed'):
             self.assertEqual(personal_texts.text(code), code, 'not agreed: the code')
         self.world.committed['User'][A]['full_name'] = 'Anna <b>'
         case = self.asked()
-        self.assertIsNone(window.heading(types.SimpleNamespace(setting_key=case)), 'not agreed: no code on the phone')
+        self.assertEqual(window.heading(types.SimpleNamespace(setting_key=case)), 'Read one personal record')
         self.assertNotIn('<', self.world.notices[-1][1])
 
     # ---------- the person is told (personal_told.py) ----------
@@ -1056,13 +1088,6 @@ class Windows(OwnerSite):
 
     def told(self):
         return [n for n in self.world.notices if ' read your ' in n[1]]
-
-    def agreed_holds(self):
-        """As if the owner had agreed the two sentences the hold-back needs."""
-        from erpnext_drive_integrations.custom_hr import personal_texts
-        patch = mock.patch.dict(personal_texts.TEXTS, notice_record_hold_asked='{by} asks about {whose}', notice_record_hold_again='{whose} still')
-        patch.start()
-        self.addCleanup(patch.stop)
 
     def ticks(self, **time):
         self.later(**time)
@@ -1370,17 +1395,100 @@ class Windows(OwnerSite):
         self.assertEqual([n[0] for n in self.ticks(minutes=10)], [PERSON])
         self.assertEqual(len(self.ticks(minutes=10)), 1)
 
-    def test_without_agreed_sentences_for_the_owner_nothing_is_held(self):
+    def notes(self, words):
+        return [(n[0], n[1]) for n in self.world.notices if words in n[1]]
+
+    def test_who_asked_hears_once_that_it_was_opened_or_refused(self):
+        opened, refused = 'You can read the record now, for 45 minutes.', 'Your request to read one record was refused.'
+        self.numbers['personal_case_minutes'] = 45
+        self.opened(user=A, kinds='employees')   # a window for data moving silences neither
+        for yes, said, other in ((True, opened, refused), (False, refused, opened)):
+            case = self.asked()
+            self.world.notices.clear()
+            self.done(HR, window.decide, case, yes)
+            self.act(HR)
+            self.assertEqual(self.code(window.decide, case, yes), 'case_closed')
+            self.ticks(minutes=10)
+            self.assertEqual(self.notes(said), [(A, said)])
+            self.assertEqual(self.notes(other), [])
+        for yes in (True, False):
+            case = self.asked()
+            self.world.notices.clear()
+            with mock.patch.object(window, 'set_up', return_value=True):
+                self.done(HR, window.decide, case, yes, 'An investigation' if yes else None)
+            self.assertEqual(self.world.notices, [], 'never during set-up')
+
+    def test_the_owners_question_names_both_and_the_days_are_the_owners_setting(self):
         from erpnext_drive_integrations.custom_hr import personal_told
-        case = self.slip()
-        self.act(HR)
-        self.assertEqual(self.code(personal_told.ask, case, 'An investigation'), 'hold_not_ready')
+        self.numbers['mailbox_hold_days'] = 3
+        self.world.committed.setdefault('Salary Slip', {})['TOLD'] = {'employee': f'EMP-{PERSON}'}
+        case = self.done(A, window.ask, 'Salary Slip', 'TOLD', self.WHY)['case']
+        self.world.notices.clear()
+        self.done(HR, window.decide, case, True, 'An investigation')
+        whose, by = self.state()['tell'][case]['whose'], ownership.full_name(HR)
+        self.assertEqual(self.notes('asks not to tell'), [(OWNER, f'{by} asks not to tell {whose} yet that their record was read. Do you agree?')])
+        self.looks(case)
+        self.done(OWNER, personal_told.decide, case, True)
+        self.ticks(days=2)
+        self.assertEqual(self.notes('still does not know'), [])
+        self.ticks(days=1, minutes=1)
+        self.assertEqual(self.notes('still does not know'), [(OWNER, f'{whose} still does not know that their record was read. Hold the message back longer?')])
+        self.done(OWNER, personal_told.decide, case, True)
+        self.ticks(days=2)
+        self.assertEqual(len(self.notes('still does not know')), 1, 'three more days')
+
+    def test_the_owners_question_is_on_their_phone_with_its_sentence_until_it_is_answered(self):
+        from erpnext_drive_integrations.custom_hr import personal_told
+        from erpnext_drive_integrations.notifications import service
+        for by_request in (True, False):   # with the approval, or on its own before the first reading
+            case = self.slip(hold_back='An investigation' if by_request else None)
+            if not by_request:
+                self.assertEqual(self.ringing, {})
+                self.done(HR, personal_told.ask, case, 'An investigation')
+            self.assertEqual(self.ringing, {case: {OWNER}})
+            self.assertEqual(self.rang[-1], (OWNER, 'decide', 'Personal Data Case', case, {'reason': 'approval', 'state': 'Hold'}))
+            self.assertEqual(service.state_now('Personal Data Case', case), 'Hold', 'the hourly check leaves the alert')
+            self.act(OWNER)
+            row = window.waiting()['messages'][0]
+            self.assertEqual((row['question'], row['line']), ('hold', f"{row['hold_by']} asks not to tell {row['whose']} yet that their record was read. Do you agree?"))
+            self.act(HR)
+            self.assertEqual([(m['question'], m['line']) for m in window.waiting()['messages']], [(None, None)], 'the owner alone')
+            self.done(OWNER, personal_told.decide, case, by_request)
+            self.assertEqual(self.ringing, {})
+            self.act(OWNER)
+            self.assertEqual([m['question'] for m in window.waiting()['messages']], [None])
+            self.done(OWNER, personal_told.decide, case, False)
+            self.done(HR, window.finish, case)
+
+    def test_without_the_owners_answer_the_person_is_told_after_seven_days(self):
+        from erpnext_drive_integrations.custom_hr import personal_told
+        case = self.slip(hold_back='An investigation')
+        self.looks(case)
+        self.done(OWNER, personal_told.decide, case, True)
+        self.act(HR)   # in the test the server keeps the last person's name, and nobody rings themselves
+        self.assertEqual(self.ticks(days=14, minutes=1), [])
+        self.assertEqual(self.ringing.get(case), {OWNER})
         self.act(OWNER)
-        self.assertEqual(self.code(personal_told.decide, case, True), 'hold_not_ready')
+        row = window.waiting()['messages'][0]
+        self.assertEqual((row['question'], row['line']), ('longer', f"{row['whose']} still does not know that their record was read. Hold the message back longer?"))
+        for _day in range(6):
+            self.assertEqual(self.ticks(days=1), [])
+        self.assertEqual(len(self.notes('still does not know')), 7, 'every day')
+        self.assertEqual([n[0] for n in self.ticks(days=1)], [PERSON])
+        self.assertEqual((self.state()['tell'], self.ringing.get(case)), ({}, None))
+        self.assertEqual(len(self.ticks(days=1)), 1, 'once')
+
+    def test_nobody_is_asked_to_hold_back_a_message_that_nobody_gets(self):
+        self.slip(hold_back='An investigation')
+        for employee in (f'EMP-{A}', None):
+            self.world.committed['Salary Slip']['TOLD'] = {'employee': employee}
+            case = self.done(A, window.ask, 'Salary Slip', 'TOLD', self.WHY)['case']
+            self.world.notices.clear()
+            self.done(HR, window.decide, case, True, 'An investigation')
+            self.assertEqual(self.notes('asks not to tell'), [], employee)
 
     def test_only_the_owner_holds_it_back(self):
         from erpnext_drive_integrations.custom_hr import personal_told
-        self.agreed_holds()
         case = self.slip(hold_back='An investigation')
         self.assertEqual(self.looks(case), [], 'the owner is asked first')
         for user, code in ((HR, 'owner_only'), (A, 'owner_only'), (PERSON, 'owner_only')):
@@ -1395,10 +1503,10 @@ class Windows(OwnerSite):
         self.assertEqual(self.ticks(days=13), [])
         self.world.notices.clear()
         self.ticks(days=2)
-        again = [n for n in self.world.notices if n[1].endswith(' still')]
+        again = [n for n in self.world.notices if 'still does not know' in n[1]]
         self.assertEqual([n[0] for n in again], [OWNER], 'asked again after 14 days')
         self.ticks(hours=1)
-        self.assertEqual(len([n for n in self.world.notices if n[1].endswith(' still')]), 1, 'once a day')
+        self.assertEqual(len([n for n in self.world.notices if 'still does not know' in n[1]]), 1, 'once a day')
         self.done(OWNER, personal_told.decide, case, False)
         found = self.told()
         self.assertEqual([n[0] for n in found], [PERSON])
@@ -1407,14 +1515,12 @@ class Windows(OwnerSite):
         self.assertEqual([s for s in steps if s in ('hold_asked', 'held', 'released', 'told')], ['hold_asked', 'held', 'released', 'told'])
 
     def test_a_question_nobody_answers_holds_it_no_longer_than_the_case_is_open(self):
-        self.agreed_holds()
         case = self.slip(hold_back='An investigation')
         self.looks(case)
         self.assertEqual(self.ticks(minutes=30), [])
         self.assertEqual([n[0] for n in self.ticks(minutes=31)], [PERSON])
 
     def test_the_owners_own_yes_holds_it_at_once_and_an_unread_case_leaves_nothing(self):
-        self.agreed_holds()
         case = self.slip(f'EMP-{HR}', by=OWNER, hold_back='An investigation')
         self.assertEqual(self.state()['tell'][case]['hold'], 'held')
         self.ticks(hours=2)
@@ -1480,6 +1586,15 @@ class Windows(OwnerSite):
         for user, code in ((OWNER, 'hr_head_only'), (A, 'hr_head_only'), (HR, 'hr_head_only'), (B, 'administrator_no_approval')):
             self.act(user)
             self.assertEqual(self.code(window.decide, waits, True), code, user)
+
+    def test_an_hr_head_whose_last_day_is_over_answers_nothing(self):
+        waits = self.asked()
+        self.world.committed['Employee'][f'EMP-{HR}']['relieving_date'] = '2020-01-31'
+        self.act(HR)
+        self.assertFalse(window.may_answer(HR))
+        self.assertEqual(self.code(window.decide, waits, True), 'hr_head_only')
+        self.act(A)
+        self.assertEqual(self.code(window.ask, 'Salary Slip', 'SLIP-2', self.WHY), 'no_hr_head')
 
     def test_who_answers_is_asked_again_when_they_answer(self):
         case = self.asked()
@@ -1683,10 +1798,33 @@ class Windows(OwnerSite):
         window.finish(case)
         self.world.commit()
         self.assertEqual(self.roles(), {'System Manager'})
-        self.assertNotIn('notice_', str(self.world.notices), 'nobody reads a code')
+        told = [each for each in self.world.notices if 'window' in each[1]]
+        self.assertEqual([told[0][0], *told[1:]], [A, (A, 'Your window is closed.'), *((head, CHECK) for head in sorted((HR, PERSON)))], 'the owner gets none')
+        self.assertRegex(told[0][1], r'^The window is open for you until \d+ \w+: Pay\.$')
         self.assertEqual(self.world.committed['Personal Data Case'][case]['state'], 'Ended')
         self.act(A, 'qr')
         self.assertFalse(window.live(A))
+
+    def test_each_message_about_a_window_goes_once_and_to_no_head_who_left(self):
+        for user, staff in (('gone@x', {'status': 'Left'}), ('off@x', {'status': 'Active', 'relieving_date': '2020-01-31'})):
+            self.make_head(user)
+            self.world.committed['Employee'][f'EMP-{user}'] = {'name': f'EMP-{user}', 'user_id': user, **staff}
+        case = self.opened()
+        self.act(OWNER)
+        self.assertEqual(self.code(window.open_window, A, 'pay', 7, self.WHY), 'window_open_already')
+        self.world.rollback()
+        for time in ({'days': 8}, {}, {'minutes': 10}):   # the job, again at once, and the next one
+            self.ticks(**time)
+        self.act(A, 'qr')
+        window.before_work()
+        self.done(OWNER, window.finish, case)
+        self.assertEqual([each for each in self.world.notices if 'closed' in each[1]], [(A, 'Your window is closed.'), (HR, CHECK)])
+        self.assertEqual(len([each for each in self.world.notices if 'is open' in each[1]]), 1)
+        self.world.notices.clear()
+        with mock.patch.object(access, 'works_here', lambda user: user == 'gone@x', create=True):   # the one rule for everybody, once it is there
+            self.assertEqual(window._heads(), ['gone@x'])
+        with mock.patch.object(access, 'works_here', side_effect=ValueError, create=True):
+            self.assertEqual(sorted(window._heads()), sorted((HR, 'gone@x', 'off@x')), 'a fault does not stop the end, and nobody is missed')
 
     def test_the_first_request_after_the_end_takes_the_role_before_anything_runs(self):
         self.opened()
@@ -1806,7 +1944,7 @@ class Windows(OwnerSite):
             source = (folder / name).read_text(encoding='utf-8')
             for whose, code in re.findall(r"(\w+(?:\(\))?\.)?refuse\('(\w+)'", source):
                 theirs = whose in ('ownership.', 'administrators.')
-                said = owner_rules.text(code) if theirs else personal_texts.refusal(code, name='Ravi')
+                said = owner_rules.text(code) if theirs else personal_texts.refusal(code, name='Ravi', most=14)
                 self.assertRegex(said, r'^[A-Z].* .*\.$', (name, code))
                 seen.add(code)
         self.assertLessEqual({'administrator_unknown', 'days_not_allowed', 'window_open_already', 'kinds_needed', 'case_closed', 'owner_only', 'server_only'}, seen)
@@ -1823,10 +1961,9 @@ class Windows(OwnerSite):
                 self.world.rollback()
             self.act(PERSON)
             self.assertRaises(fake.PermissionError, window.mine)
-        changed = 'It was changed by someone else since you opened it, so nothing was saved. Open it again and decide again.'
-        self.assertEqual(said, [('window_open_already', 'Anna already has an open window. Nothing was changed.'), ('administrator_unknown', changed),
-                                ('days_not_allowed', changed), ('administrator_unknown', 'Only the admin can do this.')])
-        self.assertNotRegex(str(self.world.notices), 'window|notice_', 'no message while its words are not agreed')
+        self.assertEqual(said, [('window_open_already', 'Anna already has an open window. Nothing was changed.'), ('administrator_unknown', f"{self.world.committed['User'][PERSON].get('full_name') or PERSON} is not an active administrator any more. Nothing was changed."),
+                                ('days_not_allowed', 'At most 14 days are allowed. Nothing was changed.'), ('administrator_unknown', 'Only the admin can do this.')])
+        self.assertNotIn('notice_', str(self.world.notices))
 
     def test_the_phone_shows_exactly_the_kinds_that_are_opened(self):
         from erpnext_drive_integrations.custom_hr import computer_changes
@@ -1885,6 +2022,20 @@ class Windows(OwnerSite):
                     state['tell_lines'] = []
                 self.world.commit()
 
+    def test_the_end_of_set_up_of_a_rebuilt_record_counts_for_nothing(self):
+        staff, now = self.world.committed['Employee'][f'EMP-{PERSON}'], gates.NOW[0]
+        days = lambda n: now - datetime.timedelta(days=n)
+        staff.update(creation=days(50), owner=HR)
+        self.world.committed['Version'] = {'V': {'ref_doctype': 'Employee', 'docname': f'EMP-{PERSON}', 'owner': HR, 'creation': days(10),
+                                                 'data': json.dumps({'changed': [['user_id', None, PERSON]]})}}
+        self.handed_over(5)   # the day of the rebuilding: set-up may have ended long before the linking
+        for rebuilt, lines in ((False, []), (True, ['line_record_new_account'])):
+            with ownership.change() as state:
+                state.update(rebuilt=rebuilt, tell_lines=[])
+            self.world.commit()
+            self.looks(self.slip())
+            self.assertEqual(self.codes(minutes=5), lines, rebuilt)
+
     def test_no_internal_name_reaches_the_phone(self):
         from erpnext_drive_integrations.custom_hr import computer_changes, personal_texts
         kept, case = [], self.asked()
@@ -1896,11 +2047,9 @@ class Windows(OwnerSite):
         self.assertEqual(window.about(record)[0], 'Anna asks to read one personal record.')
         self.assertEqual(window.about(opening), ('Open a window for data moving', '', None))
         self.assertEqual(opening.new_value, f'Anna ({A})\nLeave and attendance, Pay\n1 day')
-        self.assertEqual((window.heading(opening), window.line(opening), window.line(record)), (None, None, None))
-        with mock.patch.dict(personal_texts.TEXTS, heading_window_open='H', line_window_open='{name} until {day}: {kinds}.'):
-            until = gates.NOW[0] + datetime.timedelta(days=1)
-            self.assertEqual((window.heading(opening), window.line(opening), window.line(record)),
-                             ('H', f'Anna until {until.day} {until:%B}: Leave and attendance, Pay.', None))
+        until = gates.NOW[0] + datetime.timedelta(days=1)
+        self.assertEqual((window.heading(opening), window.line(opening), window.heading(record), window.line(record)),
+                         ('Open this window?', f'Anna may work with personal records until {until.day} {until:%B}: Leave and attendance, Pay.', 'Read one personal record', None))
 
     def test_what_the_owner_can_choose_on_the_page(self):
         from erpnext_drive_integrations.custom_hr import computer_changes

@@ -201,7 +201,7 @@ def _administrators(approved, people):
 
 def heads(approved, people):
     """(the HR Heads who may decide, those who are an administrator too, by whichever account)."""
-    holders = [u for u in sorted(access_holders()) if frappe.db.get_value('User', u, 'enabled')]
+    holders = [u for u in sorted(access_holders()) if access.works_here(u)]
     admins = _administrators(approved, people)
     both = [u for u in holders if any(same(u, a, approved, people) for a in admins)]
     return [u for u in holders if u not in both], both
@@ -238,8 +238,18 @@ def _whose(mailbox, state, approved, people):
     return {'kind': 'personal', 'uuid': uuid, 'users': users, 'name': person.get('name') or person.get('username') or sorted(users)[0]}
 
 
+def _status(row):
+    """The state of a staff record, and Left as soon as its leaving date has passed, whatever the state still says."""
+    return 'Left' if access.leaving_date_passed(row) else (row or {}).get('status')
+
+
+def _status_of(name):
+    return _status(frappe.db.get_value('Employee', name, ['status', 'relieving_date'], as_dict=True))
+
+
 def _records(users):
-    return {row['name']: row['status'] for user in users for row in frappe.get_all('Employee', filters={'user_id': user}, fields=['name', 'status'])}
+    return {row['name']: _status(row) for user in users for row in frappe.get_all(
+        'Employee', filters={'user_id': user}, fields=['name', 'status', 'relieving_date'])}
 
 
 def _works(uuid, users, state, people):
@@ -253,7 +263,7 @@ def _works(uuid, users, state, people):
 
 def _statuses(uuid, users, state):
     """The staff records linked now, and those known as theirs that somebody has unlinked."""
-    known = {name: frappe.db.get_value('Employee', name, 'status') for name in state['staff'].get(uuid, [])}
+    known = {name: _status_of(name) for name in state['staff'].get(uuid, [])}
     return {name: status for name, status in dict(known, **_records(users)).items() if status}
 
 
@@ -271,7 +281,7 @@ def _left(whose, state):
     linked = _records(whose['users'])
     if not known or not set(linked) <= known or any(frappe.db.get_value('User', user, 'enabled') for user in whose['users']):
         return False
-    return all(frappe.db.get_value('Employee', name, 'status') == 'Left' for name in known)
+    return all(_status_of(name) == 'Left' for name in known)
 
 
 def _learn(state, approved, people, first=False):

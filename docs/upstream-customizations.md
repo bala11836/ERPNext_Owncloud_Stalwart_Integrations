@@ -1419,6 +1419,12 @@ Made against: v16.60.0 (`1b2d7e0`). See also FRAPPE-5, -7, -8.
   every party type of the account type when none is given). Look for new reports and tools of that kind.
 
 
+- **Who made a record is never written again** (27 December 2026; `custom_hr/record_maker.py`, every record type). Frappe (read in v16.63.1) writes `owner` and
+  `creation` of an existing record as a client sends them (`Document._save`, `db_update`) and compares the **sent** owner when it asks for rights
+  (`permissions.get_doc_permissions`, `is_user_owner`). A permission hook and an event for `"*"` put the stored ones back. **Upgrade: re-check** that the hooks of `"*"`
+  are still asked before those of the record type and before the owner is compared (`has_controller_permissions`, `reversed`), that `before_validate`, `before_cancel` and
+  `before_update_after_submit` still run before `db_update`, and that `set_user_and_timestamp` still fills a new record itself. **Silent** if it breaks: whoever made a record could approve it.
+
 - **What:** Frappe HR gives the Employee role read (and on several, write, create, submit or delete) on its pay
   records, filtered by User Permissions. ERPNext's Employee is a tree on `reports_to`, and a User Permission on one's
   own Employee also allows every record below it unless "hide descendants" is ticked (Frappe 16.60.2

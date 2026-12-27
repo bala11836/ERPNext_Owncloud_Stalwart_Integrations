@@ -91,8 +91,8 @@ dialog.ph-dialog::backdrop{background:#10264055}dialog.ph-dialog h2{margin:0 0 1
 #ph-web-pick{width:min(520px,calc(100vw - 32px))}#ph-web-pick-where{color:var(--ph-muted);font-size:12px;overflow-wrap:anywhere}#ph-web-pick-list{margin:10px 0;max-height:min(50dvh,420px);overflow:auto;border:1px solid var(--ph-line);border-radius:8px}#ph-web-pick-list .ph-row{display:flex;justify-content:space-between;gap:12px;width:100%;padding:8px 10px;border:0;border-bottom:1px solid var(--ph-line);background:transparent;color:inherit;text-align:left}#ph-web-pick-list .ph-row:hover,#ph-web-pick-list .ph-row:focus-visible{background:var(--ph-hover)}#ph-web-pick-list small{color:var(--ph-muted);white-space:nowrap}#ph-web-pick-list .ph-empty{margin:0;padding:12px;color:var(--ph-muted)}#ph-web-pick-note{min-height:1.6em}
 #ph-web-leave ul{margin:10px 0 0;padding-left:20px;max-height:30dvh;overflow:auto}#ph-web-leave .ph-actions,#ph-web-pick .ph-actions{display:flex;flex-wrap:wrap;justify-content:flex-end;gap:10px;margin-top:20px}#ph-web-leave button,#ph-web-pick .ph-actions button{padding:8px 16px;border:1px solid var(--ph-accent);border-radius:8px;background:transparent;color:var(--ph-accent)}#ph-web-leave button.ph-main{background:var(--ph-accent);color:#fff}:root{--ph-bad:#b3261e}:root[data-theme=dark]{--ph-bad:#f2a19b}@media(prefers-color-scheme:dark){:root[data-theme=auto]{--ph-bad:#f2a19b}}
 /* Errors, warnings and deleting: a drawn sign and another form, so that red is never the only difference (owner, 27 December 2026). */
-#ph-web-leave.ph-dialog button.ph-danger{background:var(--ph-card);border:2px solid var(--ph-bad);color:var(--ph-bad);font-weight:600}#ph-notices .ph-n-item[data-bad]>:first-child::before,.ph-tab-fail p::before{color:var(--ph-bad)}
-#ph-web-leave button.ph-danger::before,#ph-notice[data-bad] #ph-notice-open::before,#ph-notices .ph-n-item[data-bad]>:first-child::before,.ph-tab-fail p::before{content:"";content:"" / "Warning";display:inline-block;flex:none;width:1.15em;height:1.15em;margin-inline-end:.4em;vertical-align:-.2em;background:linear-gradient(currentColor,currentColor);clip-path:polygon(evenodd,50% 4%,100% 96%,0 96%,50% 4%,43% 36%,43% 68%,57% 68%,57% 36%,43% 36%,50% 4%,43% 75%,43% 88%,57% 88%,57% 75%,43% 75%,50% 4%)}#ph-top #ph-notice[data-bad] #ph-notice-open::before{margin:0;color:var(--ph-bad)}
+#ph-web-leave.ph-dialog button.ph-danger{background:var(--ph-card);border:2px solid var(--ph-bad);color:var(--ph-bad);font-weight:600}#ph-notices .ph-n-item[data-bad]>:first-child::before,.ph-tab-fail p::before,.ph-dialog [data-sign]::before{color:var(--ph-bad)}
+#ph-web-leave button.ph-danger::before,#ph-notice[data-bad] #ph-notice-open::before,#ph-notices .ph-n-item[data-bad]>:first-child::before,.ph-tab-fail p::before,[data-sign]::before{content:"";content:"" / "Warning";display:inline-block;flex:none;width:1.15em;height:1.15em;margin-inline-end:.4em;vertical-align:-.2em;background:linear-gradient(currentColor,currentColor);clip-path:polygon(evenodd,50% 4%,100% 96%,0 96%,50% 4%,43% 36%,43% 68%,57% 68%,57% 36%,43% 36%,50% 4%,43% 75%,43% 88%,57% 88%,57% 75%,43% 75%,50% 4%)}#ph-top #ph-notice[data-bad] #ph-notice-open::before{margin:0;color:var(--ph-bad)}
 #ph-web-leave button:disabled{opacity:.5}
 /* The Desk bar's tray on a thin client (owner, 22 December 2026): from the left, the calculator, the speaker, the date and
    time, then the person. The clock has two lines; a click opens a small month calendar; the speaker a volume slider. */
@@ -433,7 +433,7 @@ const holdsUnsaved=f=>new Promise(resolve=>{if(!talks(f)){resolve(false);return;
    records it still holds stay; any other page is loaded. */
 function goIn(f,path,href){if(originOf(f)!==location.origin){if(!tell(f,'open',{path}))f.src=href;return;}
  try{const w=f.contentWindow;if(path.startsWith('/desk/')&&w.location.pathname.startsWith('/desk/')&&w.frappe&&w.frappe.app&&w.frappe.router&&typeof w.frappe.router.route==='function'){w.history.pushState(null,'',path);w.dispatchEvent(new w.PopStateEvent('popstate'));return;}}catch(_){}f.src=href;}
-async function goWhenSaved(id,path,href,known){const turn=(turns.get(id)||0)+1;turns.set(id,turn);const dirty=await holdsUnsaved(known);if(turns.get(id)!==turn||frames.get(id)!==known)return;if(dirty){const w=waiting.get(id);waiting.set(id,{path,href});if(!w||w.path!==path)sayIt('This link opens when your work in '+(manifest.get(id)?.name||id)+' is saved.');return;}waiting.delete(id);goIn(known,path,href);}
+async function goWhenSaved(id,path,href,known){const turn=(turns.get(id)||0)+1;turns.set(id,turn);const dirty=await holdsUnsaved(known);if(turns.get(id)!==turn||frames.get(id)!==known)return;if(dirty){const w=waiting.get(id);waiting.set(id,{path,href});if(!w||w.path!==path)sayIt('This link opens when your work in '+(manifest.get(id)?.name||id)+' is saved.',true);return;}waiting.delete(id);goIn(known,path,href);}
 function openIn(id,path,push=true){const app=manifest.get(id);if(!app)return;const tab=deskTabs&&deskTabs.openIn(id,path);if(tab){waiting.delete(id);if(tab==='full')waiting.set(id,{path,tab:true});show(id,push);return;}
  const href=inside(app,path),known=frames.get(id);if(href&&!known){waiting.delete(id);pendingOpen={id,path:href};}
  /* loaded quietly and not signed in yet: it is loaded afresh anyway (wake), at the asked page */
@@ -835,7 +835,10 @@ const hostCan=what=>hostList().includes(what)&&(what!=='switch-off'||thinClient)
 let hostAsk=0;
 const askThinClient=type=>new Promise(resolve=>{const id='h'+(++hostAsk);let timer=0;const end=a=>{clearTimeout(timer);removeEventListener('message',on);resolve(a);},on=e=>{const d=e.data;if(e.source===window&&e.origin===location.origin&&d?.type==='thinclient-'+type&&d.id===id)end({ok:d.ok===true,error:String(d.error||'')});};
  addEventListener('message',on);timer=setTimeout(()=>end({ok:false,error:'failed'}),20000);window.postMessage({type:'thinclient-'+type+'-ask',id},location.origin);});
-const sayIt=text=>{$('ph-say-text').textContent=text;if(!$('ph-say').open)$('ph-say').showModal();};
+/* A text with the drawn warning sign (the [data-sign] rule) when something failed or is not allowed. */
+const signed=(box,text,bad)=>{box.textContent=text;box.toggleAttribute('data-sign',!!bad);};
+/* calm: nothing went wrong; every other text here is an error and has the sign. */
+const sayIt=(text,calm)=>{signed($('ph-say-text'),text,!calm);if(!$('ph-say').open)$('ph-say').showModal();};
 let hostBusy=false;
 async function lockNow(){closePops();if(hostBusy)return;hostBusy=true;let ok=false;try{const a=window.desktopClient?await wcCall('lock'):await askThinClient('lock');ok=!!a&&a.ok===true;}catch(_){}hostBusy=false;if(!ok)sayIt('It did not work. The screen is not locked. Try again.');}
 /* Switch off (the thin client only): unsaved work is asked about first, as at sign-out; downloads of the Web browser that
@@ -912,8 +915,8 @@ if(!r.ok||!m.ok){const e=new Error(String(m.message||'The server did not answer.
 /* a proof that was sent and does not count: the thin client's helper is told once; an older one does not know the call */
 if(e.code==='tc_not_proven'&&proof.signature)void tcCall('/session/proof-refused',{session_id:st.next_id}).catch(()=>{});
 throw e;}return m;};
-const tcNote=(text,action)=>{let box=$('ph-tc-note');if(!box){box=document.createElement('div');box.id='ph-tc-note';box.setAttribute('role','status');box.style.cssText='position:fixed;left:50%;top:72px;transform:translateX(-50%);z-index:2147483001;max-width:520px;padding:12px 16px;border-radius:8px;font:15px/1.4 system-ui,sans-serif;color:#fff;background:#1f3a5f;box-shadow:0 2px 10px rgba(0,0,0,.3);display:flex;gap:12px;align-items:center';document.body.append(box);}
-box.replaceChildren();const s=document.createElement('span');s.textContent=text;box.append(s);clearTimeout(box._t);box.hidden=false;
+const tcNote=(text,action,bad)=>{let box=$('ph-tc-note');if(!box){box=document.createElement('div');box.id='ph-tc-note';box.setAttribute('role','status');box.style.cssText='position:fixed;left:50%;top:72px;transform:translateX(-50%);z-index:2147483001;max-width:520px;padding:12px 16px;border-radius:8px;font:15px/1.4 system-ui,sans-serif;color:#fff;background:#1f3a5f;box-shadow:0 2px 10px rgba(0,0,0,.3);display:flex;gap:12px;align-items:center';document.body.append(box);}
+box.replaceChildren();const s=document.createElement('span');s.textContent=text;if(bad)s.setAttribute('data-sign','');box.append(s);clearTimeout(box._t);box.hidden=false;
 if(action){const b=document.createElement('button');b.type='button';b.textContent=action.label;b.style.cssText='font:inherit;padding:6px 12px;border-radius:6px;border:0;cursor:pointer';b.addEventListener('click',()=>{box.hidden=true;action.run();});box.append(b);b.focus();}
 else box._t=setTimeout(()=>{box.hidden=true;},9000);};
 const tcStatus=async()=>{const st=await tcCall('/session/status');return st&&st.available&&/^[0-9a-f]{32}$/.test(String(st.next_id||''))&&typeof st.device==='string'?st:null;};
@@ -929,7 +932,7 @@ const tcUnproven=again=>notices.put({key:'tc-proof',bad:true,stay:'act',text:'Th
    browser, then this page signs out without the usual notices (nothing of the person's work is open yet). */
 const tcPersonal=async st=>{try{const k=await tcTicket('personal',st);await tcCall('/session/begin',{session_id:st.next_id,ticket:k.ticket,profile:'personal',user:T.user});
 personalStarting=true;tcNote('Personal is starting. Nothing is saved.');setTimeout(finish,1500);}
-catch(e){if(e.code==='tc_not_proven'){tcUnproven(async()=>{let now=null;try{now=await tcStatus();}catch(_){}if(now)void tcPersonal(now);else tcUnproven(()=>void tcPersonal(st));});return;}tcNote((PLAIN[e.code]||('Personal could not start: '+e.message)),{label:'Continue to Work',run:()=>{tcWork(null);}});}};
+catch(e){if(e.code==='tc_not_proven'){tcUnproven(async()=>{let now=null;try{now=await tcStatus();}catch(_){}if(now)void tcPersonal(now);else tcUnproven(()=>void tcPersonal(st));});return;}tcNote((PLAIN[e.code]||('Personal could not start: '+e.message)),{label:'Continue to Work',run:()=>{tcWork(null);}},true);}};
 /* The thin client's browser extension hands this page the helper's token a moment after it loads (event thinclient-web-token); the first call waits for it, at most five seconds, or the helper would refuse it. */
 const tcTokenReady=()=>window.thinclientWebToken?Promise.resolve():new Promise(r=>{addEventListener('thinclient-web-token',r,{once:true});setTimeout(r,5000);});
 (async()=>{await tcTokenReady();let st;try{st=await tcStatus();}catch(_){return;}if(!st||typeof T.user!=='string'||!T.user)return;const cur=st.current;
@@ -1085,28 +1088,28 @@ const pick=el('ph-web-pick','dialog'),pickList=el('ph-web-pick-list'),pickWhere=
 el('ph-web-pick-close').addEventListener('click',()=>pick.close());
 const size=n=>n>=MB?(n/MB).toFixed(1)+' MB':n>=1024?Math.round(n/1024)+' KB':n+' B';
 const line=(text,detail,act)=>{const b=document.createElement('button');b.type='button';b.className='ph-row';b.setAttribute('role','listitem');const t=document.createElement('span');t.textContent=text;b.append(t);if(detail){const s=document.createElement('small');s.textContent=detail;b.append(s);}b.addEventListener('click',act);return b;};
-function openPicker(){pickNote.textContent='';if(!pick.open)pick.showModal();void browse(null);}
+function openPicker(){signed(pickNote,'');if(!pick.open)pick.showModal();void browse(null);}
 async function browse(at){const mine=++round;pickWhere.textContent=at?at.label:'Your Drive';const wait=document.createElement('p');wait.className='ph-empty';wait.textContent='Loading…';pickList.replaceChildren(wait);
 await driveUp();const d=await toDrive('web-files',at?{space:at.space,path:at.path}:{},null,20000);if(mine!==round)return;pickList.replaceChildren();
-if(at)pickList.append(line('← Back','',()=>void browse(at.up)));if(!d.ok){pickNote.textContent='Drive did not list this place ('+why(d.reason)+').';return;}
+if(at)pickList.append(line('← Back','',()=>void browse(at.up)));if(!d.ok){signed(pickNote,'Drive did not list this place ('+why(d.reason)+').',true);return;}
 const items=Array.isArray(d.items)?d.items.filter(x=>x&&typeof x.name==='string'&&typeof x.space==='string'&&typeof x.path==='string'):[];
 const rows=new Map();for(const it of items){const r=it.folder?line(it.name+' /','',()=>void browse({space:it.space,path:it.path,label:(at?at.label+' / ':'')+it.name,up:at})):line(it.name,size(Number(it.size)||0),()=>{if(!rows.get(it.id)?.away)void handOver(it);});pickList.append(r);if(!it.folder&&typeof it.id==='string'&&it.id)rows.set(it.id,{row:r,it});}
 void archiveNotes('drive',rows,()=>mine===round);
 if(!items.length){const p=document.createElement('p');p.className='ph-empty';p.textContent='Nothing here.';pickList.append(p);}}
-async function handOver(it){if(handing)return;if((Number(it.size)||0)>MAX){pickNote.textContent='"'+it.name+'" is larger than '+MAX/MB+' MB, so it cannot be added.';return;}
-handing=true;pickNote.textContent='Adding "'+it.name+'"…';try{const d=await toDrive('web-file',{space:it.space,path:it.path,max:MAX},null,120000);
-if(!d.ok||!(d.buffer instanceof ArrayBuffer)){pickNote.textContent='Could not read "'+it.name+'" ('+why(d.reason)+').';return;}if(d.buffer.byteLength>MAX){pickNote.textContent='"'+it.name+'" is too large.';return;}
+async function handOver(it){if(handing)return;if((Number(it.size)||0)>MAX){signed(pickNote,'"'+it.name+'" is larger than '+MAX/MB+' MB, so it cannot be added.',true);return;}
+handing=true;signed(pickNote,'Adding "'+it.name+'"…');try{const d=await toDrive('web-file',{space:it.space,path:it.path,max:MAX},null,120000);
+if(!d.ok||!(d.buffer instanceof ArrayBuffer)){signed(pickNote,'Could not read "'+it.name+'" ('+why(d.reason)+').',true);return;}if(d.buffer.byteLength>MAX){signed(pickNote,'"'+it.name+'" is too large.',true);return;}
 const name=String(it.name).replace(/[\/\\\u0000-\u001f]/g,'_').replace(/^\.+/,'').slice(0,180)||'file';
 const r=await (await helper('/web/handover?name='+encodeURIComponent(name),{method:'POST',headers:{'Content-Type':'application/octet-stream'},body:d.buffer})).json();
-pickNote.textContent='Added "'+String(r?.name||name).slice(0,120)+'". On the site, choose it in the upload box.';}catch(e){pickNote.textContent='The web browser did not take it'+(e.message?': '+e.message:'.');}finally{handing=false;}}
+signed(pickNote,'Added "'+String(r?.name||name).slice(0,120)+'". On the site, choose it in the upload box.');}catch(e){signed(pickNote,'The web browser did not take it'+(e.message?': '+e.message:'.'),true);}finally{handing=false;}}
 /* Sign-out: the downloads not saved yet are shown first. Save (the default) saves them now; Delete asks once more;
    Stay keeps the person signed in (also Escape). Then, once the sign-out really goes ahead, the web session ends. */
 const leaveBox=$('ph-web-leave'),askRow=$('ph-web-leave-ask'),sure=$('ph-web-leave-confirm'),leaveText=$('ph-web-leave-text'),leaveFiles=$('ph-web-leave-files');let choose=null,checking=false,listed=[],problem='';
 function showAsk(){askRow.hidden=false;sure.hidden=true;leaveFiles.replaceChildren(...listed.map(f=>{const li=document.createElement('li');li.textContent=String(f.name||'download').slice(0,120)+(Number(f.size)>0?' ('+size(Number(f.size))+')':'');return li;}));
-leaveText.textContent=(problem?problem+' ':'')+'You downloaded '+(listed.length===1?'this file':'these files')+' in the web browser. '+(listed.length===1?'It is':'They are')+' only in this computer\'s memory and will be lost when you sign out.';}
-function busy(on,text){for(const b of leaveBox.querySelectorAll('button'))b.disabled=on;if(text)leaveText.textContent=text;}
+signed(leaveText,(problem?problem+' ':'')+'You downloaded '+(listed.length===1?'this file':'these files')+' in the web browser. '+(listed.length===1?'It is':'They are')+' only in this computer\'s memory and will be lost when you sign out.',problem);}
+function busy(on,text){for(const b of leaveBox.querySelectorAll('button'))b.disabled=on;if(text)signed(leaveText,text);}
 for(const b of leaveBox.querySelectorAll('[data-choice]'))b.addEventListener('click',()=>{const c=b.dataset.choice;
-if(c==='delete'){askRow.hidden=true;sure.hidden=false;leaveText.textContent='Delete '+(listed.length===1?'this file':'these '+listed.length+' files')+' for good? They are not in your Drive and cannot be brought back.';sure.querySelector('[data-choice=back]').focus();return;}
+if(c==='delete'){askRow.hidden=true;sure.hidden=false;signed(leaveText,'Delete '+(listed.length===1?'this file':'these '+listed.length+' files')+' for good? They are not in your Drive and cannot be brought back.');sure.querySelector('[data-choice=back]').focus();return;}
 if(c==='back'){showAsk();askRow.querySelector('[data-choice=save]').focus();return;}if(choose)choose(c);});
 leaveBox.addEventListener('cancel',e=>{e.preventDefault();if(choose&&!leaveBox.querySelector('button:disabled'))choose('stay');});
 const decide=()=>new Promise(resolve=>{choose=c=>{choose=null;resolve(c);};showAsk();if(!leaveBox.open)leaveBox.showModal();askRow.querySelector('[data-choice=save]').focus();});
@@ -1149,7 +1152,7 @@ async function fromSite(d){const may=()=>webSites.some(s=>s.id===d.site&&s.downl
 const askBox=$('ph-web-ask'),askWhy=$('ph-web-ask-why'),askGo=$('ph-web-ask-go');let askHost='',askLast=0,askNext='',askFront=false;const askedOnce=new Map(),neverHosts=new Set();
 /* a click in one of our applications while another question is on its way comes after it */
 const askFree=()=>{askHost='';askLast=Date.now();const h=askNext;askNext='';if(h)void askSite(h,false);};
-const siteNote=(host,text,actions)=>notices.put({key:'blocked:'+host,text,stay:'seen',actions:actions||[{label:'OK',run(){}}]}),notAllowed=host=>siteNote(host,'This site is not allowed.');
+const siteNote=(host,text,bad,actions)=>notices.put({key:'blocked:'+host,text,bad:!!bad,stay:'seen',actions:actions||[{label:'OK',run(){}}]}),notAllowed=host=>siteNote(host,'This site is not allowed.',true);
 /* "Nothing was sent. Please try again." is said only when it is certain (agreed 27 December 2026): there is no connection, the ERP says
    `failed` (it kept nothing), or the answer got lost and the ERP, asked for the state only, knows of no request, also 3 seconds later: the ask may still have been on its
    way. null: not known, and the question is put again. An earlier try for this host that ended unknown is remembered until the ERP says
@@ -1160,7 +1163,7 @@ if(a?.ok===true||(a&&d.reason))askUnknown.delete(host);else if(d.reason)askUnkno
 async function webTry(d,host){const lost={ok:false,error:'failed'};if(d.reason&&navigator.onLine===false)return askUnknown.has(host)?null:lost;const a=await webErp('ask',d);if(!d.reason||(a&&!(a.error==='failed'&&askUnknown.has(host))))return a;
 const state=()=>webErp('ask',Object.assign({},d,{reason:''})),none=s=>!!s&&s.error==='no_reason';let s=await state();
 if(none(s)){await new Promise(r=>setTimeout(r,3000));s=await state();if(none(s))return lost;}return s&&s.ok===true?s:null;}
-function askAnswer(a,host){const st=a&&a.ok===true?a.state:a&&a.error;if(st==='sent'||st==='waiting')siteNote(host,'Sent to your administrator.');else if(st==='allowed'){notices.drop('blocked:'+host);void openHost(host,askFront);}else if(st==='never'||st==='not_address'){if(st==='never')neverHosts.add(host);notAllowed(host);}else if(st!=='no_reason')siteNote(host,st==='too_many'?TOO_MANY:st==='failed'?NOT_ASKED:NOT_SENT);return st;}
+function askAnswer(a,host){const st=a&&a.ok===true?a.state:a&&a.error;if(st==='sent'||st==='waiting')siteNote(host,'Sent to your administrator.');else if(st==='allowed'){notices.drop('blocked:'+host);void openHost(host,askFront);}else if(st==='never'||st==='not_address'){if(st==='never')neverHosts.add(host);notAllowed(host);}else if(st!=='no_reason')siteNote(host,st==='too_many'?TOO_MANY:st==='failed'?NOT_ASKED:NOT_SENT,true);return st;}
 function askBoxFor(host,why=''){askHost=host;askedOnce.set(host,Date.now());notices.drop('blocked:'+host);askWhy.value=why;askGo.disabled=!why;askBox.returnValue='';askBox.showModal();askWhy.focus();}
 /* front: Web itself was in front, so a page there may ask over and over without a click; a link in our own applications is a click. */
 /* At most three questions in a row, whatever the hosts; a request that is sent, or ten minutes, begin a new row. */
@@ -1171,11 +1174,11 @@ const a=await webAsk({host,client:wc?'windows':'thin',reason:''}),id=a&&(a.ok===
 /* no answer from the ERP: the list this page has stands */
 if(id){if(neverHosts.has(host))notAllowed(host);else openListed(id,host,front);askFree();return;}
 const st=!a&&askUnknown.has(host)?'no_reason':askAnswer(a,host);if(st!=='no_reason'){askFree();return;}
-if(Date.now()-(askedOnce.get(host)||-1e9)<600000){siteNote(host,$('ph-web-ask-text').textContent,[{label:'Cancel',run(){}},{label:'Ask',main:true,run:()=>{if(!askHost&&!askBox.open){askFront=false;askBoxFor(host);}}}]);askFree();return;}
+if(Date.now()-(askedOnce.get(host)||-1e9)<600000){siteNote(host,$('ph-web-ask-text').textContent,false,[{label:'Cancel',run(){}},{label:'Ask',main:true,run:()=>{if(!askHost&&!askBox.open){askFront=false;askBoxFor(host);}}}]);askFree();return;}
 inARow=inARow.filter(t=>Date.now()-t<600000);if(inARow.length>2){notAllowed('');askFree();return;}inARow.push(Date.now());askBoxFor(host);}
 askWhy.addEventListener('input',()=>{askGo.disabled=!askWhy.value.trim();});$('ph-web-ask-cancel').addEventListener('click',()=>askBox.close(''));
 askBox.addEventListener('cancel',()=>{askBox.returnValue='';});
-askBox.addEventListener('close',async()=>{const host=askHost,reason=askWhy.value.trim().slice(0,300);if(askBox.returnValue!=='ask'||!reason||!host){askFree();return;}const a=await webAsk({host,client:wc?'windows':'thin',reason});if(!a){askBoxFor(host,reason);return;}const st=askAnswer(a,host);if(st==='no_reason')siteNote(host,NOT_SENT);if(st==='sent')inARow=[];askFree();});
+askBox.addEventListener('close',async()=>{const host=askHost,reason=askWhy.value.trim().slice(0,300);if(askBox.returnValue!=='ask'||!reason||!host){askFree();return;}const a=await webAsk({host,client:wc?'windows':'thin',reason});if(!a){askBoxFor(host,reason);return;}const st=askAnswer(a,host);if(st==='no_reason')siteNote(host,NOT_SENT,true);if(st==='sent')inARow=[];askFree();});
 const openedHosts=new Map();/* a site that is refused again right after it was opened is not opened over and over */
 function openListed(id,host,front){const again=front&&Date.now()-(openedHosts.get(host)||0)<60000;openedHosts.set(host,Date.now());if(id&&!again)void openWeb(id);else say(notOpen({}),true);}
 async function openHost(host,front){await loadSites(true);openListed(webSiteOf(host,webSites),host,front);}
@@ -1436,7 +1439,7 @@ const archiveErp=(name,data)=>deskErp('file_archive.api.'+name,data);
 async function archiveNotes(kind,rows,still){if(!rows.size)return;const ids=[...rows.keys()],states={};for(let i=0;i<ids.length&&i<1000;i+=100){const a=await archiveErp('state',{kind,ids:ids.slice(i,i+100)});if(!still()||!a||!a.files||typeof a.files!=='object')return;for(const[id,f]of Object.entries(a.files))states[id]=f&&f.state;}
  const paint=(x,st)=>{const small=x.row.querySelector('small');x.away=st==='archived'||st==='coming';x.row.toggleAttribute('aria-disabled',x.away);if(x.away)x.row.setAttribute('aria-disabled','true');x.row.nextElementSibling?.classList.contains('ph-arch')&&x.row.nextElementSibling.remove();if(!x.away)return;
   const box=document.createElement('span'),t=document.createElement('small');box.className='ph-arch';t.textContent=st==='coming'?'Coming from the archive':'In the archive';if(small)small.replaceWith(t);else x.row.append(t);
-  if(st==='archived'){const b=document.createElement('button');b.type='button';b.textContent='Ask for it';b.addEventListener('click',async()=>{b.disabled=true;const r=await archiveErp('ask',{kind,id:x.it.id});if(r&&r.ok===true){box.remove();if(r.state==='here'){x.away=false;x.row.removeAttribute('aria-disabled');t.textContent='';return;}paint(x,'coming');sayIt(x.it.name+' is in the archive. It will be here within 24 hours. We will tell you.');}else{b.disabled=false;sayIt(r&&r.code==='too_many'?'You have asked for many files today. Try again tomorrow, or talk to your administrator.':!r||typeof r.code!=='string'||r.code==='not_reached'?'The archive cannot be reached now. Try again later.':'Could not send. Nothing was sent.');}});box.append(b);x.row.after(box);}};
+  if(st==='archived'){const b=document.createElement('button');b.type='button';b.textContent='Ask for it';b.addEventListener('click',async()=>{b.disabled=true;const r=await archiveErp('ask',{kind,id:x.it.id});if(r&&r.ok===true){box.remove();if(r.state==='here'){x.away=false;x.row.removeAttribute('aria-disabled');t.textContent='';return;}paint(x,'coming');sayIt(x.it.name+' is in the archive. It will be here within 24 hours. We will tell you.',true);}else{b.disabled=false;sayIt(r&&r.code==='too_many'?'You have asked for many files today. Try again tomorrow, or talk to your administrator.':!r||typeof r.code!=='string'||r.code==='not_reached'?'The archive cannot be reached now. Try again later.':'Could not send. Nothing was sent.');}});box.append(b);x.row.after(box);}};
  for(const[id,x]of rows)if(['archived','coming'].includes(states[id]))paint(x,states[id]);}
 /* m.open, and a link in a mail: the file page of this host with its id, nothing else (fileLink). Such a page gives the file as a download, which a quiet frame takes like any other of
    our own; a page instead of a file (it went away again, a sign-in) is shown in the business system's place. */

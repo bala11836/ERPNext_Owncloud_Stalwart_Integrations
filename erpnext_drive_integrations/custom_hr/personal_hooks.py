@@ -10,11 +10,13 @@ P = "erpnext_drive_integrations.custom_hr.permissions."
 W = "erpnext_drive_integrations.custom_hr.personal_window."
 M = "erpnext_drive_integrations.custom_hr.personal_people."
 T = "erpnext_drive_integrations.custom_hr.personal_templates."
+R = "erpnext_drive_integrations.custom_hr.record_maker."
 # Copies and logs about other records (the same names as personal_data.KEPT; a test keeps them equal).
 KEPT = ("Version", "Deleted Document", "Comment", "Communication", "Email Queue", "Data Import", "Activity Log",
         "Document Share Key", "Error Log", "Submission Queue", "Integration Request", "Milestone", "View Log", "Prepared Report")
-# Our own records with a face, a score or a place that had no rule of their own.
-FACES = ("Field Face Enrolment", "Field Face Attempt", "Field Face Change", "Biometric Consent", "Blocked Face", "Field Fence Event")
+# Our own records with a face, a score or a place, or with what somebody did on a day away, that had no rule of their own.
+FACES = ("Field Face Enrolment", "Field Face Attempt", "Field Face Change", "Field Face Reregistration", "Biometric Consent", "Blocked Face",
+         "Field Fence Event", "Presence Incident")
 
 TYPES = ("Additional Salary", "Appointment Letter", "Appraisal", "Arrear", "Attendance", "Attendance Request",
          "Bank Details Change Request", "Compensatory Leave Request", "Employee", "Employee Advance",
@@ -45,9 +47,11 @@ joined_query_conditions = {**dict.fromkeys(KEPT, D + "kept_query"), **dict.fromk
 
 joined_has_permission = {**dict.fromkeys(KEPT, D + "kept_permission"), **dict.fromkeys(FACES, P + "record_permission"),
                          "File": D + "file_permission", **dict.fromkeys(BY_PERSON, M + "has_permission"),
-                         **dict.fromkeys(PARTIES, M + "party_permission")}
+                         **dict.fromkeys(PARTIES, M + "party_permission"),
+                         "*": R + "may"}   # who made a record is never written again; Frappe asks "*" before the record type's own rules
 extend_doctype_class = {"File": D + "FileGuard", "Employee": D + "OwnRecord", "User": D + "OwnRecord", "Report": M + "ReportGuard"}
-doc_events = {**{kind: _on(D + "guard_about", "validate") for kind in ("Notification", "Webhook", "Print Format", "Auto Email Report", "Auto Repeat",
+doc_events = {"*": _on(R + "keep", "before_validate", "before_cancel", "before_update_after_submit"),
+              **{kind: _on(D + "guard_about", "validate") for kind in ("Notification", "Webhook", "Print Format", "Auto Email Report", "Auto Repeat",
                                                                     "Web Form", "Assignment Rule", "Milestone Tracker")},
               **{kind: _on(D + "guard_script", "validate") for kind in ("Client Script", "Custom HTML Block")},
               # Every personal type and Employee (the same names as personal_rules; a test keeps them equal).

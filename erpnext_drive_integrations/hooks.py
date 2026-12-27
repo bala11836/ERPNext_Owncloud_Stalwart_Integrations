@@ -70,6 +70,11 @@ for _feature in ("portal", "custom_hr", "onboarding", "drive_store", "chat_rooms
     website_route_rules.extend(getattr(_fragment, "website_route_rules", []))
     fixtures.extend(getattr(_fragment, "fixtures", []))
 
+# Who made a record is put back before any other check of a save looks at it (custom_hr/record_maker.py).
+_maker = "erpnext_drive_integrations.custom_hr.record_maker.keep"
+for _handlers in doc_events["*"].values():
+    _handlers.sort(key=lambda each: each != _maker)
+
 # P398: the record of what administrators do comes first after an answer, so a failure in another hook does not take the line
 # away; and last of the hooks that sign somebody in or refuse them, so it knows who begins what.
 _record = "erpnext_drive_integrations.admin_record.service."

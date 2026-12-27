@@ -5,6 +5,7 @@ switch per site; restricted hours per company or site; short sessions during the
 retention jobs), the admin page's reads and the Desk page's half of the agreement with the thin client's helper.
 Frappe is faked; the module's own code is imported for real. Written with AI assistance (Claude).
 """
+import contextlib
 import datetime
 import json
 import re
@@ -1161,6 +1162,22 @@ class OpenedAgain(CallsBase):
         self.assertEqual([self.row(sid)['status'] for sid in (SID2, 'c' * 32)], ['open', 'open'])
         self.beat()
         self.assertEqual((self.row()['status'], api.close_stale()), ('ended', 0), 'for good')
+
+    def test_a_replaced_session_on_a_pc_with_a_fast_clock_is_closed_too(self):
+        """Its last word may lie up to two minutes ahead of the server's time (`CLOCK_AHEAD_SECONDS`)."""
+        for by_the_job in (False, True):
+            with self.subTest(by_the_job=by_the_job):
+                FRAPPE.store.rows.clear()
+                self.now = self.T0
+                self.t = self.ticket()['ticket']
+                self.now += 60
+                self.beat(self.now + 90)
+                self.assertEqual(self.row()['last_seen'], self.now + 90)
+                with mock.patch.object(api, '_close', side_effect=RuntimeError) if by_the_job else contextlib.nullcontext():
+                    self.ticket(sid=SID2, user='boss@example.com')
+                if by_the_job:
+                    self.assertEqual((self.row()['status'], api.close_stale()), ('open', 1))
+                self.assertEqual((self.row()['status'], self.row()['reason'], self.row(SID2)['status']), ('ended', 'unknown', 'open'))
 
     def test_a_session_the_job_cannot_close_stops_no_other(self):
         self.ticket(sid=SID2, device='thinclient-other')

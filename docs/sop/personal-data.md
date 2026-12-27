@@ -80,7 +80,7 @@ Possible once the phone app has the page for it and `personal_record_answers` st
    (`owner_only`). Afterwards the HR Head links the accounts, many at once with Data Import (update; columns ID and User ID). Keep the source files in one folder on one computer.
 4. When finished, the administrator or the owner ends it the same day. Do not wait for the last day.
 5. **Delete the source files** from the computer, the download folder and the recycle bin. The system cannot do this.
-6. Tell the HR Head in person that the window is closed (the system sends no message yet) and ask them to check: open ten people and compare names, pay and bank accounts with the source.
+6. When it closes, the system sends every HR Head a message that asks them to check. They open ten people and compare names, pay and bank accounts with the source.
 7. If more time is needed, the owner opens a new window.
 
 ## Checks
@@ -123,6 +123,10 @@ Not covered by the tests in the repository; do them before the first release and
     one line for it. The same for the payslip and the hiring papers of the HR Head and of the owner: only the owner can say yes. An administrator with the role HR Head is refused.
 21. With one Form 16 on the site: an administrator finds neither it nor a TDS Return, in a list, a report, an export or a link field, and sees no UAN on the employee. The HR Head reads
     all of it. Somebody with Payroll Manager from the owner makes and files as before.
+
+21. An administrator opens the lists Presence Incident and Field Face Reregistration, and "Away-day incidents" on the phone: nothing there. The HR Head sees and decides them.
+22. Give the HR Head of the test site a leaving date of yesterday, the account still on: within the hour the owner hears that there is no HR Head, and a question about a record finds nobody to answer; the owner and the HR Head get the sentence about the staff record, once. Empty the date again.
+23. Give a test administrator a leaving date of yesterday and ask for the owner's new phone by the master password: that administrator still gets the warning and can stop it. The HR Head tries to change the leaving date of the owner: refused.
 
 ## If it goes wrong
 

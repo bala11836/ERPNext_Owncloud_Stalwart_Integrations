@@ -147,7 +147,7 @@ minute apart), also after the stop.
   without one, by that sign-in name. **One rule for both: a name is shown only when it belongs to one person,** compared with every full name, sign-in name and address of all others, also of
   people who are gone. Otherwise it is "Somebody", also after the owner agreed to the name, and the account waits in the owner's list with who else has it. Until the owner agrees, it takes no
   name from anybody. A name that only looks alike (another letter, an added initial) is not recognised. Two accounts of one person
-  that share an address are "Somebody" too when that address is the sign-in name.
+  that share an address are "Somebody" too when that address is the sign-in name. **Do not agree to a row that says somebody else has that name:** have that account renamed or deleted first, and look in the sign-in service's own log for who made it. After a yes both people are "Somebody" in warnings.
   The full name is kept sealed as it was when the person was first seen: a later change here gives nobody a colleague's name. For an administrator of the
   sign-in service such a change, or an account here that they did not have, waits in the owner's list and is told like a change of their account; for others the kept name stays. People with
   the same full name are all called by their sign-in names, also after the owner agreed to such a name; the list says who else has it. Never by the name shown in the sign-in service, which everybody can write. An administrator's changed shown name is told like any other change of their account.

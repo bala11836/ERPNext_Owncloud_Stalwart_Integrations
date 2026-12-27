@@ -189,6 +189,8 @@ on the server, so it follows them to another computer. Only the name is told to 
 with a contrast of at least 4.5 for text and 3 for controls, checked by a test.
 The Windows client's window, tabs and own pages follow it while the person is signed in; before and after that the default counts, so nobody sees whose PC it was.
 
+- **Where:** guide [the Desk](guides/desk-portal.md), "The colour themes"; `tests/test_desk_colours.py`.
+
 ### Outside websites: an address may be typed, and asked for with one button (owner, 27 December 2026, P374)
 
 - **Decided** (owner: "yes, build the + tab and ask admin button"): the outside window has a `+` for a new tab with one box for an address. A listed site opens there; for any other the tab shows "This site is not on our list. Why do you

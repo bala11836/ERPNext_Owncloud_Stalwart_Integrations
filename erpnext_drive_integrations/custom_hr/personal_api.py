@@ -1,6 +1,6 @@
 """The calls for one personal record or a window (personal_window.py; owner, 27 December 2026): first the Desk's, then those for
-the phone app's page "Read one personal record". The app knows this file by its contract (`contract.MODULES`): a change of a call here
-needs a new number there. Arguments and answers: API.md, "One personal record"."""
+the phone app's page "Read one personal record". This file joins the contract the app knows (`contract.MODULES`), with a new number, in
+the change that brings that page into the app: a new number before it would switch features of today's apps off. Arguments and answers: API.md, "One personal record"."""
 import frappe
 
 from erpnext_drive_integrations.custom_hr import ownership, personal_roles, personal_told, personal_window, presence

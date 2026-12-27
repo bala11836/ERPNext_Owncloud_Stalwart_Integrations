@@ -15,6 +15,7 @@
   const QUESTIONS = [['work', 'Is it for our work?'], ['personal', 'Can people sign in with a personal account?'],
                      ['send_out', 'Can files be sent out through it?']];
   const TICKS = [['media', 'Camera and microphone'], ['upload', 'Upload files'], ['download', 'Download files']];
+  const CLIENTS = {windows: 'Windows client', thin: 'Thin client'};
   let sites = [], stored = '[]', version = '', asked = 0;
 
   async function call(method, body) {
@@ -117,7 +118,11 @@
         const why = await tell('Why do you refuse? ' + r.person + ' will see this.', 'Refuse', true);
         if (why !== null) await decide({id: r.id, approve: false, why});
       }));
-      box.append(make('p', r.person + ' asks for ' + r.host + '. Reason: ' + r.reason), ...questions(it), tickRow, form, buttons);
+      // The full address is text to read, never a link: it is judged here and opened by hand.
+      const from = [CLIENTS[r.client], when(r.asked)].filter(Boolean).join(' · ');
+      box.append(make('p', r.person + ' asks for ' + r.host + '. Reason: ' + r.reason),
+                 ...(r.url ? [make('p', (r.from_url ? r.from_url + ' → ' : '') + r.url, 'ws-url')] : []),
+                 make('p', from, 'pn-hint'), ...questions(it), tickRow, form, buttons);
       cards.set(r.id, box);
     }
     card.replaceChildren(...list.map((r) => cards.get(r.id)));

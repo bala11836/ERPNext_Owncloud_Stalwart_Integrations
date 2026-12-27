@@ -31,6 +31,9 @@ FORMER_LIMITS = (20, 100)      # sites, hosts together: what a thin client with 
 NEW_LIMITS = (100, 400)        # the same with the image that knows the ticks; only once every thin client has it
 HOSTS_PER_SITE_MAX = 20        # tcsettings LIMITS['web.site_hosts']: the site's own address and the ones beneath it
 REASON_MAX = 300
+URL_MAX = 2000                 # a full address in a request, as typed or clicked
+ADDRESS_DAYS = 30              # it is deleted this long after the answer; the part after its "?" with the answer
+CLIENTS = ('windows', 'thin')
 # The settings on the record type "Thin Client Web Sites" (System Manager): default, lowest, highest.
 SETTINGS = {'asks_per_day': (20, 1, 200), 'log_days': (365, 180, 3650)}
 BLOCKED_PER_SITE_MAX = 50      # blocked addresses kept beneath one site; more are not recorded
@@ -229,6 +232,54 @@ def refused_hosts(words, hosts, own):
 def parse_host(text):
     """An address beneath a site: a host name (a typed or pasted https:// address gives its host, whatever follows it)."""
     return _parts(text)[0]
+
+
+def parse_url(text):
+    """A full address in a request as (url, host): https or http, no name or password, no port of its own; without the part
+    after "#". It is only read by the administrators, never opened from here. Invalid('not_address') otherwise."""
+    raw = text.strip() if isinstance(text, str) else ''
+    try:
+        if not raw or len(raw) > URL_MAX or any(c.isspace() or not c.isprintable() or c == '\\' for c in raw):
+            raise ValueError
+        parts = urllib.parse.urlsplit(raw)
+        host = parts.netloc.lower().removesuffix({'https': ':443', 'http': ':80'}[parts.scheme.lower()])
+    except (ValueError, KeyError):
+        raise Invalid('not_address') from None
+    host = host[:-1] if host.endswith('.') else host
+    if not host_ok(host):
+        raise Invalid('not_address')
+    url = raw.partition('#')[0]
+    for sign, code in (('<', '%3C'), ('>', '%3E'), ('"', '%22')):      # as a browser sends them; Frappe would clean them out as markup
+        url = url.replace(sign, code)
+    return url, host
+
+
+def asked_address(url, host):
+    """(url, host) of a request: the host comes out of the address itself, and one sent beside it must be the same. A host
+    alone still works."""
+    if url in (None, ''):
+        return '', parse_host(host)
+    url, found = parse_url(url)
+    if host not in (None, '') and parse_host(host) != found:
+        raise Invalid('not_address')
+    return url, found
+
+
+def before_query(url):
+    return (url or '').partition('?')[0]
+
+
+def page_before(text):
+    """The page whose link led to an address, without the part after "?"; empty when it is no web address."""
+    try:
+        return before_query(parse_url(text)[0])
+    except Invalid:
+        return ''
+
+
+def hosts_only(text):
+    """Somebody's own words with every full address in them cut to its host, for a log and an alert."""
+    return re.sub(r'(?i)(?:https?://)?(?:[^\s/?#@]*@)?([^\s/?#@]+\.[^\s/?#@]+)[/?#]\S+', r'\1', text)
 
 
 def make_id(name, host, taken):

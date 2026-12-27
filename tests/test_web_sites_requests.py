@@ -279,6 +279,8 @@ class Document(Row):
 
     def save(self):
         self.validate()
+        old = FAKE.tables.get(self.doctype, {}).get(self.name) or {}       # the version history: what a save changed
+        FAKE.versions.append([(k, old.get(k), v) for k, v in self.items() if old and old.get(k) != v])
         if self.doctype == SITES:
             FAKE.single = copy.deepcopy(dict(self))
         else:
@@ -287,7 +289,8 @@ class Document(Row):
 
 
 def match(row, filters):
-    ops = {'>': lambda a, b: a is not None and a > b, '<': lambda a, b: a is not None and a < b, 'in': lambda a, b: a in b}
+    ops = {'>': lambda a, b: a is not None and a > b, '<': lambda a, b: a is not None and a < b, 'in': lambda a, b: a in b,
+           '!=': lambda a, b: a is not None and a != b}
     return all(ops[want[0]](row.get(k), want[1]) if isinstance(want, list) else row.get(k) == want
                for k, want in filters.items())
 
@@ -299,7 +302,7 @@ class Fake:
         self.tables = {REQUEST: {}, LOG: {}}
         self.single = {'doctype': SITES, 'name': SITES, 'seeded': 1, 'ticks': 'set', 'sites': [], 'addresses': []}
         self.user, self.conf, self.errors, self.alerts, self.seen = 'admin@example.com', {}, [], {}, []
-        self.calls, self.now = {}, 1_798_300_000.0
+        self.calls, self.now, self.versions, self.enabled = {}, 1_798_300_000.0, [], {}
         self.committed = self.state()
         self.publisher, self.sent, self.alerts_fail = (200, {'ok': True}), [], False
         self.listed = (200, {'ok': True, 'sites': [], 'media_sites': []})
@@ -324,11 +327,11 @@ def make_frappe():
         raise exc(message)
     frappe.throw = throw
     frappe.session = type('Session', (), {'user': property(lambda s: FAKE.user)})()
-    frappe.local = types.SimpleNamespace(response={})
     frappe.form_dict = {}
+    frappe.local = types.SimpleNamespace(response={}, form_dict=frappe.form_dict)
     frappe.conf = types.SimpleNamespace(get=lambda k, d=None: FAKE.conf.get(k, d))
     frappe.get_roles = lambda user: ['System Manager'] if user.startswith('admin') else ['Employee']
-    frappe.log_error = lambda *a, **k: FAKE.errors.append(a)
+    frappe.log_error = lambda *a, **k: FAKE.errors.append((*a, dict(frappe.form_dict)))       # as Frappe: with the call's fields
     classes = {}
 
     def cls(doctype):
@@ -366,7 +369,8 @@ def make_frappe():
         count=lambda doctype, filters: len(get_all(doctype, filters, ['name'])),
         set_single_value=lambda doctype, field, value, **k: FAKE.single.update({field: value}),
         get_single_value=lambda doctype, field: FAKE.single.get(field),
-        commit=commit, rollback=lambda save_point=None: FAKE.rollback(save_point), savepoint=lambda name: None, delete=delete)
+        set_value=lambda doctype, name, values, **k: FAKE.tables[doctype][name].update(values),
+        get_value=lambda doctype, name, field: FAKE.enabled.get(name), commit=commit, rollback=lambda save_point=None: FAKE.rollback(save_point), savepoint=lambda name: None, delete=delete)
     model, document = types.ModuleType('frappe.model'), types.ModuleType('frappe.model.document')
     document.Document, model.document, frappe.model = Document, document, model
     utils = types.ModuleType('frappe.utils')

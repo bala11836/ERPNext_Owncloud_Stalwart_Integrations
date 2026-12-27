@@ -55,8 +55,13 @@ administrator works and ends, the HR Head checks the result.
    - Nobody answers their own question, also not with a second account. If you know that two accounts are one person and the system let it through, tell the owner.
    - An administrator who also has the role HR Head cannot answer. Ask an HR Head who is no administrator.
    - No HR Head: nobody can answer. The owner gives a person the role HR Head first. Do not use a window instead.
-3. The administrator reads the record within the hour. It closes by itself; the HR Head can end it earlier.
+   - **An investigation:** if the person must not hear of it yet, the HR Head asks the owner while saying yes, before the record is read; later is too late.
+     Only the owner can agree. After 14 days the owner is asked again every day.
+3. The administrator reads the record within the hour. At the first look the person gets a message: who read what, when, who approved it and why. So write
+   the reason so that this person may read it. It closes by itself; the HR Head can end it earlier.
 4. The owner reads the opened records in the Monday report and asks the HR Head about one they do not expect.
+5. The person asks HR about the message: the HR Head explains. A record about several people (a payroll run) sends no message: the HR Head tells those people
+   where it is needed. No message goes out during set-up or inside a window (part C).
 
 ### C. A window
 

@@ -3,7 +3,7 @@ a screen in the owner's phone app. No screen shows them yet: their texts wait fo
 file joins the contract the app knows (`contract.MODULES`); until then no app calls it."""
 import frappe
 
-from erpnext_drive_integrations.custom_hr import ownership, personal_roles, personal_window, presence
+from erpnext_drive_integrations.custom_hr import ownership, personal_roles, personal_told, personal_window, presence
 from erpnext_drive_integrations.custom_hr.owner_api import _once
 from erpnext_drive_integrations.custom_hr.computer_changes import limited
 
@@ -65,13 +65,14 @@ def owner_data_list():
 
 
 @frappe.whitelist(methods=['POST'])
-def owner_data_decide(case, approve, request_id=None):
-    """The signed answer to a single case: an HR Head's, or the owner's for a record about the owner or an HR Head. Refusals: phone_only,
+def owner_data_decide(case, approve, request_id=None, hold_back=None):
+    """`hold_back`: why the person should not be told yet (message_hold). The signed answer to a single case: an HR Head's, or the owner's for a record about the owner or an HR Head. Refusals: phone_only,
     signature_*, hr_head_only, owner_only, own_request, administrator_no_approval, case_unknown, case_closed, record_not_found,
-    administrator_unknown, signin_service_error, server_only, and those of every approval (no_check_in, away_today)."""
+    administrator_unknown, signin_service_error, server_only, hold_not_ready, and those of every approval (no_check_in, away_today)."""
     presence.guard('approve')
     approve = str(approve).lower() in ('1', 'true', 'yes')
-    return _once('owner_data_decide', request_id, lambda: personal_window.decide(case, approve), case=case, approve=approve)
+    return _once('owner_data_decide', request_id, lambda: personal_window.decide(case, approve, hold_back), case=case, approve=approve,
+                 hold_back=str(hold_back or ''))
 
 
 @frappe.whitelist(methods=['POST'])
@@ -89,6 +90,24 @@ def owner_data_end(case, request_id=None):
     """The owner ends a case or a window, an HR Head a case. No signature: it only takes away. Refusals: phone_only, case_unknown."""
     ownership.require_app()
     return _once('owner_data_end', request_id, lambda: personal_window.finish(case), case=case)
+
+
+@frappe.whitelist(methods=['POST'])
+def message_hold(case, reason, request_id=None):
+    """The HR Head who answers for the record asks the owner to hold back the message to the person; the owner's own word counts at once.
+    Refusals: phone_only, signature_*, hr_head_only, owner_only, own_request, administrator_no_approval, reason_needed, case_unknown,
+    case_closed (the person was told, or it is held already), hold_not_ready, signin_service_error, and those of every approval."""
+    presence.guard('approve')
+    return _once('message_hold', request_id, lambda: personal_told.ask(case, reason), case=case, reason=reason)
+
+
+@frappe.whitelist(methods=['POST'])
+def message_decide(case, hold, request_id=None):
+    """The owner alone. `hold` 1: the person is not told for 14 days, then the owner is asked again; 0: they are told. Answers `until`.
+    Refusals: phone_only, signature_*, owner_only, case_unknown, case_closed, hold_not_ready, and those of every approval."""
+    presence.guard('approve')
+    hold = str(hold).lower() in ('1', 'true', 'yes')
+    return _once('message_decide', request_id, lambda: personal_told.decide(case, hold), case=case, hold=hold)
 
 
 @frappe.whitelist(methods=['POST'])

@@ -144,8 +144,8 @@ def ask(record_type, record_name, reason):
 
 
 def read(case):
-    """The one record of an open case, as values: no files, pictures or passwords. Every read is written down."""
-    from erpnext_drive_integrations.custom_hr import personal_who
+    """The one record of an open case, as values: no files, pictures or passwords. Every read is written down, and at the first one the person is told."""
+    from erpnext_drive_integrations.custom_hr import personal_told, personal_who
     user = _administrator(frappe.session.user)
     entry = _entries(user).get(str(case or ''))
     if not entry or entry['kind'] != RECORD:
@@ -160,6 +160,7 @@ def read(case):
         frappe.db.commit()   # the refusal undoes the request, and nothing else was written in it
         refuse('case_closed')
     _note('open', entry['type'], entry['name'], case, whose=personal_who.whose(doc), by=ownership.full_name(entry['approver']))
+    personal_told.first_read(case, _row(case), doc)
     return {'code': 'done', 'case': case, 'record_type': entry['type'], 'record_name': entry['name'],
             'until': ownership.shown(entry['until']), 'fields': _values(doc)}
 
@@ -220,8 +221,8 @@ def _may_answer(row, user):
 
 def waiting():
     """For the owner: the questions they answer, all that is open, and which roles of administrators wait (personal_roles). For an
-    HR Head: the questions they answer and the single cases that are open."""
-    from erpnext_drive_integrations.custom_hr import access, personal_who
+    HR Head: the questions they answer and the single cases that are open. `messages`: who was not told yet that their record was opened."""
+    from erpnext_drive_integrations.custom_hr import access, personal_told, personal_who
     state, user = ownership.current() or {}, frappe.session.user
     owner = access.is_owner()
     if not owner and not access.is_hr_head(user):
@@ -229,7 +230,7 @@ def waiting():
     if not owner and personal_who.is_administrator(user):
         refuse('administrator_no_approval')
     opened = [row for row in _rows({'state': OPEN}) if owner or row.kind == RECORD]
-    found = {'waiting': [_public(row) for row in _rows({'state': WAITING}) if not _why_not(row, user)], 'open': [_public(row) for row in opened],
+    found = {'messages': personal_told.waiting(user, owner), 'waiting': [_public(row) for row in _rows({'state': WAITING}) if not _why_not(row, user)], 'open': [_public(row) for row in opened],
              'roles': {}, 'kinds': [], 'days': None, 'most_days': None}
     if owner:
         found.update(roles={each: list(roles) for each, roles in (state.get('waiting') or {}).items()}, kinds=list(rules.KINDS),
@@ -237,14 +238,14 @@ def waiting():
     return found
 
 
-def decide(case, approve):
-    """The signed answer to a question for one record."""
+def decide(case, approve, hold_back=None):
+    """The signed answer to a question for one record. `hold_back`: why the person should not be told yet (personal_told)."""
     ownership.signed()
     ownership.current()   # a record that cannot be read is its own refusal
-    return _decide(case, approve)
+    return _decide(case, approve, hold_back)
 
 
-def _decide(case, approve):
+def _decide(case, approve, hold_back=None):
     from erpnext_drive_integrations.custom_hr import access, presence
     row = _locked(case)
     if row.state != WAITING:
@@ -258,7 +259,7 @@ def _decide(case, approve):
     minutes = min(60, int(presence.setting('personal_case_minutes')))
     return _open(row, {'user': _administrator(row.administrator), 'kind': RECORD, 'type': row.record_type, 'name': row.record_name,
                        'by': 'owner' if access.is_owner() else 'hr_head', 'approver': frappe.session.user},
-                 datetime.timedelta(minutes=minutes), 'notice_case_opened')
+                 datetime.timedelta(minutes=minutes), 'notice_case_opened', hold_back)
 
 
 def open_window(user, kinds, days, reason):
@@ -297,7 +298,8 @@ def _open_window(user, kinds, days, reason):
     return _open(_locked(case), {'user': user, 'kind': WINDOW, 'kinds': kinds}, datetime.timedelta(days=days), 'notice_window_opened')
 
 
-def _open(row, entry, lasts, notice):
+def _open(row, entry, lasts, notice, hold_back=None):
+    from erpnext_drive_integrations.custom_hr import personal_told, personal_who
     until = ownership.now() + lasts
     with ownership.change() as state:
         if entry['kind'] == WINDOW and any(each['kind'] == WINDOW for each in _entries(entry['user'], state).values()):
@@ -305,6 +307,10 @@ def _open(row, entry, lasts, notice):
         state.setdefault('open', {})[row.name] = dict(entry, until=until.isoformat())
         if entry['kind'] == WINDOW:
             _put_roles(entry['user'], live_roles(entry['user'], state))
+        else:
+            personal_told.begins(state, row, until.isoformat(), personal_who.whose(frappe.get_doc(row.record_type, row.record_name)))
+            if hold_back:
+                personal_told.hold_back(state, row, hold_back)
     frappe.db.set_value(DOCTYPE, row.name, {'state': OPEN, 'opened_at': frappe.utils.now_datetime(), 'opened_by': frappe.session.user,
                                             'ends_at': ownership.shown(until.isoformat())})
     _step('opened', row, ownership.shown(until.isoformat()))
@@ -316,12 +322,12 @@ def _what(row):
     return f'{row.record_type} {row.record_name}' if row.kind == RECORD else f'the records {row.data_kinds}'
 
 
-def _step(step, row, more=''):
-    """Each step of a question, with its reason: asked, refused, opened, ended. A line in the owner's log and a sealed one in the
+def _step(step, row, more='', reason=None):
+    """Each step of a question, with its reason: asked, refused, opened, ended; hold_asked, held, released, told (personal_told). A line in the owner's log and a sealed one in the
     record of what administrators do, under the administrator it is about; `by`: who did it. No sentence of the weekly report."""
     actor = frappe.session.user
-    ownership.record(f'{row.administrator}: {step} {_what(row)}' + (f' ({more})' if more else ''), row.reason)
-    _note('case', row.record_type, row.record_name, row.name, code=step, user=row.administrator, reason=row.reason, more=more or None,
+    ownership.record(f'{row.administrator}: {step} {_what(row)}' + (f' ({more})' if more else ''), reason or row.reason)
+    _note('case', row.record_type, row.record_name, row.name, code=step, user=row.administrator, reason=reason or row.reason, more=more or None,
           by=None if actor in ownership.SERVER else ownership.full_name(actor))
 
 
@@ -343,7 +349,9 @@ def finish(case):
 
 
 def _end(case, because):
+    from erpnext_drive_integrations.custom_hr import personal_told
     with ownership.change() as state:
+        personal_told.ends(state, case)
         entry = (state.get('open') or {}).pop(case, None)
         if entry and entry['kind'] == WINDOW:
             _put_roles(entry['user'], live_roles(entry['user'], state))
@@ -380,6 +388,7 @@ def over(user=None):
 
 def tick():
     """Every ten minutes: what is over ends. Also a window role that no open window explains, and a question nobody answered."""
+    from erpnext_drive_integrations.custom_hr import personal_told
     for case in over():
         _end(case, 'time')
     held = frappe.get_all('Has Role', filters={'role': ['in', sorted(ROLES.values())], 'parenttype': 'User'}, fields=['parent', 'role']) or []
@@ -391,6 +400,7 @@ def tick():
         if frappe.utils.get_datetime(row.creation) < limit:
             _close(row, ENDED, 'time')
             _step('ended', row, 'time')
+    personal_told.tidy()
 
 
 def before_work():

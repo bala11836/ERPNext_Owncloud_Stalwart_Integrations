@@ -84,6 +84,8 @@ custom_hr.pay_privacy.save_details
 custom_hr.pay_privacy.upload_document
 custom_hr.personal_api.ask
 custom_hr.personal_api.finish
+custom_hr.personal_api.message_decide
+custom_hr.personal_api.message_hold
 custom_hr.personal_api.mine
 custom_hr.personal_api.owner_data_decide
 custom_hr.personal_api.owner_data_end

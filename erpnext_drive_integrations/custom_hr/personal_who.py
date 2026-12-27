@@ -56,9 +56,26 @@ def _named(doc, found, seen):
     return found
 
 
+def _all(doc):
+    return _named(doc, {each: set() for each in ('employees', 'users', 'applicants', 'mails', 'phones')}, set())
+
+
+def subject(doc):
+    """The one employee a record is about: its own field `employee` (others stand there as reviewer, or as the same person's new record),
+    else the only one it names, else the one made from its applicant. None for several."""
+    if doc.get('doctype') != 'Employee' and any(f.fieldname == 'employee' and f.fieldtype == 'Link' and f.options == 'Employee'
+                                                for f in frappe.get_meta(doc.get('doctype')).fields) and doc.get('employee'):
+        return doc.get('employee')
+    found = _all(doc)
+    people = found['employees']
+    if not people and len(found['applicants']) == 1 and frappe.get_meta('Employee').has_field('job_applicant'):
+        people = set(frappe.get_all('Employee', filters={'job_applicant': ['in', sorted(found['applicants'])]}, pluck='name'))
+    return next(iter(people)) if len(people) == 1 else None
+
+
 def is_about(doc, users):
     from erpnext_drive_integrations.custom_hr import work_from_home
-    found = _named(doc, {each: set() for each in ('employees', 'users', 'applicants', 'mails', 'phones')}, set())
+    found = _all(doc)
     mails, phones = found['mails'] - {''}, found['phones'] - {None}
     if found['applicants'] and frappe.get_meta('Employee').has_field('job_applicant'):
         found['employees'].update(frappe.get_all('Employee', filters={'job_applicant': ['in', sorted(found['applicants'])]}, pluck='name'))
@@ -80,11 +97,11 @@ def is_about(doc, users):
 
 def whose(doc):
     """The name of the one person a record is about, for the owner's weekly report; None when it is about several or nobody known."""
-    found = _named(doc, {each: set() for each in ('employees', 'users', 'applicants', 'mails', 'phones')}, set())
-    for doctype, field, names in ((APPLICANT, 'applicant_name', found['applicants']), ('Employee', 'employee_name', found['employees'])):
-        if names:
-            return frappe.db.get_value(doctype, next(iter(names)), field) if len(names) == 1 else None
-    return None
+    employee = subject(doc)
+    if employee:
+        return frappe.db.get_value('Employee', employee, 'employee_name')
+    applicants = _all(doc)['applicants']
+    return frappe.db.get_value(APPLICANT, next(iter(applicants)), 'applicant_name') if len(applicants) == 1 else None
 
 
 def same_person(user, other):

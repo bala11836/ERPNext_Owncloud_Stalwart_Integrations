@@ -563,6 +563,8 @@ METHOD_KINDS = {
     # Personal data (27 December 2026): what the owner opens counts now, never later.
     'custom_hr.personal_api.owner_data_decide': SIGNAL_ONLY,
     'custom_hr.personal_api.owner_window_open': SIGNAL_ONLY,
+    'custom_hr.personal_api.message_hold': SIGNAL_ONLY,
+    'custom_hr.personal_api.message_decide': SIGNAL_ONLY,
     'custom_hr.personal_api.owner_role_set': SIGNAL_ONLY,
     'custom_hr.api.hr_employee_relink': SIGNAL_ONLY,  # who a staff record belongs to: only with signal, no setting
     'custom_hr.api.person_block': OTHER,

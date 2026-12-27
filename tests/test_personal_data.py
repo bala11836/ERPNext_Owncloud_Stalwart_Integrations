@@ -999,7 +999,9 @@ class Windows(OwnerSite):
 
     def test_the_agreed_texts_and_the_codes_that_wait(self):
         from erpnext_drive_integrations.custom_hr import personal_texts
-        self.assertEqual({code: personal_texts.text(code, name='Ravi') for code in personal_texts.TEXTS}, {
+        self.assertEqual({code: personal_texts.text(
+                code, name='Ravi', record='salary slip', moment='Tuesday at 11:05', by='Priya', reason='wrong amount') for code in personal_texts.TEXTS}, {
+            'notice_record_read': 'Ravi read your salary slip on Tuesday at 11:05. Priya approved it. Reason: wrong amount. Questions? Ask HR.',
             'notice_case_asked': 'Ravi asks to read one personal record. Open the request to see which one and why.',
             'hr_head_only': 'Only the HR Head can answer this. Nothing was changed.',
             'own_request': 'You cannot answer your own request. Nothing was changed.',
@@ -1010,6 +1012,134 @@ class Windows(OwnerSite):
         case = self.asked()
         self.assertEqual(window.heading(types.SimpleNamespace(setting_key=case)), 'heading_case_read')
         self.assertNotIn('<', self.world.notices[-1][1])
+
+    # ---------- the person is told (personal_told.py) ----------
+
+    def slip(self, employee=f'EMP-{PERSON}', by=HR, hold_back=None, kind='Salary Slip', **values):
+        """An approved case about this employee: its ID. What was told before is forgotten."""
+        self.world.committed.setdefault(kind, {})['TOLD'] = {'employee': employee, **values}
+        case = self.done(A, window.ask, kind, 'TOLD', self.WHY)['case']
+        self.done(by, window.decide, case, True, hold_back)
+        self.world.notices.clear()
+        return case
+
+    def looks(self, case):
+        self.done(A, window.read, case)
+        return self.told()
+
+    def told(self):
+        return [n for n in self.world.notices if ' read your ' in n[1]]
+
+    def agreed_holds(self):
+        """As if the owner had agreed the two sentences the hold-back needs."""
+        from erpnext_drive_integrations.custom_hr import personal_texts
+        patch = mock.patch.dict(personal_texts.TEXTS, notice_record_hold_asked='{by} asks about {whose}', notice_record_hold_again='{whose} still')
+        patch.start()
+        self.addCleanup(patch.stop)
+
+    def ticks(self, **time):
+        self.later(**time)
+        with self.on_server():
+            self.world.rollback()
+            window.tick()
+            self.world.commit()
+        return self.told()
+
+    def test_the_person_is_told_once_at_the_first_reading(self):
+        case = self.slip()
+        self.assertEqual(self.told(), [], 'approved, not read')
+        found = self.looks(case)
+        self.assertEqual([n[0] for n in found], [PERSON])
+        self.assertRegex(found[0][1], r'^Anna read your salary slip on \w+day at \d\d:\d\d\. .+ approved it\. Reason: Payslip shows the wrong bank\. '
+                                      r'Questions\? Ask HR\.$')
+        self.assertEqual(self.looks(case), found, 'not at every look')
+        self.assertEqual(self.ticks(hours=2), found, 'nor when the case is over')
+        self.assertEqual(self.state()['tell'], {})
+        self.assertEqual(self.world.mails, [], 'no mail: its subject would stand on the locked screen')
+        self.assertIn('told', [k.get('code') for _a, k in self.pushed], 'and that is written down')
+
+    def test_who_is_not_told(self):
+        self.world.committed['Employee']['EMP-NO'] = {'status': 'Active'}
+        self.assertEqual(self.looks(self.slip('EMP-NO')), [], 'no account')
+        self.world.committed['Employee'][f'EMP-{PERSON}']['status'] = 'Left'
+        self.assertEqual(self.looks(self.slip()), [], 'has left')
+        self.world.committed['Employee'][f'EMP-{PERSON}']['status'] = 'Active'
+        self.world.committed['User'][PERSON]['enabled'] = 0
+        self.assertEqual(self.looks(self.slip()), [], 'switched off')
+        self.world.committed['User'][PERSON]['enabled'] = 1
+        self.assertEqual(self.looks(self.slip(f'EMP-{A}')), [], 'their own record')
+        rows = [Row(doctype='Payroll Employee Detail', employee=each) for each in (f'EMP-{PERSON}', f'EMP-{B}')]
+        self.assertEqual(self.looks(self.slip(None, kind='Payroll Entry', employees=rows)), [], 'about several people')
+        self.assertEqual([n[0] for n in self.looks(self.slip(None, kind='Payroll Entry', employees=rows[:1]))], [PERSON], 'a run for one')
+        self.assertEqual(self.state()['tell'], {})
+
+    def test_nobody_is_told_of_what_happens_inside_the_readers_own_window(self):
+        case = self.slip()
+        self.opened()
+        self.world.notices.clear()
+        self.assertEqual(self.looks(case), [])
+        self.assertEqual(self.ticks(days=8), [], 'nor later')
+        self.assertIn(('open',), {a[:1] for a, _k in self.pushed}, 'the reading is written down')
+
+    def test_the_owner_is_told_as_everybody_is(self):
+        self.assertEqual([n[0] for n in self.looks(self.slip(f'EMP-{HR}', by=OWNER))], [HR])
+
+    def test_a_message_that_was_not_written_is_tried_again(self):
+        case = self.slip()
+        with mock.patch.object(ownership, 'tell', return_value=0):
+            self.assertEqual(self.looks(case), [])
+        self.assertEqual([n[0] for n in self.ticks(minutes=10)], [PERSON])
+        self.assertEqual(len(self.ticks(minutes=10)), 1)
+
+    def test_without_agreed_sentences_for_the_owner_nothing_is_held(self):
+        from erpnext_drive_integrations.custom_hr import personal_told
+        case = self.slip()
+        self.act(HR)
+        self.assertEqual(self.code(personal_told.ask, case, 'An investigation'), 'hold_not_ready')
+        self.act(OWNER)
+        self.assertEqual(self.code(personal_told.decide, case, True), 'hold_not_ready')
+
+    def test_only_the_owner_holds_it_back(self):
+        from erpnext_drive_integrations.custom_hr import personal_told
+        self.agreed_holds()
+        case = self.slip(hold_back='An investigation')
+        self.assertEqual(self.looks(case), [], 'the owner is asked first')
+        for user, code in ((HR, 'owner_only'), (A, 'owner_only'), (PERSON, 'owner_only')):
+            self.act(user)
+            self.assertEqual(self.code(personal_told.decide, case, True), code, user)
+        for user in (A, PERSON):
+            self.act(user)
+            self.assertEqual(self.code(personal_told.ask, case, 'An investigation'), 'hr_head_only', user)
+        self.act(OWNER)
+        self.assertEqual([(m['case'], m['hold'], m['hold_reason']) for m in window.waiting()['messages']], [(case, 'asked', 'An investigation')])
+        self.done(OWNER, personal_told.decide, case, True)
+        self.assertEqual(self.ticks(days=13), [])
+        self.world.notices.clear()
+        self.ticks(days=2)
+        again = [n for n in self.world.notices if n[1].endswith(' still')]
+        self.assertEqual([n[0] for n in again], [OWNER], 'asked again after 14 days')
+        self.ticks(hours=1)
+        self.assertEqual(len([n for n in self.world.notices if n[1].endswith(' still')]), 1, 'once a day')
+        self.done(OWNER, personal_told.decide, case, False)
+        found = self.told()
+        self.assertEqual([n[0] for n in found], [PERSON])
+        self.assertRegex(found[0][1], r' on \d+ \w+ at \d\d:\d\d\. ', 'the date: that weekday is long ago')
+        steps = [k.get('code') for a, k in self.pushed if a[0] == 'case']
+        self.assertEqual([s for s in steps if s in ('hold_asked', 'held', 'released', 'told')], ['hold_asked', 'held', 'released', 'told'])
+
+    def test_a_question_nobody_answers_holds_it_no_longer_than_the_case_is_open(self):
+        self.agreed_holds()
+        case = self.slip(hold_back='An investigation')
+        self.looks(case)
+        self.assertEqual(self.ticks(minutes=30), [])
+        self.assertEqual([n[0] for n in self.ticks(minutes=31)], [PERSON])
+
+    def test_the_owners_own_yes_holds_it_at_once_and_an_unread_case_leaves_nothing(self):
+        self.agreed_holds()
+        case = self.slip(f'EMP-{HR}', by=OWNER, hold_back='An investigation')
+        self.assertEqual(self.state()['tell'][case]['hold'], 'held')
+        self.ticks(hours=2)
+        self.assertEqual(self.state()['tell'], {}, 'nobody read it')
 
     def test_the_app_shows_the_entry_to_who_may_answer_and_the_start_asks_no_other_service(self):
         from erpnext_drive_integrations.custom_hr import content_guard

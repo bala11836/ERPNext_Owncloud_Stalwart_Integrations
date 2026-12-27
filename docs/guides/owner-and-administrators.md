@@ -205,7 +205,16 @@ It replaces decisions 13 and 26 of 1 December 2026 ("the HR Head and the admin")
   - Who may answer is looked at anew when the question is asked, started on a computer and signed.
   - The owner gets no message; each case that was read is a line in the Monday report, under "Normal": what was read, whose record it was, when, and who
     approved it. The read is written with `whose` and `by` (names) for that sentence.
-  - Every step (asked, refused, opened, ended) is a line with its reason in the owner's log and, sealed, in the record of what administrators do.
+  - **The person is told at once** (owner, 27 December 2026: "tell her at once"; `personal_told.py`), once for each approved case, at the first reading:
+    "Ravi read your salary slip on Tuesday at 11:05. Priya approved it. Reason: wrong amount. Questions? Ask HR." In the Desk and on the phone, not by
+    mail; the alert on the locked screen names nobody. Not told: somebody without an account or who has left, who read their own record, everybody during
+    set-up, and what an administrator reads while their own window is open.
+  - **A record about several people** (a payroll run, a training list) tells nobody: one look would write to the whole company, and the message says "your
+    record". The Monday report still has the line. A record with a field `employee` is about that person, whoever else stands in it.
+  - **Only the owner holds the message back,** for an investigation: the HR Head asks with the approval (`hold_back`) or before the first reading
+    (`message_hold`), the owner signs (`message_decide`). Unanswered, it waits no longer than the case is open. After 14 days the owner is asked again,
+    every day. There is no setting. It works once the sentences to the owner are agreed (`hold_not_ready` until then).
+  - Every step (asked, refused, opened, ended, told, and what the owner decided about the message) is a line with its reason in the owner's log and, sealed, in the record of what administrators do.
   - The phone app shows the entry only where `bootstrap` says `answers_personal_records`: the owner, and an HR Head who is no administrator.
 - **A window** for setting up or migration: the owner opens it for one administrator, the kinds chosen (employees, leave, pay), 7 days, 14 at most. It
   allows read, write, create, submit and import; no export, print, share or mail. It ends by itself or when the owner or that administrator ends
@@ -247,7 +256,7 @@ It replaces decisions 13 and 26 of 1 December 2026 ("the HR Head and the admin")
 | `custom_hr/owner_hooks.py` | every way round that is refused (below) |
 | `custom_hr/personal_rules.py`, `personal_data.py`, `personal_roles.py`, `personal_insights.py` | which records and fields are personal; who sees them and their copies; the roles; Insights |
 | `custom_hr/personal_people.py`, `personal_templates.py`, `personal_calls.py` | who sees whose record, reports, bank accounts of employees; text with template code, and what it may ask |
-| `custom_hr/personal_window.py`, `personal_who.py`, `personal_api.py`, Personal Data Case | one record, the window; the calls; the history (what is open stands in the sealed Owner Record) |
+| `custom_hr/personal_window.py`, `personal_who.py`, `personal_told.py`, `personal_api.py`, Personal Data Case | one record, the window; the calls; the history (what is open stands in the sealed Owner Record) |
 | `custom_hr/owner_api.py` | the calls; [API.md](../../erpnext_drive_integrations/custom_hr/API.md), "The owner and the administrators" |
 | `tests/test_personal_data.py`, `tests/test_personal_ways.py`, `tests/test_personal_templates.py`, `tests/test_owner_and_administrators.py`, `tests/test_owner_recovery.py` | the tests |
 
@@ -270,7 +279,7 @@ else works on, and only the server repairs it.
 
 **Settings (owner):** `personal_case_minutes` 60 (5 to 60), `personal_window_days` 7 (1 to 14), `personal_window_most_days` 14 (1 to 14).
 **Refusal codes of personal data:** `reason_needed`, `record_type_not_personal`, `record_not_found`, `case_unknown`, `case_waits_already`, `case_closed`,
-`administrator_unknown`, `hr_head_only`, `no_hr_head`, `administrator_no_approval`, `kinds_needed`, `days_not_allowed`, `window_open_already`, `window_closed`, `owner_needed`, `export_not_allowed`,
+`administrator_unknown`, `hr_head_only`, `no_hr_head`, `administrator_no_approval`, `kinds_needed`, `days_not_allowed`, `window_open_already`, `window_closed`, `owner_needed`, `hold_not_ready`, `export_not_allowed`,
 `role_not_allowed`, `own_request`. Agreed texts (owner, 27 December 2026) are in `personal_texts.py`: `notice_case_asked`, `hr_head_only`, `own_request`,
 `no_hr_head`. For the others people see the code until their text is agreed, and no screen shows them.
 

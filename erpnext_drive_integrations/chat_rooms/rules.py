@@ -150,8 +150,8 @@ def _department_label(name):
 
 
 def belongs(spaces, sites, departments):
-    """What each room belongs to, as {room alias: {'name', 'departments', 'single', 'projects', 'closed', 'group'}}: the department records it
-    is for, whether it is one department's room, and the projects of its space. A **group** is a room that is closed, or of no project and of
+    """What each space and room belongs to, as {alias: {'name', 'departments', 'single', 'projects', 'sites', 'closed', 'group'}}: the department
+    records a room is for, whether it is one department's room, the projects of its space, and a space's sites. A **group** is a room that is closed, or of no project and of
     no single department: only the HR Head adds people there (owner, 27 December 2026; team_tasks/areas.py)."""
     by_key = {}
     for dept in departments:
@@ -160,12 +160,29 @@ def belongs(spaces, sites, departments):
                 by_key.setdefault(_key(text), set()).add(dept['name'])
     out = {}
     for space in spaces:
-        projects = set(space['projects'] or ()) | {s.get('project') for s in _places(space, sites) if s.get('project')}
+        here = _places(space, sites)
+        projects = set(space['projects'] or ()) | {s.get('project') for s in here if s.get('project')}
+        out[space['alias']] = {'name': space['name'], 'departments': set(), 'single': False, 'projects': set(),
+                               'sites': {s['name'] for s in here}, 'closed': False, 'group': False}
         for room in space['rooms']:
             keys = {_key(k) for k in (room['departments'] if room['departments'] is not None else [room['name']])} & set(by_key)
             out[room['alias']] = {'name': room['name'], 'departments': set().union(*[by_key[k] for k in keys]) if keys else set(),
-                                  'single': len(keys) == 1, 'projects': projects, 'closed': room['closed'],
+                                  'single': len(keys) == 1, 'projects': set(projects), 'sites': set(), 'closed': room['closed'],
                                   'group': room['closed'] or not projects and len(keys) != 1 and not room['everyone']}
+    return out
+
+
+def as_kept(facts, kept):
+    """`belongs` with what the records said when the rooms were last confirmed (team_tasks/areas.py, sealed): a department, project or site that a
+    new record of the right name adds to a room opens nothing, and a group stays one, until the HR Head or the owner confirms it."""
+    out = {}
+    for alias, one in facts.items():
+        was = kept.get(alias)
+        if was is not None:
+            one = dict(one, **{part: one[part] & set(was[part]) for part in ('departments', 'projects', 'sites')})
+            one['group'] = one['group'] or was['group']
+            one['single'] = one['single'] and not was['group']
+        out[alias] = one
     return out
 
 
@@ -183,7 +200,7 @@ def _in_room(room, alias, own_department, wide, projects, let_departments, let_g
                 or room['single'] and room['departments'] & let_departments)
 
 
-def space_members(spaces, people, sites, departments, ruled=True):
+def space_members(spaces, people, sites, departments, ruled=True, kept=None):
     """Who belongs in each space and room (owner, 29 November 2026), as {alias: sorted chat names}.
 
     * A person's own place: the field sites they are an enabled member of (enabled sites only), and the head-office
@@ -195,15 +212,16 @@ def space_members(spaces, people, sites, departments, ruled=True):
       every space, whom the project manager let in, in every room of the project's spaces, whom the HR Head let in, in that group.
     * A closed room has only those the HR Head let in.
     * `ruled` False (the owner has not switched the rule of areas.py on): as before, top management in every room of every space, and no room is closed.
+    * `kept`: what the rooms belonged to when they were last confirmed (`as_kept`).
     * A person is in a space whenever they are in one of its rooms, and in the spaces of their own place.
 
     `people`: [{'user', 'chat_name', 'level', 'projects', 'departments', 'department'}] (only people with a valid
     chat name are used); `sites`: as for `wanted_rooms`, each with its 'project'; `departments`: [{'name', 'label'}].
     """
-    of = belongs(spaces, sites, departments)
+    of = as_kept(belongs(spaces, sites, departments), kept or {})
     if not ruled:
         of = {alias: dict(one, closed=False, group=False) for alias, one in of.items()}
-    places = {space['alias']: _places(space, sites) for space in spaces}
+    places = {space['alias']: [s for s in _places(space, sites) if s['name'] in of[space['alias']]['sites']] for space in spaces}
     members = {space['alias']: set() for space in spaces}
     members.update({room['alias']: set() for space in spaces for room in space['rooms']})
     head_offices = [space['alias'] for space in spaces if space['head_office']]

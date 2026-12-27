@@ -176,7 +176,9 @@ def setUpModule():
     from erpnext_drive_integrations.custom_hr import installed, ownership
     from erpnext_drive_integrations.team_tasks import areas
     for patch in (mock.patch.object(installed, 'heads', return_value=None), mock.patch.object(ownership, 'read', return_value=None),
-                  mock.patch.object(areas, '_now', return_value=(True, {}))):   # the owner switched the rule on: tests/test_team_areas.py has both
+                  mock.patch.object(areas, '_now', return_value=(True, {}, dict(areas.EMPTY, on=True), False)),
+                  mock.patch.object(areas, '_placed', return_value=True)):   # everybody's own place was confirmed
+          # the owner switched the rule on: tests/test_team_areas.py has both
         patch.start()
         unittest.addModuleCleanup(patch.stop)
 

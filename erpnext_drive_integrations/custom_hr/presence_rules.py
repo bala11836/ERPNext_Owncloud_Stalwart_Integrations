@@ -566,6 +566,7 @@ METHOD_KINDS = {
     'team_tasks.areas.area_let_in': SIGNAL_ONLY,
     'team_tasks.areas.area_take_back': SIGNAL_ONLY,
     'team_tasks.areas.area_answer': SIGNAL_ONLY,
+    'team_tasks.areas.area_room': SIGNAL_ONLY,
     'custom_hr.owner_api.administrator_lift': SIGNAL_ONLY,
     'custom_hr.owner_api.owner_recovery_vote': SIGNAL_ONLY,
     'custom_hr.owner_api.owner_recovery_stop': SIGNAL_ONLY,

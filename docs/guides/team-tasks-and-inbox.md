@@ -98,6 +98,16 @@ Projects and departments are two dimensions: the project manager is top in their
    keeps them or not. The question stays until it is answered; until then they are out.
 7. **No top person, no entry:** nobody stands in. `areas.without_top()` names such projects and departments for the first owner's list.
 8. During implementation and migration nobody gets a message about it; it is recorded and listed all the same.
+9. **Records alone open nothing.** The own places of the day the rule is switched on count. A department, a designation's level or a site row written later
+   counts after the area's top person confirmed it (`placed`); a new project manager after the owner did (before the handover the first
+   administrator). On the first day a project manager who is also an administrator or HR waits too. A no is not asked again until the record changes.
+   Somebody without a department has the level of a team member.
+10. **What a chat room belongs to is kept too.** A new department, project or site of the right name opens no room, and a group stays a group,
+    until the HR Head or the owner confirms it.
+11. **Changes by administrators and HR** to an employee's department, designation, account or reporting line, to levels, scope rows, sites and department
+    names are lines of the Monday report (50 a day and person, the rest counted). Known limit: who reports to whom counts at once.
+12. **A merged department or project** asks the remaining one's top person about the people let into the other. A lost list: SOP
+    [team tasks](../sop/team-tasks.md), 8.
 
 ## 4. The rules
 

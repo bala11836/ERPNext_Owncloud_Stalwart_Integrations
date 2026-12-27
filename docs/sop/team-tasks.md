@@ -86,6 +86,23 @@ closed groups. Nobody else can, and nobody stands in while the post is empty. Al
 3. **The first day:** answer the list of people who could see your area until now. Until you answer they see nothing.
 4. **When you take over** a department or a project: read who is let in, and take out who should not be.
 5. **HR Head:** your own entry into a group needs the owner's yes.
+6. **When somebody joins or moves** (new department, new site): their record alone opens nothing. The head confirms the department, the project
+   manager the site, the HR Head a site of no project. Check that you know the person and expected them; if not, say no and tell the owner.
+7. **New project manager:** the owner confirms each one (before the handover the first administrator), after asking whoever wanted it.
+8. **A chat room that a new department, project or site would open:** the HR Head or the owner confirms it, only when the change was wanted.
+   A room that was a group stays one until then.
+
+### 8. The list of who was let in is lost, damaged or missing in a restored copy
+
+Who: an administrator with access to the server, told to by the owner. Sign: a person is suddenly out of an area they were let into, and the
+error log says "Who was let into a department or project cannot be read" or "Chat spaces not updated". Chat rooms stay as they are meanwhile.
+
+1. First try to restore the sign-in registry from the backup of the same moment as the site. Then nothing below is needed.
+2. If there is none: `bench --site <site> execute erpnext_drive_integrations.team_tasks.areas.begin_again`. It refuses while the list can be read, and outside
+   the server.
+3. It is a first day again: the own places of today's records count, nobody is let in, and each top person is asked again. **Before running it,**
+   check departments, project managers and sites with the HR Head: what stands in the records at that moment counts without a further question.
+4. Tell the owner, the heads, the project managers and the HR Head. The owner's Monday report has a line.
 
 ## What is recorded, and where
 

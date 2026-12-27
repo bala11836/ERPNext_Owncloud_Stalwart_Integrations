@@ -5,9 +5,10 @@ permission_query_conditions = {"Team Task": "erpnext_drive_integrations.team_tas
 A = "erpnext_drive_integrations.team_tasks.areas."
 # Who was let into a department or a project (owner, 27 December 2026): it ends with the person, and follows the area's name.
 doc_events = {"User": {"on_update": A + "person_changed", "after_rename": A + "account_gone", "after_delete": A + "account_gone"},
-              "Employee": {"on_update": A + "person_changed"},
+              "Employee": {"on_update": [A + "record_changed", A + "person_changed"]},
+              **{name: {"on_update": A + "record_changed"} for name in ("Team Task Level", "Team Task Scope", "Field Site")},
               "Presence Incident": {"on_update": A + "person_changed"},
-              "Department": {"after_rename": A + "area_renamed", "after_delete": A + "area_gone"},
+              "Department": {"on_update": A + "record_changed", "after_rename": A + "area_renamed", "after_delete": A + "area_gone"},
               "Project": {"after_rename": A + "area_renamed", "after_delete": A + "area_gone"}}
 scheduler_events = {"hourly": [A + "tidy"]}
 admin_record_told = [A + "report_lines"]

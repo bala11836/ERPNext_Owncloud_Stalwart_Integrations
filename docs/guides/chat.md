@@ -15,6 +15,7 @@ module). The ERP's bot `@erp` keeps the spaces and rooms in step with the sites 
 | Everyone with a login and a chat name | their own place: the field sites they are an enabled member of, or the head-office space; their department's room; every room marked "everyone" |
 | Top management | until the owner switches `areas_by_top_person` on: every room of every space; from then on only their own place and what its top person lets them into |
 | Somebody let in by a top person | the rooms of that department or project, or that one group ([how](team-tasks-and-inbox.md)) |
+| A space's members | nothing by that alone: only the bot's invitation opens a room, except one marked "everyone". A closed room is not listed in the space |
 | HR Head | decides who is in the groups: rooms of no project and no single department, and closed rooms; is in none of them without the owner's yes |
 | Department head | their departments' rooms in every space |
 | Project manager | every room of their projects' spaces |

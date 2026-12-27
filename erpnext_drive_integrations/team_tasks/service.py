@@ -56,7 +56,9 @@ def who(user=None):
         from erpnext_drive_integrations.custom_hr import installed
         level, departments = installed.level(user, level, departments, areas.heads(), rules.TOP, rules.HEAD, rules.PM, rules.SUPERVISOR)
     ruled = areas.on()
-    if ruled and level != rules.PM:
+    if ruled and employee:      # what its top person has not confirmed yet does not count
+        level, projects, _own = areas.standing(user, employee['name'], employee.get('department'), level, projects, bool(departments))
+    elif ruled:
         projects = set()
     team = []
     if employee:

@@ -84,6 +84,13 @@ class Areas(OwnerSite):
         areas.switched(value)
         self.queued.clear()
 
+    def settle(self):
+        """The records of this moment are those of the day the rule was switched on."""
+        self.act(OWNER)
+        state = areas._read()
+        areas._begin(state)
+        areas._save(state)
+
     def let(self, by, user, kind='department', area='Accounts - X'):
         return self.done(by, areas.area_let_in, kind, area, user)
 
@@ -269,7 +276,7 @@ class Areas(OwnerSite):
         """The rooms the person is in, without the one of everybody."""
         self.act(A)
         people = sync.collect_people({user: 'raj.d'})
-        found = chat_rules.space_members(chat_rules.wanted_spaces(LAYOUT), people, [], sync._departments())
+        found = chat_rules.space_members(chat_rules.wanted_spaces(LAYOUT), people, [], sync._departments(), True, areas.kept_rooms())
         return sorted(alias for alias, names in found.items() if names and alias.startswith('room') and alias != 'room-head-office-notices')
 
     def with_groups(self):
@@ -338,6 +345,7 @@ class Areas(OwnerSite):
     def test_a_room_of_several_departments_keeps_its_own_people_and_opens_with_no_letting_in_of_one(self):
         self.with_groups()
         self.world.committed['Employee'][f'EMP-{MEENA}']['department'] = 'Accounts - X'
+        self.settle()
         self.assertEqual(self.rooms(MEENA), ['room-head-office-accounts', 'room-head-office-money'], 'the own place stays')
         self.let(HEAD, BOSS)
         self.assertEqual(self.rooms(BOSS), ['room-head-office-accounts', 'room-north-accounts'])
@@ -350,6 +358,7 @@ class Areas(OwnerSite):
 
     def test_the_rooms_follow_and_the_own_place_stays(self):
         self.world.committed['Employee'][f'EMP-{BOSS}']['department'] = 'Stores - X'
+        self.settle()
         own = ['room-head-office-money', 'room-head-office-stores']
         self.assertEqual(self.rooms(BOSS), own, 'the own place, nothing by the level')
         self.let(HEAD, BOSS)
@@ -411,6 +420,7 @@ class Areas(OwnerSite):
                 (lambda: staff[f'EMP-{BOSS}'].update(status='Left'), lambda: staff[f'EMP-{BOSS}'].update(status='Active'), ('Employee', BOSS, 'status'), []),
                 (lambda: users[BOSS].update(enabled=0), lambda: users[BOSS].update(enabled=1), ('User', BOSS, 'enabled'), [])):
             self.world.rollback()
+            self.settle()
             self.let(HEAD, BOSS)
             self.follows(BOSS)
             self.assertIn('room-north-accounts', self.in_rooms(server, 'boss.d'))
@@ -562,9 +572,149 @@ class Areas(OwnerSite):
             'Thursday at 10:15: Hr (HR Head) let Boss into Management.'])
         self.assertNotIn('@', str(self.lines()), 'names, no accounts')
 
+    # ---------- an own place that somebody wrote into the records ----------
+
+    def test_a_changed_department_opens_nothing_until_the_head_says_yes(self):
+        self.with_groups()
+        staff = self.world.committed['Employee']
+        staff[f'EMP-{A}']['department'] = 'Accounts - X'     # the administrator writes it into their own record
+        self.assertEqual(self.rooms(A), [])
+        self.assertEqual([p['user'] for p in self.mine(HEAD)['Accounts - X']['placed']], [A])
+        self.assertEqual(self.refusal(A, areas.area_answer, 'department', 'Accounts - X', [A], [], 'placed'), 'area_head_only')
+        self.done(HEAD, areas.area_answer, 'department', 'Accounts - X', [], [A], 'placed')
+        self.assertEqual((self.rooms(A), self.mine(HEAD)['Accounts - X']['placed']), ([], []), 'a no is not asked again')
+        staff[f'EMP-{MEENA}']['department'] = 'Accounts - X'
+        self.done(HEAD, areas.area_answer, 'department', 'Accounts - X', [MEENA], [], 'placed')
+        self.assertIn('room-head-office-accounts', self.rooms(MEENA))
+        staff[f'EMP-{MEENA}']['department'] = 'Stores - X'
+        self.act(A)
+        areas.tidy()
+        self.assertEqual(self.rooms(MEENA), [])
+        staff[f'EMP-{MEENA}']['department'] = 'Accounts - X'
+        self.assertEqual(self.rooms(MEENA), [], 'back again is a new place')
+
+    def test_a_project_manager_made_by_records_counts_after_the_owners_yes(self):
+        self.make_owner()
+        staff, rows = self.world.committed['Employee'], self.world.committed['Team Task Scope Item']
+        for user in (A, MEENA):
+            staff[f'EMP-{user}']['designation'] = 'Project Manager'
+            rows[user] = {'parent': user, 'parenttype': 'Team Task Scope', 'project': 'P-2'}
+            self.assertFalse(self.sees(user, project='P-2'), user)
+        self.assertTrue(self.sees(PM, project='P-1'), 'who was one on the first day stays one')
+        for user in (A, HR, HEAD):
+            self.act(user)
+            self.assertIsNotNone(self.code(areas.area_answer, 'manager', 'P-2', [MEENA], [], 'placed'), user)
+        listed = next(one for one in self.done(OWNER, areas.areas_list)['areas'] if one['kind'] == 'manager')
+        self.assertEqual((listed['area'], sorted(p['user'] for p in listed['placed'])), ('P-2', sorted([A, MEENA])))
+        self.done(OWNER, areas.area_answer, 'manager', 'P-2', [MEENA], [A], 'placed')
+        self.assertEqual([self.sees(user, project='P-2') for user in (A, MEENA)], [False, True])
+
+    def test_an_administrator_who_was_project_manager_by_rows_on_the_first_day_waits_too(self):
+        self.world.committed['Employee'][f'EMP-{A}']['designation'] = 'Project Manager'
+        self.world.committed['Team Task Scope Item'][A] = {'parent': A, 'parenttype': 'Team Task Scope', 'project': 'P-2'}
+        self.settle()
+        self.assertFalse(self.sees(A, project='P-2'))
+
+    def test_a_site_row_counts_after_the_project_managers_yes(self):
+        site = {'name': 'S-1', 'project': 'P-1'}
+        row = {'user': A, 'team_role': 'Verifier', 'department': 'Stores - X'}
+        self.world.committed['Field Site'] = {'S-1': {'site_name': 'North 1', 'project': 'P-1', 'enabled': 1}}
+        self.world.committed['Field Site Member'] = {'m1': dict(row, parent='S-1', parenttype='Field Site', enabled=1)}
+        self.act(A)
+        self.assertFalse(areas.on_site(site, row))
+        self.done(PM, areas.area_answer, 'project', 'P-1', [A], [], 'placed')
+        self.act(A)
+        self.assertTrue(areas.on_site(site, row))
+        self.assertFalse(areas.on_site(site, dict(row, team_role='Approver')), 'another part at the site is asked again')
+
+    def test_a_new_department_or_site_named_like_a_room_opens_nothing(self):
+        self.with_groups()
+        self.settle()
+        w = self.world.committed
+        before = self.rooms(A)
+        w['Department']['Management - X'] = {'department_name': 'Management', 'is_group': 0, 'disabled': 0}
+        w['Employee'][f'EMP-{A}']['department'] = 'Management - X'
+        w['Field Site'] = {'S-9': {'site_name': 'Head Office', 'project': None, 'enabled': 1}}
+        self.assertEqual(self.rooms(A), before)
+        self.assertIn(MANAGEMENT, sync.groups(), 'a group stays one')
+        kept = chat_rules.as_kept(sync.facts(), areas.kept_rooms())
+        self.assertEqual((sync.facts()['space-head-office']['sites'], kept['space-head-office']['sites']), ({'S-9'}, set()))
+        self.assertEqual(self.done(HEAD, areas.areas_list)['rooms'], [])
+        news = {one['area']: one for one in self.done(HR, areas.areas_list)['rooms']}
+        self.assertEqual(news[MANAGEMENT]['departments'], ['Management'])
+        mark = news[MANAGEMENT]['mark']
+        self.assertEqual(self.refusal(A, areas.area_room, MANAGEMENT, mark), 'area_hr_head_only')
+        self.assertEqual(self.refusal(HR, areas.area_room, MANAGEMENT, 'older'), 'request_too_old')
+        self.done(HR, areas.area_room, MANAGEMENT, mark)
+        self.act(HR)
+        self.assertNotIn(MANAGEMENT, sync.groups())
+        self.assertEqual(self.rooms(A), before, 'the own place there still waits for its head')
+
+    def test_a_change_by_an_administrator_or_hr_is_a_line_on_monday(self):
+        class Doc(dict):
+            doctype, name = 'Employee', f'EMP-{MEENA}'
+            def get_doc_before_save(self):
+                return {'department': 'Stores - X', 'designation': 'Clerk'}
+        doc = Doc(employee_name='Meena', department='Accounts - X', designation='Clerk')
+        for user, lines in ((MEENA, 0), (A, 1), (HR, 2)):
+            self.act(user)
+            areas.record_changed(doc)
+            found = [values for code, values in self.lines() if code == 'line_area_changed']
+            self.assertEqual(len(found), lines, user)
+        self.assertEqual((found[0]['name'], found[0]['part'], found[0]['before'], found[0]['after']), ('Meena', 'department', 'Stores - X', 'Accounts - X'))
+        for _ in range(areas.CHANGES_A_DAY + 5):
+            self.act(A)
+            areas.record_changed(doc)
+        found = self.lines()
+        self.assertEqual(sum(code == 'line_area_changed' for code, _ in found), areas.CHANGES_A_DAY + 1)
+        self.assertEqual([values['count'] for code, values in found if code == 'line_area_changed_more'], [6])
+
+    # ---------- the logs, a lost record, a merged area ----------
+
+    def test_the_activity_log_names_no_group(self):
+        self.with_groups()
+        with mock.patch.object(ownership, 'record') as log:
+            self.done(HR, areas.area_let_in, 'group', PAY, MEENA)
+            self.done(HR, areas.area_take_back, 'group', PAY, MEENA)
+        said = ' '.join(str(call.args[0]) for call in log.call_args_list)
+        self.assertIn('a group', said)
+        self.assertNotIn('pay', said.lower())
+
+    def test_a_lost_record_is_begun_afresh_on_the_server_only(self):
+        self.let(HEAD, MEENA)
+        self.act(A)
+        with self.assertRaises(ValueError), mock.patch.object(ownership, 'console', return_value=True):
+            areas.begin_again()
+        with areas._registry() as db:
+            db.execute('DELETE FROM team_areas')
+        self.act(A)
+        self.assertTrue(areas.damaged())
+        with mock.patch.object(ownership, 'console', return_value=False):
+            self.assertEqual(self.code(areas.begin_again), 'server_only')
+        with mock.patch.object(ownership, 'console', return_value=True):
+            self.assertEqual(areas.begin_again()['before'], 1)
+        self.assertFalse(self.sees(MEENA, department='Accounts - X'))
+        self.assertTrue(self.sees(HEAD, department='Accounts - X'))
+        self.act(A)
+        self.assertEqual((areas.on(), areas.damaged()), (True, False))
+        self.assertIn('line_area_afresh', [code for code, _ in self.lines()])
+        self.assertEqual([p['user'] for p in self.mine(HEAD)['Accounts - X']['waiting']], [BOSS])
+
+    def test_a_merged_area_asks_its_top_person_again(self):
+        self.done(A, installed.give, HEAD2, 'department_head', 'Stores - X')
+        self.let(HEAD, MEENA)
+        self.act(A)
+        areas._move('department', 'Accounts - X', None, into='Stores - X')
+        self.assertFalse(self.sees(MEENA, department='Accounts - X'))
+        self.assertFalse(self.sees(MEENA, department='Stores - X'))
+        self.assertIn(MEENA, [p['user'] for p in self.mine(HEAD2)['Stores - X']['waiting']])
+        self.done(HEAD2, areas.area_answer, 'department', 'Stores - X', [MEENA], [])
+        self.assertTrue(self.sees(MEENA, department='Stores - X'))
+
     def test_the_hooks_name_what_exists(self):
         named = [*hooks.admin_record_told, *hooks.person_locked, *hooks.scheduler_events['hourly'],
-                 *(name for events in hooks.doc_events.values() for name in events.values())]
+                 *(name for events in hooks.doc_events.values() for names in events.values()
+                   for name in ([names] if isinstance(names, str) else names))]
         for path in named:
             self.assertTrue(callable(getattr(areas, path.rpartition('.')[2])), path)
 

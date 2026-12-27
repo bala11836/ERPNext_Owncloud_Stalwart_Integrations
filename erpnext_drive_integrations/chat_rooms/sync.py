@@ -60,13 +60,14 @@ def collect():
     gone = _gone()
     chat_names = {p['name']: p[CHAT_NAME_FIELD] for p in people if p['name'] not in gone}
     labels = {p['name']: p['full_name'] for p in people}
+    from erpnext_drive_integrations.team_tasks import areas
     sites = []
     for site in frappe.get_all('Field Site', fields=['name', 'site_name', 'enabled', 'project']):
         rows = frappe.get_all('Field Site Member', filters={'parent': site['name'], 'parenttype': 'Field Site'},
                               fields=['user', 'team_role', 'enabled', 'verifier', 'department'])
         sites.append({'name': site['name'], 'label': site['site_name'], 'enabled': bool(site['enabled']),
                       'project': site.get('project'),
-                      'members': [dict(row, enabled=bool(row['enabled'])) for row in rows], 'labels': labels,
+                      'members': [dict(row, enabled=bool(row['enabled']) and areas.on_site(site, row)) for row in rows], 'labels': labels,
                       'workers': team_workers(site['name'])})
     return sites, chat_names
 
@@ -249,17 +250,19 @@ def collect_people(chat_names):
     people = []
     for user, chat_name in sorted(chat_names.items()):
         employee = employees.get(user) or {}
-        level = level_of.get(employee.get('designation'), rules.MEMBER)
+        level, own = level_of.get(employee.get('designation'), rules.MEMBER), employee.get('department')
         mine = [row for row in scopes if row['parent'] == user]
         departments = {row['department'] for row in mine if row.get('department')}
         if level == rules.HEAD and not departments and employee.get('department'):
             departments = {employee['department']}
         if employee:   # who heads a department is installed by the owner (27 December 2026), as in Team Tasks
             level, departments = installed.level(user, level, departments, known, rules.TOP, rules.HEAD, rules.PM, rules.SUPERVISOR)
+        projects = {row['project'] for row in mine if row.get('project')}
+        if areas and employee:      # what its top person has not confirmed yet does not count
+            level, projects, own = areas.standing(user, employee['name'], own, level, projects, bool(departments))
         inside = areas.opened(user, employee.get('name')) if areas and employee else ()
         people.append({'user': user, 'chat_name': chat_name, 'level': level, 'let_in': inside,
-                       'projects': {row['project'] for row in mine if row.get('project')},
-                       'departments': departments, 'department': employee.get('department')})
+                       'projects': projects, 'departments': departments, 'department': own})
     return people
 
 
@@ -273,8 +276,8 @@ def _departments():
     return [{'name': row['name'], 'label': row.get('department_name')} for row in frappe.get_all('Department', fields=['name', 'department_name'])]
 
 
-def groups():
-    """{room alias: {'name'}} of the groups (`rules.belongs`): the rooms where only the HR Head adds people."""
+def facts():
+    """What every space and room belongs to by the records now (`rules.belongs`); {} without a list, or with a wrong one."""
     layout = frappe.conf.get('chat_spaces')
     if not layout:
         return {}
@@ -283,7 +286,13 @@ def groups():
     except rules.RuleError:   # `sync_spaces` says it
         return {}
     sites = [dict(row, label=row.get('site_name')) for row in frappe.get_all('Field Site', fields=['name', 'site_name', 'project'])]
-    return {alias: {'name': one['name']} for alias, one in rules.belongs(spaces, sites, _departments()).items() if one['group']}
+    return rules.belongs(spaces, sites, _departments())
+
+
+def groups():
+    """{room alias: {'name', 'closed'}} of the groups: the rooms where only the HR Head adds people, with those that were one before."""
+    from erpnext_drive_integrations.team_tasks import areas
+    return {alias: {'name': one['name'], 'closed': one['closed']} for alias, one in rules.as_kept(facts(), areas.kept_rooms()).items() if one['group']}
 
 
 def sync_spaces():
@@ -297,8 +306,13 @@ def sync_spaces():
     except rules.RuleError as error:
         frappe.log_error(title='Chat spaces not updated', message=str(error))
         return {'failed': 1}
+    from erpnext_drive_integrations.team_tasks import areas
+    if areas.damaged():
+        frappe.log_error(title='Chat spaces not updated', message='Who may see what cannot be read. Every room stays as it is.')
+        return {'failed': 1}
+    areas.keep_rooms()
     sites, chat_names = collect()
-    members = rules.space_members(spaces, collect_people(chat_names), sites, _departments(), _ruled())
+    members = rules.space_members(spaces, collect_people(chat_names), sites, _departments(), _ruled(), areas.kept_rooms())
     return apply_spaces(chat, spaces, members)
 
 
@@ -346,9 +360,12 @@ def _rooms_of(user):
         return []
     sites, chat_names = collect()
     here = user in chat_names
+    from erpnext_drive_integrations.team_tasks import areas
+    if here and areas.damaged():
+        raise ChatError('Who may see what cannot be read. The rooms of this person stay as they are.')
     members = {alias: room['members'] for alias, room in rules.wanted_rooms(sites, dict(chat_names, **{user: name})).items()}
     if frappe.conf.get('chat_spaces'):
-        found = rules.space_members(rules.wanted_spaces(frappe.conf.get('chat_spaces')), collect_people(chat_names), sites, _departments(), _ruled())
+        found = rules.space_members(rules.wanted_spaces(frappe.conf.get('chat_spaces')), collect_people(chat_names), sites, _departments(), _ruled(), areas.kept_rooms())
         members.update(sorted(found.items(), key=lambda one: not one[0].startswith('space-')))
     return [(alias, here and name in names, name) for alias, names in members.items()]
 
@@ -386,6 +403,9 @@ def sync_all():
     chat = bot()
     if not chat:
         return None
+    from erpnext_drive_integrations.team_tasks import areas
+    if areas.damaged():     # `sync_spaces` says it; every room stays as it is
+        return {'spaces': sync_spaces()}
     sites, chat_names = collect()
     result = apply(chat, rules.wanted_rooms(sites, chat_names))
     result['without_chat_name'] = len(rules.missing_people(sites, chat_names))
@@ -395,8 +415,9 @@ def sync_all():
 
 def sync_site(site):
     """Only the rooms of one site, right after it changed."""
+    from erpnext_drive_integrations.team_tasks import areas
     chat = bot()
-    if not chat:
+    if not chat or areas.damaged():
         return None
     sites, chat_names = collect()
     mine = [s for s in sites if s['name'] == site]

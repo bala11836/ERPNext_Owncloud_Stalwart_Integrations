@@ -542,6 +542,18 @@ SAID = {
     'line_installed_off_department_head': (INSTALLED, '{by}: {name} is no longer head of {department}.'),
     'line_area_switch_on': (AREAS, '{by} switched on that only the top person of a department or project lets people in.'),
     'line_area_switch_off': (AREAS, '{by} switched off that only the top person of a department or project lets people in.'),
+    'line_area_afresh': (AREAS, 'The list of who was let in was lost and begun afresh on the server.'),
+    'line_area_changed': (AREAS, '{by} changed the {part} of {name}: {before} to {after}.'),
+    'line_area_changed_more': (AREAS, '{by} changed {count} more of them on that day.'),
+    'line_area_room': (AREAS, '{by} confirmed what the chat room {group} belongs to.'),
+    'line_area_own_department': (AREAS, '{by} (head of {department}) confirmed {name} in {department}.'),
+    'line_area_not_department': (AREAS, '{by} (head of {department}) did not confirm {name} in {department}.'),
+    'line_area_own_project': (AREAS, '{by} (project manager of project {project}) confirmed {name} in project {project}.'),
+    'line_area_not_project': (AREAS, '{by} (project manager of project {project}) did not confirm {name} in project {project}.'),
+    'line_area_own_group': (AREAS, '{by} confirmed {name} at the site {group}.'),
+    'line_area_not_group': (AREAS, '{by} did not confirm {name} at the site {group}.'),
+    'line_area_own_manager': (AREAS, '{by} confirmed {name} as project manager of project {manager}.'),
+    'line_area_not_manager': (AREAS, '{by} did not confirm {name} as project manager of project {manager}.'),
     'line_area_in_department': (AREAS, '{by} (head of {department}) let {name} into {department}.'),
     'line_area_off_department': (AREAS, '{by} (head of {department}) took {name} out of {department}.'),
     'line_area_no_department': (AREAS, '{by} (head of {department}) did not let {name} into {department}.'),
@@ -569,7 +581,7 @@ def _sentence(at, code, values):
     (heading, sentence), one_line = SAID[code], lambda value: ' '.join(str(value).split())
     given = {key: one_line(value) for key, value in values.items() if value not in (None, '')}
     end = datetime.fromtimestamp(int(given['until']), at.tzinfo) if 'until' in given else at + timedelta(hours=int(given.get('hours') or 0))
-    words = dict.fromkeys(('name', 'mailbox', 'value', 'department', 'project', 'group'), 'not known')
+    words = dict.fromkeys(('name', 'mailbox', 'value', 'department', 'project', 'group', 'manager', 'part', 'before', 'after', 'count'), 'not known')
     words.update(given, by=doer(given), why=f' Reason: {given["reason"]}' if 'reason' in given else '',
                  used=f' Also used by: {given["others"]}.' if 'others' in given else '',
                  box=f'the mailbox {given.get("mailbox")} of {given.get("whose") or "somebody not known"}', until=moment(end))

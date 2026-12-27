@@ -74,9 +74,12 @@ Desk and every application behind it (the business system, Drive, the DMS, mail,
 6. The Desk opens. Every application inside it uses the same sign-in session.
 
 **Signing in on the phone app (today):**
-- The app opens the sign-in in the phone's own browser (Custom Tabs) and gets a code with PKCE S256, which it
-  exchanges for a token.
-- The token is bound to the browser session it came from. When that session ends, or the account is disabled, the
+- The app walks the sign-in itself with the phone's own sign-in key and one fingerprint; no browser opens. It gets a
+  code with PKCE S256, which it exchanges for a token. In debug builds only, "Sign in in the browser" does the same in
+  the phone's own browser.
+- Where the build has Chat and Mail, the app then signs in to them too, in the same session with the sign-in service
+  (P392; see [the phone app](phone-app.md)).
+- The token is bound to the sign-in session it came from. When that session ends, or the account is disabled, the
   token stops working.
 - The app's start address is the business system's own OAuth authorize. A signed-out phone is sent there to `/login`,
   and for exactly that address (the phone app's own client) `/login` goes straight on to the sign-in service, which

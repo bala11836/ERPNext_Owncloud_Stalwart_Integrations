@@ -32,7 +32,7 @@ promotion.
 6. On the phone app: sign in and sign out once.
 7. **Once, with the release that brings the renewal rule (P216, RT-1):** the migrate's patch
    `native_sign_in_chains` closes every older renewal token of each phone sign-in and keeps the newest. Write in the
-   release record that two phones may have to sign in again through the browser, and why: (a) a phone whose renewal
+   release record that two phones may have to sign in again, and why: (a) a phone whose renewal
    answer was lost during the migrate holds an older pair, which the patch closed; (b) two installs of the app
    authorized from the same browser sign-in on the same device kind share one sign-in, and only the newest pair is
    kept. Neither is a copied token; tell the person to sign in again.

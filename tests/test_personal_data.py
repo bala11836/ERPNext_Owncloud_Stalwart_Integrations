@@ -1707,6 +1707,36 @@ class Windows(OwnerSite):
             self.assertEqual(self.code(ownership.current), 'in_progress')
         self.assertEqual(len(self.world.alerts), alerts, 'nobody tampered')
 
+    def test_a_click_while_somebody_else_ends_the_window_looks_again(self):
+        """Refused by the database, or the account was saved in between: the click goes on, and the person sees nothing of it."""
+        class Meanwhile(Exception):
+            pass
+        for name in ('QueryDeadlockError', 'TimestampMismatchError'):
+            for times in (1, 2, 3):
+                with self.subTest(name, times=times):
+                    self.opened(user=A)
+                    self.later(days=8)
+                    put, failed = window._put_roles, []
+
+                    def puts(*args):
+                        if len(failed) < times:
+                            failed.append(1)
+                            raise Meanwhile
+                        return put(*args)
+                    self.act(A)
+                    with mock.patch.object(fake, name, Meanwhile, create=True), mock.patch.object(window, '_put_roles', puts), \
+                            mock.patch.object(fake, 'clear_messages', lambda: None, create=True):
+                        if times == 3:
+                            self.assertRaises(Meanwhile, window.before_work)
+                            self.world.rollback()
+                            ownership.forget()
+                        else:
+                            window.before_work()
+                            self.assertNotIn('code', fake.local.response)
+                    if times == 3:
+                        self.done(A, window.before_work)
+                    self.assertEqual((self.state()['open'], self.roles()), ({}, {'System Manager'}))
+
     def test_everybody_locks_the_case_then_the_record_then_the_account(self):
         """`finish`, the next click and the ten-minute job in one order, or two of them wait for each other."""
         ways = {'finish': lambda case: self.done(OWNER, window.finish, case), 'click': lambda case: self.done(A, window.before_work),

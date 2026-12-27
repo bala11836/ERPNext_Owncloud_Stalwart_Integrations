@@ -610,7 +610,8 @@ def before_work():
                 frappe.db.commit()
             return
         except Exception as error:  # noqa: BLE001
-            if not tries_left or not _was_busy(error):
+            meanwhile = getattr(frappe, 'TimestampMismatchError', None)   # the account was saved by who ends it, after this call's first look
+            if not tries_left or not (_was_busy(error) or meanwhile and isinstance(error, meanwhile)):
                 raise
             # Somebody else ends it at this moment. Nothing of the request is lost: look again, from the start.
             frappe.db.rollback()
@@ -634,7 +635,11 @@ def _end_what_is_over(user):
 
 def _hold(case):
     """Everybody who ends a window locks in this order: the case, the owner record, the account. Else two of them wait for each other."""
-    frappe.db.get_value(DOCTYPE, case, 'name', for_update=True)
+    from erpnext_drive_integrations.custom_hr import request_log
+    try:
+        frappe.db.get_value(DOCTYPE, case, 'name', for_update=True)
+    except request_log._busy():
+        request_log.in_progress()
 
 
 def before_job(method=None, kwargs=None, transaction_type=None, **_more):

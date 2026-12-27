@@ -44,6 +44,10 @@
     <uses-permission android:name="android.permission.BLUETOOTH_ADVERTISE" />
     <uses-feature android:name="android.hardware.bluetooth_le" android:required="false" />
 
+    <!-- P384: the app gives a newer version of itself, from its own server and checked (SHA-256, same app, same signing
+         key, higher version), to Android's installer. Android asks the person to allow it once. Used for nothing else. -->
+    <uses-permission android:name="android.permission.REQUEST_INSTALL_PACKAGES" />
+
     <!-- The phone's own voice (the face guide's fallback, copied from the face trial): Android 11 and newer show the
          text-to-speech engines only when asked for. -->
     <queries>
@@ -82,7 +86,8 @@
                  (set privately for the build). The phone hands such a link only to the app that the host's own
                  app-link file names (autoVerify); an unverified link stays in the browser. No private scheme: any
                  app could claim one. The link is believed only as the answer to the sign-in this phone started
-                 (`core` SignIn.checkReturn). One screen (singleTask), so the return reaches the screen that asked. -->
+                 (`core` SignIn.checkReturn). One screen (singleTask), so the return reaches the screen that asked.
+                 Chat's and mail's returns have no link here: the app reads them itself (P392). -->
             <intent-filter android:autoVerify="true">
                 <action android:name="android.intent.action.VIEW" />
                 <category android:name="android.intent.category.DEFAULT" />
@@ -90,28 +95,6 @@
                 <data android:scheme="https" />
                 <data android:host="${appLinkHost}" />
                 <data android:path="${appLinkPath}" />
-            </intent-filter>
-            <!-- The chat sign-in's return (the owner, C2): the same kind of verified https App Link on the same host, its own
-                 path. Believed only as the answer to the chat sign-in this phone started (`core`
-                 ChatConnect.checkReturn, app ChatAttempt); never handed to the ERP sign-in. -->
-            <intent-filter android:autoVerify="true">
-                <action android:name="android.intent.action.VIEW" />
-                <category android:name="android.intent.category.DEFAULT" />
-                <category android:name="android.intent.category.BROWSABLE" />
-                <data android:scheme="https" />
-                <data android:host="${appLinkHost}" />
-                <data android:path="${chatLinkPath}" />
-            </intent-filter>
-            <!-- The mail sign-in's return (b61; plan #226): the same kind of verified https App Link on the same host, its
-                 own path. Believed only as the answer to the mail sign-in this phone started (`core` MailSignIn,
-                 app MailLink); never handed to the ERP sign-in. -->
-            <intent-filter android:autoVerify="true">
-                <action android:name="android.intent.action.VIEW" />
-                <category android:name="android.intent.category.DEFAULT" />
-                <category android:name="android.intent.category.BROWSABLE" />
-                <data android:scheme="https" />
-                <data android:host="${appLinkHost}" />
-                <data android:path="${mailLinkPath}" />
             </intent-filter>
             <!-- The sign-up's invitation (P82, L9): a verified https App Link on the ERP host, path /erp-mobile-invite.
                  Its token is in the fragment, which a browser never sends; the app reads only that and runs the
@@ -157,6 +140,13 @@
         <receiver android:name=".fence.FenceReceiver" android:exported="false">
             <intent-filter>
                 <action android:name="android.intent.action.BOOT_COMPLETED" />
+                <action android:name="android.intent.action.MY_PACKAGE_REPLACED" />
+            </intent-filter>
+        </receiver>
+        <!-- P384: Android's answer to the app's own update, and the app replaced by it (the downloaded file goes). Not open to
+             other apps: only the phone reaches it, its installer through the session's own address. -->
+        <receiver android:name=".UpdateReceiver" android:exported="false">
+            <intent-filter>
                 <action android:name="android.intent.action.MY_PACKAGE_REPLACED" />
             </intent-filter>
         </receiver>

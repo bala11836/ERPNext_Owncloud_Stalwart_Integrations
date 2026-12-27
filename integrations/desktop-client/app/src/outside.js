@@ -239,8 +239,10 @@ class Outside {
   }
   #say(tab, reason) {
     const page = tab.page, id = page.ask = crypto.randomUUID();
+    page.reason = !!reason;
     this.#still(tab);
-    page.late = setTimeout(() => this.answered(id, 'failed'), ANSWER_FOR);
+    // Nobody knows then whether it was sent: the question stands there again, says nothing about it, and an answer that comes later still counts.
+    page.late = setTimeout(() => { if (tab.page === page && page.state === 'sending') { page.state = 'form'; this.#changed(); } }, ANSWER_FOR);
     this.app.tell({ type: 'ask', id, url: page.url, ...(page.from ? { from_url: page.from } : {}), ...(reason ? { reason } : {}) });
   }
   #still(tab) { if (tab.page) { clearTimeout(tab.page.late); tab.page.late = null; } }
@@ -248,17 +250,17 @@ class Outside {
   answered(id, state) {
     const tab = this.#tabs.find(t => t.page && t.page.ask && t.page.ask === id);
     if (!tab) { this.app.log('web: an answer to no question'); return; }
-    const page = tab.page;
+    const page = tab.page, sent = page.reason;
     this.#still(tab);
     page.ask = '';
     if (state === 'allowed') {
       if (this.#go(tab, page.url)) { this.#changed(); return; }
       page.state = 'opening';      // the Desk's list is on its way
-      page.late = setTimeout(() => { if (tab.page === page) { page.state = 'failed'; this.#changed(); } }, ANSWER_FOR);
+      page.late = setTimeout(() => { if (tab.page === page) { page.state = 'form'; this.#changed(); } }, ANSWER_FOR);
     } else if (state === 'sent' || state === 'waiting') page.state = 'sent';
     else if (state === 'never' || state === 'not_address') page.state = 'never';
     else if (state === 'too_many') page.state = 'too_many';
-    else page.state = page.state === 'sending' ? 'failed' : 'form';      // without a reason nothing was to be sent
+    else page.state = sent && state === 'failed' ? 'failed' : 'form';      // without a reason nothing was to be sent
     this.#changed();
   }
   // Cancel: back to the website it came from, or to the box with the address still in it.
@@ -404,4 +406,4 @@ class Outside {
   answer(info) { return this.filter.answer(info); }
 }
 
-module.exports = { Outside };
+module.exports = { Outside, ANSWER_FOR };

@@ -1431,7 +1431,7 @@ def outside(wc):
     bank = {"id": "bank", "name": "Example Bank", "url": "https://bank.example.com/bank", "hosts": ["bank.example.com", "pay.example.com", "bank.example.net"], "media": False, "upload": False, "download": False}
     more = {"id": "post", "name": "Post", "url": "https://post.example.com/page", "hosts": ["post.example.com"], "media": False, "upload": False, "download": False}
     bad = {"id": "never", "name": "Never", "url": "https://never.example.com/page", "hosts": ["never.example.com"], "media": False, "upload": True, "download": True}
-    give = lambda *sites_: desk(f"desktopClient.web.sites({json.dumps(sites_)}); 0")
+    give = lambda *sites_: desk(f"desktopClient.web.sites({json.dumps(sites_)}); desktopClient.web.mark(null); 0")
     events = lambda *kinds: [g[1] for g in desk("got") if g[0] == "web" and (not kinds or g[1]["type"] in kinds)]
     clear = lambda: desk("got.length = 0; 0")
     before, folder = in_downloads(""), root / "data" / "drop"
@@ -1818,7 +1818,7 @@ def typed_address(wc):
             check("a click on it: the box, with the keyboard in it", until(lambda: page().get("kind") == "new" and main.run("it.slots.web.view.webContents.isFocused()") is True, 10), page())
             check("the box says the hint, for a screen reader too", until(lambda: any(f[0] == "Edit" for f in win.named(wc.window, hint)), 10), win.named(wc.window, hint))
     desk_again()
-    desk(f"desktopClient.web.sites({json.dumps([BANK])}); desktopClient.web.show(); 0")
+    desk(f"desktopClient.web.sites({json.dumps([BANK])}); desktopClient.web.mark(null); desktopClient.web.show(); 0")
     at = len(log())
     plus()
     picture("19-new-tab")
@@ -1870,7 +1870,13 @@ def name_over(wc):
     line = lambda: str(main.run("it.slots.mark.view.webContents.executeJavaScript('decodeURIComponent(document.getElementById(\"mark\").style.backgroundImage)')"))
     events = lambda kind: [g[1] for g in desk("got") if g[0] == "web" and g[1]["type"] == kind]
     sites.jobs.pop("bank", None)
-    desk(f"desktopClient.web.sites({json.dumps([BANK])}); desktopClient.web.mark({{name: 'A. <Person>', strength: 3, now: {sent}}}); 0")
+    seen = lambda: sites.run("bank", "document.visibilityState") == "visible" and main.run("it.webCovered") is False
+    at = len(log())
+    desk(f"desktopClient.web.sites({json.dumps([BANK])}); desktopClient.web.open('bank'); 0")
+    check("a website opens before the Desk has said whose name stands over it: it is not to be seen", until(lambda: "bank" in sites.jobs, 20) and not seen())
+    check("after 10 seconds it is, and the log says so once", logged("web: the Desk did not say in time", at) and until(seen, 5) and log()[at:].count("did not say in time") == 1, log()[at:])
+    desk("desktopClient.web.hide(); 0")
+    desk(f"desktopClient.web.mark({{name: 'A. <Person>', strength: 3, now: {sent}}}); 0")
     time.sleep(1)
     check("no name while the Desk is in front", not shows())
     desk("desktopClient.web.open('bank'); 0")
@@ -1945,6 +1951,30 @@ def name_over(wc):
     check("a page of ours over everything: no name over it", until(lambda: not shows(), 10))
     node.say(t="support_ended", id="m1", reason="cancelled")
     check("and back", until(shows, 10))
+
+    # Another program in front: its window is over ours and over the name, also over a new window of the name.
+    other = subprocess.Popen([sys.executable, "-c", "import tkinter as t; r = t.Tk(); r.geometry('500x400+150+150'); r.attributes('-topmost', 1); r.after(4000, lambda: r.attributes('-topmost', 0)); r.mainloop()"])
+    started.append(other)
+    theirs = until(lambda: next(iter(win.windows(other.pid)), None), 20)
+    win.click(400, 350)
+    time.sleep(5)
+    order = lambda: [{theirs: "other", mark(): "name", wc.window: "ours"}.get(h) for h in win.windows() if h in (theirs, mark(), wc.window)]
+    check("another program in front of ours: it is over the name too", order() == ["other", "name", "ours"], order())
+    at = len(log())
+    main.run("(() => { it.markWindow.destroy() })()")
+    time.sleep(12)
+    check("a new window of the name does not appear while it is there, and no website without the name", order() == ["other", "ours"] and not seen() and "shown without" not in log()[at:], (order(), log()[at:]))
+    other.kill()
+    other.wait(10)
+    back()
+    check("with ours in front again both are there", until(lambda: shows() and seen() and same(), 15), (log()[at:], main.run("it.window.isFocused()")))
+
+    at = len(log())
+    main.run("(() => { it.makeMark = () => { throw new Error('no') }; it.markWindow.destroy() })()")
+    check("the name's window cannot be made: the website goes", until(lambda: not seen(), 5))
+    check("and is shown after some tries, and the log says so once", logged("window: the name could not be shown", at) and until(seen, 5) and log()[at:].count("has no window") == 1, log()[at:])
+    main.run("(() => { delete it.makeMark })()")
+    check("it is still tried", until(shows, 5) and seen())
 
     at = len(log())
     main.run("(() => { it.slots.mark.view.webContents.forcefullyCrashRenderer() })()")

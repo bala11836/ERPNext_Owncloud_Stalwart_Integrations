@@ -20,7 +20,9 @@
     const img = new Image(), mine = last;
     img.src = 'data:image/svg+xml,' + encodeURIComponent(tile(name, strength, pen.measureText(name).width));
     try { await img.decode(); } catch { /* the one before stays until this one can be drawn */ }
-    if (mine === last) el.style.backgroundImage = `url("${img.src}")`;
+    if (mine !== last) return;
+    el.style.backgroundImage = `url("${img.src}")`;
+    wc.act('drawn');
   }
   wc.on('state', show);
   Promise.resolve(wc.state()).then(show);

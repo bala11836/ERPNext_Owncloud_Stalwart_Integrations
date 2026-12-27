@@ -26,7 +26,7 @@ Module._load = function (name, ...more) {
   if (name === './files.js') return { Files: class { sent = Promise.resolve(); async start() {} end() {} }, again: async () => null };
   return load.call(this, name, ...more);
 };
-const { Outside } = require('../../src/outside.js');
+const { Outside, ANSWER_FOR } = require('../../src/outside.js');
 
 const bank = { id: 'bank', name: 'Example Bank', url: 'https://bank.example.net/', hosts: ['bank.example.net'], media: false, upload: false, download: false };
 async function make(t) {
@@ -226,4 +226,21 @@ test('nothing typed stays after the sign-out, and a late answer counts for nothi
   assert.deepEqual([o.state.tabs, o.state.page, o.shown], [[], null, false]);
   o.answered(id, 'allowed');
   assert.deepEqual(o.state.tabs, []);
+});
+
+test('no answer in time: nothing is said that may be untrue, and a late answer still counts', async t => {
+  const { o, told, opens } = await make(t);
+  await opens();
+  o.show();
+  o.newTab();
+  t.mock.timers.enable({ apis: ['setTimeout'] });
+  o.go('other.example.org');
+  o.ask('For work');
+  t.mock.timers.tick(ANSWER_FOR - 1);
+  assert.equal(o.state.page.state, 'sending');
+  t.mock.timers.tick(1);
+  assert.equal(o.state.page.state, 'form');
+  const { id } = asksOf(told).pop();
+  o.answered(id, 'sent');
+  assert.equal(o.state.page.state, 'sent');
 });

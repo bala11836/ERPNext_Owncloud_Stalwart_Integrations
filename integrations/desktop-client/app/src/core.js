@@ -404,6 +404,26 @@ function markOf(m) {
   if (![1, 2, 3].includes(m.strength) || !Number.isFinite(m.now) || m.now <= 0 || m.now > 1e11) return null;
   return { name: m.name, strength: m.strength, now: m.now };
 }
+// Whether an outside website may be seen: only with the name over it, or once the Desk has said that there is none (CONTRACT.md 16). After 10 seconds
+// it is shown all the same, and the log says why. While another program is in front the name's window waits, and so does this.
+class NameCover {
+  static MOST = 10000;
+  #since = null; #over = false;
+  // now: milliseconds; said: the Desk has spoken in this sign-in; wanted: there is a name; drawn: it stands there; ours: our window has the keyboard.
+  // '': covered, 'open', or 'silent'/'missing' once: it is open from now on, and why.
+  look(now, { said, wanted, drawn, ours }) {
+    if (said && (!wanted || drawn)) { this.clear(); return 'open'; }
+    if (this.#over) return 'open';
+    if (said && !ours) { this.#since = null; return ''; }
+    if (this.#since === null) this.#since = now;
+    if (now - this.#since < NameCover.MOST) return '';
+    this.#over = true;
+    return said ? 'missing' : 'silent';
+  }
+  // Nothing is to be seen now: the time does not run.
+  rest() { this.#since = null; }
+  clear() { this.#since = null; this.#over = false; }
+}
 // The same line as the Desk's own (nameText in www/place_holder.html).
 function nameText(name, ms) {
   const d = new Date(ms), two = n => String(n).padStart(2, '0');
@@ -432,7 +452,7 @@ function parseDeskCall(name, args) {
 
 const PAGE_ACTS = { start: [], approval: [], 'signin-failed': ['sign_in'], 'no-bluetooth': ['bluetooth_settings'], offline: [], 'too-old': ['update_now', 'retry'], 'not-set-up': ['close'], paused: ['close'],
   'support-ask': [], 'support-bar': ['end_support'], unsaved: ['keep_working', 'close_anyway'], download: ['close'],
-  strip: ['put_away'], web: ['new_tab', 'ask_cancel'], mark: [], find: ['close'], pick: ['close'] };
+  strip: ['put_away'], web: ['new_tab', 'ask_cancel'], mark: ['drawn'], find: ['close'], pick: ['close'] };
 // These name something beside the word: which question, which site, which text, which screen.
 const PAGE_ACTS_OF = { 'support-ask': ['allow', 'decline'], web: ['open_site', 'show_site', 'close_site', 'go', 'ask'], find: ['find', 'find_next', 'find_before'], pick: ['pick'] };
 const isPage = name => Object.hasOwn(PAGE_ACTS, name);
@@ -661,5 +681,5 @@ class DeskWatch {
 const moveBoxes = (boxes, down) => boxes.map(([x, y, w, h]) => { const top = Math.floor(y + down); return [x, top, w, Math.ceil(y + down + h) - top]; });
 
 module.exports = { isReceived, samePerson, keepsThings, fromOf, KEPT_COOKIES, cookiesToGo, cookieKey, reaches, isDeskPage, moveBoxes, DeskWatch, CLIENT_COOKIE, clientCookie, PAGES, parseAddress, isAppAddress, ipv4, isPrivateNetwork, isHostName, isLoopback, parseConfig, decide, isOurs, originOf, kindOf, mayDownload, linkOf, leavesDesk, takenLink, atSignIn, signInFailed,
-  keyOf, deskWord, route, KeyHold, FileRequests, ProxyRule, resolverRules, isChat, mayCapture, nodeHello, parseNodeLine, restartPause, noticeText, parseDeskCall, nameText, isCount, CALL_MOST, coverOf, isPage, parsePageCall,
+  keyOf, deskWord, route, KeyHold, FileRequests, ProxyRule, resolverRules, isChat, mayCapture, nodeHello, parseNodeLine, restartPause, noticeText, parseDeskCall, nameText, NameCover, isCount, CALL_MOST, coverOf, isPage, parsePageCall,
   pageFileType, SupportQuestion, Notices, OfflineCopy, CopyBlock, fileName, fileType, reachesOut, nameFrom, weakensUs, badArguments, compareVersions, isTooOld, readyVersion, lastGood, PauseWait, pauseTry, STARTS_AWAY_SECONDS };

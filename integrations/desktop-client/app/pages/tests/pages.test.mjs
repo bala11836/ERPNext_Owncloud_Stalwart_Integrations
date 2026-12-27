@@ -251,6 +251,8 @@ test('a new tab and the question for a site that is not on the list', async () =
   }
   await p.run(`tell({active:'',tabs:[],sites:[]})`);
   assert.equal(await p.run(`document.documentElement.innerHTML.includes('example')`), false, 'nothing typed is left');
+  await p.run(`tell({active:'bank',tabs:[{id:'bank',name:'Bank',n:0}],sites:[{id:'bank',name:'Bank'}],covered:true})`);
+  assert.equal(await p.run(`document.getElementById('tiles').hidden`), true, 'a covered website: nothing in its place');
   await p.run('said.length=0');
   await p.click('+');
   assert.deepEqual(await p.run('said'), ['new_tab']);
@@ -260,6 +262,7 @@ test('a new tab and the question for a site that is not on the list', async () =
 test('the name over the outside websites', async () => {
   const p = await open('mark', {name: 'A. <Person> \u00b7 27 Dec 2026 \u00b7 09:05', strength: 2});
   await wait(100);
+  assert.deepEqual(await p.run('said'), ['drawn']);
   assert.match(await p.run(`decodeURIComponent(document.getElementById('mark').style.backgroundImage)`), /opacity="0\.13".*A\. &#60;Person&#62; \u00b7 27 Dec 2026/);
   assert.deepEqual(await p.run(`[document.body.innerText.trim(),getComputedStyle(document.body).backgroundColor]`), ['', 'rgba(0, 0, 0, 0)']);
   await p.close();

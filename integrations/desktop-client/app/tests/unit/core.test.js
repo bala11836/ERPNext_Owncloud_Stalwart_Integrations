@@ -498,3 +498,15 @@ test('the outside window: the answer to a question, the name over it, and what i
   assert.equal(c.parsePageCall('mark', 'act', ['new_tab']), null);
   assert.equal(c.nameText('A. Person', new Date(2026, 11, 27, 9, 5).getTime()), 'A. Person \u00b7 27 Dec 2026 \u00b7 09:05');
 });
+
+test('no website without the name over it, for at most 10 seconds', () => {
+  const x = (more = {}) => ({ said: true, wanted: true, drawn: false, ours: true, ...more }), n = new c.NameCover();
+  same([n.look(0, x({ said: false })), n.look(9999, x({ said: false })), n.look(10000, x({ said: false })), n.look(10001, x({ said: false }))], ['', '', 'silent', 'open']);
+  n.clear();
+  same([n.look(20000, x({ said: false })), n.look(20001, x({ wanted: false }))], ['', 'open']);
+  same([n.look(30000, x()), n.look(30500, x({ drawn: true })), n.look(50000, x()), n.look(59999, x()), n.look(60000, x()), n.look(60001, x())], ['', 'open', '', '', 'missing', 'open']);
+  same([n.look(61000, x({ drawn: true })), n.look(62000, x())], ['open', ''], 'one that comes back late counts again');
+  same([n.look(63000, x({ ours: false })), n.look(99000, x({ ours: false })), n.look(99001, x())], ['', '', ''], 'the time does not run while another program is in front');
+  n.rest();
+  same([n.look(200000, x()), n.look(210000, x())], ['', 'missing']);
+});

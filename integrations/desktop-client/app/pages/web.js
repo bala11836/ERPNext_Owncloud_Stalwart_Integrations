@@ -42,7 +42,6 @@
   const SAID = {sent: 'Sent to your administrator.', never: 'This site is not allowed.', too_many: 'You have asked for many sites today. Try again tomorrow, or talk to your administrator.'};
   function ownPage(page) {
     own.hidden = !page;
-    document.getElementById('tiles').hidden = !!page;
     if (!page) { at = 0; own.replaceChildren(); return; }
     if (page.n !== at) { at = page.n; if (page.kind === 'new') box(page); else question(page); }
     if (page.kind === 'new') { const input = own.querySelector('input'); if (page.wrong) { input.setAttribute('aria-invalid', 'true'); input.select(); } return; }
@@ -58,8 +57,9 @@
     own.querySelector('.said').textContent = page.state === 'failed' ? 'Could not send. Nothing was sent.' : '';
   }
   function show(state) {
-    const { tabs = [], sites = [], active = '', page = null } = state || {};
+    const { tabs = [], sites = [], active = '', page = null, covered = false } = state || {};
     ownPage(page);
+    grid.parentElement.hidden = !!page || covered;      // a website waits behind this for the name over it
     strip.replaceChildren(...tabs.map((t) => {
       const b = make('div', 'tab');
       b.setAttribute('role', 'tab');

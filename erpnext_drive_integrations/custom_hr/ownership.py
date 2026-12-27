@@ -301,7 +301,6 @@ def setup():
             state['made'] = state.get('made') or now().isoformat()
     with contextlib.suppress(frappe.PermissionError), change() as state:   # one that cannot be read waits for its repair
         _in_utc(state)
-    administrators.check()
 
 
 def _insert(sealed):

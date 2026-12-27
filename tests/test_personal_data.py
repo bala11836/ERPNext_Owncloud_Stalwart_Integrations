@@ -5,6 +5,7 @@ What only a real site shows (Frappe applying the rights to lists, forms, reports
 docs/sop/personal-data.md, "Checks on the test site".
 """
 import datetime
+import importlib
 import json
 import sys
 import types
@@ -111,7 +112,7 @@ class Roles(OwnerSite):
             self.world.commit()
         self.assertNotIn(HEAD, self.roles(A))
         self.assertIn(HEAD, self.roles(PERSON), 'an HR Head who is no administrator is left alone')
-        self.assertEqual(self.state()['waiting'], {A: [HEAD]})
+        self.assertEqual(self.state()['waiting'], {}, 'nobody gives it back: an administrator is not the HR Head')
         with self.on_server():
             self.world.rollback()
             self.assertEqual(personal_roles.settle(), {}, 'once')
@@ -122,6 +123,20 @@ class Roles(OwnerSite):
             self.world.rollback()
             self.assertEqual(personal_roles.settle(), {}, 'and the next migrate leaves it')
         self.assertIn(HEAD, self.roles(A))
+
+    def test_a_migrate_takes_a_role_and_nobody_is_told_of_an_attack(self):
+        from erpnext_drive_integrations.custom_hr import owner_hooks
+        self.world.committed['User'][A]['roles'] += [HEAD, EXEC]
+        ours = [path.rpartition('.') for path in owner_hooks.after_migrate if path.rpartition('.')[2] in ('setup', 'settle', 'check')]
+        self.assertEqual([each[2] for each in ours], ['setup', 'settle', 'check'])
+        with self.on_server(), mock.patch.object(ownership, 'tampering') as alarm:
+            self.world.rollback()
+            for module, _, name in ours:
+                getattr(importlib.import_module(module), name)()
+            self.world.commit()
+        alarm.assert_not_called()
+        self.assertNotIn('notice_tampering', [n[1] for n in self.world.notices])
+        self.assertEqual((set(self.roles(A)) & {HEAD, EXEC}, self.state()['waiting']), (set(), {A: [EXEC]}))
 
     def test_nothing_is_taken_from_the_owner(self):
         self.done(OWNER, administrators.add, OWNER)
@@ -144,8 +159,8 @@ class Roles(OwnerSite):
     def test_an_hr_head_made_administrator_keeps_only_what_the_owner_gave(self):
         self.world.committed['User'][PERSON]['roles'].append(HEAD)
         self.done(OWNER, administrators.add, PERSON)
-        self.assertNotIn(HEAD, self.roles(PERSON), 'given by nobody known: it waits')
-        self.assertEqual(self.state()['waiting'], {PERSON: [HEAD]})
+        self.assertNotIn(HEAD, self.roles(PERSON), 'given by nobody known')
+        self.assertEqual(self.state()['waiting'], {})
         self.done(OWNER, administrators.remove, PERSON)
         self.done(OWNER, personal_roles.set_role, PERSON, HEAD, 'add')
         self.done(OWNER, administrators.add, PERSON)

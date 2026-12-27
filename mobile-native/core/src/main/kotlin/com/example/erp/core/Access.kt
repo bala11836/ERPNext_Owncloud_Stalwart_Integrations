@@ -60,6 +60,8 @@ import java.time.LocalDateTime
  * | R24 | Heads and administrators under More, group Admin   | only who the server names (`chooses_heads`: the owner; before the handover     |
  * |     |                                                    | the first administrator); never worked out from a role here ([choosesHeads]).  |
  * |     |                                                    | The server checks every call again                                             |
+ * | R25 | Who can see my areas under More, group Work        | no field of the start answer says it, and no role stands in for it: only who   |
+ * |     |                                                    | the server's own list names an area for (core Areas; app ServerAreas.yes)      |
  *
  * Faces of the team (FACES) has its own entry under More for everyone who may register faces (`sites[].may_register`,
  * P159); inside My team, "Mark by face" shows at a site where the person is the supervisor or the engineer, and "Faces

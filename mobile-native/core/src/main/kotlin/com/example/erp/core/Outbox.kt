@@ -281,6 +281,10 @@ object Outbox {
         Route("C77", Installed.GIVE, null, SendClass.NEVER, false, "a signed decision (a person becomes HR Head, administrator or head of a department): never kept, sent again only by its open page within the signature's seconds"),
         Route("C78", Installed.TAKE, null, SendClass.NEVER, false, "a signed decision (a person is taken off again): as C77"),
         Route("C79", Installed.CONFIRM, null, SendClass.NEVER, false, "a signed decision (the new owner confirms the list that was shown): as C77"),
+        // Who may see a department, a project or a group (core Areas): decided now or not at all; only the open page asks again.
+        Route("C80", Areas.LET, null, SendClass.NEVER, false, "a signed decision (a person is let into an area): never kept, sent again only by its open page within the signature's seconds"),
+        Route("C81", Areas.TAKE, null, SendClass.NEVER, false, "a signed decision (a person is taken out of an area again): as C80"),
+        Route("C82", Areas.ANSWER, null, SendClass.NEVER, false, "a signed decision (who of the earlier people may stay in an area): as C80"),
     )
 
     /**

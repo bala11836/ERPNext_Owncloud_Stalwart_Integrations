@@ -127,7 +127,7 @@ object Mailboxes {
     /** MA2: "28-Dec-26, 10:15" at the site, wherever the phone is. */
     fun time(seconds: Long?, zone: ZoneId?): String? = at(seconds, zone)?.let { "${Format.date(it.toLocalDate())}, ${Format.time(it)}" }
 
-    private fun at(seconds: Long?, zone: ZoneId?): LocalDateTime? =
+    internal fun at(seconds: Long?, zone: ZoneId?): LocalDateTime? =
         if (seconds == null || seconds <= 0 || zone == null) null else runCatching { LocalDateTime.ofInstant(Instant.ofEpochSecond(seconds), zone) }.getOrNull()
 
     /** MA3. */

@@ -641,11 +641,10 @@ class Areas(OwnerSite):
         self.with_groups()
         self.let(HR, BOSS, 'group', MANAGEMENT)
         at = datetime.datetime(2026, 12, 24, 10, 15)
-        with mock.patch.object(report, 'NOT_AGREED', ()):    # as it will be once the owner agreed them
-            said = report.said([(at, code, values) for code, values in self.lines()])
-        self.assertEqual([part['heading'] for part in said], ['Administrators and heads', 'Departments, projects and groups'])
-        self.assertEqual(said[0]['lines'], ['Thursday at 10:15: Head (head of Accounts) let Meena into Accounts.'])
-        self.assertEqual(said[1]['lines'], [
+        said = report.said([(at, code, values) for code, values in self.lines()])
+        self.assertEqual([part['heading'] for part in said], ['Administrators and heads'])
+        self.assertEqual(said[0]['lines'], [
+            'Thursday at 10:15: Head (head of Accounts) let Meena into Accounts.',
             'Thursday at 10:15: Head (head of Accounts) took Meena out of Accounts.',
             'Thursday at 10:15: Manager (project manager of project Bridge) did not let Boss into project Bridge.',
             'Thursday at 10:15: Hr (HR Head) let Boss into Management.'])
@@ -688,6 +687,34 @@ class Areas(OwnerSite):
         self.done(OWNER, areas.area_answer, 'manager', 'P-2', [MEENA], [A], 'placed')
         self.assertEqual([self.sees(user, project='P-2') for user in (A, MEENA)], [False, True])
 
+    def test_the_hr_head_can_confirm_project_managers_once_that_is_decided(self):
+        self.make_owner()
+        w = self.world.committed
+        w['User']['hr2@x'] = dict(w['User'][HR], email='hr2@x')
+        for user in (A, HR, MEENA, BOSS):
+            w['Employee'][f'EMP-{user}']['designation'] = 'Project Manager'
+            w['Team Task Scope Item'][user] = {'parent': user, 'parenttype': 'Team Task Scope', 'project': 'P-2'}
+        w['Employee'][f'EMP-{BOSS}']['cell_number'] = w['Employee'][f'EMP-{HR}']['cell_number'] = '9876500001'     # the HR Head's second account
+        waits = lambda user: sorted(p['user'] for one in self.mine(user).values() if one['kind'] == 'manager' for p in one['placed'])  # noqa: E731
+        answer = lambda user, *people: self.refusal(user, areas.area_answer, 'manager', 'P-2', list(people), [], 'placed')  # noqa: E731
+        self.assertEqual((waits(OWNER), waits(HR)), (sorted([A, HR, MEENA, BOSS]), []), 'today the owner')
+        self.assertEqual(answer(HR, MEENA), 'owner_only')
+        with mock.patch.object(areas, 'HR_CONFIRMS_MANAGERS', True):
+            self.assertEqual((waits(OWNER), waits(HR)), (sorted([HR, BOSS]), sorted([A, MEENA])))
+            for person in (HR, BOSS):
+                self.assertEqual(answer(HR, person), 'owner_only', 'nobody themselves, by a second account neither')
+            for user in (OWNER, A, HEAD):
+                self.assertEqual(answer(user, MEENA), 'area_hr_head_only', user)
+            self.done(HR, areas.area_answer, 'manager', 'P-2', [MEENA], [A], 'placed')
+            self.assertEqual([self.sees(user, project='P-2') for user in (MEENA, A)], [True, False])
+            self.assertEqual({values['role'] for _, values in self.lines()}, {'hr_head'})
+            self.done(OWNER, areas.area_answer, 'manager', 'P-2', [HR], [], 'placed')
+            self.suspended.update({HR, 'hr2@x'})
+            self.assertEqual(waits(OWNER), [BOSS])
+            w['Team Task Scope Item']['new'] = {'parent': MEENA, 'parenttype': 'Team Task Scope', 'project': 'P-3'}
+            self.assertEqual(waits(OWNER), sorted([BOSS, MEENA]), 'without an HR Head the owner answers')
+            self.done(OWNER, areas.area_answer, 'manager', 'P-3', [MEENA], [], 'placed')
+
     def test_an_administrator_who_was_project_manager_by_rows_on_the_first_day_waits_too(self):
         self.world.committed['Employee'][f'EMP-{A}']['designation'] = 'Project Manager'
         self.world.committed['Team Task Scope Item'][A] = {'parent': A, 'parenttype': 'Team Task Scope', 'project': 'P-2'}
@@ -728,6 +755,47 @@ class Areas(OwnerSite):
         self.act(HR)
         self.assertNotIn(MANAGEMENT, sync.groups())
         self.assertEqual(self.rooms(A), before, 'the own place there still waits for its head')
+
+    def test_no_line_takes_the_list_from_anybody(self):
+        """Every kind of line there is, one of a later version, and damaged ones: the list, the Monday report and the next change go on."""
+        self.with_groups()
+        self.make_owner()
+        self.settle()
+        w = self.world.committed
+        w['Department']['Money - X'] = {'department_name': 'Accounts', 'is_group': 0, 'disabled': 0}
+        money = 'room-head-office-money'
+        mark = next(one['mark'] for one in self.done(HR, areas.areas_list)['rooms'] if one['area'] == money)
+        self.done(HR, areas.area_room, money, mark)
+        self.assertIn(money, self.mine(HR), 'it stays a group, and the line has no name of a person')
+        self.let(HR, MEENA, 'group', money)
+        self.let(HEAD, MEENA)
+        w['Team Task Scope Item']['x'] = {'parent': MEENA, 'parenttype': 'Team Task Scope', 'project': 'P-2'}
+        w['Employee'][f'EMP-{MEENA}']['designation'] = 'Project Manager'
+        self.act(OWNER)
+        now = int(datetime.datetime.now().timestamp())
+        state, areas_ = areas._read(), ('group:' + money, 'department:Accounts - X', 'project:P-1', 'manager:P-2')
+        for area in areas_:
+            for code in sorted(code for code in report.SAID if code.startswith('line_area_')) + ['line_area', 'line_area_later_kind', None, 7]:
+                state['lines'] += [[now, code, {'area': area}], [now, code, {'area': area, 'name': None, 'user': None, 'by': None}]]
+        areas._save(state)
+        state = areas._read()
+        state['lines'] += [None, [], [1], 'x', [now, 'line_area_in_group', None], [None, 'line_area_in_group', {'area': areas_[0], 'name': 'Anil'}]]
+        with mock.patch.object(areas, 'read', return_value=state):
+            self.assertIn(money, self.mine(HR))
+            self.assertIn('line_area_damaged', [code for code, _ in self.lines()])
+        self.act(OWNER)
+        areas._save(state)
+        for user, area, name in ((HR, money, 'Meena'), (HEAD, 'Accounts - X', 'Meena'), (PM, 'P-1', None), (OWNER, 'P-2', None)):
+            history = self.mine(user)[area]['history']
+            self.assertEqual([(row['act'], row['name']) for row in history], [('in', name)] if name else [], user)
+        self.assertIn(money, self.mine(OWNER))
+        self.done(HR, areas.area_take_back, 'group', money, MEENA)
+        self.act(A)
+        doc = type('Doc', (dict,), {'doctype': 'Employee', 'name': 'E', 'get_doc_before_save': lambda self: {'department': 'a'}})(department='b')
+        areas.record_changed(doc)
+        codes = [code for code, _ in self.lines()]
+        self.assertTrue({'line_area_changed', 'line_area_off_group', 'line_area_damaged'} <= set(codes))
+        areas._move('department', 'Accounts - X', 'Accounts - Y')
 
     def test_the_hr_head_opens_no_room_to_themselves(self):
         self.with_groups()

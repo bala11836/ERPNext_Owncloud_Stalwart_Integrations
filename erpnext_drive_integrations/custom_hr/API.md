@@ -3523,7 +3523,7 @@ not away). The owner's own calls do not hang on them, so nobody can lock the own
 ### Who is installed: heads, HR Head, administrators (27 December 2026; the phone app has no screen for it yet)
 
 Method path `erpnext_drive_integrations.custom_hr.installed.<call>`. For the owner, and before the handover for the first administrator; everybody else gets
-`owner_only`. The start answer (`bootstrap`) says with `chooses_heads` (true or false) whether to show the page; missing means no.
+`owner_only`, a paused administrator `admin_paused` from every one of these calls. The start answer (`bootstrap`) says with `chooses_heads` (true or false) whether to show the page; missing means no.
 These calls are not yet in the list the `contract` number is made of (`contract.py`), so the number did not change: the app's own change adds them with its screen.
 
 | Call | Takes | Answers |
@@ -3546,6 +3546,7 @@ These calls are not yet in the list the `contract` number is made of (`contract.
 | `setup_line` | for the first owner until they confirm the list: one line on what was done during set-up without a message, else null |
 | `setup_uncounted` | the parts that could not be counted or read; there is no text for it, show nothing |
 | `no_top_line` | for the first owner until they confirm the list: one line naming the departments without a head and the projects without a project manager, else null (its wording is proposed) |
+| `ended` | for the owner until they confirm the list: what ended at the handover, each `user`, `full_name`, `department`, `at` (the first administrator had chosen themselves as its head); else empty |
 
 | A row of `items` | What it is |
 |:--|:--|
@@ -3557,7 +3558,7 @@ These calls are not yet in the list the `contract` number is made of (`contract.
 | `owner` | whether it is the owner's account |
 | `unknown` | true: holds the role, but the record does not know them (given in the database) |
 | `both_roles` | the account of the same person in the other role (their own when one account holds both), or null |
-| `until_handover` | true for one person who holds both while the site is set up |
+| `until_handover` | true for one person who holds both while the site is set up, and for a department the first administrator chose themselves as the head of: it ends at the handover |
 | `same_name` | true: an administrator and an HR Head have the same name; it may be two people |
 | `was_hr_head` | true: the HR Head's role was taken off this administrator |
 

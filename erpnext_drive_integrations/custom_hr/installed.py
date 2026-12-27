@@ -8,7 +8,7 @@
   account is saved, the owner's too. When the last administrator goes, the owner still becomes one and loses the HR Head's role in the same
   step (`owner_takes_over`). While a site has no owner, the first administrator may hold both: one person may be setting up everything. At
   the handover, and at a migrate of a site with an owner, the HR Head's role comes off (`separate`) and the owner's list says so; where that
-  fails it is tried again every hour.
+  fails it is tried again every hour. A department they chose themselves (or a second account of theirs) as the head of ends there too (`_end_own`).
 * **A head of a department** is who was installed as one: the levels of Team Tasks and Chat ask here (`departments`). A designation or a
   row of `Team Task Scope` no longer makes one. Who was one before stays one (`setup`).
 
@@ -324,12 +324,29 @@ def setup(state):
             book['list'] = {'since': ownership.now().isoformat()}
 
 
+def _end_own(state):
+    """What the first administrator chose for themselves ends with the set-up; the new owner sees it on the list as ended (`ended`)."""
+    book, ended = _book(state), []
+    for department, people in list((book.get(HEAD) or {}).items()):
+        for user, kept in list(people.items()):
+            chosen = kept.pop('setup', None)   # `give` writes it before the handover only: an owner's own choice stays
+            if chosen == 'own' or chosen and same_person(user, [kept['by']]):   # the second look: what tells it may have come later
+                people.pop(user)
+                ended.append({'user': user, 'department': department, 'at': ownership.now().isoformat()})
+                _log(book, 'off', HEAD, user, frappe.session.user, department)
+        if not people:
+            book[HEAD].pop(department)
+    book['ended'] = ended
+    _tell_access([each['user'] for each in ended])
+
+
 def handover(state):
     """The last step of `ownership.confirm`: the new owner gets the list, and one person no longer holds both roles."""
     book = _book(state)
     book.setdefault('first_owner', state['owner']['user'])
     book.update(list={'since': ownership.now().isoformat()}, confirmed=None, no_hr_head=None)   # a new owner hears it too
     separate(state)
+    _end_own(state)
     look_for_hr_head()
 
 
@@ -540,6 +557,10 @@ def give(user, role, department=None):
                 _role(person, HR_ROLE, True)   # `guard_two_roles` writes down by whom and when
             else:   # an HR Head the record did not know is known from now on
                 people[person] = {'by': actor, 'at': ownership.now().isoformat()}
+                if role == HEAD and not owner:
+                    people[person]['setup'] = 'own' if same_person(person, [actor]) else 'other'
+                elif role == HEAD:
+                    book['ended'] = [each for each in book.get('ended', []) if (each['user'], each['department']) != (person, department)]
                 _log(book, 'on', role, person, actor, department)
                 if role == HEAD:
                     _tell_access([person])
@@ -615,12 +636,14 @@ def _first_owner_reads(state):
 
 def without_top(state):
     """For the first owner, until they confirm the list: (one line naming the departments without a head and the projects without a project
-    manager, as `areas.without_top()` names them; whether they could be read). It blocks nothing."""
+    manager, as `areas.without_top()` answers them: {'projects': [names], 'departments': [names]}; whether they could be read). It blocks nothing."""
     if not _first_owner_reads(state):
         return None, True
     try:
         asked = _asked('team_tasks.areas', 'without_top')
-        names = [str(name) for name in asked()] if asked else []
+        found = asked() if asked else {'projects': [], 'departments': []}
+        names = [name if name.casefold().startswith('project') else f'project {name}' for name in map(str, found['projects'])]
+        names += map(str, found['departments'])
     except Exception:  # noqa: BLE001 - the list itself is always shown
         frappe.log_error(title='P398: departments and projects without a top person could not be read')
         return None, False
@@ -684,7 +707,8 @@ def items(state):
     for each in found:
         other = [u for u in (hr if each['role'] == ADMIN else admins if each['role'] == HR else [])]
         each['both_roles'] = same_person(each['user'], other) if other else None
-        each['until_handover'] = not owners and rules.one_account(each['both_roles'], each['user'])
+        each['until_handover'] = not owners and (rules.one_account(each['both_roles'], each['user']) or each['role'] == HEAD and (
+            book[HEAD][each['department']][each['user']].get('setup') == 'own'))
         each['same_name'] = len({role for role, _u in names.get(_word(each['full_name']), ())}) > 1
         each['was_hr_head'] = each['role'] == ADMIN and (rules.among(each['user'], book.get('was_both')) or HR_ROLE in (
             (state.get('waiting') or {}).get(each['user']) or ()))   # personal_roles took it at a migrate
@@ -701,7 +725,7 @@ def _mark(found):
 def _may_use(user, state):
     """Whose page this is: the owner's, and before the handover the first administrator's."""
     from erpnext_drive_integrations.custom_hr import access
-    return access.is_owner(user) or not ownership.users() and is_first(user, state)
+    return not rules.among(user, state['paused']) and (access.is_owner(user) or not ownership.users() and is_first(user, state))
 
 
 def chooses_heads(user):
@@ -718,14 +742,14 @@ def chooses_heads(user):
 def _page():
     user, state = ownership.require_app(), ownership.current()
     if not state or not _may_use(user, state):
-        refuse('owner_only')
+        refuse('admin_paused' if state and rules.among(user, state['paused']) else 'owner_only')   # as choosing answers
     return user, state
 
 
 @frappe.whitelist(methods=['GET'])
 def installed_choices():
     """Whom and for which department one may choose, for whoever `installed_list` answers: `people` (`user`, `full_name`, `department`, `sign_in_name`;
-    enabled accounts only) and `departments` (`name`, which `installed_give` takes, and `label`). Refusals: phone_only, owner_only."""
+    enabled accounts only) and `departments` (`name`, which `installed_give` takes, and `label`). Refusals: phone_only, owner_only, admin_paused."""
     from erpnext_drive_integrations.portal.signin_name import PROVIDER
     _page()
     accounts = frappe.get_all('User', filters={'enabled': 1, 'user_type': 'System User'}, fields=['name', 'full_name']) or []
@@ -749,7 +773,8 @@ def installed_list():
     `to_confirm`, `mark`, `no_hr_head`, `both_until_handover`: the one account that may be chosen as HR Head although it is an administrator,
     until the handover only; `handover_done`: false until the first owner has confirmed (nobody is told anything meanwhile, `quiet`); `setup_line`: for the
     first owner until they confirm, what was done during set-up without a message, or null; `setup_uncounted`: what could not be counted or
-    read; `no_top_line`: for the first owner too, the departments and projects nobody is the top person of, or null. Refusals: phone_only, owner_only."""
+    read; `no_top_line`: for the first owner too, the departments and projects nobody is the top person of, or null; `ended`
+    (`user`, `full_name`, `department`, `at`): until the owner confirms, what ended at the handover. Refusals: phone_only, owner_only, admin_paused."""
     from erpnext_drive_integrations.custom_hr import access
     user, state = _page()
     owner = access.is_owner(user)
@@ -759,6 +784,8 @@ def installed_list():
     return {'code': 'done', 'items': found, 'to_confirm': owner and bool(waiting(state)), 'mark': _mark(found),
             'no_hr_head': not any(each['role'] == HR and each['enabled'] for each in found),
             'handover_done': bool(state['owner'] or state.get('handed')),
+            'ended': [dict(each, full_name=ownership.full_name(each['user']), at=ownership.shown(each['at']))
+                      for each in _book(state).get('ended', [])] if owner else [],
             'setup_line': line, 'setup_uncounted': uncounted + ([] if read else ['areas']), 'no_top_line': no_top,
             'both_until_handover': user if _sets_up(user, state) else None}
 
@@ -770,7 +797,7 @@ def confirm(mark):
             refuse('already_admin', frappe.ValidationError)
         if not rules.same(mark, _mark(items(state))):
             refuse('request_too_old', frappe.ValidationError)   # somebody came or went since: look again
-        _book(state).update(list=None, confirmed={'by': frappe.session.user, 'at': ownership.now().isoformat()})
+        _book(state).update(list=None, ended=[], confirmed={'by': frappe.session.user, 'at': ownership.now().isoformat()})
     ownership.record('the list of heads and administrators was confirmed')
     return {'code': 'done'}
 

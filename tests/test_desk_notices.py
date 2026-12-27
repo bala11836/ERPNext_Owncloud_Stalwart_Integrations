@@ -1475,6 +1475,16 @@ const at='https://erp.example.com/received-file?id='+'a'.repeat(43);console.log(
         self.run_on(page, 301000)
         self.assertEqual((self.called('seen'), self.notice(page)), ([{'id': 'E-1:0'}], ''))
 
+    def test_the_owner_reads_that_acting_for_somebody_was_refused(self):
+        self.answers('same_person.news', {'ok': True, 'news': [{'id': 'A-1', 'event': 'acting_refused', 'text': 'The <b>text</b> of the ERP.'}]})
+        self.answers('same_person.seen', {'ok': True})
+        page = self.base(client=False)
+        self.run_on(page, 15000)
+        self.assertEqual(self.notice(page), 'The <b>text</b> of the ERP.')
+        page.click('#ph-notice-acts button')
+        self.run_on(page, 1000)
+        self.assertEqual((self.called('seen'), self.notice(page)), ([{'id': 'A-1'}], ''))
+
     def test_the_news_about_phones_costs_others_one_call_now_and_then(self):
         self.answers('desktop_updates.api.news', [{'ok': True, 'news': []}, {'ok': False, 'code': 'not_available'}])
         page = self.base(client=False)

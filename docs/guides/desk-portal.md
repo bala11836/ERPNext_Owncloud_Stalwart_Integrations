@@ -756,7 +756,7 @@ and downloads), `P198-ARCHIVE`, `P347-MODEL` (boxes, the covering, texts) and th
 picture is `public/support_help/viewer.js`, loaded only when a view opens.
 
 Calls to the ERP: `support_help.api` (`ask`, `cancel`, `keep_waiting`, `mine`, `end`, `list`, `take`, `drop`, `viewer`, `may_show`),
-`file_links.file_requests` (`state`, `ask`, for Mail; `news`, `seen`), `desktop_updates.api` (`news`, `seen`: the ERP's own text for the owner, asked as
+`file_links.file_requests` (`state`, `ask`, for Mail; `news`, `seen`), `desktop_updates.api` and `portal.same_person` (`news`, `seen`: the ERP's own texts for the owner, asked as
 rarely as the file requests' news and stopped the same way), `thinclient_sessions.web_sites_api` (`sites`, `ask`, `answers`, `seen`, `record`), `file_archive.api` (`state`, `ask`, `news`, `seen`).
 
 | Refusal | What the person reads |

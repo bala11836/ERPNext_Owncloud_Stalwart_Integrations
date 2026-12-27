@@ -229,7 +229,7 @@ It replaces decisions 13 and 26 of 1 December 2026 ("the HR Head and the admin")
   *Known limit:* somebody who answers and has no phone with the app gets the usual mail "Something waits for your decision". Its link opens a record they may not
   read on the computer: they answer in the app only. Before the app has the page nobody can ask (`answers_not_ready`), so no such mail goes out.
 - **What the confirmation takes is shown before it and told after it.** The person who is about to confirm sees which administrators lose which roles, and
-  whether nobody is HR Head afterwards (`owner_state`: `roles_to_go`, `no_hr_head_then`). Whoever loses a role hears of it, and the new owner when no HR Head is left.
+  whether nobody is HR Head afterwards (`owner_state`: `roles_to_go`, `no_hr_head_then`). Whoever loses a role hears of it; that no HR Head is left, the owner and the administrators hear (`installed.look_for_hr_head`).
 - **Set-up has a reminder.** While nobody has confirmed as the owner, the person who is named (or stands in the site config) hears of it every 7 days, and the
   operator in the inbox of alerts, until the owner confirms.
   All of these messages go out once their texts are agreed (`personal_texts.TEXTS`); until then nothing is sent, and the two fields are in the answer.

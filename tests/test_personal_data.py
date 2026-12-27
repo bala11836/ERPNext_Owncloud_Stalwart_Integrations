@@ -1441,6 +1441,48 @@ class Windows(OwnerSite):
         self.act(A)
         self.assertNotIn('whose', str(window.mine()))
 
+    def test_the_list_and_the_call_agree_on_who_may_end_it(self):
+        self.world.committed['Salary Slip']['SLIP-9'] = {'employees': [Row(doctype='Payroll Employee Detail', employee=e) for e in ('EMP-1', 'EMP-2')]}
+        said = {}
+        for user in (HR, OWNER):
+            theirs, several = self.asked(), self.done(A, window.ask, 'Salary Slip', 'SLIP-9', self.WHY)['case']
+            owners, pay = self.done(A, window.ask, 'Salary Slip', 'SLIP-H', self.WHY)['case'], self.opened(user=B)
+            for case, by in ((theirs, HR), (several, HR), (owners, OWNER)):
+                self.done(by, window.decide, case, True)
+            self.act(user)
+            found = {each['name']: each for each in window.waiting()['open']}
+            self.assertEqual(found[several]['whose'], None)
+            said[user] = [found[case]['may_end'] if case in found else None for case in (theirs, several, owners, pay)]
+            for case, each in found.items():
+                self.act(user)
+                with self.subTest(user=user, record=each['record_name']):
+                    if each['may_end']:
+                        self.assertEqual(window.finish(case)['state'], 'Ended')
+                    else:
+                        self.assertEqual(self.code(window.finish, case), 'case_unknown')
+                self.world.rollback()
+            for case in (theirs, several, owners, pay):
+                self.done(OWNER, window.finish, case)
+            self.act(HR)
+            self.assertNotIn('may_end', str(window.waiting()['waiting']))
+        self.assertEqual(said, {HR: [True, True, False, None], OWNER: [True] * 4})
+
+    def test_what_is_over_is_not_in_the_list_and_the_list_closes_nothing(self):
+        case, pay = self.asked(), self.opened(days=1, user=B)
+        self.done(HR, window.decide, case, True)
+        names = lambda: {each['name'] for each in window.waiting()['open']}
+        self.act(OWNER)
+        self.assertEqual(names(), {case, pay})
+        self.later(minutes=61)
+        for user, left in ((HR, set()), (OWNER, {pay})):
+            self.act(user)
+            self.assertEqual(names(), left, user)
+        self.world.commit()
+        self.assertEqual(self.world.committed['Personal Data Case'][case]['state'], 'Open', 'the ten-minute run closes it')
+        self.assertIn(case, self.state()['open'])
+        self.ticks(minutes=1)
+        self.assertEqual(self.world.committed['Personal Data Case'][case]['state'], 'Ended')
+
     def test_the_list_says_how_long_a_record_opens(self):
         for setting, minutes in ((60, 60), (15, 15), (600, 60)):
             self.numbers['personal_case_minutes'] = setting

@@ -3578,7 +3578,8 @@ administrator: show it when the start answer says `answers_personal_records`. An
 | `owner_data_decide` (approval, signed) | `case`: the row's `name`; `approve`: `1` or `0`; `hold_back`: only with `approve` 1, why the person should not be told yet (5 to 1,000 characters), left out for "tell them"; `request_id` | `code`, `case`, `state` (`Open` or `Refused`); with `Open` also `until` |
 | `owner_data_end` (POST, not signed: it only takes away) | `case`, `request_id` | `code`, `case`, `state`. Ending one that is over already answers the same |
 
-A row of `waiting` (what this person answers) and `open` (the owner: everything open; an HR Head: the single records):
+A row of `waiting` (what this person answers) and `open` (the owner: everything open; an HR Head: the single records). One whose time
+is over is not in the list any more:
 
 | Field | What it is |
 |:--|:--|
@@ -3587,6 +3588,7 @@ A row of `waiting` (what this person answers) and `open` (the owner: everything 
 | `state` | `Waiting` or `Open` |
 | `administrator`, `administrator_name` | who asks: the account and the name to show |
 | `whose` | the name of the person whose record it is. Null when it is about several people or about somebody unknown, in a row that somebody else answers, and for a window |
+| `may_end` | only in `open`: whether **this** person may end it; the same check as `owner_data_end`, also where `whose` is null. Show the button by this field alone |
 | `reason` | what the administrator wrote |
 | `record_type`, `record_name` | the kind of record ("Salary Slip") and its ID; null for a window |
 | `data_kinds`, `days` | a window's kinds ("employees, pay") and days; null for a record |

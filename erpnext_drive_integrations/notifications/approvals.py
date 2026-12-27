@@ -877,7 +877,8 @@ def _what_it_is_for(doc, user, seen):
             'project_count': None if projects is None else len(projects),
             'project_labels': list(dict.fromkeys(filter(None, several)))[:rules.PROJECT_NAMES],
             # Beside a name this person sees only; None where there is nothing to say, as `project_count`.
-            'project_partial': bool(label and linked[2]) if linked else None,
+            # The header's project covers its blank lines: ERPNext books them to it (`item.project or self.project`).
+            'project_partial': bool(label and linked[2] and not linked[0]) if linked else None,
             'cost_center_partial': bool(centre and centres[2]) if centres else None,
             'site': site if may_site else None, 'site_label': site_label,
             'department': _label('Department', _single(_linked(doc, 'Department', 'department')), user, seen)[1],

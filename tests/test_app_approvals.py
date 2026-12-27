@@ -634,10 +634,18 @@ class WhatItIsFor(unittest.TestCase):
         self.assertEqual(self.partial(both, dict(both, project=None)), ('Bypass', True, 'Main', False))
         self.assertEqual(self.partial(both, both, project=None, cost_center=None), ('Bypass', False, 'Main', False),
                          'a blank header over lines that are all named')
-        self.assertEqual(self.partial(blank, project='PRJ-1', cost_center='Main - C1'), ('Bypass', True, 'Main', True),
-                         'named in the header, a line blank')
         self.assertEqual(self.partial(project='PRJ-1', cost_center='Main - C1'), ('Bypass', False, 'Main', False),
                          'no line at all')
+
+    def test_the_headers_project_covers_its_blank_lines_a_cost_centre_does_not(self):
+        named, blank = {'project': 'PRJ-1', 'cost_center': 'Main - C1'}, {'project': None, 'cost_center': None}
+        for lines in ((blank,), (named, blank)):
+            self.assertEqual(self.partial(*lines, project='PRJ-1', cost_center='Main - C1'),
+                             ('Bypass', False, 'Main', True), 'ERPNext books a blank line to the header\'s project')
+            self.assertEqual(self.view(*lines, project='PRJ-1')['project_count'], 1)
+        self.assertEqual(self.partial(named, blank, project=None)[:2], ('Bypass', True), 'no header project to cover it')
+        view = self.view({'project': 'PRJ-2'}, blank, project='PRJ-1')
+        self.assertEqual((view['project_count'], view['project_partial']), (2, False), 'a line for another: several')
 
     def test_partly_is_said_only_beside_one_name_the_person_sees(self):
         view = self.view({'project': 'PRJ-1'}, {'project': 'PRJ-2'}, {'project': None})

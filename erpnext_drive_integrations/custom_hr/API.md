@@ -3525,7 +3525,7 @@ not away). The owner's own calls do not hang on them, so nobody can lock the own
 ### Who is installed: heads, HR Head, administrators (27 December 2026; the phone app has no screen for it yet)
 
 Method path `erpnext_drive_integrations.custom_hr.installed.<call>`. For the owner, and before the handover for the first administrator; everybody else gets
-`owner_only`. The start answer (`bootstrap`) says with `chooses_heads` (true or false) whether to show the page; missing means no.
+`owner_only`, a paused administrator `admin_paused` from every one of these calls. The start answer (`bootstrap`) says with `chooses_heads` (true or false) whether to show the page; missing means no.
 These calls are not yet in the list the `contract` number is made of (`contract.py`), so the number did not change: the app's own change adds them with its screen.
 
 | Call | Takes | Answers |
@@ -3548,6 +3548,7 @@ These calls are not yet in the list the `contract` number is made of (`contract.
 | `setup_line` | for the first owner until they confirm the list: one line on what was done during set-up without a message, else null |
 | `setup_uncounted` | the parts that could not be counted or read; there is no text for it, show nothing |
 | `no_top_line` | for the first owner until they confirm the list: one line naming the departments without a head and the projects without a project manager, else null (its wording is proposed) |
+| `ended` | for the owner until they confirm the list: what ended at the handover, each `user`, `full_name`, `department`, `at` (the first administrator had chosen themselves as its head); else empty |
 
 | A row of `items` | What it is |
 |:--|:--|
@@ -3559,7 +3560,7 @@ These calls are not yet in the list the `contract` number is made of (`contract.
 | `owner` | whether it is the owner's account |
 | `unknown` | true: holds the role, but the record does not know them (given in the database) |
 | `both_roles` | the account of the same person in the other role (their own when one account holds both), or null |
-| `until_handover` | true for one person who holds both while the site is set up |
+| `until_handover` | true for one person who holds both while the site is set up, and for a department the first administrator chose themselves as the head of: it ends at the handover |
 | `same_name` | true: an administrator and an HR Head have the same name; it may be two people |
 | `was_hr_head` | true: the HR Head's role was taken off this administrator |
 
@@ -3596,7 +3597,8 @@ administrator: show it when the start answer says `answers_personal_records`. An
 | `owner_data_decide` (approval, signed) | `case`: the row's `name`; `approve`: `1` or `0`; `hold_back`: only with `approve` 1, why the person should not be told yet (5 to 1,000 characters), left out for "tell them"; `request_id` | `code`, `case`, `state` (`Open` or `Refused`); with `Open` also `until` |
 | `owner_data_end` (POST, not signed: it only takes away) | `case`, `request_id` | `code`, `case`, `state`. Ending one that is over already answers the same |
 
-A row of `waiting` (what this person answers) and `open` (the owner: everything open; an HR Head: the single records):
+A row of `waiting` (what this person answers) and `open` (the owner: everything open; an HR Head: the single records). One whose time
+is over is not in the list any more:
 
 | Field | What it is |
 |:--|:--|
@@ -3605,6 +3607,7 @@ A row of `waiting` (what this person answers) and `open` (the owner: everything 
 | `state` | `Waiting` or `Open` |
 | `administrator`, `administrator_name` | who asks: the account and the name to show |
 | `whose` | the name of the person whose record it is. Null when it is about several people or about somebody unknown, in a row that somebody else answers, and for a window |
+| `may_end` | only in `open`: whether **this** person may end it; the same check as `owner_data_end`, also where `whose` is null. Show the button by this field alone |
 | `reason` | what the administrator wrote |
 | `record_type`, `record_name` | the kind of record ("Salary Slip") and its ID; null for a window |
 | `data_kinds`, `days` | a window's kinds ("employees, pay") and days; null for a record |

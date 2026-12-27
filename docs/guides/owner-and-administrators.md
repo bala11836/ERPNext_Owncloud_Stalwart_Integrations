@@ -125,6 +125,9 @@ delegate ownership to the real owner) installs heads of each dept", then "build 
    list says so while it lasts (`until_handover`), and so does the function for the weekly report (`both_roles`). At the handover, and at an update of a site whose owner has confirmed, they stay administrator
    and the HR Head's role comes off; it cannot be given again, on the server neither. If it cannot be taken (a role profile), the handover goes on, the list shows both and it is tried again every hour.
    Two accounts of one person found later stand on the list; nothing is taken by itself.
+   A department the first administrator chose themselves (or a second account of theirs) as the head of ends at the handover too (27 December 2026): until then its row says `until_handover`, afterwards the owner's list
+   names it under `ended` until they confirm. The owner may choose them again, and that stays.
+   A first administrator who is paused gets the same answer everywhere, `admin_paused`: no page, no list, no names, no choosing.
 6. **The owner never holds both either.** An owner who is the HR Head takes that role off before they add themselves as an administrator. When the last administrator goes, the owner still becomes one by itself, which
    never fails, and an HR Head's role of theirs comes off in the same step; a second account of theirs is only shown. ~~The owner's own account may hold both~~ (*replaced the same day,* 27 December 2026).
 7. **A head of a department** sees the department's tasks and chat rooms in every project. Who was one before the update by designation or `Team Task Scope` stays one; afterwards neither makes one.
@@ -138,7 +141,7 @@ handover the message about a missing HR Head goes out once, if it is true. Alarm
 Set-up lasts as long as no owner is named and confirmed, and there is no time limit yet: an administrator could put it off. So the list says that the handover has not happened (`handover_done`).
 The first owner's list carries one line without names until they confirm it (agreed with the MD's agent, 27 December 2026): "During set-up, 3 mailboxes were opened in an emergency and 5 personal records were read." It is
 left out when both are 0. The numbers come from `during_setup()` of `mailbox_access.py` and `personal_window.py`; if one cannot be read there is no line and `setup_uncounted` names it, never a 0.
-A second line (proposed) names the departments without a head and the projects without a project manager: "Nobody can let people in here yet: project A, Stores." (`areas.without_top()` of Team Tasks). It blocks nothing.
+A second line (proposed) names the departments without a head and the projects without a project manager: "Nobody can let people in here yet: project A, Stores." (`areas.without_top()` of Team Tasks, which answers `projects` and `departments`). It blocks nothing.
 
 **The person hears of it** after that: the phone app's own alert "Your access in the app has changed." (`access_changed`), its kind only, for all three roles; an administrator also gets the messages agreed before.
 
@@ -230,7 +233,7 @@ It replaces decisions 13 and 26 of 1 December 2026 ("the HR Head and the admin")
   *Known limit:* somebody who answers and has no phone with the app gets the usual mail "Something waits for your decision". Its link opens a record they may not
   read on the computer: they answer in the app only. Before the app has the page nobody can ask (`answers_not_ready`), so no such mail goes out.
 - **What the confirmation takes is shown before it and told after it.** The person who is about to confirm sees which administrators lose which roles, and
-  whether nobody is HR Head afterwards (`owner_state`: `roles_to_go`, `no_hr_head_then`). Whoever loses a role hears of it, and the new owner when no HR Head is left.
+  whether nobody is HR Head afterwards (`owner_state`: `roles_to_go`, `no_hr_head_then`). Whoever loses a role hears of it; that no HR Head is left, the owner and the administrators hear (`installed.look_for_hr_head`).
 - **Set-up has a reminder.** While nobody has confirmed as the owner, the person who is named (or stands in the site config) hears of it every 7 days, and the
   operator in the inbox of alerts, until the owner confirms.
   All of these messages go out once their texts are agreed (`personal_texts.TEXTS`); until then nothing is sent, and the two fields are in the answer.
@@ -279,10 +282,12 @@ It replaces decisions 13 and 26 of 1 December 2026 ("the HR Head and the admin")
     approved it. The read is written with `whose` and `by` (names) for that sentence.
   - **The person is told at once** (owner, 27 December 2026: "tell her at once"; `personal_told.py`), once for each approved case, at the first reading:
     "Ravi read your salary slip on Tuesday at 11:05. Priya approved it. Reason: wrong amount. Questions? Ask HR." In the Desk and on the phone, not by
-    mail; the alert on the locked screen names nobody. Not told: somebody whose staff record says that they left, who read their own record, and everybody during
-    set-up, also not later. While the person's account is off or missing the message waits, because an administrator can arrange that; it goes out as soon as the account is on. The
-    owner's Monday report names it once a week while it lasts (`line_record_untold`), and somebody who
-    never had an account only once, in the week of the reading (`line_record_no_account`). Both are printed once their sentences are agreed. After the handover a single record that somebody approved is always told at once: an open window, whoever's it is, silences
+    mail; the alert on the locked screen names nobody. Not told: somebody who had left when the yes was given, who read their own record, and everybody during
+    set-up, also not later. Who the person is, their account, whether they
+    had left and whether they are the reader is sealed with the yes: what an administrator changes on the staff record or the account later takes no message away. It
+    goes to the account they had, else to the one on the staff record, never to the reader's; while neither is there it waits (after leaving, 90 days). The
+    owner's Monday report then has a line: every week while an account is off or was taken away (`line_record_untold`), once for somebody who never had one
+    (`line_record_no_account`) or has left since, and once when the person was told although their staff record had changed (`line_record_changed`). They are printed once their sentences are agreed. After the handover a single record that somebody approved is always told at once: an open window, whoever's it is, silences
     only what is done inside it.
   - **A record about several people** (a payroll run, a training list) tells nobody: one look would write to the whole company, and the message says "your
     record". The Monday report still has the line. A record with a field `employee` is about that person, whoever else stands in it.

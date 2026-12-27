@@ -645,12 +645,14 @@ class Installed(OwnerSite):
             return found['no_top_line'], found['setup_uncounted']
         def broken():
             raise OSError('the registry')
-        two = lambda: ['project A', 'Stores']
+        two = lambda: {'projects': ['Mill', 'Project A'], 'departments': ['Stores']}   # the shape of `areas.without_top`
+        none = lambda: {'projects': [], 'departments': []}
         self.assertEqual(line(two, A), (None, []), 'not for the administrator')
         self.make_owner()
-        self.assertEqual(line(two), ('Nobody can let people in here yet: project A, Stores.', []))
-        self.assertEqual((line(), line(lambda: [])), ((None, []), (None, [])), 'no such function yet, and none missing')
+        self.assertEqual(line(two), ('Nobody can let people in here yet: project Mill, Project A, Stores.', []))
+        self.assertEqual((line(), line(none)), ((None, []), (None, [])), 'no such function yet, and none missing')
         self.assertEqual(line(broken), (None, ['areas']))
+        self.assertEqual(line(lambda: ['Stores']), (None, ['areas']), 'another shape is not read as names')
         self.assertIsNone(ASKED('team_tasks.no_such_part', 'without_top'), 'before the branches are joined')
         self.done(OWNER, installed.confirm, self.done(OWNER, installed.installed_list)['mark'])   # it blocks nothing
         self.assertEqual(line(two), (None, []), 'confirmed')
@@ -679,6 +681,43 @@ class Installed(OwnerSite):
             self.assertEqual(self.code(installed.installed_choices), 'owner_only')
         with mock.patch.object(ownership, 'read', return_value=ownership.UNREADABLE):
             self.assertFalse(shown(OWNER), 'the app starts all the same')
+
+    def test_a_paused_first_administrator_gets_the_same_no_everywhere(self):
+        self.assertTrue(self.done(A, installed.chooses_heads, A))
+        self.world.rollback()
+        with self.on_server():
+            with ownership.change() as state:
+                state['paused'] = [A]
+            self.world.commit()
+        self.assertFalse(self.done(A, installed.chooses_heads, A))
+        for call in (installed.installed_list, installed.installed_choices, lambda: installed.give(PERSON, 'department_head', 'Stores'),
+                     lambda: installed.take(PERSON, 'department_head', 'Stores')):
+            self.act(A)
+            self.assertEqual(self.code(call), 'admin_paused')
+        self.assertTrue(self.done(B, installed.chooses_heads, B), 'another first administrator')
+
+    def test_what_the_first_administrator_chose_for_themselves_ends_at_the_handover(self):
+        self.world.committed['User']['second@x']['mobile_no'] = self.world.committed['User'][A]['mobile_no'] = '9876543210'
+        self.done(A, installed.give, A, 'department_head', 'Accounts')
+        self.done(A, installed.give, 'second@x', 'department_head', 'Accounts')   # their own second account
+        self.done(A, installed.give, PERSON, 'department_head', 'Stores')
+        before = self.done(A, installed.installed_list)
+        self.assertEqual(({r['user'] for r in before['items'] if r['until_handover']}, before['ended']), ({A, 'second@x'}, []))
+        self.make_owner()
+        self.assertEqual(installed.heads(), {PERSON: {'Stores'}})
+        found = self.done(OWNER, installed.installed_list)
+        self.assertEqual([(r['user'], r['department'], bool(r['full_name']), bool(r['at'])) for r in found['ended']],
+                         [(A, 'Accounts', True, True), ('second@x', 'Accounts', True, True)])
+        self.assertEqual([r['user'] for r in found['items'] if r['role'] == 'department_head'], [PERSON])
+        self.done(OWNER, installed.give, A, 'department_head', 'Accounts')   # the owner may choose them again: that stays
+        found = self.done(OWNER, installed.installed_list)
+        self.assertEqual([r['user'] for r in found['ended']], ['second@x'])
+        self.done(OWNER, installed.confirm, found['mark'])
+        self.assertEqual(self.done(OWNER, installed.installed_list)['ended'], [])
+        self.done(OWNER, installed.give, OWNER, 'department_head', 'Stores')
+        self.done(OWNER, ownership.pass_on, PERSON)
+        self.done(PERSON, ownership.confirm, PASSWORD)
+        self.assertEqual(installed.heads(), {A: {'Accounts'}, OWNER: {'Stores'}, PERSON: {'Stores'}}, "an owner's own choice is none of set-up")
 
     def test_the_start_answer_says_it_and_the_contract_number_stays(self):
         from erpnext_drive_integrations.custom_hr import contract

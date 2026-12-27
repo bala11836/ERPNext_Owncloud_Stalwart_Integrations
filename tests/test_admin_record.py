@@ -701,16 +701,19 @@ class TheRecord(Site):
 
     def test_far_more_is_measured_by_the_persons_own_usual_day(self):
         few, day = (5, 200, 500, 2000), lambda n: MONDAY + datetime.timedelta(days=n)
-        self.assertEqual([rules.many_from(rules.usual({day(n): each for n, each in enumerate(days)}), *few)
-                          for days in ([], [50] * 4, [50] * 4 + [0, None], [50] * 5, [300] * 5, [900] * 9, [50, 50, 50, 90000, 90000], [5] * 9)],
-                         [500, 500, 500, 250, 1500, 2000, 250, 200])
+        usual = lambda days: rules.usual(days, 100, 40)
+        self.assertEqual([rules.many_from(usual({day(n): each for n, each in enumerate(days)}), *few)
+                          for days in ([], [50] * 4, [50] * 4 + [0, None], [50] * 5, [150] * 5, [900] * 9, [50, 50, 50, 90000, 90000], [5] * 9)],
+                         [500, 500, 500, 250, 750, 1000, 250, 200])
         before = {day(n): 60 for n in range(5)}
-        self.assertEqual(rules.usual({**before, day(90): 700, day(91): 700}), 60, 'after a pause the last known one')
-        self.assertEqual(rules.usual({**before, **{day(90 + n): 700 for n in range(5)}}), 700)
-        self.assertEqual(rules.done([did(kind, window='W1', user=A) for kind in ('rights', 'console', 'refused', 'tamper', 'change')]), {A: 4},
+        self.assertEqual(usual({**before, day(90): 700, day(91): 700}), 60, 'after a pause the last known one')
+        # Nobody raises their own usual day in a few days: at most twice that of 28 days before.
+        self.assertEqual([usual({**before, **{day(90 + n): 700 for n in range(length)}}) for length in (5, 28, 29, 56, 57, 90)], [120, 120, 120, 240, 240, 700])
+        self.assertEqual(rules.many_from(rules.usual({day(n): 999 for n in range(5)}, 400, 200), 5, 1000, 2000, 5000), 4000)
+        self.assertEqual(rules.per_account([did(kind, window='W1', user=A) for kind in ('rights', 'console', 'refused', 'tamper', 'change')], 'by'), {A: 4},
                          'a window is for moving data')
-        self.assertEqual(rules.touched([did('export', rows=9000, user=A), did('list', rows=500, had=400, user=A), did('delete', user=A), did('change', rows=70, user=A),
-                                        did('export', rows=9000, user=B, window='W1')]), {A: 9101})
+        self.assertEqual(rules.per_account([did('export', rows=9000, user=A), did('list', rows=500, had=400, user=A), did('delete', user=A), did('change', rows=70, user=A),
+                                        did('export', rows=9000, user=B, window='W1')], 'rows'), {A: 9101})
         with mock.patch.object(rules, 'MANY_LEAST', (4, 4, 4)), mock.patch.object(rules, 'MANY_NEW', (50, 50, 50)), \
                 mock.patch.object(rules, 'MANY_TIMES', (3, 3, 3)):
             for _ in range(5):
@@ -756,23 +759,79 @@ class TheRecord(Site):
         day = [a for a in self.lines() if a['kind'] == 'day'][-1]
         self.assertEqual((day['by'], day['rows']), ({A: 2}, {A: 9000}))
 
-    def test_the_accounts_of_one_person_count_together(self):
+    def far(self):
+        return [m[1] for m in self.mails]
+
+    def test_a_shared_phone_number_makes_no_one_person(self):
+        for user in (A, B):
+            self.world.committed['User'][user]['mobile_no'] = '9876543210'
         with mock.patch.object(rules, 'MANY_LINES', (6, 6, 6)):
-            for user in (A, A, A, A, B, B):
+            for user in (A, A, A, A, A, B):
                 self.request(user)
             self.tick()
-            self.assertEqual(self.mails, [])
-            from erpnext_drive_integrations.custom_hr import installed
-            with mock.patch.object(installed, 'same_person', lambda user, others: others[0] if {user, *others} == {A, B} else None):
-                self.tick()
-                self.tick()
-                self.assertEqual([m[1] for m in self.mails], ['Anna did 6 things on Wednesday, far more than usual. Please ask why.'])
-                for _ in range(5):
-                    self.request(B)       # now the other account did the most: still one person who was told
-                self.tick()
-                self.assertEqual(len(self.mails), 1)
-            with mock.patch.object(installed, 'same_person', side_effect=ValueError):
-                self.assertEqual(service._one_person(A, [B]), set())
+            self.assertEqual(self.far(), [], 'five and one, by two people')
+            for _ in range(5):
+                self.request(B)
+            self.tick()
+            self.assertEqual(self.far(), [f'{ownership.full_name(B)} did 6 things on Wednesday, far more than usual. Please ask why.'], 'who did it')
+
+    def test_accounts_that_surely_are_one_person_count_together_and_are_named(self):
+        plain = fake.get_all
+        staff = lambda doctype, *args, **more: (['E1'] if (more.get('filters') or {}).get('user_id') == A or (more.get('filters') or {}).get('personal_email') == B else []) \
+            if doctype == 'Employee' else plain(doctype, *args, **more)
+        with mock.patch.object(rules, 'MANY_LINES', (6, 6, 6)), mock.patch.object(fake, 'get_all', staff):
+            self.assertEqual(service._persons([A, B, PERSON]), [{A, B}])
+            for user in (A, A, B, B, B, B):
+                self.request(user)
+            self.tick()
+            self.tick()
+            both = f'{ownership.full_name(B)} ({B}) and Anna ({A})'
+            self.assertEqual(self.far(), [f'{both} did 6 things on Wednesday, far more than usual. Please ask why.'], 'the one that did the most first')
+            for _ in range(3):
+                self.request(B)
+            self.tick()
+            self.assertEqual(len(self.mails), 1, 'also not for the one account alone')
+            with mock.patch.object(service, '_surely', side_effect=ValueError):
+                self.assertEqual(service._persons([A, B]), [])
+        both_written = lambda doctype, *args, **more: ['E1', 'E2'] if doctype == 'Employee' and 'company_email' in more['filters'] else []
+        with mock.patch.object(fake, 'get_all', both_written):
+            self.assertEqual(service._surely(A), set(), 'an office address on two staff records')
+
+    def test_the_lowest_usual_day_counts_so_nobody_hides_behind_a_busier_account(self):
+        with mock.patch.object(rules, 'MANY_LEAST', (4, 4, 4)), mock.patch.object(rules, 'MANY_TIMES', (3, 3, 3)), \
+                mock.patch.object(service, '_surely', lambda account: {'one'} if account in (A, B) else set()):
+            for _ in range(5):
+                for user, n in ((A, 2), (B, 20)):
+                    for _ in range(n):
+                        self.request(user)
+                self.later(days=1)
+            self.tick()
+            self.mails.clear()
+            for _ in range(5):
+                self.request(A)
+            self.request(B)
+            self.tick()
+            self.assertEqual(len(self.far()), 1, 'six are three times two, though not three times twenty')
+            self.assertIn('did 6 things on Monday', self.far()[0])
+
+    def test_any_24_hours_are_a_day_and_one_message_comes(self):
+        with mock.patch.object(rules, 'MANY_LINES', (8, 8, 8)):
+            self.later(hours=13, minutes=20)   # from 10:00, so shortly before midnight
+            for _ in range(5):
+                self.request(A)
+            self.tick()
+            self.later(minutes=50)
+            for _ in range(5):
+                self.request(A)
+            self.tick()
+            self.tick()
+            self.assertEqual(self.far(), ['Anna did 10 things on Wednesday and Thursday, far more than usual. Please ask why.'])
+            for _ in range(4):
+                self.request(A)
+            self.tick()
+            self.assertEqual(len(self.far()), 1, 'Thursday alone is no second message')
+        moment = lambda hour: (at(0, 0) + datetime.timedelta(hours=hour), A, 1)
+        self.assertEqual([len(part) for part in rules.stretches([moment(h) for h in (1, 20, 23, 25, 30, 43.9, 44)])], [3, 4, 5])
 
     def test_an_error_there_stops_neither_the_daily_check_nor_mondays_mail(self):
         service.switch(True)
@@ -790,17 +849,16 @@ class TheRecord(Site):
         self.assertEqual(name(), 'Anna')
         with mock.patch.object(fake, 'get_all', return_value=[A, B]):
             self.assertEqual(name(), f'Anna ({A})')
-            self.assertEqual(service.sources.called(A, {A, B}), 'Anna', 'both are hers')
 
     def test_the_closing_lines_are_read_only_for_somebody_above_the_floor(self):
         self.request(A)
         plain, read = fake.db.sql, []
         with mock.patch.object(fake.db, 'sql', lambda query, *args, **more: read.append(query) or plain(query, *args, **more)):
             service._many()
-            self.assertFalse([q for q in read if '`day`>=' in q])
+            self.assertFalse([q for q in read if '`day` IS NOT NULL' in q])
             with mock.patch.object(rules, 'MANY_LEAST', (1, 1, 1)):
                 service._many()
-            self.assertEqual(len([q for q in read if '`day`>=' in q]), 2, 'the last 28 days, and all of them for somebody without a usual day')
+            self.assertEqual(len([q for q in read if '`day` IS NOT NULL' in q]), 1)
 
     def test_nobody_waits_for_more_than_the_writing(self):
         self.request(A, form={'doctype': 'Item', 'name': 'I'}, path='/api/method/frappe.client.delete')

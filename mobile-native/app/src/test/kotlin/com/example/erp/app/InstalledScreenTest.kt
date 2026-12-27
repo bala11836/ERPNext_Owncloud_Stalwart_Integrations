@@ -603,6 +603,9 @@ class InstalledScreenTest {
         shown("Meena")
         absent(KNOW)
         button("Choose a person").assertExists()
+        // The list can still be confirmed; "Later" was said already.
+        button("Yes, confirm the list").assertExists()
+        noButton("Later")
         on = false
         waitFor("Another page")
         on = true

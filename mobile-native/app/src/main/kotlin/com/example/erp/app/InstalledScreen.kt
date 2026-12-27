@@ -109,8 +109,8 @@ internal fun InstalledScreen(server: ServerInstalled, sign: Sign, onLeave: () ->
     val lists = read?.value
     val choose: (InstalledLists) -> Unit = { refused = null; choosing = it }
     val take: (InstalledLists, InstalledRow) -> Unit = { from, row -> refused = null; taking = from to row }
-    if (lists != null && read.problem == null && !notThere && lists.confirmable && !later) {
-        ConfirmPage(steps, lists, refused, onLeave, choose, take) { later = true }
+    if (lists != null && read.problem == null && !notThere && lists.confirmable) {
+        ConfirmPage(steps, lists, refused, later, onLeave, choose, take) { later = true }
         return
     }
     AdminPage(onLeave, Installed.TITLE) {
@@ -128,7 +128,7 @@ internal fun InstalledScreen(server: ServerInstalled, sign: Sign, onLeave: () ->
 /** The new owner's list, once: the question, or which departments were merged, under everybody it is about; what is confirmed is this list and no newer one. */
 @Composable
 private fun ConfirmPage(
-    steps: SignedSteps<InstalledLists>, lists: InstalledLists, refused: String?, onLeave: () -> Unit,
+    steps: SignedSteps<InstalledLists>, lists: InstalledLists, refused: String?, later: Boolean, onLeave: () -> Unit,
     onChoose: (InstalledLists) -> Unit, onTake: (InstalledLists, InstalledRow) -> Unit, onLater: () -> Unit,
 ) {
     val args = Installed.confirmArgs(lists)
@@ -137,10 +137,11 @@ private fun ConfirmPage(
         refusal = Installed::confirmRefusal, onBack = onLeave, doneLabel = Installed.BACK,
     ) { key, submit ->
         refused?.let { Notice(StatusKind.BAD, it) }
+        if (later) Notice(StatusKind.INFO, Installed.LIST_WAITS)
         Everybody(lists, fresh = true, onChoose, onTake)
-        for (line in lists.merged.ifEmpty { listOf(Installed.KNOW_THEM) }) Text(line, style = MaterialTheme.typography.titleMedium, color = Look.Ink)
+        for (line in lists.merged.ifEmpty { listOfNotNull(Installed.KNOW_THEM.takeIf { !later }) }) Text(line, style = MaterialTheme.typography.titleMedium, color = Look.Ink)
         MainButton(Installed.CONFIRM_LIST, { submit(AdminChange(key, Installed.CONFIRM, Installed.CONFIRM_LIST, args, Installed.CONFIRM_LIST), null) }, icon = R.drawable.ic_fingerprint)
-        OutlineButton(Installed.LATER, onLater)
+        if (!later) OutlineButton(Installed.LATER, onLater)
     }
 }
 

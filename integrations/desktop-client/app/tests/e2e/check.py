@@ -1475,7 +1475,7 @@ def outside(wc):
     click = lambda js: (bank_js(f"document.getElementById('do').onclick = (e) => {{ {js} }}; 0"), win.click(300, tab + 40), time.sleep(1.5))
     click("location.href = 'https://other.example.com/x?secret=1'")
     page = lambda: main.run("(({n, ...p}) => p)(it.outside.state.page || {})")
-    check("a clicked link to an address that is not listed: our question in that tab, and nothing is sent", page() == {"kind": "ask", "url": "https://other.example.com/x?secret=1", "state": "form"} and not events() and bank_js("1") == 1, (page(), events()))
+    check("a clicked link to an address that is not listed: our question in that tab, and nothing is sent", page() == {"kind": "ask", "url": "https://other.example.com/x?secret=1", "state": "form", "back": True} and not events() and bank_js("1") == 1, (page(), events()))
     main.run("it.outside.askCancel()")
     clear()
     click("location.href = 'https://never.example.com/x'")
@@ -1881,7 +1881,7 @@ def typed_address(wc):
         check("its own form works", until(lambda: len(sites.posted) == number + 1, 10) and sites.posted[-1] == b"q=g" and until(lambda: sites.loads.get("html/") != load, 10), sites.posted[number:])
         time.sleep(1)
         win.click(300, area + 100)
-        check("a click on a result: its target is asked for as any clicked address", until(lambda: page() == {"kind": "ask", "url": "https://post.example.com/form?id=7", "state": "form"}, 10), (page(), log()[at:]))
+        check("a click on a result: its target is asked for as any clicked address", until(lambda: page() == {"kind": "ask", "url": "https://post.example.com/form?id=7", "state": "form", "back": True}, 10), (page(), log()[at:]))
         check("the Desk heard nothing of the words", len(asks()) == 0 and "gst" not in json.dumps(desk("got")), desk("got"))
     check("the log has no address and no word", not re.search("example|flights|tender|gst|duck", log()[at:]), log()[at:])
     # A tab that began with one website and shows another, which is then taken off the list.

@@ -825,6 +825,12 @@ class Windows(OwnerSite):
         self.world.committed['Personal Data Case'] = {}
         self.make_owner()
 
+    def handed_over(self, days):
+        """The set-up ended that many days ago."""
+        with ownership.change() as state:
+            state['handed'] = state['owner']['since'] = (ownership.now() - datetime.timedelta(days=days)).isoformat()
+        self.world.commit()
+
     def phones(self):
         """The notification service: `ringing` is {case: the people whose phone shows its alert}, `rang` every call of it."""
         self.ringing, self.rang = {}, []
@@ -1022,7 +1028,6 @@ class Windows(OwnerSite):
         self.assertEqual({code: personal_texts.text(
                 code, name='Ravi', record='salary slip', moment='Tuesday at 11:05', by='Priya', reason='wrong amount', day='3 January', kinds='Pay') for code in personal_texts.TEXTS}, {
             'window_open_already': 'Ravi already has an open window. Nothing was changed.',
-            'notice_window_opened': 'The window is open for Ravi until 3 January: Pay.',
             'notice_record_read': 'Ravi read your salary slip on Tuesday at 11:05. Priya approved it. Reason: wrong amount. Questions? Ask HR.',
             'notice_case_asked': 'Ravi asks to read one personal record. Open the request to see which one and why.',
             'hr_head_only': 'Only the HR Head can answer this. Nothing was changed.',
@@ -1201,6 +1206,7 @@ class Windows(OwnerSite):
         self.assertEqual([each['person_is'] for each in window.waiting()['waiting']], [None, None])
 
     def test_an_account_linked_in_the_90_days_before_the_yes_is_a_line(self):
+        self.handed_over(100)
         staff = self.world.committed['Employee'][f'EMP-{PERSON}']
         second = {'second@x': {'enabled': 1, 'roles': [], 'full_name': 'Second'}}
         change = lambda **ago: {'V-1': {'ref_doctype': 'Employee', 'docname': f'EMP-{PERSON}', 'owner': A, 'creation': gates.NOW[0] - datetime.timedelta(**ago),
@@ -1219,6 +1225,7 @@ class Windows(OwnerSite):
 
     def test_which_of_the_accounts_before_are_told(self):
         """Two hops too. Not one that is off, the reader's own, or on somebody else's staff record; and the person's own message still waits."""
+        self.handed_over(100)
         staff = self.world.committed['Employee'][f'EMP-{PERSON}']
         hop = lambda n, old, new: {f'V-{n}': {'ref_doctype': 'Employee', 'docname': f'EMP-{PERSON}', 'owner': A, 'creation': gates.NOW[0] - datetime.timedelta(days=n),
                                               'data': json.dumps({'changed': [['user_id', old, new]]})}}
@@ -1242,9 +1249,7 @@ class Windows(OwnerSite):
 
     def test_a_staff_record_made_in_the_week_before_the_yes_is_a_line(self):
         self.world.committed['Employee'][f'EMP-{PERSON}']['creation'] = gates.NOW[0] - datetime.timedelta(days=2)
-        with ownership.change() as state:   # the set-up ended before that
-            state['handed'] = state['owner']['since'] = (ownership.now() - datetime.timedelta(days=9)).isoformat()
-        self.world.commit()
+        self.handed_over(9)
         self.assertEqual([n[0] for n in self.looks(self.slip())], [PERSON])
         self.assertEqual(self.codes(), ['line_record_new_account'])
 
@@ -1821,7 +1826,7 @@ class Windows(OwnerSite):
         changed = 'It was changed by someone else since you opened it, so nothing was saved. Open it again and decide again.'
         self.assertEqual(said, [('window_open_already', 'Anna already has an open window. Nothing was changed.'), ('administrator_unknown', changed),
                                 ('days_not_allowed', changed), ('administrator_unknown', 'Only the admin can do this.')])
-        self.assertRegex(str([n for n in self.world.notices if n[0] == A][-1][1]), r'^The window is open for Anna until \d+ \w+: Pay\.$')
+        self.assertNotRegex(str(self.world.notices), 'window|notice_', 'no message while its words are not agreed')
 
     def test_the_phone_shows_exactly_the_kinds_that_are_opened(self):
         from erpnext_drive_integrations.custom_hr import computer_changes
@@ -1844,25 +1849,30 @@ class Windows(OwnerSite):
                     self.assertEqual(self.code(window.about, change), 'kinds_needed')
                     self.assertEqual(self.code(window.approve, change, OWNER, ''), 'kinds_needed')
 
-    def test_staff_records_that_were_moved_in_give_no_line_for_their_first_account(self):
+    def test_only_a_linking_that_was_part_of_moving_in_gives_no_line(self):
         staff, now = self.world.committed['Employee'][f'EMP-{PERSON}'], gates.NOW[0]
         days = lambda n: now - datetime.timedelta(days=n)
-        change = lambda n, old, new: {f'V-{n}': {'ref_doctype': 'Employee', 'docname': f'EMP-{PERSON}', 'owner': HR, 'creation': days(n),
-                                                 'data': json.dumps({'changed': [['user_id', old, new]]})}}
+        change = lambda n, old, new, by=HR: {f'V-{n}': {'ref_doctype': 'Employee', 'docname': f'EMP-{PERSON}', 'owner': by, 'creation': days(n),
+                                                        'data': json.dumps({'changed': [['user_id', old, new]]})}}
         opened = {'W': {'name': 'W', 'kind': 'window', 'state': 'Ended', 'administrator': A, 'data_kinds': 'employees, pay', 'opened_at': days(21), 'closed_at': days(19),
                         'ends_at': days(14)}}
         no_window = {'W': dict(opened['W'], data_kinds='pay')}
-        first, new = change(10, None, PERSON), ['line_record_new_account']
-        with ownership.change() as state:
-            state['handed'] = state['owner']['since'] = ownership.when(days(40).isoformat()).isoformat()
-        self.world.commit()
+        new = ['line_record_new_account']
+        self.handed_over(40)
+        in_window = change(20, None, PERSON, A)
         for name, made, by, windows, versions, lines in (
-                ('set-up', 50, HR, {}, first, []), ('set-up, made with the account', 50, HR, {}, {}, []), ('window', 20, A, opened, first, []),
-                ('changed after the first', 50, HR, {}, {**change(12, None, 'x@x'), **change(10, 'x@x', PERSON)}, new),
-                ('taken off and linked again', 50, HR, {}, {**change(12, PERSON, None), **change(10, None, PERSON)}, new),
+                ('made in set-up, first linked 2 days ago', 50, HR, {}, change(2, None, PERSON), new),
+                ('all in set-up', 50, HR, {}, change(45, None, PERSON), []), ('set-up, made with the account', 50, HR, {}, {}, []),
+                ('put right in set-up', 50, HR, {}, {**change(48, None, 'x@x'), **change(45, 'x@x', PERSON)}, []),
+                ('made in set-up, first linked by an administrator without a window', 50, HR, {}, change(2, None, PERSON, A), new),
+                ('all in a window', 20, A, opened, in_window, []), ('linked in a window', 300, HR, opened, in_window, []),
+                ('made in a window, first linked after it', 20, A, opened, change(18, None, PERSON, A), new),
+                ('made in a window, first linked by somebody else', 20, A, opened, change(20, None, PERSON), new),
+                ('changed in a window', 50, HR, opened, {**change(45, None, 'x@x'), **change(20, 'x@x', PERSON, A)}, new),
+                ('taken off and linked again in a window', 50, HR, opened, {**change(45, None, PERSON), **change(21, PERSON, None, A), **in_window}, new),
+                ('a window for pay', 300, HR, no_window, in_window, new), ('changed after the first', 50, HR, {}, {**change(45, None, 'x@x'), **change(10, 'x@x', PERSON)}, new),
                 ('the first long ago', 300, HR, {}, {**change(200, None, 'x@x'), **change(10, 'x@x', PERSON)}, new),
-                ('after set-up', 30, HR, {}, first, new), ('somebody else while a window was open', 20, HR, opened, first, new),
-                ('a window for pay', 20, A, no_window, first, new), ('after the window', 18, A, opened, first, new)):
+                ('made after set-up', 30, HR, {}, {}, new)):
             with self.subTest(name):
                 staff.update(creation=days(made), owner=by)
                 self.world.committed['Version'] = versions

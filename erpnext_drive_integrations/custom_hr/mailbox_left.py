@@ -127,8 +127,7 @@ def mailbox_successor(mailbox, successor=None, request_id=None):
 # ---------- the program on the mail server ----------
 
 def _name(uuid, approved, people):
-    person = people.get(uuid) or approved['people'].get(uuid) or {}
-    return person.get('name') or person.get('username') or ''
+    return guard._called(approved, people)(uuid)
 
 
 def _back(uuid, state, approved, people):

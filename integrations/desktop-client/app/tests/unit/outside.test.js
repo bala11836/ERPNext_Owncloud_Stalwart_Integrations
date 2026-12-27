@@ -12,10 +12,12 @@ const makeSession = name => Object.assign(new EventEmitter(), {
   clearData() { this.cleared++; return clears(this); }, clearStorageData: async () => {}, clearCache: async () => {}, clearAuthCache: async () => {}, clearHostResolverCache: async () => {}, closeAllConnections: async () => {},
 });
 class View {
+  setBackgroundColor(c) { this.grounds.push(c); }
   constructor({ webPreferences }) {
     this.session = webPreferences.session;
     this.webContents = Object.assign(new EventEmitter(), { loaded: [], gone: false, getURL() { return this.at || ''; }, isDestroyed() { return this.gone; }, close() { this.gone = true; this.emit('destroyed'); }, async loadURL(a) { this.loaded.push(a); }, setWebRTCIPHandlingPolicy: nothing, setWindowOpenHandler(h) { this.asks = h; } });
     views.push(this);
+    this.grounds = [];
   }
 }
 const ipcMain = new EventEmitter();
@@ -26,14 +28,14 @@ Module._load = function (name, ...more) {
   if (name === './files.js') return { Files: class { sent = Promise.resolve(); async start() {} end() {} }, again: async () => null };
   return load.call(this, name, ...more);
 };
-const { Outside } = require('../../src/outside.js');
+const { Outside, ANSWER_FOR } = require('../../src/outside.js');
 
 const bank = { id: 'bank', name: 'Example Bank', url: 'https://bank.example.net/', hosts: ['bank.example.net'], media: false, upload: false, download: false };
 async function make(t) {
   sessions.length = views.length = 0;
   clears = way = () => Promise.resolve();
   ipcMain.removeAllListeners();
-  const log = [], told = [], o = new Outside({ config: { hostNames: [], deskHost: 'erp.example.com', sites: [] }, log: x => log.push(x), layout: nothing, tell: x => told.push(x), removeView: nothing, emptyDrop: nothing, calm: () => true, window: () => null, onKey: nothing, fit: nothing },
+  const log = [], told = [], o = new Outside({ config: { hostNames: [], deskHost: 'erp.example.com', sites: [] }, log: x => log.push(x), ownLink: a => { const ok = !a.endsWith('/login'); if (ok) told.push({ own: a }); return ok; }, ground: () => '#121821', layout: nothing, tell: x => { if (told.away) return false; told.push(x); }, removeView: nothing, emptyDrop: nothing, calm: () => true, window: () => null, onKey: nothing, fit: nothing },
     { never: path.join(__dirname, '../../../../../erpnext_drive_integrations/thinclient_sessions/web_never.json'), dropFolder: '.' });
   await o.start();
   t.after(() => o.filter.stop());
@@ -179,19 +181,18 @@ test('the other answers', async t => {
 });
 
 test('what is no address, and what nobody can allow, is asked of nobody', async t => {
-  const { o, told, opens } = await make(t);
+  const { o, log, told, opens } = await make(t);
   await opens();
   o.show();
   o.newTab();
-  for (const text of ['cheap flights', 'javascript:alert(1)', 'file:///c:/x', 'https://me:secret@other.example.org/', 'other.example.org/' + 'x'.repeat(2000), 'http://']) {
+  let wrong = 0;
+  for (const text of ['cheap flights', 'javascript:alert(1)', 'file:///c:/x', 'https://me:secret@other.example.org/', 'other.example.org/' + 'x'.repeat(2000), 'http://', 'erp', 'https://erp.example.com/login', '192.168.1.1', 'https://[::1]/', 'localhost']) {
     o.go(text);
-    assert.deepEqual([o.state.page.kind, o.state.page.wrong], ['new', true], text);
+    assert.deepEqual([o.state.page.kind, o.state.page.wrong], ['new', ++wrong], text);
   }
-  for (const text of ['erp.example.com', '192.168.1.1', 'https://[::1]/', 'localhost', 'other.example.org:8443']) {
-    o.go(text);
-    if (o.state.page.kind === 'ask') { assert.equal(o.state.page.state, 'never', text); o.askCancel(); }
-    assert.equal(o.state.page.kind, 'new', text);
-  }
+  o.go('other.example.org:8443');
+  assert.deepEqual([o.state.page.kind, o.state.page.state], ['ask', 'never']);
+  assert.ok(!/flights|secret|example/.test(log.join()), log.join());
   assert.deepEqual(asksOf(told), []);
 });
 
@@ -209,6 +210,7 @@ test('a link from a website: our question in its tab after a click, one for each
   assert.deepEqual(asksOf(told), [], 'nothing is sent before the person says so');
   o.ask('For work');
   assert.deepEqual({ ...asksOf(told)[0], id: '' }, { type: 'ask', id: '', url: 'https://other0.example.org/x?y=1', from_url: 'https://bank.example.net/list', reason: 'For work' });
+  assert.equal(o.state.page.back, true);
   o.askCancel();
   assert.equal(o.front, view, 'Cancel goes back to the website');
   goes(view, 'https://other.example.org/again');
@@ -226,4 +228,200 @@ test('nothing typed stays after the sign-out, and a late answer counts for nothi
   assert.deepEqual([o.state.tabs, o.state.page, o.shown], [[], null, false]);
   o.answered(id, 'allowed');
   assert.deepEqual(o.state.tabs, []);
+});
+
+test('no answer in time: that is said, the person may ask again, and a late answer still counts', async t => {
+  const { o, told, opens } = await make(t);
+  await opens();
+  o.show();
+  o.newTab();
+  t.mock.timers.enable({ apis: ['setTimeout'] });
+  o.go('other.example.org');
+  o.ask('For work');
+  t.mock.timers.tick(ANSWER_FOR - 1);
+  assert.equal(o.state.page.state, 'sending');
+  t.mock.timers.tick(1);
+  assert.equal(o.state.page.state, 'unanswered');
+  o.ask('For work');
+  assert.equal(o.state.page.state, 'sending');
+  t.mock.timers.tick(ANSWER_FOR);
+  assert.equal(o.state.page.state, 'unanswered');
+  const { id } = asksOf(told).pop();
+  o.answered(id, 'sent');
+  assert.deepEqual([o.state.page.state, o.state.page.back], ['sent', false], 'typed in a new tab: nothing is behind it');
+});
+
+test('no Desk to tell: nothing was sent, and that is said at once', async t => {
+  const { o, told, opens } = await make(t);
+  await opens();
+  o.show();
+  o.newTab();
+  told.away = true;
+  o.go('other.example.org');
+  assert.equal(o.state.page.state, 'form', 'nothing was to be sent yet');
+  o.ask('For work');
+  assert.equal(o.state.page.state, 'failed');
+  told.away = false;
+  o.ask('For work');
+  assert.deepEqual([o.state.page.state, asksOf(told).length], ['sending', 1]);
+});
+
+test('a new tab has the colour of the Desk until its website is there', async t => {
+  const { opens } = await make(t), { webContents, grounds } = await opens();
+  webContents.emit('did-navigate', {}, 'about:blank');
+  assert.deepEqual(grounds, ['#121821']);
+  webContents.emit('did-navigate', {}, 'https://bank.example.net/');
+  assert.deepEqual(grounds, ['#121821', '#ffffff']);
+});
+
+const search = { id: 'ddg', name: 'Search', url: 'https://html.duckduckgo.com/html/', hosts: ['html.duckduckgo.com'], media: false, upload: true, download: true };
+const result = to => 'https://duckduckgo.com/l/?uddg=' + encodeURIComponent(to) + '&rut=1';
+
+test('words open the search page in that tab, and leave no trace elsewhere', async t => {
+  const { o, log, told, opens } = await make(t);
+  await opens();
+  o.show();
+  o.setSites([bank, search]);
+  o.newTab();
+  o.go(' gst  portal ');
+  await wait(20);
+  const view = views[views.length - 1];
+  assert.deepEqual(view.webContents.loaded, ['https://html.duckduckgo.com/html/?q=gst%20portal']);
+  assert.equal(o.front, view);
+  o.newTab();
+  o.go('me@other.example.org');
+  assert.equal(o.state.page.wrong, 1);
+  o.close(o.state.active);
+  assert.ok(!/gst|portal|other/.test(log.join() + JSON.stringify(told) + JSON.stringify(o.state)), JSON.stringify([log, told, o.state]));
+});
+
+test('a click on a result goes to its target as any clicked address does', async t => {
+  const { o, log, told, opens } = await make(t);
+  await opens();
+  o.show();
+  o.setSites([bank, search]);
+  o.newTab();
+  o.go('gst portal');
+  await wait(20);
+  const view = views[views.length - 1], wc = view.webContents;
+  wc.at = 'https://html.duckduckgo.com/html/?q=gst%20portal';
+  assert.ok(goes(view, result('https://bank.example.net/a?b=1')));
+  await wait(20);
+  assert.equal(wc.loaded.length, 1, 'not without a click');
+  clicks(view);
+  assert.ok(goes(view, result('https://bank.example.net/a?b=1')));
+  await wait(20);
+  assert.equal(wc.loaded[1], 'https://bank.example.net/a?b=1', 'on the list: it opens');
+  clicks(view);
+  assert.equal(wc.asks({ url: result('https://other.example.org/form?id=7') }).action, 'deny');
+  assert.deepEqual([o.state.page.url, o.state.page.state], ['https://other.example.org/form?id=7', 'form']);
+  o.ask('For work');
+  assert.equal(asksOf(told)[0].from_url, 'https://html.duckduckgo.com/', 'only its host');
+  o.askCancel();
+  clicks(view);
+  assert.ok(goes(view, result('javascript:alert(1)')));
+  assert.equal(o.state.page, null);
+  assert.equal(goes(view, 'https://html.duckduckgo.com/html/'), false, "the page's own form stays in its host");
+  assert.ok(!/gst|example/.test(log.join()), log.join());
+});
+
+test('an address of the search page is asked for without its words', async t => {
+  const { o, log, told, opens } = await make(t);
+  await opens();
+  o.show();
+  for (const [typed, host] of [['https://html.duckduckgo.com/html/?q=gst%20portal', 'html.duckduckgo.com'], ['duckduckgo.com/gst?q=portal', 'duckduckgo.com'], ['lite.duckduckgo.com./lite/gst', 'lite.duckduckgo.com']]) {
+    told.length = 0;
+    o.newTab();
+    o.go(typed);
+    assert.equal(o.state.page.url, `https://${host}/`);
+    o.answered(asksOf(told)[0].id, 'unknown');
+    o.ask('For work');
+    assert.ok(asksOf(told).length > 0 && asksOf(told).every(a => a.url === `https://${host}/`), JSON.stringify(told));
+    assert.ok(!/gst|portal/.test(JSON.stringify(told) + log.join()), JSON.stringify(told));
+    o.close(o.state.active);
+  }
+});
+
+test('an address of our own opens in the Desk, and its box goes', async t => {
+  const { o, log, told, opens } = await make(t);
+  await opens();
+  o.show();
+  o.setSites([bank, search]);
+  told.length = 0;
+  o.newTab();
+  o.go('https://erp.example.com/app/task/T-1?a=1');
+  await wait(20);
+  assert.deepEqual(told.filter(x => x.own || x.type === 'ask'), [{ own: 'https://erp.example.com/app/task/T-1?a=1' }]);
+  assert.deepEqual([o.state.tabs.map(x => x.id), views.length], [['bank'], 1], 'nothing of it was loaded outside');
+  assert.ok(!/erp|task/.test(log.join()), log.join());
+});
+
+const post = { ...bank, id: 'post', name: 'Post', url: 'https://post.example.net/', hosts: ['post.example.net'] };
+const comes = (view, url) => { view.webContents.at = url; view.webContents.emit('did-navigate', {}, url); };
+const tabsOf = told => told.filter(x => x.type === 'tabs').pop().tabs.map(x => x.site);
+
+test('a tab is the site of the page in front, not the one it began with', async t => {
+  const { o, told, opens } = await make(t);
+  const view = await opens();
+  assert.ok(o.setSites([bank, post]));
+  comes(view, 'https://bank.example.net/');
+  comes(view, 'https://post.example.net/x');
+  assert.deepEqual([o.state.tabs.map(x => x.name), tabsOf(told)], [['Post'], ['post']]);
+  assert.equal(o.open('bank'), '');
+  assert.deepEqual([o.state.tabs.map(x => x.name), new Set(o.state.tabs.map(x => x.id)).size], [['Post', 'Example Bank'], 2], 'the first site opens again beside it');
+  assert.equal(o.open('post'), '');
+  assert.equal(o.front, view);
+  assert.ok(o.setSites([post]));
+  assert.deepEqual([o.state.tabs.map(x => x.name), view.webContents.gone], [['Post'], false], 'what began with a removed site stays while its page is listed');
+});
+
+test('a website taken off the list goes, also when the tab began with another', async t => {
+  const { o, told, opens } = await make(t);
+  const view = await opens();
+  o.setSites([bank, post]);
+  comes(view, 'https://post.example.net/x');
+  assert.ok(o.setSites([bank]));
+  assert.deepEqual([view.webContents.gone, o.state.tabs, tabsOf(told)], [true, [], []]);
+});
+
+test('of a page and the window it opened, only what is off the list goes', async t => {
+  const { o, told, opens } = await make(t);
+  const first = await opens();
+  o.setSites([bank, post]);
+  comes(first, 'https://bank.example.net/');
+  const wc = first.webContents.asks({ url: 'https://post.example.net/pay' }).createWindow({}), second = views[views.length - 1];
+  assert.equal(second.webContents, wc);
+  comes(second, 'https://post.example.net/pay');
+  assert.deepEqual(tabsOf(told), ['post']);
+  o.setSites([bank]);
+  assert.deepEqual([second.webContents.gone, first.webContents.gone, o.front === first, tabsOf(told), o.state.tabs[0].name], [true, false, true, ['bank'], 'Example Bank']);
+  const blank = first.webContents.asks({ url: 'about:blank' }).createWindow({});
+  o.setSites([post]);
+  assert.deepEqual([first.webContents.gone, blank.gone, o.state.tabs], [true, true, []], 'an empty window goes with the page that opened it');
+});
+
+test('Cancel never goes back to a website that is off the list', async t => {
+  const { o, opens } = await make(t);
+  const view = await opens();
+  o.show();
+  o.setSites([bank, post]);
+  comes(view, 'https://post.example.net/x');
+  clicks(view);
+  goes(view, 'https://other.example.org/x');
+  assert.equal(o.state.page.back, true);
+  o.setSites([bank]);
+  assert.deepEqual([view.webContents.gone, o.state.page.kind, o.state.page.back], [true, 'ask', false], 'the question stays, nothing is behind it');
+  o.askCancel();
+  assert.deepEqual([o.state.tabs, o.front], [[], null]);
+});
+
+test('a new window with a command of the server is loaded nowhere, whether the Desk runs or not', () => {
+  const { App } = require('../../src/app.js'), erp = 'https://erp.example.com';
+  for (const runs of [false, true]) {
+    const did = [], it = { config: { sites: [erp], deskOrigin: erp, desk: erp + '/place' }, log: nothing, requests: {}, deskRuns: () => runs, tellDesk: (...x) => did.push(x), lateFile: x => did.push(x), desk: { webContents: { async loadURL(a) { did.push(a); } } } };
+    App.prototype.newWindow.call(it, null, null, erp + '/desk/x?%63md=logout', true);
+    assert.deepEqual(did, [], String(runs));
+    App.prototype.newWindow.call(it, null, null, erp + '/desk/x', true);
+    assert.deepEqual(did, [runs ? ['open-link', { path: '/desk/x' }] : erp + '/desk/x']);
+  }
 });

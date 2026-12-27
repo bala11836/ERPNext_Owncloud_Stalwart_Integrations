@@ -675,6 +675,33 @@ class AwayToday(Site):
             self.assertIn(('lift', 'pm@x'), self.calls)
             self.assertFalse(presence.suspended('pm@x'))
 
+    def test_what_the_sessions_opened_ends_too_p198(self):
+        """Drive, mail and chat: at an incident, at a suspension, and once for a suspended person who goes on asking."""
+        from erpnext_drive_integrations.portal import phone_signout
+        asked = []
+        with mock.patch.object(phone_signout, 'end_everything_later', create=True, side_effect=asked.append), \
+                mock.patch.object(presence, 'may_decide_incident', return_value=True):
+            presence.away_today.return_value = 'absent'
+            self.sign_in('phone')
+            self.refused('away_today', presence.guard, 'submit')
+            self.assertEqual(asked, ['pm@x'])
+            presence.away_today.return_value = None
+            name = next(iter(fake.db.incidents))
+            for turn in (2, 5):         # suspended, lifted, suspended again
+                fake.db.incidents[name].state = 'Open'
+                self.sign_in('phone', user='hr@x', sid=f'sid-hr-{turn}')
+                presence.decide_incident(name, 'Suspend', 'acted while absent, confirmed')
+                self.assertEqual(asked, ['pm@x'] * turn)
+                for n in range(3):
+                    self.sign_in('phone', sid=f'sid-{turn}-{n}')
+                    self.refused('key_suspended', presence.check_request)
+                self.assertEqual(asked, ['pm@x'] * (turn + 1), 'not again on each request')
+                self.sign_in('phone', user='hr@x', sid=f'sid-lift-{turn}')
+                presence.decide_incident(name, 'Lift', 'spoke with the person, restored')
+                asked.append('pm@x')    # so that the next turn counts on
+        with mock.patch.object(phone_signout, 'end_everything_later', side_effect=OSError('registry')):
+            presence.end_what_they_opened('pm@x')       # logged; never in the way of the refusal
+
     def test_a_cleared_day_passes_and_the_key_is_never_suspended(self):
         presence.away_today.return_value = 'on_leave'
         self.sign_in('phone')

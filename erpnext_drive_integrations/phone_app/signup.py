@@ -2387,8 +2387,19 @@ def end_signin_sessions(user):
     from it. False, and the admin is alerted, when the sign-in service could not do it, or listed no session of the
     person at all (Q2: then it is not known that the new phone's session was among them)."""
     from erpnext_drive_integrations.custom_hr import signin_service
+    from erpnext_drive_integrations.portal import phone_signout
     try:
-        if signin_service.end_all_signin_sessions(user):
+        listed = signin_service.session_names(user)
+    except signin_service.Unavailable:
+        listed = None
+    # P198: with what they opened (Drive, mail, chat), the undone phone's too. What is left is asked for again every minute; the
+    # sessions themselves end now all the same.
+    ended = phone_signout.safely(phone_signout.end_everything, user)
+    try:
+        if not ended or listed is None:
+            signin_service.end_all_signin_sessions(user)
+            raise signin_service.Unavailable('What the sessions opened did not end yet.')
+        if listed:
             return True
         alert('rekey-undo-sessions-' + str(user), 'The sign-in service listed no session of an undone new phone',
               'A new phone was undone and its key removed, but the sign-in service listed no session of the person, '

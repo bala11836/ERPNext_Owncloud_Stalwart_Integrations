@@ -130,6 +130,22 @@ def login_allowed(event):
     return bool(gate_of(getattr(event, "client_ip", None))) or own_key(context.get("auth_method_args"))
 
 
+LATER_SECONDS = 60     # the ERP's clock and this one
+
+
+def made_later(moment, at):
+    """Whether this sign-in is newer than the end that is asked for (again): then it stays."""
+    return moment is not None and moment.timestamp() > int(at) + LATER_SECONDS
+
+
+def on_the_phone(event):
+    """Whether this sign-in was made with the person's phone key on the phone itself: in our app or in the phone's browser, where
+    the app signs in to mail and chat. The app-keys rule wrote it into the login event."""
+    context = getattr(event, "context", None)
+    args = context.get("auth_method_args") if isinstance(context, dict) else None
+    return isinstance(args, dict) and args.get("unformat_device") == "phone"
+
+
 def app_made(token):
     """Whether the phone app got this token with its own key: the claim this service wrote into it itself. Only an application
     with the claim's scope mapping (P173) has it."""
@@ -194,19 +210,65 @@ def end_named(user, names):
 
 def end_everything(user, at):
     """Every session and token of the person, the phone's too, and all their chat sign-ins. Asked again with the same `at`, only
-    chat is told: a sign-in made since then stays here."""
+    chat is told; a sign-in made since then stays here."""
     from authentik.core.models import AuthenticatedSession
+    from authentik.events.signals import get_login_event
     from authentik.providers.oauth2.models import AccessToken, DeviceToken, RefreshToken
     from django.core.cache import cache
     ended, slot = 0, f"unformat-all-{user.pk}-{at}"
     if not cache.get(slot):
         for auth in list(AuthenticatedSession.objects.filter(user=user).select_related("session")):
+            try:
+                if made_later(getattr(get_login_event(auth), "created", None), at):
+                    continue
+            except Exception:
+                pass
             end_session(auth)
             ended += 1
         for model in (RefreshToken, DeviceToken, AccessToken):
-            model.objects.filter(user=user).delete()
+            for token in list(model.objects.filter(user=user)):
+                if not made_later(getattr(token, "auth_time", None), at):
+                    token.delete()
         cache.set(slot, True, 2 * 86400)
     return ended, tell_chat(user)
+
+
+def end_others(user, at):
+    """Every session of the person but those made with the phone's key on the phone, and what each opened; also the tokens whose
+    session is over: authentik keeps the time of the login in a token, so its login event says which device it was. (how many,
+    whether that is all.) A sign-in that cannot be read is left and said, never guessed: it could be the phone's."""
+    from authentik.core.models import AuthenticatedSession
+    from authentik.events.models import Event
+    from authentik.events.signals import get_login_event
+    from authentik.providers.oauth2.models import AccessToken, DeviceToken, RefreshToken
+    from django.core.cache import cache
+    ended, whole, slot = 0, True, f"unformat-others-{user.pk}-{at}"
+    keys = list(cache.get(slot) or [])        # chat was not told of these yet
+    for auth in list(AuthenticatedSession.objects.filter(user=user).select_related("session")):
+        try:
+            event = get_login_event(auth)
+        except Exception:
+            whole = False
+            continue
+        if on_the_phone(event) or made_later(getattr(event, "created", None), at):
+            continue
+        key = getattr(getattr(auth, "session", None), "session_key", None)
+        if key:
+            keys.append(key)
+            cache.set(slot, keys, 86400)
+        end_session(auth)
+        ended += 1
+    for model in (RefreshToken, DeviceToken, AccessToken):
+        for token in list(model.objects.filter(user=user, session__isnull=True)):
+            moment = getattr(token, "auth_time", None)
+            if made_later(moment, at) or (moment is not None and on_the_phone(
+                    Event.objects.filter(action="login", user__pk=user.pk, created=moment).first())):
+                continue
+            token.delete()
+    while keys and tell_chat(user, keys[0]):
+        keys.pop(0)
+        cache.set(slot, keys, 86400)
+    return ended, whole and not keys
 
 
 def end_what_is_not_allowed(user, everything=False):
@@ -349,14 +411,14 @@ def command(request, message):
         code = "person"
     elif action == "end":
         one = "[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}"
-        everything = sessions == "all" and at.isascii() and at.isdigit() and len(at) < 12
+        whole = {"all": end_everything, "others": end_others}.get(sessions) if at.isascii() and at.isdigit() and len(at) < 12 else None
         person = User.objects.filter(pk=int(number)).first()
         if person is None or person.type not in ("internal", "external"):
             code = "person"
-        elif not everything and not re.fullmatch(one + "(?:," + one + "){0,49}", sessions):
+        elif not whole and not re.fullmatch(one + "(?:," + one + "){0,49}", sessions):
             code = "sessions"
         else:
-            ended, told = end_everything(person, at) if everything else end_named(person, sessions.split(","))
+            ended, told = whole(person, at) if whole else end_named(person, sessions.split(","))
             code = None if told else "chat"
     else:
         with transaction.atomic():

@@ -35,7 +35,7 @@ from frappe.utils import get_url, now_datetime
 from erpnext_drive_integrations.chat_rooms import rules as chat_rules
 from erpnext_drive_integrations.chat_rooms.matrix import ChatError
 from erpnext_drive_integrations.drive_store import drive
-from erpnext_drive_integrations.file_links import drive_files, inside_rules, rules, service
+from erpnext_drive_integrations.file_links import drive_files, inside_rules, rules, service, times
 from erpnext_drive_integrations.phone_app import crash, signup, signup_rules
 
 DOCTYPE = rules.DOCTYPE
@@ -232,6 +232,7 @@ def _link(user, room, room_name, found, sha256, size, values, always_latest, req
     """Write the inside link of a file sent in a room and answer it with the message to post."""
     now = now_datetime()
     life = values['link_days']
+    ends = now + timedelta(days=life)
     doc = service._insert(frappe.get_doc({
         'doctype': DOCTYPE, 'state': rules.OPEN, 'made_by': user, 'made_at': now,
         'for_whom': f'Chat room: {room_name or room}'[:rules.FOR_WHOM_MAX], 'sent_through': CHAT,
@@ -239,11 +240,10 @@ def _link(user, room, room_name, found, sha256, size, values, always_latest, req
         'project': project, 'space_id': found['space_id'], 'path': found['path'], 'file_id': found.get('file_id'),
         'file_name': found.get('name') or rules.file_name(found['path']), 'size': size, 'sha256': sha256,
         'drive_etag': found.get('etag'), 'drive_checksum': found.get('checksum'), 'days': life,
-        'expires_at': now + timedelta(days=life), 'downloads_allowed': 0, 'downloads_used': 0, 'needs_code': 0,
+        'expires_at': ends, 'ends_utc': times.real(ends), 'downloads_allowed': 0, 'downloads_used': 0, 'needs_code': 0,
         'always_latest': 1 if rules.flag(always_latest) else 0, 'code_tries_used': 0, 'request_id': request_id,
         # No secret: the page's calls find a link by the keyed hash of one, and this is none.
         'token_seed': None, 'token_digest': 'inside-' + secrets.token_hex(24)}))
-    ends = doc.expires_at
     address = inside_rules.inside_address(get_url(), doc.name)
     valid_text = rules.valid_text(life, ends)
     kind = found.get('type') or mimetypes.guess_type(doc.file_name)[0] or ''
@@ -349,8 +349,9 @@ def chat_upload(room=None, name=None, upload=None, always_latest=None, request_i
 def _inside_link(link):
     name = inside_rules.link_name(link)
     row = name and frappe.db.get_value(DOCTYPE, {'name': name, 'inside_only': 1},
-                                       ['name', 'state', 'expires_at', 'chat_room', 'space_id', 'path', 'file_name',
-                                        'sha256', 'size', 'always_latest'], as_dict=True)
+                                       times.fields(DOCTYPE, ['name', 'state', 'expires_at', 'ends_utc', 'chat_room', 'space_id',
+                                                              'path', 'file_name', 'sha256', 'size', 'always_latest']),
+                                       as_dict=True)
     if not row:
         refuse('not_found', frappe.DoesNotExistError)
     return row
@@ -365,7 +366,7 @@ def chat_file(link=None, preview=None):
     row = _inside_link(link)
     member_of(user, row.get('chat_room'))
     name = row.get('name')
-    problem = inside_rules.inside_refusal(row.get('state'), service._when(row.get('expires_at')), now_datetime())
+    problem = inside_rules.inside_refusal(row.get('state'), times.ends(row), times.utc_now())
     if problem:
         return _refused(name, user, problem)
     if rules.flag(preview):

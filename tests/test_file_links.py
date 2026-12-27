@@ -28,12 +28,15 @@ import test_phone_signup as base  # noqa: E402  (the small Frappe; imported as a
 
 from erpnext_drive_integrations.custom_hr import request_log  # noqa: E402
 from erpnext_drive_integrations.drive_store import drive  # noqa: E402
-from erpnext_drive_integrations.file_links import api, drive_files, guards, public, rules, service  # noqa: E402
+from erpnext_drive_integrations.file_links import api, drive_files, guards, inside, public, rules, service, times  # noqa: E402
 
 fake = base.fake
 # What the photo store's calls (whose access rule a link uses) import from Frappe besides the small Frappe's own.
 base.utils.getdate = lambda value=None: (value or base.NOW[0]).date() if not isinstance(value, str) else value
 base.utils.nowdate = lambda: str(base.NOW[0].date())
+# The real time: `base.NOW` is what the site's clock shows in India, the zone of the small Frappe.
+times.utc_now = lambda: base.NOW[0] - timedelta(hours=5, minutes=30)
+base.DB.has_column = lambda self, doctype, column: True
 APP = ROOT / 'erpnext_drive_integrations'
 HR, SUP, OTHER_SUP, ACCOUNTS, ADMIN, RAVI = ('hrhead@example.com', 'sup@example.com', 'sup2@example.com',
                                              'accounts@example.com', 'admin@example.com', 'ravi@example.com')
@@ -200,6 +203,131 @@ class Site(unittest.TestCase):
                       mock.patch.object(drive, '_call', side_effect=AssertionError('Drive called around the client'))):
             patch.start()
             self.addCleanup(patch.stop)
+
+
+class TimeZone(Site):
+    """The owner, 27 December 2026: another time zone of the site moves the end of no link and no code. System Settings
+    get another zone: the site's clock jumps, the real time does not."""
+    WEST, EAST = 'Pacific/Pago_Pago', 'Pacific/Kiritimati'      # 16.5 hours back, 8.5 hours forward
+
+    def zone(self, name):
+        for patch in (mock.patch.object(base.utils, 'get_system_timezone', lambda: name),
+                      *(mock.patch.object(module, 'now_datetime', lambda: times.site(times.utc_now()))
+                        for module in (service, inside))):
+            patch.start()
+            self.addCleanup(patch.stop)
+
+    def test_a_link_ends_when_it_was_to_end(self):
+        for zone in (self.WEST, self.EAST):
+            with self.subTest(zone=zone):
+                self.doCleanups(), self.setUp()
+                answer = make()
+                token = token_of(answer)
+                self.zone(zone)
+                visitor()
+                base.NOW[0] += timedelta(days=30) - timedelta(minutes=1)
+                self.assertTrue(public.look(token)['ok'])
+                self.assertEqual(service.sweep(), 0)
+                self.assertEqual(public.download(token)[0], 'file')
+                base.as_user(SUP)
+                self.assertIn('address', api.mine()['links'][0])
+                visitor()
+                base.NOW[0] += timedelta(minutes=2)
+                self.assertEqual(public.look(token)['code'], 'link_ended')
+                self.assertEqual(public.download(token)['code'], 'link_ended')
+                base.as_user(SUP)
+                self.assertNotIn('address', api.mine()['links'][0])
+                self.assertEqual(service.sweep(), 1)
+
+    def test_a_code_lives_its_minutes(self):
+        for zone in (self.WEST, self.EAST):
+            for minutes, said in ((9, None), (11, 'code_expired')):
+                with self.subTest(zone=zone, minutes=minutes):
+                    self.doCleanups(), self.setUp()
+                    token = token_of(make(path=PAYSLIP, recipient_email=RECIPIENT))
+                    visitor()
+                    public.send_code(token)
+                    self.zone(zone)
+                    base.NOW[0] += timedelta(minutes=minutes)
+                    answer = public.download(token, code_from_mail())
+                    self.assertEqual(answer['code'] if isinstance(answer, dict) else None, said)
+
+    def test_people_read_the_site_s_time(self):
+        answer = make(days=30)
+        was = base.TABLES[rules.DOCTYPE][answer['link']]
+        self.assertEqual((answer['valid_until'], was['expires_at']), ('2027-01-01 10:00:00', base.NOW[0] + timedelta(days=30)))
+        self.zone(self.WEST)
+        for _ in range(2):
+            seen = api.mine()['links'][0]
+            self.assertEqual((seen['valid_until'], seen['valid_text']),
+                             ('2026-12-31 17:30:00', 'This link is valid for 30 days, until 31 December 2026.'))
+            service.sweep()     # the Desk's list, and a version from before this, read the stored time
+            self.assertEqual(str(was['expires_at']), '2026-12-31 17:30:00')
+        self.assertNotIn('ends_utc', seen)
+
+    def before_this(self, link):
+        row = base.TABLES[rules.DOCTYPE][link]
+        self.assertTrue(row.pop('ends_utc')), row.pop('code_ends_utc', None)
+        return row
+
+    def test_links_sent_before_the_update_keep_their_end(self):
+        from erpnext_drive_integrations.file_links.patches import link_times
+        token = token_of(make(path=PAYSLIP, recipient_email=RECIPIENT))
+        visitor()
+        public.send_code(token)
+        row = next(iter(base.TABLES[rules.DOCTYPE].values()))
+        good = (row['ends_utc'], row['code_ends_utc'])
+        self.before_this(row['name'])
+        over = make(days=1)['link']
+        base.TABLES[rules.DOCTYPE][over]['state'] = 'Ended'
+        self.before_this(over)
+        link_times.execute()
+        self.assertEqual((row['ends_utc'], row['code_ends_utc']), good)
+        self.zone(self.WEST)
+        link_times.execute()        # twice, and in another zone: nothing moves
+        self.assertEqual((row['ends_utc'], row['code_ends_utc']), good)
+        self.assertEqual(base.TABLES[rules.DOCTYPE][over]['state'], 'Ended')
+        visitor()
+        base.NOW[0] += timedelta(minutes=9)
+        self.assertEqual(public.download(token, code_from_mail())[0], 'file')
+
+    def test_summer_time_between_now_and_the_end(self):
+        self.zone('Europe/Berlin')
+        self.assertEqual(str(times.real('2027-07-01 12:00:00')), '2027-07-01 10:00:00')
+        self.assertEqual(str(times.real('2027-01-01 12:00:00')), '2027-01-01 11:00:00')
+        self.assertEqual(str(times.site('2027-07-01 10:00:00')), '2027-07-01 12:00:00')
+
+    def test_between_the_deploy_and_the_migrate_links_work_as_before(self):
+        asked = []
+        real_all, real_value = fake.get_all, fake.db.get_value
+
+        def value(doctype, filters, fields='name', **more):
+            asked.extend(fields if isinstance(fields, (list, tuple)) else [fields])
+            return real_value(doctype, filters, fields, **more)
+
+        def every(doctype, **more):
+            asked.extend(more.get('fields') or [])
+            return real_all(doctype, **more)
+        with mock.patch.object(base.DB, 'has_column', lambda *a: False), mock.patch.object(fake.db, 'get_value', value), \
+                mock.patch.object(fake, 'get_all', every):
+            answer = make()
+            row = self.before_this(answer['link'])      # Frappe leaves out what the table has no column for
+            visitor()
+            self.assertTrue(public.look(token_of(answer))['ok'])
+            base.as_user(SUP)
+            self.assertIn('address', api.mine()['links'][0])
+            api.record(answer['link'])
+            service.sweep()
+            self.assertNotIn('ends_utc', row)
+            base.NOW[0] += timedelta(days=31)
+            visitor()
+            self.assertEqual(public.look(token_of(answer))['code'], 'link_ended')
+        self.assertNotIn('ends_utc', asked)
+
+    def test_a_link_made_by_the_older_version_after_the_migrate_is_put_right_within_the_hour(self):
+        row = self.before_this(make()['link'])
+        service.sweep()
+        self.assertEqual(row['ends_utc'], times.utc_now() + timedelta(days=30))
 
 
 class Rules(unittest.TestCase):

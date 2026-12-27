@@ -66,7 +66,9 @@
   "request_id",
   "token_seed",
   "token_digest",
-  "code_digest"
+  "code_digest",
+  "ends_utc",
+  "code_ends_utc"
  ],
  "fields": [
   {
@@ -349,6 +351,20 @@
    "fieldname": "code_digest",
    "fieldtype": "Data",
    "label": "One-time code (keyed hash)",
+   "hidden": 1,
+   "read_only": 1
+  },
+  {
+   "fieldname": "ends_utc",
+   "fieldtype": "Datetime",
+   "label": "Valid until (UTC)",
+   "hidden": 1,
+   "read_only": 1
+  },
+  {
+   "fieldname": "code_ends_utc",
+   "fieldtype": "Datetime",
+   "label": "Current code valid until (UTC)",
    "hidden": 1,
    "read_only": 1
   }

@@ -331,6 +331,17 @@ test account of the onboarding forms (`cloud_test_form_smtp`), marked "[TEST]", 
 the site setting `cloud_test_mail_to` (a list; empty by default, so nothing goes out). Another address answers
 `mail_failed`.
 
+## The site's time zone
+
+A link and its code end in real time (owner, 27 December 2026; `times.py`): `ends_utc` and `code_ends_utc` decide, and another
+time zone in System Settings moves neither. `valid_until`, `valid_text` and `expires_at` give the same moment in the site's
+time, in the form they always had.
+
+- **Update:** the patch `link_times` gives every link its UTC end; none ends sooner or later, and one that is over stays
+  over. Between the deploy and `bench migrate` links and codes work as before the update. Do not change the zone in that time.
+- **Rollback:** the older version reads `expires_at` and `code_expires_at`, which are still written, so links and codes go
+  on working. A link it makes gets its UTC end from the hourly job after the next update.
+
 ## What is kept, and what is not
 
 - Kept: the link, its proof, the download record. Nothing deletes them (no clean-up job yet: how long network

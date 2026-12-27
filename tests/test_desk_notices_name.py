@@ -165,12 +165,14 @@ items:[{id:'f1',name:'Plan.pdf',folder:false,size:2048,space:'s',path:'Plan.pdf'
 
     def test_the_windows_client_gets_the_line_for_its_outside_window(self):
         marks = SUPPORT + 'window.MARKS=[];EXTRA.web.mark=x=>{MARKS.push(x);return Promise.reject(new Error("no window yet"));};'
-        for name, want in ((self.NAME, self.NAME), (None, None)):
+        line = dict(self.NAME, now=1798378500)
+        for name, want in ((line, line), (None, None)):
             page = self.base(first=marks, name=name)
             self.run_on(page, 1000)
             self.assertEqual(page.evaluate('MARKS'), [want], 'once, also when it is off')
         page = self.base(first=SUPPORT, name=self.NAME)         # an older client has no such call
-        self.assertIn('Ravi', self.shown_name(page) or 'Ravi')
+        self.shown_name(page)
+        self.assertNotEqual(page.evaluate("document.getElementById('ph-name').style.backgroundImage"), '')
 
     def test_a_plain_browser_has_no_client_parts(self):
         page = self.base(client=False)

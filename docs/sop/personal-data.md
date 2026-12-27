@@ -29,9 +29,11 @@ administrator works and ends, the HR Head checks the result.
 2. Show the owner the list **before** the migrate. When the roles come off depends on the site:
    - its owner already stands in the site config (`custom_hr_owners`): at the migrate of this release;
    - no owner yet: the moment the named owner confirms.
-   They then wait for the owner, who gives back on the phone the ones that are needed.
+   They then wait for the owner, who gives back on the phone the ones that are needed. The role HR Manager stays until the owner has confirmed on the phone;
+   then it comes off every administrator and does not wait.
 3. Tell the person who runs Insights which reports stop (guide, "Personal data").
-4. Make sure at least one HR Head is not an administrator, or the owner gives that role back the same day: only an HR Head links accounts to employees. The owner links the
+4. Make sure at least one HR Head is not an administrator **before the release**. An administrator who does HR's work today without the role HR Manager loses
+   sight of the personal records at the migrate; who has both roles loses HR Manager when the owner confirms. Only an HR Head links accounts to employees. The owner links the
    HR Head's own record and the administrators' ([first day](hr-requests-for-someone.md)); the HR Head's account stands in Phone App Settings before that.
 5. The order on the day: the release and its migrate; with the owner in the site config the roles come off there and then. Without one, the owner is
    named and confirms on the phone, and the roles settle by themselves. If the migrate prints "Roles
@@ -48,6 +50,8 @@ administrator works and ends, the HR Head checks the result.
    makes them private one by one (tick "Is Private" on the file).
 
 ### B. One record
+
+Possible once the phone app has the page for it and `personal_record_answers` stands in the site config. Until then the HR Head does the repair (step 1).
 
 1. Ask the HR Head to repair it first. Only if that does not help, the administrator asks for the one record and writes the reason.
 2. The HR Head speaks to the administrator, then says yes with the fingerprint, or no. Is the record about the owner or an HR Head, also a hiring paper or

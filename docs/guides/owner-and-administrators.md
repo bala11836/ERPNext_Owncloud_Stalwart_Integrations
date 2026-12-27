@@ -217,6 +217,10 @@ It replaces decisions 13 and 26 of 1 December 2026 ("the HR Head and the admin")
     every day. There is no setting. It works once the sentences to the owner are agreed (`hold_not_ready` until then).
   - Every step (asked, refused, opened, ended, told, and what the owner decided about the message) is a line with its reason in the owner's log and, sealed, in the record of what administrators do.
   - The phone app shows the entry only where `bootstrap` says `answers_personal_records`: the owner, and an HR Head who is no administrator.
+  - **Until the phone app has the page on which an HR Head answers,** nobody gets a single record: the question is refused at once (`answers_not_ready`),
+    nothing waits and nobody is told. Once the app has it: `personal_record_answers` = 1 in the site config, on the server. Windows do not depend on it: the
+    owner confirms one through "Confirm a change from the computer" (the app shows that entry to administrators only, so until it changes the owner has to
+    be one).
 - **A window** for setting up or migration: the owner opens it for one administrator, the kinds chosen (employees, leave, pay), 7 days, 14 at most. It
   allows read, write, create, submit and import; no export, print, share or mail. It ends by itself or when the owner or that administrator ends
   it, and is never made longer. The role, the import files and a running import end with it; what came in stays, and the HR Head is asked to check it.
@@ -234,7 +238,8 @@ It replaces decisions 13 and 26 of 1 December 2026 ("the HR Head and the admin")
   the owner: name the owner early.
 - **The built-in Administrator account is closed** once the site has an owner ("yes, keep it locked for everyone"): no sign-in and no request over the web,
   whatever it comes with. The owner is told at once. Commands and jobs on the server go on. Before an owner exists it runs the setup wizard.
-- **A new site:** until the owner has confirmed, no administrator brings personal records in; an HR Head can (`owner_needed`).
+- **A new site:** until the owner has confirmed, no administrator brings personal records in (`owner_needed`); an HR Head can, also one who is an
+  administrator, so on a site that runs already HR's work goes on.
 - **Insights** asks only a list of tables: those of the business modules, accounts and employees without the personal fields; bookings and bank accounts for
   the Accounts roles. Every other table, also one a new version brings, answers only to the HR Head, in their own request. It stops for charts of
   such data shown to others, alerts by mail and copies in the data store, which are cleared at every migrate.
@@ -280,7 +285,7 @@ else works on, and only the server repairs it.
 
 **Settings (owner):** `personal_case_minutes` 60 (5 to 60), `personal_window_days` 7 (1 to 14), `personal_window_most_days` 14 (1 to 14).
 **Refusal codes of personal data:** `reason_needed`, `record_type_not_personal`, `record_not_found`, `case_unknown`, `case_waits_already`, `case_closed`,
-`administrator_unknown`, `hr_head_only`, `no_hr_head`, `administrator_no_approval`, `kinds_needed`, `days_not_allowed`, `window_open_already`, `window_closed`, `owner_needed`, `hold_not_ready`, `export_not_allowed`,
+`administrator_unknown`, `hr_head_only`, `no_hr_head`, `administrator_no_approval`, `kinds_needed`, `days_not_allowed`, `window_open_already`, `window_closed`, `owner_needed`, `hold_not_ready`, `answers_not_ready`, `export_not_allowed`,
 `role_not_allowed`, `own_request`. Agreed texts (owner, 27 December 2026) are in `personal_texts.py`: `notice_case_asked`, `hr_head_only`, `own_request`,
 `no_hr_head`. For the others people see the code until their text is agreed, and no screen shows them.
 

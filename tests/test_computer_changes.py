@@ -535,11 +535,11 @@ class WhatIsAsked(Computer):
 
 class AnHrHead(Computer):
     """An HR Head answers for one personal record this way (owner, 27 December 2026; personal_window.py), and does nothing else here."""
-    HEAD = 'hema@x'
+    HEAD, ROLES = 'hema@x', ['HR Manager']
 
     def setUp(self):
         super().setUp()
-        self.users[self.HEAD] = jobs.UserDoc(self.HEAD, ['HR Manager'])
+        self.users[self.HEAD] = jobs.UserDoc(self.HEAD, self.ROLES)
         fake.db.employees[self.HEAD] = 'EMP-HEMA'
         patch = mock.patch.dict(KEYS, {self.HEAD: gates.key_pair()})
         patch.start()
@@ -548,7 +548,7 @@ class AnHrHead(Computer):
         self.keep()
 
     def begun(self, page):
-        user, record = computer_changes.require_admin_computer(heads=True)
+        user, record = computer_changes.require_admin_computer(heads=True, owner=True)
         return self.request(computer_changes.keep, user, record, page, 'CASE-1', '', 'Anna: SLIP-1', REASON)['change']
 
     def test_no_list_and_no_setting(self):
@@ -574,6 +574,19 @@ class AnHrHead(Computer):
             self.phone(self.HEAD)
             self.turned_away('not_allowed', api.computer_change, change)
             self.confirm_refused('not_allowed', change, page=page, key='CASE-1', value='Anna: SLIP-1', before='')
+
+
+class AnOwnerWhoIsNoAdministrator(AnHrHead):
+    """The owner opens a window this way, and does nothing else here either."""
+    ROLES = ['Employee']
+
+    def setUp(self):
+        super().setUp()
+        self.owner = True
+
+    def test_without_being_the_owner_nothing_starts(self):
+        self.owner = False
+        self.turned_away('not_allowed', computer_changes.require_admin_computer, True, True)
 
 
 class TheLastLook(Computer):

@@ -14,7 +14,7 @@ CODES = frozenset({
     'export_not_allowed', 'notice_case_asked', 'notice_case_opened', 'notice_case_refused', 'notice_window_opened',
     'notice_window_ended', 'notice_window_check', 'hr_head_only', 'no_hr_head', 'administrator_no_approval',
     'own_request', 'heading_case_read',
-    'notice_record_read', 'notice_record_hold_asked', 'notice_record_hold_again', 'hold_not_ready'})
+    'notice_record_read', 'notice_record_hold_asked', 'notice_record_hold_again', 'hold_not_ready', 'answers_not_ready'})
 
 
 def text(code, **values):

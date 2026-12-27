@@ -112,13 +112,15 @@ def _too_long_ago(record):
                                       presence.setting('second_device_max_hours')))
 
 
-def require_admin_computer(heads=False):
+def require_admin_computer(heads=False, owner=False):
     """The admin on their own signed-in computer: (user, the sign-in's registry row). A browser session made by a
     verified sign-in of this very person, on a device of COMPUTER_DEVICES, not older than `second_device_max_hours`;
-    never an app token, an API key, a password session or the built-in Administrator. `heads`: also an HR Head."""
+    never an app token, an API key, a password session or the built-in Administrator. `heads`: also an HR Head;
+    `owner`: also the owner, who need not be an administrator."""
     from erpnext_drive_integrations.portal import mobile, sso
     user = frappe.session.user
-    if user in admin_phone.PROTECTED_USERS or not (_admin(user) or heads and access.is_hr_head(user)):
+    if user in admin_phone.PROTECTED_USERS or not (
+            _admin(user) or heads and access.is_hr_head(user) or owner and access.is_owner(user)):
         _refuse(_('Only the admin can do this.'), 'not_allowed', frappe.PermissionError)
     token = mobile.token_binding_now() is not None or frappe.get_request_header('Authorization')
     record = None if token or not sso.session_subject() else sso.current_record()
@@ -145,12 +147,12 @@ def _admin(user):
 
 
 def _require_app():
-    """The admin, or an HR Head (`_open` keeps them to PERSONAL), in the app itself on the key phone: (user,
+    """The admin, or an HR Head or the owner (`_open` keeps them to PERSONAL), in the app itself on the key phone: (user,
     the app's sign-in). A web page on the phone cannot sign."""
     from erpnext_drive_integrations.custom_hr import admin_tools
     from erpnext_drive_integrations.portal import mobile
     user = frappe.session.user
-    if not _admin(user) and access.is_hr_head(user):
+    if not _admin(user) and (access.is_hr_head(user) or access.is_owner(user)):
         admin_tools.require_phone()
     else:
         user = admin_phone.require_admin()
@@ -305,7 +307,7 @@ def keep(user, record, page, key, before, after, reason, also=None):
 
 def _mine(change, lock=False):
     """This computer sign-in's own change, or refused (one answer, whatever the reason)."""
-    user, record = require_admin_computer(heads=True)
+    user, record = require_admin_computer(heads=True, owner=True)
     row = (_locked if lock else _read)({'public_id': str(change or '')})
     if not row or row.user != user or row.computer_session != record['hash']:
         _refuse(_('This change was not started here. Start again.'), 'change_unknown')
@@ -455,7 +457,7 @@ def _open(row, user):
     if not _computer_live(row):
         _refuse(_('The computer was signed out, so nothing was changed. Sign in there and start again.'),
                 'computer_signed_out')
-    if row.setting_page != PERSONAL and not _admin(user):   # an HR Head answers for a person's record, nothing else
+    if row.setting_page != PERSONAL and not _admin(user):   # an HR Head and the owner: personal records, nothing else
         _refuse(_('Only the admin can do this.'), 'not_allowed', frappe.PermissionError)
     return row
 

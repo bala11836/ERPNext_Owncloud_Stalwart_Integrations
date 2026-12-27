@@ -41,6 +41,8 @@ class Both(RecordSite):
             self.addCleanup(patch.stop)
         self.world.committed['Salary Slip'] = {'SLIP-1': {'employee': 'EMP-1', 'employee_name': 'Some One'}}
         self.world.committed['Personal Data Case'] = {}
+        fake.conf[window.ANSWERED] = 1
+        self.addCleanup(fake.conf.pop, window.ANSWERED, None)
         self.world.committed['Employee']['EMP-1'] = {'employee_name': 'Some One', 'status': 'Active'}
 
     def later(self, **time):

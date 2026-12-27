@@ -816,6 +816,8 @@ class Windows(OwnerSite):
                                                'SLIP-H': {'employee': f'EMP-{HR}', 'net_pay': 7}}
         self.make_head(HR)
         self.signin_people()
+        fake.conf[window.ANSWERED] = 1
+        self.addCleanup(fake.conf.pop, window.ANSWERED, None)
         self.world.committed['Personal Data Case'] = {}
         self.make_owner()
 
@@ -1072,6 +1074,16 @@ class Windows(OwnerSite):
         self.assertEqual(self.looks(self.slip(None, kind='Payroll Entry', employees=rows)), [], 'about several people')
         self.assertEqual([n[0] for n in self.looks(self.slip(None, kind='Payroll Entry', employees=rows[:1]))], [PERSON], 'a run for one')
         self.assertEqual(self.state()['tell'], {})
+
+    def test_until_the_app_can_answer_there_is_no_question_and_a_window_still_opens(self):
+        fake.conf.pop(window.ANSWERED)
+        self.world.notices.clear()
+        for about in ('SLIP-1', 'SLIP-H'):
+            self.act(A)
+            self.assertEqual(self.code(window.ask, 'Salary Slip', about, self.WHY), 'answers_not_ready')
+        self.assertEqual((self.world.committed['Personal Data Case'], self.world.notices), ({}, []), 'nothing waits, nobody is told')
+        self.opened()
+        self.assertTrue(window.live(A, 'pay'))
 
     def test_no_open_window_silences_a_record_that_was_approved(self):
         case = self.slip()
@@ -1384,7 +1396,7 @@ class Windows(OwnerSite):
     def test_the_hr_head_answers_from_a_computer_too(self):
         from erpnext_drive_integrations.custom_hr import computer_changes
         case, owners, kept = self.asked(), self.done(A, window.ask, 'Salary Slip', 'SLIP-H', self.WHY)['case'], []
-        with mock.patch.object(computer_changes, 'require_admin_computer', lambda heads=False: (fake.session.user, {})), \
+        with mock.patch.object(computer_changes, 'require_admin_computer', lambda **_: (fake.session.user, {})), \
                 mock.patch.object(computer_changes, 'keep', lambda *a: kept.append(a) or {'change': 'x'}):
             for user, which, code in ((A, case, 'hr_head_only'), (OWNER, case, 'hr_head_only'), (HR, owners, 'owner_only')):
                 self.act(user, 'qr')
@@ -1402,7 +1414,7 @@ class Windows(OwnerSite):
     def test_the_question_on_the_owners_computer_is_what_the_phone_signs(self):
         kept, computer = [], {'hash': 'h' * 64}
         from erpnext_drive_integrations.custom_hr import computer_changes
-        with mock.patch.object(computer_changes, 'require_admin_computer', lambda heads=False: (fake.session.user, computer)), \
+        with mock.patch.object(computer_changes, 'require_admin_computer', lambda **_: (fake.session.user, computer)), \
                 mock.patch.object(computer_changes, 'keep', lambda *a: kept.append(a) or {'change': 'x'}):
             self.act(A, 'qr')
             self.assertEqual(self.code(window.question, None, A, 'pay', 7, self.WHY), 'owner_only')
@@ -1454,6 +1466,10 @@ class ANewSite(OwnerSite):
         window.guard_new_site(Row(doctype='Data Import', reference_doctype='Item'))
         self.act(PERSON, 'qr')
         window.guard_new_site(new)
+        self.world.committed['User'][A]['roles'].append(HEAD)   # does HR's work on a site that runs already
+        self.act(A, 'qr')
+        window.guard_new_site(new)
+        self.world.committed['User'][A]['roles'].remove(HEAD)
         with self.on_server():
             fake.session.user = 'Administrator'
             window.guard_new_site(new)

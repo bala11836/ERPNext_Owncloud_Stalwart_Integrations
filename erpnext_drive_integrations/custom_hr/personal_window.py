@@ -31,6 +31,7 @@ PAGE = 'personal_data'   # what computer_changes calls such a question
 RECORD, WINDOW = 'record', 'window'
 WAITING, OPEN, REFUSED, ENDED = 'Waiting', 'Open', 'Refused', 'Ended'
 MOST_DAYS = 14           # the owner's limit (27 December 2026); no setting goes past it
+ANSWERED = 'personal_record_answers'   # site config, set on the server once the phone app has the page on which an HR Head answers
 WAITS_DAYS = 7           # a question nobody answered ends
 ROLES = {kind: f'Records Window {kind.title()}' for kind in rules.KINDS}
 ALLOWED = ('read', 'write', 'create', 'submit', 'import')
@@ -122,6 +123,8 @@ def ask(record_type, record_name, reason):
     """An administrator asks to read one record. Nothing opens; who can answer is told."""
     from erpnext_drive_integrations.custom_hr import personal_who
     user = _administrator(frappe.session.user)
+    if not frappe.conf.get(ANSWERED):
+        refuse('answers_not_ready')   # nobody could answer: no question that waits, and nobody is told
     reason = _reason(reason)
     record_type, record_name = str(record_type or '').strip(), str(record_name or '').strip()
     if record_type != 'Employee' and record_type not in rules.KIND_OF:
@@ -459,7 +462,7 @@ def question(case=None, user=None, kinds=None, days=None, reason=None):
     """The answer starts on the person's own computer: the QR code of a change that the app confirms. For a case by who answers it, for
     a new window by the owner."""
     from erpnext_drive_integrations.custom_hr import access, computer_changes
-    person, record = computer_changes.require_admin_computer(heads=bool(case))
+    person, record = computer_changes.require_admin_computer(heads=bool(case), owner=True)
     ownership.current()
     if not case and not access.is_owner(person):
         ownership.refuse('owner_only')
@@ -534,7 +537,8 @@ def approve(change, user, note):
 
 def guard_new_site(doc, method=None):
     """before_insert of every personal type and of an import of one: until the owner is confirmed, no administrator brings personal
-    records in, and neither does the built-in account. An HR Head does, and so do commands on the server."""
+    records in, and neither does the built-in account. An HR Head does, also one who is an administrator (that role stays until the owner
+    has confirmed: personal_roles.affected), and so do commands on the server."""
     from erpnext_drive_integrations.custom_hr import access, administrators
     user = frappe.session.user
     if administrators._may() or getattr(frappe.local, 'request', None) is None and not frappe.flags.get('in_import'):
@@ -542,7 +546,7 @@ def guard_new_site(doc, method=None):
     about = doc.get('reference_doctype') if doc.get('doctype') == 'Data Import' else doc.get('doctype')
     if about not in rules.RIGHTS or (doc.get('flags') or {}).get('ignore_permissions') or administrators.built_in_closed():
         return   # not personal; our own code, which has its own rules; or a site with an owner
-    if user == 'Administrator' or access.ADMIN_ROLE in set(frappe.get_roles(user)):
+    if user == 'Administrator' or access.ADMIN_ROLE in set(frappe.get_roles(user)) and not access.is_hr_head(user):
         if doc.get('doctype') != 'Data Import' and doc.get('employee') and user != 'Administrator':
             from erpnext_drive_integrations.custom_hr import personal_data
             if doc.get('employee') in personal_data.own_employees(user):

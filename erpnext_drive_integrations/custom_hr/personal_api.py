@@ -11,7 +11,8 @@ from erpnext_drive_integrations.custom_hr.computer_changes import limited
 @frappe.whitelist(methods=['POST'])
 @limited(20, 'POST')
 def ask(record_type, record_name, reason):
-    """An administrator asks for one record. Refusals: administrator_unknown, reason_needed, record_type_not_personal,
+    """An administrator asks for one record. Refusals: administrator_unknown,
+    answers_not_ready (the phone app has no page yet on which an HR Head answers), reason_needed, record_type_not_personal,
     record_not_found, case_waits_already, no_hr_head, no_owner, own_request (the owner asks for what only the owner answers),
     signin_service_error, server_only."""
     return personal_window.ask(record_type, record_name, reason)

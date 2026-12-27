@@ -950,7 +950,7 @@ tap leads to a finished screen. This folder currently holds the foundation every
   reads the list once more before the fingerprint and signs nothing when it changed; without a clear answer the open page sends
   the same request again by itself, only while the server takes the signature, and after that only leads back to the list. A refusal, also of that
   second reading, drops the older list. The reason and the tick are emptied for another mailbox or reader, and the end said after an opening is the
-  answer's `until`. The server sends its `mailbox_...` refusals as bare codes; the app knows each and says one general sentence until their own words are agreed. No sentence with a refusal holds a name
+  answer's `until`. The server sends its `mailbox_...` refusals as bare codes; the app says the agreed sentence of each, and one general sentence for a code it does not know. No sentence with a refusal holds a name
   or an address, since a red one goes into a test build's report. No screenshot, no picture with an error report. On a server
   without the calls there is no row and no page. Left out: `changes`, `new_shared`, `messages`, `no_staff_record`, and
   who takes over at present (the list's `successor`).

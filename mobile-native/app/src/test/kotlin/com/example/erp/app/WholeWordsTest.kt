@@ -332,6 +332,10 @@ class WholeWordsTest {
         val said = with(com.example.erp.core.Mailboxes) {
             val who = all.readers.single()
             listOf(ROW, READING, UNREAD_ROW, NOTHING_OPEN, NO_MAILBOX, NO_PERSON, NOBODY, ONLY_OWNER, NOT_HERE, BY_ITSELF, CHANGED, GONE, NOT_FOUND, TOO_LATE, NOT_DONE, SIGN_IN_SERVICE, SERVER_PERSON) +
+                listOf(
+                    "hr_head_only", "no_hr_head", "two_roles", "owner_decides", "not_for_yourself", "reason", "still_here", "open_already", "own_already",
+                    "reader_own", "reader_admin", "of_the_owner", "not_one_person", "name_waits", "not_longer", "not_ready",
+                ).map { refusal("mailbox_$it", null) } +
                 all.open.flatMap { listOf(rowText(it, zone), rowText(it, null), closeQuestion(it), extendQuestion(it)) } +
                 all.boxes.flatMap { listOf(choiceTitle(it), choiceText(all, it), emergency(it, 24), why(it, who), takesOver(it, who), question(it, who), whoTakesOver(it), successorLine(it, who), successorLine(it, null)) }
         }

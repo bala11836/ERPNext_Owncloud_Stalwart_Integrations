@@ -405,12 +405,13 @@ def review(rows, old, given, earlier=()):
 
 
 def confirm(rows, old, given):
-    """An address that comes beneath a site with the upload tick gets the files too, so the administrator says yes to each
-    (given: `confirmed`, a list of addresses). Asks needs_confirm otherwise."""
+    """Beneath a site with the upload tick an address gets the files too, so the administrator says yes to each that does not
+    get them yet: a new address, and all of them when the tick is new (given: `confirmed`, a list of addresses). Asks
+    needs_confirm otherwise."""
     before = {r['id']: r for r in old}
     for index, (row, sent) in enumerate(zip(rows, given)):
         was = before.get(row['id'])
-        had = was['addresses'] if was and was['host'] == row['host'] else []
+        had = was['addresses'] if was and was['upload'] and was['host'] == row['host'] else []
         listed = sent.get('confirmed') if isinstance(sent.get('confirmed'), list) else []
         yes_to = {h for text in listed for h in _host(text)}
         missing = [h for h in row['addresses'] if h not in had and h not in yes_to] if row['upload'] else []

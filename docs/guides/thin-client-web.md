@@ -224,7 +224,7 @@ thin clients").
 | A public suffix (`co.in`, `gov.in`, `github.io`) is refused as a site and beneath one. One listed from before stays, and the administrators are told every day until it is removed. | Design: below it anybody can have a website, and all of them would open. |
 | A list in force that breaks a rule here is not taken over, not in part either: nothing is stored or sent and the page refuses to save. | Design: else one bad entry would empty the list on every thin client. |
 | A list saved from an older page is refused. | Design: it would silently undo a decision made since. |
-| An address added beneath a site with "Upload files" gets the files too, so the page says so first (Add / Cancel), and the server takes no such address without it. The log's line `address_added` then says `upload`. Without the tick nothing is asked. | Owner, 27 December 2026. |
+| An address beneath a site with "Upload files" gets the files too, so the page says so first (Add / Cancel): before an address is added, and for each address already there when "Upload files" is ticked later. After one Cancel the tick stays off and the list stays as it is. The server takes neither without it. The log's line `address_added` then says `upload`. Without the tick nothing is asked. | Owner, 27 December 2026. |
 | Approving a website is done on the page only, without the key phone: an exception to the rule that approvals are confirmed there. Administrators only; the never list, the three questions and the log stand in its place. | Owner, 27 December 2026: "on the page only". `tests/test_presence_gates.py` (`ON_THE_PAGE`) names it, so any other new decision still needs the phone. |
 | An administrator may decide their own request; the log says so. | Owner, 26 December 2026 (a site may have one administrator). |
 | What a person only tried to open is not kept; a request, a decision and a file are. | P236 (13 December 2026): never the sites visited. |
@@ -281,7 +281,7 @@ Fixed in code: 20 addresses per site; a reason of 1 to 300 characters; 600 files
 | `too_many` | more requests than `asks_per_day` |
 | `needs_answers` | the three questions are not answered |
 | `needs_why` | it breaks a guideline (`broken`: `not_work`, `personal_send_out`) and no reason is written |
-| `needs_confirm` | an address (`hosts`) comes beneath a site with "Upload files" and the administrator has not said yes to it (`confirmed`) |
+| `needs_confirm` | addresses (`hosts`) beneath a site would get "Upload files" (they are new, or the tick is) and the administrator has not said yes to each (`confirmed`) |
 | `changed` | the list was saved from an older page |
 | `not_saved` | a limit, a name that is not allowed, the same address twice, the list in force is not known, or the settings publisher did not take the list; nothing is kept. When the publisher gave no clear answer it may have taken the list: the hourly job then sends the stored one again |
 | `not_found`, `decided`, `bad_request` | no such request, or no such site (`record`); decided already; a value that makes no sense |
@@ -298,7 +298,7 @@ What the log's lines say (`action`): `asked`, `approved`, `refused`, `seen`, `si
 **Order of an update:** the settings publisher first, then the ERP. An older publisher refuses the two new lists, and the page then answers "Not
 saved"; the list is never sent without them. An hourly job sends the list again until the publisher has it.
 
-**What this does not stop:** "Upload files" ticked later, on a site that has addresses beneath it: the site is judged by its three answers, and the addresses saved before get the files too without being named; a big host with many people's sites beneath it that is no public suffix itself (`amazonaws.com`); another address of the same organisation (`www.` or a second domain) is a new site with new answers; an address added beneath a site is checked against the never list and logged, but asks no questions (only the confirmation above); the ERP writes down
+**What this does not stop:** a big host with many people's sites beneath it that is no public suffix itself (`amazonaws.com`); another address of the same organisation (`www.` or a second domain) is a new site with new answers; an address added beneath a site is checked against the never list and logged, but asks no questions (only the confirmation above); the ERP writes down
 the files a client reports, and cannot see one a client does not report; a person who can run code on the server can change everything.
 
 ### Setup checklist

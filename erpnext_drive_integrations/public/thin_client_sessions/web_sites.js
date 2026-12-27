@@ -43,11 +43,14 @@
   const choice = (type, name, text, on, fn) => {
     const box = document.createElement('input'), label = document.createElement('label');
     box.type = type; if (name) box.name = name; box.checked = on;
-    box.addEventListener('change', () => fn(box.checked));
+    box.addEventListener('change', () => fn(box.checked, box));
     label.append(box, ' ' + text);
     return label;
   };
-  const ticks = (site) => TICKS.map(([key, text]) => choice('checkbox', '', text, !!site[key], (on) => { site[key] = on; }));
+  const ticks = (site) => TICKS.map(([key, text]) => choice('checkbox', '', text, !!site[key], async (on, box) => {
+    if (key === 'upload' && on && !await mayTick(site)) { box.checked = false; return; }
+    site[key] = on;
+  }));
   // The three questions of one site; `it` keeps the answers (work, personal, send_out).
   const questions = (it) => QUESTIONS.map(([key, text]) => {
     const row = make('div', '', 'ws-ask'), name = 'ws-q' + (++asked);
@@ -160,6 +163,13 @@
     site.confirmed = (site.confirmed || []).concat(host);
     return true;
   }
+  // The tick itself: asked for each address that is beneath the site already. After one Cancel the tick stays off.
+  async function mayTick(site) {
+    for (const host of new Set((site.addresses || []).map(hostOf))) {
+      if (host && host !== site.host && !host.endsWith('.' + site.host) && !await mayAdd(site, host)) return false;
+    }
+    return true;
+  }
   async function addTo(site, text) {
     const host = hostOf(text), has = [site.host, ...site.addresses.map(hostOf)].some((h) => host === h || host.endsWith('.' + h));
     if (site.upload && host && !has && !await mayAdd(site, host)) return false;
@@ -253,10 +263,13 @@
         if (why === null) return;
         return save(whys.set(site, why));
       }
-      if (answer.error === 'needs_confirm' && site && (answer.hosts || []).length) {      // added before the tick
+      if (answer.error === 'needs_confirm' && site && (answer.hosts || []).length) {
+        const had = JSON.parse(stored).some((s) => s.id === site.id && s.upload);
         for (const host of answer.hosts) {
           if (await mayAdd(site, host)) continue;
-          site.addresses = site.addresses.filter((text) => hostOf(text) !== host); draw();
+          if (had) site.addresses = site.addresses.filter((text) => hostOf(text) !== host);
+          else site.upload = false;      // the tick is new: it goes off, the list stays
+          draw();
           return;
         }
         return save(whys);

@@ -7,6 +7,7 @@ import android.graphics.Bitmap
 import android.graphics.Canvas
 import android.graphics.Paint
 import android.graphics.PointF
+import android.provider.Settings
 import android.view.MotionEvent
 import android.view.View
 import androidx.compose.foundation.BorderStroke
@@ -32,6 +33,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
@@ -108,13 +110,20 @@ internal object MapLibreFenceMap : FenceMap {
     /** The layers of the drawn view, shown instead of the picture ("site"); the buildings themselves in [layersOn]. */
     private val drawn = setOf("ground", "green", "green-edge", "water", "water-edge", "road-edge", "road", "path", "block-edge")
 
-    /** The layers to switch, and whether each is on: the picture; or the drawn view, its buildings plain or as blocks. */
-    internal fun layersOn(photo: Boolean, flat: Boolean): Map<String, Boolean> =
-        drawn.associateWith { !photo } + mapOf("site" to photo, "outlines" to (!photo && flat), "blocks" to (!photo && !flat))
+    /** The layers to switch, and whether each is on: the picture; or the drawn view, its buildings plain, as blocks, or in between ([risen]). */
+    internal fun layersOn(photo: Boolean, risen: Float): Map<String, Boolean> =
+        drawn.associateWith { !photo } + mapOf("site" to photo, "outlines" to (!photo && risen < 1), "blocks" to (!photo && risen > 0))
 
     /** Under this tilt (degrees) the map counts as flat: a touch is then within a hand's width of where it shows. */
     private const val FLAT = 1.0
     internal fun isFlat(tilt: Double) = tilt < FLAT
+
+    /** How far the plain outlines (0, the whole flat view) have turned into blocks (1): by the tilt alone, so also under two fingers. */
+    internal fun risen(tilt: Double) = ((tilt - FLAT) / (15 - FLAT)).coerceIn(0.0, 1.0).toFloat()
+
+    /** Between 2D and 3D the map glides ([glide]), or is there at once ([jump]) when the phone's own setting removes animations. */
+    internal fun turn(context: Context, jump: () -> Unit, glide: () -> Unit) =
+        if (Settings.Global.getFloat(context.contentResolver, Settings.Global.ANIMATOR_DURATION_SCALE, 1f) == 0f) jump() else glide()
 
     /** The page's button for the middle of the map: on the flat view it changes a corner ([change]); a tilted one turns flat instead. */
     internal fun onFlat(tilt: Double, flatten: () -> Unit, change: () -> Unit) = if (isFlat(tilt)) change() else flatten()
@@ -171,11 +180,11 @@ internal object MapLibreFenceMap : FenceMap {
             .put(layer("road", "line", "roads", JSONObject().put("line-color", hex(map.road)).put("line-width", roadWidth(0.0)), isRoad("path", false)))
             .put(layer("path", "line", "roads", JSONObject().put("line-color", hex(map.roadEdge)).put("line-width", 2.0).put("line-dasharray", dashes(3.0, 2.0)), isRoad("path")))
             .put(layer("block-edge", "line", "blocks", JSONObject().put("line-color", hex(map.blockEdge)).put("line-width", growing(0.5, if (outdoor) 4.0 else 3.0))))
-            .put(layer("outlines", "fill", "blocks", JSONObject().put("fill-color", hex(map.block)).put("fill-opacity", map.blockAlpha)))
+            .put(layer("outlines", "fill", "blocks", JSONObject().put("fill-color", hex(map.block)).put("fill-opacity", map.blockAlpha).put("fill-opacity-transition", atOnce())))
             .put(
                 layer(
                     "blocks", "fill-extrusion", "blocks-apart",
-                    JSONObject().put("fill-extrusion-color", shaded(map.shades)).put("fill-extrusion-opacity", map.blockAlpha)
+                    JSONObject().put("fill-extrusion-color", shaded(map.shades)).put("fill-extrusion-opacity", map.blockAlpha).put("fill-extrusion-opacity-transition", atOnce())
                         .put("fill-extrusion-height", JSONArray().put("get").put("height")),
                 ),
             )
@@ -247,6 +256,9 @@ internal object MapLibreFenceMap : FenceMap {
     /** One light from the south-west, high up, fixed to the ground: walls that face different ways differ, at every look at the map. */
     private fun light() = JSONObject().put("anchor", "map").put("color", "#ffffff").put("intensity", 0.5).put("position", JSONArray().put(1.15).put(210).put(30))
 
+    /** The tilt itself moves these: the engine's own 0.3 s would trail behind it. */
+    private fun atOnce() = JSONObject().put("duration", 0).put("delay", 0)
+
     private fun show(style: Style, layers: Map<String, Boolean>) {
         for ((id, on) in layers) style.getLayer(id)?.setProperties(PropertyFactory.visibility(if (on) Property.VISIBLE else Property.NONE))
     }
@@ -315,6 +327,7 @@ internal object MapLibreFenceMap : FenceMap {
         val context = LocalContext.current
         val lifecycle = LocalLifecycleOwner.current.lifecycle
         val look = Look.Palette
+        fun tilt(m: MapLibreMap, to: Double) = CameraUpdateFactory.tiltTo(to).let { turn(context, jump = { m.moveCamera(it) }, glide = { m.animateCamera(it) }) }
         val view = remember {
             MapLibre.getInstance(context.applicationContext)
             MapView(context).apply { onCreate(null) }
@@ -322,6 +335,7 @@ internal object MapLibreFenceMap : FenceMap {
         var map by remember { mutableStateOf<MapLibreMap?>(null) }
         var style by remember { mutableStateOf<Style?>(null) }
         var flat by remember { mutableStateOf(true) }
+        var up by remember { mutableFloatStateOf(0f) }
         var bearing by remember { mutableFloatStateOf(middle.bearing.toFloat()) }
         val turned by remember { derivedStateOf { isTurned(bearing) } }
         var size by remember { mutableStateOf(IntSize.Zero) }
@@ -358,7 +372,7 @@ internal object MapLibreFenceMap : FenceMap {
             if (!middle.drawn) return
             when (what) {
                 MapTouch.Act.Nothing -> Unit
-                MapTouch.Act.Flatten -> m.animateCamera(CameraUpdateFactory.tiltTo(0.0))
+                MapTouch.Act.Flatten -> tilt(m, 0.0)
                 is MapTouch.Act.Add -> tap(what.place.latitude, what.place.longitude)
                 is MapTouch.Act.Pick -> pick(what.corner)
                 is MapTouch.Act.Drop -> m.projection.fromScreenLocation(PointF(x, y)).let { move(what.corner, it.latitude, it.longitude) }
@@ -391,6 +405,7 @@ internal object MapLibreFenceMap : FenceMap {
                 m.uiSettings.isCompassEnabled = false // the page has its own north button
                 m.addOnCameraMoveListener {
                     flat = isFlat(m.cameraPosition.tilt)
+                    up = risen(m.cameraPosition.tilt)
                     bearing = m.cameraPosition.bearing.toFloat()
                     middle.bearing = m.cameraPosition.bearing
                     cross(m)
@@ -403,7 +418,7 @@ internal object MapLibreFenceMap : FenceMap {
                 }
                 middle.at = { use ->
                     settled = true
-                    onFlat(m.cameraPosition.tilt, { m.animateCamera(CameraUpdateFactory.tiltTo(0.0)) }) { m.projection.fromScreenLocation(PointF(view.width / 2f, view.height / 2f)).let { use(it.latitude, it.longitude) } }
+                    onFlat(m.cameraPosition.tilt, { tilt(m, 0.0) }) { m.projection.fromScreenLocation(PointF(view.width / 2f, view.height / 2f)).let { use(it.latitude, it.longitude) } }
                 }
                 middle.show = { corners ->
                     // Whole in the middle of the view, clear of the panels where the map is large enough. The room is the same on both
@@ -468,7 +483,16 @@ internal object MapLibreFenceMap : FenceMap {
             for ((source, shape) in shapes) s.addSource(GeoJsonSource(source, shape))
             if (whole && shapes.isEmpty()) middle.drawn = true
         }
-        LaunchedEffect(style, photo, flat) { style?.let { show(it, layersOn(photo, flat)) } }
+        LaunchedEffect(style, photo) {
+            val s = style ?: return@LaunchedEffect
+            val alpha = MapLook.of(look).blockAlpha.toFloat()
+            // Read here, not by the page: it is not drawn again at every step of the move.
+            snapshotFlow { up }.collect {
+                s.getLayer("outlines")?.setProperties(PropertyFactory.fillOpacity(alpha * (1 - it)))
+                s.getLayer("blocks")?.setProperties(PropertyFactory.fillExtrusionOpacity(alpha * it))
+                show(s, layersOn(photo, it))
+            }
+        }
         LaunchedEffect(map, onIt) {
             // The first place found, when the map opened before it was known.
             val m = map
@@ -511,7 +535,7 @@ internal object MapLibreFenceMap : FenceMap {
                 with(LocalDensity.current) { size.height.toDp() }, flat, turned, { bearing },
                 onIn = { settled = true; map?.animateCamera(CameraUpdateFactory.zoomIn()) },
                 onOut = { settled = true; map?.animateCamera(CameraUpdateFactory.zoomOut()) },
-                onTilt = { map?.let { m -> m.animateCamera(CameraUpdateFactory.tiltTo(if (m.cameraPosition.tilt > 1) 0.0 else 45.0)) } },
+                onTilt = { map?.let { m -> tilt(m, if (m.cameraPosition.tilt > 1) 0.0 else 45.0) } },
                 onWhere = {
                     onWhere()
                     if (onIt && here != null) map?.animateCamera(CameraUpdateFactory.newLatLng(LatLng(here.latitude, here.longitude)))

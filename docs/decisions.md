@@ -1400,6 +1400,9 @@ discussion that led to a decision is not repeated here.
   inside its outline (12 % of its half width, at most 0.53 m a side), so that a gap shows between buildings wall to wall. The flat map, a
   block's edge on the ground and "Use this building" keep the true outline. A height the file does not give is guessed from the ground
   covered: under 60 m² 4 m, under 250 m² 6.5 m, else 9.5 m; "Map data" says so. Until then it was drawn 6 m high.
+- **A smooth move between 2D and 3D (agreed: owner, 24 December 2026 (#225, 8030625296)):** between 1 and 15 degrees of tilt the plain
+  outlines fade into the blocks (our own choice of the range); before, they changed places in one step. When the phone's own setting
+  removes animations the map is tilted or flat at once. The flat view is as before.
 - **The map can be turned (agreed: owner, 24 December 2026 (#225, 8032846936)):** two fingers turn it; while it is turned a
   button, "Turn the map back to north", shows where north is and turns it back. Two fingers never change a corner.
 - **Screenshots in test builds (agreed: owner, 24 December 2026 (#225, 8029228636)):** the fence drawing, the site zones, the

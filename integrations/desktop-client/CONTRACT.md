@@ -667,11 +667,12 @@ ERP module `file_links/` (`file_requests.py`, `incoming.py`, `request_rules.py`)
 - **Reminders** (owner, 27 December 2026; replaces "one mail for each request"): up to `file_request_reminders` (2; 0 to 2), `file_request_reminder_hours` (24; 12 to 168) apart, in the same thread, to the
   sender only; they stop when the file came, the sender said no or the request ended. The link is the same one, made again from the site's key; only its hash is stored.
 - **The sender may say no**, after the code, with the button "I will not send it" (`request_public.decline`, POST): the request ends (`declined`) and every recipient of ours is told in the Desk:
-  `file_requests.news()` gives `{ok, news: [{id, event: 'declined'}]}`, `file_requests.seen(id)` puts it away; `ok: false`: switched off.
+  `file_requests.news()` gives `{ok, news: [{id, event: 'declined', sender, subject}]}` (made plain, cut to 80 and 100 characters; still text from outside), `file_requests.seen(id)` puts it away; `ok: false`: switched off.
 - **A file waits for the virus scanner without a time limit**, locked, within `file_request_waiting_max_mb` (5000; 500 to 100000) for all together. After an hour the recipients get one mail and the
-  administrators one alert.
+  administrators one alert. When such a file is then not accepted, each recipient who had been told that we were still checking gets one mail ("We could not accept Plan.pdf. Please ask the sender for
+  another file."). Two alerts for administrators: the scanner does not answer; no more room for waiting files (from then on uploads are refused).
 - **In the webmail.** The mail's frame posts `{source: "cloud-session", type: "file-request", id, call: "state"|"ask", message_id, link, confirmed}` to the Desk's page, which relays it to `file_links.file_requests.state` or `.ask` and answers
-  `{source: "cloud-desk", type: "file-request", id, state}`: `not_a_file_link`, `not_asked`, `asked`, `received`, `ended`, `declined`, or null when it failed. Only from the webmail's own frame and origin. The guide: `docs/guides/file-requests.md`.
+  `{source: "cloud-desk", type: "file-request", id, state}`: `not_a_file_link`, `not_asked`, `asked`, `received`, `ended`, `declined`, `virus`, `locked` (too many wrong codes), `refused` (not kept after the wait for the scanner, no virus; or lost), or null when it failed. Only from the webmail's own frame and origin. The guide: `docs/guides/file-requests.md`.
 
 ## 20. The archive for old files
 

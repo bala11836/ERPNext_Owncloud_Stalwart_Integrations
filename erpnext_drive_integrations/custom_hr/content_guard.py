@@ -49,7 +49,7 @@ AGAIN_SECONDS = 3600                   # the same administrator at the same thin
 # Told at once (owner, 27 December 2026); everything else is a line in Monday's report. So is a changed sign-in flow or rule, and somebody
 # who became an administrator or Drive's administrator without the owner.
 AT_ONCE = ('rules', 'impersonate', 'recovery', 'log', 'drive_admin')
-RULE_WORDS = ('sign-in flow', 'rule')
+RULE_WORDS = ('sign-in flow', 'rule', "app's sign-in", 'sign-in key')      # who may sign in, how, where and with which key
 # Told during set-up too: the owner's own access, or tampering (owner, 27 December 2026). `lowered` and `unreadable` are always told.
 ALWAYS = ('rules', 'impersonate', 'log')
 DAY = 86400
@@ -58,9 +58,10 @@ ORDER = ('off', 'watch', 'on')
 KEPT = 200                             # so many made-up or changed things of one kind stand in the list; people who are there always do
 # What an owner reads instead of the name of a table.
 WORDS = {'flow': 'sign-in flow', 'flowstagebinding': 'sign-in flow', 'expressionpolicy': 'rule', 'policybinding': 'rule', 'oauth2provider': "app's sign-in",
-         'proxyprovider': "app's sign-in", 'application': 'app', 'scopemapping': "rule for what an app is told", 'token': 'access key',
+         'samlprovider': "app's sign-in", 'certificatekeypair': 'sign-in key', 'proxyprovider': 'app', 'application': 'app', 'scopemapping': "rule for what an app is told", 'token': 'access key',
          'webauthndevice': 'passkey', 'invitation': 'invitation', 'group': 'group', 'role': 'role',
-         'prompt': 'sign-in flow', 'brand': 'sign-in flow'}      # a brand says which flow is the one for signing in
+         'prompt': 'sign-in flow', 'brand': 'sign-in flow',      # a brand says which flow is the one for signing in
+         'blueprintinstance': 'sign-in flow'}      # a blueprint can write every flow and rule anew, and the log does not have what it wrote
 
 
 def _word(kind):
@@ -304,11 +305,14 @@ def _write_down(state, found):
     # A changed sign-in flow or rule is counted apart from an app or a key: 200 harmless things leave the room for a grave one.
     room = lambda kind, what: (kind, kind == 'setup' and what.startswith(RULE_WORDS))
     held = collections.Counter(room(e['kind'], e['name']) for e in state['entries'].values() if not e['person'])
+    left_out = []
     for kind, by, what, who in found:
         mark = name_of(kind, by, who or what)
         if mark not in state['entries'] and not who:
             of = room(kind, what)
-            if held[of] >= KEPT:      # what is told at once stays so: its line keeps the kind, or the word that says it is grave
+            if held[of] >= KEPT:
+                left_out.append(f'{plain(by or "Somebody")}: {plain(what or kind, 120)}')
+                # What is told at once stays so: its line keeps the kind, or the word that says it is grave.
                 if kind not in AT_ONCE:
                     kind = 'setup'
                 what = 'Somebody' if kind != 'setup' else f'sign-in flow: more than {KEPT} changes' if of[1] else f'more than {KEPT} changes'
@@ -316,6 +320,8 @@ def _write_down(state, found):
             held[of] += mark not in state['entries']
         entry = state['entries'].setdefault(mark, {'id': mark, 'kind': kind, 'by': by, 'name': what, 'person': who, 'count': 0, 'told_at': 0})
         entry.update(count=entry['count'] + 1, at=now, by=by if entry['by'] == by else '')      # one line for several people names none of them
+    if left_out:
+        frappe.log_error(title='Content guard: more changes than the list holds', message='\n'.join(left_out))
 
 
 def _standing(state):
@@ -337,16 +343,18 @@ def _change(kind, who, before, after, **more):
 def _called(state, people):
     """Who somebody is in a warning: the full name of their account in the business system, found by the sign-in name (or address) their account at the
     sign-in service was approved with; without one, the sign-in name itself. Never the name shown there: everybody writes their own, and could
-    write a colleague's. A new account with a name or address that is or was somebody else's is nobody we know (''): "Somebody". """
-    known, low, asked = state['people'], signin_service.username, {}
+    write a colleague's. The full name is the one of the day the account was first seen here (`_names_here`): an administrator writes those too. A new
+    account with a name or address that is or was somebody else's is nobody we know (''): "Somebody". One with a full name that somebody
+    else has already is called by its sign-in name. `called.user(uuid)`: the account in the business system."""
+    known, low, asked, names = state['people'], signin_service.username, {}, state.get('names') or {}
 
     def here(login):
         if login not in asked:
-            user = login and frappe.db.get_value('User', {'name': login}, 'name')
-            asked[login] = ownership.full_name(user) if user else ''
+            asked[login] = login and frappe.db.get_value('User', {'name': login}, 'name') or ''
         return asked[login]
 
-    def called(uuid, login=''):
+    def find(uuid, login=''):
+        """(whether it is somebody we know, the account here, the sign-in name)"""
         old, now = known.get(uuid), people.get(uuid) or {}
         who = old or now
         login, number = low(who.get('username') or login), who.get('pk')
@@ -355,10 +363,41 @@ def _called(state, people):
         had = state['had'].get('username', {}).get(login) or state['had'].get('email', {}).get(login)
         theirs = lambda name, fields: any(name and name == low(p[field]) for p in others for field in fields)
         if theirs(login, ('email',)) and not theirs(login, ('username',)) or not old and (theirs(login, ('username',)) or had and had[0] != uuid):
-            return ''
+            return False, '', ''
         address = low(who.get('email')) if old else ''
-        return here(login) or (here(address) if not theirs(address, ('username', 'email')) else '') or who.get('username') or login
+        return True, here(login) or (here(address) if not theirs(address, ('username', 'email')) else ''), who.get('username') or login
+
+    def called(uuid, login=''):
+        if (names.get(uuid) or {}).get('label'):
+            return names[uuid]['label']
+        ours, user, login = find(uuid, login)
+        name = ownership.full_name(user) if user and uuid not in names else ''      # there without a label: an administrator without an account here
+        if any(plain(name).casefold() == plain(each['label']).casefold() for other, each in names.items() if other != uuid and each['label']):
+            name = ''
+        return name or login if ours else ''
+    called.user = lambda uuid: find(uuid)[1]
     return called
+
+
+def _names_here(state, people):
+    """Keeps each person's full name in the business system as it is when they are first seen, sealed with the rest: whoever administers that system
+    could give somebody a colleague's name before doing something. Of an administrator of the sign-in service a changed name, or an account
+    here that they did not have, is a difference for the owner; of others nothing is asked, and warnings go on with the kept name."""
+    found, names = [], state.setdefault('names', {})
+    called = _called(state, people)
+    for uuid in [u for u in state['people'] if u in people]:
+        kept, admin = names.get(uuid), '*' in state['people'][uuid]['groups']
+        if kept is None:
+            user = called.user(uuid)
+            if user or admin:
+                names[uuid] = {'user': user, 'name': ownership.full_name(user) if user else '', 'label': called(uuid) if user else ''}
+        elif admin:
+            user = kept['user'] or called.user(uuid)
+            now = ownership.full_name(user) if user and frappe.db.get_value('User', {'name': user}, 'name') else kept['name']
+            if now != kept['name']:
+                one = _change('name here', uuid, kept['name'], now, name=called(uuid), others=[], by='', user=user)
+                found.append(dict(one, kind='account'))
+    return found
 
 
 def differences(state, people, digests, impersonate, called=None):
@@ -693,7 +732,8 @@ def _compare():
         _caller(state, people)
     except signin_service.Unavailable:
         pass     # `_keep_mode` says it
-    last, noted, called, acted = {uuid: _digest(p) for uuid, p in people.items()}, [], _called(state, people), {}
+    last, noted, acted, renamed = {uuid: _digest(p) for uuid, p in people.items()}, [], {}, apart([], _names_here, state, people)
+    called = _called(state, people)
     try:
         if log:
             noted = entries(log[0], people, state['caller'], {uuid for uuid in last if last[uuid] != state['last'].get(uuid)}, called, acted)
@@ -703,6 +743,7 @@ def _compare():
     for change in found:
         if change['kind'] == 'account':
             change['by'] = acted.get(change['person'], '')
+    found += renamed
     _accept(state, kept)
     state['last'] = last
     if log:
@@ -763,9 +804,10 @@ def _open():
         people, digests, impersonate = look()
     except signin_service.Unavailable as error:
         _not_read(error)
+    renamed = _names_here(state, people)
     found, kept = differences(state, people, digests, impersonate, _called(state, people))
     _accept(state, kept)
-    return state, people, found + _setting(state, people) + _standing(state)
+    return state, people, found + renamed + _setting(state, people) + _standing(state)
 
 
 def _store(pk, uuid, kind, value):
@@ -827,6 +869,8 @@ def _decide(ids, approve, may):
             own.append({'who': frappe.session.user, 'name': change['name'], 'mailbox': value})
         if kind == 'rules':
             state['rules'] = {k: v for k, v in dict(state['rules'], **{who: value}).items() if v is not None}
+        elif 'user' in change:      # their name here
+            state['names'][who] = {'user': change['user'], 'name': value, 'label': value}
         elif kind != 'drive_admin':
             _had(state, who, state['people'][who], kind, value) if kind in UNIQUE else None
             state['people'][who]['name' if kind == 'account' else kind] = value      # of an account only the shown name is compared
@@ -845,7 +889,7 @@ def _decide(ids, approve, may):
 @frappe.whitelist(methods=['GET'])
 def content_changes():
     """`items`: `id`, `kind` (username, email, mailbox, chat, groups, drive_admin, rules, impersonate; from the event log: account, setup,
-    secret, recovery, log, with `by`, and how often in `after`; an `account` whose shown name was changed has the names in `before` and `after`), `name`, `before`, `after`, `others` (who has or had the same); `started`. Refusals: phone_only, owner_only, server_only, signin_service_error."""
+    secret, recovery, log, with `by`, and how often in `after`; an `account` whose shown name, there or here, was changed has the names in `before` and `after`), `name`, `before`, `after`, `others` (who has or had the same); `started`. Refusals: phone_only, owner_only, server_only, signin_service_error."""
     from erpnext_drive_integrations.custom_hr import access
     if not access.is_owner(ownership.require_app()):
         ownership.refuse('owner_only')
@@ -892,6 +936,7 @@ def start():
     from erpnext_drive_integrations.custom_hr import mailbox_access
     if not mailbox_access.quiet():      # else it begins when set-up has ended
         state.update(began=int(time.time()), held=[c['id'] for c in differences(state, people, digests, impersonate)[0]], held_at=0)
+    _names_here(state, people)
     unsigned = _sign_again(state, people)
     _keep_mode(state, people)
     _keep(state)

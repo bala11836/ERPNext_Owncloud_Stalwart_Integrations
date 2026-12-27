@@ -72,15 +72,32 @@ record: the date of the set-up, which places, the date the key was compared.
   the list ([the guide](../guides/file-archive.md) explains each): mostly a share that is not mounted or a full store. It is
   tried again by itself.
 - **"A file from the archive could not be delivered in time."** Look at the list the same day. With `store_missing` bring
-  the store back. With `both_copies_wrong` do not delete anything: get the copy from the NAS's snapshot or the bucket's
-  older version, put it in its place under the same name, and ask for the file again. If that fails, tell the owner.
-- **"File archive: damaged_here":** a file's bytes here are not the ones its record names. When a copy was right, the file is
+  the store back.
+- **"An archived file is damaged in both places. Get it from the backup now."** Same day. Delete nothing. First the archive's own
+  way back: the copy from the NAS's snapshot or the bucket's older version, put in its place under the same name; then ask
+  for the file. Otherwise the file itself from the server's backup, put where it was: the archive sees it the next night
+  and makes both copies anew. If neither works, tell the owner.
+- **"One of the two archive places cannot be reached. Nothing is lost."** Bring the place back (mostly a share that is not
+  mounted). Do not touch the other one meanwhile: it holds the only copies that can be read.
+- **"Some archive copies cannot be read right now. Check both storage places today."** Same day. `store_missing`: both places are
+  silent, or one is and a copy in the other is in doubt: bring them back. `copies_unread`: a store answers but cannot read a
+  copy: look at its disk.
+- **"The archive's storage places or its key are not set up correctly on the server. ..."** The code is in the error log or the
+  list. `no_profile`, `stores_wrong`, `keys_wrong`: correct the deployment profile. `same_place`: give the second store its own
+  place. `key_missing`: put the older key back into `keys`, behind the first one; no copy is lost meanwhile. Then run the
+  set-up again.
+- **"A file is missing, and the archive has no right copy of it. Get it from the backup now."** Same day. See "The ERP's database
+  was put back" above; otherwise get the file from the backup.
+- **"One archive copy was damaged. It was replaced from the good one."** Nothing to repair. Look at the disk of the store named
+  in the log. It closes after a week; if it comes again, replace the disk.
+- **"Some archived files have only one good copy. We keep trying to make the second one."** Look why the store does not take the
+  copy (full, read-only), before the other one fails too.
+- **"The archive cannot be switched on yet: the two storage places are not set up."** Do "Set up", steps 1 to 4.
+- **"Part of the archive's nightly work did not finish. ..."** After two days, look at the ERP's Error Log ("File archive: a step had
+  problems"). `not_deleted`: a file's time is over, but a store did not delete its copies: bring the store back. `failed`
+  names the part that ended with an error.
+- **"A file on the server was found damaged. Check that it opens; if not, get it from the backup."** Its bytes here are not the ones its record names. When a copy was right, the file is
   whole again; look at this server's disk. When none was, or it was never archived: get the file from the backup.
-- **"File archive: not_deleted":** a file's time is over, but a store did not delete its copies. Bring the store back; it is
-  tried again every hour of the night.
-- **`key_missing`:** put the older key back into `keys`, behind the first one. No copy is lost meanwhile.
-- **`original_missing`:** see "The ERP's database was put back" above; otherwise get the file from the backup.
-- **`one_copy_only`:** look at the store with the bad copy before the other one fails too.
 - **Never** empty a store, change the mark `archive-store-id` or remove an old key.
 
 ## Private companion

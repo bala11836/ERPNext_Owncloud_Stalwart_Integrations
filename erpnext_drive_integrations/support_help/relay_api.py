@@ -3,7 +3,8 @@
 The relay (`integrations/support-relay/`) shows a key of its own in the header `X-Support-Relay-Key`; the site's configuration
 holds the same one, `cloud_support_relay` = `{"key": ...}`, at least 32 characters. Without it every call is refused and no
 helper gets a ticket. The key opens these two calls only. `host` in the same setting is the relay's own name, for helpers whose
-way to the relay is another one than to the Desk (thin clients); empty: the Desk's name. Codes: `not_allowed`, `not_available`. Written with AI assistance (Claude).
+way to the relay is another one than to the Desk (thin clients); empty: the Desk's name. `node` is the relay's full name on the private
+network: the devices take no other node. Without it there is no view. Codes: `not_allowed`, `not_available`. Written with AI assistance (Claude).
 """
 import hashlib
 import hmac
@@ -20,6 +21,7 @@ from erpnext_drive_integrations.support_help.device_api import limited
 CONF, HEADER = 'cloud_support_relay', 'X-Support-Relay-Key'
 KEY_MIN = 32
 HOST = re.compile(r'(?=.{4,253}$)([a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z][a-z0-9-]{0,61}[a-z0-9]')
+NODE = re.compile(r'(?=.{3,253}$)[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?(\.[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?)+')
 ENDS = ('lost', 'ended_helper')
 
 
@@ -31,6 +33,19 @@ def key():
     conf = frappe.conf.get(CONF)
     value = conf.get('key') if isinstance(conf, dict) else None
     return value if isinstance(value, str) and len(value) >= KEY_MIN else None
+
+
+def node():
+    """The relay's full name on the private network, lower case and without a dot at the end; None when the setting has no usable one."""
+    conf = frappe.conf.get(CONF)
+    value = conf.get('node') if isinstance(conf, dict) else None
+    if isinstance(value, str) and NODE.fullmatch(value):
+        return value
+    if frappe.cache.set(frappe.cache.make_key('support-help:no-node'), 1, nx=True, ex=3600):    # every device asks: one entry an hour
+        frappe.log_error(title='Help: the node in cloud_support_relay is missing or cannot be used; no helper gets a picture', message=(
+            'Write the relay\'s full name on the private network into the site configuration as cloud_support_relay.node: lower case, with its '
+            'domain, no dot at the end.'))
+    return None
 
 
 def _near(host, own):
@@ -64,9 +79,10 @@ def _relay():
 
 @frappe.whitelist(allow_guest=True, methods=['POST'])
 @limited
+@requests.quiet
 def redeem(ticket=None, view=None):
-    """For a ticket shown for the first time within 30 seconds: the device's node name, the tag it must have, the one-time
-    secret for it, and how many seconds the view may last."""
+    """For a ticket shown for the first time within 30 seconds, once for each attempt: the device's node name, the tag it must
+    have, the attempt for the relay's line, and how many seconds the view may last."""
     from erpnext_drive_integrations.support_help.api import TICKET_SECONDS, ticket_key
     if not _relay() or not isinstance(ticket, str) or not once.WORD.fullmatch(ticket) or not requests.readable(view):
         return _no('not_allowed')
@@ -81,15 +97,15 @@ def redeem(ticket=None, view=None):
     if not row or row['state'] != requests.ALLOWED or int(row['attempt'] or 0) != kept['attempt'] \
             or not people.same(row['helper'], kept['helper']):
         return _no('not_allowed')
-    secret = requests.secret_of(row)
-    if not secret:
+    if not requests.redeem(row):
         return _no('not_allowed')
     return {'ok': True, 'device': row['device'], 'tag': 'tag:desktopclient' if rules.is_desktop(row['device']) else 'tag:thinclient',
-            'secret': secret, 'seconds': requests.seconds_left(row), 'attempt': kept['attempt']}
+            'seconds': requests.seconds_left(row), 'attempt': kept['attempt']}
 
 
 @frappe.whitelist(allow_guest=True, methods=['POST'])
 @limited
+@requests.quiet
 def still(view=None, attempt=None, over=None):
     """Whether this view may go on: asked every 20 seconds. With `over` the relay says why it ended: `lost` (the device went
     away) or `ended_helper` (the helper's page closed)."""

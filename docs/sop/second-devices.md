@@ -18,7 +18,7 @@ the person's own phone (P172, decision of 2 December 2026).
 - **Tablets with their own key** are only for top executives, case by case. The admin decides and records why.
 - **On a second device you can view, draft and submit. Verify, approve and pay are only on your phone.** The second
   device shows "Approve on your phone".
-- A second device is signed out after 15–60 minutes without use (default 30, owner setting) and after 4 hours in any case (enforced by the ERP).
+- A second device is signed out after 15–60 minutes without use (default 30, owner setting) and after 4 hours in any case (enforced by the ERP), with its Drive, mail and chat.
 - **Network rule (admin setting, off by default):** when on, a second device works only while the phone is on the
   same network (a phone hotspot counts), checked every 15–30 minutes (default 15). Outside it, the second device
   locks until they are together again.

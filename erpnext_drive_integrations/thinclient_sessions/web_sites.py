@@ -64,6 +64,9 @@ TEXT_NEVER = 'This site cannot be approved. It is for private mail, file sharing
 TEXT_OWN = 'This is our own site. It does not need to be on this list.'       # this and the next two: 27 December 2026
 TEXT_ENDING = '{text} is not one website. It would allow thousands of sites. Enter the full address.'
 TEXT_ENTRY = 'The list of websites has an entry that is not allowed: {host}. Remove it, so that the list works again.'
+TEXT_ERROR = 'The list of websites has an error: {address}. It still works, but nobody can change it until this is fixed.'
+TEXT_ENDING_LISTED = '{host} is on the list of websites. It opens thousands of sites. Remove it.'
+TEXT_UPLOAD_TOO = 'People will be able to upload files to {host} too.'                          # on the page: Add / Cancel
 TEXT_REQUEST = '{person} asks for {host}.'
 TEXT_REASON = 'Reason: {reason}'
 TEXT_GUIDELINE = {'not_work': 'This does not follow the guidelines: it is not for our work.',
@@ -86,11 +89,12 @@ class Invalid(ValueError):
 
 class Asks(Exception):
     """A site (its place in the list) needs something from the administrator first. code: needs_answers (the three
-    questions) or needs_why (broken: the guidelines it does not follow)."""
+    questions), needs_why (broken: the guidelines it does not follow) or needs_confirm (hosts: the addresses beneath it that
+    files could be uploaded to as well)."""
 
-    def __init__(self, code, index, broken=()):
+    def __init__(self, code, index, broken=(), hosts=()):
         super().__init__(code)
-        self.code, self.index, self.broken = code, index, list(broken)
+        self.code, self.index, self.broken, self.hosts = code, index, list(broken), list(hosts)
 
 
 def limits(all_new):
@@ -400,6 +404,21 @@ def review(rows, old, given, earlier=()):
     return against
 
 
+def confirm(rows, old, given):
+    """Beneath a site with the upload tick an address gets the files too, so the administrator says yes to each that does not
+    get them yet: a new address, and all of them when the tick is new (given: `confirmed`, a list of addresses). Asks
+    needs_confirm otherwise."""
+    before = {r['id']: r for r in old}
+    for index, (row, sent) in enumerate(zip(rows, given)):
+        was = before.get(row['id'])
+        had = was['addresses'] if was and was['upload'] and was['host'] == row['host'] else []
+        listed = sent.get('confirmed') if isinstance(sent.get('confirmed'), list) else []
+        yes_to = {h for text in listed for h in _host(text)}
+        missing = [h for h in row['addresses'] if h not in had and h not in yes_to] if row['upload'] else []
+        if missing:
+            raise Asks('needs_confirm', index, hosts=missing)
+
+
 def changes(old, new):
     """[(action, site id, host, detail)]: what a save changed, for the log."""
     before, after, out = {r['id']: r for r in old}, {r['id']: r for r in new}, []
@@ -418,7 +437,7 @@ def changes(old, new):
         if (was['name'], was['url']) != (r['name'], r['url']):
             out.append(('site_changed', sid, r['host'], f"{was['name']} {was['url']} -> {r['name']} {r['url']}"))
         out += [(f'{t}_{"on" if r[t] else "off"}', sid, r['host'], '') for t in TICKS if was[t] != r[t]]
-        out += [('address_added', sid, h, '') for h in r['addresses'] if h not in was['addresses']]
+        out += [('address_added', sid, h, 'upload' if r['upload'] else '') for h in r['addresses'] if h not in was['addresses']]
         out += [('address_removed', sid, h, '') for h in was['addresses'] if h not in r['addresses']]
     return out + [line for sid, r in before.items() if sid not in after for line in gone(r)]
 
@@ -514,11 +533,15 @@ def code_alert(code, subject='', detail='', state='open'):
             'state': state, 'title': f'{TEXT_TITLE}: {code} {subject}'.strip()[:140], 'detail': detail, 'host': '', 'link': PAGE}
 
 
+def text_alert(code, subject, text, link=PAGE):
+    """The same line with its agreed text; code_alert closes it. A text too long for a title stands whole in the detail."""
+    return {**code_alert(code, subject, text if len(text) > 140 else ''), 'title': text[:140], 'link': link}
+
+
 def entry_alert(host):
     """The alert inbox's line for a stored list the publisher refuses because of this entry: the clients go on with the
-    list before it until the entry is gone. The same line as code_alert('list_refused'), which closes it."""
-    text = TEXT_ENTRY.format(host=host)
-    return {**code_alert('list_refused', detail=text if len(text) > 140 else ''), 'title': text[:140], 'link': PAGE + '#ws-sites'}
+    list before it until the entry is gone."""
+    return text_alert('list_refused', '', TEXT_ENTRY.format(host=host), PAGE + '#ws-sites')
 
 
 def request_alert(person, host, why, state='open'):

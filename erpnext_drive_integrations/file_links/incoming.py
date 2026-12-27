@@ -14,6 +14,7 @@ import os
 import re
 import socket
 import struct
+import time
 import unicodedata
 import zipfile
 import zlib
@@ -276,6 +277,26 @@ def answers(timeout=5):
         return False
 
 
+RUN_SECONDS = 60
+
+
+class Run:
+    """One run of the minute's job: the scanner is asked once whether it is there, and one that answers no more, or a
+    hanging one, holds the run for `RUN_SECONDS` and one scan at most. What is not asked is `not_scanned` and waits."""
+
+    def __init__(self):
+        self.end, self.failed, self._there = time.monotonic() + RUN_SECONDS, 0, None
+
+    @property
+    def there(self):
+        if self._there is None:
+            self._there = answers()
+        return self._there
+
+    def may_scan(self):
+        return self.failed < 3 and time.monotonic() < self.end and self.there
+
+
 def scan(path, host=None, port=None, timeout=SCAN_SECONDS):
     """(`clean`, ''), (`infected`, the virus's name), (`locked_archive`, the limit) or (`not_scanned`, why). Never raises for the scanner."""
     reply = b''
@@ -327,13 +348,17 @@ def fingerprint(path):
             size += len(block)
 
 
-def check(path, name):
+def check(path, name, run=None):
     """Whether a file under this (cleaned) name may be kept: `problem` is None, `refused_kind`, `locked_archive`,
     `infected` or `not_scanned`; `detail` is for the record, never for a stranger. A refused kind is not scanned."""
     sha256, size = fingerprint(path)
     kind = refused_name(name)
     problem, detail = ('refused_kind', kind) if kind else content_problem(path)
-    if not problem:
+    if not problem and run and not run.may_scan():
+        problem, detail = NOT_SCANNED, 'not asked'
+    elif not problem:
         said, detail = scan(path)
+        if run and said == NOT_SCANNED:
+            run.failed += 1
         problem = None if said == CLEAN else said
     return Checked(problem, detail, sha256, size)

@@ -103,10 +103,13 @@
   "support_help_minutes",
   "support_help_answer_seconds",
   "support_help_wait_minutes",
+  "support_help_admin_minutes",
   "support_help_keep_days",
   "thinclient_ticket_proof",
   "thinclient_key_days",
   "browser_signin_block",
+  "phone_key_only",
+  "signin_person_check",
   "section_fence",
   "fence_times",
   "fence_shift_margin_minutes",
@@ -131,6 +134,7 @@
   "computer_change_keep_days",
   "windows_update_alert_days",
   "update_approval_remind_days",
+  "problem_remind_minutes",
   "windows_client_name"
  ],
  "fields": [
@@ -853,6 +857,14 @@
    "description": "Default 10; allowed 1 to 60. They may keep waiting or cancel. The owner."
   },
   {
+   "fieldname": "support_help_admin_minutes",
+   "label": "Minutes before a request for help with work also goes to the administrators",
+   "fieldtype": "Int",
+   "default": "10",
+   "permlevel": 1,
+   "description": "Default 10; allowed 1 to 60. When nobody of the department took it. The owner."
+  },
+  {
    "fieldname": "support_help_keep_days",
    "label": "Days a request for help is kept",
    "fieldtype": "Int",
@@ -885,6 +897,24 @@
    "default": "no",
    "permlevel": 1,
    "description": "Default no; allowed yes or no. Or on a thin client, and on a phone only with our phone app. Look at the report of who would be refused first. The owner."
+  },
+  {
+   "fieldname": "phone_key_only",
+   "label": "Only the phone app's own key proves a phone",
+   "fieldtype": "Select",
+   "options": "yes\nno",
+   "default": "no",
+   "permlevel": 1,
+   "description": "Default no; allowed yes or no. Yes: a sign-in of the phone app without its key counts as a computer; look first at how many have none. The owner."
+  },
+  {
+   "fieldname": "signin_person_check",
+   "label": "Compare each session with the person at the sign-in service",
+   "fieldtype": "Select",
+   "options": "off\nwatch\non",
+   "default": "watch",
+   "permlevel": 1,
+   "description": "Default watch; allowed off, watch, on. Watch: a difference is only reported to the administrators; on: that session ends and the person signs in again. The owner."
   },
   {
    "fieldname": "section_fence",
@@ -1055,6 +1085,13 @@
    "fieldtype": "Int",
    "default": "15",
    "description": "Default 15; allowed 7 to 30. An approval counts for 60 days."
+  },
+  {
+   "fieldname": "problem_remind_minutes",
+   "label": "Minutes before a problem nobody took is told to the administrators again",
+   "fieldtype": "Int",
+   "default": "60",
+   "description": "Default 60; allowed 10 to 1440. Once; a problem is a fault with a number of its own, such as HELP-4."
   },
   {
    "fieldname": "windows_client_name",

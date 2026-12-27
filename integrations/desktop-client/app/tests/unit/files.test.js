@@ -37,6 +37,7 @@ test('a start deletes what a person left who signed out, and old copies of opene
   const data = fs.mkdtempSync(path.join(os.tmpdir(), 'wc-left-')), desk = path.join(data, 'browser', 'Partitions', 'desk');
   const fill = () => { for (const f of ['Cache/a', 'Code Cache/b', 'Local Storage/c']) { fs.mkdirSync(path.dirname(path.join(desk, f)), { recursive: true }); fs.writeFileSync(path.join(desk, f), 'x'); } };
   assert.equal(win.clearLeft(data), false, 'the first start ever');
+  assert.equal(win.marked(data), false);
   fill();
   assert.equal(win.clearLeft(data), true);
   assert.deepEqual(fs.readdirSync(desk), ['Local Storage'], 'the sign-in stays over a restart');

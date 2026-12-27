@@ -21,11 +21,13 @@
       "readme": "integrations/monitoring/README.md",
       "paths": [
         "integrations/monitoring/**",
+        "tests/test_drive_duplicates.py",
         "tests/test_https_monitor.py",
         "tests/test_truenas_pool_probe.py"
       ],
       "depends_on": [],
       "tests": [
+        "tests/test_drive_duplicates.py",
         "tests/test_https_monitor.py",
         "tests/test_truenas_pool_probe.py"
       ],
@@ -235,6 +237,7 @@
       "readme": "erpnext_drive_integrations/portal/README.md",
       "paths": [
         "tests/test_phone_signout.py",
+        "tests/test_same_person.py",
         "tests/test_browser_block.py",
         "tests/test_desk_keys.py",
         "tests/test_desk_notices.py",
@@ -691,6 +694,7 @@
       "tests": [
         "tests/admin_alerts/test_api.py",
         "tests/admin_alerts/test_desk_entry.py",
+        "tests/admin_alerts/test_problems.py",
         "tests/test_send_alert.py",
         "tests/test_alert_watch_host.py"
       ],

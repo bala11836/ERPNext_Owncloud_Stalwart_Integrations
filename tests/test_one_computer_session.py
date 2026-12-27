@@ -24,7 +24,8 @@ from unittest import mock
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import test_presence_gates as gates  # noqa: E402  (the fake site; imported as a module so its tests run once, there)
 
-from erpnext_drive_integrations.portal import sso  # noqa: E402
+from erpnext_drive_integrations.custom_hr import signin_service  # noqa: E402
+from erpnext_drive_integrations.portal import phone_signout, sso  # noqa: E402
 
 fake = gates.fake
 ROOT = Path(__file__).resolve().parents[1]
@@ -65,14 +66,14 @@ class Rule(gates.Site):
         if table == 'mobile_tokens' and live:
             self.live_tokens.append(token)
 
-    def on(self, raw, claim, user='pm@x', sid='sid-1', app=False, site='site1'):
+    def on(self, raw, claim, user='pm@x', sid='sid-1', app=False, site='site1', idp=None, way=None, more=None):
         """A verified sign-in in the browser whose cookie is `raw` (64 hex digits, or '' for a new browser)."""
         fake.local.site = site
         fake.session = gates.Bag(user=user, sid=sid)
         fake.flags.cloud_oidc_claims = {'sid': 'oidc-' + sid, 'sub': 'sub-' + user, **(
-            {'unformat_device': claim} if claim is not None else {})}
+            {'unformat_device': claim} if claim is not None else {}), **({'unformat_session': idp} if idp else {}), **(more or {})}
         fake.flags.cloud_app_signin = app
-        fake.flags.cloud_signin_way = 'app' if app else 'phone' if claim in ('phone', 'tablet') else 'browser'   # as sso.callback
+        fake.flags.cloud_signin_way = way or 'app' if way or app else 'phone' if claim in ('phone', 'tablet') else 'browser'   # as sso.callback
         fake.local.request = types.SimpleNamespace(path='/api/method/x', method='GET', headers={},
                                                    cookies=Cookies({sso.BROWSER_COOKIE: raw} if raw else {}))
         fake.request = fake.local.request
@@ -176,6 +177,129 @@ class ANewerComputerSignIn(Rule):
     def test_the_next_sign_in_clears_the_line(self):
         self.on('', None, sid='a')
         self.assertIn((sso.ELSEWHERE_COOKIE, '', 0), self.set_cookies)
+
+
+class WhatTheOlderOneOpened(Rule):
+    """Drive, mail and chat of the older computer end too, by a job, and never the new session's own."""
+    A, B, C = (f'{c * 8}-{c * 4}-{c * 4}-{c * 4}-{c * 12}' for c in 'abc')
+
+    def setUp(self):
+        super().setUp()
+        self.jobs, self.asked, self.answer = [], [], phone_signout.DONE
+
+        def there(user, action, reason, sessions, at):
+            self.asked.append(sessions)
+            if isinstance(self.answer, Exception):
+                raise self.answer
+            return self.answer == phone_signout.DONE
+        from erpnext_drive_integrations.portal import browser_block
+        for patch in (mock.patch.object(fake, 'enqueue', side_effect=lambda method, **kw: self.jobs.append((method, kw))),
+                      mock.patch.object(browser_block, 'ask', side_effect=there)):
+            patch.start()
+            self.addCleanup(patch.stop)
+
+    def run_jobs(self):
+        jobs, self.jobs[:] = list(self.jobs), []
+        for method, kw in jobs:
+            self.assertEqual((method, kw.pop('queue'), kw.pop('enqueue_after_commit')), (phone_signout.OLDER_JOB, 'short', False))
+            phone_signout.end_kept(**kw)
+
+    def test_it_ends_by_a_job_and_the_new_one_does_not_wait(self):
+        for old, new in ((None, None), ('qr', None), ('qr', 'qr'), ('tablet', 'qr')):
+            self.asked.clear()
+            self.on('', old, sid=f'a{old}{new}', idp=self.A)
+            b = self.on('', new, sid=f'b{old}{new}', idp=self.B)
+            self.assertEqual(self.asked, [], 'nothing slow in the sign-in')
+            self.run_jobs()
+            self.assertEqual(self.asked, [self.A], (old, new))
+            with sso.registry() as db:
+                db.execute('UPDATE browsers SET revoked=1 WHERE id=?', (sso.digest(b),))
+
+    def test_never_the_new_sessions_own(self):
+        self.on('', None, sid='a', idp=self.A)
+        self.on('', None, sid='a2', idp=self.A)          # the same computer, its cookies cleared: one session there
+        self.assertEqual((self.jobs, self.asked), ([], []))
+        self.on('', None, sid='b', idp=self.B)
+        self.on('', None, sid='a3', idp=self.A)          # back on the first before the job ran
+        self.run_jobs()
+        self.assertEqual(self.asked, [self.B])
+        self.on('', 'phone', sid='p', idp=self.C)
+        self.run_jobs()
+        self.assertEqual(self.asked, [self.B], 'a phone ends no computer')
+
+    def test_a_failure_is_asked_again_and_never_stops_the_sign_in(self):
+        self.on('', None, sid='a', idp=self.A)
+        self.answer = signin_service.Unavailable('down')
+        self.on('', None, sid='b', idp=self.B)
+        self.run_jobs()
+        self.answer, now = phone_signout.DONE, time.time()
+        with mock.patch.object(phone_signout.time, 'time', return_value=now + 60):
+            phone_signout.retry()
+            phone_signout.retry()
+        self.assertEqual(self.asked, [self.A] * 2)
+        with mock.patch.object(fake, 'enqueue', side_effect=OSError('queue')):
+            c = self.on('', None, sid='c', idp=self.C)
+        self.assertFalse(self.ended(c))
+
+    def test_an_unlock_of_a_thin_client_ends_nothing_here(self):
+        """It signs in at the sign-in service only, so the business system never hears of it; the Desk's sign-out ends what is left."""
+        raw = self.on('', None, sid='a', idp=self.A, way='thin-client')
+        lock = (ROOT / 'integrations/thinclient/rootfs/usr/local/lib/thinclient/tclock.py').read_text(encoding='utf-8')
+        self.assertIn('never\n  by loading the Desk itself', lock)
+        self.assertEqual((self.live(), self.jobs), (['none'], []))
+        fake.local.request = fake.request = types.SimpleNamespace(path='/x', method='GET', headers={}, cookies=Cookies({sso.BROWSER_COOKIE: raw}))
+        with mock.patch.object(signin_service, 'config', return_value=('x', 'y')), mock.patch.object(sso, 'phone_browser_over'):
+            sso.on_logout(None)
+        self.run_jobs()
+        self.assertEqual(self.asked, ['unlocks'])
+
+
+    def test_an_administrator_acting_as_the_person_stores_and_ends_nothing(self):
+        """`callback` refuses it before this; whatever leads here, the sign-in stops before the registry is touched."""
+        for device in (None, 'qr', 'phone'):
+            mine = self.on('', device, sid=f'mine{device}', idp=self.A)
+            self.jobs.clear()
+            before = self.live()
+            with self.assertRaises(fake.AuthenticationError):
+                self.on('', device, sid=f'admin{device}', idp=self.B, more={'unformat_acting': True})
+            self.assertEqual((self.live(), self.ended(mine), self.jobs), (before, False, []), device)
+
+
+class OnlyTheKeyProvesAPhone(Rule):
+    def test_off_by_default_and_on_the_app_without_its_key_is_a_computer(self):
+        from erpnext_drive_integrations.custom_hr import app_settings
+        self.assertEqual((app_settings.BY_KEY['phone_key_only'].default, app_settings.BY_KEY['phone_key_only'].owner_only), ('no', True))
+        for on in (False, True):
+            with mock.patch.object(sso, 'phone_key_only', return_value=on):
+                pc = self.on('', None, sid=f'pc{on}')
+                app = self.on('', None, sid=f'app{on}', app=True)
+                self.app_token(app, f'token{on}')
+                self.assertEqual(self.ended(pc), on)
+                keyed = self.on('', 'phone', sid=f'key{on}', app=True)
+                self.app_token(keyed, f'key-token{on}')
+                newer = self.on('', None, sid=f'newer{on}')
+                self.assertEqual([self.ended(raw) for raw in (app, keyed, newer)], [on, False, False])
+
+    def test_the_count_is_the_owners_and_changes_nothing(self):
+        from erpnext_drive_integrations.custom_hr import access, ownership
+        from erpnext_drive_integrations.portal import browser_block, mobile
+        self.app_token('a' * 64, 'without')
+        self.app_token('b' * 64, 'with')
+        self.app_token('c' * 64, 'renewed')
+        with sso.registry() as db:
+            mobile_columns = [row['name'] for row in db.execute('PRAGMA table_info(mobile_tokens)')]
+            db.execute("UPDATE mobile_tokens SET device='phone' WHERE hash=?", (sso.digest('with'),))
+            db.execute("UPDATE mobile_tokens SET parent=? WHERE hash=?", (sso.digest('without'), sso.digest('renewed')))
+        self.assertIn('parent', mobile_columns)
+        before = self.live()
+        with mock.patch.object(access, 'is_owner', return_value=True), mock.patch.object(mobile, 'active', return_value=True):
+            self.assertEqual(browser_block.phones_without_key(), {'on': False, 'days': 30, 'sign_ins': 2, 'without_key': 1, 'people_without_key': 1,
+                                                                  'people_signed_in_without_key': 1})
+        self.assertEqual(self.live(), before)
+        with mock.patch.object(access, 'is_owner', return_value=False), \
+                mock.patch.object(ownership, 'refuse', side_effect=PermissionError) as refused, self.assertRaises(PermissionError):
+            browser_block.phones_without_key()
+        refused.assert_called_once_with('owner_only')
 
 
 class TheEndedComputer(Rule):

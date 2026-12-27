@@ -198,6 +198,35 @@ return (port, password) => {
 };
 };
 
+// In every frame of chat_site: says each second that a whole screen is being shared, and once that it no longer is. What the page does with the picture
+// is not seen; a page that goes round this has the block, not the pause.
+const shares = function(says) {
+'use strict';
+const all = window.MediaDevices && MediaDevices.prototype, real = all && all.getDisplayMedia;
+if (!real) return;
+const {apply, getOwnPropertyDescriptor} = Reflect, T = MediaStreamTrack.prototype, state = getOwnPropertyDescriptor(T, 'readyState').get;
+const settings = T.getSettings, tracks = MediaStream.prototype.getVideoTracks, again = setInterval, enough = clearInterval;
+let live = [], timer = 0;
+const look = () => {
+  const left = [];
+  for (let i = 0; i < live.length; i++) if (apply(state, live[i], []) === 'live') left[left.length] = live[i];
+  live = left;
+  says(live.length > 0);
+  if (!live.length) { enough(timer); timer = 0; }
+};
+all.getDisplayMedia = {getDisplayMedia(...a) {
+  const asked = apply(real, this, a);
+  asked.then((stream) => {
+    const track = apply(tracks, stream, [])[0];
+    if (!track || apply(settings, track, []).displaySurface !== 'monitor') return;
+    live[live.length] = track;
+    look();
+    if (!timer) timer = again(look, 1000);
+  }, () => {});
+  return asked;
+}}.getDisplayMedia;
+};
+
 // While Windows asks for a passkey the app must not load the sign-in page again.
 put((says) => {
   const all = navigator.credentials;
@@ -241,6 +270,7 @@ if (self.origin === START.desk) {
 }
 // The origin the page really has: a frame in a sandbox has none, whatever its address says.
 if (START.chat && self.origin === START.chat) {
+  put(shares, (on) => ipcRenderer.send('wc-share', on));
   const take = put(calls, () => ipcRenderer.send('wc-calls'));
   if (take) ipcRenderer.on('wc-calls', (e, port, password) => take(port, password));
 }

@@ -43,11 +43,14 @@
   const choice = (type, name, text, on, fn) => {
     const box = document.createElement('input'), label = document.createElement('label');
     box.type = type; if (name) box.name = name; box.checked = on;
-    box.addEventListener('change', () => fn(box.checked));
+    box.addEventListener('change', () => fn(box.checked, box));
     label.append(box, ' ' + text);
     return label;
   };
-  const ticks = (site) => TICKS.map(([key, text]) => choice('checkbox', '', text, !!site[key], (on) => { site[key] = on; }));
+  const ticks = (site) => TICKS.map(([key, text]) => choice('checkbox', '', text, !!site[key], async (on, box) => {
+    if (key === 'upload' && on && !await mayTick(site)) { box.checked = false; return; }
+    site[key] = on;
+  }));
   // The three questions of one site; `it` keeps the answers (work, personal, send_out).
   const questions = (it) => QUESTIONS.map(([key, text]) => {
     const row = make('div', '', 'ws-ask'), name = 'ws-q' + (++asked);
@@ -66,7 +69,7 @@
   };
 
   // One question or notice in front of the page. With a box: what was written, or null after "Go back" or Escape.
-  function tell(text, yes, box) {
+  function tell(text, yes, box, no) {
     return new Promise((resolve) => {
       const dialog = document.createElement('dialog'), area = document.createElement('textarea');
       dialog.id = 'ws-say';
@@ -79,6 +82,7 @@
         done(area.value.trim());
       }));
       if (box) { row.append(button('Go back', () => done(null))); area.maxLength = 300; area.setAttribute('aria-labelledby', p.id); }
+      if (no) row.append(button(no, () => done(null)));
       dialog.addEventListener('close', () => done(null));
       dialog.append(p, ...(box ? [area] : []), row);
       document.body.append(dialog);
@@ -152,6 +156,27 @@
 
   // ---------- the list ----------
 
+  const hostOf = (text) => { try { return new URL(text.includes('://') ? text : 'https://' + text).hostname.replace(/\.$/, ''); } catch (e) { return ''; } };
+  // Beneath a site with "Upload files" an address gets the files too: said before it is added. The server asks for the same.
+  async function mayAdd(site, host) {
+    if (await tell('People will be able to upload files to ' + host + ' too.', 'Add', false, 'Cancel') === null) return false;
+    site.confirmed = (site.confirmed || []).concat(host);
+    return true;
+  }
+  // The tick itself: asked for each address that is beneath the site already. After one Cancel the tick stays off.
+  async function mayTick(site) {
+    for (const host of new Set((site.addresses || []).map(hostOf))) {
+      if (host && host !== site.host && !host.endsWith('.' + site.host) && !await mayAdd(site, host)) return false;
+    }
+    return true;
+  }
+  async function addTo(site, text) {
+    const host = hostOf(text), has = [site.host, ...site.addresses.map(hostOf)].some((h) => host === h || host.endsWith('.' + h));
+    if (site.upload && host && !has && !await mayAdd(site, host)) return false;
+    site.addresses.push(text);
+    return true;
+  }
+
   function draw() {
     const body = $('ws-sites');
     body.replaceChildren();
@@ -176,16 +201,16 @@
         const sub = document.createElement('tr');
         cell(sub, '↳ ' + b.host + ' · blocked · needed by ' + site.name + ' · ' + b.times + (b.times === 1 ? ' time' : ' times') + ', last ' + when(b.last), 'ws-sub ws-blocked');
         cell(sub, '');
-        cell(sub, [button('Add', () => { site.addresses.push(b.host); site.blocked = site.blocked.filter((x) => x !== b); draw(); }),
+        cell(sub, [button('Add', async () => { if (!await addTo(site, b.host)) return; site.blocked = site.blocked.filter((x) => x !== b); draw(); }),
                    ' ', button('Ignore', () => ignore(site, b))]);
         body.append(sub);
       }
       const add = document.createElement('tr');
       const input = document.createElement('input'); input.maxLength = 300;
       const wrap = document.createElement('div'); wrap.className = 'ws-add';
-      wrap.append(input, button('Add an address it needs', () => {
+      wrap.append(input, button('Add an address it needs', async () => {
         const text = input.value.trim(); if (!text) return;
-        site.addresses.push(text); draw();
+        if (await addTo(site, text)) draw();
       }));
       cell(add, wrap, 'ws-sub'); cell(add, ''); cell(add, '');
       body.append(add);
@@ -226,7 +251,7 @@
     say('');
     for (const site of sites) if (site.ask && !answered(site, $('ws-sites').querySelectorAll('.ws-questions')[sites.filter((s) => s.ask).indexOf(site)])) return;
     try {
-      const answer = await call('save', {version, sites: listed().map((s, i) => ({...s, why: whys.get(sites[i])}))});
+      const answer = await call('save', {version, sites: listed().map((s, i) => ({...s, why: whys.get(sites[i]), confirmed: sites[i].confirmed}))});
       const site = sites[answer.index];
       if (answer.error === 'needs_answers' && site) {
         site.ask = true; draw();
@@ -237,6 +262,17 @@
         const why = await askWhy(answer.broken || []);
         if (why === null) return;
         return save(whys.set(site, why));
+      }
+      if (answer.error === 'needs_confirm' && site && (answer.hosts || []).length) {
+        const had = JSON.parse(stored).some((s) => s.id === site.id && s.upload);
+        for (const host of answer.hosts) {
+          if (await mayAdd(site, host)) continue;
+          if (had) site.addresses = site.addresses.filter((text) => hostOf(text) !== host);
+          else site.upload = false;      // the tick is new: it goes off, the list stays
+          draw();
+          return;
+        }
+        return save(whys);
       }
       if (answer.error === 'never') { await tell(NEVER, 'OK'); return; }
       if (IN_FRONT.includes(answer.error)) { await tell(answer.message, 'OK'); return; }

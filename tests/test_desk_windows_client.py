@@ -211,7 +211,7 @@ console.log(JSON.stringify({said:SAID,gone:GONE,asked:ASKED.length,ended:!!windo
         self.assertEqual(self.session(path='/login')['said'], [['signedOut']])
 
 
-def render(apps, commands=()):
+def render(apps, commands=(), name=None):
     """The page as the server renders it: its few template marks, worked out here."""
     kept = []
     page = re.sub(r'\{% raw %\}(.*?)\{% endraw %\}', lambda m: (kept.append(m.group(1)), '\0%d\0' % (len(kept) - 1))[1], PAGE, flags=re.S)
@@ -225,7 +225,7 @@ def render(apps, commands=()):
         page = inner.sub(lambda m: (m.group(2).split('{% else %}') + [''])[0 if m.group(1) in true else 1], page)
     data = {'portal_apps': apps, '(web_app or {})': {'downloads_check_seconds': 4, 'handover_max_mb': 100},
             '(file_tabs or {})': {'files_open_max': 4}, '(thinclient_sessions or {})': {'user': 'asha@example.net', 'csrf': 'c'},
-            '(locale or {})': {}, '(desk_commands or [])': list(commands)}
+            '(locale or {})': {}, '(screen_name or {})': name or {}, '(desk_commands or [])': list(commands)}
     page = re.sub(r'\{\{ ([^{}]*(?:\{\}[^{}]*)?) \| tojson \}\}', lambda m: json.dumps(data[m.group(1)]), page)
     page = re.sub(r'\{\{ user_name \| e \}\}', 'Asha Rao', page)
     page = re.sub(r'\{\{.*?\}\}', '', page)
@@ -277,9 +277,9 @@ class InABrowser(unittest.TestCase):
         cls.browser.close()
         cls.play.stop()
 
-    def desk(self, client=True, query='', apps=APPS, commands=(), own=None, first=''):
+    def desk(self, client=True, query='', apps=APPS, commands=(), own=None, first='', name=None):
         """own: the page of the business system's frame; first: a script before the program's."""
-        whole = render(apps, commands)
+        whole = render(apps, commands, name)
         context = self.browser.new_context(viewport={'width': 1280, 'height': 800})
         self.addCleanup(context.close)
         page = context.new_page()

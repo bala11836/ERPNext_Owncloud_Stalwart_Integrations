@@ -84,7 +84,7 @@ def _mail_check():
 
 def _desk_web():
     from erpnext_drive_integrations.portal import site_locale, web_app
-    return {**web_app.settings(), site_locale.FIELD: site_locale.settings()['name']}
+    return {**web_app.settings(), **web_app.settings(web_app.NAME_SETTINGS), site_locale.FIELD: site_locale.settings()['name']}
 
 
 def _file_tabs():

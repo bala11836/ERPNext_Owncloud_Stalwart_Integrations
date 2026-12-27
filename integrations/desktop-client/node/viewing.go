@@ -124,7 +124,8 @@ func (v viewCalls) View(ctx context.Context, view string) (support.State, error)
 		Allowed       *bool  `json:"allowed"`
 		State         string `json:"state"`
 		Helper        string `json:"helper"`
-		SecretSHA256  string `json:"secret_sha256"`
+		Attempt       int    `json:"attempt"`
+		Relay         string `json:"relay"`
 		Challenge     string `json:"challenge"`
 		Reason        string `json:"reason"`
 		Seconds       int    `json:"seconds"`
@@ -139,7 +140,7 @@ func (v viewCalls) View(ctx context.Context, view string) (support.State, error)
 	if !m.OK || m.Allowed == nil {
 		return no, errNoAnswer
 	}
-	return support.State{Allowed: *m.Allowed, State: m.State, Helper: m.Helper, SecretSHA256: m.SecretSHA256, Challenge: m.Challenge, Reason: m.Reason,
+	return support.State{Allowed: *m.Allowed, State: m.State, Helper: m.Helper, Attempt: m.Attempt, Relay: m.Relay, Challenge: m.Challenge, Reason: m.Reason,
 		Seconds: m.Seconds, AnswerSeconds: m.AnswerSeconds}, nil
 }
 

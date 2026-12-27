@@ -9,7 +9,7 @@ import json
 import re
 
 import frappe
-from frappe.utils import add_days, get_datetime, now_datetime
+from frappe.utils import get_datetime, now_datetime
 
 from erpnext_drive_integrations.file_archive import kinds, ledger, rules, service
 
@@ -51,7 +51,9 @@ def _waiting(entry):
 @frappe.whitelist(methods=['POST'])
 def ask(kind=None, id=None):
     """`asked`: noted, it will be here within 24 hours. `coming`: somebody has asked already; this person is told too.
-    `here`: it can be opened."""
+    `here`: it can be opened. Codes a person is told: `too_many` (as many as a day allows), `not_reached` (nothing was
+    noted: the server has no usable archive places or key). A place that merely does not answer now is no reason to
+    refuse: the request is noted and tried until it works."""
     user, item = _person(), rules.clean_id(id)
     adapter = kinds.adapters().get(kind) if kind in rules.KINDS else None
     if adapter is None or not adapter.ready():
@@ -63,10 +65,14 @@ def ask(kind=None, id=None):
         return {'ok': True, 'state': 'here'}
     if entry['state'] not in rules.HELD:
         return _no('not_found')
+    if not service.reachable():
+        return _no('not_reached')
     already, key = _waiting(entry), ledger.request_key(entry['name'], user)
     mine = frappe.db.get_value(rules.REQUEST, key, ['state'], as_dict=True, for_update=True)
     if not mine or mine['state'] != rules.OPEN:
-        today = frappe.get_all(rules.REQUEST, filters={'person': user, 'asked_at': ['>', add_days(now_datetime(), -1)]},
+        # "Today" is the calendar day, so that "try again tomorrow" is true.
+        midnight = now_datetime().replace(hour=0, minute=0, second=0, microsecond=0)
+        today = frappe.get_all(rules.REQUEST, filters={'person': user, 'asked_at': ['>=', midnight]},
                                pluck='name')
         if len(today) >= service.settings()['archive_asks_per_day']:
             return _no('too_many')

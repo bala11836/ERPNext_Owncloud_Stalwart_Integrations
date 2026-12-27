@@ -391,6 +391,28 @@ test('the same person: the same sign-in at the ERP, or the same user named twice
     [{ sid: 'Guest', user: 'Guest' }, { sid: 'Guest', user: 'Guest' }]]) not(c.samePerson(a, b), JSON.stringify([a, b]));
 });
 
+test('copies of the screen: blocked, but for the setting and a whole screen that is shared', () => {
+  const b = new c.CopyBlock(), whole = { id: 'screen:0:0', display_id: '7' };
+  same([b.open('7', 0), b.runs('f', true, 0), b.open('7', 0)], ['', false, ''], 'a page cannot ask by itself');
+  b.picked('f', { id: 'window:9:0', display_id: '' }, 0);
+  same([b.runs('f', true, 0), b.open('7', 0)], [false, ''], 'another window needs no pause');
+  b.picked('f', whole, 0);
+  same([b.open('7', 1), b.runs('g', true, 1), b.runs('f', true, 1)], ['', false, true], 'a pick alone is no share');
+  same([b.open('7', 2), b.open('8', 2)], ['share', ''], 'only the screen we are on');
+  same([b.open('7', 1 + c.CopyBlock.BEAT), b.runs('f', true, 9000), b.open('7', 9001)], ['', true, 'share'], 'a page that says nothing any more');
+  b.runs('f', false, 9100);
+  same([b.open('7', 9101), b.runs('f', true, 9102)], ['', false], 'it ended, and needs a new pick');
+  b.picked('f', whole, 0);
+  same([b.runs('f', true, c.CopyBlock.BEGINS + 1), b.open('7', c.CopyBlock.BEGINS + 2)], [false, ''], 'too long after the pick');
+  b.picked('f', { id: 'screen:1:0' }, 0); b.runs('f', true, 1);
+  same(b.open('7', 2), 'share', 'which screen is not known');
+  b.clear();
+  same([b.open('7', 2), b.open('7', 2, true), b.open('7', 2)], ['', 'help', '']);
+  b.setting(false);
+  same(b.open('7', 2), 'setting');
+  for (const x of [undefined, null, 0, 'false', true]) { b.setting(x); same(b.open('7', 2), '', String(x)); }
+});
+
 test('which page is the Desk with somebody in it', () => {
   const config = read({});
   for (const x of ['/app', '/', '/desk/x']) yes(c.isDeskPage(config, 'https://erp.example.com' + x), x);

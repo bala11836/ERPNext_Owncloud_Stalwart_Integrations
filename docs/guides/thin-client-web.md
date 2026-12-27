@@ -181,6 +181,8 @@ default; Frappe's version history records who changed what):
 | `downloads_check_seconds` | 4 | 2 to 60 | how often the Desk looks for new downloads while the web window is open |
 | `handover_max_mb` | 100 | 1 to 100 | the largest Drive file a person may add to the web browser (the thin client takes at most 100 MB) |
 
+The same screen holds the site's locale and "Name on the screen" ([The Desk](desk-portal.md)).
+
 Refusals when saving: `web_setting_out_of_range`, `web_setting_not_a_number`.
 
 **Tests:** `tests/test_desk_web_app.py` (the settings and their screen, the mark, the helper's calls, downloads,
@@ -199,7 +201,11 @@ One list for the thin client and the Windows client, on the page **Websites** (`
 thin clients").
 
 1. **A person** opens an address that is not on the list. The Desk asks why they need it and sends the request. An address on the never
-   list cannot be asked for.
+   list cannot be asked for. The address may also be typed into the command box (Alt+Space): "Ask for ..." leads to the same question
+   ([The Desk](desk-portal.md)).
+   **Known limit, thin client:** a link clicked in Mail, Chat, the office editor or the business system opens a window that the thin client
+   closes; its message to the Desk carries no address (`consent-extension/background.js`), so the person reads "This site is not allowed."
+   and is not asked, also for a site on the list. A link clicked inside the Web window carries its host. In the Windows client both do.
 2. **The administrators** get a line in the alert inbox and see the request at the top of the page. They answer three questions (Is it for our
    work? Can people sign in with a personal account? Can files be sent out through it?), set the ticks and approve, or refuse with a
    reason the person sees. How to judge: SOP [Approving a website](../sop/website-approval.md).
@@ -224,6 +230,7 @@ thin clients").
 | A public suffix (`co.in`, `gov.in`, `github.io`) is refused as a site and beneath one. One listed from before stays, and the administrators are told every day until it is removed. | Design: below it anybody can have a website, and all of them would open. |
 | A list in force that breaks a rule here is not taken over, not in part either: nothing is stored or sent and the page refuses to save. | Design: else one bad entry would empty the list on every thin client. |
 | A list saved from an older page is refused. | Design: it would silently undo a decision made since. |
+| An address beneath a site with "Upload files" gets the files too, so the page says so first (Add / Cancel): before an address is added, and for each address already there when "Upload files" is ticked later. After one Cancel the tick stays off and the list stays as it is. The server takes neither without it. The log's line `address_added` then says `upload`. Without the tick nothing is asked. | Owner, 27 December 2026. |
 | Approving a website is done on the page only, without the key phone: an exception to the rule that approvals are confirmed there. Administrators only; the never list, the three questions and the log stand in its place. | Owner, 27 December 2026: "on the page only". `tests/test_presence_gates.py` (`ON_THE_PAGE`) names it, so any other new decision still needs the phone. |
 | An administrator may decide their own request; the log says so. | Owner, 26 December 2026 (a site may have one administrator). |
 | What a person only tried to open is not kept; a request, a decision and a file are. | P236 (13 December 2026): never the sites visited. |
@@ -277,14 +284,15 @@ Fixed in code: 20 addresses per site; a reason of 1 to 300 characters; 600 files
 | `whole_ending` | a public suffix, as a site or beneath one |
 | `never` | the address, or one beneath the site, is on the never list |
 | `no_reason` | no reason, or a longer one than 300 characters |
-| `too_many` | more requests than `asks_per_day` |
+| `too_many` | more requests than `asks_per_day`; the person reads "You have asked for many sites today. Try again tomorrow, or talk to your administrator." |
 | `needs_answers` | the three questions are not answered |
 | `needs_why` | it breaks a guideline (`broken`: `not_work`, `personal_send_out`) and no reason is written |
+| `needs_confirm` | addresses (`hosts`) beneath a site would get "Upload files" (they are new, or the tick is) and the administrator has not said yes to each (`confirmed`) |
 | `changed` | the list was saved from an older page |
 | `not_saved` | a limit, a name that is not allowed, the same address twice, the list in force is not known, or the settings publisher did not take the list; nothing is kept. When the publisher gave no clear answer it may have taken the list: the hourly job then sends the stored one again |
 | `not_found`, `decided`, `bad_request` | no such request, or no such site (`record`); decided already; a value that makes no sense |
 | `not_allowed` | a file against the site's tick (it is written into the log all the same) |
-| `list_in_force_refused` (alert inbox) | The clients go on with the publisher's list; the page shows none and cannot save. Why: the first reading of the publisher's list found an entry our rules refuse; the line says which. Put it right in the settings profile or at the publisher; the next opening of the page reads it again |
+| `list_in_force_refused` (alert inbox) | The clients go on with the publisher's list; the page shows none and cannot save. Why: the first reading of the publisher's list found an entry our rules refuse; the line says which address, or its code when no address can be named. Put it right in the settings profile or at the publisher; the next opening of the page reads it again |
 | `list_refused` (alert inbox) | the publisher refuses the stored list, because its rules or the settings profile changed: the clients go on with the list before it, and nothing changed since reaches them. The line names the entry to remove; its code shows when it is not known which entry it is. It closes when the publisher takes a list |
 | `public_suffix` (alert inbox) | a public suffix listed from before; the list works and the clients open everything below it; remove it, and add the exact sites instead |
 | `web_list_only_on_its_page`, `web_setting_out_of_range`, `web_list_too_long` | a save of the record type itself |
@@ -296,7 +304,7 @@ What the log's lines say (`action`): `asked`, `approved`, `refused`, `seen`, `si
 **Order of an update:** the settings publisher first, then the ERP. An older publisher refuses the two new lists, and the page then answers "Not
 saved"; the list is never sent without them. An hourly job sends the list again until the publisher has it.
 
-**What this does not stop:** a big host with many people's sites beneath it that is no public suffix itself (`amazonaws.com`); another address of the same organisation (`www.` or a second domain) is a new site with new answers; an address added beneath a site is checked against the never list and logged, but asks no questions; the ERP writes down
+**What this does not stop:** a big host with many people's sites beneath it that is no public suffix itself (`amazonaws.com`); another address of the same organisation (`www.` or a second domain) is a new site with new answers; an address added beneath a site is checked against the never list and logged, but asks no questions (only the confirmation above); the ERP writes down
 the files a client reports, and cannot see one a client does not report; a person who can run code on the server can change everything.
 
 ### Setup checklist

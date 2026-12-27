@@ -11,6 +11,7 @@
  "search_fields": "person,helper",
  "description": "P198, P347: a person asked for help and who helped. Written only by support_help; never a picture or a page name.",
  "field_order": [
+  "offer",
   "kind",
   "person",
   "person_name",
@@ -29,11 +30,18 @@
   "until",
   "ended_at",
   "device_seen",
-  "secret_sha256",
   "redeemed",
   "moments"
  ],
  "fields": [
+  {
+   "fieldname": "offer",
+   "fieldtype": "Data",
+   "label": "Named so to those who may help",
+   "read_only": 1,
+   "hidden": 1,
+   "search_index": 1
+  },
   {
    "fieldname": "kind",
    "fieldtype": "Select",
@@ -160,17 +168,9 @@
    "hidden": 1
   },
   {
-   "fieldname": "secret_sha256",
-   "fieldtype": "Data",
-   "label": "Hash of the one-time secret",
-   "read_only": 1,
-   "length": 64,
-   "hidden": 1
-  },
-  {
    "fieldname": "redeemed",
    "fieldtype": "Check",
-   "label": "Secret given out",
+   "label": "The relay had the device's name for this attempt",
    "read_only": 1,
    "hidden": 1
   },

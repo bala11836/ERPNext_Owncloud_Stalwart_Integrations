@@ -90,6 +90,7 @@ class Sites:
         self.cookies = {}      # host -> every Cookie header it got
         self.jobs, self.loads, self.answers, self.number, self.status = {}, {}, {}, itertools.count(1), 200
         self.posted = []
+        self.copies = None      # the setting for copies of the screen; None: this server does not know it
         self.same = ""      # a server that gives everybody the same sign-in
         self.opened = []      # the Cookie header of each time the Desk's page was asked for
         self.user = "one"      # who is signed in, as the ERP's own cookie says
@@ -147,6 +148,8 @@ class Sites:
                 elif url.path == "/slow":
                     time.sleep(15)
                     self.give(200, b"slow", "text/plain")
+                elif url.path.endswith("desktop_client_api.settings") and sites.copies is not None:
+                    self.give(200, json.dumps({"message": {"screen_copies_blocked": sites.copies}}).encode(), "application/json")
                 elif url.path == "/late":      # an answer that takes its time and sets a sign-in's cookie again
                     time.sleep(float(ask["after"]))
                     self.give(200, b"late", "text/plain", Set_Cookie=f"{ask['name']}={ask['value']}; Path=/; Max-Age=9999; HttpOnly")

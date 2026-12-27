@@ -1,0 +1,19 @@
+[Unit]
+Description=Report the monthly count of identical files in Drive (P397)
+# While a count is running this waits for it, so a count in progress is never called unfinished.
+After=cloud-drive-duplicates.service
+
+[Service]
+Type=oneshot
+# Through the alert sender (erpnext_drive_integrations/admin_alerts/README.md, "Installing the sender"); without
+# /etc/cloud-alerts/config.json it just runs the checks. Both only read the count's report.
+# 1. The last count failed, was cut off or is overdue. "-": step 2 reports in any case.
+ExecStart=-/usr/bin/python3 /opt/cloud-alerts/send_alert.py run --if-configured --key drive-duplicates-run --title "The monthly count of identical files in Drive did not run or did not finish" --severity warning -- /usr/bin/python3 /opt/cloud-monitoring/drive_duplicates.py fresh
+# 2. Identical copies take at least `limit_gb`; it closes when they take less.
+ExecStart=/usr/bin/python3 /opt/cloud-alerts/send_alert.py run --if-configured --key drive-duplicates --title "Identical files take up a lot of space in Drive" --severity warning -- /usr/bin/python3 /opt/cloud-monitoring/drive_duplicates.py check
+# Room for two reports to the inbox.
+TimeoutStartSec=90s
+NoNewPrivileges=yes
+ProtectSystem=strict
+ProtectHome=yes
+PrivateTmp=yes

@@ -47,7 +47,7 @@ Operator, once per company:
    Renewal needs the site settings `host_name` (https) and `cloud_thinclient_approval`.
    **The sign-in service** gets the claim `unformat_login` ([README](../../integrations/authentik/login-claim/README.md)). Without it
    everything works but the renewal: each PC is approved again after 30 days. The order of the two does not matter.
-4. **The phones that approve updates** are set up: on a test site only the owner's; in production two, of which either one approves alone (owner, 26 December 2026; not enforced) ([SOP](../sop/update-approval-phones.md)); their list goes into the settings as `trusted_phones`. ~~The
+4. **The phones that approve updates** are set up: on a test site only the owner's; in production the owner's and an administrator's, either one approves alone (owner, 26 December 2026; not enforced), and a second administrator's, which approves no update and helps when the owner's phone is lost ([SOP](../sop/update-approval-phones.md)); their list goes into the settings as `trusted_phones`. ~~The
    signing key and its spare~~ (replaced 25 December 2026).
 5. **The settings** (`config.json`, section 5) are written in the private deployment profile. In `hosts`, name every
    address of ours that must go through the private network, the sign-in service too, and name that service as
@@ -120,7 +120,7 @@ on 25 December 2026, the pause and Lock once more that day; the texts are in `ap
 | Too old | "This version is too old. Update it to go on." Failed: "It did not work. Nothing was changed." | "Update now", "Try again" |
 | Settings missing | "This program is not set up on this PC. Ask your administrator." | "Close" |
 | The engine does not start | "The program could not start. Restart the PC. If it happens again, ask your administrator." | "Close" |
-| A LocalSend file arrived (the Desk's) | the same words as on a thin client: "Saved to Drive, Personal, Downloads: ..." ([LocalSend](thin-client-localsend.md); owner, 26 December 2026). ~~"The file is in your downloads."~~ | |
+| A LocalSend file arrived (the Desk's) | the same words as on a thin client: "Saved to Drive → Downloads: ..." ([LocalSend](thin-client-localsend.md); owner, 26 December 2026). ~~"The file is in your downloads."~~ | |
 | A page's download (the Desk's) | the same words. It did not come through: "The file was not downloaded. Try again." ~~"The file is in your downloads.", "Open", "Show in folder"~~ (replaced 26 December 2026: nothing is saved on the PC) | "Close" |
 | A download from another site is blocked | "This file was blocked. It is not from one of our sites." | |
 | A download of a refused type (the Desk's; section 4) | "This file was blocked. This kind of file is not allowed." (owner, 26 December 2026) | "Close" |
@@ -158,6 +158,7 @@ unless a line says otherwise.
 | A trial build, for our own test PCs, may have an older engine. It has its own channel and file names, and never mixes with a release | Testing must go on while Electron is late, without a way for that build to reach staff |
 | Approval per Windows user, for 30 days | One person cannot use another's device; a forgotten device ends by itself |
 | It renews by itself while its person signs in there with a passkey (owner, 25 December 2026: "go = all others", to the recommendation). At most once in 24 hours, never past one full period, never after an administrator's Remove or Expire. The passkey sign-in is at most 30 days old, and never older than one period of the approval (security review, 25 December 2026) | A PC in daily use needs no monthly visit; an unused or removed one still ends. Without the age limit, one passkey sign-in long ago would renew for as long as the session lives |
+| Other programs get no picture of the window: a screenshot or a recording shows what is behind it, or black (owner, 27 December 2026). It pauses only while the person shares a whole screen that the window is on, or a helper looks, and comes back by itself, also after a crash. Sharing another window needs no pause | What is on the screen stays in the program. A photo taken of the monitor is not stopped by this |
 | Camera, microphone and screen sharing for Chat's site only (owner, 25 December 2026: "webcam /mic th user ever need in the app is for matrix calls") | Every other page has no need of them |
 | Calls go over the private network to our call server only. The relay in the program is the only server a call gets: servers the page names itself are left out, and without the relay there is no call | [Calls in chat](../sop/chat-calls.md); the relay in the program checks address and port of every packet |
 | A pause comes in the signed update list and lasts until the version with the fix runs. After it, every list names the lowest good version (`paused_below`), so an older one stays paused for good | A PC must not go on with the old engine because the fix failed to install, or because it was off during the pause |
@@ -297,7 +298,7 @@ on this PC"; the log names the rule, never the value.
 | `publisher` | none, needed to install | up to 60 characters: installed apps and file properties. The real one stands only in the private profile. Windows' warning on a downloaded setup file says "unknown publisher" until the file has a Windows signature |
 | `update_url` | none, needed to install | the `https` address of `updates.list`; the package lies beside it. On the ordinary internet: a name that is in `hosts` (on any port), or an address of a private network, is refused when packing and when signing. What a name resolves to is not checked: try it from outside |
 | `update_channel` | `stable` | small letters, digits, `-`, up to 20; a name that begins with `trial` is refused (a trial build sets its own) |
-| `trusted_phones` | none, needed to install | the first list of phones that approve updates, 1 to 20, as the business system gives it ([guide](updates-approved-on-a-phone.md)). ~~`update_key`, `update_key_spare`~~ |
+| `trusted_phones` | none, needed to install | the first list of phones that approve updates, as the business system gives it: `owner`, and at most one `admin` and one `helper`, all different; a test site has the owner alone ~~1 to 20 phones without roles~~ ([guide](updates-approved-on-a-phone.md)). ~~`update_key`, `update_key_spare`~~ |
 
 **Set in the business system** (Phone App Settings), without a new version:
 

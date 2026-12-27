@@ -782,6 +782,11 @@ class WaysRound(OwnerSite):
         self.world.event('Custom Role', 'validate', Row(report='Sales Register', ref_doctype='Sales Invoice'))
         self.world.event('Custom DocPerm', 'validate', Row(parent='ToDo', role='HR User'))
         self.world.event('DocShare', 'validate', Row(share_doctype='User', read=1))
+        # P403: Frappe shares each account with its own person at every save (User.share_with_self); refused, no account could be saved.
+        own = dict(share_doctype='User', share_name=PERSON, user=PERSON, read=1, write=1, share=1)
+        self.world.event('DocShare', 'validate', Row(own))
+        for other in ({'user': A}, {'share_name': A}, {'everyone': 1}, {'user': None, 'share_name': None}, {'share_doctype': 'Role'}):
+            self.refused('server_only', 'DocShare', ('validate',), Row({**own, **other}))
 
     def test_code_sign_ins_and_packages(self):
         for doctype in ('Server Script', 'Package Import', 'Social Login Key', 'LDAP Settings'):
@@ -1089,6 +1094,21 @@ class TheReview(OwnerSite):
         modules = self.wizard([])
         modules['frappe.desk.page.setup_wizard.setup_wizard'].setup_complete = setup_complete
         return mock.patch.dict('sys.modules', modules)
+
+    def test_the_report_rights_of_a_country_are_made_as_the_apps_ship_them_and_no_others(self):
+        """P403: Frappe HR and ERPNext write these rows for the first company of a country, in the wizard or later over the web."""
+        def rights(report, roles, new=True, page=None):
+            self.act(A, 'qr')
+            self.world.event('Custom Role', 'validate', Row(report=report, page=page, ref_doctype='Salary Slip', roles=[Row(role=r) for r in roles], is_new=lambda: new))
+        shipped = {'Income Tax Deductions': ('HR User', 'HR Manager', 'Employee'), 'UAE VAT 201': ('Accounts User', 'Accounts Manager', 'Auditor'),
+                   'VAT Audit Report': ('Accounts User', 'Accounts Manager', 'Auditor'), 'Electronic Invoice Register': ('Accounts User', 'Accounts Manager')}
+        for report, roles in shipped.items():
+            rights(report, roles)
+            for wrong in ((*roles, 'System Manager'), roles[1:], ()):
+                self.assertEqual(self.code(rights, report, wrong), 'server_only', (report, wrong))
+            self.assertEqual(self.code(rights, report, roles, new=False), 'server_only', 'a row that is there stays as it is')
+        self.assertEqual(self.code(rights, 'Salary Register', shipped['Income Tax Deductions']), 'server_only')
+        self.assertEqual(self.code(rights, None, ()), 'server_only', 'no report named')
 
     def test_the_wizard_signs_in_as_the_account_it_made(self):
         self.new_site()

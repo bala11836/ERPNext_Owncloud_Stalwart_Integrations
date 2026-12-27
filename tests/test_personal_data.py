@@ -1863,5 +1863,104 @@ class ANewSite(OwnerSite):
         window.guard_new_site(new)
 
 
+class TheOtherApps(OwnerSite):
+    """P403: India Payroll's tax papers and fields, and the text of reports Frappe keeps in its Access Log."""
+    PAPERS = ('Form 16', 'TDS Return', 'TDS Challan')
+
+    def setUp(self):
+        super().setUp()
+        self.make_owner()
+
+    def test_the_tax_papers_are_pay(self):
+        from erpnext_drive_integrations.custom_hr import personal_people
+        for paper in self.PAPERS:
+            self.assertEqual(rules.KIND_OF.get(paper), 'pay', paper)
+            self.assertIn(paper, personal_hooks.BY_PERSON)
+            self.assertTrue(rules.reads_personal(f'select 1 from `tab{paper}`'))
+            with mock.patch.object(personal_people, '_wide', lambda *a: False):
+                self.assertEqual(personal_people.query(A, paper), "(`tabForm 16`.`employee` IN ('EMP-anna@x'))" if paper == 'Form 16' else '1=0', 'their own at most')
+                self.assertFalse(personal_people.has_permission(Row(doctype=paper, employee='EMP-1', owner=A, creation='x'), 'read', A))
+        self.assertTrue(rules.reads_personal('select pan from `tabTDS Return Deductee`'))
+
+    def test_only_the_owner_gives_the_role_that_reads_them(self):
+        """So the wizard's first administrator, who gets every role, does not keep it."""
+        rows = [Row(parent='Form 16', role='Payroll Manager', permlevel=0, read=1)]
+        real = fake.get_all
+
+        def get_all(kind, *args, filters=None, **more):
+            if kind == 'Custom DocPerm':
+                return [row for row in rows if row.parent in filters['parent'][1]] if isinstance(filters.get('parent'), list) else []
+            return real(kind, *args, filters=filters, **more)
+        with mock.patch.object(fake, 'get_all', get_all):
+            self.act(A, 'qr')
+            self.assertIn('Payroll Manager', personal_roles.opening_roles())
+            doc = Account(self.world, 'new@x', {'enabled': 1, 'roles': ['System Manager', 'Payroll Manager', 'Stock User']})
+            personal_roles.strip(doc)
+            self.assertEqual({row.get('role') for row in doc.get('roles')}, {'System Manager', 'Stock User'})
+            self.act(A, 'qr')
+            self.world.committed['User'][A]['roles'].append('Payroll Manager')   # held since before this release
+            self.world.rollback()
+            self.assertEqual(personal_roles.affected(), {A: ['Payroll Manager']})
+
+    def test_a_new_administrator_keeps_no_role_that_opens_payments_or_people(self):
+        """The wizard hands out every role there is, those of the payment apps too."""
+        off = ['Online Payments Authorizer', 'Bank Account Manager', 'Bank Account User', 'RazorpayX Integration Manager', 'Accounts User',
+               'Field Supervisor', 'Field Attendance Approver', 'Field Attendance Verifier', 'Leave Approver', 'Expense Approver']
+        self.act(A, 'qr')
+        doc = Account(self.world, 'new@x', {'enabled': 1, 'roles': ['System Manager', 'Employee', 'Stock User', *off]})
+        personal_roles.strip(doc)
+        self.assertEqual({row.get('role') for row in doc.get('roles')}, {'System Manager', 'Employee', 'Stock User'})
+        for role in off[:4]:
+            self.act(A, 'qr')
+            self.assertEqual(self.code(self.account_of(A, role).save), 'owner_phone_only', role)
+            self.act(A, 'qr')
+            self.account_of(PERSON, role).save()   # who pays people gets it as before
+
+    def account_of(self, name, role):
+        doc = Account(self.world, name)
+        doc.set('roles', [Row(role=r) for r in [*self.world.committed['User'][name]['roles'], role]])
+        return doc
+
+    def test_the_fields_of_india_payroll_have_the_level_of_pay(self):
+        for field in ('uan_number', 'pf_name', 'esic_card_no', 'payment_mode', 'account_type'):
+            self.assertEqual(rules.EMPLOYEE_LEVELS.get(field), rules.PAY_LEVEL, field)
+            self.assertTrue(rules.hidden_field('Employee', field))
+
+    def test_a_personal_field_made_later_has_its_level_at_once(self):
+        """Frappe HR makes these fields with the first company in India: in the wizard, or over the web on a site that began elsewhere."""
+        for field, level in (('pan_number', 1), ('health_insurance_no', 2)):
+            for given in (None, 0, 5):
+                doc = Row(dt='Employee', fieldname=field, permlevel=given, fieldtype='Data')
+                doc.set = doc.__setitem__
+                self.act(A, 'qr')
+                self.world.event('Custom Field', 'before_validate', doc)
+                self.assertEqual(doc['permlevel'], level)
+                self.world.event('Custom Field', 'validate', doc)
+            self.act(A, 'qr')
+            self.assertEqual(self.code(self.world.event, 'Custom Field', 'validate', Row(dt='Employee', fieldname=field, permlevel=0)), 'server_only')
+            self.act(A, 'qr')
+            self.assertEqual(self.code(self.world.event, 'Custom Field', 'on_trash', Row(dt='Employee', fieldname=field, permlevel=level)), 'server_only')
+
+    def test_a_kept_report_text_keeps_its_level(self):
+        for user in (A, OWNER):
+            self.act(user, 'qr')
+            self.assertEqual(self.code(self.world.event, 'Property Setter', 'validate',
+                                       Row(doc_type='Access Log', field_name='page', property='permlevel', value='0')), 'server_only')
+            self.act(user, 'qr')
+            self.assertEqual(self.code(self.world.event, 'Custom DocPerm', 'validate',
+                                       Row(parent='Access Log', role='System Manager', permlevel=2, read=1)), 'server_only')
+
+    def test_the_setup_closes_it_and_the_hr_head_reads_the_papers(self):
+        levels, given = [], []
+        with mock.patch.multiple(personal_data, _role=lambda: None, _levels=lambda *a: levels.append(a), _to_the_owner=lambda *a: None, sync_owner=lambda: None,
+                                 _rows_of=lambda doctype, role: [Row()] if doctype == 'TDS Challan' else [], _right=lambda *a: given.append(a)), \
+                mock.patch.object(fake, 'clear_cache', lambda **k: None, create=True):
+            personal_data.setup()
+        self.assertIn(('Access Log', {'page': 2}), levels)
+        for paper in self.PAPERS[:2]:
+            self.assertIn((paper, HEAD, 0, ('read', 'report', 'export', 'print')), given)
+        self.assertNotIn('TDS Challan', [each[0] for each in given], 'rights the HR Head has already stay as they are')
+
+
 if __name__ == '__main__':
     unittest.main()

@@ -29,6 +29,10 @@ BUILT_IN = ('Administrator', 'Guest')
 BUILT_IN_TOLD = 'built_in_account_told'
 AUTHORITY_LOCAL = 'p398_authority'
 WIZARD_LOCAL = 'p398_wizard'
+_BOOKS = frozenset({'Accounts User', 'Accounts Manager'})
+# The rows ERPNext and Frappe HR write themselves for the first company of a country (their `regional/*/setup.py`), role by role.
+COUNTRY_REPORTS = {'Income Tax Deductions': {'HR User', 'HR Manager', 'Employee'}, 'UAE VAT 201': _BOOKS | {'Auditor'},
+                   'VAT Audit Report': _BOOKS | {'Auditor'}, 'Electronic Invoice Register': _BOOKS}
 refuse = ownership.refuse
 
 
@@ -711,7 +715,7 @@ def guard_role(doc, method=None, old=None, new=None, merge=False):
     named = {str(each).strip().casefold() for each in (doc.name, old, new) if each}
     kept = power_roles()
     if method == 'before_rename':
-        kept = kept | personal_roles.opening_roles() | personal_rules.ACCOUNTS | personal_rules.EVERYDAY | personal_roles.WITH_PEOPLE
+        kept = kept | personal_roles.opening_roles() | personal_rules.PAYING | personal_rules.EVERYDAY | personal_roles.WITH_PEOPLE
     if merge or named & {each.casefold() for each in kept if each}:
         refuse('server_only')
 
@@ -734,12 +738,16 @@ def guard_merge(doc, method=None, old=None, new=None, merge=False):
 def guard_permission(doc, method=None):
     """Custom DocPerm (the permission editors, their resets and copies): who may write accounts, roles, permissions,
     server code, sign-ins or the owner record, or open personal records or payments, is not changed from a screen."""
-    if not _may() and doc.get('parent') in rules.POWER_DOCTYPES | personal_rules.RIGHTS | personal_rules.MONEY_RIGHTS:
+    if not _may() and doc.get('parent') in rules.POWER_DOCTYPES | personal_rules.RIGHTS | personal_rules.MONEY_RIGHTS | {'Access Log'}:
         refuse('server_only')
 
 
 def guard_custom_role(doc, method=None):
-    """Custom Role (the roles that may open a report): not for one over personal records or payments."""
+    """Custom Role (the roles that may open a report): not for one over personal records or payments. The setup wizard of a new site makes
+    such rows, and so does the first company of a country later (`COUNTRY_REPORTS`): a new row passes when it is exactly one of those."""
+    if method == 'validate' and doc.get('report') in COUNTRY_REPORTS and not doc.get('page') and doc.is_new() \
+            and COUNTRY_REPORTS[doc.get('report')] == {row.get('role') for row in doc.get('roles') or []}:
+        return
     about = doc.get('ref_doctype') or doc.get('report') and frappe.db.get_value('Report', doc.get('report'), 'ref_doctype')
     if not _may() and about in personal_rules.RIGHTS | personal_rules.MONEY_RIGHTS:
         refuse('server_only')
@@ -751,16 +759,25 @@ def guard_property(doc, method=None):
         return
     about, field, what, value = doc.get('doc_type'), doc.get('field_name'), doc.get('property'), doc.get('value')
     if about == 'Employee' and (field in personal_rules.EMPLOYEE_LEVELS or what in ('permlevel', 'fetch_from', *personal_rules.SHOWING)) \
-            or about == 'User' and field == 'birth_date' or about in personal_rules.RIGHTS and what == 'permlevel' \
+            or about == 'User' and field == 'birth_date' or about in personal_rules.RIGHTS | {'Access Log'} and what == 'permlevel' \
             or what == 'fetch_from' and _fetches(about, value) or what in ('options', 'fieldtype') and _feeds(about, field, **{what: value}):
         refuse('server_only')
 
 
+def keep_level(doc, method=None):
+    """Custom Field, before_validate (Frappe asks it also while the wizard skips `validate`): Frappe HR makes PAN and the like on Employee with the
+    first company in India, so they have their level from the first moment and not only after the next migrate."""
+    if doc.get('dt') == 'Employee' and doc.get('fieldname') in personal_rules.EMPLOYEE_LEVELS:
+        doc.set('permlevel', personal_rules.EMPLOYEE_LEVELS[doc.get('fieldname')])
+
+
 def guard_custom_field(doc, method=None):
+    """A personal field of Employee is never deleted, and is made or changed only with its level (`keep_level`)."""
     if _may():
         return
     about, field = doc.get('dt'), doc.get('fieldname')
-    if about == 'Employee' and field in personal_rules.EMPLOYEE_LEVELS or method != 'on_trash' and (
+    if about == 'Employee' and field in personal_rules.EMPLOYEE_LEVELS and (
+            method == 'on_trash' or int(doc.get('permlevel') or 0) != personal_rules.EMPLOYEE_LEVELS[field]) or method != 'on_trash' and (
             _fetches(about, doc.get('fetch_from'), {field: doc}) or _feeds(about, field, fieldtype=doc.get('fieldtype'), options=doc.get('options'))):
         refuse('server_only')
 
@@ -798,7 +815,10 @@ def _copies_people(doc):
 
 
 def guard_share(doc, method=None):
-    """DocShare: such a record is never shared for writing."""
+    """DocShare: such a record is never shared for writing. The one row left through: a person's own account with that person, which
+    Frappe writes at every save of an account, whoever saves it (`User.share_with_self`); what may be changed there is `guard_user`'s."""
+    if doc.get('share_doctype') == 'User' and doc.get('user') and doc.get('user') == doc.get('share_name') and not doc.get('everyone'):
+        return
     if not _may() and doc.get('share_doctype') in rules.POWER_DOCTYPES and (doc.get('write') or doc.get('share')):
         refuse('server_only')
 

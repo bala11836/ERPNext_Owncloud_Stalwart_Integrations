@@ -253,6 +253,20 @@ Made against: v16.60.2 (`2df0425`).
   token answers 404. Look for new switches or new entry points for AI tools (16.63.1 adds extra MCP roles, none unless
   set, and chat for people not signed in, only with a Flow agent marked Public).
 
+### FRAPPE-NEW-SITE What Frappe does to our app on a brand-new site (P403)
+
+- **What and why:** at an install Frappe saves every settings page once, before our own `after_install` and before anybody chose a
+  language (`frappe.installer.init_singles`); its setup wizard gives the first user every role there is; and a web page may leave only by
+  Frappe's own `Redirect` (`frappe/website/serve.py`), every other exception becomes the error page.
+- **How:** `portal/site_locale.py` `apply` saves System Settings without its mandatory fields while the language is empty;
+  `custom_hr/hr_writes.py` `install` records the time stamp as a settings version itself; `phone_app/test_reports.py` `_leave_out` takes the
+  report reader role off the first administrator; `www/signed_out.py` raises `frappe.Redirect(302)`. In `custom_hr/administrators.py`,
+  `guard_share` lets through the row by which Frappe shares an account with its own person at every save (`User.share_with_self`), and
+  `guard_custom_role` the report rights ERPNext and Frappe HR write for the first company of a country, only word for word as
+  they ship them (`COUNTRY_REPORTS`; read in their `regional/*/setup.py`).
+- **Upgrade:** **re-check:** "New site" (`.github/workflows/new-site.yml`) runs by itself when a pin changes and must pass.
+- **Made against:** Frappe 16.63.1, ERPNext 16.62.0, Frappe HR 16.60.2.
+
 ### FRAPPE-1 Sign-in callback replaced (high priority)
 
 - **What and why:** overrides `frappe.integrations.oauth2_logins.custom` with our
@@ -1380,6 +1394,9 @@ Made against: v16.60.0 (`1b2d7e0`). See also FRAPPE-5, -7, -8.
   itself (`database/query.py`, `check_filter_field_permission`): look at it again, our guide relies on it.
   **Upgrade: re-check** each of these, new modules for Insights' list (`personal_rules.OPEN_MODULES`, also for texts and reports: `OPEN_TEXT`, `OPEN_REPORTS`), new personal types and fields, and the tests of the SOP [personal data](sop/personal-data.md), "Checks on the test site".
   **Silent** if a wrapped function moves: old values or files show again.
+  Since P403 also India Payroll (`TAX_PAPERS`, its rows of System Manager become Owner Records and the HR Head gets read, report, export and print; five fields on Employee), the roles of
+  payment_integration_utils and razorpayx_integration (`PAYING`), and Frappe's `Access Log.page` on level 2 (`frappe.utils.print_format.report_to_pdf` keeps the whole report there). "New site"
+  asks a real site with all our apps for every record type with such a field that an administrator reads, and stops at one nobody has looked at (`tools/new_site/records.py`, `REVIEWED`).
   Since the third review also: the arguments of every read Frappe gives a text (`personal_calls.SHAPES`: `model/qb_query.py` execute, `Database.get_value`, `exists`,
   `count`, `get_single_value`, `get_last_doc`; the forms of fields and filters in `database/query.py`) and the names of its other functions (`personal_templates._PLAIN`; a
   new one is not there until it is added): **re-check** both at every upgrade; `before_rename` on every record type (`model/rename_doc.py` rewrites links by a query); a mixin on Frappe HR's

@@ -22,6 +22,13 @@ to another one, and how the owner comes back after losing their phone.
 2. **A new site, in this order:** (a) install the site and the apps; (b) run Frappe's setup wizard as the built-in Administrator: it makes the first administrator; (c) only then
    `operations/bootstrap.py configure`, which turns single sign-on on and makes the administrator of the profile; (d) that person signs in with their key phone and names the owner; (e) `bench migrate` once, which puts the rights on personal records in place; (f) once the owner has confirmed, and not before, the people come in: by the HR Head, or in a window. After (c) the wizard is
    refused in the browser (`server_only`).
+   What a new site does by itself (P403): the install sets the formats of the site's locale before a language is chosen; the time from which links of staff records are
+   stamped (`hr_link_stamp_since`) is set and recorded as a settings version in one step, so no migrate moves it and no alarm comes by itself. The wizard gives its first user every
+   role there is, but not `Phone Report Reader`, nor those that open personal records, payments or bank accounts (`Payroll Manager` and the roles of the payment apps too), nor those
+   for daily work with people: they are left out, and only the owner gives them. The rights on reports that the apps write for the first company of a country pass, in the wizard and later, but only word for word as
+   the apps ship them (`administrators.COUNTRY_REPORTS`); every other change is refused (`server_only`). **When is it a new site?** While nobody holds System Manager, no owner is
+   recorded or configured, and the owner's record can be read. Frappe's own mark "set-up complete" does not count, so clearing it opens nothing. Run on every change by "New site" on GitHub
+   (`tools/new_site/trial.py`): install, wizard over the web, the ways around, three migrates.
 3. The first administrator exists and has a key phone ([first administrator](../sop/first-administrator-and-emergency-sign-in.md),
    [founding phone keys](../sop/first-admin-phone-key.md)).
 4. The owner has an account, a key phone and a registered face.
@@ -221,8 +228,11 @@ It replaces decisions 13 and 26 of 1 December 2026 ("the HR Head and the admin")
 - **No administrator sees personal data.** An administrator sees a person's name, department, designation, phone, work mail and account. The HR Head
   (HR Manager) sees everybody's pay, bank details, papers, faces and personnel records; the person their own; the HR Exec what was decided before (no pay).
   The owner sees what the owner saw before, while they are an administrator (the role Owner Records, given and taken by the system only).
+- **The tax papers count as pay** (P403): Form 16, TDS Return and TDS Challan of India Payroll, and on the employee the UAN, the name at the provident fund, the ESIC number and how
+  the salary is paid. The HR Head reads the papers; making and filing them needs the role Payroll Manager, which the owner gives. The text of a report that somebody made into a
+  PDF, which Frappe keeps in its Access Log, is closed to administrators too. A new kind in any app we install stops the check "New site" until somebody has looked at it (`tools/new_site/records.py`).
 - **The roles that open personal data are the owner's to give,** on the phone: HR Manager and every role that reads a personal record type. For an
-  administrator, and for an account without an employee, so are Accounts Manager, Accounts User and the approver roles, also when they come through a Role Profile. The owner gives the Accounts
+  administrator, and for an account without an employee, so are Accounts Manager, Accounts User, the roles of the payment apps (`personal_rules.PAYING`) and the approver roles, also when they come through a Role Profile. The owner gives the Accounts
   roles to anybody, also an outside accountant or auditor without an employee record. An administrator who holds one from
   before loses it once an owner has confirmed on the phone, and it waits for that owner. Before that nothing is taken, also when an owner stands in
   the site config. HR Manager comes off then too and does not wait: an administrator is not the HR Head. An HR Head who is no administrator keeps the role.

@@ -130,6 +130,11 @@ colleague signs the app and we exchange the keys after the development", 1 Decem
   protecting the face service, not a setting.
 - **The contract and the version** (owner, 27 November 2026; P104): the server answers a fingerprint of the calls
   the app uses and the minimum version; the app shows "update needed"; the server refuses no call by version.
+  Since P390 the fingerprint covers every module of ours the app calls and the records whose fields it reads. An installed
+  app that does not know a new fingerprint works on and says on This phone: "The company system is newer than this app. If
+  something looks wrong, ask for the new version of the app." Until the new app is installed and opened it records no site
+  entry and exit times (and offers no missed check-in with them), offers no corner way in a walk, and does not go on with
+  a walk by itself after a lost answer.
 - **Updates** (P384; agreed: owner, 24 December 2026, #225): the start answer names the newest release (`latest_app_version`)
   and the SHA-256 the owner entered (`latest_app_sha256`). The app downloads that file only from the site's own
   `/app-download` page and installs it only when the SHA-256, the signing certificate, the package and a higher versionCode

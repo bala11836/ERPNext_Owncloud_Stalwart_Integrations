@@ -915,7 +915,8 @@ class WaysRound(OwnerSite):
 
         self.assertEqual(owner_hooks.extend_doctype_class,
                          {'Insights Data Source v3': 'erpnext_drive_integrations.custom_hr.administrators.InsightsSource',
-                          'Employee Transfer': 'erpnext_drive_integrations.custom_hr.administrators.TransferKeepsAccount'})
+                          'Employee Transfer': 'erpnext_drive_integrations.custom_hr.administrators.TransferKeepsAccount',
+                          'Customize Form': 'erpnext_drive_integrations.custom_hr.administrators.CustomizeGuard'})
         for is_site_db in (1, 0):       # a second source may point at this same database
             Extended.is_site_db = is_site_db
             for query in (b'SELECT `t0`.`sid` FROM `tabSessions` AS `t0`', 'select * from `tabOAuth Bearer Token`',

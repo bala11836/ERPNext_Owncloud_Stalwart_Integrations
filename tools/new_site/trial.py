@@ -218,12 +218,14 @@ def over_the_web(stamp):
                             chart_of_accounts='Standard', create_chart_of_accounts_based_on='Standard Template')
         check(f'a company in {country}', answer.status_code == 200, (answer.status_code, answer.text[-1500:]))
 
+    records.ticked_before(check, in_the_site)
     print('Two more migrates')
     for turn in ('second', 'third'):
         frappe_command('--site', SITE, 'migrate', '--skip-search-index')
         now = look()
         settings_are_well(f'after the {turn} migrate', now, stamp)
         check(f'after the {turn} migrate: the same administrator', now['holders'] == [FIRST] == now['admins'], (now['holders'], now['admins']))
+        records.gone_after(check, in_the_site)
     print('The error log of the site:')
     for row in now['errors']:
         print('   ', row['method'], '|', str(row['error']).strip().splitlines()[-1][:300] if row['error'] else '')

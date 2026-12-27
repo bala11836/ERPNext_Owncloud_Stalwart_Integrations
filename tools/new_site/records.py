@@ -160,3 +160,82 @@ def look_at(first, user, check, in_the_site, browser):
     check('the administrator reads the name on the employee', answer.status_code == 200 and 'Marked' in answer.text, answer.text[-300:])
     answer = head.http.get(f'{head.web}/api/resource/Employee/{made["Employee"]}', timeout=60)
     check('the HR Head sees them on the employee', PAN in answer.text and AMOUNT in answer.text, answer.text[-600:])
+    EMPLOYEE.append(made['Employee'])
+    tick(first, made['Employee'], check, in_the_site)
+
+
+TICKED = '''
+import json, frappe
+frappe.init(site=%(site)r); frappe.connect()
+from frappe.custom.doctype.property_setter.property_setter import make_property_setter
+from frappe.utils.global_search import rebuild_for_doctype, sync_global_search
+if %(tick)r:      # as a site may have them from before: two ticks, and the fields of Italy as ERPNext makes them
+    make_property_setter("Employee", "uan_number", "in_global_search", 1, "Check")
+    frappe.db.set_value("Custom Field", "Employee-pan_number", {"in_global_search": 1, "in_preview": 1})
+    for field, path in (("bank_account_no", "bank_account.bank_account_no"), ("bank_account_iban", "bank_account.iban")):
+        frappe.db.set_value("Custom Field", "Payment Schedule-" + field, {"fetch_from": path, "read_only": 1})
+    frappe.db.set_value("Employee", %(employee)r, "personal_email", "marked.private@example.com")
+    frappe.clear_cache()
+    sync_global_search(); rebuild_for_doctype("Employee")
+frappe.db.commit()
+meta = frappe.get_meta("Employee")
+print("LOOK" + json.dumps({"index": "".join(str(r[0]) for r in frappe.db.sql("select content from __global_search where doctype='Employee'")),
+    "ticks": [f.fieldname for f in meta.fields if f.in_global_search], "pan": frappe.db.get_value("Custom Field", "Employee-pan_number", ["in_global_search", "in_preview", "permlevel"]),
+    "italy": frappe.get_all("Custom Field", filters={"dt": "Payment Schedule", "fetch_from": ["like", "bank_account.%%"], "fieldname": ["in", ["bank_account_no", "bank_account_iban"]]}, pluck="name")}))
+'''
+
+
+EMPLOYEE = []
+
+
+def ticked_before(check, in_the_site):
+    """A site that has such ticks already, and the fields of Italy that copy."""
+    now = in_the_site(TICKED % {'site': SITE, 'employee': EMPLOYEE[0], 'tick': True})
+    check('the trial itself: with the ticks the index does hold the numbers', PAN in now['index'] and AMOUNT in now['index'] and len(now['italy']) == 2, now)
+
+
+def gone_after(check, in_the_site):
+    now = in_the_site(TICKED % {'site': SITE, 'employee': EMPLOYEE[0], 'tick': False})
+    check('after the migrate the index holds no hidden value, and still the name', not any(each in now['index'] for each in (PAN, AMOUNT, 'marked.private'))
+          and 'Marked' in now['index'], now)
+    check('no hidden field is ticked, and the PAN has its level', not {'uan_number', 'pan_number', 'personal_email'} & set(now['ticks']) and list(now['pan']) == [0, 0, 1], now)
+    check('the fields of Italy copy no account number any more', now['italy'] == [], now['italy'])
+
+
+def tick(first, employee, check, in_the_site):
+    """An administrator tries to have a hidden value shown by the search, in every way Frappe has for a field."""
+    import requests
+    def refused(what, answer):
+        check(f'{what}: refused to the administrator', answer.status_code == 403 and 'server_only' in answer.text, (answer.status_code, answer.text[-500:]))
+
+    def save_form(change):
+        """Customize Form as the Desk sends it."""
+        doc = {'doctype': 'Customize Form', 'name': 'Customize Form', 'doc_type': 'Employee', '__unsaved': 1}
+        answer = first.post('/api/method/run_doc_method', docs=json.dumps(doc), method='fetch_to_customize')
+        doc = next(each for each in answer.json()['docs'] if each['doctype'] == 'Customize Form')
+        for row in doc['fields']:
+            row.update(change.get(row.get('fieldname')) or {})
+        return first.post('/api/method/run_doc_method', docs=json.dumps(doc), method='save_customization')
+
+    for flag in ('in_global_search', 'in_preview', 'in_list_view', 'in_standard_filter'):
+        refused(f'{flag} on the PAN', first.rest('PUT', 'Custom Field/Employee-pan_number', **{flag: 1}))
+        refused(f'{flag} on the PAN by Property Setter', first.rest('POST', 'Property Setter', doctype_or_field='DocField', doc_type='Employee', field_name='pan_number',
+                                                                      property=flag, value='1', property_type='Check'))
+    refused('the PAN in the search by Customize Form', save_form({'pan_number': {'in_global_search': 1}}))
+    refused('the private mail address, by Customize Form', save_form({'personal_email': {'in_global_search': 1}}))
+    refused('a computed field that repeats the PAN', first.rest('POST', 'Custom Field', dt='Employee', fieldname='custom_repeat', label='Repeat', fieldtype='Data',
+                                                                 is_virtual=1, options='doc.pan_number'))
+    # Frappe writes a custom field that no app made past every hook from there.
+    in_the_site('import frappe; frappe.init(site=%r); frappe.connect(); frappe.db.set_value("Custom Field", "Employee-uan_number", "is_system_generated", 0); '
+                'frappe.db.commit(); frappe.clear_cache(); print("LOOK1")' % SITE)
+    refused('a custom field of nobody\'s app, by Customize Form', save_form({'uan_number': {'in_global_search': 1}}))
+    refused('its level, by Customize Form', save_form({'uan_number': {'permlevel': 0}}))
+    answer = save_form({'department': {'bold': 1}})
+    check('the administrator still changes the form of an employee', answer.status_code == 200, (answer.status_code, answer.text[-600:]))
+    in_the_site('import frappe; frappe.init(site=%r); frappe.connect(); from frappe.utils.global_search import sync_global_search as s, rebuild_for_doctype as r; '
+                's(); r("Employee"); frappe.db.commit(); print("LOOK1")' % SITE)
+    found = lambda text: first.http.get(f'{first.web}/api/method/frappe.utils.global_search.search', params={'text': text}, timeout=60).text
+    check('the search finds the employee by name', employee in found('Marked'), found('Marked')[:500])
+    for text in (PAN, AMOUNT):
+        check('the search finds no employee by a hidden number', employee not in found(text) and AMOUNT not in found(text).replace(text, ''), found(text)[:500])
+    check('and the name brings no hidden number with it', PAN not in found('Marked') and AMOUNT not in found('Marked'), found('Marked')[:500])

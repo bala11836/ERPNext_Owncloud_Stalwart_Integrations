@@ -44,6 +44,7 @@ LINES = 200
 CHANGED = 'changed'
 MOVED = 'full_rights_moved'     # in the database: nobody but the account has full rights there; `forget_move` after the way back
 UNTIL = 'full_rights_until'     # in the database: full rights are open without a break, and by then they are ended
+KEPT = 'full_rights_kept'       # in the database: warnings the owner did not get yet, and what the others were told instead
 LATE = 'full_rights_late'       # in the database: when the owner was last told of an end nobody saw, of a window without a record here
 TOLD = 'full_rights_others'     # in the database: whom the owner was told of last
 
@@ -144,10 +145,17 @@ def _shown(kept):
 
 
 def _moment(value):
+    """A moment from the account there, or None: whoever has the rights can write any text, also one that no other time zone can show or
+    that this database cannot keep."""
     try:
-        return ownership.when(value)
-    except (AttributeError, TypeError, ValueError):
+        found = ownership.when(value)
+        return found if found and 2000 <= found.astimezone(datetime.timezone.utc).year < 9000 else None
+    except (AttributeError, OverflowError, TypeError, ValueError):
         return None
+
+
+def _site_time(value):
+    return ownership.shown(value) if _moment(value) else None
 
 
 def _outside(kept):
@@ -170,12 +178,11 @@ def _others():
 
 def _watch_the_others():
     """After the move, while no window is open: nobody else may have full rights. The owner is told once of each change."""
-    found, owner = _others(), ownership.users()
-    if found and not owner:
-        return                                        # told as soon as there is an owner
-    if found and str(frappe.db.get_global(TOLD) or '') != _digest(list(found)):
-        _say(owner, 'notice_full_rights_others', names=', '.join(found.values()))
-    frappe.db.set_global(TOLD, _digest(list(found)) if found else None)
+    found = _others()
+    mark = _digest(list(found)) if found else None
+    if not found or str(frappe.db.get_global(TOLD) or '') != mark and _warn('notice_full_rights_others', f'others:{mark}', [*found, *found.values()],
+                                                                            names=list(found.values())):
+        frappe.db.set_global(TOLD, mark)
 
 
 def _look_for_the_move():
@@ -396,6 +403,12 @@ def tick():
     for row in _rows({'state': WAITING}):
         if frappe.utils.get_datetime(row.creation) < limit:
             _set(row.name, state=ENDED, closed_because='time', closed_at=frappe.utils.now_datetime())
+    try:
+        _tell_what_waits()
+    except ownership._busy():
+        raise
+    except Exception:  # noqa: BLE001 - a warning that cannot be sent must not keep a window open
+        frappe.log_error(title='Full rights: the warnings that wait could not be sent')
     opened = _rows({'state': OPEN})
     try:
         _go_round(opened)
@@ -412,15 +425,28 @@ def tick():
                 _not_checked(row)
         if not opened and (isinstance(problem, (StillOpen, signin_service.Refused)) or until is not None and ownership.now() >= until + datetime.timedelta(minutes=15)):
             _not_checked(None)
-    except (AttributeError, KeyError, TypeError, ValueError):
-        # Something there has a form nobody here thought of. Whatever is open ends; that somebody wrote it is reason enough.
-        frappe.log_error(title='Full rights: what the sign-in service said could not be read; everything open was ended')
-        for row in opened:
-            _not_checked(row)
-        try:
-            _close(standing() or {})
-        except signin_service.Unavailable:
-            pass
+    except ownership._busy():                         # the database took everything back: the next tick does it again
+        raise
+    except Exception:  # noqa: BLE001 - see `_broken`
+        _broken(opened)
+
+
+def _broken(rows):
+    """Something there has a form nobody here thought of. Whatever is open ends; that somebody wrote it is reason enough, and the owner
+    hears that nobody could check. Answers what stands there then."""
+    frappe.log_error(title='Full rights: what the sign-in service said could not be read; everything open was ended')
+    for row in rows or [None]:
+        _not_checked(row)
+    mark = frappe.db.get_global(LATE)
+    try:
+        _command('close', 'any')
+        kept = _close(standing() or {})
+        frappe.db.set_global(LATE, mark)              # told a moment ago: the same trouble is told again tomorrow and not at every tick
+        return kept
+    except ownership._busy():
+        raise
+    except Exception:  # noqa: BLE001 - the next tick tries again
+        return None
 
 
 def _go_round(opened):
@@ -434,25 +460,44 @@ def _go_round(opened):
         frappe.db.set_global(UNTIL, (ownership.now() + datetime.timedelta(minutes=START_MINUTES + MOST)).isoformat())
     until = _moment(frappe.db.get_global(UNTIL))
     late = until is not None and ownership.now() >= until
-    for row in opened:
-        _same_before(row, kept)
-        over = late or ownership.now() >= ownership.when(row.latest_end) or _outside(kept)
-        if not _runs(kept) or _shown(kept) != _number(row):
-            # Over there already, or another one runs in its place: whatever is open ends, and with it every doubt whether there was a break.
-            kept = _shut(row, kept)
-            _write_end(row, kept, 'time')
-        elif over or _past(kept) or not row.on_server and not _counts(row.administrator):
-            kept = _end(row, 'time' if over or _past(kept) else 'administrator')
-        elif _moment(kept.get('used')) and not row.used_at:
-            _set(row.name, used_at=ownership.shown(kept['used']), ends_at=ownership.shown(kept['until']))
-    if frappe.db.get_global(UNTIL) and (late or not _on(kept)):
-        kept = _close(kept)                           # only an end this system asked for itself stops the count
-    kept = _from_the_server(kept)
+
+    def close(kept):
+        # Only an end this system asked for itself stops the count.
+        return _close(kept) if frappe.db.get_global(UNTIL) and (late or not _on(kept)) else kept
+
+    well = True
+    # Each step for itself: one window that cannot be read must not keep the others open, or silence what comes after it.
+    for rows, step in (*(([row], lambda kept, row=row: _look_at(row, kept, late)) for row in opened), ([], close), ([], _from_the_server)):
+        try:
+            kept = step(kept)
+        except (signin_service.Unavailable, *ownership._busy()):
+            raise
+        except Exception:  # noqa: BLE001 - see `_broken`
+            kept, well = _broken(rows), False
+            if kept is None:
+                return
     if not _on(kept):
+        if well and frappe.db.get_global(LATE):
+            frappe.db.set_global(LATE, None)
         if there and _moved():
             _watch_the_others()
         elif there and not opened:
             _look_for_the_move()
+
+
+def _look_at(row, kept, late):
+    """One open window; answers what stands there then."""
+    _same_before(row, kept)
+    over = late or ownership.now() >= ownership.when(row.latest_end) or _outside(kept)
+    if not _runs(kept) or _shown(kept) != _number(row):
+        # Over there already, or another one runs in its place: whatever is open ends, and with it every doubt whether there was a break.
+        kept = _shut(row, kept)
+        _write_end(row, kept, 'time')
+    elif over or _past(kept) or not row.on_server and not _counts(row.administrator):
+        kept = _end(row, 'time' if over or _past(kept) else 'administrator')
+    elif _moment(kept.get('used')) and not row.used_at:
+        _set(row.name, used_at=_site_time(kept['used']), ends_at=_site_time(kept.get('until')))
+    return kept
 
 
 def _settle():
@@ -470,13 +515,14 @@ def _not_checked(row):
     last = _moment(row.told_late if row else frappe.db.get_global(LATE))
     if last and ownership.now() < last + datetime.timedelta(days=1):
         return
+    name = '' if not row else row.server_name if row.on_server else ownership.full_name(row.administrator)
+    if not _warn('notice_full_rights_not_checked', f'not_checked:{row.name if row else ""}:{ownership.now().date()}', [name, row.administrator if row else ''], name=name):
+        return                                        # nobody it is for got it: the next tick tries again
     if row:
         row.told_late = ownership.now().isoformat()
         _set(row.name, told_late=row.told_late)
     else:
         frappe.db.set_global(LATE, ownership.now().isoformat())
-    name = '' if not row else row.server_name if row.on_server else ownership.full_name(row.administrator)
-    _say(ownership.users(), 'notice_full_rights_not_checked', name=name)
 
 
 def _close(kept):
@@ -498,6 +544,7 @@ def _close(kept):
     if _on(now):
         raise StillOpen('Full rights are still open.')
     frappe.db.set_global(UNTIL, None)
+    frappe.db.set_global(LATE, None)                  # the next window that does not end is another one
     return now
 
 
@@ -547,7 +594,7 @@ def _from_the_server(kept):
         elif not _runs(kept) or not any(row.state == OPEN and _number(row) == number for row in _rows({'state': OPEN})):
             name = str(kept.get('name') or '')
             kept = _close(kept)                       # no record here, one that ended here already, or the account is on and no window says so
-            _say(ownership.users(), 'notice_full_rights_unknown', name=name)
+            _warn('notice_full_rights_unknown', f'unknown:{number}:{ownership.now().isoformat()}', [name], again=True, name=name)
     for each in reversed(kept.get('done') or []):
         number = _shown(each)
         if number.startswith('server-') and not known(number):
@@ -569,7 +616,7 @@ def _server_row(kept, state):
     doc.flags.field_service = True
     doc.insert(ignore_permissions=True)
     name = str(kept.get('name') or '')[:140]
-    _say(ownership.users(), 'notice_full_rights_server', name=name, reason=str(kept.get('reason') or '')[:280])
+    _warn('notice_full_rights_server', f'server:{doc.name}', [name], again=True, name=name, reason=str(kept.get('reason') or '')[:280])
     if state == OPEN:                                 # "has full rights" is wrong for one that is over
         _tell_the_others('', name, lasts)
     return _row(doc.name)
@@ -591,17 +638,18 @@ def _write_end(row, kept, because):
     links = [link for link in (found.pop('links', None) if isinstance(found.get('links'), list) else None) or () if isinstance(link, dict)]
     report = {'found': found, 'links': links, 'changed': changed, 'acts': acts[:LINES], 'more': max(0, len(acts) - LINES)}
     _set(row.name, state=ENDED, closed_because=because if not done else str(done.get('because') or because)[:140], closed_at=frappe.utils.now_datetime(),
-         report=json.dumps(report, ensure_ascii=False, indent=1), **({'used_at': ownership.shown(done['used'])} if _moment(done.get('used')) else {}))
+         report=json.dumps(report, ensure_ascii=False, indent=1), **({'used_at': _site_time(done['used'])} if _moment(done.get('used')) else {}))
     name = row.server_name if row.on_server else ownership.full_name(row.administrator)
     ownership.record(f'{row.administrator or row.server_name}: full rights in the sign-in service ended ({because})')
     # That it ended is a line in the Monday report and no message (`report_lines`; owner, 27 December 2026).
+    about = [name, row.administrator]
     mighty = [*ownership.users(), *((ownership.readable() or {}).get('admins') or ())]
     risky = sorted({str(link.get('for')) for link in links if link.get('admin') or owner_rules.among(str(link.get('for') or ''), mighty)})
     if changed or set(found) & {'people', 'groups', 'tokens', 'own_tokens', 'devices', 'password', 'roles', 'setup', 'administrators', 'members', 'blueprints', 'name', 'late', 'superusers'}:
-        _say(ownership.users(), 'notice_full_rights_found', name=name)
+        _warn('notice_full_rights_found', f'found:{row.name}', about, again=True, name=name)
     if risky:
         # With such a link somebody signs in as the owner or as an administrator: that comes in a notice of its own.
-        _say(ownership.users(), 'notice_full_rights_link', name=name, links=', '.join(ownership.full_name(who) for who in risky))
+        _warn('notice_full_rights_link', f'link:{row.name}', about, again=True, name=name, links=[ownership.full_name(who) for who in risky])
     try:
         frappe.enqueue('erpnext_drive_integrations.custom_hr.content_guard.compare', queue='short', enqueue_after_commit=True)
     except Exception:  # noqa: BLE001 - it runs every five minutes anyway
@@ -630,8 +678,8 @@ def _acts(row, done):
     until = (_moment(done.get('ended')) if row.on_server else None) or ownership.now()
     found = []
     for event in _pages('events/events/?' + urllib.parse.urlencode({'username': ACCOUNT, 'ordering': '-created', 'page_size': 100})):
-        at = ownership.when(str(event.get('created')).replace('Z', '+00:00'))
-        if _dict(event.get('user')).get('username') != ACCOUNT or not since <= at <= until or event.get('action') in SILENT:
+        at = _moment(str(event.get('created')).replace('Z', '+00:00'))
+        if at is None or _dict(event.get('user')).get('username') != ACCOUNT or not since <= at <= until or event.get('action') in SILENT:
             continue
         context = _dict(event.get('context'))
         thing = _dict(context.get('model')) or _dict(context.get('secret'))
@@ -693,13 +741,58 @@ def _moves_data(user):
 
 
 def _say(people, code, **values):
-    """One notice. With nobody to tell it stands in the error log."""
+    """One notice; answers how many people got it."""
     if code not in texts.WARNINGS and _quiet():
-        return
-    if people:
-        ownership.tell(people, code, line=texts.line(code, **values))
-    else:
-        frappe.log_error(title=f'Full rights: {code}, nobody to tell', message=json.dumps(values, default=str))
+        return 0
+    return ownership.tell(people, code, line=texts.line(code, **values)) if people else 0
+
+
+def _kept():
+    try:
+        return _dict(json.loads(frappe.db.get_global(KEPT) or '{}'))
+    except ValueError:
+        return {}
+
+
+def _warn(code, key, about, again=False, **values):
+    """A warning for the owner; answers how many owners got it. Did none (a switched-off account, a notice that could not be written), then the
+    other administrators hear it once, but not whom it is `about`, and the error log has it once. `again`: a warning that comes only once is
+    kept and tried until the owner has it; the others are asked for again by whoever warns. Tried once an hour: each failure is logged."""
+    kept, now = _kept(), ownership.now()
+    tried = _moment(_dict(kept.get(key)).get('tried'))
+    if tried and now < tried + datetime.timedelta(hours=1):
+        return 0
+    told = _say(ownership.users(), code, **values) or 0
+    if told:
+        if kept.pop(key, None):
+            _keep(kept)
+        return told
+    entry = kept.get(key)
+    if entry is None:
+        frappe.log_error(title=f'Full rights: {code}, the owner did not get it', message=json.dumps(values, default=str))
+        entry = kept[key] = {'code': code, 'values': values, 'about': [str(each) for each in about if each], 'again': again, 'others': 0}
+    if not entry['others']:
+        concerned = [*ownership.users(), *entry['about']]
+        others = [u for u in (ownership.readable() or {}).get('admins') or ()
+                  if _counts(u) and not owner_rules.among(u, concerned) and not owner_rules.among(ownership.full_name(u), concerned)]
+        entry['others'] = _say(others, code, **values) or 0
+    entry['tried'] = now.isoformat()
+    _keep(kept)
+    return 0
+
+
+def _keep(kept):
+    marks = [key for key, entry in kept.items() if not entry['again']]
+    for key in marks[:-20]:                           # only who was told instead: the newest are enough
+        del kept[key]
+    frappe.db.set_global(KEPT, json.dumps(kept, default=str) if kept else None)
+
+
+def _tell_what_waits():
+    """The warnings that come only once and that the owner did not get yet."""
+    for key, entry in _kept().items():
+        if entry.get('again'):
+            _warn(entry['code'], key, entry['about'], again=True, **entry['values'])
 
 
 def _note(kind, case):

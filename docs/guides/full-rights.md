@@ -57,7 +57,9 @@ Do it with a second person who keeps a server session open. The invitation servi
 | The sign-in service says "ended" but the window still runs | The owner is told at once and again every day; it is tried again every five minutes |
 | Another window runs in the place of the one we know | Both are ended. After a real emergency the window is opened again on the server |
 | After the move somebody else has full rights while no window is open | The owner is told once of each change, with the names. No window opens until that is put right |
-| What stands on the account has a form nobody can read | Everything open is ended and the owner is told |
+| What stands on the account has a form nobody can read | Everything open is ended and the owner is told. Each window and each later step is looked at on its own, so one that cannot be read stops no other |
+| A time on the account no calendar can show | It counts as no time: the window is over, and the line in the list stays without it |
+| The owner gets no warning (switched-off account, a notice that cannot be written) | It does not count as told. It is tried again every hour until the owner has it; meanwhile the other administrators it is not about hear it once, and the error log has it once (`_warn`) |
 | The administrator lost their own passkey | A recovery link from the server first (`ak create_recovery_key`), then a new passkey, then the question |
 
 ## The rules (logic)
@@ -84,6 +86,9 @@ Do it with a second person who keeps a server session open. The invitation servi
 programs and of administrators (also a recovery link for one, whoever's page made it), old tokens that got another key, new or changed blueprints (switched off), new roles, new holders and new permissions of authentik's own roles, passkeys and a password put
 on the account. **Only listed for the owner:** new administrators, who else got a role through a group, other people's new tokens and passkeys, open invitations and recovery links, every
 new, changed or deleted policy, mapping, flow, step, provider, sign-in page and blueprint, and secrets that were looked at.
+
+**What others wrote in a message:** a reason or a name stands on one line, without double quotes, a name with at most 60 characters, so that
+nobody can end the sentence and write their own (`full_rights_texts.line`).
 
 **Messages during set-up:** until the first owner has confirmed the handover nobody is told, except the warnings to the owner (`WARNINGS`: something
 was left behind; full rights without an approval; opened on the server; an end nobody could check; somebody with full rights all the time; an open link

@@ -1,6 +1,10 @@
 """Texts of the full rights in the sign-in service. The owner agreed all of them word for word (27 December 2026); a new one is agreed first.
 AGREED: every text a person can see is agreed. The move of the sign-in service waits for it (`full_rights.texts_agreed`)."""
+import re
+import unicodedata
+
 AGREED = True
+NAME, REASON = 60, 280          # characters
 TEXTS = {
     'notice_full_rights_opened': 'The owner agreed. Open full rights within 30 minutes. They end {minutes} minutes after you sign in.',
     'notice_full_rights_refused': 'The owner did not agree.',
@@ -43,9 +47,21 @@ def text(code):
     return TEXTS[code]
 
 
+def _clean(value, most):
+    """One piece of a sentence: whoever writes a reason or a name must not be able to end the sentence it stands in."""
+    value = ''.join(' ' if c.isspace() else c for c in str(value) if c.isspace() or unicodedata.category(c)[0] != 'C')
+    value = re.sub('["\u201c\u201d\u201e\u201f\u00ab\u00bb\uff02]', "'", ' '.join(value.split()))
+    return value if len(value) <= most else value[:most - 3].rstrip() + '...'
+
+
 def line(code, **values):
     """A notice as people read it. The sign-in service may name nobody."""
     said = text(code)
+    for key, value in values.items():
+        if key == 'reason':
+            values[key] = _clean(value, REASON)
+        elif key != 'minutes':
+            values[key] = ', '.join(_clean(each, NAME) for each in value) if isinstance(value, (list, tuple)) else _clean(value, NAME)
     if 'name' in values and not values['name']:
         values['name'] = 'somebody'
         said = said.replace('call {name}', 'call the person who runs the server')

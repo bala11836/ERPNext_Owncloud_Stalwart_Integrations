@@ -444,7 +444,7 @@ def issue():
     if binding is None or presence.request_device() != rules.PHONE or mobile.binding_device(binding) != rules.PHONE:
         refuse(_('Only the app on the phone that holds your key can ask for this.'), rules.PHONE_ONLY)
     if presence.suspended(user):
-        refuse(_('Your sign-in key is suspended. HR or the admin will contact you.'), 'key_suspended',
+        refuse(_('Your sign-in key is suspended. HR will contact you.'), 'key_suspended',
                frappe.AuthenticationError)
     key = key_mark(user)
     days = late_save.max_days()

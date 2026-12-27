@@ -172,5 +172,7 @@ def _pages():
 def job_map():
     _require()
     pages = _pages()
+    from erpnext_drive_integrations.custom_hr import presence
+    hidden = () if presence.may_decide_incidents(frappe.session.user) else ('presence',)   # HR's, not an administrator's
     return {'groups': jobs.job_map(lambda job: bool(frappe.has_permission(job['doctype'], 'read')) if job['doctype']
-                                   else '/'.join(job['url'].split('/')[:3]) in pages)}  # a topic of the settings: as the settings
+                                   else '/'.join(job['url'].split('/')[:3]) in pages, hidden)}  # a topic of the settings: as the settings

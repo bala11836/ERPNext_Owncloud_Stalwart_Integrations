@@ -75,7 +75,7 @@ def has_permission(doc, ptype=None, user=None, permission_type=None, **kwargs):
 # ---------- faces, consents and places: no administrator sees them (owner, 27 December 2026) ----------
 
 def record_query(user=None, doctype=None):
-    """The other records with a face, a score or a place: refused to an administrator who does not see people."""
+    """The other records with a face, a score, a place or an away-day incident: refused to an administrator who does not see people."""
     user = user or frappe.session.user
     return '1=0' if _administrator_only(user) else ''
 

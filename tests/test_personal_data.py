@@ -269,6 +269,104 @@ class RightsAndLevels(OwnerSite):
             self.assertEqual(self.code(administrators.console_execute, json.dumps(asked)), 'server_only')
 
 
+# Record types of the business modules, as World.get_all answers them (it does not look at the module).
+OPEN_TYPES = {each: {} for each in ('Project', 'Sales Invoice', 'Customer', 'Department', 'GL Entry', 'Activity Cost')}
+
+
+class Rights:
+    """Rows of rights and property setters, as Frappe's own functions change them."""
+
+    def __init__(self):
+        self.rows, self.number = {'DocPerm': {}, 'Custom DocPerm': {}, 'Property Setter': {}, 'Role': {}}, 0
+        for role in (HEAD, 'HR User', 'System Manager'):
+            self.rows['Role'][role] = {}
+
+    def add(self, kind, **values):
+        self.number += 1
+        self.rows[kind][f'R{self.number}'] = dict(values)
+
+    def get_all(self, kind, filters=None, fields=None, pluck=None, **_):
+        found = [dict(row, name=name) for name, row in self.rows.get(kind, {}).items() if all(row.get(k) == v for k, v in (filters or {}).items())]
+        return [row[pluck] for row in found] if pluck else found
+
+    def exists(self, kind, where=None):
+        if kind == 'DocType':
+            return True
+        if isinstance(where, str):
+            return where in self.rows.get(kind, {})
+        return bool(self.get_all(kind, where))
+
+    def get_value(self, kind, where, field):
+        return self.get_all(kind, where)[0][field]
+
+    def set_value(self, kind, name, field, value=None, **_):
+        self.rows[kind][name].update(field if isinstance(field, dict) else {field: value})
+
+    def delete_doc(self, kind, name, **_):
+        del self.rows[kind][name]
+
+    def setup_custom_perms(self, doctype):
+        if not self.get_all('Custom DocPerm', {'parent': doctype}):
+            for row in self.get_all('DocPerm', {'parent': doctype}):
+                self.add('Custom DocPerm', **{k: v for k, v in row.items() if k != 'name'})
+
+    def add_permission(self, doctype, role, permlevel=0, ptype=None):
+        self.setup_custom_perms(doctype)
+        where = dict(parent=doctype, role=role, permlevel=permlevel, if_owner=0)
+        if not self.get_all('Custom DocPerm', where):
+            self.add('Custom DocPerm', **where, read=1)
+
+    def update_permission_property(self, doctype, role, level, right, value=1, **_):
+        for row in self.get_all('Custom DocPerm', dict(parent=doctype, role=role, permlevel=level, if_owner=0)):
+            self.rows['Custom DocPerm'][row['name']][right] = value
+
+    def effective(self):
+        out = {}
+        for doctype in {row['parent'] for kind in ('DocPerm', 'Custom DocPerm') for row in self.rows[kind].values()}:
+            rows = self.get_all('Custom DocPerm', {'parent': doctype}) or self.get_all('DocPerm', {'parent': doctype})
+            out[doctype] = sorted((row['role'], row['permlevel'], tuple(sorted(k for k, v in row.items() if v == 1 and k not in ('permlevel', 'if_owner'))))
+                                  for row in rows)
+        return out
+
+
+class TheWayBack(OwnerSite):
+    def test_an_older_release_finds_what_it_had(self):
+        site = Rights()
+        for doctype in (*personal_rules.TYPES, 'Employee', 'User', 'Email Queue'):
+            site.add('DocPerm', parent=doctype, role='System Manager', permlevel=0, if_owner=0, read=1, write=1, create=1, export=1)
+            if doctype not in ('User', 'Email Queue'):
+                site.add('DocPerm', parent=doctype, role=HEAD, permlevel=0, if_owner=0, read=1, write=1)
+        site.add('DocPerm', parent='Employee', role='System Manager', permlevel=1, if_owner=0, read=1, write=1)
+        site.add('DocPerm', parent='Employee', role=HEAD, permlevel=1, if_owner=0, read=1, write=1)
+        before = site.effective()
+        meta = types.SimpleNamespace(has_field=lambda f: True, is_submittable=1, allow_import=1, get_field=lambda f: types.SimpleNamespace(permlevel=0))
+        setter = types.ModuleType('property_setter')
+        setter.make_property_setter = lambda doctype, field, prop, value, *a, **k: site.add('Property Setter', doc_type=doctype, field_name=field, property=prop, value=value)
+        names = {name: types.ModuleType(name) for name in ('frappe.custom', 'frappe.custom.doctype', 'frappe.custom.doctype.property_setter')}
+        names['frappe.custom.doctype.property_setter.property_setter'] = setter
+
+        def get_doc(values):
+            return types.SimpleNamespace(insert=lambda **k: site.rows['Role'].update({values['role_name']: {}}))
+        with mock.patch.dict(sys.modules, {**names, 'frappe.permissions': site}), mock.patch.object(personal_data, 'sync_owner', lambda: None), \
+                mock.patch.multiple(fake, get_all=site.get_all, delete_doc=site.delete_doc, get_meta=lambda d: meta, clear_cache=lambda **k: None,
+                                    get_doc=get_doc, db=site, create=True), \
+                mock.patch.object(ownership, 'read', lambda: {'waiting': {A: [HEAD]}, 'open': {}}):
+            personal_data.setup()
+            window.setup()
+            self.assertNotIn(('System Manager', 0, ('create', 'export', 'read', 'write')), site.effective()['Salary Slip'])
+            self.assertNotEqual(site.effective(), before)
+            self.act(A, 'qr')
+            self.assertEqual(self.code(personal_data.way_back), 'server_only')
+            with self.on_server():
+                self.assertEqual(personal_data.way_back(), {A: [HEAD]})
+        self.assertEqual(site.effective(), before)
+        self.assertEqual({row['field_name'] for row in site.rows['Property Setter'].values()} & set(personal_rules.EMPLOYEE_PERSONAL_FIELDS), set())
+
+    def test_not_while_a_window_is_open(self):
+        with self.on_server(), mock.patch.object(ownership, 'read', lambda: {'open': {'C': {}}}):
+            self.assertEqual(self.code(personal_data.way_back), 'window_open_already')
+
+
 class Insights(OwnerSite):
     """The queries Insights sends itself, past the rights on records."""
     PERSONAL = ('SELECT `t0`.`net_pay` FROM `tabSalary Slip` AS `t0`', 'select date_of_birth from tabEmployee e',
@@ -282,6 +380,8 @@ class Insights(OwnerSite):
         super().setUp()
         self.make_owner()
         self.world.committed['User'][PERSON]['roles'].append(HEAD)
+        self.world.committed['DocType'] = OPEN_TYPES
+        self.world.rollback()
         self.sent = sent = []
 
         class Connection:
@@ -324,6 +424,19 @@ class Insights(OwnerSite):
             self.ask(query)
         self.assertEqual(len(self.sent), len(self.OPEN))
 
+    def test_only_the_tables_on_the_list(self):
+        for query in ('select amount from `tabSalary Detail`', 'select * from `tabPayroll Employee Detail`', 'select iban from `tabBank Account`',
+                      'select debit from `tabGL Entry`', 'select birth_date from tabUser', 'select content from tabCommunication',
+                      'select file_url from tabFile', 'select costing_rate from `tabActivity Cost`', 'select value from tabSingles',
+                      'select content from __global_search', 'select x from "tabNew Type Of An Upgrade"', 'select User from mysql.user',
+                      'select 1 from `tabProject` p join `tabLeave Adjustment` l', 'select bio from tabEmployee e, `tabProject`'):
+            self.act(A, 'qr', app=False)
+            self.assertEqual(self.code(self.ask, query), 'server_only', query)
+        self.world.committed['User'][C]['roles'] = ['Accounts User']
+        self.act(C, 'qr', app=False)
+        self.ask('select debit from `tabGL Entry`')
+        self.assertEqual(self.code(self.ask, 'select amount from `tabSalary Detail`'), 'server_only')
+
     def test_the_hr_heads_own_reports_go_on(self):
         self.act(PERSON, 'qr', app=False)
         for query in self.PERSONAL:
@@ -352,7 +465,8 @@ class Insights(OwnerSite):
         self.assertEqual(len(set(names)), 2)
 
     def test_copies_in_the_data_store_are_found(self):
-        for name in ('tabsalary_slip', 'public.tabSalary Slip', 'tabemployee', 'tabversion'):
+        for name in ('tabsalary_slip', 'public.tabSalary Slip', 'tabemployee', 'tabversion', 'tabsalary_detail', 'tabbank_account',
+                     'tabgl_entry', 'tabfile'):
             self.assertTrue(personal_rules.is_personal_table(name), name)
         for name in ('tabproject', 'tabemployee_group', 'tabsales_invoice'):
             self.assertFalse(personal_rules.is_personal_table(name), name)
@@ -422,9 +536,10 @@ class Records(OwnerSite):
                 continue
             for about, seen in (('Salary Slip', False), ('Employee', False), ('Biometric Consent', False), ('Project', True)):
                 self.assertIs(bool(personal_data.kept_permission(Row({'doctype': doctype, field: about}), 'read', A)), seen, (doctype, about))
-                self.assertTrue(personal_data.kept_permission(Row({'doctype': doctype, field: about}), 'read', PERSON))
+                self.assertIs(bool(personal_data.kept_permission(Row({'doctype': doctype, field: about}), 'read', PERSON)),
+                              doctype != 'Email Queue' or not seen, 'the HR Head; in the mail queue only what is personal')
             self.assertIn("'Salary Slip'", personal_data.kept_query(A, doctype))
-            self.assertEqual(personal_data.kept_query(PERSON, doctype), '')
+            self.assertEqual(personal_data.kept_query(PERSON, doctype) == '', doctype != 'Email Queue')
         self.assertIn('ref_doctype', personal_data.kept_query(A, 'Prepared Report'))
         self.assertTrue(personal_data.kept_permission(Row(doctype='Comment', reference_doctype='Leave Application', owner='x@x'), 'read', 'worker@x'),
                         'whoever may open the record goes by Frappe\'s own rule')

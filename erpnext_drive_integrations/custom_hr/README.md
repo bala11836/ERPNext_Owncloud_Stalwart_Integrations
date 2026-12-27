@@ -621,7 +621,8 @@ November 2026 (P95).
   reports it ([load test](../../docs/sop/load-test.md)). `load_test.make_accounts` makes up to 200 accounts on ten
   made-up sites (owner, 24 December 2026), refuses while mail is not muted or a notice rule of the site watches
   what it makes, and `remove_keys` closes accounts, workers, teams and sites again.
-- **Personal data** (owner, 27 December 2026): no administrator sees any; `personal_rules.py` has the one list of types and fields, `personal_window.py`
+- **Personal data** (owner, 27 December 2026): no administrator sees any; `personal_rules.py` has the one list of types and fields, `personal_people.py` who sees whose record, `personal_templates.py` what
+  text with template code may read, `personal_window.py`
   the single record and the window ([guide](../../docs/guides/owner-and-administrators.md)).
 - **Pay records** (decisions 13 and 26): payslips and every other pay record (`pay_privacy.PAY_DOCTYPES`) are listed,
   opened, shared and assigned only for the person they are for and the HR Head (HR Manager), never by HR
@@ -1028,6 +1029,7 @@ list.
 | `browser_apple_mac` (owner) | yes | yes or no | The same on a Mac, until the Apple client is out. Not in `settings`. |
 | `phone_key_only` (owner) | no | yes or no | P198 (owner, 27 December 2026): yes: a sign-in of the phone app without its own key counts as a computer. Look first at how many have none (`portal/browser_block.py` `phones_without_key`, [guide](../../docs/guides/sign-in.md)). Not in `settings`. |
 | `signin_person_check` (owner) | on | off, watch, on | P198 (owner, 27 December 2026): compares each session with the person the sign-in service let in (`portal/same_person.py`). On: a session of somebody else ends and the person signs in again; watch: only reported to the administrators, for a test site until its first clean run. Set below on, the owner and the administrators are told. Not in `settings`. |
+| `api_key_accounts` (owner) | (empty) | user accounts, one a line | P198: the programs' accounts that may have an API key (`api_keys.py`). A key signs in with no passkey and no gate, so a person's, an administrator's and the owner's account can never have one (`api_key_person`); any other account that is not named here is refused too (`api_key_not_named`), when a key is made and when one is used, also an old one, and the owner is told. An account put on the list must be enabled (`user_unknown`). Not in `settings`. |
 | `boundary_corner_points` | yes | yes or no | P302 (owner and MD, 19 December 2026): yes: a site's edge (or a new zone) may be recorded by tapping its corners, with a typed distance and direction for a corner nobody can reach. No: the app offers only the walk along the edge and `site_boundary_service.start` with `way=corners` is refused `corner_points_off`. The admin. |
 | `boundary_corner_offset_max_m` | 50 | 5 to 100 | P302: the longest typed distance from where one stands to a corner nobody can reach; longer is refused `offset_too_far`. 50 m because the phone compass is good to a few degrees (5 degrees at 50 m is about 4 m sideways). The admin. |
 | `boundary_corner_offset_manual_max_m` | 15 | 5 to 30 | P302 (the owner's agent, 19 December 2026): the longest typed distance with a direction picked by hand (eight directions, about 22 degrees either way, so about 6 m sideways at 15 m); a longer one needs the compass, else `offset_too_far`. The admin. |

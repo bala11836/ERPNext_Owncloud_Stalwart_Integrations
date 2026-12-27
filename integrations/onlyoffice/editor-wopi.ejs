@@ -218,9 +218,18 @@ div {
          w.addEventListener('pointerdown',()=>{left=null;},true);
          w.addEventListener('focus',e=>{if(e.target!==w){left=null;return;}here=true;setTimeout(()=>{const a=w.document.activeElement,frame=!!a&&a.tagName==='IFRAME',t=frame?a:left;if(!here||!on()||!t||!t.isConnected||(a&&a!==w.document.body&&!frame))return;if(frame)t.blur();t.focus({preventScroll:true});},0);},true);}
         /* DESK-KEYS-END */
-        var cloudDeskKeysOn = false;
+        /* DESK-LINKS-BEGIN */
+        /* A link to another website, clicked in this page: on a thin client the browser refuses it without telling the Desk the address, so the
+           page tells the Desk which host it was. Only the host leaves, never the rest of the address. A click the page keeps for itself is not told. The same
+           text in Mail, Chat, Drive and the editor (tests/test_desk_outside_links.py); answers a function for addresses opened by a program. */
+        function deskLinks(w,on,tell){const say=u=>{if(!on())return;try{const x=new URL(u,w.location.href);if(/^https?:$/.test(x.protocol)&&x.host!==w.location.host)tell(x.hostname);}catch(_){}};
+         for(const t of['click','auxclick'])w.addEventListener(t,e=>{const a=e.button<2?e.target.closest?.('a[href],area[href]'):null;if(a)setTimeout(()=>{if(!e.defaultPrevented)say(a.getAttribute('href')||'');},0);},true);return say;}
+        /* DESK-LINKS-END */
+        /* cloudLinksTo: Drive's address, once Drive says that the Desk wants to hear of links (a thin client). */
+        var cloudDeskKeysOn = false, cloudLinksTo = '';
         window.addEventListener('message', function (e) {
             if (e.source === window.parent && e.data && e.data.source === 'cloud-desk-tabs' && e.data.keys === true) cloudDeskKeysOn = true;
+            if (e.source === window.parent && e.data && e.data.source === 'cloud-desk-tabs' && e.data.links === true) cloudLinksTo = e.origin;
         }, false);
         var cloudFileTabKeys = function () {
             var tries = 0, timer = setInterval(function () {
@@ -236,6 +245,12 @@ div {
                 var tell = function (key) { try { w.top.postMessage({ source: 'cloud-desk-keys', type: 'key', key: key }, '*'); } catch (x) {} };
                 deskField(window, function () { return cloudDeskKeysOn; });
                 deskField(w, function () { return cloudDeskKeysOn; });
+                /* A link in a file: ONLYOFFICE opens it with window.open; Drive hears of its host and passes it to the Desk. */
+                var sayLink = deskLinks(w, function () { return !!cloudLinksTo; }, function (host) {
+                    try { window.parent.postMessage({ source: 'cloud-editor-ui', type: 'outside-link', host: host }, cloudLinksTo); } catch (x) {}
+                });
+                var openAsBefore = w.open;
+                w.open = function (url) { sayLink(String(url)); return openAsBefore.apply(w, arguments); };
                 w.addEventListener('keydown', function (e) {
                     var key = cloudDeskKeysOn ? deskKey(e) : '';
                     if (!key) return;

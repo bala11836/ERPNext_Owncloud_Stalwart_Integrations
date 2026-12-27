@@ -25,8 +25,16 @@ The owner opens. The administrator asks, works and ends. The HR Head checks the 
 
 1. On the server, list the administrators who would lose a role that opens personal data:
    `bench --site <site> execute erpnext_drive_integrations.custom_hr.personal_roles.affected`. It changes nothing.
-2. Show the owner the list. After the release those roles are off and wait for the owner, who gives back on the phone the ones that are needed.
+2. Show the owner the list. The roles stay until the site has a confirmed owner; at that moment they come off and wait for the owner, who gives back on
+   the phone the ones that are needed.
 3. Tell the person who runs Insights which reports stop (guide, "Personal data").
+4. Make sure at least one HR Head is not an administrator, or the owner gives that role back the same day: only an HR Head links accounts to employees.
+5. The order on the day: the release and its migrate; the owner is named and confirms on the phone; the roles settle by themselves. If the migrate prints "Roles
+   of administrators were left as they are", the site has no confirmed owner yet: do that step, nothing else is needed.
+6. Print one record with every format the company made itself. A format that looks up personal data, a bank account or a booking while it prints stops with
+   "no personal data"; it may print the record it is given.
+7. Count the public files of personal records: `bench --site <site> execute erpnext_drive_integrations.custom_hr.personal_data.public_papers`. The HR Head
+   makes them private one by one (tick "Is Private" on the file).
 
 ### B. One record
 
@@ -64,10 +72,25 @@ Not covered by the tests in the repository; do them before the first release and
 7. Sign in as the built-in Administrator with a password, a reset link and an API key: each is refused, and the owner hears.
 8. An Insights query of the HR Head on payslips answers; the same query of an administrator is refused.
 
+9. An administrator who is also an employee opens Attendance, Leave Application and Expense Claim: only their own. An approver sees those they decide.
+10. An administrator opens Bank Account: no employee's. A person with Accounts User pays an employee as before.
+11. The reports Employee Birthday, Shift Attendance and Salary Register: refused for an administrator, shown to the HR Head.
+12. A person opens their own profile: birth date, address and pay details show.
+13. Print a payslip, an invoice and an offer letter with the standard formats and with the company's own; send one of each by mail.
+14. A workflow with a condition, an assignment rule and a notification about a business record still work.
+15. The way back, once, on a copy: "If it goes wrong", last point.
+
 ## If it goes wrong
 
 - **The wrong kinds or person:** the owner ends it and opens a new one.
 - **The administrator saw more than was needed, or a file is lost:** tell the owner and the HR Head the same day; note who and what.
+- **A payslip mail was not sent:** the HR Head opens Email Queue, which shows them only mails about personal records, and presses "Retry Sending" (or "Send Now").
+- **Back to the release before:** a migrate of the older release alone leaves administrators without rights it expects.
+  1. End every open window.
+  2. With this release still running: `bench --site <site> execute erpnext_drive_integrations.custom_hr.personal_data.way_back`. The rights of the
+     administrators return, the personal fields open again, and it prints which roles wait for the owner. No migrate of this release after that.
+  3. Put the older release on and migrate. Give the printed roles back by hand. The roles Owner Records and Records Window stay, without rights.
+  4. From that moment administrators see personal data again: tell the owner and the HR Head before you start.
 - **Wrong data came in:** what was imported stays. The HR Head corrects it; many wrong records need a new window.
 
 ## Records

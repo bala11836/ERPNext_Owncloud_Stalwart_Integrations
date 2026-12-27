@@ -260,6 +260,13 @@ def _end(case, because):
             _tell(_heads(), 'notice_window_check')
 
 
+def tell_new_owner(user):
+    """A window or case opened before the owner changed goes on; the new owner hears of it, sees it (`waiting`) and can end it."""
+    state = ownership.readable() or {}
+    if any(_counts(state, entry) for entry in (state.get('open') or {}).values()):
+        _tell([user], 'notice_window_opened')
+
+
 def _heads():
     return frappe.get_all('Has Role', filters={'role': rules.HEAD, 'parenttype': 'User'}, pluck='parent') or []
 
@@ -289,11 +296,17 @@ def before_work():
     """auth_hooks and before_job: a window that is over ends before anything else of this person runs. Nothing of the request has
     been written yet, so this is saved on its own; if it cannot be, nothing runs."""
     user = frappe.session.user
-    if user in (None, '', *ownership.SERVER) or not over(user):
+    if user in (None, '', *ownership.SERVER):
         return
-    for case in over(user):
+    ended = over(user)
+    for case in ended:
         _end(case, 'time')
-    frappe.db.commit()
+    # A role that no open window explains, also because the owner record cannot be read: it comes off all the same.
+    left = set(frappe.get_roles(user)) & set(ROLES.values()) - live_roles(user)
+    if left:
+        _put_roles(user, live_roles(user))
+    if ended or left:
+        frappe.db.commit()
 
 
 def before_job(method=None, kwargs=None, transaction_type=None, **_more):

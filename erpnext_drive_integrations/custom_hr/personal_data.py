@@ -26,7 +26,11 @@ KEPT = {'Version': 'ref_doctype', 'Deleted Document': 'deleted_doctype', 'Commen
         'Submission Queue': 'ref_doctype', 'Integration Request': 'reference_doctype', 'Milestone': 'reference_type',
         'View Log': 'reference_doctype', 'Prepared Report': None}
 # What sends or shows a record of the type it names, with the rights of whoever set it off.
-SENDS = {'Notification': 'document_type', 'Webhook': 'webhook_doctype', 'Print Format': 'doc_type'}
+SENDS = {'Notification': 'document_type', 'Webhook': 'webhook_doctype', 'Print Format': 'doc_type', 'Auto Repeat': 'reference_doctype',
+         'Web Form': 'doc_type', 'Assignment Rule': 'document_type', 'Milestone Tracker': 'document_type'}
+# These send on their own: also copies, accounts, bank accounts and bookings stay in.
+SENT = rules.RIGHTS | {*rules.COPIES, *rules.MONEY, *rules.OF_A_PARTY, 'User'}
+ALONE = ('Notification', 'Webhook', 'Auto Email Report')
 
 
 def sees_all(user=None):
@@ -53,12 +57,33 @@ def may_see(employee, user=None):
 
 # ---------- copies ----------
 
-def _personal():
-    return ', '.join(frappe.db.escape(each) for each in sorted(rules.RIGHTS))
+def _reads(user):
+    """The personal types this person reads through a role the owner or HR gave (HR User: leave, applicants, not pay): their comments and
+    mails too. Not through what the system gives everybody (personal_people.py)."""
+    from erpnext_drive_integrations.custom_hr import personal_people
+    if not set(frappe.get_roles(user)) & _opening():
+        return set()
+    return {each for each in (*rules.TYPES, 'Employee') if each not in rules.PAY_OF_A_PERSON and personal_people._wide(user, each)
+            and (each != 'Employee' or 'HR User' in set(frappe.get_roles(user)))}
+
+
+def _opening():
+    from erpnext_drive_integrations.custom_hr import personal_roles
+    return personal_roles.opening_roles()
+
+
+def _personal(but=()):
+    return _names(rules.RIGHTS - set(but))
+
+
+def _names(doctypes):
+    return ', '.join(frappe.db.escape(each) for each in sorted(doctypes))
 
 
 def kept_query(user=None, doctype=None):
     user = user or frappe.session.user
+    if doctype == 'Email Queue' and _only_personal_mail(user):
+        return f"`tabEmail Queue`.`reference_doctype` IN ({_personal()})"
     if sees_all(user) or doctype not in KEPT:
         return ''
     mine = f"`tab{doctype}`.`owner` = {frappe.db.escape(user)}"
@@ -69,14 +94,23 @@ def kept_query(user=None, doctype=None):
         opened = ', '.join(frappe.db.escape(each) for each in sorted((*rules.TYPES, 'Employee')) if personal_window.live_for(user, each))
         return (f"(IFNULL(`tabData Import`.`reference_doctype`, '') NOT IN ({_personal()}) "
                 f"OR {mine} AND `tabData Import`.`reference_doctype` IN ({opened}))")
-    clause = f"IFNULL(`tab{doctype}`.`{KEPT[doctype]}`, '') NOT IN ({_personal()})"
+    but = _reads(user) if doctype in ('Comment', 'Communication') else ()
+    clause = f"IFNULL(`tab{doctype}`.`{KEPT[doctype]}`, '') NOT IN ({_personal(but)})"
     return f"({mine} OR {clause})" if doctype in ('Comment', 'Communication') else clause
+
+
+def _only_personal_mail(user):
+    """The HR Head looks after mails about personal records that stay in the queue (a payslip), and sees no other mail there."""
+    from erpnext_drive_integrations.custom_hr import access
+    return rules.HEAD in set(frappe.get_roles(user)) and not access.is_manager(user)
 
 
 def kept_permission(doc, ptype=None, user=None, **_kwargs):
     """Answers True where it does not object: Frappe asks every hook, and any other answer refuses."""
     user = user or frappe.session.user
     doctype = doc.get('doctype')
+    if doctype == 'Email Queue' and _only_personal_mail(user):
+        return doc.get('reference_doctype') in rules.RIGHTS
     if doctype not in KEPT or sees_all(user):
         return True
     if doctype == 'Prepared Report':
@@ -89,7 +123,8 @@ def kept_permission(doc, ptype=None, user=None, **_kwargs):
         return doc.get('owner') in (None, user) and personal_window.live_for(user, about)
     # Their own comment or mail; and Frappe's own rule answers for everyone who may open the record itself.
     from erpnext_drive_integrations.custom_hr import access
-    return doctype in ('Comment', 'Communication', 'Prepared Report') and (doc.get('owner') == user or not access.is_manager(user))
+    return doctype in ('Comment', 'Communication', 'Prepared Report') and (
+        doc.get('owner') == user or not access.is_manager(user) or doctype != 'Prepared Report' and about in _reads(user))
 
 
 def _shown_versions(rows, doctype, user):
@@ -142,11 +177,14 @@ def may_open_file(doc, user=None):
     if doc.get('attached_to_doctype') == 'Data Import':   # what was brought in during a window closes with it
         about = frappe.db.get_value('Data Import', doc.get('attached_to_name'), 'reference_doctype')
         return about not in rules.RIGHTS or sees_all(user) or not _administrator(user) or personal_window.live_for(user, about)
-    if doc.get('attached_to_doctype') != 'Employee' or user == doc.get('owner') and not _administrator(user):
+    about, name = doc.get('attached_to_doctype'), doc.get('attached_to_name')
+    if about not in rules.RIGHTS or user == doc.get('owner') and not _administrator(user):
         return True
-    if doc.get('attached_to_field') == 'image' or may_see(doc.get('attached_to_name'), user):
+    if about != 'Employee':   # as the record it belongs to
+        return sees_all(user) or bool(name) and bool(frappe.has_permission(about, 'read', doc=name, user=user))
+    if doc.get('attached_to_field') == 'image' or may_see(name, user):
         return True
-    return frappe.db.get_value('Employee', doc.get('attached_to_name'), 'image') == doc.get('file_url')
+    return frappe.db.get_value('Employee', name, 'image') == doc.get('file_url')
 
 
 def _administrator(user):
@@ -159,19 +197,69 @@ def file_permission(doc, ptype=None, user=None, **_kwargs):
 
 
 def file_query(user=None, doctype=None):
+    """The list of files names no paper of a personal record but one's own; also a public one, whose address opens it for anybody."""
     user = user or frappe.session.user
-    if sees_all(user) or 'HR User' in set(frappe.get_roles(user)):
+    if sees_all(user):
         return ''
-    mine = ', '.join(frappe.db.escape(each) for each in own_employees(user)) or "''"
-    return ("(IFNULL(`tabFile`.`attached_to_doctype`, '') NOT IN ('Employee', 'Data Import') OR IFNULL(`tabFile`.`attached_to_field`, '') = 'image' "
-            f"OR `tabFile`.`attached_to_name` IN ({mine}))")
+    table, seen = '`tabFile`.', _reads(user)
+    hidden = _names(rules.RIGHTS - seen | {'Data Import'})
+    parts = [f"IFNULL({table}`attached_to_doctype`, '') NOT IN ({hidden})"]
+    if 'Employee' not in seen:
+        mine = _names(own_employees(user)) or "''"
+        parts.append(f"{table}`attached_to_doctype` = 'Employee' AND ({table}`attached_to_field` = 'image' OR {table}`attached_to_name` IN ({mine}))")
+    if not _administrator(user):
+        parts.append(f'{table}`owner` = {frappe.db.escape(user)}')
+    elif opened := {each for each in (*rules.TYPES, 'Employee') if personal_window.live_for(user, each)}:
+        parts.append(f"{table}`attached_to_doctype` IN ({_names(opened)})")
+    return '(' + ' OR '.join(f'({part})' for part in parts) + ')'
 
 
 class FileGuard:
-    """Mixed into Frappe's File (`extend_doctype_class`): a download asks file.py's own rule and not the hooks."""
+    """Mixed into Frappe's File (`extend_doctype_class`): a download asks file.py's own rule and not the hooks. A paper of a personal
+    record is private from the start: the address of a public file opens for anybody, and nothing on the server is asked."""
 
     def is_downloadable(self):
         return super().is_downloadable() and may_open_file(self)
+
+    def before_insert(self):
+        self._stays_private()
+        super().before_insert()
+
+    def validate(self):
+        self._stays_private()
+        super().validate()
+
+    def _stays_private(self):
+        if self.get('attached_to_doctype') in rules.RIGHTS and self.get('attached_to_field') != 'image' \
+                and not str(self.get('file_url') or '').startswith(('http://', 'https://', '/files/')):
+            self.is_private = 1
+
+
+class OwnRecord:
+    """Mixed into Employee and User: a person's own birth date, address, papers and pay details stay on their own record, though the
+    levels take them off for everybody else (Frappe knows levels by role only, and everybody holds the role Employee)."""
+
+    def apply_fieldlevel_read_permissions(self):
+        mine = frappe.session.user not in ('Guest', 'Administrator') and frappe.session.user == (
+            self.get('name') if self.get('doctype') == 'User' else self.get('user_id'))
+        fields = ('birth_date',) if self.get('doctype') == 'User' else tuple(rules.EMPLOYEE_LEVELS)
+        kept = {field: self.get(field) for field in fields if self.get(field) is not None} if mine else {}
+        super().apply_fieldlevel_read_permissions()
+        for field, value in kept.items():
+            setattr(self, field, value)
+
+
+def public_papers():
+    """For the operator, on the server: how many public files belong to personal records, by type. Nothing is changed."""
+    from erpnext_drive_integrations.custom_hr import administrators
+    if not administrators._may():
+        administrators.refuse('server_only')
+    found = {}
+    for row in frappe.get_all('File', filters={'attached_to_doctype': ['in', sorted(rules.RIGHTS)], 'is_private': 0, 'is_folder': 0},
+                              fields=['attached_to_doctype', 'attached_to_field']) or []:
+        if row.get('attached_to_field') != 'image':
+            found[row.get('attached_to_doctype')] = found.get(row.get('attached_to_doctype'), 0) + 1
+    return found
 
 
 # ---------- ways out ----------
@@ -182,7 +270,7 @@ def guard_about(doc, method=None):
         return
     kind = doc.get('doctype')
     about = frappe.db.get_value('Report', doc.get('report'), 'ref_doctype') if kind == 'Auto Email Report' else doc.get(SENDS.get(kind))
-    if about in rules.RIGHTS:
+    if about in (SENT if kind in ALONE else rules.RIGHTS):
         administrators.refuse('server_only')
 
 
@@ -212,9 +300,52 @@ def setup():
     _right('Employee', rules.OWNER_ROLE, 0, ('read',))
     for role in (rules.HEAD, rules.OWNER_ROLE):
         _right('User', role, rules.PERSONAL_LEVEL, ('read',))
+    _right('Email Queue', rules.HEAD, 0, ('read',))   # only mails about personal records: kept_query
     sync_owner()
     for doctype in ('Employee', 'User'):
         frappe.clear_cache(doctype=doctype)
+
+
+def way_back():
+    """For the operator, on the server, right before an older release goes back on (docs/sop/personal-data.md): what `setup` moved
+    returns to System Manager, the personal fields open again, and the roles of a window lose their rights. Answers the roles that
+    still wait for the owner: the older release gives them by hand. A migrate of this release does all of it again."""
+    from erpnext_drive_integrations.custom_hr import administrators, ownership
+    if not administrators._may():
+        administrators.refuse('server_only')
+    state = ownership.read()
+    if isinstance(state, dict) and state.get('open'):
+        personal_window.refuse('window_open_already')   # end it first: what it opened is closed by this release only
+    for doctype in (*rules.TYPES, 'Employee'):
+        for row in _rows_of(doctype, rules.OWNER_ROLE):
+            for other in _rows_of(doctype, rules.ADMIN_ROLE):
+                if other['permlevel'] == row['permlevel']:   # Employee: the narrow right `setup` gave
+                    _drop(other)
+            frappe.db.set_value('Custom DocPerm', row['name'], 'role', rules.ADMIN_ROLE, update_modified=False)
+    for role in personal_window.ROLES.values():
+        for row in frappe.get_all('Custom DocPerm', filters={'role': role}, fields=['name']) or []:
+            _drop(row)
+    for row in _rows_of('Email Queue', rules.HEAD):
+        _drop(row)
+    for doctype, fields in (('Employee', rules.EMPLOYEE_LEVELS), ('User', {'birth_date': rules.PERSONAL_LEVEL})):
+        for row in frappe.get_all('Custom DocPerm', filters={'parent': doctype, 'permlevel': rules.PERSONAL_LEVEL}, fields=['name']) or []:
+            _drop(row)
+        for field, level in fields.items():
+            if level == rules.PERSONAL_LEVEL:   # the pay fields had their level before
+                for row in frappe.get_all('Property Setter', filters={'doc_type': doctype, 'field_name': field, 'property': 'permlevel'},
+                                          fields=['name']) or []:
+                    frappe.delete_doc('Property Setter', row['name'], ignore_permissions=True, force=True)
+    for doctype in (*rules.TYPES, 'Employee', 'User', 'Email Queue'):
+        frappe.clear_cache(doctype=doctype)
+    return state.get('waiting') or {} if isinstance(state, dict) else {}
+
+
+def _rows_of(doctype, role):
+    return frappe.get_all('Custom DocPerm', filters={'parent': doctype, 'role': role}, fields=['name', 'permlevel']) or []
+
+
+def _drop(row):
+    frappe.delete_doc('Custom DocPerm', row['name'], ignore_permissions=True, force=True)
 
 
 def _role():

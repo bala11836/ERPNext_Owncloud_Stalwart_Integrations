@@ -13,6 +13,8 @@ from urllib.parse import quote,urlsplit,urlunsplit
 import urllib.request
 import urllib.error
 
+from drive_direct import direct
+
 
 def retarget(profile):
     if profile.get('tier')!='test':raise ValueError('Link retargeting is test-only')
@@ -43,7 +45,7 @@ def retarget(profile):
                 expected=('[InternetShortcut]\r\nURL='+previous+'\r\n').encode()
                 replacement=('[InternetShortcut]\r\nURL='+target+'\r\n').encode()
                 try:
-                    with urllib.request.urlopen(urllib.request.Request(shortcut,headers={'Authorization':authorization}),timeout=30) as response:
+                    with urllib.request.urlopen(urllib.request.Request(direct(shortcut,profile,files),headers={'Authorization':authorization}),timeout=30) as response:
                         existing=response.read(16385)
                 except urllib.error.HTTPError as error:
                     if error.code!=404:raise
@@ -51,7 +53,7 @@ def retarget(profile):
                     # after processing. Preserve that choice; never recreate it.
                     existing=None;missing+=1
                 if existing==expected:
-                    request=urllib.request.Request(shortcut,data=replacement,method='PUT',
+                    request=urllib.request.Request(direct(shortcut,profile,files),data=replacement,method='PUT',
                         headers={'Authorization':authorization,'Content-Type':'application/internet-shortcut'})
                     with urllib.request.urlopen(request,timeout=30):pass
                     changed+=1

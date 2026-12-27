@@ -47,7 +47,7 @@ EDITOR_KEYS = {'url', 'account', 'provider', 'extensions', 'ocis_prefix', 'repai
                'admin_user'}
 
 
-def editor_config(hosts, options, check_bridge):
+def editor_config(hosts, options, check_bridge, port='9200'):
     """P80: the signed-in editor registration check, on every host that checks the editor bridge.
     Off with host_checks.editor = false; settings in host_checks.editor override the defaults."""
     chosen = options.get('editor', {})
@@ -55,10 +55,11 @@ def editor_config(hosts, options, check_bridge):
         return None
     if not isinstance(chosen, dict) or set(chosen) - EDITOR_KEYS:
         raise ValueError('host_checks.editor must be false or an object with the known keys')
-    url = chosen.get('url') or ('https://' + hosts['drive'] if hosts.get('drive') else None)
+    # P198: Drive's own address refuses the check's app token; Drive's container answers on this server's loopback port.
+    url = chosen.get('url') or ('http://localhost:%s' % port if hosts.get('drive') else None)
     if not url:
         return None
-    if not re.fullmatch(r'https://[A-Za-z0-9.-]+(:[0-9]+)?/?', url):
+    if not re.fullmatch(r'http://localhost:[0-9]+/?', url):
         raise ValueError('Invalid editor check URL')
     for key in ('account', 'ocis_prefix', 'admin_user', 'provider'):
         if key in chosen and not re.fullmatch(r'[A-Za-z0-9_.-]+', str(chosen[key])):
@@ -91,7 +92,7 @@ def build_config(profile):
         config['watch'] = {'ignore_prefixes': list(options['ignore_prefixes'])}
     if options.get('alert'):
         config['alert'] = alert_config(options['alert'])
-    editor = editor_config(hosts, options, config['check_bridge'])
+    editor = editor_config(hosts, options, config['check_bridge'], (profile.get('settings') or {}).get('CI_DRIVE_OCIS_HOST_PORT') or '9200')
     if editor:
         config['editor'] = editor
     for check in config['tcp']:

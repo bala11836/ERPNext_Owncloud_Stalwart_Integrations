@@ -176,7 +176,7 @@ name lookup and a connection out (by default the deployment's own public name fr
 changes nothing on the server. What to do when the mail comes: `docs/sop/admin-alerts-and-daily-checks.md`.
 
 **Editor check (P80), hosts with Drive.** The renderer adds an `editor` section
-(the Drive URL from the profile; `host_checks.editor` overrides settings or is
+(Drive on this server's own port, `http://localhost:9200`, because the public address refuses its app token, P198; `host_checks.editor` overrides settings or is
 `false` to switch it off) and `cloud-editor-check.service/.timer`. Once per host,
 create the check account and its app token, then enable the timer:
 

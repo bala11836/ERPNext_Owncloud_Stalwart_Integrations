@@ -1371,8 +1371,13 @@ Made against: v16.60.0 (`1b2d7e0`). See also FRAPPE-5, -7, -8.
   `User.birth_date`); the rows of System Manager on every personal type (`personal_rules.TYPES`, read in Frappe HR and ERPNext 16.60.0) become rows
   of our role Owner Records; three roles Records Window ... get exactly read, write, create, submit and import. We wrap
   `frappe.desk.form.load.get_versions` and `get_attachments` (the form carries every old value), `File.is_downloadable`, Insights' data source
-  (`Insights Data Source v3`, 3.50.3) and `data_import.download_template` (it can carry records and asks only for read).
-  **Upgrade: re-check** each of these, new personal types and fields, and the tests of the SOP [personal data](sop/personal-data.md), "Checks on the test site".
+  (`Insights Data Source v3`, read again in 3.51.0) and `data_import.download_template` (it can carry records and asks only for read).
+  Since the review of 27 December 2026 also (read in Frappe 16.63.1, ERPNext 16.62.0, Frappe HR 16.60.2): `frappe.utils.jinja.get_jenv`,
+  `Database.sql` (only while a foreign text is rendered), `workflow.get_workflow_safe_globals`, `TemplatePage.render_template` and
+  `desk.search.sanitize_searchfield` (`personal_templates.install`, once in a process); mixins on Report, Employee and User; `clear_user_permissions` and
+  `add_user_permissions`; HR Manager reads Email Queue, personal mails only. Frappe checks the level of a field in filters, `order_by` and `group_by`
+  itself (`database/query.py`, `check_filter_field_permission`): look at it again, our guide relies on it.
+  **Upgrade: re-check** each of these, new modules for Insights' list (`personal_rules.OPEN_MODULES`), new personal types and fields, and the tests of the SOP [personal data](sop/personal-data.md), "Checks on the test site".
   **Silent** if a wrapped function moves: old values or files show again.
 
 
@@ -2890,9 +2895,12 @@ re-checked on the test site from main before that release, and again for the fin
 - **What:** app tokens at `/auth-app/tokens` (needs `OCIS_ADD_RUN_SERVICES=auth-app` and
   `PROXY_ENABLE_APP_AUTH`) in `integrations/document-worker/document-worker.py`,
   `erpnext_drive_integrations/drive_store/drive.py`, `tools/enroll_worker.py`; Graph
-  `/graph/v1.0/me`, `/me/drives`, tags; WebDAV; `/app/list`.
-- **Upgrade:** **re-check.** Loud (errors in worker logs).
-- **Tests:** `tests/test_drive_store.py`, `tests/test_retarget_worker.py` (mocked).
+  `/graph/v1.0/me`, `/me/drives`, tags; WebDAV; `/app/list`. All of them use Drive's inner address: at the public one the proxy
+  refuses `/auth-app` and every `Authorization: Basic` but a public link's (user name `public`), because an app token is a sign-in
+  without a passkey (P198; route `drive-app-tokens` in `tools/prepare_ingress.py` and `deployment/production/drive.traefik.yaml`).
+  oCIS takes app tokens only as Basic (`services/proxy/pkg/middleware/app_auth.go`) and keeps them in `appauth.json` of its data folder.
+- **Upgrade:** **re-check.** Loud (errors in worker logs). **Silent** if oCIS takes app tokens another way or at another address: try one from outside, it must answer 403.
+- **Tests:** `tests/test_drive_store.py`, `tests/test_retarget_worker.py` (mocked), `tests/test_drive_front_door.py` (every route).
 
 ### DRIVE-7a Downloads from a thin client saved into the person's Personal space (P190)
 
@@ -3750,6 +3758,17 @@ Made against: commit `c843a4a` (1.22.1, re-applied 2 December 2026, P163), `inte
   other (**silent**).
 - **Retire when:** never by itself; it is our own workflow.
 - **Tests:** `tests/test_webmail_file_request.py`; the TypeScript was checked against the pinned source.
+
+### WEBMAIL-6 Links to other websites are told to the Desk (P198; made against 1.22.1)
+
+- **What and why:** on a thin client the Desk must know which host was clicked (`docs/guides/desk-portal.md`). `cloud-session-guard.tsx` hears
+  clicks on the page itself (`deskLinks`); a mail's own text stands in a sandboxed frame, where every link goes through upstream's plugin
+  hook `uiHooks.onBeforeExternalLink`. Our handler (order 200, after WEBMAIL-5's) reads `href`, sends the host and lets the link open.
+- **Upgrade:** **re-check** that hook, its `href` and the order of handlers: with a change nothing is told and the Desk says "This site is not allowed."
+  (**silent**).
+- **Same function elsewhere:** Chat's module (links in Element's page), Drive's script, and the editor's start page, which also wraps
+  `window.open` of ONLYOFFICE's frame `frameEditor`, because a link in a file is opened that way (`onHyperlinkClick`, 10.0.0). **Re-check** both there.
+- **Tests:** `tests/test_desk_outside_links.py` (the real overlays, stand-ins for the applications).
 
 ## Paperless-ngx (documents)
 

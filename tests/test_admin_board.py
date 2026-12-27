@@ -202,6 +202,23 @@ class Page(unittest.TestCase):
         with mock.patch.object(desk, 'sections', lambda: []):
             self.assertEqual([t['id'] for t in desk.entries()[0]['tabs']], ['admin', 'alerts', 'devices'])
 
+    def test_the_weekly_report_is_the_owners_alone(self):
+        from unittest import mock
+        import importlib
+        self.run_site()
+        desk = importlib.import_module('erpnext_drive_integrations.admin_board.desk')
+        package = importlib.import_module('erpnext_drive_integrations.custom_hr')
+
+        def broken():
+            raise RuntimeError('the sealed record cannot be read')
+        for answer, shown in ((lambda: True, True), (lambda: False, False), (lambda: None, False), (broken, False)):
+            access = types.SimpleNamespace(is_owner=answer)
+            with mock.patch.object(desk, 'sections', lambda: []), mock.patch.object(package, 'access', access, create=True), \
+                    mock.patch.dict(sys.modules, {'erpnext_drive_integrations.custom_hr.access': access}):
+                tabs = desk.entries()[0]['tabs']
+            self.assertEqual([t['id'] for t in tabs], ['admin', 'alerts'] + ['weekly-report'] * shown)
+        self.assertNotIn({'id': 'weekly-report', 'name': 'Weekly report', 'url': '/admin-report'}, tabs)
+
     def test_someone_with_only_some_tabs_sees_only_those(self):
         from unittest import mock
         import importlib

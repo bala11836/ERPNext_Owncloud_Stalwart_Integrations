@@ -728,7 +728,8 @@ class PayPrivacy(Harness):
             self.assertIn(('Custom DocPerm', 'C-' + each, 'role', 'Owner Records'), moved)
         self.assertEqual({r for r in rights if r[1] == 'System Manager'}, {('Employee', 'System Manager', 0, 'read')})
         self.assertEqual({r[2] for r in rights if r[1] == 'HR User'}, {2}, 'the HR Exec: personal data, no pay')
-        self.assertEqual({r[2] for r in rights if r[1] == 'HR Manager'}, {1, 2})
+        self.assertEqual({r[2] for r in rights if r[1] == 'HR Manager' and r[0] != 'Email Queue'}, {1, 2})
+        self.assertEqual({r[1:] for r in rights if r[0] == 'Email Queue'}, {('HR Manager', 0, 'read')}, 'a payslip that was not sent')
 
     def test_my_pay_details_is_only_ones_own(self):
         pay = self.m.pay

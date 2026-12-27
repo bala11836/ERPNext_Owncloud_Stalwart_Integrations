@@ -9,7 +9,7 @@ the administrator would otherwise look for in several places, and links to the p
 
 Since P369 step 1 (owner, 22 and 23 December 2026) Admin has tabs: **Admin** (this board), **Alerts**, **Devices** and
 **Thin clients** (sections Thin clients, Sessions, LocalSend transfers), each shown only to those its page lets in;
-Admin opens on the first one the person may open, and the icon shows when they may open at least one. Badges: the
+the owner alone also has **Weekly report** (the page `/admin-report`, P398), last. Admin opens on the first one the person may open, and the icon shows when they may open at least one. Badges: the
 icon and the Alerts tab show the open alerts this person has not seen yet, the Thin clients tab the thin clients
 waiting; 0 or unknown: none; over 99: "99+". The screens and the rules are in
 [the Desk's guide](desk-portal.md), "The Desk's tab row for every application".

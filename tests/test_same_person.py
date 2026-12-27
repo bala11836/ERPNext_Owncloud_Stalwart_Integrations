@@ -334,6 +334,24 @@ class TheModes(Case):
             ended += self.ask(THEIRS, 'other') is not True
         self.assertEqual(ended, same_person.ENDS_AN_HOUR)
 
+    def test_nor_five_an_hour_for_a_whole_day(self):
+        self.how, start, ended = 'on', same_person._now(), []
+        for number in range(26):
+            fake.cache.get_value.__self__.clear()       # an emptied cache does not begin the day again
+            with mock.patch.object(same_person, '_now', return_value=start + number // 3 * 3600):
+                self.signed_in(user=f'p{number}@x', sid=str(number), name=f'p{number}')
+                ended.append(self.ask(THEIRS, 'other') is not True)
+        self.assertEqual((sum(ended), any(ended[10:])), (same_person.ENDS_A_DAY, False))
+        self.assertIn(same_person.DAY_LIMIT, self.codes())
+        with mock.patch.object(same_person, '_now', return_value=start + 90000 + 9 * 3600):
+            self.signed_in(user='later@x', sid='later', name='later')
+            self.assertIsNot(self.ask(THEIRS, 'other'), True, 'the next day')
+        with mock.patch.object(app_settings, 'alert'), mock.patch.object(ownership, 'users', return_value=['owner@x']), mock.patch.object(ownership, 'tell') as told:
+            same_person.report('', same_person.LIMIT)
+            told.assert_not_called()
+            same_person.report('', same_person.DAY_LIMIT)
+            told.assert_called_once_with(['owner@x'], same_person.DAY_LIMIT, line=same_person.DAY_LIMIT)
+
     def test_an_error_stops_nobody(self):
         self.how = 'on'
         self.signed_in()

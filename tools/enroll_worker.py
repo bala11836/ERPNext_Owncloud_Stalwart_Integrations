@@ -12,6 +12,8 @@ from pathlib import Path
 import subprocess
 import urllib.request
 
+from drive_direct import direct
+
 
 def enroll(profile):
     if profile['tier'] not in {'test','production'}:raise ValueError('Unknown deployment tier')
@@ -28,13 +30,14 @@ def enroll(profile):
         if response.returncode:raise RuntimeError('Drive user is not ready for enrollment')
         token=response.stdout.strip().split()[-1]
         authorization=base64.b64encode((user['email']+':'+token).encode()).decode()
-        request=urllib.request.Request(profile['files_url'].rstrip('/')+'/graph/v1.0/me',
+        request=urllib.request.Request(direct(profile['files_url'].rstrip('/')+'/graph/v1.0/me',profile),
             headers={'Authorization':'Basic '+authorization})
         with urllib.request.urlopen(request,timeout=30) as answer:identity=json.load(answer)
         if identity.get('mail','').casefold()!=user['email']:
             raise RuntimeError('Drive token identity does not match the enrolled owner')
         user.update(files_token=token,files_user_id=identity['id'])
     config={key:profile[key] for key in ['files_url','paperless_url','paperless_public_url','office_space_id','office_processor']}
+    if profile.get('files_api_url'):config['files_api_url']=profile['files_api_url']
     config.update(users=rows,max_bytes=profile.get('max_bytes',41943040))
     destination=Path(profile['worker_config'])
     if not destination.parent.is_dir():raise ValueError('Prepare worker runtime before enrollment')

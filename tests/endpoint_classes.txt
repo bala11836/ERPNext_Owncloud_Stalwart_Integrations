@@ -18,6 +18,8 @@ admin_record.api.report
 admin_record.api.switch
 cameras.api.authorize_stream
 cameras.api.day
+custom_hr.administrators.add_user_permissions
+custom_hr.administrators.clear_user_permissions
 custom_hr.administrators.complete_app_setup
 custom_hr.administrators.console_execute
 custom_hr.administrators.initialize_system_settings_and_user
@@ -231,6 +233,8 @@ portal.push.subscribe
 portal.push.test_notification
 portal.push.unsubscribe
 portal.push.worker
+portal.report_notice.news
+portal.report_notice.seen
 portal.same_person.news
 portal.same_person.seen
 portal.sso.backchannel

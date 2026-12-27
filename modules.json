@@ -237,6 +237,7 @@
       "readme": "erpnext_drive_integrations/portal/README.md",
       "paths": [
         "tests/test_phone_signout.py",
+        "tests/test_same_person.py",
         "tests/test_browser_block.py",
         "tests/test_desk_keys.py",
         "tests/test_desk_notices.py",

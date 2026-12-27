@@ -99,11 +99,18 @@ def _in_utc(state):
 
 
 def zone_changed(doc, method=None):
-    """System Settings, on_update: a new time zone moves no time of the record; it is written down for the administrators."""
+    """System Settings, on_update: a new time zone moves no time of the record; it is written down, and the administrators (their
+    alert inbox) and the owner are told. The first choice on a new site is no change."""
     if doc.has_value_changed('time_zone'):
         before = doc.get_doc_before_save()
         record(f'the time zone of the site was changed from {(before and before.time_zone) or "none"} to {doc.time_zone or "none"}; '
                "the owner's times stay as they were")
+        if before and before.time_zone and doc.time_zone:
+            from erpnext_drive_integrations.custom_hr import app_settings
+            place = lambda name: str(name).rpartition('/')[2].replace('_', ' ')
+            values = {'by': full_name(frappe.session.user), 'before': place(before.time_zone), 'after': place(doc.time_zone)}
+            app_settings.alert('time-zone-changed', rules.text('notice_time_zone', **values)[:140], '')
+            tell(users(), 'notice_time_zone', **values)
 
 
 # ---------- the sealed text ----------

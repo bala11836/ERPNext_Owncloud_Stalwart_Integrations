@@ -541,6 +541,22 @@ class AtTheSignInService(Case):
                 self.assertEqual(self.left(later=60), [], 'asked again')
                 self.assertTrue(set(self.asked) <= {'others'})
 
+    def test_without_our_part_there_everything_is_not_done_and_that_is_said(self):
+        self.answers = [404]
+        self.assertFalse(phone_signout.end_everything('pm@x'), 'Drive, mail and chat may still be open')
+        self.assertEqual((sorted(self.gone), self.left(later=60)), (['a', 'b', 'c', 'e', 'f'], []))
+
+    def test_an_unfinished_all_goes_on_when_the_person_is_let_back_in(self):
+        """It spares later sign-ins by its time (test_browser_block_signin); dropped, Drive, mail and chat would stay open."""
+        self.assertFalse(hasattr(phone_signout, 'let_back_in'))
+        with mock.patch.object(signin_service, 'config', return_value=('x', 'y')):
+            phone_signout.end_everything_later('pm@x')
+        for name in ('presence', 'administrators', 'admin_phone'):
+            code = (Path(__file__).resolve().parents[1] / f'erpnext_drive_integrations/custom_hr/{name}.py').read_text(encoding='utf-8')
+            self.assertNotIn('let_back_in', code, name)
+        self.assertEqual(self.left(later=60), [])
+        self.assertEqual(self.asked, ['all'])
+
     def test_everything_later_is_kept_before_the_job(self):
         with mock.patch.object(signin_service, 'config', return_value=('x', 'y')):
             phone_signout.end_everything_later('pm@x')

@@ -4,8 +4,9 @@
 const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
-const { webFrameMain, app, BaseWindow, WebContentsView, Menu, Tray, clipboard, desktopCapturer, dialog, ipcMain, powerMonitor, screen, session, shell } = require('electron');
+const { webFrameMain, app, BaseWindow, WebContentsView, Menu, Tray, clipboard, desktopCapturer, dialog, ipcMain, nativeTheme, powerMonitor, screen, session, shell } = require('electron');
 const core = require('./core.js');
+const colours = require('./colours.js');
 const { isFileAnswer } = require('./web.js');
 const { Files, again } = require('./files.js');
 const { Node } = require('./node.js');
@@ -87,7 +88,7 @@ class App {
     fs.mkdirSync(this.drop, { recursive: true });
     this.emptyDrop();
     const at = screen.getDisplayNearestPoint(screen.getCursorScreenPoint()).bounds;
-    const w = this.window = new BaseWindow({ ...at, show: false, frame: false, title: this.config.name, backgroundColor: '#ffffff', resizable: true, maximizable: false, fullscreenable: true, roundedCorners: false, thickFrame: false });
+    const w = this.window = new BaseWindow({ ...at, show: false, frame: false, title: this.config.name, backgroundColor: this.shades.canvas, resizable: true, maximizable: false, fullscreenable: true, roundedCorners: false, thickFrame: false });
     // Before anything is in it: a program that copies the screen gets no picture of this window.
     w.setContentProtection(true);
     // Alt+F4 does nothing; Close in the taskbar's menu puts the window away.
@@ -101,10 +102,10 @@ class App {
       this.taken.add('Space');      // its keyUp still comes, and no page hears it
       if (!again && f) this.deskKey('commands', web ? 'web' : f === this.desk ? 'desk' : 'page');
     });
-    w.on('minimize', () => { this.awayChanged(true); if (this.outside) this.outside.look(); });
+    w.on('minimize', () => { this.awayChanged(true); this.markCover.rest(); if (this.outside) this.outside.look(); });
     w.on('restore', () => { this.fit(); this.awayChanged(false); });
     w.on('show', () => { if (!w.isMinimized() && !this.firstAt) this.awayChanged(false); });
-    w.on('focus', () => { this.focus(); this.questionShown(); });
+    w.on('focus', () => { if (this.nameMark) this.layout(); this.focus(); this.questionShown(); });
     w.on('blur', () => this.question.hidden());
     w.on('resize', () => this.layout());
     w.on('move', () => { if (this.nameMark) this.layout(); });
@@ -113,8 +114,11 @@ class App {
     w.on('session-end', () => { this.log('window: Windows ends the session'); this.end(true); });
     screen.on('display-metrics-changed', () => this.fit());
     screen.on('display-removed', () => this.fit());
+    nativeTheme.on('updated', () => this.paint());
     this.awayNow = null;
     this.markAgain = 0;
+    this.markCover = new core.NameCover();
+    this.markSaid = this.markDrawn = this.webCovered = false;
     await this.sessions();
     this.listen();
     this.showPage('strip', 'strip', {});
@@ -132,6 +136,26 @@ class App {
     this.timer = setInterval(() => this.tick(), 1000);
     this.tick();
   }
+
+  // ---- the colours: the person's own while the Desk is there, else the default in the PC's light or dark --------------------
+
+  // Nobody sees at the sign-in who was here before: nothing of it is kept, on the disk neither.
+  get theme() { return this.personTheme || { colour: colours.DESK_DEFAULT, dark: nativeTheme.shouldUseDarkColors }; }
+  get shades() { return colours.deskColours(this.theme.colour, this.theme.dark); }
+  // null: the default again.
+  dress(theme) { this.personTheme = theme && { colour: colours.known(theme.colour), dark: theme.dark }; this.paint(); }
+  paint() {
+    const theme = JSON.stringify(this.theme), c = this.shades;
+    if (theme === this.painted || !this.window || this.window.isDestroyed()) return;
+    this.painted = theme;
+    this.window.setBackgroundColor(c.canvas);
+    for (const [name, slot] of Object.entries(this.slots)) if (name !== 'mark' && lives(slot.view)) { this.ground(name, slot.view); slot.view.webContents.send('wc', 'look', theme); }
+    this.deskGround();
+  }
+  // What a view shows until its page is drawn.
+  ground(name, view) { view.setBackgroundColor(name === 'strip' ? this.shades.bar : this.shades.canvas); }
+  // Another page than the Desk's in its view, as the sign-in, may count on a white ground.
+  deskGround() { if (lives(this.desk)) this.desk.setBackgroundColor(!this.desk.webContents.getURL() || this.onDesk() ? this.shades.canvas : '#ffffff'); }
 
   fit() {
     const w = this.window;
@@ -159,12 +183,14 @@ class App {
     if (lives(this.desk)) this.desk.setVisible(!this.veiled);
     this.deskTop = top;
     put(slots.page && slots.page.view, 0, top, width, bottom - top);
-    const out = this.outside, front = out && this.deskInFront() ? out.front : null, shown = !!out && out.shown && this.deskInFront(), from = top + this.state.bar;
+    const out = this.outside, there = out && this.deskInFront() ? out.front : null, shown = !!out && out.shown && this.deskInFront(), from = top + this.state.bar;
+    this.placeMark(shown && !whole ? { from, height: bottom - from } : null);
+    const covered = !!there && !this.markOver(), front = covered ? null : there;      // no website without the name over it
+    if (covered !== this.webCovered) { this.webCovered = covered; this.webPage(); if (shown) this.focus(); }
     put(slots.web && slots.web.view, 0, from, width, front ? BAR : bottom - from);
     if (slots.web) slots.web.view.setVisible(shown);
     if (out) for (const v of out.views) { v.setVisible(v === front); if (v === front) put(v, 0, from + BAR, width, bottom - from - BAR); }
     if (slots.find) put(slots.find.view, width - FIND - 20, (front ? from + BAR : top) + 4, FIND, BAR);
-    this.placeMark(shown && !whole ? { from, height: bottom - from } : null);
     this.stack(front, whole);
     this.coverAgain();
   }
@@ -177,16 +203,24 @@ class App {
     if (!has || !lives(this.slots.mark && this.slots.mark.view)) {
       if (this.markMaking || up() < this.markAgain) return;      // it is being made; or it could not be, a moment ago
       this.markMaking = true;
-      try { this.makeMark(); } catch (e) { this.markAgain = up() + 1000; this.log('window: the name could not be shown over the websites, ' + (e && e.name)); return; } finally { this.markMaking = false; }
+      try { this.makeMark(); this.markFailed = false; } catch (e) { this.markAgain = up() + 1000; if (!this.markFailed) this.log('window: the name has no window, ' + (e && e.name)); this.markFailed = true; return; } finally { this.markMaking = false; }
     }
     const m = this.markWindow, at = this.window.getContentBounds(), b = { x: at.x, y: at.y + area.from, width: at.width, height: area.height }, now = m.getBounds();
     if (Object.keys(b).some(k => b[k] !== now[k])) m.setBounds(b);
     this.slots.mark.view.setBounds({ x: 0, y: 0, width: b.width, height: b.height });
-    if (!m.isVisible()) m.showInactive();
+    // Windows may put a window that appears above the program in front: so it appears only while ours has the keyboard. The next 'focus' comes here again.
+    if (!m.isVisible() && this.window.isFocused()) { m.showInactive(); if (!this.window.isFocused()) m.hide(); }
+  }
+  markOver() {
+    const m = this.markWindow, drawn = this.markDrawn && !!m && !m.isDestroyed() && m.isVisible();
+    const said = this.markCover.look(up(), { said: this.markSaid, wanted: !!this.nameMark, drawn, ours: this.window.isFocused() });
+    if (said === 'silent') this.log('web: the Desk did not say in time whose name stands over a website; it is shown without');
+    if (said === 'missing') this.log('window: the name could not be shown over a website; it is shown without');
+    return !!said;
   }
   makeMark() {
     if (this.markWindow && !this.markWindow.isDestroyed()) this.markWindow.destroy();
-    if (this.slots.mark && !lives(this.slots.mark.view)) delete this.slots.mark;
+    if (this.slots.mark && !lives(this.slots.mark.view)) { delete this.slots.mark; this.markDrawn = false; }      // one that lives has its line still, and does not say so again
     const m = this.markWindow = new BaseWindow({ parent: this.window, show: false, frame: false, transparent: true, backgroundColor: '#00000000', focusable: false, resizable: false, movable: false, minimizable: false, maximizable: false, fullscreenable: false,
       skipTaskbar: true, hasShadow: false, roundedCorners: false, thickFrame: false });
     m.setIgnoreMouseEvents(true);
@@ -199,7 +233,7 @@ class App {
   // The server's time when the Desk said it, and what Windows has counted since: never the PC's clock.
   markNow() {
     const n = this.nameMark;
-    if (n) this.showPage('mark', 'mark', { name: core.nameText(n.name, n.now * 1000 + up() - n.at), strength: n.strength }); else this.hidePage('mark');
+    if (n) this.showPage('mark', 'mark', { name: core.nameText(n.name, n.now * 1000 + up() - n.at), strength: n.strength }); else { this.markDrawn = false; this.hidePage('mark'); }
   }
 
   // Lowest first. Support's strip and Close are above everything a page can draw.
@@ -215,7 +249,7 @@ class App {
   get front() {
     const s = this.slots;
     if (s.page && s.page.page) return s.page.view;
-    return (this.outside && this.deskInFront() && this.outside.shown && (this.outside.front || (s.web && s.web.view))) || this.desk;
+    return (this.outside && this.deskInFront() && this.outside.shown && ((!this.webCovered && this.outside.front) || (s.web && s.web.view))) || this.desk;
   }
   focus() { const v = this.front; if (lives(v) && this.window.isFocused()) v.webContents.focus(); }
   putAway() { if (!this.state.ending) this.window.minimize(); }
@@ -307,6 +341,7 @@ class App {
       const a = core.parseAddress(q.url), file = a && a.origin === core.PAGES ? a.path.slice(1) : '', type = core.pageFileType(file);
       let body = null;
       if (type && q.method === 'GET') try { body = fs.readFileSync(path.join(this.pages, file)); } catch { /* there is none */ }
+      if (body && file.endsWith('.html')) body = colours.themed(body.toString('utf8'), this.theme);
       return new Response(body, { status: body ? 200 : 404, headers: { 'content-type': (type || 'text/plain') + '; charset=utf-8', 'x-content-type-options': 'nosniff', 'cache-control': 'no-store', 'cross-origin-resource-policy': 'same-origin' } });
     });
     own.setPermissionRequestHandler((wc, p, answer) => answer(false));
@@ -370,8 +405,8 @@ class App {
     s.on('will-download', (e, item, wc) => { e.preventDefault(); this.emptyDrop(); this.lateFile(item.getURLChain(), item.getFilename(), wc); });
 
     this.outside = new Outside({
-      config, log: t => this.log(t), layout: () => this.webChanged(), tell: (event, bytes) => this.tellDesk('web', event, bytes), removeView: v => this.removeView(v),
-      onKey: (wc, e, input) => this.onKey(wc, e, input, 'web'), window: () => this.window, calm: () => this.window.isVisible() && !this.window.isMinimized() && this.deskInFront() && !this.pageNow()[0] && !this.question.open && !this.stopped && !s.ending, emptyDrop: () => this.emptyDrop(), filter: this.checks.filter, fit: () => { this.fit(); this.layout(); },
+      config, log: t => this.log(t), ownLink: a => this.ownLink(a), ground: () => this.shades.canvas, layout: () => this.webChanged(), tell: (event, bytes) => this.tellDesk('web', event, bytes), removeView: v => this.removeView(v),
+      onKey: (wc, e, input) => this.onKey(wc, e, input, 'web'), window: () => this.window, calm: () => !this.webCovered && this.window.isVisible() && !this.window.isMinimized() && this.deskInFront() && !this.pageNow()[0] && !this.question.open && !this.stopped && !s.ending, emptyDrop: () => this.emptyDrop(), filter: this.checks.filter, fit: () => { this.fit(); this.layout(); },
     }, { never: path.join(__dirname, 'web_never.json'), dropFolder: this.drop });
     await this.outside.start();
   }
@@ -456,13 +491,15 @@ class App {
 
   tellPage(slot) { if (slot.ready && lives(slot.view)) slot.view.webContents.send('wc', 'state', slot.state); }
   onDesk() { const wc = lives(this.desk) && this.desk.webContents; return !!wc && core.originOf(wc.getURL()) === this.config.deskOrigin; }
-  tellDesk(name, value, bytes) { if (this.state.deskReady && this.onDesk()) this.desk.webContents.mainFrame.send('wc', name, JSON.stringify(value === undefined ? null : value), bytes); }
+  // false: the Desk is not there, and nothing was said.
+  tellDesk(name, value, bytes) { if (!this.state.deskReady || !this.onDesk()) return false; this.desk.webContents.mainFrame.send('wc', name, JSON.stringify(value === undefined ? null : value), bytes); return true; }
 
   pageSaid(slot, name, args) {
     const call = core.parsePageCall(slot.page, name, args);
     if (!call) { this.log("bridge: a page's call was refused"); return; }
     if (call.what === 'act') { this.act(call.act, call.id, slot); return; }
     slot.ready = true;
+    slot.view.webContents.send('wc', 'look', JSON.stringify(this.theme));      // it may have changed while the page loaded
     this.tellPage(slot);
     if (slot.page === 'support-ask') this.questionShown();
     if (slot.page === 'support-bar') this.sayBar();
@@ -506,8 +543,9 @@ class App {
         this.answerDesk(call.n, code);
         break;
       }
+      case 'look': if (this.page !== this.undressed) this.dress(call); break;      // not from the page of somebody who signed out
       case 'web.answered': this.outside.answered(call.id, call.state); break;
-      case 'web.mark': this.nameMark = call.mark && { ...call.mark, at: up() }; this.markNow(); break;
+      case 'web.mark': this.markSaid = true; this.nameMark = call.mark && { ...call.mark, at: up() }; this.markNow(); this.layout(); break;
       case 'web.show': this.outside.show(); this.focus(); break;
       case 'web.hide': this.outside.hide(); this.focus(); break;
       case 'support.open': this.opened = call.id; this.watch.begins(); if (this.node) this.node.send({ t: 'support_open', id: call.id }); else this.tellDesk('support', { type: 'ended', reason: 'lost' }); break;
@@ -561,6 +599,8 @@ class App {
 
   signedOut(pageStays) {
     const s = this.state;
+    this.undressed = this.page;
+    this.dress(null);
     s.turn++;
     this.offline.clear();
     this.notices.clear();
@@ -586,7 +626,7 @@ class App {
     this.refresh();
   }
 
-  webOut() { this.nameMark = null; this.markNow(); return this.outside ? this.outside.wipe() : Promise.resolve(); }
+  webOut() { this.markSaid = false; this.markCover.clear(); this.nameMark = null; this.markNow(); return this.outside ? this.outside.wipe() : Promise.resolve(); }
 
   // What our sites keep in the engine (sign-ins, lists, drafts, what works without a connection) goes at a sign-out, as on a thin client: the next
   // person may sit at the same PC. Not at once: the Desk's sign-out still needs it, and so does each app's own. It goes when the Desk has been
@@ -771,6 +811,7 @@ class App {
       case 'open_site': if (!this.outside.open(id)) { this.webPage(); this.focus(); } break;
       case 'show_site': this.outside.activate(id === '-' ? '' : id); this.webPage(); this.focus(); break;
       case 'close_site': this.outside.close(id); this.webPage(); this.focus(); break;
+      case 'drawn': if (this.nameMark && !this.markDrawn) { this.markDrawn = true; this.layout(); } break;
       case 'new_tab': this.outside.newTab(); this.focus(); break;
       case 'go': this.outside.go(id); break;
       case 'ask': this.outside.ask(id); break;
@@ -828,7 +869,7 @@ class App {
     this.webAt = n;
     if (this.outside.shown && this.deskInFront()) this.focus();
   }
-  webPage() { if (this.outside && (this.outside.shown || (this.slots.web && this.slots.web.page))) this.showPage('web', 'web', this.outside.state); }
+  webPage() { if (this.outside && (this.outside.shown || (this.slots.web && this.slots.web.page))) this.showPage('web', 'web', { ...this.outside.state, covered: this.webCovered }); }
 
   hidePage(name) {
     const slot = this.slots[name];
@@ -847,13 +888,14 @@ class App {
     if (!slot) {
       const view = new WebContentsView({ webPreferences: { session: this.ownSession, sandbox: true, contextIsolation: true, nodeIntegration: false, focusOnNavigation: false, backgroundThrottling: false, spellcheck: false } });
       slot = this.slots[name] = { view, page: '', state: '', ready: false };
+      if (name !== 'mark') this.ground(name, view);
       const wc = view.webContents;
       const only = e => { if (e.url !== 'about:blank' && !(e.isMainFrame && core.originOf(e.url) === core.PAGES)) e.preventDefault(); };
       wc.on('will-frame-navigate', only);
       wc.on('will-redirect', e => e.preventDefault());
       wc.setWindowOpenHandler(() => ({ action: 'deny' }));
       wc.on('before-input-event', (e, input) => this.onKey(wc, e, input, 'page'));
-      wc.on('render-process-gone', () => { this.log('page: its process ended by itself'); slot.page = ''; setTimeout(() => { if (name === 'strip') this.showPage('strip', 'strip', {}); else if (name === 'mark') this.markNow(); else this.refresh(); }, 1000); });
+      wc.on('render-process-gone', () => { this.log('page: its process ended by itself'); slot.page = ''; if (name === 'mark') { this.markDrawn = false; this.layout(); } setTimeout(() => { if (name === 'strip') this.showPage('strip', 'strip', {}); else if (name === 'mark') this.markNow(); else this.refresh(); }, 1000); });
       wc.on('content-bounds-updated', e => e.preventDefault());
     }
     if (slot.page !== page) {
@@ -930,6 +972,7 @@ class App {
     const view = this.desk = new WebContentsView({ webPreferences: { session: this.session, sandbox: true, contextIsolation: true, nodeIntegration: false, nodeIntegrationInSubFrames: true, webSecurity: true, focusOnNavigation: false, plugins: true,
       backgroundThrottling: false, spellcheck: false, additionalArguments: ['--wc=' + given], disableBlinkFeatures: 'DocumentPictureInPictureAPI' } });
     const wc = view.webContents;
+    this.deskGround();
     wc.setWebRTCIPHandlingPolicy('disable_non_proxied_udp');
     wc.files = new Files(wc, {
       may: address => {
@@ -951,7 +994,7 @@ class App {
     const stays = () => { this.watch.stays(); this.coverAgain(); };
     wc.on('did-stop-loading', () => { this.settle(); if (!wc.isLoadingMainFrame()) stays(); });
     wc.on('input-event', (e, input) => { if (/^(?:rawKeyDown|keyDown|mouseDown|touchStart|pointerDown)$/.test(input.type)) this.touched = true; });
-    wc.on('did-navigate', (e, address, status) => { this.touched = false; this.passkeys = 0; s.deskReady = false; this.started(); this.moved(address); this.committed(status, address); this.pageGone(); this.watch.stays(); this.status = status; });
+    wc.on('did-navigate', (e, address, status) => { this.touched = false; this.passkeys = 0; s.deskReady = false; this.started(); if (!core.isDeskPage(config, address)) this.dress(null); this.deskGround(); this.moved(address); this.committed(status, address); this.pageGone(); this.watch.stays(); this.status = status; });
     wc.on('did-frame-navigate', (e, address, code, text, main, process, frame) => {
       const f = !main && address === 'about:blank' && this.emptying.size ? webFrameMain.fromId(process, frame) : null;
       if (f) this.emptying.delete(f.frameTreeNodeId);
@@ -1049,6 +1092,16 @@ class App {
     if (a) this.tellDesk('web', { type: 'blocked', host: a.host });
   }
 
+  // An address of ours, typed in the box of the outside websites: as a link to it. false: the Desk has no place for it.
+  ownLink(address) {
+    // The Desk's host alone, as people type it, is the Desk too, whatever the path of its page.
+    const link = address === this.config.deskOrigin + '/' ? { site: '', path: '' } : core.linkOf(this.config, address);
+    if (!link || !this.deskRuns()) return false;
+    if (link.path) this.newWindow(this.desk.webContents, null, address, true);
+    else { this.log('site: a link for the Desk, desk'); this.tellDesk('open-link', { path: '/' }); }      // the Desk's page itself: it comes to the front
+    return true;
+  }
+
   newWindow(wc, frame, address, click) {
     const { config } = this;
     if (!address || address.startsWith('about:')) { this.log("window: a page's own window was refused"); return; }
@@ -1056,6 +1109,8 @@ class App {
     const go = core.decide(config, { address, click });
     if (go === 'web') return this.outsideLink(address);
     if (go !== 'load') { this.log('site: blocked in a new window, ' + core.kindOf(config, address)); return; }
+    // Not a link, and not asked for as a file either: with the person's sign-in it would do what it says.
+    if (core.originOf(address) === config.deskOrigin && core.hasCommand(address)) { this.log('site: blocked in a new window, an address with a command'); return; }
     if (!this.deskRuns()) { if (this.desk) this.desk.webContents.loadURL(address).catch(() => {}); return; }      // at the sign-in: nothing is open that could be lost
     const link = core.linkOf(config, address);
     // A file somebody sent is a file while it is here; in the archive, or ended, its address is a page.
@@ -1331,7 +1386,8 @@ class App {
     if (s.noteLeft && !this.away && !--s.noteLeft) this.refresh();      // it waits for a person who is away
     if (!this.configured) return;
     this.copies();
-    if (this.nameMark) { this.markNow(); if (this.outside && this.outside.shown && !lives(this.markWindow && !this.markWindow.isDestroyed() && this.slots.mark && this.slots.mark.view)) this.layout(); }
+    if (this.nameMark) this.markNow();
+    if (this.webCovered || (this.nameMark && this.outside && this.outside.shown && !lives(this.markWindow && !this.markWindow.isDestroyed() && this.slots.mark && this.slots.mark.view))) this.layout();
     if (now >= this.copiesAt && this.holds && !this.due) this.askCopies();
     this.offline.check(now, this.config.offline_hours);
     this.watchDesk();

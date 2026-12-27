@@ -19,8 +19,10 @@
     pen.font = '600 16px system-ui,sans-serif';
     const img = new Image(), mine = last;
     img.src = 'data:image/svg+xml,' + encodeURIComponent(tile(name, strength, pen.measureText(name).width));
-    try { await img.decode(); } catch { /* the one before stays until this one can be drawn */ }
-    if (mine === last) el.style.backgroundImage = `url("${img.src}")`;
+    try { await img.decode(); } catch { return; }      // the one before stays; without one the websites stay covered
+    if (mine !== last) return;
+    el.style.backgroundImage = `url("${img.src}")`;
+    wc.act('drawn');
   }
   wc.on('state', show);
   Promise.resolve(wc.state()).then(show);

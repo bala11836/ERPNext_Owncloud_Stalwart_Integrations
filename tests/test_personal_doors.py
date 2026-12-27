@@ -266,6 +266,31 @@ class Stored(Doors):
         self.assertIn('Property Setter PS-2', records[0])
         self.assertIn(doors.__name__ + '.tell_stored', personal_hooks.after_migrate)
 
+    def test_a_setting_of_an_app_that_is_gone_stops_no_migrate(self):
+        def get_meta(doctype, **_):
+            if doctype == 'Gone':
+                raise ImportError('DocType Gone not found')
+            return self.meta(doctype)
+        rows = {'Property Setter': [Row(name='PS-0', doc_type='Gone', field_name=None, property='autoname', value='X.pan_number.##'),
+                                    Row(name='PS-2', doc_type='Employee', field_name=None, property='autoname', value='X.pan_number.##')],
+                'Custom Field': [Row(name='CF-0', dt='Gone', fieldname='naming_series', options='X.pan_number.##'), Row(name='CF-1', dt='Employee', fieldname='x', is_virtual=1)],
+                'Document Naming Rule': [Row(name='NR-0', document_type='Gone', prefix='X.pan_number.'), Row(name='NR-1', document_type='Employee', prefix='X-')]}
+        logged = []
+        self.put(fake, 'get_meta', get_meta)
+        self.put(fake, 'get_all', lambda kind, **_: rows[kind])
+        self.put(fake, 'log_error', lambda **given: logged.append(given['title']))
+        self.put(doors.rules, 'hidden_field', lambda about, name: name == 'pan_number')
+        self.assertEqual(doors.stored(), ['Custom Field CF-1', 'Document Naming Rule NR-1', 'Property Setter PS-2'])
+        self.assertEqual([title.rsplit(' ', 1)[-1] for title in logged], ['PS-0', 'CF-0', 'NR-0'])
+        for broken in ('get_all', 'get_global', 'record'):
+            logged.clear()
+            with mock.patch.object({'get_all': fake, 'get_global': fake.db, 'record': ownership}[broken], broken, mock.Mock(side_effect=RuntimeError('x')), create=True), \
+                    mock.patch.object(fake.db, 'set_global', mock.Mock(), create=True):
+                if broken == 'record':
+                    self.put(fake.db, 'get_global', lambda key: None)
+                doors.tell_stored()
+            self.assertTrue(logged, broken)
+
     def test_an_index_that_cannot_be_built_is_empty_and_not_the_old_one(self):
         for broken in ('sync_global_search', 'rebuild_for_doctype', None):
             done, logged = [], []

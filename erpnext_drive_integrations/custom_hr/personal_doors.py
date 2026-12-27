@@ -219,32 +219,50 @@ def _shows(about, field, what, value):
         or bool(names_with(about, field, what, value))) or what == 'permlevel' and field in hidden and str(value or 0) != str(hidden[field])
 
 
+def _shows_field(row):
+    ours = OF_THE_APPS.get((row.get('dt'), row.get('fieldname')))
+    return any(_shows(row.get('dt'), row.get('fieldname'), what, row.get(what)) for what in SETTINGS
+               if not (what == 'fetch_from' and ours and row.get(what) == ours))
+
+
+def _shows_rule(row):
+    about = row.get('document_type')
+    return about in rules.RIGHTS or about in rules.HIDDEN or names_hidden(about, row.get('prefix'))
+
+
+SETTINGS = ('is_virtual', 'fetch_from', 'options', 'default', *rules.SHOWN[:-1])
+STORED = (('Property Setter', ('doc_type', 'field_name', 'property', 'value'),
+           lambda row: _shows(row.get('doc_type'), row.get('field_name'), row.get('property'), row.get('value'))),
+          ('Custom Field', ('dt', 'fieldname', *SETTINGS), _shows_field),
+          ('Document Naming Rule', ('document_type', 'prefix'), _shows_rule))
+
+
 def stored():
-    """Property Setters, Custom Fields and naming rules of this site that would be refused today, by name. Changes nothing."""
+    """Property Setters, Custom Fields and naming rules of this site that would be refused today, by name. Changes nothing. A row that cannot
+    be read (its record type went with an app) is logged and left out."""
     found = []
-    for row in frappe.get_all('Property Setter', fields=['name', 'doc_type', 'field_name', 'property', 'value']) or []:
-        if _shows(row.get('doc_type'), row.get('field_name'), row.get('property'), row.get('value')):
-            found.append(f"Property Setter {row['name']}")
-    settings = ('is_virtual', 'fetch_from', 'options', 'default', *rules.SHOWN[:-1])
-    for row in frappe.get_all('Custom Field', fields=['name', 'dt', 'fieldname', *settings]) or []:
-        ours = OF_THE_APPS.get((row.get('dt'), row.get('fieldname')))
-        if any(_shows(row.get('dt'), row.get('fieldname'), what, row.get(what)) for what in settings
-               if not (what == 'fetch_from' and ours and row.get(what) == ours)):
-            found.append(f"Custom Field {row['name']}")
-    for row in frappe.get_all('Document Naming Rule', fields=['name', 'document_type', 'prefix']) or []:
-        if row.get('document_type') in rules.RIGHTS or row.get('document_type') in rules.HIDDEN or names_hidden(row.get('document_type'), row.get('prefix')):
-            found.append(f"Document Naming Rule {row['name']}")
+    for kind, fields, shows in STORED:
+        for row in frappe.get_all(kind, fields=['name', *fields]) or []:
+            try:
+                if shows(row):
+                    found.append(f"{kind} {row['name']}")
+            except Exception:  # noqa: BLE001
+                frappe.log_error(title=f"Personal data: could not check {kind} {row['name']}"[:140])
     return sorted(found)
 
 
 def tell_stored():
     """After a migrate: what was made before these rules stands in the owner's record, once, and is printed for the operator. A person decides
-    about each; nothing is deleted."""
+    about each; nothing is deleted. It never stops a migrate: what failed is logged, and looked at again after the next one."""
     from erpnext_drive_integrations.custom_hr import ownership
-    found = stored()
-    mark = hashlib.sha256(json.dumps(found).encode()).hexdigest() if found else None
-    if found and frappe.db.get_global(FOUND) != mark:
-        text = f'{len(found)} settings from before show hidden personal values elsewhere: ' + ', '.join(found[:50])
-        ownership.record(text)
-        print(text)
-    frappe.db.set_global(FOUND, mark)
+    try:
+        found = stored()
+        mark = hashlib.sha256(json.dumps(found).encode()).hexdigest() if found else None
+        if found and frappe.db.get_global(FOUND) != mark:
+            text = f'{len(found)} settings from before show hidden personal values elsewhere: ' + ', '.join(found[:50])
+            ownership.record(text)
+            print(text)
+        frappe.db.set_global(FOUND, mark)
+    except Exception:  # noqa: BLE001
+        frappe.log_error(title='Personal data: the settings from before could not be checked')
+        print('Personal data: the settings from before could not be checked. See the error log.')

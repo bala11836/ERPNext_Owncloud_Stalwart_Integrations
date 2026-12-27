@@ -169,7 +169,7 @@ def remove(user):
     other one who can act is left, the owner becomes the administrator first."""
     actor = ownership.signed_owner()
     with ownership.change() as state:
-        person = _admin_named(user, state)
+        person = _admin_named(user, dict(state, admins=[*state['admins'], *holders()]))   # who holds the role around the record too
         handed = _hand_to_owner(state, person)
         _set_role(person, False)
         state['admins'] = [u for u in state['admins'] if u != person]

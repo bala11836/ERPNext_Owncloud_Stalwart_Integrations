@@ -12,7 +12,8 @@
   row of `Team Task Scope` no longer makes one. Who was one before stays one (`setup`).
 
 Everything is kept in the sealed owner record, under `installed`: {role: {account: {by, at}}} for the administrators and HR Heads,
-{department: {account: {by, at}}} for the heads, `list` (it waits for the owner), `confirmed`, `log` (the last changes).
+{department: {account: {by, at}}} for the heads, `list` (it waits for the owner), `confirmed`, `log` (the last changes). Who holds one of the
+two roles without standing there got it around the system (SQL on the server): the list shows them as `unknown`.
 Guide: docs/guides/owner-and-administrators.md, section 3a.
 """
 import hashlib
@@ -44,6 +45,19 @@ def _mine(user, names):
 def holders(role=HR_ROLE):
     rows = frappe.get_all('Has Role', filters={'role': role, 'parenttype': 'User'}, pluck='parent') or []
     return sorted({str(u) for u in rows if u not in administrators.BUILT_IN})
+
+
+def accept(state):
+    """The HR Heads as they are now count as known: at the first migrate with this rule, and when the server takes the roles over
+    (`ownership.accept_on_server`, a record that starts afresh)."""
+    book, now = _book(state), holders()
+    book[HR] = {user: book[HR].get(_mine(user, book[HR])) or {'by': None, 'at': None} for user in now}
+    book['hr_known'] = True
+
+
+def _admins(state):
+    """The administrators of the record and whoever holds the role without it."""
+    return sorted({*state['admins'], *(u for u in holders(rules.ADMIN_ROLE) if not rules.among(u, state['admins']))})
 
 
 def _log(book, act, role, user, by, department=None):
@@ -216,6 +230,8 @@ def setup(state):
     """At every install and migrate, from `ownership.setup`: who heads a department already stays its head, once; an owner who has never
     seen the list gets it."""
     book = _book(state)
+    if not book.get('hr_known'):
+        accept(state)
     if HEAD not in book and frappe.db.exists('DocType', 'Team Task Level'):
         book[HEAD] = {}
         for user, departments in _heads_before().items():
@@ -407,11 +423,12 @@ def give(user, role, department=None):
             state['admins'] = sorted({*state['admins'], person})   # `stamp` writes down by whom and when
         else:
             people = book[HR] if role == HR else book.setdefault(HEAD, {}).setdefault(department, {})
-            if rules.among(person, holders() if role == HR else people):
+            held = role == HR and rules.among(person, holders())
+            if _mine(person, people) and (held or role == HEAD):
                 refuse('already_admin', frappe.ValidationError)
-            if role == HR:
+            if role == HR and not held:
                 _role(person, HR_ROLE, True)   # `guard_two_roles` writes down by whom and when
-            else:
+            else:   # an HR Head the record did not know is known from now on
                 people[person] = {'by': actor, 'at': ownership.now().isoformat()}
                 _log(book, 'on', role, person, actor, department)
         others = administrators.active(state, but=actor)
@@ -428,12 +445,17 @@ def take(user, role, department=None):
     if role not in (ADMIN, HR, HEAD) or (role == HEAD) != bool(department):
         refuse('not_found', frappe.ValidationError)
     if role == ADMIN and ownership.users():
-        return dict(administrators.remove(user), role=role)
+        known = rules.among(str(user or '').strip(), ownership.current()['admins'])
+        answer = dict(administrators.remove(user), role=role)
+        if not known:   # `stamp` saw no change of the record
+            with ownership.change() as state:
+                _log(_book(state), 'off', ADMIN, answer['user'], frappe.session.user)
+        return answer
     actor, owner = _actor()
     with ownership.change() as state:
         _still(state, actor, owner)
         book = _book(state)
-        people = {ADMIN: state['admins'], HR: holders()}.get(role)
+        people = {ADMIN: _admins(state), HR: holders()}.get(role)
         if people is None:
             people = (book.get(HEAD) or {}).get(department) or {}
         person = _mine(str(user or '').strip(), people)
@@ -442,6 +464,8 @@ def take(user, role, department=None):
         if role == ADMIN:
             if is_first(person, state):
                 refuse('administrator_protected')   # nor themselves: stepping down is `administrators.leave`
+            if not rules.among(person, state['admins']):
+                _log(book, 'off', ADMIN, person, actor)
             _role(person, rules.ADMIN_ROLE, False)
             state['admins'] = [u for u in state['admins'] if u != person]
         else:
@@ -462,20 +486,21 @@ def take(user, role, department=None):
 # ---------- the list ----------
 
 def items(state):
-    """Everybody installed: role, department, account, name, by whom and when (None: from before this rule)."""
+    """Everybody installed: role, department, account, name, by whom and when (None: from before this rule); `unknown`: holds the role, but
+    the record does not know them."""
     book, owners, found = _book(state), ownership.users(), []
-    hr = holders()
+    hr, admins = holders(), _admins(state)
 
-    def row(role, user, kept, department=None):
+    def row(role, user, kept, department=None, unknown=False):
         by = (kept or {}).get('by')
         found.append({'role': role, 'user': user, 'full_name': ownership.full_name(user), 'department': department,
                       'by': by, 'by_name': ownership.full_name(by) if by and by not in ownership.SERVER else None,
                       'at': ownership.shown((kept or {}).get('at')), 'enabled': bool(frappe.db.get_value('User', user, 'enabled')),
-                      'owner': rules.among(user, owners)})
-    for user in sorted(state['admins']):
-        row(ADMIN, user, book[ADMIN].get(_mine(user, book[ADMIN])))
+                      'owner': rules.among(user, owners), 'unknown': unknown})
+    for user in admins:
+        row(ADMIN, user, book[ADMIN].get(_mine(user, book[ADMIN])), unknown=not rules.among(user, state['admins']))
     for user in hr:
-        row(HR, user, book[HR].get(_mine(user, book[HR])))
+        row(HR, user, book[HR].get(_mine(user, book[HR])), unknown=not _mine(user, book[HR]))
     for department, people in sorted((book.get(HEAD) or {}).items()):
         for user, kept in sorted(people.items()):
             row(HEAD, user, kept, department)
@@ -484,7 +509,7 @@ def items(state):
         if each['role'] in (ADMIN, HR) and not each['owner']:
             names.setdefault(_word(each['full_name']), set()).add((each['role'], each['user']))
     for each in found:
-        other = [u for u in (hr if each['role'] == ADMIN else state['admins'] if each['role'] == HR else []) if not rules.among(u, owners)]
+        other = [u for u in (hr if each['role'] == ADMIN else admins if each['role'] == HR else []) if not rules.among(u, owners)]
         each['both_roles'] = not each['owner'] and same_person(each['user'], other) or None
         each['same_name'] = not each['owner'] and len({role for role, _u in names.get(_word(each['full_name']), ())}) > 1
         each['was_hr_head'] = each['role'] == ADMIN and (rules.among(each['user'], book.get('was_both')) or HR_ROLE in (
@@ -494,14 +519,14 @@ def items(state):
 
 def _mark(found):
     """What the owner confirms is what they saw."""
-    seen = sorted([each['role'], each['user'], each['department'] or ''] for each in found)
+    seen = sorted([each['role'], each['user'], each['department'] or '', each['unknown']] for each in found)
     return hashlib.sha256(json.dumps(seen).encode()).hexdigest()[:16]
 
 
 @frappe.whitelist(methods=['GET'])
 def installed_list():
     """For the owner, and before the handover for the first administrator. `items` (`role`: administrator, hr_head, department_head; `user`,
-    `full_name`, `department`, `by`, `by_name`, `at`, `enabled`, `owner`, `both_roles`, `same_name`, `was_hr_head`), `to_confirm`, `mark`,
+    `full_name`, `department`, `by`, `by_name`, `at`, `enabled`, `owner`, `unknown`, `both_roles`, `same_name`, `was_hr_head`), `to_confirm`, `mark`,
     `no_hr_head`. Refusals: phone_only, owner_only."""
     from erpnext_drive_integrations.custom_hr import access
     user, state = ownership.require_app(), ownership.current()

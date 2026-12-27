@@ -155,6 +155,58 @@ class Installed(OwnerSite):
                          [('on', 'administrator', 'second@x', OWNER), ('off', 'administrator', 'second@x', OWNER)])
         self.assertEqual(installed.changes(now + day, now + 2 * day), [])
 
+    def around(self, user, *roles):
+        """A role written into the tables on the server: no rule sees it."""
+        self.world.committed['User'][user]['roles'].extend(roles)
+
+    def listed(self, user=OWNER):
+        return {(r['role'], r['user']): r for r in self.done(user, installed.installed_list)['items']}
+
+    def test_the_list_shows_who_got_a_role_around_the_system(self):
+        self.make_owner()
+        seen = self.done(OWNER, installed.installed_list)['mark']
+        self.around('second@x', 'System Manager')
+        self.around(HR, 'HR Manager')
+        self.act(OWNER)
+        self.assertEqual(self.code(installed.confirm, seen), 'request_too_old', 'not confirmed unseen')
+        found = self.listed()
+        self.assertEqual({key for key, row in found.items() if row['unknown']}, {('administrator', 'second@x'), ('hr_head', HR)})
+        self.act('second@x')
+        self.assertEqual(self.code(administrators.check_request), 'admin_not_confirmed', 'on the list, and still refused')
+        self.done(OWNER, installed.take, 'second@x', 'administrator')
+        self.assertEqual(self.roles('second@x'), ['Employee'])
+        self.assertEqual([(c['act'], c['user']) for c in self.state()['installed']['log']][-1], ('off', 'second@x'))
+        self.done(OWNER, installed.give, HR, 'hr_head')   # chosen by the owner: known
+        self.assertEqual((self.listed()['hr_head', HR]['unknown'], self.listed()['hr_head', HR]['by']), (False, OWNER))
+
+    def test_the_first_administrator_sees_and_takes_off_such_a_one_too(self):
+        self.around('second@x', 'System Manager')
+        self.assertTrue(self.listed(A)['administrator', 'second@x']['unknown'])
+        self.done(A, installed.take, 'second@x', 'administrator')
+        self.assertEqual(self.roles('second@x'), ['Employee'])
+
+    def test_an_hr_head_from_before_the_update_is_known_and_so_is_one_the_server_accepts(self):
+        with self.on_server():
+            self.world.rollback()
+            with ownership.change() as state:
+                state.pop('installed')
+            self.world.commit()
+            self.around(HR, 'HR Manager')
+            ownership.setup()
+            self.world.commit()
+        self.assertFalse(self.listed(A)['hr_head', HR]['unknown'])
+        self.around('second@x', 'HR Manager')
+        self.assertTrue(self.listed(A)['hr_head', 'second@x']['unknown'])
+        with self.on_server():
+            self.world.rollback()
+            ownership.setup()
+            self.world.commit()
+        self.assertTrue(self.listed(A)['hr_head', 'second@x']['unknown'], 'an update accepts nobody')
+        with self.on_server():
+            self.world.rollback()
+            ownership.accept_on_server()
+        self.assertFalse(self.listed(A)['hr_head', 'second@x']['unknown'])
+
     # ---------- one person, one of the two roles ----------
 
     def test_an_administrator_is_never_the_hr_head_nor_the_other_way(self):

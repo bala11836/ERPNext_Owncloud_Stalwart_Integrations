@@ -644,13 +644,14 @@ def accept_on_server():
     administrators as they are now. A record that cannot be read starts afresh, on the site config's owner."""
     if not console():
         refuse('server_only')
-    from erpnext_drive_integrations.custom_hr import administrators
+    from erpnext_drive_integrations.custom_hr import administrators, installed
     found = administrators.holders()
     if read() is UNREADABLE:
         _afresh(found)
     else:
         with change() as state:
             state['admins'] = found
+            installed.accept(state)
     record('administrators taken over as they are on the server')
     frappe.db.commit()
     return found
@@ -690,6 +691,8 @@ def _afresh(admins):
             row = db.execute('SELECT v FROM owner_record WHERE site=?', (frappe.local.site,)).fetchone()
             version = row['v'] if row else 0
     state = dict(json.loads(json.dumps(EMPTY)), v=version + 1, admins=list(admins))
+    from erpnext_drive_integrations.custom_hr import installed
+    installed.accept(state)
     sealed = seal(state)
     if frappe.db.exists(DOCTYPE, ROW):
         frappe.db.set_value(DOCTYPE, ROW, FIELD, sealed)

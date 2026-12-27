@@ -98,7 +98,7 @@ class TheFiles(unittest.TestCase):
                          'the address is only made shorter')
 
     def test_a_browser_that_kept_the_first_files_reads_the_new_ones(self):
-        self.assertIn('admin-computer.css?v=2', HTML)
+        self.assertIn('admin-computer.css?v=3', HTML)
         self.assertIn('admin-computer.js?v=3', HTML)
 
     def test_nothing_comes_from_another_place(self):

@@ -43,6 +43,13 @@ def about():
             'frappe_apps': apps, 'components': components}
 
 
+@frappe.whitelist(methods=['POST'])
+def keep_colour(colour=None):
+    """The person signed in chooses a colour theme for the Desk: one of the names in portal/colours.json."""
+    from erpnext_drive_integrations.portal import colours
+    return colours.keep(colour)
+
+
 @frappe.whitelist(methods=['GET'])
 def notifications():
     """The person's unread notifications of the business system, newest first."""

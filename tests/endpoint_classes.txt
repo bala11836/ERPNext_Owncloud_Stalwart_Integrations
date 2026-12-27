@@ -251,6 +251,7 @@ portal.browser_block.prove_session
 portal.browser_block.report
 portal.desk.about
 portal.desk.counts
+portal.desk.keep_colour
 portal.desk.notifications
 portal.hub.context
 portal.mobile.check_access

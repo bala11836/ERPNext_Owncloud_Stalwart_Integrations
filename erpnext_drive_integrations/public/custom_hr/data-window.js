@@ -19,6 +19,8 @@
     offline: 'No connection. Look on your phone to see if it was saved. This page looks again by itself.',
     noAnswer: 'No answer. Nothing was changed. Try again.',
   };
+  // After these what was chosen still stands. After any other refusal the lists on the form may be old: they are read again.
+  const STANDS = ['window_open_already', 'reason_needed', 'text_not_allowed', 'in_progress', 'limit_reached', 'signature_needed', 'qr_unavailable'];
   const main = document.getElementById('ac-main'), note = document.getElementById('ac-say');
   let turn = 0;            // counts the screens, so a late answer never draws over a newer one
   let change = null;       // the question whose code is shown
@@ -58,28 +60,32 @@
     if (ok && data && data.message) return data.message;
     const refused = new Error(SAY.noAnswer);
     refused.code = data && data.code;
-    try { refused.message = JSON.parse(JSON.parse(data._server_messages)[0]).message || refused.message; } catch (e) { /* keep */ }
+    try {
+      const said = JSON.parse(JSON.parse(data._server_messages)[0]).message;
+      if (said && /\s/.test(said.trim())) refused.message = said; // a sentence, never a bare code
+    } catch (e) { /* keep */ }
     throw refused;
   }
 
   function failed(error) {
     change = null;
     draw(error.code === 'sign_in_again' ? el('a', {className: 'ac-button ac-main', href: SIGN_IN, target: '_top', textContent: 'Sign in'})
-      : button('Read again', load, 'ac-main'));
+      : button('Read again', () => load(), 'ac-main'));
     say(error.message, 'ac-bad');
   }
 
-  async function load() {
+  /** `kept`: what was typed, and `text`, why the lists are read again. */
+  async function load(kept, text) {
     change = null;
     const now = draw();
-    say('');
+    say(text || '', 'ac-bad');
     try {
       const found = await call('personal_api.window_choices', {});
-      if (now === turn) form(found);
+      if (now === turn) form(found, kept);
     } catch (error) { if (now === turn) failed(error); }
   }
 
-  function form(found) {
+  function form(found, kept) {
     const names = found.administrators.map((each) => each.full_name);
     const label = (each) => (names.filter((name) => name === each.full_name).length > 1 ? `${each.full_name} (${each.user})` : each.full_name);
     const who = el('select', {required: true}, el('option', {value: '', textContent: ''}),
@@ -88,6 +94,12 @@
     const days = el('select', {}, ...Array.from({length: found.most_days}, (_, i) => el('option', {value: String(i + 1), textContent: String(i + 1)})));
     days.value = String(found.days);
     const why = el('textarea', {maxLength: 1000, rows: 3});
+    if (kept) {
+      if (found.administrators.some((each) => each.user === kept.user)) who.value = kept.user;
+      for (const box of what) box.checked = kept.kinds.split(',').includes(box.value);
+      if (Number(kept.days) <= found.most_days) days.value = kept.days;
+      why.value = kept.reason;
+    }
     const all = el('fieldset', {},
       el('label', {}, 'Who', who),
       el('fieldset', {className: 'dw-what'}, el('legend', {textContent: 'What'}), ...what.map((box) => el('label', {}, box, KINDS[box.value]))),
@@ -127,6 +139,7 @@
     } catch (error) {
       if (now !== turn) return;
       if (['sign_in_again', 'computer_only', 'not_allowed', 'owner_only'].includes(error.code)) failed(error);
+      else if (error.code && !STANDS.includes(error.code)) load(wanted.args, error.message);
       else say(error.code === 'window_open_already' ? already(wanted.name) : error.message, 'ac-bad'); // what was typed stays
     } finally { sending = false; }
   }
@@ -165,7 +178,7 @@
 
   function ended(text, tone) {
     change = null;
-    draw(el('div', {className: 'ac-row'}, button('Back', load, 'ac-main')));
+    draw(el('div', {className: 'ac-row'}, button('Back', () => load(), 'ac-main')));
     say(text, tone);
   }
 

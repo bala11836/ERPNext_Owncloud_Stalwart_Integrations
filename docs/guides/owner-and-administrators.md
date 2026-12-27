@@ -157,8 +157,19 @@ It replaces decisions 13 and 26 of 1 December 2026 ("the HR Head and the admin")
 - **No administrator sees personal data.** An administrator sees a person's name, department, designation, phone, work mail and account. The HR Head
   (HR Manager) sees everybody's pay, bank details, papers, faces and personnel records; the person their own; the HR Exec what was decided before (no pay).
   The owner sees what the owner saw before, while they are an administrator (the role Owner Records, given and taken by the system only).
-- **The roles that open personal data are the owner's to give,** on the phone: HR Manager and every role that reads a personal record type. An
-  administrator who holds one from before loses it at the first migrate and waits for the owner. An HR Head who is no administrator keeps the role.
+- **The roles that open personal data are the owner's to give,** on the phone: HR Manager and every role that reads a personal record type. For an
+  administrator, and for an account without an employee, so are Accounts Manager, Accounts User and the approver roles. An administrator who holds one from
+  before loses it when the site has a confirmed owner, and waits for that owner; before that nothing is taken. An HR Head who is no administrator keeps the role.
+- **Attendance, check-ins, leave, shifts, expense claims, appraisals, grievances and the like open by person** (`personal_people.py`), not by the role
+  Employee: one's own, those of the people below one, and those one is named to decide. An administrator gets one's own and what they are named for.
+- **Employees' bank accounts and payments** (Bank Account, Bank Transaction, Contract, Subscription) show to the Accounts roles, the HR Head and the person.
+- **An account stays with its employee:** no administrator renames, merges or deletes a person's account, links an account to an employee, or names an
+  administrator as approver or manager. The HR Head does. Nobody who is an administrator takes off or changes their own User Permissions.
+- **Reports that read past the rights** (Salary Register, Employee Birthday and others) run for the HR Head, the owner and, for their part, a window.
+- **Text with template code** (print formats, letter heads, notifications, mail templates, web pages, conditions of a workflow) reads no personal data,
+  bank account or booking, writes nothing and calls nothing outside; it prints the record it is given. The formats that come with the apps print as before.
+- **Nothing is copied out:** no field is filled from a personal record ("Fetch from"), and no notification, web hook or mailed report is made about one, its
+  comments, mails and files, a booking or an account. Automation Flow and the AI flows are set up on the server only.
 - **An administrator still registers and removes faces.** They see the picture just taken and who is registered, no other picture, score or place; a
   look-alike needs HR; their own phone holds no faces.
 - **One record** (`personal_window.py`): an administrator asks with a reason; the owner says yes on the phone; one named record can be read for one hour.
@@ -168,12 +179,15 @@ It replaces decisions 13 and 26 of 1 December 2026 ("the HR Head and the admin")
 - **The built-in Administrator account is closed** once the site has an owner ("yes, keep it locked for everyone"): no sign-in and no request over the web,
   whatever it comes with. The owner is told at once. Commands and jobs on the server go on. Before an owner exists it runs the setup wizard.
 - **A new site:** until the owner has confirmed, no administrator brings personal records in; an HR Head can (`owner_needed`).
-- **Insights:** a query, chart or import that reads a personal table answers only to the HR Head, in their own request. It stops for charts of
+- **Insights** asks only a list of tables: those of the business modules, accounts and employees without the personal fields; bookings and bank accounts for
+  the Accounts roles. Every other table, also one a new version brings, answers only to the HR Head, in their own request. It stops for charts of
   such data shown to others, alerts by mail and copies in the data store, which are cleared at every migrate.
+- **A new owner** is told of a window that is open, and can end it.
 - **How the owner answers until the app has a screen:** on their own computer the owner starts the question and gets a QR code; the app's "Confirm a change
   from the computer" shows who, what and for how long, and signs it. The owner must be an administrator for this way.
-- **What cannot be closed:** the server, the database, backups and other services outside the business system; guessing a hidden value with a list
-  filter; a file somebody made public; what an administrator copied while a window was open.
+- **What cannot be closed:** the server, the database, backups and other services outside the business system; a file that was made public before (its
+  address opens for anybody; a new paper of a personal record is always private); what an administrator copied while a window was open. A hidden field cannot be
+  guessed by filtering or sorting a list: Frappe 16.63.1 checks the level of every field in a filter, and the search behind a link field, which did not, is closed.
 
 ## 5. In the code
 
@@ -185,9 +199,10 @@ It replaces decisions 13 and 26 of 1 December 2026 ("the HR Head and the admin")
 | `custom_hr/owner_rules.py` | the numbers and the texts |
 | `custom_hr/owner_hooks.py` | every way round that is refused (below) |
 | `custom_hr/personal_rules.py`, `personal_data.py`, `personal_roles.py`, `personal_insights.py` | which records and fields are personal; who sees them and their copies; the roles; Insights |
+| `custom_hr/personal_people.py`, `personal_templates.py` | who sees whose record, reports, bank accounts of employees; text with template code |
 | `custom_hr/personal_window.py`, `personal_api.py`, Personal Data Case | one record, the window; the calls; the history (what is open stands in the sealed Owner Record) |
 | `custom_hr/owner_api.py` | the calls; [API.md](../../erpnext_drive_integrations/custom_hr/API.md), "The owner and the administrators" |
-| `tests/test_personal_data.py`, `tests/test_owner_and_administrators.py`, `tests/test_owner_recovery.py` | the tests |
+| `tests/test_personal_data.py`, `tests/test_personal_ways.py`, `tests/test_personal_templates.py`, `tests/test_owner_and_administrators.py`, `tests/test_owner_recovery.py` | the tests |
 
 **Ways round that are refused on the server:** saving a user, a role, a role profile, a user's permissions, the rights of a record type, a share, or the
 sign-in accounts of an administrator; the import of a package; server scripts, and the System Console except reading SQL; the sign-in and directory

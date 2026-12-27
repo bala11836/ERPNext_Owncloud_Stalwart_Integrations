@@ -32,10 +32,15 @@ doc_events = {
     "User Permission": _all(A + "guard_user_permission", "validate", "on_trash"),
     **{each: _all(A + "guard_server_only", "validate", "before_rename", "on_trash")
        for each in ("Server Script", "Package Import", "Social Login Key", "LDAP Settings", "Installed Applications",
-                    "Installed Application")},
+                    "Installed Application",
+                    # Frappe's automations and its assistant run as the built-in account and send records out. We use neither.
+                    "Automation Flow", "Automation Settings", "Automation Trigger Queue", "Flow Agent", "Flow Provider", "Flow Model",
+                    "Flow Tool", "Flow Trigger", "Flow Skill", "Flow Settings", "Flow Knowledge Base", "Flow Knowledge Source",
+                    "Flow Knowledge Settings")},
     "Field Face Enrolment": {**_all(R + "guard_face", "validate", "on_trash"), "before_rename": R + "guard_rename"},
     "System Settings": {"on_update": O + "zone_changed"},
-    "Employee": {**_all(R + "guard_employee", "validate", "on_trash"), "before_rename": R + "guard_rename"},
+    "Employee": {"validate": [R + "guard_employee", A + "guard_employee"], "on_trash": R + "guard_employee", "before_rename": R + "guard_rename"},
+    "Department": {"validate": A + "guard_department"},
 }
 # After Frappe signed the caller in, whatever they came with (a cookie, a token, an API key).
 auth_hooks = ["erpnext_drive_integrations.custom_hr.personal_insights.remember_caller", A + "check_request"]
@@ -47,10 +52,12 @@ scheduler_events = {"hourly": [A + "check"],
 after_install = [O + "setup"]
 after_migrate = [O + "setup", "erpnext_drive_integrations.custom_hr.personal_roles.settle",
                  "erpnext_drive_integrations.custom_hr.personal_insights.clear_copies"]
+U = "frappe.core.doctype.user_permission.user_permission."
 W = "frappe.desk.page.setup_wizard.setup_wizard."
 override_whitelisted_methods = {"frappe.desk.doctype.system_console.system_console.execute_code": A + "console_execute",
                                 **{W + call: A + call for call in ("setup_complete", "complete_app_setup",
                                                                    "initialize_system_settings_and_user")},
+                                **{U + call: A + call for call in ("clear_user_permissions", "add_user_permissions")},
                                 "frappe.integrations.frappe_providers.cloud_settings.pilot_request": A + "pilot_request"}
 extend_doctype_class = {"Insights Data Source v3": A + "InsightsSource"}
 has_permission = {each: A + "may_see_token" for each in ("OAuth Bearer Token", "OAuth Authorization Code")}

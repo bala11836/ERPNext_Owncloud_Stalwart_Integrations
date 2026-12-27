@@ -541,7 +541,7 @@ def new_password(user, master_password):
 def confirm(master_password):
     """The person named (or the owner of the site config) becomes the owner: in the app on their own key phone, signed
     by its key, with a master password. Bound to the subject of this verified sign-in, never to what was typed."""
-    from erpnext_drive_integrations.custom_hr import access, administrators, owner_recovery
+    from erpnext_drive_integrations.custom_hr import access, administrators, owner_recovery, personal_roles, personal_window
     from erpnext_drive_integrations.portal import sso
     user = signed()
     sub = sso.session_subject()
@@ -568,6 +568,8 @@ def confirm(master_password):
         owner_recovery.keep_face(state)
         admins = administrators.active(state, but=user)
     _owner_records()
+    personal_roles.settle_now()   # before there was an owner nothing was taken from the administrators
+    personal_window.tell_new_owner(user)
     record(f'{user} is the owner' + (f', after {before["user"]}' if before else ''))
     tell(admins if not before else [u for u in admins if not rules.one_account(u, before['user'])],
          'notice_owner_changed', name=full_name(user))
@@ -661,7 +663,7 @@ def after_test_refresh():
     found = administrators.holders()
     _afresh(found)
     from erpnext_drive_integrations.custom_hr import personal_roles
-    personal_roles.settle()
+    personal_roles.settle(copy=True)
     return found
 
 

@@ -1394,6 +1394,10 @@ discussion that led to a decision is not repeated here.
     tablet, from about 425, 465 and 560 dp. On a lower page, so on common phones lying down (up to about 410 dp), the button scrolls with the words.
   - After the tap the map zooms so that the whole building is in view, its middle under the cross. In a U-shaped building that middle may lie
     outside the walls, and then the building is marked only when the cross is near one of them.
+- **Gaps and guessed heights in the tilted view (agreed: owner, 24 December 2026 (#225, 8030625296)):** a tilted block is drawn a little
+  inside its outline (12 % of its half width, at most 0.53 m a side), so that a gap shows between buildings wall to wall. The flat map, a
+  block's edge on the ground and "Use this building" keep the true outline. A height the file does not give is guessed from the ground
+  covered: under 60 m² 4 m, under 250 m² 6.5 m, else 9.5 m; "Map data" says so. Until then it was drawn 6 m high.
 - **The map can be turned (agreed: owner, 24 December 2026 (#225, 8032846936)):** two fingers turn it; while it is turned a
   button, "Turn the map back to north", shows where north is and turns it back. Two fingers never change a corner.
 - **Screenshots in test builds (agreed: owner, 24 December 2026 (#225, 8029228636)):** the fence drawing, the site zones, the

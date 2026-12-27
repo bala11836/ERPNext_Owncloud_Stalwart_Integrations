@@ -37,8 +37,8 @@
    file from the newest clear Sentinel-2 picture, open building outlines, the ground's relief, and roads, water and green
    areas from our own copy of OpenStreetMap (on the test site also Google's estimated building heights), and sends it to the
    server; in the monsoon the last clear map stays. Only the admin and the site's people can open it.
-   The app opens on the buildings' outlines, seen from above; tilted they are blocks (6 m high where the height is not
-   known), and corners are drawn on the flat view only. The picture is one tap away, and shown first at a site without buildings.
+   The app opens on the buildings' outlines, seen from above; tilted they are blocks (where the height is not
+   known: 4, 6.5 or 9.5 m, guessed from the size), and corners are drawn on the flat view only. The picture is one tap away, and shown first at a site without buildings.
    **Privacy:** to build a site's map the map-maker sends that site's area (a box around it) to Earth Search (run
    on AWS) to find the pictures, and fetches the picture, relief and building tiles of the area from public storage on
    AWS S3 and Microsoft Azure. The roads come from our own copy: Protomaps (Cloudflare) sees only the large area the copy

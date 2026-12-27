@@ -174,7 +174,7 @@ internal object MapLibreFenceMap : FenceMap {
             .put(layer("outlines", "fill", "blocks", JSONObject().put("fill-color", hex(map.block)).put("fill-opacity", map.blockAlpha)))
             .put(
                 layer(
-                    "blocks", "fill-extrusion", "blocks",
+                    "blocks", "fill-extrusion", "blocks-apart",
                     JSONObject().put("fill-extrusion-color", shaded(map.shades)).put("fill-extrusion-opacity", map.blockAlpha)
                         .put("fill-extrusion-height", JSONArray().put("get").put("height")),
                 ),
@@ -235,13 +235,13 @@ internal object MapLibreFenceMap : FenceMap {
             .put("saved", JSONObject().put("type", "geojson").put("data", empty()))
             .put("here", JSONObject().put("type", "geojson").put("data", empty()))
             .put("fence", JSONObject().put("type", "geojson").put("data", empty()))
-        for (source in listOf("green", "water", "roads", "blocks") - given) sources.put(source, JSONObject().put("type", "geojson").put("data", empty()))
+        for (source in listOf("green", "water", "roads", "blocks", "blocks-apart") - given) sources.put(source, JSONObject().put("type", "geojson").put("data", empty()))
         return JSONObject().put("version", 8).put("light", light()).put("sources", sources).put("layers", layers).toString()
     }
 
     /** The file's own shapes by the source that draws them. */
     private fun given(site: SiteMapGot.Ready): Map<String, String> = site.shapes.let { all ->
-        listOf("green" to all?.green, "water" to all?.water, "roads" to all?.roads, "blocks" to all?.buildings).mapNotNull { (source, shape) -> shape?.let { source to it } }.toMap()
+        listOf("green" to all?.green, "water" to all?.water, "roads" to all?.roads, "blocks" to all?.buildings, "blocks-apart" to all?.blocks).mapNotNull { (source, shape) -> shape?.let { source to it } }.toMap()
     }
 
     /** One light from the south-west, high up, fixed to the ground: walls that face different ways differ, at every look at the map. */
@@ -464,7 +464,7 @@ internal object MapLibreFenceMap : FenceMap {
             // Read by the engine off the main thread.
             val s = style ?: return@LaunchedEffect
             val shapes = given(site)
-            waits = shapes.keys
+            waits = shapes.keys - "blocks-apart" // for the tilted view only: the first picture is flat
             for ((source, shape) in shapes) s.addSource(GeoJsonSource(source, shape))
             if (whole && shapes.isEmpty()) middle.drawn = true
         }

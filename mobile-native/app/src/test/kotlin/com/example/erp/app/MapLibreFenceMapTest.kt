@@ -79,6 +79,9 @@ class MapLibreFenceMapTest {
             val order = JSONObject(style).getJSONArray("layers").let { all -> (0 until all.length()).map { all.getJSONObject(it).getString("id") } }
             assertTrue("${look.name}: the marked building's edge over the buildings, under the fence", order.indexOf("mark") in order.indexOf("blocks")..order.indexOf("band"))
             fun paint(id: String) = JSONObject(style).getJSONArray("layers").getJSONObject(order.indexOf(id)).getJSONObject("paint")
+            fun source(id: String) = JSONObject(style).getJSONArray("layers").getJSONObject(order.indexOf(id)).getString("source")
+            assertEquals("only the tilted blocks are smaller", listOf("blocks-apart", "blocks", "blocks", "mark"), listOf("blocks", "outlines", "block-edge", "mark").map(::source))
+            assertTrue("every layer has its source", JSONObject(style).getJSONObject("sources").has("blocks-apart"))
             fun wide(id: String) = paint(id).getDouble("line-width")
             if (look == Palettes.OUTDOOR) assertEquals("black outdoors", "#000000", paint("mark").getString("line-color"))
             assertTrue("${look.name}: twice as thick as any building's own edge (3, outdoors 4)", wide("mark") >= if (look == Palettes.OUTDOOR) 8.0 else 6.0)

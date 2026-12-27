@@ -1,5 +1,6 @@
 """The ways round the rule "no administrator sees personal data" that the review of 27 December 2026 found."""
 import datetime
+import json
 import sys
 import types
 import unittest
@@ -587,7 +588,7 @@ class BeforeAndAfterAnOwner(OwnerSite):
         self.addCleanup(patch.stop)
 
     def told(self):
-        return [n for n in self.world.notices if n[1].startswith('T: ')]
+        return [n for n in self.world.notices if n[1].startswith(('T: ', 'You are an administrator, so', 'You are named as the owner of the system'))]
 
     def test_the_owner_sees_before_confirming_who_loses_what_and_that_no_hr_head_stays(self):
         self.world.committed['User'][A]['roles'] += [HEAD, 'HR User']
@@ -597,14 +598,17 @@ class BeforeAndAfterAnOwner(OwnerSite):
         self.act(OWNER)
         seen = ownership.view()
         self.assertEqual((seen['roles_to_go'], seen['no_hr_head_then']),
-                         ([{'user': A, 'full_name': ownership.full_name(A), 'roles': [HEAD, 'HR User']}], False), 'their own account keeps what it holds')
+                         ([{'user': A, 'full_name': ownership.full_name(A), 'roles': [HEAD, 'HR User'], 'line': 'When you confirm, these roles are taken off, because '
+                            'administrators do not hold them: Anna: HR Manager, HR User.'}], False), 'their own account keeps what it holds')
         self.assertIn(HEAD, self.roles(A), 'a look takes nothing')
         self.world.committed['User'][OWNER]['roles'].remove(HEAD)
         self.act(OWNER)
         self.assertTrue(ownership.view()['no_hr_head_then'])
+        self.assertEqual(ownership.view()['no_hr_head_line'], 'After this, nobody is HR Head. Choose one right after you confirm.')
         self.make_head('hari@x')
         self.act(OWNER)
         self.assertFalse(ownership.view()['no_hr_head_then'])
+        self.assertIsNone(ownership.view()['no_hr_head_line'])
         self.world.committed['User']['hari@x']['enabled'] = 0
         self.act(OWNER)
         self.assertTrue(ownership.view()['no_hr_head_then'], 'an account that is off is no HR Head')
@@ -632,11 +636,12 @@ class BeforeAndAfterAnOwner(OwnerSite):
             self.assertEqual([each['user'] for each in ownership.view()['roles_to_go']], [A])
 
     def test_who_loses_a_role_is_told_and_the_owner_that_no_hr_head_is_left(self):
-        self.agree(notice_roles_taken='T: {roles}', notice_hr_head_taken='T: head')
+        roles = 'You are an administrator, so these roles were taken off your account: {}. Ask the owner if you still need them.'
+        head = 'You are an administrator, so you are no longer HR Head. One person cannot be both.'
         self.world.committed['User'][A]['roles'] += [HEAD, 'HR User', 'Accounts Manager']
         self.world.committed['User'][B]['roles'] += [HEAD]
         self.make_owner()
-        self.assertEqual(sorted(self.told()), sorted([(A, 'T: Accounts Manager, HR User'), (A, 'T: head'), (B, 'T: head')]))
+        self.assertEqual(sorted(self.told()), sorted([(A, roles.format('Accounts Manager, HR User')), (A, head), (B, head)]))
         self.assertIn((OWNER, 'There is no HR Head. Choose one.'), self.world.notices)
         self.world.notices.clear()
         with self.on_server():
@@ -651,10 +656,25 @@ class BeforeAndAfterAnOwner(OwnerSite):
         self.make_owner()
         self.assertNotIn('no HR Head', str(self.world.notices))
 
-    def test_nothing_goes_out_before_the_texts_are_agreed(self):
-        self.world.committed['User'][A]['roles'] += [HEAD, 'HR User']
+    def test_a_role_that_a_role_profile_puts_back_is_not_called_taken_at_every_update(self):
         self.make_owner()
-        self.assertEqual([n for n in self.world.notices if 'taken' in n[1] or 'hr_head_left' in n[1]], [])
+        self.world.notices.clear()
+        with mock.patch.object(personal_roles, 'affected', lambda *a, **k: {A: ['HR User']}), mock.patch.object(personal_roles, 'take', lambda *a: None):
+            self.world.committed['User'][A]['roles'] += ['HR User']
+            for _update in range(2):
+                with self.on_server():
+                    self.world.rollback()
+                    personal_roles.settle()
+                    self.world.commit()
+        self.assertEqual(self.told(), [])
+
+    def test_before_the_handover_nobody_hears_of_roles(self):
+        self.world.committed['User'][A]['roles'] += [HEAD, 'HR User']
+        with self.on_server():
+            self.world.rollback()
+            personal_roles.settle()
+            self.world.commit()
+        self.assertEqual(self.world.notices, [])
 
     def weeks(self, days):
         """`tick` after so many days: (who was told, the alerts for the operator)."""
@@ -672,15 +692,18 @@ class BeforeAndAfterAnOwner(OwnerSite):
     def test_every_week_until_the_owner_confirms(self):
         opened, shut = [(window.NO_OWNER_ALERT, 'open')], [(window.NO_OWNER_ALERT, 'resolved')]
         self.assertEqual(self.weeks(0), ([], []))
-        self.assertEqual(self.weeks(8), ([], []), 'not before the texts are agreed')
-        self.agree(notice_owner_confirm='T: confirm', alert_no_owner='title', alert_no_owner_detail='detail')
-        first = self.weeks(0)
+        first = self.weeks(8)
         if not first[1]:   # a record without the day it was made counts from now
             first = self.weeks(7)
         self.assertEqual(first, ([], opened), 'nobody is named: the operator alone')
         self.assertEqual(self.weeks(6), ([], []))
         self.done(A, ownership.name_owner, OWNER)
         self.assertEqual(self.weeks(1), ([OWNER], opened))
+        self.assertEqual(self.weeks(0), ([], []), 'the job again: nothing')
+        stale = json.loads(json.dumps(ownership.readable()))
+        stale['reminded'] = '2020-01-01T00:00:00+00:00'
+        with mock.patch.object(ownership, 'readable', lambda: stale):
+            self.assertEqual(self.weeks(0), ([], []), 'two at the same moment: the second finds it done')
         with mock.patch.object(ownership, '_config', lambda: [{'user': OWNER, 'sub': 'x'}]):
             self.assertEqual(self.weeks(7.1), ([OWNER], opened), 'one of the site config')
         self.make_owner()
@@ -697,17 +720,23 @@ class BeforeAndAfterAnOwner(OwnerSite):
         self.world.rollback()
         self.assertNotIn(role, self.roles(A))
 
-    def test_a_new_owner_hears_of_an_open_window_and_can_end_it(self):
+    def test_a_new_owner_sees_an_open_window_without_a_message_and_can_end_it(self):
+        from erpnext_drive_integrations.custom_hr import presence
         self.make_owner()
-        with ownership.change() as state:
-            state['open'] = {'CASE-1': {'user': A, 'kind': 'window', 'kinds': ['pay'], 'until': '2999-01-03T00:00:00+00:00'}}
+        before, days = presence.setting, {'personal_window_days': 7, 'personal_window_most_days': 14, 'personal_case_minutes': 60}
+        patch = mock.patch.object(presence, 'setting', side_effect=lambda key: days[key] if key in days else before(key))
+        patch.start()
+        self.addCleanup(patch.stop)
+        case = self.done(OWNER, window.open_window, A, 'pay', 7, 'We move the old data in')['case']
+        self.done(OWNER, ownership.pass_on, PERSON)
+        self.world.notices.clear()
+        self.done(PERSON, ownership.confirm, PASSWORD)
+        self.assertNotIn('window', str([each for each in self.world.notices if each[0] == PERSON]))
+        self.act(PERSON)
+        self.assertEqual([(row['name'], row['may_end']) for row in window.waiting()['open']], [(case, True)])
+        window.finish(case)
         self.world.commit()
-        self.world.committed['Personal Data Case'] = {'CASE-1': {'name': 'CASE-1', 'kind': 'window', 'administrator': A, 'data_kinds': 'pay', 'days': 7}}
-        told = []
-        with mock.patch.object(window, '_tell', lambda users, code, **words: told.append((list(users), code, words))):
-            self.act(OWNER)
-            window.tell_new_owner(PERSON)
-        self.assertEqual(told, [([PERSON], 'notice_window_opened', {'name': 'Anna', 'day': '3 January', 'kinds': 'Pay'})])
+        self.assertFalse(window.live(A))
 
 
 class Lists(unittest.TestCase):

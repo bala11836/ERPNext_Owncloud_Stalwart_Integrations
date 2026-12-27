@@ -1203,10 +1203,11 @@ class Surface(unittest.TestCase):
         self.assertIn(base + 'events.on_user_update', hooks.doc_events['User']['on_update'])
         guard = [base + 'approvals.guard_own_approval']
         presence = 'erpnext_drive_integrations.custom_hr.presence.'  # P172, loaded always, after the features
+        maker = 'erpnext_drive_integrations.custom_hr.record_maker.keep'  # first: the other checks look at who made it
         self.assertEqual(hooks.doc_events['*'], dict(
             {'on_update': [base + 'events.on_document_update'], 'on_trash': [base + 'events.on_document_trash']},
-            **{event: guard + [presence + 'on_save'] for event in ('validate', 'before_update_after_submit',
-                                                                    'before_cancel')},
+            before_validate=[maker], validate=guard + [presence + 'on_save'],
+            **{event: [maker, *guard, presence + 'on_save'] for event in ('before_update_after_submit', 'before_cancel')},
             before_submit=guard + [base + 'entry_points.hold_submit', base + 'entry_points.refuse_import_submit',
                                    presence + 'on_submit'], on_submit=[presence + 'on_submit'],
             before_rename=['erpnext_drive_integrations.custom_hr.administrators.guard_merge']))  # P398: no merge of people

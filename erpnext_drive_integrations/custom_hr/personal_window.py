@@ -111,7 +111,8 @@ def _administrator(user):
     found = next((each for each in (state or {}).get('admins', ()) if owner_rules.one_account(each, user)), None)
     if not found or owner_rules.among(found, state['paused']) or user in ownership.SERVER:
         # Themselves: no administrator. Somebody they chose: no longer one.
-        refuse('administrator_unknown', text=personal_texts.ONLY_ADMIN if user == frappe.session.user else None)
+        refuse('administrator_unknown', text=personal_texts.ONLY_ADMIN if user == frappe.session.user else None if user else personal_texts.GENERAL,
+               name=ownership.full_name(user) if user else '')
     return found
 
 
@@ -154,13 +155,13 @@ def ask(record_type, record_name, reason):
     return {'code': 'done', 'case': case}
 
 
-def _ring(case, people):
+def _ring(case, people, state=WAITING):
     """The alert on the phone of who answers, with its reminders, as for every other approval (notifications/service.py): it carries no name and
     says not what waits. Set-up does not silence it: it is the question itself. It never stops the question."""
     try:
         from erpnext_drive_integrations.notifications import rules as theirs
         from erpnext_drive_integrations.notifications import service
-        service.notify(people, theirs.DECIDE, DOCTYPE, case, reason='approval', state=WAITING)
+        service.notify(people, theirs.DECIDE, DOCTYPE, case, reason='approval', state=state)
     except Exception:  # noqa: BLE001
         frappe.log_error(title='The phones were not told of a question about a personal record')
 
@@ -299,7 +300,8 @@ def _decide(case, approve, hold_back=None):
     if not approve:
         _close(row, REFUSED, 'refused')
         _step('refused', row)
-        _tell([row.administrator], 'notice_case_refused')
+        if not set_up():
+            _tell([row.administrator], 'notice_case_refused')
         return {'code': 'done', 'case': row.name, 'state': REFUSED}
     return _open(row, {'user': _administrator(row.administrator), 'kind': RECORD, 'type': row.record_type, 'name': row.record_name,
                        'by': 'owner' if access.is_owner() else 'hr_head', 'approver': frappe.session.user},
@@ -329,7 +331,7 @@ def _days(days):
     if days in (None, ''):
         return min(_most(), int(presence.setting('personal_window_days')))
     if not str(days).isdigit() or not 1 <= int(days) <= _most():
-        refuse('days_not_allowed', frappe.ValidationError)
+        refuse('days_not_allowed', frappe.ValidationError, most=_most())
     return int(days)
 
 
@@ -373,7 +375,12 @@ def _open(row, entry, lasts, notice, hold_back=None):
     if row.kind == RECORD:
         _ring_no_more(row.name)
     _step('opened', row, ownership.shown(until.isoformat()))
-    _tell([entry['user']], notice, **(_window_words(row, until, entry['kinds']) if row.kind == WINDOW else {}))
+    if hold_back:
+        personal_told.ring(row.name)
+    if row.kind == WINDOW:
+        _tell([entry['user']], notice, **_window_words(row, until, entry['kinds']))
+    elif not set_up():
+        _tell([entry['user']], notice, minutes=int(lasts.total_seconds() // 60))
     return {'code': 'done', 'case': row.name, 'state': OPEN, 'until': ownership.shown(until.isoformat())}
 
 
@@ -431,6 +438,8 @@ def _end(case, because):
         if entry and entry['kind'] == WINDOW:
             _put_roles(entry['user'], live_roles(entry['user'], state))
     row = _row(case)
+    if entry and entry['kind'] == RECORD:
+        personal_told.ring(case)
     if row and row.state == OPEN:
         _close(row, ENDED, because)
     if entry:
@@ -439,21 +448,28 @@ def _end(case, because):
         else:
             ownership.record(f'{entry["user"]}: ended a case whose row is gone ({because})')
         if entry['kind'] == WINDOW:
-            _tell({entry['user'], *ownership.users()}, 'notice_window_ended')
-            _tell(_heads(), 'notice_window_check')
-
-
-def tell_new_owner(user):
-    """A window or case opened before the owner changed goes on; the new owner hears of it, sees it (`waiting`) and can end it."""
-    state = ownership.readable() or {}
-    for case, entry in (state.get('open') or {}).items():
-        row = _row(case) if entry['kind'] == WINDOW and _counts(state, entry) else None
-        if row:
-            _tell([user], 'notice_window_opened', **_window_words(row, ownership.when(entry['until']), entry['kinds']))
+            # Once: only who took the entry out of the record, under its lock, comes here.
+            _tell([entry['user']], 'notice_window_ended')
+            _tell(_heads(), 'notice_window_check', name=ownership.full_name(entry['user']))
 
 
 def _heads():
-    return frappe.get_all('Has Role', filters={'role': rules.HEAD, 'parenttype': 'User'}, pluck='parent') or []
+    """Every HR Head who still works here."""
+    return [user for user in frappe.get_all('Has Role', filters={'role': rules.HEAD, 'parenttype': 'User'}, pluck='parent') or [] if _works_here(user)]
+
+
+def _works_here(user):
+    """It never stops the end of a window: whoever cannot be looked up is told."""
+    from erpnext_drive_integrations.custom_hr import access
+    try:
+        if hasattr(access, 'works_here'):   # the one rule for everybody; what follows only stands in until it is there
+            return access.works_here(user)
+        today = str(frappe.utils.now_datetime().date())
+        records = frappe.get_all('Employee', filters={'user_id': user}, fields=['status', 'relieving_date']) or []
+        return not records or any(row.get('status') != 'Left' and not (row.get('relieving_date') and str(row['relieving_date'])[:10] < today) for row in records)
+    except Exception:  # noqa: BLE001
+        frappe.log_error(title='Whether an HR Head still works here could not be read')
+        return True
 
 
 def over(user=None):
@@ -485,7 +501,7 @@ def tick():
 
 def _remind_to_confirm():
     """While nobody has confirmed as the owner, set-up has no end (`quiet`): every REMIND_DAYS the person named to be the owner, or who stands in
-    the site config, hears of it, and the operator in the inbox of alerts. Nothing goes out before the texts are agreed."""
+    the site config, hears of it, and the operator in the inbox of alerts."""
     from erpnext_drive_integrations.custom_hr import app_settings
     codes, state = ('notice_owner_confirm', 'alert_no_owner', 'alert_no_owner_detail'), ownership.readable()
     if not state or not personal_texts.agreed(*codes):
@@ -501,6 +517,8 @@ def _remind_to_confirm():
     if since and ownership.now() - ownership.when(since) < datetime.timedelta(days=REMIND_DAYS):
         return
     with ownership.change() as kept:
+        if kept.get('reminded') != state.get('reminded') or kept['owner']:
+            return   # another run of this job was first, or the owner has just confirmed
         kept['reminded'] = ownership.now().isoformat()
     if since:   # else the weeks are counted from now
         named = ownership._named(state)

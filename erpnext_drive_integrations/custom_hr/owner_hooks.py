@@ -48,7 +48,7 @@ doc_events = {
 auth_hooks = ["erpnext_drive_integrations.custom_hr.personal_insights.remember_caller", A + "check_request"]
 before_request = [A + "refuse_backup_download"]
 on_login = [A + "refuse_login"]
-scheduler_events = {"hourly": [A + "check"],
+scheduler_events = {"hourly": [A + "check", "erpnext_drive_integrations.custom_hr.installed.look_for_leavers"],
                     "cron": {"*/5 * * * *": ["erpnext_drive_integrations.custom_hr.content_guard.compare",
                                              "erpnext_drive_integrations.custom_hr.mailbox_access.tidy",
                                              "erpnext_drive_integrations.custom_hr.full_rights.tick"]}}

@@ -103,6 +103,12 @@ def _load(session_id):
     return _row(found[0]) if found else None
 
 
+def _locked(session_id):
+    """The row as it is now, held until this request is over: whoever writes it at the same moment waits, or is waited for."""
+    doc = frappe.db.get_value(SESSION, session_id, FIELDS, as_dict=True, for_update=True)
+    return _row(doc) if doc else None
+
+
 def _save(row):
     frappe.db.set_value(SESSION, row['session_id'], _fields(row), update_modified=False)
 
@@ -123,18 +129,26 @@ def _full_name(user):
         return user
 
 
-def _close_others(device, keep, now):
-    """A new session on a thin client closes any other still open there as "unknown", at its last word. Called after `ticket` committed:
-    a plain read then shows one that a beat opened a moment ago (`_open_again`), and locks nobody else's rows. Each is asked again behind
-    the lock on its own row and written by itself, so an end that came first stays. It never costs the ticket: what cannot be closed now
-    is closed by the next session there or by the hourly job."""
+def _close(names, minutes):
+    """Each of these sessions that is still open and was not heard from for `minutes` is closed as "unknown", at its last word: asked again
+    behind the lock on its own row and written by itself, so an end or a beat that came first counts. Returns how many."""
+    closed = 0
+    for name in names:
+        row = _locked(name)
+        for new in rules.stale([row], int(clock()), minutes_=minutes) if row else []:
+            _save(new)
+            closed += 1
+        frappe.db.commit()
+    return closed
+
+
+def _close_others(device, keep):
+    """A new session on a thin client closes any other still open there. Called after `ticket` committed: a plain read then shows one that
+    a beat opened a moment ago (`_open_again`), and locks nobody else's rows. It never costs the ticket: what could not be closed after
+    two tries is closed by the next session there or by the hourly job, also when it is still heard from (`_replaced`)."""
     for last in (False, True):
         try:
-            for name, in frappe.db.get_values(SESSION, {'device': device, 'status': 'open', 'name': ['!=', keep]}, 'name', order_by=None):
-                doc = frappe.db.get_value(SESSION, name, FIELDS, as_dict=True, for_update=True)
-                for row in rules.stale([_row(doc)], now, minutes_=0) if doc else []:
-                    _save(row)
-                frappe.db.commit()
+            _close([name for name, in frappe.db.get_values(SESSION, {'device': device, 'status': 'open', 'name': ['!=', keep]}, 'name', order_by=None)], 0)
             return
         except Exception:  # noqa: BLE001 - the new session is on record already
             frappe.db.rollback()
@@ -215,7 +229,7 @@ def ticket(profile=None, session_id=None, device=None, tz=None, challenge=None, 
         answer['policy'] = rules.policy(s, known, user, frappe.get_roles(user), _now_in(tz), row)
     # The answer is ready: nothing after this commit can fail the ticket, so no session is kept that nobody got a ticket for.
     frappe.db.commit()
-    _close_others(device, session_id, now)
+    _close_others(device, session_id)
     return answer
 
 
@@ -256,23 +270,17 @@ def _goes_on(row, claim, lock=False):
 
 
 def _open_again(row, claim):
-    """Opened once: of two beats the second finds it open behind the lock; an end that came first stays. Everything is asked
-    again behind the lock. A beat and a new session's ticket that block each other: the database stops either of them. The ticket is
+    """`event` holds the row, so of two beats the second finds it open and an end that came first stays. Everything else is asked
+    again with locking reads. A beat and a new session's ticket that block each other: the database stops either of them. The ticket is
     written once more; a stopped beat leaves the session closed, and the next beat asks again."""
-    if not _goes_on(row, claim):
-        return row
     try:
-        doc = frappe.db.get_value(SESSION, row['session_id'], FIELDS, as_dict=True, for_update=True)
-        if not doc:
-            return row
-        now = _row(doc)
-        if rules.silent(now) and _goes_on(now, claim, lock=True):
-            now = rules.opened(now)
-            _save(now)
-        return now
-    except Exception:  # noqa: BLE001 - a deadlock or a wait too long: closed as before
-        frappe.db.rollback()
+        if _goes_on(row, claim) and _goes_on(row, claim, lock=True):
+            row = rules.opened(row)
+            _save(row)
         return row
+    except Exception:  # noqa: BLE001 - a deadlock or a wait too long: closed as before
+        frappe.db.rollback()               # the lock is gone with it: read again, an end may have come
+        return _locked(row['session_id']) or row
 
 
 def _shorts(user, now):
@@ -299,7 +307,8 @@ def _body():
 
 @frappe.whitelist(allow_guest=True, methods=['POST'])
 def event(ticket=None, kind=None, at=None, reason=None):
-    """One event of a session from the thin client: start, beat or end. Answers {ok, policy}."""
+    """One event of a session from the thin client: start, beat or end. Answers {ok, policy}. The row is read behind its lock and held
+    until it is written: of a beat and an end at the same moment, the end stays, whichever came first."""
     if ticket is None:
         data = _body()
         ticket, kind, at, reason = data.get('ticket'), data.get('kind'), data.get('at'), data.get('reason')
@@ -310,8 +319,21 @@ def event(ticket=None, kind=None, at=None, reason=None):
         known = rules.known_as(s, claim['d'], claim.get('w'))
     except rules.Refused as exc:
         return _refuse(exc.code, exc.message, 403)
+    # The row is the first thing read in a transaction of its own: under MariaDB's `innodb_snapshot_isolation` a row that somebody
+    # changed since an earlier read here would be refused.
+    frappe.db.commit()
+    for last in (False, True):
+        try:
+            return _event(s, claim, known, kind, at, reason, now)
+        except frappe.QueryDeadlockError:      # the database undid all of it: once more, then the thin client sends it again later
+            frappe.db.rollback()
+            if last:
+                raise
+
+
+def _event(s, claim, known, kind, at, reason, now):
     try:
-        row = _load(claim['s'])
+        row = _locked(claim['s'])
         if row is None:          # the row was lost (or deleted by the retention job): written again from the ticket
             site = (s['devices'].get(known) or {}).get('site', '')
             row = _create(claim['s'], claim['u'], claim['p'], claim['d'], site, rules.clamp_at(at, None, now),
@@ -397,17 +419,29 @@ def sessions(limit=200, offset=0, user=None):
 
 # ---------- the jobs ----------
 
+def _replaced():
+    """The open sessions on a thin client where a newer one was opened since, by the server's own time of writing the rows."""
+    rows = frappe.db.get_values(SESSION, {'status': 'open'}, ['name', 'device', 'creation'], as_dict=True, order_by=None)
+    return [r['name'] for r in rows if r['creation'] and frappe.db.get_values(
+        SESSION, {'device': r['device'], 'creation': ['>', r['creation']]}, 'name', order_by=None, limit=1)]
+
+
 def close_stale():
     """Hourly: open sessions not heard from for 30 minutes are closed as "unknown" at their last word (a power cut,
     a lost network). The thin client's own end, when it comes later, replaces it; its next beat opens it again
-    (`_open_again`)."""
-    now = int(clock())
-    cutoff = _dt(now - rules.STALE_MINUTES * 60 + 1)      # ("<" one second later: not heard from for 30 minutes or more)
-    docs = frappe.get_all(SESSION, filters={'status': 'open', 'last_seen': ['<', cutoff]}, fields=FIELDS)
-    closed = rules.stale([_row(d) for d in docs], now)
-    for row in closed:
-        _save(row)
-    return len(closed)
+    (`_open_again`). An open one that was replaced on its thin client and could not be closed then is closed too, although it
+    is still heard from; no beat opens that one again. One that cannot be closed now waits for the next hour and stops no other."""
+    cutoff = _dt(int(clock()) - rules.STALE_MINUTES * 60 + 1)   # ("<" one second later: not heard from for 30 minutes or more)
+    silent = [d['name'] for d in frappe.get_all(SESSION, filters={'status': 'open', 'last_seen': ['<', cutoff]}, fields=['name'])]
+    todo, closed = [(name, rules.STALE_MINUTES) for name in silent] + [(name, 0) for name in _replaced()], 0
+    frappe.db.commit()
+    for name, minutes in todo:
+        try:
+            closed += _close([name], minutes)
+        except Exception:  # noqa: BLE001
+            frappe.db.rollback()
+            frappe.log_error(title='P198: a thin client session could not be closed')
+    return closed
 
 
 def purge():

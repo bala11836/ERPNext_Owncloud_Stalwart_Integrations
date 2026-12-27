@@ -50,9 +50,9 @@ guide is [sign-in](../../docs/guides/sign-in.md), "One computer session per pers
 
 ### Our native app's sign-in (P134)
 
-The native Android app signs in in the phone's browser with Frappe's own OAuth (`frappe.integrations.oauth2.authorize`,
-`get_token`, `revoke_token`; PKCE S256, required by our own hook `mobile.code_created` because Frappe alone does not require it; a public client without a secret) and comes back through the https App Link
-`https://<this site's host><link_path>`. `portal/native_app.py` does the server's part from the site config key
+The native Android app signs in with Frappe's own OAuth (`frappe.integrations.oauth2.authorize`,
+`get_token`, `revoke_token`; PKCE S256, required by our own hook `mobile.code_created` because Frappe alone does not require it; a public client without a secret). It walks that sign-in itself with the phone's own sign-in key and reads the return address
+`https://<this site's host><link_path>` inside the app; no browser opens. In debug builds only, "Sign in in the browser" still uses the phone's browser and comes back through that address as an https App Link. `portal/native_app.py` does the server's part from the site config key
 **`cloud_native_app`** (set from the private deployment profile; on the test site the profile's `native_app`):
 
 | Key | Needed | Meaning |
@@ -77,7 +77,7 @@ The native Android app signs in in the phone's browser with Frappe's own OAuth (
   the profile no longer names (the key removed, or another `client_id`) is blocked the same way: no usable client is
   left outside `mobile.clients()`.
 - **Its tokens are accepted** by `portal/mobile.py` like those of `cloud_native_mobile_clients` (the master switch
-  `cloud_native_mobile_enabled` stays needed), bound to the browser's sign-in session and PKCE S256.
+  `cloud_native_mobile_enabled` stays needed), bound to the sign-in session they came from (called the browser session below, also when the app walked it itself) and PKCE S256.
 - **`/.well-known/assetlinks.json`** answers the Digital Asset Links statement (`handle_all_urls` for `package` and
   `fingerprints`) to anyone, GET only; without a package and a fingerprint it answers 404. Frappe answers every
   `/.well-known/` path itself, so the proxy route `cloud-native-app-links` (`cloud-native-clients.yaml`) takes exactly
@@ -135,7 +135,7 @@ The native Android app signs in in the phone's browser with Frappe's own OAuth (
 | Setting | Where | Default | Range | What it does |
 |---|---|---|---|---|
 | Keep the app request trace (days) (`trace_keep_days`) | Native Sign-in Settings | 14 | 1 to 30, refused on save | TR-1: how long App Request Trace rows are kept; older rows are removed daily. Why 14: enough for a fault reported a week later, little kept |
-| Maximum age of a phone sign-in (days) (`max_sign_in_days`) | Native Sign-in Settings | 30 | 1 to 90, refused on save | How long a native app sign-in lasts at most, from the sign-in itself. A change applies at once to the phones already signed in. Every change is kept in the record's versions (who, what, when). Why 30: the app asks for the fingerprint at every opening and an unused phone key is removed after 7 days, so this is only a backstop; 30 days means a field person signs in through the browser about once a month, which suits sites without signal |
+| Maximum age of a phone sign-in (days) (`max_sign_in_days`) | Native Sign-in Settings | 30 | 1 to 90, refused on save | How long a native app sign-in lasts at most, from the sign-in itself. A change applies at once to the phones already signed in. Every change is kept in the record's versions (who, what, when). Why 30: the app asks for the fingerprint at every opening and an unused phone key is removed after 7 days, so this is only a backstop; 30 days means a field person signs in again about once a month, which suits sites without signal |
 
 The record type lives in the Mobile Push module (`mobile_push/doctype/native_sign_in_settings`, a Frappe module
 folder); its default and range are kept in one place, `portal/mobile.py`, which also uses the default before the
@@ -171,7 +171,7 @@ The portal page keeps its name (title and the company name beside the logo). The
 
 Every logout ends on the company website: `sso.LANDING`, rendered from the private profile's `landing_url` (default `https://www.<domain>/`). Apps hand over to the ERP's `/login?logged_out=1` or `/signed-out`. Sign-in asks for the passkey once: `max_age=600` instead of `prompt=login` with `max_age=0`; the callback accepts an authentication from the last ten minutes. `tests/test_logout_and_signin.py` pins both.
 
-Signed-out hand-over (P56 follow-up): `/login?logged_out=1` and `/signed-out` forward to the landing page for top-level navigations only. A request made from an iframe (`Sec-Fetch-Dest: iframe`, for example a portal app frame that discovers the sign-out) gets the ERP's own frameable sign-out page, whose Sign in button opens in the whole tab, because the landing page refuses to be framed.
+Signed-out hand-over (P56 follow-up): `/login?logged_out=1` and `/signed-out` forward to the landing page for top-level navigations only. A request made from an iframe (`Sec-Fetch-Dest: iframe`, for example a portal app frame that discovers the sign-out) gets the ERP's own frameable sign-out page, whose Sign in button opens in the whole tab, because the landing page refuses to be framed. The page's own address (`/signed_out`), opened while still signed in, goes on to `sso.FINISH` with Frappe's own `Redirect` (302), the only one a web page may raise; the address is fixed, nothing from the link is followed (P403).
 
 
 ### The Desk's top bar (P111, P112)
@@ -180,6 +180,9 @@ The Desk has one always-visible bar. From the left: the brand icon (full screen)
 scrolls inside its own space; Home first), on the test site the refresh button, and the person's button with
 About, font size, mode and Sign out. There is no search box and no bell.
 
+- **Colour** (owner, 27 December 2026): six themes in the person's menu, kept for each person as the user default
+  `cloud_desk_colour` (default `unformat`; allowed: the names in `colours.json`; each person for themselves). Another name is
+  refused with `DESK_COLOUR_UNKNOWN`. See `docs/guides/desk-portal.md`, "The colour themes".
 - **Search is each application's own** (owner, 30 November 2026: "its bad to generalize the search"; this replaced
   the Desk's universal search of 28 and 29 November). In the business applications it is a Search row above My
   Settings (P138).

@@ -3,6 +3,7 @@ import { useEffect } from 'react';
 import { useAuthStore } from '@/stores/auth-store';
 import { useThemeStore } from '@/stores/theme-store';
 import { DESK, logoutEpoch, markRemoteCleanup } from '@/lib/cloud-session';
+import { applyDeskColour } from '@/lib/desk-colours';
 import { uiHooks } from '@/lib/plugin-hooks';
 import type { ExternalLinkContext } from '@/lib/plugin-types';
 // The Desk's keys (P198), the same text in every page the Desk shows (tests/test_desk_keys.py).
@@ -104,6 +105,7 @@ export function CloudSessionGuard() {
         if ([0.9, 1, 1.15].includes(e.data.font)) document.documentElement.style.setProperty('zoom', String(e.data.font));
         const mode = e.data.theme === 'dark' ? 'dark' : e.data.theme === 'light' ? 'light' : 'system';
         if (useThemeStore.getState().theme !== mode) useThemeStore.getState().setTheme(mode);
+        applyDeskColour(e.data.colour, e.data.dark === true);
       } else if (e.data.type === 'search' && typeof e.data.text === 'string') {
         // P111: the Desk's search. Mail searches with the person's own session and answers titles and paths.
         const round = e.data.round;

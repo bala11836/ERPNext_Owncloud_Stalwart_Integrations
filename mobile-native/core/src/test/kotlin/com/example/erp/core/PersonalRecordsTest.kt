@@ -30,6 +30,12 @@ class PersonalRecordsTest {
         }
         assertEquals("a row that is no row", emptyList<RecordRequest>(), PersonalRecords.read(listOf("x", null), emptyList<Any>(), null)!!.waiting)
         assertEquals("an open one can be ended without its reason", 1, PersonalRecords.read(emptyList<Any>(), listOf(running - "reason"), null)!!.open.size)
+        // A damaged row is said; a window, which stays on the computer, is not damage.
+        assertFalse(all.unread)
+        assertFalse(PersonalRecords.read(listOf(asked + ("kind" to "window")), emptyList<Any>(), null)!!.unread)
+        for (bad in listOf("name" to null, "kind" to null, "state" to "Later", "record_name" to "", "reason" to null)) assertTrue("$bad", read(asked + bad).unread)
+        assertTrue(PersonalRecords.read(listOf("x"), emptyList<Any>(), null)!!.unread)
+        assertTrue(PersonalRecords.read(emptyList<Any>(), listOf(running - "record_type"), null)!!.unread)
         assertNull(PersonalRecords.read(null, emptyList<Any>(), null))
         assertNull(PersonalRecords.read(emptyList<Any>(), "x", null))
     }
@@ -48,6 +54,10 @@ class PersonalRecordsTest {
             assertEquals("Let Meena read Salary Slip SAL-0001, name not shown. Reason: Bank asks for the slip", PersonalRecords.signs(row, yes = true))
             assertEquals("Do not let Meena read Salary Slip SAL-0001, name not shown", PersonalRecords.signs(row, yes = false))
         }
+        // A long number stands whole on the page; the fingerprint question keeps its one short line.
+        val long = one("record_name" to "HR-SLIP-" + "7".repeat(120) + "-LAST")
+        for (words in listOf(PersonalRecords.question(long), PersonalRecords.rowTitle(long), PersonalRecords.record(long))) assertTrue(words, "-LAST" in words)
+        assertFalse("-LAST" in PersonalRecords.signs(long, yes = true))
         assertEquals("cleaned as other names", "Ravi Kumar", one("whose" to "Ravi\n\u202E\u0007Kumar").whose)
     }
 
@@ -103,13 +113,16 @@ class PersonalRecordsTest {
             "no_hr_head" to "There is no HR Head who can answer. Ask the owner to name one. Nothing was changed.",
             "phone_only" to "Do this in the phone app, with your fingerprint. Nothing was changed.",
             "phone_not_confirmed" to "Your phone is not set up for this yet. Nothing was changed.",
-            "case_closed" to "This request has already ended. Nothing was changed.",
-            "case_unknown" to "This request is not there any more. Nothing was changed.",
-            "record_not_found" to "This request is not there any more. Nothing was changed.",
-            "administrator_unknown" to "The person who asked can no longer sign in. Nothing was changed.",
+            "case_closed" to "Somebody has answered this request already, or it is over.",
+            "case_unknown" to "This request is not there any more.",
+            "record_not_found" to "This request is not there any more.",
+            "administrator_unknown" to "The person who asked is not an admin now, or is paused. Nothing was changed.",
             "administrator_no_approval" to "An admin cannot answer this. Nothing was changed.",
             "hold_not_ready" to "This could not be done. Nothing was changed.",
             "server_only" to "This could not be done. Nothing was changed.",
+            "signature_expired" to "The time for this answer is over. The list shows what counts now.",
+            "decision_too_old" to "The time for this answer is over. The list shows what counts now.",
+            "stale_decision" to "The time for this answer is over. The list shows what counts now.",
             "a_new_code" to "This could not be done. Nothing was changed.",
             "no_check_in" to "Check in for today first, then do this.",
         )
@@ -118,11 +131,13 @@ class PersonalRecordsTest {
             for (said in listOf(null, code, " $code ")) PersonalRecords.refusal(code, said).let { assertTrue("$code: $it", '_' !in it && ' ' in it && "null" !in it) }
         }
         // An agreed text comes from the server, so its words count.
-        for (code in listOf("hr_head_only", "own_request", "owner_only", "phone_only", "signature_expired", "server_only")) assertEquals(code, "The server's own words.", PersonalRecords.refusal(code, "The server's own words."))
+        for (code in listOf("hr_head_only", "own_request", "owner_only", "phone_only", "signature_invalid", "server_only")) assertEquals(code, "The server's own words.", PersonalRecords.refusal(code, "The server's own words."))
+        // After a lost answer the yes may stand: the server's "nothing was decided" is not repeated.
+        assertEquals(PersonalRecords.TOO_LATE, PersonalRecords.refusal("signature_expired", "The server's own words."))
         assertEquals("a code nobody knows: never the server's text for it", PersonalRecords.NOT_DONE, PersonalRecords.refusal("a_new_code", "Something else."))
         assertEquals("no code: the words there are", "You are signed out.", PersonalRecords.refusal(null, "You are signed out."))
         assertEquals(PersonalRecords.NOT_DONE, PersonalRecords.refusal(null, "case_closed"))
-        for (code in listOf("hr_head_only", "own_request", "owner_only", "case_closed", "case_unknown", "decision_too_old")) assertTrue(code, PersonalRecords.leaves(code))
+        for (code in listOf("hr_head_only", "own_request", "owner_only", "case_closed", "case_unknown", "decision_too_old", "stale_decision", "signature_expired")) assertTrue(code, PersonalRecords.leaves(code))
         for (code in listOf(null, "no_check_in", "signature_invalid", "phone_only")) assertFalse("$code", PersonalRecords.leaves(code))
     }
 
@@ -140,8 +155,22 @@ class PersonalRecordsTest {
         val again = NotMeSaid(false, "No answer yet. The app asks again by itself.", again = true)
         assertEquals(again, PersonalRecords.ended(one(), answer(Outcome.NO_CONNECTION), null))
         assertEquals("still open", again, PersonalRecords.ended(one(), answer(Outcome.SAVED, "code" to "done", "state" to "Open"), null))
-        assertEquals(NotMeSaid(false, PersonalRecords.GONE), PersonalRecords.ended(one(), answer(Outcome.NOT_ALLOWED), "case_unknown"))
+        assertEquals(NotMeSaid(false, PersonalRecords.CANNOT_END), PersonalRecords.ended(one(), answer(Outcome.NOT_ALLOWED), "case_unknown"))
         assertEquals(NotMeSaid(false, "The app's words."), PersonalRecords.ended(one(), answer(Outcome.NOT_SIGNED_IN), null))
+        assertTrue(PersonalRecords.ends(one()))
+        assertFalse("somebody else answers it", PersonalRecords.ends(one("whose" to null)))
+    }
+
+    @Test
+    fun or11_itsAlertAndInboxRowOpenItsOwnPage() {
+        val row = WaitingItem("0123456789abcdef0123456789abcdef", "approval", null, Approvals.PERSONAL_CASE, "PDC-1", null, null, null)
+        assertEquals("Personal Data Case", row.doctype)
+        assertEquals(Lead.READ_RECORD, Approvals.lead(row.doctype))
+        assertFalse("never the page of the other approvals", OtherApprovals.opensHere(row))
+        assertFalse(Approvals.opensHere(row))
+        assertTrue("it waits for this person", Approvals.counted(row))
+        assertEquals("Read one personal record", Approvals.heading(row))
+        assertEquals("This is answered under More, Read one personal record.", Approvals.notHere(row, null))
     }
 
     @Test

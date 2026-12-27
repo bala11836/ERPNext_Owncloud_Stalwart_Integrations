@@ -236,7 +236,24 @@ class PersonalRecordsScreenTest {
     fun refusedAsOnesOwnRequest() = refused("own_request", "You cannot answer your own request. Nothing was changed.", after = null)
 
     @Test
-    fun refusedAsAlreadyEnded() = refused("case_closed", "This request has already ended. Nothing was changed.", after = list(waiting = "[]"))
+    fun refusedAsAlreadyEnded() = refused("case_closed", "Somebody has answered this request already, or it is over.", after = list(waiting = "[]"))
+
+    /** The first answer was lost and the second came too late: the yes may stand, so nothing says that it does not. */
+    @Test
+    fun tooLateAfterALostAnswerNeverSaysThatNothingChanged() {
+        answers += Reply.NoConnection("lost", sent = true)
+        answers += Reply.Answer(403, "This took too long. Nothing was decided.", mapOf("code" to "signature_expired"), frappe = true)
+        open()
+        question()
+        tap(YES)
+        shown("No answer yet.")
+        read = list(waiting = "[]", open = rows(runs))
+        nextTry()
+        shown("The time for this answer is over. The list shows what counts now.")
+        shown("Can be read now")
+        for (text in listOf("Nothing was", YES, "Try again")) absent(text)
+        assertEquals("one fingerprint", 1 to 2, asked.size to sent.size)
+    }
 
     @Test
     fun aCodeNobodyKnowsIsNeverShown() {
@@ -299,6 +316,34 @@ class PersonalRecordsScreenTest {
         nextTry()
         compose.waitForIdle()
         assertEquals("nothing more by itself", 1, sent.size)
+        // Nor by a tap: only the list, read again, says what became of it.
+        noButton("Try again")
+        noButton(YES)
+        read = list(waiting = "[]", open = rows(runs))
+        tap("Back to the list")
+        shown("Can be read now")
+        assertEquals("one fingerprint, one request", 1 to 1, asked.size to sent.size)
+    }
+
+    /** The quiet "Try again" beside the automatic tries, tapped once the time is over: nothing is sent. */
+    @Test
+    fun aTapAfterTheSignaturesTimeSendsNothing() {
+        repeat(20) { answers += Reply.NoConnection("lost", sent = true) }
+        open()
+        question()
+        tap(YES)
+        shown("No answer yet.")
+        var tries = 0
+        while (!Recover.slow && tries++ < 15) nextTry()
+        assertTrue("the automatic tries slowed down", Recover.slow)
+        waitFor("Try again")
+        val before = sent.size
+        val over = Recover.clock() + SettingsInUse.windows.signalSeconds * 1000L
+        Recover.clock = { over }
+        tap("Try again")
+        shown(SignedDecision.noAnswer())
+        assertEquals(before, sent.size)
+        noButton("Try again")
     }
 
     private fun notSigned(now: Reply, words: String) {
@@ -317,7 +362,10 @@ class PersonalRecordsScreenTest {
     fun anotherPersonsRecordAtTheSecondLookSignsNothing() = notSigned(list(waiting = rows(asks + ("whose" to "Asha"))), "This request has changed. Nothing was decided. Look at it again.")
 
     @Test
-    fun goneAtTheSecondLookSignsNothing() = notSigned(list(waiting = "[]"), "This request is not there any more. Nothing was changed.")
+    fun goneAtTheSecondLookSignsNothing() = run {
+        notSigned(list(waiting = "[]"), "This request is not there any more.")
+        absent("Nothing was changed")
+    }
 
     @Test
     fun withoutSignalAtTheSecondLookSignsNothing() {
@@ -406,13 +454,75 @@ class PersonalRecordsScreenTest {
     @Test
     fun anEndRefusedIsSaidInWords() {
         read = list(waiting = "[]", open = rows(runs))
-        answers += refusal("case_closed")
+        answers += refusal("case_unknown")
         open()
         tap("End it now")
         tap("End")
-        shown("This request has already ended. Nothing was changed.")
-        absent("case_closed")
+        shown("This request is not there any more, or you cannot end it.")
+        absent("case_unknown")
         absent("asks again by itself")
+    }
+
+    /** A row that somebody else answers comes without a name: this person cannot end it, so it is not offered. */
+    @Test
+    fun aRowThatSomebodyElseAnswersCannotBeEnded() {
+        read = list(waiting = "[]", open = rows(runs + ("whose" to null)))
+        open()
+        shown("Meena can read it until 11:30.")
+        noButton("End it now")
+    }
+
+    /** A damaged row is said, never "Nobody asks". */
+    @Test
+    fun aDamagedRowIsSaid() {
+        read = list(waiting = rows(asks - "reason"))
+        open()
+        shown("A request could not be read.")
+        absent("Nobody asks")
+        noButton("Meena asks.")
+    }
+
+    /** A gateway's 404 is no word of the ERP that it has no such call: the page stays and says that the list could not be read. */
+    @Test
+    fun aGateways404DoesNotTakeThePageAway() {
+        read = Reply.Answer(404, null)
+        open()
+        shown(Why.SERVER_FAILED.sentence)
+        absent("Nobody asks")
+        assertFalse(server.notThere)
+        assertEquals(0, left)
+    }
+
+    /** Its alert's tap and its Inbox row open this page, never the page of the other approvals. */
+    @Test
+    fun theAlertAndTheInboxRowOpenThisPage() {
+        val phone = PhoneCheck(listOf(PhoneLine(StatusKind.OK, R.drawable.ic_fingerprint, "Fingerprint sensor", "Ready to use.")), usable = true)
+        val mark = "0123456789abcdef0123456789abcdef"
+        val calls = CopyOnWriteArrayList<String>()
+        val inbox = Transport { method, _, _ ->
+            calls += method
+            when (method.substringAfterLast('.')) {
+                "waiting" -> Reply.Answer(200, fields = mapOf("items" to """[{"mark": "$mark", "reason": "approval", "doctype": "Personal Data Case", "docname": "PDC-1", "state": "Waiting", "waiting_since": "2026-12-27 10:42:00"}]"""))
+                "team_requests" -> Reply.Answer(200, fields = mapOf("value" to "[]"))
+                else -> Reply.NoConnection("test")
+            }
+        }
+        val none = Transport { _, _, _ -> Reply.NoConnection("test") }
+        compose.setContent {
+            ErpTheme(Palettes.LIGHT) {
+                AppFrame(
+                    FrameState(Palettes.LIGHT, testBuild = false, emptyList(), phone, "Test Phone", "0.1.0", true, true, false, lux = 24f, inbox = ServerInbox(inbox, none, Tracer()) { null }, personalRecords = server),
+                    { what, done -> sign(what, done) }, AlertActions({}, {}, {}, {}, { false }, {}), {}, {}, {}, goTo = Place.INBOX, goItem = InboxJump(mark),
+                )
+            }
+        }
+        shown(ROW)
+        compose.onNode(hasText(Place.INBOX.label) and isSelectable()).performClick()
+        compose.waitForIdle()
+        tap(PersonalRecords.TITLE)
+        shown(ROW)
+        assertFalse("$calls", calls.any { it.endsWith(".approval") })
+        assertEquals("nothing is asked or sent by opening it", 0, asked.size + sent.size)
     }
 
     /** A server without the call: the page goes at once, with no error line. */

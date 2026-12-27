@@ -44,7 +44,8 @@ class ServerPersonalRecords(private val reader: Transport, internal val writes: 
             notThere = true
             return Listed(null, null, why = Why.NOT_THERE)
         }
-        HrRead.why(reply)?.let { why ->
+        HrRead.why(reply)?.let { found ->
+            val why = if (found == Why.NOT_THERE) Why.SERVER_FAILED else found // a gateway's 404 says nothing about the call
             val elsewhere = reply is Reply.Answer && reply.fields["code"] == "phone_only"
             return Listed(null, if (elsewhere) "Open this on your key phone." else why.sentence, offline = why == Why.NO_CONNECTION, why = why)
         }
@@ -56,8 +57,8 @@ class ServerPersonalRecords(private val reader: Transport, internal val writes: 
 
 /**
  * "Read one personal record" (owner, 27 December 2026): the HR Head sees who asks to read whose record and why, and says yes or
- * no with the fingerprint; a record that can be read now is ended here too, without one. Only its row under More leads here:
- * no link, alert or other app. Online only: nothing is kept on the phone, and nothing is decided from an older list. No
+ * no with the fingerprint; a record that can be read now is ended here too, without one. Its row under More leads here, and
+ * its row in Inbox with the alert (which says nothing of it); no link and no other app. Online only: nothing is kept on the phone, and nothing is decided from an older list. No
  * screenshot, and no picture with an error report.
  */
 @Composable
@@ -71,7 +72,8 @@ internal fun PersonalRecordsScreen(server: ServerPersonalRecords, sign: Sign, on
     var ending by remember { mutableStateOf<RecordRequest?>(null) }
     // Why the last answer was not taken, over the list read again.
     var refused by remember { mutableStateOf<String?>(null) }
-    val notThere = read?.why == Why.NOT_THERE
+    // Only the ERP's own word that it has no such call: a gateway's 404 is a list that could not be read.
+    val notThere = server.notThere
     val leave by rememberUpdatedState(onLeave)
     LaunchedEffect(notThere) { if (notThere) leave() }
     val question = asked
@@ -104,7 +106,8 @@ internal fun PersonalRecordsScreen(server: ServerPersonalRecords, sign: Sign, on
 @Composable
 private fun RequestList(list: RecordRequests, fresh: Boolean, onAsked: (RecordRequest) -> Unit, onEnd: (RecordRequest) -> Unit) {
     if (!fresh) Status(StatusKind.INFO, SignedDecision.NEEDS_SIGNAL)
-    if (list.waiting.isEmpty()) Notice(StatusKind.INFO, PersonalRecords.NOBODY_ASKS)
+    if (list.unread) Notice(StatusKind.WARN, PersonalRecords.UNREAD_ROW)
+    else if (list.waiting.isEmpty()) Notice(StatusKind.INFO, PersonalRecords.NOBODY_ASKS)
     for (row in list.waiting) {
         RowCard(R.drawable.ic_id_document, PersonalRecords.rowTitle(row), PersonalRecords.rowText(row), chevron = fresh, onClick = if (fresh) ({ onAsked(row) }) else null)
     }
@@ -114,7 +117,7 @@ private fun RequestList(list: RecordRequests, fresh: Boolean, onAsked: (RecordRe
             Text(PersonalRecords.record(row), style = MaterialTheme.typography.titleMedium, color = Look.Ink)
             Text(PersonalRecords.about(row), style = MaterialTheme.typography.bodyLarge, color = Look.Ink)
             Text(PersonalRecords.openText(row), style = MaterialTheme.typography.bodyLarge, color = Look.Ink)
-            if (fresh) OutlineButton(PersonalRecords.END_NOW, { onEnd(row) })
+            if (fresh && PersonalRecords.ends(row)) OutlineButton(PersonalRecords.END_NOW, { onEnd(row) })
         }
     }
 }
@@ -142,7 +145,7 @@ private fun QuestionPage(
             val list = now.value
             val same = list?.waiting?.firstOrNull { it.name == row.name }
             when {
-                now.why == Why.NOT_THERE -> onNotThere()
+                server.notThere -> onNotThere()
                 list == null -> done(false, if (now.offline) ComputerChanges.NO_SIGNAL else now.problem)
                 same == null -> onRefused(PersonalRecords.GONE)
                 same != row || list.minutes != minutes -> onRefused(PersonalRecords.CHANGED)
@@ -157,7 +160,7 @@ private fun QuestionPage(
         server.writes, lookThenSign, PersonalRecords.TITLE, held = false, onBack = onBack, onFresh = onFresh,
         result = { PersonalRecords.result(row, it) }, refusal = { code, said -> PersonalRecords.refusal(code, said) },
         onRefused = { code, words -> PersonalRecords.leaves(code).also { if (it) onRefused(words) } },
-        askAgain = PersonalRecords.NO_ANSWER_YET, askedOut = SignedDecision.noAnswer(), asksItself = { Recover.clock() < until[0] },
+        askAgain = PersonalRecords.NO_ANSWER_YET, askedOut = SignedDecision.noAnswer(), asksItself = { Recover.clock() < until[0] }, leavesWhenOver = true,
     ) { submit ->
         Text(PersonalRecords.question(row), style = MaterialTheme.typography.titleMedium, color = Look.Ink)
         Text(PersonalRecords.about(row), style = MaterialTheme.typography.titleMedium, color = Look.Ink)

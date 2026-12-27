@@ -76,7 +76,8 @@ colleague signs the app and we exchange the keys after the development", 1 Decem
   personal record, the HR Head (or the owner) finds the question in the app under More, "Read one personal record". The page
   shows who asks, which record, whose it is and why. "Yes" and "No" need the fingerprint and signal. A yes is for this one
   record, read only, and ends by itself; "End it now" ends it at once, without a fingerprint. Nobody answers their own
-  request. The phone gives no alert for a new question. Windows and roles are handled on the computer only.
+  request. A new question rings as any approval does and stands in Inbox; the alert does not say whose record it is, who
+  asks or what waits, and a tap opens this page. Windows and roles are handled on the computer only.
 - **HR's requests for other people** (P283; Q6 on #383, 15 December 2026; decided by the owner, 16 December 2026): in "People in HR", HR asks for a day off for
   holiday work (compensatory leave), on-duty or work-from-home days (attendance request) or a shift for a person, each
   with the fingerprint and a reason; the person's approver on record who is HR (HR when none, and for a shift) approves or rejects it under "Requests waiting for a decision" on HR's home (an approver without an HR role cannot yet: open for the owner); a waiting request HR does not decide says why, without buttons;

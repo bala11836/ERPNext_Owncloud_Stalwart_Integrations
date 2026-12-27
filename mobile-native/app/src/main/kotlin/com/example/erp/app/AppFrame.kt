@@ -141,6 +141,7 @@ fun alertPlace(lead: Lead): Pair<Place, Tool?> = when (lead) {
     Lead.EXCEPTIONS -> Place.MORE to Tool.EXCEPTIONS
     Lead.ZONES -> Place.MORE to Tool.ZONES
     Lead.FACE_CHECKS -> Place.MORE to Tool.FACE_CHECKS
+    Lead.READ_RECORD -> Place.MORE to Tool.READ_RECORD
 }
 
 /**
@@ -584,7 +585,7 @@ fun AppFrame(
         Lead.MY_ATTENDANCE.takeIf { Tool.ATTENDANCE in tools }, Lead.MY_TEAM.takeIf { Tool.TEAM in tools }, Lead.TEAM_RECORDS.takeIf { Tool.TEAM in tools },
         Lead.FACES.takeIf { Tool.FACES in tools }, Lead.TASKS.takeIf { Place.TASKS in places }, Lead.PRESENCE.takeIf { Tool.PRESENCE in tools }, Lead.NUMBER.takeIf { Tool.NUMBER in tools },
         Lead.EXCEPTIONS.takeIf { Tool.EXCEPTIONS in tools }, Lead.ZONES.takeIf { Tool.ZONES in tools },
-        Lead.FACE_CHECKS.takeIf { Tool.FACE_CHECKS in tools },
+        Lead.FACE_CHECKS.takeIf { Tool.FACE_CHECKS in tools }, Lead.READ_RECORD.takeIf { Tool.READ_RECORD in tools },
     )
     // The unread mail is said on More only while Mail is shown.
     val mailCount = { counts: Map<Place, Int> -> if (Tool.MAIL in tools) counts[Place.MORE] ?: 0 else 0 }
@@ -907,6 +908,7 @@ fun AppFrame(
                     Lead.EXCEPTIONS -> open(Tool.EXCEPTIONS)
                     Lead.ZONES -> open(Tool.ZONES)
                     Lead.FACE_CHECKS -> open(Tool.FACE_CHECKS)
+                    Lead.READ_RECORD -> open(Tool.READ_RECORD)
                 }
             }
             // Cockpit's account button: More's own list, where signing out and This phone are.
@@ -954,6 +956,7 @@ fun AppFrame(
                         onException = if (Tool.EXCEPTIONS in tools) ({ name -> fromCockpit = false; go(Place.MORE); open(Tool.EXCEPTIONS, about = name) }) else null,
                         onZones = if (Tool.ZONES in tools) ({ fromCockpit = false; go(Place.MORE); open(Tool.ZONES) }) else null,
                         onFaceChecks = if (Tool.FACE_CHECKS in tools) ({ fromCockpit = false; go(Place.MORE); open(Tool.FACE_CHECKS) }) else null,
+                        onRecords = if (Tool.READ_RECORD in tools) ({ fromCockpit = false; go(Place.MORE); open(Tool.READ_RECORD) }) else null,
                         faces = facesRead.value.takeIf { facesServer != null && !facesOffline },
                     )
                     else TestParts.Inbox(sign, jump = jump, onJumped = { asked = null }, state = testState, remind = alertActions.remind, onCount = { counts[Place.INBOX] = it }, remindHours = settings.remindHours)

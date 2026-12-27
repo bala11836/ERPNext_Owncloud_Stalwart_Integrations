@@ -100,9 +100,10 @@ discussion that led to a decision is not repeated here.
 - **Why online only:** the answer opens a personal record at that moment. So nothing of the page is kept on the phone, nobody
   decides from an older list, and an answer the server did not confirm is never sent later: only the open page repeats it,
   with the same request ID, while the server still takes the signature.
-- **Left out:** the owner's windows and the administrators' roles (they stay on the computer); an alert for a new question
-  (it would add a text to the lock screen).
-- **Where:** `mobile-native` core `PersonalRecords.kt` (path table OR1 to OR10), `Access.kt` (R22), app
+- **Left out:** the owner's windows and the administrators' roles (they stay on the computer).
+- **The alert:** the server rings a new question as an ordinary approval, with nothing of whose record, who asks or what
+  waits. Its Inbox row and its tap open this page. The app adds no text of its own to the lock screen.
+- **Where:** `mobile-native` core `PersonalRecords.kt` (path table OR1 to OR11), `Access.kt` (R22), `Inbox.kt`, app
   `PersonalRecordsScreen.kt`; tests `PersonalRecordsTest`, `PersonalRecordsScreenTest`; guide `docs/guides/phone-app.md`. No
   server change here. AI-assisted by Claude Code.
 

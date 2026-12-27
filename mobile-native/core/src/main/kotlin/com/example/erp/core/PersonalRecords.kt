@@ -14,7 +14,8 @@ import java.time.LocalDateTime
  * | #   | Part              | Valid row                                                  | Invalid row / edge                                  |
  * |-----|-------------------|------------------------------------------------------------|-----------------------------------------------------|
  * | OR1 | the list          | `waiting` and `open`, only the kind `record`               | no list: null; a row of another kind or state, or   |
- * |     |                   |                                                            | without what it must have: left out, never guessed  |
+ * |     |                   |                                                            | without what it must have: left out, never guessed, |
+ * |     |                   |                                                            | and said: "could not be read", never "nobody asks"  |
  * | OR2 | whose record      | the name the server sends, cleaned as other names          | missing, null, blank, no text, a sign-in name: the  |
  * |     |                   |                                                            | page says that the name is not shown                |
  * | OR3 | who asks          | the name                                                   | a sign-in name is never shown: "An admin"           |
@@ -23,10 +24,16 @@ import java.time.LocalDateTime
  * | OR6 | what is sent      | `case` and `approve` (`request_id` joins them once signed) | `hold_back` is never sent                           |
  * | OR7 | a refusal         | the server's agreed sentence, else the app's for its code  | a code without words, or an unknown one: the app's  |
  * |     |                   |                                                            | own sentence, never the code                        |
+ * |     | too late          |                                                            | after a lost answer the yes may stand: the words    |
+ * |     |                   |                                                            | never say that nothing was changed                  |
  * | OR8 | the answer        | yes with its end; no                                       | anything else: it could not be read                 |
- * | OR9 | the end           | ended                                                      | no clear answer: asked again with the same ID       |
+ * | OR9 | the end           | ended; offered only where `whose` is named: a row that     | no clear answer: asked again with the same ID; the  |
+ * |     |                   | somebody else answers comes without it                     | server's no: this person cannot end it, or it is    |
+ * |     |                   |                                                            | gone                                                |
  * | OR10| never kept        | the decision is signed and only sent while its page is     | the end is not signed; none of the three is kept    |
  * |     |                   | open (SignedDecision.NOT_RESENT)                           | on the phone                                        |
+ * | OR11| the alert         | an approval of its own type: its Inbox row and its tap     | never the page of the other approvals               |
+ * |     |                   | open this page (Approvals.lead)                            |                                                     |
  */
 
 /** One question about one record. [name]: the case to send; [asker] and [whose] ready to show (null: no name to show); [until]: the end of an open one. */
@@ -35,8 +42,8 @@ data class RecordRequest(
     val reason: String?, val askedAt: LocalDateTime?, val until: LocalDateTime?,
 )
 
-/** The questions this person answers and the records that can be read now. [minutes]: how long a yes lasts; null: not known. */
-data class RecordRequests(val waiting: List<RecordRequest>, val open: List<RecordRequest>, val minutes: Int?)
+/** The questions this person answers and the records that can be read now. [minutes]: how long a yes lasts; null: not known. [unread]: a row could not be read. */
+data class RecordRequests(val waiting: List<RecordRequest>, val open: List<RecordRequest>, val minutes: Int?, val unread: Boolean = false)
 
 object PersonalRecords {
     private const val API = "erpnext_drive_integrations.custom_hr.personal_api."
@@ -50,15 +57,19 @@ object PersonalRecords {
     const val ROW = "Answer who may read one record." // NEW TEXT, needs both words
     const val READING = "Reading the list." // NEW TEXT, needs both words
     const val NOBODY_ASKS = "Nobody asks to read a record." // NEW TEXT, needs both words
+    const val UNREAD_ROW = "A request could not be read." // NEW TEXT, needs both words
+    const val ANSWERED_THERE = "This is answered under More, Read one personal record." // NEW TEXT, needs both words
     const val OPEN_NOW = "Can be read now" // NEW TEXT, needs both words
     const val NO_NAME = "This record is about several people, or the name is not shown." // NEW TEXT, needs both words
     const val NO = "No" // NEW TEXT, needs both words
     const val END_NOW = "End it now" // NEW TEXT, needs both words
     const val END_YES = "End" // NEW TEXT, needs both words
     const val CHANGED = "This request has changed. Nothing was decided. Look at it again." // NEW TEXT, needs both words
-    const val CLOSED = "This request has already ended. Nothing was changed." // NEW TEXT, needs both words
-    const val GONE = "This request is not there any more. Nothing was changed." // NEW TEXT, needs both words
-    const val ASKER_GONE = "The person who asked can no longer sign in. Nothing was changed." // NEW TEXT, needs both words
+    const val CLOSED = "Somebody has answered this request already, or it is over." // NEW TEXT, needs both words
+    const val GONE = "This request is not there any more." // NEW TEXT, needs both words
+    const val TOO_LATE = "The time for this answer is over. The list shows what counts now." // NEW TEXT, needs both words
+    const val CANNOT_END = "This request is not there any more, or you cannot end it." // NEW TEXT, needs both words
+    const val ASKER_GONE = "The person who asked is not an admin now, or is paused. Nothing was changed." // NEW TEXT, needs both words
     const val ADMINISTRATOR = "An admin cannot answer this. Nothing was changed." // NEW TEXT, needs both words
     const val NOT_DONE = "This could not be done. Nothing was changed." // NEW TEXT, needs both words
 
@@ -69,8 +80,8 @@ object PersonalRecords {
 
     private fun asker(row: RecordRequest, first: Boolean = true) = row.asker ?: if (first) "An admin" else "an admin" // NEW TEXT, needs both words
 
-    /** "Salary Slip SAL-0001", in one safe line. */
-    fun record(row: RecordRequest): String = "${Inbox.short(row.type)} ${Inbox.short(row.number)}"
+    /** "Salary Slip SAL-0001", made safe and whole: a long number is never cut on a page. */
+    fun record(row: RecordRequest): String = "${Inbox.clean(row.type)} ${Inbox.clean(row.number)}"
 
     fun rowTitle(row: RecordRequest): String = "${asker(row)} asks. ${record(row)}" // NEW TEXT, needs both words
 
@@ -94,7 +105,7 @@ object PersonalRecords {
 
     /** The fingerprint question's line: what is answered, and whose record it is or that its name is not shown. */
     fun signs(row: RecordRequest, yes: Boolean): String {
-        val what = "${asker(row, first = false)} read ${record(row)}, " + (row.whose?.let { "about $it" } ?: "name not shown") // NEW TEXT, needs both words
+        val what = "${asker(row, first = false)} read ${Inbox.short(row.type)} ${Inbox.short(row.number)}, " + (row.whose?.let { "about $it" } ?: "name not shown") // NEW TEXT, needs both words
         return if (yes) "Let $what. Reason: ${Inbox.short(row.reason.orEmpty())}" else "Do not let $what" // NEW TEXT, needs both words
     }
 
@@ -107,12 +118,19 @@ object PersonalRecords {
     fun read(waiting: Any?, open: Any?, minutes: String?): RecordRequests? {
         val asked = waiting as? List<*> ?: return null
         val running = open as? List<*> ?: return null
+        // Nobody answers a question whose reason is not there.
+        val questions = asked.mapNotNull { row(it, "Waiting") }.filter { it.reason != null }
+        val open = running.mapNotNull { row(it, "Open") }
+        // A window stays on the computer; any other row that is not here was damaged.
+        val windows = (asked + running).count { (it as? Map<*, *>)?.get("kind") == "window" }
         return RecordRequests(
-            // Nobody answers a question whose reason is not there.
-            asked.mapNotNull { row(it, "Waiting") }.filter { it.reason != null }, running.mapNotNull { row(it, "Open") },
-            minutes?.trim()?.toIntOrNull()?.takeIf { it in 5..60 },
+            questions, open, minutes?.trim()?.toIntOrNull()?.takeIf { it in 5..60 },
+            unread = questions.size + open.size + windows < asked.size + running.size,
         )
     }
+
+    /** OR9: whether "End it now" is offered: [RecordRequest.whose] is null in a row that somebody else answers. */
+    fun ends(row: RecordRequest): Boolean = row.whose != null
 
     private fun row(item: Any?, state: String): RecordRequest? {
         val fields = item as? Map<*, *> ?: return null
@@ -156,6 +174,7 @@ object PersonalRecords {
         result.outcome == Outcome.SAVED && result.fields["code"] == "done" && result.fields["state"] in setOf("Ended", "Refused") ->
             NotMeSaid(true, "Ended. ${asker(row)} can no longer read this record.") // NEW TEXT, needs both words
         result.outcome == Outcome.SAVED || ComputerChanges.lost(result, code) -> NotMeSaid(false, NO_ANSWER_YET, again = true)
+        code == "case_unknown" -> NotMeSaid(false, CANNOT_END)
         else -> NotMeSaid(false, refusal(code, result.said ?: result.sentence))
     }
 
@@ -175,11 +194,14 @@ object PersonalRecords {
         "administrator_no_approval" to ADMINISTRATOR, "hold_not_ready" to NOT_DONE,
     )
 
+    /** Refused only for its time: an earlier try of the same answer, whose answer was lost, may have been carried out. */
+    private val LATE = SignedDecision.STALE_CODES + SignedDecision.EXPIRED_CODE
+
     /** The refusals of every approval that the app words as on its other pages. */
     private val AS_ELSEWHERE = setOf("no_check_in", "away_today", "key_suspended", "signin_service_error")
 
     /** After these the question is not this person's any more, or it is too late for this answer: back to the list, read again. */
-    fun leaves(code: String?): Boolean = code in BARE.keys || code in setOf("hr_head_only", "own_request", "owner_only", SignedDecision.TOO_OLD_CODE, "stale_decision")
+    fun leaves(code: String?): Boolean = code in BARE.keys || code in LATE || code in setOf("hr_head_only", "own_request", "owner_only")
 
     /** OR7: the sentence of a refusal; [said]: the server's own, or the app's for the kind of answer. Never a code. */
     fun refusal(code: String?, said: String?): String {
@@ -188,6 +210,7 @@ object PersonalRecords {
             null, "server_only", "not_signed_in" -> words
             in AGREED.keys -> words ?: AGREED[code]
             in BARE.keys -> BARE[code]
+            in LATE -> TOO_LATE
             in AS_ELSEWHERE -> AdminPhone.refusal(code)
             else -> SignedDecision.sentence(code)?.let { words ?: it } ?: Requests.sentence(code)
         } ?: NOT_DONE

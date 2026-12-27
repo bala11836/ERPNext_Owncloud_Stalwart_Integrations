@@ -52,6 +52,11 @@ class User(types.SimpleNamespace):
     is_authenticated = True
 
 
+AGREED = dict(owner_rules.TEXTS)      # before a test puts codes in their place
+KINDS = ('username', 'email', 'mailbox', 'chat', 'groups', 'drive_admin', 'rules', 'impersonate', 'silent', 'unreadable', 'account', 'setup', 'secret',
+         'recovery', 'log', 'more', 'lowered')
+
+
 class Site(OwnerSite):
     """The business system, with a sign-in service of three people that answers as authentik's API does."""
 
@@ -63,6 +68,7 @@ class Site(OwnerSite):
         self.users = [make(1, RAVI, 'Ravi', chat_name='ravi'), make(2, PRIYA, 'Priya', office_mailbox='priya@x', chat_name='priya'), make(3, MD, 'MD')]
         self.users.append(User(**dict(vars(make(50, ERP, 'ERP')), type='service_account', groups=['ERP'])))
         self.setting, self.events, self.page_size, self.log_closed = 'on', [], 100, False
+        self.set_up = False
         self.log_empty = False
         self.log(0, 'login', path='/api/v3/flows/executor/default/')
         self.rules = {tool.MAIL: 'a', 'other': 'b'}
@@ -72,10 +78,10 @@ class Site(OwnerSite):
         fake.db.get_global = lambda key: globals_.get(key)
         fake.db.set_global = lambda key, value: globals_.update({key: value})
         self.globals, self.cache = globals_, {}
-        texts = {code: code + ' {}'.format('{name}') if code not in ('notice_content_more', 'notice_content_silent', 'notice_content_unreadable', 'notice_content_lowered') else code
-                 for code in owner_rules.NO_TEXT_YET if code.startswith('notice_content_')}
+        # The code instead of its sentence, so that a test sees which it was; TheSentences has the real ones.
+        texts = {'notice_content_' + kind: f'notice_content_{kind}' + ('' if kind in ('more', 'silent', 'unreadable', 'lowered') else ' {name}') for kind in KINDS}
         for patch in (mock.patch.object(signin_service, 'client', return_value=client), mock.patch.object(guard, 'mode', side_effect=lambda: self.setting),
-                      mock.patch.dict(owner_rules.TEXTS, texts),
+                      mock.patch.dict(owner_rules.TEXTS, texts), mock.patch.object(mailbox_access, 'quiet', side_effect=lambda: self.set_up),
                       mock.patch.object(signin_service, '_client_call', side_effect=self.client_call),
                       mock.patch.object(fake, 'cache', types.SimpleNamespace(get_value=self.cache.get, set_value=lambda k, v, **_: self.cache.update({k: v})))):
             patch.start()
@@ -459,6 +465,7 @@ class Comparison(Site):
     def test_without_an_agreed_text_the_error_log_has_it_and_the_owner_no_code(self):
         self.start()
         self.users[2].attributes['office_mailbox'] = 'priya@x'
+        self.rules['mine'] = 'x'
         texts = {k: v for k, v in owner_rules.TEXTS.items() if not k.startswith('notice_content_')}
         with mock.patch.dict(owner_rules.TEXTS, texts, clear=True), mock.patch.object(fake, 'log_error', create=True) as logged:
             self.world.notices.clear()
@@ -467,7 +474,8 @@ class Comparison(Site):
             logged.reset_mock()
             self.job()
             logged.assert_not_called()
-        self.assertEqual(self.job()['told'], 1, 'told as soon as the text is agreed')
+        self.assertEqual(self.job()['told'], 1, 'told as soon as the text is agreed; the line for Monday is not kept twice')
+        self.assertEqual(self.monday, [])
 
     def test_a_test_site_after_a_refresh_has_nothing_started(self):
         self.start()
@@ -517,6 +525,111 @@ class Comparison(Site):
     def test_the_job_runs_every_five_minutes(self):
         for job in (guard.__name__ + '.compare', mailbox_access.__name__ + '.tidy'):
             self.assertIn(job, owner_hooks.scheduler_events['cron']['*/5 * * * *'])
+
+
+class TheOwnerIsTold(Site):
+    """The sentences of 27 December 2026, set-up, and the first day of a site where all of this was silent before."""
+    said = property(lambda self: [t.split(' ')[0].removeprefix('notice_content_') for _, t in self.world.notices if t.split(' ')[0] not in self.monday])
+
+    def later(self, days):
+        return mock.patch.object(guard.time, 'time', return_value=guard.time.time() + days * 86400)
+
+    def breaks_much(self):
+        self.rules['mine'] = 'x'
+        self.caps['capabilities'].append('can_impersonate')
+        self.users[0].groups.append(signin_service.ADMIN_GROUP)
+
+    def test_the_sentences(self):
+        self.start()
+        self.rules['another'] = 'x'                   # two rules, one sentence
+        real = {k: v for k, v in AGREED.items() if k.startswith('notice_content_')}
+        self.breaks_much()
+        self.log(1, 'login', 2, '/api/v3/flows/executor/lost-key/')
+        self.log(1, 'model_updated', 3, '/api/v3/flows/instances/x/', ('flow', 'x', 'default-authentication'))
+        self.log(1, 'password_set', 3, '/api/v3/core/users/3/set_password/')
+        self.world.notices.clear()
+        with mock.patch.dict(owner_rules.TEXTS, real), mock.patch.object(fake, 'log_error', create=True) as logged:
+            guard.compare()
+            guard.compare()
+        self.assertEqual({who for who, _ in self.world.notices}, {OWNER})
+        self.assertEqual(sorted(text for _, text in self.world.notices), sorted([
+            'Administrators can sign in as other people again. Have it switched off.',
+            'The rules for opening mail, files and chat were changed. Did you know about this?',
+            'Ravi is now in: administrator. Do you agree?', 'Priya signed in with a recovery link. Did you know about this?',
+            'MD changed how people sign in. Did you know about this?', "Somebody changed MD's account in the sign-in service. Did you know about this?"]))
+        names = [call.kwargs['message'] for call in logged.call_args_list]
+        self.assertEqual(sorted(names), ['another, mine', 'sign-in flow default-authentication'], 'the technical name is in the log')
+
+    def test_during_set_up_only_tampering(self):
+        self.set_up = True
+        self.start()
+        self.breaks_much()
+        self.log(1, 'login', 2, '/api/v3/flows/executor/lost-key/')
+        self.job()
+        self.assertEqual(sorted(self.said), ['impersonate', 'rules'])
+        self.job()
+        self.assertEqual(self.said, [])
+        self.down = True
+        with self.later(1):
+            self.job()
+            self.job()
+        self.assertEqual(self.said, [], 'not that nothing could be read either')
+        self.down = self.set_up = False
+        told = []
+        for day in (2, 3, 4):
+            with self.later(day):
+                self.job()
+                told.append(self.said)
+                self.job()
+                self.assertEqual(self.said, [])
+        self.assertEqual(told, [['groups'], ['recovery'], []], 'what is still so follows, one a day')
+
+    def test_the_first_day_of_a_site_that_was_silent(self):
+        self.start()
+        state = guard.read()      # as it was kept before the owner had sentences
+        for key in ('began', 'held', 'held_at'):
+            del state[key]
+        guard._keep(state)
+        self.breaks_much()
+        self.job()
+        self.assertEqual(self.said, ['impersonate'], 'one, the gravest')
+        self.job()
+        self.assertEqual(self.said, [])
+        with self.on_server():
+            self.assertEqual(len(guard.changes_on_server()), 3, 'all of it is in the list')
+        self.rules['new'] = 'x'
+        self.job()
+        self.assertEqual(self.said, ['rules'], 'what happens now is told now')
+        with self.later(1.1):
+            self.job()
+            self.assertEqual(self.said, ['rules'])
+        with self.later(2.2):
+            self.job()
+            self.assertEqual(self.said, ['groups'])
+        with self.later(3.3):
+            self.job()
+            self.assertEqual(self.said, [])
+
+    def test_what_waits_and_happens_again_is_told_at_once(self):
+        self.start()
+        state = guard.read()
+        state['began'] = 0
+        guard._keep(state)
+        self.breaks_much()
+        self.log(1, 'login', 2, '/api/v3/flows/executor/lost-key/')
+        self.job()
+        self.assertEqual(self.said, ['impersonate'])
+        self.log(20, 'login', 2, '/api/v3/flows/executor/lost-key/')
+        with self.later(.1):
+            self.job()
+        self.assertEqual(self.said, ['recovery'])
+
+    def test_impersonate_that_was_on_at_the_start_is_told(self):
+        self.caps['capabilities'].append('can_impersonate')
+        self.start()
+        self.assertEqual(len(guard.read()['held']), 1, 'and mailbox_access.py waits for it')
+        self.job()
+        self.assertEqual((self.said, guard.read()['held']), (['impersonate'], []))
 
 
 class TheEventLog(Site):

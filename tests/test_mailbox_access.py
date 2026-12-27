@@ -257,6 +257,52 @@ class Shared(Site):
                 access_.tidy()
         self.assertEqual(self.world.notices, [(OWNER, 'two Hr')])
 
+    def test_two_roles_are_told_once_and_again_only_after_they_ended(self):
+        def both(roles):
+            self.world.commit()
+            self.world.committed['User'][HR].update(roles=roles)
+            self.world.rollback()
+        said = 'Hr is HR Head and administrator. That must be two people. Until then Hr cannot decide about mailboxes.'
+        access_.tidy()                                                   # the first look: nothing
+        both(['HR Manager', 'System Manager'])
+        for shift in (0, 90000, 180000):
+            self.shift = shift
+            access_.tidy()
+        told = lambda: [n for n in self.world.notices if n[1] != 'notice_content_silent']
+        self.assertEqual(told(), [(OWNER, said)])
+        both(['HR Manager'])
+        access_.tidy()
+        both(['HR Manager', 'System Manager'])
+        access_.tidy()
+        self.assertEqual(told(), [(OWNER, said)] * 2)
+
+    def test_the_first_day_brings_one_notice_and_the_rest_one_a_day(self):
+        said, tell = [], lambda each: said.append(each) or 1
+        state, approved, now = json.loads(json.dumps(access_.EMPTY)), {'began': 1, 'held': ['x'], 'held_at': 0}, access_.time.time()
+        with mock.patch.object(access_, 'time', types.SimpleNamespace(time=lambda: self.at)):
+            def look(kind, found, day):
+                self.at = now + day * 86400
+                access_._news(state, approved, kind, found, tell)
+            for not_yet in ({}, {'held': [], 'held_at': 0}):
+                access_._news(state, not_yet, 'special', ['a'], tell)
+            self.assertEqual((said, state['began']), ([], []), 'not before content_guard.py began')
+            look('special', ['a', 'b'], 0)
+            self.assertEqual(said, [], 'content_guard.py has something to tell first')
+            approved.update(held=[], held_at=now)
+            look('special', ['a', 'b'], .5)
+            self.assertEqual(said, [])
+            for day in (1, 1.1, 1.2):
+                look('special', ['a', 'b'], day)
+                look('two_roles', ['c'], day)
+            self.assertEqual(said, ['a'])
+            look('special', ['a', 'b', 'new'], 1.3)
+            self.assertEqual(said, ['a', 'new'], 'what is new is told at once')
+            look('special', ['a', 'b', 'new'], 2.4)
+            look('two_roles', ['c'], 2.5)
+            look('two_roles', ['c'], 3.5)
+            look('special', ['a', 'b', 'new'], 9)
+            self.assertEqual(said, ['a', 'new', 'b', 'c'])
+
     def test_the_second_role_in_a_second_account_counts_too(self):
         self.world.committed['Employee'][f'EMP-{A}'].update(cell_number='9876543210')
         self.world.committed['Employee'][f'EMP-{HR}'].update(cell_number='+91 98765 43210')
@@ -1025,8 +1071,10 @@ class ThePersonIsTold(Site):
 
     def test_nothing_is_held_back_while_the_owner_could_not_be_asked_again(self):
         mark = self.emergency()['id']
-        self.no('mailbox_not_ready', message.mailbox_message_hold, id=mark, reason='an investigation')
-        self.no('mailbox_not_ready', message.mailbox_message_decide, by=OWNER, id=mark, hold=1)
+        texts = {k: v for k, v in owner_rules.TEXTS.items() if not k.startswith('notice_mailbox_hold')}
+        with mock.patch.dict(owner_rules.TEXTS, texts, clear=True):
+            self.no('mailbox_not_ready', message.mailbox_message_hold, id=mark, reason='an investigation')
+            self.no('mailbox_not_ready', message.mailbox_message_decide, by=OWNER, id=mark, hold=1)
 
     def test_an_hr_head_does_not_see_their_own_and_no_log_names_the_person(self):
         logged = []
@@ -1393,8 +1441,10 @@ class Monday(Site):
 
     def test_the_guide_has_every_code(self):
         text = (ROOT / 'docs/guides/content-privacy.md').read_text(encoding='utf-8')
-        for code in owner_rules.NO_TEXT_YET:
+        for code in (*owner_rules.NO_TEXT_YET, *owner_rules.MAILBOX_CODES, *(c for c in base.AGREED if c.startswith(('notice_content_', 'notice_mailbox_')))):
             self.assertTrue(f'`{code}`' in text, code)
+            if code in base.AGREED:
+                self.assertIn(base.AGREED[code].removesuffix(owner_rules.NOTHING), text)
 
     def test_the_hours_are_the_owners_within_limits(self):
         setting = app_settings.BY_KEY[access_.HOURS]

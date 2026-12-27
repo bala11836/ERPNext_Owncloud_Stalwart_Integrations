@@ -50,6 +50,9 @@ AGAIN_SECONDS = 3600                   # the same administrator at the same thin
 # who became an administrator or Drive's administrator without the owner.
 AT_ONCE = ('rules', 'impersonate', 'recovery', 'log', 'drive_admin')
 RULE_WORDS = ('sign-in flow', 'rule')
+# Told during set-up too: the owner's own access, or tampering (owner, 27 December 2026). `lowered` and `unreadable` are always told.
+ALWAYS = ('rules', 'impersonate', 'log')
+DAY = 86400
 TOLD = 'erpnext_drive_integrations.custom_hr.content_guard.report_lines'
 ORDER = ('off', 'watch', 'on')
 KEPT = 200                             # so many made-up or changed things of one kind stand in the list; people who are there always do
@@ -360,6 +363,29 @@ def _in_turn(state, new):
     return [change for _, _, change in sorted(turns, key=lambda turn: turn[:2])]
 
 
+def _beginning(state, urgent, now):
+    """What was there already when the owner is told for the first time (the texts are new, or set-up has just ended) is no news: one notice a
+    day, the gravest first, instead of all of them on the first day. All of it stands in the owner's list meanwhile. What happens afterwards is
+    told at once. Answers (new, what may be told today of the rest)."""
+    if not state.get('began'):
+        state.update(began=now, held=[c['id'] for c in urgent])
+    again = lambda c: c['id'] in state['entries'] and state['entries'][c['id']]['at'] > state['began']      # it happened once more
+    waits = [c for c in urgent if c['id'] in state['held'] and not again(c)]
+    state['held'] = [c['id'] for c in waits]
+    return [c for c in urgent if c not in waits], waits if now - state.get('held_at', 0) >= DAY else []
+
+
+def _sentences(changes):
+    """What to say of them, in their order. Those with the same sentence are told as one: a sentence does not name a rule, and three rules
+    changed by one update would be the same line three times."""
+    found = {}
+    for c in changes:
+        code = 'notice_content_' + c['kind']
+        values = {'name': c['name'] or 'Somebody', 'by': c.get('by') or 'Somebody', 'value': shown(c['after']), 'others': ', '.join(c['others'])}
+        found.setdefault(rules.text(code, **values) if code in rules.TEXTS else c['id'], {'code': code, 'values': values, 'changes': []})['changes'].append(c)
+    return list(found.values())
+
+
 def _told(state, found):
     """Tell the owner of what is new, the gravest first: a difference once as long as it is there, an entry of the log again when more came
     after an hour. Only what was sent counts as told; the rest follows at the next comparisons. What was only written down because its text
@@ -369,7 +395,9 @@ def _told(state, found):
     entry = lambda c: state['entries'].get(c['id'])
     again = lambda c: entry(c) and entry(c)['at'] > entry(c)['told_at'] and now - entry(c)['told_at'] >= AGAIN_SECONDS
     known, sent = set(state['told']), 0
-    new = _in_turn(state, [c for c in found if mark(c) not in known or again(c)])
+    # A line that was kept before its notice had a text is not kept again; what the owner must know at once is.
+    kept = lambda c: c['id'] + '?' in known and not _at_once(state, c)
+    new = _in_turn(state, [c for c in found if mark(c) not in known and not kept(c) or again(c)])
     urgent = [c for c in new if _at_once(state, c)]
     for change in [c for c in new if c not in urgent]:      # for Monday; a line is kept, so nothing has to wait for its turn
         _line(state, 'notice_content_' + change['kind'], name=change['name'], by=change.get('by') or 'Somebody', value=shown(change['after']),
@@ -379,19 +407,30 @@ def _told(state, found):
             entry(change)['told_at'] = now
         if change['kind'] == 'mailbox':
             _mailbox_waits(change)
-    new = urgent
-    for change in new[:NOTICES]:
-        done = _say('notice_content_' + change['kind'], name=change['name'], by=change.get('by') or 'Somebody', value=shown(change['after']),
-                    others=', '.join(change['others']))
+    from erpnext_drive_integrations.custom_hr import mailbox_access
+    if mailbox_access.quiet():      # the rest is not marked as told: it is, when set-up has ended
+        new, today = [c for c in urgent if c['kind'] in ALWAYS], []
+    else:
+        new, today = _beginning(state, urgent, now)
+    new, today = _sentences(new), _sentences(today)[:1]
+    for same in new[:NOTICES] + today:
+        done = _say(same['code'], **same['values'])
         if done is None or done:
-            known.add(mark(change))
+            left = [i for i in state.get('held', []) if i not in [c['id'] for c in same['changes']]]
+            if left != state.get('held', []):      # only these count for the next day: a new notice every day must not hold the old ones back
+                state.update(held=left, held_at=now)
             sent += done or 0
-            if entry(change):
-                entry(change)['told_at'] = now
+            for change in same['changes']:
+                known.add(mark(change))
+                if entry(change):
+                    entry(change)['told_at'] = now
+            which = [c['name'] for c in same['changes'] if c['kind'] in ('rules', 'setup')]
+            if which:      # not in the sentence, but in the log and in the owner's list
+                frappe.log_error(title='Content guard: the owner was told of a changed rule or sign-in flow', message=', '.join(which))
     if len(new) > NOTICES and now - state['more_at'] >= AGAIN_SECONDS:
         state['more_at'] = now
         _say('notice_content_more', count=len(new) - NOTICES)
-    state['told'] = [mark(c) for c in found if mark(c) in known]
+    state['told'] = [m for c in found for m in (mark(c), c['id'] + '?') if m in known]
     return sent
 
 
@@ -508,7 +547,8 @@ def setting_changed():
 
 
 def shown(value):
-    return ', '.join('administrator' if v == '*' else str(v) for v in value) if isinstance(value, list) else str(value or '')
+    # The administrators' group there always comes with '*': one word for both.
+    return ', '.join('administrator' if v == '*' else str(v) for v in value if v != signin_service.ADMIN_GROUP) if isinstance(value, list) else str(value or '')
 
 
 def compare():
@@ -517,9 +557,6 @@ def compare():
     if state is None:
         return {'code': 'not_started'}
     if state is ownership.UNREADABLE:
-        from erpnext_drive_integrations.custom_hr import app_settings
-        if 'notice_content_unreadable' in rules.TEXTS:
-            app_settings.alert('content-guard-unreadable', rules.text('notice_content_unreadable'), '', severity='critical')
         if not frappe.cache.get_value('content-guard:unreadable'):
             frappe.cache.set_value('content-guard:unreadable', 1, expires_in_sec=86400)
             _say('notice_content_unreadable')
@@ -572,7 +609,8 @@ def _silent(state):
     """Something could not be read: after an hour the owner is told, and again every day it lasts."""
     now = int(time.time())
     state['silent'] = state['silent'] or now
-    if now - state['silent'] < SILENT_SECONDS or now - state['silent_told'] < 86400:
+    from erpnext_drive_integrations.custom_hr import mailbox_access
+    if mailbox_access.quiet() or now - state['silent'] < SILENT_SECONDS or now - state['silent_told'] < 86400:
         return 0
     state['silent_told'] = now
     return _say('notice_content_silent') or 0
@@ -730,6 +768,9 @@ def start():
     people, digests, impersonate = look()
     state = {'v': 0, 'people': people, 'rules': digests, 'told': [], 'silent': 0, 'silent_told': 0, 'more_at': 0, 'unheard': 0, 'drive_admin': '', 'caller': '', 'mode': '',
              'had': {}, 'entries': {}, 'lines': [], 'log': place, 'last': {uuid: _digest(p) for uuid, p in people.items()}}
+    from erpnext_drive_integrations.custom_hr import mailbox_access
+    if not mailbox_access.quiet():      # else it begins when set-up has ended
+        state.update(began=int(time.time()), held=[c['id'] for c in differences(state, people, digests, impersonate)[0]], held_at=0)
     unsigned = _sign_again(state, people)
     _keep_mode(state, people)
     _keep(state)

@@ -34,8 +34,10 @@ KEEP_SECONDS = 100 * 86400               # a line here, and longer until it was 
 SILENT_SECONDS = 900                     # the program asks every minute; without it nothing would open or close
 MISSING_TIMES = 5                        # so many answers in a row without it, before something counts as gone from the mail server
 # mail: {address: {id, kind: person, shared or other}}; shared: the list of shared mailboxes; staff: {person: their staff records}
-EMPTY = {'v': 0, 'adopted': False, 'open': {}, 'taken': [], 'noted': [], 'mail': {}, 'shared': [], 'staff': {}, 'members': [], 'special': [], 'seen': 0,
-         'lines': [], 'kept': [], 'tell': {}, 'when': 'at_once', 'off': {}, 'follow': {}, 'worked': {}, 'once': []}
+EMPTY = {'v': 0, 'adopted': False, 'open': {}, 'taken': [], 'noted': [], 'mail': {}, 'shared': [], 'staff': {}, 'members': [], 'seen': 0,
+         'lines': [], 'kept': [], 'tell': {}, 'when': 'at_once', 'off': {}, 'follow': {}, 'worked': {}, 'once': [],
+         'began': [], 'noticed': {}, 'waits': [], 'waits_at': 0}
+# began, noticed, waits, waits_at: what the owner was told of a shared mailbox with other rights and of two roles in one person (_news)
 # worked: {person: those of their staff records that we saw Active}; once: [{user, uuid}] of everybody who is or was an owner or HR Head here
 # lines: not written down yet; kept: [seconds, code, values], until the record of administrators has them; tell, when: mailbox_message.py;
 # off: {person: who has left and was switched off}, follow: {person: their successor}: mailbox_left.py
@@ -698,6 +700,29 @@ def may_change(user, change, approve, approved, people):
         ownership.refuse('mailbox_not_one_person')
 
 
+def _news(state, approved, kind, found, say):
+    """Tells the owner of what is `found` now, each once as long as it is so. What was there at the first look, or when set-up ends, comes one a day
+    and after what content_guard.py has to tell first, so that the first day brings one notice."""
+    if quiet() or not approved.get('began'):
+        return
+    now, name = int(time.time()), lambda each: kind + ' ' + each
+    if kind not in state['began']:
+        state['began'].append(kind)
+        state['waits'] += [name(each) for each in found]
+        noted = list(found)
+    else:
+        noted = [each for each in state['noticed'].get(kind, []) if each in found]
+        for each in found:
+            if each not in noted and say(each):
+                noted.append(each)
+    state['noticed'][kind] = noted
+    state['waits'] = [w for w in state['waits'] if not w.startswith(kind + ' ') or w[len(kind) + 1:] in found]
+    mine = [each for each in found if name(each) in state['waits']]
+    if mine and not approved.get('held') and now - max(approved.get('held_at', 0), state['waits_at']) >= guard.DAY and say(mine[0]):
+        state['waits'].remove(name(mine[0]))
+        state['waits_at'] = now
+
+
 # ---------- the program on the mail server ----------
 
 def _known():
@@ -730,7 +755,7 @@ def openings(accounts, members, gone=None):
     members = sorted([_login(a), _login(b)] for a, b in members)
     state, refused = _read(), None
     if _shrunk(state, accounts, members):
-        if not frappe.cache.get_value('mailbox:shrunk'):
+        if not quiet() and not frappe.cache.get_value('mailbox:shrunk'):
             frappe.cache.set_value('mailbox:shrunk', 1, expires_in_sec=86400)
             guard._say('notice_mailbox_shrunk')
         accounts, members = state['mail'], state['members']      # what we knew: closing goes on, and nobody is forgotten
@@ -763,11 +788,7 @@ def openings(accounts, members, gone=None):
             _line(state, 'line_mailbox_unknown', name=pair[0], mailbox=pair[1])
     state['noted'] = typed
     special = sorted(a for a, one in accounts.items() if one['kind'] == 'other' and (a in state['shared'] or any(pair[1] == a and pair[0] in logins for pair in members)))
-    if not quiet():     # then what is still so is told after the handover
-        for address in special:
-            if address not in state['special']:
-                guard._say('notice_mailbox_special', mailbox=address)
-        state['special'] = special
+    _news(state, approved, 'special', special, lambda address: guard._say('notice_mailbox_special', mailbox=address))
     from erpnext_drive_integrations.custom_hr import mailbox_left
     left = mailbox_left.sent_off(state, approved, people)
     if json.dumps(state, sort_keys=True) != before:
@@ -784,8 +805,8 @@ def openings(accounts, members, gone=None):
 # ---------- every five minutes ----------
 
 def tidy():
-    """What is over is closed and written down, and whose staff record is whose is learnt. Told to the owner at once, and every day while it lasts:
-    two roles in one person, and a program on the mail server that has not asked for an hour, because only it takes away what has ended."""
+    """What is over is closed and written down, and whose staff record is whose is learnt. Told to the owner once: two roles in one person; and
+    every day while it lasts: a program on the mail server that has not asked for an hour, because only it takes away what has ended."""
     state, approved = read(), guard.read()
     if state is ownership.UNREADABLE or not isinstance(approved, dict):
         return      # content_guard says it: both stand in the same place
@@ -801,6 +822,7 @@ def tidy():
     from erpnext_drive_integrations.custom_hr import mailbox_left, mailbox_message
     mailbox_message.setting_seen(state)
     if people:
+        _news(state, approved, 'two_roles', sorted(heads(approved, people)[1]), lambda user: guard._say('notice_mailbox_two_roles', name=ownership.full_name(user)))
         mailbox_message.tidy(state, approved, people)
         mailbox_left.remind(state, approved, people)
     newest = int(frappe.db.get_global(NEWEST) or 0)
@@ -813,13 +835,9 @@ def tidy():
             return
     if state['v'] > newest:     # by this job alone, so that nobody's decision waits for another's
         frappe.db.set_global(NEWEST, str(state['v']))
-    if state['seen'] and time.time() - state['seen'] > 3600 + SILENT_SECONDS / 3 and not frappe.cache.get_value('mailbox:silent'):
+    if not quiet() and state['seen'] and time.time() - state['seen'] > 3600 + SILENT_SECONDS / 3 and not frappe.cache.get_value('mailbox:silent'):
         frappe.cache.set_value('mailbox:silent', 1, expires_in_sec=86400)
         guard._say('notice_content_silent')
-    for user in [] if quiet() else heads(approved, people)[1]:
-        if not frappe.cache.get_value('mailbox:two-roles:' + user):
-            frappe.cache.set_value('mailbox:two-roles:' + user, 1, expires_in_sec=86400)
-            guard._say('notice_mailbox_two_roles', name=ownership.full_name(user))
 
 
 # ---------- Monday ----------

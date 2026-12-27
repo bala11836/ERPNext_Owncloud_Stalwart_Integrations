@@ -122,6 +122,22 @@ A review of our own code by AI agents, not an outside audit. Found and changed b
 
 AI-assisted by Claude Code.
 
+### A save never writes who made a record, or when (design, 27 December 2026, P398)
+
+- **Decided:** both are put back at every save, for every record type and its rows; the save itself is not refused. Only a command on the server may write them.
+- **Why:** that whoever made a record never approves it, who linked an account, and what somebody may read as the maker all rest on these two. Frappe refuses others in an ordinary save, but
+  takes them as sent at a cancel and in the rows of a record, and asks for rights by the sent maker.
+- **Where:** guide [the owner](guides/owner-and-administrators.md); `custom_hr/record_maker.py`; `docs/upstream-customizations.md`, HRMS-6; tests `tests/test_record_maker.py`.
+  AI-assisted by Claude Code.
+
+### A held message about a read record does not wait for ever (design, 27 December 2026, P398)
+
+- **Decided:** only the owner may hold back the message to a person whose record was read (the owner's decision, above). It waits for the owner's first answer no longer than the case is open. After the owner's yes it waits
+  `mailbox_hold_days` (14; 1 to 90). Then the owner is asked every day, and without an answer the person is told 7 days after the first of these questions.
+- **Why:** nobody may be left untold for ever. **The 7 days are our default, not the owner's words.**
+- **Where:** guide [the owner](guides/owner-and-administrators.md); SOP [personal data](sop/personal-data.md); `custom_hr/personal_told.py`, `NO_ANSWER_DAYS` in `custom_hr/owner_rules.py`; tests `tests/test_personal_data.py`.
+  AI-assisted by Claude Code.
+
 ### The record of administrators, and the owner's report every Monday (owner, 27 December 2026, P398)
 
 - **Decided** (owner: "keep watching an admin's log, sumnmarize and build an integrity report"; "Is this the report you have in mind? / yes"): what administrators do is written to a record they can neither read nor change. Every Monday the owner
@@ -165,12 +181,23 @@ AI-assisted by Claude Code.
   locked for everyone"); only the system's own jobs use it.
 - **Where:** guide [sign-in](guides/sign-in.md); SOP [browser off](sop/browser-block-and-pass.md), [acting as somebody else](sop/admin-impersonation.md).
 
+### Six colour themes for the Desk, chosen by each person (P198; owner, 27 December 2026)
+The person's menu gets "Colour" with six names: Unformat (default), Ocean, Forest, Plum, Brick, Graphite, each in light and dark. The bars,
+links, buttons and plain areas of the Desk and its applications follow it; red, amber and green, printouts, mails and the name over the
+screen do not change. Why: the app should look like an app of its own, not like a browser with a border. The choice is kept with the person
+on the server, so it follows them to another computer. Only the name is told to the applications; the values stand in one list in the code,
+with a contrast of at least 4.5 for text and 3 for controls, checked by a test.
+The Windows client's window, tabs and own pages follow it while the person is signed in; before and after that the default counts, so nobody sees whose PC it was.
+
 ### Outside websites: an address may be typed, and asked for with one button (owner, 27 December 2026, P374)
 
 - **Decided** (owner: "yes, build the + tab and ask admin button"): the outside window has a `+` for a new tab with one box for an address. A listed site opens there; for any other the tab shows "This site is not on our list. Why do you
   need it?" with "Ask admin to allow". Alt+Space stays for commands only.
 - **Replaces** "no address bar" of 10 December 2026, and the web address in the command box of 27 December 2026.
 - **Why:** a full address is long to type, and the administrator needs all of it to decide quickly. What opens is still only what is on the list; ~~nothing goes to a search engine~~ (replaced the same day, below).
+- **Words in the box** (owner, later on 27 December 2026: "lets change. lets go with 'a' / when she type gst portal, load the duckduckgo results automatically with gst portal as the string"): they open DuckDuckGo's results (`html.duckduckgo.com`) in the
+  same tab, only while that website is on the list. Not searched, because it would carry something of ours or a mistake outside: another kind of address, a mail address, a number address, a
+  name of a private network, the short name of a site of ours; then the box says "This is not a website address. Check it and try again." A full address of our own sites opens in the Desk, as a link to it does. A clicked result is treated as any clicked address. The words stand in no log and never reach our server.
 - **The full address stands in the request only;** logs, alerts and errors hold the host. The part after `?` is deleted with the answer, the rest 30 days later.
 - **Alternative:** a separate "Ask for a website" button.
 - **Where:** guide [outside websites](guides/thin-client-web.md); SOP [approving a website](sop/website-approval.md).

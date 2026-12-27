@@ -60,6 +60,7 @@ for(const [at,name,from] of [[0,'tab-next','app'],[5,'tab-next','page'],[35,'tab
         yes = [
             ({'path': '/desk/task/TASK-1?x=1'}, ['erpnext', '/desk/task/TASK-1?x=1']),
             ({'path': '/insights/dashboard/a'}, ['insights', '/insights/dashboard/a']),
+            ({'path': '/desk/cmd?command=1&a=cmd'}, ['erpnext', '/desk/cmd?command=1&a=cmd']),
             ({'path': '/#open:/desk/task'}, ['erpnext', '/desk/task']),
             ({'path': '/place_holder?open=%2Fdesk%2Ftask'}, ['erpnext', '/desk/task']),
             ({'path': '/#drive:/files/spaces/a%20b'}, ['drive', '/files/spaces/a%20b']),
@@ -71,7 +72,8 @@ for(const [at,name,from] of [[0,'tab-next','app'],[5,'tab-next','page'],[35,'tab
         no = [{'path': p} for p in (
             '/api/method/x', '/desk/../api/method/x', '/desk/%2e%2e/api/method/x', '//evil.example/desk/', 'https://evil.example/desk/',
             '/\\evil.example/desk/', '/desk', '/desk/a b', 'javascript:alert(1)', '/#open:/api/method/x', '/#open:https://evil.example/',
-            '/#erpnext:/api/method/x', '/?open=//evil.example', '/insightsx', '/login', '', None, 5)] + [
+            '/#erpnext:/api/method/x', '/?open=//evil.example', '/insightsx', '/login', '', None, 5,
+            '/desk/x?cmd=logout', '/desk/x?a=1&CMD=x', '/desk/x?%63md=x', '/desk/x?%2563md=x', '/desk/x?a%26cmd=x', '/insights?cmd', '/desk/x#?cmd=x', '/#open:/desk/x?cmd=x', '/?open=%2Fdesk%2Fx%3Fcmd%3Dx')] + [
             {'site': 'drive', 'path': '//evil.example/x'}, {'site': 'drive', 'path': 'https://evil.example/'},
             {'site': 'mail', 'path': '/mail/'}, {'site': 'erpnext', 'path': '/api/method/x'},
             {'site': 'admin', 'path': '/files/secret'}, {}, None]

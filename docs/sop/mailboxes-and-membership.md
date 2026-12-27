@@ -78,6 +78,13 @@ The mailbox, its members and send-as rights, who asked and when: in the private 
 - **Someone reads a mailbox they should not:** the HR Head closes it at once and tells the owner; the archive reader's log and
   the mail server's sign-in log show what was opened.
 - **The HR Head does not know the mailbox they are told about:** refuse it. The business system puts the old value back; ask who typed it.
+- **The owner gets a message about who may open mail and files** (guide [content privacy](../guides/content-privacy.md), section 8):
+  - It asks "Did you know about this?" or "Do you agree?": look in the list in the phone app, ask the person it names, then answer there. Nobody knows of it: treat it as an incident
+    and pause that administrator.
+  - It says "Have it switched off": see [admin impersonation](admin-impersonation.md).
+  - It says "Call the person who runs the server": do that the same day; they look in the error log ("Content guard: ...") and tell the owner what it was.
+  - It says that somebody is HR Head and administrator: take one of the two roles away.
+  - On the first day after an update or after set-up there is one message, then one a day, until what was there before is told.
 - **A person asks for a mail app on another device:** refused; only our webmail and our phone app can sign in.
 - **A person with a mailbox sees "You don't have a mailbox yet. Ask your administrator." in the Desk's Mail:** their
   `office_mailbox` is missing or empty on their person in the sign-in service (step 3), or they are a different

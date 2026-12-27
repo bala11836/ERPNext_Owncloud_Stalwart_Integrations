@@ -203,8 +203,10 @@ phone_app.test_reports.send_now
 phone_app.test_reports.speed_batches
 phone_app.vendor_check.start
 phone_app.vendor_check.status
+portal.browser_block.apple_sign_ins
 portal.browser_block.challenge
 portal.browser_block.no_client
+portal.browser_block.passes
 portal.browser_block.phones_without_key
 portal.browser_block.prove
 portal.browser_block.prove_session

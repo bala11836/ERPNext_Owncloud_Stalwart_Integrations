@@ -113,7 +113,6 @@ class Rules(unittest.TestCase):
             'mail_code': 'Your code is {code}. It works for 15 minutes. Give it to nobody.',
             'mail_code_subject': 'It works for 15 minutes. Give it to nobody.',
             'notice_browser_pass': '{by} gave {name} a pass for normal browsers until {until}. Reason: {reason}.',
-            'notice_browser_off_list': '{by} took {name} off the list. {name} can use any browser now. Reason: {reason}.',
             'notice_pass_untold': "{name}'s pass works, but the owner could not be told. Please tell them.",
             'acting_refused': 'You cannot open the Desk as {name}. Sign in as yourself.',
             'notice_acting_refused': '{by} tried to open the Desk as {name} on {day} at {time}. It was refused.',

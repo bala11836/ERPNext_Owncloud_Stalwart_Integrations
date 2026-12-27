@@ -108,6 +108,8 @@
   "thinclient_ticket_proof",
   "thinclient_key_days",
   "browser_signin_block",
+  "browser_apple_phone",
+  "browser_apple_mac",
   "phone_key_only",
   "signin_person_check",
   "section_fence",
@@ -894,12 +896,30 @@
   },
   {
    "fieldname": "browser_signin_block",
-   "label": "People on the list \"PC Browser Block\" sign in on a computer only in ERP Desktop",
+   "label": "Everyone signs in on a computer only in ERP Desktop",
    "fieldtype": "Select",
    "options": "yes\nno",
    "default": "no",
    "permlevel": 1,
    "description": "Default no; allowed yes or no. Or on a thin client, and on a phone only with our phone app. Look at the report of who would be refused first. The owner."
+  },
+  {
+   "fieldname": "browser_apple_phone",
+   "label": "Apple group: browser on an iPhone or iPad",
+   "fieldtype": "Select",
+   "options": "yes\nno",
+   "default": "yes",
+   "permlevel": 1,
+   "description": "Default yes; allowed yes or no. Until the iPhone app is out; with their Apple passkey; no: it ends at once. The owner."
+  },
+  {
+   "fieldname": "browser_apple_mac",
+   "label": "Apple group: browser on a Mac",
+   "fieldtype": "Select",
+   "options": "yes\nno",
+   "default": "yes",
+   "permlevel": 1,
+   "description": "Default yes; allowed yes or no. Until the Apple client is out; with their Apple passkey; no: it ends at once. The owner."
   },
   {
    "fieldname": "phone_key_only",
@@ -915,9 +935,9 @@
    "label": "Compare each session with the person at the sign-in service",
    "fieldtype": "Select",
    "options": "off\nwatch\non",
-   "default": "watch",
+   "default": "on",
    "permlevel": 1,
-   "description": "Default watch; allowed off, watch, on. Watch: a difference is only reported to the administrators; on: that session ends and the person signs in again. The owner."
+   "description": "Default on; allowed off, watch, on. On: a session of somebody else ends and the person signs in again; watch: only reported to the administrators, for a test site until its first clean run. The owner."
   },
   {
    "fieldname": "section_fence",

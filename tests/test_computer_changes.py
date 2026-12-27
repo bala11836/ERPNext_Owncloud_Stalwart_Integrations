@@ -1031,6 +1031,11 @@ class RealPages(Computer):
             self.classes[doctype] = getattr(importlib.import_module(f'{APP}.{module}'), name)
         for name, module in modules.items():
             sys.modules.pop(name) if module is None else sys.modules.__setitem__(name, module)
+        from erpnext_drive_integrations.portal import browser_block, same_person
+        for module, name, says in ((browser_block, 'changed', None), (browser_block, 'why_not_on', None), (same_person, 'lowered', None)):   # own tests
+            patch = mock.patch.object(module, name, return_value=says)
+            patch.start()
+            self.addCleanup(patch.stop)
         self.found = admin_phone.pages()
         for doctype, items, _owner_only in self.found.values():
             self.singles[doctype] = {k: admin_phone.as_text(list(d) if isinstance(d, tuple) else d) for k, _l, d, _r in items}

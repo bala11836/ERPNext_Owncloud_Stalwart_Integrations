@@ -3525,7 +3525,7 @@ not away). The owner's own calls do not hang on them, so nobody can lock the own
 ### Who is installed: heads, HR Head, administrators (27 December 2026; the phone app has no screen for it yet)
 
 Method path `erpnext_drive_integrations.custom_hr.installed.<call>`. For the owner, and before the handover for the first administrator; everybody else gets
-`owner_only`. The start answer (`bootstrap`) says with `chooses_heads` (true or false) whether to show the page; missing means no.
+`owner_only`, a paused administrator `admin_paused` from every one of these calls. The start answer (`bootstrap`) says with `chooses_heads` (true or false) whether to show the page; missing means no.
 These calls are not yet in the list the `contract` number is made of (`contract.py`), so the number did not change: the app's own change adds them with its screen.
 
 | Call | Takes | Answers |
@@ -3548,6 +3548,7 @@ These calls are not yet in the list the `contract` number is made of (`contract.
 | `setup_line` | for the first owner until they confirm the list: one line on what was done during set-up without a message, else null |
 | `setup_uncounted` | the parts that could not be counted or read; there is no text for it, show nothing |
 | `no_top_line` | for the first owner until they confirm the list: one line naming the departments without a head and the projects without a project manager, else null (its wording is proposed) |
+| `ended` | for the owner until they confirm the list: what ended at the handover, each `user`, `full_name`, `department`, `at` (the first administrator had chosen themselves as its head); else empty |
 
 | A row of `items` | What it is |
 |:--|:--|
@@ -3559,13 +3560,31 @@ These calls are not yet in the list the `contract` number is made of (`contract.
 | `owner` | whether it is the owner's account |
 | `unknown` | true: holds the role, but the record does not know them (given in the database) |
 | `both_roles` | the account of the same person in the other role (their own when one account holds both), or null |
-| `until_handover` | true for one person who holds both while the site is set up |
+| `until_handover` | true for one person who holds both while the site is set up, and for a department the first administrator chose themselves as the head of: it ends at the handover |
 | `same_name` | true: an administrator and an HR Head have the same name; it may be two people |
 | `was_hr_head` | true: the HR Head's role was taken off this administrator |
 
 They stand in `custom_hr/installed.py`. `owner_state` answers `list_to_confirm` to the owner while the list waits; it blocks nothing. Refusals beside those of
 `administrator_add` and `administrator_remove`: `two_roles` (an administrator is never the HR Head, with a second account neither, the owner neither). The texts of
 the screen are in the guide, section 3a. The person who was chosen or taken off gets `access_changed`; `access_number` changes for a head of a department too.
+
+### Who can see a department, a project or a group (27 December 2026; the phone app has no screen for it yet)
+
+| What | Call | Sends | Answers |
+|:--|:--|:--|:--|
+| My areas, for a head, a project manager, the HR Head (groups) and the owner (groups, only the HR Heads in them) | `team_tasks.areas.areas_list` (GET) | | `on` (false until the owner switched the rule on: `areas` is empty, show nothing); `areas`: `kind` (`department`, `project`, `group`), `area`, `label`, `people` (`user`, `name`, `by`, `at`), `waiting` (`user`, `name`: the first day's list, or let into an area merged into this one), `placed` (`user`, `name`: a record puts them here since the rule is on; it opens nothing before a yes), `history` (`act`: `in`, `off`, `no`, `over`; `name`, `by`, `at`); `people`: whom one may let in (`user`, `name`, `owner_decides`); `rooms` (HR Head and owner): chat rooms a new record would open (`area`, `label`, `mark`, `departments`, `projects`, `sites`). `at` in seconds. Kind `manager` (`area` is the project; the owner, before the handover the first administrator): new project managers, only `placed`. Kind `group` with an `area` that begins with `site:`: a field site of no project, only `placed`. Empty `areas`: show nothing |
+| Let somebody in | `team_tasks.areas.area_let_in` | `kind`, `area`, `user`, `request_id` | `code`: `done` |
+| Take somebody out | `team_tasks.areas.area_take_back` | the same | the same |
+| Answer the first day's list | `team_tasks.areas.area_answer` | `kind`, `area`, `yes` and `no` (lists of `user` from `waiting`), `request_id` | the same; all or nothing |
+| Confirm who a record puts here | `team_tasks.areas.area_answer` | the same with `of` = `placed` and users from `placed` | the same |
+| Confirm what a chat room belongs to | `team_tasks.areas.area_room` | `area` and `mark` from `rooms`, `request_id` | the same; `request_too_old` when the records changed since |
+
+**The app version that has the screen calls `areas_list` once at each start; a version without it never does.** By that the server knows that the
+owner's phone has the screen, and lets the owner switch the rule on (Phone App Settings, `areas_by_top_person`; refused `area_no_screen`).
+
+The four POST calls are signed decisions and need signal. Refusals beside those of a signed decision: `area_head_only`, `area_manager_only`,
+`area_hr_head_only` (with their sentences), `area_not_on`, `owner_only`, `area_not_for_yourself`, `area_already`, `area_not_in`, `person_inactive`, `not_found`,
+`request_too_old` (read the list again), `server_only`.
 
 ### One personal record (27 December 2026)
 
@@ -3578,7 +3597,8 @@ administrator: show it when the start answer says `answers_personal_records`. An
 | `owner_data_decide` (approval, signed) | `case`: the row's `name`; `approve`: `1` or `0`; `hold_back`: only with `approve` 1, why the person should not be told yet (5 to 1,000 characters), left out for "tell them"; `request_id` | `code`, `case`, `state` (`Open` or `Refused`); with `Open` also `until` |
 | `owner_data_end` (POST, not signed: it only takes away) | `case`, `request_id` | `code`, `case`, `state`. Ending one that is over already answers the same |
 
-A row of `waiting` (what this person answers) and `open` (the owner: everything open; an HR Head: the single records):
+A row of `waiting` (what this person answers) and `open` (the owner: everything open; an HR Head: the single records). One whose time
+is over is not in the list any more:
 
 | Field | What it is |
 |:--|:--|
@@ -3587,6 +3607,7 @@ A row of `waiting` (what this person answers) and `open` (the owner: everything 
 | `state` | `Waiting` or `Open` |
 | `administrator`, `administrator_name` | who asks: the account and the name to show |
 | `whose` | the name of the person whose record it is. Null when it is about several people or about somebody unknown, in a row that somebody else answers, and for a window |
+| `may_end` | only in `open`: whether **this** person may end it; the same check as `owner_data_end`, also where `whose` is null. Show the button by this field alone |
 | `reason` | what the administrator wrote |
 | `record_type`, `record_name` | the kind of record ("Salary Slip") and its ID; null for a window |
 | `data_kinds`, `days` | a window's kinds ("employees, pay") and days; null for a record |
@@ -3752,6 +3773,7 @@ the phone's own list with it): `custom_hr.api.admin_role_set`, `custom_hr.api.ad
 `custom_hr.site_zones.decide_zone`, `custom_hr.site_zones.propose_circle`, `custom_hr.site_zones.retire_zone`,
 `custom_hr.site_zones.zone_settings`, `phone_app.api.number_check_in_person`,
 `phone_app.api.number_check_receiver_add`, `phone_app.api.number_check_receiver_remove`,
+`team_tasks.areas.area_answer`, `team_tasks.areas.area_let_in`, `team_tasks.areas.area_room`, `team_tasks.areas.area_take_back`,
 `private_network.api.approve`, `private_network.api.expire`, `private_network.api.one_time_key`,
 `private_network.api.remove`, `private_network.waiting.approve`, `private_network.waiting.refuse`; and bulk pay.
 

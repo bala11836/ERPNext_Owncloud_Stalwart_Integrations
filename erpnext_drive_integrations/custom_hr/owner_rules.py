@@ -39,8 +39,8 @@ REFUSALS = {
     ('administrator_protected',): 'Only the owner can change an administrator.',
     ('admin_paused',): 'This administrator is paused. Only the owner can lift it.',
     ('admin_not_confirmed',): 'The owner has not confirmed this administrator.',
-    ('already_admin', 'not_admin', 'already_paused', 'not_paused', 'owner_exists'): 'This is already done.',
-    ('own_request',): 'Choose another person.',
+    ('already_admin', 'not_admin', 'already_paused', 'not_paused', 'owner_exists', 'area_already', 'area_not_in'): 'This is already done.',
+    ('own_request', 'area_not_for_yourself'): 'Choose another person.',
     ('two_roles',): 'One person cannot be administrator and HR Head. Choose another person.',   # agreed on 27 December 2026
     ('not_found', 'person_inactive'): 'This person was not found or cannot sign in.',
     ('role_profile',): "This person's roles come from a role profile. Change the profile first.",
@@ -54,7 +54,7 @@ REFUSALS = {
     ('code_limit',): 'Too many codes today. Try again tomorrow.',
     ('face_needed',): 'Do the face check first.',
     ('face_not_usable',): 'Your face check cannot be used here. Try another way.',
-    ('way_not_available',): 'This way is not set up. Try another way.',
+    ('way_not_available', 'area_not_on'): 'This way is not set up. Try another way.',
     ('request_running',): 'A request is already running.',
     ('request_too_old',): 'This request is too old. Start again.',
     ('nothing_to_stop',): 'There is nothing to stop.',
@@ -89,6 +89,11 @@ TEXTS.update({
     'acting_refused': 'You cannot open the Desk as {name}. Sign in as yourself.',
     'notice_acting_refused': '{by} tried to open the Desk as {name} on {day} at {time}. It was refused.',
     'notice_time_zone': '{by} changed the time zone from {before} to {after}.',
+    # Who may look into a department, a project or a high-level group (team_tasks/areas.py).
+    'area_head_only': 'Only the head of {area} can do this.' + NOTHING,
+    'area_manager_only': 'Only the project manager of project {area} can do this.' + NOTHING,
+    'area_hr_head_only': 'Only the HR Head can do this.' + NOTHING,
+    'notice_area_let_in': '{by} let you into {area}.',
     # To the person whose mailbox was opened in an emergency (mailbox_message.py): at once, or when it is over.
     'notice_mailbox_opened': 'Your mailbox was opened for {name} from {start} to {end}. Reason: {reason}. Questions? Ask HR.',
     'notice_mailbox_open_now': 'Your mailbox is open for {name} until {end}. Reason: {reason}. Questions? Ask HR.',

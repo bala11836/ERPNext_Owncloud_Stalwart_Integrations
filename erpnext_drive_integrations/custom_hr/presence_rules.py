@@ -563,6 +563,11 @@ METHOD_KINDS = {
     'custom_hr.mailbox_access.mailbox_close': SIGNAL_ONLY,
     'custom_hr.mailbox_access.mailbox_share': SIGNAL_ONLY,
     'custom_hr.mailbox_access.mailbox_change_decide': SIGNAL_ONLY,
+    # Who may look into a department or project (27 December 2026)
+    'team_tasks.areas.area_let_in': SIGNAL_ONLY,
+    'team_tasks.areas.area_take_back': SIGNAL_ONLY,
+    'team_tasks.areas.area_answer': SIGNAL_ONLY,
+    'team_tasks.areas.area_room': SIGNAL_ONLY,
     'custom_hr.mailbox_left.mailbox_extend': SIGNAL_ONLY,
     'custom_hr.mailbox_left.mailbox_successor': SIGNAL_ONLY,
     'custom_hr.mailbox_message.mailbox_message_hold': SIGNAL_ONLY,

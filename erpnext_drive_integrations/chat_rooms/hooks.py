@@ -8,5 +8,9 @@ doc_events = {
                                 "on_trash": "erpnext_drive_integrations.chat_rooms.sync.assignment_changed"},
     "User": {"validate": "erpnext_drive_integrations.chat_rooms.sync.validate_user",
              "on_update": "erpnext_drive_integrations.chat_rooms.sync.user_changed"},
+    # Who leaves, moves or is locked: their rooms follow at once, whatever saved it.
+    "Employee": {"on_update": "erpnext_drive_integrations.chat_rooms.sync.employee_changed"},
+    "Presence Incident": {"on_update": "erpnext_drive_integrations.chat_rooms.sync.incident_changed"},
 }
-scheduler_events = {"hourly": ["erpnext_drive_integrations.chat_rooms.sync.sync_all"]}
+scheduler_events = {"hourly": ["erpnext_drive_integrations.chat_rooms.sync.sync_all"],
+                    "cron": {"*/5 * * * *": ["erpnext_drive_integrations.chat_rooms.sync.retry"]}}

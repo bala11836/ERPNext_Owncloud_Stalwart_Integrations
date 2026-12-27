@@ -276,16 +276,12 @@ def tell_taken(found):
             personal_window.say([user], 'notice_hr_head_taken')
 
 
-def tell_no_head(owner):
-    """The new owner, right after confirming, when nobody is HR Head."""
-    from erpnext_drive_integrations.custom_hr import personal_window
-    if not heads():
-        personal_window.say([owner], 'notice_no_hr_head_left')
-
-
 def before_confirming(user, state):
-    """For the person who is about to confirm as the owner: which administrators lose which roles by it, and whether nobody is HR Head then."""
+    """For the person who is about to confirm as the owner: which administrators lose which roles by it, and whether nobody is HR Head then.
+    Their own account keeps what it holds, but not HR Manager while they are an administrator (`installed.separate`)."""
     lose = {each: roles for each, roles in affected(state, unconfirmed=True).items() if not owner_rules.one_account(each, user)}
+    if owner_rules.among(user, state['admins']) and owner_rules.among(user, heads()):
+        lose[user] = [rules.HEAD]
     return {'roles_to_go': [{'user': each, 'full_name': ownership.full_name(each), 'roles': roles} for each, roles in sorted(lose.items())],
             'no_hr_head_then': not heads(but={each for each, roles in lose.items() if rules.HEAD in roles})}
 

@@ -269,9 +269,11 @@ def waiting():
         ownership.refuse('owner_only')
     if not owner and personal_who.is_administrator(user):
         refuse('administrator_no_approval')
-    opened = [row for row in _rows({'state': OPEN}) if owner or row.kind == RECORD]
+    # What is open is what the sealed record says now: a row whose time is over leaves the list here, and `tick` closes it.
+    counts = {case for case, entry in (state.get('open') or {}).items() if _counts(state, entry)}
+    opened = [row for row in _rows({'state': OPEN}) if row.name in counts and (owner or row.kind == RECORD)]
     found = {'messages': personal_told.waiting(user, owner), 'waiting': [_named(row) for row in _rows({'state': WAITING}) if not _why_not(row, user)],
-             'open': [_public(row) | {'whose': None} if _why_not(row, user) else _named(row) for row in opened], 'minutes': _minutes(),
+             'open': [(_public(row) | {'whose': None} if _why_not(row, user) else _named(row)) | {'may_end': _may_end(row, user)} for row in opened], 'minutes': _minutes(),
              'roles': {}, 'kinds': [], 'days': None, 'most_days': None}
     if owner:
         found.update(roles={each: list(roles) for each, roles in (state.get('waiting') or {}).items()}, kinds=list(rules.KINDS),
@@ -381,12 +383,22 @@ def _step(step, row, more='', reason=None):
 
 # ---------- the end ----------
 
+def _may_end(row, user):
+    """The one answer for `finish` and for `may_end` of the list."""
+    from erpnext_drive_integrations.custom_hr import access
+    if access.is_owner(user):
+        return True
+    if owner_rules.one_account(row.administrator, user):
+        state = ownership.current() or {}
+        return owner_rules.among(user, state.get('admins') or ()) and not owner_rules.among(user, state.get('paused') or ())
+    return not _why_not(row, user)
+
+
 def finish(case):
     """The owner, who answers for this record, or the administrator it was opened for, ends it. It only takes something away: no
     signature."""
-    from erpnext_drive_integrations.custom_hr import access
-    user, row = frappe.session.user, _locked(case)
-    if not access.is_owner() and not (owner_rules.one_account(row.administrator, user) and _administrator(user)) and _why_not(row, user):
+    row = _locked(case)
+    if not _may_end(row, frappe.session.user):
         refuse('case_unknown')
     if row.state == WAITING:
         _close(row, ENDED, 'withdrawn')

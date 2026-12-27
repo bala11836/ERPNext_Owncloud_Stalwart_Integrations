@@ -15,7 +15,7 @@ CODES = frozenset({
     'notice_window_ended', 'notice_window_check', 'hr_head_only', 'no_hr_head', 'administrator_no_approval',
     'own_request', 'heading_case_read',
     # Not sent at all while they are not agreed (`agreed`).
-    'notice_roles_taken', 'notice_hr_head_taken', 'notice_no_hr_head_left', 'notice_owner_confirm', 'alert_no_owner', 'alert_no_owner_detail',
+    'notice_roles_taken', 'notice_hr_head_taken', 'notice_owner_confirm', 'alert_no_owner', 'alert_no_owner_detail',
     'notice_record_read', 'notice_record_hold_asked', 'notice_record_hold_again', 'hold_not_ready', 'answers_not_ready'})
 
 

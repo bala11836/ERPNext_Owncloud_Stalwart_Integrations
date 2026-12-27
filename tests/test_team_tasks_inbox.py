@@ -173,10 +173,14 @@ def setUpModule():
     """Who heads a department stands in the owner record (custom_hr/installed.py); this site has none, so the designations decide."""
     from unittest import mock
 
-    from erpnext_drive_integrations.custom_hr import installed
-    patch = mock.patch.object(installed, 'heads', return_value=None)
-    patch.start()
-    unittest.addModuleCleanup(patch.stop)
+    from erpnext_drive_integrations.custom_hr import installed, ownership
+    from erpnext_drive_integrations.team_tasks import areas
+    for patch in (mock.patch.object(installed, 'heads', return_value=None), mock.patch.object(ownership, 'read', return_value=None),
+                  mock.patch.object(areas, '_now', return_value=(True, {}, dict(areas.EMPTY, on=True), False)),
+                  mock.patch.object(areas, '_placed', return_value=True)):   # everybody's own place was confirmed
+          # the owner switched the rule on: tests/test_team_areas.py has both
+        patch.start()
+        unittest.addModuleCleanup(patch.stop)
 
 
 class Grouping(unittest.TestCase):
@@ -304,7 +308,7 @@ class Turnaround(unittest.TestCase):
              done('old', MECH, 'Assets', 60, 40, due_days_ago=50)]  # outside the 30 days
 
     def test_per_person_and_per_department_add_up_to_the_total(self):
-        top = rules.person('ceo', rules.TOP)
+        top = rules.person('Administrator', rules.TOP, everything=True)
         speed = rules.turnaround(top, self.TASKS, TODAY)
         self.assertEqual(speed['total'], {'done': 3, 'on_time': 2, 'share_on_time': 67, 'average_days': 4.0})
         self.assertEqual(sum(r['done'] for r in speed['by_person']), 3)

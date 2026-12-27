@@ -651,6 +651,7 @@ MAILBOXES, SIGN_IN, SETTINGS = 'Mailboxes', 'Sign-in service', 'Settings'
 PASSES, INSTALLED = 'Browser passes', 'Administrators and heads'
 LINKS = ' Open invitations for: {links}.'
 LINKS_SHOWN = False   # a proposal the owner has not seen: not shown before it is agreed
+AREAS = 'Departments, projects and groups'      # a proposal, shown only once its sentences are agreed (NOT_AGREED)
 SAID = {
     'line_mailbox_shared': (MAILBOXES, '{by} let {name} open the shared mailbox {mailbox}.{why}'),
     'line_mailbox_left': (MAILBOXES, '{by} let {name} read {box}, who has left, until {until}.{why}'),
@@ -689,7 +690,36 @@ SAID = {
     'line_installed_off_administrator': (INSTALLED, '{by}: {name} is no longer administrator.'),
     'line_installed_off_hr_head': (INSTALLED, '{by}: {name} is no longer HR Head.'),
     'line_installed_off_department_head': (INSTALLED, '{by}: {name} is no longer head of {department}.'),
+    'line_area_switch_on': (AREAS, '{by} switched on that only the top person of a department or project lets people in.'),
+    'line_area_switch_off': (AREAS, '{by} switched off that only the top person of a department or project lets people in.'),
+    'line_area_afresh': (AREAS, 'The list of who was let in was lost and begun afresh on the server.'),
+    'line_area_changed': (AREAS, '{by} changed the {part} of {name}: {before} to {after}.'),
+    'line_area_changed_more': (AREAS, '{by} changed {count} more of them on that day.'),
+    'line_area_room': (AREAS, '{by} confirmed what the chat room {group} belongs to.'),
+    'line_area_own_department': (AREAS, '{by} (head of {department}) confirmed {name} in {department}.'),
+    'line_area_not_department': (AREAS, '{by} (head of {department}) did not confirm {name} in {department}.'),
+    'line_area_own_project': (AREAS, '{by} (project manager of project {project}) confirmed {name} in project {project}.'),
+    'line_area_not_project': (AREAS, '{by} (project manager of project {project}) did not confirm {name} in project {project}.'),
+    'line_area_own_group': (AREAS, '{by} confirmed {name} at the site {group}.'),
+    'line_area_not_group': (AREAS, '{by} did not confirm {name} at the site {group}.'),
+    'line_area_own_manager': (AREAS, '{by} confirmed {name} as project manager of project {manager}.'),
+    'line_area_not_manager': (AREAS, '{by} did not confirm {name} as project manager of project {manager}.'),
+    'line_area_in_department': (INSTALLED, '{by} (head of {department}) let {name} into {department}.'),
+    'line_area_off_department': (AREAS, '{by} (head of {department}) took {name} out of {department}.'),
+    'line_area_no_department': (AREAS, '{by} (head of {department}) did not let {name} into {department}.'),
+    'line_area_over_department': (AREAS, '{name} can no longer see {department}. It ended by itself.'),
+    'line_area_in_project': (AREAS, '{by} (project manager of project {project}) let {name} into project {project}.'),
+    'line_area_off_project': (AREAS, '{by} (project manager of project {project}) took {name} out of project {project}.'),
+    'line_area_no_project': (AREAS, '{by} (project manager of project {project}) did not let {name} into project {project}.'),
+    'line_area_over_project': (AREAS, '{name} can no longer see project {project}. It ended by itself.'),
+    'line_area_in_group': (AREAS, '{by} let {name} into {group}.'),
+    'line_area_off_group': (AREAS, '{by} took {name} out of {group}.'),
+    'line_area_no_group': (AREAS, '{by} did not let {name} into {group}.'),
+    'line_area_over_group': (AREAS, '{name} can no longer see {group}. It ended by itself.'),
 }
+# Sentences (and the heading AREAS) the owner has not agreed yet: such an event is kept in its sealed record and not drawn. The rule they belong to
+# is off by default (team_tasks/areas.py); agree them before it is switched on, and empty this.
+NOT_AGREED = frozenset(code for code in SAID if code.startswith('line_area_')) - {'line_area_in_department'}
 ROLES = {'hr_head': 'HR Head', 'owner': 'owner', 'administrator': 'administrator', 'server': 'on the server'}
 MOVING = 'Set-up and data moving, {days}: {n}.'   # what an administrator did in a window the owner opened
 NOT_MOVING = ('rights', 'approve', 'pass', 'console')
@@ -712,7 +742,7 @@ def _sentence(at, code, values):
         n = int(given['count'])
         given['changes'] = 'Nothing was changed.' if n == 0 else '1 change was made.' if n == 1 else f'{n:,} changes were made.'
     given['open'] = LINKS.format(links=given['links']) if LINKS_SHOWN and 'links' in given else ''
-    words = dict.fromkeys(('name', 'mailbox', 'value', 'department', 'whose'), 'not known')
+    words = dict.fromkeys(('name', 'mailbox', 'value', 'department', 'whose', 'project', 'group', 'manager', 'part', 'before', 'after'), 'not known')
     words.update(given, by=doer(given), why=f' Reason: {given["reason"]}' if 'reason' in given else '',
                  used=f' Also used by: {given["others"]}.' if 'others' in given else '',
                  box='the mailbox ' + (f'of {given["whose"]}' if 'whose' in given else given.get('mailbox', 'not known')),
@@ -725,6 +755,8 @@ def said(events, whole=True, waits=False):
     has not confirmed the list of heads and administrators."""
     parts = {}
     for at, code, values in sorted(events, key=lambda each: each[0]):
+        if code in NOT_AGREED:
+            continue
         if code not in SAID:
             whole = False
             continue

@@ -15,6 +15,7 @@ from unittest import mock
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import test_presence_gates as gates  # noqa: E402
 
+sys.modules.setdefault('frappe.rate_limiter', types.SimpleNamespace(rate_limit=lambda **_: lambda call: call))   # mailbox_access.py reads it
 face_phone = types.ModuleType('erpnext_drive_integrations.custom_hr.face_phone')
 face_phone.revoke = lambda name, reason: None
 sys.modules['erpnext_drive_integrations.custom_hr.face_phone'] = face_phone

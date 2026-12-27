@@ -615,6 +615,15 @@ class BeforeAndAfterAnOwner(OwnerSite):
         self.act(OWNER)
         self.assertNotIn('roles_to_go', ownership.view(), 'it is done')
 
+    def test_an_owner_who_is_an_administrator_sees_that_they_lose_the_hr_heads_role(self):
+        self.world.committed['User'][A]['roles'] += [HEAD, 'HR User']
+        self.done(B, ownership.name_owner, A)
+        self.act(A)
+        seen = ownership.view()
+        self.assertEqual(([(each['user'], each['roles']) for each in seen['roles_to_go']], seen['no_hr_head_then']), ([(A, [HEAD])], True))
+        self.done(A, ownership.confirm, PASSWORD)
+        self.assertEqual((HEAD in self.roles(A), 'HR User' in self.roles(A)), (False, True), 'and so it is')
+
     def test_an_owner_of_the_site_config_sees_it_too(self):
         self.world.committed['User'][A]['roles'] += [HEAD]
         with mock.patch.object(ownership, '_config', lambda: [{'user': OWNER, 'sub': 'x'}]), \
@@ -623,11 +632,12 @@ class BeforeAndAfterAnOwner(OwnerSite):
             self.assertEqual([each['user'] for each in ownership.view()['roles_to_go']], [A])
 
     def test_who_loses_a_role_is_told_and_the_owner_that_no_hr_head_is_left(self):
-        self.agree(notice_roles_taken='T: {roles}', notice_hr_head_taken='T: head', notice_no_hr_head_left='T: none')
+        self.agree(notice_roles_taken='T: {roles}', notice_hr_head_taken='T: head')
         self.world.committed['User'][A]['roles'] += [HEAD, 'HR User', 'Accounts Manager']
         self.world.committed['User'][B]['roles'] += [HEAD]
         self.make_owner()
-        self.assertEqual(sorted(self.told()), sorted([(A, 'T: Accounts Manager, HR User'), (A, 'T: head'), (B, 'T: head'), (OWNER, 'T: none')]))
+        self.assertEqual(sorted(self.told()), sorted([(A, 'T: Accounts Manager, HR User'), (A, 'T: head'), (B, 'T: head')]))
+        self.assertIn((OWNER, 'There is no HR Head. Choose one.'), self.world.notices)
         self.world.notices.clear()
         with self.on_server():
             self.world.rollback()
@@ -637,10 +647,9 @@ class BeforeAndAfterAnOwner(OwnerSite):
         self.assertEqual(self.told(), [], 'a migrate after that takes nothing and says nothing')
 
     def test_an_hr_head_who_stays_is_no_reason_for_a_warning(self):
-        self.agree(notice_no_hr_head_left='T: none')
         self.make_head('hari@x')
         self.make_owner()
-        self.assertEqual(self.told(), [])
+        self.assertNotIn('no HR Head', str(self.world.notices))
 
     def test_nothing_goes_out_before_the_texts_are_agreed(self):
         self.world.committed['User'][A]['roles'] += [HEAD, 'HR User']

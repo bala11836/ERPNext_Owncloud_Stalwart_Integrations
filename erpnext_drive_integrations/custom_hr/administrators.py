@@ -442,7 +442,7 @@ class InsightsSource:
             def query(text):
                 if not ownership.console():
                     asked = _text(text)
-                    if rules.SIGN_IN_TABLES.search(asked) or personal_rules.reads_personal(asked) and not personal_insights.may_read():
+                    if rules.SIGN_IN_TABLES.search(asked) or not personal_insights.allowed(asked):
                         refuse('server_only')
                 return send(text)
             query.p398 = True
@@ -545,7 +545,8 @@ def _guard_user(doc, method, old, new):
     if method in ('on_trash', 'before_rename'):
         if any(_protected(u) for u in (doc.name, old, new) if u) or _roles(doc.get('roles')) & power_roles():
             refuse('administrator_protected')
-        if any(personal_roles.is_head(u) for u in (doc.name, old, new) if u):
+        # A renamed or merged account takes the employee along (Employee.user_id), and a deleted one's name could be made again.
+        if any(personal_roles.is_person(u) for u in (doc.name, old, new) if u):
             refuse('owner_only')
         return
     before = None if doc.is_new() else (doc.get_doc_before_save() or frappe.get_doc('User', doc.name))
@@ -694,28 +695,52 @@ def guard_property(doc, method=None):
     """Property Setter (Customize Form too): no personal field leaves its level, and none is shown or copied elsewhere."""
     if _may():
         return
-    about, field, what = doc.get('doc_type'), doc.get('field_name'), doc.get('property')
+    about, field, what, value = doc.get('doc_type'), doc.get('field_name'), doc.get('property'), doc.get('value')
     if about == 'Employee' and (field in personal_rules.EMPLOYEE_LEVELS or what in ('permlevel', 'fetch_from', *personal_rules.SHOWING)) \
-            or about in personal_rules.RIGHTS and what == 'permlevel' or what == 'fetch_from' and _fetches(about, doc.get('value')):
+            or about == 'User' and field == 'birth_date' or about in personal_rules.RIGHTS and what == 'permlevel' \
+            or what == 'fetch_from' and _fetches(about, value) or what in ('options', 'fieldtype') and _feeds(about, field, **{what: value}):
         refuse('server_only')
 
 
 def guard_custom_field(doc, method=None):
     if _may():
         return
-    if doc.get('dt') == 'Employee' and doc.get('fieldname') in personal_rules.EMPLOYEE_LEVELS or _fetches(doc.get('dt'), doc.get('fetch_from')):
+    about, field = doc.get('dt'), doc.get('fieldname')
+    if about == 'Employee' and field in personal_rules.EMPLOYEE_LEVELS or method != 'on_trash' and (
+            _fetches(about, doc.get('fetch_from'), {field: doc}) or _feeds(about, field, fieldtype=doc.get('fieldtype'), options=doc.get('options'))):
         refuse('server_only')
 
 
-def _fetches(doctype, path):
-    """Whether this "fetch from" copies a personal field of Employee; a link that is not known is taken for one to Employee."""
-    if not personal_rules.fetches_personal(path):
-        return False
+def _link(doctype, name, also=None):
+    if also and name in also:
+        return also[name]
     try:
-        field = frappe.get_meta(doctype).get_field(str(path).split('.')[0])
+        return frappe.get_meta(doctype).get_field(name)
     except Exception:  # noqa: BLE001
-        field = None
-    return personal_rules.fetches_personal(path, getattr(field, 'options', None))
+        return None
+
+
+def _fetches(doctype, path, also=None):
+    """Whether this "fetch from" copies personal data. `also`: {fieldname: field} not stored yet."""
+    return bool(path) and personal_rules.fetches_personal(path, _link(doctype, str(path).strip().split('.')[0], also))
+
+
+def _feeds(doctype, name, **changed):
+    """Whether another field of this record type fetches through the link `name`, and would copy personal data once the link is
+    `changed`."""
+    try:
+        fields = list(frappe.get_meta(doctype).fields)
+    except Exception:  # noqa: BLE001
+        return False
+    link = dict({key: getattr(_link(doctype, name), key, None) for key in ('fieldtype', 'options')}, **changed)
+    return any(personal_rules.fetches_personal(field.get('fetch_from'), link) for field in fields
+               if str(field.get('fetch_from') or '').strip().startswith(f'{name}.'))
+
+
+def _copies_people(doc):
+    """Whether a field of this record type fetches personal data, or names a table that does."""
+    fields = {field.get('fieldname'): field for field in doc.get('fields') or []}
+    return any(_fetches(doc.name, field.get('fetch_from'), fields) for field in fields.values())
 
 
 def guard_share(doc, method=None):
@@ -728,7 +753,8 @@ def guard_doctype(doc, method=None, old=None, new=None, merge=False):
     """DocType: the rights written in the record types themselves. A new one named as a table that is there already takes
     that table, so none is ever called Sessions."""
     if not _may() and ({doc.name, old, new} & (rules.POWER_DOCTYPES | personal_rules.RIGHTS)
-                       or any(str(n or '').strip().casefold() == 'sessions' for n in (doc.name, old, new))):
+                       or any(str(n or '').strip().casefold() == 'sessions' for n in (doc.name, old, new))
+                       or method == 'validate' and _copies_people(doc)):
         refuse('server_only')
 
 
@@ -751,7 +777,7 @@ def guard_report(doc, method=None):
     """Report: no query reads what signs somebody in (sessions, tokens, the table of passwords), nor a personal table (a
     report runs past the record rights, for every role on it)."""
     query = str(doc.get('query') or '')
-    if not _may() and (rules.SIGN_IN_TABLES.search(query) or personal_rules.reads_personal(query)):
+    if not _may() and (rules.SIGN_IN_TABLES.search(query) or personal_rules.reads_personal(query) or personal_rules.reads_money(query)):
         refuse('server_only')
 
 
@@ -816,12 +842,77 @@ def complete_app_setup(country=None, currency=None, timezone=None, language=None
 def guard_user_permission(doc, method=None):
     """User Permission: another person's rows narrow what an administrator or the owner can open. Only rows by employee
     and company, which the system itself keeps, are left to others."""
-    if _may() or rules.one_account(doc.get('user'), frappe.session.user) or doc.get('allow') in ('Employee', 'Company'):
+    if _may():
+        return
+    own, by_person = rules.one_account(doc.get('user'), frappe.session.user), doc.get('allow') in ('Employee', 'Company')
+    if own and by_person and personal_roles._administrator(frappe.session.user) and not (getattr(doc, 'flags', None) or {}).get('ignore_permissions'):
+        refuse('owner_only')   # the rows that keep an administrator to their own employee record are not theirs to change
+    if own or by_person:
         return
     if _protected(doc.get('user')):
         refuse('administrator_protected')
     if personal_roles.is_head(doc.get('user')):
         refuse('owner_only')
+
+
+@frappe.whitelist()
+def clear_user_permissions(user, for_doctype):
+    """Frappe's button deletes the rows of an account past every document rule. Here each row is asked for."""
+    frappe.only_for('System Manager')
+    rows = frappe.get_all('User Permission', filters={'user': user, 'allow': for_doctype}, pluck='name') or []
+    for name in rows:
+        frappe.delete_doc('User Permission', name)
+    return len(rows)
+
+
+@frappe.whitelist()
+def add_user_permissions(data):
+    """Frappe's button removes and replaces rows directly in the table."""
+    values = frappe.parse_json(data) or {}
+    guard_user_permission({'user': values.get('user'), 'allow': values.get('doctype')})
+    from frappe.core.doctype.user_permission import user_permission
+    return user_permission.add_user_permissions(data)
+
+
+def _to_an_administrator(value, actor):
+    """Whether this account is an administrator's or belongs to no employee."""
+    return bool(value) and (rules.one_account(value, actor) or _protected(value) or not personal_roles._active_employee(value))
+
+
+def guard_employee(doc, method=None):
+    """Employee validate: an administrator, in a window or with another role too, links no account to an employee and changes no such
+    link (whoever holds the account sees that person's records); and puts no administrator above others. The HR Head does."""
+    actor = frappe.session.user
+    if _may() or not personal_roles._administrator(actor) or personal_data_sees_all(actor):
+        return
+    before = None if doc.is_new() else (doc.get_doc_before_save() or frappe.get_doc('Employee', doc.name))
+
+    def changed(field):
+        return (doc.get(field) or None) != ((before.get(field) if before else None) or None)
+    if changed('user_id'):
+        refuse('owner_only')
+    if any(changed(field) and _to_an_administrator(doc.get(field), actor) for field in ('leave_approver', 'expense_approver', 'shift_request_approver')):
+        refuse('owner_only')
+    if changed('reports_to') and doc.get('reports_to') and _to_an_administrator(
+            frappe.db.get_value('Employee', doc.get('reports_to'), 'user_id'), actor):
+        refuse('owner_only')
+
+
+def guard_department(doc, method=None):
+    """Department validate: nor does an administrator name an administrator as the approver of a department."""
+    actor = frappe.session.user
+    if _may() or not personal_roles._administrator(actor) or personal_data_sees_all(actor):
+        return
+    before = None if doc.is_new() else (doc.get_doc_before_save() or frappe.get_doc('Department', doc.name))
+    for table in ('leave_approvers', 'expense_approvers', 'shift_request_approver'):
+        was = {row.get('approver') for row in (before.get(table) if before else None) or []}
+        if any(_to_an_administrator(row.get('approver'), actor) for row in doc.get(table) or [] if row.get('approver') not in was):
+            refuse('owner_only')
+
+
+def personal_data_sees_all(user):
+    from erpnext_drive_integrations.custom_hr import personal_data
+    return personal_data.sees_all(user)
 
 
 @frappe.whitelist(methods=['POST'])

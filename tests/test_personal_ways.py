@@ -1,0 +1,322 @@
+"""The ways round the rule "no administrator sees personal data" that the review of 27 December 2026 found."""
+import sys
+import types
+import unittest
+from pathlib import Path
+from unittest import mock
+
+ROOT = Path(__file__).resolve().parents[1]
+sys.path[:0] = [str(ROOT), str(ROOT / 'tests')]
+from owner_site import (A, B, C, OWNER, PERSON, PASSWORD, Account, OwnerSite, Row, administrators, fake,  # noqa: E402
+                        ownership)
+from erpnext_drive_integrations.custom_hr import (access, approver_role, personal_data, personal_hooks,  # noqa: E402
+                                                   personal_people as people, personal_roles, personal_rules as rules,
+                                                   personal_window as window)
+
+HEAD, EXEC, LEAVER = 'HR Manager', 'HR User', 'worker@x'
+
+
+def field(**values):
+    return Row({'fieldtype': 'Data', 'options': None, 'fetch_from': None, **values})
+
+
+class Ways(OwnerSite):
+    def setUp(self):
+        super().setUp()
+        self.make_owner()
+        self.metas = {}
+        patch = mock.patch.object(fake, 'get_meta', lambda doctype: self.meta(doctype), create=True)
+        patch.start()
+        self.addCleanup(patch.stop)
+        self.world.committed['User'][LEAVER] = dict(self.world.committed['User'][PERSON], email=LEAVER, roles=[])
+        self.world.committed['Employee']['EMP-' + LEAVER] = {'user_id': LEAVER, 'status': 'Active'}
+        self.world.rollback()
+
+    def meta(self, doctype):
+        fields = self.metas.get(doctype, [])
+        return types.SimpleNamespace(fields=fields, get_field=lambda name: next((f for f in fields if f.fieldname == name), None))
+
+    def server_only(self, call, *args, **more):
+        self.act(A, 'qr')
+        self.assertEqual(self.code(call, *args, **more), 'server_only', args)
+
+
+class Copies(Ways):
+    def test_nothing_is_fetched_from_a_personal_record(self):
+        self.metas['Task'] = [field(fieldname='slip', fieldtype='Link', options='Salary Slip'), field(fieldname='person', fieldtype='Link', options='Employee'),
+                              field(fieldname='kind', fieldtype='Link', options='DocType'), field(fieldname='any', fieldtype='Dynamic Link', options='kind'),
+                              field(fieldname='user', fieldtype='Link', options='User')]
+        for path in ('slip.net_pay', 'person.date_of_birth', 'person.education', 'any.subject', 'user.birth_date', 'gone.subject'):
+            self.server_only(self.world.event, 'Custom Field', 'validate', Row(dt='Task', fieldname='x', fetch_from=path))
+            self.server_only(self.world.event, 'Property Setter', 'validate', Row(doc_type='Task', field_name='x', property='fetch_from', value=path))
+        self.act(A, 'qr')
+        for path in ('person.employee_name', 'user.full_name', None):
+            self.world.event('Custom Field', 'validate', Row(dt='Task', fieldname='x', fetch_from=path))
+
+    def test_nor_by_turning_the_link_afterwards(self):
+        self.metas['Task'] = [field(fieldname='link', fieldtype='Link', options='Project'), field(fieldname='x', fetch_from='link.net_pay')]
+        self.server_only(self.world.event, 'Property Setter', 'validate', Row(doc_type='Task', field_name='link', property='options', value='Salary Slip'))
+        self.metas['Task'].pop(0)
+        self.server_only(self.world.event, 'Custom Field', 'validate', Row(dt='Task', fieldname='link', fieldtype='Link', options='Salary Slip'))
+
+    def test_nor_in_a_record_type_of_ones_own(self):
+        fields = [field(fieldname='slip', fieldtype='Link', options='Salary Slip'), field(fieldname='x', fetch_from='slip.net_pay')]
+        self.server_only(self.world.event, 'DocType', 'validate', Row(name='Mine', fields=fields))
+        fields[1].fetch_from = None
+        self.act(A, 'qr')
+        self.world.event('DocType', 'validate', Row(name='Mine', fields=fields))
+
+    def test_nothing_is_sent_out_alone(self):
+        for kind, about in (('Notification', 'Communication'), ('Notification', 'User'), ('Webhook', 'Bank Account'), ('Webhook', 'File'),
+                            ('Auto Repeat', 'Salary Slip'), ('Web Form', 'Job Applicant'), ('Assignment Rule', 'Leave Application'),
+                            ('Milestone Tracker', 'Employee Grievance')):
+            self.assertIn(kind, personal_hooks.doc_events)
+            self.server_only(personal_data.guard_about, Row({'doctype': kind, personal_data.SENDS[kind]: about}))
+        for kind in ('Automation Flow', 'Flow Agent', 'Flow Provider', 'Flow Tool'):
+            self.server_only(self.world.event, kind, 'validate', Row(name='x'))
+
+
+class Accounts(Ways):
+    def test_an_account_keeps_its_person(self):
+        self.act(A, 'qr')
+        for old, new in ((LEAVER, 'second@x'), ('second@x', LEAVER)):
+            self.act(A, 'qr')
+            doc = Account(self.world, old, self.world.rows('User').get(old) or {'roles': []})
+            self.assertEqual(self.code(administrators.guard_user, doc, 'before_rename', old, new, True), 'owner_only')
+        self.act(A, 'qr')
+        self.assertEqual(self.code(Account(self.world, LEAVER).delete), 'owner_only')
+
+    def employee(self, before, **changes):
+        stored = Row({'name': 'EMP-1', 'user_id': None, **before})
+        return Row(dict(stored, **changes), is_new=lambda: False, get_doc_before_save=lambda: stored)
+
+    def test_no_administrator_links_an_account_to_an_employee(self):
+        self.world.committed['User'][A]['roles'].append(EXEC)   # also with HR User from the owner
+        self.world.committed['User']['second@x'] = {'enabled': 1, 'roles': []}
+        for doc in (self.employee({}, user_id='second@x'), self.employee({'user_id': LEAVER}, user_id=None),
+                    self.employee({'user_id': LEAVER}, user_id=A), Row(name='NEW', user_id='second@x', is_new=lambda: True),
+                    self.employee({}, leave_approver=A), self.employee({}, expense_approver='second@x'),
+                    self.employee({}, reports_to=f'EMP-{A}')):
+            self.act(A, 'qr')
+            self.assertEqual(self.code(administrators.guard_employee, doc), 'owner_only', dict(doc))
+        self.act(A, 'qr')
+        administrators.guard_employee(self.employee({'user_id': LEAVER}, cell_number='1'))
+        administrators.guard_employee(self.employee({}, leave_approver=PERSON, reports_to=f'EMP-{PERSON}'))
+        self.act(A, 'qr')
+        self.assertEqual(self.code(administrators.guard_department, Row(name='D', is_new=lambda: True, leave_approvers=[Row(approver=A)])), 'owner_only')
+        self.world.committed['User'][PERSON]['roles'].append(HEAD)
+        self.act(PERSON, 'qr')
+        administrators.guard_employee(self.employee({}, user_id='second@x'))
+
+    def test_roles_that_read_people_or_accounts(self):
+        def gives(user, role, by=A):
+            self.act(by, 'qr')
+            doc = Account(self.world, user)
+            doc.append('roles', {'role': role})
+            return self.code(doc.save)
+        self.world.committed['User']['second@x'] = dict(self.world.committed['User'][PERSON], email='second@x', roles=[])
+        for user, role in ((A, 'Leave Approver'), (A, 'Expense Approver'), (A, 'Request Approver'), (B, 'Leave Approver'), (A, 'Accounts Manager'),
+                           ('second@x', 'Accounts User'), ('second@x', 'Field Supervisor')):
+            self.assertEqual(gives(user, role), 'owner_phone_only', (user, role))
+        self.act(A, 'qr')
+        self.assertEqual(self.code(self.world.event, 'Has Role', 'before_insert', Row(parenttype='User', parent=A, role='Accounts Manager')), 'owner_phone_only')
+        self.act(A, 'qr')
+        doc = Account(self.world, LEAVER)
+        doc.append('roles', {'role': 'Accounts User'})
+        doc.save()
+        self.done(OWNER, personal_roles.set_role, A, 'Accounts User', 'add')
+        self.assertIn('Accounts User', self.roles(A))
+
+    def test_own_user_permissions_stay(self):
+        row = Row(user=A, allow='Employee', for_value='EMP-A')
+        for event in ('validate', 'on_trash'):
+            self.act(A, 'qr')
+            self.assertEqual(self.code(self.world.event, 'User Permission', event, row), 'owner_only')
+        self.act(A, 'qr')
+        self.world.event('User Permission', 'validate', Row(row, flags=Row(ignore_permissions=True)))
+        self.world.event('User Permission', 'validate', Row(row, user=PERSON))
+        fake.parse_json = lambda text: text
+        self.act(A, 'qr')
+        self.assertEqual(self.code(administrators.add_user_permissions, {'user': A, 'doctype': 'Employee', 'docname': 'E'}), 'owner_only')
+        self.world.committed['User Permission'] = {'UP': dict(row)}
+        self.act(A, 'qr')
+        with mock.patch.object(fake, 'only_for', lambda role: None, create=True), \
+                mock.patch.object(fake, 'delete_doc', lambda kind, name: self.world.event(kind, 'on_trash', row), create=True):
+            self.assertEqual(self.code(administrators.clear_user_permissions, A, 'Employee'), 'owner_only')
+
+
+class ByPerson(Ways):
+    def setUp(self):
+        super().setUp()
+        for user in (A, PERSON):
+            self.world.committed['User'][user]['roles'] += ['Employee', 'Leave Approver']
+        patch = mock.patch.object(personal_data, 'own_employees', lambda user: [f'EMP-{user}'])
+        patch.start()
+        self.addCleanup(patch.stop)
+        patch = mock.patch.object(people, '_below', lambda user, own: set() if access.is_manager(user) else {'BELOW'})
+        patch.start()
+        self.addCleanup(patch.stop)
+        patch = mock.patch.object(approver_role, '_people', lambda user, doctype: {'NAMED'})
+        patch.start()
+        self.addCleanup(patch.stop)
+        self.world.rollback()
+
+    def sees(self, user, doctype, **values):
+        return bool(people.has_permission(Row({'doctype': doctype, 'creation': 'x', 'owner': 'hr@x', **values}), 'read', user))
+
+    def test_the_role_employee_opens_ones_own(self):
+        for doctype in ('Attendance', 'Employee Checkin', 'Appraisal', 'Leave Application', 'Shift Assignment', 'Expense Claim', 'Employee Onboarding'):
+            self.assertTrue(self.sees(A, doctype, employee=f'EMP-{A}'), doctype)
+            self.assertFalse(self.sees(A, doctype, employee='EMP-1'), doctype)
+            self.assertFalse(self.sees(A, doctype, employee='BELOW'), 'an administrator is named where they decide')
+            self.assertFalse(self.sees(A, doctype, employee='EMP-1', owner=A), 'nor what they brought in during a window')
+            query = people.query(A, doctype)
+            self.assertIn(f"'EMP-{A}'", query)
+            self.assertNotIn('owner', query)
+        self.assertTrue(self.sees(PERSON, 'Attendance', employee='BELOW'))
+        self.assertFalse(self.sees(PERSON, 'Employee Performance Feedback', employee='BELOW'), 'not what a colleague wrote about them')
+
+    def test_who_is_named_decides(self):
+        self.assertTrue(self.sees(A, 'Leave Application', employee='EMP-1', leave_approver=A))
+        self.assertIn(f"`leave_approver` IN ('{A}')", people.query(A, 'Leave Application'))
+        self.assertTrue(self.sees(A, 'Attendance Request', employee='NAMED'))
+        self.assertTrue(self.sees(A, 'Employee Grievance', raised_by=f'EMP-{A}'))
+        self.assertFalse(self.sees(PERSON, 'Employee Grievance', raised_by='BELOW'))
+        self.assertEqual(people.query(A, 'Job Applicant'), '1=0')
+
+    def test_roles_of_hr_read_as_before_and_new_forms_open(self):
+        self.world.committed['User'][C]['roles'] = ['Made Up', 'Interviewer']
+        self.world.rollback()
+        self.assertEqual(people.query(C, 'Appraisal'), '')
+        self.assertTrue(self.sees(C, 'Interview'))
+        self.assertTrue(people.has_permission(Row(doctype='Leave Application'), 'create', PERSON))
+        self.assertFalse(people.has_permission(Row(doctype='Leave Application', employee='EMP-1'), 'create', A))
+        self.assertEqual(people.query('Administrator', 'Appraisal'), '')
+
+    def test_bank_accounts_of_employees(self):
+        for doctype, name in rules.OF_A_PARTY.items():
+            row = Row({'doctype': doctype, 'party_type': 'Employee', name: 'EMP-1'})
+            self.assertFalse(people.party_permission(row, 'read', A), doctype)
+            self.assertTrue(people.party_permission(Row(row, party_type='Supplier'), 'read', A))
+            self.assertIn("!= 'Employee'", people.party_query(A, doctype))
+            self.world.committed['User'][C]['roles'] = ['Accounts User']
+            self.world.rollback()
+            self.assertTrue(people.party_permission(row, 'read', C))
+            self.assertEqual(people.party_query(C, doctype), '')
+
+    def test_reports_that_read_past_the_rights(self):
+        class Report:
+            def __init__(self, name, about):
+                self.row = {'name': name, 'ref_doctype': about}
+
+            def get(self, key):
+                return self.row.get(key)
+
+            def execute_script_report(self, filters):
+                return 'rows'
+            execute_query_report = execute_script_report
+
+        class Guarded(people.ReportGuard, Report):
+            pass
+        self.world.committed['User'][C]['roles'] = [EXEC]
+        for user, name, about, runs in (
+                (A, 'Employee Birthday', 'Employee', False), (A, 'Shift Attendance', 'Attendance', False), (A, 'Salary Register', 'Salary Slip', False),
+                (A, 'Audit Trail', 'Version', False), (A, 'Sales Register', 'Sales Invoice', True), (C, 'Salary Register', 'Salary Slip', False),
+                (PERSON, 'Employee CTC Break-up', 'Salary Slip', True), (PERSON, 'Employee Birthday', 'Employee', True),
+                (PERSON, 'Income Tax Computation', 'Salary Slip', False)):
+            for call in ('execute_script_report', 'execute_query_report'):
+                self.act(user, 'qr')
+                run = getattr(Guarded(name, about), call)
+                self.assertEqual(run({}) if runs else self.code(run, {}), 'rows' if runs else 'server_only', (user, name))
+        self.world.committed['User'][PERSON]['roles'].append(HEAD)
+        self.act(PERSON, 'qr')
+        self.assertEqual(Guarded('Salary Register', 'Salary Slip').execute_script_report({}), 'rows')
+
+    def test_papers_of_every_personal_record(self):
+        paper = Row(doctype='File', attached_to_doctype='Leave Application', attached_to_name='L', owner='hr@x', file_url='/private/files/x')
+        for allowed in (True, False):
+            with mock.patch.object(fake, 'has_permission', lambda *a, **k: allowed, create=True):
+                self.assertIs(personal_data.may_open_file(paper, A), allowed)
+        for user in (A, PERSON):
+            for doctype in ('Leave Application', 'Salary Slip', 'Job Applicant', 'Data Import'):
+                self.assertIn(f"'{doctype}'", personal_data.file_query(user))
+        self.assertNotIn('`owner`', personal_data.file_query(A))
+        self.assertNotIn('is_private', personal_data.file_query(A), 'a public one is not listed either')
+
+        class Theirs:
+            def before_insert(self):
+                self.kept = self.is_private
+        file = type('File', (personal_data.FileGuard, Theirs), dict(is_private=0, get=lambda s, k: {'attached_to_doctype': 'Job Applicant'}.get(k)))()
+        file.before_insert()
+        self.assertEqual(file.kept, 1, 'before Frappe writes it to the disk')
+
+    def test_hr_user_sees_mails_about_leave_and_not_about_pay(self):
+        self.world.committed['User'][C]['roles'] = ['Made Up']   # reads Appraisal
+        self.world.rollback()
+        with mock.patch.object(fake, 'has_permission', lambda *a, **k: True, create=True):
+            for doctype in ('Comment', 'Communication'):
+                self.assertNotIn("'Appraisal'", personal_data.kept_query(C, doctype))
+                self.assertIn("'Salary Slip'", personal_data.kept_query(C, doctype))
+        self.assertIn("'Appraisal'", personal_data.kept_query(C, 'Deleted Document'))
+
+    def test_the_hr_head_looks_after_payslips_that_were_not_sent(self):
+        self.world.committed['User'][PERSON]['roles'].append(HEAD)
+        self.world.rollback()
+        self.assertIn("IN (", personal_data.kept_query(PERSON, 'Email Queue'))
+        self.assertTrue(personal_data.kept_permission(Row(doctype='Email Queue', reference_doctype='Salary Slip'), 'read', PERSON))
+        self.assertFalse(personal_data.kept_permission(Row(doctype='Email Queue', reference_doctype='User'), 'read', PERSON))
+        self.assertFalse(personal_data.kept_permission(Row(doctype='Email Queue', reference_doctype='Salary Slip'), 'read', A))
+
+
+class BeforeAndAfterAnOwner(OwnerSite):
+    def test_nothing_is_taken_before_somebody_can_give_it_back(self):
+        self.world.committed['User'][A]['roles'] += [HEAD]
+        said = []
+        with self.on_server(), mock.patch('builtins.print', said.append):
+            self.world.rollback()
+            self.assertEqual(personal_roles.settle(), {})
+            self.world.commit()
+        self.assertIn(HEAD, self.roles(A))
+        self.assertEqual(said, [personal_roles.NO_OWNER])
+        self.act(A, 'qr')
+        Account(self.world, A, dict(self.world.rows('User')[A], full_name='New')).save()
+        self.world.commit()
+        self.assertIn(HEAD, self.roles(A), 'nor by saving the account')
+        self.make_owner()
+        self.assertNotIn(HEAD, self.roles(A))
+        self.assertEqual(self.state()['waiting'], {A: [HEAD]})
+
+    def test_a_record_nobody_can_read_leaves_no_window_role(self):
+        self.make_owner()
+        role = window.ROLES['pay']
+        self.world.committed['User'][A]['roles'].append(role)
+        self.act(A, 'qr')
+        with mock.patch.object(ownership, 'read', lambda: ownership.UNREADABLE):
+            window.before_work()
+        self.world.rollback()
+        self.assertNotIn(role, self.roles(A))
+
+    def test_a_new_owner_hears_of_an_open_window_and_can_end_it(self):
+        self.make_owner()
+        with ownership.change() as state:
+            state['open'] = {'CASE-1': {'user': A, 'kind': 'window', 'kinds': ['pay'], 'until': '2999-01-01T00:00:00+00:00'}}
+        self.world.commit()
+        told = []
+        with mock.patch.object(window, '_tell', lambda users, code, **_: told.append((list(users), code))):
+            self.act(OWNER)
+            window.tell_new_owner(PERSON)
+        self.assertEqual(told, [([PERSON], 'notice_window_opened')])
+
+
+class Lists(unittest.TestCase):
+    def test_every_type_has_its_rule(self):
+        self.assertEqual(set(personal_hooks.TYPES), {*rules.TYPES, 'Employee'})
+        self.assertEqual(set(personal_hooks.BY_PERSON), set(people.TYPES))
+        self.assertEqual(set(personal_hooks.PARTIES), set(rules.OF_A_PARTY))
+        self.assertLessEqual({'date_of_retirement', 'education', 'bio'}, set(rules.EMPLOYEE_LEVELS))
+        self.assertLessEqual({'Employee Onboarding', 'Leave Policy Assignment', 'Expense Claim', 'Shift Assignment', 'Training Feedback'}, set(rules.TYPES))
+        self.assertNotIn('Job Requisition', rules.TYPES, 'about a post, not a person')
+
+
+if __name__ == '__main__':
+    unittest.main()

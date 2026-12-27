@@ -876,6 +876,7 @@ class WaysRound(OwnerSite):
                 db = Extended()._get_ibis_backend()
                 self.assertEqual(self.code(db.con.query, query), 'server_only')
         self.assertEqual(sent, [])
+        self.world.committed['DocType'] = {'Customer': {}}
         self.act(A, 'qr', app=False)
         Extended()._get_ibis_backend().con.query(b'SELECT 1 FROM `tabCustomer`')
         self.assertEqual(sent, [b'SELECT 1 FROM `tabCustomer`'], 'once, however often the connection was asked for')
@@ -1201,7 +1202,8 @@ class Wiring(unittest.TestCase):
     def test_every_registered_handler_exists_and_loads_always(self):
         import importlib
         from pathlib import Path
-        paths = [p for events in owner_hooks.doc_events.values() for p in events.values()]
+        paths = [p for events in owner_hooks.doc_events.values() for each in events.values()
+                 for p in ([each] if isinstance(each, str) else each)]
         paths += owner_hooks.auth_hooks + owner_hooks.before_request + owner_hooks.on_login + owner_hooks.after_install
         paths += list(owner_hooks.has_permission.values()) + list(owner_hooks.permission_query_conditions.values())
         paths += owner_hooks.scheduler_events['hourly'] + list(owner_hooks.override_whitelisted_methods.values())

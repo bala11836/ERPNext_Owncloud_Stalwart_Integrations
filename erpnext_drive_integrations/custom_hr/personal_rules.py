@@ -1,7 +1,7 @@
 """Which records and fields are personal, and who may never be given a right to them from a screen (owner, 27 December
 2026: no administrator sees personal data; it replaces decisions 13 and 26 of 1 December). It needs no database.
 
-The record types were read in Frappe HR 16.60.0 and ERPNext 16.60.0 (27 December 2026): look again at every upgrade
+The record types were read in Frappe HR 16.60.2 and ERPNext 16.62.0, the versions we pin (27 December 2026): look again at every upgrade
 (docs/upstream-customizations.md, HRMS-6).
 """
 import re
@@ -18,13 +18,16 @@ PAY_OF_A_PERSON = ('Salary Slip', 'Salary Structure Assignment', 'Additional Sal
                    'Employee Benefit Ledger', 'Salary Withholding', 'Employee Incentive', 'Retention Bonus', 'Leave Encashment',
                    'Employee Promotion', 'Employee Other Income', 'Payroll Correction', 'Bank Details Change Request')
 # ... and those only HR, an approver or payroll opens.
-PAY_MORE = ('Gratuity', 'Full and Final Statement', 'Arrear', 'Overtime Slip', 'Employee Advance', 'Payroll Entry')
+PAY_MORE = ('Gratuity', 'Full and Final Statement', 'Arrear', 'Overtime Slip', 'Employee Advance', 'Payroll Entry',
+            'Expense Claim')
 KINDS = {
     'employees': ('Employee Grievance', 'Appraisal', 'Employee Performance Feedback', 'Goal', 'Exit Interview',
                   'Employee Separation', 'Employee Transfer', 'Employee Referral', 'Employee Skill Map', 'Job Applicant',
-                  'Job Offer', 'Appointment Letter', 'Interview', 'Interview Feedback', 'Travel Request'),
+                  'Job Offer', 'Appointment Letter', 'Interview', 'Interview Feedback', 'Travel Request', 'Employee Onboarding',
+                  'Training Feedback'),
     'leave': ('Leave Application', 'Leave Allocation', 'Leave Ledger Entry', 'Attendance Request', 'Compensatory Leave Request',
-              'Attendance', 'Employee Checkin'),
+              'Attendance', 'Employee Checkin', 'Leave Policy Assignment', 'Leave Adjustment', 'Shift Assignment', 'Shift Request',
+              'Shift Schedule Assignment'),
     'pay': PAY_OF_A_PERSON + PAY_MORE}
 TYPES = tuple(doctype for kind in KINDS.values() for doctype in kind)
 KIND_OF = {doctype: kind for kind, types in KINDS.items() for doctype in types}
@@ -41,8 +44,28 @@ EMPLOYEE_PERSONAL_FIELDS = (
     'family_background', 'passport_number', 'date_of_issue', 'valid_upto', 'place_of_issue', 'personal_email', 'prefered_email',
     'current_address', 'current_accommodation_type', 'permanent_address', 'permanent_accommodation_type',
     'person_to_be_contacted', 'emergency_phone_number', 'relation', 'reason_for_leaving', 'feedback', 'new_workplace',
-    'held_on', 'encashment_date', 'leave_encashed', 'external_work_history', 'documents')
+    'held_on', 'encashment_date', 'leave_encashed', 'external_work_history', 'documents', 'date_of_retirement', 'education', 'bio',
+    'resignation_letter_date')
 EMPLOYEE_LEVELS = {**dict.fromkeys(EMPLOYEE_PAY_FIELDS, PAY_LEVEL), **dict.fromkeys(EMPLOYEE_PERSONAL_FIELDS, PERSONAL_LEVEL)}
+# Rows inside a personal record, and Employee's own rows: a query can name their tables directly.
+CHILDREN = ('Salary Detail', 'Payroll Employee Detail', 'Salary Slip Leave', 'Salary Slip Timesheet', 'Employee Cost Center',
+            'Employee Benefit Detail', 'Employee Benefit Application Detail', 'Employee Tax Exemption Declaration Category',
+            'Employee Tax Exemption Proof Submission Detail', 'Salary Withholding Cycle', 'Payroll Correction Child', 'Overtime Details',
+            'Full and Final Outstanding Statement', 'Full and Final Asset', 'Employee Property History', 'Employee Feedback Rating',
+            'Appraisal KRA', 'Appraisal Goal', 'Employee Skill', 'Employee Training', 'Job Offer Term', 'Job Offer Component',
+            'Interview Detail', 'Skill Assessment', 'Travel Itinerary', 'Travel Request Costing', 'Expense Claim Detail',
+            'Expense Claim Advance', 'Earned Leave Schedule', 'Employee Education', 'Employee External Work History', 'Employee Document',
+            'Employee Profile Section', 'Employee Boarding Activity')
+# Copies and logs about other records (personal_data.KEPT) and the papers.
+COPIES = ('Version', 'Deleted Document', 'Comment', 'Communication', 'Email Queue', 'Email Queue Recipient', 'Data Import',
+          'Data Import Log', 'Activity Log', 'Document Share Key', 'Error Log', 'Submission Queue', 'Integration Request', 'Milestone',
+          'View Log', 'Prepared Report', 'File', 'Notification Log')
+# Bank accounts and bookings: the ones of employees show pay and bank details. Who works with payments has an Accounts role.
+MONEY = ('Bank Account', 'GL Entry', 'Payment Ledger Entry', 'Journal Entry', 'Journal Entry Account', 'Payment Entry', 'Payment Order',
+         'Payment Order Reference', 'Payment Request')
+# Records that may name an employee as the other side (field `party_type`), and that others than Accounts read.
+OF_A_PARTY = {'Bank Account': 'party', 'Bank Transaction': 'party', 'Contract': 'party_name', 'Subscription': 'party'}
+ACCOUNTS = frozenset({'Accounts Manager', 'Accounts User', 'Auditor'})
 # Settings of a record type that would show such a field elsewhere: in a title, a search or a picture.
 SHOWING = ('title_field', 'search_fields', 'image_field', 'sort_field')
 
@@ -54,30 +77,80 @@ EVERYDAY = frozenset({'Field Supervisor', 'Field Attendance Approver', 'Field At
 SECRETS = ('api_key', 'api_secret', 'new_password', 'reset_password_key')
 
 
-def fetches_personal(path, first_link=None):
-    """Whether a "fetch from" (`link_field.field`) copies a personal Employee field into another record. `first_link`: the
-    record type the link field points to, when known."""
-    link, _dot, field = str(path or '').strip().rpartition('.')
-    return bool(link) and field in EMPLOYEE_LEVELS and first_link in (None, 'Employee')
+def hidden_field(doctype, field):
+    """Whether this field of a record may be copied nowhere: every field of a personal type, the own levels of Employee, the date
+    of birth on an account."""
+    return doctype in RIGHTS and doctype != 'Employee' or doctype in COPIES or doctype in CHILDREN \
+        or doctype == 'Employee' and field in EMPLOYEE_LEVELS or doctype == 'User' and field == 'birth_date' \
+        or doctype == 'Bank Account' and field in ('iban', 'bank_account_no', 'party', 'branch_code')
+
+
+def fetches_personal(path, link=None):
+    """Whether a "fetch from" (`link_field.field`) copies personal data. `link`: the field the path starts with, when known. A link
+    that is not known, or that points to whatever another field says, is taken for a personal one."""
+    first, dot, _rest = str(path or '').strip().partition('.')
+    if not first or not dot:
+        return False
+    options = link.get('options') if link else None
+    if not options or link.get('fieldtype') not in (None, 'Link', 'Table MultiSelect'):
+        return True
+    return hidden_field(options, str(path).strip().rpartition('.')[2])
 
 
 # ---------- text of a database query ----------
 
-_TABLES = re.compile(r'tab\s*(' + '|'.join(re.escape(d).replace(r'\ ', r'\s+') for d in sorted(
-    (*TYPES, *FACE_TYPES, 'Employee Document', 'Employee Profile Section', 'Version', 'Deleted Document'), key=len, reverse=True)) + r')\b',
-    re.IGNORECASE)
+def _named(types):
+    return re.compile(r'tab\s*(' + '|'.join(re.escape(d).replace(r'\ ', r'\s+') for d in sorted(types, key=len, reverse=True)) + r')\b', re.IGNORECASE)
+
+
+_TABLES = _named((*TYPES, *FACE_TYPES, *CHILDREN, *COPIES, 'Bank Account', 'Personal Data Case'))
+_MONEY = _named((*MONEY, 'Bank Transaction'))
 _EMPLOYEE = re.compile(r'tabEmployee\b', re.IGNORECASE)
 _FIELDS = re.compile(r'\*|\b(handler|' + '|'.join(EMPLOYEE_LEVELS) + r')\b', re.IGNORECASE)
+_BIRTH = re.compile(r'tabUser\b.*\bbirth_date\b|\bbirth_date\b.*tabUser\b', re.IGNORECASE | re.DOTALL)
 _COUNT = re.compile(r'count\s*\(\s*\*\s*\)', re.IGNORECASE)
 # A text put together inside the database, or a stored procedure: what it reads cannot be seen here.
 _HIDDEN = re.compile(r'^\W*(prepare|execute|call)\b', re.IGNORECASE)
 
 
 def reads_personal(text):
-    """Whether a database query names a personal table, or Employee with a personal field or every field, or hides what it
-    reads. Too strict rather than too loose: `*` anywhere beside Employee counts, except in `count(*)`."""
+    """Whether a database query names a personal table, a copy of one or a paper, Employee with a personal field or every field, or
+    hides what it reads. Too strict rather than too loose: `*` anywhere beside Employee counts, except in `count(*)`."""
     text = str(text or '')
-    return bool(_HIDDEN.search(text) or _TABLES.search(text) or _EMPLOYEE.search(text) and _FIELDS.search(_COUNT.sub('', text)))
+    return bool(_HIDDEN.search(text) or _TABLES.search(text) or _BIRTH.search(text)
+                or _EMPLOYEE.search(text) and _FIELDS.search(_COUNT.sub('', text)))
+
+
+def names_personal_field(text):
+    """Whether a text names a personal field of Employee, or every field."""
+    return bool(_FIELDS.search(str(text or '')))
+
+
+def reads_money(text):
+    """Whether a query names bank accounts or bookings, employees' among them."""
+    return bool(_MONEY.search(str(text or '')))
+
+
+# Insights: the record types a query of anybody may name, by their module; every other table is the HR Head's.
+OPEN_MODULES = frozenset({'Accounts', 'Assets', 'Buying', 'CRM', 'Selling', 'Stock', 'Manufacturing', 'Subcontracting', 'Projects',
+                          'Maintenance', 'Quality Management', 'Support', 'Setup', 'Regional', 'Geo', 'GST India', 'VAT India', 'Team Tasks'})
+OPEN_TYPES = frozenset({'User', 'Employee'})
+CLOSED_TYPES = frozenset({'Activity Cost', 'Driver', 'Contract', 'Subscription', 'Employee Group Table', 'Transaction Deletion Record'})
+_QUOTED = re.compile(r'[`"]\s*tab([^`"]+)[`"]', re.IGNORECASE)
+_BARE = re.compile(r'(?<![`"\w])tab(\w+)', re.IGNORECASE)
+_INSIDE = re.compile(r'(?<![\w`.])[`"]?__\w+|\b(mysql|performance_schema|sys)[`"]?\s*\.', re.IGNORECASE)
+_ALL_SPACE = re.compile(r'\s+')
+
+
+def tables_named(text):
+    """The record types whose tables a query names, in lower case."""
+    text = str(text or '')
+    return {_ALL_SPACE.sub(' ', name).strip().lower() for name in (*_QUOTED.findall(text), *_BARE.findall(text))}
+
+
+def reads_inside(text):
+    """Whether a query names a table of Frappe's or the database's own (`__Auth`, `__global_search`)."""
+    return bool(_INSIDE.search(str(text or '')))
 
 
 def _plain(name):
@@ -85,7 +158,7 @@ def _plain(name):
 
 
 _STORED = re.compile(r'tab(' + '|'.join(_plain(d) for d in (
-    *TYPES, *FACE_TYPES, 'Employee', 'Employee Document', 'Employee Profile Section', 'Version', 'Deleted Document'))
+    *TYPES, *FACE_TYPES, *CHILDREN, *COPIES, *MONEY, 'Employee', 'Bank Transaction'))
     + r')(?![a-z]|_[a-z]{4,})')
 
 

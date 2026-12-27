@@ -269,6 +269,10 @@ class RightsAndLevels(OwnerSite):
             self.assertEqual(self.code(administrators.console_execute, json.dumps(asked)), 'server_only')
 
 
+# Record types of the business modules, as World.get_all answers them (it does not look at the module).
+OPEN_TYPES = {each: {} for each in ('Project', 'Sales Invoice', 'Customer', 'Department', 'GL Entry', 'Activity Cost')}
+
+
 class Insights(OwnerSite):
     """The queries Insights sends itself, past the rights on records."""
     PERSONAL = ('SELECT `t0`.`net_pay` FROM `tabSalary Slip` AS `t0`', 'select date_of_birth from tabEmployee e',
@@ -282,6 +286,8 @@ class Insights(OwnerSite):
         super().setUp()
         self.make_owner()
         self.world.committed['User'][PERSON]['roles'].append(HEAD)
+        self.world.committed['DocType'] = OPEN_TYPES
+        self.world.rollback()
         self.sent = sent = []
 
         class Connection:
@@ -324,6 +330,19 @@ class Insights(OwnerSite):
             self.ask(query)
         self.assertEqual(len(self.sent), len(self.OPEN))
 
+    def test_only_the_tables_on_the_list(self):
+        for query in ('select amount from `tabSalary Detail`', 'select * from `tabPayroll Employee Detail`', 'select iban from `tabBank Account`',
+                      'select debit from `tabGL Entry`', 'select birth_date from tabUser', 'select content from tabCommunication',
+                      'select file_url from tabFile', 'select costing_rate from `tabActivity Cost`', 'select value from tabSingles',
+                      'select content from __global_search', 'select x from "tabNew Type Of An Upgrade"', 'select User from mysql.user',
+                      'select 1 from `tabProject` p join `tabLeave Adjustment` l', 'select bio from tabEmployee e, `tabProject`'):
+            self.act(A, 'qr', app=False)
+            self.assertEqual(self.code(self.ask, query), 'server_only', query)
+        self.world.committed['User'][C]['roles'] = ['Accounts User']
+        self.act(C, 'qr', app=False)
+        self.ask('select debit from `tabGL Entry`')
+        self.assertEqual(self.code(self.ask, 'select amount from `tabSalary Detail`'), 'server_only')
+
     def test_the_hr_heads_own_reports_go_on(self):
         self.act(PERSON, 'qr', app=False)
         for query in self.PERSONAL:
@@ -352,7 +371,8 @@ class Insights(OwnerSite):
         self.assertEqual(len(set(names)), 2)
 
     def test_copies_in_the_data_store_are_found(self):
-        for name in ('tabsalary_slip', 'public.tabSalary Slip', 'tabemployee', 'tabversion'):
+        for name in ('tabsalary_slip', 'public.tabSalary Slip', 'tabemployee', 'tabversion', 'tabsalary_detail', 'tabbank_account',
+                     'tabgl_entry', 'tabfile'):
             self.assertTrue(personal_rules.is_personal_table(name), name)
         for name in ('tabproject', 'tabemployee_group', 'tabsales_invoice'):
             self.assertFalse(personal_rules.is_personal_table(name), name)
@@ -422,9 +442,10 @@ class Records(OwnerSite):
                 continue
             for about, seen in (('Salary Slip', False), ('Employee', False), ('Biometric Consent', False), ('Project', True)):
                 self.assertIs(bool(personal_data.kept_permission(Row({'doctype': doctype, field: about}), 'read', A)), seen, (doctype, about))
-                self.assertTrue(personal_data.kept_permission(Row({'doctype': doctype, field: about}), 'read', PERSON))
+                self.assertIs(bool(personal_data.kept_permission(Row({'doctype': doctype, field: about}), 'read', PERSON)),
+                              doctype != 'Email Queue' or not seen, 'the HR Head; in the mail queue only what is personal')
             self.assertIn("'Salary Slip'", personal_data.kept_query(A, doctype))
-            self.assertEqual(personal_data.kept_query(PERSON, doctype), '')
+            self.assertEqual(personal_data.kept_query(PERSON, doctype) == '', doctype != 'Email Queue')
         self.assertIn('ref_doctype', personal_data.kept_query(A, 'Prepared Report'))
         self.assertTrue(personal_data.kept_permission(Row(doctype='Comment', reference_doctype='Leave Application', owner='x@x'), 'read', 'worker@x'),
                         'whoever may open the record goes by Frappe\'s own rule')

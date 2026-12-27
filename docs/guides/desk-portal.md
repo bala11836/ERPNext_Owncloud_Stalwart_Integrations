@@ -200,7 +200,7 @@ There is no full-screen button, no bell and no search box. Each application keep
 ## Downloads on a thin client (P190; owner, 5 December 2026)
 
 - **What a person sees:** they download as usual (an Excel report, a PDF, a mail attachment). A few seconds later a
-  note says "Saved to Drive, Personal, Downloads: <file>". The file is in their own Drive folder `Downloads`; a name
+  note says "Saved to Drive → Downloads: <file>". The file is in their own Drive folder `Downloads`; a name
   already there gets " (2)".
 - **If it fails:** after three tries the note says it could not be saved and the file stays in the PC's memory until the
   next start. Open Drive once (it signs in) and download again.
@@ -656,7 +656,7 @@ the message gets a second line of the bar and the applications start below it. I
 | Message | How long it stays |
 |---|---|
 | A request for help, a file somebody offers with LocalSend | until answered, cancelled or ended |
-| A website approved or refused; a file not saved; a file back from the archive | until opened in the list, answered or closed (×) |
+| A website approved or refused; a file not saved; a file back from the archive; a sender who will not send a file; a problem with a number | until opened in the list, answered or closed (×) |
 | A file saved | 6 seconds |
 
 **Help, for the person.** "Get help" is first in the person's menu. It shows only where the screen can be viewed: on a thin client whose
@@ -679,7 +679,9 @@ the address: then the Desk only says "This site is not allowed." The same site n
 question opens by itself once in ten minutes, after that it waits in the fixed place with "Ask" (a page may be refused without a click).
 
 **Files.** A download of our own applications, a file from a website and a file received with LocalSend go into the person's Drive, folder
-Downloads, on both clients: "Saved to Drive → Downloads: <file>". A file already in Drive is not saved twice. (Replaced on 26 December
+Downloads, on both clients: "Saved to Drive → Downloads: <file>". A file already in Drive is not saved twice; in the Windows client "This file is already in Drive." says so. One text for every saved file since
+27 December 2026 (before, the thin client's own downloads said "Saved to Drive, Personal, Downloads: …"). Only a file whose virus scan is not
+finished has "(still being checked for viruses)" after it. (Replaced on 26 December
 2026: on the Windows client a received file went to the PC's own Downloads folder.)
 
 **The archive.** In "Add a file from Drive" a file in the archive says "In the archive" with "Ask for it", then "Coming from the archive".
@@ -687,8 +689,11 @@ Downloads, on both clients: "Saved to Drive → Downloads: <file>". A file alrea
 same, on both clients: a file goes to Drive and the person stays where they are; the page of an archived file ("Ask for it") opens in the
 business system's place, after the work there is saved. On a thin client the page first goes to the Desk's own address (`session.js`).
 
-**File requests in mail.** The Desk shows nothing itself. It hands Mail's question about a file link to the ERP and the answer back
-([file requests](file-requests.md)); without an answer the mail looks as before.
+**File requests in mail.** The Desk hands Mail's question about a file link to the ERP and the answer back
+([file requests](file-requests.md)); without an answer the mail looks as before. When the sender will not send the file, the fixed place says
+"Kumar will not send the file you were waiting for: Drawings for gate 4." (sender and subject of the mail, words from outside: shown as plain text, at most
+80 and 100 characters, without signs that hide or turn text), once for each request, until the person has seen it (`file_requests.news`, asked 10 seconds after the start and every 5 minutes; `seen`). While
+file requests are switched off (`ok: false`) the page does not ask again until it is loaded again.
 
 **Links.** "This link opens when your work in Mail is saved." and "You do not have the app for this link. Nothing was opened."
 
@@ -722,18 +727,30 @@ and downloads), `P198-ARCHIVE`, `P347-MODEL` (boxes, the covering, texts) and th
 picture is `public/support_help/viewer.js`, loaded only when a view opens.
 
 Calls to the ERP: `support_help.api` (`ask`, `cancel`, `keep_waiting`, `mine`, `end`, `list`, `take`, `drop`, `viewer`, `may_show`),
-`file_links.file_requests` (`state`, `ask`, for Mail), `thinclient_sessions.web_sites_api` (`sites`, `ask`, `answers`, `seen`, `record`), `file_archive.api` (`state`, `ask`, `news`, `seen`).
+`file_links.file_requests` (`state`, `ask`, for Mail; `news`, `seen`), `thinclient_sessions.web_sites_api` (`sites`, `ask`, `answers`, `seen`, `record`), `file_archive.api` (`state`, `ask`, `news`, `seen`).
 
 | Refusal | What the person reads |
 |---|---|
 | `device_unknown` | "This PC could not be confirmed. …" or "This thin client could not be confirmed. …" |
 | `tc_not_proven` (sign-in on a thin client) | "This thin client could not be confirmed. …" with "Try again" |
 | `already` | nothing: the open request shows |
-| `nobody`, `too_many` (help), `not_signed_in`, `bad_request`, no answer | "Could not send. Nothing was sent." |
+| `nobody` (help) | "There is nobody here who can help you. Please call a colleague." |
+| `too_many` (help) | "You have asked for help many times. Please call a colleague, or try again in an hour." |
+| `not_signed_in`, `bad_request`, no answer | "Could not send. Nothing was sent." |
+| `too_many` (the archive) | "You have asked for many files today. Try again tomorrow, or talk to your administrator." |
+| `not_available`, no answer (the archive) | "The archive cannot be reached now. Try again later." |
 | `taken_by_other` | "Someone else is already helping <name>." |
-| `not_allowed` for a helper | "The help has ended." |
+| `not_allowed` for a helper | "The help has ended."; with a `problem` in the answer the sentence below, and this request is not offered to this helper again |
 | `too_many` (a website) | "You have asked for many sites today. Try again tomorrow, or talk to your administrator." |
 | `never`, `not_address` (a website) | "This site is not allowed." |
+
+**Problems with a number** (owner, 27 December 2026). A fault of ours is reported to the administrators' alert inbox, and the person reads
+"Something went wrong. We reported it as problem DRIVE-12. You do not need to do anything." with "OK", until seen. The number always comes from the
+ERP (`problem`, like `HELP-4`); without one the text is the one from before. Two places:
+- a helper is refused by `support_help.api.take` and the answer has a `problem`;
+- a file could not be saved into Drive three times in a row: `admin_alerts.problems.report` with `kind: "drive_not_saved"` and Drive's code, never the
+  file's name; at most 10 seconds are waited for the number. **Not reported,** because the person can do something about it or it passes:
+  `too-large`, `signed-out` (Drive is still signing in), `infected`, `upload-507` (their Drive is full). The Desk goes on trying to save, and the question before the sign-out stays.
 
 The Desk has no setting of its own here. How long until "Nobody has answered yet.", how long a view lasts and how many requests are
 allowed are the ERP's settings (`support_help/README.md`); the websites and their ticks are on the administrators' page.

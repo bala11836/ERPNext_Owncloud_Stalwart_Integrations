@@ -120,7 +120,7 @@ on 25 December 2026, the pause and Lock once more that day; the texts are in `ap
 | Too old | "This version is too old. Update it to go on." Failed: "It did not work. Nothing was changed." | "Update now", "Try again" |
 | Settings missing | "This program is not set up on this PC. Ask your administrator." | "Close" |
 | The engine does not start | "The program could not start. Restart the PC. If it happens again, ask your administrator." | "Close" |
-| A LocalSend file arrived (the Desk's) | the same words as on a thin client: "Saved to Drive, Personal, Downloads: ..." ([LocalSend](thin-client-localsend.md); owner, 26 December 2026). ~~"The file is in your downloads."~~ | |
+| A LocalSend file arrived (the Desk's) | the same words as on a thin client: "Saved to Drive → Downloads: ..." ([LocalSend](thin-client-localsend.md); owner, 26 December 2026). ~~"The file is in your downloads."~~ | |
 | A page's download (the Desk's) | the same words. It did not come through: "The file was not downloaded. Try again." ~~"The file is in your downloads.", "Open", "Show in folder"~~ (replaced 26 December 2026: nothing is saved on the PC) | "Close" |
 | A download from another site is blocked | "This file was blocked. It is not from one of our sites." | |
 | A download of a refused type (the Desk's; section 4) | "This file was blocked. This kind of file is not allowed." (owner, 26 December 2026) | "Close" |

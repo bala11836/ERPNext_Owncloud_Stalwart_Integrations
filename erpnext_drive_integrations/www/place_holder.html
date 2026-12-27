@@ -283,6 +283,8 @@ $('ph-notice-open').addEventListener('click',()=>{const pop=$('ph-notices');if(p
 /* One call to the ERP for the person signed in; null when it did not answer or refused without a word of its own. */
 async function deskErp(name,data){try{const r=await fetch('/api/method/erpnext_drive_integrations.'+name,Object.assign({cache:'no-store',credentials:'same-origin',headers:Object.assign({Accept:'application/json'},data?{'Content-Type':'application/json','X-Frappe-CSRF-Token':String(JSON.parse($('ph-tc-data').textContent).csrf||'')}:{})},data?{method:'POST',body:JSON.stringify(data)}:{}));
  const j=(await r.json())||{},m=j.message&&typeof j.message==='object'?j.message:j;return r.ok||typeof m.error==='string'||typeof m.code==='string'?m:null;}catch(_){return null;}}
+/* A fault of ours that the ERP gave a number (owner, 27 December 2026), or '' when it gave none: a number is never made up. */
+const problemText=a=>a&&typeof a.problem==='string'&&/^[A-Z]{2,10}-\d{1,9}$/.test(a.problem)?'Something went wrong. We reported it as problem '+a.problem+'. You do not need to do anything.':'';
 /* While a helper sees this window (the block P347, below, fills it): on(), changed() before the page is painted, and covered(), a
    promise that the picture is covered, for what is not painted by this page: the Web window. */
 const helpCover={on:()=>false,changed(){},covered:()=>Promise.resolve()};
@@ -335,7 +337,7 @@ addEventListener('message',e=>{if((!trusted.has(e.origin)&&e.origin!==location.o
 /* P397: file requests in mail (docs/guides/file-requests.md). The webmail cannot reach the ERP itself, so it asks this page: only
    these two calls, only their own fields, only from Mail's own frame at Mail's address, and the answer goes there only. An answer
    that is not one of the call's own words, or none, is null: then the mail shows nothing and its link opens as before. */
-{const MAIL='https://mail.example.com',WORDS={state:['not_a_file_link','not_asked','asked','received','ended'],ask:['not_a_file_link','asked','asked_before','confirm']};let open=0;
+{const MAIL='https://mail.example.com',WORDS={state:['not_a_file_link','not_asked','asked','received','ended','declined','virus','locked'],ask:['not_a_file_link','asked','asked_before','confirm']};let open=0;
 addEventListener('message',async e=>{const d=e.data,f=frames.get('mail');if(!f||e.source!==f.contentWindow||e.origin!==MAIL||d?.source!=='cloud-session'||d.type!=='file-request'||typeof d.id!=='string'||!d.id||d.id.length>100)return;
  const text=(v,most)=>typeof v==='string'&&v.length>0&&v.length<=most,ask=d.call==='ask';let state=null;
  if((ask||d.call==='state')&&text(d.message_id,1000)&&(!ask||(text(d.link,8000)&&/^https?:\/\//i.test(d.link)))&&open<10){open++;const a=await deskErp('file_links.file_requests.'+d.call,ask?{message_id:d.message_id,link:d.link,confirmed:d.confirmed===true}:{message_id:d.message_id});open--;if(a&&WORDS[d.call].includes(a.state))state=a.state;}
@@ -956,16 +958,20 @@ const id=crypto.randomUUID(),timer=setTimeout(()=>{if(asked.delete(id))resolve({
 try{frame.contentWindow.postMessage(Object.assign({source:'cloud-desk',type,id},data),DRIVE,moved||[]);}catch(_){asked.delete(id);clearTimeout(timer);resolve({ok:false,reason:'no-drive'});}});
 /* One download: read it from the thin client, save it in Drive, then tell the thin client it is saved. A file Drive
    already holds is never sent twice: only the "saved" mark is tried again. */
-function failed(f,reason){const n=(fails.get(f.id)||0)+1;fails.set(f.id,n);later.set(f.id,Date.now()+Math.min(EVERY*2**n,300000));
-if(n===3)say('Could not save "'+String(f.name).slice(0,80)+'" to Drive yet ('+reason+'). The Desk keeps trying, and asks you before you sign out.',true,'save:'+f.id);return false;}
+/* The third time in a row, a fault of ours is reported as a numbered problem: its code only, never the file's name. What the person can
+   do something about (too large, no room, Drive still signing in, a virus) is not one: the text names it. The Desk goes on trying. */
+const THEIRS=new Set(['too-large','signed-out','infected','upload-507']);
+async function reported(code){if(THEIRS.has(code)||!/^[a-z0-9-]{1,40}$/.test(code))return'';const a=await Promise.race([deskErp('admin_alerts.problems.report',{kind:'drive_not_saved',code}),new Promise(r=>setTimeout(r,10000))]);return a&&a.ok===true?problemText(a):'';}
+function failed(f,reason,code){const n=(fails.get(f.id)||0)+1;fails.set(f.id,n);later.set(f.id,Date.now()+Math.min(EVERY*2**n,300000));
+if(n===3)void reported(String(code)).then(text=>{/* saved meanwhile */if(!fails.has(f.id))return;if(text)notices.put({key:'save:'+f.id,text,bad:true,stay:'seen',actions:[{label:'OK',run(){}}]});else say('Could not save "'+String(f.name).slice(0,80)+'" to Drive yet ('+reason+'). The Desk keeps trying, and asks you before you sign out.',true,'save:'+f.id);});return false;}
 function save(f){if(jobs.has(f.id))return jobs.get(f.id);const job=(async()=>{let name=String(f.name||'download');
-if(!stored.has(f.id)){let buffer;try{buffer=await (await helper('/web/downloads/'+encodeURIComponent(f.id))).arrayBuffer();}catch(_){return failed(f,wc?'could not read it':'the thin client did not give it');}
+if(!stored.has(f.id)){let buffer;try{buffer=await (await helper('/web/downloads/'+encodeURIComponent(f.id))).arrayBuffer();}catch(_){return failed(f,wc?'could not read it':'the thin client did not give it','not-read');}
 await driveUp();
 /* The Windows client's files take the way that waits for Drive's virus scan, with its texts (P308). */
 const d=wc?await toDrive('ls-save',{name,buffer},[buffer],150000):await toDrive('save-download',{name,buffer},[buffer],120000);
 if(wc&&(d.ok||d.reason==='infected')){wcFilesKept.delete(f.id);fails.delete(f.id);later.delete(f.id);webForSwitch.changed?.();say(localSendModel().saveText(d,String(d.name||name)),!d.ok,'save:'+f.id);return true;}
-if(!d.ok)return failed(f,why(d.reason));stored.add(f.id);name=String(d.name||name);}
-try{await post('/web/downloads/'+encodeURIComponent(f.id)+'/saved');}catch(_){return failed(f,'the thin client was not told');}
+if(!d.ok)return failed(f,why(d.reason),d.reason);stored.add(f.id);name=String(d.name||name);}
+try{await post('/web/downloads/'+encodeURIComponent(f.id)+'/saved');}catch(_){return failed(f,'the thin client was not told','not-told');}
 stored.delete(f.id);fails.delete(f.id);later.delete(f.id);say('Saved to Drive → Downloads: '+name.slice(0,120),false,'save:'+f.id);return true;})().finally(()=>jobs.delete(f.id));jobs.set(f.id,job);return job;}
 /* The look: the window's state and its sites, then every download not saved yet. Run on a timer, and again whenever
    the Desk comes back to the front, because a browser may slow the timers of a page that is behind another window. */
@@ -1140,7 +1146,7 @@ go:host=>{askedOnce.delete(host);void askSite(host,false);}};
 webForSwitch.event=webEvent;webForSwitch.waiting=()=>wcFilesKept.size>0;
 if(wcWeb)try{wcWeb.on('web',webEvent);}catch(_){}
 /* Our own applications' downloads in the Windows client: into Drive. A kind of file that is never allowed comes without bytes. */
-if(wc)wcCall('on','download',d=>{if(!d)return;if(d.blocked===true){notices.put({key:'blocked-file',bad:true,stay:'seen',text:'This file was blocked. This kind of file is not allowed.',actions:[{label:'Close',run(){}}]});return;}if(!webInDrive(d.from,DRIVE))wcKeep(d.name,d.blob);});
+if(wc)wcCall('on','download',d=>{if(!d)return;if(d.blocked===true){notices.put({key:'blocked-file',bad:true,stay:'seen',text:'This file was blocked. This kind of file is not allowed.',actions:[{label:'Close',run(){}}]});return;}if(webInDrive(d.from,DRIVE))say('This file is already in Drive.',false,'in-drive');else wcKeep(d.name,d.blob);});
 setTimeout(()=>void loadSites(),0);setInterval(()=>void loadSites(),600000);setTimeout(()=>void webAnswers(),8000);setInterval(()=>void webAnswers(),60000);
 }}
 /* P308 (owner, 20 December 2026: "you're building context menu for sending a file. give a small lookup there for the
@@ -1351,7 +1357,7 @@ async function sweep(){let list;try{const r=await ask('/files');if(!r.ok)return;
 for(const f of list){if(busy.has(f.name)||(tries.get(f.name)||0)>=6)continue;busy.add(f.name);void save(f);}}
 addEventListener('message',e=>{if(e.origin!==DRIVE||e.data?.source!=='cloud-session'||e.data.type!=='download-saved'||![...frames.values()].some(f=>f.contentWindow===e.source))return;
 const f=waiting.get(e.data.id);if(!f)return;waiting.delete(e.data.id);
-if(e.data.ok){ask('/file/'+encodeURIComponent(f.name),{method:'DELETE'}).catch(()=>{});tries.delete(f.name);notice('Saved to Drive, Personal, Downloads: '+String(e.data.name||f.name).slice(0,120),false,'file:'+f.name);setTimeout(()=>busy.delete(f.name),3000);}
+if(e.data.ok){ask('/file/'+encodeURIComponent(f.name),{method:'DELETE'}).catch(()=>{});tries.delete(f.name);notice('Saved to Drive → Downloads: '+String(e.data.name||f.name).slice(0,120),false,'file:'+f.name);setTimeout(()=>busy.delete(f.name),3000);}
 else giveUp(f,e.data.reason==='signed-out'?'Drive is still signing in':'Drive said '+String(e.data.reason||'no').slice(0,40));});
 ask('/ping').then(r=>{if(!r.ok)return;if(manifest.has('drive'))frameFor('drive');setInterval(sweep,4000);}).catch(()=>{});}
 /* P198-ARCHIVE-BEGIN */
@@ -1366,7 +1372,7 @@ const archiveErp=(name,data)=>deskErp('file_archive.api.'+name,data);
 async function archiveNotes(kind,rows,still){if(!rows.size)return;const ids=[...rows.keys()],states={};for(let i=0;i<ids.length&&i<1000;i+=100){const a=await archiveErp('state',{kind,ids:ids.slice(i,i+100)});if(!still()||!a||!a.files||typeof a.files!=='object')return;for(const[id,f]of Object.entries(a.files))states[id]=f&&f.state;}
  const paint=(x,st)=>{const small=x.row.querySelector('small');x.away=st==='archived'||st==='coming';x.row.toggleAttribute('aria-disabled',x.away);if(x.away)x.row.setAttribute('aria-disabled','true');x.row.nextElementSibling?.classList.contains('ph-arch')&&x.row.nextElementSibling.remove();if(!x.away)return;
   const box=document.createElement('span'),t=document.createElement('small');box.className='ph-arch';t.textContent=st==='coming'?'Coming from the archive':'In the archive';if(small)small.replaceWith(t);else x.row.append(t);
-  if(st==='archived'){const b=document.createElement('button');b.type='button';b.textContent='Ask for it';b.addEventListener('click',async()=>{b.disabled=true;const r=await archiveErp('ask',{kind,id:x.it.id});if(r&&r.ok===true){box.remove();if(r.state==='here'){x.away=false;x.row.removeAttribute('aria-disabled');t.textContent='';return;}paint(x,'coming');sayIt(x.it.name+' is in the archive. It will be here within 24 hours. We will tell you.');}else{b.disabled=false;sayIt('Could not send. Nothing was sent.');}});box.append(b);x.row.after(box);}};
+  if(st==='archived'){const b=document.createElement('button');b.type='button';b.textContent='Ask for it';b.addEventListener('click',async()=>{b.disabled=true;const r=await archiveErp('ask',{kind,id:x.it.id});if(r&&r.ok===true){box.remove();if(r.state==='here'){x.away=false;x.row.removeAttribute('aria-disabled');t.textContent='';return;}paint(x,'coming');sayIt(x.it.name+' is in the archive. It will be here within 24 hours. We will tell you.');}else{b.disabled=false;sayIt(r&&r.code==='too_many'?'You have asked for many files today. Try again tomorrow, or talk to your administrator.':!r||typeof r.code!=='string'||r.code==='not_available'?'The archive cannot be reached now. Try again later.':'Could not send. Nothing was sent.');}});box.append(b);x.row.after(box);}};
  for(const[id,x]of rows)if(['archived','coming'].includes(states[id]))paint(x,states[id]);}
 /* m.open, and a link in a mail: the file page of this host with its id, nothing else (fileLink). Such a page gives the file as a download, which a quiet frame takes like any other of
    our own; a page instead of a file (it went away again, a sign-in) is shown in the business system's place. */
@@ -1376,6 +1382,17 @@ if(!ownWindow){let known=true;const seen=new Set();async function archiveNews(){
  for(const m of a.news.slice(0,20)){/* one request may be late first and arrive later */const text=archiveText(m),key='archive:'+(m&&m.id)+':'+(m&&m.event);if(!text||m.id==null||seen.has(key)||notices.has(key))continue;const gone=()=>{seen.add(key);void archiveErp('seen',{id:m.id}).then(r=>{if(!r)seen.delete(key);});},here=m.event==='arrived',open=here&&fileLink(m.open)&&m.open;
   notices.put({key,text,stay:'seen',bad:!here,gone,actions:here?(open?[{label:'Open',main:true,run:()=>archiveOpen(open)}]:[]):[{label:'OK',run(){}}]});}}
  setTimeout(()=>void archiveNews(),9000);setInterval(()=>void archiveNews(),300000);}
+/* P397-MODEL-BEGIN */
+/* The sender's name and the subject come from outside: plain words, short, no signs that hide or turn the text. */
+const outsideWords=(v,most)=>(typeof v==='string'?v:'').replace(/\p{Cf}/gu,'').replace(/[\s\p{Cc}]+/gu,' ').trim().slice(0,most).trim();
+function declinedText(m){const from=outsideWords(m.sender,80),what=outsideWords(m.subject,100);return from?from+' will not send the file you were waiting for'+(what?': '+what+(/[.!?]$/.test(what)?'':'.'):'.'):'';}
+/* P397-MODEL-END */
+/* P397 (owner, 27 December 2026): the sender of a mail will not send the file. Told until seen, as above; also in a PC's browser.
+   ok: false means switched off: not asked again in this load. */
+if(!ownWindow){let on=true;const seen=new Set();async function requestNews(){if(document.hidden||!on)return;const a=await deskErp('file_links.file_requests.news');if(!a)return;if(a.ok!==true||!Array.isArray(a.news)){on=false;return;}
+ for(const m of a.news.slice(0,20)){const id=m&&m.event==='declined'&&typeof m.id==='string'?m.id:'',key='file-request:'+id,text=id&&declinedText(m);if(!text||seen.has(id)||notices.has(key))continue;
+  notices.put({key,text,stay:'seen',gone:()=>{seen.add(id);void deskErp('file_links.file_requests.seen',{id}).then(r=>{if(!r)seen.delete(id);});}});}}
+ setTimeout(()=>void requestNews(),10000);setInterval(()=>void requestNews(),300000);}
 /* P347 (owner, 26 December 2026): help. A person asks ("Get help", first in their menu); a helper sees this window inside their own
    Desk, view only (CONTRACT.md, section 17). This page asks, says what the ERP says, and covers. The question "Allow / Decline" and the
    strip while somebody looks are drawn by the thin client or the Windows client itself, never by this page: a page could be made to
@@ -1501,7 +1518,7 @@ async function mine(now){if(!host||!hostCan('support')||asking||(!now&&Date.now(
    next is handed over once more: once per attempt, and only while the ERP still says that this very attempt waits for the person. */
 async function handAgain(){const at=opened;if(!at||handed===at)return;handed=at;const a=await helpErp('mine'),r=a&&a.request;if(!r||r.state!=='taken'||r.reason==='no_answer'||turn(r)!==at||opened!==at||seenBy)return;try{await host.open(r.id);}catch(_){}}
 async function ask(kind){const a=await helpErp('ask',{kind});if(a&&(a.ok===true||a.code==='already')){first=false;await mine(true);return;}
- sayIt(a&&a.code==='device_unknown'?(wc?'This PC could not be confirmed. Close ERP Desktop and open it again. If it still fails, tell your administrator.':'This thin client could not be confirmed. Switch it off and on again. If it still fails, tell your administrator.'):'Could not send. Nothing was sent.');}
+ sayIt(a&&a.code==='device_unknown'?(wc?'This PC could not be confirmed. Close ERP Desktop and open it again. If it still fails, tell your administrator.':'This thin client could not be confirmed. Switch it off and on again. If it still fails, tell your administrator.'):a&&a.code==='nobody'?'There is nobody here who can help you. Please call a colleague.':a&&a.code==='too_many'?'You have asked for help many times. Please call a colleague, or try again in an hour.':'Could not send. Nothing was sent.');}
 if(host){host.on(d=>{if(!d)return;
  /* the device's answer to our own close names no view: it does not end the next attempt, whose real end the ERP tells within seconds */
  if(d.type==='ended'&&closing&&!seenBy){closing=false;void handAgain();return;}if(!opened)return;if(d.type==='state'&&d.state==='allowed'){closing=false;seenBy=true;for(const f of container.querySelectorAll('iframe'))watch(f);covering.start();}else if(d.type==='ended')over(String(d.reason||'ended'));});
@@ -1510,10 +1527,10 @@ if(host){host.on(d=>{if(!d)return;
  setTimeout(()=>void mine(true),3000);setInterval(()=>void mine(),2000);
  signoutEnds.push(shut);}
 /* ---- the helper's side: in every Desk, a plain browser too. The ERP lists only the requests this person may take. */
-const offered=new Map();let helping=null,nextList=0,misses=0,listing=false,told=0;
+const offered=new Map(),faulty=new Set();let helping=null,nextList=0,misses=0,listing=false,told=0;
 const EVERY_MS=20000,TAKEN='cloud-desk-help',forWhat=k=>k==='computer'?'their computer':'their work';
 function offers(list){const now=new Map();for(const r of list.filter(r=>r&&r.mine!==true).slice(0,20)){const name=r&&typeof r.id==='string'?helpName(r.name):'';if(!name||(helping&&helping.id===r.id))continue;
-  if(r.state==='waiting')now.set(r.id,{name,kind:r.kind});else if(r.state==='taken_by_other'&&offered.has(r.id))notices.put({key:'help:'+r.id,stay:'short',text:'Someone else is already helping '+name+'.'});}
+  if(r.state==='waiting'&&!faulty.has(r.id))now.set(r.id,{name,kind:r.kind});else if(r.state==='taken_by_other'&&offered.has(r.id))notices.put({key:'help:'+r.id,stay:'short',text:'Someone else is already helping '+name+'.'});}
  for(const id of[...offered.keys()])if(!now.has(id)){offered.delete(id);if(notices.all().some(n=>n.key==='help:'+id&&n.stay==='act'))notices.drop('help:'+id);}
  for(const[id,r]of now){if(offered.has(id)&&(helping||notices.has('help:'+id)))continue;offered.set(id,r);if(!helping)notices.put({key:'help:'+id,stay:'act',text:r.name+' is seeking help with '+forWhat(r.kind)+'.',actions:[{label:'Help',main:true,run:()=>void take(id,r)}]});}
  if(told!==now.size){told=now.size;wcCall('notify','help',told);}}
@@ -1526,8 +1543,8 @@ function resume(all){if(looked)return;looked=true;let id='';try{id=sessionStorag
 function waitFor(h){keepTaken(h.id);for(const x of offered.keys())notices.drop('help:'+x);helpNote('Waiting for '+h.name+' to allow it.',[{label:'Cancel',run:()=>letGo(h)}]);void answerOf(h);}
 async function take(id,r,tries){if(helping)return;const h=helping={id,name:r.name,kind:r.kind,open:null};let a=await helpErp('take',{id});
  /* after a lost connection the ERP may hear of it a moment later than this page */
- for(let n=tries||0;n>0&&helping===h&&a&&a.code==='not_allowed';n--){await new Promise(f=>setTimeout(f,3000));a=await helpErp('take',{id});}if(helping!==h)return;
- if(!a||a.ok!==true){helping=null;offered.delete(id);if((a&&a.code)==='taken_by_other')helpNote('Someone else is already helping '+r.name+'.',[],'short');else helpNote('The help has ended.',[],'short');void list(true);return;}
+ for(let n=tries||0;n>0&&helping===h&&a&&a.code==='not_allowed'&&!problemText(a);n--){await new Promise(f=>setTimeout(f,3000));a=await helpErp('take',{id});}if(helping!==h)return;
+ if(!a||a.ok!==true){helping=null;const fault=problemText(a);/* it would only fail again: not offered to this helper once more */offered.delete(id);if(fault)faulty.add(id);if(fault)helpNote(fault,[{label:'OK',run(){}}],'seen',true);else if((a&&a.code)==='taken_by_other')helpNote('Someone else is already helping '+r.name+'.',[],'short');else helpNote('The help has ended.',[],'short');void list(true);return;}
  waitFor(h);}
 /* Back to the other helpers. */
 function letGo(h){if(helping===h)helping=null;keepTaken('');void helpErp('drop',{id:h.id}).then(()=>{offered.clear();void list(true);});}

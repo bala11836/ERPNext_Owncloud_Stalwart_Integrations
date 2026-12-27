@@ -1376,7 +1376,7 @@ const at='https://erp.example.com/received-file?id='+'a'.repeat(43);console.log(
     # ---- file requests in mail
 
     def test_mails_file_requests(self):
-        states = {'<a@x>': 'not_asked', '<b@x>': 'made up'}
+        states = {'<a@x>': 'not_asked', '<b@x>': 'made up', '<d@x>': 'declined', '<v@x>': 'virus', '<l@x>': 'locked'}
         self.answers('file_links.file_requests.state', lambda b: {'state': states.get(b['message_id'], 'not_a_file_link')})
         self.answers('file_links.file_requests.ask', lambda b: {'state': 'asked' if b['confirmed'] else 'confirm'})
         page = self.base(client=False)
@@ -1396,14 +1396,150 @@ const at='https://erp.example.com/received-file?id='+'a'.repeat(43);console.log(
                       {'call': 'ask', 'message_id': '<a@x>', 'link': 'javascript:1'}, {'call': 'state', 'message_id': ['<a@x>']}):
             say('mail', id='w', **wrong)
         say('chat', id='5', call='state', message_id='<a@x>')
+        for n, m in (('6', '<d@x>'), ('7', '<v@x>'), ('8', '<l@x>')):
+            say('mail', id=n, call='state', message_id=m)
         got = frame('mail').evaluate('GOT')
         self.assertEqual({o for o, _ in got}, {'https://erp.example.com'})
         self.assertEqual(got[0][1], {'source': 'cloud-desk', 'type': 'file-request', 'id': '1', 'state': 'not_asked'})
-        self.assertEqual([(d['id'], d['state']) for _, d in got], [('1', 'not_asked'), ('2', 'confirm'), ('3', 'asked'), ('4', None)] + [('w', None)] * 6)
+        self.assertEqual([(d['id'], d['state']) for _, d in got], [('1', 'not_asked'), ('2', 'confirm'), ('3', 'asked'), ('4', None)] + [('w', None)] * 6 + [('6', 'declined'), ('7', 'virus'), ('8', 'locked')])
         self.assertEqual(self.calls, [('state', {'message_id': '<a@x>'}), ('ask', {'message_id': '<a@x>', 'link': link, 'confirmed': False}),
-                                      ('ask', {'message_id': '<a@x>', 'link': link, 'confirmed': True}), ('state', {'message_id': '<b@x>'})])
+                                      ('ask', {'message_id': '<a@x>', 'link': link, 'confirmed': True}), ('state', {'message_id': '<b@x>'}), *[('state', {'message_id': m}) for m in ('<d@x>', '<v@x>', '<l@x>')]])
         self.assertEqual(frame('chat').evaluate('GOT'), [], 'only Mail may ask')
         self.assertEqual(self.notice(page), '')
+
+    def test_the_sender_will_not_send_the_file(self):
+        news = [{'id': 'r1', 'event': 'declined', 'sender': 'Kumar', 'subject': 'Drawings for gate 4'}, {'id': 'r2', 'event': 'declined', 'sender': 'Kumar', 'subject': ''},
+                {'id': 'r3', 'event': 'made up', 'sender': 'Kumar', 'subject': 'x'}, {'event': 'declined', 'sender': 'Kumar'}, None]
+        self.answers('file_requests.news', {'ok': True, 'news': news})
+        self.answers('file_requests.seen', {'ok': True})
+        for client in (False, True):          # a PC's browser too: the mail is read there as well
+            self.calls.clear()
+            page = self.base(client=client)
+            self.run_on(page, 15000)
+            self.assertEqual((self.notice(page), self.buttons(page)), ('Kumar will not send the file you were waiting for.', ['×']))
+            self.assertEqual((page.locator('#ph-notice-more').is_visible(), self.called('seen')), (True, []), 'one for each request, told until seen')
+            page.click('#ph-notice-acts button')
+            self.assertEqual(self.notice(page), 'Kumar will not send the file you were waiting for: Drawings for gate 4.')
+            page.click('#ph-notice-acts button')
+            self.run_on(page, 1000)
+            self.assertEqual(sorted(b['id'] for b in self.called('seen')), ['r1', 'r2'])
+            self.run_on(page, 301000)         # an answer from before does not bring them back
+            self.assertGreater(len(self.called('news')), 1)
+            self.assertEqual(self.notice(page), '')
+
+    def test_file_requests_switched_off_are_asked_about_once(self):
+        self.answers('file_requests.news', {'ok': False, 'code': 'not_available'})
+        page = self.base(client=False)
+        self.run_on(page, 15000)
+        self.run_on(page, 601000)
+        self.assertEqual((len(self.called('news')), self.notice(page)), (1, ''))
+
+    def test_file_requests_are_asked_about_again_when_the_erp_did_not_answer(self):
+        self.answers('file_requests.news', [None, {'ok': True, 'news': []}])
+        page = self.base(client=False, first="{const f=window.fetch;let n=0;window.fetch=(u,o)=>String(u).includes('file_requests.news')&&!n++?Promise.reject(new Error('down')):f(u,o);}")
+        self.erp['file_requests.news'] = {'ok': True, 'news': [{'id': 'r1', 'event': 'declined', 'sender': 'Kumar', 'subject': ''}]}
+        self.run_on(page, 15000)
+        self.assertEqual(self.notice(page), '')
+        self.run_on(page, 301000)
+        self.assertEqual(self.notice(page), 'Kumar will not send the file you were waiting for.')
+
+    def test_a_sender_and_a_subject_are_words_from_outside(self):
+        cases = [('Kumar', 'Is this the one?', 'Kumar will not send the file you were waiting for: Is this the one?'),
+                 ('Kumar', 'Plan.', 'Kumar will not send the file you were waiting for: Plan.'),
+                 ('<img src=x onerror=boom()>', '<b>x</b>', '<img src=x onerror=boom()> will not send the file you were waiting for: <b>x</b>.'),
+                 ('Ku\u202emar\n\u200b', ' a\t\n b\u2066 ', 'Kumar will not send the file you were waiting for: a b.'),
+                 ('k' * 500, 's' * 500, 'k' * 80 + ' will not send the file you were waiting for: ' + 's' * 100 + '.'),
+                 ('', 'x', ''), (None, 'x', ''), ('Kumar', None, 'Kumar will not send the file you were waiting for.')]
+        out = wc.node(part('P397-MODEL') + 'console.log(JSON.stringify(%s.map(([sender,subject])=>declinedText({sender,subject}))));' % json.dumps([c[:2] for c in cases]))
+        self.assertEqual(out, [c[2] for c in cases])
+
+    # ---- the texts of 27 December 2026, and problems with a number
+    def test_nobody_can_help_and_asked_too_often(self):
+        for code, text in (('nobody', 'There is nobody here who can help you. Please call a colleague.'),
+                           ('too_many', 'You have asked for help many times. Please call a colleague, or try again in an hour.'), ('bad_request', 'Could not send. Nothing was sent.')):
+            self.answers('support_help.api.mine', {'ok': True, 'request': None})
+            self.answers('support_help.api.ask', {'ok': False, 'code': code})
+            page = self.client()
+            self.ask(page)
+            self.assertEqual(page.inner_text('#ph-say-text'), text)
+
+    def test_a_file_that_is_in_drive_already(self):
+        page = self.client()
+        page.evaluate("ON.download({name:'Plan.pdf',from:'https://drive.example.com/remote.php/dav/files/a/Plan.pdf',blob:new Blob(['x'])})")
+        self.run_on(page, 1000)
+        self.assertEqual(self.notice(page), 'This file is already in Drive.')
+        self.run_on(page, 7000)
+        self.assertEqual(self.notice(page), '')
+
+    def test_the_archive_says_why_it_did_not_take_a_question(self):
+        self.answers('file_archive.api.state', {'ok': True, 'files': {'f1': {'state': 'archived'}}})
+        for says, text in (({'ok': False, 'code': 'too_many'}, 'You have asked for many files today. Try again tomorrow, or talk to your administrator.'),
+                           ({'ok': False, 'code': 'not_available'}, 'The archive cannot be reached now. Try again later.'), (None, 'The archive cannot be reached now. Try again later.'),
+                           ({'ok': False, 'code': 'not_found'}, 'Could not send. Nothing was sent.')):
+            self.answers('file_archive.api.ask', says)
+            page = self.client()
+            page.evaluate("document.querySelector('[data-app-id=drive]').click()")
+            self.run_on(page, 1000)
+            next(f for f in page.frames if 'drive.example' in f.url).evaluate("""addEventListener('message',e=>{if(e.data&&e.data.type==='web-files')parent.postMessage({source:'cloud-session',type:'web-files',id:e.data.id,ok:true,
+items:[{id:'f1',name:'Plan.pdf',folder:false,size:2048,space:'s',path:'Plan.pdf'}]},'https://erp.example.com');})""")
+            page.evaluate("document.getElementById('ph-web-add').click()")
+            self.run_on(page, 2000)
+            page.click('#ph-web-pick-list >> text=Ask for it')
+            self.run_on(page, 1000)
+            self.assertEqual(page.inner_text('#ph-say-text'), text)
+
+    PROBLEM = 'Something went wrong. We reported it as problem %s. You do not need to do anything.'
+
+    def test_a_refused_helper_gets_a_number_when_it_is_our_fault(self):
+        self.assertEqual(wc.node(SCRIPT[SCRIPT.index('const problemText='):].split('\n')[0] + 'console.log(JSON.stringify(["HELP-4","<b>4","help-4","H-4","HELP-","HELP-1234567890","HELP-4 x",4,null].map(problem=>problemText({problem}))));'),
+                         [self.PROBLEM % 'HELP-4'] + [''] * 8)
+        for problem, text in (('HELP-4', self.PROBLEM % 'HELP-4'), (None, 'Priya is seeking help with their work.')):
+            page = self.helper()
+            self.answers('support_help.api.take', dict({'ok': False, 'code': 'not_allowed'}, **({'problem': problem} if problem else {})))
+            self.calls.clear()
+            self.press(page, 'Help')
+            self.run_on(page, 4000)
+            self.assertEqual((self.notice(page), len(self.called('take'))), (text, 1), problem)
+            if problem:
+                self.assertEqual(self.buttons(page), ['OK'])
+                self.run_on(page, 60000)
+                self.assertEqual(self.notice(page), text, 'until seen')
+
+    def not_saved(self, reason, says):
+        """A download the Windows client gave that Drive refuses three times."""
+        self.answers('admin_alerts.problems.report', says)
+        self.calls.clear()
+        page = self.client()
+        page.evaluate("document.querySelector('[data-app-id=drive]').click()")
+        self.run_on(page, 1000)
+        next(f for f in page.frames if 'drive.example' in f.url).evaluate("r=>{window.DRIVE_SAYS={ok:false,reason:r};}", reason)
+        page.evaluate("ON.download({name:'Secret plan.pdf',from:'https://mail.example.com/x',blob:new Blob(['x'])})")
+        for _ in range(12):
+            self.run_on(page, 4000)
+            if self.notice(page):
+                break
+        return page
+
+    def test_a_file_that_could_not_be_saved_three_times_is_a_numbered_problem(self):
+        page = self.not_saved('not-found', {'ok': True, 'problem': 'DRIVE-12'})
+        self.assertEqual((self.notice(page), self.buttons(page)), (self.PROBLEM % 'DRIVE-12', ['OK']))
+        self.assertEqual(self.called('report'), [{'kind': 'drive_not_saved', 'code': 'not-found'}], 'once, and never the name')
+        self.assertTrue(page.evaluate('desktopClient&&true'))
+        page.click('#ph-notice-acts button')
+        next(f for f in page.frames if 'drive.example' in f.url).evaluate('delete window.DRIVE_SAYS')
+        for _ in range(20):
+            self.run_on(page, 4000)
+            if self.notice(page):
+                break
+        self.assertEqual(self.notice(page), 'Saved to Drive → Downloads: Secret plan.pdf', 'the Desk went on trying')
+
+    def test_without_a_number_the_text_stays_as_it_was(self):
+        old = 'Could not save "Secret plan.pdf" to Drive yet (%s). The Desk keeps trying, and asks you before you sign out.'
+        for says in ({'ok': False, 'code': 'too_many'}, {'ok': True, 'problem': 'DRIVE 12'}, None):
+            self.assertEqual(self.notice(self.not_saved('not-found', says)), old % 'it is no longer there')
+        for reason, words in (('too-large', 'it is too large'), ('signed-out', 'Drive is still signing in')):
+            self.assertEqual(self.notice(self.not_saved(reason, {'ok': True, 'problem': 'DRIVE-12'})), old % words)
+            self.assertEqual(self.called('report'), [], 'the person can do something about it')
 
     def test_without_the_erps_answer_mail_gets_null(self):
         page = self.base(client=False)

@@ -17759,5 +17759,9 @@ check themselves in keep their existing workflows.
   migrate; it runs right after the deploy, and the zone is not changed in between.
 - **An administrator who adds one of our own addresses or a whole ending (co.in) reads what is wrong**, and an entry that keeps
   the clients from using the list is an alert in words (owner: "build the alt+space option with the four texts").
+- **File requests in mail: one reply and up to two reminders, 24 hours apart** (owner: "build it"; replaces one reply for each
+  mail, 26 December 2026). After the code the sender may say "I will not send it", and our people are told. A file waits for
+  the virus scanner without a time limit, within a total size (replaces: dropped after a day); one alert and one notice after an
+  hour. The link in a reminder is derived from the site's key, so it is never stored readable. Alternative: a new link each time.
 
 AI-assisted by Claude Code.

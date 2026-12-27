@@ -40,7 +40,7 @@ EXPORT = re.compile(r'export|download_(multi_pdf|template|report|backup)')
 QUIET = re.compile(
     r'^(get|load|search|is|has|can|list|state|status|count|news|seen|mark|check|ping|validate|view|page|boot|poll|heartbeat|'
     r'typing|read|sync|trace|refresh|log|login|logout|badges|board|needs|preview|suggest|make_mapped)(_|$)|'
-    r'_(state|status|list|seen|get|news|search|query)$|user_settings')
+    r'_(state|status|list|seen|read|get|news|search|query)$|user_settings')
 QUIET_PATHS = re.compile(
     r'^frappe\.(desk\.(notifications|search|desktop|listview|doctype\.(notification|desktop|list_view))|realtime|'
     r'model\.utils\.user_settings|client\.(validate_link|is_|get_count))')

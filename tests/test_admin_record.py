@@ -71,6 +71,7 @@ class WhatIsWrittenDown(unittest.TestCase):
                 ('POST', method + 'frappe.client.save', {'doc': '{broken'}, 200, ('change', 'other')),
                 ('POST', method + 'something.nobody.knows', {}, 200, ('change', 'other')),
                 ('POST', method + 'something.nobody.knows', {}, 417, None),
+                ('POST', method + 'erpnext_drive_integrations.custom_hr.api.personal_data_read', {}, 200, None),
                 ('POST', method + 'frappe.model.utils.user_settings.save', {}, 200, None),
                 ('GET', '/app/item', {}, 200, None),
                 ('GET', '/app/item', {}, 403, ('refused', 'other'))):

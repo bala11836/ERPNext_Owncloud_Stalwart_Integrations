@@ -71,7 +71,7 @@ func TestOnlyAGoodListIsRead(t *testing.T) {
 		change(&l)
 		return w.approved(l)
 	}
-	read := func(data []byte) error { return third(ReadList(data, conf, conf.Phones, day)) }
+	read := func(data []byte) error { return third(ReadList(data, conf, Trust{Phones: conf.Phones}, day)) }
 	plain := sign(func(*List) {})
 	code(t, "a good list", read(plain), "ok")
 	code(t, "another phone", read(Publish(good, NewPhone().Approve(good, good.Issued), nil)), "approval_unknown")

@@ -31,7 +31,8 @@ func TestTheSameAsTheERP(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	l, phones, err := ReadList([]byte(v.File), c, c.Phones, v.Now)
+	l, trust, err := ReadList([]byte(v.File), c, Trust{Phones: c.Phones}, v.Now)
+	phones := trust.Phones
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -62,7 +63,7 @@ func newApprovals() approvalWorld {
 }
 
 func (w approvalWorld) read(a Approval, chain ...Link) error {
-	return third(ReadList(Publish(w.l, a, chain), w.c, w.c.Phones, day))
+	return third(ReadList(Publish(w.l, a, chain), w.c, Trust{Phones: w.c.Phones}, day))
 }
 
 func (w approvalWorld) body(change map[string]any) []byte {
@@ -181,7 +182,7 @@ func TestTheTextNamesEverything(t *testing.T) {
 			t.Error(what, "is not in the text")
 		}
 		seen[l.Shown()] = true
-		code(t, what, third(ReadList(Publish(l, a, nil), w.c, w.c.Phones, day)), "approval_other")
+		code(t, what, third(ReadList(Publish(l, a, nil), w.c, Trust{Phones: w.c.Phones}, day)), "approval_other")
 	}
 	for _, line := range strings.Split(w.l.Shown(), "\n") {
 		if strings.TrimSpace(line) == "" || len(line) > 80 {
@@ -198,26 +199,31 @@ func TestTheChainOfPhones(t *testing.T) {
 	both := first.Next(at(1).Unix(), a, b)
 	onlyB := both.Next(at(2).Unix(), b)
 	link := func(p Phones, by *Phone, h int) Link { return NewLink(p, by.ApprovePhones(p, at(h))) }
-	l1, l2 := link(both, a, 1), link(onlyB, b, 2)
+	l1, l2 := link(both, a, 1), link(onlyB, a, 2)
 	code(t, "a second phone", w.read(b.Approve(w.l, day), l1), "ok")
 	code(t, "the first one still counts", w.read(a.Approve(w.l, day), l1), "ok")
 	code(t, "the new phone, and nobody approved it", w.read(b.Approve(w.l, day)), "approval_unknown")
 	code(t, "removed", w.read(a.Approve(w.l, day), l1, l2), "approval_unknown")
 	code(t, "the one that stayed", w.read(b.Approve(w.l, day), l1, l2), "ok")
 	code(t, "a step is missing", w.read(b.Approve(w.l, day), l2), "chain_broken")
+	code(t, "the administrator takes the owner off", w.read(b.Approve(w.l, day), l1, link(onlyB, b, 2)), "approval_unknown")
+	code(t, "the administrator changes the second one", w.read(a.Approve(w.l, day), l1, link(both.Next(at(2).Unix(), a, b, thief), b, 2)), "approval_unknown")
+	withHelper := both.Next(at(2).Unix(), a, b, thief)
+	code(t, "the second administrator signs no update", w.read(thief.Approve(w.l, day), l1, link(withHelper, a, 2)), "approval_unknown")
+	code(t, "nor a list of phones", w.read(a.Approve(w.l, day), l1, link(withHelper, a, 2), link(withHelper.Next(at(3).Unix(), thief), thief, 3)), "approval_unknown")
 	code(t, "a phone lets itself in", w.read(thief.Approve(w.l, day), link(first.Next(at(1).Unix(), a, thief), thief, 1)), "approval_unknown")
 	code(t, "an update's approval for phones", w.read(b.Approve(w.l, day), NewLink(both, a.Send(keyRelease, both.Shown(), at(1)))), "approval_other")
 	code(t, "an approval for another list of phones", w.read(b.Approve(w.l, day), NewLink(both, a.ApprovePhones(first.Next(at(1).Unix(), a, thief), at(1)))), "approval_other")
 	for what, change := range map[string]func(*Phones){
 		"for another product": func(p *Phones) { p.Product = "other" },
 		"for another channel": func(p *Phones) { p.Channel = "trial" },
-		"nobody is left":      func(p *Phones) { p.Phones = []string{} },
-		"twice the same":      func(p *Phones) { p.Phones = []string{a.Public(), a.Public()} },
-		"no key":              func(p *Phones) { p.Phones = []string{"AAAA"} },
-		"not in order":        func(p *Phones) { p.Phones = []string{both.Phones[1], both.Phones[0]} },
+		"no owner":            func(p *Phones) { p.Owner = "" },
+		"twice the same":      func(p *Phones) { p.Admin = p.Owner },
+		"both the others":     func(p *Phones) { p.Helper = p.Admin },
+		"no key":              func(p *Phones) { p.Admin = "AAAA" },
 		"another beginning":   func(p *Phones) { p.Prev = strings.Repeat("0", 64) },
 		"no beginning":        func(p *Phones) { p.Prev = "" },
-		"another form":        func(p *Phones) { p.V = 2 },
+		"the older form":      func(p *Phones) { p.V = 1 },
 	} {
 		p := both
 		change(&p)
@@ -231,14 +237,14 @@ func TestTheChainOfPhones(t *testing.T) {
 	code(t, "a serial that blocks every later list", w.read(a.Approve(w.l, day), link(far, a, 1)), "list_invalid")
 
 	// A PC that knows more than the file begins with goes on from where it is.
-	got, phones, err := ReadList(Publish(w.l, b.Approve(w.l, day), []Link{l1, l2}), w.c, both, day)
-	if err != nil || phones.Sum() != onlyB.Sum() || got.Version != "1.2.0" {
-		t.Error(err, phones.Serial)
+	got, trust, err := ReadList(Publish(w.l, b.Approve(w.l, day), []Link{l1, l2}), w.c, Trust{Phones: both}, day)
+	if err != nil || trust.Phones.Sum() != onlyB.Sum() || got.Version != "1.2.0" {
+		t.Error(err, trust.Phones.Serial)
 	}
 	// And never back: the file from before the removal is no way round it.
-	_, phones, err = ReadList(Publish(w.l, a.Approve(w.l, day), []Link{l1}), w.c, onlyB, day)
+	_, trust, err = ReadList(Publish(w.l, a.Approve(w.l, day), []Link{l1}), w.c, Trust{Phones: onlyB}, day)
 	code(t, "the file from before the removal", err, "approval_unknown")
-	if phones.Sum() != onlyB.Sum() {
+	if trust.Phones.Sum() != onlyB.Sum() {
 		t.Error("the PC went back to the older phones")
 	}
 }
@@ -259,11 +265,11 @@ func TestALostPhoneOnAPC(t *testing.T) {
 	lost, next := w.phone, NewPhone()
 	both := c.Phones.Next(day.Add(-3*time.Hour).Unix(), lost, next)
 	after := both.Next(day.Add(-2*time.Hour).Unix(), next)
-	chain := []Link{NewLink(both, lost.ApprovePhones(both, day.Add(-3*time.Hour))), NewLink(after, next.ApprovePhones(after, day.Add(-2*time.Hour)))}
+	chain := []Link{NewLink(both, lost.ApprovePhones(both, day.Add(-3*time.Hour))), NewLink(after, lost.ApprovePhones(after, day.Add(-2*time.Hour)))}
 	l := w.list("1.1.0", w.files["wc-1.1.0.zip"])
 	w.files["updates.list"] = Publish(l, lost.Approve(l, l.Issued), chain)
 	code(t, "approved with the lost phone", do(w.store, w.fetch, "check"), "approval_unknown")
-	if got := w.store.phones(c); got.Sum() != after.Sum() {
+	if got := w.store.trust(c).Phones; got.Sum() != after.Sum() {
 		t.Fatal("the removal was not kept")
 	}
 	w.must("launch")
@@ -281,7 +287,7 @@ func TestALostPhoneOnAPC(t *testing.T) {
 	if _, err := w.store.Check(context.Background(), w.fetch, day); err != nil {
 		t.Error("after a damaged list of phones:", err)
 	}
-	if got := w.store.phones(c); got.Sum() != after.Sum() {
+	if got := w.store.trust(c).Phones; got.Sum() != after.Sum() {
 		t.Error("the list of phones did not come back")
 	}
 }
@@ -302,7 +308,7 @@ func TestAVisitAfterAllPhonesWereLost(t *testing.T) {
 	l := w.list("1.0.0", []byte("the version that runs"))
 	w.files["updates.list"] = Publish(l, second.Approve(l, l.Issued), chain)
 	w.must("check")
-	if got := w.store.phones(old); got.Sum() != both.Sum() {
+	if got := w.store.trust(old).Phones; got.Sum() != both.Sum() {
 		t.Fatal("the later list was not kept")
 	}
 
@@ -316,7 +322,7 @@ func TestAVisitAfterAllPhonesWereLost(t *testing.T) {
 	w.files["updates.list"] = Publish(l, owner.Approve(l, l.Issued), []Link{NewLink(fresh, owner.ApprovePhones(fresh, day))})
 	code(t, "the new beginning as a link of the chain", do(w.store, w.fetch, "check"), "chain_broken")
 	w.must("launch")
-	if w.current().Current != "1.0.0" || w.store.phones(old).Sum() != both.Sum() {
+	if w.current().Current != "1.0.0" || w.store.trust(old).Phones.Sum() != both.Sum() {
 		t.Fatal("the PC took something by itself")
 	}
 
@@ -325,7 +331,7 @@ func TestAVisitAfterAllPhonesWereLost(t *testing.T) {
 	if w.current().Current != "1.1.0" {
 		t.Fatal("the setup file did not install over the old version:", w.current())
 	}
-	if c, err := w.store.config("1.1.0"); err != nil || w.store.phones(c).Sum() != fresh.Sum() {
+	if c, err := w.store.config("1.1.0"); err != nil || w.store.trust(c).Phones.Sum() != fresh.Sum() {
 		t.Fatal("the new phones do not count after the visit:", err)
 	}
 	w.publish("1.2.0", "good")

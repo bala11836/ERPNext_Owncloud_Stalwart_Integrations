@@ -18,9 +18,12 @@ HEAD = 'wc-update-v2'
 CALL = 'erpnext_drive_integrations.custom_hr.api.admin_setting_set'
 PAGE = 'desktop_updates'
 RELEASE, PHONES = 'release', 'phones'
+RECOVERY, STOP = 'recovery', 'recovery_stop'      # the owner's new phone, put in by the other two; and its stop
+OWNER, ADMIN, HELPER = 'owner', 'admin', 'helper'
+ROLES = {OWNER: 'Owner', ADMIN: 'Administrator', HELPER: 'Second administrator, signs no updates'}   # on the phone
+RECOVERY_HOURS = 24      # as in Go: so long after the later of the two signatures the owner's new phone counts
 CHANNEL = 'stable'       # trial builds are approved with a throw-away key and never come here
 DAYS = 60                # as in Go: an approval counts for so long
-PHONES_MAX = 20
 ENGINE = re.compile(r'(?:[0-9.]{1,20}/)?[0-9.]{1,24}')      # "45.8.2/156.0.8078.159": Electron's version, then Chromium's
 RELEASE_MAX = 4096       # characters of a release file; a real one has about 500
 SERIAL_AHEAD_S = 86400
@@ -128,18 +131,29 @@ def shown_release(data):
     return '\n'.join([*lines, f'List {digest(written(data))}'])
 
 
-def phones_list(product, serial, keys, before=None):
-    """The phones whose approval counts. `before`: the list it follows; none for the first one, which lies in the
-    package's config.json."""
-    keys = sorted({plain_key(key) for key in keys})
+def phones_list(product, serial, owner, admin=None, helper=None, before=None):
+    """Whose approval counts, and for what: the owner's phone, the administrator's who signs updates too, and the second
+    administrator's, who signs none. `before`: the list it follows; none for the first one, which lies in the package's
+    config.json. No phone stands in two places."""
     if not PRODUCT.fullmatch(product or ''):
         raise RuleError('A product name is needed, as in config.json.', 'product_invalid')
-    if not 0 < len(keys) <= PHONES_MAX:
-        raise RuleError(f'1 to {PHONES_MAX} phones can approve updates.', 'phones_invalid')
-    data = {'v': 1, 'product': product, 'channel': CHANNEL, 'serial': serial}
+    keys = {role: plain_key(key) for role, key in ((OWNER, owner), (ADMIN, admin), (HELPER, helper)) if key}
+    if OWNER not in keys or len(set(keys.values())) != len(keys):
+        raise RuleError('The list needs the owner\'s phone, and no phone can stand twice on it.', 'phones_invalid')
+    data = {'v': 2, 'product': product, 'channel': CHANNEL, 'serial': serial}
     if before:
         data['prev'] = digest(written(before))
-    return dict(data, phones=keys)
+    return dict(data, **keys)
+
+
+def phones_of(data):
+    """{role: key} of a list of phones."""
+    return {role: data[role] for role in ROLES if data.get(role)}
+
+
+def signers(data):
+    """The phones that approve updates; either one alone."""
+    return [data[role] for role in (OWNER, ADMIN) if data.get(role)]
 
 
 def product_name(shown):
@@ -158,9 +172,22 @@ def plain_key(spki):
     return base64.b64encode(key.public_bytes(Encoding.DER, PublicFormat.SubjectPublicKeyInfo)).decode()
 
 
-def shown_phones(data):
-    return '\n'.join([f'Phones that approve updates of {data["product"]}', f'Channel {data["channel"]}',
-                      *(f'Phone {phone_code(key)}' for key in data['phones']), f'List {digest(written(data))}'])
+def shown_phones(data, first='Phones that approve updates of {product}'):
+    return '\n'.join([first.format(product=data['product']), f'Channel {data["channel"]}',
+                      *(f'{ROLES[role]} {phone_code(key)}' for role, key in phones_of(data).items()), f'List {digest(written(data))}'])
+
+
+def shown_recovery(data):
+    """What `admin` and `helper` both sign: this list, and that it is the owner's new phone."""
+    return shown_phones(data, f'New phone of the owner for {{product}}, counts after {RECOVERY_HOURS} hours')
+
+
+def shown_stop(data):
+    """What the old owner's phone signs to stop the list `data`."""
+    return shown_phones(data, "Stop the owner's new phone for {product}")
+
+
+SHOWN = {RELEASE: shown_release, PHONES: shown_phones, RECOVERY: shown_recovery, STOP: shown_stop}
 
 
 def lowest_good(last, version, paused, false_alarm=False, told=None):
@@ -191,6 +218,36 @@ def lowest_good(last, version, paused, false_alarm=False, told=None):
 
 # ---------- the phone's approval ----------
 
+MARK = re.compile(r'[0-9a-f]{64}')
+
+
+def key_mark(key):
+    """The neutral mark of a phone: SHA-256 of its public key (DER, SubjectPublicKeyInfo) as 64 small hexadecimal digits. The
+    app may sign it in place of the sign-in name, because the list lies on a public server."""
+    return digest(base64.b64decode(plain_key(key)))
+
+
+def page_of(body):
+    """The settings page a request names, strictly read; None for anything else."""
+    try:
+        return json.loads(body.decode('utf-8'), object_pairs_hook=_once)['page']
+    except (ValueError, KeyError, TypeError, AttributeError, RecursionError):
+        return None
+
+
+def moments(signed):
+    """(the earlier, the later) of the two times a signed document may mean: the phone's own clock, and the same corrected by what
+    the phone was told of the server's. For `check`ed documents only."""
+    document = json.loads(presence_rules.signed_document(signed)[0])
+    at = datetime.datetime.fromisoformat(document['signed_at'].replace('Z', '+00:00')).astimezone(datetime.timezone.utc)
+    other = at + datetime.timedelta(seconds=document.get('clock_offset_s') or 0)
+    return min(at, other), max(at, other)
+
+
+def counts_from(*signed):
+    """When the owner's new phone counts: after RECOVERY_HOURS from the later signature. The PCs work it out alike."""
+    return max(moments(each)[1] for each in signed) + datetime.timedelta(hours=RECOVERY_HOURS)
+
 def check(signed, signature, body, keys, key, shown):
     """The key (its SPKI) of the trusted phone that approved exactly this text with this very request, or a refusal. The
     PCs check the same again; this keeps the ERP from publishing what they would refuse."""
@@ -208,7 +265,11 @@ def check(signed, signature, body, keys, key, shown):
         at = datetime.datetime.fromisoformat(document['signed_at'].replace('Z', '+00:00'))
         good = (document['method'] == CALL and document['body_sha256'] == digest(body) and sent['page'] == PAGE
                 and sent['key'] == key and sent['value'] == shown and sent['computer_request']
-                and sent['request_id'] and sent['request_id'] == document['request_id'] and at.tzinfo is not None)
+                and sent['request_id'] and sent['request_id'] == document['request_id'] and at.tzinfo is not None
+                and type(document.get('clock_offset_s') or 0) in (int, float) and abs(document.get('clock_offset_s') or 0) <= 86400
+                # a sign-in name, or the mark of this very phone
+                and document['user'] and isinstance(document['user'], str)
+                and (not MARK.fullmatch(document['user']) or document['user'] == key_mark({'spki': by})))
     except (ValueError, KeyError, TypeError, AttributeError):
         good = False
     if not good:
@@ -221,6 +282,10 @@ def approval(signed, signature, body):
 
 
 def publish(list_bytes, approved, chain):
-    """The file the PCs read. `chain`: (list bytes, approval) of every later list of phones, oldest first."""
-    steps = [{'list': base64.b64encode(data).decode(), 'approval': each} for data, each in chain]
+    """The file the PCs read. `chain`: every later list of phones, oldest first: (list bytes, approval), and for the owner's new
+    phone also the second approval and the stop, or None."""
+    steps = []
+    for data, *approvals in chain:
+        step = zip(('approval', 'second', 'stop'), approvals)
+        steps.append(dict({'list': base64.b64encode(data).decode()}, **{name: each for name, each in step if each}))
     return b'\n'.join([HEAD.encode(), written({'chain': steps, 'approval': approved}), list_bytes])

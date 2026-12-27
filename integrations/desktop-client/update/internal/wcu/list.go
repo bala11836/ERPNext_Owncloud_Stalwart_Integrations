@@ -138,19 +138,19 @@ func plainTime(t time.Time) bool {
 // Written is the list as it is approved and published.
 func (l List) Written() []byte { return written(l) }
 
-// ReadList reads the published file. known: the phones whose approval counts on this PC now. The answer's phones are the
-// ones after the file's chain; they count also when the list itself does not, so that a removal arrives even then.
-func ReadList(data []byte, c Config, known Phones, now time.Time) (List, Phones, error) {
+// ReadList reads the published file. known: what this PC knows about the phones now. The answer's phones are the ones after
+// the file's chain; they count also when the list itself does not, so that a removal arrives even then.
+func ReadList(data []byte, c Config, known Trust, now time.Time) (List, Trust, error) {
 	return readList(data, c, known, now, true)
 }
 
-// ReadKept reads a list that is kept, not fetched: everything counts but today's date.
-func ReadKept(data []byte, c Config, known Phones) (List, error) {
-	l, _, err := readList(data, c, known, time.Unix(1<<40, 0), false)
+// ReadKept reads a list that is kept, not fetched: everything counts but its own dates.
+func ReadKept(data []byte, c Config, known Trust, now time.Time) (List, error) {
+	l, _, err := readList(data, c, known, now, false)
 	return l, err
 }
 
-func readList(data []byte, c Config, known Phones, now time.Time, dated bool) (List, Phones, error) {
+func readList(data []byte, c Config, known Trust, now time.Time, fresh bool) (List, Trust, error) {
 	var l List
 	if len(data) > listMax {
 		return l, known, Error("list_too_large")
@@ -161,29 +161,29 @@ func readList(data []byte, c Config, known Phones, now time.Time, dated bool) (L
 	if string(head) != listHead || !found || !readExact(line, &e) || e.Chain == nil {
 		return l, known, Error("list_damaged")
 	}
-	phones, err := follow(known, e.Chain, c, now)
+	trust, err := follow(known, e.Chain, c, now, fresh)
 	if err != nil {
-		return l, phones, err
+		return l, trust, err
 	}
 	if l, err = PlainList(body, c); err != nil {
-		return List{}, phones, err
+		return List{}, trust, err
 	}
-	at, err := e.Approval.check(phones, keyRelease, l.Shown())
+	when, err := e.Approval.check(trust.now(c, now).signers(), keyRelease, l.Shown())
 	if err == nil {
-		err = inTime(at, l.Serial, now)
+		err = inTime(when.at, l.Serial, now, fresh)
 	}
 	switch {
 	case err != nil:
-	case !dated:
-	case now.After(l.Expires) || now.After(at.AddDate(0, 0, approvalDays)):
+	case !fresh:
+	case now.After(l.Expires) || now.After(when.at.AddDate(0, 0, approvalDays)):
 		err = Error("list_expired")
 	case now.Add(clockLeeway).Before(l.Issued):
 		err = Error("list_not_yet")
 	}
 	if err != nil {
-		return List{}, phones, err
+		return List{}, trust, err
 	}
-	return l, phones, nil
+	return l, trust, nil
 }
 
 // TooOld says whether the list stops this version today (the PC's own calendar; the named day still works).

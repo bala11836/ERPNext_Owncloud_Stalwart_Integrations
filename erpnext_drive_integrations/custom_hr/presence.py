@@ -500,14 +500,16 @@ def require_signed_decision(action, doctype=None, name=None, strict=False):
                frappe.ValidationError)
     signed, signature = value.rsplit('.', 1)
     user = frappe.session.user
-    document = verified(rules.DECISION, user, signed, signature)
+    key = _key_of(user)
+    document = verified(rules.DECISION, user, signed, signature, key)
     from erpnext_drive_integrations.custom_hr import late_save, request_log
     form = getattr(frappe.local, 'form_dict', None) or {}
     given = form.get('request_id') if isinstance(form.get('request_id'), str) else None
     request = _local('request')
     body = request.get_data() if callable(getattr(request, 'get_data', None)) else b''
-    sent = {'user': user, 'method': decision_target(), 'request_id': request_log.given(given),
-            'body_sha256': rules.body_digest(body)}
+    target = decision_target()
+    sent = {'user': _signed_as(document, user, key, target, form, body), 'method': target,
+            'request_id': request_log.given(given), 'body_sha256': rules.body_digest(body)}
     window = int(setting('decision_signature_seconds'))
     # P311 (owner and MD, 20 December 2026): how late it may arrive depends on what it decides (an owner-only setting
     # per kind, within bounds fixed in code; 0 for payments by default: only with signal); a call of no kind keeps
@@ -535,6 +537,18 @@ def require_signed_decision(action, doctype=None, name=None, strict=False):
         stale_check(form, doctype, name)  # a resend past the window: never over newer server data
         _set_local(MADE_OFFLINE_LOCAL, rules.signed_moment(document, late_save._zone()))
     _set_local(SIGNED_DECISION_LOCAL, True)
+
+
+def _signed_as(document, user, key, target, form, body):
+    """What the document must name as the person: the sign-in name. Only for the approval of an update (P198, owner
+    27 December 2026), whose document the PCs read from a public server, also the mark of the key that made this very
+    signature, `desktop_updates.rules.key_mark`. Who it was is known from the sign-in, as before."""
+    from erpnext_drive_integrations.desktop_updates import rules as updates
+    if target == updates.CALL and form.get('page') == updates.PAGE and updates.page_of(body) == updates.PAGE:
+        mark = updates.key_mark(key)
+        if document.get('user') == mark:
+            return mark
+    return user
 
 
 SIGNED_AGE_LOCAL = 'p311_signed_age'
@@ -1410,11 +1424,12 @@ def _key_of(user):
                frappe.ValidationError)
 
 
-def verified(kind, user, signed, signature):
-    """The document the key phone signed, after its signature is checked against the person's enrolled phone key."""
+def verified(kind, user, signed, signature, key=None):
+    """The document the key phone signed, after its signature is checked against the person's enrolled phone key.
+    `key`: that key, when the caller has read it already."""
     try:
         raw, document = rules.signed_document(signed)
-        ok = rules.verify_signature(_key_of(user), kind, raw, signature)
+        ok = rules.verify_signature(key or _key_of(user), kind, raw, signature)
     except rules.RuleError as error:
         refuse(str(error), error.code, frappe.ValidationError)
     if not ok:

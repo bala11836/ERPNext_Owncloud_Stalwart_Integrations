@@ -12,6 +12,7 @@ import (
 	"encoding/json"
 	"io"
 	"math/big"
+	"regexp"
 	"strings"
 	"time"
 	"unicode/utf8"
@@ -30,13 +31,15 @@ const (
 	approvalPage = "desktop_updates"
 	keyRelease   = "release"
 	keyPhones    = "phones"
+	keyRecovery  = "recovery"      // the owner's new phone, put in by the other two
+	keyStop      = "recovery_stop" // the old owner's phone stops that
 
+	recoveryWait = 24 * time.Hour // so long after the later of the two signatures the owner's new phone counts
 	approvalDays = 60             // an approval counts for so long, whatever the list says
 	offsetMax    = 24 * time.Hour // how far the phone's own clock may be from the server's
 	serialAhead  = 24 * time.Hour // a serial is the clock's seconds: one from far ahead would block every later list
 	bodyMax      = 32 << 10
 	signedMax    = 8 << 10
-	phonesMax    = 20
 	chainMax     = 500
 )
 
@@ -47,15 +50,18 @@ type Approval struct {
 	Signature string `json:"signature"` // base64url; DER as Android gives it, or r and s side by side
 }
 
-// Phones is the list of the phones whose approval counts. The first one lies in config.json; every later one is approved
-// by a phone of the one before it, which it names in Prev.
+// Phones says whose approval counts, and for what. The first list lies in config.json; every later one is approved by the
+// owner's phone of the one before it, which it names in Prev. The one exception is Trust.Recovery.
 type Phones struct {
-	V       int      `json:"v"`
-	Product string   `json:"product"`
-	Channel string   `json:"channel"`
-	Serial  int64    `json:"serial"`
-	Prev    string   `json:"prev,omitempty"` // SHA-256 of the list before it
-	Phones  []string `json:"phones"`         // base64 of each public key (SubjectPublicKeyInfo), in order, none twice
+	V       int    `json:"v"`
+	Product string `json:"product"`
+	Channel string `json:"channel"`
+	Serial  int64  `json:"serial"`
+	Prev    string `json:"prev,omitempty"` // SHA-256 of the list before it
+	// Each is the base64 of a public key (SubjectPublicKeyInfo), and none stands in two places.
+	Owner  string `json:"owner"`            // signs updates, and every change of this list
+	Admin  string `json:"admin,omitempty"`  // signs updates
+	Helper string `json:"helper,omitempty"` // signs no update; puts in the owner's new phone together with Admin
 }
 
 // Release is what a finished build hands to the ERP; the ERP makes the lists from it.
@@ -71,8 +77,18 @@ type Release struct {
 
 // Link is one step of the chain.
 type Link struct {
-	List     string   `json:"list"` // base64 of the exact bytes
-	Approval Approval `json:"approval"`
+	List     string    `json:"list"` // base64 of the exact bytes
+	Approval Approval  `json:"approval"`
+	Second   *Approval `json:"second,omitempty"` // only of the owner's new phone: Approval is the administrator's, this the helper's
+	Stop     *Approval `json:"stop,omitempty"`   // of the old owner's phone
+}
+
+// Trust is what a PC knows about the phones: the last list that an owner's phone signed (or the one of its package), and beside it
+// the owner's new phone, put in by the other two. That one replaces nothing here until the new phone signed a list of its own,
+// so a stop that comes late still takes it back.
+type Trust struct {
+	Phones   Phones `json:"phones"`
+	Recovery *Link  `json:"recovery,omitempty"`
 }
 
 // envelope is the second line of an update list.
@@ -135,34 +151,44 @@ func (l List) Shown() string {
 	return strings.Join(append(lines, "List "+hexSum(written(l))), "\n")
 }
 
-// Shown is the same for a list of phones.
-func (p Phones) Shown() string {
-	lines := []string{"Phones that approve updates of " + p.Product, "Channel " + p.Channel}
-	for _, code := range p.Codes() {
-		lines = append(lines, "Phone "+code)
-	}
-	return strings.Join(append(lines, "List "+p.Sum()), "\n")
+// Shown is the same for a list of phones; shownRecovery and shownStop are what is signed for the owner's new phone.
+func (p Phones) Shown() string { return p.shown("Phones that approve updates of " + p.Product) }
+
+func (p Phones) shownRecovery() string {
+	return p.shown("New phone of the owner for " + p.Product + ", counts after 24 hours")
 }
 
-// Codes are the phones' short codes, as the phone and the build show them.
+func (p Phones) shownStop() string { return p.shown("Stop the owner's new phone for " + p.Product) }
+
+func (p Phones) shown(first string) string {
+	return strings.Join(append(append([]string{first, "Channel " + p.Channel}, p.Codes()...), "List "+p.Sum()), "\n")
+}
+
+// Codes are the phones' short codes with what each may do, as the phone and the build show them.
 func (p Phones) Codes() []string {
 	var codes []string
-	for _, k := range p.Phones {
-		raw, _ := base64.StdEncoding.DecodeString(k)
-		codes = append(codes, ShortCode(hexSum(raw)))
+	for _, each := range [][2]string{{"Owner", p.Owner}, {"Administrator", p.Admin}, {"Second administrator, signs no updates", p.Helper}} {
+		if each[1] != "" {
+			raw, _ := base64.StdEncoding.DecodeString(each[1])
+			codes = append(codes, each[0]+" "+ShortCode(hexSum(raw)))
+		}
 	}
 	return codes
 }
 
+// signers are the phones that approve updates, either one alone.
+func (p Phones) signers() []string { return []string{p.Owner, p.Admin} }
+
 func (p Phones) Sum() string { return hexSum(written(p)) }
 
-// valid: for this product and channel, with 1 to 20 real P-256 keys in order, so none is in it twice.
+// valid: for this product and channel, with an owner, only real P-256 keys, and none in two places.
 func (p Phones) valid(c Config) bool {
-	if p.V != 1 || p.Product != c.Product || p.Channel != c.Channel || p.Serial <= 0 || len(p.Phones) == 0 || len(p.Phones) > phonesMax {
+	if p.V != 2 || p.Product != c.Product || p.Channel != c.Channel || p.Serial <= 0 || p.Owner == "" ||
+		p.Owner == p.Admin || p.Owner == p.Helper || (p.Admin != "" && p.Admin == p.Helper) {
 		return false
 	}
-	for i, k := range p.Phones {
-		if phoneKey(k) == nil || (i > 0 && p.Phones[i-1] >= k) {
+	for _, k := range []string{p.Owner, p.Admin, p.Helper} {
+		if k != "" && phoneKey(k) == nil {
 			return false
 		}
 	}
@@ -228,90 +254,259 @@ func flat(data []byte) (map[string]any, bool) {
 
 func text(m map[string]any, name string) string { s, _ := m[name].(string); return s }
 
+var markRE = regexp.MustCompile(`^[0-9a-f]{64}$`)
+
+// signedAt is when a phone signed. early and late are its own clock and the same corrected by what it was told of the ERP's, in
+// their order: whoever answers the phone can lie about the difference, so a rule that waits takes the late one.
+type signedAt struct{ at, early, late time.Time }
+
 // check tells whether one of these phones approved exactly this text, and when, by the phone's clock corrected as the
 // ERP does it. The signature comes first: nothing of the rest is read before it holds.
-func (a Approval) check(phones Phones, key, shown string) (time.Time, error) {
+func (a Approval) check(phones []string, key, shown string) (signedAt, error) {
 	bad := Error("approval_damaged")
+	var none signedAt
 	body, err1 := decode(base64.StdEncoding, a.Body)
 	document, err2 := decode(base64.RawURLEncoding, a.Signed)
 	sig, err3 := decode(base64.RawURLEncoding, a.Signature)
 	if err1 != nil || err2 != nil || err3 != nil || len(body) == 0 || len(body) > bodyMax || len(document) > signedMax {
-		return time.Time{}, bad
+		return none, bad
 	}
 	message := append([]byte(decisionHead), document...)
-	good := false
-	for _, k := range phones.Phones {
+	by := ""
+	for _, k := range phones {
 		if pub := phoneKey(k); pub != nil && signedBy(pub, message, sig) {
-			good = true
+			by = k
 		}
 	}
-	if !good {
-		return time.Time{}, Error("approval_unknown")
+	if by == "" {
+		return none, Error("approval_unknown")
 	}
 	doc, ok := flat(document)
 	if !ok {
-		return time.Time{}, bad
+		return none, bad
 	}
 	if text(doc, "method") != approvalCall || text(doc, "user") == "" || text(doc, "body_sha256") != hexSum(body) {
-		return time.Time{}, Error("approval_other")
+		return none, Error("approval_other")
+	}
+	// The app writes the person's sign-in name there, or, because this file is public, the mark of its own key.
+	if raw, _ := base64.StdEncoding.DecodeString(by); markRE.MatchString(text(doc, "user")) && text(doc, "user") != hexSum(raw) {
+		return none, Error("approval_other")
 	}
 	sent, ok := flat(body)
 	if !ok {
-		return time.Time{}, bad
+		return none, bad
 	}
 	// computer_request: only then the phone showed our text on the page for a change started on a computer.
 	if text(sent, "page") != approvalPage || text(sent, "key") != key || text(sent, "value") != shown ||
 		text(sent, "computer_request") == "" || text(sent, "request_id") == "" || text(sent, "request_id") != text(doc, "request_id") {
-		return time.Time{}, Error("approval_other")
+		return none, Error("approval_other")
 	}
 	at, err := time.Parse(time.RFC3339, text(doc, "signed_at"))
 	if err != nil {
-		return time.Time{}, bad
+		return none, bad
 	}
+	when := signedAt{at, at, at}
 	if off, there := doc["clock_offset_s"]; there && off != nil {
 		n, ok := off.(json.Number)
 		s, err := n.Float64()
 		if !ok || err != nil || s > offsetMax.Seconds() || s < -offsetMax.Seconds() {
-			return time.Time{}, Error("approval_clock")
+			return none, Error("approval_clock")
 		}
-		at = at.Add(time.Duration(s * float64(time.Second)))
+		when.at = at.Add(time.Duration(s * float64(time.Second)))
+		if s > 0 {
+			when.late = when.at
+		} else {
+			when.early = when.at
+		}
 	}
-	return at, nil
+	return when, nil
 }
 
-// follow goes along the chain from the list of phones this PC knows. It gives the newest one that a phone of the one
-// before it approved; a removed phone therefore cannot add anything to a PC that has read its removal.
-func follow(known Phones, chain []Link, c Config, now time.Time) (Phones, error) {
+// follow goes along the chain from what this PC knows. A removed phone cannot add anything to a PC that has read its removal.
+// fresh: the file comes from the network, so nothing in it may be from the future.
+func follow(t Trust, chain []Link, c Config, now time.Time, fresh bool) (Trust, error) {
 	if len(chain) > chainMax {
-		return known, Error("chain_broken")
+		return t, Error("chain_broken")
 	}
 	for _, link := range chain {
-		data, err := decode(base64.StdEncoding, link.List)
-		var next Phones
-		if err != nil || !readExact(data, &next) {
-			return known, Error("chain_broken")
+		next, err := link.phones(c)
+		if err != nil {
+			return t, err
 		}
-		if next.Serial <= known.Serial { // older than what this PC knows, or the same
+		if next.Serial <= t.Phones.Serial { // older than what this PC knows, or the same
 			continue
 		}
-		if next.Prev != known.Sum() || !next.valid(c) {
-			return known, Error("chain_broken")
+		if !next.valid(c) {
+			return t, Error("chain_broken")
 		}
-		at, err := link.Approval.check(known, keyPhones, next.Shown())
+		if link.Second != nil {
+			if t, err = t.replaceOwner(link, next, c, now, fresh); err != nil {
+				return t, err
+			}
+			continue
+		}
+		before, since, err := t.before(next, c, now)
 		if err != nil {
-			return known, err
+			return t, err
 		}
-		if err := inTime(at, next.Serial, now); err != nil {
-			return known, err
+		if link.Stop != nil {
+			return t, Error("chain_broken")
 		}
-		known = next
+		when, err := link.Approval.check([]string{before.Owner}, keyPhones, next.Shown())
+		if err != nil {
+			return t, err
+		}
+		if when.late.Before(since) { // signed by the new phone before it counted
+			return t, Error("chain_broken")
+		}
+		if err := inTime(when.at, next.Serial, now, fresh); err != nil {
+			return t, err
+		}
+		t = Trust{Phones: next}
 	}
-	return known, nil
+	return t, nil
+}
+
+func (l Link) phones(c Config) (Phones, error) {
+	var p Phones
+	data, err := decode(base64.StdEncoding, l.List)
+	if err != nil || !readExact(data, &p) {
+		return p, Error("chain_broken")
+	}
+	return p, nil
+}
+
+// before gives the list that next follows, and since when that one counts: the last list an owner's phone signed, or the one
+// with the owner's new phone once its hours are over. While that one stands, nothing else follows the old list.
+func (t Trust) before(next Phones, c Config, now time.Time) (Phones, time.Time, error) {
+	if p, from, stands := t.newOwner(c); stands {
+		switch {
+		case next.Prev != p.Sum():
+			return p, from, Error("chain_broken")
+		case now.Before(from):
+			return p, from, Error("list_not_yet")
+		}
+		return p, from, nil
+	}
+	if next.Prev != t.Phones.Sum() {
+		return t.Phones, time.Time{}, Error("chain_broken")
+	}
+	return t.Phones, time.Time{}, nil
+}
+
+// replaceOwner reads the owner's new phone: signed by the administrator and the second one, nothing else changed.
+func (t Trust) replaceOwner(link Link, next Phones, c Config, now time.Time, fresh bool) (Trust, error) {
+	if known := t.Recovery; known != nil {
+		was, err := known.phones(c)
+		switch {
+		case err != nil:
+			return t, err
+		case link.List == known.List && link.Stop == nil: // a file that leaves the stop out takes none back
+			return t, nil
+		case link.List == known.List:
+		case next.Serial <= was.Serial:
+			return t, nil
+		case known.Stop == nil: // on top of one that stands
+			before, since, err := t.before(next, c, now)
+			if err != nil {
+				return t, err
+			}
+			after := Trust{Phones: before}
+			from, err := after.verify(link, next, now, fresh)
+			if err != nil {
+				return t, err
+			}
+			if from.Add(-recoveryWait).Before(since) {
+				return t, Error("chain_broken")
+			}
+			after.Recovery = &link
+			return after, nil
+		}
+	}
+	if _, err := t.verify(link, next, now, fresh); err != nil {
+		return t, err
+	}
+	t.Recovery = &link
+	return t, nil
+}
+
+// verify gives the time from which next counts after t.Phones. It checks the stop too when there is one; one that was signed
+// after that time is an error, because the ERP takes none then.
+func (t Trust) verify(link Link, next Phones, now time.Time, fresh bool) (time.Time, error) {
+	var none time.Time
+	p := t.Phones
+	if p.Admin == "" || p.Helper == "" || next.Admin != p.Admin || next.Helper != p.Helper || next.Owner == p.Owner ||
+		next.Prev != p.Sum() || link.Second == nil {
+		return none, Error("chain_broken")
+	}
+	one, err := link.Approval.check([]string{p.Admin}, keyRecovery, next.shownRecovery())
+	if err != nil {
+		return none, err
+	}
+	two, err := link.Second.check([]string{p.Helper}, keyRecovery, next.shownRecovery())
+	if err != nil {
+		return none, err
+	}
+	for _, each := range []signedAt{one, two} {
+		if err := inTime(each.at, next.Serial, now, fresh); err != nil {
+			return none, err
+		}
+	}
+	from := one.late
+	if two.late.After(from) {
+		from = two.late
+	}
+	from = from.Add(recoveryWait)
+	if link.Stop != nil {
+		stop, err := link.Stop.check([]string{p.Owner}, keyStop, next.shownStop())
+		if err != nil {
+			return none, err
+		}
+		if !stop.early.Before(from) {
+			return none, Error("chain_broken")
+		}
+	}
+	return from, nil
+}
+
+// newOwner gives the list with the owner's new phone and the time it counts from; false when there is none, or it was stopped.
+func (t Trust) newOwner(c Config) (Phones, time.Time, bool) {
+	if t.Recovery == nil || t.Recovery.Stop != nil {
+		return Phones{}, time.Time{}, false
+	}
+	next, err := t.Recovery.phones(c)
+	if err != nil || !next.valid(c) {
+		return Phones{}, time.Time{}, false
+	}
+	from, err := t.verify(*t.Recovery, next, time.Time{}, false)
+	return next, from, err == nil
+}
+
+// now is the list of phones that counts at this time.
+func (t Trust) now(c Config, now time.Time) Phones {
+	if p, from, stands := t.newOwner(c); stands && !now.Before(from) {
+		return p
+	}
+	return t.Phones
+}
+
+// newer says whether t knows more than o; both begin with the same package.
+func (t Trust) newer(o Trust, c Config) bool {
+	rank := func(t Trust) (int64, int64, bool) {
+		if t.Recovery == nil {
+			return t.Phones.Serial, 0, false
+		}
+		p, _ := t.Recovery.phones(c)
+		return t.Phones.Serial, p.Serial, t.Recovery.Stop != nil
+	}
+	a, b, stopped := rank(t)
+	x, y, was := rank(o)
+	return a > x || (a == x && (b > y || (b == y && stopped && !was)))
 }
 
 // inTime: nothing from the future, neither by the phone's clock nor by the serial.
-func inTime(at time.Time, serial int64, now time.Time) error {
-	if at.After(now.Add(clockLeeway)) {
+func inTime(at time.Time, serial int64, now time.Time, fresh bool) error {
+	if fresh && at.After(now.Add(clockLeeway)) {
 		return Error("list_not_yet")
 	}
 	if serial > at.Add(serialAhead).Unix() {
@@ -330,5 +525,12 @@ func Publish(l List, a Approval, chain []Link) []byte {
 
 // NewLink is one approved list of phones, ready for the chain.
 func NewLink(p Phones, a Approval) Link {
-	return Link{base64.StdEncoding.EncodeToString(written(p)), a}
+	return Link{List: base64.StdEncoding.EncodeToString(written(p)), Approval: a}
+}
+
+// NewOwner is the owner's new phone, ready for the chain; stop may be nil.
+func NewOwner(p Phones, admin, helper Approval, stop *Approval) Link {
+	l := NewLink(p, admin)
+	l.Second, l.Stop = &helper, stop
+	return l
 }

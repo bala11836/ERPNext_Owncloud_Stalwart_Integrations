@@ -9,7 +9,7 @@ import (
 
 // The example files for every reader of the list (CONTRACT.md, section 11).
 func TestTheExamplesOfTheList(t *testing.T) {
-	data, err := os.ReadFile("testdata/list-v2.json")
+	data, err := os.ReadFile("testdata/list-roles.json")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -21,7 +21,9 @@ func TestTheExamplesOfTheList(t *testing.T) {
 			ZeroBytes                    int    `json:"zero_bytes"`
 			LastSerial                   int64  `json:"last_serial"`
 			Known                        Phones `json:"known_phones"`
-			After                        string `json:"phones_after"`
+			KnownNew                     *Link  `json:"known_recovery"`
+			After                        string `json:"phones_after"` // the list that an owner's phone signed
+			Counts                       string `json:"counts_after"` // the one that counts at that moment
 		}
 	}
 	if err := json.Unmarshal(data, &all); err != nil {
@@ -33,12 +35,13 @@ func TestTheExamplesOfTheList(t *testing.T) {
 		if c.ZeroBytes > 0 {
 			file = make([]byte, c.ZeroBytes)
 		}
-		l, phones, err := ReadList(file, Config{Product: c.Product, Channel: c.Channel, Phones: c.Known}, c.Known, c.Now)
+		conf := Config{Product: c.Product, Channel: c.Channel, Phones: c.Known}
+		l, trust, err := ReadList(file, conf, Trust{c.Known, c.KnownNew}, c.Now)
 		if err == nil && l.Serial < c.LastSerial {
 			err = Error("list_serial") // as Store.note does
 		}
 		code(t, c.Name, err, c.Want)
-		if phones.Sum() != c.After {
+		if trust.Phones.Sum() != c.After || trust.now(conf, c.Now).Sum() != c.Counts {
 			t.Errorf("%s: another list of phones is kept", c.Name)
 		}
 		seen[c.Want] = true

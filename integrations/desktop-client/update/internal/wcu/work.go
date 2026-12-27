@@ -99,7 +99,7 @@ func (s *Store) check(ctx context.Context, f Fetcher, now time.Time, p pointer, 
 	if err != nil {
 		return "", err
 	}
-	l, phones, err := ReadList(data, c, s.phones(c), now)
+	l, phones, err := ReadList(data, c, s.trust(c), now)
 	if kept := s.keepPhones(c, phones); err == nil {
 		err = kept
 	}
@@ -151,25 +151,36 @@ func (s *Store) check(ctx context.Context, f Fetcher, now time.Time, p pointer, 
 	return l.Version, nil
 }
 
-// phones are those whose approval counts here: the newest list this PC has read, or the one its package came with.
-func (s *Store) phones(c Config) Phones {
-	var p Phones
-	if s.readJSON(phonesIn, &p) && p.valid(c) && p.Serial > c.Phones.Serial {
-		return p
+// trust is what this PC knows about the phones: what it has read, or the list its package came with when that is newer.
+func (s *Store) trust(c Config) Trust {
+	var t Trust
+	own := Trust{Phones: c.Phones}
+	if !s.readJSON(phonesIn, &t) || !t.Phones.valid(c) || t.Phones.Serial < c.Phones.Serial ||
+		(t.Phones.Serial == c.Phones.Serial && t.Phones.Sum() != c.Phones.Sum()) {
+		return own
 	}
-	return c.Phones
+	if t.Recovery != nil { // damaged on the disk: the next file brings it again
+		next, err := t.Recovery.phones(c)
+		if err == nil && next.valid(c) {
+			_, err = t.verify(*t.Recovery, next, time.Time{}, false)
+		}
+		if err != nil || !next.valid(c) {
+			t.Recovery = nil
+		}
+	}
+	return t
 }
 
-func (s *Store) keepPhones(c Config, p Phones) error {
+func (s *Store) keepPhones(c Config, t Trust) error {
 	free, err := s.lock(lockIn, 30*time.Second)
 	if err != nil {
 		return err
 	}
 	defer free()
-	if p.Serial <= s.phones(c).Serial {
+	if !t.newer(s.trust(c), c) {
 		return nil
 	}
-	return s.writeJSON(phonesIn, p)
+	return s.writeJSON(phonesIn, t)
 }
 
 // offer says that a version waits, and keeps the list that named its package.
@@ -197,7 +208,7 @@ func (s *Store) offered(v string, setup bool) (string, error) {
 	if setup {
 		l, err = PlainList(data, c)
 	} else {
-		l, err = ReadKept(data, c, s.phones(c))
+		l, err = ReadKept(data, c, s.trust(c), time.Now())
 	}
 	if err != nil {
 		return "", err

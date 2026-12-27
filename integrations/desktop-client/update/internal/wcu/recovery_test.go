@@ -1,0 +1,356 @@
+package wcu
+
+import (
+	"crypto/sha256"
+	"encoding/base64"
+	"encoding/hex"
+	"encoding/json"
+	"os"
+	"strings"
+	"testing"
+	"time"
+)
+
+// The owner's phone is lost (guide "Updates approved on a phone", section 4): the administrator and the second one put in the
+// new one together. Every test here begins with a PC that knows the list with all three.
+
+type lost struct {
+	*testing.T
+	c                           Config
+	owner, admin, helper, fresh *Phone
+	first, all, new             Phones
+	begin                       Link // the step to `all`
+	l                           List
+	at                          time.Time // when both have signed the new phone
+}
+
+func newLost(t *testing.T) *lost {
+	w := &lost{T: t, owner: NewPhone(), admin: NewPhone(), helper: NewPhone(), fresh: NewPhone(), at: day}
+	w.first = TrustedPhones("stand-in", "stable", 1, w.owner)
+	w.c = Config{Product: "stand-in", Channel: "stable", Phones: w.first}
+	w.all = w.first.Next(day.Add(-100*time.Hour).Unix(), w.owner, w.admin, w.helper)
+	w.begin = NewLink(w.all, w.owner.ApprovePhones(w.all, day.Add(-100*time.Hour)))
+	w.new = w.all.Next(day.Add(-2*time.Hour).Unix(), w.fresh, w.admin, w.helper)
+	return w
+}
+
+// step is the owner's new phone, signed by both; the later signature is `w.at`.
+func (w *lost) step(stop *Approval) Link {
+	return NewOwner(w.new, w.admin.ApproveNewOwner(w.new, w.at.Add(-time.Hour)), w.helper.ApproveNewOwner(w.new, w.at), stop)
+}
+
+func (w *lost) stop(at time.Time) *Approval { a := w.owner.StopNewOwner(w.new, at); return &a }
+
+// reads gives a PC that knows `known` a file with these steps and an update approved by `by`, at the PC's time `now`.
+func (w *lost) reads(known Trust, by *Phone, now time.Time, chain ...Link) (Trust, error) {
+	l := List{V: 2, Product: "stand-in", Channel: "stable", Serial: now.Unix(), Version: "1.2.0", Issued: now.Truncate(time.Second),
+		Expires: now.Truncate(time.Second).AddDate(0, 0, 60), Package: Package{"wc-1.2.0.zip", 1000, strings.Repeat("ab", 32)}}
+	_, trust, err := ReadList(Publish(l, by.Approve(l, now), append([]Link{w.begin}, chain...)), w.c, known, now)
+	return trust, err
+}
+
+func (w *lost) want(what string, trust Trust, now time.Time, owner *Phone) {
+	w.Helper()
+	if trust.now(w.c, now).Owner != owner.Public() {
+		w.Errorf("%s: another owner's phone counts", what)
+	}
+}
+
+const waits = 24 * time.Hour
+
+func TestTheOwnersNewPhone(t *testing.T) {
+	w := newLost(t)
+	start := Trust{Phones: w.first}
+	early, late := w.at.Add(waits-time.Second), w.at.Add(waits)
+	trust, err := w.reads(start, w.admin, early, w.step(nil))
+	code(t, "the administrator goes on in the 24 hours", err, "ok")
+	w.want("a second too early", trust, early, w.owner)
+	_, err = w.reads(start, w.fresh, early, w.step(nil))
+	code(t, "the new phone before its time", err, "approval_unknown")
+	trust, err = w.reads(start, w.fresh, late, w.step(nil))
+	code(t, "the new phone after 24 hours", err, "ok")
+	w.want("after 24 hours", trust, late, w.fresh)
+	_, err = w.reads(start, w.owner, late, w.step(nil))
+	code(t, "the lost phone after 24 hours", err, "approval_unknown")
+	_, err = w.reads(start, w.admin, late, w.step(nil))
+	code(t, "the administrator still counts", err, "ok")
+
+	// The new phone changes the list like every owner's: a PC that was off for weeks takes all of it at once.
+	after := w.new.Next(late.Add(time.Hour).Unix(), w.fresh, w.helper)
+	next := NewLink(after, w.fresh.ApprovePhones(after, late.Add(time.Hour)))
+	weeks := w.at.AddDate(0, 0, 40)
+	trust, err = w.reads(start, w.helper, weeks, w.step(nil), next)
+	code(t, "weeks later", err, "ok")
+	if trust.Phones.Sum() != after.Sum() || trust.Recovery != nil {
+		t.Error("the list after the new phone is not the one that is kept")
+	}
+	_, err = w.reads(trust, w.owner, weeks, w.step(nil), next)
+	code(t, "the lost phone, weeks later", err, "approval_unknown")
+	// The lost phone cannot sign a list any more, nor the new one before it counts.
+	over := w.all.Next(late.Add(time.Hour).Unix(), w.owner)
+	_, err = w.reads(start, w.owner, weeks, w.step(nil), NewLink(over, w.owner.ApprovePhones(over, late.Add(time.Hour))))
+	code(t, "a list by the lost phone", err, "chain_broken")
+	hasty := w.new.Next(w.at.Add(time.Hour).Unix(), w.fresh)
+	_, err = w.reads(start, w.fresh, weeks, w.step(nil), NewLink(hasty, w.fresh.ApprovePhones(hasty, w.at.Add(time.Hour))))
+	code(t, "the new phone signed too early", err, "chain_broken")
+}
+
+func TestNobodyPutsInAnOwnersPhoneAlone(t *testing.T) {
+	w := newLost(t)
+	now := w.at.Add(2 * waits)
+	both := func(p Phones, one, two *Phone) Link {
+		return NewOwner(p, one.ApproveNewOwner(p, w.at), two.ApproveNewOwner(p, w.at), nil)
+	}
+	thief := NewPhone()
+	good := w.step(nil)
+	other := w.all.Next(w.new.Serial, thief, w.admin, w.helper)
+	alone, twice, swapped := good, good, good
+	alone.Second = nil
+	twice.Second = &good.Approval
+	swapped.Approval, swapped.Second = *good.Second, &good.Approval
+	purpose := NewOwner(w.new, w.admin.ApprovePhones(w.new, w.at), w.helper.ApproveNewOwner(w.new, w.at), nil)
+	mixed := NewOwner(w.new, w.admin.ApproveNewOwner(w.new, w.at), w.helper.ApproveNewOwner(other, w.at), nil)
+	ordinary := NewLink(w.new, w.helper.ApproveNewOwner(w.new, w.at))
+	for _, c := range []struct {
+		what string
+		step Link
+		want string
+	}{
+		{"one signature", alone, "approval_unknown"},
+		{"the administrator twice", twice, "approval_unknown"},
+		{"the two in each other's place", swapped, "approval_unknown"},
+		{"a stranger beside the administrator", both(w.new, w.admin, thief), "approval_unknown"},
+		{"a stranger beside the helper", both(w.new, thief, w.helper), "approval_unknown"},
+		{"the lost phone beside the administrator", both(w.new, w.admin, w.owner), "approval_unknown"},
+		{"the new phone beside the administrator", both(w.new, w.admin, w.fresh), "approval_unknown"},
+		{"an approval for a change of the list", purpose, "approval_other"},
+		{"the helper signed another phone", mixed, "approval_other"},
+		{"the helper alone", ordinary, "approval_unknown"},
+		{"another administrator with it", both(w.all.Next(w.new.Serial, w.fresh, thief, w.helper), w.admin, w.helper), "chain_broken"},
+		{"another helper with it", both(w.all.Next(w.new.Serial, w.fresh, w.admin, thief), w.admin, w.helper), "chain_broken"},
+		{"no helper left", both(w.all.Next(w.new.Serial, w.fresh, w.admin), w.admin, w.helper), "chain_broken"},
+		{"the same owner", both(w.all.Next(w.new.Serial, w.owner, w.admin, w.helper), w.admin, w.helper), "chain_broken"},
+		{"the administrator as the owner", both(w.all.Next(w.new.Serial, w.admin, w.admin, w.helper), w.admin, w.helper), "chain_broken"},
+		{"after another list", both(w.first.Next(w.new.Serial, w.fresh, w.admin, w.helper), w.admin, w.helper), "chain_broken"},
+	} {
+		trust, err := w.reads(Trust{Phones: w.first}, w.admin, now, c.step)
+		code(t, c.what, err, c.want)
+		w.want(c.what, trust, now, w.owner)
+	}
+	// Without a helper on the list nobody can.
+	w.all = w.first.Next(w.all.Serial, w.owner, w.admin)
+	w.begin = NewLink(w.all, w.owner.ApprovePhones(w.all, day.Add(-100*time.Hour)))
+	p := w.all.Next(w.new.Serial, w.fresh, w.admin)
+	_, err := w.reads(Trust{Phones: w.first}, w.admin, now, both(p, w.admin, w.admin))
+	code(t, "one person as both", err, "chain_broken")
+	// A test site: the owner alone.
+	_, trust, err := ReadList(Publish(w.l, w.owner.Approve(w.l, day), []Link{both(w.first.Next(2, w.fresh), w.fresh, w.fresh)}), w.c, Trust{Phones: w.first}, day)
+	code(t, "a test site", err, "chain_broken")
+	w.want("a test site", trust, now, w.owner)
+}
+
+func TestTheOldPhoneStopsIt(t *testing.T) {
+	w := newLost(t)
+	start := Trust{Phones: w.first}
+	now := w.at.Add(3 * waits)
+	stopped := w.step(w.stop(w.at.Add(waits - time.Minute)))
+	trust, err := w.reads(start, w.owner, now, stopped)
+	code(t, "stopped in the last minute", err, "ok")
+	w.want("stopped", trust, now, w.owner)
+	_, err = w.reads(start, w.fresh, now, stopped)
+	code(t, "the phone that was stopped", err, "approval_unknown")
+
+	// A hacked server hides the stop: the PC takes the new phone. The next honest file takes it back.
+	hidden, err := w.reads(start, w.fresh, now, w.step(nil))
+	code(t, "the stop was hidden", err, "ok")
+	trust, err = w.reads(hidden, w.owner, now, stopped)
+	code(t, "the stop came late", err, "ok")
+	w.want("the stop came late", trust, now, w.owner)
+	// Once read, the stop stays, whatever the server leaves out later.
+	for what, chain := range map[string][]Link{"without the stop": {w.step(nil)}, "without the whole step": nil} {
+		again, err := w.reads(trust, w.fresh, now, chain...)
+		code(t, what, err, "approval_unknown")
+		w.want(what, again, now, w.owner)
+	}
+	// So does a replacement: leaving it out does not bring the lost phone back.
+	again, err := w.reads(hidden, w.owner, now)
+	code(t, "the step is left out later", err, "approval_unknown")
+	w.want("the step is left out later", again, now, w.fresh)
+
+	// After a stop the old owner's phone goes on with the list, and a second replacement is possible.
+	next := w.all.Next(w.at.Add(2*waits).Unix(), w.owner, w.helper, w.admin)
+	goesOn := NewLink(next, w.owner.ApprovePhones(next, w.at.Add(2*waits)))
+	trust, err = w.reads(start, w.helper, now, stopped, goesOn)
+	code(t, "the owner goes on", err, "ok")
+	if trust.Phones.Sum() != next.Sum() {
+		t.Error("the owner's later list does not count")
+	}
+	trust, err = w.reads(hidden, w.helper, now, stopped, goesOn)
+	code(t, "the owner goes on, on a PC that had taken the new phone", err, "ok")
+	if trust.Phones.Sum() != next.Sum() {
+		t.Error("the PC did not come back")
+	}
+	second := NewPhone()
+	p := w.all.Next(w.at.Add(waits).Unix(), second, w.admin, w.helper)
+	redo := NewOwner(p, w.admin.ApproveNewOwner(p, w.at.Add(waits)), w.helper.ApproveNewOwner(p, w.at.Add(waits)), nil)
+	trust, err = w.reads(start, w.admin, now, stopped, redo)
+	code(t, "another new phone after the stop", err, "ok")
+	w.want("another new phone after the stop", trust, now, second)
+	again, err = w.reads(trust, w.fresh, now, w.step(nil)) // and the first one, replayed without its stop
+	code(t, "the stopped one replayed", err, "approval_unknown")
+	w.want("the stopped one replayed", again, now, second)
+
+	for _, c := range []struct {
+		what string
+		stop *Approval
+		want string
+	}{
+		{"too late", w.stop(w.at.Add(waits)), "chain_broken"},
+		{"by the administrator", ptr(w.admin.StopNewOwner(w.new, w.at)), "approval_unknown"},
+		{"by the new phone", ptr(w.fresh.StopNewOwner(w.new, w.at)), "approval_unknown"},
+		{"of another list", ptr(w.owner.StopNewOwner(p, w.at)), "approval_other"},
+		{"an approval as a stop", ptr(w.owner.ApproveNewOwner(w.new, w.at)), "approval_other"},
+	} {
+		_, err := w.reads(start, w.admin, now, w.step(c.stop))
+		code(t, "a stop "+c.what, err, c.want)
+	}
+	odd := goesOn
+	odd.Stop = w.stop(w.at)
+	_, err = w.reads(start, w.admin, now, stopped, odd)
+	code(t, "a stop where none belongs", err, "chain_broken")
+}
+
+func ptr(a Approval) *Approval { return &a }
+
+func TestTwoReplacementsAtOnce(t *testing.T) {
+	w := newLost(t)
+	start := Trust{Phones: w.first}
+	second := NewPhone()
+	replace := func(before Phones, at time.Time) Link {
+		p := before.Next(at.Unix(), second, w.admin, w.helper)
+		return NewOwner(p, w.admin.ApproveNewOwner(p, at), w.helper.ApproveNewOwner(p, at), nil)
+	}
+	now := w.at.Add(5 * waits)
+	trust, err := w.reads(start, w.admin, now, w.step(nil), replace(w.all, w.at.Add(time.Hour)))
+	code(t, "two for the same list", err, "chain_broken")
+	w.want("two for the same list", trust, now, w.fresh)
+	_, err = w.reads(start, w.admin, now, w.step(nil), replace(w.new, w.at.Add(time.Hour)))
+	code(t, "on top of one that does not count yet", err, "chain_broken")
+	trust, err = w.reads(start, w.admin, now, w.step(nil), replace(w.new, w.at.Add(2*waits)))
+	code(t, "on top of one that counts", err, "ok")
+	w.want("on top of one that counts", trust, now, second)
+	owners := w.all.Next(w.at.Add(time.Hour).Unix(), w.owner, w.admin)
+	_, err = w.reads(start, w.admin, now, w.step(nil), NewLink(owners, w.owner.ApprovePhones(owners, w.at.Add(time.Hour))))
+	code(t, "the owner's own change without a stop", err, "chain_broken")
+}
+
+func TestClocks(t *testing.T) {
+	w := newLost(t)
+	start := Trust{Phones: w.first}
+	// The PC's clock is behind by hours: later. By days: nothing from the future, as ever.
+	trust, err := w.reads(start, w.admin, w.at.Add(-5*time.Hour), w.step(nil))
+	code(t, "5 hours behind", err, "ok")
+	w.want("5 hours behind", trust, w.at.Add(-5*time.Hour), w.owner)
+	_, err = w.reads(start, w.admin, w.at.Add(-3*waits), w.step(nil))
+	code(t, "3 days behind", err, "list_not_yet")
+	// Ahead: too early there, and a stop takes it back.
+	ahead, err := w.reads(start, w.fresh, w.at.Add(2*waits), w.step(nil))
+	code(t, "2 days ahead", err, "ok")
+	trust, _ = w.reads(ahead, w.owner, w.at.Add(2*waits+time.Hour), w.step(w.stop(w.at.Add(3*time.Hour))))
+	w.want("ahead, and then the stop", trust, w.at.Add(3*waits), w.owner)
+	// The clock is put right again: the new phone waits for its time.
+	w.want("ahead, and then right", ahead, w.at.Add(time.Hour), w.owner)
+
+	// A server that lies about the time makes no signature older: the later reading counts.
+	sign := func(p *Phone, offset int) Approval {
+		body, _ := json.Marshal(map[string]string{"before": "", "computer_request": "A", "key": keyRecovery, "page": approvalPage, "reason": "a test",
+			"request_id": "test-1", "value": w.new.shownRecovery()})
+		return p.SignBody(body, map[string]any{"user": "x", "method": approvalCall, "request_id": "test-1", "signed_at": w.at.Format(time.RFC3339), "clock_offset_s": offset})
+	}
+	for _, offset := range []int{-86400, 86400} {
+		step := NewOwner(w.new, sign(w.admin, offset), sign(w.helper, offset), nil)
+		_, err := w.reads(start, w.fresh, w.at.Add(waits-time.Minute), step)
+		code(t, "the server lies to both phones", err, "approval_unknown")
+	}
+	step := NewOwner(w.new, sign(w.admin, -86400), sign(w.helper, 0), nil)
+	trust, err = w.reads(start, w.fresh, w.at.Add(waits), step)
+	code(t, "24 hours by the phones' own clocks", err, "ok")
+	w.want("24 hours by the phones' own clocks", trust, w.at.Add(waits), w.fresh)
+}
+
+// The ownership is passed on, or the owner's new phone is ready while the old one still works: the old one signs it, at once.
+func TestTheOwnerPassesItOn(t *testing.T) {
+	w := newLost(t)
+	p := w.all.Next(w.at.Unix(), w.admin, w.fresh, w.helper) // the administrator becomes the owner, somebody else the administrator
+	trust, err := w.reads(Trust{Phones: w.first}, w.fresh, w.at, NewLink(p, w.owner.ApprovePhones(p, w.at)))
+	code(t, "passed on", err, "ok")
+	w.want("passed on", trust, w.at, w.admin)
+	_, err = w.reads(trust, w.owner, w.at, NewLink(p, w.owner.ApprovePhones(p, w.at)))
+	code(t, "the owner before", err, "approval_unknown")
+}
+
+// What the store keeps on the disk.
+func TestThePhonesOnTheDisk(t *testing.T) {
+	w := newLost(t)
+	s := &Store{Root: t.TempDir()}
+	now := w.at.Add(2 * waits)
+	hidden, _ := w.reads(Trust{Phones: w.first}, w.admin, now, w.step(nil))
+	stopped, _ := w.reads(hidden, w.admin, now, w.step(w.stop(w.at)))
+	if !stopped.newer(hidden, w.c) || hidden.newer(stopped, w.c) || hidden.newer(hidden, w.c) || !hidden.newer(Trust{Phones: w.all}, w.c) {
+		t.Error("which one is newer")
+	}
+	for _, trust := range []Trust{hidden, stopped} {
+		if err := s.writeJSON(phonesIn, trust); err != nil {
+			t.Fatal(err)
+		}
+		if got := s.trust(w.c); got.now(w.c, now).Sum() != trust.now(w.c, now).Sum() || (got.Recovery == nil) {
+			t.Error("not read back")
+		}
+	}
+	bad := hidden
+	link := *hidden.Recovery
+	link.Second = &link.Approval
+	bad.Recovery = &link
+	s.writeJSON(phonesIn, bad)
+	if got := s.trust(w.c); got.Recovery != nil || got.Phones.Sum() != w.all.Sum() {
+		t.Error("a replacement that does not hold was taken from the disk")
+	}
+	for what, old := range map[string]string{
+		"the older form": `{"v":1,"product":"stand-in","channel":"stable","serial":99999999999,"phones":["` + w.fresh.Public() + `"]}`,
+		"nothing":        "{}", "damaged": "{"} {
+		os.WriteFile(s.path(phonesIn), []byte(old), 0o600)
+		if got := s.trust(w.c); got.Phones.Sum() != w.first.Sum() {
+			t.Error(what)
+		}
+	}
+}
+
+// The older form of the list, where every phone may do everything, is refused everywhere.
+func TestTheOlderForm(t *testing.T) {
+	w := newLost(t)
+	settings := func(phones string) error {
+		return second(ParseConfig([]byte(`{"product":"stand-in","name":"x","publisher":"x","update_url":"https://updates.example.com/updates.list","trusted_phones":` + phones + `}`)))
+	}
+	code(t, "today's form", settings(string(written(w.all))), "ok")
+	old := `{"v":1,"product":"stand-in","channel":"stable","serial":1,"phones":["` + w.owner.Public() + `"]}`
+	code(t, "the older form in the settings", settings(old), "config_phones")
+	code(t, "the older form with an owner", settings(strings.Replace(string(written(w.first)), `"v":2`, `"v":1`, 1)), "config_phones")
+	data := strings.Replace(strings.Replace(old, `"serial":1`, `"serial":1799582400`, 1), `,"phones"`, `,"prev":"`+w.all.Sum()+`","phones"`, 1)
+	_, err := w.reads(Trust{Phones: w.first}, w.owner, w.at, Link{List: base64.StdEncoding.EncodeToString([]byte(data)), Approval: w.owner.ApprovePhones(w.new, w.at)})
+	code(t, "the older form in the chain", err, "chain_broken")
+}
+
+// The neutral mark in place of the sign-in name: only the very phone's own.
+func TestTheMarkOfAPhone(t *testing.T) {
+	w := newApprovals()
+	mark := func(p *Phone) string {
+		raw, _ := base64.StdEncoding.DecodeString(p.Public())
+		sum := sha256.Sum256(raw)
+		return hex.EncodeToString(sum[:])
+	}
+	own := mark(w.phone)
+	for user, want := range map[string]string{own: "ok", "admin@example.com": "ok", mark(NewPhone()): "approval_other",
+		strings.Repeat("0", 64): "approval_other", "": "approval_other"} {
+		code(t, "user "+user, w.read(w.phone.SignBody(w.body(nil), document(map[string]any{"user": user}))), want)
+	}
+}

@@ -4,6 +4,7 @@ P364, the real guard and signature check, on the fake site of `test_computer_cha
 These checks fail if a list comes out that no phone that counts approved; if the ERP publishes what the PCs would refuse;
 if a new phone lets itself in; if two approvals follow the same list; or if a pause is lost in the next version."""
 import base64
+import copy
 import dataclasses
 import datetime
 import json
@@ -19,12 +20,16 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 import test_computer_changes as changes  # noqa: E402
 
 gates, fake, api, presence = changes.gates, changes.fake, changes.api, changes.presence
-from erpnext_drive_integrations.custom_hr import app_settings, ownership  # noqa: E402
+from erpnext_drive_integrations.custom_hr import access, app_settings, ownership  # noqa: E402
 from erpnext_drive_integrations.desktop_updates import api as updates, pcs, products, rules, service  # noqa: E402
 
 ADMIN, ADMIN2, PERSON = changes.ADMIN, changes.ADMIN2, changes.PERSON
 RID = 'p198-request-{:08d}'.format
 WHY = 'the build of this week'
+
+
+def key(user):
+    return rules.plain_key(changes.KEYS[user][1])
 PC = 'ab' * 16
 
 
@@ -32,6 +37,14 @@ def build(version, phones, **more):
     return json.dumps(dict({'v': 1, 'product': 'stand-in', 'channel': 'stable', 'version': version, 'engine': '156.0.8078.159',
                             'phones': rules.digest(rules.written(phones)),
                             'package': {'name': f'wc-{version}.zip', 'size': 1000, 'sha256': rules.digest(version.encode())}}, **more))
+
+
+REAL_TEST_SITE = service._test_site
+
+
+def service_html(text):
+    import html
+    return html.escape(text)
 
 
 class Site(changes.Computer):
@@ -44,10 +57,15 @@ class Site(changes.Computer):
         cint = mock.patch.object(gates.utils, 'cint', lambda v: int(v or 0), create=True)
         ini = mock.patch.dict(gates.SETTINGS, {'windows_update_alert_days': 7, 'update_approval_remind_days': 15,
                                                'windows_client_name': 'Example Desktop', 'chat_calls_outside': 'no'})
-        self.defaults = {}
+        self.defaults, self.mails = {}, []
+        self.owner_is, self.test = ADMIN, True      # who the owner is; whether this is a test site
+        owner = mock.patch.object(access, 'is_owner', side_effect=lambda user=None: (user or fake.session.user) == self.owner_is)
+        users = mock.patch.object(ownership, 'users', side_effect=lambda: [self.owner_is])
+        site = mock.patch.object(service, '_test_site', side_effect=lambda: self.test)
+        mail = mock.patch.object(fake, 'sendmail', side_effect=lambda **more: self.mails.append(more), create=True)
         kept = mock.patch.object(fake.db, 'get_default', side_effect=self.defaults.get, create=True)
         keeps = mock.patch.object(fake.db, 'set_default', side_effect=self.defaults.__setitem__, create=True)
-        for patch in (utc, cint, ini, kept, keeps):
+        for patch in (utc, cint, ini, kept, keeps, owner, users, site, mail):
             patch.start()
             self.addCleanup(patch.stop)
         self.keep()
@@ -102,10 +120,27 @@ class Site(changes.Computer):
 
     # ---------- the steps ----------
     def begin(self):
-        self.owner = True
-        made = self.request(updates.first_phones, 'windows', 'stand-in')
-        self.owner = False
-        return made['trusted_phones']
+        return self.request(updates.first_phones, 'windows', 'stand-in')['trusted_phones']
+
+    def phones(self, user=ADMIN, **more):
+        """The owner changes the list."""
+        self.computer(user)
+        self.later(minutes=1)
+        return self.approve(self.request(updates.start_phones, 'windows', WHY, **more), user)
+
+    def refused(self, code, started, user=ADMIN):
+        with self.assertRaises(Exception) as caught:
+            self.approve(started, user)
+        self.assertEqual(fake.local.response.get('code'), code, repr(caught.exception))
+
+    def code(self, user):
+        return rules.phone_code(key(user))
+
+    def new_phone(self, user):
+        """The old phone is lost: the sign-in service knows another one for this person now."""
+        patch = mock.patch.dict(changes.KEYS, {user: gates.key_pair()})
+        patch.start()
+        self.addCleanup(patch.stop)
 
     def approve(self, started, user=ADMIN, **other):
         """The phone: scans, reads, signs exactly what it was shown."""
@@ -126,21 +161,34 @@ class Site(changes.Computer):
         self.later(minutes=1)
         return self.approve(self.request(updates.start_release, 'windows', version, WHY, **more))
 
-    def out(self):
-        """What a PC reads: (list, the phones after the chain), each approval checked as the PC does."""
+    def out(self, now=None):
+        """What a PC reads: (list, the phones that count for it), each approval checked as the PC does."""
         head, line, data = service.published('windows').split(b'\n')
         self.assertEqual(head.decode(), rules.HEAD)
-        envelope, phones = json.loads(line), self.config['phones']
+        envelope, phones, waits = json.loads(line), self.config, None
+        now = now or gates.NOW[0].replace(tzinfo=datetime.timezone.utc)
         for link in envelope['chain']:
             listed = json.loads(base64.b64decode(link['list']))
-            self.check(link['approval'], phones, rules.PHONES, rules.shown_phones(listed))
-            phones = listed['phones']
+            if 'second' in link:
+                self.check(link['approval'], [phones['admin']], rules.RECOVERY, listed)
+                self.check(link['second'], [phones['helper']], rules.RECOVERY, listed)
+                self.assertEqual(listed['prev'], rules.digest(rules.written(phones)))
+                if 'stop' in link:
+                    self.check(link['stop'], [phones['owner']], rules.STOP, listed)
+                elif rules.counts_from(link['approval']['signed'], link['second']['signed']) <= now:
+                    phones = listed
+                else:
+                    waits = listed
+                continue
+            self.assertIsNone(waits, 'nothing follows while a new phone of the owner waits')
+            self.check(link['approval'], [phones['owner']], rules.PHONES, listed)
+            phones = listed
         found = json.loads(data)
-        self.check(envelope['approval'], phones, rules.RELEASE, rules.shown_release(found))
+        self.check(envelope['approval'], rules.signers(phones), rules.RELEASE, found)
         return found, phones
 
-    def check(self, said, phones, key, shown):
-        self.assertIn(rules.check(said['signed'], said['signature'], base64.b64decode(said['body']), phones, key, shown), phones)
+    def check(self, said, keys, what, data):
+        self.assertIn(rules.check(said['signed'], said['signature'], base64.b64decode(said['body']), keys, what, rules.SHOWN[what](data)), keys)
 
 
 for _name in [n for n in dir(changes.Computer) if n.startswith('test')]:
@@ -175,6 +223,7 @@ class AnUpdate(Site):
         """The list lies on a public server: what an administrator typed is not in it, for a release or a change of phones."""
         typed = ['Our bank asked for it', 'Meera is on leave']
         self.later(minutes=1)
+        self.test = False
         self.approve(self.request(updates.start_phones, 'windows', typed[0], add=ADMIN2))
         self.request(updates.add_release, 'windows', build('1.0.0', self.config))
         self.later(minutes=1)
@@ -279,7 +328,7 @@ class AnUpdate(Site):
         self.turned_away('day_invalid', updates.start_release, 'windows', '1.1.0', WHY, too_old_after='soon')
         self.turned_away('reason_needed', updates.start_release, 'windows', '1.1.0', '')
         self.turned_away('phones_exist', self.begin)
-        self.owner = False
+        self.owner_is = ADMIN2
         self.turned_away('owner_only', updates.first_phones, 'windows', 'stand-in')
         self.computer(PERSON)
         for call in (lambda: updates.overview('windows'), lambda: updates.add_release('windows', 'x'), lambda: updates.start_release('windows', '1.1.0', WHY),
@@ -287,7 +336,8 @@ class AnUpdate(Site):
             self.turned_away('not_allowed', call)
         self.computer(ADMIN2)
         self.turned_away('phone_not_trusted', updates.start_release, 'windows', '1.1.0', WHY)
-        self.turned_away('phone_not_trusted', updates.start_phones, 'windows', WHY, add=ADMIN2)   # nobody lets themselves in
+        self.owner_is = ADMIN
+        self.turned_away('owner_only', updates.start_phones, 'windows', WHY, add=ADMIN2)   # nobody lets themselves in
 
     def test_a_pause_and_its_end(self):
         self.release('1.0.0', self.config)
@@ -347,11 +397,7 @@ class AnUpdate(Site):
 
     def test_the_first_phone_without_a_product_name(self):
         def first():
-            self.owner = True
-            try:
-                return self.request(updates.first_phones, 'windows')['trusted_phones']['product']
-            finally:
-                self.owner = False
+            return self.request(updates.first_phones, 'windows')['trusted_phones']['product']
         self.assertEqual(first(), 'stand-in', 'made again it keeps its name')
         self.tables[service.LISTS].clear()
         self.assertEqual(first(), 'ExampleDesktop')
@@ -361,9 +407,7 @@ class AnUpdate(Site):
         self.tables[service.LISTS].clear()
         for shown in ('\u0928\u092e', 'Thin Client', 'x'):
             with mock.patch.dict(gates.SETTINGS, windows_client_name=shown):
-                self.owner = True
                 self.turned_away('product_invalid', updates.first_phones, 'windows')
-                self.owner = False
 
     def test_the_reminder_goes_to_the_administrators(self):
         def night():
@@ -380,7 +424,8 @@ class AnUpdate(Site):
         self.assertEqual(night(), [(('update-approval-windows', 'Updates of the Windows client', text), 'open')])
         self.tables['System Alert']['A'] = gates.Bag(name='A', alert_key='custom_hr:update-approval-windows', status='Open')
         self.later(days=20)
-        self.assertEqual([state for _a, state in night()], ['open'], 'it does not close itself because the day has passed')
+        text = f'Version 1.0.0 was not approved again by {end.day} {pcs.MONTHS[end.month - 1]}. PCs no longer get updates. Approve it again.'
+        self.assertEqual([(a[2], state) for a, state in night()], [(text, 'open')], 'it does not close itself because the day has passed')
         self.computer(ADMIN)
         self.release('1.0.0', self.config)
         self.assertEqual([state for _a, state in night()], ['resolved'])
@@ -422,40 +467,118 @@ class AnUpdate(Site):
                 app_settings.check(name, bad)
 
     def test_two_at_the_same_moment(self):
-        self.request(updates.start_phones, 'windows', WHY, add=ADMIN2)
-        started = self.request(updates.start_phones, 'windows', WHY, add=ADMIN2)
-        self.approve(started)
+        self.test = False
+        self.phones(add=ADMIN2)
         self.request(updates.add_release, 'windows', build('1.0.0', self.config))
         first = self.request(updates.start_release, 'windows', '1.0.0', WHY)
         self.computer(ADMIN2)
         second = self.request(updates.start_release, 'windows', '1.0.0', 'the same, by another')
         self.approve(second, ADMIN2)
         self.back_to(ADMIN)
-        with self.assertRaises(Exception):
-            self.approve(first)
-        self.assertEqual(fake.local.response.get('code'), 'stale_decision')
+        self.refused('stale_decision', first)
 
-    def test_phones_come_and_go(self):
+    def test_only_the_owner_changes_the_phones(self):
         self.release('1.0.0', self.config)
+        self.test = False
         self.turned_away('person_invalid', updates.start_phones, 'windows', WHY, add=PERSON)
         self.turned_away('nothing_to_change', updates.start_phones, 'windows', WHY, add=ADMIN)
-        own, theirs = (rules.phone_code(rules.plain_key(changes.KEYS[who][1])) for who in (ADMIN, ADMIN2))
-        self.turned_away('phones_invalid', updates.start_phones, 'windows', WHY, remove=own)     # the last one stays
-        self.later(minutes=1)
-        shown, _answer = self.approve(self.request(updates.start_phones, 'windows', WHY, add=ADMIN2))
-        self.assertIn(f'Phone {theirs}', shown['value'].split('\n'))
-        self.assertNotIn(f'Phone {theirs}', shown['before'])
-        self.assertEqual(len(self.out()[1]), 2)
-        self.later(minutes=1)
+        self.turned_away('phones_invalid', updates.start_phones, 'windows', WHY, remove=self.code(ADMIN))     # the owner's stays
+        shown, _answer = self.phones(add=ADMIN2)
+        self.assertEqual(shown['value'].split('\n')[2:4], [f'Owner {self.code(ADMIN)}', f'Administrator {self.code(ADMIN2)}'])
+        self.assertNotIn('Administrator', shown['before'])
+        self.assertEqual(rules.phones_of(self.out()[1]), {'owner': key(ADMIN), 'admin': key(ADMIN2)})
         self.computer(ADMIN2)
-        self.approve(self.request(updates.start_phones, 'windows', WHY, remove=own), ADMIN2)
-        with self.assertRaises(rules.RuleError):     # 1.0.0 was approved on the phone that is gone
+        for more in (dict(remove=self.code(ADMIN)), dict(remove=self.code(ADMIN2)), dict(add=ADMIN2), dict(helper=ADMIN)):
+            self.turned_away('owner_only', updates.start_phones, 'windows', WHY, **more)
+        # The administrator alone signs an update; once taken off, the PCs refuse what that phone signed.
+        self.later(minutes=1)
+        self.approve(self.request(updates.start_release, 'windows', '1.0.0', WHY), ADMIN2)
+        self.assertEqual(self.out()[0]['version'], '1.0.0')
+        self.phones(remove=self.code(ADMIN2))
+        with self.assertRaises(rules.RuleError):
             self.out()
         self.assertTrue(self.request(updates.overview, 'windows')['out']['phone_removed'])
-        self.approve(self.request(updates.start_release, 'windows', '1.0.0', WHY), ADMIN2)
-        self.assertEqual(len(self.out()[1]), 1)
-        self.computer(ADMIN)
+        self.computer(ADMIN2)
         self.turned_away('phone_not_trusted', updates.start_release, 'windows', '1.0.0', WHY)
+
+    def test_a_signature_of_the_administrator_under_a_change_of_phones(self):
+        """A change that waits on the server says it is the owner's; the phone that signs decides."""
+        self.test = False
+        self.phones(add=ADMIN2)
+        self.computer(ADMIN)
+        self.request(updates.start_phones, 'windows', WHY, remove=self.code(ADMIN2))
+        row, = self.rows(service.LISTS, {'state': 'Waiting'})
+        change, = self.rows(changes.CHANGE, {'state': 'Waiting'})
+        self.computer(ADMIN2)
+        self.tables[changes.CHANGE][change.name].update(user=ADMIN2, computer_session=changes.sso.digest(f'c-{ADMIN2}'))
+        self.keep()
+        self.refused('owner_only', dict(change=change.public_id), ADMIN2)
+        self.owner_is = ADMIN2      # and if the server were made to say so, the signature is not of the owner's phone on the list
+        self.refused('phone_not_trusted', dict(change=change.public_id), ADMIN2)
+        self.assertEqual(self.tables[service.LISTS][row.name].state, 'Waiting')
+
+    def test_a_real_site_needs_two_and_a_test_site_has_one(self):
+        self.turned_away('test_site', updates.start_phones, 'windows', WHY, add=ADMIN2)
+        self.turned_away('test_site', updates.start_phones, 'windows', WHY, helper=ADMIN2)
+        self.release('1.0.0', self.config)
+        self.assertFalse(self.request(updates.overview, 'windows')['admin_needed'])
+        started = self.request(updates.start_release, 'windows', '1.0.0', WHY)
+        self.test = False
+        self.assertTrue(self.request(updates.overview, 'windows')['admin_needed'])
+        self.refused('admin_needed', started)
+        self.turned_away('admin_needed', updates.start_release, 'windows', '1.0.0', WHY)
+        self.release('1.0.0', self.config, paused=1)
+        self.assertTrue(self.out()[0]['paused'], 'a pause never waits for a second person')
+        self.phones(add=ADMIN2)
+        self.release('1.1.0', self.config)
+        self.assertEqual(self.out()[0]['version'], '1.1.0')
+
+    def test_what_makes_a_test_site(self):
+        real = REAL_TEST_SITE
+        with mock.patch.dict(fake.conf), mock.patch.dict(os.environ):
+            os.environ.pop('CLOUD_DEPLOYMENT_TIER', None)
+            self.assertFalse(real())
+            fake.conf['cloud_test_copy'] = 1
+            self.assertTrue(real())
+            fake.conf['cloud_test_copy'] = 0
+            for tier, wanted in (('test', True), ('production', False)):
+                os.environ['CLOUD_DEPLOYMENT_TIER'] = tier
+                self.assertEqual(real(), wanted)
+
+    def test_the_owner_is_told(self):
+        self.test = False
+        self.later(minutes=1)
+        at = gates.NOW[0] + datetime.timedelta(minutes=1)
+        self.phones(add=ADMIN2)
+        owner, other = ownership.full_name(ADMIN), ownership.full_name(ADMIN2)
+        when = f'{at.day} {pcs.MONTHS[at.month - 1]} at {at:%H:%M}'
+        can = (f"{other}'s phone can now approve updates. {owner} approved this on {when}. If this is not right, open the updates page and "
+               'take the phone off the list.')
+        self.assertEqual([(m['recipients'], m['message']) for m in self.mails], [([ADMIN], service_html(can))])
+        found, = self.request(updates.news)['news']
+        self.assertEqual((found['event'], found['text']), ('updates_phone', can))
+        self.computer(ADMIN2)
+        self.assertEqual(self.request(updates.news)['news'], [], 'only the owner')
+        self.request(updates.seen, found['id'])
+        self.computer(ADMIN)
+        self.assertEqual(len(self.request(updates.news)['news']), 1, 'nobody else ends it')
+        for wrong in (None, 'x', found['id'] + '0', ['x']):
+            self.assertEqual(self.request(updates.seen, wrong), {'ok': True})
+        self.request(updates.seen, found['id'])
+        self.assertEqual(self.request(updates.news)['news'], [])
+        # A new phone of the same person is one notice; taken off is the other text; a mail that fails stops nothing.
+        self.new_phone(ADMIN2)
+        self.mails.clear()
+        self.phones(add=ADMIN2)
+        self.assertEqual([m['message'].startswith(service_html(f"{other}'s phone can now")) for m in self.mails], [True])
+        with mock.patch.object(fake, 'sendmail', side_effect=OSError('no mail server')):
+            self.phones(remove=self.code(ADMIN2))
+        texts = [each['text'] for each in self.request(updates.news)['news']]
+        at = gates.NOW[0]
+        self.assertEqual(texts[-1], f"{other}'s phone can no longer approve updates. {owner} approved this on {at.day} {pcs.MONTHS[at.month - 1]} at {at:%H:%M}.")
+        self.later(days=31)
+        self.computer(ADMIN)
+        self.assertEqual(self.request(updates.news)['news'], [], 'not for ever')
 
     def test_what_nobody_approved_goes(self):
         self.request(updates.add_release, 'windows', build('1.0.0', self.config))
@@ -472,20 +595,14 @@ class WhoCounts(Site):
         super().setUp()
         self.config = self.begin()
         self.release('1.0.0', self.config)
-        self.later(minutes=1)
-        self.approve(self.request(updates.start_phones, 'windows', WHY, add=ADMIN2))
+        self.test = False
+        self.phones(add=ADMIN2)
         self.later(minutes=1)
         self.request(updates.add_release, 'windows', build('1.1.0', self.config))
 
     def pause(self, *who):
         patch = mock.patch.object(ownership, 'current', return_value={
             'owner': None, 'admins': [ADMIN, ADMIN2], 'paused': {user: {} for user in who}})
-        patch.start()
-        self.addCleanup(patch.stop)
-
-    def new_phone(self, user):
-        """The old phone is lost: the sign-in service knows another one for this person now."""
-        patch = mock.patch.dict(changes.KEYS, {user: gates.key_pair()})
         patch.start()
         self.addCleanup(patch.stop)
 
@@ -558,18 +675,27 @@ class WhoCounts(Site):
             pcs.phones_daily()
             return [a[2] for a, _k in self.alerts]
         self.pause(ADMIN2)
-        self.assertEqual(night(), [f'{ownership.full_name(ADMIN2)}: phone_paused'])
+        who = ownership.full_name(ADMIN2)
+        self.assertEqual(night(), [f"{who} is paused, but the PCs still accept updates from {who}'s phone. The owner can take it off the list."])
 
     def test_an_administrator_with_a_new_phone(self):
+        self.code_of_owner = self.code(ADMIN)
         who, code = ownership.full_name(ADMIN2), rules.phone_code(rules.plain_key(changes.KEYS[ADMIN2][1]))
         self.new_phone(ADMIN2)
         pcs.phones_daily()
-        self.assertEqual([a[2] for a, _k in self.alerts], [f'{who}: phone_replaced'])
+        self.assertEqual([a[2] for a, _k in self.alerts],
+                         [f'{who} has a new phone. The PCs still accept updates from the old one. The owner can change that.'])
         self.alerts.clear()
         for row in self.tables[service.LISTS].values():
             row.pop('people', None)     # a list from before the names were kept
         pcs.phones_daily()
-        self.assertEqual([a[2] for a, _k in self.alerts], [f'{code}: phone_unknown'])
+        self.assertEqual([(a[2], code.lower() in a[0]) for a, _k in self.alerts], [
+            ('Nobody knows whose phone this is, but the PCs accept updates from it. The owner should take it off the list.', True)])
+        # The owner's own phone and the second administrator's are other matters: codes until a text is agreed.
+        self.alerts.clear()
+        self.new_phone(ADMIN)
+        pcs.phones_daily()
+        self.assertIn(f'{self.code_of_owner}: owner_phone_unknown', [a[2] for a, _k in self.alerts])
 
     def test_whose_phone_it_is_stays_with_the_server(self):
         self.assertEqual(self.defaults, {}, "Frappe gives its defaults to everybody who opens the Desk")
@@ -594,12 +720,14 @@ class WhoCounts(Site):
 
     def test_the_page_knows_when_every_phone_is_lost(self):
         seen = lambda: self.request(updates.overview, 'windows')
-        self.assertEqual((seen()['lost'], seen()['you']), (False, {'owner': False, 'phone': rules.phone_code(rules.plain_key(changes.KEYS[ADMIN][1]))}))
+        self.assertEqual((seen()['lost'], seen()['you']), (False, {'owner': True, 'phone': rules.phone_code(rules.plain_key(changes.KEYS[ADMIN][1]))}))
         self.disabled()
         self.assertFalse(seen()['lost'])
         self.new_phone(ADMIN)
-        self.owner = True
-        self.assertEqual((seen()['lost'], seen()['you']['owner']), (True, True))
+        self.assertEqual((seen()['lost'], seen()['owner_phone']), (True, 'visit'))
+        self.users[ADMIN2].enabled = 1
+        self.assertEqual((seen()['lost'], seen()['owner_phone']), (False, 'visit'), 'the administrator still signs updates')
+        self.disabled()
         with mock.patch.object(service, '_phones_of_administrators', side_effect=fake.ValidationError('down')):
             self.assertFalse(seen()['lost'], 'not known is not lost')
 
@@ -607,47 +735,36 @@ class WhoCounts(Site):
         return updates.restart_phones('windows', 'all phones are lost')
 
     def test_a_new_beginning_only_when_no_phone_is_left(self):
+        self.owner_is = ADMIN2
         self.turned_away('owner_only', self.restart)
-        self.owner = True
+        self.owner_is = ADMIN
         self.turned_away('phones_exist', self.restart)
         self.new_phone(ADMIN)
-        self.turned_away('phones_exist', self.restart)      # the other administrator still has theirs
-        self.disabled()
         old, old_list = service.published('windows'), len(self.tables[service.LISTS])
         started = self.request(self.restart)
         self.assertEqual(service.published('windows'), old, 'nothing changes before the fingerprint')
         fresh = started['trusted_phones']
         self.assertNotIn('prev', fresh)
-        self.assertEqual(fresh['phones'], [rules.plain_key(changes.KEYS[ADMIN][1])])
+        self.assertEqual(rules.phones_of(fresh), {'owner': key(ADMIN)})
         self.assertGreater(fresh['serial'], max(row.serial for row in self.rows(service.LISTS, {'state': 'Approved'})))
-        # somebody is back before the owner's fingerprint
-        self.users[ADMIN2].enabled = 1
-        with self.assertRaises(Exception):
-            self.approve(started)
-        self.assertEqual(fake.local.response.get('code'), 'phones_exist')
-        self.disabled()
-        self.owner = False
-        with self.assertRaises(Exception):
-            self.approve(started)
-        self.assertEqual(fake.local.response.get('code'), 'owner_only')
-        self.owner = True
+        self.owner_is = ADMIN2
+        self.refused('owner_only', started)
+        self.owner_is = ADMIN
         shown, _answer = self.approve(started)
-        self.owner = False
-        self.assertIn(f"Phone {rules.phone_code(fresh['phones'][0])}", shown['value'].split('\n'))
+        self.assertIn(f"Owner {rules.phone_code(fresh['owner'])}", shown['value'].split('\n'))
         seen = self.request(updates.overview, 'windows')
         self.assertEqual((seen['config'], seen['out']), (fresh, None))
         self.assertIsNone(service.published('windows'), 'the list for the old phones is no longer ours to give')
         self.assertEqual(len(self.tables[service.LISTS]), old_list + 1, 'the old lists stay')
-        self.owner = True
         self.turned_away('phones_exist', self.restart)      # the owner's phone counts again
-        self.owner = False
+        self.test = True
         # a build for the old phones is no way round it, and the version goes on from where it was
         self.turned_away('release_phones', updates.start_release, 'windows', '1.1.0', WHY)
         self.turned_away('release_phones', updates.add_release, 'windows', build('1.2.0', self.config))
         self.release('1.2.0', fresh)
         self.config = fresh
         found, phones = self.out()
-        self.assertEqual((found['version'], phones), ('1.2.0', fresh['phones']))
+        self.assertEqual((found['version'], phones), ('1.2.0', fresh))
         self.assertGreater(found['serial'], fresh['serial'])
         self.assertEqual(json.loads(service.published('windows').split(b'\n')[1])['chain'], [])
 
@@ -657,9 +774,7 @@ class WhoCounts(Site):
         self.later(minutes=1)
         self.new_phone(ADMIN)
         self.disabled()
-        self.owner = True
         self.approve(self.request(self.restart))
-        self.owner = False
         self.assertEqual(self.tables[service.LISTS][row.name].state, 'Waiting')
         with self.assertRaises(Exception):
             self.approve(started)
@@ -670,13 +785,263 @@ class WhoCounts(Site):
         self.later(minutes=1)
         self.new_phone(ADMIN)
         self.disabled()
-        self.owner = True
         fresh = self.request(self.restart)
         self.approve(fresh)
-        self.owner = False
+        self.test = True
         self.release('1.2.0', fresh['trusted_phones'])
         self.config = fresh['trusted_phones']
         self.assertEqual(self.out()[0]['paused_below'], '1.1.0')
+
+
+class TheOwnersPhoneIsLost(Site):
+    """The administrator and the second one put in the owner's new phone: both, nothing else, 24 hours, and the old phone can stop it."""
+
+    THIRD = 'second@site.example'
+
+    def setUp(self):
+        super().setUp()
+        self.users[self.THIRD] = copy.copy(self.users[ADMIN2])
+        fake.db.employees[self.THIRD] = 'EMP-SECOND'
+        self.new_phone(self.THIRD)
+        self.config = self.begin()
+        self.release('1.0.0', self.config)
+        self.test = False
+        self.phones(add=ADMIN2)
+        self.phones(helper=self.THIRD)
+        self.computer(ADMIN2)
+        self.later(minutes=1)
+        self.approve(self.request(updates.start_release, 'windows', '1.0.0', WHY), ADMIN2)
+        self.lost_key, self.lost_code = changes.KEYS[ADMIN], self.code(ADMIN)
+
+    def lose(self):
+        self.new_phone(ADMIN)
+
+    def put_in(self, user):
+        self.computer(user)
+        self.later(minutes=1)
+        return self.approve(self.request(updates.start_owner_phone, 'windows', WHY), user)
+
+    def seen(self, user=ADMIN):
+        self.computer(user)
+        return self.request(updates.overview, 'windows')
+
+    def test_the_second_administrator_signs_no_update(self):
+        self.computer(self.THIRD)
+        self.turned_away('phone_not_trusted', updates.start_release, 'windows', '1.0.0', WHY)
+        self.turned_away('owner_only', updates.start_phones, 'windows', WHY, add=self.THIRD)
+        self.assertEqual({p['code']: p['role'] for p in self.seen()['phones']},
+                         {self.code(ADMIN): 'owner', self.code(ADMIN2): 'admin', self.code(self.THIRD): 'helper'})
+        self.assertEqual([f"{ownership.full_name(ADMIN2)}'s phone can now" in m['message'].replace('&#x27;', "'") for m in self.mails], [True],
+                         'no notice says that the second one can approve updates')
+
+    def test_the_whole_way(self):
+        self.computer(ADMIN)
+        self.turned_away('phone_not_trusted', updates.start_owner_phone, 'windows', WHY)     # the owner
+        self.computer(ADMIN2)
+        self.turned_away('owner_phone_counts', updates.start_owner_phone, 'windows', WHY)
+        self.lose()
+        self.assertEqual((self.seen()['owner_phone'], self.seen()['new_owner_phone']), ('pair', None))
+        before = service.published('windows')
+        shown, _answer = self.put_in(ADMIN2)
+        self.assertIn(f'Owner {self.code(ADMIN)}', shown['value'].split('\n'))
+        self.assertEqual(service.published('windows'), before, 'one signature is nothing yet')
+        state = self.seen()['new_owner_phone']
+        self.assertEqual((state['state'], state['by'], state['missing'], state['code']), ('one', self.code(ADMIN2), self.code(self.THIRD), self.code(ADMIN)))
+        self.computer(ADMIN2)
+        self.turned_away('recovery_second', updates.start_owner_phone, 'windows', WHY)      # the same one twice
+        self.put_in(self.THIRD)
+        at = gates.NOW[0]
+        state = self.seen()['new_owner_phone']
+        self.assertEqual((state['state'], state['counts_from']), ('waits', (at + datetime.timedelta(hours=24)).strftime('%Y-%m-%dT%H:%M:%SZ')))
+        self.assertEqual(self.out()[1]['owner'], rules.plain_key(self.lost_key[1]), 'the old list holds')
+        # Meanwhile: the administrator goes on, the new phone does nothing, and nobody changes the list.
+        self.turned_away('phone_not_trusted', updates.start_release, 'windows', '1.0.0', WHY)
+        self.turned_away('phone_not_trusted', updates.start_phones, 'windows', WHY, remove=self.code(ADMIN2))
+        self.computer(ADMIN2)
+        self.turned_away('recovery_waiting', updates.start_owner_phone, 'windows', WHY)
+        self.later(minutes=1)
+        self.approve(self.request(updates.start_release, 'windows', '1.0.0', WHY), ADMIN2)
+        self.out()
+        self.later(hours=24)
+        self.assertEqual((self.seen()['owner_phone'], self.seen()['new_owner_phone']), ('counts', None))
+        self.assertEqual(self.out()[1]['owner'], key(ADMIN))
+        self.computer(ADMIN)
+        self.turned_away('recovery_over', updates.stop_owner_phone, 'windows', WHY)
+        self.phones(remove=self.code(self.THIRD))      # and the new phone changes the list like every owner's
+        self.assertEqual(rules.phones_of(self.out()[1]), {'owner': key(ADMIN), 'admin': key(ADMIN2)})
+        links = json.loads(service.published('windows').split(b'\n')[1])['chain']
+        self.assertEqual([sorted(link) for link in links], [['approval', 'list'], ['approval', 'list'], ['approval', 'list', 'second'], ['approval', 'list']])
+
+    def test_the_signatures_lie_in_their_places_whoever_was_first(self):
+        self.lose()
+        self.put_in(self.THIRD)
+        self.put_in(ADMIN2)
+        self.later(hours=25)
+        self.assertEqual(self.out()[1]['owner'], key(ADMIN))
+
+    def test_the_old_phone_stops_it(self):
+        """It can only where its person still signs in with it: here somebody else was made the owner."""
+        self.owner_is = PERSON
+        self.users[PERSON] = copy.copy(self.users[ADMIN2])
+        self.new_phone(PERSON)
+        self.put_in(ADMIN2)
+        self.put_in(self.THIRD)
+        self.computer(ADMIN2)
+        self.turned_away('phone_not_trusted', updates.stop_owner_phone, 'windows', WHY)
+        self.computer(ADMIN)
+        shown, _answer = self.approve(self.request(updates.stop_owner_phone, 'windows', WHY))
+        self.assertIn("Stop the owner's new phone", shown['value'])
+        self.later(hours=25)
+        self.assertEqual(self.out()[1]['owner'], key(ADMIN))
+        self.assertIsNone(self.seen()['new_owner_phone'])
+        self.assertIn('stop', json.loads(service.published('windows').split(b'\n')[1])['chain'][-1])
+        self.computer(ADMIN)
+        self.turned_away('recovery_over', updates.stop_owner_phone, 'windows', WHY)
+        # The old owner puts the new one in, as it should have been; that needs no second person and no wait.
+        self.approve(self.request(updates.start_phones, 'windows', WHY, owner=1))
+        self.assertEqual(self.out()[1]['owner'], key(PERSON))
+
+    def test_a_stop_that_comes_too_late(self):
+        self.owner_is = PERSON
+        self.users[PERSON] = copy.copy(self.users[ADMIN2])
+        self.new_phone(PERSON)
+        self.put_in(ADMIN2)
+        self.put_in(self.THIRD)
+        self.later(hours=23, minutes=58)
+        self.computer(ADMIN)
+        started = self.request(updates.stop_owner_phone, 'windows', WHY)
+        self.later(minutes=3)
+        self.refused('recovery_over', started)
+        self.assertEqual(self.out()[1]['owner'], key(PERSON))
+
+    def test_the_owner_has_another_phone_meanwhile(self):
+        self.lose()
+        self.put_in(ADMIN2)
+        self.computer(self.THIRD)
+        started = self.request(updates.start_owner_phone, 'windows', WHY)
+        self.lose()
+        self.refused('stale_decision', started, self.THIRD)
+        self.put_in(self.THIRD)     # that is a new one, so the administrator is asked again
+        self.assertEqual((self.seen()['new_owner_phone']['state'], self.seen()['new_owner_phone']['missing']), ('one', self.code(ADMIN2)))
+
+    def test_a_first_signature_does_not_wait_for_ever(self):
+        self.lose()
+        self.put_in(ADMIN2)
+        self.later(days=4)
+        self.assertIsNone(self.seen()['new_owner_phone'])
+        self.put_in(self.THIRD)
+        self.assertEqual(self.seen()['new_owner_phone']['missing'], self.code(ADMIN2))
+        service.purge()
+        self.assertEqual(len(self.rows(service.LISTS, {'state': service.HALF})), 1)
+
+    def test_no_visit_while_the_two_can_help(self):
+        self.lose()
+        self.computer(ADMIN)
+        again = lambda: updates.restart_phones('windows', 'the phone is lost')
+        self.turned_away('recovery_possible', again)
+        self.users[self.THIRD].enabled = 0
+        self.assertEqual((self.seen()['owner_phone'], self.seen()['lost']), ('visit', False))
+        self.assertIn('trusted_phones', self.request(again))
+
+    def test_without_a_second_administrator(self):
+        self.phones(remove=self.code(self.THIRD))
+        self.lose()
+        self.computer(ADMIN2)
+        self.turned_away('recovery_not_possible', updates.start_owner_phone, 'windows', WHY)
+
+    def test_one_person_in_two_places(self):
+        self.phones(helper=ADMIN2)      # moves, never twice
+        self.assertEqual([p['role'] for p in self.seen()['phones']], ['owner', 'helper'])
+        self.turned_away('nothing_to_change', updates.start_phones, 'windows', WHY, helper=ADMIN)
+
+    def test_a_build_with_a_phone_that_does_not_count(self):
+        self.lose()
+        self.put_in(ADMIN2)
+        self.put_in(self.THIRD)
+        waits = json.loads(max(self.rows(service.LISTS, {'state': 'Approved', 'kind': 'Phones'}), key=lambda row: row.serial).list_text)
+        self.computer(ADMIN2)
+        self.turned_away('release_phones', updates.add_release, 'windows', build('1.1.0', waits))
+        self.later(hours=25)
+        self.computer(ADMIN2)
+        self.request(updates.add_release, 'windows', build('1.1.0', waits))
+
+
+class TheMarkOfAPhone(Site):
+    """In place of the sign-in name the app may sign the mark of its key, for the approval of an update and for nothing else."""
+
+    def setUp(self):
+        super().setUp()
+        self.config = self.begin()
+        self.request(updates.add_release, 'windows', build('1.0.0', self.config))
+
+    def mark(self, user=ADMIN):
+        return rules.key_mark(changes.KEYS[user][1])
+
+    def send(self, mark, page=rules.PAGE, method=changes.METHOD, call=None, **other):
+        self.computer(ADMIN)
+        started = self.request(updates.start_release, 'windows', '1.0.0', WHY)
+        self.phone()
+        shown = self.request(api.computer_change, started['change'])
+        self.requests += 1
+        rid = RID(self.requests)
+        body = dict(page=page, key=shown['key'], value=shown['value'], reason=shown['reason'], before=shown['before'],
+                    computer_request=started['change'], request_id=rid, **other)
+        self.sign(body, rid, by=mark, method=method)
+        return self.request(call or api.admin_setting_set, **body)
+
+    def test_it_is_read_like_the_name(self):
+        self.assertEqual(self.send(self.mark())['code'], 'done')
+        found = service.published('windows')
+        self.assertNotIn(ADMIN.encode(), base64.urlsafe_b64decode(json.loads(found.split(b'\n')[1])['approval']['signed'] + '=='))
+        self.assertEqual(self.out()[0]['version'], '1.0.0')
+        row, = self.rows(service.LISTS, {'kind': 'Update', 'state': 'Approved'})
+        self.assertEqual(row.approved_by, ADMIN, 'the records still say who it was')
+        self.assertIn(ADMIN, [r['user'] for r in self.records if r['doctype'] == 'Activity Log' and 'approved for' in r['subject']])
+
+    def test_every_other_mark_is_refused(self):
+        older = changes.KEYS[ADMIN]
+        for what, mark in (("another person's", self.mark(ADMIN2)), ('capitals', self.mark().upper()), ('one digit short', self.mark()[:-1]),
+                           ('one digit more', self.mark() + '0'), ('a word before it', 'key:' + self.mark()), ('nothing', '')):
+            with self.subTest(what):
+                with self.assertRaises(Exception):
+                    self.send(mark or ' ')
+                self.assertEqual(fake.local.response.get('code'), 'signature_mismatch')
+        old = self.mark()
+        self.new_phone(ADMIN)
+        self.later(minutes=1)
+        self.computer(ADMIN)
+        self.tables[service.RELEASES].clear()
+        self.request(updates.add_release, 'windows', build('1.0.0', self.begin()))
+        with self.assertRaises(Exception):
+            self.send(old)      # the new phone, with the mark of the person's phone before
+        self.assertEqual(fake.local.response.get('code'), 'signature_mismatch')
+        with mock.patch.object(changes.Computer, 'sign', lambda this, body, rid, method, by: REAL_SIGN(this, body, rid, method, signer=older, by=by)):
+            with self.assertRaises(Exception):
+                self.send(old)  # the phone before, which signs well but is nobody's now
+        self.assertEqual(fake.local.response.get('code'), 'signature_invalid')
+        self.assertIsNone(service.published('windows'))
+
+    def test_only_for_updates(self):
+        """Another settings page, and another call that is signed too."""
+        change = self.start()['change']
+        self.phone()
+        body = self.body(change)
+        self.sign(body, changes.RID(1), by=self.mark())
+        self.turned_away('signature_mismatch', api.admin_setting_set, **dict(body, request_id=changes.RID(1)))
+        for what, fields, sent in (('a page only beside the signed body', dict(page=changes.PAGE), dict(page=rules.PAGE)),
+                                   ('a page only in the signed body', dict(page=rules.PAGE), dict(page=changes.PAGE))):
+            with self.subTest(what):
+                self.sign(self.body(change, **fields), changes.RID(2), by=self.mark())
+                fake.local.form_dict.update(sent)
+                self.turned_away('signature_mismatch', api.admin_setting_set, **dict(self.body(change, **sent), request_id=changes.RID(2)))
+        other = 'erpnext_drive_integrations.custom_hr.api.admin_role_set'
+        self.sign(self.body(change, page=rules.PAGE), changes.RID(3), by=self.mark(), method=other)
+        with self.assertRaises(Exception):
+            presence.require_signed_decision('approve')
+        self.assertEqual(fake.local.response.get('code'), 'signature_mismatch')
+
+
+REAL_SIGN = changes.Computer.sign
 
 
 class TwoProducts(Site):
@@ -711,12 +1076,10 @@ class TwoProducts(Site):
         self.release('1.0.0', self.config)
         windows = service.published('windows')
         self.turned_away('phones_missing', updates.start_release, 'thinclient', '1.0.0', WHY)
-        self.owner = True
         self.turned_away('product_invalid', updates.first_phones, 'thinclient', 'stand-in')
         self.later(minutes=1)
         phones = self.request(updates.first_phones, 'thinclient')['trusted_phones']
-        self.owner = False
-        self.assertEqual((phones['product'], phones['phones']), ('thinclient', self.config['phones']))
+        self.assertEqual((phones['product'], phones['owner']), ('thinclient', self.config['owner']))
         self.assertIsNone(service.published('thinclient'))
         # each product's build under the other's name, and with the other's phones
         self.turned_away('release_invalid', updates.add_release, 'thinclient', build('1.0.0', self.config))
@@ -737,6 +1100,7 @@ class TwoProducts(Site):
         self.assertEqual(json.loads(service.published('thinclient').split(b'\n')[2])['product'], 'thinclient')
         # a phone added to one does not count for the other
         self.later(minutes=1)
+        self.test = False
         self.approve(self.request(updates.start_phones, 'thinclient', WHY, add=ADMIN2))
         self.assertEqual([len(self.request(updates.overview, key)['phones']) for key in products.ALL], [1, 2])
         self.assertEqual(json.loads(service.published('windows').split(b'\n')[1])['chain'], [])
@@ -747,9 +1111,7 @@ class TwoProducts(Site):
         self.switched_on()
         self.request(updates.add_release, 'windows', build('1.0.0', self.config))
         started = self.request(updates.start_release, 'windows', '1.0.0', WHY)
-        self.owner = True
         self.request(updates.first_phones, 'thinclient')
-        self.owner = False
         row, = self.rows(service.LISTS, {'state': 'Waiting'})
         self.tables[service.LISTS][row.name]['product'] = 'thinclient'
         with self.assertRaises(Exception):

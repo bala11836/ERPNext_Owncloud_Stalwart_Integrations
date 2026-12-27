@@ -1,7 +1,10 @@
 """Writes the example files of the update list v2 (P198; integrations/desktop-client/CONTRACT.md, section 11), for every program that
 reads such lists: the Windows client's updater (Go, `vectors_test.go`) and the thin client. Its keys are thrown away.
 
-    python tests/desktop_update_vectors.py   ->  integrations/desktop-client/update/internal/wcu/testdata/list-v2.json
+    python tests/desktop_update_vectors.py   ->  integrations/desktop-client/update/internal/wcu/testdata/list-roles.json
+
+`list-v2.json` beside it holds the examples of the older form without roles. The thin client's reader (switched off) still
+reads that one, so it stays as it is until that reader learns the roles.
 
 Each case breaks one rule only, so the order of a reader's checks does not matter. Written with AI assistance (Claude)."""
 import base64
@@ -15,22 +18,25 @@ from test_desktop_updates import BUILD, NOW, ROOT, SERIAL, Phone  # noqa: E402
 
 from erpnext_drive_integrations.desktop_updates import rules  # noqa: E402
 
-OUT = ROOT / 'integrations/desktop-client/update/internal/wcu/testdata/list-v2.json'
+OUT = ROOT / 'integrations/desktop-client/update/internal/wcu/testdata/list-roles.json'
 HOUR, DAY = datetime.timedelta(hours=1), datetime.timedelta(days=1)
-A, B, STRANGE = Phone(), Phone(), Phone()
-FIRST = rules.phones_list('stand-in', SERIAL - 7200, [A.spki])
-BOTH = rules.phones_list('stand-in', SERIAL - 3600, [A.spki, B.spki], FIRST)
-ONLY_B = rules.phones_list('stand-in', SERIAL - 1800, [B.spki], BOTH)
+A, B, C, STRANGE, FRESH = Phone(), Phone(), Phone(), Phone(), Phone()     # A the owner, B the administrator, C the second one
+FIRST = rules.phones_list('stand-in', SERIAL - 400000, A.spki)
+BOTH = rules.phones_list('stand-in', SERIAL - 300000, A.spki, B.spki, before=FIRST)
+ONLY_B = rules.phones_list('stand-in', SERIAL - 1800, B.spki, before=BOTH)      # the ownership passed on
+ALL = rules.phones_list('stand-in', SERIAL - 200000, A.spki, B.spki, C.spki, BOTH)
+NEW = rules.phones_list('stand-in', SERIAL - 100000, FRESH.spki, B.spki, C.spki, ALL)
 CASES = []
 
 
-def text_of(data):
-    return (rules.shown_phones if 'phones' in data else rules.shown_release)(data)
+def text_of(data, key=None):
+    return rules.SHOWN[key or (rules.PHONES if rules.OWNER in data else rules.RELEASE)](data)
 
 
-def approve(phone, data, **more):
-    more.setdefault('at', NOW - HOUR if 'phones' in data else NOW)
-    return rules.approval(*phone.send(rules.PHONES if 'phones' in data else rules.RELEASE, more.pop('value', text_of(data)), **more))
+def approve(phone, data, key=None, **more):
+    key = key or (rules.PHONES if rules.OWNER in data else rules.RELEASE)
+    more.setdefault('at', NOW if key == rules.RELEASE else NOW - HOUR)
+    return rules.approval(*phone.send(key, more.pop('value', text_of(data, key)), **more))
 
 
 def offer(**more):
@@ -46,11 +52,27 @@ def link(data, phone, raw=None, **more):
     return raw or rules.written(data), approve(phone, data, **more)
 
 
-def case(name, want, file, now=NOW, known=FIRST, last_serial=0, phones=None, **reader):
-    """`phones`: the list of phones the reader keeps afterwards, also when the update list is refused."""
+def new_owner(data=NEW, one=B, two=C, stop=None, at=NOW - DAY - 2 * HOUR / 60):
+    """The owner's new phone, signed by the administrator and the second one a little over a day ago, so it counts from now."""
+    return rules.written(data), approve(one, data, rules.RECOVERY, at=at - HOUR), approve(two, data, rules.RECOVERY, at=at), stop
+
+
+def stop(phone=A, data=NEW, at=NOW - 2 * HOUR):
+    return approve(phone, data, rules.STOP, at=at)
+
+
+def step_of(link_):
+    return json.loads(rules.publish(b'', None, [link_]).split(b'\n')[1])['chain'][0]
+
+
+def case(name, want, file, now=NOW, known=FIRST, last_serial=0, phones=None, counts=None, recovery=None, **reader):
+    """`phones`: the list of phones the reader keeps afterwards, also when the update list is refused; `counts`: the one that
+    counts then, when it is the one with the owner's new phone; `recovery`: such a step the reader knows already."""
     entry = {'name': name, 'want': want, 'now': now.strftime('%Y-%m-%dT%H:%M:%SZ'), 'last_serial': last_serial,
              'product': 'stand-in', 'channel': 'stable', 'known_phones': known,
-             'phones_after': rules.digest(rules.written(phones or known))}
+             'phones_after': rules.digest(rules.written(phones or known)), 'counts_after': rules.digest(rules.written(counts or phones or known))}
+    if recovery:
+        entry['known_recovery'] = step_of(recovery)
     entry.update(reader)
     if isinstance(file, int):
         entry['zero_bytes'] = file      # a file of so many zero bytes, not written out here
@@ -82,11 +104,12 @@ def main():
     case('good: DER signature', 'ok', good)
     case('good: signature as r and s, 64 bytes', 'ok', file(pair=True))
     case('good: every field, paused', 'ok', file(offer(too_old_after='2027-01-31', paused=True, paused_below='1.1.0')))
-    case('good: two steps of the chain', 'ok', file(phone=B, chain=[link(BOTH, A), link(ONLY_B, B)]), phones=ONLY_B)
-    case('good: the reader knows a later list than the chain begins with', 'ok', file(phone=B, chain=[link(BOTH, A), link(ONLY_B, B)]),
+    case('good: two steps of the chain', 'ok', file(phone=B, chain=[link(BOTH, A), link(ONLY_B, A)]), phones=ONLY_B)
+    case('good: the reader knows a later list than the chain begins with', 'ok', file(phone=B, chain=[link(BOTH, A), link(ONLY_B, A)]),
          known=BOTH, phones=ONLY_B)
     case('good: the same serial again', 'ok', good, last_serial=SERIAL)
     case('good: the last second of the 60 days', 'ok', good, now=NOW + 60 * DAY)
+    case('good: the mark of the phone instead of a name', 'ok', file(document={'user': rules.key_mark({'spki': A.spki})}))
     case('good: an unknown field in the signed request', 'ok', file(later='x'))
 
     case('too large', 'list_too_large', 2 * 1024 * 1024 + 1)
@@ -129,7 +152,7 @@ def main():
     case('older than one already read', 'list_serial', good, last_serial=SERIAL + 1)
 
     case('a phone nobody trusts', 'approval_unknown', file(phone=STRANGE))
-    case('a phone that was removed', 'approval_unknown', file(chain=[link(BOTH, A), link(ONLY_B, B)]), phones=ONLY_B)
+    case('a phone that was removed', 'approval_unknown', file(chain=[link(BOTH, A), link(ONLY_B, A)]), phones=ONLY_B)
     case('a phone that no link brings in', 'approval_unknown', file(phone=B))
     broken = approve(A, offer())
     flipped = base64.b64decode(broken['signature'] + '=' * (-len(broken['signature']) % 4), b'-_')
@@ -143,7 +166,7 @@ def main():
             'another call': dict(document={'method': 'erpnext_drive_integrations.custom_hr.api.leave_decide'}),
             'another settings page': dict(page='app'), 'the key of the phones': dict(key_='phones'),
             'not started on a computer': dict(computer_request=None), 'another request ID': dict(request_id='r-2'),
-            'body_sha256 of another body': dict(document={'body_sha256': '0' * 64}), 'no user': dict(document={'user': ''}),
+            'body_sha256 of another body': dict(document={'body_sha256': '0' * 64}), 'no user': dict(document={'user': ''}), "another phone's mark": dict(document={'user': rules.key_mark({'spki': B.spki})}),
             'the text and a line more': dict(value=text_of(offer()) + '\nmore')}.items():
         if 'key_' in more:
             case(name, 'approval_other', file(approval=rules.approval(*A.send(rules.PHONES, text_of(offer())))))
@@ -165,15 +188,32 @@ def main():
     case('the phone says its clock is over a day wrong', 'approval_clock', file(document={'clock_offset_s': 86401}))
     case('the clock difference as text', 'approval_clock', file(document={'clock_offset_s': '2'}))
 
-    case('a step of the chain is missing', 'chain_broken', file(phone=B, chain=[link(ONLY_B, B)]))
+    case('a step of the chain is missing', 'chain_broken', file(phone=B, chain=[link(ONLY_B, A)]))
     for name, change in {
             'phones for another product': dict(product='thinclient'), 'phones for another channel': dict(channel='trial'),
-            'phones not in order': dict(phones=sorted(BOTH['phones'], reverse=True)), 'the same phone twice': dict(phones=[A.spki, A.spki]),
-            'no phone is left': dict(phones=[]), 'a key that is none': dict(phones=['AAAA'])}.items():
+            'the older form': dict(v=1), 'the same phone twice': dict(admin=A.spki), 'no owner': dict(owner=''),
+            'a key that is none': dict(admin='AAAA')}.items():
         changed = dict(BOTH, **change)
         case(name, 'chain_broken', file(chain=[link(changed, A, value='x' if name == 'a key that is none' else text_of(changed))]))
     case('a space in a list of phones', 'chain_broken', file(chain=[link(BOTH, A, raw=rules.written(BOTH) + b' ')]))
-    with_thief = rules.phones_list('stand-in', SERIAL - 3600, [A.spki, STRANGE.spki], FIRST)
+    with_thief = rules.phones_list('stand-in', SERIAL - 3600, A.spki, STRANGE.spki, before=FIRST)
+    by_b = rules.phones_list('stand-in', SERIAL - 1800, A.spki, B.spki, STRANGE.spki, BOTH)
+    case('the administrator changes the list', 'approval_unknown', file(chain=[link(BOTH, A), link(by_b, B)]), phones=BOTH)
+    start = [link(BOTH, A), link(ALL, A)]
+    case('the second administrator approves an update', 'approval_unknown', file(phone=C, chain=start), phones=ALL)
+    minute = datetime.timedelta(minutes=1)
+    case("the owner's new phone after 24 hours", 'ok', file(phone=FRESH, chain=[*start, new_owner()]), phones=ALL, counts=NEW)
+    case("the owner's new phone a minute before", 'approval_unknown', file(phone=FRESH, chain=[*start, new_owner(at=NOW - DAY + minute)]), phones=ALL)
+    case('the administrator goes on in the 24 hours', 'ok', file(phone=B, chain=[*start, new_owner(at=NOW - HOUR)]), phones=ALL)
+    case("the owner's new phone, stopped", 'approval_unknown', file(phone=FRESH, chain=[*start, new_owner(stop=stop())]), phones=ALL)
+    case('a stop that was read before and is left out now', 'approval_unknown', file(phone=FRESH, chain=[*start, new_owner()]), known=ALL,
+         recovery=new_owner(stop=stop()))
+    case('a stop that comes late', 'ok', file(phone=A, chain=[*start, new_owner(stop=stop())]), known=ALL, recovery=new_owner())
+    case('a stop after the 24 hours', 'chain_broken', file(phone=B, chain=[*start, new_owner(stop=stop(at=NOW))]), phones=ALL)
+    case('a stop by the administrator', 'approval_unknown', file(phone=B, chain=[*start, new_owner(stop=stop(B))]), phones=ALL)
+    case("the owner's new phone by the administrator twice", 'approval_unknown', file(phone=B, chain=[*start, new_owner(two=B)]), phones=ALL)
+    more_changed = rules.phones_list('stand-in', SERIAL - 100000, FRESH.spki, B.spki, STRANGE.spki, ALL)
+    case("the owner's new phone and another helper", 'chain_broken', file(phone=B, chain=[*start, new_owner(more_changed)]), phones=ALL)
     case('a phone lets itself in', 'approval_unknown', file(phone=STRANGE, chain=[link(with_thief, STRANGE)]))
     case('approved for other phones', 'approval_other', file(chain=[(rules.written(with_thief), approve(A, BOTH))]))
     case('a good chain, and then an expired list', 'list_expired', file(phone=B, chain=[link(BOTH, A)]), now=NOW + 61 * DAY, phones=BOTH)

@@ -50,8 +50,8 @@ def _b64(data):
 
 def write():
     first, second = Phone(), Phone()
-    config = rules.phones_list('stand-in', SERIAL - 7200, [first.spki])
-    phones = rules.phones_list('stand-in', SERIAL - 3600, [first.spki, second.spki], config)
+    config = rules.phones_list('stand-in', SERIAL - 7200, first.spki)
+    phones = rules.phones_list('stand-in', SERIAL - 3600, first.spki, second.spki, before=config)
     step = first.send(rules.PHONES, rules.shown_phones(phones), NOW - datetime.timedelta(hours=1))
     data = rules.release_list(BUILD, SERIAL, NOW, '2027-01-31', paused_below='1.1.0')
     sent = second.send(rules.RELEASE, rules.shown_release(data), pair=True)
@@ -85,8 +85,8 @@ class Lists(unittest.TestCase):
         phones = json.loads(base64.b64decode(envelope['chain'][0]['list']))
         self.assertEqual(rules.shown_phones(phones), kept['phones'])
         said = envelope['approval']
-        self.assertIn(rules.check(said['signed'], said['signature'], base64.b64decode(said['body']), phones['phones'],
-                                  rules.RELEASE, kept['release']), phones['phones'])
+        self.assertIn(rules.check(said['signed'], said['signature'], base64.b64decode(said['body']), rules.signers(phones),
+                                  rules.RELEASE, kept['release']), rules.signers(phones))
         for sum_hex, code in kept['codes'].items():
             self.assertEqual(rules.code(sum_hex), code)
 
@@ -142,11 +142,17 @@ class Lists(unittest.TestCase):
             self.assertEqual(got, want, what)
 
     def test_phones(self):
-        one, two = Phone(), Phone()
-        self.assertEqual(rules.phones_list('stand-in', 1, [two.spki, one.spki, one.spki])['phones'], sorted([one.spki, two.spki]))
-        self.assertEqual(refused(rules.phones_list, 'stand-in', 1, []), 'phones_invalid')
-        self.assertEqual(refused(rules.phones_list, 'stand-in', 1, ['AAAA']), 'phones_invalid')
-        self.assertEqual(refused(rules.phones_list, 'a b', 1, [one.spki]), 'product_invalid')
+        one, two, three = Phone().spki, Phone().spki, Phone().spki
+        data = rules.phones_list('stand-in', 1, one, two, three)
+        self.assertEqual((rules.phones_of(data), rules.signers(data)), ({'owner': one, 'admin': two, 'helper': three}, [one, two]))
+        self.assertEqual([line.rsplit(' ', 1)[0] for line in rules.shown_phones(data).split('\n')[2:5]],
+                         ['Owner', 'Administrator', 'Second administrator, signs no updates'])
+        self.assertEqual(len({call(data) for call in rules.SHOWN.values() if call != rules.shown_release}), 3, 'a signature is for one purpose')
+        alone = rules.phones_list('stand-in', 1, one, helper=three)
+        self.assertEqual((rules.signers(alone), 'admin' in alone), ([one], False))
+        for keys in ((None, two), ('AAAA',), (one, one), (one, two, two), (one, None, one)):
+            self.assertEqual(refused(rules.phones_list, 'stand-in', 1, *keys), 'phones_invalid', len(keys))
+        self.assertEqual(refused(rules.phones_list, 'a b', 1, one), 'product_invalid')
 
 
 class Products(unittest.TestCase):
@@ -196,8 +202,21 @@ class Approvals(unittest.TestCase):
         self.assertEqual(ask((good[0], good[1], good[2] + b' ')), 'approval_other')
         self.assertEqual(ask(phone.send(rules.RELEASE, 5)), 'approval_other')
         for more in ({'page': 'app'}, {'computer_request': None}, {'request_id': 'r-2'},
-                     {'document': {'method': 'x'}}, {'document': {'signed_at': '2027-01-10T12:00:00'}}):
+                     {'document': {'method': 'x'}}, {'document': {'signed_at': '2027-01-10T12:00:00'}}, {'document': {'user': ''}},
+                     {'document': {'clock_offset_s': 86401}}, {'document': {'clock_offset_s': '2'}},
+                     {'document': {'user': rules.key_mark({'spki': other.spki})}}):
             self.assertEqual(ask(phone.send(rules.RELEASE, shown, **more)), 'approval_other', more)
+        self.assertIsNone(ask(phone.send(rules.RELEASE, shown, document={'user': rules.key_mark({'spki': phone.spki})})))
+
+    def test_when_a_new_phone_counts(self):
+        """The later signature, and the later reading of each clock: nobody who answers the phones can make it earlier."""
+        phone, hour = Phone(), datetime.timedelta(hours=1)
+        sent = lambda at, offset=0: phone.send(rules.RECOVERY, 'x', at, document={'clock_offset_s': offset})[0]
+        day = datetime.timedelta(hours=24)
+        self.assertEqual(rules.counts_from(sent(NOW), sent(NOW - hour)), NOW + day)
+        self.assertEqual(rules.counts_from(sent(NOW, -7200), sent(NOW - hour)), NOW + day)
+        self.assertEqual(rules.counts_from(sent(NOW, 7200), sent(NOW)), NOW + day + 2 * hour)
+        self.assertEqual(rules.moments(sent(NOW, -7200)), (NOW - 2 * hour, NOW))
 
 
 if __name__ == '__main__':

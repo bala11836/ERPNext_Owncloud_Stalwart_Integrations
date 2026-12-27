@@ -20,9 +20,12 @@
     "based_on",
     "list_text",
     "approval",
+    "second_approval",
+    "stop_approval",
     "approved_key",
     "change_id",
-    "people"
+    "people",
+    "notice"
   ],
   "fields": [
     {
@@ -50,7 +53,7 @@
       "label": "State",
       "fieldtype": "Select",
       "read_only": 1,
-      "options": "Waiting\nApproved",
+      "options": "Waiting\nApproved by one\nApproved",
       "reqd": 1,
       "in_list_view": 1,
       "in_standard_filter": 1,
@@ -109,6 +112,20 @@
       "description": "The exact request, the signed document and the signature, as the phone sent them."
     },
     {
+      "fieldname": "second_approval",
+      "label": "Second approval",
+      "fieldtype": "Long Text",
+      "read_only": 1,
+      "description": "Only of the owner's new phone: Approval is the administrator's, this one the second administrator's."
+    },
+    {
+      "fieldname": "stop_approval",
+      "label": "Stopped",
+      "fieldtype": "Long Text",
+      "read_only": 1,
+      "description": "Only of the owner's new phone: the old phone stopped it. The PCs then never count it."
+    },
+    {
       "fieldname": "approved_key",
       "label": "Phone key",
       "fieldtype": "Small Text",
@@ -134,6 +151,15 @@
       "permlevel": 1,
       "hidden": 1,
       "description": "Of a list of phones: the person of each phone code, so that a phone keeps its name when the person has left. Read by the server only; not in what is published."
+    },
+    {
+      "fieldname": "notice",
+      "label": "Told to the owner",
+      "fieldtype": "Long Text",
+      "read_only": 1,
+      "permlevel": 1,
+      "hidden": 1,
+      "description": "What the owner is told of this change, and whether it was read."
     }
   ],
   "permissions": [

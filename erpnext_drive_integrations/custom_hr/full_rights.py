@@ -36,6 +36,7 @@ WAITS_HOURS = 24                # a question nobody answered ends
 WAITING, OPEN, REFUSED, ENDED = 'Waiting', 'Open', 'Refused', 'Ended'
 SILENT = ('login', 'logout', 'login_failed', 'authorize_application')   # signing in is no act
 LINES = 200
+CHANGED = 'changed'
 
 
 def refuse(code, exc=None):
@@ -272,6 +273,7 @@ def tick():
             return                                    # not set up in the sign-in service
         kept = kept or {}
         for row in opened:
+            _same_before(row, kept)
             over = ownership.now() >= ownership.when(row.latest_end) or _past(kept, row)
             if not _runs(kept) or kept.get('id') != _number(row):
                 _write_end(row, kept, 'time')
@@ -299,7 +301,16 @@ def _past(kept, row):
         return True
 
 
+def _same_before(row, kept):
+    """What the clean-up compares with stands on the account, where the rights reach it. Somebody added there would stay: so it is
+    compared with the digest from the opening while the window runs. A window from the server has no digest of the opening here."""
+    if row.before_digest and kept.get('id') == _number(row) and _runs(kept) and _digest(kept.get('before')) != row.before_digest:
+        row.before_digest = CHANGED
+        _set(row.name, before_digest=CHANGED)
+
+
 def _end(row, because):
+    _same_before(row, standing() or {})
     _command('close', _number(row))
     _write_end(row, standing() or {}, because)
 
@@ -348,7 +359,7 @@ def _write_end(row, kept, because):
         changed.append('rules')
     if not done:
         changed.append('record')          # the sign-in service no longer knows this window: its own record was altered
-    if (done.get('found') or {}).get('snapshot'):
+    if row.before_digest == CHANGED or (done.get('found') or {}).get('snapshot'):
         changed.append('before')
     report = {'found': done.get('found') or {}, 'changed': changed, 'acts': acts[:LINES], 'more': max(0, len(acts) - LINES)}
     _set(row.name, state=ENDED, closed_because=because if not done else str(done.get('because') or because)[:140], closed_at=frappe.utils.now_datetime(),

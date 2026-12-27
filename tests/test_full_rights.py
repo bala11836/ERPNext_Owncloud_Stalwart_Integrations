@@ -243,6 +243,18 @@ class Windows(OwnerSite):
         self.assertEqual((report['found']['people'], report['changed']), (['mallory'], ['rules']))
         self.assertEqual(self.codes()[-2:], ['notice_full_rights_ended', 'notice_full_rights_found'])
 
+    def test_somebody_added_to_the_record_of_before_is_told(self):
+        for early in (True, False):
+            case = self.opened()
+            self.service.use()
+            self.service.state['before']['people'].append(99)       # so the clean-up would leave this person their rights
+            if early:
+                self.tick()
+                self.service.state['before']['people'].remove(99)
+            self.done(A, full_rights.finish, case)
+            self.assertEqual(json.loads(self.row(case)['report'])['changed'], ['before'])
+            self.assertEqual(self.told[-1][1], 'notice_full_rights_found')
+
     def test_a_record_that_was_wiped_is_told(self):
         case = self.opened()
         self.service.state = {}

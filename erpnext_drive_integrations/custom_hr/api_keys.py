@@ -105,8 +105,7 @@ def report(code, user, by):
     from erpnext_drive_integrations.portal import sso
     said = f'{code}: {by}, {user}'
     app_settings.alert('api-key-' + sso.digest(f'{by}|{user}|{code}')[:16], code, said)
-    ownership.tell(ownership.users(), code, line=said)
-    frappe.db.commit()
+    ownership.tell(ownership.users(), code, line=said)      # Frappe commits when the job ends
 
 
 def with_a_key():

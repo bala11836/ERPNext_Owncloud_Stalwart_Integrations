@@ -105,7 +105,7 @@ class ARequest(Case):
             self.refused(api_keys.guard, Doc({}, name='pm@x', api_key='new'))
         (method, said), = self.jobs
         self.assertEqual((method, said['enqueue_after_commit']), (api_keys.JOB, False), 'the refused request rolls back')
-        with mock.patch.object(app_settings, 'alert') as inbox, mock.patch.object(ownership, 'tell') as told, mock.patch.object(fake.db, 'commit', create=True):
+        with mock.patch.object(app_settings, 'alert') as inbox, mock.patch.object(ownership, 'tell') as told:
             api_keys.report(said['code'], said['user'], said['by'])
         told.assert_called_once_with(['owner@x'], 'api_key_person', line='api_key_person: admin@x, pm@x')
         inbox.assert_called_once()

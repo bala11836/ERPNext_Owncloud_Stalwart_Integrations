@@ -5,6 +5,7 @@ switch per site; restricted hours per company or site; short sessions during the
 retention jobs), the admin page's reads and the Desk page's half of the agreement with the thin client's helper.
 Frappe is faked; the module's own code is imported for real. Written with AI assistance (Claude).
 """
+import contextlib
 import datetime
 import json
 import re
@@ -1092,9 +1093,105 @@ class OpenedAgain(CallsBase):
         self.assertEqual(self.beat()['error'], 'tc_old_ticket')
         self.assertEqual(self.row()['status'], 'ended')
 
+    def test_a_beat_never_writes_open_over_a_sign_out(self):
+        """The end comes in between the beat's arrival and its reading: read behind the lock, the end stays."""
+        for closed in (False, True):
+            with self.subTest(closed_by_the_server=closed):
+                FRAPPE.store.rows.clear()
+                self.silent()
+                if not closed:
+                    self.beat()
+                steps = []
+
+                def at_lock():
+                    FRAPPE.store.at_lock = lambda: None
+                    steps.append('lock')
+                    FRAPPE.store.rows[SID].update(status='ended', end_reason='sign-out', closed_by_server=0)
+                FRAPPE.store.at_lock = at_lock
+                with mock.patch.object(FRAPPE.db, 'commit', lambda: steps.append('commit')):
+                    self.assertTrue(self.beat()['ok'])
+                self.assertEqual(steps, ['commit', 'lock'], 'the row is the first thing read')
+                self.assertEqual((self.row()['status'], self.row()['reason']), ('ended', 'sign-out'))
+
+    def test_a_sign_out_during_a_deadlock_stays(self):
+        self.silent()
+        real = FRAPPE.db.get_values
+
+        def deadlock(*a, **k):
+            if k.get('for_update'):
+                raise FRAPPE.QueryDeadlockError
+            return real(*a, **k)
+
+        def undone():
+            FRAPPE.store.rows[SID].update(status='ended', end_reason='sign-out', closed_by_server=0)
+        with mock.patch.object(FRAPPE.db, 'get_values', deadlock), mock.patch.object(FRAPPE.db, 'rollback', undone):
+            self.assertTrue(self.beat()['ok'])
+        self.assertEqual(self.row()['reason'], 'sign-out')
+
+    def test_an_event_the_database_undid_is_written_once_more(self):
+        self.silent()
+        self.beat()
+        for times in (1, 2):
+            real, left = api._save, [times]
+
+            def stopped(row):
+                left[0] -= 1
+                if left[0] >= 0:
+                    raise FRAPPE.QueryDeadlockError
+                real(row)
+            self.now += 60
+            with mock.patch.object(api, '_save', stopped), mock.patch.object(FRAPPE.db, 'rollback') as back:
+                if times == 1:
+                    self.assertTrue(self.beat()['ok'])
+                    self.assertEqual(self.row()['last_seen'], self.now)
+                else:
+                    self.assertRaises(FRAPPE.QueryDeadlockError, self.beat)
+            self.assertEqual(back.call_count, times)
+
+    def test_the_hourly_job_closes_a_replaced_session_that_is_still_heard_from(self):
+        self.silent()
+        self.beat()
+        with mock.patch.object(api, '_close', side_effect=RuntimeError):
+            self.ticket(sid=SID2, user='boss@example.com')
+        self.ticket(sid='c' * 32, device='thinclient-other')
+        self.now += 60
+        self.beat()
+        self.assertEqual(self.row()['status'], 'open')
+        self.assertEqual(api.close_stale(), 1)
+        self.assertEqual((self.row()['status'], self.row()['reason'], self.row()['last_seen']), ('ended', 'unknown', self.now))
+        self.assertEqual([self.row(sid)['status'] for sid in (SID2, 'c' * 32)], ['open', 'open'])
+        self.beat()
+        self.assertEqual((self.row()['status'], api.close_stale()), ('ended', 0), 'for good')
+
+    def test_a_replaced_session_on_a_pc_with_a_fast_clock_is_closed_too(self):
+        """Its last word may lie up to two minutes ahead of the server's time (`CLOCK_AHEAD_SECONDS`)."""
+        for by_the_job in (False, True):
+            with self.subTest(by_the_job=by_the_job):
+                FRAPPE.store.rows.clear()
+                self.now = self.T0
+                self.t = self.ticket()['ticket']
+                self.now += 60
+                self.beat(self.now + 90)
+                self.assertEqual(self.row()['last_seen'], self.now + 90)
+                with mock.patch.object(api, '_close', side_effect=RuntimeError) if by_the_job else contextlib.nullcontext():
+                    self.ticket(sid=SID2, user='boss@example.com')
+                if by_the_job:
+                    self.assertEqual((self.row()['status'], api.close_stale()), ('open', 1))
+                self.assertEqual((self.row()['status'], self.row()['reason'], self.row(SID2)['status']), ('ended', 'unknown', 'open'))
+
+    def test_a_session_the_job_cannot_close_stops_no_other(self):
+        self.ticket(sid=SID2, device='thinclient-other')
+        self.ticket()
+        self.now += 3600
+        real = api._save
+        with mock.patch.object(api, '_save', lambda row: real(row) if row['session_id'] == SID else 1 / 0), mock.patch.object(FRAPPE, 'log_error') as log:
+            self.assertEqual(api.close_stale(), 1)
+        self.assertEqual((self.row()['status'], self.row(SID2)['status'], log.call_count), ('ended', 'open', 1))
+
     def test_two_beats_at_once_open_it_once(self):
         """The second read the closed row too, and meets the first one's work behind the lock."""
         self.silent()
+        FRAPPE.store.locked.clear()
         opened, inner, real = [], [], rules.opened
 
         def at_lock():

@@ -446,6 +446,26 @@ def tell(people, code, link=None, mail=True, line=None, **values):
     return told
 
 
+def tell_once(book, keys, send):
+    """For a notice about something that goes on: sent once while it is so, and again when it begins anew. `book`: a dict the caller keeps in a
+    sealed record and holds locked, changed here; `keys`: text for each thing that is so at this moment; `send(key, mail)` sends one and answers
+    how many of those who must hear got it (`tell`). A key counts as told only when somebody got it: otherwise the next look sends it again.
+    `mail` is true at most once in 24 hours for a key, the bell comes every time. Answers the keys that were told now."""
+    day_ago, moment = now() - datetime.timedelta(days=1), now().isoformat()
+    mailed = {key: at for key, at in (book.get('mailed') or {}).items() if when(at) > day_ago}
+    before = set(book.get('told') or [])
+    new = [key for key in sorted(set(keys) - before) if send(key, key not in mailed)]
+    book['told'] = sorted(before & set(keys) | set(new))
+    book['mailed'] = {**{key: moment for key in new}, **mailed}
+    return new
+
+
+def short(name):
+    """A name somebody typed, for one line of a message: one space between words, no double quote, at most 60 characters."""
+    line = ' '.join(str(name or '').split()).replace('"', "'")
+    return line if len(line) <= 60 else line[:59].rstrip() + '\u2026'
+
+
 def _busy():
     from erpnext_drive_integrations.custom_hr import request_log
     return request_log._busy()
@@ -555,7 +575,7 @@ def new_password(user, master_password):
 def confirm(master_password):
     """The person named (or the owner of the site config) becomes the owner: in the app on their own key phone, signed
     by its key, with a master password. Bound to the subject of this verified sign-in, never to what was typed."""
-    from erpnext_drive_integrations.custom_hr import access, administrators, owner_recovery, personal_roles, personal_window
+    from erpnext_drive_integrations.custom_hr import access, administrators, owner_recovery, personal_roles
     from erpnext_drive_integrations.portal import sso
     user = signed()
     sub = sso.session_subject()
@@ -585,7 +605,6 @@ def confirm(master_password):
         admins = administrators.told(state, but=user)
     _owner_records()
     personal_roles.settle_now()   # before there was an owner nothing was taken from the administrators
-    personal_window.tell_new_owner(user)
     record(f'{user} is the owner' + (f', after {before["user"]}' if before else ''))
     tell(admins if not before else [u for u in admins if not rules.one_account(u, before['user'])],
          'notice_owner_changed', name=full_name(user))
@@ -706,6 +725,8 @@ def _afresh(admins, handed=''):
             row = db.execute('SELECT v FROM owner_record WHERE site=?', (frappe.local.site,)).fetchone()
             version = row['v'] if row else 0
     state = dict(json.loads(json.dumps(EMPTY)), v=version + 1, admins=list(admins), handed=now().isoformat() if handed == '' else handed)
+    if handed == '':
+        state['rebuilt'] = True   # nobody knows any more when set-up really ended (personal_told._moved_in)
     from erpnext_drive_integrations.custom_hr import installed
     installed.accept(state)
     sealed = seal(state)

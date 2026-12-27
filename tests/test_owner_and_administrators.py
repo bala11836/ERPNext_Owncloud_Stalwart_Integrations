@@ -267,6 +267,7 @@ class TheRecord(OwnerSite):
         administrators.check_request()
         self.assertEqual(self.state()['admins'], sorted([A, B, C]))
         self.assertEqual(self.state()['private'], {})
+        self.assertTrue(self.state()['handed'] and self.state()['rebuilt'], 'when set-up ended is not known any more')
 
     def test_after_a_test_refresh_productions_record_counts_for_nothing(self):
         """The restored row is sealed with production's key; the copy is the test site's own, from before."""

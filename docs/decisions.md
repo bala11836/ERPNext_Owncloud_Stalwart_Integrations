@@ -4,6 +4,23 @@ What we decided and why, for anyone building a similar setup from scratch.
 Newest first. Each entry: **decision**, **why**, and where it lives. The
 discussion that led to a decision is not repeated here.
 
+### Phone app: a chat room is read back after a gap — P406 (27 December 2026)
+
+- **Decided:** when the chat library restarts a room's list of messages (it sends `Clear` or `Reset`, as its source does after a
+  gap in the signal), the app asks for the older messages again. An opened conversation is read back the same way.
+- **Why:** the library then keeps only the newest messages in the list and the app never asked for the others. The room
+  lacked messages, or said "No conversations yet.", until the app was started again.
+- **How much:** pages of 50 until the start is reached or 50 messages show, at most 4 pages at a time, one room after the other.
+  A page may hold only answers, which a room does not show, so one page is not always enough. Opening the room or the
+  conversation again reads on from there. The first read of a room follows the same rule.
+- **Nothing is held up:** the reads have a job of their own; one without an answer stops neither a send, nor the other rooms'
+  new messages, nor the closing of chat. A failed read is tried again after 30 to 60 seconds, only while Chat is in front.
+- **On the screen:** a room without a conversation that is still being read says "Reading.", not "No conversations yet.".
+- **Not changed:** text typed in a conversation that leaves the list during a restart is still lost; an opened conversation has
+  no "Reading." line; a conversation that began further back than the limit stays out of sight until the room is opened again.
+- **Where:** `mobile-native` `MatrixChat.kt` (`readBack`, `page`, `readOn`), `ChatScreen.kt`, core `Chat.kt` (`Room.reading`);
+  tests `p406*` in `MatrixChatTest` and `ChatScreensTest`. AI-assisted by Claude Code.
+
 ### The sign-up survives a second tap and a late answer — P395 (25 December 2026)
 
 - **Decided:** agreed: owner, 25 December 2026 (#225, comment 8062644230: "Yes: P395"), points 1 to 4 of comment 8023865377,

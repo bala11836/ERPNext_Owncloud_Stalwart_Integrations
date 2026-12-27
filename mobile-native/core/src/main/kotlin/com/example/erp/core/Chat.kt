@@ -101,8 +101,9 @@ data class ChatThread(val id: String, val messages: List<Message>, val unread: I
 /**
  * A room as the server describes it to this person. [member] and [mayPost] are the server's answers (membership,
  * and the room's posting level against the person's); there is no default, so a room never says yes by omission.
+ * [reading]: older messages are still being read (P406), so no [threads] does not mean an empty room.
  */
-data class Room(val id: String, val name: String, val kind: RoomKind, val member: Boolean, val mayPost: Boolean, val threads: List<ChatThread> = emptyList())
+data class Room(val id: String, val name: String, val kind: RoomKind, val member: Boolean, val mayPost: Boolean, val threads: List<ChatThread> = emptyList(), val reading: Boolean = false)
 
 /** A space as the server lists it. [own] is the server's word that it is the person's own site (or office). */
 data class Space(val id: String, val name: String, val rooms: List<Room>, val own: Boolean = false)

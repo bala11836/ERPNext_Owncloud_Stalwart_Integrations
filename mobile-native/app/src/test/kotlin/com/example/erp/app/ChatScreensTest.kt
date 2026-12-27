@@ -370,6 +370,34 @@ class ChatScreensTest {
         tap("Pour on Friday?")
     }
 
+    /** P406: an empty room that is still being read says so, in the list and on its page; opening it is told once. */
+    @Test
+    fun p406ARoomBeingReadNeverSaysItIsEmpty() {
+        var reading by mutableStateOf(true)
+        val told = mutableListOf<String>()
+        val actions = ChatActions(
+            opened = { told += it }, send = { _, _, _, _ -> SendResult.NotSent("stand-in") }, delete = {}, sign = sign, makeTask = { TaskResult.Saved(null, "stand-in") },
+        )
+        compose.setContent {
+            val room = Room("r", "Site A", RoomKind.DEPARTMENT, member = true, mayPost = true, reading = reading)
+            ErpTheme(Palettes.LIGHT) { ChatScreen(listOf(Space("p1", "Project 1", listOf(room))), now, online = true, manager = false, people = emptyMap(), actions = actions) }
+        }
+        fun bothWays() {
+            for (still in listOf(true, false)) {
+                reading = still
+                compose.waitForIdle()
+                shown(if (still) "Reading." else "No conversations yet.")
+                absent(if (still) "No conversations yet." else "Reading.")
+            }
+        }
+        tap("Project 1")
+        bothWays()
+        assertEquals("only the list so far", emptyList<String>(), told)
+        tap("Site A")
+        bothWays()
+        assertEquals(listOf("r"), told)
+    }
+
     private fun typed(text: String) = compose.onAllNodes(hasSetTextAction() and hasText(text)).fetchSemanticsNodes().size
 
     private fun idOf(call: String) = call.substringAfterLast(' ')

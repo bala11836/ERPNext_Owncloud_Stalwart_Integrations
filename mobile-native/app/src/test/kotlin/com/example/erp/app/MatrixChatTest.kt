@@ -130,7 +130,14 @@ class MatrixChatTest {
 
         override suspend fun addListener(listener: TimelineListener): TaskHandle = Handle().also { this.listener = listener }
 
-        override suspend fun paginateBackwards(numEvents: UShort): Boolean = if (failPage) throw ClientException.Generic("no signal", null) else true
+        /** How often older messages were asked for, and the library's answer: the start of the room was reached. */
+        val pages = AtomicInteger()
+        @Volatile var page: suspend () -> Boolean = { if (failPage) throw ClientException.Generic("no signal", null) else true }
+
+        override suspend fun paginateBackwards(numEvents: UShort): Boolean {
+            pages.incrementAndGet()
+            return page()
+        }
 
         override fun close() {
             closed.incrementAndGet()
@@ -717,6 +724,156 @@ class MatrixChatTest {
         val bad = server.rooms.getValue("bad-room")
         assertTrue("each failed timeline closed", bad.timelines.all { it.closed.get() > 0 })
         assertTrue("the room closed each time", bad.closed.get() >= 2)
+        runBlocking { withTimeout(5_000) { chat.close().join() } }
+    }
+
+    private fun said(id: String) = Message(id, "A", false, "Text of $id", LocalDateTime.of(2026, 12, 27, 9, 0))
+
+    private fun room(chat: MatrixChat, id: String) = chat.spaces().flatMap { it.rooms }.first { it.id == id }
+
+    private fun conversations(chat: MatrixChat, id: String) = room(chat, id).threads.map { it.id }.toSet()
+
+    private fun FakeTimeline.restart(diff: TimelineDiff = TimelineDiff.Clear) = listener!!.onUpdate(listOf(diff))
+
+    /** Chat with both rooms read once, to their start. */
+    private fun readChat(server: Server, front: Boolean = true) = chat(server, front = front).also { chat ->
+        waitFor("both rooms read") { chat.spaces().flatMap { it.rooms }.let { r -> r.size == 2 && r.none { it.reading } } }
+    }
+
+    /** P406: after a gap the library clears the room and sends only what is new: the older messages are read back. */
+    @Test
+    fun p406AClearedRoomIsReadBack() {
+        val server = Server()
+        val chat = readChat(server)
+        val line = timeline(server, "a-eng")
+        line.page = { chat.shownForTest("a-eng", said("old")); true }
+        line.restart()
+        chat.shownForTest("a-eng", said("new"))
+        server.tell()
+        waitFor("the older one is back beside the new one") { conversations(chat, "a-eng") == setOf("old", "new") && !room(chat, "a-eng").reading }
+        assertEquals("one page was enough", 2, line.pages.get())
+        assertEquals("the other room was not asked", 1, timeline(server, "b-eng").pages.get())
+        runBlocking { withTimeout(5_000) { chat.close().join() } }
+    }
+
+    /** P406: only an answer came, which the room hides: the room says it is being read, never that it is empty. */
+    @Test
+    fun p406AResetWithoutAConversationSaysReadingUntilItIsBack() {
+        val server = Server()
+        val chat = readChat(server)
+        val line = timeline(server, "a-eng")
+        val gate = CompletableDeferred<Unit>()
+        line.page = { gate.await(); chat.shownForTest("a-eng", said("old")); true }
+        line.restart(TimelineDiff.Reset(emptyList()))
+        waitFor("being read") { line.pages.get() == 2 && room(chat, "a-eng").reading }
+        assertEquals(emptySet<String>(), conversations(chat, "a-eng"))
+        gate.complete(Unit)
+        waitFor("back") { conversations(chat, "a-eng") == setOf("old") && !room(chat, "a-eng").reading }
+        runBlocking { withTimeout(5_000) { chat.close().join() } }
+    }
+
+    /** P406: a read without an answer stops neither the other rooms, nor sending, nor the closing. */
+    @Test
+    fun p406AReadWithoutAnAnswerHoldsNothingUp() {
+        val server = Server()
+        val chat = readChat(server)
+        val line = timeline(server, "a-eng")
+        line.page = { kotlinx.coroutines.awaitCancellation() }
+        line.restart()
+        waitFor("a read that hangs") { line.pages.get() == 2 }
+        server.children["site-b"] = listOf("b-eng", "b-hr")
+        server.tell()
+        waitFor("the other rooms go on") { rooms(chat)["site-b"] == listOf("b-eng", "b-hr") }
+        actions(chat).send("a-eng", null, "Concrete at 11:00", "c1")
+        waitFor("sent all the same") { line.sent.size == 1 && ChatStore.unsent.isEmpty() }
+        runBlocking { withTimeout(5_000) { chat.close().join() } }
+        assertEquals("everything closed", emptyList<String>(), unclosed())
+    }
+
+    /** P406: a failed read is tried again only while Chat is in front, and the screen is not told each time. */
+    @Test
+    fun p406AFailedReadBackIsTriedAgainOnlyInFront() {
+        val server = Server()
+        val chat = readChat(server, front = false)
+        val line = timeline(server, "a-eng")
+        line.page = { throw ClientException.Generic("no signal", null) }
+        line.restart()
+        waitFor("tried once") { line.pages.get() == 2 && room(chat, "a-eng").reading }
+        Thread.sleep(150)
+        assertEquals("not tried again out of sight", 2, line.pages.get())
+        val seen = chat.changes.value
+        chat.front(true)
+        waitFor("tried again in front") { line.pages.get() >= 5 }
+        assertTrue("still being read", room(chat, "a-eng").reading)
+        assertEquals("nothing new to draw", seen, chat.changes.value)
+        line.page = { chat.shownForTest("a-eng", said("old")); true }
+        waitFor("back") { conversations(chat, "a-eng") == setOf("old") && !room(chat, "a-eng").reading }
+        runBlocking { withTimeout(5_000) { chat.close().join() } }
+    }
+
+    /** P406: pages that show nothing stop at the limit; opening the room goes on from there, and asks nothing of a room read to its start. */
+    @Test
+    fun p406PagesStopAtTheLimitAndOpeningTheRoomGoesOn() {
+        val server = Server()
+        val chat = readChat(server)
+        val line = timeline(server, "a-eng")
+        line.page = { false }
+        line.restart()
+        val all = 1 + MatrixChat.PAGES
+        waitFor("the limit") { line.pages.get() == all && !room(chat, "a-eng").reading }
+        Thread.sleep(100)
+        assertEquals("no more by itself", all, line.pages.get())
+        line.page = { chat.shownForTest("a-eng", said("old")); true }
+        actions(chat).opened("a-eng")
+        waitFor("read on") { conversations(chat, "a-eng") == setOf("old") }
+        actions(chat).opened("a-eng")
+        actions(chat).opened("b-eng")
+        Thread.sleep(100)
+        assertEquals("read to its start: nothing is asked", all + 1, line.pages.get())
+        assertEquals(1, timeline(server, "b-eng").pages.get())
+        runBlocking { withTimeout(5_000) { chat.close().join() } }
+    }
+
+    /** P406: restarts during a read are not lost, and never give two reads of one room at once. */
+    @Test
+    fun p406RestartsDuringAReadAreReadOnceMore() {
+        val server = Server()
+        val chat = readChat(server)
+        val line = timeline(server, "a-eng")
+        val gate = CompletableDeferred<Unit>()
+        val running = AtomicInteger()
+        val most = AtomicInteger()
+        line.page = {
+            val now = running.incrementAndGet()
+            most.updateAndGet { maxOf(it, now) }
+            gate.await()
+            running.decrementAndGet()
+            true
+        }
+        line.restart()
+        waitFor("the first read") { line.pages.get() == 2 }
+        line.restart()
+        line.restart()
+        gate.complete(Unit)
+        waitFor("read once more") { line.pages.get() == 3 && !room(chat, "a-eng").reading }
+        Thread.sleep(100)
+        assertEquals("one read for both", 3, line.pages.get())
+        assertEquals("never two at once", 1, most.get())
+        runBlocking { withTimeout(5_000) { chat.close().join() } }
+    }
+
+    /** P406: an opened conversation is read back the same way. */
+    @Test
+    fun p406AnOpenedConversationIsReadBackToo() {
+        val server = Server()
+        val chat = readChat(server)
+        chat.shownForTest("a-eng", said("t1"))
+        actions(chat).opened("t1")
+        val lines = server.rooms.getValue("a-eng").timelines
+        waitFor("opened") { lines.size == 2 && lines[1].pages.get() == 1 }
+        lines[1].restart()
+        waitFor("read back") { lines[1].pages.get() == 2 }
+        assertEquals("the room itself was not asked", 1, lines[0].pages.get())
         runBlocking { withTimeout(5_000) { chat.close().join() } }
     }
 

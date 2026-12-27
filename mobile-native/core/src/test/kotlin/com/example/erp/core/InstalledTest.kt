@@ -73,7 +73,7 @@ class InstalledTest {
         }
         for (bad in listOf("x", mapOf("a" to line), listOf(null), listOf(7), listOf(" "))) read(merged = bad)!!.let { list ->
             assertTrue("$bad: said", list.mergedUnread && list.merged.isEmpty())
-            assertTrue("$bad: still a list to confirm", list.confirmable && list.rows.size == 3)
+            assertTrue("$bad: the list is shown, but confirming would take an unread sentence away", !list.confirmable && list.rows.size == 3)
         }
         read(merged = listOf(line, null))!!.let { assertTrue("the good one stays", it.mergedUnread && it.merged == listOf(line)) }
     }

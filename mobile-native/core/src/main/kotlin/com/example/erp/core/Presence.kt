@@ -120,8 +120,10 @@ object Presence {
         else -> emptyList()
     }
 
-    /** PI4: the one sentence for too short a reason, typed or refused by the server (`reason_needed`). */
+    /** The reader's own key, wherever a request is refused for it (`key_suspended`). */
     const val KEY_SUSPENDED = "Your sign-in key is suspended. HR will contact you." // the owner agreed, 8126980869; the MD's word is asked
+
+    /** PI4: the one sentence for too short a reason, typed or refused by the server (`reason_needed`). */
     const val REASON_SHORT = "Give a reason of at least five characters, not counting spaces."
 
     /** PI4: how many visible characters [text] has: spaces, line breaks, zero-width and control characters do not count. */

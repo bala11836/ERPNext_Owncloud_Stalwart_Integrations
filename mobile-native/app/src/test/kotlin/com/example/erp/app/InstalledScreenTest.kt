@@ -546,7 +546,9 @@ class InstalledScreenTest {
         open()
         for (line in lines) shown(line)
         absent(KNOW)
-        button("Later").assertExists()
+        tap("Later")
+        shown("The list waits for you. Everybody can work.")
+        for (line in lines) shown(line)
         tap("Yes, confirm the list")
         shown("The list is confirmed.")
     }
@@ -557,8 +559,8 @@ class InstalledScreenTest {
         open()
         shown(Installed.UNREAD_ROW)
         shown("Meena")
-        shown(KNOW)
-        button("Yes, confirm the list").assertExists()
+        absent(KNOW)
+        noButton("Yes, confirm the list")
     }
 
     /** Somebody came meanwhile: no fingerprint, and the new list is asked about, under its own mark. */

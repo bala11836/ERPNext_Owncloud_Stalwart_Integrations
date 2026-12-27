@@ -16,7 +16,7 @@ import java.time.LocalDateTime
  * |------|-------------------|------------------------------------------------------------|-----------------------------------------------------|
  * | IN1  | the list          | `items` with `mark`                                        | no list: null; a damaged row: left out and said,    |
  * |      |                   |                                                            | and such a list can never be confirmed              |
- * |      | merged departments| the server's sentences, in place of [KNOW_THEM]            | a damaged one: said; the list can be confirmed      |
+ * |      | merged departments| the server's sentences, in place of [KNOW_THEM]            | a damaged one: said, and nothing can be confirmed   |
  * | IN2  | whom to choose    | `people`, `departments` of `installed_choices`             | a damaged one: left out and said; two people who    |
  * |      | who is who        | the department they work in, the sign-in name              | look the same, on the list too: the account as well |
  * | IN3  | a department      | its label                                                  | two of one label, or not in the list: record name   |
@@ -63,8 +63,8 @@ data class InstalledLists(
     /** An administrator and an HR Head have one name and are not known to be one person; the server compares these two roles only. */
     val alikeRoles: Boolean get() = rows.any { it.role != InstalledRole.HEAD && it.sameName && !it.both }
 
-    /** IN1: a row left out would be a person the owner did not see. */
-    val confirmable: Boolean get() = toConfirm && !unread && mark != null
+    /** IN1: a row left out would be a person the owner did not see; and confirming takes the merged departments off the server, so none may be unread. */
+    val confirmable: Boolean get() = toConfirm && !unread && !mergedUnread && mark != null
 
     /** IN2: the accounts behind each name as it is read, of the people to choose from and of those on the list. */
     internal val accounts: Map<String, Set<String>> by lazy {

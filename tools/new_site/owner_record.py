@@ -195,6 +195,15 @@ def people():
         state['admins'] = sorted({*state['admins'], *ADMINS})
 
 
+def signed_in(user):
+    """A session as Frappe stores it: under the hash of its ID."""
+    import frappe
+    from frappe.sessions import hash_sid
+    table = frappe.qb.DocType('Sessions')
+    frappe.qb.into(table).columns(table.user, table.sid, table.sessiondata, table.ipaddress, table.lastupdate, table.status).insert(
+        user, hash_sid(uuid.uuid4().hex), '{}', '', frappe.utils.now(), 'Active').run()
+
+
 def a_window(user, over=False):
     """An open window. Without the administrator's own role the account is a desk account only by the window, so its end changes the user type,
     and it is signed in on two devices: Frappe ends both and commits."""
@@ -208,8 +217,7 @@ def a_window(user, over=False):
         kept = tuple(personal_window.ROLES.values())
         frappe.db.sql('DELETE FROM `tabHas Role` WHERE parent=%s AND role NOT IN %s', (user, kept))
         for _ in range(2):
-            frappe.db.sql("INSERT INTO `tabSessions` (user, sid, sessiondata, ipaddress, lastupdate, status) VALUES (%s, %s, '{}', '', now(), 'Active')",
-                          (user, uuid.uuid4().hex))
+            signed_in(user)
         if over:
             with ownership.change() as state:
                 state['open'][case]['until'] = (ownership.now() - datetime.timedelta(minutes=1)).isoformat()

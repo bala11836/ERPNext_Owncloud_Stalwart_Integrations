@@ -338,6 +338,11 @@ def users():
     return sorted({str(e['user']) for e in _config()})
 
 
+def confirmed(state):
+    """Whether an owner has ever confirmed on their phone. One who only stands in the site config has not. Stays true for good."""
+    return bool(state and (state.get('owner') or state.get('handed')))
+
+
 def is_owner_account(user):
     """Refuses while the record cannot be read and the site config names nobody: who the owner is, is then not known,
     which is not the same as "not the owner"."""

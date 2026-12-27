@@ -25,18 +25,16 @@ administrator works and ends, the HR Head checks the result.
 ### A. Before the release that brings these rules
 
 1. On the server, list the administrators who would lose a role that opens personal data:
-   `bench --site <site> execute erpnext_drive_integrations.custom_hr.personal_roles.affected`. It changes nothing.
-2. Show the owner the list **before** the migrate. When the roles come off depends on the site:
-   - its owner already stands in the site config (`custom_hr_owners`): at the migrate of this release;
-   - no owner yet: the moment the named owner confirms.
-   They then wait for the owner, who gives back on the phone the ones that are needed. The role HR Manager stays until the owner has confirmed on the phone;
-   then it comes off every administrator and does not wait.
+   `bench --site <site> execute erpnext_drive_integrations.custom_hr.personal_roles.affected --kwargs "{'unconfirmed': True}"`. It changes nothing.
+2. Show the owner the list **before** they confirm. No migrate takes a role while no owner has confirmed, also when an owner stands in the site config
+   (`custom_hr_owners`). The roles come off the moment the owner confirms, and wait for the owner, who gives back on the phone the ones that are needed.
+   The role HR Manager comes off every administrator then too, and does not wait.
 3. Tell the person who runs Insights which reports stop (guide, "Personal data").
 4. Make sure at least one HR Head is not an administrator **before the release**. An administrator who does HR's work today without the role HR Manager loses
    sight of the personal records at the migrate; who has both roles loses HR Manager when the owner confirms. Only an HR Head links accounts to employees. The owner links the
    HR Head's own record and the administrators' ([first day](hr-requests-for-someone.md)); the HR Head's account stands in Phone App Settings before that.
-5. The order on the day: the release and its migrate; with the owner in the site config the roles come off there and then. Without one, the owner is
-   named and confirms on the phone, and the roles settle by themselves. If the migrate prints "Roles
+5. The order on the day: the release and its migrate; the owner confirms on the phone (one who does not stand in the site config is named first), and the
+   roles settle by themselves. If the migrate prints "Roles
    of administrators were left as they are", the site has no confirmed owner yet: do that step, nothing else is needed.
 6. **Before the release,** on the test site with this release and a fresh copy of production's data, list the company's own print formats, letter heads,
    notifications, mail templates and web pages that stop, by name and with the reason:

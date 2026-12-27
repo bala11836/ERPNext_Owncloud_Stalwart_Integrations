@@ -128,9 +128,8 @@ def strip(doc):
     if rules.ADMIN_ROLE in _held(doc) and not ownership.is_owner_account(doc.name):
         from erpnext_drive_integrations.custom_hr import personal_window
         extra = _held(doc) & owner_gives() - _given(ownership.readable(), doc.name) - personal_window.live_roles(doc.name)
-        if extra and not doc.is_new() and not (ownership.readable() or {}).get('owner'):
-            had = set(frappe.get_all('Has Role', filters={'parent': doc.name, 'parenttype': 'User'}, pluck='role') or [])
-            extra -= had & {rules.HEAD} if ownership.users() else had
+        if extra and not doc.is_new() and not ownership.confirmed(ownership.readable()):
+            extra -= set(frappe.get_all('Has Role', filters={'parent': doc.name, 'parenttype': 'User'}, pluck='role') or [])
         if extra:
             doc.set('roles', _without(doc.get('roles'), extra))
 
@@ -217,28 +216,29 @@ def _keep(table, user, role, add):
 # ---------- administrators who held one before ----------
 
 def affected(state=None, unconfirmed=False):
-    """{administrator: [roles]} that `settle` would take now, for a look before a release. The owner's account is never in it, and
-    HR Manager only once the owner has confirmed (`unconfirmed`: also before)."""
+    """{administrator: [roles]} that `settle` would take now, for a look before a release. The owner's account is never in it.
+    Nothing before an owner has confirmed (`unconfirmed`: what that confirmation would take)."""
     state = state or ownership.readable() or {}
-    left = set() if unconfirmed or state.get('owner') else {rules.HEAD}
+    if not unconfirmed and not ownership.confirmed(state):
+        return {}
     return {user: sorted(extra) for user in state.get('admins') or () if not ownership.is_owner_account(user)
             for extra in [set(frappe.get_all('Has Role', filters={'parent': user, 'parenttype': 'User'}, pluck='role') or [])
-                          & owner_gives() - system_roles() - _given(state, user) - left] if extra}
+                          & owner_gives() - system_roles() - _given(state, user)] if extra}
 
 
-NO_OWNER = ('Roles of administrators were left as they are: this site has no owner yet, and only the owner can give them back. '
+NO_OWNER = ('Roles of administrators were left as they are: no owner has confirmed yet, and only the owner can give them back. '
             'Name and confirm the owner on the phone; the roles are looked at then. (docs/sop/personal-data.md, part A)')
 
 
 def settle(copy=False):
     """After every migrate and on a restored copy (server only): an administrator keeps such a role only if the owner gave it.
-    What is taken stands in `waiting` for the owner. Answers {administrator: [roles]}. Without an owner nobody could give a role
-    back, so nothing is taken and the operator reads why; `ownership.confirm` settles it then. `copy`: a test copy."""
+    What is taken stands in `waiting` for the owner. Answers {administrator: [roles]}. Until an owner has confirmed nobody could give a role
+    back (an owner in the site config only does not count), so nothing is taken and the operator reads why; `ownership.confirm` settles it then. `copy`: a test copy."""
     if not ownership.console():
         refuse('server_only')
     if not isinstance(ownership.read(), dict):
         return {}
-    if not copy and not ownership.users():
+    if not copy and not ownership.confirmed(ownership.readable()):
         if affected(unconfirmed=True):
             print(NO_OWNER)
         return {}
@@ -246,8 +246,8 @@ def settle(copy=False):
 
 
 def settle_now(copy=False):
-    """`settle` without its question who asks: also as the last step of the owner's own confirmation. On a test copy HR Manager comes off
-    too, though its owner has not confirmed: the copy holds real records."""
+    """`settle` without its question who asks: also as the last step of the owner's own confirmation. On a test copy they come off
+    though its owner has not confirmed: the copy holds real records."""
     with ownership.change() as state:
         for user in state['admins']:
             if ownership.is_owner_account(user):   # nothing is taken from the owner without the owner's word

@@ -160,8 +160,8 @@ It replaces decisions 13 and 26 of 1 December 2026 ("the HR Head and the admin")
 - **The roles that open personal data are the owner's to give,** on the phone: HR Manager and every role that reads a personal record type. For an
   administrator, and for an account without an employee, so are Accounts Manager, Accounts User and the approver roles, also when they come through a Role Profile. The owner gives the Accounts
   roles to anybody, also an outside accountant or auditor without an employee record. An administrator who holds one from
-  before loses it when the site has an owner (one who stands in the site config counts), and waits for that owner; before that nothing is taken. HR Manager itself comes off an administrator
-  only once the owner has confirmed on the phone, and does not wait: an administrator is not the HR Head. An HR Head who is no administrator keeps the role.
+  before loses it once an owner has confirmed on the phone, and it waits for that owner. Before that nothing is taken, also when an owner stands in
+  the site config. HR Manager comes off then too and does not wait: an administrator is not the HR Head. An HR Head who is no administrator keeps the role.
 - **Attendance, check-ins, leave, shifts, expense claims, appraisals, grievances and the like open by person** (`personal_people.py`), not by the role
   Employee: one's own, those of the people below one, and those one is named to decide. An administrator gets one's own and what they are named for.
 - **Drivers (licence, address), Activity Cost and Timesheet (what an hour of a person costs)** are closed to administrators but their own, whatever other role

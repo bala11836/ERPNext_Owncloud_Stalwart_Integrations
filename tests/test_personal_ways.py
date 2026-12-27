@@ -559,16 +559,24 @@ class BeforeAndAfterAnOwner(OwnerSite):
         self.world.commit()
         self.assertFalse(self.quiet(A), 'a paused administrator')
 
-    def test_an_owner_only_in_the_site_config_takes_no_hr_manager(self):
-        self.world.committed['User'][A]['roles'] += [HEAD]
+    def test_an_owner_only_in_the_site_config_takes_no_role(self):
+        held = {HEAD, 'HR User', 'Accounts Manager'}
+        self.world.committed['User'][A]['roles'] += sorted(held)
         with self.on_server(), mock.patch.object(ownership, '_config', lambda: [{'user': OWNER, 'sub': 'x'}]):
             self.world.rollback()
             self.assertEqual(personal_roles.settle(), {})
             self.assertEqual(administrators.check(), [], 'and it is no attack')
+            self.assertEqual({A: sorted(held)}, personal_roles.affected(unconfirmed=True), 'what the confirmation would take')
             Account(self.world, A, dict(self.world.rows('User')[A], full_name='New')).save()
             self.world.commit()
-        self.assertIn(HEAD, self.roles(A), 'neither a migrate nor saving the account takes it')
+        self.assertLessEqual(held, set(self.roles(A)), 'neither a migrate nor saving the account takes one')
         self.assertEqual(self.state()['waiting'], {})
+        with self.on_server():
+            self.world.rollback()
+            self.assertEqual(administrators.check(), [], 'nor is it an attack every hour while there is no owner at all')
+        self.make_owner()
+        self.assertFalse(held & set(self.roles(A)))
+        self.assertEqual(self.state()['waiting'], {A: ['Accounts Manager', 'HR User']})
 
     def test_a_record_nobody_can_read_leaves_no_window_role(self):
         self.make_owner()

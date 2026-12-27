@@ -69,7 +69,7 @@ def set_up():
     """Whether the first owner has not confirmed yet: the first part of `quiet`, by itself. One record that somebody approved asks only
     this: no window silences it, whoever's it is (personal_told.py)."""
     state = ownership.readable()
-    return bool(state) and not (state['owner'] or state.get('handed'))
+    return bool(state) and not ownership.confirmed(state)
 
 
 def quiet(actor=None):

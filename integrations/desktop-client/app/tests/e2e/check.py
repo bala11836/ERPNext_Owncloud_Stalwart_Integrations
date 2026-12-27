@@ -2394,8 +2394,33 @@ def too_long():
     os._exit(2)
 
 
+def shield(wc):
+    """What each way to copy the screen gets, with the block off and on."""
+    top = strip(wc)
+    if not open_chat():
+        return
+    desk("{ const g = document.createElement('div'); g.style = 'position:fixed;left:20px;top:200px;width:400px;height:200px;background:rgb(0,200,0);z-index:9'; document.body.append(g) } 0")
+    x, y = 220, top + 300
+    engine = """electron.desktopCapturer.getSources({ types: ['screen', 'window'], thumbnailSize: { width: 4000, height: 4000 } }).then((l) => { const own = it.window.getMediaSourceId().split(':')[1], b = it.window.getBounds(), r = {};
+      for (const s of l) { const w = s.id.startsWith('window:'), k = w ? (s.id.split(':')[1] === own ? 'own' : '') : 'screen'; if (!k) continue; const z = s.thumbnail.getSize(), m = s.thumbnail.toBitmap(), q = z.width / (w ? b.width : electron.screen.getPrimaryDisplay().size.width);
+        const i = (Math.floor(%d * q) + Math.floor(%d * q) * z.width) * 4; r[k] = z.width ? [m[i + 2], m[i + 1], m[i]].join() : 'empty'; } return r })""" % (x, y)
+    itself = "it.desk.webContents.capturePage().then((p) => { const z = p.getSize(), m = p.toBitmap(), i = (220 + 300 * z.width) * 4; return [m[i + 2], m[i + 1], m[i]].join() })"
+    sites.run("call", "document.getElementById('do').onclick = () => { window.shared = 'asked'; navigator.mediaDevices.getDisplayMedia({video: true}).then((s) => { window.stream = s; window.video = document.createElement('video'); video.muted = true; video.srcObject = s; video.play(); window.shared = 'given' }, (e) => { window.shared = 'no: ' + e.name }) }; 0")
+    win.click(510, top + 230)
+    items = until(lambda: main.run("it.state.picking && it.state.picking.items.map((i) => i.title)"), 15)
+    print("  offered:", items)
+    wc.press_button(items[0])
+    print("  shared:", until(lambda: sites.run("call", "window.shared") == "given", 15))
+    shared = "(() => { const c = document.createElement('canvas'); c.width = video.videoWidth; c.height = video.videoHeight; const g = c.getContext('2d'); g.drawImage(video, 0, 0); const q = video.videoWidth / screen.width; return [...g.getImageData(Math.floor(%d * q), Math.floor(%d * q), 1, 1).data].slice(0, 3).join() })()" % (x, y)
+    for on in ("false", "true", "false"):
+        main.run("(() => { it.window.setContentProtection(%s) })()" % on)
+        time.sleep(3)
+        print(f"  block {on}: other programs {win.seen(wc.window, x, y)}; the engine's list {main.run(engine)}; a shared screen {sites.run('call', shared)}; our own page {main.run(itself)}", flush=True)
+    check("looked", True)
+
+
 PARTS = {"window": (bridge, keys, held_keys, find_and_zoom, sites_rule, elsewhere, sign_in_failed, print_closes, printing, away_and_back, update_ready, outside_link, quit_it),
-         "links": (one_window, ends_in_print), "files": (files, pdf, files_and_sign_out, node_ends, support, support_leaves, lock_windows, leaves_nothing, wipe_unfinished), "web": (outside,), "calls": (calls, sign_outs, processes), "paused": (), "fix": (), "wait": (), "node": ()}
+         "links": (one_window, ends_in_print), "files": (files, pdf, files_and_sign_out, node_ends, support, support_leaves, lock_windows, leaves_nothing, wipe_unfinished), "web": (outside,), "shield": (shield,), "calls": (calls, sign_outs, processes), "paused": (), "fix": (), "wait": (), "node": ()}
 parts = sys.argv[5:] or list(PARTS)
 work.mkdir(parents=True, exist_ok=True)
 watch = threading.Timer(1500 * len(parts) if len(parts) < 3 else 2400, too_long)

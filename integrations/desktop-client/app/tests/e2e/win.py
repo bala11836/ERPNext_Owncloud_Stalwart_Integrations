@@ -289,6 +289,40 @@ foreach ($e in $root.FindAll([Windows.Automation.TreeScope]::Descendants, [Windo
     return [line.removeprefix("ControlType.") for line in out.splitlines()]
 
 
+def seen(window, x, y):
+    """What other programs get to see at this place of the screen, as "r,g,b": copied from the screen, asked of the window (as the node's help view does,
+    integrations/desktop-client/node/support/capture_windows.go), and from the small live picture that the taskbar and Alt+Tab are made of."""
+    out = _powershell(f"""
+Add-Type -AssemblyName System.Drawing, System.Windows.Forms
+Add-Type -TypeDefinition @'
+using System; using System.Runtime.InteropServices;
+public struct R {{ public int l, t, r, b; }}
+[StructLayout(LayoutKind.Sequential)] public struct P {{ public uint flags; public R to, from; public byte opacity; public int visible, client; }}
+public static class W {{
+  [DllImport("user32.dll")] public static extern bool PrintWindow(IntPtr w, IntPtr dc, uint flags);
+  [DllImport("user32.dll")] public static extern bool GetWindowRect(IntPtr w, out R r);
+  [DllImport("user32.dll")] public static extern bool GetWindowDisplayAffinity(IntPtr w, out uint a);
+  [DllImport("user32.dll")] public static extern bool SetProcessDPIAware();
+  [DllImport("dwmapi.dll")] public static extern int DwmRegisterThumbnail(IntPtr to, IntPtr from, out IntPtr id);
+  [DllImport("dwmapi.dll")] public static extern int DwmUpdateThumbnailProperties(IntPtr id, ref P p);
+}}
+'@
+[void][W]::SetProcessDPIAware()
+$w = [IntPtr]{window}; $r = New-Object R; [void][W]::GetWindowRect($w, [ref]$r); $a = [uint32]0; [void][W]::GetWindowDisplayAffinity($w, [ref]$a)
+function At($b, $x, $y) {{ $c = $b.GetPixel($x, $y); "$($c.R),$($c.G),$($c.B)" }}
+$b = New-Object Drawing.Bitmap 1, 1; $g = [Drawing.Graphics]::FromImage($b); $g.CopyFromScreen({x}, {y}, 0, 0, $b.Size); "screen $(At $b 0 0)"
+$b = New-Object Drawing.Bitmap ($r.r - $r.l), ($r.b - $r.t); $g = [Drawing.Graphics]::FromImage($b); $dc = $g.GetHdc(); $ok = [W]::PrintWindow($w, $dc, 2); $g.ReleaseHdc($dc)
+"window $(At $b ({x} - $r.l) ({y} - $r.t))"
+$f = New-Object Windows.Forms.Form; $f.FormBorderStyle = 'None'; $f.StartPosition = 'Manual'; $f.TopMost = $true; $f.ShowInTaskbar = $false; $f.BackColor = 'Red'; $f.SetBounds(0, 0, 320, 240); $f.Show()
+$id = [IntPtr]::Zero; $h = [W]::DwmRegisterThumbnail($f.Handle, $w, [ref]$id)
+$p = New-Object P; $p.flags = 9; $p.to.r = 320; $p.to.b = 240; $p.visible = 1; $h2 = [W]::DwmUpdateThumbnailProperties($id, [ref]$p)
+1..20 | ForEach-Object {{ [Windows.Forms.Application]::DoEvents(); Start-Sleep -Milliseconds 50 }}
+$b = New-Object Drawing.Bitmap 320, 240; $g = [Drawing.Graphics]::FromImage($b); $g.CopyFromScreen(0, 0, 0, 0, $b.Size)
+"thumbnail $(At $b ([int](({x} - $r.l) * 320 / ($r.r - $r.l))) ([int](({y} - $r.t) * 240 / ($r.b - $r.t))))"
+$f.Close(); "affinity $a"; "results $ok,$h,$h2" """)
+    return dict(line.split(" ", 1) for line in out.splitlines() if " " in line)
+
+
 def picture(path):
     _powershell(f"""
 Add-Type -AssemblyName System.Drawing

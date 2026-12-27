@@ -8,6 +8,7 @@ import datetime
 import importlib
 import json
 import sys
+import threading
 import types
 import unittest
 from pathlib import Path
@@ -1600,14 +1601,51 @@ class Windows(OwnerSite):
         self.assertEqual((self.state()['open'], self.world.committed['Personal Data Case'][first]['state']), ({}, 'Ended'))
         self.assertEqual(ownership._mirror(), self.state())
 
-    def test_a_commit_while_a_window_ends_loses_nobody_elses_change(self):
-        self.opened(user=A)
-
-        def another():
+    def another_call(self):
+        """Somebody else's request changes the record and commits, in a thread of its own."""
+        def run():
+            fake.local.request, fake.local.response = None, {}
             with ownership.change() as state:
                 state['marker'] = 'kept'
             self.world.commit()
-        with self.commits_inside(another):
+        thread = threading.Thread(target=run)
+        thread.start()
+        thread.join(20)
+        self.assertEqual(self.sealed()['marker'], 'kept')
+
+    def sealed(self):
+        return ownership.unseal(self.world.committed['Owner Record'][ownership.ROW]['sealed'])
+
+    def test_a_change_that_lost_its_lock_writes_over_nobody(self):
+        case = self.opened(user=A)
+        self.act(OWNER)
+        with self.commits_inside(self.another_call):
+            self.assertEqual(self.code(window.finish, case), 'in_progress', 'as when the row is held by somebody else: the call is sent again')
+        self.assertEqual((self.sealed()['marker'], list(self.state()['open'])), ('kept', [case]))
+        self.assertEqual(ownership._mirror(), self.sealed())
+        self.assertEqual(self.done(OWNER, window.finish, case)['state'], 'Ended')
+        self.assertEqual((self.sealed()['marker'], self.state()['open']), ('kept', {}))
+        self.assertEqual(ownership._mirror(), self.sealed())
+
+    def test_a_commit_inside_a_change_that_nobody_used_is_no_reason_to_refuse(self):
+        case = self.opened(user=A)
+        with self.commits_inside(lambda: None):
+            self.assertEqual(self.done(OWNER, window.finish, case)['state'], 'Ended')
+        self.assertEqual((self.state()['open'], self.roles()), ({}, {'System Manager'}))
+        self.assertEqual(ownership._mirror(), self.sealed())
+
+    def test_two_changes_in_one_request_are_one_after_the_other(self):
+        self.act(OWNER)
+        for value in ('one', 'two'):
+            with ownership.change() as state:
+                state['marker'] = value
+        self.world.commit()
+        self.assertEqual(self.sealed()['marker'], 'two')
+
+    def test_a_commit_while_a_window_ends_loses_nobody_elses_change(self):
+        self.opened(user=A)
+
+        with self.commits_inside(self.another_call):
             self.ticks(days=8)
         self.assertEqual((self.state()['open'], self.state().get('marker')), ({}, 'kept'))
         self.assertEqual(ownership._mirror(), self.state())

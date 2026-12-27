@@ -259,16 +259,21 @@ def change():
     """The one way to change the record: its row is locked first (InnoDB gives the newest committed text to a locking
     read), so two people acting at the same moment run one after the other and the second sees what the first did. What
     the block leaves in the yielded dict is sealed and written in the caller's own transaction; a refusal inside writes
-    nothing. A change inside a change is part of it."""
+    nothing. A change inside a change is part of it.
+    A commit inside the block (Frappe makes one when it ends the sessions of an account whose user type changes) gives the lock back. So the row is
+    locked and compared once more before it is written: when somebody changed it meanwhile, this call is refused like one that did not get the lock,
+    and the app sends it again. What was committed inside the block stays."""
     from erpnext_drive_integrations.custom_hr import request_log
     opened = getattr(frappe.local, OPEN_LOCAL, None)
     if opened is not None:
         yield opened
         return
-    try:
-        rows = frappe.db.sql(f'SELECT `{FIELD}` FROM `tab{DOCTYPE}` WHERE name=%s FOR UPDATE', (ROW,))
-    except request_log._busy():
-        request_log.in_progress()
+    def locked():
+        try:
+            return frappe.db.sql(f'SELECT `{FIELD}` FROM `tab{DOCTYPE}` WHERE name=%s FOR UPDATE', (ROW,))
+        except request_log._busy():
+            request_log.in_progress()
+    rows = locked()
     if not rows:
         refuse('owner_record_unreadable')   # `setup` makes the row at every install and migrate
     state, _damaged = _newer(unseal(rows[0][0]), _mirror())
@@ -285,6 +290,9 @@ def change():
         state['handed'] = now().isoformat()
     if json.dumps(state, sort_keys=True, default=str) == before:
         return
+    again = locked()
+    if not again or again[0][0] != rows[0][0]:
+        request_log.in_progress()
     from erpnext_drive_integrations.custom_hr import installed
     installed.stamp(state, json.loads(before))
     state['v'] += 1

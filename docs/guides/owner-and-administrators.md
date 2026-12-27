@@ -387,7 +387,7 @@ It replaces decisions 13 and 26 of 1 December 2026 ("the HR Head and the admin")
 
 | Where | What |
 |:--|:--|
-| `erpnext_drive_integrations/custom_hr/ownership.py` | the sealed record **Owner Record** (encrypted, no role has a right on it) with a copy in the sign-in registry; naming, confirming, passing on, the server commands |
+| `erpnext_drive_integrations/custom_hr/ownership.py` | the sealed record **Owner Record** (encrypted, no role has a right on it) with a copy in the sign-in registry; one change at a time (`change`: the row is locked, and compared again before it is written; `in_progress` when somebody else was first); naming, confirming, passing on, the server commands |
 | `custom_hr/administrators.py` | who is an administrator; adding, removing, leaving, pausing, lifting; the hourly check |
 | `custom_hr/installed.py` | who installed whom, the owner's list, one person one of the two roles, the heads of the departments; `tests/test_installed.py` |
 | `custom_hr/owner_recovery.py` | getting ownership back |

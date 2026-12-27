@@ -152,7 +152,11 @@ class World:
                     self.committed[doctype].pop(name, None)
                 else:
                     self.committed.setdefault(doctype, {})[name] = row
-        for call in self._end():
+        opened = getattr(fake.local, ownership.OPEN_LOCAL, None)
+        after = self._end()
+        if opened is not None:   # a commit inside `ownership.change` ends the transaction and its lock, not the change
+            setattr(fake.local, ownership.OPEN_LOCAL, opened)
+        for call in after:
             call()
 
     def savepoint(self, name):

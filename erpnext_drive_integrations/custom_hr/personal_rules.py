@@ -30,7 +30,10 @@ KINDS = {
               'Shift Schedule Assignment'),
     'pay': PAY_OF_A_PERSON + PAY_MORE}
 TYPES = tuple(doctype for kind in KINDS.values() for doctype in kind)
-KIND_OF = {doctype: kind for kind, types in KINDS.items() for doctype in types}
+# Personal, but part of other people's daily work: licence and address; what an hour of a person costs (a timesheet's rows carry it too).
+# Closed to administrators; whoever has a role of the fleet or of projects works as before, and an administrator still gives those roles.
+WORK = ('Driver', 'Activity Cost', 'Timesheet')
+KIND_OF = {**{doctype: kind for kind, types in KINDS.items() for doctype in types}, **dict.fromkeys(WORK, 'employees')}
 # Our own records with a person's picture, face, face score or place. Their code decides who opens which (permissions.py).
 FACE_TYPES = ('Field Face Enrolment', 'Field Face Capture', 'Field Face Attempt', 'Field Face Change', 'Biometric Consent',
               'Blocked Face', 'Field Attendance Entry', 'Field Fence Event')
@@ -55,7 +58,7 @@ CHILDREN = ('Salary Detail', 'Payroll Employee Detail', 'Salary Slip Leave', 'Sa
             'Appraisal KRA', 'Appraisal Goal', 'Employee Skill', 'Employee Training', 'Job Offer Term', 'Job Offer Component',
             'Interview Detail', 'Skill Assessment', 'Travel Itinerary', 'Travel Request Costing', 'Expense Claim Detail',
             'Expense Claim Advance', 'Earned Leave Schedule', 'Employee Education', 'Employee External Work History', 'Employee Document',
-            'Employee Profile Section', 'Employee Boarding Activity')
+            'Employee Profile Section', 'Employee Boarding Activity', 'Timesheet Detail', 'Driving License Category')
 # Copies and logs about other records (personal_data.KEPT) and the papers.
 COPIES = ('Version', 'Deleted Document', 'Comment', 'Communication', 'Email Queue', 'Email Queue Recipient', 'Data Import',
           'Data Import Log', 'Activity Log', 'Document Share Key', 'Error Log', 'Submission Queue', 'Integration Request', 'Milestone',
@@ -70,7 +73,7 @@ ACCOUNTS = frozenset({'Accounts Manager', 'Accounts User', 'Auditor'})
 SHOWING = ('title_field', 'search_fields', 'image_field', 'sort_field')
 
 # The rights on these are changed on the server only.
-RIGHTS = frozenset((*TYPES, *FACE_TYPES, 'Employee', 'Personal Data Case'))
+RIGHTS = frozenset((*TYPES, *WORK, *FACE_TYPES, 'Employee', 'Personal Data Case'))
 # Roles for daily work that open records of people at a site. An administrator gives them to others, never to himself.
 EVERYDAY = frozenset({'Field Supervisor', 'Field Attendance Approver', 'Field Attendance Verifier'})
 # A secret that signs somebody in: put on an account, whoever knows it is that person.
@@ -103,7 +106,7 @@ def _named(types):
     return re.compile(r'tab\s*(' + '|'.join(re.escape(d).replace(r'\ ', r'\s+') for d in sorted(types, key=len, reverse=True)) + r')\b', re.IGNORECASE)
 
 
-_TABLES = _named((*TYPES, *FACE_TYPES, *CHILDREN, *COPIES, 'Bank Account', 'Personal Data Case'))
+_TABLES = _named((*TYPES, *WORK, *FACE_TYPES, *CHILDREN, *COPIES, 'Bank Account', 'Personal Data Case'))
 _MONEY = _named((*MONEY, 'Bank Transaction'))
 _EMPLOYEE = re.compile(r'tabEmployee\b', re.IGNORECASE)
 _FIELDS = re.compile(r'\*|\b(handler|' + '|'.join(EMPLOYEE_LEVELS) + r')\b', re.IGNORECASE)
@@ -135,7 +138,7 @@ def reads_money(text):
 OPEN_MODULES = frozenset({'Accounts', 'Assets', 'Buying', 'CRM', 'Selling', 'Stock', 'Manufacturing', 'Subcontracting', 'Projects',
                           'Maintenance', 'Quality Management', 'Support', 'Setup', 'Regional', 'Geo', 'GST India', 'VAT India', 'Team Tasks'})
 OPEN_TYPES = frozenset({'User', 'Employee', 'DocType', 'DocField', 'Custom Field'})   # the last three: Insights reads how tables hang together
-CLOSED_TYPES = frozenset({'Activity Cost', 'Driver', 'Contract', 'Subscription', 'Employee Group Table', 'Transaction Deletion Record'})
+CLOSED_TYPES = frozenset({'Contract', 'Subscription', 'Employee Group Table', 'Transaction Deletion Record'})
 _QUOTED = re.compile(r'[`"]\s*tab([^`"]+)[`"]', re.IGNORECASE)
 _BARE = re.compile(r'(?<![`"\w])tab(\w+)', re.IGNORECASE)
 _INSIDE = re.compile(r'(?<![\w`.])[`"]?__\w+|\b(mysql|performance_schema|sys)[`"]?\s*\.', re.IGNORECASE)
@@ -158,7 +161,7 @@ def _plain(name):
 
 
 _STORED = re.compile(r'tab(' + '|'.join(_plain(d) for d in (
-    *TYPES, *FACE_TYPES, *CHILDREN, *COPIES, *MONEY, 'Employee', 'Bank Transaction'))
+    *TYPES, *WORK, *FACE_TYPES, *CHILDREN, *COPIES, *MONEY, 'Employee', 'Bank Transaction'))
     + r')(?![a-z]|_[a-z]{4,})')
 
 

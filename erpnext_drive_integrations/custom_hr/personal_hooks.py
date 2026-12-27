@@ -32,7 +32,8 @@ TYPES = ("Additional Salary", "Appointment Letter", "Appraisal", "Arrear", "Atte
 PARTIES = ("Bank Account", "Bank Transaction", "Contract", "Subscription")
 
 # Those whose rows personal_people.py keeps by person (the same names as its TYPES); pay records have their own rule (pay_hooks).
-BY_PERSON = tuple(each for each in TYPES if each != "Employee" and each not in PAY_DOCTYPES)
+WORK = ("Driver", "Activity Cost", "Timesheet")   # the same names as personal_rules.WORK
+BY_PERSON = tuple(each for each in TYPES if each != "Employee" and each not in PAY_DOCTYPES) + WORK
 
 
 def _on(handler, *events):
@@ -50,7 +51,7 @@ doc_events = {**{kind: _on(D + "guard_about", "validate") for kind in ("Notifica
                                                                     "Web Form", "Assignment Rule", "Milestone Tracker")},
               **{kind: _on(D + "guard_script", "validate") for kind in ("Client Script", "Custom HTML Block")},
               # Every personal type and Employee (the same names as personal_rules; a test keeps them equal).
-              **{each: {"before_insert": W + "guard_new_site", "validate": W + "guard_import"} for each in TYPES},
+              **{each: {"before_insert": W + "guard_new_site", "validate": W + "guard_import"} for each in (*TYPES, *WORK)},
               "Data Import": {"before_insert": W + "guard_new_site"}}
 auth_hooks = [T + "install", W + "before_work", D + "watch_forms"]
 before_job = [T + "before_job", W + "before_job"]

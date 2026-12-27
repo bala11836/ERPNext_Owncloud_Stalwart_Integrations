@@ -332,7 +332,7 @@ class Rights:
 class TheWayBack(OwnerSite):
     def test_an_older_release_finds_what_it_had(self):
         site = Rights()
-        for doctype in (*personal_rules.TYPES, 'Employee', 'User', 'Email Queue'):
+        for doctype in (*personal_rules.TYPES, *personal_rules.WORK, 'Employee', 'User', 'Email Queue'):
             site.add('DocPerm', parent=doctype, role='System Manager', permlevel=0, if_owner=0, read=1, write=1, create=1, export=1)
             if doctype not in ('User', 'Email Queue'):
                 site.add('DocPerm', parent=doctype, role=HEAD, permlevel=0, if_owner=0, read=1, write=1)

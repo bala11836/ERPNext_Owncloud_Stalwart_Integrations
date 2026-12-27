@@ -162,6 +162,8 @@ It replaces decisions 13 and 26 of 1 December 2026 ("the HR Head and the admin")
   before loses it when the site has a confirmed owner, and waits for that owner; before that nothing is taken. An HR Head who is no administrator keeps the role.
 - **Attendance, check-ins, leave, shifts, expense claims, appraisals, grievances and the like open by person** (`personal_people.py`), not by the role
   Employee: one's own, those of the people below one, and those one is named to decide. An administrator gets one's own and what they are named for.
+- **Drivers (licence, address), Activity Cost and Timesheet (what an hour of a person costs)** are closed to administrators but their own, whatever other role
+  they hold. Whoever works with them (fleet, projects, delivery) keeps them, and an administrator still gives those roles to others.
 - **Employees' bank accounts and payments** (Bank Account, Bank Transaction, Contract, Subscription) show to the Accounts roles, the HR Head and the person.
 - **An account stays with its employee:** no administrator renames, merges or deletes a person's account, links an account to an employee, or names an
   administrator as approver or manager. The HR Head does. Nobody who is an administrator takes off or changes their own User Permissions.

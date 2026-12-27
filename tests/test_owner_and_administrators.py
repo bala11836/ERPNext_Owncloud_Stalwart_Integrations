@@ -1095,6 +1095,31 @@ class TheReview(OwnerSite):
         modules['frappe.desk.page.setup_wizard.setup_wizard'].setup_complete = setup_complete
         return mock.patch.dict('sys.modules', modules)
 
+    def test_the_wizard_makes_its_own_report_rights_and_nobody_else_does(self):
+        """P403: Frappe HR's step for India, in the wizard's request only; neither a flag nor the same call later opens it."""
+        self.new_site()
+        made = []
+
+        def rights(new=True):
+            self.world.event('Custom Role', 'validate', Row(report='Any', ref_doctype='Employee', is_new=lambda: new))
+            made.append(new)
+        with self.real_order(stages=[rights]):
+            self.act('Administrator', 'qr', app=False)
+            self.assertEqual(self.code(rights), 'server_only', 'before the wizard')
+            administrators.setup_complete(args='{}')
+            self.assertEqual(made, [True])
+            self.assertEqual(self.code(rights), 'server_only', 'after it, in the same request')
+            self.world.commit()
+            self.act('Administrator', 'qr', app=False)
+            fake.flags['in_setup_wizard'] = True
+            self.addCleanup(fake.flags.pop, 'in_setup_wizard', None)
+            self.assertEqual(self.code(rights), 'server_only', 'the flag alone')
+            self.assertEqual(self.code(administrators.setup_complete, args='{}'), 'server_only')
+        self.new_site()
+        with self.real_order(stages=[lambda: rights(new=False)]):
+            self.act('Administrator', 'qr', app=False)
+            self.assertEqual(self.code(administrators.setup_complete, args='{}'), 'server_only', 'a row that is there stays as it is')
+
     def test_the_wizard_signs_in_as_the_account_it_made(self):
         self.new_site()
         with self.real_order():

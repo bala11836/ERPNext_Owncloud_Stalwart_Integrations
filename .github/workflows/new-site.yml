@@ -38,4 +38,4 @@ jobs:
         run: docker exec -w /bench/sites erp /bench/env/bin/python -u /src/tools/new_site/trial.py
       - name: What the server wrote
         if: failure()
-        run: docker exec erp bash -c 'tail -n 150 /bench/logs/web.txt; tail -n 80 /bench/logs/frappe.log' || true
+        run: docker exec erp bash -c 'grep -v "Form Dict" /bench/logs/web.txt | tail -n 150' || true

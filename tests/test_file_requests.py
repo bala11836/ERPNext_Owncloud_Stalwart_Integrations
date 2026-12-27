@@ -1254,7 +1254,7 @@ class Sender(Case):
     def sorry():
         return [m for m in MAILS if 'could not accept' in m['message']]
 
-    def test_our_people_hear_of_a_refusal_only_when_they_were_told_to_wait(self):
+    def test_our_people_always_hear_of_a_refusal_after_a_wait(self):
         for hour in (False, True):
             with self.subTest(hour):
                 self.addCleanup(setup().stop)
@@ -1269,10 +1269,15 @@ class Sender(Case):
                 with mock.patch.object(incoming, 'scan', lambda path: ('locked_archive', 'too deep')):
                     file_requests.scan_waiting()
                     file_requests.scan_waiting()
-                self.assertEqual([m['recipients'] for m in self.sorry()], [[p] for p in OURS] if hour else [])
+                self.assertEqual([m['recipients'] for m in self.sorry()], [[p] for p in OURS], 'once each')
         self.assertEqual(self.sorry()[0]['message'],
                          '<p>We could not accept -b-Plan.pdf. Please ask the sender for another file.</p>')
         self.assertEqual(self.sorry()[0]['headers']['In-Reply-To'], '<first@supplier.example>')
+
+    def test_a_file_refused_at_once_is_between_the_sender_and_the_page(self):
+        with mock.patch.object(incoming, 'scan', lambda path: ('locked_archive', 'too deep')):
+            self.assertEqual(upload(self.secret)['code'], 'refused_kind')
+        self.assertEqual((self.sorry(), self.beside()), ([], 'asked'))
 
     def test_a_file_refused_or_lost_after_the_wait_does_not_count_as_received(self):
         for lost in (False, True):

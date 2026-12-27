@@ -105,8 +105,8 @@ unread every minute. Leave `cloud_file_requests` in the site config until the ro
    the file. Then name, kind and content are checked and the virus scanner reads it. If the scanner does not answer,
    the file waits, nobody can open it, and it is tried again every minute for as long as that takes. After an hour
    our recipients read once, in the thread: "The sender uploaded Plan.pdf. We are still checking it for viruses. You will
-   get it when the check is done.", and administrators get an alert that ends by itself. If that file is then refused, the
-   same people read once: "We could not accept Plan.pdf. Please ask the sender for another file." (a virus has its own mail).
+   get it when the check is done.", and administrators get an alert that ends by itself. If a file that had to wait is
+   refused or lost, however short the wait was, each of our recipients reads once: "We could not accept Plan.pdf. Please ask the sender for another file." (a virus has its own mail).
 6. **All of our recipients of the first mail are told**, each in a mail of their own in the same thread: "The file you
    were sent is ready" with an address, or that it had a virus and was not kept.
 7. **Opening it.** Any signed-in colleague with the address may download the file. Each opening is recorded. The address
@@ -129,7 +129,7 @@ unread every minute. Leave `cloud_file_requests` in the site config until the ro
 | `ended` | The sender did not upload the file in time. |
 | `virus` | The sender's file had a virus. We did not keep it. (until a clean file came) |
 | `locked` | The upload link was locked after too many wrong codes. Please write to the sender. |
-| `refused` | nothing yet: no text was agreed. What came had to wait for the scanner and was then not kept, or was lost |
+| `refused` | We could not accept the file. Please ask the sender for another one. (it had to wait for the scanner and was then not kept, or was lost) |
 | `not_asked`, `not_a_file_link` | nothing |
 
 ## 4. The rules
@@ -325,8 +325,6 @@ job asks the scanner once whether it is there and scans for at most 60 seconds a
 - A very large mail text (text size times number of listed hosts above 192 MB) is not searched by the mail server.
 - An address that ended is not renewed for the same mail; the page asks the sender to write to the person.
 - When all our recipients were blind copies, the first of them is named to the sender.
-- A file that waited for less than an hour and is then refused goes, and nobody is told by mail: only the state `refused`
-  and the trail say so.
 - After a late refusal the sender's link has ended; the page asks them to write to the person.
 - A file the scanner never answers about, while it answers about others, waits for ever; the error log says so every hour.
 - Reminders go on when the sender sends the file in a new mail, or as an answer to another mail than ours.

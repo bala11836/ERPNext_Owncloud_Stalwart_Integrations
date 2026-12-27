@@ -1194,7 +1194,8 @@ affected. The points are design, not the owner's words.
 
 - **Decided:** the owner and the MD, 27 December 2026: the HR Head decides on the phone who opens a mailbox that is not their
   own: a shared one, one of somebody who has left, or one in an emergency. Nobody decides for themselves; the person hears of
-  an emergency at once (the setting starts so); a leaver's opening closes by itself and is made longer with a reason. The texts of the steps are agreed.
+  an emergency at once (the setting starts so); a leaver's opening closes by itself and is made longer with
+  a reason. The texts of the steps are agreed.
 - **What:** under More, only for who the server names in its start answer. Who opens what, "Open a mailbox", "Extend" and
   "Close"; each step is signed with the fingerprint. While opening a leaver's mailbox one tick says who takes over.
 - **Why online only:** each step opens or closes somebody's mail at that moment. So nothing of the page is kept on the phone,

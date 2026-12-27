@@ -142,7 +142,7 @@ object Mailboxes {
     fun reminds(row: OpenMailbox): Boolean = row.kind == MailboxKind.LEFT && row.endsSoon && row.mayExtend
 
     /** Which mailbox it is, where the sentence only has the person's name: two people may have the same one. */
-    fun mailbox(address: String): String = "Mailbox: ${address(address)}" // NEW TEXT, needs both words
+    fun mailbox(of: String): String = "Mailbox: ${address(of)}" // NEW TEXT, needs both words
 
     fun reader(reader: MailboxReader): String = "For: ${address(reader.user)}" // NEW TEXT, needs both words
 
@@ -256,25 +256,25 @@ object Mailboxes {
             ?: "${name(row.reader)} can read it. $BY_ITSELF", // NEW TEXT, needs both words
     )
 
-    /** MA8: the server sends these as the bare code. All: NEW TEXT, needs both words (from the guide content-privacy, section 8). */
+    /** MA8: the server sends these as the bare code. Proposed in the guide content-privacy, section 8. */
     internal val WORDS: Map<String, String> = mapOf(
-        "mailbox_hr_head_only" to "Only the HR Head decides this.",
-        "mailbox_no_hr_head" to "There is no HR Head yet. Ask the owner.",
-        "mailbox_two_roles" to "You are HR Head and administrator. Ask the owner to change one of the two.",
-        "mailbox_owner_decides" to "This is the mailbox of an HR Head. Only the owner decides.",
-        "mailbox_not_for_yourself" to "You cannot decide this for yourself. Ask another HR Head or the owner.",
-        "mailbox_reason" to "Please write why.",
-        "mailbox_still_here" to "This person still works here. It opens only in an emergency.",
-        "mailbox_open_already" to "This mailbox is already open for this person.",
-        "mailbox_own_already" to "This is already the person's own mailbox.",
-        "mailbox_reader_own" to "This person needs a mailbox of their own first.",
-        "mailbox_reader_admin" to "An administrator cannot open somebody's personal mailbox.",
-        "mailbox_second_only" to "This mailbox belongs to others. Refuse this, then open it as a second mailbox.",
-        "mailbox_of_the_owner" to "The owner's mailbox is not opened here.",
-        "mailbox_not_one_person" to "This mailbox cannot be opened for anybody.",
-        "mailbox_name_waits" to "A name or mail address was changed and the owner has not answered yet. Try again after that.",
-        "mailbox_not_longer" to "Only the mailbox of somebody who has left can stay open longer.",
-        "mailbox_not_ready" to "This does not work at the moment. Try again in a few minutes.",
+        "mailbox_hr_head_only" to "Only the HR Head decides this.", // NEW TEXT, needs both words
+        "mailbox_no_hr_head" to "There is no HR Head yet. Ask the owner.", // NEW TEXT, needs both words
+        "mailbox_two_roles" to "You are HR Head and administrator. Ask the owner to change one of the two.", // NEW TEXT, needs both words
+        "mailbox_owner_decides" to "This is the mailbox of an HR Head. Only the owner decides.", // NEW TEXT, needs both words
+        "mailbox_not_for_yourself" to "You cannot decide this for yourself. Ask another HR Head or the owner.", // NEW TEXT, needs both words
+        "mailbox_reason" to "Please write why.", // NEW TEXT, needs both words
+        "mailbox_still_here" to "This person still works here. It opens only in an emergency.", // NEW TEXT, needs both words
+        "mailbox_open_already" to "This mailbox is already open for this person.", // NEW TEXT, needs both words
+        "mailbox_own_already" to "This is already the person's own mailbox.", // NEW TEXT, needs both words
+        "mailbox_reader_own" to "This person needs a mailbox of their own first.", // NEW TEXT, needs both words
+        "mailbox_reader_admin" to "An administrator cannot open somebody's personal mailbox.", // NEW TEXT, needs both words
+        "mailbox_second_only" to "This mailbox belongs to others. Refuse this, then open it as a second mailbox.", // NEW TEXT, needs both words
+        "mailbox_of_the_owner" to "The owner's mailbox is not opened here.", // NEW TEXT, needs both words
+        "mailbox_not_one_person" to "This mailbox cannot be opened for anybody.", // NEW TEXT, needs both words
+        "mailbox_name_waits" to "A name or mail address was changed and the owner has not answered yet. Try again after that.", // NEW TEXT, needs both words
+        "mailbox_not_longer" to "Only the mailbox of somebody who has left can stay open longer.", // NEW TEXT, needs both words
+        "mailbox_not_ready" to "This does not work at the moment. Try again in a few minutes.", // NEW TEXT, needs both words
     )
 
     /** Refused only for its time: an earlier try of the same decision, whose answer was lost, may have been carried out. */

@@ -10,7 +10,7 @@
   (CHANGED), every week while an account is off or was taken away (UNTOLD), once for somebody who has left since or never had an account (NO_ACCOUNT).
 * **What was arranged before the yes** is seen too: who approves is shown that the person has left or counts as who asks (`person_is` in the
   list), and the owner has a line when nobody was told because of it (HAD_LEFT, IS_READER), and when the account that was told was linked to
-  the person in the LINKED_DAYS before the yes (NEW_ACCOUNT). Silent only: several people, nobody known, set-up.
+  the person in the LINKED_DAYS before the yes (NEW_ACCOUNT). Then every account the staff record had in that time is told as well (`_before`). Silent only: several people, nobody known, set-up.
   An open window silences nothing here: the act is that of who approved it.
 * **Only the owner holds it back,** as with a mailbox opened in an emergency (mailbox_message.py): the HR Head asks, with the approval or
   before the first reading, and the owner signs. While nobody answered it waits no longer than the case is open. After HOLD_DAYS the owner is asked again,
@@ -19,6 +19,7 @@
 It stands in the sealed owner record under `tell`, by case. A message that could not be written is tried again every ten minutes.
 """
 import datetime
+import json
 
 import frappe
 
@@ -28,7 +29,7 @@ HOLD_DAYS = 14   # as `mailbox_hold_days` starts with
 # Their sentences are not agreed yet: no line until they stand in admin_record.rules.SAID.
 UNTOLD, NO_ACCOUNT, CHANGED = 'line_record_untold', 'line_record_no_account', 'line_record_changed'
 HAD_LEFT, IS_READER, NEW_ACCOUNT = 'line_record_had_left', 'line_record_is_reader', 'line_record_new_account'
-LINKED_DAYS = 7
+LINKED_DAYS = 90
 TOLD = 'erpnext_drive_integrations.custom_hr.personal_told.report_lines'
 LEFT_DAYS = 90   # so long the message still waits for somebody who left after the yes: they may be back
 AGAIN_DAYS = 7
@@ -53,7 +54,7 @@ def _who(row, doc):
     account = (now or {}).get('user_id') or None
     person_is = None if not now else 'asker' if _reads_own(row, employee) or personal_who.same_person(account, row.administrator) else \
         'left' if now.status == 'Left' else None
-    return {'employee': employee if now else None, 'account': account, 'person_is': person_is, 'linked': bool(account) and _just_linked(employee)}
+    return {'employee': employee if now else None, 'account': account, 'person_is': person_is, **_links(employee, account)}
 
 
 def person_is(row):
@@ -61,12 +62,32 @@ def person_is(row):
     return _who(row, frappe.get_doc(row.record_type, row.record_name))['person_is']
 
 
-def _just_linked(employee):
-    """Whether the account came onto the staff record, or the record itself was made, in the last LINKED_DAYS."""
-    from erpnext_drive_integrations.custom_hr import work_from_home
-    changed = work_from_home._last_change('Employee', employee, work_from_home._changed('user_id'), 'user_id') or {}
-    since = frappe.utils.now_datetime() - datetime.timedelta(days=LINKED_DAYS)
-    return any(at and frappe.utils.get_datetime(at) >= since for at in (changed.get('creation'), frappe.db.get_value('Employee', employee, 'creation')))
+def _links(employee, account):
+    """`linked`: whether the account came onto the staff record, or the record itself was made, in the last LINKED_DAYS. `before`: the other
+    accounts that stood on it in that time."""
+    if not account:
+        return {'linked': False, 'before': []}
+    since, before, linked = frappe.utils.now_datetime() - datetime.timedelta(days=LINKED_DAYS), set(), False
+    for row in frappe.get_all('Version', filters={'ref_doctype': 'Employee', 'docname': employee, 'data': ['like', '%"user_id"%']}, fields=['data', 'creation']):
+        if not row.get('creation') or frappe.utils.get_datetime(row['creation']) < since:
+            continue
+        try:
+            changed = json.loads(row.get('data') or '{}').get('changed') or []
+        except ValueError:
+            continue
+        for each in changed:
+            if isinstance(each, (list, tuple)) and each and each[0] == 'user_id':
+                linked = True
+                before.update(str(user) for user in each[1:3] if user)
+    made = frappe.db.get_value('Employee', employee, 'creation')
+    return {'linked': linked or bool(made) and frappe.utils.get_datetime(made) >= since, 'before': sorted(before - {account})}
+
+
+def _before(row, one):
+    """Of the accounts linked before: switched on, not the reader's, and on nobody else's staff record."""
+    from erpnext_drive_integrations.custom_hr import personal_who
+    return [user for user in one.get('before') or [] if frappe.db.get_value('User', user, 'enabled') and not personal_who.same_person(user, row.administrator)
+            and not set(frappe.get_all('Employee', filters={'user_id': user}, pluck='name')) - {one['employee']}]
 
 
 def _staff(employee):
@@ -172,15 +193,19 @@ def _moment(read):
 
 
 def _tell(row, one):
-    """Whether the message is written."""
-    account = _reach(row, one)
-    if not account:
-        return False
+    """Whether the message is written to the person's account. An account that was linked before gets its own once, and never counts as the person."""
+    account, told = _reach(row, one), one.setdefault('told', [])
+    people = [user for user in dict.fromkeys([account, *_before(row, one)]) if user and user not in told]
+    if not people:
+        return bool(account)
     from erpnext_drive_integrations.admin_record import rules
     what = rules.TRIED.get(rules.PRIVATE.get(row.record_type), rules.TRIED['personnel'])[0]
     line = personal_texts.text('notice_record_read', name=ownership.full_name(row.administrator), record=what.removeprefix('a ').removeprefix('an '),
                                moment=_moment(one['read']), by=ownership.full_name(one['approver']), reason=str(row.reason or '').rstrip(' .'))
-    if not ownership.tell([account], 'notice_record_read', mail=False, line=line):
+    for user in people:
+        if ownership.tell([user], 'notice_record_read', mail=False, line=line):
+            told.append(user)
+    if account not in told or set(people) - set(told):
         return False
     _window()._step('told', row)
     return True

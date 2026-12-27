@@ -11,13 +11,16 @@ For the administrators' page "Websites" (System Manager):
 - `requests`, `decide`: what people asked for, and the decision.
 
 For the person at the Desk (signed in; the outside window never calls the ERP):
-- `sites`: the sites they may open. `ask`: a site that is not on the list. `answers`, `seen`: the decisions they have not
+- `sites`: the sites they may open. `ask`: a site that is not on the list, with its full address. `answers`, `seen`: the decisions they have not
   seen. `record`: a file that went up to a site or came down from it.
 
 For a thin client:
 - `blocked` (guest; the Work session's ticket is the proof, as for the session's events and LocalSend's reports):
   counts of addresses a listed site's own page asked for and its policy refused. Stored without the person: the address,
   the site, how many times, when. Each new one gives one line in the alert inbox.
+- `ask_from_pc`: `ask` for its web helper; the person is the ticket's. `mark_for_pc`: the name and the time for its web window.
+- The full address of a request stands in the request alone, for the administrators' page: never in a log, an alert or an
+  error (`_forget`), nor in the record's version history (it is never emptied by a save).
 
 Every request, answer, tick, decision and file is a line in "Thin Client Web Log", which nobody can change; what a
 person only tried to open is not kept. Site config `cloud_thinclient_settings_publisher` (written by the deployment
@@ -45,6 +48,10 @@ READ_MAX = 512 * 1024            # the publisher's answer: as much as it takes i
 DAY = 86400
 SHA256 = re.compile(r'[0-9a-f]{64}')
 RECORDS_PER_HOUR = 600           # files per person: far above any day's work, a floor against filling the log
+# Our own applications, as the build puts this company's addresses in; with those of the site config (`_our_addresses`).
+OUR_SITES = ('https://erp.example.com', 'https://sso.example.com', 'https://drive.example.com', 'https://office.example.com',
+             'https://mail.example.com', 'https://dms.example.com', 'https://chat.example.com', 'https://respond.example.com',
+             'https://www.example.com/')
 BLOCKED_CALLS_PER_MINUTE = 600   # per address: a few hundred thin clients behind one office address, each once a minute
 
 
@@ -57,7 +64,7 @@ def _limited(fn):
     except ImportError:
         @functools.wraps(fn)
         def refused(*args, **kwargs):
-            frappe.log_error(title='Thin client blocked addresses refused: Frappe\'s rate limiter is missing')
+            frappe.log_error(title='Thin client call refused: Frappe\'s rate limiter is missing')
             frappe.local.response['http_status_code'] = 503
             return {'ok': False, 'error': 'ws_unavailable', 'message': 'not available'}
         return refused
@@ -286,6 +293,13 @@ def _own_host():
     return (urllib.parse.urlsplit(frappe.utils.get_url()).hostname or '').lower()
 
 
+def _our_addresses():
+    conf = frappe.conf
+    inside = [(conf.get('cloud_private_network') or {}).get('base_url'), (conf.get('cloud_signup_authentik') or {}).get('url')]
+    return [*OUR_SITES, *inside, *(conf.get(key) for key in (
+        'host_name', 'cloud_chat_web_url', 'hov_respond_host', 'hov_respond_url', 'cloud_test_identity_origin'))]
+
+
 def _change(doc, old, blocked_, new, given):
     """The one way the list changes: checked, judged by the guidelines, stored, logged, told to the other administrators
     and published. (rows, None), or (None, the refusal) with nothing changed."""
@@ -337,7 +351,7 @@ def _change(doc, old, blocked_, new, given):
 
 def _waiting(host=None):
     return frappe.get_all(REQUEST, filters={'state': 'Waiting', **({'host': host} if host else {})},
-                          fields=['name', 'user', 'host', 'reason', 'asked_at'], order_by='asked_at asc', limit=0)
+                          fields=['name', 'user', 'host', 'reason', 'asked_at', 'url', 'from_url', 'client'], order_by='asked_at asc', limit=0)
 
 
 def _close(waiting, state, answer=''):
@@ -347,11 +361,19 @@ def _close(waiting, state, answer=''):
         doc.update({'state': state, 'answer': answer, 'decided_by': frappe.session.user,
                     'decided_at': sessions._dt(sessions.clock())})
         _write(doc)
+        less = {'url': web_sites.before_query(doc.get('url')), 'reason': web_sites.hosts_only(doc.get('reason') or '')}
+        if any(doc.get(key) != value for key, value in less.items()):      # also an address pasted into the reason
+            _keep_address(found['name'], **less)
         own = ' (their own request)' if found['user'] == frappe.session.user else ''
-        _log(state.lower(), found['host'], detail=f"asked by {found['user']}{own}" + (f': {answer}' if answer else ''),
+        _log(state.lower(), found['host'], detail=f"asked by {found['user']}{own}" + (f': {web_sites.hosts_only(answer)}' if answer else ''),
              request=found['name'])
     for host in sorted({found['host'] for found in waiting}):
         _try_alert(web_sites.request_alert('', host, '', 'resolved'))
+
+
+def _keep_address(name, **values):
+    """Less of a request's address, past the record's save: a save would keep what was there in the version history."""
+    frappe.db.set_value(REQUEST, name, values, update_modified=False)
 
 
 def _answer_listed(rows):
@@ -402,7 +424,8 @@ def ignore(site=None, host=None):
 def requests():
     """What people asked for and nobody decided yet, the oldest first."""
     _admin()
-    return {'requests': [{'id': w['name'], 'host': w['host'], 'reason': w['reason'],
+    return {'requests': [{'id': w['name'], 'host': w['host'], 'reason': w['reason'], 'url': w['url'] or '',
+                          'from_url': w['from_url'] or '', 'client': w['client'] or '',
                           'person': sessions._full_name(w['user']), 'asked': sessions._unix(w['asked_at'])}
                          for w in _waiting()]}
 
@@ -447,13 +470,38 @@ def sites():
 
 
 @frappe.whitelist(methods=['POST'])
-def ask(host=None, reason=None):
-    """A site that is not on the list. The state comes before the reason is looked at, so the Desk learns by a call
-    without one whether the person may ask (`no_reason`) or not (`never`). Only a request is kept, never what was only
-    tried."""
+def ask(host=None, reason=None, url=None, from_url=None, client=None):
+    """A site that is not on the list: `url` in full (or only `host`), the page whose link led there, `client` windows or
+    thin. The state comes before the reason is looked at, so the Desk learns by a call without one whether the person may
+    ask (`no_reason`) or not (`never`). Only a request is kept, never what was only tried."""
     user = _person()
+    _forget()
+    return _safely(_ask, user, host, reason, url, from_url, client)
+
+
+def _forget():
+    """Frappe writes the request's fields into every error it keeps (Error Log): not the address, the reason or the ticket."""
+    for key in ('url', 'from_url', 'reason', 'ticket'):
+        (frappe.local.form_dict or {}).pop(key, None)
+
+
+def _safely(fn, *args):
+    """An error that got out would be kept with the values it was made from, the address and the ticket among them: only its
+    kind is kept."""
     try:
-        host = web_sites.parse_host(host)
+        return fn(*args)
+    except Exception as exc:  # noqa: BLE001 - see above
+        kind = type(exc).__name__
+    _forget()
+    frappe.db.rollback()
+    frappe.log_error(f'a call for websites did not work: {fn.__name__.strip("_")} {kind}', 'Websites')
+    frappe.local.response['http_status_code'] = 500
+    return {'ok': False, 'error': 'failed'}
+
+
+def _ask(user, host, reason, url, from_url, client):
+    try:
+        url, host = web_sites.asked_address(url, host)
     except web_sites.Invalid:
         return {'ok': False, 'error': 'not_address'}
     if web_sites.never(host):
@@ -461,7 +509,7 @@ def ask(host=None, reason=None):
     doc = frappe.get_single(DOCTYPE)
     if web_sites.allowed(host, _rows(doc)[0]):
         return {'ok': True, 'state': 'allowed'}
-    if web_sites.public_suffix(host):
+    if web_sites.public_suffix(host) or web_sites.ours(host, _own_host(), _our_addresses()):
         return {'ok': False, 'error': 'not_address'}
     if frappe.db.exists(REQUEST, {'user': user, 'host': host, 'state': 'Waiting'}):
         return {'ok': True, 'state': 'waiting'}
@@ -473,9 +521,11 @@ def ask(host=None, reason=None):
             web_sites.settings(doc)['asks_per_day']:
         return {'ok': False, 'error': 'too_many'}
     request = _write(frappe.get_doc({'doctype': REQUEST, 'user': user, 'host': host, 'reason': why, 'state': 'Waiting',
-                                     'asked_at': sessions._dt(now), 'seen': 0}), new=True)
-    _log('asked', host, detail=why, request=request.name)
-    _try_alert(web_sites.request_alert(sessions._full_name(user), host, why))
+                                     'asked_at': sessions._dt(now), 'seen': 0, 'url': url, 'from_url': web_sites.page_before(from_url),
+                                     'client': client if client in web_sites.CLIENTS else ''}), new=True)
+    told = web_sites.hosts_only(why)
+    _log('asked', host, detail=told, request=request.name, user=user)
+    _try_alert(web_sites.request_alert(sessions._full_name(user), host, told))
     return {'ok': True, 'state': 'sent'}
 
 
@@ -527,16 +577,24 @@ def record(site=None, direction=None, name=None, size=None, sha256=None):
 
 
 def purge():
-    """Daily: log lines, and decided requests, older than `log_days`; and a public suffix still listed is told again."""
+    """Daily: log lines, and decided requests, older than `log_days`; the addresses of requests answered, or asked and never
+    answered, 30 days ago; and a public suffix still listed is told again."""
     doc = frappe.get_single(DOCTYPE)
     _tell_suffixes(_rows(doc)[0])
     days = web_sites.settings(doc)['log_days']
     before = sessions._dt(sessions.clock() - days * DAY)
     frappe.db.delete(LOG, {'at': ['<', before]})
-    frappe.db.delete(REQUEST, {'state': ['in', ['Approved', 'Refused']], 'decided_at': ['<', before]})
+    decided = {'state': ['in', ['Approved', 'Refused']]}
+    frappe.db.delete(REQUEST, {**decided, 'decided_at': ['<', before]})
+    before = sessions._dt(sessions.clock() - web_sites.ADDRESS_DAYS * DAY)
+    for old in ({**decided, 'decided_at': ['<', before]}, {'state': 'Waiting', 'asked_at': ['<', before]}):
+        for row in frappe.get_all(REQUEST, filters=old, fields=['name', 'url', 'from_url', 'reason'], limit=0):
+            less = {'url': '', 'from_url': '', 'reason': web_sites.hosts_only(row['reason'] or '')}
+            if any((row[key] or '') != value for key, value in less.items()):
+                _keep_address(row['name'], **less)
 
 
-# ---------- the thin client's report ----------
+# ---------- the thin client's calls ----------
 
 def _body():
     data = dict(frappe.form_dict or {})
@@ -551,21 +609,78 @@ def _body():
     return data
 
 
+def _work_ticket(data):
+    """(claim, None) of the ticket of a Work session that is still open, or (None, the refusal)."""
+    try:
+        claim = rules.read_ticket(sessions._key(), data.get('ticket'), int(sessions.clock()),
+                                  sessions.settings()['ticket_max_hours'])
+        if claim.get('p') != 'work':      # the Web window runs only in a Work session
+            raise rules.Refused('ws_not_work', 'the Web window runs only in a Work session')
+        session = sessions._load(claim['s'])      # a ticket copied from a thin client ends with the sign-out
+        if not session or session['status'] != 'open' or session['user'] != claim['u']:
+            raise rules.Refused('tc_session_ended', 'this session has ended; sign in again')
+    except rules.Refused as exc:
+        frappe.local.response['http_status_code'] = 403
+        return None, {'ok': False, 'error': exc.code, 'message': exc.message}
+    return claim, None
+
+
+def _ticket_person():
+    """(the call's fields, the ticket's person, None), or (None, None, the refusal). An account switched off meanwhile is
+    refused as a bad ticket."""
+    data = _body()
+    _forget()
+    claim, refusal = _work_ticket(data)
+    if claim and (claim['u'] == 'Guest' or not frappe.db.get_value('User', claim['u'], 'enabled')):
+        frappe.local.response['http_status_code'] = 403
+        refusal = {'ok': False, 'error': 'tc_bad_ticket', 'message': 'not a ticket of an active account'}
+    return (None, None, refusal) if refusal else (data, claim['u'], None)
+
+
+@frappe.whitelist(allow_guest=True, methods=['POST'])
+@_limited
+def ask_from_pc(**_ignored):
+    """`ask` for the thin client's web helper: {ticket, url, from_url, reason}. The person is the one the ticket names."""
+    return _safely(_ask_from_pc)
+
+
+def _ask_from_pc():
+    data, user, refusal = _ticket_person()
+    return refusal or _ask(user, data.get('host'), data.get('reason'), data.get('url'), data.get('from_url'), 'thin')
+
+
+@frappe.whitelist(allow_guest=True, methods=['POST'])
+@_limited
+def mark_for_pc(**_ignored):
+    """The name and the time the thin client draws over its web window: {ticket} -> {ok, name, strength, now}, with
+    `name` null while it is switched off. Only the ticket's own person; nothing is written down."""
+    return _safely(_mark_for_pc)
+
+
+def _mark_for_pc():
+    _data, user, refusal = _ticket_person()
+    if refusal:
+        return refusal
+    from erpnext_drive_integrations.portal import web_app
+    mark = web_app.name_for_desk(web_app.person_on_screen(user, sessions._full_name(user), here=False))
+    return {'ok': True, **(mark or {'name': None})}
+
+
 @frappe.whitelist(allow_guest=True, methods=['POST'])
 @_limited
 def blocked(**_ignored):
     """A thin client's counts: {ticket, items: [{site, host, count, last}]}. Answers {ok, new}. The ticket proves a
     Work session on one of our thin clients; who it was is not kept."""
+    return _safely(_blocked)
+
+
+def _blocked():
     data = _body()
-    try:
-        now = int(sessions.clock())
-        claim = rules.read_ticket(sessions._key(), data.get('ticket'), now, sessions.settings()['ticket_max_hours'])
-    except rules.Refused as exc:
-        frappe.local.response['http_status_code'] = 403
-        return {'ok': False, 'error': exc.code, 'message': exc.message}
-    if claim.get('p') != 'work':      # the Web window runs only in a Work session
-        frappe.local.response['http_status_code'] = 403
-        return {'ok': False, 'error': 'ws_not_work', 'message': 'the Web window runs only in a Work session'}
+    _forget()
+    _claim, refusal = _work_ticket(data)
+    if refusal:
+        return refusal
+    now = int(sessions.clock())
     doc = frappe.get_single(DOCTYPE)
     rows, kept = _rows(doc)
     if not rows:                      # nothing is listed here yet, so nothing can be blocked beneath it

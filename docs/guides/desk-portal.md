@@ -586,8 +586,14 @@ settings on that page save as before. Changes are in the page's history (who, wh
 
 Both: the owner only, else `owner_only`.
 
+**Over the outside window.** It lies above the Desk, so the client draws the same line over it, in a layer of its own above the pages: a website can neither read nor
+remove it, and no click goes to it. It stands over the client's own pages in that window too, and not on printouts. The **Windows client** gets the values from the Desk
+when it opens (`desktopClient.web.mark({name, strength, now})`, `null` while it is off; an older client without that call shows nothing there). The **thin client** asks the ERP with the Work
+session's ticket (`web_sites_api.mark_for_pc`) and gets the name of the ticket's own person only; nothing is written down. For somebody without an Employee record it takes the sign-in name of their newest sign-in,
+so both windows show the same.
+
 **What it does not cover:**
-- **The Web window** with the outside websites: on both clients it lies above the Desk. So do the Windows client's own pages and boxes (the offline page, the find bar, "Choose what to share").
+- ~~The Web window with the outside websites~~: covered since 27 December 2026 (owner), see below. The Windows client's own boxes (the find bar, "Choose what to share") are not.
 - **Windows of their own** that an application opens (a print view, a sign-in), the browser's print preview and file box, an open choice list.
 - **Our applications opened without the Desk**, in a browser of any computer.
 - **An ordinary browser:** a person who knows the developer tools can take it away there. The two clients have none.
@@ -615,9 +621,6 @@ client's side is built and was tried with a stand-in Desk; the thin client's sid
 | --- | --- | --- |
 | The person's menu, at the bottom | "Commands", "Lock", "Sign out"; on a thin client also "Switch off" | |
 | The command box | "Type a command"; nothing fits: "No command found." | Arrows, Enter, Escape |
-| The command box, a web address on the list of websites | "Open icegate.gov.in" | Opens it in Web, at the site's own address |
-| The command box, one that is not on the list | "Ask for icegate.gov.in" | The question "This site is not on our list. Why do you need it?", "Ask", "Cancel"; asked for already: "Sent to your administrator." |
-| The command box, one that is never allowed | "This site is not allowed." | Nothing to press |
 | Lock did not work | "It did not work. The screen is not locked. Try again." | "OK" |
 | Switch off with unsaved work | "You have unsaved work in Mail. If you switch off now, it will be lost." | "Keep working", "Switch off anyway" |
 | Switch off, another desk is in use | "Someone else is still signed in on this thin client. It was not switched off." | "OK" |
@@ -625,13 +628,8 @@ client's side is built and was tried with a stand-in Desk; the thin client's sid
 | Switch off did not work | "It did not work. The thin client is still on. Try again." | "OK" |
 | Administrator's page "Commands", a wrong address | "Only pages of our own apps can be opened. Nothing was saved." | Correct it |
 
-- **A web address in the command box** (owner, 27 December 2026; thin client and Windows client only, where the person has Web). The address is whole,
-  with or without `https://`. The line comes last, below the commands found by the same letters. The ERP says which line it is, as for a clicked link
-  (`web_sites_api.ask` without a reason), 0.6 seconds after the last key and once per address while the box is open; it gets the host only and
-  writes nothing down. Nothing opens and nothing is asked for before the person chooses the line. **It is no address bar:** what is not on the list
-  never opens. Offered nothing: our own sites (the site's registered domain and every application's host), an ending such as `co.in`, an IP address,
-  `http://`, a port, a user name, and any address when the ERP does not answer (a site of the list the page has is still offered). **The path is
-  not used yet:** neither client can be told more than which site to open, so `https://icegate.gov.in/x` opens the site's own address.
+- ~~A web address in the command box, "Open ..." or "Ask for ..."~~ (27 December 2026): replaced the same day. Alt+Space is for commands only (owner: "alt+space button is for command
+  task"); an address is typed in a new tab of the outside window ([outside websites](thin-client-web.md)).
 - **A link to another website, clicked in Mail (also in a mail's own text), Chat, Drive or the editor on a thin client** (27 December 2026). The thin client
   refuses the page and tells the Desk so, without an address. So the application's page tells the Desk the host at the click, and only the host, never the
   path or anything else of the address. The Desk asks for the site ("This site is not on our list. ...") or opens it when it is on the list, by the one rule for blocked pages, and only when
@@ -639,7 +637,7 @@ client's side is built and was tried with a stand-in Desk; the thin client's sid
   and only while that application is on the screen, from the click to the refusal; the thin client does not say which page its "refused" came from.
   Only a person's own click is told; an address that a program opens (the editor) only in the five seconds after a click or a key. **At most three
   questions in a row** that nobody typed for, whatever the hosts, on every client: then "This site is not allowed." until a request is sent or ten
-  minutes have passed; an address typed into the command box still asks.
+  minutes have passed.
   The pages tell it only after the Desk asked them to (`links`), which it does on a thin client only: the Windows client's program knows the address itself.
   Not covered: links on the business system's own pages, in the documents app and in ONLYOFFICE's plug-ins: there it says "This site is not allowed.", as before.
   Code: `deskLinks`, the same text in the four pages; `clickedHost` in `place_holder.html`. Tests: `tests/test_desk_outside_links.py`.
@@ -724,7 +722,7 @@ image says `support`, and in the Windows client when its `can` has `support`. No
 place keeps "You are seeing <name>'s window…", and a click on it in the list goes back.
 
 **Outside websites.** A link to a listed site opens in Web, after the ERP was asked: a part of a listed site may be one that is never allowed. When the ERP does not answer, the list the Desk has stands. For another site the Desk asks "This site is not on our list. Why do you
-need it?", or says "This site is not allowed." The answer comes in the fixed place. An older thin client does not name
+need it?", or says "This site is not allowed." The answer comes in the fixed place. In the Windows client a tab asks on a page of its own, and the Desk only passes the question on. An older thin client does not name
 the address: then the Desk only says "This site is not allowed." The same site never fills the place: its message is replaced, and the
 question opens by itself once in ten minutes, after that it waits in the fixed place with "Ask" (a page may be refused without a click).
 

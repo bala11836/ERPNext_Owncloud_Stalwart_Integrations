@@ -11,7 +11,7 @@ personal storage and social media by itself. Whether a site is really for our wo
 
 ## Who
 
-- **Anybody at the Desk** asks for a site and writes why.
+- **Anybody at the Desk** asks for a site and writes why, best from the page that says it is not on the list: the full address comes with it.
 - **An administrator** (System Manager) decides on the page **Websites**.
 - It is done on the page only, without the phone (owner, 27 December 2026; an exception to the rule for approvals). So never leave the page open on a
   computer you walk away from.
@@ -25,16 +25,17 @@ personal storage and social media by itself. Whether a site is really for our wo
 
 ## Steps
 
-1. Open **Websites**. Read who asks, for which address and why. If the reason does not say what the work is, ask the person first.
+1. Open **Websites**. Read who asks, for which address, from which page and why. The full address tells you what they wanted there; it may hold private things, so
+   do not copy it into a mail or a chat. It is deleted by itself after the answer. If the reason does not say what the work is, ask the person first.
 2. Read the address letter by letter. Approve the exact site (`shop.example.com`), not a host where anybody can have a site beneath it (`amazonaws.com`); the page refuses the known ones (`co.in`, `github.io`). One that starts with `xn--` stands for letters that can look like ours: refuse it unless you know the site.
-3. Open the site on your own computer, **not** from a link in a mail. Is it the organisation it says it is?
+3. Open the site on your own computer, **not** from a link in a mail: type its host. The full address may carry somebody's own sign-in. Is it the organisation it says it is?
 4. Answer the three questions from what you see:
    - **Is it for our work?** Yes only when a task of ours needs it.
    - **Can people sign in with a personal account?** Yes when anybody can make an account or sign in with a private mail address.
    - **Can files be sent out through it?** Yes when it has an upload, an attachment, a chat or a form that takes files. Not sure: Yes.
 5. Set the ticks. **Upload files** only when the work is to hand files in there (a tax return, a tender). **Download files** when people need papers from
    it. **Camera and microphone** only for calls.
-6. Give it a name people know, and press **Approve**, or **Refuse** with a reason the person can use ("Use Drive to share this").
+6. Give it a name people know, and press **Allow**, or **Deny** with a reason the person can use ("Use Drive to share this").
 7. The page warns that it does not follow the guidelines: go back, unless there is no other way to do the work. Then write which work, for whom and until
    when.
 8. **Addresses it needs** (marked "blocked" beneath a site): add one only when the site does not work without it and you know whose it is. This asks no

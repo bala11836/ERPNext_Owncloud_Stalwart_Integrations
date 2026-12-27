@@ -435,6 +435,16 @@ def current_record():
         return db.execute("SELECT s.*, b.revoked FROM sessions s JOIN browsers b ON b.id=s.browser WHERE s.site=? AND s.hash=?", (frappe.local.site, digest(frappe.session.sid))).fetchone()
 
 
+def newest_signin_name(user):
+    """The sign-in service's name in the person's newest sign-in that was not ended here, for a call without a session (a
+    thin client's ticket), else None."""
+    with registry() as db:
+        row = db.execute("SELECT s.signin_name FROM sessions s JOIN browsers b ON b.id=s.browser WHERE s.site=? AND s.user=? AND"
+                         " b.revoked=0 AND s.signin_name IS NOT NULL ORDER BY s.created DESC, s.rowid DESC LIMIT 1",
+                         (frappe.local.site, user)).fetchone()
+    return row["signin_name"] if row else None
+
+
 def session_subject():
     """The sign-in service's subject of this request's session: only for a live session made by a verified sign-in
     (a password session has none), else None."""

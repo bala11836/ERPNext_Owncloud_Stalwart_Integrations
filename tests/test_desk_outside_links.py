@@ -30,6 +30,7 @@ STUBS = {
     '@/stores/auth-store': 'const s={isAuthenticated:false,client:null};export const useAuthStore={getState:()=>s,subscribe:()=>()=>{}};',
     '@/stores/theme-store': "const s={theme:'light',setTheme(){}};export const useThemeStore={getState:()=>s};",
     '@/lib/cloud-session': "export const DESK='https://erp.example.com',logoutEpoch=()=>'',markRemoteCleanup=()=>{};",
+    '@/lib/desk-colours': 'export const applyDeskColour=()=>{};',
     '@/lib/plugin-hooks': """let all=[];export const uiHooks={onBeforeExternalLink:{register(id,f,order=100){const x={id,f,order};all=[...all,x].sort((a,b)=>a.order-b.order);
 return{dispose(){all=all.filter(y=>y!==x);}};}}};window.HOOKS=()=>all.map(x=>x.id);
 window.openLink=async href=>{href=new URL(href).href;for(const x of all)if(await x.f({href,target:'_blank',emailId:'e1'})===false)return;window.open(href,'_blank','noopener,noreferrer');};"""}
@@ -144,7 +145,7 @@ class InABrowser(shared.Browser):
         self.assertFalse(page.locator('#ph-web-ask').is_visible(), 'the click alone asks nothing')
         self.refused(page)
         self.assertTrue(page.locator('#ph-web-ask').is_visible())
-        self.assertEqual(self.called('ask'), [{'host': host, 'reason': ''}])
+        self.assertEqual(self.called('ask'), [{'host': host, 'client': 'thin', 'reason': ''}])
         self.assertNotIn(host, page.locator('#ph-web-ask').inner_text(), 'shown nowhere before the person asks')
 
     def links(self, page, frame, origin):

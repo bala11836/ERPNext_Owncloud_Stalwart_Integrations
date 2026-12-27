@@ -23,7 +23,10 @@ discussion that led to a decision is not repeated here.
 - **With the switch on, a record alone opens nothing** (design). A department, level or site written later counts after the area's top person said yes, a new project manager after the owner did (before the handover the first
   administrator), a room that a new record would open after the HR Head or the owner did; never by the one it lets in. Of administrators and HR nothing counts by itself on the first day. The owner's own places count at once. Why: they can write those records.
   Alternative: only report such changes; dropped, because the person would have read everything by Monday.
-- **Known limit:** who reports to whom counts at once, and includes giving tasks. Changes of it by administrators and HR are a line of the Monday report, whose new sentences wait for the owner.
+- **Known limit:** who reports to whom counts at once, and includes giving tasks. Changes of it by administrators and HR are a line of the Monday report. Its sentences are agreed (owner, 27 December 2026: "yes, these sentences are fine").
+- **Open:** whether the HR Head confirms a new project manager, and a wider level of somebody without a department, instead of the owner; prepared and off (`HR_CONFIRMS_MANAGERS`). Of administrators
+  and HR the owner stays the one who answers. A heading of their own for these lines; until
+  then they stand under "Administrators and heads".
 - **Where:** guide `docs/guides/team-tasks-and-inbox.md`, 3a; SOPs `docs/sop/team-tasks.md`, 7 and 8, and `docs/sop/chat-spaces-and-rooms.md`; code `team_tasks/areas.py`, `chat_rooms/sync.py`; tests `tests/test_team_areas.py`.
   AI-assisted by Claude Code.
 
@@ -121,11 +124,24 @@ A review of our own code by AI agents, not an outside audit. Found and changed b
   locked for everyone"); only the system's own jobs use it.
 - **Where:** guide [sign-in](guides/sign-in.md); SOP [browser off](sop/browser-block-and-pass.md), [acting as somebody else](sop/admin-impersonation.md).
 
+### Outside websites: an address may be typed, and asked for with one button (owner, 27 December 2026, P374)
+
+- **Decided** (owner: "yes, build the + tab and ask admin button"): the outside window has a `+` for a new tab with one box for an address. A listed site opens there; for any other the tab shows "This site is not on our list. Why do you
+  need it?" with "Ask admin to allow". Alt+Space stays for commands only.
+- **Replaces** "no address bar" of 10 December 2026, and the web address in the command box of 27 December 2026.
+- **Why:** a full address is long to type, and the administrator needs all of it to decide quickly. What opens is still only what is on the list; nothing goes to a search engine.
+- **The full address stands in the request only;** logs, alerts and errors hold the host. The part after `?` is deleted with the answer, the rest 30 days later.
+- **Alternative:** a separate "Ask for a website" button.
+- **Where:** guide [outside websites](guides/thin-client-web.md); SOP [approving a website](sop/website-approval.md).
+
+_AI-assisted by Claude Code._
+
 ### The Windows client refuses screen copies and shows the person's name on the screen (owner, 27 December 2026, P198)
 
 - **Decided** (owner: "yes, block screen copies with that exception"): the window refuses screen copies. It pauses that while the person shares their screen in a call or a helper looks, and starts again by itself.
 - **A photo with a phone cannot be prevented,** so name and time stand faintly over the whole Desk on both clients, not on printouts (owner: "yes, add the name on the screen"; strength "middle"). Alternative: a picture that disturbs cameras but
   not eyes; we know of none that works on ordinary screens. Both are settings, and a change is logged.
+- **The outside window is covered too** (owner, 27 December 2026): the client draws the line in a layer of its own above the pages, on both clients. Guide [the Desk](guides/desk-portal.md).
 - **Where:** guide [the Windows client](guides/desktop-client.md), [thin clients](guides/thin-clients.md).
 
 _AI-assisted by Claude Code (the six entries above)._

@@ -620,6 +620,7 @@ A `+` at the end of the outside window's tabs opens a tab with one box to type o
 - **Drawn by the client in a layer of its own above the pages,** never put into a page: an outside website can neither read nor remove it, and no click goes to it. It also stands over the client's own pages in that window, not on printouts.
 - **Windows client:** the Desk calls `desktopClient.web.mark({name, strength, now})` when it opens and whenever the values change, or `mark(null)` when it is switched off; `now` is the server's time in seconds, the client counts on from it and never uses the PC's clock.
 - **Thin client:** `mark_for_pc` POST (guest, the Work session's `ticket`, limited as `blocked`) answers `{ok, name, strength, now}`, or `{ok, name: null}` when it is switched off. The name is not logged.
+- **No answer never takes the line away.** On a refusal (403 `tc_session_ended`), an error or no connection the client keeps the last line and counts its time on while the person is signed in; otherwise pulling the network cable would remove the name. It goes only at the sign-out, or when the answer is `name: null`.
 
 **Files of the Desk's own apps in the Windows client.** A download from Mail, Drive, the editor or the ERP, and a file received by LocalSend, goes into the person's
 Drive, Personal, Downloads, as on the thin client; the bytes stay in memory, never in the PC's Downloads folder. A file already in Drive is not saved a second time.

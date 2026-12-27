@@ -118,6 +118,7 @@ custom_hr.personal_api.owner_window_open
 custom_hr.personal_api.question
 custom_hr.personal_api.read
 custom_hr.personal_api.waiting
+custom_hr.personal_api.window_choices
 custom_hr.personal_window.download_template
 custom_hr.presence.bulk_submit_cancel_or_update
 custom_hr.presence.bulk_workflow_approval
@@ -323,10 +324,12 @@ thinclient_sessions.localsend_api.windows_ticket
 thinclient_sessions.ticket_proof.challenge
 thinclient_sessions.web_sites_api.answers
 thinclient_sessions.web_sites_api.ask
+thinclient_sessions.web_sites_api.ask_from_pc
 thinclient_sessions.web_sites_api.blocked
 thinclient_sessions.web_sites_api.decide
 thinclient_sessions.web_sites_api.get
 thinclient_sessions.web_sites_api.ignore
+thinclient_sessions.web_sites_api.mark_for_pc
 thinclient_sessions.web_sites_api.record
 thinclient_sessions.web_sites_api.requests
 thinclient_sessions.web_sites_api.save

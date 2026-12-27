@@ -15,6 +15,7 @@
   const QUESTIONS = [['work', 'Is it for our work?'], ['personal', 'Can people sign in with a personal account?'],
                      ['send_out', 'Can files be sent out through it?']];
   const TICKS = [['media', 'Camera and microphone'], ['upload', 'Upload files'], ['download', 'Download files']];
+  const CLIENTS = {windows: 'Windows client', thin: 'Thin client'};
   let sites = [], stored = '[]', version = '', asked = 0;
 
   async function call(method, body) {
@@ -90,7 +91,7 @@
       if (box) area.focus();
     });
   }
-  const askWhy = (broken) => tell(broken.map((code) => BROKEN[code]).filter(Boolean).concat(WHY).join(' '), 'Approve anyway', true);
+  const askWhy = (broken) => tell(broken.map((code) => BROKEN[code]).filter(Boolean).concat(WHY).join(' '), 'Allow anyway', true);
 
   // ---------- what people asked for ----------
 
@@ -110,14 +111,18 @@
       const form = make('div', '', 'pn-form'); form.append(label);
       const tickRow = make('div', '', 'ws-ask'); tickRow.append(...ticks(it));
       const buttons = make('div', '', 'ws-add');
-      buttons.append(button('Approve', async () => {
+      buttons.append(button('Allow', async () => {
         if (!answered(it, box)) return;
         await decide({...it, name: name.value.trim(), id: r.id, approve: true});
-      }), button('Refuse', async () => {
-        const why = await tell('Why do you refuse? ' + r.person + ' will see this.', 'Refuse', true);
+      }), button('Deny', async () => {
+        const why = await tell('Why do you refuse? ' + r.person + ' will see this.', 'Deny', true);
         if (why !== null) await decide({id: r.id, approve: false, why});
       }));
-      box.append(make('p', r.person + ' asks for ' + r.host + '. Reason: ' + r.reason), ...questions(it), tickRow, form, buttons);
+      // The full address is text to read, never a link: it is judged here and opened by hand.
+      const from = [CLIENTS[r.client], when(r.asked)].filter(Boolean).join(' · ');
+      box.append(make('p', r.person + ' asks for ' + r.host + '. Reason: ' + r.reason),
+                 ...(r.url ? [make('p', (r.from_url ? r.from_url + ' → ' : '') + r.url, 'ws-url')] : []),
+                 make('p', from, 'pn-hint'), ...questions(it), tickRow, form, buttons);
       cards.set(r.id, box);
     }
     card.replaceChildren(...list.map((r) => cards.get(r.id)));

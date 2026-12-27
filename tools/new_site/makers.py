@@ -1,8 +1,9 @@
 """P198: who made a record is put back at every save (custom_hr/record_maker.py), tried on the real Frappe, ERPNext and Frappe HR.
 
 Two more servers on the same site, both our code: one as it is, one where the two functions of record_maker do nothing. An ordinary day of work is
-done on both and must end the same; then a made-up maker is sent in every way of saving. On the first it must never be stored, and on the
-second it must be, or the trial would prove nothing. On both the rule that a submit needs a check-in and an approval the phone's key
+done on both and must end the same; then a made-up maker is sent in every way of saving. On the first it must never be stored. On the second
+Frappe itself refuses most of them ("Value cannot be changed for Created By"), but it stores the rows' and that of a cancel: were nothing
+stored there, the trial would prove nothing. On both the rule that a submit needs a check-in and an approval the phone's key
 (presence.guard) is set aside, in these processes only: a trial has no phone.
 """
 import copy
@@ -181,7 +182,7 @@ def copied(doc, **values):
 
 
 def forged(doc, date=True, **values):
-    """date: with a made-up day too. Without the guard Frappe itself refuses most saves with another "Created On", and takes another owner."""
+    """date: with a made-up day too."""
     doc = {**copy.deepcopy(doc), **values, 'owner': OTHER, **({'creation': CREATED} if date else {})}
     for rows in doc.values():
         for row in rows if isinstance(rows, list) else ():
@@ -436,6 +437,10 @@ class Side:
                                  'parent': doc['name'], 'parenttype': 'Sales Order', 'parentfield': 'items'})
             return client('save', forged(doc, po_no='sent'))
 
+        def rows_only():
+            doc = draft()
+            return client('save', {**forged(doc, po_no='sent'), 'owner': doc['owner'], 'creation': doc['creation']})
+
         def import_new():
             word = f'forged {self.mode}'
             self.importing('Insert New Records', [['customer', 'company', 'transaction_date', 'delivery_date', 'po_no', 'owner', 'items.item_code', 'items.qty', 'items.rate', 'items.delivery_date'],
@@ -465,6 +470,7 @@ class Side:
             'a new record': lambda: maker.save(forged(self.order(po_no='sent')))['name'],
             'an amended record': amend,
             'a row more': add_row,
+            'the rows only': rows_only,
             'an import of new records': import_new,
             'an import of changes': import_change,
         }
@@ -594,13 +600,16 @@ def tried(first, check, in_site):
             check(f'a made-up maker, {way}: saved, and put back', isinstance(seen, dict) and all(seen.values()), seen)
         for way, seen in open_to.items():
             print(f'    without the guard, {way}: ', seen if not isinstance(seen, dict) else 'made up: ' + (', '.join(k for k, v in seen.items() if not v) or 'nothing'))
-        good = [way for way, seen in open_to.items() if isinstance(seen, dict) and not (seen['owner'] and seen['creation'] and seen['rows'])]
-        check('the trial itself: without the guard the made-up maker is stored', len(good) >= 15, good)
+        stored = {way for way, seen in open_to.items() if isinstance(seen, dict) and not (seen['owner'] and seen['creation'] and seen['rows'])}
+        check('the trial itself: without the guard the made-up maker of a cancel and of rows is stored',
+              stored >= {'frappe.client.save that cancels', 'the rows only', 'a new record', 'an amended record', 'set_value on a row'}, sorted(stored))
+        left = {way: seen for way, seen in open_to.items() if not isinstance(seen, dict) and 'Created By' not in seen and way != 'list edit'}   # that one names no reason
+        check('the trial itself: what was not saved without the guard, Frappe refused for its maker', not left, left)
         stopped, passed = guarded.own_approvals(), free.own_approvals()
-        for way, words, next_one in (('a workflow', 'cannot approve your own', 'Makers agreed'), ('a leave for somebody', 'You asked for this leave', 'Approved'),
-                                     ('a vendor', 'different person', 'submitted by the vendor')):   # the vendor's next rule: nobody has filled the form
+        for way, words in (('a workflow', 'Self approval'), ('a leave for somebody', 'You asked for this leave'),
+                                     ('a vendor', 'different person')):
             check(f'one\'s own approval after a made-up maker, {way}: refused', stopped[way][0] is True and words in stopped[way][1], stopped[way])
-            check(f'the trial itself: without the guard that rule is passed, {way}', passed[way][0] is not None and next_one in passed[way][1], passed[way])
+            check(f'without the guard Frappe refuses that made-up maker, {way}', passed[way][0] is True and 'Created By' in passed[way][1], passed[way])
         times(sides)
     finally:
         for server in servers:

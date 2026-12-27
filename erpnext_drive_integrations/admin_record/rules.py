@@ -436,34 +436,70 @@ def _sums(acts):
     return found
 
 
-def _people(acts, number):
-    by = {}
+def _counting(acts, number):
+    """(act, account, number) of what counts for "far more than usual": not what other parts told, nor the data moving in a window the
+    owner opened. A refused try counts there too."""
     for each in acts:
         who = each.get('behind') or each.get('user')
         if who and each.get('kind') != 'told' and (not each.get('window') or each['kind'] in NOT_MOVING + ('refused', 'tamper')):
-            by[who] = by.get(who, 0) + number(each)
-    return {who: n for who, n in by.items() if n}
+            n = number(each)
+            if n:
+                yield each, who, n
 
 
-def done(acts):
-    """{account: acts}, without what other parts told and the data moving in a window the owner opened. A refused try counts there too."""
-    return _people(acts, _times_done)
+def _records(each):
+    return _rows_done(each) if each['kind'] in ('open', 'list', 'export', 'delete') else 0
 
 
-def touched(acts):
-    """{account: records opened, exported or deleted}: one export of 9,000 rows is one act and 9,000 records."""
-    return _people(acts, lambda each: _rows_done(each) if each['kind'] in ('open', 'list', 'export', 'delete') else 0)
+# What is counted: acts, and records opened, exported or deleted. One export of 9,000 rows is one act and 9,000 records.
+COUNTED = {'by': _times_done, 'rows': _records}
 
 
-def usual(days):
+def per_account(acts, kind):
+    """{account: how many}."""
+    by = {}
+    for _, who, n in _counting(acts, COUNTED[kind]):
+        by[who] = by.get(who, 0) + n
+    return by
+
+
+def events(acts, kind):
+    """[(moment, account, how many)], oldest first."""
+    return sorted((each['at'], who, n) for each, who, n in _counting(acts, COUNTED[kind]))
+
+
+def stretches(events):
+    """The parts of `events` that are looked at: each calendar day, and the 24 hours with the most when they go over midnight."""
+    days = {}
+    for each in events:
+        days.setdefault(each[0].date(), []).append(each)
+    best, most, start, n = [], 0, 0, 0
+    for end, each in enumerate(events):
+        n += each[2]
+        while each[0] - events[start][0] >= timedelta(days=1):
+            n -= events[start][2]
+            start += 1
+        if n > most:
+            best, most = events[start:end + 1], n
+    return [*days.values(), *([best] if best and best[0][0].date() != best[-1][0].date() else [])]
+
+
+def usual(days, start, floor=0):
     """The usual day of {day: number}: the middle one of the days with any, the busiest fifth left out, in the 28 days up to the last
-    one. With too few there, as after a pause, the 28 days before count: the last usual day that was known. None when there is none."""
-    days = {day: n for day, n in days.items() if n}
+    one. With too few there, as after a pause, the 28 days before count: the last usual day that was known. It is never more than twice
+    that of 28 days before, or twice `start` when none was known then (`floor`: a lower one counts as this), so nobody raises
+    their own in a few days. None when there is none."""
+    days, known = {day: n for day, n in days.items() if n}, None
+    ends = []   # the last days of the stretches of 28 days, the newest first
     for last in sorted(days, reverse=True):
+        if ends and last > ends[-1][0] - timedelta(days=USUAL_DAYS):
+            continue
         near = sorted(n for day, n in days.items() if last - timedelta(days=USUAL_DAYS) < day <= last)
         if len(near) >= USUAL_NEEDS:
-            return median(near[:-ceil(len(near) / 5)])
-    return None
+            ends.append((last, median(near[:-ceil(len(near) / 5)])))
+    for _, middle in reversed(ends):
+        known = min(middle, 2 * max(start if known is None else known, floor))
+    return known
 
 
 def many_from(known, times, least, new, most):

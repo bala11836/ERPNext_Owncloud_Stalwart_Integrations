@@ -627,7 +627,7 @@ def _count(day):
     found = frappe.db.sql(f'SELECT `sealed` FROM `tab{rules.LINE}` WHERE `at`>=%s AND `at`<%s AND `day` IS NULL',
                           (f'{day} 00:00:00', f'{day + timedelta(days=1)} 00:00:00'))
     found = rules.settle([_open(sealed) or {} for sealed, in found])
-    return len(found), {'by': rules.done(found), 'rows': rules.touched(found)}
+    return len(found), {kind: rules.per_account(found, kind) for kind in rules.COUNTED}
 
 
 def _counts(today):
@@ -645,70 +645,74 @@ def _limits(name, *amongs):
     return [rules.keep_days(frappe.conf.get(f'admin_record_{name}_{end}'), among) for end, among in zip(('least', 'new', 'lines'), amongs)]
 
 
-def _one_person(account, others):
-    """Those of `others` that belong to the person of `account`, as the rule on two roles knows them."""
-    from erpnext_drive_integrations.custom_hr import installed
+def _surely(account):
+    """What surely says whose account it is: the staff record it is linked to, or the only one on which HR wrote its sign-in name as a
+    mail address, and its identity at the sign-in service. A phone number, a name or an address that two accounts share says nothing."""
+    records = set(frappe.get_all('Employee', filters={'user_id': account}, pluck='name'))
+    written = set().union(*(frappe.get_all('Employee', filters={field: account}, pluck='name') for field in ('company_email', 'personal_email')))
+    records |= written if len(written) == 1 else set()
+    return {('employee', name) for name in records} | {('sign-in', row['provider'], row['userid']) for row in frappe.get_all(
+        'User Social Login', filters={'parent': account, 'parenttype': 'User'}, fields=['provider', 'userid']) if row.get('userid')}
+
+
+def _persons(accounts):
+    """The accounts that surely belong to one person, as sets of two and more."""
+    found = []
     try:
-        return {each for each in others if installed.same_person(account, [each])}
-    except Exception:  # noqa: BLE001 - the accounts then count one by one
-        return set()
+        for account in accounts:
+            own, marks = {account}, _surely(account)
+            for each in [each for each in found if each[1] & marks]:
+                found.remove(each)
+                own, marks = own | each[0], marks | each[1]
+            found.append((own, marks))
+    except Exception:  # noqa: BLE001 - each account is judged alone all the same
+        return []
+    return [own for own, _ in found if len(own) > 1]
 
 
 def _many():
     """Somebody who did far more in a day than usual, or opened, exported or deleted far more records: the owner hears it, and again each
-    time the number has doubled. The accounts of one person count together. Data moving in a window the owner opened does not count.
-    Just after midnight the day before is looked at once more. The usual day comes from the closing lines, one for each day, and they
-    are read only for somebody above the floor."""
-    now, days, high = _local(), {}, []
-    today = now.date()
+    time the number has doubled. A day is a calendar day or any 24 hours. Each account is judged alone, and the accounts that surely belong
+    to one person together, against the lowest usual day among them. Data moving in a window the owner opened does not count. The usual
+    day comes from the closing lines, one for each day, and they are read only for somebody above the floor."""
+    today, lines, found = _local().date(), None, []
     times = rules.keep_days(frappe.conf.get('admin_record_many_times'), rules.MANY_TIMES)
-    kinds = {'by': (rules.done, _limits('many', rules.MANY_LEAST, rules.MANY_NEW, rules.MANY_LINES)),
-             'rows': (rules.touched, _limits('rows', rules.ROWS_LEAST, rules.ROWS_NEW, rules.ROWS_LINES))}
-    for each in rules.settle(list(acts(today - timedelta(days=1) if now.hour == 0 else today, today + timedelta(days=1)))):
-        days.setdefault(each['at'].date(), []).append(each)
+    kinds = {'by': _limits('many', rules.MANY_LEAST, rules.MANY_NEW, rules.MANY_LINES),
+             'rows': _limits('rows', rules.ROWS_LEAST, rules.ROWS_NEW, rules.ROWS_LINES)}
+    lately = rules.settle(list(acts(today - timedelta(days=1), today + timedelta(days=1))))
     warned = _state()['warned']
-    for day, found in days.items():
-        count = {kind: number(found) for kind, (number, _) in kinds.items()}
-        if not any(sum(count[kind].values()) >= min(least, most) for kind, (_, (least, _new, most)) in kinds.items()):
+    for kind, (least, new, most) in kinds.items():
+        events, floor = rules.events(lately, kind), min(least, most)
+        if sum(n for *_, n in events) < floor:
             continue
-        left = sorted(set().union(*count.values()), key=lambda who: (-count['by'].get(who, 0), who))
-        while left:
-            who = left.pop(0)   # the account that did the most gives the name
-            own = {who} | _one_person(who, left)
-            left = [each for each in left if each not in own]
-            for kind, (_, (least, _new, most)) in kinds.items():
-                n = sum(count[kind].get(each, 0) for each in own)
-                told = max((each[3] for each in warned if each[0] == str(day) and each[1] in own and each[2] == kind), default=0)
-                if n >= max(min(least, most), 2 * told):
-                    high.append((day, who, own, kind, n))
-    if not high:
-        return
-
-    def closing(since):
-        return [(date.fromisoformat(str(day)[:10]), _open(sealed) or {}) for day, sealed in frappe.db.sql(
-            f'SELECT `day`, `sealed` FROM `tab{rules.LINE}` WHERE `day`>=%s', (str(since),))]
-
-    def known(day, own, kind, lines):
-        return rules.usual({before: sum((line.get(kind) or {}).get(each, 0) for each in own) for before, line in lines if before < day})
-    near, far, found = closing(min(each[0] for each in high) - timedelta(days=rules.USUAL_DAYS)), None, []
-    for day, who, own, kind, n in high:
-        used = known(day, own | _one_person(who, {each for _, line in near for each in line.get(kind) or {}} - own), kind, near)
-        if used is None:
-            far = closing(date.min) if far is None else far
-            used = known(day, own | _one_person(who, {each for _, line in far for each in line.get(kind) or {}} - own), kind, far)
-        if n >= rules.many_from(used, times, *kinds[kind][1]):
-            found.append((day, who, own, kind, n))
+        accounts = sorted({who for _, who, _ in events})
+        for own in [{who} for who in accounts] + _persons(accounts):
+            for part in rules.stretches([each for each in events if each[1] in own]):
+                n, days, by = sum(each[2] for each in part), sorted({str(each[0].date()) for each in part}), {}
+                told = max((each[3] for each in warned if each[0] in days and each[1] in own and each[2] == kind), default=0)
+                if n < max(floor, 2 * told):
+                    continue
+                for _, who, number in part:
+                    by[who] = by.get(who, 0) + number
+                if lines is None:
+                    lines = [(str(day)[:10], _open(sealed) or {}) for day, sealed in frappe.db.sql(
+                        f'SELECT `day`, `sealed` FROM `tab{rules.LINE}` WHERE `day` IS NOT NULL')]
+                if n >= min(rules.many_from(rules.usual({date.fromisoformat(day): (line.get(kind) or {}).get(who) for day, line in lines if day < days[0]},
+                                                        new / times, least / times), times, least, new, most) for who in by):
+                    found.append((len(days), -n, kind, days, sorted(by, key=lambda who: (-by[who], who))))
     if not found:
         return
+    found.sort()
     with _change() as state:
-        state['warned'] = [each for each in state['warned'] if each[0] >= str(today - timedelta(days=2)) and not any(
-            each[0] == str(day) and each[1] in own and each[2] == kind for day, _, own, kind, _ in found)] + [
-            [str(day), who, kind, n] for day, who, _, kind, n in found]
-    said = {}
-    for day, who, own, _, n in found:   # one message for one person, with the higher number
-        said[day, who] = max(said.get((day, who), (0, own)), (n, own), key=lambda each: each[0])
-    for (day, who), (n, own) in sorted(said.items(), key=lambda each: each[0]):
-        tell_owner([rules.text('many_lines', name=sources.called(who, own), n=f'{n:,}', day=f'{day:%A}')])
+        state['warned'] = [each for each in state['warned'] if each[0] >= str(today - timedelta(days=2))] + [
+            [day, who, kind, -n] for _, n, kind, days, own in found for day in days for who in own]
+    said = set()
+    for _, n, _, days, own in found:   # one message for one person and day, with the highest number
+        about = {(day, who) for day in days for who in own}
+        if not about & said:
+            name = sources.called(own[0]) if len(own) == 1 else ' and '.join(f'{ownership.full_name(who)} ({who})' for who in own)
+            tell_owner([rules.text('many_lines', name=name, n=f'{-n:,}', day=' and '.join(f'{date.fromisoformat(day):%A}' for day in days))])
+        said |= about
 
 
 def _daily(today):

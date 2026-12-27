@@ -28,7 +28,7 @@ Frappe on MariaDB with its scheduler, and `custom-hr`: who the owner is, the sea
 - A guard that says no calls `admin_record.service.refused(what, doctype, name, code)` just before it refuses. `what` is
   `salary`, `bank`, `id_paper`, `personnel`, `report`, `owner` or `other`; `None` finds it from the kind of record. It is written
   although the request is undone. It writes nothing for people who are not administrators.
-- Something the owner approved for one record: `service.note('open', what, call, doctype, name, case=<id>)`.
+- Something the HR Head or the owner approved for one record: `service.note('open', what, call, doctype, name, case=<id>)`. The report shows one line for each case, under "Normal".
 - A migration window: name a function in the hook `admin_record_window`; it gets the user and answers the window's id or `None`.
 
 ## Configuration

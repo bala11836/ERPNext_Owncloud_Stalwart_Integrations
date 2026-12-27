@@ -222,9 +222,12 @@ def page(acts, first, since):
     earlier = [[a for a in weeks.get(first - timedelta(weeks=n), []) if not a.get('window')]
                for n in range(1, min(EARLIER_WEEKS, whole_weeks(first, since)) + 1)]
     ask = [f'tried to change the records on {moment(a["at"])}. It was refused.' for a in week if a['kind'] == 'tamper']
-    unusual, refused, opened = [], [], {}
+    unusual, refused, opened, cases = [], [], {}, {}
+    for each in mine:   # one record that the HR Head, or the owner, approved for them: one line for each case, also in a window
+        if each['kind'] == 'open' and each.get('case'):
+            cases.setdefault(each['case'], each)
     for each in week:
-        # Should not be possible any more; if it was, the owner sees it. `case`: the owner approved this one record.
+        # Should not be possible any more; if it was, the owner sees it. `case`: this one record was approved, and stands under Normal.
         if each['kind'] in ('open', 'list', 'export') and each['what'] in PERSONAL and not each.get('case'):
             opened.setdefault((each['what'], each['at'].date()), []).append(each)
     for (what, _day), found in opened.items():
@@ -250,7 +253,8 @@ def page(acts, first, since):
         if n >= 2 and n > max(others):
             usual = _usual(others)
             unusual.append(f'worked at night on {n} days, between 22:00 and 05:00. Usually {f"on {usual}" if usual else "never"}.')
-    found = {'Please ask': ask, 'Unusual': unusual, 'Normal': _counted(week), 'Refused': refused, 'During the migration': _counted(inside)}
+    approved = [f'opened {TRIED.get(a["what"], TRIED["personnel"])[0]} on {moment(a["at"])}.' for a in cases.values()]
+    found = {'Please ask': ask, 'Unusual': unusual, 'Normal': _counted(week) + approved, 'Refused': refused, 'During the migration': _counted(inside)}
     return {heading: lines for heading, lines in found.items() if lines}
 
 

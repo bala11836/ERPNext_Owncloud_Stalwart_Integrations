@@ -29,7 +29,7 @@ class Both(RecordSite):
         def attribute(path):
             module, _, name = path.rpartition('.')
             return getattr(importlib.import_module(module), name)
-        fields = [Row(fieldname='employee_name', label='Name', fieldtype='Data')]
+        fields = [Row(fieldname='employee_name', label='Name', fieldtype='Data', options=None)]
         for patch in (
                 mock.patch.object(presence, 'setting', side_effect=lambda key: numbers[key] if key in numbers else before(key)),
                 mock.patch.object(fake, 'get_meta', lambda doctype: types.SimpleNamespace(
@@ -53,14 +53,22 @@ class Both(RecordSite):
         return rules.page([a for a in found if a['user'] == A], rules.monday(gates.NOW[0].date()), None)
 
     def test_an_approved_record_is_one_line_with_its_case_and_no_reproach(self):
+        head = self.make_head('hema@x')
         case = self.done(A, window.ask, 'Salary Slip', 'SLIP-1', WHY)['case']
         self.assertEqual(self.request(A, path=READ, form={'case': case}, call=lambda: window.read(case)), 'case_closed')
-        self.assertEqual(self.told(), [(A, 'refused', 'other', None, 'case_closed', case, None)], 'before the owner said yes')
-        self.done(OWNER, window.decide, case, True)
+        self.assertEqual(self.told(), [(A, 'refused', 'other', None, 'case_closed', case, None)], 'before the HR Head said yes')
+        self.assertNotIn('opened a salary slip', str(self.page()))
+        self.done(head, window.decide, case, True)
         self.assertIsNone(self.request(A, path=READ, form={'case': case}, call=lambda: window.read(case)))
         self.assertEqual(self.told()[1:], [(A, 'open', 'salary', 'SLIP-1', None, case, None)], 'one line, not a second from the request')
         self.assertNotIn('Some One', str(self.lines()), 'never what was in it')
         self.assertNotIn('Please ask', self.page())
+        opened = [each for each in self.page()['Normal'] if each.startswith('opened ')]
+        self.assertEqual(len(opened), 1, 'the owner reads it in the Monday report')
+        self.assertRegex(opened[0], r'^opened a salary slip on \w+day at \d\d:\d\d\.$')
+        self.later(minutes=5)
+        self.request(A, path=READ, form={'case': case}, call=lambda: window.read(case))
+        self.assertEqual([each for each in self.page()['Normal'] if each.startswith('opened ')], opened, 'one line for each case')
         self.later(minutes=61)
         self.assertEqual(self.request(A, path=READ, form={'case': case}, call=lambda: window.read(case)), 'case_closed')
         self.assertEqual(self.told()[-1][:5], (A, 'refused', 'other', None, 'case_closed'))

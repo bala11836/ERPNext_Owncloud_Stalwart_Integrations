@@ -6,7 +6,7 @@ CODES = frozenset({
     'reason_needed', 'record_type_not_personal', 'record_not_found', 'case_unknown', 'case_waits_already', 'case_closed',
     'administrator_unknown', 'kinds_needed', 'days_not_allowed', 'window_open_already', 'window_closed', 'owner_needed',
     'export_not_allowed', 'notice_case_asked', 'notice_case_opened', 'notice_case_refused', 'notice_window_opened',
-    'notice_window_ended', 'notice_window_check'})
+    'notice_window_ended', 'notice_window_check', 'hr_head_only', 'no_hr_head', 'administrator_no_approval'})
 
 
 def text(code):

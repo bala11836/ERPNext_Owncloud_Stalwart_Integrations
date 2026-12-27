@@ -12,7 +12,7 @@ from erpnext_drive_integrations.custom_hr.computer_changes import limited
 @limited(20, 'POST')
 def ask(record_type, record_name, reason):
     """An administrator asks for one record. Refusals: administrator_unknown, reason_needed, record_type_not_personal,
-    record_not_found, case_waits_already."""
+    record_not_found, case_waits_already, no_hr_head."""
     return personal_window.ask(record_type, record_name, reason)
 
 
@@ -31,38 +31,41 @@ def read(case):
 
 @frappe.whitelist(methods=['POST'])
 def finish(case):
-    """The administrator, or the owner, ends it. Refusal: case_unknown."""
+    """The administrator, who answers for the record, or the owner ends it. Refusal: case_unknown."""
     return personal_window.finish(case)
 
 
 @frappe.whitelist(methods=['GET'])
 def waiting():
-    """For the owner at a computer. Refusal: owner_only."""
+    """For the owner or an HR Head at a computer. Refusals: owner_only, administrator_no_approval."""
     return personal_window.waiting()
 
 
 @frappe.whitelist(methods=['POST'])
 @limited(30, 'POST')
 def question(case=None, user=None, kinds=None, days=None, reason=None):
-    """The owner's answer to a case, or a new window, as a QR code for the app they have ("Confirm a change from the computer");
-    `computer_change_status` and `computer_change_cancel` follow it. Refusals: computer_only, sign_in_again, not_allowed, owner_only,
+    """The answer to a case by who may give it, or the owner's new window, as a QR code for the app they have ("Confirm a change from the
+    computer"); `computer_change_status` and `computer_change_cancel` follow it. Refusals: computer_only, sign_in_again, not_allowed,
+    owner_only, hr_head_only, own_request, administrator_no_approval, record_not_found,
     case_closed, administrator_unknown, kinds_needed, days_not_allowed, reason_needed, window_open_already, signature_needed."""
     return personal_window.question(case, user, kinds, days, reason)
 
 
-# ---------- the owner's phone ----------
+# ---------- the phone of the owner and of the HR Head ----------
 
 @frappe.whitelist(methods=['GET'])
 def owner_data_list():
-    """For the owner: `waiting` (single cases an administrator asked for), `open` (cases and windows), `roles` (roles that open
-    personal data and wait for the owner, by administrator), `kinds`, `days`, `most_days`. Refusals: phone_only, owner_only."""
+    """For the owner and an HR Head: `waiting` (the single cases this person answers), `open` (cases, for the owner windows too), and for
+    the owner only `roles` (roles that open personal data and wait, by administrator), `kinds`, `days`, `most_days` (else empty).
+    Refusals: phone_only, owner_only, administrator_no_approval."""
     ownership.require_app()
     return dict({'code': 'done'}, **personal_window.waiting())
 
 
 @frappe.whitelist(methods=['POST'])
 def owner_data_decide(case, approve, request_id=None):
-    """The owner's signed answer to a single case. Refusals: phone_only, signature_*, owner_only, case_unknown, case_closed,
+    """The signed answer to a single case: an HR Head's, or the owner's for a record about an HR Head. Refusals: phone_only,
+    signature_*, hr_head_only, owner_only, own_request, administrator_no_approval, case_unknown, case_closed, record_not_found,
     administrator_unknown, and those of every approval (no_check_in, away_today)."""
     presence.guard('approve')
     approve = str(approve).lower() in ('1', 'true', 'yes')
@@ -81,7 +84,7 @@ def owner_window_open(user, kinds, reason, days=None, request_id=None):
 
 @frappe.whitelist(methods=['POST'])
 def owner_data_end(case, request_id=None):
-    """The owner ends a case or a window. No signature: it only takes away. Refusals: phone_only, case_unknown."""
+    """The owner ends a case or a window, an HR Head a case. No signature: it only takes away. Refusals: phone_only, case_unknown."""
     ownership.require_app()
     return _once('owner_data_end', request_id, lambda: personal_window.finish(case), case=case)
 

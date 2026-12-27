@@ -187,7 +187,16 @@ It replaces decisions 13 and 26 of 1 December 2026 ("the HR Head and the admin")
   comments, mails and files, a booking or an account. Automation Flow and the AI flows are set up on the server only.
 - **An administrator still registers and removes faces.** They see the picture just taken and who is registered, no other picture, score or place; a
   look-alike needs HR; their own phone holds no faces.
-- **One record** (`personal_window.py`): an administrator asks with a reason; the owner says yes on the phone; one named record can be read for one hour.
+- **One record** (`personal_window.py`): an administrator asks with a reason; the **HR Head** says yes with a signed answer; one named record can be read
+  for one hour. (Owner, 27 December 2026: "build the table with both safeguards". It replaces the owner's yes, decided earlier the same day.)
+  - A record about an HR Head, also one that lists them among others (a payroll run), is answered by **the owner**.
+  - Nobody answers their own question, also not with a second account (`own_request`). Two accounts are one person when an employee record joins them:
+    the linked account, a mail or a mobile.
+  - An administrator answers none, also with the role HR Head or through another account (`administrator_no_approval`).
+  - No HR Head who can sign in and is no administrator: the question is refused at once (`no_hr_head`), and one that waits stays closed. The owner and the
+    administrators do not step in; the owner gives somebody the role HR Head.
+  - Who may answer is looked at anew when the question is asked, started on a computer and signed.
+  - The owner gets no message; each case that was read is a line in the Monday report ("opened a salary slip on Tuesday at 11:05."), under "Normal".
 - **A window** for setting up or migration: the owner opens it for one administrator, the kinds chosen (employees, leave, pay), 7 days, 14 at most. It
   allows read, write, create, submit and import; no export, print, share or mail. It ends by itself or when the owner or that administrator ends
   it, and is never made longer. The role, the import files and a running import end with it; what came in stays, and the HR Head is asked to check it.
@@ -198,8 +207,9 @@ It replaces decisions 13 and 26 of 1 December 2026 ("the HR Head and the admin")
   the Accounts roles. Every other table, also one a new version brings, answers only to the HR Head, in their own request. It stops for charts of
   such data shown to others, alerts by mail and copies in the data store, which are cleared at every migrate.
 - **A new owner** is told of a window that is open, and can end it.
-- **How the owner answers until the app has a screen:** on their own computer the owner starts the question and gets a QR code; the app's "Confirm a change
-  from the computer" shows who, what and for how long, and signs it. The owner must be an administrator for this way.
+- **How a question is answered until the app has a screen:** on their own computer the owner, or the HR Head for one record, starts the answer and gets a QR
+  code; the app's "Confirm a change from the computer" shows who, what and for how long, and signs it. The app shows that page to administrators only: the
+  owner must be one for this way, and an HR Head can answer only once the app shows the page to them. The server is ready for it.
 - **What cannot be closed:** the server, the database, backups and other services outside the business system; a file that was made public before (its
   address opens for anybody; a new paper of a personal record is always private); what an administrator copied while a window was open. A hidden field cannot be
   guessed by filtering or sorting a list: Frappe 16.63.1 checks the level of every field in a filter, and the search behind a link field, which did not, is closed.
@@ -238,7 +248,7 @@ else works on, and only the server repairs it.
 
 **Settings (owner):** `personal_case_minutes` 60 (5 to 60), `personal_window_days` 7 (1 to 14), `personal_window_most_days` 14 (1 to 14).
 **Refusal codes of personal data:** `reason_needed`, `record_type_not_personal`, `record_not_found`, `case_unknown`, `case_waits_already`, `case_closed`,
-`administrator_unknown`, `kinds_needed`, `days_not_allowed`, `window_open_already`, `window_closed`, `owner_needed`, `export_not_allowed`,
+`administrator_unknown`, `hr_head_only`, `no_hr_head`, `administrator_no_approval`, `kinds_needed`, `days_not_allowed`, `window_open_already`, `window_closed`, `owner_needed`, `export_not_allowed`,
 `role_not_allowed`. Their texts are not agreed yet: people see the code, and no screen shows them.
 
 **Refusal codes:** `owner_only`, `not_allowed`, `phone_only`, `signature_needed`, `phone_not_confirmed`, `owner_exists`, `owner_named_already`,

@@ -112,7 +112,11 @@ class TheWeek(unittest.TestCase):
         self.assertEqual(self.page(*[did('refused', what='salary')] * 5), {'Please ask': ['tried 5 times to open salary slips. It was refused.']})
         self.assertEqual(self.page(did('open', 1, 'salary', 23, name='S1'), did('open', 1, 'salary', 23, name='S2')),
                          {'Please ask': ['opened 2 salary slips on Tuesday at 23:00.']}, 'if a door was left open the owner sees it')
-        self.assertEqual(self.page(did('open', 1, 'salary', case='C1')), {}, 'one the owner approved')
+        once, again = did('open', 1, 'salary', case='C1'), did('open', 1, 'salary', case='C1')
+        found = self.page(once, again)
+        self.assertEqual(list(found), ['Normal'], 'one record that was approved')
+        self.assertEqual([line.startswith('opened a salary slip on ') for line in found['Normal']], [True], 'one line for each case')
+        self.assertTrue(self.page(did('open', 1, 'other', case='C2'))['Normal'][0].startswith('opened a personnel record on '))
 
     def test_unusual_is_against_the_same_persons_own_weeks(self):
         before = [did('export', -7 * n) for n in range(1, 9)]

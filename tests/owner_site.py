@@ -38,6 +38,8 @@ TEXT_FIELDS = ('enabled', 'user_type', 'email', 'username', 'api_key', 'api_secr
 # The record's own clock (UTC) shows the time of the fake site, which lies in UTC here.
 ownership._clock = lambda: gates.NOW[0].replace(tzinfo=__import__('datetime').timezone.utc)
 ownership.zone = lambda: __import__('datetime').timezone.utc
+if not hasattr(gates.utils, 'getdate'):   # work_from_home.py (who is one person) reads it when it is imported
+    gates.utils.getdate = lambda value=None: gates.utils.get_datetime(value or gates.NOW[0]).date()
 
 
 # Rights as Frappe HR ships them, for a few of the personal record types, and one role somebody made.
@@ -205,6 +207,8 @@ class World:
             return [r for r in rows if doctype == 'DocPerm' and (not isinstance(wanted, list) or r.parent in wanted[1])]
         else:
             rows = [Row(r, name=n) for n, r in self.rows(doctype).items()]
+            if doctype == 'Employee' and isinstance(filters.get('name'), list) and filters['name'][0] == 'in':
+                rows = [r for r in rows if r['name'] in filters['name'][1]]
         rows = [r for r in rows if all(isinstance(v, list) or r.get(k) == v for k, v in filters.items())]
         return [r.get(pluck) for r in rows] if pluck else rows
 
@@ -355,6 +359,14 @@ class OwnerSite(gates.Site):
     def state(self):
         self.world.rollback()
         return ownership.read()
+
+    def make_head(self, user, *more):
+        """A person with the role HR Head, their employee record and key phone."""
+        self.world.committed['User'][user] = {'enabled': 1, 'user_type': 'System User', 'email': user, 'roles': ['HR Manager', *more],
+                                              'role_profiles': [], 'full_name': user.split('@')[0].title()}
+        self.world.committed['Employee'][f'EMP-{user}'] = {'user_id': user, 'status': 'Active', 'employee_name': 'x'}
+        self.enrolled.add(user)
+        return user
 
     def make_owner(self, user=OWNER, by=A):
         self.done(by, ownership.name_owner, user)

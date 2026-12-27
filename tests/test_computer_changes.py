@@ -533,6 +533,49 @@ class WhatIsAsked(Computer):
                     self.turned_away('text_not_allowed', api.computer_change_start, PAGE, KEY, f'{letters}{joiner}', REASON)
 
 
+class AnHrHead(Computer):
+    """An HR Head answers for one personal record this way (owner, 27 December 2026; personal_window.py), and does nothing else here."""
+    HEAD = 'hema@x'
+
+    def setUp(self):
+        super().setUp()
+        self.users[self.HEAD] = jobs.UserDoc(self.HEAD, ['HR Manager'])
+        fake.db.employees[self.HEAD] = 'EMP-HEMA'
+        patch = mock.patch.dict(KEYS, {self.HEAD: gates.key_pair()})
+        patch.start()
+        self.addCleanup(patch.stop)
+        self.computer(self.HEAD)
+        self.keep()
+
+    def begun(self, page):
+        user, record = computer_changes.require_admin_computer(heads=True)
+        return self.request(computer_changes.keep, user, record, page, 'CASE-1', '', 'Anna: SLIP-1', REASON)['change']
+
+    def test_no_list_and_no_setting(self):
+        self.turned_away('not_allowed', api.computer_list, 'settings')
+        self.turned_away('not_allowed', api.computer_list, 'people')
+        self.turned_away('not_allowed', api.computer_change_start, PAGE, KEY, '5', REASON)
+
+    def test_the_answer_for_a_record_goes_the_whole_way(self):
+        from erpnext_drive_integrations.custom_hr import personal_window
+        change, answered = self.begun('personal_data'), []
+        self.assertEqual(self.request(api.computer_change_status, change)['state'], 'waiting')
+        self.phone(self.HEAD)
+        with mock.patch.object(personal_window, 'about', lambda row: ('Personal Data Case', '', None)), \
+                mock.patch.object(personal_window, 'approve', lambda row, user, note: answered.append((row.setting_key, user)) or {'code': 'done'}):
+            self.assertEqual(self.request(api.computer_change, change)['value'], 'Anna: SLIP-1')
+            self.confirm(change, page='personal_data', key='CASE-1', value='Anna: SLIP-1', before='')
+        self.assertEqual(answered, [('CASE-1', self.HEAD)])
+
+    def test_nothing_else_is_shown_or_confirmed(self):
+        for page in (PAGE, 'desktop_updates'):   # started while they were an administrator
+            self.computer(self.HEAD)
+            change = self.begun(page)
+            self.phone(self.HEAD)
+            self.turned_away('not_allowed', api.computer_change, change)
+            self.confirm_refused('not_allowed', change, page=page, key='CASE-1', value='Anna: SLIP-1', before='')
+
+
 class TheLastLook(Computer):
     """After the save and its log row, `confirm` reads what is stored: exactly what the phone showed, or nothing."""
 

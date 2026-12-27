@@ -698,6 +698,50 @@ def _mark(found):
     return hashlib.sha256(json.dumps(seen).encode()).hexdigest()[:16]
 
 
+def _may_use(user, state):
+    """Whose page this is: the owner's, and before the handover the first administrator's."""
+    from erpnext_drive_integrations.custom_hr import access
+    return access.is_owner(user) or not ownership.users() and is_first(user, state)
+
+
+def chooses_heads(user):
+    """For the app's start answer: whether it shows the page "Heads and administrators". A hint only, every call asks again; it never stops a
+    start, so a record that cannot be read is no."""
+    try:
+        state = ownership.readable()
+        return bool(state and _may_use(user, state))
+    except Exception:  # noqa: BLE001
+        frappe.log_error(title='P398: whether the page of the heads is shown could not be read')
+        return False
+
+
+def _page():
+    user, state = ownership.require_app(), ownership.current()
+    if not state or not _may_use(user, state):
+        refuse('owner_only')
+    return user, state
+
+
+@frappe.whitelist(methods=['GET'])
+def installed_choices():
+    """Whom and for which department one may choose, for whoever `installed_list` answers: `people` (`user`, `full_name`, `department`, `sign_in_name`;
+    enabled accounts only) and `departments` (`name`, which `installed_give` takes, and `label`). Refusals: phone_only, owner_only."""
+    from erpnext_drive_integrations.portal.signin_name import PROVIDER
+    _page()
+    accounts = frappe.get_all('User', filters={'enabled': 1, 'user_type': 'System User'}, fields=['name', 'full_name']) or []
+    works_in = {row['user_id']: row.get('department') for row in frappe.get_all(
+        'Employee', filters={'status': 'Active'}, fields=['user_id', 'department']) or [] if row.get('user_id')}
+    sign_in = {row['parent']: row.get('username') for row in frappe.get_all(
+        'User Social Login', filters={'parenttype': 'User', 'provider': PROVIDER}, fields=['parent', 'username']) or []}
+    people = [{'user': row['name'], 'full_name': row.get('full_name') or row['name'], 'department': works_in.get(row['name']) or None,
+               'sign_in_name': sign_in.get(row['name']) or None} for row in accounts if row['name'] not in administrators.BUILT_IN]
+    departments = [{'name': row['name'], 'label': row.get('department_name') or row['name']} for row in frappe.get_all(
+        'Department', filters={'disabled': 0}, fields=['name', 'department_name', 'parent_department']) or []
+        if row.get('parent_department')]   # not the root of the tree, "All Departments"
+    return {'code': 'done', 'people': sorted(people, key=lambda each: (each['full_name'].casefold(), each['user'])),
+            'departments': sorted(departments, key=lambda each: each['label'].casefold())}
+
+
 @frappe.whitelist(methods=['GET'])
 def installed_list():
     """For the owner, and before the handover for the first administrator. `items` (`role`: administrator, hr_head, department_head; `user`,
@@ -707,10 +751,8 @@ def installed_list():
     first owner until they confirm, what was done during set-up without a message, or null; `setup_uncounted`: what could not be counted or
     read; `no_top_line`: for the first owner too, the departments and projects nobody is the top person of, or null. Refusals: phone_only, owner_only."""
     from erpnext_drive_integrations.custom_hr import access
-    user, state = ownership.require_app(), ownership.current()
+    user, state = _page()
     owner = access.is_owner(user)
-    if not state or not (owner or not ownership.users() and is_first(user, state)):
-        refuse('owner_only')
     found = items(state)
     line, uncounted = done_quietly(state) if owner else (None, [])
     no_top, read = without_top(state) if owner else (None, True)

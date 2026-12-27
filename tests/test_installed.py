@@ -640,7 +640,7 @@ class Installed(OwnerSite):
             if answer:
                 part.without_top = answer
             with mock.patch.dict(sys.modules, {path: part}), mock.patch.object(fake, 'log_error', create=True), \
-                    mock.patch.object(installed, '_asked', ASKED):
+                    mock.patch.object(installed, '_asked', lambda module, name: ASKED(module, name) if name == 'without_top' else None):
                 found = self.done(user, installed.installed_list)
             return found['no_top_line'], found['setup_uncounted']
         def broken():
@@ -654,6 +654,39 @@ class Installed(OwnerSite):
         self.assertIsNone(ASKED('team_tasks.no_such_part', 'without_top'), 'before the branches are joined')
         self.done(OWNER, installed.confirm, self.done(OWNER, installed.installed_list)['mark'])   # it blocks nothing
         self.assertEqual(line(two), (None, []), 'confirmed')
+
+    def test_whom_one_may_choose_and_who_sees_the_page(self):
+        w = self.world.committed
+        w['Department'] = {'All Departments': {'disabled': 0}, 'Old - X': {'disabled': 1, 'parent_department': 'All Departments'},
+                           'Stores - X': {'disabled': 0, 'department_name': 'Stores', 'parent_department': 'All Departments'}}
+        w['Employee'][f'EMP-{HR}']['department'] = 'Stores - X'
+        w['User Social Login'] = {'1': {'parent': HR, 'parenttype': 'User', 'provider': 'authentik', 'username': 'hina'}}
+        w['User']['second@x']['enabled'] = 0
+        w['User']['Administrator'] = dict(w['User'][PERSON])
+        w['User']['buyer@y'] = dict(w['User'][PERSON], user_type='Website User')
+        def shown(user):
+            return self.done(user, installed.chooses_heads, user)
+        found = self.done(A, installed.installed_choices)
+        self.assertEqual({p['user'] for p in found['people']}, {A, B, C, OWNER, PERSON, HR})
+        self.assertIn({'user': HR, 'full_name': 'Hr', 'department': 'Stores - X', 'sign_in_name': 'hina'}, found['people'])
+        self.assertEqual(found['departments'], [{'name': 'Stores - X', 'label': 'Stores'}])
+        self.assertEqual((shown(A), shown(OWNER), shown(HR)), (True, False, False))
+        self.make_owner()
+        self.assertEqual((shown(A), shown(OWNER), shown(HR)), (False, True, False))
+        self.assertTrue(self.done(OWNER, installed.installed_choices)['people'])
+        for user in (A, HR):
+            self.act(user)
+            self.assertEqual(self.code(installed.installed_choices), 'owner_only')
+        with mock.patch.object(ownership, 'read', return_value=ownership.UNREADABLE):
+            self.assertFalse(shown(OWNER), 'the app starts all the same')
+
+    def test_the_start_answer_says_it_and_the_contract_number_stays(self):
+        from erpnext_drive_integrations.custom_hr import contract
+        source = (Path(installed.__file__).parent / 'app_start.py').read_text(encoding='utf-8')
+        self.assertIn("'chooses_heads': installed.chooses_heads(user)", source)
+        # A new number would switch features off in today's phone app; its own change adds these calls with the new number.
+        self.assertNotIn('custom_hr/installed.py', contract.MODULES)
+        self.assertEqual(contract.compute(), contract.FINGERPRINT)
 
     def test_whether_it_is_quiet_is_asked_in_one_place_and_a_missing_function_is_no(self):
         with mock.patch.object(personal_window, 'quiet', return_value=True, create=True) as asked:
@@ -781,7 +814,7 @@ class Installed(OwnerSite):
         self.done(OWNER, installed.take, PERSON, 'department_head', 'Accounts')
         self.assertEqual(self.signatures, [OWNER])
         page = (Path(installed.__file__).parent / 'API.md').read_text(encoding='utf-8')
-        for name in ('installed_list', 'installed_give', 'installed_take', 'installed_confirm'):
+        for name in ('installed_list', 'installed_choices', 'installed_give', 'installed_take', 'installed_confirm'):
             self.assertIn(f'`{name}`', page)
         for code in ('two_roles', 'request_too_old', 'owner_only'):
             self.assertIn(code, owner_rules.TEXTS)

@@ -1100,6 +1100,9 @@ class MobileNativeTests(unittest.TestCase):
         # P298: a second finger lets a held corner go, and the map gets the first finger too (needs a running map to be seen).
         fence_map = (KOTLIN / 'MapLibreFenceMap.kt').read_text(encoding='utf-8')
         self.assertIn('''getSourceAs<GeoJsonSource>("mark")?.setGeoJson(shape(marked?.outline.orEmpty()))''', fence_map)
+        # Every tilt goes through `turn` (none glides when the phone removes animations); a style being replaced is left alone.
+        self.assertNotIn('animateCamera(CameraUpdateFactory.tiltTo', fence_map)
+        self.assertIn('if (!s.isFullyLoaded) return@collect', fence_map)
         # The tilted blocks reach the engine, and the flat first picture does not wait for them; the agreed sentence word for word.
         self.assertIn('"blocks" to all?.buildings, "blocks-apart" to all?.blocks)', fence_map)
         self.assertIn('waits = shapes.keys - "blocks-apart"', fence_map)

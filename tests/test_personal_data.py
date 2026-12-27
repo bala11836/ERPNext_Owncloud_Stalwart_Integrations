@@ -1941,6 +1941,18 @@ class TheOtherApps(OwnerSite):
             self.act(A, 'qr')
             self.assertEqual(self.code(self.world.event, 'Custom Field', 'on_trash', Row(dt='Employee', fieldname=field, permlevel=level)), 'server_only')
 
+    def test_the_fields_of_italy_are_made_without_copying_an_account_number(self):
+        for field, path in (('bank_account_no', 'bank_account.bank_account_no'), ('bank_account_iban', 'bank_account.iban')):
+            doc = Row(dt='Payment Schedule', fieldname=field, fieldtype='Data', fetch_from=path, read_only=1)
+            doc.set = doc.__setitem__
+            self.act(A, 'qr')
+            self.world.event('Custom Field', 'before_validate', doc)
+            self.assertEqual((doc['fetch_from'], doc['read_only']), (None, 0))
+            self.world.event('Custom Field', 'validate', doc)
+            self.act(A, 'qr')
+            other = Row(dt='Sales Invoice', fieldname=field, fieldtype='Data', fetch_from=path)
+            self.assertEqual(self.code(self.world.event, 'Custom Field', 'validate', other), 'server_only')
+
     def test_a_kept_report_text_keeps_its_level(self):
         for user in (A, OWNER):
             self.act(user, 'qr')

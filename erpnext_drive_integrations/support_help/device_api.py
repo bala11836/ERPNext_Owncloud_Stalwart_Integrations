@@ -84,7 +84,7 @@ def _mine(row, machine_key, name):
 def view(machine_key=None, name=None, view=None, signature=None):
     """Whether this request may be shown now. `allowed` is true while the question to the person is open (`taken`) and while
     the view runs (`allowed`). `until` is in seconds since 1970, 0 before Allow; `seconds` is the time left, for a
-    device whose clock is wrong; `answer_seconds` the time for the question; `reason` why it is over."""
+    device whose clock is wrong; `answer_seconds` the time for the question; `attempt` which try this is, 0 when `allowed` is false; `reason` why it is over."""
     refused = _checked('view', machine_key, name, view, signature)
     if refused:
         return refused
@@ -99,7 +99,7 @@ def view(machine_key=None, name=None, view=None, signature=None):
         allowed = asked or state == requests.ALLOWED
         return {'ok': True, 'allowed': allowed, 'state': state, 'helper': people.full_name(row['helper']), 'kind': row['kind'],
                 'until': int(time.time()) + requests.seconds_left(row) if state == requests.ALLOWED else 0,
-                'secret_sha256': (row['secret_sha256'] or '') if allowed else '',
+                'attempt': int(row['attempt']) if allowed else 0,
                 'seconds': requests.seconds_left(row), 'reason': row['reason'] or '',
                 'answer_seconds': requests.setting('support_help_answer_seconds'),
                 'challenge': once.keep(CHALLENGES, {'view': view, 'machine_key': machine_key, 'name': name,
@@ -137,7 +137,7 @@ def answer(machine_key=None, name=None, view=None, challenge=None, answer=None, 
         elif answer == 'decline' and asked:
             requests.write(row, requests.ended('declined'))
         elif answer == 'no_answer' and asked:
-            requests.write(row, {'reason': 'no_answer', 'secret_sha256': None})
+            requests.write(row, {'reason': 'no_answer'})
         elif answer.startswith('ended:') and same and row['state'] in (requests.TAKEN, requests.ALLOWED):
             requests.write(row, requests.ended(answer[len('ended:'):]))
         return {'ok': True}

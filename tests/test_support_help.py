@@ -356,12 +356,13 @@ class Requests(Site):
         self.assertNotIn(ticket['ticket'], ticket['url'])
         got = self.relay_api.redeem(ticket['ticket'], id_)
         self.assertEqual((got['device'], got['tag'], got['seconds']), (WC, 'tag:desktopclient', 3600))
-        self.assertEqual(hashlib.sha256(got['secret'].encode()).hexdigest(), seen['secret_sha256'])
+        self.assertEqual((seen['attempt'], got['attempt'], self.view(id_)['attempt']), (1, 1, 1))
+        self.assertNotIn('secret', repr((seen, got, self.db)))
         self.assertTrue(self.relay_api.still(id_, got['attempt'])['allowed'])
         self.assertEqual(self.as_(ASKER, self.api.end, id_), {'ok': True})
         self.assertEqual((self.view(id_)['allowed'], self.relay_api.still(id_, 1)['allowed']), (False, False))
         self.assertEqual(self.as_(ASKER, self.api.mine)['request']['reason'], 'ended_person')
-        self.assertNotIn(got['secret'], repr(self.db), 'the secret itself is never in the database')
+        self.assertEqual(self.view(id_)['attempt'], 0)
 
     def test_one_request_of_a_person_at_a_time_and_ten_an_hour(self):
         for _ in range(self.api.ASKS_PER_HOUR):
@@ -627,10 +628,49 @@ class Requests(Site):
         self.assertFalse(self.view(id_)['allowed'])
         self.assertEqual(self.answer(id_)['code'], 'not_known', 'a late Allow opens nothing')
         self.assertEqual(self.as_(LEAD, self.api.take, id_), {'ok': True})
-        self.assertNotEqual(self.view(id_)['secret_sha256'], old['secret_sha256'], 'a new secret for each question')
+        self.assertEqual((old['attempt'], self.view(id_)['attempt']), (1, 2), 'the next attempt for each question')
         self.assertEqual(self.as_(LEAD, self.api.drop, id_), {'ok': True})
         self.assertEqual(self.as_(HEAD, self.api.list)['requests'][0]['state'], 'waiting')
         self.assertEqual(self.answer(id_)['code'], 'not_known')
+
+    def test_dropped_and_taken_by_another_of_the_same_name(self):   # owner, 27 December 2026: a counter, no secret
+        for row in self.db['User']:
+            row['full_name'] = 'Priya'
+        id_ = self.ask()
+        self.as_(LEAD, self.api.take, id_)
+        old = self.view(id_)
+        self.assertEqual(self.as_(LEAD, self.api.drop, id_), {'ok': True})
+        self.assertEqual((self.view(id_)['allowed'], self.view(id_)['attempt']), (False, 0))
+        self.assertEqual(self.as_(HEAD, self.api.take, id_), {'ok': True})
+        new = self.view(id_)
+        self.assertEqual((old['helper'], old['attempt'], new['helper'], new['attempt']), ('Priya', 1, 'Priya', 2))
+        self.assertEqual(self.answer(id_, 'allow', old['challenge'])['code'], 'not_known', 'the Allow was for the first helper')
+        self.assertEqual(self.row(id_)['state'], 'taken')
+
+    def test_no_attempt_over_9999(self):
+        id_ = self.ask()
+        self.row(id_)['attempt'] = 9998
+        self.assertEqual(self.as_(LEAD, self.api.take, id_), {'ok': True})
+        self.assertEqual(self.view(id_)['attempt'], 9999)
+        self.as_(LEAD, self.api.drop, id_)
+        self.assertEqual(self.as_(LEAD, self.api.take, id_), {'ok': False, 'code': 'not_allowed'})
+        self.assertEqual((self.row(id_)['state'], self.row(id_)['attempt']), ('waiting', 9999))
+
+    def test_the_old_column_and_the_kept_secrets_go(self):
+        patch, done = importlib.import_module(f'{APP}.support_help.patches.no_secret'), []
+        there = [True]
+        self.frappe.db.has_column = lambda doctype, column: there[0] and (doctype, column) == ('Help Request', 'secret_sha256')
+        self.frappe.db.sql_ddl = done.append
+        self.frappe.cache.delete_keys = done.append
+        with mock.patch.object(patch, 'frappe', self.frappe):
+            patch.execute()
+            there[0] = False
+            patch.execute()
+        self.assertEqual(done, ['ALTER TABLE `tabHelp Request` DROP COLUMN `secret_sha256`', 'support-help:secret:', 'support-help:secret:'])
+        kept = json.loads((ROOT / APP / 'support_help/doctype/help_request/help_request.json').read_text(encoding='utf-8'))
+        self.assertEqual(kept['field_order'], [field['fieldname'] for field in kept['fields']])
+        self.assertEqual([name for name in self.requests.FIELDS if name != 'name' and name not in kept['field_order']], [])
+        self.assertIn(f'{APP}.support_help.patches.no_secret', (ROOT / APP / 'patches.txt').read_text(encoding='utf-8'))
 
     def test_a_device_that_says_nothing(self):
         id_ = self.ask()
@@ -822,7 +862,7 @@ class Relay(Site):
         self.view(id_)
         one, two = self.ticket(id_)['ticket'], self.ticket(id_)['ticket']
         self.assertTrue(self.relay_api.redeem(one, id_)['ok'])
-        self.assertEqual(self.relay_api.redeem(two, id_)['code'], 'not_allowed', 'the secret leaves once')
+        self.assertEqual(self.relay_api.redeem(two, id_)['code'], 'not_allowed', 'once for each attempt')
         self.assertEqual(self.ticket(id_)['code'], 'not_allowed')
 
     @unittest.skipUnless(shutil.which('node'), 'node is not installed')

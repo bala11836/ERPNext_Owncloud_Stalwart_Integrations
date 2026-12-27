@@ -30,7 +30,7 @@ import (
 
 const testKey = "relay-key-0123456789abcdef-0123456789"
 
-var testView, testTicket, testSecret = strings.Repeat("c", 32), strings.Repeat("1", 64), strings.Repeat("ab", 32)
+var testView, testTicket = strings.Repeat("c", 32), strings.Repeat("1", 64)
 var ticketLine = `{"ticket":"` + testTicket + `"}`
 
 // rig: the ERP and the device are ours; the helper is a real WebSocket client.
@@ -55,7 +55,7 @@ type rig struct {
 
 func newRig(t *testing.T, places int, change func(*timing)) *rig {
 	r := &rig{t: t, device: make(chan net.Conn, 9), logged: make(chan entry, 9), allowed: true,
-		pass: map[string]any{"ok": true, "device": "wc-0123abcd", "tag": "tag:desktopclient", "secret": testSecret, "seconds": 3600, "attempt": 1}}
+		pass: map[string]any{"ok": true, "device": "wc-0123abcd", "tag": "tag:desktopclient", "seconds": 3600, "attempt": 1}}
 	r.site = httptest.NewServer(http.HandlerFunc(r.erp))
 	t.Cleanup(r.site.Close)
 	ctx, stop := context.WithCancel(context.Background())
@@ -224,7 +224,7 @@ func serverInit(w, h uint16) []byte {
 	return append(be(w, h, []byte{32, 24, 0, 1}, uint16(255), uint16(255), uint16(255), []byte{16, 8, 0, 0, 0, 0}, uint32(2)), "PC"...)
 }
 
-func deviceLine() string { return "support-v1 " + testView + " " + testSecret + "\n" }
+func deviceLine() string { return "support-v1 " + testView + " 1\n" }
 
 // open is a view after the protocol's beginning, on both ends.
 func (r *rig) open() (*helper, net.Conn) {
@@ -291,7 +291,9 @@ func TestWhoMayConnect(t *testing.T) {
 		{pass[:len(pass)-1] + "x", r.site.URL, 404}, {strings.Replace(pass, "/1-", "/2-", 1), r.site.URL, 403}, // signed for another attempt
 		{strings.Replace(pass, "cc/", "cd/", 1), r.site.URL, 403},
 		{path + testView, r.site.URL, 404}, {path + "x", r.site.URL, 404}, {pass + "/x", r.site.URL, 404}, {"/", r.site.URL, 404},
-		{pass + "?ticket=" + testTicket, r.site.URL, 404}, // never in the address
+		{pass + "?ticket=" + testTicket, r.site.URL, 404},                                                      // never in the address
+		{path + passFor(0, testTicket), r.site.URL, 404}, {path + passFor(10000, testTicket), r.site.URL, 404}, // well signed, and still no attempt
+		{strings.Replace(pass, "/1-", "/01-", 1), r.site.URL, 404}, {strings.Replace(pass, "/1-", "/x-", 1), r.site.URL, 404},
 	} {
 		if _, code := r.dial(x.path, x.origin); code != x.want {
 			t.Errorf("%s from %q: %d, want %d", x.path, x.origin, code, x.want)
@@ -335,7 +337,7 @@ func TestTheTicket(t *testing.T) {
 		for range 20 {
 			want(testView+"/1-"+strings.Repeat("0", 64)+"-"+strings.Repeat("0", 64), 403)
 		}
-		for i := range 4 {
+		for i := 1; i <= 4; i++ {
 			want(passFor(i, testTicket), 101)
 			want(passFor(i, strings.Repeat("3", 64)), 101)
 			want(passFor(i, testTicket), 503)
@@ -376,11 +378,13 @@ func TestTheTicket(t *testing.T) {
 		r.open()
 		r.with(1, strings.Repeat("3", 64), `{"ticket":"`+strings.Repeat("3", 64)+`"}`).want(`{"ended":"lost"}`)
 	})
-	// What the ERP says is checked too: no other tag, no address for a name, no secret that would break the line.
-	for name, change := range map[string]any{"tag": "tag:admin", "device": "100.64.0.1", "secret": "x\ny", "seconds": 0, "ok": false} {
+	// What the ERP says is checked too: no other tag, no address for a name, no attempt but the one of the signed address.
+	for name, change := range map[string]any{"tag": "tag:admin", "device": "100.64.0.1", "attempt": 2, "attempt 0": 0, "attempt 10000": 10000, "attempt missing": nil,
+		"seconds": 0, "ok": false} {
 		t.Run("a wrong "+name, func(t *testing.T) {
 			r := newRig(t, 1, nil)
-			r.pass[name] = change
+			field, _, _ := strings.Cut(name, " ")
+			r.pass[field] = change
 			r.comes(ticketLine).want(`{"ended":"not_allowed"}`)
 			if len(r.dialed) != 0 {
 				t.Fatal("dialled", r.dialed)

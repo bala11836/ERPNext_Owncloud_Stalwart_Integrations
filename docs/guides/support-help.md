@@ -71,7 +71,9 @@ Decided while building, with the reason:
 | Somebody changes who a person reports to, to see their screen | the person must still allow it by name; the change needs the right to edit staff records and is in its history |
 | A page draws a false question | the question is a window of the device; a click by a program does not count |
 | A picture leaves before the box is there | the box comes first, and the order is kept by one lock in the node |
-| A ticket or the one-time word is used twice | each leaves the server once; the device keeps its SHA-256 and takes it once |
+| A ticket is used twice, or the relay comes twice | a ticket is good once, for 30 seconds; the ERP names the device once for each attempt; the device takes one connection for each attempt, and only the right line counts |
+| A connection of an earlier try comes late, or another helper with the same name took over | the attempt counts up with every try; the device and the relay each compare it |
+| A computer that has the relay's tag but not the relay's key calls the device itself. ~~A one-time secret only the ERP and the relay had stopped it~~ (26 December; taken out by the owner on 27 December 2026: a counter in place of the secret) | **less than before.** Only the control server's administrator gives the tag. The caller must also know the view's id (32 random characters, which both Desks, the ERP and the relay know), come in the moments between Allow and the relay's own call, and be first; the person has allowed a view and sees the bar with End now, the picture starts covered, and the ERP's yes is asked every 20 seconds. The relay is then refused and tells the ERP that the view is lost, which ends it |
 | Somebody fills the relay's places, or one thin client the gate's, so others get no picture | only addresses the ERP signed take a place, two for each attempt; the gate counts for each thin client |
 | Another device on the private network connects | the network's policy, and the device checks the caller's tag |
 | The helper photographs their screen | **open**: nothing prevents it; the record says who looked and when |

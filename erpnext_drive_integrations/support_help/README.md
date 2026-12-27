@@ -12,7 +12,7 @@ guide [help inside the Desk](../../docs/guides/support-help.md); the interface b
 
 - `people.py`: who may help: the person's department, else everyone above them by `Employee.reports_to`, else the administrators; the administrators too when nobody took it in time.
 - `devices.py`: which device a session is on, from the proofs the ERP holds, and the key that device signs with.
-- `requests.py`: the record's states, the locks, what the time does to a request, and the two jobs.
+- `requests.py`: the record's states, the locks, the count of attempts (at most 9999), what the time does to a request, and the two jobs.
 - `pages.py`: `may_show`, whether the helper could open a page themselves. Unsure is no.
 - `api.py`: the Desk's calls, of the person and of the helper.
 - `device_api.py`: the device's two signed questions, `view` and `answer`.

@@ -161,6 +161,8 @@ def take(id=None):  # noqa: A002
         and _still_there(row)))
     if state != requests.WAITING and not again:
         return _no('not_allowed')
+    if int(row['attempt'] or 0) >= requests.ATTEMPTS:
+        return _refused(row, user, 'attempts')
     requests.take(row, user, session)
     return {'ok': True}
 

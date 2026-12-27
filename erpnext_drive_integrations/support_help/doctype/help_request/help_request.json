@@ -29,7 +29,6 @@
   "until",
   "ended_at",
   "device_seen",
-  "secret_sha256",
   "redeemed",
   "moments"
  ],
@@ -160,17 +159,9 @@
    "hidden": 1
   },
   {
-   "fieldname": "secret_sha256",
-   "fieldtype": "Data",
-   "label": "Hash of the one-time secret",
-   "read_only": 1,
-   "length": 64,
-   "hidden": 1
-  },
-  {
    "fieldname": "redeemed",
    "fieldtype": "Check",
-   "label": "Secret given out",
+   "label": "The relay had the device's name for this attempt",
    "read_only": 1,
    "hidden": 1
   },

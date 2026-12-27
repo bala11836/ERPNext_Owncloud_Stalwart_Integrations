@@ -45,7 +45,10 @@ Frappe on MariaDB with its scheduler, and `custom-hr`: who the owner is, the sea
 |:--|:--|:--|:--|:--|
 | `/admin-report` | the weekly report | off | on, off | the owner |
 | site config | `admin_record_keep_days` | 365 | 180 to 3650; outside it the nearest | the person who runs the server |
-| site config | `admin_record_many_lines` | 2000 acts of one person in a day; above it the owner is told once that day | 200 to 1000000; outside it the nearest | the person who runs the server |
+| site config | `admin_record_many_lines` | 2000 acts of one person in a day are always told to the owner | 200 to 10000; outside it the nearest | the person who runs the server |
+| site config | `admin_record_many_new` | 500 acts in a day, for a person with fewer than 5 days of acts in the last 28 | 200 to 2000; outside it the nearest | the person who runs the server |
+| site config | `admin_record_many_times` | 5 times the person's usual day calls for a look | 2 to 20; outside it the nearest | the person who runs the server |
+| site config | `admin_record_many_least` | 200 acts: fewer in a day are never "far more than usual" | 50 to 2000; outside it the nearest | the person who runs the server |
 | site config | `admin_record_copy` | none: no copy is given | `{"token_sha256": "<64 hex digits>"}` | the person who runs the server |
 
 ## Tests

@@ -3195,7 +3195,7 @@ off for longer still gets it when it comes back); `remove` and `send_wake` a day
 
 ### `access_changed`: the person's own access changed (P396, 25 December 2026)
 
-After a role, a place in a site's team or the account of a person changed, one message of kind `access_changed` goes to that
+After a role, a place in a site's team, a department somebody heads or the account of a person changed, one message of kind `access_changed` goes to that
 person's phone, with nothing but `v`, `kind` and `alert_id`. The app shows its own fixed sentence, "Your access in the app has
 changed.", and takes nothing from the message: the open app reads `bootstrap` again (first finishing what is open), a closed one
 at its next opening. An app that does not know the kind drops it. It has no `mark`: its entry goes with the next start answer.
@@ -3523,13 +3523,14 @@ not away). The owner's own calls do not hang on them, so nobody can lock the own
 
 | What | Call | Sends | Answers |
 |:--|:--|:--|:--|
-| The list: for the owner, and before the handover for the first administrator | `installed_list` (GET) | | `items` (`role`: `administrator`, `hr_head`, `department_head`; `user`, `full_name`, `department`, `by`, `by_name`, `at`: null from before this rule or when the server did it; `enabled`, `owner`, `both_roles`: the account of the same person in the other role; `same_name`: only the name is the same; `was_hr_head`: the HR Head's role was taken at the handover), `to_confirm`, `mark`, `no_hr_head` |
+| The list: for the owner, and before the handover for the first administrator | `installed_list` (GET) | | `items` (`role`: `administrator`, `hr_head`, `department_head`; `user`, `full_name`, `department`, `by`, `by_name`, `at`: null from before this rule or when the server did it; `enabled`, `owner`; `unknown`: holds the role, but the record does not know them; `both_roles`: the account of the same person in the other role; `until_handover`: true for one person who holds both while the site is set up; `same_name`: only the name is the same; `was_hr_head`: the HR Head's role was taken), `to_confirm`, `mark`, `no_hr_head`, `both_until_handover`: the caller's own account while they may choose themselves as HR Head although they are an administrator (show "Until the handover only."), else null |
 | Install one | `installed_give` | `user`, `role`, `department` (only for `department_head`) | `code`, `user`, `role` |
 | Take one off | `installed_take` | the same | the same; an administrator taken off by the owner as `administrator_remove` |
 | The owner confirms what they saw | `installed_confirm` | `mark` of the list | `code`; `request_too_old`: the list changed since, read it again |
 
 They stand in `custom_hr/installed.py`. `owner_state` answers `list_to_confirm` to the owner while the list waits; it blocks nothing. Refusals beside those of
-`administrator_add` and `administrator_remove`: `two_roles` (an administrator is never the HR Head, with a second account neither).
+`administrator_add` and `administrator_remove`: `two_roles` (an administrator is never the HR Head, with a second account neither, the owner neither). The texts of
+the screen are in the guide, section 3a. The person who was chosen or taken off gets `access_changed`; `access_number` changes for a head of a department too.
 
 ### Refusals
 

@@ -224,6 +224,33 @@ def separate(state):
     return both
 
 
+def look_for_hr_head(left=False):
+    """The administrators and the owner hear at once that no HR Head is left, once until there is one again: what needs one waits. `left`:
+    one has just gone. On a new site, where nobody was the HR Head yet, nothing is missing before the handover."""
+    state = ownership.readable()
+    if state is None:
+        return
+    here, book = any(frappe.db.get_value('User', user, 'enabled') for user in holders()), state.get('installed') or {}
+    if here is not bool(book.get('no_hr_head')):
+        return
+    if not here and not (left or ownership.users() or book.get(HR) or any(row['role'] == HR for row in book.get('log', []))):
+        return
+    with ownership.change() as state:
+        book = _book(state)
+        if here is not bool(book.get('no_hr_head')):
+            return   # another request was first
+        book['no_hr_head'] = None if here else ownership.now().isoformat()
+        people = [*administrators.active(state), *ownership.users()]
+    if not here:
+        ownership.tell(people, 'notice_no_hr_head')
+
+
+def after_account(doc, method=None):
+    """User on_update: the HR Head's role was given or taken, or an HR Head's account switched off or on."""
+    before = doc.get_doc_before_save()
+    look_for_hr_head(left=bool(before) and HR_ROLE in {row.get('role') for row in before.get('roles') or []})
+
+
 def holds_power(user):
     """The owner, an administrator or the HR Head. A record that cannot be read: yes, so that somebody hears of it."""
     return ownership.read() is ownership.UNREADABLE or ownership.is_owner_account(user) or \
@@ -254,8 +281,9 @@ def setup(state):
 def handover(state):
     """The last step of `ownership.confirm`: the new owner gets the list, and one person no longer holds both roles."""
     book = _book(state)
-    book.update(list={'since': ownership.now().isoformat()}, confirmed=None)
+    book.update(list={'since': ownership.now().isoformat()}, confirmed=None, no_hr_head=None)   # a new owner hears it too
     separate(state)
+    look_for_hr_head()
 
 
 def waiting(state=None):
@@ -353,6 +381,7 @@ def renamed(state, old, new):
 def deleted(user):
     """An account was deleted (administrators.after_user_deleted): a new one of the same name heads nothing."""
     kept = (ownership.readable() or {}).get('installed') or {}
+    look_for_hr_head(left=bool(_mine(user, kept.get(HR))))
     if not _mine(user, [*(heads() or ()), *kept.get(HR, ())]):
         return
     with ownership.change() as state:

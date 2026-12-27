@@ -108,6 +108,7 @@ class Rules(unittest.TestCase):
             'notice_admin_paused': '{name} was paused by {by}.',
             'notice_admin_lifted': '{name} is active again.',
             'notice_you_are_admin': 'You are now an administrator.',
+            'notice_no_hr_head': 'There is no HR Head. Choose one.',
             'notice_owner_tries': 'Someone tried five times to become the owner again and failed. Call the owner.',
             'notice_tampering': 'Someone tried to change the owner or an administrator outside the allowed way.',
             'notice_new_phone_reason': 'Your master password was used to ask for a new phone. If this was not you, stop it now.',

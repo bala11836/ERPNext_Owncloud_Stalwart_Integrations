@@ -388,6 +388,65 @@ class Installed(OwnerSite):
         self.assertNotIn(A, book.get('was_both', []))
         self.assertEqual(self.listed()['hr_head', A]['both_roles'], A)
 
+    def missing(self):
+        """Who was told that there is no HR Head, since the last look."""
+        told = sorted(who for who, line in self.world.notices if line == 'There is no HR Head. Choose one.')
+        self.world.notices.clear()
+        return told
+
+    def hourly(self):
+        with self.on_server():
+            self.world.rollback()
+            administrators.check()
+            self.world.commit()
+
+    def test_no_hr_head_left_is_told_at_once_and_once(self):
+        self.hourly()
+        self.assertEqual(self.missing(), [], 'a new site: nobody has gone')
+        self.done(A, installed.give, HR, 'hr_head')
+        self.make_owner()
+        everybody = sorted([A, B, C, OWNER])
+        self.assertEqual(self.missing(), [])
+        def off():
+            doc = Account(self.world, HR)
+            doc.enabled = 0
+            with administrators._authority():
+                doc.save()
+        self.done(A, off)
+        self.assertEqual(self.missing(), everybody, 'the account was closed')
+        for _ in range(2):
+            self.hourly()
+        self.assertEqual(self.missing(), [], 'once, not every hour')
+        self.done(OWNER, installed.give, 'second@x', 'hr_head')
+        self.assertEqual(self.missing(), [])
+        self.done(OWNER, installed.take, 'second@x', 'hr_head')
+        self.assertEqual(self.missing(), everybody, 'taken off: another case')
+        self.done(OWNER, installed.give, 'second@x', 'hr_head')
+        def gone():
+            doc = Account(self.world, 'second@x')
+            with administrators._authority():
+                doc.delete()
+        self.done(OWNER, gone)
+        self.assertEqual(self.missing(), everybody, 'the account was deleted')
+        self.done(OWNER, installed.give, PERSON, 'hr_head')
+        self.world.committed['User'][PERSON]['roles'].remove('HR Manager')   # by SQL
+        self.hourly()
+        self.assertEqual(self.missing(), everybody)
+        self.assertEqual(self.done(OWNER, installed.installed_list)['no_hr_head'], True, 'the list goes on saying it')
+
+    def test_one_of_two_hr_heads_going_is_no_alert_and_every_new_owner_hears_of_a_missing_one(self):
+        for user in (HR, 'second@x'):
+            self.done(A, installed.give, user, 'hr_head')
+        self.done(A, installed.take, HR, 'hr_head')
+        self.assertEqual(self.missing(), [])
+        self.done(A, installed.take, 'second@x', 'hr_head')
+        self.assertEqual(self.missing(), [A, B, C], 'before the handover the administrators')
+        self.make_owner()
+        self.assertEqual(self.missing(), sorted([A, B, C, OWNER]))
+        self.done(OWNER, ownership.pass_on, PERSON)
+        self.done(PERSON, ownership.confirm, PASSWORD)
+        self.assertIn(PERSON, self.missing())
+
     def test_the_owner_may_hold_both(self):
         """The owner becomes the administrator when the last one goes: that must work for an owner who is the HR Head too."""
         self.world.committed['User'][OWNER]['roles'] = ['Employee', 'HR Manager']

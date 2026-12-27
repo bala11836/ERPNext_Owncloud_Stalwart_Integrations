@@ -480,6 +480,8 @@ def check():
         ownership.tampering('the owner record cannot be read')
         return ['unreadable']
     ownership._owner_records()
+    from erpnext_drive_integrations.custom_hr import installed
+    installed.look_for_hr_head()   # what no save showed: a role taken or an account switched off by SQL
     found, kept = set(holders()), set(state['admins'])
     wrong = sorted(found ^ kept | set(personal_roles.affected(state)))
     if wrong:

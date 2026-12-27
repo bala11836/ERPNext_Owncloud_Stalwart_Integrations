@@ -541,8 +541,8 @@ object SignIn {
         "df1c4ee31634",
         // 25 Dec 2026 (additive): 0782269b987a, P390: the fingerprint covers more modules, hooks and records, on 2e05b45a4edb; no call changed.
         "0782269b987a",
-        // 27 Dec 2026 (additive): 695d16d2eba4, the two above joined (P390 with P398); no call of the app changed.
-        "695d16d2eba4",
+        // 27 Dec 2026 (additive): fa5cc7eaf751, the two above joined (P390 with P398); no call of the app changed.
+        "fa5cc7eaf751",
     )
 
     private val encoder = Base64.getUrlEncoder().withoutPadding()

@@ -88,6 +88,15 @@ class SelfUpdateTest {
     @Test
     fun u16_aFileAndroidCannotReadIsRefused() = assertEquals(UpdateStep.UNREADABLE, problem(null, ours, sum, release))
 
+    /** Refused all the same, whatever the app itself has, but not called another key: a required update may be tried again. */
+    @Test
+    fun u16_aFileWithoutAnyCertificateReadIsUnreadableNotAnotherKey() {
+        for (app in listOf(setOf(key), emptySet())) assertEquals("$app", UpdateStep.UNREADABLE, problem(newer.copy(signers = emptySet()), ours.copy(signers = app), sum, release))
+        assertEquals("another package stays another app", UpdateStep.OTHER_APP, problem(newer.copy(packageName = "com.example.other", signers = emptySet()), ours, sum, release))
+        assertFalse("required: may be tried again", UpdateStep.UNREADABLE in SelfUpdate.forGood(required = true))
+        assertTrue("not required: remembered", UpdateStep.UNREADABLE in SelfUpdate.forGood(required = false))
+    }
+
     @Test
     fun u17_anotherPackageIsRefused() =
         assertEquals(UpdateStep.OTHER_APP, problem(newer.copy(packageName = "com.example.other"), ours, sum, release))
@@ -99,7 +108,6 @@ class SelfUpdateTest {
         assertEquals("another", UpdateStep.OTHER_KEY, check(setOf(d), setOf(key)))
         assertEquals("one more", UpdateStep.OTHER_KEY, check(setOf(key, d), setOf(key)))
         assertEquals("one fewer", UpdateStep.OTHER_KEY, check(setOf(key), setOf(key, d)))
-        assertEquals("none read", UpdateStep.OTHER_KEY, check(emptySet(), emptySet()))
         assertNull(check(setOf(d, key), setOf(key, d)))
     }
 

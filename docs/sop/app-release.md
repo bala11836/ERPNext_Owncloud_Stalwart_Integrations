@@ -23,6 +23,36 @@ number being copied from the signed build, not from the file on the server.
 Every new release of the app. An earlier release can be named again for new installs only: a phone that has the newer one
 never goes back to an older release (P384).
 
+## The order of a release
+
+Saving the version and the SHA-256 (step 3 below) offers the release to **every** phone of that site at once; it cannot be
+offered to a few phones only. So the trial with a few phones is done on the test site.
+
+1. Build and sign the release ([app signing](app-signing.md)).
+2. Install by hand, once, on phones whose app is older than the first one that updates itself (P384): they have no "Update
+   now". For the trial phones this is step 1 of the trial. In production these people install from the download page, which
+   offers the file only after step 4 here.
+3. Let a few phones update themselves on the test site (the trial, below), one of them with **Android 9 to 12**, which read
+   a file's signing certificates in another way than newer ones.
+4. Only when all of them updated: do the steps below in production, for everybody.
+5. Raise the minimum version (`mobile_minimum_app_version`, a site setting) last, when the phones have had time to update.
+   An app below it shows only the page "Update the app".
+
+### The trial on the test site
+
+A test build and a release never offer each other, so the trial uses two test builds signed with the test certificate
+(P387): an earlier one that already updates itself, and one with a higher number from the same commit as the release.
+
+1. Install the earlier test build on the trial phones by hand, and sign in.
+2. Do steps 2 to 4 below on the test site with the newer test build: its file, its version (`1.0.0-test.<number>`) and its
+   SHA-256.
+3. On each phone tap "Update now", the first time also switch on "Allow from this source" ([field phones](field-phones.md),
+   part E), and tap Update (or Install) when Android asks.
+4. Open the app again. It must say "The app is updated. Your sign-in and your work are still here.", and "This phone" must
+   show the new version.
+5. If a phone did not update, note its model, its Android version and the sentence it shows, and do not enter the release in
+   production before the reason is known.
+
 ## Steps
 
 1. Get the signed file, its version (for example `1.4.0`) and its SHA-256 from the owner, who signed it
@@ -45,6 +75,7 @@ never goes back to an older release (P384).
 - The page shows the new version. "No release is offered at the moment" means the file is missing, is named wrongly,
   or does not match the SHA-256 (the error log says "The app release file does not match its SHA-256").
 - The earlier release files are still in the folder.
+- Before production: the trial phones on the test site updated themselves, one of them with Android 9 to 12.
 
 ## Record
 

@@ -656,7 +656,7 @@ tap leads to a finished screen. This folder currently holds the foundation every
     without the key if that is more; nothing can be sent either, so the question comes at once.
   - **A release refused for good** (`SelfUpdate.FOR_GOOD`) is remembered by its SHA-256 (with the reason and the Android version,
     beside the display settings, gone with a wipe) and not loaded again; its sentence stays, without a button. A required
-    release that was unreadable or did not work on the phone is offered again after OK (`SelfUpdate.forGood`): that may have
+    release that was unreadable (Android read no app, or no signing certificates of it) or did not work on the phone is offered again after OK (`SelfUpdate.forGood`): that may have
     been a passing problem, and the page "Update the app" has no other way on. A release that passes every check after all is no
     longer called refused. After a file that was not the owner's,
     "Try again" asks for the start answer first (`Account.askUpdate`).

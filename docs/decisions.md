@@ -275,6 +275,19 @@ discussion that led to a decision is not repeated here.
   `UpdateCard.kt` and `HttpTransport.kt`; no server change;
   guide `docs/guides/phone-app.md`; SOPs `docs/sop/app-release.md` and `docs/sop/field-phones.md`.
 
+### Phone app: a file without readable certificates, and the order of a release (follow-up of P384, 27 December 2026)
+
+- **Decided:** agreed: owner, 27 December 2026.
+- **No signing certificates read is not another key.** When Android reads the file but gives no certificates of it, the app
+  treats the file as unreadable. It is refused and deleted as before. A *required* release may then be tried again after a
+  tap, because a passing problem of the phone may be behind it; any other stays remembered as refused. A file with other
+  signers (one differs, one more, one fewer) stays refused for good. The sentence is the same for both.
+- **The order of a release** is written down: sign, install by hand once where the app is older than P384, let a few phones
+  update themselves (one with Android 9 to 12), then the version and SHA-256 for everybody, the minimum version last.
+- **Why the trial is on the test site:** saving the version and the SHA-256 offers a release to every phone of a site at once.
+- **Where:** `mobile-native` `core` `SelfUpdate.kt` (rows U16, U18, U41); SOPs `docs/sop/app-release.md` and
+  `docs/sop/field-phones.md` (part E).
+
 ### Phone app: Chat and Mail open again by themselves when the signal is back (24 December 2026)
 
 - **Decided:** the proposal of 23 December 2026 on #225 (comment 8007498679). The owner, 24 December 2026, on our open items,

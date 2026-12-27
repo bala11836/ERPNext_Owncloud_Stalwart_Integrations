@@ -34,10 +34,11 @@ package com.example.erp.core
  * | U14 | the certificate of the server refused (the app's TLS rules)| UNSAFE, or CLOCK when only its dates are wrong; part kept   |
  * |     |                                                            | (UNSAFE in the update's own words, not the app's [UNSAFE])  |
  * | U15 | the file's SHA-256 is not the one the owner entered        | NOT_THE_RELEASE; deleted                                    |
- * | U16 | Android cannot read the file as an app                     | UNREADABLE; deleted                                         |
+ * | U16 | Android cannot read the file as an app, or reads it but    | UNREADABLE; deleted                                         |
+ * |     | gives no signing certificates of it                        |                                                             |
  * | U17 | another package name                                       | OTHER_APP; deleted                                          |
  * | U18 | other signing certificates: one differs, one more, one     | OTHER_KEY; deleted                                          |
- * |     | fewer, none read                                           |                                                             |
+ * |     | fewer                                                      |                                                             |
  * | U19 | a versionCode not higher than the installed one            | NOT_NEWER; deleted                                          |
  * | U20 | work on this phone not sent yet                            | sending starts and is waited for ([SEND_WAIT_MS]); what     |
  * |     |                                                            | still waits is said (UNSENT) and the person decides; a      |
@@ -74,7 +75,7 @@ package com.example.erp.core
  * | U41 | a release this phone refused for good ([forGood]), named   | not loaded again: its sentence stays on This phone and on   |
  * |     | again by its SHA-256                                       | "Update the app", without a button, off the first page.     |
  * |     |                                                            | Another SHA-256, another Android version or a wipe: anew.   |
- * |     |                                                            | A required one after UNREADABLE or NOT_FOR_PHONE: offered   |
+ * |     |                                                            | A required one after UNREADABLE (U16), NOT_FOR_PHONE: offered |
  * |     |                                                            | again after OK, loaded only after a tap. A file that passes |
  * |     |                                                            | every check after all: the refusal is forgotten             |
  */
@@ -123,9 +124,8 @@ object SelfUpdate {
 
     /**
      * U41: the refusals that are remembered. OTHER_APP, OTHER_KEY and NOT_NEWER follow from the file itself; behind UNREADABLE
-     * and NOT_FOR_PHONE there may also be a passing problem of the phone ([forGood]). OTHER_KEY is also said when Android read
-     * the file but no certificates of it ([problem]); it counts as following from the file all the same. Not NOT_THE_RELEASE
-     * or DAMAGED: there the file that came was not the one the owner entered.
+     * (Android could not read the file, or read no certificates of it) and NOT_FOR_PHONE there may also be a passing problem
+     * of the phone ([forGood]). Not NOT_THE_RELEASE or DAMAGED: there the file that came was not the one the owner entered.
      */
     val FOR_GOOD = setOf(UpdateStep.UNREADABLE, UpdateStep.OTHER_APP, UpdateStep.OTHER_KEY, UpdateStep.NOT_NEWER, UpdateStep.NOT_FOR_PHONE)
 
@@ -185,14 +185,15 @@ object SelfUpdate {
     /**
      * U15 to U19: null when the file may be handed to Android. [sha256] is the file's own; a file with another one is
      * never given to Android's reader ([read]; null: Android could not read it). Every signer must be the installed
-     * app's, no more and no fewer.
+     * app's, no more and no fewer. A file without any signer read is refused too, but as UNREADABLE: that names no other key.
      */
     fun problem(sha256: String, offer: UpdateOffer, installed: ApkFacts, read: () -> ApkFacts?): UpdateStep? {
         if (sha256 != offer.sha256) return UpdateStep.NOT_THE_RELEASE
         val file = read() ?: return UpdateStep.UNREADABLE
         return when {
             file.packageName != installed.packageName -> UpdateStep.OTHER_APP
-            file.signers.isEmpty() || file.signers != installed.signers -> UpdateStep.OTHER_KEY
+            file.signers.isEmpty() -> UpdateStep.UNREADABLE
+            file.signers != installed.signers -> UpdateStep.OTHER_KEY
             file.versionCode <= installed.versionCode -> UpdateStep.NOT_NEWER
             else -> null
         }

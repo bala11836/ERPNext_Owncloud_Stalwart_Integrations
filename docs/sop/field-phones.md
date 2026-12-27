@@ -64,7 +64,14 @@ part is taken away at its next contact and by the daily check; marks it took bef
 
 An app older than the site's minimum version (`mobile_minimum_app_version`) shows the page "Update the app": the
 person taps "Update now" and the app updates itself (P384). An app from before P384 has no such button: install the newer
-build by hand once. The server does not refuse calls by version; the admin raises the minimum when a release needs it.
+build by hand once.
+
+The first time, the phone must allow the app to install its own updates: the person taps "Open the phone's setting",
+switches on "Allow from this source" and comes back to the app, which goes on. This is done once per phone. If the phone
+closed the app meanwhile, open it again. If it cannot be switched on, the person tells the admin. Android still asks before
+every update: the person taps Update (or Install).
+
+The server does not refuse calls by version; the admin raises the minimum when a release needs it.
 
 ### F. After the server was restored
 

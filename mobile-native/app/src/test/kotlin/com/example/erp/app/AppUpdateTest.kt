@@ -411,7 +411,7 @@ class AppUpdateTest {
     fun u16_to_u19_everyFailedCheckDeletesTheFileAndNothingIsGivenToAndroid() {
         for ((read, step) in listOf(
             null to UpdateStep.UNREADABLE, newer.copy(packageName = "com.example.other") to UpdateStep.OTHER_APP,
-            newer.copy(signers = setOf("d".repeat(64))) to UpdateStep.OTHER_KEY, ours to UpdateStep.NOT_NEWER,
+            newer.copy(signers = emptySet()) to UpdateStep.UNREADABLE, newer.copy(signers = setOf("d".repeat(64))) to UpdateStep.OTHER_KEY, ours to UpdateStep.NOT_NEWER,
         )) {
             val phone = Phone(read = read)
             part(apk.size)
@@ -455,11 +455,14 @@ class AppUpdateTest {
     fun u41_aRequiredReleaseIsLoadedAgainAfterAReasonThatMayPass() {
         val required = offer.copy(required = true)
         fun run(server: Pretend?, phone: Phone) = AppUpdate.run(app, server?.http ?: nowhere(), required, none, phone = phone, pause = {})
-        part(apk.size)
-        assertEquals(UpdateNow(UpdateStep.UNREADABLE), run(null, Phone(read = null)))
-        assertFalse(file.exists())
-        assertNull(AppUpdate.refused(app, required))
-        assertEquals("not required: as before", UpdateStep.UNREADABLE, AppUpdate.refused(app, offer))
+        // Android read no app, or no certificates of it (U16).
+        for (read in listOf(null, newer.copy(signers = emptySet()))) {
+            part(apk.size)
+            assertEquals(UpdateNow(UpdateStep.UNREADABLE), run(null, Phone(read = read)))
+            assertFalse(file.exists())
+            assertNull(AppUpdate.refused(app, required))
+            assertEquals("not required: as before", UpdateStep.UNREADABLE, AppUpdate.refused(app, offer))
+        }
         val phone = Phone()
         Pretend(whole()).use { s -> assertNull(run(s, phone)) }
         assertArrayEquals(apk, phone.given)

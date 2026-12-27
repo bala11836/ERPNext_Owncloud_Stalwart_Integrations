@@ -700,7 +700,7 @@ class ChatLinkTest {
     @Test
     fun theRealChatShowsNoMadeUpNumberOnTheBar() {
         val chat = link()
-        testBuildOnMore(chat = ChatHere(chat, 0, start = { start(chat) }, open = { true }))
+        testBuildOnMore(chat = ChatHere(chat, 0, start = { start(chat) }, walk = noWalk))
         assertFalse(numbered(Place.CHAT))
         assertTrue(numbered(Place.MORE))
         assertTrue(mailRowCounts())
@@ -710,7 +710,7 @@ class ChatLinkTest {
     @Test
     fun theRealMailShowsNoMadeUpNumberOnMore() {
         val box = MailLink(app, com.example.erp.core.MailSignInConfig("https://$signInHost", "office-mail", appHost, "/mail-signed-in", "https://$appHost/jmap"), http = null, running = { 1_000L }, user = { null })
-        testBuildOnMore(mail = MailHere(box, 0, gate = { box.gate(listOf("mail"), hasMailbox = true, open = Session.isOpen, offlineDue = false) }, mailboxes = emptyList(), open = { true }))
+        testBuildOnMore(mail = MailHere(box, 0, gate = { box.gate(listOf("mail"), hasMailbox = true, open = Session.isOpen, offlineDue = false) }, mailboxes = emptyList(), open = { true }, walk = noWalk))
         assertFalse(numbered(Place.MORE))
         assertFalse(mailRowCounts())
         assertTrue("the row itself is there", shows(Tool.MAIL.text))

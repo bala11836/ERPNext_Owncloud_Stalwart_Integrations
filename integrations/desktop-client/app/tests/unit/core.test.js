@@ -413,6 +413,20 @@ test('copies of the screen: blocked, but for the setting and a whole screen that
   for (const x of [undefined, null, 0, 'false', true]) { b.setting(x); same(b.open('7', 2), '', String(x)); }
 });
 
+test('the server allowed copies: one missed answer keeps that, two in a row block again', () => {
+  const b = new c.CopyBlock(), open = () => b.open('7', 0);
+  same([b.said(undefined), open()], [false, '']);
+  same([b.said(false), open()], [true, 'setting']);
+  for (const x of [undefined, null, 'no', 0]) { same([b.said(x), open()], [false, 'setting'], 'one'); same([b.said(false), open()], [true, 'setting'], 'an answer in between'); }
+  b.said(undefined);
+  same([b.said(undefined), open()], [false, ''], 'two');
+  same([b.said('no'), open()], [false, ''], 'and more');
+  same([b.said(false), open()], [true, 'setting'], 'it answers again');
+  b.said(undefined); b.clear();
+  same([b.said(undefined), open()], [false, ''], 'a new page of the Desk in between counts for nothing');
+  same([b.said(true), open()], [true, '']);
+});
+
 test('which page is the Desk with somebody in it', () => {
   const config = read({});
   for (const x of ['/app', '/', '/desk/x']) yes(c.isDeskPage(config, 'https://erp.example.com' + x), x);

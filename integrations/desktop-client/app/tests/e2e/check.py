@@ -746,18 +746,17 @@ def leaves_nothing(wc):
         time.sleep(rest)
         nothing, got = next_one("after")
         check(f"a sign-out before the Desk has finished, {name}: nothing of the first one is left", nothing, got)
-    signs_out(word)
-    time.sleep(6)
-    slowly("slow")
     pauses = "(() => { it.state.paused = %s; it.stop(); it.state.retryAt = 0; it.refresh() })()"
     for user in ("slow", "after"):
+        signs_out(word)
+        time.sleep(6)
+        slowly("slow")
         main.run(pauses % "true")
         time.sleep(1)
         sites.user, load = user, sites.loads.get("desk")
         main.run(pauses % "false")
         nothing, got = finds(load)
         check(f"a pause before the Desk has finished, then {user}: " + ("it is all there" if user == "slow" else "nothing of the first one is left"), got[0] == mine if user == "slow" else nothing, got)
-        sites.user = "after"
 
     # A pause comes while the last person's things are being wiped.
     main.run("(() => { const was = it.session.clearStorageData.bind(it.session); it.session.clearStorageData = (o) => new Promise((d) => setTimeout(d, 4000)).then(() => was(o)) })()")

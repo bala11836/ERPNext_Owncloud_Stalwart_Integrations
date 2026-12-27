@@ -1548,7 +1548,7 @@ class HttpTransportTest {
         fun reached(first: String): Set<String> {
             val opened = mutableSetOf<String>()
             val http = object : HttpTransport(first, "0.1.0", sso) {
-                override fun open(uri: URI, signIn: Boolean, times: com.example.erp.core.CallTimes?): java.net.HttpURLConnection {
+                override fun open(uri: URI, signIn: Boolean, times: com.example.erp.core.CallTimes?, verb: String?): java.net.HttpURLConnection {
                     opened += uri.toString().substringBefore("/x")
                     throw java.io.IOException("not opened in a test")
                 }

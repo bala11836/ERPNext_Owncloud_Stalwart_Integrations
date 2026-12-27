@@ -1198,6 +1198,7 @@ reads the doctype on the Desk. Calls: API.md "Site entry and exit times"; guide 
 
 ## Tests
 
+- `tests/test_content_guard.py` (offline: `content_guard.py`, who may open which mailbox; guide `docs/guides/content-privacy.md`, with its calls and settings)
 - `tests/test_owner_and_administrators.py`, `tests/test_owner_recovery.py` (offline, P398: the sealed record, naming and
   passing on, administrators, the pause, two people at the same moment, every way round, getting ownership back)
 - `tests/test_custom_hr_fence_times.py` (offline: P288 fence times: kept only from the key phone, own site, in the shift; once per request ID; deleted after the keep days; who reads a day; the missed check-in claim)

@@ -177,3 +177,12 @@ var locked = func() bool {
 func unlockedIn(info []byte) bool {
 	return len(info) >= flagsInSessionInfo+4 && binary.LittleEndian.Uint32(info[flagsInSessionInfo:]) == sessionUnlocked
 }
+
+// New checks the options and takes hold of the app's process. Nothing listens before Serve.
+func New(o Options) (*Support, error) {
+	open, err := windowSource(o.AppPID)
+	if err != nil {
+		return nil, err
+	}
+	return newSupport(o, open, windowSize)
+}

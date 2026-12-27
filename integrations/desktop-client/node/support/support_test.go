@@ -122,7 +122,7 @@ func (e *fakeERP) said() string {
 	return strings.Join(e.answers, ", ")
 }
 
-const viewID, attempt = "cccccccccccccccccccccccccccccccc", "1"
+const viewID, attempt, relayName = "cccccccccccccccccccccccccccccccc", "1", "support-relay.example.com"
 
 type rig struct {
 	*Support
@@ -138,12 +138,12 @@ type rig struct {
 }
 
 func relay(tags ...string) *apitype.WhoIsResponse {
-	return &apitype.WhoIsResponse{Node: &tailcfg.Node{Name: "support-relay.example.com.", Tags: tags}, UserProfile: &tailcfg.UserProfile{LoginName: "tagged-devices"}}
+	return &apitype.WhoIsResponse{Node: &tailcfg.Node{Name: "Support-Relay.example.com.", Tags: tags}, UserProfile: &tailcfg.UserProfile{LoginName: "tagged-devices"}}
 }
 
 func newRig(t *testing.T, more ...func(*Support)) *rig {
 	r := &rig{t: t, win: &fakeWindow{ok: true}, msgs: make(chan Message, 100), who: relay(RelayTag),
-		erp: &fakeERP{grants: 3600, s: State{Allowed: true, State: "taken", Helper: "Priya", Attempt: 1, AnswerSeconds: 30}}}
+		erp: &fakeERP{grants: 3600, s: State{Allowed: true, State: "taken", Helper: "Priya", Relay: relayName, Attempt: 1, AnswerSeconds: 30}}}
 	r.win.size(300, 200)
 	o := Options{ERP: r.erp, Title: "Windows client",
 		WhoIs: func(context.Context, string) (*apitype.WhoIsResponse, error) {
@@ -352,6 +352,32 @@ func TestWhoIsHeard(t *testing.T) {
 			r.wantLog("accept, refused: not the relay")
 		})
 	}
+	for _, name := range []string{"support-relay-1.example.com.", "support-relay.example.net.", "support-relay.", "support-relay.example.com..", "", "xsupport-relay.example.com"} {
+		t.Run("the relay's tag, named "+name, func(t *testing.T) {
+			r := newRig(t)
+			r.allowed()
+			r.Bar(viewID, true)
+			second := relay(RelayTag)
+			second.Node.Name = name
+			r.mu.Lock()
+			first := r.who
+			r.who = second
+			r.mu.Unlock()
+			r.dial().closed(t) // it says nothing, and is not waited for
+			want := "accept, refused: another node with the relay's tag"
+			if name == "" {
+				want = "accept, refused: not the relay"
+			}
+			r.wantLog(want)
+			r.relayed(viewID, attempt).closed(t)
+			r.mu.Lock()
+			r.who = first
+			r.mu.Unlock()
+			if err := r.relayed(viewID, attempt).handshake(); err != nil {
+				t.Fatal("it took the relay's place: ", err)
+			}
+		})
+	}
 	other := strings.Repeat("0", 32)
 	for name, line := range map[string]string{
 		"another attempt": "support-v1 " + viewID + " 2\n", "another view": "support-v1 " + other + " 1\n",
@@ -397,7 +423,9 @@ func TestTheNextAttempt(t *testing.T) {
 	r.next("support_ended") // the relay of attempt 1 never came
 	next := func(n int) {
 		t.Helper()
-		r.erp.set(func(s *State) { *s = State{Allowed: true, State: "taken", Helper: "Priya", Attempt: n} })
+		r.erp.set(func(s *State) {
+			*s = State{Allowed: true, State: "taken", Helper: "Priya", Relay: relayName, Attempt: n}
+		})
 		r.allowed()
 		r.Bar(viewID, true)
 	}
@@ -411,7 +439,9 @@ func TestTheNextAttempt(t *testing.T) {
 	v.ends(t)
 	r.next("support_ended")
 	said := r.erp.said()
-	r.erp.set(func(s *State) { *s = State{Allowed: true, State: "taken", Helper: "Priya", Attempt: 2} })
+	r.erp.set(func(s *State) {
+		*s = State{Allowed: true, State: "taken", Helper: "Priya", Relay: relayName, Attempt: 2}
+	})
 	r.Open(viewID) // the ERP counts up; if it ever did not, a used attempt is refused before the person is asked
 	if m := r.next("support_ended"); m.Reason != "not_allowed" || r.erp.said() != said {
 		t.Fatalf("%+v %q", m, r.erp.said())
@@ -502,12 +532,15 @@ func TestTheERPDecides(t *testing.T) {
 		change      func(*fakeERP)
 		log, reason string
 	}{
-		"not allowed":   {func(e *fakeERP) { e.s = State{State: "ended", Reason: "cancelled"} }, "refused: not allowed by the ERP", "cancelled"},
-		"no answer":     {func(e *fakeERP) { e.silent = true }, "refused: the ERP gave no answer", "lost"},
-		"runs already":  {func(e *fakeERP) { e.s.State = "allowed" }, "refused: not allowed by the ERP", "lost"},
-		"no attempt":    {func(e *fakeERP) { e.s.Attempt = 0 }, "refused: not allowed by the ERP", "not_allowed"},
-		"attempt 10000": {func(e *fakeERP) { e.s.Attempt = 10000 }, "refused: not allowed by the ERP", "not_allowed"},
-		"nobody's name": {func(e *fakeERP) { e.s.Helper = "\u202e \n" }, "refused: the helper has no name", "not_allowed"},
+		"not allowed":                 {func(e *fakeERP) { e.s = State{State: "ended", Reason: "cancelled"} }, "refused: not allowed by the ERP", "cancelled"},
+		"no answer":                   {func(e *fakeERP) { e.silent = true }, "refused: the ERP gave no answer", "lost"},
+		"runs already":                {func(e *fakeERP) { e.s.State = "allowed" }, "refused: not allowed by the ERP", "lost"},
+		"no attempt":                  {func(e *fakeERP) { e.s.Attempt = 0 }, "refused: not allowed by the ERP", "not_allowed"},
+		"attempt 10000":               {func(e *fakeERP) { e.s.Attempt = 10000 }, "refused: not allowed by the ERP", "not_allowed"},
+		"no relay":                    {func(e *fakeERP) { e.s.Relay = "" }, "refused: not allowed by the ERP", "not_allowed"},
+		"relay with a dot at the end": {func(e *fakeERP) { e.s.Relay += "." }, "refused: not allowed by the ERP", "not_allowed"},
+		"relay without a domain":      {func(e *fakeERP) { e.s.Relay = "support-relay" }, "refused: not allowed by the ERP", "not_allowed"},
+		"nobody's name":               {func(e *fakeERP) { e.s.Helper = "\u202e \n" }, "refused: the helper has no name", "not_allowed"},
 	} {
 		t.Run(name, func(t *testing.T) {
 			r := newRig(t)
@@ -562,6 +595,7 @@ func TestConsent(t *testing.T) {
 			r.erp.set(func(s *State) { s.Attempt = 2 })
 			r.Answer(viewID, false)
 		}, "refused: the question was over", "not_allowed", ""},
+		"another relay, seen while asking":              {func(r *rig) { r.erp.set(func(s *State) { s.Relay = "other." + s.Relay }) }, "not_allowed", "not_allowed", ""},
 		"allowed without an attempt, seen while asking": {func(r *rig) { r.erp.set(func(s *State) { s.Attempt = 0 }) }, "not_allowed", "not_allowed", ""},
 		"the ERP says no to Allow": {func(r *rig) {
 			r.erp.mu.Lock()
@@ -610,7 +644,7 @@ func TestOneAtATimeAndAskedEachTime(t *testing.T) {
 	r.End("")
 	r.next("support_ended")
 	r.erp.set(func(s *State) {
-		*s = State{Allowed: true, State: "taken", Helper: "Priya", Attempt: 2}
+		*s = State{Allowed: true, State: "taken", Helper: "Priya", Relay: relayName, Attempt: 2}
 	})
 	r.Open(viewID) // the helper asks again: the person is asked again
 	r.next("support_ask")
@@ -629,6 +663,8 @@ func TestTheERPDuringAView(t *testing.T) {
 		"time limit":                 {func(e *fakeERP) { e.s = State{State: "ended", Reason: "time_limit"} }, "time_limit"},
 		"another helper":             {func(e *fakeERP) { e.s.Helper = "Ravi" }, "not_allowed"},
 		"no attempt":                 {func(e *fakeERP) { e.s.Attempt = 0 }, "not_allowed"},
+		"no relay":                   {func(e *fakeERP) { e.s.Relay = "" }, "not_allowed"},
+		"another relay":              {func(e *fakeERP) { e.s.Relay = "other." + e.s.Relay }, "not_allowed"},
 		"same name, another attempt": {func(e *fakeERP) { e.s.Attempt = 2 }, "not_allowed"},
 	} {
 		t.Run(name, func(t *testing.T) {
@@ -797,7 +833,7 @@ func TestCoverSequence(t *testing.T) {
 	v.ends(t)
 	r.next("support_ended")
 	r.erp.set(func(s *State) {
-		*s = State{Allowed: true, State: "taken", Helper: "Priya", Attempt: 2}
+		*s = State{Allowed: true, State: "taken", Helper: "Priya", Relay: relayName, Attempt: 2}
 	})
 	r.allowed()
 	if _, _, c, _ := r.view(); !c.all || c.seq != -1 {

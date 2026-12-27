@@ -1211,12 +1211,19 @@ def tell(doc, failed=False):
 
 
 def may_decide_incident(doc, user):
-    """HR (the HR Head; the HR Exec of the person's site) or the admin; never the person themselves."""
+    """HR: the HR Head, or the HR Exec of the person's site; and whoever `may_decide_incidents` lets see people. Never the person themselves."""
     from erpnext_drive_integrations.custom_hr import teams
     from erpnext_drive_integrations.custom_hr.access import is_manager
     if user == doc.user:
         return False
-    return bool(is_manager(user) or teams.is_hr_head(user) or (doc.site and teams.is_hr_exec(doc.site, user)))
+    return may_decide_incidents(user) or bool(not is_manager(user) and doc.site and teams.is_hr_exec(doc.site, user))
+
+
+def may_decide_incidents(user):
+    """The incidents of every site: the HR Head, and the owner while an administrator. No other administrator reads or decides one (owner,
+    27 December 2026: "admin takes care of technical aspects. he doesn't have any business to look at personal records")."""
+    from erpnext_drive_integrations.custom_hr import access
+    return bool(access.sees_people(user) or access.is_hr_head(user))
 
 
 # decision: (the states it may be taken from, the state it leads to)
@@ -1224,7 +1231,7 @@ DECISIONS = {'Suspend': ((OPEN,), SUSPENDED), 'Clear': ((OPEN,), CLEARED), 'Lift
 
 
 def decide_incident(name, decision, reason, version=None):
-    """HR's or the admin's decision on an incident, with a reason (owner, D2): Suspend (HR confirms: the key is
+    """HR's decision on an incident, with a reason (owner, D2): Suspend (HR confirms: the key is
     suspended at the sign-in service now) or Clear (the activity was legitimate, for example work from home that was
     not asked for; the rest of the day passes); a suspension is later Lifted (the key is restored). Taken on the key
     phone, after the day's check-in."""
@@ -1285,7 +1292,7 @@ def decide_incident(name, decision, reason, version=None):
 
 
 def incidents(state=None):
-    """The incidents this person may decide (HR, the admin), newest first, each with the person's name
+    """The incidents this person may decide (HR; an administrator gets an empty list), newest first, each with the person's name
     (`employee_name`) and the site's label (`site_label`)."""
     user = frappe.session.user
     filters = {'state': state} if state in (OPEN, SUSPENDED, CLEARED, LIFTED) else {}

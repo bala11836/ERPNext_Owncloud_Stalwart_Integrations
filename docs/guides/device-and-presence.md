@@ -21,7 +21,7 @@ account are closed:
 - **a phone handed over after the morning check-in, or work on a day away:** the right to work follows the day's
   photo check-in, and acting on a day absent or on leave is flagged.
 
-Who: everyone who signs in; HR and the admin (incidents, promoters); the owner (security settings).
+Who: everyone who signs in; HR (incidents); the admin (promoters); the owner (security settings).
 
 ## 2. Setting it up from scratch
 
@@ -74,7 +74,9 @@ a second app key (one adapter, `presence.heartbeat_authentic`).
 **A day away:** a person absent or on leave (without approved work from home) who acts that day: every session ends
 at once, the day's documents are listed on a **Presence Incident**, and the project manager and HR are told (Inbox,
 phone). HR reviews it with the person and decides with a reason: **Suspend** (the key is suspended now; the person is
-refused everywhere until HR or the admin **Lifts** it) or **Clear** (it was legitimate; the rest of the day passes).
+refused everywhere until HR **Lifts** it) or **Clear** (it was legitimate; the rest of the day passes). HR is the HR Head, or the HR Exec of the person's site; never for oneself. **No administrator** reads or decides an incident,
+nor reads a request to register a face again, except the owner while an administrator (owner, 27 December 2026: "admin takes care of technical aspects. he doesn't have any business to look at personal records"). ~~HR or the admin~~
+(until then). Whoever sets the system up alone and holds both roles does it until the handover. An administrator's phone still has the place "Away-day incidents"; it says that there is none for them.
 
 **Apple users** (until the iPhone app): a member of the Apple exception group signed in with Apple counts as their
 key phone for verify, approve and pay while the owner's switch is on; each such action is recorded as
@@ -117,7 +119,8 @@ and the owner gets the day's list every morning (the admin alert inbox and mail)
 - `custom_hr/signin_service.py`: the sign-in service's calls (its CONTRACT.md 8.2 and 8.3: `check_access` of
   `app-keys-commands`, answered `passing` only; a suspension confirmed on the person);
 - `custom_hr/service.py` (`self_capture`, `self_correct`), `custom_hr/api.py` (`check_in_cue`, `phone_heartbeat`,
-  `presence_incidents`, `presence_incident_decide`);
+  `presence_incidents`, `presence_incident_decide`; who: `presence.may_decide_incident`, and the records themselves in
+  `custom_hr/personal_hooks.py`, `FACES`);
 - signed decisions (P217, S10): `presence.require_signed_decision` and `once_only` (called by `guard` for verify,
   approve and pay), `presence_rules.decision_problem` and `body_digest`; settings `decision_signature`,
   `decision_signature_seconds`, `decision_resend_hours`, `decision_web_view_unsigned` in `app_settings.py`; tests

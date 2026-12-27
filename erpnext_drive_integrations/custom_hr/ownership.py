@@ -581,7 +581,7 @@ def confirm(master_password):
                      private={'password': kept})
         owner_recovery.keep_face(state)
         from erpnext_drive_integrations.custom_hr import installed
-        installed.handover(state)
+        installed.handover(state, before)
         admins = administrators.active(state, but=user)
     _owner_records()
     personal_roles.settle_now()   # before there was an owner nothing was taken from the administrators

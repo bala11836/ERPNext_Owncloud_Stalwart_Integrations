@@ -102,11 +102,30 @@ def require_user():
     return user
 
 
+def leaving_date_passed(record):
+    """Whether this staff record (`relieving_date`) names a last day before today. The last day itself is still a working day."""
+    day = (record or {}).get('relieving_date')
+    return bool(day) and str(day)[:10] < str(frappe.utils.nowdate())[:10]
+
+
+def works_here(user):
+    """Whether somebody counts as one who can act or answer: the account is on, and no staff record says that they have gone, by its state or
+    by the leaving date alone (the state is often changed later). Somebody without a staff record has not left, and one record that goes on is
+    enough. No staff record takes the owner's place away: others write it."""
+    if not user or not frappe.db.get_value('User', user, 'enabled'):
+        return False
+    records = frappe.get_all('Employee', filters={'user_id': user}, fields=['status', 'relieving_date']) or []
+    if not records or any(row.get('status') != 'Left' and not leaving_date_passed(row) for row in records):
+        return True
+    from erpnext_drive_integrations.custom_hr import ownership
+    return bool(ownership.is_owner_account(user))
+
+
 def hr_people():
-    """The enabled users with an HR role (HR Manager, HR User), Administrator left out."""
+    """The enabled users with an HR role (HR Manager, HR User) who still work here, Administrator left out."""
     users = frappe.get_all('Has Role', filters={'role': ['in', sorted(HR_ROLES)], 'parenttype': 'User'}, pluck='parent')
-    return sorted(set(frappe.get_all('User', filters={'name': ['in', sorted(set(users)) or ['']], 'enabled': 1},
-                                     pluck='name')) - {'Administrator', 'Guest'})
+    return sorted(user for user in set(frappe.get_all('User', filters={'name': ['in', sorted(set(users)) or ['']], 'enabled': 1},
+                                                      pluck='name')) - {'Administrator', 'Guest'} if works_here(user))
 
 
 def is_hr(user=None):

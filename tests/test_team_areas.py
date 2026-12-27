@@ -218,6 +218,7 @@ class Areas(OwnerSite):
     def test_it_ends_with_the_person_and_does_not_come_back(self):
         staff, users = self.world.committed['Employee'], self.world.committed['User']
         for end, back in ((lambda: staff[f'EMP-{MEENA}'].update(status='Left'), lambda: staff[f'EMP-{MEENA}'].update(status='Active')),
+                          (lambda: staff[f'EMP-{MEENA}'].update(relieving_date='2020-01-31'), lambda: staff[f'EMP-{MEENA}'].update(relieving_date=None)),
                           (lambda: users[MEENA].update(enabled=0), lambda: users[MEENA].update(enabled=1)),
                           (lambda: self.suspended.add(MEENA), lambda: self.suspended.discard(MEENA)),
                           (lambda: staff[f'EMP-{MEENA}'].update(user_id='x'), lambda: staff[f'EMP-{MEENA}'].update(user_id=MEENA))):
@@ -229,7 +230,7 @@ class Areas(OwnerSite):
             areas.person_changed(types.SimpleNamespace(doctype='User', name=MEENA, get=lambda key: None))
             back()
             self.assertFalse(self.sees(MEENA, department='Accounts - X'), 'and for good')
-        self.assertEqual([code for code, _ in self.lines()].count('line_area_over_department'), 4)
+        self.assertEqual([code for code, _ in self.lines()].count('line_area_over_department'), 5)
 
     def test_a_new_account_or_area_of_the_same_name_begins_empty(self):
         self.let(HEAD, MEENA)
@@ -418,6 +419,8 @@ class Areas(OwnerSite):
         for end, back, record, left in (
                 (lambda: self.suspended.add(BOSS), self.suspended.clear, ('Presence Incident', BOSS, 'state'), own),
                 (lambda: staff[f'EMP-{BOSS}'].update(status='Left'), lambda: staff[f'EMP-{BOSS}'].update(status='Active'), ('Employee', BOSS, 'status'), []),
+                (lambda: staff[f'EMP-{BOSS}'].update(relieving_date='2020-01-31'), lambda: staff[f'EMP-{BOSS}'].update(relieving_date=None),
+                 ('Employee', BOSS, 'relieving_date'), []),
                 (lambda: users[BOSS].update(enabled=0), lambda: users[BOSS].update(enabled=1), ('User', BOSS, 'enabled'), [])):
             self.world.rollback()
             self.settle()

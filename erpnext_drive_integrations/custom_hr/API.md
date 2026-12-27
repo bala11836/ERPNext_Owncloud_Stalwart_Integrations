@@ -3542,13 +3542,13 @@ These calls are not yet in the list the `contract` number is made of (`contract.
 | `items` | one row for each role a person holds, as below |
 | `to_confirm` | true for an owner who has not confirmed the list yet |
 | `mark` | goes back with `installed_confirm` |
-| `no_hr_head` | true: nobody with an enabled account is the HR Head |
+| `no_hr_head` | true: no HR Head is there: the account is off, or the staff record says that they have left (its state, or a leaving date that has passed) |
 | `handover_done` | false until the first owner has confirmed |
 | `both_until_handover` | the caller's own account while they may choose themselves as HR Head although they are an administrator (show "Until the handover only."), else null |
 | `setup_line` | for the first owner until they confirm the list: one line on what was done during set-up without a message, else null |
 | `setup_uncounted` | the parts that could not be counted or read; there is no text for it, show nothing |
 | `no_top_line` | for the first owner until they confirm the list: one line naming the departments without a head and the projects without a project manager, else null (its wording is proposed) |
-| `ended` | for the owner until they confirm the list: what ended at the handover, each `user`, `full_name`, `department`, `at` (the first administrator had chosen themselves as its head); else empty |
+| `ended` | for the owner until they confirm the list: who ended as a head at the handover, each `user`, `full_name`, `department`, `at`: administrators, by whichever account, whom no owner had chosen, and what the first administrator had chosen for themselves; else empty |
 
 | A row of `items` | What it is |
 |:--|:--|
@@ -3560,7 +3560,7 @@ These calls are not yet in the list the `contract` number is made of (`contract.
 | `owner` | whether it is the owner's account |
 | `unknown` | true: holds the role, but the record does not know them (given in the database) |
 | `both_roles` | the account of the same person in the other role (their own when one account holds both), or null |
-| `until_handover` | true for one person who holds both while the site is set up, and for a department the first administrator chose themselves as the head of: it ends at the handover |
+| `until_handover` | true for one person who holds both while the site is set up, and for a head who ends at the handover: an administrator by whichever account, or what the first administrator chose for themselves; not what the person already named as the owner chose |
 | `same_name` | true: an administrator and an HR Head have the same name; it may be two people |
 | `was_hr_head` | true: the HR Head's role was taken off this administrator |
 
@@ -4293,7 +4293,8 @@ alert, with its own mark.
 
 ### `presence_incidents` (GET) and `presence_incident_decide` (POST)
 
-The incidents (a person away today who acted) for HR and the admin: `name`, `user`, `employee`, `employee_name`
+The incidents (a person away today who acted) for HR: the HR Head, or the HR Exec of the person's site. An administrator gets an empty list, and
+`not_allowed` for a decision, except the owner while one (27 December 2026; until then the admin too). The shape is unchanged: `name`, `user`, `employee`, `employee_name`
 (the person's name; null when it is not known), `site`, `site_label` (the site's name as in bootstrap's
 `sites[].label`; null without a site), `day`, `why`
 (`absent`, `on_leave`), `state` (`Open`, `Suspended`, `Cleared`, `Lifted`), `suspended`, `actions`, `decided_by`,

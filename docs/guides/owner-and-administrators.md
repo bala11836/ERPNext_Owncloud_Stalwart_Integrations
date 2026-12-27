@@ -125,15 +125,18 @@ delegate ownership to the real owner) installs heads of each dept", then "build 
    list says so while it lasts (`until_handover`), and so does the function for the weekly report (`both_roles`). At the handover, and at an update of a site whose owner has confirmed, they stay administrator
    and the HR Head's role comes off; it cannot be given again, on the server neither. If it cannot be taken (a role profile), the handover goes on, the list shows both and it is tried again every hour.
    Two accounts of one person found later stand on the list; nothing is taken by itself.
-   A department the first administrator chose themselves (or a second account of theirs) as the head of ends at the handover too (27 December 2026): until then its row says `until_handover`, afterwards the owner's list
-   names it under `ended` until they confirm. The owner may choose them again, and that stays.
+   **Every head who is an administrator** ends when an owner confirms (owner, 27 December 2026), by whichever account they are one: here, or in the sign-in service as the owner approved it. Else two administrators could make each other heads during set-up. So does a
+   department the first administrator chose for themselves (or for a second account of theirs). Only what an owner chose stays, this one or an earlier one: `by` of the entry decides, by that very account. A head from before this rule, or one made on the server, has no known maker and ends too.
+   Until then the row says `until_handover` (not for what the person already named as the owner chose); afterwards the owner's list names them under `ended` until they confirm, and the log and the weekly report have the change. The owner may choose them again, and that stays.
+   ~~Only what the first administrator chose for themselves ends~~ (*replaced the same day*).
    A first administrator who is paused gets the same answer everywhere, `admin_paused`: no page, no list, no names, no choosing.
 6. **The owner never holds both either.** An owner who is the HR Head takes that role off before they add themselves as an administrator. When the last administrator goes, the owner still becomes one by itself, which
    never fails, and an HR Head's role of theirs comes off in the same step; a second account of theirs is only shown. ~~The owner's own account may hold both~~ (*replaced the same day,* 27 December 2026).
 7. **A head of a department** sees the department's tasks and chat rooms in every project. Who was one before the update by designation or `Team Task Scope` stays one; afterwards neither makes one.
 
-**No HR Head left** (taken off, the account switched off or deleted, the handover): the administrators and the owner hear it at once, "There is no HR Head. Choose one.", once for each case; the list goes on saying
-it. A role taken in the database is seen within the hour.
+**No HR Head left** (taken off, the account switched off or deleted, their leaving date passed or the staff record says Left, the handover): the administrators and the owner hear it at once, "There is no HR Head. Choose one.", once for each case; the list goes on saying
+it. A role taken in the database is seen within the hour, and so is a last day that is over. Whoever has left stays on the list, to be taken off, and cannot be chosen (`person_inactive`). The same look (`access.works_here`) decides which administrators can act:
+who has left is not counted as the last one, is told nothing and does not vote. No staff record does this to the owner.
 
 **While the site is being set up** (until the first owner has confirmed), and in a window the owner opened, nobody is told any of this: no message that somebody was chosen or taken off, none about a missing HR Head, none about a browser
 pass. The owner, 27 December 2026: "exempt all this ethic stuff from implementation and migration phase. otherwise everybody gets too many messages". It is all written down and stands on the owner's list; at the
@@ -176,6 +179,7 @@ All by the owner on 25 December 2026, unless a line says otherwise.
 | The first administrator names the owner once; after that only the owner passes it on | Whoever sets the system up must not keep the last word over it |
 | Only the owner adds or removes administrators. Before the handover the first administrator may add them (27 December 2026; until then: the owner only) | Otherwise one administrator could remove the others |
 | Heads, HR Head and administrators are installed by the owner, before the handover by the first administrator; the new owner confirms the list once (27 December 2026) | Whoever sets the system up must not leave people in it whom the owner does not know |
+| A head who is an administrator ends when an owner confirms, unless an owner chose them (27 December 2026) | Two administrators could make each other heads during set-up |
 | Administrator and HR Head are two people, the owner included (27 December 2026) | Who runs the technology has no business in personal records |
 | Administrators are equal and cannot touch each other's role | The same |
 | The last administrator may leave only when the owner can take over | Somebody must be able to run the system |

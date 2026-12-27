@@ -464,6 +464,42 @@ class Installed(OwnerSite):
         self.assertEqual(self.missing(), everybody)
         self.assertEqual(self.done(OWNER, installed.installed_list)['no_hr_head'], True, 'the list goes on saying it')
 
+    def test_an_hr_head_whose_leaving_date_has_passed_counts_as_none(self):
+        """The account is still on and the staff record still says Active: the date alone says it."""
+        self.done(A, installed.give, HR, 'hr_head')
+        self.make_owner()
+        staff, today = self.world.committed['Employee'][f'EMP-{HR}'], gates.NOW[0].date()
+        for day in (None, today, today + datetime.timedelta(days=9)):   # the last day is still a working day
+            staff['relieving_date'] = day
+            self.hourly()
+            self.assertEqual((self.missing(), self.done(OWNER, installed.installed_list)['no_hr_head']), ([], False), day)
+        staff['relieving_date'] = today - datetime.timedelta(days=1)
+        self.hourly()
+        self.assertEqual(self.missing(), sorted([A, B, C, OWNER]), 'nobody saved anything: the hourly look sees it')
+        found = self.done(OWNER, installed.installed_list)
+        self.assertEqual((found['no_hr_head'], personal_roles.heads()), (True, []))
+        self.assertEqual(self.listed()['hr_head', HR]['enabled'], True, 'the list still names them, to be taken off')
+        self.world.committed['Employee']['EMP-NEW'] = {'user_id': HR, 'status': 'Active', 'employee_name': HR}   # came back
+        self.hourly()
+        self.assertFalse(self.done(OWNER, installed.installed_list)['no_hr_head'])
+
+    def test_who_has_left_is_neither_chosen_nor_counted_as_an_administrator(self):
+        yesterday = gates.NOW[0].date() - datetime.timedelta(days=1)
+        self.world.committed['Employee'][f'EMP-{HR}']['relieving_date'] = yesterday
+        for role in (('hr_head',), ('department_head', 'Accounts')):
+            self.act(A)
+            self.assertEqual(self.code(installed.give, HR, *role), 'person_inactive')
+        self.make_owner()
+        for user in (B, C):
+            self.world.committed['Employee'][f'EMP-{user}']['relieving_date'] = yesterday
+        self.act(OWNER)
+        self.assertEqual(administrators.active(ownership.current()), [A])
+        self.done(OWNER, administrators.remove, A)
+        self.assertIn(OWNER, self.state()['admins'], 'nobody who is still here could act: the owner becomes one')
+        self.world.committed['Employee'][f'EMP-{OWNER}']['relieving_date'] = yesterday
+        self.act(OWNER)
+        self.assertEqual(administrators.active(ownership.current()), [OWNER], 'no staff record shuts the owner out')
+
     def test_one_of_two_hr_heads_going_is_no_alert_and_every_new_owner_hears_of_a_missing_one(self):
         for user in (HR, 'second@x'):
             self.done(A, installed.give, user, 'hr_head')
@@ -718,6 +754,70 @@ class Installed(OwnerSite):
         self.done(OWNER, ownership.pass_on, PERSON)
         self.done(PERSON, ownership.confirm, PASSWORD)
         self.assertEqual(installed.heads(), {A: {'Accounts'}, OWNER: {'Stores'}, PERSON: {'Stores'}}, "an owner's own choice is none of set-up")
+
+    def heads_on_the_list(self, user=OWNER):
+        found = self.done(user, installed.installed_list)
+        return ({r['user'] for r in found['items'] if r['role'] == 'department_head'}, [(r['user'], r['department']) for r in found['ended']],
+                {r['user'] for r in found['items'] if r['role'] == 'department_head' and r['until_handover']})
+
+    def test_no_administrator_stays_a_head_through_the_handover_unless_the_owner_chose_them(self):
+        """Two administrators could have made each other heads during set-up."""
+        self.world.committed['User']['second@x']['mobile_no'] = self.world.committed['User'][C]['mobile_no'] = '9876543210'
+        self.done(A, installed.give, B, 'department_head', 'Accounts')
+        self.done(B, installed.give, A, 'department_head', 'Stores')
+        self.done(A, installed.give, 'second@x', 'department_head', 'Stores')   # the second account of an administrator
+        self.done(A, installed.give, PERSON, 'department_head', 'Stores')
+        self.assertEqual(self.heads_on_the_list(A)[2], {A, B, 'second@x'})
+        self.make_owner()
+        ended = [(B, 'Accounts'), (A, 'Stores'), ('second@x', 'Stores')]
+        self.assertEqual((installed.heads(), sorted(self.heads_on_the_list()[1])), ({PERSON: {'Stores'}}, sorted(ended)))
+        off = [(r['user'], r['department']) for r in self.state()['installed']['log'] if (r['act'], r['role']) == ('off', 'department_head')]
+        self.assertEqual(sorted(off), sorted(ended), 'the log and the weekly report have them too')
+        self.done(OWNER, installed.give, B, 'department_head', 'Accounts')
+        self.done(OWNER, ownership.pass_on, PERSON)
+        self.done(PERSON, ownership.confirm, PASSWORD)
+        self.assertEqual(installed.heads(), {PERSON: {'Stores'}, B: {'Accounts'}}, 'what an earlier owner chose stays')
+
+    def test_a_head_nobody_is_known_to_have_chosen_was_not_chosen_by_the_owner(self):
+        with self.on_server():
+            self.world.rollback()
+            with ownership.change() as state:
+                state['installed']['department_head'] = {'Accounts': {B: {'by': None, 'at': None}, HR: {'by': None, 'at': None}},
+                                                         'Stores': {C: {'by': 'Administrator', 'at': ownership.now().isoformat()}}}
+            self.world.commit()
+        self.assertEqual(self.heads_on_the_list(A)[2], {B, C})
+        self.make_owner()
+        self.assertEqual((installed.heads(), sorted(self.heads_on_the_list()[1])), ({HR: {'Accounts'}}, [(B, 'Accounts'), (C, 'Stores')]))
+
+    def test_the_first_administrator_who_becomes_the_owner_chose_as_the_owner(self):
+        self.done(A, installed.give, B, 'department_head', 'Accounts')
+        self.done(B, installed.give, C, 'department_head', 'Stores')
+        self.done(A, ownership.name_owner, A)
+        self.assertEqual(self.heads_on_the_list(A)[2], {C})
+        self.done(A, ownership.confirm, PASSWORD)
+        self.assertEqual(self.heads_on_the_list(A)[:2], ({B}, [(C, 'Stores')]))
+
+    def test_an_administrator_of_the_sign_in_service_only_ends_too_and_an_unreadable_approval_stops_no_handover(self):
+        from erpnext_drive_integrations.custom_hr import personal_who
+        self.done(A, installed.give, PERSON, 'department_head', 'Accounts')
+        self.done(A, installed.give, B, 'department_head', 'Stores')
+        with mock.patch.object(personal_who, '_there', return_value={PERSON}) as there:
+            self.assertEqual(self.heads_on_the_list(A)[2], {PERSON, B})
+            self.assertFalse(there.call_args.args[1], 'no question to the sign-in service')
+        with mock.patch.object(personal_who, '_there', side_effect=ValueError('unreadable')):
+            self.make_owner()
+        self.assertEqual(installed.heads(), {PERSON: {'Accounts'}}, 'those here are known all the same')
+
+    def test_a_renamed_owner_is_still_the_one_who_chose(self):
+        self.make_owner()
+        self.done(OWNER, installed.give, B, 'department_head', 'Accounts')
+        with self.on_server():
+            self.world.rollback()
+            with ownership.change() as state:
+                installed.renamed(state, OWNER, 'new-name@x')
+            self.world.commit()
+        book = self.state()['installed']
+        self.assertEqual((book['owners'], book['department_head']['Accounts'][B]['by']), (['new-name@x'], 'new-name@x'))
 
     def test_the_start_answer_says_it_and_the_contract_number_stays(self):
         from erpnext_drive_integrations.custom_hr import contract

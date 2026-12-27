@@ -48,9 +48,10 @@ def is_admin(user, state=None):
 
 
 def active(state, but=None):
-    """The administrators who can act: enabled and not paused."""
+    """The administrators who can act: enabled, still working here and not paused."""
+    from erpnext_drive_integrations.custom_hr import access
     return [u for u in state['admins'] if not rules.one_account(u, but) and not rules.among(u, state['paused'])
-            and frappe.db.get_value('User', u, 'enabled')]
+            and access.works_here(u)]
 
 
 def require_admin():
@@ -119,9 +120,10 @@ def _phone_ready(user):
 
 
 def _others_can_act(state, leaving):
-    """Whether an administrator stays who can act: enabled, not paused, with an enrolled phone key (as `last_admin`
-    has always counted)."""
-    return any(_phone_ready(u) for u in state['admins']
+    """Whether an administrator stays who can act: enabled, still working here, not paused, with an enrolled phone
+    key (as `last_admin` has always counted)."""
+    from erpnext_drive_integrations.custom_hr import access
+    return any(access.works_here(u) and _phone_ready(u) for u in state['admins']
                if not rules.one_account(u, leaving) and not rules.among(u, state['paused']))
 
 

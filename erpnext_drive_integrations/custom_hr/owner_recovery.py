@@ -487,7 +487,8 @@ def _slow_way(doc, state):
 # ---------- 4. the vote ----------
 
 def _voters(state):
-    """Every other administrator, the paused included; never the owner under another account."""
+    """Every other administrator, the paused and those who have left included: they make no vote smaller, and cannot vote. Never the owner under
+    another account."""
     from erpnext_drive_integrations.custom_hr import work_from_home
     owner = state['owner']
     return [user for user in state['admins'] if not rules.one_account(user, owner['user'])
@@ -504,10 +505,15 @@ def ask_vote(signup_id, install_id):
         if not voters:
             refuse('way_not_available', frappe.ValidationError)
         state['recovery'] = _asked(doc, BY_VOTE, voters=voters)
-        ownership.tell([u for u in voters if not rules.among(u, state['paused'])], 'vote',
+        ownership.tell([u for u in voters if _can_vote(u, state)], 'vote',
                        name=ownership.full_name(state['owner']['user']))
         _tell_owner(state, 'asked')
     return _answer(doc, 'voting')
+
+
+def _can_vote(user, state):
+    from erpnext_drive_integrations.custom_hr import access
+    return not rules.among(user, state['paused']) and access.works_here(user)
 
 
 def _needed(state):
@@ -525,12 +531,12 @@ def vote():
         if not running or running['way'] != BY_VOTE or running['from'] or running['granted']:
             refuse('not_found', frappe.DoesNotExistError)
         if not rules.among(user, running['voters']) or not rules.among(user, _voters(state)) \
-                or rules.among(user, state['paused']):
+                or not _can_vote(user, state):
             refuse('not_allowed')
         if rules.among(user, running['votes']):
             refuse('already_voted', frappe.ValidationError)
         running['votes'].append(user)
-        given = len([u for u in running['votes'] if rules.among(u, state['admins']) and not rules.among(u, state['paused'])])
+        given = len([u for u in running['votes'] if rules.among(u, state['admins']) and _can_vote(u, state)])
         needed = _needed(state)
         if given >= needed:
             running['from'] = _in_a_day()

@@ -543,6 +543,16 @@ class TheVote(Site):
         self.as_(ADMINS[1], owner_recovery.vote)
         self.assertFalse(self.as_(ADMINS[2], owner_recovery.vote)['reached'])
 
+    def test_who_has_left_does_not_vote_and_makes_the_vote_no_smaller(self):
+        self.asked()
+        self.as_(ADMINS[0], owner_recovery.vote)
+
+        def staff(user):
+            return {'user_id': user, 'status': 'Active', 'relieving_date': (NOW[0] - timedelta(days=2)).date()}
+        with mock.patch.dict(TABLES['Employee'], {'GONE-0': staff(ADMINS[0]), 'GONE-3': staff(ADMINS[3])}):
+            self.assertEqual(self.as_refused(ADMINS[3], owner_recovery.vote), 'not_allowed')
+            self.assertEqual(self.as_(ADMINS[1], owner_recovery.vote), {'code': 'done', 'votes': 1, 'needed': 3, 'reached': False})
+
     def test_the_owner_under_another_account_never_votes(self):
         with ownership.change() as state:
             state['admins'].append(OWNER)
@@ -567,6 +577,12 @@ class Stopping(Site):
                 NOW[0] += timedelta(hours=25)
                 self.assertEqual(self.step()['state'], 'stopped')
                 self.assertEqual(self.as_refused(user, owner_recovery.stop), 'nothing_to_stop')
+
+    def test_an_administrator_whose_staff_record_says_they_left_still_stops_it(self):
+        """Others write the staff records: they could silence the administrators first. Stopping only takes something away."""
+        self.waiting()
+        with mock.patch.dict(TABLES['Employee'], {'GONE-3': {'user_id': ADMINS[3], 'status': 'Left', 'relieving_date': (NOW[0] - timedelta(days=9)).date()}}):
+            self.assertEqual(self.as_(ADMINS[3], owner_recovery.stop)['code'], 'stopped')
 
     def test_a_paused_one_stops_nothing(self):
         self.waiting()

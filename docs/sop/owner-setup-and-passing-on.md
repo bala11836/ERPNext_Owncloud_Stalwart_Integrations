@@ -33,6 +33,7 @@ A: once per system. B: when ownership changes hands. C: when an administrator jo
 6. The owner accepts their registered face.
 7. **The owner goes through the list of installed people** (name, role, by whom, when), alone, not over the shoulder of the first administrator. Whoever they do not know or
    want is taken off. Then they confirm. Until then the list comes back and stands in the weekly report; nobody's work waits for it.
+   **Heads who are administrators** have ended with the handover, unless the owner had chosen them; the list names them. For each, the owner chooses somebody else, or the same person again, the same day: without a head nobody lets people into that department.
 8. **If the list says that there is no HR Head,** the owner installs one the same day (section E): one person who set everything up loses that role at the handover, and what needs an HR Head waits until then. The administrators and the owner also get a message at once.
 9. The owner names the HR Head's account in Phone App Settings ("Accounts whose link of an Employee record
    to a user counts") and links the HR Head's own employee record ([how](hr-requests-for-someone.md)). Only now do the people of the company come in ([personal data](personal-data.md)).
@@ -47,7 +48,7 @@ one first.
 
 1. The owner and the next owner meet. The next owner has an account, a key phone and a registered face.
 2. The owner passes it on, on their own phone. The next owner does A4 to A6.
-3. Until the next owner has confirmed, the present one stays the owner and can take it back.
+3. Until the next owner has confirmed, the present one stays the owner and can take it back. What an owner chose stays; any other head who is an administrator ends then, and stands on the new owner's list.
 4. Go through the phones that approve updates together ([SOP](update-approval-phones.md)): add the new owner's, remove the old one's.
 5. The new owner links the employee records again that the former owner linked: the HR Head's and the administrators'
    ([how](hr-requests-for-someone.md)). Until then those people are refused on their own requests.
@@ -71,8 +72,17 @@ A new master password or recovery email: the owner, on their own phone, at any t
 1. **Who:** the owner; before the handover the first administrator. On the phone; until the app has its screen nobody can (the server's calls exist).
 2. The person needs an account and an active employee record. For the HR Head choose somebody who is no administrator; a second account of an administrator is refused as well. The one exception: the first administrator, who sets everything up, may choose themselves until the handover.
 3. Speak to the person first. Install them, for a head with the department. One person may head several departments.
-4. When the person leaves or changes work: choose the next one, then take them off, the same day. An HR Head first of all: with none left everybody responsible gets a message, and approvals wait.
+4. When the person leaves or changes work: choose the next one, then take them off, the same day. From the day after the leaving date in the staff record they no longer count, also while the account is still on. An HR Head first of all: with none left everybody responsible gets a message, and approvals wait.
 5. A designation or a row in Team Task Scope no longer makes a head (until 27 December 2026 it did).
+
+### F. The owner's own staff record says that they have left
+
+A state "Left" or a leaving date entered by mistake. The owner stays the owner: no staff record changes that, and nobody has to be named or confirmed again. But chat rooms, tasks and mailboxes follow the staff record.
+
+1. The HR Head opens the owner's Employee record, empties the leaving date ("Relieving Date"), sets the state back to Active and saves. Is the owner the HR Head too, another person with HR's rights does it; is there nobody, the operator does it on
+   the server and writes down why.
+2. The owner looks whether their chat rooms and tasks are there again, within the hour at the latest.
+3. Look in the record's history who entered it and ask them. If nobody can explain it, treat it as an attempt to shut the owner out: look through the administrators and HR people together.
 
 ## Checks
 

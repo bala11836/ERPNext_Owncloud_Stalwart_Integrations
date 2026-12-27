@@ -150,7 +150,7 @@ class NeverTheColourAlone(unittest.TestCase):
         self.assertIn("const sayIt=(text,calm)=>{signed($('ph-say-text'),text,!calm);", PAGE)
         calm = re.findall(r"sayIt\([^;]*?'([^';]*)',true\)", PAGE)
         self.assertEqual(calm, [' is saved.', ' is in the archive. It will be here within 24 hours. We will tell you.'], 'nothing else is without it')
-        for text in ("siteNote(host,'This site is not allowed.',true)", "TOO_MANY:NOT_SENT,true)", "siteNote(host,NOT_SENT,true)",
+        for text in ("siteNote(host,'This site is not allowed.',true)", "TOO_MANY:st==='failed'?NOT_ASKED:NOT_SENT,true)", "siteNote(host,NOT_SENT,true)",
                      "siteNote(host,'Sent to your administrator.')", "run:()=>{tcWork(null);}},true)", "if(bad)s.setAttribute('data-sign','')",
                      """signed(pickNote,'Could not read "'+it.name+'" ('+why(d.reason)+').',true)""", "will be lost when you sign out.',problem)"):
             self.assertEqual(PAGE.count(text), 1, text)

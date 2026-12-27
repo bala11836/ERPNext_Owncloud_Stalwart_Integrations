@@ -4,7 +4,7 @@
   "module": "Cloud Integrations",
   "issingle": 1,
   "custom": 0,
-  "field_order": ["help", "all_thin_clients_new", "asks_per_day", "log_days", "sites", "addresses", "seeded", "ticks", "published"],
+  "field_order": ["help", "all_thin_clients_new", "asks_per_day", "log_days", "sites", "addresses", "seeded", "ticks", "search", "published"],
   "fields": [
     {"fieldname": "help", "fieldtype": "HTML",
      "options": "<p>The outside websites the thin client and the Windows client may open. Change them on the page <a href=\"/thin-client-web-sites\">Websites</a>: a save there is signed and sent to the thin clients at once (P374). Only the settings below can be changed here.</p>"},
@@ -20,6 +20,8 @@
     {"fieldname": "seeded", "fieldtype": "Data", "label": "Taken from the settings in force", "read_only": 1,
      "hidden": 1,
      "description": "1 once the page first read the list in force from the settings publisher."},
+    {"fieldname": "search", "fieldtype": "Data", "label": "The search site", "read_only": 1, "hidden": 1,
+     "description": "set: DuckDuckGo was put on the list, once."},
     {"fieldname": "ticks", "fieldtype": "Data", "label": "The ticks for files", "read_only": 1, "hidden": 1,
      "description": "set: the sites listed before the ticks came were given both, once."},
     {"fieldname": "published", "fieldtype": "Data", "label": "What the publisher took last", "read_only": 1, "hidden": 1}

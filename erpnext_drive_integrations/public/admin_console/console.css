@@ -12,6 +12,8 @@
   --bad:light-dark(#821313,#ffb4ab);--bad-soft:light-dark(#fee2e2,#5a0e0e)}
 :root[data-theme=light],:root[data-look=light]{color-scheme:light}
 :root[data-theme=dark]:not([data-look]),:root[data-look=dark]{color-scheme:dark}
+/* Inside the Desk: the person's colour theme (session.js sets --desk-*). Alone, or with a look chosen here, the page's own colours. */
+:root[data-colour]:not([data-look]){--ground:var(--desk-canvas);--surface:var(--desk-surface);--nav:var(--desk-side);--soft:var(--desk-hover);--track:var(--desk-hover);--accent:var(--desk-strong);--on-accent:var(--desk-on)}
 :root[data-look=outdoor]{color-scheme:light;--edge:2px;
   --ground:#ffffff;--surface:#ffffff;--nav:#f2f2ee;--text:#000000;--muted:#14181f;--line:#000000;
   --soft:#d5f2e8;--track:#e6e6e0;--accent:#003b2b;--on-accent:#ffffff;

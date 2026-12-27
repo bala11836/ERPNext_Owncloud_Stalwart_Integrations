@@ -1,6 +1,8 @@
 :root{color-scheme:light;--ink:#1f2a37;--muted:#5b6b7f;--line:#dbe3ec;--accent:#0f766e;--accent-ink:#fff;--bg:#f6f8fb;--card:#fff;--bad:#b91c1c;--warn:#92400e;--warn-bg:#fef3c7}
 /* The Desk's dark mode: session.js sets data-theme. */
 :root[data-theme=dark]{color-scheme:dark;--ink:#e6edf5;--muted:#9fb0c3;--line:#33414f;--accent:#2dd4bf;--accent-ink:#06201d;--bg:#18212d;--card:#1f2a37;--bad:#f87171;--warn:#fde68a;--warn-bg:#422006}
+/* Inside the Desk: the person's colour theme (session.js sets --desk-*). Alone, or with a look chosen here, the page's own colours. */
+:root[data-colour]{--ink:var(--desk-text);--muted:var(--desk-muted);--line:var(--desk-line);--accent:var(--desk-link);--accent-ink:var(--desk-on);--bg:var(--desk-canvas);--card:var(--desk-surface)}
 *{box-sizing:border-box}
 body{margin:0;background:var(--bg);color:var(--ink);font:15px/1.45 system-ui,-apple-system,"Segoe UI",sans-serif}
 .pn-head{padding:18px 20px 6px}.pn-head h1{margin:0;font-size:22px}.pn-note,.pn-hint{margin:2px 0 8px;color:var(--muted);font-size:13px}

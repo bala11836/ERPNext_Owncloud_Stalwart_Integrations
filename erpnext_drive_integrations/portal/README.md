@@ -180,6 +180,9 @@ The Desk has one always-visible bar. From the left: the brand icon (full screen)
 scrolls inside its own space; Home first), on the test site the refresh button, and the person's button with
 About, font size, mode and Sign out. There is no search box and no bell.
 
+- **Colour** (owner, 27 December 2026): six themes in the person's menu, kept for each person as the user default
+  `cloud_desk_colour` (default `unformat`; allowed: the names in `colours.json`; each person for themselves). Another name is
+  refused with `DESK_COLOUR_UNKNOWN`. See `docs/guides/desk-portal.md`, "The colour themes".
 - **Search is each application's own** (owner, 30 November 2026: "its bad to generalize the search"; this replaced
   the Desk's universal search of 28 and 29 November). In the business applications it is a Search row above My
   Settings (P138).

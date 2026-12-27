@@ -2,6 +2,8 @@
    (checked in tests/test_admin_computer_page.py). Colours, corners and width as in admin_console/console.css, which opens this page. session.js sets data-theme inside the Desk; alone, the computer decides. */
 :root{color-scheme:light dark;--bg:light-dark(#f6f5f0,#0e1117);--card:light-dark(#ffffff,#161b24);--ink:light-dark(#11161e,#f4f6fa);--soft:light-dark(#3e4652,#c3ccd9);--edge:light-dark(#7e7a6f,#687385);--accent:light-dark(#0d3b2e,#7ee2c3);--on-accent:light-dark(#ffffff,#04261c);--ok:light-dark(#0d3b2e,#7ee2c3);--bad:light-dark(#821313,#ffb4ab)}
 :root[data-theme=light],:root[data-look=light]{color-scheme:light}:root[data-theme=dark]:not([data-look]),:root[data-look=dark]{color-scheme:dark}
+/* Inside the Desk: the person's colour theme (session.js sets --desk-*). Alone, or with a look chosen here, the page's own colours. */
+:root[data-colour]:not([data-look]){--bg:var(--desk-canvas);--card:var(--desk-surface);--accent:var(--desk-strong);--on-accent:var(--desk-on)}
 :root[data-look=outdoor]{color-scheme:light;--line:2px;--bg:#ffffff;--card:#ffffff;--ink:#000000;--soft:#14181f;--edge:#000000;--accent:#003b2b;--on-accent:#ffffff;--ok:#003b2b;--bad:#640606}
 .ac-top{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:8px 24px;margin:8px 0}label.ac-look{display:flex;align-items:center;gap:8px;margin:0;font-weight:400;color:var(--soft);font-size:15px}.ac-look select{width:auto;margin:0;padding:10px 8px;font-size:15px}
 *{box-sizing:border-box}[hidden]{display:none!important}

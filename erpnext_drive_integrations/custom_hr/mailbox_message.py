@@ -41,12 +41,12 @@ def _line(state, code, one, **values):
     mailbox_access._line(state, code, **dict({'whose': one['whose_name'], 'name': one['name']}, **values))
 
 
-def setting_seen(state, by='Somebody'):
+def setting_seen(state, **by):
     """A changed setting is a line for Monday, also one that was changed around the page."""
     now = _setting(WHEN)
     if now != state['when']:
         from erpnext_drive_integrations.custom_hr import mailbox_access
-        mailbox_access._line(state, 'line_mailbox_when', by=by, value='at once' if now == 'at_once' else 'when it is over')
+        mailbox_access._line(state, 'line_mailbox_when', **(by or {'by': 'Somebody'}), value='at once' if now == 'at_once' else 'when it is over')
         state['when'] = now
 
 
@@ -55,7 +55,7 @@ def setting_changed(user):
     from erpnext_drive_integrations.custom_hr import mailbox_access
     state = mailbox_access.read()
     if state is not ownership.UNREADABLE:
-        setting_seen(state, ownership.full_name(user))
+        setting_seen(state, by=ownership.full_name(user), role='owner' if ownership.is_owner_account(user) else 'administrator')
         try:
             mailbox_access._keep(state)
         except guard.Changed:
@@ -83,6 +83,7 @@ def ends(state, mark):
 def ask(state, mark, by, reason):
     """The HR Head asks; the owner is told at once. Without an agreed text the owner would not learn of it, so nothing can be held then."""
     reason = str(reason or '').strip()[:1000]
+    from erpnext_drive_integrations.custom_hr import mailbox_access as boxes
     one = state['tell'].get(mark)
     if one is None or one['hold'] == 'held':
         ownership.refuse('not_found')
@@ -91,7 +92,7 @@ def ask(state, mark, by, reason):
     if not {'notice_mailbox_hold_asked', 'notice_mailbox_hold_again'} <= set(rules.TEXTS):
         ownership.refuse('mailbox_not_ready')
     one.update(hold='asked', hold_by=ownership.full_name(by), hold_reason=reason)
-    _line(state, 'line_mailbox_asked', one, by=ownership.full_name(by), reason=reason)
+    _line(state, 'line_mailbox_asked', one, **boxes.doer(by), reason=reason)
     guard._say('notice_mailbox_hold_asked', by=ownership.full_name(by), whose=one['whose_name'])
 
 
@@ -130,7 +131,7 @@ def mailbox_message_decide(id, hold, request_id=None):   # noqa: A002
             ownership.refuse('mailbox_not_ready')
         until = int(time.time()) + _setting(HOLD_DAYS) * DAY if yes else 0
         one.update(hold='held' if yes else '', hold_until=until, asked_at=0)
-        _line(state, 'line_mailbox_held' if yes else 'line_mailbox_released', one, by=ownership.full_name(user),
+        _line(state, 'line_mailbox_held' if yes else 'line_mailbox_released', one, **boxes.doer(user),
               **({'value': shown(until), 'reason': one['hold_reason']} if yes else {}))
         boxes._save(state)
         return {'code': 'done', 'until': until or None}

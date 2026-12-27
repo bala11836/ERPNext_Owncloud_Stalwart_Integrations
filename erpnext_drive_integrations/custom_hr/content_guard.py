@@ -50,7 +50,7 @@ AGAIN_SECONDS = 3600                   # the same administrator at the same thin
 # who became an administrator or Drive's administrator without the owner.
 AT_ONCE = ('rules', 'impersonate', 'recovery', 'log', 'drive_admin')
 RULE_WORDS = ('sign-in flow', 'rule')
-KEEP_SECONDS, LINES = 100 * 86400, 1000     # the lines of Monday's report, which shows twelve weeks
+TOLD = 'erpnext_drive_integrations.custom_hr.content_guard.report_lines'
 ORDER = ('off', 'watch', 'on')
 KEPT = 200                             # so many made-up or changed things of one kind stand in the list; people who are there always do
 # What an owner reads instead of the name of a table.
@@ -435,16 +435,27 @@ def unsaid(code, values):
 
 
 def _line(state, code, **values):
-    """One line of Monday's report (mailbox_access.report_lines)."""
-    now = int(time.time())
-    state['lines'] = [one for one in state.get('lines', []) if now - one[0] < KEEP_SECONDS][1 - LINES:] + [[now, code, values]]
+    """One line for Monday's report (`report_lines`)."""
+    from erpnext_drive_integrations.custom_hr import mailbox_access
+    state['lines'] = mailbox_access.still_needed(state.get('lines', []), TOLD) + [[int(time.time()), code, values]]
     unsaid(code, values)
+
+
+def report_lines(first, until):
+    """The hook `admin_record_told`: what the comparison found and the owner was not told at once. `by` is the name in the sign-in service, or
+    "Somebody": as what they acted is not known there, so there is no `role`. Fails when it cannot be read: then it is asked again."""
+    state = read()
+    if state is ownership.UNREADABLE:
+        raise ValueError('content_guard')
+    return [line for line in (state or {}).get('lines', []) if first.timestamp() <= line[0] < until.timestamp()]
 
 
 def _mailbox_waits(change):
     """The HR Heads decide about a person's own mailbox: they are told, not the owner."""
     from erpnext_drive_integrations.custom_hr import mailbox_access
     code = 'notice_mailbox_waits'
+    if mailbox_access.quiet():
+        return
     if code in rules.TEXTS:
         ownership.tell(mailbox_access.access_holders(), code, name=change['name'], value=shown(change['after']))
     unsaid(code, {'name': change['name']})
@@ -654,7 +665,7 @@ def _decide(ids, approve, may):
             stays.append(change['id'])     # only the sign-in service can put it back: it stays in the list
             continue
         if kind == 'mailbox' and approve:
-            own.append({'by': ownership.full_name(frappe.session.user), 'name': change['name'], 'mailbox': value})
+            own.append({'who': frappe.session.user, 'name': change['name'], 'mailbox': value})
         if kind == 'rules':
             state['rules'] = {k: v for k, v in dict(state['rules'], **{who: value}).items() if v is not None}
         elif kind != 'drive_admin':
@@ -666,9 +677,9 @@ def _decide(ids, approve, may):
         _keep(state)
     except Changed:
         ownership.refuse('request_too_old')
-    for each in own:       # into the record that keeps every opening for a year
+    for each in own:
         from erpnext_drive_integrations.custom_hr import mailbox_access
-        mailbox_access.note('line_mailbox_own', **each)
+        mailbox_access.note('line_mailbox_own', **mailbox_access.doer(each.pop('who')), **each)
     return {'code': 'done', 'stays': stays}
 
 

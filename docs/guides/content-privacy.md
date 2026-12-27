@@ -149,8 +149,12 @@ minute apart), also after the stop.
 - **Chat has no administrator** and no address that leads to Synapse's admin interface. **Drive's Admin is only the owner's.**
 - **The documents app has one superuser,** the emergency account: off, for at most four hours at a time, at an address that works once.
 
-- **Every opening and closing of a mailbox is kept** as long as the administrators' record, never less than a year and without a cap, each line sealed and in a chain with the
-  one before. Once a day the chain is read: a line that is missing or changed is told to the owner, Monday's page says that it is not complete, and nothing is deleted then.
+- **Every opening and closing of a mailbox is a line** with whose act it was (`by`, and `role`: `hr_head` or `owner`). The [record of administrators](admin-record.md) takes the lines
+  over every ten minutes, into its chain and the copy on the other server, and keeps them as long as its own. Here they stay sealed for 100 days, and in any case until they were
+  taken; there is no cap. If an older state is put back, so that lines may be missing, the owner is told and Monday's page says that it is not complete.
+- **During set-up nobody gets a message** about a mailbox opened, given or closed (owner, 27 December 2026: "exempt all this ethic stuff from implementation and migration phase"): until the
+  first owner has confirmed the handover. Everything is still a line and stands in the lists. What was opened before the handover is not told later either; a migration window for an administrator
+  later does not silence the HR Head's openings. Asked when the act happens, in one place, `mailbox_access.quiet`, which asks `personal_window.quiet`.
 - **The person is told** (owner, 27 December 2026: "build the message after the 24 hours"; "b or c keep it admin configurable item"). Not for a shared
   mailbox, and not when they have left: that is a line in Monday's report, and who comes back is told then. It is sent when the mail server has taken the
   reading away (at most an hour later), and not while a second emergency on the same mailbox runs (at most `mailbox_hold_days`). A notice or mail that failed

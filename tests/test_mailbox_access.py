@@ -17,13 +17,13 @@ from pathlib import Path
 from unittest import mock
 
 import test_content_guard as base
-from owner_site import A, OWNER, fake, owner_rules, ownership
+from owner_site import A, OWNER, fake, owner_hooks, owner_rules, ownership
 
 for name in ('getdate', 'now_datetime'):      # work_from_home.py names them; `same_human` uses neither
     if not hasattr(sys.modules['frappe.utils'], name):
         setattr(sys.modules['frappe.utils'], name, None)
 sys.modules.setdefault('frappe.rate_limiter', types.SimpleNamespace(rate_limit=lambda **_: lambda call: call))
-from erpnext_drive_integrations.custom_hr import app_settings, content_guard as guard, mailbox_access as access_, mailbox_message as message  # noqa: E402
+from erpnext_drive_integrations.custom_hr import app_settings, content_guard as guard, mailbox_access as access_, mailbox_left, mailbox_message as message  # noqa: E402
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / 'integrations/mail'))
@@ -34,6 +34,7 @@ program = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(program)
 
 HR, HR2, MEENA, PRIYA = 'hr@x', 'hr2@x', 'meena@x', 'priya@x'
+REALLY_QUIET = access_.quiet
 TOKEN = 'made-up-token'
 
 
@@ -135,7 +136,8 @@ class Site(base.Site):
         self.addCleanup(folder.cleanup)
         self.profile = {'state': str(Path(folder.name) / 'state.json')}
         record = types.SimpleNamespace(refused=lambda *a, **k: self.refused_acts.append(k['code']))
-        for patch in (mock.patch.dict(access_.EMPTY, when=getattr(self, 'when', 'over')), mock.patch.object(base.request_log, 'once', side_effect=lambda m, r, action, **_: action()), mock.patch.object(access_, 'time', sql), mock.patch.object(program, 'ask', self.ask), mock.patch.object(program.time, 'time', sql.time),
+        for patch in (mock.patch.object(access_, 'quiet', return_value=False),      # the owner has confirmed; DuringSetUp has the other case
+                      mock.patch.dict(access_.EMPTY, when=getattr(self, 'when', 'over')), mock.patch.object(base.request_log, 'once', side_effect=lambda m, r, action, **_: action()), mock.patch.object(access_, 'time', sql), mock.patch.object(program, 'ask', self.ask), mock.patch.object(program.time, 'time', sql.time),
                       mock.patch.object(app_settings, 'value', side_effect=lambda key: 24 if key == access_.HOURS else 90 if key == 'mailbox_left_days' else 'over' if key == message.WHEN else 14 if key == message.HOLD_DAYS else self.setting),
                       mock.patch.object(fake, 'get_request_header', create=True, side_effect=lambda name, default=None:
                                         self.token if name == access_.HEADER else default),
@@ -177,9 +179,7 @@ class Site(base.Site):
         self.run_program()
 
     def lines(self):
-        lines, whole = access_.written()
-        self.assertTrue(whole)
-        return [code for _, code, _ in lines]
+        return [code for _, code, _ in access_._read()['kept']]
 
     def leave(self, user):
         self.world.committed['Employee'][f'EMP-{user}']['status'] = 'Left'
@@ -905,26 +905,26 @@ class ThePersonIsTold(Site):
 
     def test_the_way_back_keeps_the_record_and_it_goes_on(self):
         self.emergency()
-        before = access_.written()
+        before = access_._read()['kept']
+        self.assertTrue(before)
         access_.forget()
-        self.assertEqual((access_.read()['open'], access_.read()['adopted'], access_.written()), ({}, False, before))
+        self.assertEqual((access_.read()['open'], access_.read()['adopted'], access_.read()['kept']), ({}, False, before))
         access_.note('line_mailbox_when', by='Ravi', value='at once')
-        lines, whole = access_.written()
-        self.assertEqual((len(lines), whole), (len(before[0]) + 1, True))
+        self.assertEqual(len(access_.read()['kept']), len(before) + 1)
         with mock.patch.object(access_, 'read', return_value=base.ownership.UNREADABLE):
             access_.forget()
-        self.assertEqual(access_._rows(), [])
+        self.assertEqual(access_.read()['kept'], [])
 
     def test_the_setting_counts_for_the_next_opening_and_is_a_line(self):
         self.emergency()
         self.when = 'at_once'
         message.setting_changed('ravi@x')
-        self.assertEqual(access_.written()[0][-1][1:], ['line_mailbox_when', {'by': 'Ravi', 'value': 'at once'}])
+        self.assertEqual(access_._read()['kept'][-1][1:], ['line_mailbox_when', {'by': 'Ravi', 'role': 'administrator', 'value': 'at once'}])
         self.pass_time(60)
         self.assertEqual((self.said(), self.lines().count('line_mailbox_when')), (([], []), 1))
         self.when = 'over'       # written around the page
         self.pass_time(60)
-        self.assertEqual(access_.written()[0][-1][1:], ['line_mailbox_when', {'by': 'Somebody', 'value': 'when it is over'}])
+        self.assertEqual(access_._read()['kept'][-1][1:], ['line_mailbox_when', {'by': 'Somebody', 'value': 'when it is over'}])
 
     def test_the_setting_has_no_never_and_an_administrator_may_change_it(self):
         setting = app_settings.BY_KEY[message.WHEN]
@@ -1007,18 +1007,61 @@ class ThePersonIsTold(Site):
             self.no('mailbox_not_for_yourself', message.mailbox_message_hold, by=HR2, id=shown['messages'][0]['id'], reason='an investigation')
 
 
+class DuringSetUp(Site):
+    def test_it_is_asked_with_who_decided_and_a_missing_function_means_people_are_told(self):
+        from erpnext_drive_integrations.custom_hr import personal_window
+        asked = []
+        with mock.patch.object(access_, 'quiet', REALLY_QUIET):
+            with mock.patch.object(personal_window, 'quiet', create=True, side_effect=lambda actor=None: asked.append(actor)):
+                self.open(PRIYA, reason='a client waits', emergency=1)
+            self.assertIn(HR, asked)
+            self.assertNotIn(MEENA, asked, 'never the reader')
+            with mock.patch.object(personal_window, 'quiet', None, create=True):
+                self.assertFalse(access_.quiet(HR))
+        self.assertEqual(len(access_._read()['tell']), 1)
+
+    def test_nobody_is_told_and_all_of_it_is_written_down(self):
+        self.world.notices.clear()
+        self.world.committed['User'][HR2]['roles'] = ['HR Manager', 'System Manager']
+        texts = {'notice_mailbox_two_roles': 'two', 'notice_mailbox_waits': 'waits'}
+        with mock.patch.dict(owner_rules.TEXTS, texts):
+            with mock.patch.object(access_, 'quiet', return_value=True):
+                self.open(PRIYA, reason='a client waits', emergency=1, hold_back='an investigation')
+                self.assertEqual(len(access_._read()['open']), len(access_.mailbox_list()['open']))
+                access_.tidy()
+                guard._mailbox_waits({'name': 'Priya', 'after': 'priya@x'})
+                self.assertEqual((self.world.notices, access_._read()['tell']), ([], {}))
+            self.shift = 25 * 3600
+            self.run_program()
+            access_.tidy()
+            self.assertEqual(self.lines(), ['line_mailbox_emergency', 'line_mailbox_ended'])
+            guard._mailbox_waits({'name': 'Priya', 'after': 'priya@x'})
+        self.assertEqual({text for _, text in self.world.notices}, {'two', 'waits'}, 'after the handover all is as built, and the old opening is not told')
+
+
 class Monday(Site):
-    def test_the_report_gets_the_lines_of_the_week_and_hears_when_they_cannot_be_read(self):
+    NOW = property(lambda self: datetime.datetime.fromtimestamp(access_.time.time(), datetime.timezone.utc))
+    WEEK = datetime.timedelta(days=7)
+
+    def test_the_record_of_administrators_gets_the_lines_with_whose_act_it_was(self):
         self.open()
-        now = datetime.datetime.now(datetime.timezone.utc)
-        week = datetime.timedelta(days=7)
+        now, week = self.NOW, self.WEEK
         (_, code, values), = access_.report_lines(now - week, now + week)
-        self.assertEqual((code, values['by'], values['name'], values['mailbox']), ('line_mailbox_shared', 'Hr', 'Meena', 'accounts@x'))
+        self.assertEqual((code, values['by'], values['role'], values['name'], values['mailbox']), ('line_mailbox_shared', 'Hr', 'hr_head', 'Meena', 'accounts@x'))
         self.assertEqual(access_.report_lines(now - 2 * week, now - week), [])
+        self.assertEqual(access_.doer(OWNER)['role'], 'owner')
         for module in (access_, access_.guard):
-            with mock.patch.object(module, 'read', return_value=access_.ownership.UNREADABLE):
-                self.assertEqual([c for _, c, _ in access_.report_lines(now - week, now + week)], ['line_mailbox_shared', 'line_broken'], 'said, and the rest stands')
-        self.assertNotIn('line_broken', admin_rules.SAID, 'a line without a sentence makes the page say it is not complete')
+            with mock.patch.object(module, 'read', return_value=access_.ownership.UNREADABLE), self.assertRaises(ValueError):
+                module.report_lines(now - week, now + week)      # asked again, and the page says so
+        self.assertEqual(owner_hooks.admin_record_told, [access_.TOLD, access_.guard.TOLD])
+
+    def test_every_line_with_a_doer_says_as_what(self):
+        """Except from the sign-in service, which does not tell it, and a setting changed around the page."""
+        import ast
+        for module in (access_, message, mailbox_left):
+            for call in ast.walk(ast.parse(Path(module.__file__).read_text(encoding='utf-8'))):
+                if isinstance(call, ast.Call) and getattr(call.func, 'id', getattr(call.func, 'attr', '')) in ('_line', '_finish'):
+                    self.assertNotIn('by', [k.arg for k in call.keywords], (module.__name__, call.lineno))
 
     def lines_of(self, count):
         state = access_._read()
@@ -1026,53 +1069,40 @@ class Monday(Site):
             access_._line(state, 'line_mailbox_closed', by='Hr', name=f'M{number}', mailbox='accounts@x')
         access_._keep(state)
 
-    def change(self, sql, *values):
-        with access_._registry() as db:
-            db.execute(sql, values)
-
-    def test_every_line_stays_for_a_year_also_the_first_of_very_many(self):
+    def test_no_line_goes_before_it_was_taken_over(self):
         self.lines_of(1500)
-        lines, whole = access_.written()
-        self.assertEqual((len(lines), lines[0][2]['name'], whole), (1500, 'M0', True))
-        self.shift = 360 * 86400
+        names = lambda: [values['name'] for _, _, values in access_._read()['kept']]
+        self.shift = 200 * 86400
+        for taken in ({}, {access_.TOLD: 5}, None):
+            with mock.patch('erpnext_drive_integrations.admin_record.service._state', create=True, return_value={'taken': taken} if taken is not None else None):
+                self.lines_of(1)
+            self.assertEqual(names()[:1500], [f'M{n}' for n in range(1500)], taken)
+        with mock.patch('erpnext_drive_integrations.admin_record.service._state', create=True, return_value={'taken': {access_.TOLD: int(access_.time.time())}}):
+            self.lines_of(1)
+        self.assertEqual(names(), ['M0'] * 4, 'the old ones were taken; the young ones stay')
+
+    def test_a_line_counts_from_when_it_was_written_down(self):
+        began, state = access_.time.time(), access_._read()
+        access_._line(state, 'line_mailbox_closed', by='Hr', name='M', mailbox='accounts@x')
+        self.shift = 3600
+        access_._keep(state)
+        self.assertGreater(access_._read()['kept'][0][0], began + 3500, 'else the record, which took everything until now, would never ask for it')
+
+    def test_an_older_state_put_back_is_noticed_once(self):
+        self.open()
+        with access_._registry() as db:
+            old = tuple(db.execute('SELECT v, sealed FROM mailbox_access').fetchone())
         self.lines_of(1)
-        with mock.patch.object(fake.cache, 'get_value', return_value=None):
-            access_._look_at_the_record(state := access_._read())
-        access_._keep(state)
-        self.assertEqual(len(access_.written()[0]), 1501)
-        with mock.patch.object(fake.cache, 'get_value', return_value=None):
-            self.shift = 370 * 86400
-            access_._look_at_the_record(state := access_._read())
-        access_._keep(state)
-        lines, whole = access_.written()
-        self.assertEqual((len(lines), whole), (1, True))
-
-    def test_a_missing_changed_or_cut_off_line_is_noticed_and_nothing_is_deleted_then(self):
-        for sql in ('DELETE FROM mailbox_lines WHERE seq=2', 'DELETE FROM mailbox_lines WHERE seq=3', 'DELETE FROM mailbox_lines WHERE seq=1',
-                    "UPDATE mailbox_lines SET at='2026-01-01 00:00:00' WHERE seq=2",
-                    'UPDATE mailbox_lines SET sealed=(SELECT sealed FROM mailbox_lines WHERE seq=1) WHERE seq=2'):
-            with self.subTest(sql=sql):
-                self.change('DELETE FROM mailbox_lines')
-                state = access_._read()
-                state.update(last=[0, ''], anchor=[0, ''])
-                access_._keep(state)
-                self.lines_of(3)
-                self.assertTrue(access_.written()[1])
-                self.change(sql)
-                self.assertFalse(access_.written()[1])
-                self.world.notices.clear()
-                self.shift = 800 * 86400
-                with mock.patch.dict(owner_rules.TEXTS, {'notice_content_unreadable': 'changed'}), mock.patch.object(fake.cache, 'get_value', return_value=None):
-                    access_._look_at_the_record(state := access_._read())
-                self.assertEqual((self.world.notices, state['anchor']), ([(OWNER, 'changed')], [0, '']))
-                self.shift = 0
-
-    def test_the_copy_gets_them_sealed_and_page_by_page(self):
-        self.lines_of(5)
-        first = access_.lines_after(0, 3)
-        self.assertEqual(([line['seq'] for line in first['lines']], first['last'], first['first']), ([1, 2, 3], 5, 1))
-        self.assertEqual([line['seq'] for line in access_.lines_after(3, 3)['lines']], [4, 5])
-        self.assertNotIn('accounts@x', json.dumps(first))
+        access_.tidy()
+        with access_._registry() as db:
+            db.execute('UPDATE mailbox_access SET v=?, sealed=?', old)
+        self.world.notices.clear()
+        with mock.patch.dict(owner_rules.TEXTS, {'notice_content_unreadable': 'changed'}):
+            access_.tidy()
+            access_.tidy()
+        self.assertEqual(self.world.notices, [(OWNER, 'changed')])
+        self.assertEqual([code for _, code, _ in access_._read()['kept']].count('lines_missing'), 1)
+        self.assertNotIn('lines_missing', admin_rules.SAID, 'a line without a sentence makes the page say that it is not complete')
 
     def test_the_guide_has_every_code(self):
         text = (ROOT / 'docs/guides/content-privacy.md').read_text(encoding='utf-8')

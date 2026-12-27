@@ -51,7 +51,8 @@ scheduler_events = {"hourly": [A + "check"],
                     "cron": {"*/5 * * * *": ["erpnext_drive_integrations.custom_hr.content_guard.compare",
                                              "erpnext_drive_integrations.custom_hr.mailbox_access.tidy"]}}
 # What the owner reads on Monday beside the administrators' own pages (admin_record).
-admin_record_told = ["erpnext_drive_integrations.custom_hr.mailbox_access.report_lines"]
+admin_record_told = ["erpnext_drive_integrations.custom_hr.mailbox_access.report_lines",
+                     "erpnext_drive_integrations.custom_hr.content_guard.report_lines"]
 after_install = [O + "setup"]
 after_migrate = [O + "setup", "erpnext_drive_integrations.custom_hr.personal_roles.settle",
                  "erpnext_drive_integrations.custom_hr.personal_insights.clear_copies"]

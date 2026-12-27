@@ -1047,6 +1047,17 @@ class TheReport(Site):
         with mock.patch.object(service, 'report_on', return_value=True):
             self.assertEqual(sorted(p['title'].split(',')[0] for p in self.owner(api.report)['pages'] if ',' in p['title']), ['Anna', 'Bina', 'Carl'], 'the administrators')
 
+    def test_a_mailbox_line_leaves_its_own_place_only_after_this_record_took_it(self):
+        from erpnext_drive_integrations.custom_hr import mailbox_access
+        lines = [[self.THURSDAY, 'line_mailbox_ended', {'name': 'Meena', 'mailbox': 'priya@x'}]]
+        self.tick()   # the record begins
+        self.later(days=2)
+        with mock.patch.object(mailbox_access, 'KEEP_SECONDS', -10 ** 10):   # old enough, whatever this computer's clock says
+            self.assertEqual(mailbox_access.still_needed(lines, '0'), lines)
+            self.taken(lines)
+            self.assertEqual(mailbox_access.still_needed(lines, '0'), [])
+            self.assertEqual(mailbox_access.still_needed(lines, 'another'), lines)
+
     def test_a_part_that_cannot_be_read_is_said_asked_again_and_the_rest_stands(self):
         line = [self.THURSDAY, 'line_mailbox_ended', {'name': 'Meena', 'mailbox': 'priya@x'}]
         there, lost = {'Mailboxes': ['Thursday at 10:15: Meena can no longer open priya@x. It ended by itself.']}, {'Not complete': [rules.SAID_LOST]}

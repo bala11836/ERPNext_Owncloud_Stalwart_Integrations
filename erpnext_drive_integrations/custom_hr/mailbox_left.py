@@ -46,7 +46,7 @@ def mailbox_extend(id, reason, request_id=None):   # noqa: A002 - the field's na
         if any(boxes._name_waits(each, approved, people) for each in (one['person'], one['whose'])):
             ownership.refuse('mailbox_name_waits')
         one['until'], one['told'] = max(one['until'], int(time.time()) + days() * 86400), 0
-        boxes._line(state, 'line_mailbox_extended', by=ownership.full_name(user), name=ownership.full_name(one['reader']), mailbox=one['mailbox'],
+        boxes._line(state, 'line_mailbox_extended', **boxes.doer(user), name=ownership.full_name(one['reader']), mailbox=one['mailbox'],
                     whose=one['whose_name'], hours=(one['until'] - int(time.time())) // 3600, reason=why)
         boxes._save(state)
         ownership.record('a personal mailbox stays open longer')
@@ -57,6 +57,8 @@ def mailbox_extend(id, reason, request_id=None):   # noqa: A002 - the field's na
 def remind(state, approved, people):
     """Every five minutes, from tidy: once for each opening, to those who may make it longer."""
     code = 'notice_mailbox_left_ends'
+    if boxes.quiet():
+        return
     for one in state['open'].values():
         if one['kind'] != 'left' or one.get('told') or one['until'] - time.time() > REMIND_SECONDS:
             continue
@@ -84,13 +86,13 @@ def follow(state, uuid, successor, by, approved, people):
     """`successor`: a user, or nothing. Only somebody with an approved mailbox of their own is named."""
     if not successor:
         if state['follow'].pop(uuid, None):
-            boxes._line(state, 'line_mailbox_nobody', by=ownership.full_name(by), whose=_name(uuid, approved, people))
+            boxes._line(state, 'line_mailbox_nobody', **boxes.doer(by), whose=_name(uuid, approved, people))
         return
     if not address(successor, state, approved, people):
         ownership.refuse('mailbox_reader_own')
     if (state['follow'].get(uuid) or {}).get('user') != successor:
         state['follow'][uuid] = {'user': successor}
-        boxes._line(state, 'line_mailbox_successor', by=ownership.full_name(by), name=ownership.full_name(successor), whose=_name(uuid, approved, people))
+        boxes._line(state, 'line_mailbox_successor', **boxes.doer(by), name=ownership.full_name(successor), whose=_name(uuid, approved, people))
 
 
 def address(user, state, approved, people):

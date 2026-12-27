@@ -3668,7 +3668,7 @@ start answer says `decides_mailboxes`. The server checks every call again.
 | `decides` | `hr_head` or `owner`: as what the caller sees the list |
 | `hours`, `left_days` | how long an emergency and the mailbox of somebody who left stay open |
 | `mailboxes[]` | `address`, `kind` (`shared`, `personal`), `whose`, `left`, `takes_no_mail`, `successor` (user or null), `owner_decides` (an HR Head's, a former one's or a former owner's), `may_decide` |
-| `open[]` | `id`, `mailbox`, `kind` (`shared`, `left`, `emergency`, `found`: there before), `whose`, `name`, `until` (seconds or null), `may_decide`, `may_extend`, `ends_soon` |
+| `open[]` | `id`, `mailbox`, `kind` (`shared`, `left`, `emergency`, `found`: there before), `whose`, `user` (the reader's account, as in `readers`; null for `found`), `name` (two readers may have the same: tell them apart by `user`), `until` (seconds or null), `may_decide`, `may_extend`, `ends_soon` |
 | `readers[]` | `user`, `name`, `shared`, `personal` (may be chosen for that kind), `owner_may` (an HR Head: the owner may choose them for any mailbox) |
 | `no_staff_record[]` | `user`, `name`, `mailboxes`, `record` (`none`, `not_active`): readers for whom nothing ends by itself when they leave |
 | `new_shared[]` | groups that are not on the list of shared mailboxes yet |
@@ -4199,6 +4199,12 @@ app on the key phone (`phone_only`, `not_allowed`). The same person must be sign
 | `computer_change_cancel` (POST) | the same | `change` | as `computer_change_status`; one already closed stays as it was. Also `in_progress`. |
 | `computer_change` (GET) | phone | `change` | `change`, `page`, `key`, `label`, `default`, `range`, `before`, `value`, `reason`, `started_at`, `computer_signed_in_at` (both the site's time), `expires_in_s`. Also `change_gone` (used, cancelled, too old or unknown: one answer), `change_not_yours` (no values), `computer_signed_out`, `stale_decision`; `limit_reached` over 120 an hour. |
 | `computer_change_stop` (POST) | phone, "Not me" | `change`, `request_id` | `code` `done`. The change is cancelled, also when it had run out, and the owners and admins are told. No fingerprint. Also `change_gone` (saved or unknown), `change_not_yours`, `in_progress`; `limit_reached` over 120 an hour. |
+
+For a question of `personal_data` (one personal record, or the owner's window for data moving) `computer_change` also answers two fields; an app that does
+not know them leaves them out. `heading`: what to show in place of "Change this setting?"; `line`: for a window, one sentence on who, until when and what, to
+show in place of `label` and the values. Each is null while its text is not agreed, and `line` for a record. `label` is then an agreed text too, never the
+name of a record type. The owner's page `/data-window` starts a window with `personal_api.question` (POST: `user`, `kinds`, `days`, `reason`; answers as
+`computer_change_start`, `key` being the case) and reads `personal_api.window_choices` (GET: `administrators`, `kinds`, `days`, `most_days`, `open`).
 
 The QR code holds `ERP-CHANGE:1:<change>`. A change can be confirmed for `computer_change_minutes` (Phone App Settings,
 owner only, 5, 2 to 10); one nobody confirmed is deleted after `computer_change_keep_days` (30, 7 to 90).

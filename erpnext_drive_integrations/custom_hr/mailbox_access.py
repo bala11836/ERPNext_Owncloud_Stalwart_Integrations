@@ -523,7 +523,7 @@ def _still(one, state, both, approved, people):
 @frappe.whitelist(methods=['GET'])
 def mailbox_list():
     """For the HR Head and the owner. `decides`: hr_head or owner; `open`: who opens what now (`id`, `mailbox`, `kind`: shared, left,
-    emergency, found; `name`, `whose`, `until`, `may_extend`, `ends_soon`); `left_days`: how long the mailbox of somebody who left opens; `mailboxes`: `address`, `kind`
+    emergency, found; `user`: the reader's account, None for found; `name`, `whose`, `until`, `may_extend`, `ends_soon`); `left_days`: how long the mailbox of somebody who left opens; `mailboxes`: `address`, `kind`
     (shared, personal), `whose`, `left`, `owner_decides` (an HR Head's, a former one's, a former owner's), `takes_no_mail`, `successor` (the user whose address senders are told, or None); `new_shared`: groups that are
     not on the list of shared mailboxes yet; `readers`: `user`, `name`, and whether they may be
     chosen now for a `shared` or a `personal` mailbox (not oneself, no administrator for a personal one); `changes`: own
@@ -572,7 +572,7 @@ def mailbox_list():
             'open': [{'id': o['id'], 'mailbox': o['mailbox'], 'kind': o['kind'], 'whose': o['whose_name'], 'until': o['until'] or None,
                       'may_decide': may_open[o['id']], 'may_extend': o['kind'] == 'left' and may_open[o['id']],
                       'ends_soon': o['kind'] == 'left' and o['until'] - time.time() <= mailbox_left.REMIND_SECONDS,
-                      'name': ownership.full_name(o['reader']) if o['reader'] else o['login']} for o in sorted(seen, key=lambda o: (o['mailbox'], o['login']))],
+                      'user': o['reader'] or None, 'name': ownership.full_name(o['reader']) if o['reader'] else o['login']} for o in sorted(seen, key=lambda o: (o['mailbox'], o['login']))],
             'changes': [{'id': c['id'], 'name': c['name'], 'before': c['before'], 'after': c['after'], 'others': c['others']}
                         for c in guard._open()[2] if c['kind'] == 'mailbox' and whose_answer(c, approved, people, state) == mine]}
 

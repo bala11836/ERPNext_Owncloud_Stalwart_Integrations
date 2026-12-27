@@ -396,6 +396,20 @@ function coverOf(o) {
   return { seq: o.seq, all: false, boxes: o.boxes.map(b => [...b]) };
 }
 
+// What the Desk may answer to a question for a website (CONTRACT.md 16).
+const ASK_STATES = ['sent', 'waiting', 'allowed', 'never', 'no_reason', 'too_many', 'not_address', 'failed'];
+// The name over the outside websites: whose, how strong (1 to 3), and the server's time in seconds.
+function markOf(m) {
+  if (!m || typeof m !== 'object' || typeof m.name !== 'string' || !m.name.trim() || m.name.length > 200) return null;
+  if (![1, 2, 3].includes(m.strength) || !Number.isFinite(m.now) || m.now <= 0 || m.now > 1e11) return null;
+  return { name: m.name, strength: m.strength, now: m.now };
+}
+// The same line as the Desk's own (nameText in www/place_holder.html).
+function nameText(name, ms) {
+  const d = new Date(ms), two = n => String(n).padStart(2, '0');
+  return name + ' \u00b7 ' + d.getDate() + ' ' + ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'][d.getMonth()] + ' ' + d.getFullYear() + ' \u00b7 ' + two(d.getHours()) + ':' + two(d.getMinutes());
+}
+
 // A call of window.desktopClient -> {what, ...}, or null for anything that is not exactly one of them. A file is not in here: its
 // bytes come beside the call (web.give).
 const isCount = n => Number.isSafeInteger(n) && n > 0;
@@ -409,6 +423,8 @@ function parseDeskCall(name, args) {
   if (name === 'keepOffline' && n === 2) { const inbox = lines(a), tasks = lines(b); return inbox && tasks ? { what: name, inbox, tasks } : null; }
   if (name === 'web.sites' && n === 1 && Array.isArray(a)) return { what: name, sites: a };
   if (name === 'web.open' && n === 2 && isCount(a) && typeof b === 'string') return { what: name, n: a, id: isId(b) ? b : '' };      // it always gets an answer
+  if (name === 'web.answered' && n === 2 && isId(a) && ASK_STATES.includes(b)) return { what: name, id: a, state: b };
+  if (name === 'web.mark' && n === 1) { const mark = a === null ? null : markOf(a); return a === null || mark ? { what: name, mark } : null; }
   if (name === 'support.open' && n === 1 && isId(a)) return { what: name, id: a };
   if (name === 'support.cover' && n === 1) { const cover = coverOf(a); return cover ? { what: name, cover } : null; }
   return null;
@@ -416,13 +432,13 @@ function parseDeskCall(name, args) {
 
 const PAGE_ACTS = { start: [], approval: [], 'signin-failed': ['sign_in'], 'no-bluetooth': ['bluetooth_settings'], offline: [], 'too-old': ['update_now', 'retry'], 'not-set-up': ['close'], paused: ['close'],
   'support-ask': [], 'support-bar': ['end_support'], unsaved: ['keep_working', 'close_anyway'], download: ['close'],
-  strip: ['put_away'], web: [], find: ['close'], pick: ['close'] };
+  strip: ['put_away'], web: ['new_tab', 'ask_cancel'], mark: [], find: ['close'], pick: ['close'] };
 // These name something beside the word: which question, which site, which text, which screen.
-const PAGE_ACTS_OF = { 'support-ask': ['allow', 'decline'], web: ['open_site', 'show_site', 'close_site'], find: ['find', 'find_next', 'find_before'], pick: ['pick'] };
+const PAGE_ACTS_OF = { 'support-ask': ['allow', 'decline'], web: ['open_site', 'show_site', 'close_site', 'go', 'ask'], find: ['find', 'find_next', 'find_before'], pick: ['pick'] };
 const isPage = name => Object.hasOwn(PAGE_ACTS, name);
 // Only what the page in front can say.
 function parsePageCall(page, name, args) {
-  if (!isPage(page) || !Array.isArray(args) || sizeOf(args) > 2000) return null;
+  if (!isPage(page) || !Array.isArray(args) || sizeOf(args) > (page === 'web' ? 32000 : 2000)) return null;      // a pasted address may be long, and is refused with a word
   if (name === 'hello' && !args.length) return { what: 'hello' };
   if (name !== 'act') return null;
   if (args.length === 1) return PAGE_ACTS[page].includes(args[0]) ? { what: 'act', act: args[0] } : null;
@@ -645,5 +661,5 @@ class DeskWatch {
 const moveBoxes = (boxes, down) => boxes.map(([x, y, w, h]) => { const top = Math.floor(y + down); return [x, top, w, Math.ceil(y + down + h) - top]; });
 
 module.exports = { isReceived, samePerson, keepsThings, fromOf, KEPT_COOKIES, cookiesToGo, cookieKey, reaches, isDeskPage, moveBoxes, DeskWatch, CLIENT_COOKIE, clientCookie, PAGES, parseAddress, isAppAddress, ipv4, isPrivateNetwork, isHostName, isLoopback, parseConfig, decide, isOurs, originOf, kindOf, mayDownload, linkOf, leavesDesk, takenLink, atSignIn, signInFailed,
-  keyOf, deskWord, route, KeyHold, FileRequests, ProxyRule, resolverRules, isChat, mayCapture, nodeHello, parseNodeLine, restartPause, noticeText, parseDeskCall, isCount, CALL_MOST, coverOf, isPage, parsePageCall,
+  keyOf, deskWord, route, KeyHold, FileRequests, ProxyRule, resolverRules, isChat, mayCapture, nodeHello, parseNodeLine, restartPause, noticeText, parseDeskCall, nameText, isCount, CALL_MOST, coverOf, isPage, parsePageCall,
   pageFileType, SupportQuestion, Notices, OfflineCopy, CopyBlock, fileName, fileType, reachesOut, nameFrom, weakensUs, badArguments, compareVersions, isTooOld, readyVersion, lastGood, PauseWait, pauseTry, STARTS_AWAY_SECONDS };

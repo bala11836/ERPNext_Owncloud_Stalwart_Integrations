@@ -50,6 +50,15 @@ def _weekly_report():
         return False
 
 
+def _data_window():
+    """P398 (owner, 27 December 2026): only the owner opens a window for data moving, and only they see its entry."""
+    try:
+        from erpnext_drive_integrations.www import data_window
+        return data_window.TITLE if data_window.is_owner() else None
+    except Exception:  # noqa: BLE001 - never stops the Desk
+        return None
+
+
 def tabs():
     """The Admin tabs this person may open: [{id, name, url}], in the agreed order."""
     from erpnext_drive_integrations.admin_board import api
@@ -63,6 +72,9 @@ def tabs():
         out.append({'id': 'thin-clients', 'name': 'Thin clients', 'url': '/thin-clients'})
     if _weekly_report():
         out.append({'id': 'weekly-report', 'name': 'Weekly report', 'url': '/admin-report'})
+    title = _data_window()
+    if title:
+        out.append({'id': 'data-window', 'name': title, 'url': '/data-window'})
     return out
 
 

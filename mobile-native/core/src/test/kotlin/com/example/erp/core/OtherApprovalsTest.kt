@@ -633,6 +633,24 @@ class OtherApprovalsTest {
     }
 
     @Test
+    fun p29b_aNameThatIsNotForEveryLineSaysSo() {
+        for (yes in listOf<Any>(true, "true")) {
+            val partly = arrayOf<Pair<String, Any?>>("project_count" to 1, "project_label" to "Bypass", "project_partial" to yes, "cost_center" to "Plant", "cost_center_partial" to yes)
+            assertEquals(Triple("Bypass (some lines)", "Bypass (some lines)", listOf("Cost centre: Plant (some lines)")), said(*partly))
+        }
+        // A long name is shortened before the words, never the words.
+        assertTrue(said("project_count" to 1, "project_label" to "long ".repeat(40), "project_partial" to true).first!!.endsWith(" (some lines)"))
+        for (no in listOf<Any?>(false, "false", null, "maybe", 1, listOf(true))) {
+            assertEquals("$no", Triple("Bypass", "Bypass", listOf("Cost centre: Plant")),
+                said("project_count" to 1, "project_label" to "Bypass", "project_partial" to no, "cost_center" to "Plant", "cost_center_partial" to no))
+        }
+        // Never beside a hidden name, several projects or none.
+        assertEquals(Triple<String?, String?, List<String>>(null, null, emptyList()), said("project_count" to 1, "project_partial" to true, "cost_center_partial" to true))
+        assertEquals("Multiple projects (2)", said("project_count" to 2, "project_partial" to true).first)
+        assertEquals("Not tied to a project", said("project_count" to 0, "project_partial" to true).first)
+    }
+
+    @Test
     fun p30_aDamagedNewFieldIsNotSentAndNeverMakesTheItemUnreadable() {
         val whole = item()
         for (bad in listOf<Any?>(7, true, listOf("x"), mapOf("a" to "b"), "", "  ", "\u200B\u202E", null)) {

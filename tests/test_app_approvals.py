@@ -29,6 +29,7 @@ fake = types.ModuleType('frappe')
 fake.ValidationError = type('ValidationError', (Exception,), {})
 fake.TimestampMismatchError = type('TimestampMismatchError', (fake.ValidationError,), {})
 fake.UniqueValidationError = type('UniqueValidationError', (fake.ValidationError,), {})
+fake.DoesNotExistError = type('DoesNotExistError', (fake.ValidationError,), {})
 fake.PermissionError = type('PermissionError', (Exception,), {})
 fake.AuthenticationError = type('AuthenticationError', (Exception,), {})
 fake.DuplicateEntryError = type('DuplicateEntryError', (Exception,), {})
@@ -155,8 +156,8 @@ CURRENCY_FIELDS = {'grand_total', 'base_grand_total', 'paid_amount', 'total_debi
 READ_ONLY_FIELDS = {'total_costing_amount', 'total_billing_amount', 'encashment_amount', 'base_grand_total'}
 OPTIONS = {'grand_total': 'currency', 'base_grand_total': 'Company:company:default_currency', 'amount': 'paid_currency',
            'paid_amount': 'Account:paid_from:account_currency',
-           'itinerary': 'Travel Itinerary', 'items': 'Material Request Item'}
-TABLE_FIELDS = {'itinerary', 'items'}
+           'itinerary': 'Travel Itinerary', 'items': 'Material Request Item', 'taxes': 'Purchase Taxes and Charges'}
+TABLE_FIELDS = {'itinerary', 'items', 'taxes'}
 # What a document names (w1j): the links by field name, and the fields of the records and lines they are found in.
 LINKS = {'project': 'Project', 'parent_project': 'Project', 'department': 'Department', 'cost_center': 'Cost Center',
          'write_off_cost_center': 'Cost Center', 'supplier': 'Supplier', 'customer': 'Customer', 'employee': 'Employee',
@@ -275,6 +276,9 @@ class Site:
 
     def may_link(self, user, ptype, doctype, name):
         self.asked.append((ptype, doctype, name))
+        if (doctype, name) not in self.docs:   # as Frappe, which reads the record to judge it
+            fake.message_log.append(f'{doctype} {name} not found')
+            raise fake.DoesNotExistError(name)
         return bool({(user, ptype, doctype, name), (user, 'read', doctype, name)} & self.linked)   # as Frappe
 
     @staticmethod
@@ -460,8 +464,8 @@ class WhatTheScreenShows(unittest.TestCase):
             'state': 'Pending', 'version': V0, 'sent_by': {'user': 'buyer@x', 'name': 'Asha Buyer'}, 'since': V0,
             'amount': '12500.50', 'currency': 'INR', 'money': True, 'actions': ['Approve', 'Reject'], 'own': False,
             'path': '/desk/purchase-order/PO-1', 'others': [{'user': 'cfo@x', 'name': 'Chris Finance'}],
-            'project': None, 'project_label': None, 'project_count': None, 'project_labels': [], 'site': None,
-            'site_label': None, 'department': None, 'cost_center': None, 'party_label': None, 'due_at': None})
+            'project': None, 'project_label': None, 'project_count': None, 'project_labels': [],
+            'project_partial': None, 'cost_center_partial': None, 'site': None, 'site_label': None, 'department': None, 'cost_center': None, 'party_label': None, 'due_at': None})
 
     def test_the_second_level_sees_no_action_until_the_first_has_decided(self):
         Site()
@@ -581,9 +585,10 @@ class WhatItIsFor(unittest.TestCase):
     """w1j: the project, site, department, cost centre and party of a document, by their names. These fail if one of
     several projects stood for all, "none" were said over a hidden project, a name came to a person without the right
     to it, an ID were sent as a name, or a fault here took the item out of the list."""
-    LINES = {'Material Request Item': ['project', 'cost_center', 'party_type', 'party', 'supplier']}
-    NOTHING = {'project': None, 'project_label': None, 'project_count': None, 'project_labels': [], 'site': None,
-               'site_label': None, 'department': None, 'cost_center': None, 'party_label': None, 'due_at': None}
+    LINES = {'Material Request Item': ['project', 'cost_center', 'party_type', 'party', 'supplier'],
+             'Purchase Taxes and Charges': ['project', 'cost_center']}
+    NOTHING = {'project': None, 'project_label': None, 'project_count': None, 'project_labels': [],
+               'project_partial': None, 'cost_center_partial': None, 'site': None, 'site_label': None, 'department': None, 'cost_center': None, 'party_label': None, 'due_at': None}
 
     def setUp(self):
         self.site = Site()
@@ -612,9 +617,46 @@ class WhatItIsFor(unittest.TestCase):
     def test_one_project_in_the_header_or_only_in_the_lines_is_named(self):
         one = ('PRJ-1', 'Bypass', 1, [])
         self.assertEqual(self.projects(project='PRJ-1'), one)
-        self.assertEqual(self.projects({'project': 'PRJ-1'}, {'project': None}, {'project': 'PRJ-1'}, project=None), one)
+        self.assertEqual(self.projects({'project': 'PRJ-1'}, {'project': 'PRJ-1'}, project=None), one)
         self.assertEqual(self.projects({'project': 'PRJ-1'}, project='PRJ-1'), one, 'the same one, once')
         self.assertEqual(self.projects(parent_project='PRJ-1'), one, 'whatever the field is called')
+
+    def partial(self, *lines, **fields):
+        view = self.view(*lines, **fields)
+        return view['project_label'], view['project_partial'], view['cost_center'], view['cost_center_partial']
+
+    def test_a_document_only_partly_for_one_is_never_said_to_be_wholly_for_it(self):
+        both, blank = {'project': 'PRJ-1', 'cost_center': 'Main - C1'}, {'project': None, 'cost_center': ''}
+        self.assertEqual(self.partial(both, both), ('Bypass', False, 'Main', False), 'every line is named')
+        self.assertEqual(self.partial(both, blank), ('Bypass', True, 'Main', True))
+        self.assertEqual(self.partial(dict(both, cost_center=None), dict(both, project=None)),
+                         ('Bypass', True, 'Main', True), 'each by its own field')
+        self.assertEqual(self.partial(both, dict(both, project=None)), ('Bypass', True, 'Main', False))
+        self.assertEqual(self.partial(both, both, project=None, cost_center=None), ('Bypass', False, 'Main', False),
+                         'a blank header over lines that are all named')
+        self.assertEqual(self.partial(blank, project='PRJ-1', cost_center='Main - C1'), ('Bypass', True, 'Main', True),
+                         'named in the header, a line blank')
+        self.assertEqual(self.partial(project='PRJ-1', cost_center='Main - C1'), ('Bypass', False, 'Main', False),
+                         'no line at all')
+
+    def test_partly_is_said_only_beside_one_name_the_person_sees(self):
+        view = self.view({'project': 'PRJ-1'}, {'project': 'PRJ-2'}, {'project': None})
+        self.assertEqual((view['project_count'], view['project_partial']), (2, False), 'several: counted, no more')
+        view = self.view({'project': None})
+        self.assertEqual((view['project_count'], view['project_partial']), (0, False), 'none: said as none')
+        leave = api.approval('Leave Application', 'HR-LAP-1')
+        self.assertEqual((leave['project_partial'], leave['cost_center_partial']), (None, None), 'no place for one')
+        lines = {'project': 'PRJ-1', 'cost_center': 'Main - C1'}, {'project': None, 'cost_center': None}
+        self.site.linked.clear()
+        self.assertEqual(self.partial(*lines), (None, False, None, False), 'a name this person may not see')
+        Doc.hidden = {'project', 'cost_center'}
+        self.assertEqual(self.partial(*lines), (None, None, None, None), 'fields this person may not read')
+
+    def test_a_tax_row_is_no_line_of_the_document(self):
+        named, tax = {'project': 'PRJ-1', 'cost_center': 'Main - C1'}, Row(project=None, cost_center=None)
+        self.assertEqual(self.partial(named, taxes=[tax]), ('Bypass', False, 'Main', False),
+                         'a blank tax row is no blank line: the lines are all named')
+        self.assertEqual(self.partial(taxes=[Row(named)]), ('Bypass', True, 'Main', True), 'named by a tax row alone')
 
     def test_two_projects_in_the_lines_are_counted_and_named_never_only_the_first(self):
         self.assertEqual(self.projects({'project': 'PRJ-1'}, {'project': 'PRJ-2'}, {'project': 'PRJ-1'}),
@@ -655,6 +697,32 @@ class WhatItIsFor(unittest.TestCase):
             Doc.hidden = {hidden}
             for lines in ((), ({'project': 'PRJ-1'},)):
                 self.assertEqual(self.projects(*lines, project=None), (None, None, None, []), (hidden, lines))
+
+    def test_a_hidden_header_project_alone_is_not_called_none(self):
+        self.addCleanup(setattr, self, 'LINES', self.LINES)
+        self.LINES = {'Material Request Item': ['cost_center']}   # the lines have no place for a project
+        self.assertEqual(self.projects({}, project=None)[2], 0, 'readable and blank')
+        Doc.hidden = {'project'}
+        for project in (None, 'PRJ-1'):
+            self.assertEqual(self.projects({}, project=project), (None, None, None, []), project)
+
+    def test_a_hidden_project_column_alone_is_not_called_none(self):
+        self.assertEqual(self.projects({'project': None})[2], 0, 'readable and blank; the header has no place for one')
+        Doc.hidden = {'project'}
+        for project in (None, 'PRJ-1'):
+            self.assertEqual(self.projects({'project': project}), (None, None, None, []), project)
+
+    def test_a_party_behind_a_hidden_field_is_not_named(self):
+        header, line = {'party_type': 'Supplier', 'party': 'SUP-1'}, {'party_type': 'Supplier', 'party': 'SUP-1'}
+        for hidden in ('party', 'party_type'):
+            Doc.hidden = set()
+            self.assertEqual(self.view(**header)['party_label'], 'Cement Co')
+            self.assertEqual(self.view(line)['party_label'], 'Cement Co')
+            Doc.hidden = {hidden}
+            self.assertIsNone(self.view(**header)['party_label'], f"the header's {hidden}")
+            self.assertIsNone(self.view(line)['party_label'], f"the lines' {hidden}")
+        Doc.hidden = {'items'}
+        self.assertIsNone(self.view(line)['party_label'], 'the whole table')
 
     def test_the_right_asked_for_each_record(self):
         self.view(project='PRJ-1', department='Stores - C1', cost_center='Main - C1', supplier='SUP-1')
@@ -712,15 +780,34 @@ class WhatItIsFor(unittest.TestCase):
         view = self.view(project='PRJ-1', supplier='SUP-1')
         self.assertEqual((view['party_label'], view['project_label']), (None, 'Bypass'))
 
+    def test_a_link_to_a_record_that_is_gone_leaves_the_other_names(self):
+        self.site.records = []
+        for n in range(3):
+            name = f'PO-{n + 10}'
+            self.site.docs[('Purchase Order', name)] = po(name=name, project='PRJ-1', supplier='SUP-GONE')
+            self.site.readable.add(('pm@x', name))
+            self.site.records.append(self.site.record('pm@x', 'Purchase Order', name))
+        items = api.approvals()['items']
+        self.assertEqual([(i['project_label'], i['project_count'], i['party_label']) for i in items],
+                         [('Bypass', 1, None)] * 3)
+        self.assertEqual(self.site.errors, [], 'no Error Log row for each item')
+        self.assertEqual(self.site.asked.count(('read', 'Supplier', 'SUP-GONE')), 1, 'remembered')
+        self.assertEqual(fake.message_log, [], "Frappe's own message does not reach the person")
+        self.assertEqual(self.projects(project='PRJ-GONE'), (None, None, 1, []), 'tied to one, never "none"')
+
     def test_a_fault_in_the_context_never_drops_the_item_from_the_list(self):
         self.site.docs[('Purchase Order', 'PO-1')] = po(project='PRJ-1', supplier='SUP-1')
         allowed = fake.has_permission
 
         def broken(doctype, ptype, name=None, user=None):
             if doctype == 'Supplier':
-                raise RuntimeError('SUP-1 is gone')
+                fake.message_log.append('SUP-1 is broken')
+                raise RuntimeError('SUP-1 is broken')
             return allowed(doctype, ptype, name, user=user)
         fake.has_permission = broken
+        api.approval('Purchase Order', 'PO-1')
+        self.assertEqual(fake.message_log, [], "what Frappe collected on the way does not reach the person")
+        self.site.errors.clear()
         items = {item['name']: item for item in api.approvals()['items']}
         self.assertEqual(set(items), {'PO-1', 'HR-LAP-1'})
         self.assertEqual({field: items['PO-1'][field] for field in self.NOTHING}, self.NOTHING)

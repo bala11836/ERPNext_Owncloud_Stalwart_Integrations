@@ -350,6 +350,7 @@ NAME_FIELDS = {'Project': 'project_name', 'Department': 'department_name', 'Cost
                'Field Site': 'site_name'}
 SELECT_TO_NAME = ('Project', 'Department', 'Cost Center')   # named with the right `select`; the others with `read`
 PARTY_FIELDS = ('party', 'party_name', 'supplier', 'customer', 'employee')   # who a document is with, first one filled
+CHARGE_ROWS = 'Taxes and Charges'   # ends the type name of ERPNext's tax tables: their rows are no lines of the document
 PROJECT_NAMES = 20      # names of several projects sent with one approval; `project_count` counts them all
 APPROVALS_LIMIT = 100   # items in one answer of `approvals`; `more` says when there are others
 AMOUNT_LINES = 100      # lines an admin may write in `approval_amounts`

@@ -49,9 +49,10 @@ import java.time.LocalDateTime
  * | P26 | P173, R11: the web decides nothing (web sessions are `phone_only`) | no sentence sends anyone to the web; the whole document (`ApprovalDocument`) opens in the app |
  * | P21 | `approval` refused                                           | `not_allowed`/404: may be decided already; `own_screen`/`no_workflow`: nothing to decide here (the whole document opens in the app); signed out: sign in again; unreadable: Try again |
  * | P22 | `others`                                                     | "Also waiting for: <names>" (names only, never a user ID)          |
- * | P27 | `project_count` 1 with `project_label`; 2 or more with `project_labels` | the project's name; "Multiple projects (N)", never only the first, and on the page each name the person may see |
+ * | P27 | `project_count` 1 with `project_label`; 2 or more with `project_labels` | the project's name (on the page "Project: <name>"); "Multiple projects (N)", never only the first, and on the page each name the person may see |
  * | P28 | `project_count` 0                                            | "Not tied to a project": only this count says so. No count (an older server, a type with no place for a project, a field the person may not read) or 1 without a name (a project the person may not see): nothing |
  * | P29 | `site_label`, `department`, `cost_center`, `party_label`     | each by its name, on the page; the row has the project, the department and the party (not when the title says the same) |
+ * | P29b| `project_partial`, `cost_center_partial` true with one name    | " (some lines)" after the name; never beside several, none or a hidden one |
  * | P30 | one of these damaged                                         | as if it was not sent; the item still opens. They are drawn only: never sent back, signed or kept |
  */
 data class Actor(val user: String?, val name: String?) {
@@ -88,6 +89,9 @@ data class OtherItem(
     val projectCount: Int? = null,
     /** P27: of several projects, the names this person may see. */
     val projectLabels: List<String> = emptyList(),
+    /** P29b: the one project, or the cost centre, is not for every line. */
+    val projectPartial: Boolean = false,
+    val costCenterPartial: Boolean = false,
     val siteLabel: String? = null,
     val department: String? = null,
     val costCenter: String? = null,
@@ -143,6 +147,12 @@ object OtherApprovals {
 
     /** P28, P30: a count, as a number (in the list) or as its text (one item); anything else: not sent. */
     private fun count(raw: Any?): Int? = raw?.toString()?.trim()?.toIntOrNull()?.takeIf { it >= 0 }
+
+    /** P29b, P30: true, as a boolean (in the list) or as its text (one item); anything else: not sent. */
+    private fun flag(raw: Any?): Boolean = raw?.toString() == "true"
+
+    /** P29b: after a name that is not for the whole document; the name is shortened before it, never this. */
+    private const val SOME_LINES = " (some lines)"
 
     /** P28. */
     const val NO_PROJECT = "Not tied to a project"
@@ -249,6 +259,7 @@ object OtherApprovals {
             intents = intents(map["intents"], actions),
             projectLabel = label(map["project_label"]), projectCount = count(map["project_count"]),
             projectLabels = (map["project_labels"] as? List<*>).orEmpty().mapNotNull(::label),
+            projectPartial = flag(map["project_partial"]), costCenterPartial = flag(map["cost_center_partial"]),
             siteLabel = label(map["site_label"]), department = label(map["department"]), costCenter = label(map["cost_center"]), partyLabel = label(map["party_label"]),
         )
     }
@@ -318,7 +329,7 @@ object OtherApprovals {
     fun projectLine(item: OtherItem): String? = when (val n = item.projectCount) {
         null -> null
         0 -> NO_PROJECT
-        1 -> item.projectLabel?.let(Inbox::short)
+        1 -> item.projectLabel?.let { Inbox.short(it) + if (item.projectPartial) SOME_LINES else "" }
         else -> "Multiple projects ($n)"
     }
 
@@ -331,7 +342,7 @@ object OtherApprovals {
     fun contextLines(item: OtherItem): List<String> =
         (if ((item.projectCount ?: 0) > 1) item.projectLabels else emptyList()).map { "Project: ${Inbox.short(it)}" } +
             listOfNotNull(
-                item.department?.let { "Department: ${Inbox.short(it)}" }, item.costCenter?.let { "Cost centre: ${Inbox.short(it)}" },
+                item.department?.let { "Department: ${Inbox.short(it)}" }, item.costCenter?.let { "Cost centre: ${Inbox.short(it)}" + if (item.costCenterPartial) SOME_LINES else "" },
                 item.partyLabel?.let { "Party: ${Inbox.short(it)}" },
             )
 

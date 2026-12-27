@@ -1163,14 +1163,16 @@ the list. `approval` takes `doctype` and `name` and answers one item. Each item:
 | `project`, `project_label` | the project's ID and name, only when the document names exactly one (header and lines together) and the person may see it. The ID is for the app's own use and is never shown |
 | `project_count` | how many different projects the header and the lines name: `0` when the document type has a place for a project and it is blank everywhere; `null` when there is nothing to say (the type has no project field, or the person may not read one). `1` without a `project_label`: one this person may not see |
 | `project_labels` | only when there are several: the names this person may see, the header's first, then in the lines' order, at most 20; otherwise `[]` |
+| `project_partial`, `cost_center_partial` | `true` when the one project (or cost centre) named is not for the whole document: at least one line leaves it blank, or only a tax row names it (a tax row left blank does not count). `false` otherwise, also when no single name is sent; `null` when the type has no such field or the person may not read one |
 | `site`, `site_label` | the site's ID and name, only when the one project has exactly one site and the person may open it (a site the document links to itself goes first) |
 | `department`, `cost_center`, `party_label` | the **names** of the department, the cost centre and the supplier, customer or employee: the header's, or the one all lines agree on; otherwise `null` |
 | `due_at` | the deadline of the person's waiting record, or `null` |
 | `mark` | (`approvals` only) the mark its phone alert carried |
 
 A name is never replaced by an ID: where the person may not see the record, or it has no name, it is `null`. The right
-asked for is `select` for a project, department and cost centre (what ERPNext asks to show a link's name) and `read` for
-a party and a site. None of these fields is in a phone alert. An older server sends none of them.
+asked for is `select` for a project, department and cost centre and `read` for a party and a site. `select` is what
+ERPNext asks to show a project's name in a link field; a department and a cost centre show their ID there, which is built
+from the same name. None of these fields is in a phone alert. An older server sends none of them.
 
 Refused (`approval`): `not_allowed` (403: the person may not read it, or it does not exist; the two answer the
 same), `no_workflow`, `own_screen`.

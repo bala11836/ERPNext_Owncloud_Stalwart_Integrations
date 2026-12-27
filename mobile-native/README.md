@@ -1218,7 +1218,8 @@ tap leads to a finished screen. This folder currently holds the foundation every
   most 10 pages; a damaged item makes the details unreadable, never a shorter list, and the rows still open), and above
   the title what the document is for: project, department and party, by the names the server sends (the party not when
   it is the title). "Multiple projects (N)" for several, "Not tied to a project" only when the server counted none, and
-  nothing where it did not say (an older server, leave, a project the person may not see). The page has the project and
+  nothing where it did not say (an older server, leave, a project the person may not see). A project or cost centre that
+  some lines leave blank has "(some lines)" after its name. The page has the project and
   the site under the title, and in its card the names of several projects, the department, the cost centre and the
   party. These names are drawn only: never kept, signed or sent back. Each
   opens on the phone read live (`approval`): title, amount through `Money.shown` (₹1,50,000.00; every decimal the

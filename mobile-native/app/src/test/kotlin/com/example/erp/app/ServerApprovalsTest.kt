@@ -329,14 +329,29 @@ class ServerApprovalsTest {
         goTo = Place.INBOX
         compose.waitForIdle()
         waitFor("Bypass · Stores · Road Office\nTitle of payment · From A. Example")
+        absent("Project: ") // the row has the bare name
+        absent("(some lines)")
         jump()
         waitFor("Party: Road Office")
-        for (line in listOf("Bypass", "Site: Site A", "Department: Stores", "Cost centre: Plant", "Party: Road Office")) reach(compose.onNodeWithText(line)).assertIsDisplayed()
-        for (never in listOf("PRJ-1", "h4sh", "Project: ", "Multiple projects", "Not tied to a project")) absent(never)
+        for (line in listOf("Project: Bypass", "Site: Site A", "Department: Stores", "Cost centre: Plant", "Party: Road Office")) reach(compose.onNodeWithText(line)).assertIsDisplayed()
+        for (never in listOf("PRJ-1", "h4sh", "Multiple projects", "Not tied to a project")) absent(never)
         approve()
         waitSent(1)
         assertEquals("the question is the one it always was", listOf("Approve payment ₹1,50,000.00: Title of payment"), signed)
         assertEquals("no name is sent back", setOf("doctype", "name", "action", "version", "state", "request_id"), sent.single().args.keys)
+    }
+
+    /** P29b: one project and cost centre that are not for every line: said in the row and on the page. */
+    @Test
+    fun p29b_aDocumentOnlyPartlyForAProjectSaysSo() {
+        context = mapOf("project_label" to "Bypass", "project_count" to "1", "project_partial" to "true", "cost_center" to "Plant", "cost_center_partial" to "true")
+        show()
+        goTo = Place.INBOX
+        compose.waitForIdle()
+        waitFor("Bypass (some lines)\nTitle of payment")
+        jump()
+        waitFor("Cost centre: Plant (some lines)")
+        reach(compose.onNodeWithText("Project: Bypass (some lines)")).assertIsDisplayed()
     }
 
     @Test

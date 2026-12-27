@@ -465,7 +465,8 @@ private fun Shown(
     }
     Text(Inbox.short(item.title), style = MaterialTheme.typography.titleMedium, color = Look.Ink, maxLines = 1, overflow = TextOverflow.Ellipsis)
     // P27 to P29: what it is for, by the names the server sent; they wrap, and nothing is said where it sent none.
-    OtherApprovals.projectLine(item)?.let { Text(it, style = MaterialTheme.typography.bodyLarge, color = Look.Ink) }
+    // One project is said as "Project: <name>" here, beside "Cost centre:" and "Party:"; the list's row has the bare name.
+    OtherApprovals.projectLine(item)?.let { Text(if (item.projectCount == 1) "Project: $it" else it, style = MaterialTheme.typography.bodyLarge, color = Look.Ink) }
     item.siteLabel?.let { Text("Site: ${Inbox.short(it)}", style = MaterialTheme.typography.bodyLarge, color = Look.Ink) }
     Panel {
         item.sentBy?.shown?.let { Text("From $it", style = MaterialTheme.typography.bodyLarge) }

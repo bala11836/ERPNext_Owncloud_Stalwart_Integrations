@@ -593,7 +593,8 @@ class App {
       win.markOut(this.data);
       if (this.page !== page) { if (this.due) this.due.told = true; return; }
       // At once: with a slow frame in it the page could take long to finish, and the person would be at work.
-      this.due ??= { told: true, since: past ? this.wipedTo : at, seen: false };
+      // `seen`: when that one signs out before the page goes, what they kept goes too.
+      this.due ??= { told: true, since: past ? this.wipedTo : at, seen: true };
       this.due.told = true;
       if (past) this.pasts++;
       this.loadDesk();
@@ -605,7 +606,7 @@ class App {
     const page = this.page, before = this.wiping, who = await this.person(), wiping = before || this.wiping;
     if (this.state.ending || this.page !== page) return;
     const other = this.mixed || (this.first !== page && !core.samePerson(this.who, who));
-    if (!this.due && !wiping && this.holds && other) { win.markOut(this.data); this.due = { told: true, since: this.navAt, seen: false }; this.loadDesk(); return; }      // by redirects alone
+    if (!this.due && !wiping && this.holds && other) { win.markOut(this.data); this.due = { told: true, since: this.navAt, seen: true }; this.loadDesk(); return; }      // by redirects alone
     const due = this.due;
     if (wiping) { await wiping.catch(() => {}); if (!this.state.ending && this.page === page) this.loadDesk(); return; }
     if (due && due.told) return;

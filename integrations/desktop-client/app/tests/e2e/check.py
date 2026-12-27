@@ -33,7 +33,7 @@ CONFIG = {
 
 def check(name, ok, detail=""):
     results.append((name, bool(ok)))
-    print(("PASS " if ok else "FAIL ") + name + (f"  [{detail}]" if detail != "" and not ok else ""), flush=True)
+    print(("PASS " if ok else "FAIL ") + name + (f"  [{detail() if callable(detail) else detail}]" if detail != "" and not ok else ""), flush=True)
     return ok
 
 
@@ -884,8 +884,8 @@ def leaves_nothing(wc):
     nothing, got = finds(load)
     check("it opens when it can", nothing, got)
 
-    # A pause comes while the last person's things are being wiped.
-    main.run("(() => { const was = it.session.clearStorageData.bind(it.session); it.session.clearStorageData = (o) => new Promise((d) => setTimeout(d, 4000)).then(() => was(o)) })()")
+    # A pause comes while the last person's things are being wiped. (Two such calls follow each other, and a wipe has 10 seconds before the program starts again.)
+    main.run("(() => { const was = it.session.clearStorageData.bind(it.session); it.session.clearStorageData = (o) => new Promise((d) => setTimeout(d, 2000)).then(() => was(o)) })()")
     desk("desktopClient.signedOut(); 0")
     load = sites.loads.get("desk")
     main.run("(() => { it.loadDesk(); setTimeout(() => { it.state.paused = true; it.stop(); it.refresh() }, 1000) })()")
@@ -1800,7 +1800,8 @@ def open_chat():
       f.allow = 'fullscreen; clipboard-read; clipboard-write; camera; microphone; display-capture; autoplay';
       if (sandbox) f.sandbox = 'allow-same-origin allow-scripts allow-forms allow-popups allow-popups-to-escape-sandbox allow-downloads allow-modals allow-top-navigation-by-user-activation';
       document.body.append(f); } 0""")
-    return check("Chat, a call in it and another site are there", until(lambda: {"chat", "call", "mail"} <= set(sites.jobs)))
+    return check("Chat, a call in it and another site are there", until(lambda: {"chat", "call", "mail"} <= set(sites.jobs)),
+                 lambda: (sorted(sites.jobs), main.run("[it.page, it.veiled, it.desk.webContents.isLoading(), it.state.deskReady, ...it.desk.webContents.mainFrame.framesInSubtree.map((f) => f.url)]"), log()[-600:]))
 
 
 def calls(wc):

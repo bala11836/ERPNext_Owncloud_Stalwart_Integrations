@@ -213,7 +213,7 @@ class NobodyActsAsAnother(OwnerSite):
         doc.save()   # the administrators' daily work stays
         self.act(PERSON, 'qr')
         doc = Account(self.world, PERSON)
-        doc.set('api_key', 'mine')
+        doc.set('full_name', 'My Name')
         doc.save()
 
     def test_an_hr_heads_account_is_the_owners(self):

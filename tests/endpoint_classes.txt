@@ -193,6 +193,7 @@ phone_app.vendor_check.start
 phone_app.vendor_check.status
 portal.browser_block.challenge
 portal.browser_block.no_client
+portal.browser_block.phones_without_key
 portal.browser_block.prove
 portal.browser_block.prove_session
 portal.browser_block.report
@@ -209,6 +210,8 @@ portal.push.subscribe
 portal.push.test_notification
 portal.push.unsubscribe
 portal.push.worker
+portal.same_person.news
+portal.same_person.seen
 portal.sso.backchannel
 portal.sso.callback
 portal.sso.finish_logout

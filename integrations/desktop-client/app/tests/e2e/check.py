@@ -1003,9 +1003,12 @@ def wipe_unfinished(_):
         wc = Wc()
         until(lambda: node.said("config"), 30)
         node.up()
-        until(lambda: main.run(SETTLED) is True, 40)
+        # Before its Desk is there the program still holds the person of the last start, and that looks settled too.
+        until(lambda: "desk" in sites.jobs, 40)
+        time.sleep(4)
+        until(lambda: main.run(SETTLED + " && it.state.deskReady") is True, 40)
         time.sleep(1)
-        desk(keep)
+        check("somebody is at work", desk(keep) == 1)
         return wc
 
     def leaves(wc, how, user):
@@ -2405,6 +2408,8 @@ def shield(wc):
     GREEN = "0,200,0"
 
     def lays_out():
+        for who in ("chat", "call", "mail"):      # those of a page that has gone take no job
+            sites.jobs.pop(who, None)
         ok = open_chat()
         desk("{ const g = document.createElement('div'); g.style = 'position:fixed;left:20px;top:200px;width:400px;height:200px;background:rgb(0,200,0);z-index:9'; document.body.append(g) } 0")
         sites.run("call", "document.getElementById('do').onclick = () => { window.shared = 'asked'; navigator.mediaDevices.getDisplayMedia({video: true}).then((s) => { window.stream = s; window.video = document.createElement('video'); video.muted = true; video.srcObject = s; video.play(); window.shared = 'given' }, (e) => { window.shared = 'no: ' + e.name }) }; 0")
@@ -2493,6 +2498,7 @@ def shield(wc):
     until(lambda: main.run(SETTLED + " && it.state.deskReady") is True, 60)
     for value, name, is_blocked in ((False, "copies are allowed", False), (True, "copies are blocked", True), (False, "allowed once more", False), ("no", "nonsense changes nothing", False)):
         sites.copies = value
+        until(lambda: main.run("it.session.fetch('https://desk.example.com/sw.js', {cache: 'no-store'}).then((r) => r.ok, () => false)") is True)      # the way there is back
         main.run("it.askCopies().then(() => 0)")
         time.sleep(1)
         check(f"the server says: {name}", blocked() is is_blocked, win.affinity(wc.window))

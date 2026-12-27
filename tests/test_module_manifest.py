@@ -114,6 +114,9 @@ CROSSED = {
         "a file that is deleted by its own rule is forgotten by the archive too, and the archive's word for a changed file is used; "
         "the archive builds on file-links, so declaring it here would make a circle",
         'file_links/kept_files.py file_links/old_files.py'),
+    ('mail', 'custom-hr'): (
+        "only the owner changes how the name stands on the screen; who the owner is, is the phone app settings' knowledge",
+        'cloud_integrations/doctype/desk_web_settings/desk_web_settings.py'),
     ('mail', 'portal-sso'): (
         "the settings records of the Desk stand in the folder of the mail settings, their rules in the portal",
         'cloud_integrations/doctype/pc_browser_block/pc_browser_block.py '

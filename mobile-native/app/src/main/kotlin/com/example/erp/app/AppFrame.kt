@@ -263,6 +263,9 @@ enum class Tool(val title: String, val text: String, val icon: Int, val group: G
 
     /** R23 (core `Access.decidesMailboxes`): who opens a mailbox that is not their own; only with the server's part. */
     MAILBOXES(com.example.erp.core.Mailboxes.TITLE, com.example.erp.core.Mailboxes.ROW, R.drawable.ic_mail, Group.WORK),
+
+    /** R25: who may see a department, a project or a group; only for whom the server's own list names an area ([ServerAreas.yes]). */
+    AREAS(com.example.erp.core.Areas.TITLE, com.example.erp.core.Areas.ROW, R.drawable.ic_groups, Group.WORK),
     ALERTS("Alerts", "Whether alerts reach this phone, and a test.", R.drawable.ic_bell, Group.APP, screen = Screen.ALERTS),
 
     /** The kill switch (P183): the person's other sign-ins, ended in one signed step; shown only while signed in. */
@@ -437,6 +440,8 @@ class FrameState(
     val mailboxAccess: ServerMailboxes? = null,
     /** R24: the heads and administrators against the server, for who chooses them (core `Access.choosesHeads`); null otherwise (never a stand-in). */
     val installed: ServerInstalled? = null,
+    /** R25: who may see a department, a project or a group against the server, for whom it named an area ([ServerAreas.yes]); null otherwise (never a stand-in). */
+    val areas: ServerAreas? = null,
     /** Tasks against the server and the signed-in user (never shown), while someone is signed in; null otherwise (a test build then shows the stand-in). */
     val tasks: Pair<ServerTasks, String>? = null,
     /** The mobile number check against the server (P184), while someone is signed in; null otherwise (never a stand-in). */
@@ -552,6 +557,7 @@ fun AppFrame(
             (it != Tool.READ_RECORD || state.personalRecords?.notThere == false) &&
             (it != Tool.MAILBOXES || state.mailboxAccess?.notThere == false) &&
             (it != Tool.INSTALLED || state.installed?.notThere == false) &&
+            (it != Tool.AREAS || state.areas?.notThere == false) &&
             (it != Tool.NUMBER || state.numberCheck != null) && (it != Tool.RECEIVER || state.receiver != null) && (it != Tool.FILES || state.files != null) && (it != Tool.COMPUTER || computerWhy == null) && (it != Tool.ACCESS || state.accessRequests != null) &&
             (it !in setOf(Tool.PHONES, Tool.RECEIVERS) || state.adminLists != null) && (it !in setOf(Tool.ADMIN_HOME, Tool.PEOPLE, Tool.ADMIN_SETTINGS, Tool.SITES) || (state.adminLists != null && state.adminPhone)) && (it != Tool.COMPUTER_CHANGE || (state.adminLists != null && state.computerChange && state.holdsKey)) && (it != Tool.ZONES || state.zones != null) && (it != Tool.WALK || state.walk?.grants()?.isNotEmpty() == true) &&
             (it != Tool.EXCEPTIONS || state.exceptions != null) && (it != Tool.TEAMS || state.teams != null) && (it != Tool.HR_PEOPLE || state.hrPeople != null)
@@ -1254,6 +1260,10 @@ private fun MoreScreen(
         state.installed?.let { InstalledScreen(it, act, onLeave = { onTool(null) }) }
         return
     }
+    if (tool == Tool.AREAS) {
+        state.areas?.let { AreasScreen(it, act, onLeave = { onTool(null) }) }
+        return
+    }
     if (tool == Tool.NUMBER) {
         state.numberCheck?.let { NumberCheckScreen(it, act, onLeave = { onTool(null) }) }
         return
@@ -1300,6 +1310,7 @@ private fun MoreScreen(
                 Tool.READ_RECORD -> Unit // drawn above
                 Tool.MAILBOXES -> Unit // drawn above
                 Tool.INSTALLED -> Unit // drawn above
+                Tool.AREAS -> Unit // drawn above
                 Tool.HR, Tool.PRESENCE, Tool.FACE_CHECKS, Tool.SESSIONS, Tool.NUMBER, Tool.RECEIVER, Tool.FILES, Tool.ADMIN_HOME, Tool.ACCESS, Tool.PHONES, Tool.RECEIVERS, Tool.PEOPLE, Tool.ADMIN_SETTINGS, Tool.COMPUTER_CHANGE, Tool.SITES, Tool.ZONES, Tool.WALK, Tool.EXCEPTIONS, Tool.HR_PEOPLE, Tool.TEAMS, Tool.ATTENDANCE, Tool.TEAM, Tool.FACES, Tool.FACE_TEST, Tool.FACE_PHONE -> Unit // drawn above
                 Tool.TRACE -> TraceScreen(state.traces, showValues = state.testBuild, onAddSample = if (state.testBuild) onAddSample else null)
                 Tool.PHONE -> PhoneScreen(state.phone, state.model, state.version, state.signedIn, state.newerServer, onSignOut, state.updateNotice, if (state.markByFace) ({ com.example.erp.face.FaceWorkCard() }) else null, holdsKey = state.holdsKey, companyNetwork = state.companyNetwork, join = state.joinNetwork, background = { BackgroundRunning(state.alerts, alertActions) }, fence = { com.example.erp.app.fence.FenceCard() })

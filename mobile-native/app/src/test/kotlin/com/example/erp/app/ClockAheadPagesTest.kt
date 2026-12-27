@@ -6,6 +6,7 @@ import com.example.erp.core.Amendment
 import com.example.erp.core.ApprovalDocument
 import com.example.erp.core.Approvals
 import com.example.erp.core.ApprovedDays
+import com.example.erp.core.Areas
 import com.example.erp.core.Exceptions
 import com.example.erp.core.FaceQueue
 import com.example.erp.core.FaceRegistration
@@ -119,6 +120,9 @@ class ClockAheadPagesTest {
         change(Installed.GIVE, Installed.TOO_LATE) { code, said -> Installed.refusal(code, said) },
         change(Installed.TAKE, Installed.TOO_LATE) { code, said -> Installed.refusal(code, said) },
         change(Installed.CONFIRM, Installed.TOO_LATE) { code, said -> Installed.refusal(code, said) },
+        change(Areas.LET, Areas.TOO_LATE) { code, said -> Areas.refusal(code, said) },
+        change(Areas.TAKE, Areas.TOO_LATE) { code, said -> Areas.refusal(code, said) },
+        change(Areas.ANSWER, Areas.TOO_LATE) { code, said -> Areas.refusal(code, said) },
         change(ApprovedDays.CANCEL, ApprovedDays.refusal(SignedDecision.EXPIRED_CODE)!!) { code, _ -> ApprovedDays.refusal(code) },
         change(AdminPhone.SETTING_SET, words = AdminPhone::settingRefusal), change(HrWrites.DECIDE_ALLOCATION) { code, _ -> HrWrites.decideRefusal(code) },
     ) + SignupDecision.entries.associate { d -> d.method to Page { send -> ServerSignups(none, send, Tracer()) { null }.decide(d, ID, noArgs).sentence } } +

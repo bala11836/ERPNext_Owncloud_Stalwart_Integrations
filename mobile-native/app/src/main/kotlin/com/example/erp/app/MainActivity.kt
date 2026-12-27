@@ -222,6 +222,8 @@ class MainActivity : FragmentActivity() {
     private val serverMailboxes by lazy { ServerMailboxes(account.reader, serverAdminLists, account::siteZone, account::serverNow) }
     /** R24: who is HR Head, administrator or head of a department, read live as the person (never kept). */
     private val serverInstalled by lazy { ServerInstalled(account.reader, serverAdminLists) }
+    /** R25: who may see a department, a project or a group, read live as the person (never kept); the owner decides about other people than an HR Head does. */
+    private val serverAreas by lazy { ServerAreas(account.reader, serverAdminLists, account::siteZone, owner = { Access.choosesHeads((account.door as? Door.In)?.facts) }) }
     /** Tasks through the signed-in connection; offered only while someone is signed in. */
     private val serverTasks by lazy { ServerTasks(keptReader, account.transport, account.tracer, outbox, lateDays = { SettingsInUse.now.lateSaveMaxDays }) }
     /** Project files through the signed-in connection (Drive door A); offered only while someone is signed in. */
@@ -1164,6 +1166,8 @@ class MainActivity : FragmentActivity() {
                         mailboxAccess = if (Access.decidesMailboxes((now as? Door.In)?.facts)) serverMailboxes else null,
                         // R24: who chooses the heads and administrators, as the server's start answer says; it checks every call.
                         installed = if (Access.choosesHeads((now as? Door.In)?.facts)) serverInstalled else null,
+                        // R25: only for the sign-in to whom the server named an area; it checks every call.
+                        areas = if (now is Door.In && serverAreas.yes == account.signInNumber) serverAreas else null,
                         numberCheck = if (now is Door.In) serverNumberCheck else null,
                         // S6 (b88): shown while the admin has this phone on as a receiver; the server decides each call.
                         receiver = if (now is Door.In && ReceiverInbox.on) serverReceiver else null,

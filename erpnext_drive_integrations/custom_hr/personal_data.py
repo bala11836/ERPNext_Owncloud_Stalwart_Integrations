@@ -298,7 +298,7 @@ def setup():
             if role != 'HR User' or level == rules.PERSONAL_LEVEL:
                 _right('Employee', role, level, ('read', 'write'))
     _right('Employee', rules.ADMIN_ROLE, 0, ('read',))
-    _right('Employee', rules.OWNER_ROLE, 0, ('read',))
+    _right('Employee', rules.OWNER_ROLE, 0, ('read', 'write'))   # the owner links the HR Head's and the administrators' records (`user_id`)
     for role in (rules.HEAD, rules.OWNER_ROLE):
         _right('User', role, rules.PERSONAL_LEVEL, ('read',))
     _right('Email Queue', rules.HEAD, 0, ('read',))   # only mails about personal records: kept_query

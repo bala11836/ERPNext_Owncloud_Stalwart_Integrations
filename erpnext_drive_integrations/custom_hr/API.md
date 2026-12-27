@@ -1810,7 +1810,7 @@ to cancel it."); nothing is changed.
 
 #391 (owner, 17 December 2026, option (b)). Takes `employee`, `modified`, `user_id` (the account the page showed;
 `changed` when the record now holds another), `reason`, `request_id`; a signed decision on
-the key phone, any status. Only a trusted linker (the Administrator or an enabled account the owner named in
+the key phone, any status. Only a trusted linker (the owner, who also needs an HR role here, or an enabled account the owner named in
 `hr_link_trusted_users`) stamps the staff record's link to its user again: the two read-only stamp fields
 (`custom_user_link_stamp`, `custom_user_link_by`, which the server writes at every save that changes the User ID,
 `hr_writes.stamp_link`) take the same `user_id` and their name, with a Comment and the Activity Log line; then the link

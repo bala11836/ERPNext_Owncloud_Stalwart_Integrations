@@ -885,7 +885,7 @@ def add_user_permissions(data):
 @frappe.whitelist(methods=['POST'])
 def create_user(employee, email=None, create_user_permission=0):
     """ERPNext's button on an employee writes the link straight into the table, before any rule is asked."""
-    if not (_may() or personal_data_sees_all(frappe.session.user)):
+    if not _links_accounts(frappe.session.user):
         refuse('owner_only')
     from erpnext.setup.doctype.employee import employee as original
     return original.create_user(employee, email, create_user_permission)
@@ -896,11 +896,16 @@ def _to_an_administrator(value, actor):
     return bool(value) and (rules.one_account(value, actor) or _protected(value) or not personal_roles._active_employee(value))
 
 
+def _links_accounts(actor):
+    """The HR Head, the owner (also one who is no administrator) and the server."""
+    return _may() or personal_data_sees_all(actor) or rules.among(actor, ownership.users())
+
+
 def guard_employee(doc, method=None):
     """Employee validate: only the HR Head, the owner and the server link an account to an employee or change such a link (whoever holds
     the account sees that person's records); and an administrator puts no administrator above others."""
     actor = frappe.session.user
-    if _may() or personal_data_sees_all(actor):
+    if _links_accounts(actor):
         return
     before = None if doc.is_new() else (doc.get_doc_before_save() or frappe.get_doc('Employee', doc.name))
 

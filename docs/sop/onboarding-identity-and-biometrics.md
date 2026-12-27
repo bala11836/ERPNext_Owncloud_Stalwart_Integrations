@@ -142,9 +142,9 @@ request can confirm without the phone.
   request has nobody to check it.
 - **The admin cannot approve:**
   - "no account in the business system yet" (`no_erp_user`): HR makes the employee's user (the full mail address);
-    the **HR Head or the admin** (working as the Administrator) links it to the employee record ("User ID"), then the
-    admin approves. A link set by an ordinary HR user does not count for HR's requests (#391): that person is refused
-    on their own requests until the HR Head links it again (SOP [HR's requests for other people](hr-requests-for-someone.md)).
+    the **HR Head** links it (an administrator's record: the owner; until 27 December 2026 also the admin, working as the Administrator) to the employee record ("User ID"), then the
+    admin approves. An HR Exec cannot set it (`owner_only`). A link an HR user set before that day does not count for HR's requests (#391): that
+    person is refused on their own requests until the HR Head links it again (SOP [HR's requests for other people](hr-requests-for-someone.md)).
   - "the sign-in service is not set up" or "did not make the invitation": tell the operator; nothing was approved.
 - **The link was lost** (the app never got it, for example the network dropped): the app fetches it once more by
   itself within 10 minutes (the setting `link_refetch_minutes`); after that, the admin approves the same request

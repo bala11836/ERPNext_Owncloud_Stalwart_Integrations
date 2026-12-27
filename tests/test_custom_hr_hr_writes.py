@@ -20,6 +20,7 @@ HR = ROOT / 'erpnext_drive_integrations' / 'custom_hr'
 sys.path.insert(0, str(ROOT))
 
 sys.modules.setdefault('frappe', types.ModuleType('frappe'))
+from erpnext_drive_integrations.custom_hr import owner_rules  # noqa: E402
 _spec = importlib.util.spec_from_file_location('hr_writes_rules', HR / 'hr_writes.py')
 w = importlib.util.module_from_spec(_spec)
 _spec.loader.exec_module(w)
@@ -453,6 +454,7 @@ class Calls(unittest.TestCase):
                 users=lambda: [e['user'] for e in site.frappe.conf['custom_hr_owners'] if isinstance(e, dict)]),
         }
         modules['erpnext_drive_integrations.custom_hr'].ownership = modules['erpnext_drive_integrations.custom_hr.ownership']
+        modules['erpnext_drive_integrations.custom_hr'].owner_rules = modules['erpnext_drive_integrations.custom_hr.owner_rules'] = owner_rules
         patch = mock.patch.dict(sys.modules, modules)
         patch.start()
         self.addCleanup(patch.stop)

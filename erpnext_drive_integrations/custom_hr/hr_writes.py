@@ -1275,7 +1275,7 @@ def contact(employee):
 #
 # The owner's agent's review of 0b557e1a, 1 and 2: the link is stamped on the server (`stamp_link`, Employee validate:
 # the linked value and who set it, in two read-only fields only the server writes); it counts only when the stamp
-# equals today's `user_id` and the stamper is a trusted account: the Administrator or one the owner named in
+# equals today's `user_id` and the stamper is a trusted account: the Administrator, the owner, or one the owner named in
 # `hr_link_trusted_users` (named accounts, never roles), enabled. A write that skips validate leaves a stale stamp and
 # fails closed. Records that existed before the stamp (STAMP_SINCE) keep the history reading until re-linked;
 # release_report lists them.
@@ -1293,14 +1293,14 @@ NO_USER_LINKED = Invalid('This staff record has no user linked. Ask the admin to
 
 
 def trusted_linker(user):
-    """Whether a link [user] sets counts: the Administrator, or an enabled account the owner named in
-    `hr_link_trusted_users`."""
+    """Whether a link [user] sets counts: the Administrator (since 27 December 2026 only commands on the server), the owner, who
+    names the others, or an enabled account the owner named in `hr_link_trusted_users`."""
     if user == 'Administrator':
         return True
     if not user:
         return False
-    from erpnext_drive_integrations.custom_hr import presence
-    return (user in set(presence.setting(TRUSTED_USERS) or ())
+    from erpnext_drive_integrations.custom_hr import owner_rules, ownership, presence
+    return ((user in set(presence.setting(TRUSTED_USERS) or ()) or owner_rules.among(user, ownership.users()))
             and bool(frappe.db.get_value('User', user, 'enabled')))
 
 

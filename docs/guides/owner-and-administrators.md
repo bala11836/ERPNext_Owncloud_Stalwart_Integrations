@@ -167,7 +167,8 @@ It replaces decisions 13 and 26 of 1 December 2026 ("the HR Head and the admin")
   they hold. Whoever works with them (fleet, projects, delivery) keeps them, and an administrator still gives those roles to others.
 - **Employees' bank accounts and payments** (Bank Account, Bank Transaction, Contract, Subscription) show to the Accounts roles, the HR Head and the person.
 - **An account stays with its employee:** no administrator renames, merges or deletes a person's account, or names an administrator as approver or manager. Which account belongs to an
-  employee (`user_id`, "Create User") is set by the HR Head or the owner only, not by the HR Exec (`owner_only`): whoever holds the account sees the records. Nobody who is an administrator takes off or changes their own User Permissions.
+  employee (`user_id`, "Create User") is set by the HR Head or the owner only, not by the HR Exec (`owner_only`); the owner does the HR Head's own record and the administrators', and the owner's
+  link always counts for HR's requests (`hr_writes.trusted_linker`): whoever holds the account sees the records. Nobody who is an administrator takes off or changes their own User Permissions.
 - **Reports that read past the rights** (Salary Register, Employee Birthday and others) run for the HR Head, the owner and, for their part, a window. An administrator runs reports about the
   record types on a list (the business modules and a few more, `personal_rules.OPEN_REPORTS`), and saves no query about others.
 - **Text with template code** (print formats, letter heads, notifications, mail templates, web pages, conditions of a workflow) reads no personal data,

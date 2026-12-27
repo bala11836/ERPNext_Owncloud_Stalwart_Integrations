@@ -17,7 +17,7 @@ the person's approver on record decides it and the reason is kept.
 
 - **HR** (HR Manager, HR User): asks, on the key phone. Every HR person needs an Employee record linked to their
   user (with their mail and mobile); without one the phone answers "Your user has no employee record. Ask HR."
-  The link must be set by the HR Head or the admin: if the phone says "Your employee record's link must be set by the
+  The link must be set by the HR Head or the owner (until 27 December 2026: the HR Head or the admin; no administrator does it any more): if the phone says "Your employee record's link must be set by the
   HR Head or the admin", the HR Head opens the person on the phone, taps "Link to this user again", checks the user,
   writes a reason and signs (or sets "User ID" again on the computer). Nobody's own link counts.
 - **Before release and on the first day (owner's condition; guide section 4, "The first day after release"):**
@@ -25,28 +25,42 @@ the person's approver on record decides it and the reason is kept.
   2. The owner's agent runs
      `bench --site <site> execute erpnext_drive_integrations.custom_hr.hr_requests.release_report` and gives the HR
      Head the lists.
-  3. The admin, working as the Administrator, links the HR Head's own record (nobody's own link counts, so the HR Head
-     cannot do their own).
+  3. **The owner links the HR Head's own record,** on the computer, signed in as themselves (nobody's own link counts, so the HR
+     Head cannot do their own): open the employee, clear "User ID", save, set it again, save. This needs the owner to be an
+     administrator. *Replaced on 27 December 2026: "the admin, working as the Administrator". That account is closed for everyone
+     once the site has an owner.*
+     - The owner sees no employee but themselves, or cannot save: the owner's account has a User Permission on its own employee.
+       Another administrator takes it off.
+     - The owner is no administrator, or there is no confirmed owner yet: the operator sets it on the server, in two commands (the
+       first clears it, because only a change counts):
+       `bench --site <site> execute frappe.client.set_value --kwargs "{'doctype': 'Employee', 'name': '<id>', 'fieldname': 'user_id', 'value': ''}" > /dev/null`,
+       then the same with `'value': '<account>'`. Keep `> /dev/null`: the command would print the whole record, bank account too.
+     - **The owner's own record** is linked the same way on the server, if the report lists it: neither the owner nor the HR Head can.
   4. The HR Head links again on the phone, one signed action per record: first every approver in
      `approvers_refused`; then the HR people and admins in `untrusted_links` and `without_employee` (an account with no
-     record first gets an Employee record whose User ID the HR Head or the admin sets); then the rest of
+     record first gets an Employee record whose User ID the HR Head sets; for an administrator's account the owner sets it, because
+     ERPNext lets only an administrator link one; until 27 December 2026: the HR Head or the admin); then the rest of
      `untrusted_links` and `unstamped_links`. `staff_untrusted_count` says how big the job is.
   5. The report is run again until those lists are empty, or each id left has a reason.
-- **New joiners:** the HR Head or the admin sets a new joiner's User ID on their staff record (SOP
-  [onboarding](onboarding-identity-and-biometrics.md)). If an ordinary HR user set it, the HR Head links it again on
-  the phone; until then the joiner is refused on their own requests.
+- **New joiners:** the HR Head (until 27 December 2026: or the admin) sets a new joiner's User ID on their staff record (SOP
+  [onboarding](onboarding-identity-and-biometrics.md)). An HR Exec leaves "User ID" and
+  "Create User Automatically" empty; the server refuses both (`owner_only`). A link an HR user set before 27 December 2026 is linked
+  again by the HR Head on the phone; until then the joiner is refused on their own requests.
 - **Linking again on the phone needs both** an account the owner named and an HR role (HR Manager or HR User). A named
   account without an HR role links on the computer: clear the User ID, save, set it again and save.
 - **The owner names the trusted accounts** (Phone App Settings, "Accounts whose link of an Employee record to a user
-  counts": the HR Head's account by name; the Administrator always counts). Roles do not make anyone trusted.
+  counts": the HR Head's account by name; the owner always counts, and so does a command on the server;
+  until 27 December 2026: "the Administrator always counts"). Roles do not make anyone trusted. Name the HR Head **before** they link anybody.
 - **On the link page** the HR Head reads the linked account, "Counts now: yes/no", "Linked by", whether the account is
   enabled and its other staff records before signing; if
-  the account is not the person's, they do not link it and ask the admin to correct the record's user.
+  the account is not the person's, they do not link it; they set the right "User ID" on the computer, or ask the owner for an
+  administrator's record (until 27 December 2026: ask the admin).
 - **Trust follows the owner's list and the account now:** when an HR Head leaves (account disabled) or the owner takes
   them off the list, the links they set stop counting. The owner names the new HR Head; the new HR Head runs the
-  report (or asks the owner's agent) and links them again. Whether System Managers count as fully trusted is not
-  decided (the owner has been asked); until then keep that role to the owner and the admin. Only the admin and the HR
-  Head hold the Administrator login and the HR Head's API key. An account on the owner's list is neither renamed nor
+  report (or asks the owner's agent) and links them again. The same when ownership passes on: the new owner links again what the
+  former owner linked (the HR Head's and the administrators' records). Whether System Managers count as fully trusted is not
+  decided (the owner has been asked); until then keep that role to the owner and the admin. Nobody signs in as the Administrator, and
+  a person's account has no API key (until 27 December 2026: the admin and the HR Head held them). An account on the owner's list is neither renamed nor
   deleted until the owner takes it off the list.
 - **The person's approver on record:** approves or rejects (leave approver for a day off for holiday work, shift
   request approver for on-duty or work-from-home days). Never the one who asked.

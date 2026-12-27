@@ -114,7 +114,7 @@ def view(machine_key=None, name=None, view=None, signature=None):
 @limited
 def answer(machine_key=None, name=None, view=None, challenge=None, answer=None, signature=None):
     """What the person answered, or that the view ended and why. An answer to a question that is over changes nothing: `not_known`
-    for an Allow, so the device closes; `ok` for the rest."""
+    for an Allow, so the device closes, and for every word about an earlier attempt; `ok` for the rest."""
     if not isinstance(challenge, str) or not once.WORD.fullmatch(challenge) or not isinstance(answer, str) or answer not in ANSWERS:
         return _no('bad_request')
     refused = _checked('answer', machine_key, name, view, signature, challenge, answer)
@@ -128,8 +128,9 @@ def answer(machine_key=None, name=None, view=None, challenge=None, answer=None, 
         row = requests.locked(view)
         if not _mine(row, machine_key, name):
             return _no('not_known')
-        same = kept['attempt'] == int(row['attempt'] or 0)
-        asked = same and row['state'] == requests.TAKEN and not row['reason']
+        if kept['attempt'] != int(row['attempt'] or 0):
+            return _no('not_known')      # about an earlier attempt: whatever it says, it is not about this helper
+        asked = row['state'] == requests.TAKEN and not row['reason']
         if answer == 'allow':
             if not asked:
                 return _no('not_known')
@@ -138,7 +139,7 @@ def answer(machine_key=None, name=None, view=None, challenge=None, answer=None, 
             requests.write(row, requests.ended('declined'))
         elif answer == 'no_answer' and asked:
             requests.write(row, {'reason': 'no_answer'})
-        elif answer.startswith('ended:') and same and row['state'] in (requests.TAKEN, requests.ALLOWED):
+        elif answer.startswith('ended:') and row['state'] in (requests.TAKEN, requests.ALLOWED):
             requests.write(row, requests.ended(answer[len('ended:'):]))
         return {'ok': True}
     except Exception:  # noqa: BLE001 - as above

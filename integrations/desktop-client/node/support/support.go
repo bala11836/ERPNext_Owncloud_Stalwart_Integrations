@@ -26,6 +26,7 @@ import (
 	"net"
 	"net/netip"
 	"regexp"
+	"slices"
 	"strconv"
 	"strings"
 	"sync"
@@ -42,6 +43,7 @@ const (
 
 	hello = "support-v1" // the relay's one line before the picture's protocol: hello, the view, its attempt
 	most  = 9999         // attempts of one view
+	kept  = 64           // attempts that had their connection, remembered
 )
 
 const (
@@ -153,7 +155,7 @@ type Support struct {
 	visible bool
 	changed chan struct{} // closed and replaced when hwnd, visible, the bar or the cover changes
 	cur     *request
-	used    string     // the view and attempt the relay came for last: never again
+	used    []string   // the views and attempts the relay came for, the last 64: none is asked about or shown again
 	leaving sync.Mutex // held while a piece of the picture is packed and written
 }
 
@@ -411,6 +413,9 @@ func (s *Support) handle(r *request) {
 			s.tellERP(r.id, "ended:lost")
 			why = errLost
 		}
+	case s.wasUsed(r.id, first.Attempt):
+		record("refused: the attempt was used")
+		why = errNotAllowed
 	case clean(first.Helper) == "":
 		record("refused: the helper has no name")
 		why = errNotAllowed
@@ -434,13 +439,21 @@ func (s *Support) handle(r *request) {
 // run asks the person, and shows the window after Allow. It returns why it is over, which the ERP knows by then.
 func (s *Support) run(r *request, first State, name string, record func(string)) error {
 	s.o.Send(Message{T: "support_ask", ID: r.id, Name: name})
-	answered := s.consent(r, first)
+	answered, withdrawn := s.consent(r, first)
+	if withdrawn { // the question is no longer this one: whatever was clicked, the ERP hears nothing
+		record(answered.Error())
+		return answered
+	}
 	now, err := s.ask(context.WithoutCancel(r.ctx), r.id) // a fresh challenge; and the question may be over by now
 	if err != nil {
 		record("no answer from the ERP")
 		return errLost
 	}
 	open := now.Allowed && now.State == "taken" && same(first, now) // another attempt is not told about this one's end
+	if now.Allowed && !same(first, now) && (answered == errDeclined || answered == errNoAnswer) {
+		record("refused: the question was over") // it was about another helper or attempt
+		return errNotAllowed
+	}
 	if answered != nil {
 		word := answered.Error()
 		record(word)
@@ -479,9 +492,9 @@ func (s *Support) run(r *request, first State, name string, record func(string))
 	return s.report(r.id, why)
 }
 
-// consent waits for the person. nil means Allow and nothing else does. Meanwhile the ERP is asked now and then, so the
-// question goes when the helper lets go of it.
-func (s *Support) consent(r *request, first State) error {
+// consent waits for the person. nil means Allow and nothing else does. Meanwhile the ERP is asked now and then: withdrawn is
+// true when it says no, or names another helper or attempt.
+func (s *Support) consent(r *request, first State) (why error, withdrawn bool) {
 	wait := time.Duration(first.AnswerSeconds) * time.Second
 	if wait < minConsent || wait > maxConsent {
 		wait = defaultConsent
@@ -498,21 +511,21 @@ func (s *Support) consent(r *request, first State) error {
 	for {
 		select {
 		case <-r.ctx.Done():
-			return context.Cause(r.ctx)
+			return context.Cause(r.ctx), false
 		case <-late.C:
-			return errNoAnswer
+			return errNoAnswer, false
 		case allow := <-r.answer:
 			if r.ctx.Err() != nil { // ended or signed out at the same moment: that wins
-				return context.Cause(r.ctx)
+				return context.Cause(r.ctx), false
 			}
 			if !allow {
-				return errDeclined
+				return errDeclined, false
 			}
-			return nil
+			return nil, false
 		case why := <-gone:
 			busy = false
 			if why != nil {
-				return why
+				return why, true
 			}
 		case <-look.C:
 			if busy {
@@ -665,13 +678,20 @@ func (s *Support) meet(c net.Conn) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	r := s.cur
-	if r == nil || r.expected != what || s.used == what || r.ctx.Err() != nil {
+	if r == nil || r.expected != what || slices.Contains(s.used, what) || r.ctx.Err() != nil {
 		go refused("no such view")
 		return
 	}
-	r.expected, s.used = "", what // only the right line counts: another connection takes nobody's place
+	r.expected, s.used = "", append(s.used[max(0, len(s.used)-kept+1):], what) // only the right line counts: another connection takes nobody's place
 	keep = true
 	r.conn <- c
+}
+
+// wasUsed: the relay came for this attempt before. The person is not asked for what could not be shown.
+func (s *Support) wasUsed(id string, attempt int) bool {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return slices.Contains(s.used, id+" "+strconv.Itoa(attempt))
 }
 
 // isRelay: the private network's own word, never the other side's. Exactly the relay's tag and no other.

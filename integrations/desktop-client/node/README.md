@@ -161,6 +161,8 @@ A helper sees the app's own window inside their Desk (`../CONTRACT.md`, section 
    person with the ERP's name of the helper. No answer in time is a no.
 2. After Allow it takes one connection on TCP 5900 of the private network: from a node with exactly the tag `tag:support-relay`, with this
    view's id and its present attempt, once for each attempt. Anything else is closed without a byte.
+   The last 64 attempts that had their connection are remembered: asked to open one again, the node refuses before the person is asked
+   (`not_allowed`). When the ERP names another helper or attempt while the question is open, the question goes and the ERP gets no answer.
 3. No byte of the picture's protocol leaves before the app says that the bar with End now is on the screen. The app's word counts here: the node does not look
    for the bar itself.
 4. The picture is the inside of the app's window (Raw or ZRLE), flat grey at first. `support_cover` says what is grey: everything, or boxes. They are painted into the

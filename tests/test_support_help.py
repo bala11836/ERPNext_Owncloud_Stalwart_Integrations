@@ -644,8 +644,13 @@ class Requests(Site):
         self.assertEqual(self.as_(HEAD, self.api.take, id_), {'ok': True})
         new = self.view(id_)
         self.assertEqual((old['helper'], old['attempt'], new['helper'], new['attempt']), ('Priya', 1, 'Priya', 2))
-        self.assertEqual(self.answer(id_, 'allow', old['challenge'])['code'], 'not_known', 'the Allow was for the first helper')
-        self.assertEqual(self.row(id_)['state'], 'taken')
+        for n, word in enumerate(('allow', 'decline', 'no_answer', 'ended:ended_person', 'ended:lost')):
+            self.as_(LEAD if n % 2 else HEAD, self.api.drop, id_)
+            self.as_(HEAD if n % 2 else LEAD, self.api.take, id_)
+            before = dict(self.row(id_))
+            self.assertEqual(self.answer(id_, word, new['challenge'])['code'], 'not_known', f'{word}: it was about the helper before')
+            self.assertEqual(self.row(id_), before)
+            new = self.view(id_)
 
     def test_no_attempt_over_9999(self):
         id_ = self.ask()

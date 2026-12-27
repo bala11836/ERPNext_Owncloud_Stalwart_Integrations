@@ -410,13 +410,50 @@ func TestTheNextAttempt(t *testing.T) {
 	r.End(viewID)
 	v.ends(t)
 	r.next("support_ended")
-	next(2) // the ERP counts up; if it ever did not, one connection for one attempt stays
-	r.relayed(viewID, "2").closed(t)
-	r.End(viewID)
-	r.next("support_ended")
+	said := r.erp.said()
+	r.erp.set(func(s *State) { *s = State{Allowed: true, State: "taken", Helper: "Priya", Attempt: 2} })
+	r.Open(viewID) // the ERP counts up; if it ever did not, a used attempt is refused before the person is asked
+	if m := r.next("support_ended"); m.Reason != "not_allowed" || r.erp.said() != said {
+		t.Fatalf("%+v %q", m, r.erp.said())
+	}
 	next(9999)
-	if err := r.relayed(viewID, "9999").handshake(); err != nil {
+	v = r.relayed(viewID, "9999")
+	if err := v.handshake(); err != nil {
 		t.Fatal(err)
+	}
+	for n := range 2 * kept { // the memory has an end, the newest stay
+		r.Support.mu.Lock()
+		r.cur.expected = viewID + " " + strconv.Itoa(n+1000)
+		r.Support.mu.Unlock()
+		c, relay := net.Pipe()
+		go io.WriteString(relay, "support-v1 "+viewID+" "+strconv.Itoa(n+1000)+"\n")
+		r.Support.cur.conn = make(chan net.Conn, 1)
+		r.meet(pipeFrom{c})
+	}
+	if len(r.used) != kept || !r.wasUsed(viewID, 1000+2*kept-1) || r.wasUsed(viewID, 9999) {
+		t.Fatal(r.used)
+	}
+}
+
+// pipeFrom is a connection with an address, as the network's have.
+type pipeFrom struct{ net.Conn }
+
+func (pipeFrom) RemoteAddr() net.Addr { return &net.TCPAddr{IP: net.IPv4(100, 64, 0, 9), Port: 5} }
+
+// Another attempt was seen while the question was open: withdrawn, whatever the ERP says a moment later and whatever is clicked.
+func TestAWithdrawnQuestionIsNotAnswered(t *testing.T) {
+	for _, click := range []bool{true, false} {
+		r := newRig(t, func(s *Support) { s.time.lookEvery = 30 * time.Millisecond })
+		r.Open(viewID)
+		r.next("support_ask")
+		r.erp.set(func(s *State) { s.Attempt = 2 })
+		m := r.next("support_ended") // the look saw it, nobody clicked
+		r.erp.set(func(s *State) { s.Attempt = 1 })
+		r.Answer(viewID, click)
+		time.Sleep(50 * time.Millisecond)
+		if m.Reason != "not_allowed" || r.erp.said() != "" {
+			t.Fatalf("%+v %q", m, r.erp.said())
+		}
 	}
 }
 
@@ -524,7 +561,7 @@ func TestConsent(t *testing.T) {
 		"another attempt, and the person declines the old one": {func(r *rig) {
 			r.erp.set(func(s *State) { s.Attempt = 2 })
 			r.Answer(viewID, false)
-		}, "declined", "declined", ""},
+		}, "refused: the question was over", "not_allowed", ""},
 		"allowed without an attempt, seen while asking": {func(r *rig) { r.erp.set(func(s *State) { s.Attempt = 0 }) }, "not_allowed", "not_allowed", ""},
 		"the ERP says no to Allow": {func(r *rig) {
 			r.erp.mu.Lock()

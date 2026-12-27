@@ -170,6 +170,14 @@ def guard_role_row(doc, method=None):
         refuse('owner_phone_only')
 
 
+def guard_profile(doc, method=None):
+    """Role Profile before_save: a changed profile changes every account that has it, in a job later."""
+    before = None if doc.is_new() else doc.get_doc_before_save()
+    has, had = ({row.get('role') for row in (each.get('roles') if each else None) or []} for each in (doc, before))
+    if HR_ROLE in has ^ had and not administrators._may():
+        refuse('owner_phone_only')
+
+
 def separate(state):
     """Once somebody confirmed as the owner: an administrator who is the HR Head too stays the administrator. Not the owner's own account."""
     if not state['owner']:
@@ -178,10 +186,11 @@ def separate(state):
     for user in holders():
         if not rules.among(user, state['admins']) or rules.among(user, [state['owner']['user']]):
             continue
-        code = response.get('code')
+        code, book = response.get('code'), json.dumps(_book(state))
         try:
             _role(user, HR_ROLE, False)
         except (frappe.PermissionError, frappe.ValidationError):   # a role profile puts it back: the handover goes on, the list shows both
+            state['installed'] = json.loads(book)   # the save may have failed after the change was written down
             frappe.log_error(title='P398: an administrator is still the HR Head too')
             response.pop('code', None) if code is None else response.update(code=code)
             if callable(getattr(frappe, 'clear_last_message', None)):
@@ -213,6 +222,8 @@ def setup(state):
             for department in departments:
                 book[HEAD].setdefault(department, {})[user] = {'by': None, 'at': None}
     separate(state)
+    book = _book(state)
+    book[HR] = {user: kept for user, kept in book[HR].items() if rules.among(user, holders())}   # a role taken by SQL on the server
     if state['owner']:
         if not book.get('confirmed') and not book.get('list'):
             book['list'] = {'since': ownership.now().isoformat()}
@@ -304,11 +315,14 @@ def renamed(state, old, new):
 
 def deleted(user):
     """An account was deleted (administrators.after_user_deleted): a new one of the same name heads nothing."""
-    if not any(rules.one_account(user, each) for each in heads() or ()):
+    kept = (ownership.readable() or {}).get('installed') or {}
+    if not _mine(user, [*(heads() or ()), *kept.get(HR, ())]):
         return
     with ownership.change() as state:
         book = _book(state)
-        for department, people in list(book[HEAD].items()):
+        if book[HR].pop(_mine(user, book[HR]), None):
+            _log(book, 'off', HR, user, frappe.session.user)
+        for department, people in list((book.get(HEAD) or {}).items()):
             if (kept := _mine(user, people)):
                 people.pop(kept)
                 _log(book, 'off', HEAD, kept, frappe.session.user, department)

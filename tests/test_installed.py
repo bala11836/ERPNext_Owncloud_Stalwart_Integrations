@@ -218,6 +218,11 @@ class Installed(OwnerSite):
         doc = Account(self.world, HR)
         doc.set('roles', [])
         self.assertEqual(self.code(installed.guard_two_roles, doc), 'owner_phone_only')
+        before = Row(roles=[Row(role='HR Manager')])
+        for has, was in (([], before), ([Row(role='HR Manager')], Row(roles=[]))):
+            self.act(A, 'qr')
+            profile = types.SimpleNamespace(is_new=lambda: False, get_doc_before_save=lambda was=was: was, get=lambda key, has=has: has)
+            self.assertEqual(self.code(installed.guard_profile, profile), 'owner_phone_only', 'a role profile gives and takes it too')
         row = Row(role='HR Manager', parenttype='User', parent=PERSON)
         for event in ('on_update', 'after_delete'):
             self.act(A, 'qr')
@@ -361,6 +366,11 @@ class Installed(OwnerSite):
         installed.deleted(PERSON)
         self.world.commit()
         self.assertEqual(installed.heads(), {})
+        self.done(OWNER, installed.give, HR, 'hr_head')
+        self.act(A)
+        installed.deleted(HR)
+        self.world.commit()
+        self.assertEqual(self.state()['installed']['hr_head'], {})
 
     def test_the_calls_are_signed_and_once(self):
         self.done(A, installed.give, PERSON, 'department_head', 'Accounts')

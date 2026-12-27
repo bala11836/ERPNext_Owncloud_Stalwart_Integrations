@@ -48,7 +48,8 @@ NEWS_DAYS = 30       # so long the owner's notice stands in the Desk's fixed pla
 CAN = ("{person}'s phone can now approve updates. {by} approved this on {day} at {time}. If this is not right, open the updates page and "
        'take the phone off the list.')
 CANNOT = "{person}'s phone can no longer approve updates. {by} approved this on {day} at {time}."
-ONE_OF_TWO = None       # the owner at the first signature, with {by} and {other}: goes out as soon as a sentence is agreed, and no code before
+# To the owner at the first of the two approvals (owner, 27 December 2026).
+ONE_OF_TWO = '{by} approved a new phone for you to approve updates. {other} has to approve it too. If this is not right, call {other} now.'
 NEW_OWNER = ('{admin} and {helper} put in a new phone for you to approve updates. It counts from {day} at {time}. If this is not right, call '
              '{helper} or {admin} now. Either of them can stop it.')
 STOPPED = "{person}'s new phone for updates was stopped. The old one stays on the list."
@@ -750,9 +751,7 @@ def _tell(product, texts, others=()):
 
 
 def _first_notice(product, before_row, before, by):
-    """One of the two has approved: the owner hears it before any hour counts. None while no sentence is agreed."""
-    if not ONE_OF_TWO:
-        return None
+    """One of the two has approved: the owner hears it before any hour counts."""
     names = _people(before_row)
     first, other = (names.get(rules.phone_code(key)) for key in (by, next(key for key in _pair(before) if key != by)))
     return _tell(product, [ONE_OF_TWO.format(by=ownership.full_name(first), other=ownership.full_name(other))])
@@ -921,8 +920,9 @@ def approvals_ending():
 
 
 def phones_without_administrator():
-    """[(product, phone code, role, person or None, why)] of the phones that count and belong to nobody who can act now. why: `left` (no
-    administrator any more), `paused`, `replaced` (an administrator with another phone, or none, now), `unknown` (whose it was)."""
+    """[(product, phone code, role, person or None, why, others, can_help)] of the phones that count and belong to nobody who can act now.
+    why: `left` (no administrator any more), `paused`, `replaced` (an administrator with another phone, or none, now), `unknown` (whose it
+    was). others: {role: (phone code, person or None)} of the whole list. can_help: the other two can put in the owner's new phone."""
     lists = [(product.key, _counting(product)) for product in products.ALL.values() if product.on]
     if not any(row for _key, row in lists):
         return []
@@ -932,9 +932,16 @@ def phones_without_administrator():
         if not user:
             return 'unknown'
         return 'replaced' if user in able else 'paused' if administrators.paused(user) else 'left'
-    gone = [(key, rules.phone_code(phone), role, _people(row)) for key, row in lists if row
-            for role, phone in rules.phones_of(_data(row)).items() if phone not in present]
-    return [(key, code, role, people.get(code), why(people.get(code))) for key, code, role, people in gone]
+    found = []
+    for key, row in lists:
+        if not row:
+            continue
+        phones, people = _data(row), _people(row)
+        codes = {role: rules.phone_code(phone) for role, phone in rules.phones_of(phones).items()}
+        others = {role: (code, people.get(code)) for role, code in codes.items()}
+        gone = [role for role, phone in rules.phones_of(phones).items() if phone not in present]
+        found += [(key, codes[role], role, others[role][1], why(others[role][1]), others, _can_help(phones, present)) for role in gone]
+    return found
 
 
 def purge():

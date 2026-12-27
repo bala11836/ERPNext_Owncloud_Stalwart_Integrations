@@ -59,6 +59,7 @@ class Site(OwnerSite):
         self.users = [make(1, RAVI, 'Ravi', chat_name='ravi'), make(2, PRIYA, 'Priya', office_mailbox='priya@x', chat_name='priya'), make(3, MD, 'MD')]
         self.users.append(User(**dict(vars(make(50, ERP, 'ERP')), type='service_account', groups=['ERP'])))
         self.setting, self.events, self.page_size, self.log_closed = 'on', [], 100, False
+        self.log_empty = False
         self.log(0, 'login', path='/api/v3/flows/executor/default/')
         self.rules = {tool.MAIL: 'a', 'other': 'b'}
         self.caps, self.down, self.asked, self.key_in_place = copy.deepcopy(CAPS), False, [], True
@@ -107,7 +108,7 @@ class Site(OwnerSite):
         query = urllib.parse.parse_qs(query)
         lists = {'core/users/': lambda: [dict(copy.deepcopy(vars(u)), groups_obj=[{'name': g} for g in u.groups]) for u in self.users],
                  'propertymappings/provider/scope/': lambda: [{'name': n, 'scope_name': 's', 'expression': t} for n, t in self.rules.items()],
-                 'events/events/': lambda: sorted((e for e in self.events if e['action'] in query['actions']), key=lambda e: e['created'], reverse=True)}
+                 'events/events/': lambda: sorted((e for e in self.events if e['action'] in query['actions'] and not self.log_empty), key=lambda e: e['created'], reverse=True)}
         if name == 'events/events/' and self.log_closed:
             raise signup_authentik.SigninServiceError('refused')
         if name in lists:
@@ -132,7 +133,11 @@ class Site(OwnerSite):
                    'django': {}, 'django.db': {'transaction': types.SimpleNamespace(atomic=contextlib.nullcontext)}}
         with fakes(modules):
             self.messages = []
-            return run(tool._text(tool.COMMAND_RULE, guard.public_key(), 'ERP'), request=request, ak_message=self.messages.append)
+            done = run(tool._text(tool.COMMAND_RULE, guard.public_key(), 'ERP'), request=request, ak_message=self.messages.append)
+        if done:      # authentik writes down every saved person
+            self.events.append({**self.events[-1], 'pk': f'own-{len(self.events)}', 'action': 'model_updated', 'user': {'pk': 50}, 'context': {
+                'http_request': {'path': http.path}, 'model': {'app': 'authentik_core', 'model_name': 'user', 'pk': int(query['person'])}}})
+        return done
 
     def claim(self, user, rule=None, session=None, key=None):
         text = tool._text(rule or tool.MAIL_RULE, guard.public_key() if key is None else key, 'ERP')
@@ -244,6 +249,15 @@ class Prevention(Site):
         with mock.patch('time.time', return_value=now + guard.LASTS + 60):
             self.refused(self.md)                                  # by itself, without the business system
             self.assertEqual(self.claim(self.priya), {'office_mailbox': 'priya@x'}, 'an approved one stays open however long it is away')
+
+    def test_a_wrong_clock_makes_no_watch_for_a_year(self):
+        self.setting, now = 'watch', guard.time.time()
+        self.md.attributes['office_mailbox'] = 'priya@x'
+        with mock.patch('time.time', return_value=now + 365 * 86400):
+            self.job()
+        self.refused(self.md)
+        self.job()                                                 # the clock is right again
+        self.assertTrue(self.claim(self.md))
 
     def test_the_setting_is_renewed_before_it_ends(self):
         self.setting, now = 'watch', 1_800_000_000
@@ -535,17 +549,36 @@ class TheEventLog(Site):
         self.assertEqual(self.kinds(), ['account'])
 
     def test_without_the_log_the_people_are_still_compared_and_the_silence_is_told(self):
-        self.events.append({'pk': 'x', 'action': 'login', 'created': 'soon'})
+        self.events.insert(0, {'pk': 'x', 'action': 'login', 'created': 'soon'})
         self.assertEqual(self.job()['code'], 'no_log')
         self.log_closed = True
         self.users[2].attributes['office_mailbox'] = 'priya@x'
         self.assertEqual(self.kinds(), ['mailbox'])
         with mock.patch.object(guard.time, 'time', return_value=guard.time.time() + 3700):
             self.assertEqual(self.kinds(), ['silent'])
-        self.events.pop()
+        self.events.pop(0)
         self.log_closed = False
         self.changed(1, 1)
         self.assertEqual(self.kinds(), ['account'], 'and what happened meanwhile follows')
+
+    def test_an_empty_log_is_no_read_log(self):
+        for setting in ('on', 'watch'):
+            now = guard.time.time()
+            self.setting, self.log_empty, codes, said = setting, False, [], []
+            for minute in range(0, 60 * 30, 5):
+                with mock.patch('time.time', return_value=now + minute * 60):
+                    self.log_empty = minute >= 180
+                    codes.append(self.job()['code'])
+                    said += [(minute, t) for _, t in self.world.notices]
+            self.assertEqual(set(codes[:36]), {'compared'}, setting)
+            self.assertEqual(codes[-1], 'no_log')
+            silent = [minute for minute, text in said if text == 'notice_content_silent']
+            self.assertEqual(len(silent), 2, 'and again after a day')
+            self.assertLess(silent[0], 180 + 100)
+
+    def test_a_long_stop_is_no_silence(self):
+        with mock.patch('time.time', return_value=guard.time.time() + 5 * 86400):
+            self.assertEqual((self.job(), self.world.notices), ({'code': 'compared', 'open': 0, 'told': 0}, []))
 
     def test_a_flood_holds_nothing_back(self):
         for n in range(600):
@@ -744,11 +777,11 @@ class TheTool(unittest.TestCase):
     def test_signatures_are_asked_for_only_when_the_setting_is_there(self):
         tool.apply(self.profile, self.receipt)
         self.assertNotIn(self.profile['public_key'], self.mappings.get(name=tool.MAIL).expression)
-        strict = {**self.profile, 'signed_only': True}
+        strict, until = {**self.profile, 'signed_only': True}, f'watch {int(guard.time.time()) + 3600}'
         with self.assertRaisesRegex(RuntimeError, 'setting'):
             tool.apply(strict, self.receipt)
-        text = json.dumps(['unformat-content-1', 'mode', '1', 'watch 9999999999'], separators=(',', ':')).encode()
-        self.caller.attributes['unformat_content_mode'] = 'watch 9999999999'
+        text = json.dumps(['unformat-content-1', 'mode', '1', until], separators=(',', ':')).encode()
+        self.caller.attributes['unformat_content_mode'] = until
         self.caller.attributes['unformat_content_proof'] = {'mode': base64.b64encode(self.private.sign(text)).decode()}
         tool.apply(strict, self.receipt)
         self.assertEqual(tool.check(strict), [])

@@ -1,6 +1,6 @@
 # The phones that approve updates: adding, changing and losing one
 
-**Status:** draft, applies when built (P198: every step is on the page `/admin-updates`; some texts there are still codes) · **Owner of this SOP:** owner ·
+**Status:** draft, applies when built (P198: every step is on the page `/admin-updates`) · **Owner of this SOP:** owner ·
 **Last reviewed:** 27 December 2026
 
 The rules are in the guide [updates approved on a phone](../guides/updates-approved-on-a-phone.md).
@@ -56,7 +56,7 @@ that.** It gives `trusted_phones.json`; the operator puts it into the private
 3. Each opens `/admin-updates` on their own computer and approves the owner's new phone on their own phone. The second within 3 days of the first.
 4. It counts 24 hours after the second approval. Until then nobody changes the list; the administrator goes on approving updates. No PC is visited.
    Every PC counts these hours from its own first look, so one that was off takes the phone later.
-5. **Was it not the owner?** The administrator or the second one opens `/admin-updates`, chooses "Stop ...'s new phone?" and approves on their own phone. **One is enough.** The owner gets a notice when both have approved
+5. **Was it not the owner?** The administrator or the second one opens `/admin-updates`, chooses "Stop ...'s new phone?" and approves on their own phone. **One is enough.** The owner gets a notice when the first of the two has approved, and when both have
    and calls one of them. Tell the operator at once in any case. **After the 24 hours nobody can stop it any more:** then only a new list by the owner's phone that counts, or a visit.
 6. **Did the administrator or the second one stop the right phone?** The owner first pauses or removes that person as an administrator. The two are then not enough, so go on with E.
 7. **Was the old phone stolen, and the server broken into as well?** A PC that never read the change goes on trusting the old phone, and the thief can approve for it. Visit those PCs with a new setup file (E, step 5); the

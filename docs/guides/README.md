@@ -75,6 +75,7 @@ a page there and a guide disagree, the guide holds.
 | [Updates approved on a phone](updates-approved-on-a-phone.md) | An administrator approves each update of the Windows client with the fingerprint; which phones count (P198: built, not released) |
 | [Files and links](files-and-links.md) | Drive as the one home, and links that expire: our own link page, files in chat and a project's Drive space in the app are built (server side), the rest is planned (P181, P182, P73, P74) |
 | [Identical files in Drive](drive-identical-files.md) | A monthly count of the space identical files take, with an alert at 10 GB; and what the mail server keeps once (P397: built, nothing released) |
+| [The record of administrators](admin-record.md) | What administrators do is written down where they cannot change it; the owner's weekly report (P398: built, nothing released) |
 | [The archive for old files](file-archive.md) | Files older than three years go to slow storage and leave their entry; all kinds off by default (P397: built, nothing released) |
 
 **Files, approvals and contacts (planned, 4 December 2026)**

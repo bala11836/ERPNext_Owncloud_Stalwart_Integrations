@@ -1,0 +1,73 @@
+{
+ "doctype": "DocType",
+ "name": "Admin Record Line",
+ "module": "Admin Record",
+ "engine": "InnoDB",
+ "autoname": "prompt",
+ "sort_field": "modified",
+ "sort_order": "DESC",
+ "description": "One sealed line for each act of an administrator (P398). No role has a right on it; a change made any other way breaks the chain of marks and is told to the owner.",
+ "field_order": [
+  "seq",
+  "at",
+  "day",
+  "sealed",
+  "chain"
+ ],
+ "fields": [
+  {
+   "fieldname": "seq",
+   "fieldtype": "Int",
+   "label": "Number",
+   "read_only": 1,
+   "hidden": 1,
+   "no_copy": 1,
+   "print_hide": 1,
+   "report_hide": 1,
+   "search_index": 1
+  },
+  {
+   "fieldname": "at",
+   "fieldtype": "Datetime",
+   "label": "When (UTC)",
+   "read_only": 1,
+   "hidden": 1,
+   "no_copy": 1,
+   "print_hide": 1,
+   "report_hide": 1,
+   "search_index": 1
+  },
+  {
+   "fieldname": "day",
+   "fieldtype": "Date",
+   "label": "The day this line closes",
+   "read_only": 1,
+   "hidden": 1,
+   "no_copy": 1,
+   "print_hide": 1,
+   "report_hide": 1,
+   "search_index": 1
+  },
+  {
+   "fieldname": "sealed",
+   "fieldtype": "Long Text",
+   "label": "Sealed line",
+   "read_only": 1,
+   "hidden": 1,
+   "no_copy": 1,
+   "print_hide": 1,
+   "report_hide": 1
+  },
+  {
+   "fieldname": "chain",
+   "fieldtype": "Data",
+   "label": "Mark over the line before",
+   "read_only": 1,
+   "hidden": 1,
+   "no_copy": 1,
+   "print_hide": 1,
+   "report_hide": 1
+  }
+ ],
+ "permissions": []
+}

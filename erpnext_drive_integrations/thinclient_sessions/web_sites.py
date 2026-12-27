@@ -32,7 +32,7 @@ NEW_LIMITS = (100, 400)        # the same with the image that knows the ticks; o
 HOSTS_PER_SITE_MAX = 20        # tcsettings LIMITS['web.site_hosts']: the site's own address and the ones beneath it
 REASON_MAX = 300
 # The settings on the record type "Thin Client Web Sites" (System Manager): default, lowest, highest.
-SETTINGS = {'asks_per_day': (20, 1, 200), 'log_days': (365, 30, 3650)}
+SETTINGS = {'asks_per_day': (20, 1, 200), 'log_days': (365, 180, 3650)}
 BLOCKED_PER_SITE_MAX = 50      # blocked addresses kept beneath one site; more are not recorded
 BLOCKED_ITEMS_MAX = 200        # entries in one report from a thin client (tcblocked.ITEMS_MAX)
 COUNT_MAX = 1000000

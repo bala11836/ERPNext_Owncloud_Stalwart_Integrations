@@ -1,0 +1,18 @@
+[Unit]
+Description=Copy of the record of what administrators do, and its check (P398)
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=oneshot
+# On another server than the ERP: tools/admin_record_copy.py and tools/host_check.py stand together in /opt/cloud-alerts.
+# It tells the owner itself, by mail, when a day is missing or the records were changed; also when the ERP does not answer.
+ExecStart=/usr/bin/python3 /opt/cloud-alerts/admin_record_copy.py /etc/admin-record/config.json
+UMask=0077
+TimeoutStartSec=600
+NoNewPrivileges=yes
+ProtectSystem=strict
+ProtectHome=yes
+PrivateTmp=yes
+StateDirectory=admin-record
+StateDirectoryMode=0700

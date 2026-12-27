@@ -792,7 +792,7 @@ allowed are the ERP's settings (`support_help/README.md`); the websites and thei
 1. The ERP with `support_help`, the websites' page and the support relay; then this page.
 2. A thin client image or Windows client that says `support` and `web`. An older one keeps working without the new parts.
 3. Try it: ask for help on one computer and answer on another; open Mail while the helper looks: the helper sees grey.
-4. Tests: `tests/test_desk_notices.py` and its parts `_web`, `_help`, `_helper`, `_files`, `_mail` and `_name`, `tests/test_desk_help_server.py`
+4. Tests: `tests/test_desk_notices.py` and its parts `_web`, `_help`, `_helper`, `_files`, `_mail`, `_news` and `_name`, `tests/test_desk_help_server.py`
    (the helper's side against the ERP's own `support_help.api`), `tests/test_desk_keys.py`,
    `tests/test_desk_keys_links.py` and `tests/test_desk_windows_client.py`: each file on its own (`python -m unittest tests.test_desk_notices_web`), so
    several can run side by side. The browser tests need Playwright and Chrome, headless.

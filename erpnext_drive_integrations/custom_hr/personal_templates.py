@@ -5,16 +5,20 @@ An administrator writes it, and Frappe renders it with functions that read and w
 was never saved (a preview). So the rule stands where every such text is rendered (`Environment.from_string`), not where it is
 saved:
 
-* **The installed apps' own texts** (their print formats, letter heads and pages, compared word for word) print as before.
+* **The installed apps' own texts** (their print formats, letter heads and pages, compared word for word) print as before. Their
+  fingerprints are read from the files once per release and kept in Redis (`remember`).
 * **Every other text** gets Frappe's own restricted functions (read only, no web request), and while it is rendered the database
-  answers no query about personal records, copies, papers, bank accounts, bookings or sign-ins, and writes nothing. What the page
+  answers no query about personal records, copies, papers, bank accounts, bookings or sign-ins, and writes nothing. What the text asks
+  itself must stand on a list (`personal_insights.open_types`, `personal_rules.OPEN_TEXT`): every other record type is closed. What the page
   was given (`doc`) is there as before: whoever prints a record may read it.
-* `User` and `Employee` can be read in a text without their personal fields, and a company's or supplier's bank account too.
+* `User` and `Employee` can be read in a text without their personal fields, and a company's or supplier's bank account by its name.
+  Which calls and arguments pass stands on a short list (personal_calls.py); whatever is not understood is refused.
 * The conditions of a workflow and of a web form's list (`get_workflow_safe_globals`) read through the same door.
 
 Read in Frappe 16.63.1: look again at every upgrade (docs/upstream-customizations.md, HRMS-6).
 """
 import functools
+import hashlib
 import json
 import os
 import re
@@ -22,6 +26,7 @@ import re
 import frappe
 
 from erpnext_drive_integrations.custom_hr import owner_rules
+from erpnext_drive_integrations.custom_hr import personal_calls as calls
 from erpnext_drive_integrations.custom_hr import personal_rules as rules
 
 DEPTH = 'personal_text_depth'      # how many foreign texts are being rendered in this request
@@ -29,6 +34,14 @@ LIFTED = 'personal_text_lifted'
 PAGE = 'personal_page_source'
 _WRITES = re.compile(r'^\W*(insert|update|delete|replace|alter|drop|truncate|create|rename|load|set\s+global|grant)\b', re.IGNORECASE)
 _LOG = re.compile(r'^\W*insert\s+into\s+[`"]?tabError Log\b', re.IGNORECASE)
+WHOLE = ('get_doc', 'get_cached_doc', 'get_last_doc')   # they answer the whole record
+IN_FRAPPE = (*WHOLE, 'get_list', 'get_all')
+IN_DB = ('get_list', 'get_all', 'get_value', 'get_single_value', 'exists', 'count')
+# Every other function Frappe 16.63.1 gives a text. One that comes with a new version is not there until it was looked at.
+_PLAIN = frozenset({
+    'format', 'format_value', 'format_date', 'bold', 'errprint', 'get_meta', 'get_hooks', 'get_system_settings', 'get_url', 'render_template',
+    'msgprint', 'throw', 'get_fullname', 'get_gravatar', 'get_identicon', 'sanitize_html', 'log_error', 'log', 'json_handler'})
+_PLAIN_DB = frozenset({'escape', 'sql', 'get_default'})
 _FOLDERS = {'print_format', 'letter_head'}
 _own = None
 
@@ -59,6 +72,34 @@ def _plain(text):
     return '\n'.join(line.rstrip() for line in str(text).strip().splitlines())
 
 
+def _print(text):
+    return hashlib.sha256(_plain(text).encode('utf-8', 'surrogatepass')).hexdigest()
+
+
+def _release():
+    """What is installed, read in a moment: a new image writes these files anew."""
+    seen = []
+    for app in sorted(frappe.get_installed_apps()):
+        for name in ('__init__.py', 'hooks.py', 'modules.txt'):
+            path = os.path.join(frappe.get_app_path(app), name)
+            if os.path.exists(path):
+                seen.append((app, name, os.stat(path).st_size, os.stat(path).st_mtime_ns))
+    return hashlib.sha256(repr(seen).encode()).hexdigest()[:32]
+
+
+def remember():
+    """After every migrate, and by the first who asks: the fingerprints of the apps' own texts. Reading the files takes seconds, and every
+    job is a process of its own."""
+    found = _collect()
+    frappe.cache.set_value(f'personal_own_texts:{_release()}', sorted(found), expires_in_sec=60 * 86400)
+    return found
+
+
+def _kept():
+    found = frappe.cache.get_value(f'personal_own_texts:{_release()}')
+    return frozenset(found) if found else remember()
+
+
 def _collect():
     """Every text with template code in the installed apps' files: pages and formats, and the texts inside a format's JSON."""
     found = set()
@@ -72,9 +113,9 @@ def _collect():
                 with open(os.path.join(folder, name), encoding='utf-8', errors='replace') as file:
                     text = file.read()
                 if name.endswith('.json'):
-                    found.update(hash(_plain(each)) for each in _leaves(text) if '{' in each)
+                    found.update(_print(each) for each in _leaves(text) if '{' in each)
                 elif '{{' in text or '{%' in text:
-                    found.add(hash(_plain(text)))
+                    found.add(_print(text))
     return frozenset(found)
 
 
@@ -86,8 +127,8 @@ def is_own(text):
     if '{{' not in text and '{%' not in text:
         return False
     if _own is None:
-        _own = _collect()
-    return hash(_plain(text)) in _own
+        _own = _kept()
+    return _print(text) in _own
 
 
 # ---------- while a foreign text is rendered ----------
@@ -120,22 +161,25 @@ def watched(query):
         if not _LOG.search(text):
             refuse()
     elif not getattr(frappe.local, LIFTED, False) and (
-            rules.reads_personal(text) or rules.reads_money(text) or owner_rules.SIGN_IN_TABLES.search(text)):
+            rules.reads_personal(text, accounts=False) or rules.reads_money(text) or owner_rules.SIGN_IN_TABLES.search(text)):
         refuse()
 
 
-def _closed(doctype):
-    """Whether nothing of this record type is read by a text."""
-    return not isinstance(doctype, str) or doctype not in ('Employee', 'User', 'Bank Account') and (
-        rules.hidden_field(doctype, None) or doctype in rules.MONEY)
-
-
-def _record(call):
+def _door(name, call):
+    """A function that reads a record type, behind the list of what may be asked (personal_calls.py). The query itself is watched too;
+    this also stands before a value that Frappe kept in memory."""
     @functools.wraps(call)
     def read(doctype, *args, **kwargs):
-        if _closed(doctype):
+        if not calls.allowed(name, doctype, args, kwargs):
             refuse()
-        if doctype not in ('Employee', 'User', 'Bank Account'):
+        if name not in WHOLE:
+            if doctype != 'Bank Account':
+                return call(doctype, *args, **kwargs)
+            with _Lifted():
+                if frappe.db.get_value('Bank Account', args[0] if args else kwargs['filters'], 'party_type') == 'Employee':
+                    refuse()
+                return call(doctype, *args, **kwargs)
+        if doctype not in calls.PEOPLE:
             return call(doctype, *args, **kwargs)
         with _Lifted():
             doc = call(doctype, *args, **kwargs)
@@ -144,31 +188,36 @@ def _record(call):
                 refuse()
             return doc
         for field in list(doc):
-            if rules.hidden_field(doctype, field):
+            if rules.hidden_field(doctype, field) or doctype == 'User' and field in rules.SECRETS:
                 doc.pop(field, None)
         return doc
     return read
 
 
-def _fields(call):
-    """The functions that answer fields or rows: a personal field may be neither read nor searched by. The query itself is
-    watched too; this also stands before a value that Frappe kept in memory."""
+def _default(call):
+    """A default of the whole site by its key; a second word would ask for somebody's own."""
     @functools.wraps(call)
-    def read(doctype, *args, **kwargs):
-        asked = repr((args, kwargs))
-        if _closed(doctype) or doctype == 'Employee' and rules.names_personal_field(asked) \
-                or doctype == 'User' and ('*' in asked or 'birth_date' in asked):
+    def get_default(key, *more, **by_name):
+        if more or by_name or not isinstance(key, str) or not key.strip():
             refuse()
-        if doctype != 'Bank Account':
-            return call(doctype, *args, **kwargs)
-        name = args[0] if args else kwargs.get('filters')
-        if not isinstance(name, str):   # one account by its name, and no search among all of them
+        return call(key)
+    return get_default
+
+
+def _query_allowed(query):
+    from erpnext_drive_integrations.custom_hr import personal_insights
+    text = str(query)
+    return not (_WRITES.search(text) or rules.reads_personal(text) or rules.reads_money(text) or rules.reads_inside(text)
+                or owner_rules.SIGN_IN_TABLES.search(text)) and personal_insights.only_open(text, rules.OPEN_TEXT)
+
+
+def _query(call):
+    @functools.wraps(call)
+    def sql(query, *args, **kwargs):
+        if not _query_allowed(query):
             refuse()
-        with _Lifted():
-            if frappe.db.get_value('Bank Account', name, 'party_type') == 'Employee':
-                refuse()
-            return call(doctype, *args, **kwargs)
-    return read
+        return call(query, *args, **kwargs)
+    return sql
 
 
 def functions():
@@ -178,13 +227,14 @@ def functions():
     for name in set(safe_exec.get_safe_globals()) - set(out):
         out[name] = None
     given, db = out['frappe'], out['frappe']['db']
-    for name in ('qb', 'make_get_request'):
-        given.pop(name, None)
-    for name in ('get_doc', 'get_cached_doc', 'get_last_doc'):
-        given[name] = _record(given[name])
-    for place, names in ((given, ('get_list', 'get_all')), (db, ('get_list', 'get_all', 'get_value', 'exists', 'count'))):
+    given.pop('qb', None)
+    for place, known in ((given, _PLAIN | set(IN_FRAPPE)), (db, _PLAIN_DB | set(IN_DB))):
+        for name in [name for name, what in place.items() if callable(what) and not isinstance(what, (type, dict)) and name not in known]:
+            place.pop(name)
+    db['sql'], db['get_default'] = _query(db['sql']), _default(db['get_default'])
+    for place, names in ((given, IN_FRAPPE), (db, IN_DB)):
         for name in names:
-            place[name] = _fields(place[name])
+            place[name] = _door(name, place[name])
     return dict(out)
 
 
@@ -240,7 +290,7 @@ def searchable(field):
     their query as it is: a bank account would be found digit by digit. Lists, by contrast, check every field they filter by."""
     from erpnext_drive_integrations.custom_hr import administrators, personal_data
     named = str(field or '').strip().lower()
-    if not (named == 'birth_date' or named in rules.EMPLOYEE_LEVELS or named in ('iban', 'bank_account_no')):
+    if not (rules.names_birth_date(named) or rules.names_personal_field(named) or named in ('iban', 'bank_account_no')):
         return
     user = frappe.session.user
     if not (personal_data.sees_all(user) or named in ('iban', 'bank_account_no') and rules.ACCOUNTS & set(frappe.get_roles(user))):
@@ -273,7 +323,7 @@ def install():
         out = conditions()
         db = out['frappe']['db']
         for name in ('get_value', 'get_list'):
-            db[name] = _alone(_fields(db[name]))
+            db[name] = _alone(_door(name, db[name]))
         return out
 
     @functools.wraps(page)
@@ -305,14 +355,21 @@ def before_job(method=None, kwargs=None, transaction_type=None, **_more):
 # Records with template code: which are in use.
 KEPT_TEXTS = {'Print Format': {'disabled': 0}, 'Letter Head': {'disabled': 0}, 'Notification': {'enabled': 1}, 'Email Template': {},
               'Web Page': {'published': 1}, 'Address Template': {}, 'Auto Email Report': {'enabled': 1}, 'Terms and Conditions': {'disabled': 0},
-              'Contract Template': {}, 'Web Template': {}, 'Assignment Rule': {'disabled': 0}, 'Auto Repeat': {'disabled': 0}, 'Webhook': {'enabled': 1}}
-_READS = {f'frappe.{name}' for name in ('get_doc', 'get_cached_doc', 'get_last_doc', 'get_list', 'get_all')} \
-    | {f'frappe.db.{name}' for name in ('get_list', 'get_all', 'get_value', 'exists', 'count')}
+              'Contract Template': {}, 'Web Template': {}, 'Assignment Rule': {'disabled': 0}, 'Auto Repeat': {'disabled': 0}, 'Webhook': {'enabled': 1},
+              'Workflow': {'is_active': 1}}
+_READS = {f'frappe.{name}' for name in IN_FRAPPE} | {f'frappe.db.{name}' for name in IN_DB}
 
 
 def why_it_stops(record):
     """(reasons that are certain, reasons to print one) for every text with template code in a record that no app brought."""
     certain, unsure = set(), set()
+    if record.get('doctype') == 'Workflow':   # a condition is an expression
+        for row in record.get('transitions') or []:
+            if row.get('condition'):
+                one, two = _read('{{ ' + ' '.join(row['condition'].split()) + ' }}')
+                certain |= one
+                unsure |= two
+        return certain, unsure
     for text in _leaves({key: value for key, value in record.items() if key != 'doctype'}):
         if ('{{' in text or '{%' in text) and text[:1] not in ('[', '{') or text[:2] in ('{{', '{%'):
             if not is_own(text):
@@ -348,8 +405,8 @@ def _read(text):
             query = call.args[0].value if call.args and isinstance(call.args[0], nodes.Const) else None
             if query is None:
                 unsure.add('frappe.db.sql with a query put together')
-            elif _WRITES.search(query) or rules.reads_personal(query) or rules.reads_money(query) or owner_rules.SIGN_IN_TABLES.search(query):
-                certain.add('frappe.db.sql reads personal data, bank accounts or bookings, or writes')
+            elif not _query_allowed(query):
+                certain.add('frappe.db.sql reads a table that is closed to texts, or writes')
         elif what is None and _at(every, path) is not None:
             certain.add(f'{path} is not there for such a text')
         elif what is None and '.' not in path and path not in ('range', 'dict', 'lipsum', 'cycler', 'joiner', 'namespace', 'super', 'caller'):
@@ -383,17 +440,39 @@ def _at(found, path):
     return found
 
 
-def _of_a_read(path, call):
+class _Later(str):
+    """A part of a call that is known only when the text is printed."""
+
+
+def _known(node, later):
+    """The value of a part of a call, with `later` for what cannot be seen here."""
     from jinja2 import nodes
-    given = [*call.args, *(each.value for each in call.kwargs if each.key in ('doctype', 'dt'))]
-    if not given or not isinstance(given[0], nodes.Const):
+    if isinstance(node, nodes.Const):
+        return node.value
+    if isinstance(node, (nodes.List, nodes.Tuple)):
+        return [_known(each, later) for each in node.items]
+    if isinstance(node, nodes.Dict):
+        return {_known(each.key, later): _known(each.value, later) for each in node.items}
+    return later
+
+
+def _of_a_read(path, call):
+    if call.dyn_args or call.dyn_kwargs:
+        return 'print', f'{path} with arguments that are not written in the text'
+    name = path.rpartition('.')[2]
+
+    def passes(later):
+        """`later` stands for what is not written in the text."""
+        args, kwargs = [_known(each, later) for each in call.args], {each.key: _known(each.value, later) for each in call.kwargs}
+        doctype = args.pop(0) if args else kwargs.pop('doctype', later)
+        return doctype, not isinstance(doctype, _Later) and calls.allowed(name, doctype, args, kwargs)
+    doctype, good = passes(_Later('later'))
+    if isinstance(doctype, _Later):
         return 'print', f'{path} of a record type that is not written in the text'
-    doctype = given[0].value
-    rest = repr([*call.args[1:], *call.kwargs])
-    whole = path.endswith(('get_doc', 'get_cached_doc', 'get_last_doc'))
-    if _closed(doctype) or not whole and (doctype == 'Employee' and rules.names_personal_field(rest)
-                                          or doctype == 'User' and ('*' in rest or 'birth_date' in rest)):
-        return 'stops', f'{path} reads {doctype}'
-    if doctype in ('Bank Account', 'Employee', 'User') and (whole or doctype == 'Bank Account'):
+    if not good:
+        return 'stops', f'{path} reads {doctype}' + ('' if calls.closed(doctype) else ' in a way that is not on the list')
+    if not passes(_Later('? ?'))[1]:   # a name or a value may be anything, a field may not
+        return 'print', f'{path} of {doctype} with a field that is not written in the text'
+    if doctype in calls.PEOPLE and (name in WHOLE or doctype == 'Bank Account'):
         return 'print', f'{path} reads {doctype}: the parts about a person are left out or refused'
     return '', ''

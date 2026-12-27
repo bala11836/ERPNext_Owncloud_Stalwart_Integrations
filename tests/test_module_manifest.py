@@ -77,9 +77,9 @@ CROSSED = {
         'custom_hr/computer_changes.py'),
     ('custom-hr', 'admin-alerts'): (ALERT, 'custom_hr/app_settings.py custom_hr/attendance_exception.py custom_hr/face_phone.py custom_hr/teams.py'),
     ('custom-hr', 'admin-record'): (
-        "a read of one approved personal record and a try with the built-in account and a question for full rights, a new API key and its refused try are lines in the record of administrators; "
-        "the record builds on custom-hr, so declaring it here would make a circle",
-        'custom_hr/administrators.py custom_hr/api_keys.py custom_hr/full_rights.py custom_hr/personal_window.py'),
+         "a read of one approved personal record, a try with the built-in account, a question for full rights, a new API key and a refused try are lines in the record of administrators; "
+         "the record builds on custom-hr, so declaring it here would make a circle",
+         'custom_hr/administrators.py custom_hr/api_keys.py custom_hr/full_rights.py custom_hr/personal_window.py'),
     ('custom-hr', 'desktop-updates'): (
         "an update is approved like a setting changed on a computer, and its signature may carry the mark of the phone's key; the updates build on custom-hr, so declaring it here would make a circle",
         'custom_hr/computer_changes.py custom_hr/presence.py'),

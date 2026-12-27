@@ -29,17 +29,25 @@ def allowed(query):
         return True
     if rules.reads_personal(query) or rules.reads_inside(query) or rules.reads_money(query) and not may_read(rules.ACCOUNTS):
         return False
-    return all(_open(name) for name in rules.tables_named(query))
+    return only_open(query)
 
 
-def _open(name):
-    """Whether this record type (as the table is called, in any case) stands on the list."""
+def only_open(query, more=frozenset()):
+    """Whether every table a query names is of a record type on the list, or one of `more`."""
+    there = getattr(frappe.local, 'personal_tables', None)
+    if there is None:
+        there = frappe.local.personal_tables = frozenset(frappe.db.get_tables(cached=False))
+    known = {each.lower() for each in open_types() | more}
+    return all(name in known for name in rules.tables_named(query, there))
+
+
+def open_types():
+    """The record types on the list, by the modules they stand in now."""
     known = getattr(frappe.local, 'personal_open_types', None)
     if known is None:
         rows = frappe.get_all('DocType', filters={'module': ['in', sorted(rules.OPEN_MODULES)]}, pluck='name') or []
-        known = {str(each).lower() for each in {*rows, *rules.OPEN_TYPES} - rules.CLOSED_TYPES}
-        frappe.local.personal_open_types = known
-    return name in known
+        known = frappe.local.personal_open_types = frozenset({*rows, *rules.OPEN_TYPES} - rules.CLOSED_TYPES)
+    return known
 
 
 def may_read(roles=frozenset({rules.HEAD})):

@@ -186,7 +186,8 @@ def give(user, role, add):
     """`set_role` after the owner's signed call was checked (also by admin_phone.set_role)."""
     from erpnext_drive_integrations.custom_hr import administrators, admin_phone, presence
     role = str(role or '').strip()
-    if role not in opening_roles() - system_roles() | (rules.ACCOUNTS | WITH_PEOPLE - {'Request Approver'} if administrators.is_admin(user) else set()):
+    # A role of accounting to anybody: an outside accountant or auditor has no employee record, and only the owner can say who that is.
+    if role not in opening_roles() - system_roles() | rules.ACCOUNTS | (WITH_PEOPLE - {'Request Approver'} if administrators.is_admin(user) else set()):
         presence.refuse('This role cannot be given or taken on the phone.', 'role_not_allowed', frappe.PermissionError)
     with ownership.change() as state:
         person = ownership._person(user)

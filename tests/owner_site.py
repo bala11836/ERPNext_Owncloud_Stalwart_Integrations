@@ -224,10 +224,11 @@ class World:
 
     def event(self, doctype, event, doc, **more):
         """The registered hooks of one event, as Frappe calls them: `handler(doc, method, ...)`."""
-        handler = owner_hooks.doc_events.get(doctype, {}).get(event)
-        for each in [handler] if isinstance(handler, str) else handler or []:
-            module, name = each.rsplit('.', 1)
-            getattr(importlib.import_module(module), name)(doc, event, **more)
+        for kind in (doctype, '*'):
+            handler = owner_hooks.doc_events.get(kind, {}).get(event)
+            for each in [handler] if isinstance(handler, str) else handler or []:
+                module, name = each.rsplit('.', 1)
+                getattr(importlib.import_module(module), name)(doc, event, **more)
 
     def exists(self, doctype, filters=None):
         if doctype == 'DocType':
@@ -274,6 +275,8 @@ class OwnerSite(gates.Site):
         self.enrolled = {A, B, C, OWNER, PERSON}
         self.signatures, self.mails = [], w.mails
         db = types.SimpleNamespace(
+            get_tables=lambda cached=True: [f'tab{each}' for each in (
+                'Singles', 'Sessions', 'User', 'Employee', 'Customer', 'File', 'Communication', *w.rows('DocType'))],
             sql=w.sql, get_value=w.get_value, set_value=w.set_value, exists=w.exists, commit=w.commit, rollback=w.rollback,
             escape=lambda value: "'" + str(value).replace("'", "''") + "'",
             after_commit=types.SimpleNamespace(add=lambda call: w.tx().after.append(call)), is_table_missing=lambda e: False)

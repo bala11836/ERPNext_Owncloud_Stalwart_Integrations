@@ -69,6 +69,14 @@ MONEY = ('Bank Account', 'GL Entry', 'Payment Ledger Entry', 'Journal Entry', 'J
 # Records that may name an employee as the other side (field `party_type`), and that others than Accounts read.
 OF_A_PARTY = {'Bank Account': 'party', 'Bank Transaction': 'party', 'Contract': 'party_name', 'Subscription': 'party'}
 ACCOUNTS = frozenset({'Accounts Manager', 'Accounts User', 'Auditor'})
+# Who may open a payment is decided on the server only: these records, and the tools that list the same amounts by person.
+MONEY_RIGHTS = frozenset((*MONEY, *OF_A_PARTY, 'Advance Payment Ledger Entry', 'Payment Reconciliation', 'Process Payment Reconciliation',
+                          'Unreconcile Payment', 'Bank Reconciliation Tool', 'Bank Clearance'))
+# ERPNext's reports about what is owed, which list employees (pay not yet paid out, expenses) unless they are told whom to list, and
+# which it opens to roles outside accounting (Purchase User): whom they list for somebody who may not see employees' payments.
+OWED = {**dict.fromkeys(('Accounts Payable', 'Accounts Payable Summary', 'Consolidated Accounts Payable', 'Consolidated Accounts Payable Summary'), 'Supplier'),
+        **dict.fromkeys(('Accounts Receivable', 'Accounts Receivable Summary', 'Consolidated Accounts Receivable',
+                         'Consolidated Accounts Receivable Summary'), 'Customer')}
 # Settings of a record type that would show such a field elsewhere: in a title, a search or a picture.
 SHOWING = ('title_field', 'search_fields', 'image_field', 'sort_field')
 
@@ -110,23 +118,30 @@ _TABLES = _named((*TYPES, *WORK, *FACE_TYPES, *CHILDREN, *COPIES, 'Bank Account'
 _MONEY = _named((*MONEY, 'Bank Transaction'))
 _EMPLOYEE = re.compile(r'tabEmployee\b', re.IGNORECASE)
 _FIELDS = re.compile(r'\*|\b(handler|' + '|'.join(EMPLOYEE_LEVELS) + r')\b', re.IGNORECASE)
+_USER = re.compile(r'(?<![`"\w])tabUser\b|[`"]\s*tabUser\s*[`"]', re.IGNORECASE)
 _BIRTH = re.compile(r'tabUser\b.*\bbirth_date\b|\bbirth_date\b.*tabUser\b', re.IGNORECASE | re.DOTALL)
 _COUNT = re.compile(r'count\s*\(\s*\*\s*\)', re.IGNORECASE)
 # A text put together inside the database, or a stored procedure: what it reads cannot be seen here.
 _HIDDEN = re.compile(r'^\W*(prepare|execute|call)\b', re.IGNORECASE)
 
 
-def reads_personal(text):
+def reads_personal(text, accounts=True):
     """Whether a database query names a personal table, a copy of one or a paper, Employee with a personal field or every field, or
-    hides what it reads. Too strict rather than too loose: `*` anywhere beside Employee counts, except in `count(*)`."""
+    hides what it reads. Too strict rather than too loose: `*` anywhere beside Employee or User (its birth date) counts, except in `count(*)`.
+    `accounts`: off for Frappe's own reading of whole accounts while a text is rendered."""
     text = str(text or '')
     return bool(_HIDDEN.search(text) or _TABLES.search(text) or _BIRTH.search(text)
-                or _EMPLOYEE.search(text) and _FIELDS.search(_COUNT.sub('', text)))
+                or _EMPLOYEE.search(text) and _FIELDS.search(_COUNT.sub('', text))
+                or accounts and _USER.search(text) and '*' in _COUNT.sub('', text))
 
 
 def names_personal_field(text):
     """Whether a text names a personal field of Employee, or every field."""
     return bool(_FIELDS.search(str(text or '')))
+
+
+def names_birth_date(text):
+    return bool(re.search(r'\bbirth_date\b', str(text or ''), re.IGNORECASE))
 
 
 def reads_money(text):
@@ -138,17 +153,33 @@ def reads_money(text):
 OPEN_MODULES = frozenset({'Accounts', 'Assets', 'Buying', 'CRM', 'Selling', 'Stock', 'Manufacturing', 'Subcontracting', 'Projects',
                           'Maintenance', 'Quality Management', 'Support', 'Setup', 'Regional', 'Geo', 'GST India', 'VAT India', 'Team Tasks'})
 OPEN_TYPES = frozenset({'User', 'Employee', 'DocType', 'DocField', 'Custom Field'})   # the last three: Insights reads how tables hang together
-CLOSED_TYPES = frozenset({'Contract', 'Subscription', 'Employee Group Table', 'Transaction Deletion Record'})
+CLOSED_TYPES = frozenset({'Contract', 'Subscription', 'Employee Group', 'Employee Group Table', 'Transaction Deletion Record'})
+# Templates and an administrator's reports may name these too: what a document or a rule is made of. Every other type is closed to
+# them, also one that comes with a new version.
+OPEN_TEXT = frozenset({
+    'Address', 'Address Template', 'Contact', 'Contact Email', 'Contact Phone', 'Dynamic Link', 'Gender', 'Salutation', 'Letter Head',
+    'Print Heading', 'Print Settings', 'System Settings', 'Website Settings', 'Website Slideshow', 'Website Slideshow Item', 'Web Page',
+    'Web Page Block', 'Web Page View', 'Video', 'Language', 'Translation', 'Color', 'UTM Campaign', 'UTM Medium', 'UTM Source', 'Code List', 'Common Code',
+    'Workflow', 'Workflow State', 'Workflow Document State', 'Workflow Transition', 'Workflow Action Master', 'Property Setter',
+    'Employee Grade', 'Employment Type', 'Expense Claim Type', 'Grievance Type', 'Interview Type', 'Job Offer Term Template', 'Job Opening',
+    'Job Requisition', 'KRA', 'Leave Block List', 'Leave Block List Date', 'Leave Period', 'Leave Policy', 'Leave Policy Detail', 'Leave Type',
+    'Offer Term', 'Overtime Type', 'Purpose of Travel', 'Shift Location', 'Shift Schedule', 'Shift Type', 'Skill', 'Staffing Plan',
+    'Staffing Plan Detail', 'Training Program', 'Employee Tax Exemption Category', 'Employee Tax Exemption Sub Category', 'Gratuity Rule',
+    'Gratuity Rule Slab', 'Income Tax Slab', 'Taxable Salary Slab', 'Payroll Period', 'Salary Component', 'Field Site'})
+OPEN_REPORTS = OPEN_TEXT | {'DocShare', 'App Request Trace', 'Mailbox Administration'}   # what the apps' own reports for administrators are about
 _QUOTED = re.compile(r'[`"]\s*tab([^`"]+)[`"]', re.IGNORECASE)
 _BARE = re.compile(r'(?<![`"\w])tab(\w+)', re.IGNORECASE)
 _INSIDE = re.compile(r'(?<![\w`.])[`"]?__\w+|\b(mysql|performance_schema|sys)[`"]?\s*\.', re.IGNORECASE)
 _ALL_SPACE = re.compile(r'\s+')
 
 
-def tables_named(text):
-    """The record types whose tables a query names, in lower case."""
+def tables_named(text, tables=None):
+    """The record types whose tables a query names, in lower case. `tables`: the names of the tables there are; without quotes a word that
+    starts with "tab" and is none of them (`tabular`) is a word."""
     text = str(text or '')
-    return {_ALL_SPACE.sub(' ', name).strip().lower() for name in (*_QUOTED.findall(text), *_BARE.findall(text))}
+    there = None if tables is None else {str(each).lower() for each in tables}
+    bare = [name for name in _BARE.findall(text) if there is None or f'tab{name.lower()}' in there]
+    return {_ALL_SPACE.sub(' ', name).strip().lower() for name in (*_QUOTED.findall(text), *bare)}
 
 
 def reads_inside(text):

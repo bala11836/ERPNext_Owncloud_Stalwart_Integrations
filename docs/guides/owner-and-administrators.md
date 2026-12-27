@@ -158,18 +158,31 @@ It replaces decisions 13 and 26 of 1 December 2026 ("the HR Head and the admin")
   (HR Manager) sees everybody's pay, bank details, papers, faces and personnel records; the person their own; the HR Exec what was decided before (no pay).
   The owner sees what the owner saw before, while they are an administrator (the role Owner Records, given and taken by the system only).
 - **The roles that open personal data are the owner's to give,** on the phone: HR Manager and every role that reads a personal record type. For an
-  administrator, and for an account without an employee, so are Accounts Manager, Accounts User and the approver roles. An administrator who holds one from
-  before loses it when the site has a confirmed owner, and waits for that owner; before that nothing is taken. An HR Head who is no administrator keeps the role.
+  administrator, and for an account without an employee, so are Accounts Manager, Accounts User and the approver roles, also when they come through a Role Profile. The owner gives the Accounts
+  roles to anybody, also an outside accountant or auditor without an employee record. An administrator who holds one from
+  before loses it when the site has an owner (one who stands in the site config counts), and waits for that owner; before that nothing is taken. An HR Head who is no administrator keeps the role.
 - **Attendance, check-ins, leave, shifts, expense claims, appraisals, grievances and the like open by person** (`personal_people.py`), not by the role
   Employee: one's own, those of the people below one, and those one is named to decide. An administrator gets one's own and what they are named for.
 - **Drivers (licence, address), Activity Cost and Timesheet (what an hour of a person costs)** are closed to administrators but their own, whatever other role
   they hold. Whoever works with them (fleet, projects, delivery) keeps them, and an administrator still gives those roles to others.
 - **Employees' bank accounts and payments** (Bank Account, Bank Transaction, Contract, Subscription) show to the Accounts roles, the HR Head and the person.
-- **An account stays with its employee:** no administrator renames, merges or deletes a person's account, links an account to an employee, or names an
-  administrator as approver or manager. The HR Head does. Nobody who is an administrator takes off or changes their own User Permissions.
-- **Reports that read past the rights** (Salary Register, Employee Birthday and others) run for the HR Head, the owner and, for their part, a window.
+  Which roles open these, a booking or a payment (`personal_rules.MONEY_RIGHTS`) changes on the server only. ERPNext's reports about what is owed ("Accounts Payable" and
+  seven like it, `personal_rules.OWED`), which it also opens to Purchase User, list suppliers or customers for anybody else, never employees.
+- **Nothing is merged that is a person:** Frappe writes the other name into every record by a query and asks no rule. Two employees, accounts, departments, personal
+  records or employees' bank accounts become one only by the HR Head, the owner or the server (`owner_only`). Two roles are merged on the server only, and a
+  role that opens records of people is not renamed (`server_only`). Two suppliers or customers are merged as before: no pay is booked on them.
+- **A transfer to another company takes the account along** (Employee Transfer with "Create New Employee Id"), also when an HR Exec submits it: the same person, the same
+  account; the link counts as before, and the same mobile and mail do not stop it.
+- **An account stays with its employee:** no administrator renames, merges or deletes a person's account, or names an administrator as approver or manager. Which account belongs to an
+  employee (`user_id`, "Create User") is set by the HR Head or the owner only, not by the HR Exec (`owner_only`); the owner does the HR Head's own record and the administrators', and the owner's
+  link always counts for HR's requests (`hr_writes.trusted_linker`): whoever holds the account sees the records. Nobody who is an administrator takes off or changes their own User Permissions.
+- **Reports that read past the rights** (Salary Register, Employee Birthday and others) run for the HR Head, the owner and, for their part, a window. An administrator runs reports about the
+  record types on a list (the business modules and a few more, `personal_rules.OPEN_REPORTS`), and saves no query about others.
 - **Text with template code** (print formats, letter heads, notifications, mail templates, web pages, conditions of a workflow) reads no personal data,
-  bank account or booking, writes nothing and calls nothing outside; it prints the record it is given. The formats that come with the apps print as before.
+  bank account or booking, writes nothing and calls nothing outside. It may look up the record types on a list (`OPEN_MODULES`, `OPEN_TYPES`, `OPEN_TEXT` in
+  `personal_rules.py`); all others, also new ones, are closed. One record is read by its name, never by a filter; it prints the record it is given.
+  Which calls and arguments pass is a short list too (`personal_calls.py`); whatever is not understood is refused. A bank account is read by its plain name only, never listed, counted or
+  searched; of employees and accounts, plain fields that are open. The formats that come with the apps print as before.
 - **Nothing is copied out:** no field is filled from a personal record ("Fetch from"), and no notification, web hook or mailed report is made about one, its
   comments, mails and files, a booking or an account. Automation Flow and the AI flows are set up on the server only.
 - **An administrator still registers and removes faces.** They see the picture just taken and who is registered, no other picture, score or place; a
@@ -201,7 +214,7 @@ It replaces decisions 13 and 26 of 1 December 2026 ("the HR Head and the admin")
 | `custom_hr/owner_rules.py` | the numbers and the texts |
 | `custom_hr/owner_hooks.py` | every way round that is refused (below) |
 | `custom_hr/personal_rules.py`, `personal_data.py`, `personal_roles.py`, `personal_insights.py` | which records and fields are personal; who sees them and their copies; the roles; Insights |
-| `custom_hr/personal_people.py`, `personal_templates.py` | who sees whose record, reports, bank accounts of employees; text with template code |
+| `custom_hr/personal_people.py`, `personal_templates.py`, `personal_calls.py` | who sees whose record, reports, bank accounts of employees; text with template code, and what it may ask |
 | `custom_hr/personal_window.py`, `personal_api.py`, Personal Data Case | one record, the window; the calls; the history (what is open stands in the sealed Owner Record) |
 | `custom_hr/owner_api.py` | the calls; [API.md](../../erpnext_drive_integrations/custom_hr/API.md), "The owner and the administrators" |
 | `tests/test_personal_data.py`, `tests/test_personal_ways.py`, `tests/test_personal_templates.py`, `tests/test_owner_and_administrators.py`, `tests/test_owner_recovery.py` | the tests |

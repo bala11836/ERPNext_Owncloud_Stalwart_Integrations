@@ -45,7 +45,7 @@ _ALWAYS = {"personal": "erpnext_drive_integrations.custom_hr.personal_hooks",
            "api_keys": "erpnext_drive_integrations.custom_hr.api_key_hooks",      # P198
            # P398: what administrators do is written down, and the logs stay as they are.
            "admin_record": "erpnext_drive_integrations.admin_record.hooks",
-           # P398: the owner and the administrators. Last of all: its check of the caller runs after every hook that signs
+           # P398: the owner and the administrators. Last of these: its check of the caller runs after every hook that signs
            # one in (the phone app's token, the send-only token of presence_hooks).
            "owner": "erpnext_drive_integrations.custom_hr.owner_hooks"}
 for _feature in ("portal", "custom_hr", "onboarding", "drive_store", "chat_rooms", "mobile_push", "notifications", "team_tasks", "admin_alerts", "thinclient_sessions", "phone_app", "file_links", "file_archive", "outside_chat", "support_help", "personal", "pay", "presence", "api_keys", "admin_record", "owner"):
@@ -68,6 +68,13 @@ for _feature in ("portal", "custom_hr", "onboarding", "drive_store", "chat_rooms
             scheduler_events.setdefault(_frequency, []).extend(_values(_handlers))
     website_route_rules.extend(getattr(_fragment, "website_route_rules", []))
     fixtures.extend(getattr(_fragment, "fixtures", []))
+
+# P398: the record of what administrators do comes first after an answer, so a failure in another hook does not take the line
+# away; and last of the hooks that sign somebody in or refuse them, so it knows who begins what.
+_record = "erpnext_drive_integrations.admin_record.service."
+after_request.remove(_record + "after_request")
+after_request.insert(0, _record + "after_request")
+auth_hooks.append(_record + "before_request")
 
 # P150: old crash reports are deleted on time even while the phone_app feature is switched off.
 scheduler_events.setdefault("daily", []).append("erpnext_drive_integrations.phone_app.crash.clean_up")

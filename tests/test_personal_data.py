@@ -270,7 +270,7 @@ class RightsAndLevels(OwnerSite):
 
 
 # Record types of the business modules, as World.get_all answers them (it does not look at the module).
-OPEN_TYPES = {each: {} for each in ('Project', 'Sales Invoice', 'Customer', 'Department', 'GL Entry', 'Activity Cost')}
+OPEN_TYPES = {each: {} for each in ('Project', 'Sales Invoice', 'Customer', 'Department', 'Employee Group', 'GL Entry', 'Activity Cost')}
 
 
 class Rights:
@@ -354,6 +354,7 @@ class TheWayBack(OwnerSite):
             personal_data.setup()
             window.setup()
             self.assertNotIn(('System Manager', 0, ('create', 'export', 'read', 'write')), site.effective()['Salary Slip'])
+            self.assertIn(('System Manager', 0, ('read',)), site.effective()['Employee'])
             self.assertNotEqual(site.effective(), before)
             self.act(A, 'qr')
             self.assertEqual(self.code(personal_data.way_back), 'server_only')
@@ -365,6 +366,46 @@ class TheWayBack(OwnerSite):
     def test_not_while_a_window_is_open(self):
         with self.on_server(), mock.patch.object(ownership, 'read', lambda: {'open': {'C': {}}}):
             self.assertEqual(self.code(personal_data.way_back), 'window_open_already')
+
+
+class TheFirstDay(OwnerSite):
+    def test_the_owner_may_link_where_erpnext_gives_an_administrator_no_right(self):
+        """ERPNext's Employee has no row of System Manager: only what `setup` gives counts."""
+        given = []
+        with mock.patch.multiple(personal_data, _role=lambda: None, _levels=lambda *a: None, _to_the_owner=lambda *a: None, sync_owner=lambda: None,
+                                 _right=lambda *a: given.append(a)), \
+                mock.patch.object(fake, 'clear_cache', lambda **k: None, create=True):
+            personal_data.setup()
+        self.assertIn(('Employee', personal_rules.OWNER_ROLE, 0, ('read', 'write')), given)
+        self.assertIn(('Employee', 'System Manager', 0, ('read',)), given)
+
+    def test_the_owners_link_counts(self):
+        from erpnext_drive_integrations.custom_hr import hr_writes, presence
+        self.make_owner()
+        stored = {'user_id': '', hr_writes.STAMP: None, hr_writes.STAMPED_BY: None}
+
+        def link(actor, user):
+            self.act(actor, 'qr')
+            doc = Row(stored, name='EMP-H', user_id=user, is_new=lambda: False, get_doc_before_save=lambda: Row(stored))
+            doc.set = lambda key, value: doc.__setitem__(key, value)
+            administrators.guard_employee(doc)
+            hr_writes.stamp_link(doc)
+            return doc
+        real = fake.db.get_value
+        with mock.patch.object(presence, 'setting', lambda key: []):
+            for administrator in (False, True):
+                self.world.committed['User'][OWNER]['roles'] = ['System Manager'] if administrator else ['HR User']
+                self.world.rollback()
+                doc = link(OWNER, PERSON)
+                with mock.patch.object(fake.db, 'get_value', lambda kind, *a, **k: doc if kind == 'Employee' else real(kind, *a, **k)):
+                    self.assertTrue(hr_writes.link_counts('EMP-H', PERSON), administrator)
+                    self.assertFalse(hr_writes.link_counts('EMP-H', OWNER), 'nobody links themselves')
+            self.assertFalse(hr_writes.trusted_linker(A), 'no administrator')
+            self.assertEqual(self.code(link, A, PERSON), 'owner_only')
+            with self.on_server():
+                self.assertEqual(link('Administrator', PERSON)[hr_writes.STAMPED_BY], 'Administrator')
+            with mock.patch.object(ownership, 'read', lambda: ownership.UNREADABLE):
+                self.assertFalse(hr_writes.trusted_linker(OWNER), 'who the owner is, is not known')
 
 
 class Insights(OwnerSite):
@@ -432,6 +473,12 @@ class Insights(OwnerSite):
                       'select 1 from `tabProject` p join `tabLeave Adjustment` l', 'select bio from tabEmployee e, `tabProject`'):
             self.act(A, 'qr', app=False)
             self.assertEqual(self.code(self.ask, query), 'server_only', query)
+        for query in ('select * from tabUser', 'select pas\u017fport_number from tabEmployee', 'select x from `tab\u017falary Slip`', 'select u.* from `tabUser` u', 'select name from `tabEmployee Group`'):
+            self.act(A, 'qr', app=False)
+            self.assertEqual(self.code(self.ask, query), 'server_only', query)
+        self.act(A, 'qr', app=False)
+        self.ask('select tabular, table_no as tablet from tabProject where x = "a"')
+        self.ask('select count(*) from tabUser')
         self.world.committed['User'][C]['roles'] = ['Accounts User']
         self.act(C, 'qr', app=False)
         self.ask('select debit from `tabGL Entry`')

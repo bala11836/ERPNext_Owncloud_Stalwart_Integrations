@@ -2003,6 +2003,21 @@ class RecordDay(Base):
         self.assertEqual(self.code(lambda: self.record(revision=1)), 'not_allowed')
         self.assertEqual((self.made, self.logged, self.exceptions[self.name].get('attendance_record')), ([], [], None))
 
+    def test_an_office_worker_without_an_account_is_saved_as_inactive(self):
+        """Only the HR Head links accounts (27 December 2026): until then the record of an office worker is Inactive, and asks for no site."""
+        guards = self.real_guards()
+        self.patch(guards, 'eligible_supervisor', lambda site, supervisor: False)
+
+        def save(**values):
+            doc = Row(name='NEW', is_new=lambda: True, flags=Row(), custom_field_attendance_required=0, **values)
+            guards.validate_employee(doc)
+            return doc['custom_field_attendance_required']
+        self.assertEqual(save(status='Inactive', user_id=None), 0)
+        self.assertEqual(save(status='Active', user_id='new@x'), 0, 'the HR Head links the account and sets Active in one save')
+        with self.assertRaises(Exception) as caught:
+            save(status='Active', user_id=None)
+        self.assertIn('Field Site and Field Supervisor', str(caught.exception))
+
     def test_a_slip_submitted_while_this_waited_is_seen_also_without_an_assignment(self):
         # P24 review: a person's own rejected check-in; without a Field Worker Assignment the submit asks nothing.
         exists, guards = self.frappe.db.exists, self.real_guards()

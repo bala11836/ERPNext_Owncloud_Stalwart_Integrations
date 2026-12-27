@@ -39,6 +39,7 @@
   };
   const make = (tag, text, cls) => { const e = document.createElement(tag); if (text) e.textContent = text; if (cls) e.className = cls; return e; };
   const button = (text, fn) => { const b = make('button', text); b.type = 'button'; b.addEventListener('click', fn); return b; };
+  const remover = (fn) => { const b = button('Remove', fn); b.className = 'pn-danger'; return b; };
   const cell = (tr, content, cls) => { const td = document.createElement('td'); if (cls) td.className = cls;
     (Array.isArray(content) ? content : [content]).forEach((c) => td.append(c)); tr.append(td); return td; };
   const choice = (type, name, text, on, fn) => {
@@ -121,7 +122,7 @@
       // The full address is text to read, never a link: it is judged here and opened by hand.
       const from = [CLIENTS[r.client], when(r.asked)].filter(Boolean).join(' · ');
       box.append(make('p', r.person + ' asks for ' + r.host + '. Reason: ' + r.reason),
-                 ...(r.url ? [make('p', (r.from_url ? r.from_url + ' → ' : '') + r.url, 'ws-url')] : []),
+                 ...[['Full address: ', r.url], ['From the page: ', r.from_url]].filter((x) => x[1]).map((x) => make('p', x[0] + x[1], 'ws-url')),
                  make('p', from, 'pn-hint'), ...questions(it), tickRow, form, buttons);
       cards.set(r.id, box);
     }
@@ -189,7 +190,7 @@
       const tr = document.createElement('tr'); tr.className = 'ws-site';
       cell(tr, site.name + ' · ' + site.host);
       cell(tr, ticks(site));
-      cell(tr, button('Remove', () => { sites = sites.filter((s) => s !== site); draw(); }));
+      cell(tr, remover(() => { sites = sites.filter((s) => s !== site); draw(); }));
       body.append(tr);
       if (site.ask) {
         const sub = document.createElement('tr');
@@ -199,7 +200,7 @@
       for (const host of site.addresses) {
         const sub = document.createElement('tr');
         cell(sub, '↳ ' + host, 'ws-sub'); cell(sub, '');
-        cell(sub, button('Remove', () => { site.addresses = site.addresses.filter((h) => h !== host); draw(); }));
+        cell(sub, remover(() => { site.addresses = site.addresses.filter((h) => h !== host); draw(); }));
         body.append(sub);
       }
       for (const b of site.blocked || []) {

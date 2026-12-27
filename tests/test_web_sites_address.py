@@ -208,6 +208,47 @@ class Calls(shared.Site):
         self.assertTrue(self.fake.versions, 'the record type keeps a history of its changes')
         self.nowhere_else()
 
+    def test_a_search_is_never_received_kept_or_told(self):
+        """DuckDuckGo (owner, 27 December 2026): what people search for is nobody's business; the address of it is cut to the host."""
+        for host in ('html.duckduckgo.com', 'duckduckgo.com', 'links.duckduckgo.com'):
+            for url in (f'https://{host}/html/?q={MARK}', f'https://{host}/{MARK}?ia=web', f'https://{host.upper()}./?q={MARK}#{MARK}', f'http://{host}:80/l/?uddg=https%3A%2F%2F{MARK}.example'):
+                self.assertEqual(W.asked_address(url, None), (f'https://{host}/', host), url)
+                self.assertEqual(W.page_before(url), f'https://{host}/', url)
+        self.assertEqual(W.asked_address(f'https://notduckduckgo.com/?q={MARK}', None)[0], f'https://notduckduckgo.com/?q={MARK}')
+        search = f'https://html.duckduckgo.com/html/?q={MARK}'
+        self.fake.enabled['ann@example.com'] = 1
+        for name, fields in (('ask', {}), ('ask_from_pc', {'user': 'Guest', 'ticket': self.ticket(user='ann@example.com')})):
+            self.assertEqual(self.call(name, url=search, from_url=search, reason='For the order', **fields)['state'], 'sent')
+            self.assertEqual(self.call(name, url='https://shop.example/', from_url=search, reason='For the order', **fields)['state'], 'sent')
+        self.assertEqual({(r['url'], r['from_url']) for r in self.stored()}, {('https://html.duckduckgo.com/', 'https://html.duckduckgo.com/'), ('https://shop.example/', 'https://html.duckduckgo.com/')})
+        self.assertNotIn(MARK, json.dumps([self.fake.tables, self.fake.alerts, self.fake.errors, self.fake.versions, self.fake.sent], default=str))
+
+    def test_where_a_search_led_is_not_reported(self):
+        """A result that is not on the list is refused on the thin client; its host, told for the search site, would say what was
+        searched for, and give the administrators a line for every result somebody clicks."""
+        self.add(address='html.duckduckgo.com', name='DuckDuckGo')
+        self.add()
+        self.add(address='tools.example', name='Tools', addresses=['duckduckgo.com'])
+        ids = [s['id'] for s in self.api.get()['sites']]
+        self.fake.alerts.clear()
+        items = [{'site': sid, 'host': 'result.example', 'count': 1} for sid in ids]
+        self.assertEqual(self.call('blocked', user='Guest', ticket=self.ticket(), items=items), {'ok': True, 'new': 1})
+        self.assertEqual([(a['site_id'], a['host']) for a in self.fake.single['addresses'] if a['state'] == 'Blocked'], [(ids[1], 'result.example')])
+        self.assertEqual(len(self.fake.alerts), 1)
+
+    def test_failed_means_that_nothing_was_kept_wherever_it_broke(self):
+        """The person reads "Nothing was sent. Please try again." for it; an ask that was kept says `sent`."""
+        ticket = self.ticket()
+        self.frappe.db.commit()
+        for broken in ('_log', '_try_alert'):              # both after the request itself is written
+            for name, fields in (('ask', {}), ('ask_from_pc', {'user': 'Guest', 'ticket': ticket})):
+                with mock.patch.object(self.api, broken, mock.Mock(side_effect=RuntimeError('lost'))):
+                    self.assertEqual(self.call(name, url=URL, reason='For the order', **fields), {'ok': False, 'error': 'failed'}, (broken, name))
+                self.assertEqual((self.stored(), list(self.fake.tables[LOG].values())), ([], []), (broken, name))
+        self.assertEqual(self.call('ask', url=URL, reason='')['error'], 'no_reason', 'the ERP knows of no request')
+        self.assertEqual(self.call('ask', url=URL, reason='For the order')['state'], 'sent')
+        self.assertEqual(self.call('ask', url=URL, reason='')['state'], 'waiting', 'how a lost answer is found out')
+
     def test_an_error_keeps_neither_the_address_nor_the_ticket(self):
         self.fake.alerts_fail = True                       # an error written down while the call goes on
         self.assertEqual(self.call('ask', url=URL, from_url=FROM, reason=f'For {URL}')['state'], 'sent')
@@ -278,10 +319,11 @@ class OnThePage(shared.InABrowser):
         page = self.page({'get': [self.LIST], 'requests': [asked]})
         page.set_viewport_size({'width': 400, 'height': 700})
         cards = [page.locator('.ws-request').nth(n) for n in range(3)]
-        self.assertIn('https://tax.example/p → https://shop.example/<b>a</b>?x=1', cards[0].inner_text())
+        lines = [card.locator('.ws-url').all_inner_texts() for card in cards]
+        self.assertEqual(lines, [['Full address: https://shop.example/<b>a</b>?x=1', 'From the page: https://tax.example/p'], ['Full address: https://bank.example/' + 'a' * 1900], []])
         self.assertRegex(cards[0].inner_text(), r'Windows client · \d\d-Jan-70 \d\d:\d\d')
         self.assertIn('Thin client · ', cards[1].inner_text())
-        self.assertNotIn('→', cards[1].inner_text() + cards[2].inner_text())
+        self.assertNotIn('→', ''.join(card.inner_text() for card in cards))
         self.assertFalse(re.search(r'client ·', cards[2].inner_text()))
         self.assertEqual(page.locator('.ws-request a, .ws-request b').count(), 0, 'never a link, never markup')
         self.assertEqual(page.evaluate("[...document.querySelectorAll('.ws-url')].filter(e=>e.scrollWidth>e.clientWidth).length"), 0, 'a long one goes on in the next line')

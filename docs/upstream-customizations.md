@@ -1270,6 +1270,19 @@ Made against: v16.60.0 (`886ab6a`). See also FRAPPE-5, -7, -8, -18.
 - **Tests:** `tests/test_admin_record.py`, on a stand-in of Frappe. Not run on a real site yet.
 - **Upstream:** nothing to report: Frappe trusts a System Manager on purpose.
 
+### FRAPPE-47 The Desk's colour themes set Frappe's own colour variables (P198)
+
+- **What and why:** the person's colour theme (`docs/guides/desk-portal.md`, "The colour themes") on ERPNext, Frappe and Insights
+  inside the Desk. Kept as the user default `cloud_desk_colour`.
+- **How:** `public/session.js` puts one style sheet, for the screen only, over the page. It sets the variables of
+  `frappe/public/css/espresso/colors.css` and `legacy.css` (`--surface-*`, `--ink-*`, `--outline-gray-*`, `--bg-color`, `--fg-color`,
+  `--card-bg`, `--control-bg`, `--text-color`, `--border-color`, `--btn-primary` and others) and colours `.btn.btn-primary`, the open
+  row of the sidebar (`.standard-sidebar-item.active-sidebar`) and links in forms and lists. No red, amber or green variable is set.
+- **Made against:** Frappe v16.63.1 (its two CSS files read). Settings by hand: none.
+- **Upgrade:** **re-check** a list, a form, a dialog and Insights in light and dark. **Silent** if a variable is renamed: that part then keeps upstream's
+  colour. Test: `tests/test_desk_colours.py` (values and names; no upstream page).
+- **Upstream:** none.
+
 ## HRMS (Frappe HR)
 
 Made against: v16.60.0 (`1b2d7e0`). See also FRAPPE-5, -7, -8.
@@ -1818,6 +1831,9 @@ clean upload 200, the EICAR test file 400).
   Ctrl+K shortcut for its search window, the settings `baseFontSizeV2`, `theme` and
   `use_system_theme`, and the translation keys `composer|placeholder`, `composer|placeholder_reply`,
   `composer|placeholder_thread`.
+- **The Desk's colour theme (P198):** the module sets the variables `--cpd-color-*` of Element's design tokens (11.3.0 read) on `body`, with
+  `!important`; critical, success and info colours stay. **Upgrade: re-check** the room list, a room and a dialog in light and dark. **Silent** if a variable is renamed: that part then keeps upstream's
+  colour. Test: `tests/test_desk_colours.py` (values and names; no upstream page).
 - **Made against:** Element Web 1.12.36 (image pinned in `deployment/stacks/chat.compose.json`), plug-in interface
   2.5.0.
 - **Upgrade:** **re-check every Element upgrade.** **Loud:** `tests/test_chat_web_module.py` fails when the image
@@ -2824,6 +2840,10 @@ re-checked on the test site from main before that release, and again for the fin
   `oc_currentThemeName` ("Light Theme", "Dark Theme", or removed for automatic: the names in our
   `theme.json`) followed by one reload. **Upgrade: re-check** all of these; **silent** if the theme key, the
   theme names or the element names change.
+- **The Desk's colour theme (P198):** `workspace.js` sets Drive's `--oc-color-*` variables (backgrounds, text, borders, the `brand`,
+  `primary` and `passive` swatches, the folder icon) with `!important`, because Drive writes its theme on the page itself. The
+  `danger`, `warning` and `success` swatches stay. **Upgrade: re-check** the file list, a dialog and the bar in light and dark. **Silent** if a variable is renamed: that part then keeps upstream's
+  colour. Test: `tests/test_desk_colours.py` (values and names; no upstream page).
 
 - **The owner's look, 29 November 2026 (P111, P53):** the copy of the pane on `/account` gets Drive's own look
   for the open page (classes `oc-button-primary oc-button-primary-raw-inverse active` on Preferences, passive on
@@ -3803,6 +3823,10 @@ Made against: commit `c843a4a` (1.22.1, re-applied 2 December 2026, P163), `inte
   the mail, calendar, contacts and settings pages inside the Desk after every webmail upgrade.
   **Silent** if upstream renames the `data-tour` marks or restructures the rail (the two panes
   would simply show as upstream draws them). Test: `tests/test_desk_top_bar.py` (static).
+- **The Desk's colour theme (P198):** our added `lib/desk-colours.ts` sets upstream's `--color-*` variables of `app/globals.css`. With
+  upstream's brand palette in use (`style#brand-palette`), the default colour leaves that palette alone. Error, success, warning and
+  note colours stay, and a mail's text is in its own frame. **Upgrade: re-check** the list, a mail and the composer in light and dark. **Silent** if a variable is renamed: that part then keeps upstream's
+  colour. Test: `tests/test_desk_colours.py` (values and names; no upstream page).
 - **Owner's changes inside the Desk (P116, P53; 29 November 2026; made against 1.21.2):**
   - Each run of the layout script decides afresh which elements carry our marks and removes them
     from every other element. Below 1024 px no lane marks are kept, because upstream's compact
@@ -3923,6 +3947,11 @@ Made against: 3.4.2.
   The script address carries a date (`/cloud-session.js?v=...` in `middleware.py`). **Upgrade:
   re-check** the dashboard, a document and the phone width. **Silent** if the element names change.
   Test: `tests/test_desk_top_bar.py` (static).
+
+- **The Desk's colour theme (P198):** `session.js` sets Paperless's `--pngx-*` and Bootstrap's `--bs-*` variables with `!important`,
+  because Paperless writes a person's own theme colour on the page itself; inside the Desk the Desk's colour is used in its place.
+  Danger, warning and success stay. **Upgrade: re-check** the dashboard, the list and a document in light and dark. **Silent** if a variable is renamed: that part then keeps upstream's
+  colour. Test: `tests/test_desk_colours.py` (values and names; no upstream page).
 
 - **Left menu (owner, 28 November 2026):** a third block of `session.js` hides `.sidebar-slim-toggler`,
   sets the pane to 204 px (`#sidebarMenu`, `main.col-sidebar-expanded`), turns each `h6.sidebar-heading`

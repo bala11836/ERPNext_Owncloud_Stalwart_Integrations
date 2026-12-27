@@ -1,0 +1,11 @@
+{
+  "default": "unformat",
+  "colours": [
+    {"id": "unformat", "name": "Unformat", "base": "#1f3a5f", "link_light": "#1d5fa8", "link_dark": "#93bff2"},
+    {"id": "ocean", "name": "Ocean", "base": "#0b6577", "link_light": "#0a6375", "link_dark": "#7fd3e2"},
+    {"id": "forest", "name": "Forest", "base": "#1f5c43", "link_light": "#1c6b49", "link_dark": "#8ad3ae"},
+    {"id": "plum", "name": "Plum", "base": "#5b2a57", "link_light": "#7b3576", "link_dark": "#e0a6da"},
+    {"id": "brick", "name": "Brick", "base": "#8a3324", "link_light": "#9a3a28", "link_dark": "#f2ab9b"},
+    {"id": "graphite", "name": "Graphite", "base": "#343a43", "link_light": "#2f5fb3", "link_dark": "#a5c1f0"}
+  ]
+}

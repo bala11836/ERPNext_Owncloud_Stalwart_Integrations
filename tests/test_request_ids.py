@@ -750,6 +750,8 @@ class Review(unittest.TestCase):
         jobs |= {('request_log.py', '_tell_undone')}
         # P398: a wrong try at getting ownership back is counted before its refusal (open calls without a request_id, so
         # there is no request row to keep), and the two repair steps that only run by bench.
+        # 27 December 2026: a window that is over ends in the auth hook, before the call and its request ID are looked at.
+        jobs |= {('personal_window.py', 'before_work')}
         jobs |= {('owner_recovery.py', '_counted'), ('ownership.py', 'take_from_server'), ('ownership.py', 'accept_on_server')}
         import ast
         for path in files:

@@ -275,7 +275,6 @@ def tick():
     """Every ten minutes: what is over ends. Also a window role that no open window explains, and a question nobody answered."""
     for case in over():
         _end(case, 'time')
-        frappe.db.commit()
     held = frappe.get_all('Has Role', filters={'role': ['in', sorted(ROLES.values())], 'parenttype': 'User'}, fields=['parent', 'role']) or []
     for user in sorted({row['parent'] for row in held if row['role'] in ROLES.values()}):
         if {row['role'] for row in held if row['parent'] == user} & set(ROLES.values()) != live_roles(user):

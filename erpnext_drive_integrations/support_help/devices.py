@@ -37,7 +37,7 @@ def kept(session):
 
 def _windows(name):
     row = frappe.db.get_value(client_renewal.RECORD, name, ['name', 'node_name', 'renew_key', 'until'], as_dict=True) if name else None
-    today = client_renewal._now().date().isoformat()
+    today = client_renewal._utc().date().isoformat()      # `until` is a UTC day: the site's time zone moves no end
     if not row or not row['renew_key'] or (row['until'] and str(row['until'])[:10] < today):
         return None
     return {'device': row['node_name'], 'machine_key': row['name']}

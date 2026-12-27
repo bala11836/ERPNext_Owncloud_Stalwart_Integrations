@@ -23,7 +23,7 @@ A review of our own code by AI agents, not an outside audit. Found and changed b
 - **The ends of help views, upload links, codes and renewals count in real time** too. Not yet: links to our own files (`file_links/service.py`) and waiting computer changes; someone who may change the system settings could stretch those by up to about a day.
 - **A received file's address stands only in the mail that carries it.** Our records keep a fingerprint, our logs nothing. An administrator sees names, no contents.
 - **A sign-out asked for by another website does nothing.** Typed text is escaped in the owner's notices.
-- **Left open, known:** a mail that waits or could not be sent still shows its link to a System Manager (30 days at most); a PC's browser signed in at the phone app's own address counts as the app while that token lives.
+- **Left open, known:** a mail that waits or could not be sent still shows its link to a System Manager (30 days at most); a PC's browser that signs in at the phone app's own address counts as the app for 60 seconds, and for longer when it gives itself a phone's name.
 - **Rolling back** past this change only while no recovery, naming, lock or code is open in the owner's record.
 - **Where:** [sign-in](guides/sign-in.md), [the owner](guides/owner-and-administrators.md), [file requests](guides/file-requests.md).
 

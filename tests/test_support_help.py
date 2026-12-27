@@ -129,6 +129,10 @@ class Site(unittest.TestCase):
         clock = mock.patch.object(self.thinclient_keys, '_now', lambda: datetime.datetime(2026, 12, 26, 9, 0) + datetime.timedelta(seconds=self.clock - 1_800_000_000))
         clock.start()
         self.addCleanup(clock.stop)
+        self.utc = datetime.datetime(2026, 12, 26, 9, 0, tzinfo=datetime.timezone.utc)
+        clock = mock.patch.object(self.devices.client_renewal, '_utc', lambda: self.utc)
+        clock.start()
+        self.addCleanup(clock.stop)
         for module in (self.device_api, self.relay_api, self.api, self.requests):
             clock = mock.patch.object(module, 'time', types.SimpleNamespace(time=lambda: self.clock), create=True)
             clock.start()
@@ -550,6 +554,15 @@ class Devices(Site):
         self.assertEqual(self.devices.of(SESSION, ASKER, self.way)['device'], WC)
         self.db['Windows Client'][0]['until'] = '2026-12-25'
         self.assertIsNone(self.devices.of(SESSION, ASKER, self.way), 'an approval that ran out')
+
+    def test_an_approval_ends_with_its_utc_day_whatever_the_sites_time_zone(self):
+        self.db['Windows Client'][0]['until'] = '2026-12-26'
+        for site in (datetime.datetime(2026, 12, 25, 22, 0), datetime.datetime(2026, 12, 27, 12, 0)):
+            with mock.patch.object(self.devices.client_renewal, '_now', lambda: site):
+                self.assertEqual(self.devices.of(SESSION, ASKER, self.way)['device'], WC)
+        self.utc = datetime.datetime(2026, 12, 27, 0, 1, tzinfo=datetime.timezone.utc)
+        with mock.patch.object(self.devices.client_renewal, '_now', lambda: datetime.datetime(2026, 12, 26, 13, 0)):
+            self.assertIsNone(self.devices.of(SESSION, ASKER, self.way))
 
     def test_two_clients_of_one_person_are_not_guessed(self):
         self.db['Windows Client'].append(Row(self.db['Windows Client'][0], name='c' * 32, node_name='wc-ffffffff'))

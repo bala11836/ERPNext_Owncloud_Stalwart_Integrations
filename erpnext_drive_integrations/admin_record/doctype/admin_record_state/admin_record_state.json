@@ -1,0 +1,26 @@
+{
+ "doctype": "DocType",
+ "name": "Admin Record State",
+ "module": "Admin Record",
+ "engine": "InnoDB",
+ "autoname": "prompt",
+ "sort_field": "modified",
+ "sort_order": "DESC",
+ "description": "The last number and mark of the record of administrators, as one sealed text (P398). Read and written only by admin_record/service.py.",
+ "field_order": [
+  "sealed"
+ ],
+ "fields": [
+  {
+   "fieldname": "sealed",
+   "fieldtype": "Long Text",
+   "label": "Sealed state",
+   "read_only": 1,
+   "hidden": 1,
+   "no_copy": 1,
+   "print_hide": 1,
+   "report_hide": 1
+  }
+ ],
+ "permissions": []
+}

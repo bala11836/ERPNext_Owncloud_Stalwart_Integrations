@@ -4,7 +4,7 @@
  "module": "File Links",
  "engine": "InnoDB",
  "creation": "2026-12-26 12:00:00.000000",
- "modified": "2026-12-26 12:00:00.000000",
+ "modified": "2026-12-27 12:00:00.000000",
  "modified_by": "Administrator",
  "owner": "Administrator",
  "autoname": "hash",
@@ -35,6 +35,8 @@
   "asked_at",
   "expires_at",
   "ends_utc",
+  "reminders_sent",
+  "remind_utc",
   "named",
   "section_mail",
   "mail_id",
@@ -53,7 +55,11 @@
   "ticket_expires_at",
   "waiting_name",
   "waiting_since",
-  "virus_told"
+  "waiting_utc",
+  "waiting_source",
+  "waiting_told",
+  "virus_told",
+  "unseen"
  ],
  "fields": [
   {
@@ -61,7 +67,7 @@
    "fieldtype": "Select",
    "label": "State",
    "read_only": 1,
-   "options": "Noticed\nAsked\nReceived\nEnded\nLocked",
+   "options": "Noticed\nAsked\nReceived\nEnded\nLocked\nDeclined",
    "in_list_view": 1,
    "in_standard_filter": 1,
    "search_index": 1
@@ -150,6 +156,21 @@
    "label": "The upload link works until (UTC)",
    "read_only": 1,
    "hidden": 1,
+   "search_index": 1
+  },
+  {
+   "fieldname": "reminders_sent",
+   "fieldtype": "Int",
+   "label": "Reminders sent",
+   "read_only": 1
+  },
+  {
+   "fieldname": "remind_utc",
+   "fieldtype": "Datetime",
+   "label": "Next reminder (UTC)",
+   "read_only": 1,
+   "hidden": 1,
+   "no_copy": 1,
    "search_index": 1
   },
   {
@@ -277,10 +298,9 @@
   },
   {
    "fieldname": "waiting_name",
-   "fieldtype": "Data",
-   "label": "File waiting for the virus scanner",
-   "read_only": 1,
-   "length": 200
+   "fieldtype": "Small Text",
+   "label": "Files waiting for the virus scanner",
+   "read_only": 1
   },
   {
    "fieldname": "waiting_since",
@@ -289,11 +309,42 @@
    "read_only": 1
   },
   {
+   "fieldname": "waiting_utc",
+   "fieldtype": "Datetime",
+   "label": "Waiting since (UTC)",
+   "read_only": 1,
+   "hidden": 1,
+   "no_copy": 1
+  },
+  {
+   "fieldname": "waiting_source",
+   "fieldtype": "Data",
+   "label": "How the waiting files came",
+   "read_only": 1,
+   "hidden": 1,
+   "no_copy": 1
+  },
+  {
+   "fieldname": "waiting_told",
+   "fieldtype": "Check",
+   "label": "Our recipients were told that the check takes longer",
+   "read_only": 1,
+   "default": "0"
+  },
+  {
    "fieldname": "virus_told",
    "fieldtype": "Check",
    "label": "Our recipients were told of a virus",
    "read_only": 1,
    "default": "0"
+  },
+  {
+   "fieldname": "unseen",
+   "fieldtype": "Small Text",
+   "label": "Who has not read yet that the file will not come",
+   "read_only": 1,
+   "hidden": 1,
+   "no_copy": 1
   }
  ]
 }

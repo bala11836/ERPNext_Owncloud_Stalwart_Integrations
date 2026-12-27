@@ -327,6 +327,9 @@ records, besides those of the signed-in calls: `recipients_needed`, `too_many_re
 | `file_request_auto_per_day` | 3 | 0 to 20 | admin; see [file requests](file-requests.md) (P397) |
 | `file_request_max_mb` | 100 | 1 to 500 | admin; as above |
 | `file_request_days` | 7 | 1 to 30 | admin; as above |
+| `file_request_reminders` | 2 | 0 to 2 | admin; as above |
+| `file_request_reminder_hours` | 24 | 12 to 168 | admin; as above |
+| `file_request_waiting_max_mb` | 5000 | 500 to 100000 | admin; as above |
 | `erp_record_types` | empty | at most 200 existing record types | admin |
 | `company_mail_domains` | empty | at most 20 domains | admin |
 | `legal_reasons` | empty | at most 30 lines | admin, with the lawyer |

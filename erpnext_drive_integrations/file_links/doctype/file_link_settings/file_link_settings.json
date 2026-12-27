@@ -4,7 +4,7 @@
  "module": "File Links",
  "engine": "InnoDB",
  "creation": "2026-12-05 20:00:00.000000",
- "modified": "2026-12-26 12:00:00.000000",
+ "modified": "2026-12-27 12:00:00.000000",
  "modified_by": "Administrator",
  "owner": "Administrator",
  "issingle": 1,
@@ -61,7 +61,10 @@
   "file_requests_section",
   "file_request_auto_per_day",
   "file_request_max_mb",
-  "file_request_days"
+  "file_request_days",
+  "file_request_reminders",
+  "file_request_reminder_hours",
+  "file_request_waiting_max_mb"
  ],
  "fields": [
   {
@@ -361,6 +364,30 @@
    "default": "7",
    "reqd": 1,
    "description": "1 to 30; default 7."
+  },
+  {
+   "fieldname": "file_request_reminders",
+   "fieldtype": "Int",
+   "label": "Reminders of a file request (0 = none)",
+   "default": "2",
+   "reqd": 1,
+   "description": "0 to 2; default 2."
+  },
+  {
+   "fieldname": "file_request_reminder_hours",
+   "fieldtype": "Int",
+   "label": "Hours before each reminder",
+   "default": "24",
+   "reqd": 1,
+   "description": "12 to 168; default 24."
+  },
+  {
+   "fieldname": "file_request_waiting_max_mb",
+   "fieldtype": "Int",
+   "label": "Space for files waiting for the virus scanner, in MB",
+   "default": "5000",
+   "reqd": 1,
+   "description": "500 to 100000; default 5000. While the scanner does not answer, no more than this waits."
   }
  ]
 }

@@ -114,7 +114,7 @@ test('files in answers and in requests', () => {
 
 test('address or words: the table that both clients share', () => {
   const { ours, cases } = require('./typed.json'), sites = new w.Sites([], ours);
-  assert.deepEqual(w.MACHINES, require('./typed.json').machines);
+  assert.deepEqual([w.MACHINES, w.PRIVATE], [require('./typed.json').machines, require('./typed.json').private]);
   for (const [text, want] of cases) {
     const got = w.typed(text, (host, how) => sites.own(host, how));
     assert.equal(got.url ? got.url : got.own ? 'desk:' + got.own : got.words ? 'search:' + got.words : 'no', want, text);

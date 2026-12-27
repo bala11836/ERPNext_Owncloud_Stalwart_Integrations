@@ -87,21 +87,23 @@ function askAddress(text) {
 // Words that would carry something of ours outside, or a mistake, are no search: another scheme, a name with an @ and a host, a number address, a
 // name of ours (own) or of a private network, a path of this PC. tests/unit/typed.json is the table that both clients keep to.
 const WORDS_MOST = 200;
+// Only after a dot or directly before a slash; by themselves they are everyday words, but for localhost.
 const PRIVATE = ['localhost', 'local', 'localdomain', 'internal', 'intranet', 'private', 'lan', 'home', 'corp', 'home.arpa', 'ts.net'];
 const MACHINES = ['server', 'nas', 'share', 'fileserver', 'printer', 'router', 'storage', 'backup', 'host', 'pc'];      // only before a slash: alone they are everyday words
 const SCHEMES = /^(?:javascript|vbscript|data|file|blob|about|mailto|tel|sms|ftp|ftps|sftp|smb|ssh|ws|wss|chrome|edge|view-source|ms-[a-z-]+|filesystem|jar|res|shell|search-ms|https?):/i;
+const QUOTES = /["'`\u00ab\u00bb\u2018-\u201f\u2032\u2033]/g;
 const UNSEEN = /[\p{Cf}\p{Default_Ignorable_Code_Point}]/gu;
 const V4 = /(?<!\d)(?<!\d\.)(\d{1,3})\.(\d{1,3})\.(\d{1,3})\.(\d{1,3})(?!\.?\d)/g, V6 = /(?<![a-z0-9])[0-9a-f:.]*:[0-9a-f:.]*(?![a-z0-9])/g;
 // Something of ours or of a private network anywhere in the text.
 function hasInside(text, own) {
   const t = text.toLowerCase();
-  return own(t, 'in') || MACHINES.some(m => has(t, m, '/')) || has(t, 'localhost') || PRIVATE.some(p => new RegExp(`[a-z0-9]\\.${p.replace('.', '\\.')}(?![a-z0-9])(?!\\.[a-z0-9])`).test(t)) ||
+  return own(t, 'in') || [...MACHINES, ...PRIVATE].some(m => has(t, m, '/')) || has(t, 'localhost') || PRIVATE.some(p => new RegExp(`[a-z0-9]\\.${p.replace('.', '\\.')}(?![a-z0-9])(?!\\.[a-z0-9])`).test(t)) ||
     [...t.matchAll(V4)].some(m => m.slice(1).every(x => x <= 255)) || [...t.matchAll(V6)].some(([m]) => net.isIPv6(m.replace(/[.]+$/, '')) || net.isIPv6(m.replace(/^:(?!:)|[.]+$/g, '').replace(/(?<!:):$/, '')));
 }
 function typed(text, own) {
   const s = String(text).replace(UNSEEN, '').normalize('NFKC').replace(UNSEEN, '').replace(/[\u3002\uff61]/g, '.').replace(/\s+/g, ' ').trim(), said = String(text).replace(/\s+/g, ' ').trim();
   if (!s || /[\u0000-\u001f\u007f]/.test(s)) return {};
-  const inside = (host, short, path) => { const h = host.toLowerCase().replace(/^\[|\]$/g, '').replace(/\.$/, ''); return !!net.isIP(h) || own(h, short ? 'short' : '') || (path && MACHINES.includes(h)) || PRIVATE.some(p => under(h, p)); };
+  const inside = (host, short, path) => { const h = host.toLowerCase().replace(/^\[|\]$/g, '').replace(/\.$/, ''); return !!net.isIP(h) || own(h, short ? 'short' : '') || (path && MACHINES.includes(h)) || PRIVATE.some(p => h.endsWith('.' + p) || (h === p && (path || p === 'localhost' || p.includes('.')))); };
   const hostOf = x => { const h = x.split(/[/?#]/)[0]; return net.isIPv6(h) ? h : h.replace(/:\d*$/, ''); };
   if (!s.includes(' ')) {
     const web = /^https?:\/\//i.test(s), rest = web ? s.replace(/^https?:\/\//i, '') : s, host = hostOf(rest);
@@ -112,11 +114,17 @@ function typed(text, own) {
     }
     if (/^[a-z][a-z0-9+.-]*:/i.test(s)) return {};
   }
-  if (/^[/\\]/.test(s) || hasInside(s, own)) return {};
-  for (const part of s.split(' ')) {
-    const word = part.replace(/^[("'<\u201c\u2018]+|[)"'>,;.!\u201d\u2019]+$/g, '');
-    if (SCHEMES.test(word) || /[a-z0-9]:\/\//i.test(word) || word.includes('\\') || /[^@]@[^@]/.test(word) || inside(hostOf(word), word.includes('/') || !s.includes(' '), word.includes('/'))) return {};
-  }
+  if (/^[/\\]/.test(s)) return {};
+  // Once as it stands, once without the quotes: "server"/share is the same place.
+  const refused = s => {
+    if (hasInside(s, own)) return true;
+    for (const part of s.split(' ')) {
+      const word = part.replace(/^[("'<\u201c\u2018]+|[)"'>,;.!\u201d\u2019]+$/g, '');
+      if (SCHEMES.test(word) || /[a-z0-9]:\/\//i.test(word) || word.includes('\\') || /[^@]@[^@]/.test(word) || inside(hostOf(word), word.includes('/') || !s.includes(' '), word.includes('/'))) return true;
+    }
+    return false;
+  };
+  if ([s, s.replace(QUOTES, '')].some(refused)) return {};
   return said.length <= WORDS_MOST ? { words: said } : {};
 }
 // A link of the search page leads over its own redirect -> the address behind it; '' when that is none; null: this is no such link.
@@ -257,4 +265,4 @@ class Questions {
   clicked() { this.#number = 0; }
 }
 
-module.exports = { typed, MACHINES, resultOf, noSearch, styleOf, askAddress, fromAddress, Questions, LOCKS, LIMITS, readNever, readSites, Sites, isInside, Filter, SANDBOX, headerOf, isFileAnswer, carried, under };
+module.exports = { typed, MACHINES, PRIVATE, resultOf, noSearch, styleOf, askAddress, fromAddress, Questions, LOCKS, LIMITS, readNever, readSites, Sites, isInside, Filter, SANDBOX, headerOf, isFileAnswer, carried, under };

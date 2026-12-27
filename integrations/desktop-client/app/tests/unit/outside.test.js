@@ -414,3 +414,14 @@ test('Cancel never goes back to a website that is off the list', async t => {
   o.askCancel();
   assert.deepEqual([o.state.tabs, o.front], [[], null]);
 });
+
+test('a new window with a command of the server is loaded nowhere, whether the Desk runs or not', () => {
+  const { App } = require('../../src/app.js'), erp = 'https://erp.example.com';
+  for (const runs of [false, true]) {
+    const did = [], it = { config: { sites: [erp], deskOrigin: erp, desk: erp + '/place' }, log: nothing, requests: {}, deskRuns: () => runs, tellDesk: (...x) => did.push(x), lateFile: x => did.push(x), desk: { webContents: { async loadURL(a) { did.push(a); } } } };
+    App.prototype.newWindow.call(it, null, null, erp + '/desk/x?%63md=logout', true);
+    assert.deepEqual(did, [], String(runs));
+    App.prototype.newWindow.call(it, null, null, erp + '/desk/x', true);
+    assert.deepEqual(did, [runs ? ['open-link', { path: '/desk/x' }] : erp + '/desk/x']);
+  }
+});

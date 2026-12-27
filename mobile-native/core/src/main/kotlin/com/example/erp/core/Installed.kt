@@ -96,7 +96,7 @@ object Installed {
 
     const val ROW = "Who is HR Head, head of a department or administrator. Choose or take off." // the owner agreed, 8125820418; the MD's word is asked
     const val CONFIRMED = "The list is confirmed." // the owner agreed, 8125820418; the MD's word is asked
-    const val OWNER = "Owner" // NEW TEXT, needs both words
+    const val OWNER = "Owner" // the owner agreed, 8126263374; the MD's word is asked
     const val UNKNOWN = "Was not chosen in the app. Choose this person again or take them off." // the owner agreed, 8125820418; the MD's word is asked
     const val OFF = "Cannot sign in at the moment." // the owner agreed, 8125820418; the MD's word is asked
     const val BOTH = "The same person is administrator and HR Head. Take one off." // the owner agreed, 8125820418; the MD's word is asked

@@ -379,6 +379,8 @@ test('the Desk hears where a file came from, without what follows the question m
 test('after a sign-out: whose cookies go', () => {
   const at = (name, at) => ({ name, domain: '.example.com', path: '/', at }), all = [at('sid', 0), at('sid2', 90), at('new', 100), at('later', 150), at('unformat_client', 0), at('cloud_logout_epoch', 0), at('cloud_signed_out_elsewhere', 5)];
   same(c.cookiesToGo(all, 100).map(x => x.name), ['sid', 'sid2']);
+  const late = [{ name: 'sid', value: 'his', at: 200 }, { name: 'sid', value: 'new', at: 200 }, { name: 'other', value: 'his', at: 200 }];
+  same(c.cookiesToGo(late, 100, new Set(['his'])), [late[0]]);
   yes(c.reaches({ domain: '.example.com' }, 'https://sso.example.com/x') && c.reaches({ domain: 'sso.example.com' }, 'https://sso.example.com/x'));
   not(c.reaches({ domain: 'mail.example.com' }, 'https://sso.example.com/x') || c.reaches({ domain: 'xample.com' }, 'https://sso.example.com/') || c.reaches({ domain: '.o.example.com' }, 'https://sso.example.com/'));
 });

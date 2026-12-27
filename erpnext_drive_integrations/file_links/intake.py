@@ -35,7 +35,7 @@ BATCH = 60
 ROUNDS = 10                         # at most this many batches a minute
 MAIL_BYTES = 100 * 1024 * 1024
 SLIP_WAIT = timedelta(minutes=15)   # a copy without its slip, or a slip without its copy
-RETRY_FOR = timedelta(days=1)       # a file the scanner could not be asked about is tried again so long
+RETRY_FOR = timedelta(days=1)       # a mail that cannot be read or handled is tried again so long
 ALERT_AFTER = 30 * 60
 LOCK = 'file_requests_intake'
 
@@ -231,7 +231,7 @@ def _batch(box, rows, key):
             slips.setdefault((slip.sender, slip.id), []).append((slip, row))
         else:
             copies.append((mail, row))
-    used = set()
+    used, kept = set(), set()
     for mail, row in copies:
         found = slips.get((mail.sender, mail.id), []) if mail.sender and mail.id else []
         if not found:
@@ -250,10 +250,10 @@ def _batch(box, rows, key):
             finished, problem = False, error
         if finished:
             done.append(row['id'])
-        elif _age(row) > RETRY_FOR:
+        elif problem and _age(row) > RETRY_FOR:
             _drop(row, done, problem)
-        else:
-            used.discard((mail.sender, mail.id))
+        else:       # with no problem its file only finds no room to wait in: as long as that takes
+            kept.add((mail.sender, mail.id))
             stay += 1
     for pair, found in slips.items():
         for slip, row in found:
@@ -269,7 +269,7 @@ def _batch(box, rows, key):
                         log('File requests: a mail could not be handled yet', error)
                         stay += 1
                     continue
-            elif pair not in used and _age(row) < (RETRY_FOR if _waits(copies, pair) else SLIP_WAIT):
+            elif pair in kept or (pair not in used and _age(row) < SLIP_WAIT):
                 stay += 1
                 continue
             done.append(row['id'])
@@ -285,5 +285,29 @@ def _drop(row, done, error):
     done.append(row['id'])
 
 
-def _waits(copies, pair):
-    return any((mail.sender, mail.id) == pair for mail, _ in copies)
+def tell_admins(key, is_open, title, severity='warning'):
+    """One alert of ours in the admin inbox (P53): opened once and closed once, by what the inbox itself says, so nothing
+    is told twice or forgotten when a cache is emptied. No file, person or address stands in it."""
+    try:
+        from erpnext_drive_integrations.admin_alerts import api as alerts
+        if not alerts.enabled():
+            return
+        now = frappe.db.get_value(alerts.DOCTYPE, {'alert_key': f'file_links:{key}'}, 'status') == 'Open'
+        if now != bool(is_open):
+            alerts.upsert('file_links', alerts.validate({
+                'key': key, 'severity': severity, 'state': 'open' if is_open else 'resolved', 'title': title,
+                'detail': 'docs/guides/file-requests.md'}))
+        frappe.db.commit()
+    except Exception as error:  # noqa: BLE001 - an alert that cannot be written stops nothing else
+        frappe.db.rollback()
+        log('File requests: the alert could not be written', error)
+
+
+def admins_know(key):
+    """Whether another check has told the administrators of the same fault already."""
+    try:
+        from erpnext_drive_integrations.admin_alerts import api as alerts
+        return any(str(ident).endswith(':' + key) for ident in frappe.get_all(
+            alerts.DOCTYPE, filters={'status': 'Open', 'alert_key': ['like', f'%:{key}']}, pluck='alert_key'))
+    except Exception:  # noqa: BLE001 - then ours is the one
+        return False

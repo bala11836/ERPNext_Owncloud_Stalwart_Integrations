@@ -32,6 +32,8 @@ const good = (m, win, state) => ({ origin: DESK, source: win.parent, data: { sou
   assert.equal(await deskFor(p.win, DESK, 200).state('a@b.example'), 'asked');
   const [message, origin] = p.sent[0];
   assert.equal(origin, DESK);
+  for (const state of ['received', 'ended', 'declined'])
+    assert.equal(await deskFor(page((m, win) => [good(m, win, state)]).win, DESK, 200).state('a@b.example'), state);
   assert.deepEqual({ ...message, id: 0 }, { source: 'cloud-session', type: 'file-request', id: 0, call: 'state', message_id: 'a@b.example' });
   assert.equal(p.listeners.size, 0);
 }
@@ -79,6 +81,9 @@ class Webmail(unittest.TestCase):
 
     def test_the_agreed_texts(self):
         for text in ("'We asked the sender to upload the file to us.'",
+                     "received: 'The sender has uploaded the file.'",
+                     "ended: 'The sender did not upload the file in time.'",
+                     "declined: 'The sender will not send the file.'",
                      "'You have not written to this sender before. Ask them to upload the file to us?'",
                      "'Ask' : 'OK'", '>Cancel<'):
             self.assertIn(text, SCREEN)

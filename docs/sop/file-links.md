@@ -92,12 +92,19 @@ admin's incident notes, with the link's name.
   unpacks to very much. Ask for a PDF, an ordinary office file or a smaller zip. A virus gives the sender the same words; you get a mail that says so.
 - "This file is too big": the limit is a setting; the admin decides whether to raise it.
 
+- They pressed "I will not send it" by mistake: the request has ended. Ask them to send a new mail with the link.
+- They get reminders: at most two, a day apart, until the file came or they press "I will not send it".
+
+**"The sender will not send the file."** Nothing more comes by itself. Write to the sender if you need the file.
+
+**"We are still checking it for viruses."** Wait. You get the mail with the file when the check is done; nobody can open
+it before.
+
 **A file had a virus:** nothing was kept. Tell the sender by phone or in a new mail, not by forwarding theirs.
 
 **Admin**
-1. Every working day, look at the ERP's error log for titles that begin with "File requests:". "An uploaded file could
-   not be scanned for a day" means the file is gone: tell the person named in the request to ask the sender again, and
-   look at the virus scanner.
+1. Every working day, look at the ERP's error log for titles that begin with "File requests:". "An uploaded file is
+   missing" means the file is gone: tell the person named in the request to ask the sender again.
 2. When the list of file-sharing services changed in a release, run `file_mail.py apply` on the mail host (it restarts
    the mail server) and `file_mail.py status`.
 3. A reported sender who was asked although they sent nothing: open the File Request, read its reason and trail, and
@@ -109,7 +116,15 @@ admin's incident notes, with the link's name.
 5. The alert "File requests: the mailbox could not be emptied" (key `file-requests-mailbox`) comes after 30 minutes and
    ends by itself. Look whether the mail server runs and whether the credential file is this site's own. Mails wait
    meanwhile, in the mailbox or at the mail server.
-6. "A mail could not be read or handled; it is dropped" in the error log: nothing to do. The person has the mail.
+6. The alert "File requests: the virus scanner has not answered for an hour; files wait" (key `file-requests-scanner`):
+   the scanner's own alert is not open, so look first whether the ERP reaches the scanner over the scanner network
+   ([virus scanning](../guides/virus-scanning.md)). Nothing is lost: the files are locked and are checked when it answers.
+   The alert ends by itself. If it stays although the scanner works, one file gets no answer: tell the developers its
+   File Request.
+7. The alert "File requests: no more room for files that wait for the virus scanner" (key `file-requests-waiting-full`):
+   bring the scanner back. Until then senders cannot upload and are asked to try again. Raise `file_request_waiting_max_mb`
+   only after checking the free disk space.
+8. "A mail could not be read or handled; it is dropped" in the error log: nothing to do. The person has the mail.
 
 The system records who was asked, when, by whom, what arrived and who opened it. Nobody corrects these records.
 Set-up and rules: [file requests](../guides/file-requests.md).

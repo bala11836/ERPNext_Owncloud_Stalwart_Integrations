@@ -61,6 +61,9 @@ TEXT_SAVED = 'Saved. Thin clients use it within a minute.'
 TEXT_NOT_SAVED = 'Not saved. Nothing was changed. Try again.'
 TEXT_NOT_ADDRESS = 'This is not a web address: {text}.'
 TEXT_NEVER = 'This site cannot be approved. It is for private mail, file sharing or social media.'
+TEXT_OWN = 'This is our own site. It does not need to be on this list.'       # this and the next two: 27 December 2026
+TEXT_ENDING = '{text} is not one website. It would allow thousands of sites. Enter the full address.'
+TEXT_ENTRY = 'The list of websites has an entry that is not allowed: {host}. Remove it, so that the list works again.'
 TEXT_REQUEST = '{person} asks for {host}.'
 TEXT_REASON = 'Reason: {reason}'
 TEXT_GUIDELINE = {'not_work': 'This does not follow the guidelines: it is not for our work.',
@@ -70,11 +73,13 @@ TEXT_ALERT = '{site} needed an address that is not allowed: {host}.'
 
 
 class Invalid(ValueError):
-    """A save the page refuses. code: not_address (text: what the admin typed), never (text: the address) or
+    """A save the page refuses. code: not_address (text: what the admin typed), never, own_site,
+    whole_ending (text: the address) or
     not_saved."""
 
     def __init__(self, code, text=''):
-        super().__init__({'not_address': TEXT_NOT_ADDRESS.format(text=text), 'never': TEXT_NEVER}.get(
+        super().__init__({'not_address': TEXT_NOT_ADDRESS.format(text=text), 'never': TEXT_NEVER, 'own_site': TEXT_OWN,
+                          'whole_ending': TEXT_ENDING.format(text=text)}.get(
             code, TEXT_NOT_SAVED))
         self.code, self.text = code, text
 
@@ -279,9 +284,9 @@ def clean(sites, most=FORMER_LIMITS, had=(), own='', had_own=()):
             if never(h) and h not in had:
                 raise Invalid('never', h)
             if public_suffix(h) and h not in had:
-                raise Invalid('not_address', h)
+                raise Invalid('whole_ending', h)
             if own and (_under(h, own) or _under(own, h)):
-                raise Invalid('not_address', h)
+                raise Invalid('own_site', h)
         if len(hosts) > HOSTS_PER_SITE_MAX:
             raise Invalid('not_saved')
         total += len(hosts)
@@ -507,6 +512,13 @@ def code_alert(code, subject='', detail='', state='open'):
     """The alert inbox's line for something no agreed text says yet: its code, and what it is about."""
     return {'key': 'web-code:' + hashlib.sha256(f'{code}\n{subject}'.encode()).hexdigest()[:24], 'severity': 'warning',
             'state': state, 'title': f'{TEXT_TITLE}: {code} {subject}'.strip()[:140], 'detail': detail, 'host': '', 'link': PAGE}
+
+
+def entry_alert(host):
+    """The alert inbox's line for a stored list the publisher refuses because of this entry: the clients go on with the
+    list before it until the entry is gone. The same line as code_alert('list_refused'), which closes it."""
+    text = TEXT_ENTRY.format(host=host)
+    return {**code_alert('list_refused', detail=text if len(text) > 140 else ''), 'title': text[:140], 'link': PAGE + '#ws-sites'}
 
 
 def request_alert(person, host, why, state='open'):

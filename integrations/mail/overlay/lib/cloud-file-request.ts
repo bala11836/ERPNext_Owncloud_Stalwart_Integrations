@@ -3,7 +3,7 @@
 // Nothing here opens or fetches a link. docs/guides/file-requests.md has the messages.
 
 /** What the business system answers about a mail. */
-export type FileState = 'not_a_file_link' | 'not_asked' | 'asked' | 'received' | 'ended';
+export type FileState = 'not_a_file_link' | 'not_asked' | 'asked' | 'received' | 'ended' | 'declined';
 export type AskState = 'not_a_file_link' | 'asked' | 'asked_before' | 'confirm';
 
 export interface FileRequestDesk {
@@ -18,7 +18,7 @@ export interface DeskWindow {
   removeEventListener(type: 'message', listener: (event: MessageEvent) => void): void;
 }
 
-const STATES = ['not_a_file_link', 'not_asked', 'asked', 'received', 'ended', 'asked_before', 'confirm'];
+const STATES = ['not_a_file_link', 'not_asked', 'asked', 'received', 'ended', 'declined', 'asked_before', 'confirm'];
 let last = 0;
 
 /** null: the Desk did not answer in time or could not; the caller then behaves as without this feature. */

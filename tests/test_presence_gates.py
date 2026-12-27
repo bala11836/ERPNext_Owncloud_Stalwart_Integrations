@@ -978,8 +978,23 @@ class WhereItIsChecked(unittest.TestCase):
         # rules (test_owner_and_administrators.py)
         ('custom_hr/owner_api.py', n) for n in ('owner_confirm', 'owner_mail_confirm', 'administrator_lift')}
 
+    # Decided on the administrators' page only, without the key phone, each with the owner's word. P374, P397: approving a
+    # website (owner, 27 December 2026: "on the page only"). What stands in its place: administrators only, the never list,
+    # the three questions, and a line in the log for every decision (test_web_sites_requests.py; the guide
+    # docs/guides/thin-client-web.md and the SOP docs/sop/website-approval.md name it).
+    ON_THE_PAGE = {('thinclient_sessions/web_sites_api.py', 'decide')}
+
+    def test_a_decision_on_the_page_only_is_for_administrators(self):
+        import ast
+        for module, name in self.ON_THE_PAGE:
+            text = (ROOT / 'erpnext_drive_integrations' / module).read_text(encoding='utf-8')
+            [node] = [n for n in ast.parse(text).body if isinstance(n, ast.FunctionDef) and n.name == name]
+            self.assertEqual(ast.unparse(node.body[1]), '_admin()', 'right after the docstring')
+            self.assertNotIn('presence.guard(', ast.get_source_segment(text, node), 'guarded now: take it off this list')
+
     def test_no_whitelisted_decision_is_left_out(self):
-        # A call named like a decision is either guarded itself or one of the delegates above: a new one fails here.
+        # A call named like a decision is either guarded itself, one of the delegates above or one of the owner's
+        # exceptions (ON_THE_PAGE): a new one fails here.
         import ast
         import re
         decision = re.compile(r'^(approve|reject|refuse|decide|review|verify|hr_confirm|confirm_identity|lift|'
@@ -996,7 +1011,7 @@ class WhereItIsChecked(unittest.TestCase):
                         and any('whitelist' in ast.unparse(d) for d in node.decorator_list)):
                     continue
                 guarded = 'presence.guard(' in (ast.get_source_segment(text, node) or '')
-                self.assertTrue(guarded or (module, node.name) in self.DELEGATES, f'{module}:{node.name}')
+                self.assertTrue(guarded or (module, node.name) in self.DELEGATES | self.ON_THE_PAGE, f'{module}:{node.name}')
 
     def test_every_decision_calls_the_guard_first(self):
         import ast

@@ -112,18 +112,20 @@ def ask(record_type, record_name, reason):
         if not people:
             ownership.refuse('no_owner')
         if any(personal_who.same_person(each, user) for each in people):
-            ownership.refuse('own_request')   # the owner asks for what only the owner answers: nobody else steps in
+            refuse('own_request')   # the owner asks for what only the owner answers: nobody else steps in
     else:
         people = [each for each in _heads() if frappe.db.get_value('User', each, 'enabled') and not personal_who.is_administrator(each)]
         if not people:
             refuse('no_hr_head', frappe.ValidationError)   # never the owner or an administrator in their place
     case = _write(kind=RECORD, state=WAITING, administrator=user, reason=reason, record_type=record_type, record_name=record_name)
-    _tell(people, 'notice_case_asked')
+    _step('asked', _row(case))
+    _tell(people, 'notice_case_asked', name=ownership.full_name(user))
     return {'code': 'done', 'case': case}
 
 
 def read(case):
     """The one record of an open case, as values: no files, pictures or passwords. Every read is written down."""
+    from erpnext_drive_integrations.custom_hr import personal_who
     user = _administrator(frappe.session.user)
     entry = _entries(user).get(str(case or ''))
     if not entry or entry['kind'] != RECORD:
@@ -137,7 +139,7 @@ def read(case):
         _note('refused', entry['type'], entry['name'], case, code='case_closed')
         frappe.db.commit()   # the refusal undoes the request, and nothing else was written in it
         refuse('case_closed')
-    _note('open', entry['type'], entry['name'], case)
+    _note('open', entry['type'], entry['name'], case, whose=personal_who.whose(doc), by=ownership.full_name(entry['approver']))
     return {'code': 'done', 'case': case, 'record_type': entry['type'], 'record_name': entry['name'],
             'until': ownership.shown(entry['until']), 'fields': _values(doc)}
 
@@ -193,7 +195,7 @@ def _why_not(row, user):
 def _may_answer(row, user):
     code = _why_not(row, user)
     if code:
-        (ownership.refuse if code in ('owner_only', 'own_request') else refuse)(code)
+        (ownership.refuse if code == 'owner_only' else refuse)(code)
 
 
 def waiting():
@@ -230,11 +232,12 @@ def _decide(case, approve):
     _may_answer(row, frappe.session.user)
     if not approve:
         _close(row, REFUSED, 'refused')
+        _step('refused', row)
         _tell([row.administrator], 'notice_case_refused')
         return {'code': 'done', 'case': row.name, 'state': REFUSED}
     minutes = min(60, int(presence.setting('personal_case_minutes')))
     return _open(row, {'user': _administrator(row.administrator), 'kind': RECORD, 'type': row.record_type, 'name': row.record_name,
-                       'by': 'owner' if access.is_owner() else 'hr_head'},
+                       'by': 'owner' if access.is_owner() else 'hr_head', 'approver': frappe.session.user},
                  datetime.timedelta(minutes=minutes), 'notice_case_opened')
 
 
@@ -284,13 +287,22 @@ def _open(row, entry, lasts, notice):
             _put_roles(entry['user'], live_roles(entry['user'], state))
     frappe.db.set_value(DOCTYPE, row.name, {'state': OPEN, 'opened_at': frappe.utils.now_datetime(), 'opened_by': frappe.session.user,
                                             'ends_at': ownership.shown(until.isoformat())})
-    ownership.record(f'{entry["user"]}: opened {_what(entry)} until {ownership.shown(until.isoformat())}', row.reason)
+    _step('opened', row, ownership.shown(until.isoformat()))
     _tell([entry['user']], notice)
     return {'code': 'done', 'case': row.name, 'state': OPEN, 'until': ownership.shown(until.isoformat())}
 
 
-def _what(entry):
-    return f'{entry["type"]} {entry["name"]}' if entry['kind'] == RECORD else 'the records ' + ', '.join(entry['kinds'])
+def _what(row):
+    return f'{row.record_type} {row.record_name}' if row.kind == RECORD else f'the records {row.data_kinds}'
+
+
+def _step(step, row, more=''):
+    """Each step of a question, with its reason: asked, refused, opened, ended. A line in the owner's log and a sealed one in the
+    record of what administrators do, under the administrator it is about; `by`: who did it. No sentence of the weekly report."""
+    actor = frappe.session.user
+    ownership.record(f'{row.administrator}: {step} {_what(row)}' + (f' ({more})' if more else ''), row.reason)
+    _note('case', row.record_type, row.record_name, row.name, code=step, user=row.administrator, reason=row.reason, more=more or None,
+          by=None if actor in ownership.SERVER else ownership.full_name(actor))
 
 
 # ---------- the end ----------
@@ -304,6 +316,7 @@ def finish(case):
         refuse('case_unknown')
     if row.state == WAITING:
         _close(row, ENDED, 'withdrawn')
+        _step('ended', row, 'withdrawn')
     elif row.state == OPEN:
         _end(row.name, 'finished')
     return {'code': 'done', 'case': row.name, 'state': _row(row.name).state}
@@ -318,7 +331,10 @@ def _end(case, because):
     if row and row.state == OPEN:
         _close(row, ENDED, because)
     if entry:
-        ownership.record(f'{entry["user"]}: closed {_what(entry)} ({because})')
+        if row:
+            _step('ended', row, because)
+        else:
+            ownership.record(f'{entry["user"]}: ended a case whose row is gone ({because})')
         if entry['kind'] == WINDOW:
             _tell({entry['user'], *ownership.users()}, 'notice_window_ended')
             _tell(_heads(), 'notice_window_check')
@@ -354,6 +370,7 @@ def tick():
     for row in _rows({'state': WAITING}):
         if frappe.utils.get_datetime(row.creation) < limit:
             _close(row, ENDED, 'time')
+            _step('ended', row, 'time')
 
 
 def before_work():
@@ -444,6 +461,23 @@ def about(change):
         from erpnext_drive_integrations.custom_hr import admin_phone
         admin_phone.refuse_changed()
     return DOCTYPE, '', None
+
+
+def heading(change):
+    """`computer_changes.show`: what stands above the question for one record; None for a window. The code until its text is agreed."""
+    row = _row(change.setting_key)
+    return personal_texts.text('heading_case_read') if row and row.kind == RECORD else None
+
+
+def may_answer(user):
+    """`bootstrap`: whether the app shows this person the entry for these questions: the owner, and an HR Head who is no administrator
+    under any account. A hint: every call asks again. The start waits for no other service, so an administrator of the sign-in service
+    is known here by what the owner approved. Anything not known is a no."""
+    from erpnext_drive_integrations.custom_hr import access, personal_who
+    try:
+        return access.is_owner(user) or access.is_hr_head(user) and not personal_who.is_administrator(user, live=False)
+    except (frappe.PermissionError, ValueError):
+        return False
 
 
 def approve(change, user, note):
@@ -557,22 +591,23 @@ def _close(row, state, because):
                                             'closed_by': frappe.session.user})
 
 
-def _tell(people, code):
-    """The bell of the ERP; the notice names no record and no person's data. It never stops what it tells of."""
+def _tell(people, code, **values):
+    """The bell of the ERP; the notice names no record and nobody whose data it is. It never stops what it tells of."""
     for user in sorted({str(each) for each in people if each and each not in ownership.SERVER}):
         try:
             if frappe.db.get_value('User', user, 'enabled'):
-                frappe.get_doc({'doctype': 'Notification Log', 'subject': personal_texts.text(code), 'for_user': user,
+                frappe.get_doc({'doctype': 'Notification Log', 'subject': owner_rules.bell(personal_texts.text(code, **values)), 'for_user': user,
                                 'type': 'Alert'}).insert(ignore_permissions=True)
         except Exception:  # noqa: BLE001
             frappe.log_error(title='A notice about a personal data case was not sent')
 
 
-def _note(kind, doctype, name, case, code=None):
+def _note(kind, doctype, name, case, code=None, **more):
     """One line in the record of what administrators do (admin_record)."""
     try:
         from erpnext_drive_integrations.admin_record import rules as theirs
         from erpnext_drive_integrations.admin_record import service
     except ImportError:
         return
-    service.note(kind, theirs.PRIVATE.get(doctype) or ('personnel' if doctype else 'other'), 'personal_data_read', doctype, name, code=code, case=case)
+    service.note(kind, theirs.PRIVATE.get(doctype) or ('personnel' if doctype else 'other'), 
+                 'personal_data_case' if kind == 'case' else 'personal_data_read', doctype, name, code=code, case=case, **more)

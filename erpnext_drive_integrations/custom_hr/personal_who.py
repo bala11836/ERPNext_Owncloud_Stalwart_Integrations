@@ -78,6 +78,15 @@ def is_about(doc, users):
     return False
 
 
+def whose(doc):
+    """The name of the one person a record is about, for the owner's weekly report; None when it is about several or nobody known."""
+    found = _named(doc, {each: set() for each in ('employees', 'users', 'applicants', 'mails', 'phones')}, set())
+    for doctype, field, names in ((APPLICANT, 'applicant_name', found['applicants']), ('Employee', 'employee_name', found['employees'])):
+        if names:
+            return frappe.db.get_value(doctype, next(iter(names)), field) if len(names) == 1 else None
+    return None
+
+
 def same_person(user, other):
     from erpnext_drive_integrations.custom_hr import hr_requests
     return owner_rules.one_account(user, other) or hr_requests.same_person(user, other)
@@ -85,17 +94,20 @@ def same_person(user, other):
 
 # ---------- administrators ----------
 
-def _there(accounts):
+def _there(accounts, live):
     """The accounts here of everybody who administers the sign-in service, and the other accounts one person has there beside one of
-    `accounts`: as it says now, and as the owner approved it. Refuses while it cannot be read: nobody is then known to be none."""
+    `accounts`: as it says now, and as the owner approved it. Refuses while it cannot be read: nobody is then known to be none.
+    Not `live`: only what the owner approved, without a question to the service."""
     from erpnext_drive_integrations.custom_hr import content_guard as guard
     from erpnext_drive_integrations.custom_hr import signin_service
     approved = guard.read()
     if approved is ownership.UNREADABLE:
+        if not live:
+            raise ValueError('what the owner approved cannot be read')   # a refusal would stand in the answer of the app's start
         ownership.refuse('server_only')
     approved = approved or {'people': {}, 'had': {}}   # the comparison was never started here: only what the service says now
     try:
-        people = guard.look()[0]
+        people = guard.look()[0] if live else {}
     except signin_service.Unavailable as error:
         guard._not_read(error)
     ours, found = {_mail(each) for each in accounts}, set()
@@ -108,18 +120,19 @@ def _there(accounts):
     return {user for user in (frappe.db.get_value('User', {'name': name}, 'name') for name in sorted(found)) if user}
 
 
-def administrators():
+def administrators(live=True):
     """Every account of an administrator, also a paused one's. Read once for each request."""
     from erpnext_drive_integrations.custom_hr import administrators as ours
-    kept = getattr(frappe.local, KEPT, None)
+    kept = getattr(frappe.local, KEPT, None) if live else None
     if kept is None:
         kept = {*ours.holders(), *(ownership.current() or {}).get('admins', ())}
-        kept |= _there(kept)
-        setattr(frappe.local, KEPT, kept)
+        kept |= _there(kept, live)
+        if live:
+            setattr(frappe.local, KEPT, kept)
     return kept
 
 
-def is_administrator(user):
+def is_administrator(user, live=True):
     """Under any account."""
     from erpnext_drive_integrations.custom_hr import access
-    return access.is_manager(user) or any(same_person(user, each) for each in administrators())
+    return access.is_manager(user) or any(same_person(user, each) for each in administrators(live))

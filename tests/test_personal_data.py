@@ -27,6 +27,9 @@ HEAD, EXEC = 'HR Manager', 'HR User'
 HR = 'hema@x'
 
 
+ASKED = 'Anna asks to read one personal record. Open the request to see which one and why.'
+
+
 class Roles(OwnerSite):
     def setUp(self):
         super().setUp()
@@ -855,7 +858,7 @@ class Windows(OwnerSite):
 
     def test_only_the_hr_head_with_a_signature_answers(self):
         case = self.asked()
-        self.assertEqual([n for n in self.world.notices if n[1].startswith('notice_case')], [(HR, 'notice_case_asked')], 'the owner is not asked')
+        self.assertEqual([n for n in self.world.notices if n[1] == ASKED or n[1].startswith('notice_case')], [(HR, ASKED)], 'the owner is not asked')
         for user in (A, B, PERSON, OWNER):
             self.act(user)
             self.assertEqual(self.code(window.decide, case, True), 'hr_head_only', user)
@@ -882,7 +885,7 @@ class Windows(OwnerSite):
         for about in (('Salary Slip', 'SLIP-H'), ('Employee', f'EMP-{HR}'), ('Payroll Entry', 'PAY-1'), ('Expense Claim', 'EXP-1')):
             self.world.notices.clear()
             case = self.done(A, window.ask, *about, self.WHY)['case']
-            self.assertEqual(self.world.notices, [(OWNER, 'notice_case_asked')], about)
+            self.assertEqual(self.world.notices, [(OWNER, ASKED)], about)
             for user in (HR, other, B):
                 self.act(user)
                 self.assertEqual(self.code(window.decide, case, True), 'owner_only', (about, user))
@@ -898,7 +901,7 @@ class Windows(OwnerSite):
         for about in (('Salary Slip', 'SLIP-O'), ('Employee', f'EMP-{OWNER}')):
             self.world.notices.clear()
             case = self.done(A, window.ask, *about, self.WHY)['case']
-            self.assertEqual(self.world.notices, [(OWNER, 'notice_case_asked')], about)
+            self.assertEqual(self.world.notices, [(OWNER, ASKED)], about)
             self.act(HR)
             self.assertEqual(self.code(window.decide, case, True), 'owner_only', about)
             self.done(OWNER, window.decide, case, True)
@@ -979,6 +982,33 @@ class Windows(OwnerSite):
                 self.act(HR)
                 self.assertEqual(self.code(window.decide, case, True), code)
 
+    def test_the_agreed_texts_and_the_codes_that_wait(self):
+        from erpnext_drive_integrations.custom_hr import personal_texts
+        self.assertEqual({code: personal_texts.text(code, name='Ravi') for code in personal_texts.TEXTS}, {
+            'notice_case_asked': 'Ravi asks to read one personal record. Open the request to see which one and why.',
+            'hr_head_only': 'Only the HR Head can answer this. Nothing was changed.',
+            'own_request': 'You cannot answer your own request. Nothing was changed.',
+            'no_hr_head': 'There is no HR Head who can answer. Ask the owner to name one. Nothing was changed.'})
+        for code in ('administrator_no_approval', 'heading_case_read', 'case_closed'):
+            self.assertEqual(personal_texts.text(code), code, 'not agreed: the code')
+        self.world.committed['User'][A]['full_name'] = 'Anna <b>'
+        case = self.asked()
+        self.assertEqual(window.heading(types.SimpleNamespace(setting_key=case)), 'heading_case_read')
+        self.assertNotIn('<', self.world.notices[-1][1])
+
+    def test_the_app_shows_the_entry_to_who_may_answer_and_the_start_asks_no_other_service(self):
+        from erpnext_drive_integrations.custom_hr import content_guard
+        self.there = None   # the sign-in service does not answer
+        for user, may in ((HR, True), (OWNER, True), (A, False), (PERSON, False)):
+            self.assertIs(window.may_answer(user), may, user)
+        with mock.patch.object(content_guard, 'read', lambda: {'people': {'u1': {'username': HR, 'email': HR, 'groups': ['*']}}, 'had': {}, 'v': 1}):
+            self.assertIs(window.may_answer(HR), False, 'an administrator of the sign-in service')
+        with mock.patch.object(content_guard, 'read', lambda: ownership.UNREADABLE), mock.patch.object(ownership, 'refuse', side_effect=AssertionError):
+            self.assertIs(window.may_answer(HR), False, 'not known, and no refusal in the answer')
+        self.world.committed['Employee'][f'EMP-{A}']['company_email'] = HR
+        self.act(HR)
+        self.assertIs(window.may_answer(HR), False, 'the second account of an administrator')
+
     def test_an_hr_heads_second_record_is_the_owners_too(self):
         self.world.committed['Employee'][f'EMP-{HR}']['cell_number'] = '+91 98765 43210'
         self.world.committed['Employee']['EMP-1'] = {'user_id': None, 'cell_number': '09876543210'}
@@ -990,7 +1020,7 @@ class Windows(OwnerSite):
         second = self.make_head('second@x')
         self.world.committed['Employee'][f'EMP-{A}']['company_email'] = second
         case = self.asked()
-        self.assertNotIn((second, 'notice_case_asked'), self.world.notices)
+        self.assertNotIn((second, ASKED), self.world.notices)
         self.act(second)
         self.assertEqual(self.code(window.decide, case, True), 'own_request', 'a second account of who asked')
         self.world.committed['User'][A]['roles'].append(HEAD)
@@ -1006,7 +1036,7 @@ class Windows(OwnerSite):
     def test_an_administrator_with_the_role_hr_head_is_refused_and_told(self):
         self.world.committed['User'][B]['roles'].append(HEAD)
         case = self.asked()
-        self.assertNotIn((B, 'notice_case_asked'), self.world.notices)
+        self.assertNotIn((B, ASKED), self.world.notices)
         self.act(B)
         self.assertEqual(self.code(window.decide, case, True), 'administrator_no_approval')
         self.act(B)

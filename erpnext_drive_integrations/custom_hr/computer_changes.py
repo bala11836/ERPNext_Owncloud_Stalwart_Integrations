@@ -344,7 +344,8 @@ def show(change):
         doctype, label, default, span, _owner_only = admin_phone.known_setting(row.setting_page, row.setting_key)
         if _stored(doctype, row.setting_key) != (row.before_value or ''):
             admin_phone.refuse_changed()
-    return {'change': change, 'page': row.setting_page, 'key': row.setting_key, 'label': label,
+    more = {'heading': _carrier(PERSONAL).heading(row)} if row.setting_page == PERSONAL else {}
+    return {**more, 'change': change, 'page': row.setting_page, 'key': row.setting_key, 'label': label,
             'default': admin_phone._plain(default), 'range': span, 'before': row.before_value or '',
             'value': row.new_value or '', 'reason': row.reason, 'started_at': _text(row.creation),
             'computer_signed_in_at': _text(row.computer_signed_in_at), 'expires_in_s': _seconds_left(row)}

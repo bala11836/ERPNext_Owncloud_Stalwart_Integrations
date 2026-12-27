@@ -202,7 +202,10 @@ It replaces decisions 13 and 26 of 1 December 2026 ("the HR Head and the admin")
   - No HR Head who can sign in and is no administrator: the question is refused at once (`no_hr_head`), and one that waits stays closed. The owner and the
     administrators do not step in; the owner gives somebody the role HR Head.
   - Who may answer is looked at anew when the question is asked, started on a computer and signed.
-  - The owner gets no message; each case that was read is a line in the Monday report ("opened a salary slip on Tuesday at 11:05."), under "Normal".
+  - The owner gets no message; each case that was read is a line in the Monday report, under "Normal": what was read, whose record it was, when, and who
+    approved it. The read is written with `whose` and `by` (names) for that sentence.
+  - Every step (asked, refused, opened, ended) is a line with its reason in the owner's log and, sealed, in the record of what administrators do.
+  - The phone app shows the entry only where `bootstrap` says `answers_personal_records`: the owner, and an HR Head who is no administrator.
 - **A window** for setting up or migration: the owner opens it for one administrator, the kinds chosen (employees, leave, pay), 7 days, 14 at most. It
   allows read, write, create, submit and import; no export, print, share or mail. It ends by itself or when the owner or that administrator ends
   it, and is never made longer. The role, the import files and a running import end with it; what came in stays, and the HR Head is asked to check it.
@@ -255,7 +258,8 @@ else works on, and only the server repairs it.
 **Settings (owner):** `personal_case_minutes` 60 (5 to 60), `personal_window_days` 7 (1 to 14), `personal_window_most_days` 14 (1 to 14).
 **Refusal codes of personal data:** `reason_needed`, `record_type_not_personal`, `record_not_found`, `case_unknown`, `case_waits_already`, `case_closed`,
 `administrator_unknown`, `hr_head_only`, `no_hr_head`, `administrator_no_approval`, `kinds_needed`, `days_not_allowed`, `window_open_already`, `window_closed`, `owner_needed`, `export_not_allowed`,
-`role_not_allowed`. Their texts are not agreed yet: people see the code, and no screen shows them.
+`role_not_allowed`, `own_request`. Agreed texts (owner, 27 December 2026) are in `personal_texts.py`: `notice_case_asked`, `hr_head_only`, `own_request`,
+`no_hr_head`. For the others people see the code until their text is agreed, and no screen shows them.
 
 **Refusal codes:** `owner_only`, `not_allowed`, `phone_only`, `signature_needed`, `phone_not_confirmed`, `owner_exists`, `owner_named_already`,
 `not_named`, `no_owner`, `several_owners`, `own_request`, `not_found`, `person_inactive`, `already_admin`, `not_admin`, `last_admin`, `role_profile`,

@@ -46,7 +46,7 @@ def role_words(roles, admin=False, approver=False, engineer=False, supervisor=Fa
 def extras(user, employee=None, approver=False, engineer=False, supervisor=False):
     import frappe
     from frappe.utils import get_url
-    from erpnext_drive_integrations.custom_hr import access_number, app_grants, app_release
+    from erpnext_drive_integrations.custom_hr import access_number, app_grants, app_release, personal_window
     from erpnext_drive_integrations.custom_hr.access import is_manager
     roles = sorted(set(frappe.get_roles(user)))
     words = role_words(roles, is_manager(user), approver, engineer, supervisor)
@@ -59,6 +59,8 @@ def extras(user, employee=None, approver=False, engineer=False, supervisor=False
            'office_mailbox': boxes[0] if boxes else None,
            # Owner, 5 December 2026: what the admin gave this person's app beyond their roles' modules.
            'granted': app_grants.granted(user), 'chat_name': chat_name(user),
+           # Owner, 27 December 2026: whether the app shows the questions about one personal record.
+           'answers_personal_records': personal_window.may_answer(user),
            'access_number': access_number.for_start(user)}
     release = app_release.current_release()
     if release:

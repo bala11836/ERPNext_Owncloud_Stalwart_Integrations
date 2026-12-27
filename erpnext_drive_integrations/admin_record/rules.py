@@ -403,7 +403,8 @@ def _counted(acts):
 
 
 def _nights(acts):
-    return len({(a['at'] - timedelta(hours=NIGHT[1])).date() for a in acts if a['at'].hour >= NIGHT[0] or a['at'].hour < NIGHT[1]})
+    # `case`: a step of a question about one personal record; somebody else may have done it.
+    return len({(a['at'] - timedelta(hours=NIGHT[1])).date() for a in acts if a['kind'] != 'case' and a['at'].hour >= NIGHT[0] or a['at'].hour < NIGHT[1]})
 
 
 def _usual(numbers):

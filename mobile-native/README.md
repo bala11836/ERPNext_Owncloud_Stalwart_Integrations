@@ -59,7 +59,8 @@ tap leads to a finished screen. This folder currently holds the foundation every
     a code (a 404 during a deploy, 408, 413, 425, a 403 page), an unknown or passing code, and any 429 keep it waiting
     until its age limit; it is asked `request_status` first at the next chance. An own online check-in or check-out goes at the latest a minute before
     its minutes end, whatever a hold or that wait says (OB12); the outbox times its own next send (a hold's end, that
-    last call), and a slow-down on a screen says the kept words ("Saved on this phone. It is sent by itself ...").
+    last call, `request_status` that a busy server did not answer: when the wait it named is over, else after as long as the save waited already,
+    5 s to 5 min; for a save made without signal always about 5 min), and a slow-down on a screen says the kept words ("Saved on this phone. It is sent by itself ...").
   - Bounded reads (b55, 8 Dec 2026; app `OfflineReads`): the reads through `OfflineReads.read` (Cockpit and its figures,
     My attendance, My team, HR's first page, Inbox and an entry, Tasks and a task page, other sign-ins) and the bar's
     Inbox and Tasks numbers end within 40 s, all their calls together. Past that the screen is answered as without a
@@ -411,7 +412,7 @@ tap leads to a finished screen. This folder currently holds the foundation every
   deleted with its record (b109). Only the signed-in person's items are shown or sent; the sign-out question lists them before
   they are erased, with what waits outside the outbox (P370, `otherUnsent`: a kept site walk, the signed
   fences drawn on the map (read from the safe when the question opens), a sealed leave draft, site
-  entry and exit times, the receiver's messages, how many chat messages (`ChatStore.unsentCount`; while chat is closed the number in `noBackupFilesDir/chat/unsent`, a count only), team marks and drawn fences refused for good; past the offline hours only how many); a key erase and another person erase them too, and so does `no_access`. An outbox that
+  entry and exit times, the receiver's messages, how many chat messages (`ChatStore.unsentCount`; while chat is closed the number in `noBackupFilesDir/chat/unsent`, a count only; a chat sign-in that made a new, empty store notes 0 there), team marks and drawn fences refused for good; past the offline hours only how many); a key erase and another person erase them too, and so does `no_access`. An outbox that
   cannot be read (`Safe.read`: stored, but not opened by the open key; never a locked app) is never written over: a line over
   the app and the sign-out question say so, and `no_access` or `account_disabled` erases it uncounted; both take the kept site walk, the sealed leave draft and the signed drawn fences too (`Account.forgetUnsent`; a fence the server had refused goes uncounted), counted with the site times and the unsent chat messages that go at the same moment; the same person let in again before they read the count reads it once in the app (`OutboxStore.tellErased`). The question is read off the main thread (`unsentParts`, at most 5 s); until then "Sign out" cannot be tapped. **Not yet:** team face marking without
   signal (the next piece), sending while the app is closed, an offline check-out without the offline copies (b34),
@@ -444,7 +445,8 @@ tap leads to a finished screen. This folder currently holds the foundation every
   answer per capture). An offline check-out, `self_correct` and one's own task add / start / wait / done go once they
   carry their late signature; an online check-in or check-out and `save_capture` are not taken by the token, so they
   are never copied. Each goes with the token in `X-Unformat-Send-Token` alone (never `Authorization`, a
-  cookie or the waiting check-in's header), asks `request_status` first after a lost answer, follows Retry-After and
+  cookie or the waiting check-in's header), asks `request_status` first after a lost answer (an answer to that question
+  that cannot be read, from a busy server, a gateway or a hotspot's page, plans the job again, J8), follows Retry-After and
   the busy hold, and runs one at a time with the open app's sending. The token and the copies are sealed with a second
   key in the chip that needs no fingerprint (StrongBox where the phone has it; deleted when the chip did not make it in
   hardware, AES-256 and without a fingerprint; usable only after the first unlock since a restart). Every wipe takes that
@@ -562,8 +564,9 @@ tap leads to a finished screen. This folder currently holds the foundation every
   name (`screen`, for example `COCKPIT` or `MORE.ATTENDANCE`). Low-memory and other ends are passed over: the server
   takes no kind for them.
 
-- **Sign-in** (`core` `SignIn`, `app` `Account.kt`): the person signs in with their passkey in the **phone's own
-  browser** (never a page inside the app), through the server's OAuth with PKCE S256 (a public client, no secret,
+- **Sign-in** (`core` `SignIn`, `app` `Account.kt`): the person signs in with the phone's own sign-in key inside the app
+  (P82, below) or, in test builds, with their passkey in the **phone's own browser** (never a page shown inside the app),
+  through the server's OAuth with PKCE S256 (a public client, no secret,
   scopes `all openid`). The browser hands back a one-time code through an **https App Link** (one host, one path,
   `autoVerify`; no private scheme). The link is believed only as the answer to the attempt this phone started: its
   `state` is compared first, it is used once, within 10 minutes (the server's code lives that long), and for one
@@ -691,7 +694,7 @@ tap leads to a finished screen. This folder currently holds the foundation every
   PKCE round (`MatrixSignIn`), then reading only (phase 1, cleanup 2.86); its own TLS with the four roots; a refused
   certificate says "Chat cannot connect safely. Update the app." (or the wrong-clock sentence, C22). The chat server,
   issuer and client ID are private build values (`erpChatServer`, `erpChatIssuer`, `erpChatClientId`), empty by
-  default: chat shut. **Wired** (b60, P1b): while someone is signed in, the Chat place is `ServerChatScreen.kt` on `ChatLink` (the gate's sentence, "Sign in to chat" through the library's round, or the chat screen); it is drawn again when the library says spaces, rooms or messages changed (no timer asks the server); a read that failed is tried again after 30 to 60 s only while Chat is in front; chat's client closes with the lock. **Sending text** (P1b phase 3): through the library's own send queue (kept in the sealed store, sent by itself when the signal is back), where the room's power levels let the person write; "Waiting to send" while queued, "Not sent: the message did not go through." when the library gave up, with "Try again" (the same transaction) and "Delete". The person's chat name is the start answer's `chat_name` (S3, CH-T2; `ChatConnect.chatName`, C23): none from a server without it; Chat is still a place of test builds (`Place.CHAT` test-only) and of the phone test's release (P387), not of a production release; test builds use a stand-in name when the server sends none (cleanup 2.87), the phone test's release says "Your chat name is not set yet. Ask the admin." **Chat alerts** (P73, phase 4): while chat runs, the phone's Google address is registered with the chat server as its pusher (kind `http`, format `event_id_only`: the alert carries IDs, never a name or a text), each time chat starts (the person opens Chat after an unlock) and when Google gives a new address while it runs; a call that fails is made again up to 5 times over about 15 to 30 minutes while chat runs; a new round begins when the network is back (after the 2 s and the random 0 to 60 s of everything that waits), at "Try again" on the Alerts screen and at chat's next start. The alert gateway's address and the app's ID there are private build values (`erpChatAlertsUrl`, `erpChatAlertsApp`), empty by default: no pusher, chat works as before. The chat server calls the gateway, the phone never does. Every wipe of chat with the app unlocked (sign-out, another person, the ERP or the chat server ending the sign-in) reads the session first and afterwards, best effort and on a thread of its own, removes the pusher and ends the chat sign-in (`ChatStore.goodbye`, C24); without signal, or locked, the server is not told and what still arrives is dropped. Nor is it told when the key is erased, after five misses or for a new fingerprint on the phone (`PhoneLock.erase` empties the safe first), when Android clears the app's data, or when the sign-in ended because it was unused too long (chat is not wiped then: the pusher stays, and what arrives is dropped). The safe is never read while the chat store's lock is held: the app's lock takes the two the other way round. How a chat push is read and shown: "The normal alerts" below. **Must-fixes before wiring** (b60, P1b phase 1): a read that fails (one space, one room, the whole hierarchy) is skipped and the last structure kept; one job makes and takes down everything of the library, so closing while it opens leaves no sync running, and the next client opens the store only after the last one closed it; every wipe (also `no_access`) deletes the store folder only once the client closed it; the store's key exists before the chat sign-in opens the store; every native object handed over is closed; the library's certificate refusal is read from its own error class (cleanup 2.87).
+  default: chat shut. **Wired** (b60, P1b): while someone is signed in, the Chat place is `ServerChatScreen.kt` on `ChatLink` (the gate's sentence, "Sign in to chat" through the library's round, walked inside the app (P392, below), or the chat screen); it is drawn again when the library says spaces, rooms or messages changed (no timer asks the server); a read that failed is tried again after 30 to 60 s only while Chat is in front; chat's client closes with the lock. **Sending text** (P1b phase 3): through the library's own send queue (kept in the sealed store, sent by itself when the signal is back), where the room's power levels let the person write; "Waiting to send" while queued, "Not sent: the message did not go through." when the library gave up, with "Try again" (the same transaction) and "Delete". The person's chat name is the start answer's `chat_name` (S3, CH-T2; `ChatConnect.chatName`, C23): none from a server without it; Chat is still a place of test builds (`Place.CHAT` test-only) and of the phone test's release (P387), not of a production release; without a name every build says "Your chat name is not set yet. Ask the admin." (P392) **Chat alerts** (P73, phase 4): while chat runs, the phone's Google address is registered with the chat server as its pusher (kind `http`, format `event_id_only`: the alert carries IDs, never a name or a text), each time chat starts (the person opens Chat after an unlock) and when Google gives a new address while it runs; a call that fails is made again up to 5 times over about 15 to 30 minutes while chat runs; a new round begins when the network is back (after the 2 s and the random 0 to 60 s of everything that waits), at "Try again" on the Alerts screen and at chat's next start. The alert gateway's address and the app's ID there are private build values (`erpChatAlertsUrl`, `erpChatAlertsApp`), empty by default: no pusher, chat works as before. The chat server calls the gateway, the phone never does. Every wipe of chat with the app unlocked (sign-out, another person, the ERP or the chat server ending the sign-in) reads the session first and afterwards, best effort and on a thread of its own, removes the pusher and ends the chat sign-in (`ChatStore.goodbye`, C24); without signal, or locked, the server is not told and what still arrives is dropped. Nor is it told when the key is erased, after five misses or for a new fingerprint on the phone (`PhoneLock.erase` empties the safe first), when Android clears the app's data, or when the sign-in ended because it was unused too long (chat is not wiped then: the pusher stays, and what arrives is dropped). The safe is never read while the chat store's lock is held: the app's lock takes the two the other way round. How a chat push is read and shown: "The normal alerts" below. **Must-fixes before wiring** (b60, P1b phase 1): a read that fails (one space, one room, the whole hierarchy) is skipped and the last structure kept; one job makes and takes down everything of the library, so closing while it opens leaves no sync running, and the next client opens the store only after the last one closed it; every wipe (also `no_access`) deletes the store folder only once the client closed it; the store's key exists before the chat sign-in opens the store; every native object handed over is closed; the library's certificate refusal is read from its own error class (cleanup 2.87).
 
 - **Tasks** (`core` `Tasks`, `app` `TasksScreen.kt`, `ServerTasks.kt`), the owner's team tasks (`team_tasks`, #218 ead47fb,
   which the test site runs): Mine (overdue, today, this week, later, to confirm, given by me) and Team (the board, for
@@ -718,7 +721,7 @@ tap leads to a finished screen. This folder currently holds the foundation every
   the stand-in (`TasksPreview.kt`). **Drawn to the owner's design of 5 December 2026 (group D):** the title with a
   "New task" capsule beside it; Mine | Team as one segmented switch; the filter chips All, Overdue, Today, To confirm,
   48 dp high (the design's 32 to 40 is below our rule; no "Done" chip, since the server sends open work only); each
-  task a card of 56 dp or more with the title on up to two lines, the status pill at its right and under it the
+  task a card of 56 dp or more with the whole title (as many lines as it needs), the status pill at its right and under it the
   project, the due date and the person; section headings in words, never in capitals; the task's page as one grouped
   card with its pills (how urgent it is, its state where that says more, its kind, its priority), the title, "Given by
   A → B", where and when, the description, what finishing needs, then "What happened so far" and the server's buttons
@@ -818,8 +821,8 @@ tap leads to a finished screen. This folder currently holds the foundation every
   view, nothing loaded); attachment names are cleaned; an answer past 2 MiB says to try again, then tell the admin; the mail
   types never print their contents in a log. The mail sign-in's rules (`MailSignIn`): the webmail's own client, PKCE S256, scopes `openid email profile
   offline_access office_mail`, return `/mail-signed-in` on the ERP's host.
-  **The mail sign-in** (b61 phase 2, `app` `MailLink.kt`): a second sign-in in the phone's browser with the same sign-in
-  service as the ERP's, back through its own App Link path; it is finished only for the person who started it, within
+  **The mail sign-in** (b61 phase 2, `app` `MailLink.kt`): a second sign-in with the same sign-in service as the ERP's,
+  walked inside the app (P392, below), its return read and never opened; it is finished only for the person who started it, within
   10 minutes, and only while the app is open. The pair, the session and the kept recent mail live in their own sealed
   file (`Safe.MAIL`), renewed one at a time with the new renewal stored before it is used; a refused renewal or a second
   refused access ends mail only. Mail is emptied with every wipe (sign-out, another person, the key erased or made
@@ -853,10 +856,10 @@ tap leads to a finished screen. This folder currently holds the foundation every
   in on a computer (the owner wants it seen, 5 December): where the route is offered it opens "Sign in on a computer";
   where it cannot run a tap shows only a notice with why (a build without a sign-in host: "Sign in on a computer comes
   in a later build."; a tablet; a phone without Bluetooth LE advertising): a 28 dp rounded card with a 44 dp tile and the heading "Computer sign-in", that sentence and one 48 dp "Close" capsule, as wide as the card from 1.5 times the phone's font
-  size; cleanup row 2.74). The first line is one line: the site is cut with an ellipsis where it must be, the date
+  size; cleanup row 2.74). The first line is one line where the site and the date fit side by side, and neither is ever cut; the date
   ("5 Dec 2026") never breaks; "Cockpit" is 24 sp; the QR button is 48 dp with a line, the account circle 44 dp in a 48
-  dp slot, 8 dp apart; from 1.3 times the phone's font size the line is over the title and the buttons, at the page's
-  width, and when the site would still be left with less than 64 dp the date goes on its own line under it (tested at double font size on 360 and 320 dp). The notice is 340 dp wide at most on a
+  dp slot, 8 dp apart; from 1.3 times the phone's font size, and wherever the site and the date do not fit beside the buttons, the line is over the title and the buttons, at the page's
+  width (with more than two lines of sites it is under them, so the buttons stay at the top); where the two do not fit side by side the site takes the lines it needs and the date goes on its own line under it (tested on 360 dp, and at double font size on 411, 360 and 320 dp). The notice is 340 dp wide at most on a
   phone and 400 on a tablet, over a 64% scrim, and scrolls. Under it "Online" or "Offline" (a pill of 36 dp or more) and the
   status line at 15 sp. The page's clock moves on every minute: the date turns at midnight and what is due
   that day becomes urgent without a new reading. Then
@@ -1501,7 +1504,7 @@ tap leads to a finished screen. This folder currently holds the foundation every
 - **The app's own sign-in key (P82, the owner's contract d6097fb):** `core` `WebAuthn` writes the WebAuthn bytes (client
   data, authenticator data with user present and verified and never backed up, counter 0, the COSE P-256 key, the
   `android-key` attestation object, strict canonical CBOR); `AppKey` makes one key per account in the phone's chip
-  under the lock's rules. **Enrolment** (`core` `AuthFlow`, `app` `KeyFlow.kt`, path table FL1-FL20): on the first
+  under the lock's rules. **Enrolment** (`core` `AuthFlow`, `app` `KeyFlow.kt`, path table FL1-FL21): on the first
   `approved` answer with `invitation_url` (or the verified App Link `/erp-mobile-invite` on the ERP host, only for a
   request this phone sent), the token is read from the link's fragment and the flow `erp-mobile-enrollment` runs at
   the app's own sign-in address through the flow API, in its own cookie jar (`X-authentik-CSRF` on every POST, no
@@ -1523,6 +1526,15 @@ tap leads to a finished screen. This folder currently holds the foundation every
   the re-key ("your key is gone" offers the re-key only when an enrolled key went with the lock's key). Besides a sign-in the key signs only a payload under one of two fixed first lines (PK35). Test
   builds keep "Sign in in the browser" beside it (`TestParts.browserSignIn`; cleanup list). **Open:** the ERP's
   token for the app's own sign-in (see the handbook, P82 point Q1).
+
+- **One sign-in for the ERP, Chat and Mail** (P392, `app` `OneSignIn.kt`; 24 December 2026): after the app's own sign-in its
+  cookies wait in memory (`SignInJar`) for the start answer; then mail and chat sign in with them by themselves, once, one
+  after the other, 60 seconds in all, each with its own code, PKCE proof and client; then the cookies go. A tap on "Sign in
+  to chat" or "Sign in to mail" is a round of its own with fresh cookies and one signature, whose question names the
+  service. The lock, a sign-out, a wipe, any ending of the ERP's sign-in and 10 minutes end every round at once
+  (`SignInJar.endAll`). A round never touches the sign-in key, `SignupStore`, the ERP's tokens or the door. A round walks to
+  two hosts only, the service's own and the sign-in service, and stops at anything it does not know (`KeyFlow.Round`).
+  Not in a production release (`CHAT_AND_MAIL`).
 
 - **Verify my number** (`core` `NumberCheck`, `app` `NumberCheckScreen.kt`; P184, owner 4 Dec 2026), under More, "This
   phone and the app", while someone is signed in (never a stand-in): the person's own phone sends one text message with
@@ -1747,7 +1759,7 @@ Decided by Claude under the project rule "decide tooling yourself":
   number and the name `1.0.0-test.<number>`, "TEST" after the app's name and on its icon (`app/src/testRelease/res`). It
   also shows the real Chat and the real Mail (`CHAT_AND_MAIL`, false in a production release and in a release without a
   number), never their stand-ins; `checkReleaseContents` stops when either page is missing from its file, or is in the
-  file of another release, and when a sign-in's return link is missing. **One command makes the file:**
+  file of another release, and when the ERP sign-in's return link is missing or any link but it and an invitation's is there. **One command makes the file:**
   `gradle :app:checkReleaseContents -PerpVersionCode=<number>`, with the private values set; it builds
   `app/build/outputs/apk/release/app-release-unsigned.apk` and checks it. `assembleRelease` alone skips these checks of the file. It is
   signed after the build with the test certificate, so it updates the test app on a phone; a production release has the

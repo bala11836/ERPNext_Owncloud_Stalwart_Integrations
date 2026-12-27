@@ -22,7 +22,8 @@ refuse = ownership.refuse
 
 def system_roles():
     """Roles only the system gives, for as long as their reason holds: nobody else ever does, the owner neither."""
-    return frozenset({rules.OWNER_ROLE})
+    from erpnext_drive_integrations.custom_hr import personal_window
+    return frozenset({rules.OWNER_ROLE, *personal_window.ROLES.values()})
 
 
 def opening_roles():
@@ -86,7 +87,8 @@ def owner_role(doc, admin):
 def strip(doc):
     """What a role profile or the setup wizard put on an administrator and the owner did not give comes off again."""
     if rules.ADMIN_ROLE in _held(doc) and not ownership.is_owner_account(doc.name):
-        extra = _held(doc) & opening_roles() - _given(ownership.readable(), doc.name)
+        from erpnext_drive_integrations.custom_hr import personal_window
+        extra = _held(doc) & opening_roles() - _given(ownership.readable(), doc.name) - personal_window.live_roles(doc.name)
         if extra:
             doc.set('roles', _without(doc.get('roles'), extra))
 

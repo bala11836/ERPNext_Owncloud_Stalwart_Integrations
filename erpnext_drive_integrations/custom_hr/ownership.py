@@ -38,7 +38,8 @@ PAD = 8192         # the sealed text's length tells nobody what is in it
 OPEN_LOCAL, READ_LOCAL = 'p398_open', 'p398_read'
 UNREADABLE = object()
 EMPTY = {'v': 0, 'owner': None, 'private': {}, 'next': None, 'admins': [], 'paused': {}, 'recovery': None,
-         'given': {}, 'waiting': {}}   # personal_roles: the roles that open personal data, by account
+         'given': {}, 'waiting': {},   # personal_roles: the roles that open personal data, by account
+         'open': {}}                   # personal_window: the single cases and windows that are open now
 SERVER = ('Administrator', 'Guest')
 
 

@@ -17,6 +17,7 @@ import json
 import frappe
 
 from erpnext_drive_integrations.custom_hr import personal_rules as rules
+from erpnext_drive_integrations.custom_hr import personal_window
 
 # Copies and logs: the field that names the record type they are about. Only System Manager reads these lists.
 KEPT = {'Version': 'ref_doctype', 'Deleted Document': 'deleted_doctype', 'Comment': 'reference_doctype',
@@ -45,7 +46,7 @@ def may_see(employee, user=None):
     user = user or frappe.session.user
     if not user or user == 'Guest' or not employee:
         return False
-    if sees_all(user) or employee in own_employees(user):
+    if sees_all(user) or employee in own_employees(user) or personal_window.live(user, 'employees'):
         return True
     return 'HR User' in set(frappe.get_roles(user)) and bool(frappe.has_permission('Employee', 'read', doc=employee, user=user))
 
@@ -64,6 +65,10 @@ def kept_query(user=None, doctype=None):
     if doctype == 'Prepared Report':
         return (f"({mine} OR `tabPrepared Report`.`report_name` NOT IN (SELECT `name` FROM `tabReport` "
                 f"WHERE `ref_doctype` IN ({_personal()})))")
+    if doctype == 'Data Import' and personal_window.live(user):   # their own, for the kinds that are open
+        opened = ', '.join(frappe.db.escape(each) for each in sorted((*rules.TYPES, 'Employee')) if personal_window.live_for(user, each))
+        return (f"(IFNULL(`tabData Import`.`reference_doctype`, '') NOT IN ({_personal()}) "
+                f"OR {mine} AND `tabData Import`.`reference_doctype` IN ({opened}))")
     clause = f"IFNULL(`tab{doctype}`.`{KEPT[doctype]}`, '') NOT IN ({_personal()})"
     return f"({mine} OR {clause})" if doctype in ('Comment', 'Communication') else clause
 
@@ -80,6 +85,8 @@ def kept_permission(doc, ptype=None, user=None, **_kwargs):
         about = doc.get(KEPT[doctype])
     if about not in rules.RIGHTS:
         return True
+    if doctype == 'Data Import':
+        return doc.get('owner') in (None, user) and personal_window.live_for(user, about)
     # Their own comment or mail; and Frappe's own rule answers for everyone who may open the record itself.
     from erpnext_drive_integrations.custom_hr import access
     return doctype in ('Comment', 'Communication', 'Prepared Report') and (doc.get('owner') == user or not access.is_manager(user))
@@ -132,6 +139,9 @@ def watch_forms():
 
 def may_open_file(doc, user=None):
     user = user or frappe.session.user
+    if doc.get('attached_to_doctype') == 'Data Import':   # what was brought in during a window closes with it
+        about = frappe.db.get_value('Data Import', doc.get('attached_to_name'), 'reference_doctype')
+        return about not in rules.RIGHTS or sees_all(user) or not _administrator(user) or personal_window.live_for(user, about)
     if doc.get('attached_to_doctype') != 'Employee' or user == doc.get('owner') and not _administrator(user):
         return True
     if doc.get('attached_to_field') == 'image' or may_see(doc.get('attached_to_name'), user):
@@ -153,7 +163,7 @@ def file_query(user=None, doctype=None):
     if sees_all(user) or 'HR User' in set(frappe.get_roles(user)):
         return ''
     mine = ', '.join(frappe.db.escape(each) for each in own_employees(user)) or "''"
-    return ("(IFNULL(`tabFile`.`attached_to_doctype`, '') != 'Employee' OR IFNULL(`tabFile`.`attached_to_field`, '') = 'image' "
+    return ("(IFNULL(`tabFile`.`attached_to_doctype`, '') NOT IN ('Employee', 'Data Import') OR IFNULL(`tabFile`.`attached_to_field`, '') = 'image' "
             f"OR `tabFile`.`attached_to_name` IN ({mine}))")
 
 
@@ -244,6 +254,18 @@ def _right(doctype, role, level, allowed):
         add_permission(doctype, role, level)
     for right in allowed:
         update_permission_property(doctype, role, level, right, 1, validate=False)
+
+
+def _only(doctype, role, level, allowed):
+    """Exactly these rights for this role on this type and level."""
+    from frappe.permissions import add_permission
+    where = {'parent': doctype, 'role': role, 'permlevel': level, 'if_owner': 0}
+    if not frappe.db.exists('Custom DocPerm', where):
+        add_permission(doctype, role, level)
+    every = ('read', 'write', 'create', 'submit', 'cancel', 'delete', 'amend', 'report', 'export', 'import', 'share', 'print', 'email', 'select')
+    frappe.db.set_value('Custom DocPerm', frappe.db.get_value('Custom DocPerm', where, 'name'),
+                        {right: int(right in allowed) for right in every}, update_modified=False)
+    frappe.clear_cache(doctype=doctype)
 
 
 def sync_owner():

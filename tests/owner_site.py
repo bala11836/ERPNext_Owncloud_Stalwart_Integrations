@@ -186,8 +186,8 @@ class World:
             return Row({f: row.get(f) for f in field})
         return row.get(field)
 
-    def set_value(self, doctype, name, field, value, **_):
-        self.write(doctype, name, dict(self.rows(doctype).get(name) or {}, **{field: value}))
+    def set_value(self, doctype, name, field, value=None, **_):
+        self.write(doctype, name, dict(self.rows(doctype).get(name) or {}, **(field if isinstance(field, dict) else {field: value})))
 
     def get_all(self, doctype, filters=None, fields=None, pluck=None, **_):
         filters = filters or {}
@@ -211,11 +211,15 @@ class World:
     def get_doc(self, *args, **_):
         if isinstance(args[0], dict):
             row = args[0]
+            if row['doctype'] == 'Personal Data Case':
+                row = dict(row, name=f"CASE-{len(self.rows('Personal Data Case')) + 1}", creation=gates.NOW[0])
+                return types.SimpleNamespace(insert=lambda **_: self.write('Personal Data Case', row['name'], row), flags=Bag(), name=row['name'])
             keep = {'Notification Log': lambda: self.notices.append((row['for_user'], row['subject'])),
                     'Activity Log': lambda: self.logs.append(row)}.get(row['doctype'], lambda: self.write(
                         row['doctype'], row['name'], {k: v for k, v in row.items() if k not in ('doctype', '__newname')}))
             return types.SimpleNamespace(insert=lambda **_: keep(), flags=Bag())
-        assert args[0] == 'User', args
+        if args[0] != 'User':
+            return Row(self.rows(args[0])[args[1]], doctype=args[0], name=args[1])
         return Account(self, args[1])
 
     def event(self, doctype, event, doc, **more):

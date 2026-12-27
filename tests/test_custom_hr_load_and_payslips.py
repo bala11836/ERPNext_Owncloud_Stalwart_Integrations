@@ -463,6 +463,8 @@ class PayPrivacy(Harness):
         self.data = personal_data
         # who the owner is: tests/test_personal_data.py
         self.patch(access, 'sees_people', lambda user=None: user in ('Administrator', 'owner@x'))
+        from erpnext_drive_integrations.custom_hr import personal_window
+        self.patch(personal_window, 'live', lambda user, kind=None: False)   # tests/test_personal_data.py has the window
         f.has_permission = lambda *a, **k: True
         f.db.get_single_value = lambda *a: 0
         self.records = {}

@@ -1,0 +1,499 @@
+"""How an administrator gets to personal records for a while (owner, 27 December 2026).
+
+* **A single case**: an administrator asks for one named record with a reason (`ask`); the owner answers (`decide`). For
+  `personal_case_minutes` that administrator reads that record through one call (`read`), and nothing else opens.
+* **A window**, for setting a company up or moving its data in: the owner opens it (`open_window`) for one named administrator,
+  chosen kinds of records and at most 14 days. While it is open the account holds one role for each kind (`ROLES`): read, write,
+  create, submit and import. No export, print, share, report or mail.
+* **It ends by itself**, or when the owner or that administrator ends it (`finish`). It is never made longer: the owner opens a new
+  one. The roles then come off, a running import stops at its next row and the import files close. What was brought in stays, and
+  the HR Head is asked to check it.
+* **What counts is the sealed owner record** (`ownership`, its part `open`), not the row of Personal Data Case, which is the
+  history: a changed row opens nothing. An administrator who is removed or paused has nothing open.
+* **The owner's word** is a signed call on the key phone. The app has no screen for it yet; until then the owner starts the question
+  on their own computer and confirms it with the app's "Confirm a change from the computer" (`question`, `computer_changes`).
+* It gives no other role and opens neither the records of administrators nor their guard, and nothing in Drive, mail or chat.
+"""
+import datetime
+
+import frappe
+
+from erpnext_drive_integrations.custom_hr import owner_rules, ownership, personal_texts
+from erpnext_drive_integrations.custom_hr import personal_rules as rules
+
+DOCTYPE = 'Personal Data Case'
+PAGE = 'personal_data'   # what computer_changes calls such a question
+RECORD, WINDOW = 'record', 'window'
+WAITING, OPEN, REFUSED, ENDED = 'Waiting', 'Open', 'Refused', 'Ended'
+MOST_DAYS = 14           # the owner's limit (27 December 2026); no setting goes past it
+WAITS_DAYS = 7           # a question nobody answered ends
+ROLES = {kind: f'Records Window {kind.title()}' for kind in rules.KINDS}
+ALLOWED = ('read', 'write', 'create', 'submit', 'import')
+NOT_SHOWN = {'Password', 'Attach', 'Attach Image', 'Signature', 'Barcode', 'HTML', 'Button', 'Image', 'Geolocation',
+             'Section Break', 'Column Break', 'Tab Break', 'Fold', 'Heading'}
+
+
+def refuse(code, exc=None):
+    from erpnext_drive_integrations.custom_hr import presence
+    presence.refuse(personal_texts.text(code), code, exc or frappe.PermissionError)
+
+
+# ---------- what is open ----------
+
+def _counts(state, entry, now=None):
+    return owner_rules.among(entry['user'], state['admins']) and not owner_rules.among(entry['user'], state['paused']) \
+        and ownership.when(entry['until']) > (now or ownership.now())
+
+
+def _entries(user, state=None):
+    """{case: entry} of what is open for this account now; nothing while the owner record cannot be read."""
+    state = state or ownership.readable()
+    if not state or not user:
+        return {}
+    return {case: entry for case, entry in (state.get('open') or {}).items()
+            if owner_rules.one_account(entry['user'], user) and _counts(state, entry)}
+
+
+def live(user, kind=None):
+    """Whether a window for this kind (any kind without one) is open for this account."""
+    return any(entry['kind'] == WINDOW and (kind is None or kind in entry['kinds']) for entry in _entries(user).values())
+
+
+def live_for(user, doctype):
+    return doctype in rules.KIND_OF and live(user, rules.KIND_OF[doctype]) or doctype == 'Employee' and live(user)
+
+
+def live_roles(user, state=None):
+    return {ROLES[kind] for entry in _entries(user, state).values() if entry['kind'] == WINDOW for kind in entry['kinds']}
+
+
+def window_of(user):
+    """Hook `admin_record_window`: the case that every line of the record carries while this account's window is open."""
+    return next((case for case, entry in _entries(user).items() if entry['kind'] == WINDOW), None)
+
+
+# ---------- the administrator asks and reads ----------
+
+def _administrator(user):
+    state = ownership.current()
+    found = next((each for each in (state or {}).get('admins', ()) if owner_rules.one_account(each, user)), None)
+    if not found or owner_rules.among(found, state['paused']) or user in ownership.SERVER:
+        refuse('administrator_unknown')
+    return found
+
+
+def _reason(reason):
+    from erpnext_drive_integrations.custom_hr import computer_changes
+    if not str(reason or '').strip():
+        refuse('reason_needed', frappe.ValidationError)
+    return computer_changes.typed_reason(reason)
+
+
+def ask(record_type, record_name, reason):
+    """An administrator asks to read one record. Nothing opens; the owner is told."""
+    user = _administrator(frappe.session.user)
+    reason = _reason(reason)
+    record_type, record_name = str(record_type or '').strip(), str(record_name or '').strip()
+    if record_type != 'Employee' and record_type not in rules.KIND_OF:
+        refuse('record_type_not_personal', frappe.ValidationError)
+    if not frappe.db.exists(record_type, record_name):
+        refuse('record_not_found', frappe.ValidationError)
+    if frappe.get_all(DOCTYPE, filters={'administrator': user, 'state': WAITING, 'record_type': record_type,
+                                        'record_name': record_name}, pluck='name'):
+        refuse('case_waits_already', frappe.ValidationError)
+    case = _write(kind=RECORD, state=WAITING, administrator=user, reason=reason, record_type=record_type, record_name=record_name)
+    _tell(ownership.users(), 'notice_case_asked')
+    return {'code': 'done', 'case': case}
+
+
+def read(case):
+    """The one record of an open case, as values: no files, pictures or passwords. Every read is written down."""
+    user = _administrator(frappe.session.user)
+    entry = _entries(user).get(str(case or ''))
+    if not entry or entry['kind'] != RECORD:
+        _note('refused', None, None, case, code='case_closed')
+        refuse('case_closed')
+    if not frappe.db.exists(entry['type'], entry['name']):
+        refuse('record_not_found', frappe.ValidationError)
+    doc = frappe.get_doc(entry['type'], entry['name'])
+    _note('open', entry['type'], entry['name'], case)
+    return {'code': 'done', 'case': case, 'record_type': entry['type'], 'record_name': entry['name'],
+            'until': ownership.shown(entry['until']), 'fields': _values(doc)}
+
+
+def _values(doc, inside=True):
+    shown = []
+    for field in frappe.get_meta(doc.doctype).fields:
+        value = doc.get(field.fieldname)
+        if field.fieldtype in NOT_SHOWN or value in (None, '', []) or field.fieldname in ('amended_from', 'naming_series'):
+            continue
+        if field.fieldtype in ('Table', 'Table MultiSelect'):
+            if inside:
+                shown.append({'label': field.label or field.fieldname, 'rows': [_values(row, False) for row in value]})
+            continue
+        shown.append({'label': field.label or field.fieldname, 'value': str(value)})
+    return shown
+
+
+def mine():
+    """An administrator's own questions and windows, newest first."""
+    user = _administrator(frappe.session.user)
+    return {'cases': [_public(row) for row in _rows({'administrator': user})]}
+
+
+# ---------- the owner answers ----------
+
+def waiting():
+    """For the owner: what waits, what is open and which roles of administrators wait (personal_roles)."""
+    from erpnext_drive_integrations.custom_hr import access
+    ownership.current()
+    if not access.is_owner():
+        ownership.refuse('owner_only')
+    state = ownership.current() or {}
+    return {'waiting': [_public(row) for row in _rows({'state': WAITING})], 'open': [_public(row) for row in _rows({'state': OPEN})],
+            'roles': {user: list(roles) for user, roles in (state.get('waiting') or {}).items()}, 'kinds': list(rules.KINDS),
+            'days': _days(None), 'most_days': _most()}
+
+
+def decide(case, approve):
+    """The owner's signed answer to a question."""
+    ownership.signed_owner()
+    return _decide(case, approve)
+
+
+def _decide(case, approve):
+    from erpnext_drive_integrations.custom_hr import presence
+    row = _locked(case)
+    if row.state != WAITING:
+        refuse('case_closed')
+    if not approve:
+        _close(row, REFUSED, 'refused')
+        _tell([row.administrator], 'notice_case_refused')
+        return {'code': 'done', 'case': row.name, 'state': REFUSED}
+    minutes = min(60, int(presence.setting('personal_case_minutes')))
+    return _open(row, {'user': _administrator(row.administrator), 'kind': RECORD, 'type': row.record_type, 'name': row.record_name},
+                 datetime.timedelta(minutes=minutes), 'notice_case_opened')
+
+
+def open_window(user, kinds, days, reason):
+    """The owner's signed call on the phone."""
+    ownership.signed_owner()
+    return _open_window(*_window(user, kinds, days), _reason(reason))
+
+
+def _most():
+    from erpnext_drive_integrations.custom_hr import presence
+    return min(MOST_DAYS, int(presence.setting('personal_window_most_days')))
+
+
+def _days(days):
+    """The days asked for; without a number the standard ones."""
+    from erpnext_drive_integrations.custom_hr import presence
+    if days in (None, ''):
+        return min(_most(), int(presence.setting('personal_window_days')))
+    if not str(days).isdigit() or not 1 <= int(days) <= _most():
+        refuse('days_not_allowed', frappe.ValidationError)
+    return int(days)
+
+
+def _window(user, kinds, days):
+    kinds = [each.strip() for each in (kinds.split(',') if isinstance(kinds, str) else kinds or [])]
+    if not kinds or set(kinds) - set(rules.KINDS):
+        refuse('kinds_needed', frappe.ValidationError)
+    user = _administrator(user)
+    if live(user):
+        refuse('window_open_already')   # it never extends: the owner ends it first
+    return user, [kind for kind in rules.KINDS if kind in kinds], _days(days)
+
+
+def _open_window(user, kinds, days, reason):
+    case = _write(kind=WINDOW, state=WAITING, administrator=user, reason=reason, data_kinds=', '.join(kinds), days=days)
+    return _open(_locked(case), {'user': user, 'kind': WINDOW, 'kinds': kinds}, datetime.timedelta(days=days), 'notice_window_opened')
+
+
+def _open(row, entry, lasts, notice):
+    until = ownership.now() + lasts
+    with ownership.change() as state:
+        if entry['kind'] == WINDOW and any(each['kind'] == WINDOW for each in _entries(entry['user'], state).values()):
+            refuse('window_open_already')
+        state.setdefault('open', {})[row.name] = dict(entry, until=until.isoformat())
+        if entry['kind'] == WINDOW:
+            _put_roles(entry['user'], live_roles(entry['user'], state))
+    frappe.db.set_value(DOCTYPE, row.name, {'state': OPEN, 'opened_at': frappe.utils.now_datetime(), 'opened_by': frappe.session.user,
+                                            'ends_at': ownership.shown(until.isoformat())})
+    ownership.record(f'{entry["user"]}: opened {_what(entry)} until {ownership.shown(until.isoformat())}', row.reason)
+    _tell([entry['user']], notice)
+    return {'code': 'done', 'case': row.name, 'state': OPEN, 'until': ownership.shown(until.isoformat())}
+
+
+def _what(entry):
+    return f'{entry["type"]} {entry["name"]}' if entry['kind'] == RECORD else 'the records ' + ', '.join(entry['kinds'])
+
+
+# ---------- the end ----------
+
+def finish(case):
+    """The owner, or the administrator it was opened for, ends it. It only takes something away: no signature."""
+    from erpnext_drive_integrations.custom_hr import access
+    user, row = frappe.session.user, _locked(case)
+    if not access.is_owner() and not (owner_rules.one_account(row.administrator, user) and _administrator(user)):
+        refuse('case_unknown')
+    if row.state == WAITING:
+        _close(row, ENDED, 'withdrawn')
+    elif row.state == OPEN:
+        _end(row.name, 'finished')
+    return {'code': 'done', 'case': row.name, 'state': _row(row.name).state}
+
+
+def _end(case, because):
+    with ownership.change() as state:
+        entry = (state.get('open') or {}).pop(case, None)
+        if entry and entry['kind'] == WINDOW:
+            _put_roles(entry['user'], live_roles(entry['user'], state))
+    row = _row(case)
+    if row and row.state == OPEN:
+        _close(row, ENDED, because)
+    if entry:
+        ownership.record(f'{entry["user"]}: closed {_what(entry)} ({because})')
+        if entry['kind'] == WINDOW:
+            _tell({entry['user'], *ownership.users()}, 'notice_window_ended')
+            _tell(_heads(), 'notice_window_check')
+
+
+def _heads():
+    return frappe.get_all('Has Role', filters={'role': rules.HEAD, 'parenttype': 'User'}, pluck='parent') or []
+
+
+def over(user=None):
+    """The cases whose time is up, or whose person is no administrator any more or paused."""
+    state = ownership.readable()
+    return [] if not state else [case for case, entry in (state.get('open') or {}).items()
+                                 if (user is None or owner_rules.one_account(entry['user'], user)) and not _counts(state, entry)]
+
+
+def tick():
+    """Every ten minutes: what is over ends. Also a window role that no open window explains, and a question nobody answered."""
+    for case in over():
+        _end(case, 'time')
+        frappe.db.commit()
+    held = frappe.get_all('Has Role', filters={'role': ['in', sorted(ROLES.values())], 'parenttype': 'User'}, fields=['parent', 'role']) or []
+    for user in sorted({row['parent'] for row in held if row['role'] in ROLES.values()}):
+        if {row['role'] for row in held if row['parent'] == user} & set(ROLES.values()) != live_roles(user):
+            _put_roles(user, live_roles(user))
+    limit = frappe.utils.now_datetime() - datetime.timedelta(days=WAITS_DAYS)
+    for row in _rows({'state': WAITING}):
+        if frappe.utils.get_datetime(row.creation) < limit:
+            _close(row, ENDED, 'time')
+
+
+def before_work():
+    """auth_hooks and before_job: a window that is over ends before anything else of this person runs. Nothing of the request has
+    been written yet, so this is saved on its own; if it cannot be, nothing runs."""
+    user = frappe.session.user
+    if user in (None, '', *ownership.SERVER) or not over(user):
+        return
+    for case in over(user):
+        _end(case, 'time')
+    frappe.db.commit()
+
+
+def before_job(method=None, kwargs=None, transaction_type=None, **_more):
+    before_work()
+
+
+def guard_import(doc, method=None):
+    """validate of every personal type: an import started in a window writes nothing more once it is over. The owner record is read
+    anew at every row, because the import runs for a long time in one job."""
+    if not frappe.flags.get('in_import'):
+        return
+    user = frappe.session.user
+    if set(frappe.get_roles(user)) & set(ROLES.values()):
+        ownership.forget()
+        if not live_for(user, doc.get('doctype')):
+            refuse('window_closed')
+
+
+def _put_roles(user, roles):
+    """Exactly these window roles on the account."""
+    from erpnext_drive_integrations.custom_hr import administrators
+    if not frappe.db.exists('User', user):
+        return
+    doc = frappe.get_doc('User', user)
+    doc.set('roles', [row for row in doc.get('roles') or [] if row.get('role') not in ROLES.values()])
+    for role in sorted(roles):
+        doc.append('roles', {'role': role})
+    with administrators._authority():
+        doc.save(ignore_permissions=True)
+
+
+# ---------- the question on the owner's computer ----------
+
+def question(case=None, user=None, kinds=None, days=None, reason=None):
+    """The owner starts the answer on their computer: the QR code of a change that the app confirms. For a case, or for a new window."""
+    from erpnext_drive_integrations.custom_hr import access, computer_changes
+    owner, record = computer_changes.require_admin_computer()
+    ownership.current()
+    if not access.is_owner(owner):
+        ownership.refuse('owner_only')
+    if case:
+        row = _locked(case)
+        if row.state != WAITING or row.kind != RECORD:
+            refuse('case_closed')
+        _administrator(row.administrator)
+        reason = row.reason
+    else:
+        reason = _reason(reason)
+        user, kinds, days = _window(user, kinds, days)
+        row = _locked(_write(kind=WINDOW, state=WAITING, administrator=user, reason=reason, data_kinds=', '.join(kinds), days=days))
+    return computer_changes.keep(owner, record, PAGE, row.name, '', _asked(row), reason)
+
+
+def _asked(row):
+    """What the phone shows as the new value, and what the owner's signature then covers."""
+    who = f'{ownership.full_name(row.administrator)} ({row.administrator})'
+    if row.kind == RECORD:
+        person = None
+        if frappe.get_meta(row.record_type).has_field('employee_name'):
+            person = frappe.db.get_value(row.record_type, row.record_name, 'employee_name')
+        return '\n'.join([who, f'{row.record_type}: {row.record_name}' + (f' ({person})' if person else '')])
+    return '\n'.join([who, row.data_kinds, f'{row.days} days'])
+
+
+def about(change):
+    """`computer_changes.show`: (label, default, range)."""
+    row = _row(change.setting_key)
+    if not row or row.state != WAITING or _asked(row) != change.new_value:
+        from erpnext_drive_integrations.custom_hr import admin_phone
+        admin_phone.refuse_changed()
+    return DOCTYPE, '', None
+
+
+def approve(change, user, note):
+    """`computer_changes.confirm`, after the person, the phone, the signature and the question were checked."""
+    from erpnext_drive_integrations.custom_hr import access
+    if not access.is_owner(user):
+        ownership.refuse('owner_only')
+    row = _locked(change.setting_key)
+    about(change)
+    if row.kind == RECORD:
+        _decide(row.name, True)
+    else:
+        user, kinds, days = _window(row.administrator, row.data_kinds, row.days)
+        _open(row, {'user': user, 'kind': WINDOW, 'kinds': kinds}, datetime.timedelta(days=days), 'notice_window_opened')
+    return {'code': 'done', 'page': change.setting_page, 'key': change.setting_key, 'value': change.new_value}
+
+
+# ---------- a site without an owner ----------
+
+def guard_new_site(doc, method=None):
+    """before_insert of every personal type and of an import of one: until the owner is confirmed, no administrator brings personal
+    records in, and neither does the built-in account. An HR Head does, and so do commands on the server."""
+    from erpnext_drive_integrations.custom_hr import access, administrators
+    user = frappe.session.user
+    if administrators._may() or getattr(frappe.local, 'request', None) is None and not frappe.flags.get('in_import'):
+        return
+    about = doc.get('reference_doctype') if doc.get('doctype') == 'Data Import' else doc.get('doctype')
+    if about not in rules.RIGHTS or (doc.get('flags') or {}).get('ignore_permissions') or administrators.built_in_closed():
+        return   # not personal; our own code, which has its own rules; or a site with an owner
+    if user == 'Administrator' or access.ADMIN_ROLE in set(frappe.get_roles(user)):
+        if doc.get('doctype') != 'Data Import' and doc.get('employee') and user != 'Administrator':
+            from erpnext_drive_integrations.custom_hr import personal_data
+            if doc.get('employee') in personal_data.own_employees(user):
+                return   # their own leave
+        refuse('owner_needed')
+
+
+# ---------- Frappe's template with records in it ----------
+
+@frappe.whitelist()
+def download_template(doctype, export_fields=None, export_records=None, export_filters=None, file_type='CSV'):
+    """Frappe's import template can carry every record of the type and asks only for the right to read it: here also for the
+    right to export, where the type is personal."""
+    from frappe.core.doctype.data_import.data_import import download_template as original
+    if doctype in rules.RIGHTS and export_records != 'blank_template' and not frappe.has_permission(doctype, 'export'):
+        refuse('export_not_allowed')
+    return original(doctype, export_fields, export_records, export_filters, file_type)
+
+
+# ---------- rights of the window's roles ----------
+
+def setup():
+    """After every migrate, after `personal_data.setup`."""
+    from erpnext_drive_integrations.custom_hr import personal_data
+    for role in ROLES.values():
+        if not frappe.db.exists('Role', role):
+            frappe.get_doc({'doctype': 'Role', 'role_name': role, 'desk_access': 1}).insert(ignore_permissions=True)
+    for kind, types in rules.KINDS.items():
+        for doctype in types:
+            if frappe.db.exists('DocType', doctype):
+                meta = frappe.get_meta(doctype)
+                allowed = [right for right in ALLOWED if (right != 'submit' or meta.is_submittable) and (right != 'import' or meta.allow_import)]
+                personal_data._only(doctype, ROLES[kind], 0, allowed)
+    personal_data._only('Employee', ROLES['employees'], 0, ('read', 'write', 'create', 'import'))
+    personal_data._only('Employee', ROLES['employees'], rules.PERSONAL_LEVEL, ('read', 'write'))
+    personal_data._only('Employee', ROLES['leave'], 0, ('read',))
+    personal_data._only('Employee', ROLES['pay'], 0, ('read', 'write', 'import'))
+    personal_data._only('Employee', ROLES['pay'], rules.PAY_LEVEL, ('read', 'write'))
+
+
+# ---------- one row ----------
+
+FIELDS = ['name', 'kind', 'state', 'administrator', 'reason', 'record_type', 'record_name', 'data_kinds', 'days', 'opened_at', 'ends_at',
+          'closed_because', 'closed_at', 'creation']
+
+
+def _write(**values):
+    doc = frappe.get_doc(dict(values, doctype=DOCTYPE))
+    doc.flags.field_service = True
+    doc.insert(ignore_permissions=True)
+    return doc.name
+
+
+def _row(case):
+    return frappe.db.get_value(DOCTYPE, str(case or ''), FIELDS, as_dict=True)
+
+
+def _locked(case):
+    from erpnext_drive_integrations.custom_hr import request_log
+    try:
+        row = frappe.db.get_value(DOCTYPE, str(case or ''), FIELDS, as_dict=True, for_update=True)
+    except request_log._busy():
+        request_log.in_progress()
+    if not row:
+        refuse('case_unknown')
+    return row
+
+
+def _rows(filters):
+    return frappe.get_all(DOCTYPE, filters=filters, fields=FIELDS, order_by='creation desc', limit=100)
+
+
+def _public(row):
+    return {key: str(row.get(key)) if key in ('opened_at', 'ends_at', 'closed_at', 'creation') and row.get(key) else row.get(key)
+            for key in FIELDS} | {'administrator_name': ownership.full_name(row.get('administrator'))}
+
+
+def _close(row, state, because):
+    frappe.db.set_value(DOCTYPE, row.name, {'state': state, 'closed_because': because, 'closed_at': frappe.utils.now_datetime(),
+                                            'closed_by': frappe.session.user})
+
+
+def _tell(people, code):
+    """The bell of the ERP; the notice names no record and no person's data. It never stops what it tells of."""
+    for user in sorted({str(each) for each in people if each and each not in ownership.SERVER}):
+        try:
+            if frappe.db.get_value('User', user, 'enabled'):
+                frappe.get_doc({'doctype': 'Notification Log', 'subject': personal_texts.text(code), 'for_user': user,
+                                'type': 'Alert'}).insert(ignore_permissions=True)
+        except Exception:  # noqa: BLE001
+            frappe.log_error(title='A notice about a personal data case was not sent')
+
+
+def _note(kind, doctype, name, case, code=None):
+    """One line in the record of what administrators do (admin_record)."""
+    try:
+        from erpnext_drive_integrations.admin_record import rules as theirs
+        from erpnext_drive_integrations.admin_record import service
+    except ImportError:
+        return
+    service.note(kind, theirs.PRIVATE.get(doctype) or 'other', 'personal_data_read', doctype, name, code=code, case=case)

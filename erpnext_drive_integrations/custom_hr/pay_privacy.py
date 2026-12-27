@@ -28,6 +28,8 @@ The hooks live in `custom_hr/pay_hooks.py`, which the app loads whether or not f
 """
 import frappe
 
+from erpnext_drive_integrations.custom_hr import personal_window
+
 # The pay records, checked against Frappe HR v16.60.0 (1 December 2026). Each has an `employee` link and shows or
 # changes pay: the Employee role reads (and on several, writes, creates or submits) all of them except Additional
 # Salary (kept here so a later role change cannot open it). Left out: Gratuity, Full and Final Statement and Arrear
@@ -65,7 +67,7 @@ def may_see(employee, user):
 def query(user=None, doctype=None):
     """permission_query_conditions for PAY_DOCTYPES: nothing for who sees all; otherwise only one's own."""
     user = user or frappe.session.user
-    if sees_all(user):
+    if sees_all(user) or personal_window.live(user, 'pay'):   # the owner opened a window (setting up, migration)
         return ''
     table = f'`tab{doctype or "Salary Slip"}`'
     mine = own_employees(user)
@@ -78,7 +80,7 @@ def has_permission(doc, ptype=None, user=None, debug=False, **kwargs):
     """has_permission for PAY_DOCTYPES, for every kind of access. Frappe treats any falsy answer as a refusal (v16
     `has_controller_permissions`), so this answers True where it does not object."""
     user = user or frappe.session.user
-    return may_see(doc.get('employee'), user)
+    return may_see(doc.get('employee'), user) or personal_window.live(user, 'pay')
 
 
 def _pay_employee(doctype, name):

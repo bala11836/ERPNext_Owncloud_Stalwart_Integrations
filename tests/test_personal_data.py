@@ -4,6 +4,7 @@ that open personal data are the owner's to give, nobody acts as somebody else, a
 What only a real site shows (Frappe applying the rights to lists, forms, reports and files) is in the SOP
 docs/sop/personal-data.md, "Checks on the test site".
 """
+import datetime
 import json
 import sys
 import types
@@ -17,7 +18,10 @@ sys.path.insert(0, str(ROOT / 'tests'))
 from owner_site import (A, B, C, OWNER, PERSON, Account, OwnerSite, Row, administrators, fake, owner_rules,  # noqa: E402
                         ownership)
 from erpnext_drive_integrations.custom_hr import (access, permissions, personal_data, personal_hooks,  # noqa: E402
-                                                   personal_insights, personal_roles, personal_rules)
+                                                   personal_insights, personal_roles, personal_rules, presence)
+from erpnext_drive_integrations.custom_hr import personal_rules as rules  # noqa: E402
+from erpnext_drive_integrations.custom_hr import personal_window as window  # noqa: E402
+from owner_site import gates  # noqa: E402
 
 HEAD, EXEC = 'HR Manager', 'HR User'
 
@@ -610,6 +614,261 @@ class TheBuiltInAccount(OwnerSite):
                 mock.patch.object(fake, 'logger', lambda *_: types.SimpleNamespace(error=lambda *_: None), create=True):
             self.ask('Administrator')
             self.assertEqual(self.code(administrators.check_request), 'server_only')
+
+
+class Windows(OwnerSite):
+    """A single case and the window (owner, 27 December 2026; personal_window.py)."""
+    WHY = 'Payslip shows the wrong bank'
+
+    def setUp(self):
+        super().setUp()
+        self.numbers = {'personal_case_minutes': 60, 'personal_window_days': 7, 'personal_window_most_days': 14}
+        before = presence.setting
+        self.pushed = []
+        for patch in (mock.patch.object(presence, 'setting', side_effect=lambda key: self.numbers[key] if key in self.numbers else before(key)),
+                      mock.patch.object(window, '_note', side_effect=lambda *a, **k: self.pushed.append((a, k))),
+                      mock.patch.object(fake, 'get_meta', self.meta, create=True)):
+            patch.start()
+            self.addCleanup(patch.stop)
+        self.world.committed['Salary Slip'] = {'SLIP-1': {'employee': 'EMP-1', 'employee_name': 'Some One', 'net_pay': 5, 'secret': 'x'},
+                                               'SLIP-2': {'employee': 'EMP-2', 'net_pay': 6}}
+        self.world.committed['Personal Data Case'] = {}
+        self.make_owner()
+
+    def meta(self, _doctype):
+        fields = [Row(fieldname='employee_name', label='Name', fieldtype='Data'), Row(fieldname='net_pay', label='Net pay', fieldtype='Currency'),
+                  Row(fieldname='secret', label='Secret', fieldtype='Password')]
+        return types.SimpleNamespace(fields=fields, has_field=lambda name: name in {f.fieldname for f in fields})
+
+    def asked(self, by=A):
+        return self.done(by, window.ask, 'Salary Slip', 'SLIP-1', self.WHY)['case']
+
+    def later(self, **time):
+        patch = mock.patch.object(gates, 'NOW', [gates.NOW[0] + datetime.timedelta(**time)])
+        patch.start()
+        self.addCleanup(patch.stop)
+
+    def roles(self, user=A):
+        return set(self.world.committed['User'][user]['roles'])
+
+    def opened(self, kinds='pay', days=None, user=A):
+        return self.done(OWNER, window.open_window, user, kinds, days, 'We move the old data in')['case']
+
+    # ---------- the single case ----------
+    def test_one_record_for_one_hour_for_one_person(self):
+        case = self.asked()
+        self.act(A)
+        self.assertEqual(self.code(window.read, case), 'case_closed', 'not before the owner said yes')
+        self.done(OWNER, window.decide, case, True)
+        self.act(A, 'qr')
+        found = window.read(case)
+        self.assertEqual((found['record_name'], [f['value'] for f in found['fields']]), ('SLIP-1', ['Some One', '5']), 'never a password')
+        self.assertEqual(self.pushed[-1][0][:4], ('open', 'Salary Slip', 'SLIP-1', case))
+        self.assertFalse(window.live(A), 'a case opens nothing else')
+        self.assertEqual(self.roles(), {'System Manager'})
+        self.act(B, 'qr')
+        self.assertEqual(self.code(window.read, case), 'case_closed', 'nobody else')
+        self.later(minutes=61)
+        self.act(A, 'qr')
+        self.assertEqual(self.code(window.read, case), 'case_closed', 'an hour later')
+
+    def test_only_the_owner_with_a_signature_answers(self):
+        case = self.asked()
+        for user in (A, B, PERSON):
+            self.act(user)
+            self.assertEqual(self.code(window.decide, case, True), 'owner_only', user)
+        self.act(OWNER, 'qr', app=False)
+        self.assertNotEqual(self.code(window.decide, case, True), 'done')
+        self.done(OWNER, window.decide, case, False)
+        self.act(OWNER)
+        self.assertEqual(self.code(window.decide, case, True), 'case_closed', 'answered once')
+
+    def test_what_can_be_asked(self):
+        self.act(PERSON)
+        self.assertEqual(self.code(window.ask, 'Salary Slip', 'SLIP-1', self.WHY), 'administrator_unknown')
+        for args, code in ((('Salary Slip', 'SLIP-1', ' '), 'reason_needed'), (('User', A, self.WHY), 'record_type_not_personal'),
+                           (('Salary Slip', 'SLIP-9', self.WHY), 'record_not_found')):
+            self.act(A)
+            self.assertEqual(self.code(window.ask, *args), code)
+        self.asked()
+        self.act(A)
+        self.assertEqual(self.code(window.ask, 'Salary Slip', 'SLIP-1', self.WHY), 'case_waits_already')
+
+    def test_a_changed_row_opens_nothing(self):
+        case = self.asked()
+        self.world.committed['Personal Data Case'][case].update(state='Open')
+        self.act(A, 'qr')
+        self.assertEqual(self.code(window.read, case), 'case_closed')
+
+    # ---------- the window ----------
+    def test_the_owner_opens_it_for_the_kinds_named_and_seven_days(self):
+        case = self.opened()
+        self.assertEqual(self.roles(), {'System Manager', window.ROLES['pay']})
+        self.act(A, 'qr')
+        self.assertEqual((window.live(A, 'pay'), window.live(A, 'leave'), window.live(B)), (True, False, False))
+        self.assertEqual(window.window_of(A), case)
+        self.later(days=6, hours=23)
+        self.act(A, 'qr')
+        self.assertTrue(window.live(A, 'pay'))
+        self.later(hours=2)
+        self.act(A, 'qr')
+        self.assertFalse(window.live(A, 'pay'), 'over by itself, before any job ran')
+
+    def test_nobody_else_opens_one_and_no_limit_is_passed(self):
+        for user in (A, B, PERSON):
+            self.act(user)
+            self.assertEqual(self.code(window.open_window, A, 'pay', 7, self.WHY), 'owner_only', user)
+        self.numbers['personal_window_most_days'] = 90
+        for args, code in (((A, 'pay', 15, self.WHY), 'days_not_allowed'), ((A, 'pay', 0, self.WHY), 'days_not_allowed'),
+                           ((A, 'pay', '1e1', self.WHY), 'days_not_allowed'), ((A, '', 7, self.WHY), 'kinds_needed'),
+                           ((A, 'pay,mail', 7, self.WHY), 'kinds_needed'), ((PERSON, 'pay', 7, self.WHY), 'administrator_unknown'),
+                           ((A, 'pay', 7, ''), 'reason_needed')):
+            self.act(OWNER)
+            self.assertEqual(self.code(window.open_window, *args), code, args)
+
+    def test_it_is_never_made_longer(self):
+        self.opened()
+        self.act(OWNER)
+        self.assertEqual(self.code(window.open_window, A, 'leave', 7, self.WHY), 'window_open_already')
+
+    def test_the_end_takes_the_role_and_asks_the_hr_head(self):
+        self.world.committed['User'][PERSON]['roles'].append(HEAD)
+        case = self.opened()
+        self.act(B, 'qr')
+        self.assertEqual(self.code(window.finish, case), 'case_unknown', 'another administrator')
+        self.act(A, 'qr')
+        window.finish(case)
+        self.world.commit()
+        self.assertEqual(self.roles(), {'System Manager'})
+        self.assertIn((PERSON, 'notice_window_check'), self.world.notices)
+        self.assertEqual(self.world.committed['Personal Data Case'][case]['state'], 'Ended')
+        self.act(A, 'qr')
+        self.assertFalse(window.live(A))
+
+    def test_the_first_request_after_the_end_takes_the_role_before_anything_runs(self):
+        self.opened()
+        self.later(days=8)
+        self.act(A, 'qr')
+        window.before_work()
+        self.assertEqual(self.roles(), {'System Manager'})
+
+    def test_the_ten_minute_job_ends_it_and_takes_a_role_nothing_explains(self):
+        self.opened()
+        self.world.committed['User'][B]['roles'].append(window.ROLES['leave'])
+        self.later(days=8)
+        with self.on_server():
+            fake.session.user = 'Administrator'
+            window.tick()
+            self.world.commit()
+        self.assertEqual((self.roles(A), self.roles(B)), ({'System Manager'}, {'System Manager'}))
+
+    def test_a_paused_or_removed_administrator_has_nothing_open(self):
+        self.opened()
+        self.done(OWNER, administrators.remove, A)
+        self.act(A, 'qr')
+        self.assertFalse(window.live(A))
+        self.assertTrue(window.over(A))
+
+    def test_nobody_gives_the_role_and_saving_the_account_keeps_an_open_one(self):
+        self.act(A, 'qr')
+        doc = fake.get_doc('User', A)
+        doc.append('roles', {'role': window.ROLES['pay']})
+        self.assertIn(self.code(doc.save), ('owner_phone_only', 'administrator_protected'))
+        self.act(OWNER)
+        self.assertEqual(self.code(personal_roles.set_role, A, window.ROLES['pay'], 'add'), 'role_not_allowed')
+        self.opened()
+        self.act(A, 'qr')
+        fake.get_doc('User', A).save()
+        self.world.commit()
+        self.assertIn(window.ROLES['pay'], self.roles())
+
+    def test_a_running_import_stops_at_the_end(self):
+        self.opened()
+        fake.flags['in_import'] = True
+        self.addCleanup(fake.flags.pop, 'in_import', None)
+        self.act(A, 'qr')
+        window.guard_import(Row(doctype='Salary Slip'))
+        self.assertEqual(self.code(window.guard_import, Row(doctype='Leave Application')), 'window_closed', 'a kind not opened')
+        self.later(days=8)
+        self.act(A, 'qr')
+        self.assertEqual(self.code(window.guard_import, Row(doctype='Salary Slip')), 'window_closed')
+
+    def test_pay_and_import_files_follow_the_window(self):
+        from erpnext_drive_integrations.custom_hr import pay_privacy
+        slip, own = Row(doctype='Salary Slip', employee='EMP-1'), Row(doctype='Data Import', reference_doctype='Salary Slip', owner=A)
+        self.act(A, 'qr')
+        with mock.patch.object(personal_data, 'own_employees', lambda user: []), mock.patch.object(pay_privacy, 'own_employees', lambda user: []):
+            self.assertEqual((pay_privacy.query(A, 'Salary Slip'), bool(pay_privacy.has_permission(slip, 'read', A)),
+                              bool(personal_data.kept_permission(own, 'read', A))), ('1=0', False, False))
+            self.opened()
+            self.act(A, 'qr')
+            self.assertEqual((pay_privacy.query(A, 'Salary Slip'), bool(pay_privacy.has_permission(slip, 'read', A)),
+                              bool(personal_data.kept_permission(own, 'read', A))), ('', True, True))
+            self.assertFalse(personal_data.kept_permission(Row(own, reference_doctype='Leave Application'), 'read', A))
+            self.assertFalse(personal_data.kept_permission(Row(own, owner=B), 'read', A), "another's file")
+            self.assertFalse(personal_data.sees_all(A), 'copies, faces and everything else stay closed')
+
+    def test_the_question_on_the_owners_computer_is_what_the_phone_signs(self):
+        kept, computer = [], {'hash': 'h' * 64}
+        from erpnext_drive_integrations.custom_hr import computer_changes
+        with mock.patch.object(computer_changes, 'require_admin_computer', lambda: (fake.session.user, computer)), \
+                mock.patch.object(computer_changes, 'keep', lambda *a: kept.append(a) or {'change': 'x'}):
+            self.act(A, 'qr')
+            self.assertEqual(self.code(window.question, None, A, 'pay', 7, self.WHY), 'owner_only')
+            self.act(OWNER, 'qr')
+            window.question(None, A, 'pay', 3, self.WHY)
+            self.world.commit()
+        _user, _record, page, key, before, value, reason = kept[0]
+        self.assertEqual((page, before, reason), ('personal_data', '', self.WHY))
+        self.assertIn('3 days', value)
+        self.assertEqual(self.roles(), {'System Manager'}, 'the question opens nothing')
+        change = Row(setting_page=page, setting_key=key, new_value=value)
+        self.world.committed['Personal Data Case'][key]['days'] = 14
+        self.act(OWNER)
+        with mock.patch.dict(sys.modules):
+            from erpnext_drive_integrations.custom_hr import admin_phone
+            with mock.patch.object(admin_phone, 'refuse_changed', side_effect=fake.ValidationError('changed')):
+                self.assertRaises(fake.ValidationError, window.approve, change, OWNER, '')
+        self.world.rollback()
+        self.world.committed['Personal Data Case'][key]['days'] = 3
+        self.act(A)
+        self.assertEqual(self.code(window.approve, change, A, ''), 'owner_only')
+        self.done(OWNER, window.approve, change, OWNER, '')
+        self.assertIn(window.ROLES['pay'], self.roles())
+
+    def test_the_template_with_records_needs_the_right_to_export(self):
+        with mock.patch.object(fake, 'has_permission', lambda doctype, right, **_: right != 'export', create=True), \
+                mock.patch.dict(sys.modules, {'frappe.core': types.ModuleType('frappe.core'), **{
+                    'frappe.core.doctype' + rest: types.ModuleType('frappe.core.doctype' + rest) for rest in ('', '.data_import')},
+                    'frappe.core.doctype.data_import.data_import': types.SimpleNamespace(download_template=lambda *a: 'file')}):
+            self.act(A, 'qr')
+            self.assertEqual(self.code(window.download_template, 'Employee', None, 'all'), 'export_not_allowed')
+            self.assertEqual(window.download_template('Employee', None, 'blank_template'), 'file')
+            self.assertEqual(window.download_template('Item', None, 'all'), 'file')
+
+    def test_the_hooks_name_every_personal_type(self):
+        self.assertEqual(set(personal_hooks.TYPES), {*rules.TYPES, 'Employee'})
+
+
+class ANewSite(OwnerSite):
+    """Until there is an owner, no administrator brings personal records in (owner, 27 December 2026)."""
+    def test_administrators_wait_for_the_owner_and_the_hr_head_does_not(self):
+        self.world.committed['User'][PERSON]['roles'].append(HEAD)
+        new, load = Row(doctype='Employee'), Row(doctype='Data Import', reference_doctype='Salary Slip')
+        for user in (A, 'Administrator'):
+            for doc in (new, load):
+                self.act(user, 'qr', app=False)
+                self.assertEqual(self.code(window.guard_new_site, doc), 'owner_needed', (user, doc))
+        self.act(A, 'qr')
+        window.guard_new_site(Row(doctype='Data Import', reference_doctype='Item'))
+        self.act(PERSON, 'qr')
+        window.guard_new_site(new)
+        with self.on_server():
+            fake.session.user = 'Administrator'
+            window.guard_new_site(new)
+        self.make_owner()
+        self.act(A, 'qr')
+        window.guard_new_site(new)
 
 
 if __name__ == '__main__':

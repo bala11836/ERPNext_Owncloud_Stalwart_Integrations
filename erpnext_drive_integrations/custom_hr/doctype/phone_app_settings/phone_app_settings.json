@@ -112,6 +112,7 @@
   "browser_apple_mac",
   "phone_key_only",
   "signin_person_check",
+  "api_key_accounts",
   "section_fence",
   "fence_times",
   "fence_shift_margin_minutes",
@@ -938,6 +939,13 @@
    "default": "on",
    "permlevel": 1,
    "description": "Default on; allowed off, watch, on. On: a session of somebody else ends and the person signs in again; watch: only reported to the administrators, for a test site until its first clean run. The owner."
+  },
+  {
+   "fieldname": "api_key_accounts",
+   "label": "Programs' accounts that may have an API key",
+   "fieldtype": "Small Text",
+   "permlevel": 1,
+   "description": "Default empty; allowed user accounts, one a line. Empty: no account may have an API key. Never a person's account. Security setting (owner only)."
   },
   {
    "fieldname": "section_fence",

@@ -2886,9 +2886,12 @@ re-checked on the test site from main before that release, and again for the fin
 - **What:** app tokens at `/auth-app/tokens` (needs `OCIS_ADD_RUN_SERVICES=auth-app` and
   `PROXY_ENABLE_APP_AUTH`) in `integrations/document-worker/document-worker.py`,
   `erpnext_drive_integrations/drive_store/drive.py`, `tools/enroll_worker.py`; Graph
-  `/graph/v1.0/me`, `/me/drives`, tags; WebDAV; `/app/list`.
-- **Upgrade:** **re-check.** Loud (errors in worker logs).
-- **Tests:** `tests/test_drive_store.py`, `tests/test_retarget_worker.py` (mocked).
+  `/graph/v1.0/me`, `/me/drives`, tags; WebDAV; `/app/list`. All of them use Drive's inner address: at the public one the proxy
+  refuses `/auth-app` and every `Authorization: Basic` but a public link's (user name `public`), because an app token is a sign-in
+  without a passkey (P198; route `drive-app-tokens` in `tools/prepare_ingress.py` and `deployment/production/drive.traefik.yaml`).
+  oCIS takes app tokens only as Basic (`services/proxy/pkg/middleware/app_auth.go`) and keeps them in `appauth.json` of its data folder.
+- **Upgrade:** **re-check.** Loud (errors in worker logs). **Silent** if oCIS takes app tokens another way or at another address: try one from outside, it must answer 403.
+- **Tests:** `tests/test_drive_store.py`, `tests/test_retarget_worker.py` (mocked), `tests/test_drive_front_door.py` (every route).
 
 ### DRIVE-7a Downloads from a thin client saved into the person's Personal space (P190)
 
@@ -3746,6 +3749,17 @@ Made against: commit `c843a4a` (1.22.1, re-applied 2 December 2026, P163), `inte
   other (**silent**).
 - **Retire when:** never by itself; it is our own workflow.
 - **Tests:** `tests/test_webmail_file_request.py`; the TypeScript was checked against the pinned source.
+
+### WEBMAIL-6 Links to other websites are told to the Desk (P198; made against 1.22.1)
+
+- **What and why:** on a thin client the Desk must know which host was clicked (`docs/guides/desk-portal.md`). `cloud-session-guard.tsx` hears
+  clicks on the page itself (`deskLinks`); a mail's own text stands in a sandboxed frame, where every link goes through upstream's plugin
+  hook `uiHooks.onBeforeExternalLink`. Our handler (order 200, after WEBMAIL-5's) reads `href`, sends the host and lets the link open.
+- **Upgrade:** **re-check** that hook, its `href` and the order of handlers: with a change nothing is told and the Desk says "This site is not allowed."
+  (**silent**).
+- **Same function elsewhere:** Chat's module (links in Element's page), Drive's script, and the editor's start page, which also wraps
+  `window.open` of ONLYOFFICE's frame `frameEditor`, because a link in a file is opened that way (`onHyperlinkClick`, 10.0.0). **Re-check** both there.
+- **Tests:** `tests/test_desk_outside_links.py` (the real overlays, stand-ins for the applications).
 
 ## Paperless-ngx (documents)
 

@@ -241,6 +241,8 @@
         "tests/test_browser_block.py",
         "tests/desk_keys_page.py",
         "tests/test_desk_help_server.py",
+        "tests/test_desk_outside_links.py",
+        "tests/test_desk_report_notice.py",
         "tests/desk_notices_page.py",
         "tests/test_desk_keys*.py",
         "tests/test_desk_notices*.py",
@@ -360,6 +362,7 @@
         "tests/test_custom_hr_face_privacy.py",
         "tests/test_mobile_contract.py",
         "tests/owner_site.py",
+        "tests/test_api_keys.py",
         "tests/test_owner_and_administrators.py",
         "tests/test_personal_data.py",
         "tests/test_personal_data_record.py",
@@ -1177,6 +1180,8 @@
         "deployment/stacks/processing.compose.json",
         "tools/enroll_worker.py",
         "tools/retarget_worker.py",
+        "tools/drive_direct.py",
+        "tests/test_drive_front_door.py",
         "tests/test_retarget_worker.py"
       ],
       "depends_on": [
@@ -1184,6 +1189,7 @@
         "dms"
       ],
       "tests": [
+        "tests/test_drive_front_door.py",
         "tests/test_retarget_worker.py"
       ],
       "upstream": [

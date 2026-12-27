@@ -12,7 +12,7 @@ While the switch is on (kept on the group `browser-block-everybody` here, writte
 |:--|:--|
 | a thin client | the request comes from the thin clients' gate (`tag:signin-gate`) |
 | ERP Desktop on a PC | the request comes from the Windows clients' own gate (`tag:signin-gate-desktop`); never the same gate |
-| the phone app on a phone or a tablet | the key itself signed which device it is on (the app-keys rule, P173). The app's OAuth client is not visible here, because the app signs in through the ERP; the ERP checks the client |
+| the phone app on a phone or a tablet | the key itself signed which device it is on (the app-keys rule, P173). Outside a gate it opens only the app's own sign-ins: the ERP (`erp_clients`; the ERP lets such a session finish the app's sign-in and nothing else), chat, and mail back to the app's address (`app_returns`) |
 | any browser, for a while | a pass of at most 24 hours, noted on the person |
 | a member of the Apple group on an iPhone or iPad, or on a Mac, while the owner's switch for it is on | their Apple Passwords key (the app-keys rule, P173, class `apple`), the group as it is now (`apple_group`), and **what the browser says it runs on: no proof**. Each login is in the event log (`browser_block`, result `apple`) |
 | an account in `exempt`, never an administrator's | the profile |
@@ -20,12 +20,20 @@ While the switch is on (kept on the group `browser-block-everybody` here, writte
 It is looked at twice: at the end of every sign-in, and each time an application asks for a sign-in with a session that is already there. A session
 made behind a gate works only behind that gate.
 
+**What the phone app opens in the phone's browser** (read in `mobile-native`, 27 December 2026): the chat sign-in; the mail sign-in, back to `/mail-signed-in`; a link in a mail, after the person agreed; in test
+builds only, the ERP sign-in. Its ordinary ERP sign-in and the making of its key run inside the app, with cookies of their own. No web view, no editor, no payment. So the browser is left with a session, and Drive,
+the web mail and the documents are refused to it with the phone's text; the session stays, because the app's sign-ins hang on it. **Not told apart:** chat in the app and the chat screen for browsers (Element) are one
+application here, because chat's own service (MAS) signs in both.
+
+**An administrator who acts as somebody** ("impersonate") gets no application but the ERP's sign-in, whether the switch is on or not, also after `off()`: "Sign in as yourself." It is kept on the administrator
+(`unformat_acted_as`), and the ERP tells the owner within the hour. The ERP refuses it itself, with the name.
+
 **What ends, when the switch is turned on and when a pass ends** (within minutes: a call ends what it can in 8 seconds, the ERP calls again every minute; an application opens for nobody meanwhile): every session here that no gate and no key of the phone app made.
 - **ERP:** ends it itself. **Drive and mail:** their refresh tokens are deleted, so an open page stops when its last access token runs out (5 minutes by default).
 - **Chat** keeps a session of its own. It is told to end **all** chat sign-ins of the person, the phone app's too: which one is the phone's cannot be told
   once its session here is over. The person signs in to chat on the phone once more. If chat does not answer, the ERP asks again every minute (`chat_open` in its report).
-- **The phone app's mail** uses the same client as the web mail. Its sign-in ends too, once each time, unless the device claim of the app-keys rule (P173) is
-  among that client's scope mappings (then the app's tokens are recognised and stay). At any other time no token of the phone app is touched.
+- **The phone app's mail** uses the same client as the web mail. Its sign-in ends too, once each time, because a mail token does not say which
+  of the two asked for it. At any other time no token of the phone app's own sign-ins is touched.
 - **Other applications without a logout address** (the documents, for example, where they are open without the Desk) may keep a browser signed in until their own session ends. `check` names each one; look
   at it and write how it ends into `ends_otherwise`.
 
@@ -56,6 +64,8 @@ says. A new passkey by an invitation, or by `first-admin.sh`, is made; only the 
  "thin_gate_addresses": ["10.0.1.250"],
  "desktop_gate_addresses": ["10.0.1.251"],
  "caller_group": "Phone sign-up issuers",
+ "erp_clients": ["erpnext", "the-client-id-of-the-erp-gateway"],
+ "app_returns": {"office-mail": ["https://erp.example.com/mail-signed-in"]},
  "chat": {"client_id": "chat", "issuer": "https://signin.example.com/application/o/chat/",
           "logout_uri": "https://chat-auth.example.com/upstream/backchannel-logout/01KBCHATSS0PR0V1DERAAAAAAA"},
  "ends_otherwise": {"documents": "its own session of a day; accepted"},
@@ -63,6 +73,8 @@ says. A new passkey by an invitation, or by `first-admin.sh`, is made; only the 
  "exempt": {"archive-reader": "reads the mail archive; reaches mail only"}}
 ```
 
+   `erp_clients`: the ERP's own client and the one of the gateway in front of it (its proxy provider's client ID): the phone app's sign-in passes both. `app_returns`: the return address of the app's mail. A wrong
+   one is a problem in `plan`; a missing gateway is not seen there, so line 5 below is tried with a real phone before the switch.
    `chat`: the client, the issuer and the ID as in chat's own configuration (`UPSTREAM_CLIENT_ID`, `UPSTREAM_ISSUER`, `UPSTREAM_ID`); chat must run with
    `on_backchannel_logout: logout_all` (`integrations/chat/configure.py`). `exempt`: accounts of no person that need a browser, each with the reason; an administrator
    or the ERP's own account is refused there. `apple_group`: the group of the app-keys rule; empty: nobody has the Apple exception.
@@ -94,7 +106,9 @@ On the test site, in this order; every line must be seen, not assumed:
 4. A person on an ordinary PC browser, a phone's browser (also with "desktop site"), by QR and by Drive's desktop and phone programs: refused,
    with the agreed text at the sign-in. At Drive, mail and chat with an old session: refused, and the session is over.
    Our own clients outside their gate read "This thin client could not be confirmed..." and "This PC could not be confirmed..." (cookie `unformat_client`).
-5. The phone app: signs in, stays signed in, and its mail, files and chat work. On a tablet too.
+5. The phone app: signs in, stays signed in, and its mail, files and chat work. On a tablet too. Then in that phone's browser, after the chat and the mail sign-in: the ERP, Drive, the web mail and the documents are
+   refused with "Use our phone app to sign in...", and the app goes on.
+   Before the switch, with it off: the owner's switch is refused while a gate address in the profile is wrong (`signin_service_refuses`).
 6. `auth_method_args.unformat_device` in the login event is `phone` for the app and `qr` for a computer that was signed in with it.
 7. What was open when the switch was turned on ends, for everybody (the ERP's report says `told` when it is whole): chat within a minute, also a chat sign-in whose session here is long over; Drive and mail within the life of their
    access token. The same at the end of a pass. Then the phone app: chat, and mail as described above, ask for a sign-in once and stay signed in after it.
@@ -115,6 +129,7 @@ On the test site, in this order; every line must be seen, not assumed:
 15. `logins_missing()`: `sessions_without` and `tokens_without` are 0. Look again after the events' retention time (`event_retention` of the brand) has passed once for a session that is still open: that
     is when an event could go missing. If a number is not 0, note the kind of sign-in before "end all other sessions" is relied on.
 16. A person signs in on a second PC: the new Desk opens at once; on the first one Drive, mail and chat end, chat within seconds; on the new one nothing ends. The same with a second device after its idle time.
+    The same administrator, still acting, opens Drive, mail and chat, on a PC and in ERP Desktop: "Sign in as yourself."; the owner has the notice within the hour.
 17. A thin client is locked and unlocked three times: the Desk, Drive, mail and chat go on, and no alert `signin_person_differs` appears. After the Desk's sign-out no session of that person from the thin gate is left.
 18. An administrator uses "impersonate" and opens the ERP: they read "You cannot open the Desk as ...", the owner has the mail and the notice in the Desk, and
     the person's own Desk, Drive, mail and chat go on. The same with their own Desk open in that browser, and on a phone in our app. If the Desk opens instead, `login-claim` was not applied anew (its README,

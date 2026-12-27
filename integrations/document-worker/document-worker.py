@@ -13,7 +13,9 @@ DB.execute('CREATE TABLE IF NOT EXISTS jobs (key TEXT PRIMARY KEY, payload TEXT 
 EXT={'.pdf','.png','.jpg','.jpeg','.tif','.tiff','.webp','.bmp','.gif','.txt','.csv','.md','.doc','.docx','.xls','.xlsx','.ppt','.pptx','.odt','.ods','.odp','.rtf','.eml'}
 N={'d':'DAV:','o':'http://owncloud.org/ns'}
 PROPS=b'''<?xml version="1.0"?><d:propfind xmlns:d="DAV:" xmlns:o="http://owncloud.org/ns"><d:prop><d:resourcetype/><d:getetag/><d:getcontentlength/><o:fileid/><o:id/></d:prop></d:propfind>'''
+DRIVE=['','']   # Drive's own address, and the inner one its calls go to (P198: the front door refuses an app token)
 def raw(method,url,auth,data=None,headers=None,limit=45088768):
+ if DRIVE[1] and url.startswith(DRIVE[0]+'/'):url=DRIVE[1]+url[len(DRIVE[0]):]
  h={'Authorization':auth,**(headers or {})};req=urllib.request.Request(url,method=method,data=data,headers=h)
  try:
   with urllib.request.urlopen(req,timeout=90) as r:
@@ -153,6 +155,7 @@ def pending(c,u,fa,pa,key,p):
  p['task']=None
  raise RuntimeError('Paperless task '+str(status)+': '+str(result.get('error_message') or t.get('result',''))[:350])
 def cycle(c):
+ DRIVE[:]=c['files_url'].rstrip('/'),(c.get('files_api_url') or '').rstrip('/')
  errors=0;seen=0
  for u in c['users']:
   current=files_credential(c,u)

@@ -258,6 +258,8 @@ Desk menu; their pages stay where they are, so links and bookmarks still open th
 | The file's own window closed | The file is closed; no tab comes back | — |
 | A thin client | No "Open in its own window" (P276: one window) | — |
 | Admin in front | Tabs Admin · Alerts · Devices · Thin clients, only those this person may open; Admin opens on the first | Click a tab |
+| The owner, Admin in front | One more tab, the last: Weekly report ([the record of administrators](admin-record.md)). Nobody else sees it, and their Desk asks nothing about it | Click it |
+| Monday, the owner's report is ready | In the fixed place, until closed: "The weekly report on the administrators is ready. Open it in the Desk." It is the bell's own notice (`portal/report_notice.py`): read in one, read in the other | Open the tab |
 | One of Admin's pages did not open (no answer in 20 seconds, an error page, or no page) | "This page did not open. Nothing was changed." and a button "Try again" | Try again |
 | A page refuses the person (access removed) | The page's own refusal, as before | — |
 | A list inside a page did not load (Devices, Sessions, Thin clients, LocalSend transfers) | "The list did not load. Nothing was changed. Press Refresh to try again." (was "The request failed.") | Refresh |
@@ -568,13 +570,16 @@ search and not selected, and is never printed. Dark letters with a light edge, s
 without loading anything; the time is the server's, shown in the computer's time zone.
 
 **When it starts:** with the release that carries it, nobody has to switch it on; an open Desk shows it when it is loaded again. **Who can switch
-it off or change its strength** (System Manager): **Desk Web Settings**, "Name on the screen". Changes are in the screen's history and also take a
-reload of the Desk.
+it off or change its strength:** only the owner (owner, 27 December 2026: it protects the owner's data), in **Desk Web Settings**, "Name on the screen".
+An administrator's save that would change it is refused whole, with "Only the owner can change this security setting." (`owner_only`); their other
+settings on that page save as before. Changes are in the page's history (who, when, from what to what) and take a reload of the Desk.
 
 | Setting | Default | Allowed |
 | --- | --- | --- |
 | `name_on_screen` | on | off, on |
 | `name_on_screen_strength` | 2 | 1 faint, 2 middle, 3 strong; else `web_setting_out_of_range`, `web_setting_not_a_number` |
+
+Both: the owner only, else `owner_only`.
 
 **What it does not cover:**
 - **The Web window** with the outside websites: on both clients it lies above the Desk. So do the Windows client's own pages and boxes (the offline page, the find bar, "Choose what to share").
@@ -583,7 +588,7 @@ reload of the Desk.
 - **An ordinary browser:** a person who knows the developer tools can take it away there. The two clients have none.
 - It names who was signed in, not who held the phone.
 
-**Code:** `www/place_holder.html` (`NAME-ON-SCREEN`), `portal/web_app.py` (`NAME_SETTINGS`, `name_for_desk`). **Tests:** `tests/test_desk_notices_name.py`, `tests/test_desk_web_app.py`.
+**Code:** `www/place_holder.html` (`NAME-ON-SCREEN`), `portal/web_app.py` (`NAME_SETTINGS`, `name_for_desk`, `check_owner`). **Tests:** `tests/test_desk_notices_name.py`, `tests/test_desk_web_app.py`.
 
 ## The Desk's keys, the menu, the command box and links (P198, third build)
 
@@ -622,6 +627,13 @@ client's side is built and was tried with a stand-in Desk; the thin client's sid
   never opens. Offered nothing: our own sites (the site's registered domain and every application's host), an ending such as `co.in`, an IP address,
   `http://`, a port, a user name, and any address when the ERP does not answer (a site of the list the page has is still offered). **The path is
   not used yet:** neither client can be told more than which site to open, so `https://icegate.gov.in/x` opens the site's own address.
+- **A link to another website, clicked in Mail (also in a mail's own text), Chat, Drive or the editor on a thin client** (27 December 2026). The thin client
+  refuses the page and tells the Desk so, without an address. So the application's page tells the Desk the host at the click, and only the host, never the
+  path or anything else of the address. The Desk asks for the site ("This site is not on our list. ...") or opens it when it is on the list, by the one rule for blocked pages, and only when
+  the thin client's "refused" follows within 10 seconds; each host is used once. It listens only to the applications' own frames, each at its own address.
+  The pages tell it only after the Desk asked them to (`links`), which it does on a thin client only: the Windows client's program knows the address itself.
+  Not covered: links on the business system's own pages, in the documents app and in ONLYOFFICE's plug-ins: there it says "This site is not allowed.", as before.
+  Code: `deskLinks`, the same text in the four pages; `clickedHost` in `place_holder.html`. Tests: `tests/test_desk_outside_links.py`.
 - **Adding a command** (administrator): the page "Commands", with "Name", "Page it opens" and "Who sees it" (a role; "All" is everyone; a second role is a second row).
   It shows in the box the next time a person's Desk opens.
 - **A link to one of our own pages** opens in the running Desk, in its application, without a reload and without a question. On a thin client the Desk opens no other

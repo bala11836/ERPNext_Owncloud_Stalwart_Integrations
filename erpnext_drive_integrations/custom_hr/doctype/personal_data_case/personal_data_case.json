@@ -1,0 +1,124 @@
+{
+  "doctype": "DocType",
+  "name": "Personal Data Case",
+  "module": "Custom HR",
+  "engine": "InnoDB",
+  "autoname": "hash",
+  "sort_field": "modified",
+  "sort_order": "DESC",
+  "description": "An administrator's question for one personal record, or a window the owner opened for setting up or migration (owner, 27 December 2026). It is the history: what is open stands in the sealed owner record. Made and closed only through custom_hr/personal_window.py.",
+  "field_order": [
+    "kind",
+    "state",
+    "administrator",
+    "reason",
+    "record_type",
+    "record_name",
+    "data_kinds",
+    "days",
+    "opened_at",
+    "opened_by",
+    "ends_at",
+    "closed_at",
+    "closed_by",
+    "closed_because"
+  ],
+  "fields": [
+    {
+      "fieldname": "kind",
+      "label": "Kind",
+      "fieldtype": "Select",
+      "read_only": 1,
+      "options": "record\nwindow",
+      "reqd": 1,
+      "in_list_view": 1
+    },
+    {
+      "fieldname": "state",
+      "label": "State",
+      "fieldtype": "Select",
+      "read_only": 1,
+      "options": "Waiting\nOpen\nRefused\nEnded",
+      "reqd": 1,
+      "in_list_view": 1
+    },
+    {
+      "fieldname": "administrator",
+      "label": "Administrator",
+      "fieldtype": "Link",
+      "read_only": 1,
+      "options": "User",
+      "reqd": 1,
+      "in_list_view": 1
+    },
+    {
+      "fieldname": "reason",
+      "label": "Reason",
+      "fieldtype": "Small Text",
+      "read_only": 1,
+      "reqd": 1
+    },
+    {
+      "fieldname": "record_type",
+      "label": "Record type",
+      "fieldtype": "Data",
+      "read_only": 1
+    },
+    {
+      "fieldname": "record_name",
+      "label": "Record",
+      "fieldtype": "Data",
+      "read_only": 1
+    },
+    {
+      "fieldname": "data_kinds",
+      "label": "Kinds of records",
+      "fieldtype": "Data",
+      "read_only": 1
+    },
+    {
+      "fieldname": "days",
+      "label": "Days",
+      "fieldtype": "Int",
+      "read_only": 1
+    },
+    {
+      "fieldname": "opened_at",
+      "label": "Opened at",
+      "fieldtype": "Datetime",
+      "read_only": 1
+    },
+    {
+      "fieldname": "opened_by",
+      "label": "Opened by",
+      "fieldtype": "Data",
+      "read_only": 1
+    },
+    {
+      "fieldname": "ends_at",
+      "label": "Open until",
+      "fieldtype": "Datetime",
+      "read_only": 1,
+      "in_list_view": 1
+    },
+    {
+      "fieldname": "closed_at",
+      "label": "Closed at",
+      "fieldtype": "Datetime",
+      "read_only": 1
+    },
+    {
+      "fieldname": "closed_by",
+      "label": "Closed by",
+      "fieldtype": "Data",
+      "read_only": 1
+    },
+    {
+      "fieldname": "closed_because",
+      "label": "Closed because",
+      "fieldtype": "Data",
+      "read_only": 1
+    }
+  ],
+  "permissions": []
+}

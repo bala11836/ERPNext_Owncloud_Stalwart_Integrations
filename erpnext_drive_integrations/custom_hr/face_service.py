@@ -455,11 +455,19 @@ def live_step_passed(site, live_step):
     return checked(face.live_step_outcome, live_step, live_step_required(site))
 
 
+def knows_faces(user, site=None):
+    """Who may learn whose face another one resembles, and so say it is a look-alike: not an administrator (owner, 27 December
+    2026)."""
+    from erpnext_drive_integrations.custom_hr import teams
+    from erpnext_drive_integrations.custom_hr.access import sees_people
+    return bool(sees_people(user) or is_hr_head(user) or (site and teams.is_hr_exec(site, user)))
+
+
 def duplicate_message(user, other, site=None):
-    """Only the admin, the HR Head and the HR Exec of the registered worker's site learn whom (review of P159, L6):
+    """Only the HR Head and the HR Exec of the registered worker's site learn whom (review of P159, L6):
     anyone else could otherwise test any photograph against the company."""
     from erpnext_drive_integrations.custom_hr import teams
-    if is_manager(user) or is_hr_head(user) or (site and teams.is_hr_exec(site, user)):
+    if knows_faces(user, site):
         name = frappe.db.get_value('Employee', other, 'employee_name') or other
         return f'This face is already enrolled as {name} ({other}). One person can be enrolled as one employee only.'
     return ('This face is already enrolled as another employee. One person can be enrolled as one employee only; '
@@ -549,9 +557,9 @@ def enrol(employee, photos, consent, live_step=None, override_reason=None, point
     twin = face.same_face_elsewhere(templates, others, limits)
     override = {}
     if twin:
-        # A genuine look-alike (a twin): only HR or the manager, who are told whom, may enrol anyway with a reason
+        # A genuine look-alike (a twin): only HR, who are told whom, may enrol anyway with a reason
         # (P125). Anyone else gets the nameless refusal, with or without a reason.
-        if not (reason and (is_manager(user) or may_register(user, worker_site(worker.name)))):
+        if not (reason and knows_faces(user, worker_site(worker.name))):
             refuse(duplicate_message(user, twin[0], worker_site(worker.name)), 'duplicate_face')
         override = dict(look_alike_of=twin[0], look_alike_reason=reason, look_alike_override_by=user,
                         look_alike_override_at=now_datetime())

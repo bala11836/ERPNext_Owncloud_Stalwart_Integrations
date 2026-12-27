@@ -31,7 +31,9 @@ A: once per system. B: when ownership changes hands. C: when an administrator jo
    in a safe place, not with the phone. Nobody else sees it, the administrator neither.
 5. The owner adds a recovery email **outside the company's own mail** and enters the code sent there. It must be a mailbox only the owner opens.
 6. The owner accepts their registered face.
-7. If the owner will also do administration, they add themselves as an administrator.
+7. The owner gives the HR Head their role on the phone, names their account in Phone App Settings ("Accounts whose link of an Employee record
+   to a user counts") and links the HR Head's own employee record ([how](hr-requests-for-someone.md)). Only now do the people of the company come in ([personal data](personal-data.md)).
+8. If the owner will also do administration, they add themselves as an administrator.
 
 **A system that already names its owner on the server** starts at step 4 after the update. If several people are named there, the operator leaves
 one first.
@@ -42,6 +44,8 @@ one first.
 2. The owner passes it on, on their own phone. The next owner does A4 to A6.
 3. Until the next owner has confirmed, the present one stays the owner and can take it back.
 4. Go through the phones that approve updates together ([SOP](update-approval-phones.md)): add the new owner's, remove the old one's.
+5. The new owner links the employee records again that the former owner linked: the HR Head's and the administrators'
+   ([how](hr-requests-for-someone.md)). Until then those people are refused on their own requests.
 
 ### C. Administrators
 

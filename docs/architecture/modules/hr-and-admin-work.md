@@ -53,7 +53,8 @@ Everyone for themselves; HR Manager and HR User for others; the approver on reco
 ## Rules that must not be broken
 
 - Whoever makes a request for someone never approves it (P282, P283).
-- Pay records are seen by the person, the HR Head and the few the decision names (1 December 2026, decisions 13 and 26).
+- Personal and pay records are seen by the person and the HR Head, by no administrator (27 December 2026); one record or a window only from the owner
+  ([personal data](../../sop/personal-data.md)).
 - An admin's change in the app needs the key phone, also when it is started on `/admin-computer` (P364). It counts only within its
   first minutes, and the app never says that it will send itself (22 December 2026). The ordinary settings pages of the Desk do not
   ask for the phone until the last part of P364 ([admin on a computer](../../sop/admin-on-a-computer.md), Rules).

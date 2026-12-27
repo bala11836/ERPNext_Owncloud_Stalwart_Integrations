@@ -56,7 +56,7 @@ DATETIME = re.compile(r'\d{4}-\d{2}-\d{2} \d{2}:\d{2}:\d{2}(\.\d{1,6})?')
 DOMAIN = re.compile(r'(?=.{1,253}$)([a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z]{2,63}')
 ROOM = re.compile(r'[#!][^\s:]{1,120}(:[A-Za-z0-9.-]{1,200})?')
 LIST_MAX = 30
-FACE_REPORT_ROLES = ('System Manager', 'HR Manager')  # P355: the admin and the HR Head, the only roles it may name
+FACE_REPORT_ROLES = ('HR Manager',)  # P355; since 27 December 2026 no administrator (the owner's account keeps it)
 # P311 (owner and MD, 20 December 2026: owner-only, within limits fixed in code, because these guard money): the kinds
 # of presence_rules.DECISION_KINDS, their default hours, the most hours the owner may set, and their words. Every kind
 # at most a day, payments at most 4 hours (owner, 21 December 2026); 0 is "only with signal".
@@ -365,8 +365,8 @@ SETTINGS = (
                                   'Field Attendance Verifier', 'HR User'], 'roles',
             'Roles the admin may give or take on the key phone', 'one per line; System Manager never: only the owner '
             'gives it; Administrator, Guest, All and Desk User never', owner_only=True, phone=False),
-    # P355 (owner, 21 December 2026, #225): who may open the face check report on the computer: the admin and the HR
-    # Head, and the owner may narrow it to one of them; no other role can be named.
+    # P355 (owner, 21 December 2026, #225): who may open the face check report on the computer: the HR Head
+    # (27 December 2026: no administrator); no other role can be named.
     Setting('face_report_roles', list(FACE_REPORT_ROLES), 'choices', 'Roles that may open the face check report',
             'one per line; the server refuses everyone else; every view is written in the Access Log',
             choices=FACE_REPORT_ROLES, owner_only=True, phone=False),
@@ -431,6 +431,13 @@ SETTINGS = (
             phone=False),
     Setting('computer_change_keep_days', 30, 'number', 'Days a change from a computer that nobody confirmed is kept',
             'then deleted; saved ones and those stopped with "Not me" stay as the record', 7, 90, phone=False),
+    # Owner, 27 December 2026: custom_hr/personal_window.py. The limits are the owner's (one hour; 7 days, 14 at most).
+    Setting('personal_case_minutes', 60, 'number', 'Minutes one personal record stays open for an administrator',
+            'after the owner approved it; then it closes by itself', 5, 60, owner_only=True, phone=False),
+    Setting('personal_window_days', 7, 'number', 'Days a window for setting up or migration lasts',
+            'unless the owner chooses another number when opening it', 1, 14, owner_only=True, phone=False),
+    Setting('personal_window_most_days', 14, 'number', 'Most days a window for setting up or migration may last',
+            'it is never made longer; the owner opens a new one', 1, 14, owner_only=True, phone=False),
     # P198 (owner, 24 December 2026: 7 days, the administrators' setting): desktop_updates/pcs.py.
     Setting('windows_update_alert_days', 7, 'number', 'Days a Windows PC in use may go without an update check',
             'after them the administrators get an alert', 3, 30, phone=False),

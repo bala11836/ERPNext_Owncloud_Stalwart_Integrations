@@ -88,7 +88,7 @@ Follow [field project setup](../sop/field-project-setup.md) in order. In short:
 
 ### The face check report (P355)
 
-The admin and the HR Head open **Face Check Results** in the Desk (`/app/query-report/Face Check Results`) to see how
+The HR Head opens **Face Check Results** (no administrator since 27 December 2026) in the Desk (`/app/query-report/Face Check Results`) to see how
 the online face checks went, by day and site or one failed check at a time:
 
 1. Pick **Show** (Counts or Failed checks), the days and, if wanted, one site.
@@ -97,9 +97,8 @@ the online face checks went, by day and site or one failed check at a time:
 3. **Failed checks** gives each failed check: the time, the site, the worker only when a later mark named one
    (otherwise "Not known"), the reason, and how close it came: "Close" (just under the match line), "Far", or "No face
    came close" (empty for a photo of a photo: nobody was compared). The score number is never shown in this report; a close
-   call is judged by the words. Field Face Attempt's own list, report view and API still show `score` to the HR Head
-   and the admin, and the admin (System Manager, whom Frappe lets export any list) can export that list with the
-   score from its report view; the HR Head has no export right on it. The owner decided on 21 December 2026 to keep
+   call is judged by the words. Field Face Attempt's own list, report view and API still show `score` to the HR Head,
+   and since 27 December 2026 to no administrator; the HR Head has no export right on it. The owner decided on 21 December 2026 to keep
    them readable until the staff-trial review. At most 92 days at a time: a fixed safety limit in code, not a setting, so
    a run stays short.
 4. Anyone else is refused by the server ("You are not allowed to see this report."). Every view is written in the
@@ -421,7 +420,7 @@ the online face checks went, by day and site or one failed check at a time:
 | Field Face Settings | `resembles_floor` (owner) | 0.30 | 0.20 to 0.40, below the line |
 | Field Face Settings | `adaptive_templates` (owner) | 3 | 0 to 10 |
 | Field Face Settings | `report_close_margin` (owner; the face check report's "Close", not sent to the phone) | 0.05 | 0.01 to 0.20 |
-| Phone App Settings | `face_report_roles` (owner; who may open the face check report) | System Manager, HR Manager | System Manager, HR Manager |
+| Phone App Settings | `face_report_roles` (owner; who may open the face check report) | HR Manager | HR Manager |
 | Field Face Settings | `reregistration_attempts`, `_days`, `_min_hours` | 3, 7, 1 | 2 to 10, 1 to 30, 0 to 48 |
 | Field Face Settings | `attempt_window_minutes` | 10 | 1 to 120 |
 | Field Face Settings | `picks_before_block` | 5 | 1 to 20 |

@@ -63,6 +63,8 @@ UPDATES = 'desktop_updates'   # P198: no settings page; an update of the Windows
 # sign-in service's own event. If it has no mark, None is added here, once both agents and the owner agree.
 COMPUTER_DEVICES = (rules.QR,)
 
+CARRIED = (UPDATES, 'personal_data')   # questions that are no settings; the second: `personal_window` (27 December 2026)
+
 ROW = ['name', 'user', 'state', 'setting_page', 'setting_key', 'before_value', 'new_value', 'reason', 'expires_at',
        'creation', 'computer_session', 'computer_mark', 'computer_signed_in_at', 'closed_because', 'public_id']
 ENDS = 'ends_utc'        # read beside ROW once `bench migrate` has made its column
@@ -325,9 +327,8 @@ def show(change):
     """What the phone shows before the fingerprint. Read with the phone's own sign-in; changes nothing."""
     user, _binding = _require_app()
     row = _open(_read({'public_id': str(change or '')}), user)
-    if row.setting_page == UPDATES:
-        from erpnext_drive_integrations.desktop_updates import service
-        label, default, span = service.about(row)
+    if row.setting_page in CARRIED:
+        label, default, span = _carrier(row.setting_page).about(row)
     else:
         doctype, label, default, span, _owner_only = admin_phone.known_setting(row.setting_page, row.setting_key)
         if _stored(doctype, row.setting_key) != (row.before_value or ''):
@@ -336,6 +337,14 @@ def show(change):
             'default': admin_phone._plain(default), 'range': span, 'before': row.before_value or '',
             'value': row.new_value or '', 'reason': row.reason, 'started_at': _text(row.creation),
             'computer_signed_in_at': _text(row.computer_signed_in_at), 'expires_in_s': _seconds_left(row)}
+
+
+def _carrier(page):
+    if page == UPDATES:
+        from erpnext_drive_integrations.desktop_updates import service
+        return service
+    from erpnext_drive_integrations.custom_hr import personal_window
+    return personal_window
 
 
 def confirm(change, page, key, value, reason, before):
@@ -351,7 +360,7 @@ def confirm(change, page, key, value, reason, before):
         _tried(row, 'change_mismatch')
         _refuse(_('What was sent is not the change you were shown. Nothing was changed. Scan the code again.'),
                 'change_mismatch')
-    if page != UPDATES:
+    if page not in CARRIED:
         doctype, _label, default, _span, owner_only = admin_phone.known_setting(page, key)
         if owner_only:
             _owner_only()
@@ -359,14 +368,13 @@ def confirm(change, page, key, value, reason, before):
     phone, phone_at = binding['browser'][:12], _site_time(mobile.signed_in_at(binding))
     note = (f'Started on the computer signed in at {_text(row.computer_signed_in_at)} (sign-in {row.computer_mark}), '
             f'confirmed on the key phone signed in at {_text(phone_at)} (sign-in {phone}). ')
-    if page == UPDATES:
-        from erpnext_drive_integrations.desktop_updates import service
-        answer = service.approve(row, user, note)
+    if page in CARRIED:
+        answer = _carrier(page).approve(row, user, note)
     else:
         answer = admin_phone.change_setting(page, key, row.new_value or '', row.reason, row.before_value or '', note)
     # The last look, after the save and its Activity Log row: what is stored is what the phone showed. A page that
     # stored something else is undone, and nothing is called done that was undone before this line.
-    if page != UPDATES and not _same(default, _stored(doctype, key), row.new_value or ''):
+    if page not in CARRIED and not _same(default, _stored(doctype, key), row.new_value or ''):
         _refuse(_('The setting was not saved the way you saw it, so nothing was changed. Scan the code again.'),
                 'not_saved')
     _close(row, DONE, SAVED, phone_mark=phone, phone_signed_in_at=phone_at, saved_request_id=request_log.given(

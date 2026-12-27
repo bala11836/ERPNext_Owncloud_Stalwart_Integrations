@@ -1810,7 +1810,7 @@ to cancel it."); nothing is changed.
 
 #391 (owner, 17 December 2026, option (b)). Takes `employee`, `modified`, `user_id` (the account the page showed;
 `changed` when the record now holds another), `reason`, `request_id`; a signed decision on
-the key phone, any status. Only a trusted linker (the Administrator or an enabled account the owner named in
+the key phone, any status. Only a trusted linker (the owner, who also needs an HR role here, or an enabled account the owner named in
 `hr_link_trusted_users`) stamps the staff record's link to its user again: the two read-only stamp fields
 (`custom_user_link_stamp`, `custom_user_link_by`, which the server writes at every save that changes the User ID,
 `hr_writes.stamp_link`) take the same `user_id` and their name, with a Comment and the Activity Log line; then the link
@@ -3620,6 +3620,8 @@ the phone's own list with it): `custom_hr.api.admin_role_set`, `custom_hr.api.ad
 `custom_hr.owner_api.owner_name_withdraw`, `custom_hr.owner_api.owner_new_phone_accept`,
 `custom_hr.owner_api.owner_pass_on`, `custom_hr.owner_api.owner_password_set`,
 `custom_hr.owner_api.owner_recovery_stop`, `custom_hr.owner_api.owner_recovery_vote`,
+`custom_hr.personal_api.owner_data_decide`, `custom_hr.personal_api.owner_role_set`,
+`custom_hr.personal_api.owner_window_open`,
 `custom_hr.site_zones.decide_zone`, `custom_hr.site_zones.propose_circle`, `custom_hr.site_zones.retire_zone`,
 `custom_hr.site_zones.zone_settings`, `phone_app.api.number_check_in_person`,
 `phone_app.api.number_check_receiver_add`, `phone_app.api.number_check_receiver_remove`,

@@ -616,6 +616,23 @@ def stale(rows, now, minutes_=STALE_MINUTES):
     return out
 
 
+def silent(row):
+    """Whether the server itself closed this session; `_close_others` writes the same marks, so the caller also looks for a
+    newer session."""
+    return row.get('status') == 'ended' and row.get('reason') == 'unknown' and bool(row.get('closed_by_server'))
+
+
+def heard_now(at, row, now):
+    """Whether a beat's time is of now: one kept from before the break would only be closed again."""
+    return now - clamp_at(at, row.get('started'), now) < STALE_MINUTES * 60
+
+
+def opened(row):
+    """The session goes on (P198). Its time still counts from its start to its last word, the silence with it, as when the
+    hourly job had not run in between."""
+    return dict(row, status='open', ended=None, reason='', closed_by_server=False, duration=0)
+
+
 def live(rows, now, minutes_=LIVE_MINUTES):
     """"On Personal now": open Personal sessions heard from within `minutes_`, oldest first."""
     out = [r for r in rows if r.get('status') == 'open' and r.get('profile') == 'Personal'

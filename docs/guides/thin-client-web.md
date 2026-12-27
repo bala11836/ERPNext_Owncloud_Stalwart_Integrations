@@ -290,7 +290,7 @@ Fixed in code: 20 addresses per site; a reason of 1 to 300 characters; 600 files
 | `whole_ending` | a public suffix, as a site or beneath one |
 | `never` | the address, or one beneath the site, is on the never list |
 | `failed` | `ask`, `ask_from_pc`, `mark_for_pc`, `blocked`: something broke on the server, nothing was kept (status 500). The error log names the kind of error only: Frappe would otherwise keep the address and the ticket with it |
-| `tc_bad_ticket`, `tc_old_ticket`, `tc_session_ended`, `ws_not_work`, `ws_unavailable` | the thin client's calls (`ask_from_pc`, `mark_for_pc`, `blocked`): no ticket of ours or its account is switched off; too old; the session has ended, is somebody else's or is not known here; not a Work session (status 403); no rate limiter (503). A session not heard from for 30 minutes counts as ended until the next sign-in |
+| `tc_bad_ticket`, `tc_old_ticket`, `tc_session_ended`, `ws_not_work`, `ws_unavailable` | the thin client's calls (`ask_from_pc`, `mark_for_pc`, `blocked`): no ticket of ours or its account is switched off; too old; the session has ended, is somebody else's or is not known here; not a Work session (status 403); no rate limiter (503). A session not heard from for 30 minutes counts as ended until its thin client is heard again, at most five minutes after the network is back; when that opens it: `thinclient_sessions/README.md`, "goes on" |
 | `no_reason` | no reason, or a longer one than 300 characters |
 | `too_many` | more requests than `asks_per_day`; the person reads "You have asked for many sites today. Try again tomorrow, or talk to your administrator." |
 | `needs_answers` | the three questions are not answered |

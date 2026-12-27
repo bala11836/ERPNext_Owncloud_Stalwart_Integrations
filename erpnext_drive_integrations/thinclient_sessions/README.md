@@ -161,6 +161,16 @@ supplies the time. A ticket without a signed time is refused; there is no grace 
 cannot add events or LocalSend records for its person later; a Work session still open after 24 hours is no longer
 heard from, and it is closed as `unknown` at the first run of the hourly job once it has been silent for 30 minutes. The next sign-in gets a fresh ticket.
 
+**A session closed for silence goes on at its own next beat** (P198, 27 December 2026; a network break is over): the beat
+carries the session's own valid ticket and a time less than 30 minutes old. Only when the server itself closed it, the
+account is active, no newer session was opened on that thin client or by that person anywhere (by the server's own time), and
+the sign-in it was opened with still stands and is the person's newest on a computer (`sso.computer_session_current`; the row
+keeps that sign-in's hash in `signin`, unseen). A sign-out, any end the thin client named, a sign-in ended by the phone, an
+administrator or the sign-in service, an account switched off and a newer session stay final; so does anything that cannot be
+read. It opens once, behind a lock on the row; the beat's answer is unchanged. In the log it is one session, and its time
+counts from its start to its last word with the silence in it, as for a break the hourly job did not meet and for an end that
+arrives late. While it is closed, it shows as `unknown` at its last word. No attendance record reads this log.
+
 **Every event may come more than once** (the thin client keeps it until it gets an answer, also across a lost network
 and a restart): a start keeps the earliest time, a beat the latest, an end only the first; a session the server closed
 as `unknown` gets the thin client's own end when it arrives. A time more than two minutes ahead of the server's clock is
@@ -291,7 +301,7 @@ stored with a blocked address. Changes to the list are in the doctype's version 
 ## Jobs
 
 - **Hourly** `close_stale`: an open session not heard from for 30 minutes is closed as `unknown` at its last beat
-  (a power cut, a lost network).
+  (a power cut, a lost network); its next beat may open it again ("goes on", above).
 - **Daily** `purge`: sessions that started more than `retention_days` ago are deleted.
 - **Daily** `localsend_api.purge` (P329): LocalSend transfer records older than `localsend_retention_days` (365 by
   default) are deleted.

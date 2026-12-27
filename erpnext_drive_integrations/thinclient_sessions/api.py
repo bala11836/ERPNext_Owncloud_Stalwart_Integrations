@@ -185,6 +185,7 @@ def ticket(profile=None, session_id=None, device=None, tz=None, challenge=None, 
     if row is None:
         site = (s['devices'].get(known) or {}).get('site', '')
         row = _create(session_id, user, profile, device, site, now, short, proof)
+    _keep_signin(session_id)
     _close_others(device, session_id, now)
     issued = row['started'] if row and row.get('started') else now
     answer = {'ok': True, 'ticket': rules.make_ticket(_key(), session_id, user, profile, device, tz, issued, short, was),
@@ -193,6 +194,54 @@ def ticket(profile=None, session_id=None, device=None, tz=None, challenge=None, 
         answer['short'] = short
         answer['policy'] = rules.policy(s, known, user, frappe.get_roles(user), _now_in(tz), row)
     return answer
+
+
+def _keep_signin(session_id):
+    """Which sign-in this session belongs to (a hash, `sso.computer_session`), for `_goes_on`. Without it the session works, and
+    only never opens again."""
+    try:
+        from erpnext_drive_integrations.portal import sso
+        key = sso.computer_session()
+        if key:
+            frappe.db.set_value(SESSION, session_id, 'signin', key, update_modified=False)
+    except Exception:  # noqa: BLE001 - no sign-in stops for it
+        pass
+
+
+def _goes_on(row, claim):
+    """P198: whether a session closed for silence may open again: the account is active, no newer session was opened on that
+    thin client (under either of its names) or by that person anywhere, and the person's sign-in still stands and is their
+    newest on a computer. "Newer" goes by the server's own time of writing the row, never by a PC's clock. What cannot be read
+    is no."""
+    if not frappe.db.get_value('User', row['user'], 'enabled'):
+        return False
+    kept = frappe.db.get_value(SESSION, row['session_id'], ['creation', 'signin'], as_dict=True)
+    if not kept or not kept['creation']:
+        return False
+    names = [name for name in {row['device'], claim['d'], claim.get('w')} if name]
+    for whose in ({'device': ['in', names]}, {'user': row['user']}):
+        if frappe.get_all(SESSION, filters={**whose, 'name': ['!=', row['session_id']], 'creation': ['>=', kept['creation']]},
+                          fields=['name'], limit=1):
+            return False
+    try:
+        from erpnext_drive_integrations.portal import sso
+        return not sso.enabled() or bool(kept['signin'] and sso.computer_session_current(kept['signin'], row['user']))
+    except Exception:  # noqa: BLE001
+        return False
+
+
+def _open_again(row, claim):
+    """Opened once: of two beats the second finds it open behind the lock; an end that came first stays."""
+    if not _goes_on(row, claim):
+        return row
+    doc = frappe.db.get_value(SESSION, row['session_id'], FIELDS, as_dict=True, for_update=True)
+    if not doc:
+        return row
+    row = _row(doc)
+    if rules.silent(row):
+        row = rules.opened(row)
+        _save(row)
+    return row
 
 
 def _shorts(user, now):
@@ -238,6 +287,8 @@ def event(ticket=None, kind=None, at=None, reason=None):
                           bool(claim.get('h')))
         elif row['user'] != claim['u']:
             return _refuse('tc_bad_ticket', 'not a ticket for this session', 403)
+        if kind == 'beat' and rules.silent(row) and rules.heard_now(at, row, now):
+            row = _open_again(row, claim)
         new = rules.apply_event(row, kind, at, reason, now)
     except rules.Refused as exc:
         return _refuse(exc.code, exc.message, 400)
@@ -317,7 +368,8 @@ def sessions(limit=200, offset=0, user=None):
 
 def close_stale():
     """Hourly: open sessions not heard from for 30 minutes are closed as "unknown" at their last word (a power cut,
-    a lost network). The thin client's own end, when it comes later, replaces it."""
+    a lost network). The thin client's own end, when it comes later, replaces it; its next beat opens it again
+    (`_open_again`)."""
     now = int(clock())
     cutoff = _dt(now - rules.STALE_MINUTES * 60 + 1)      # ("<" one second later: not heard from for 30 minutes or more)
     docs = frappe.get_all(SESSION, filters={'status': 'open', 'last_seen': ['<', cutoff]}, fields=FIELDS)

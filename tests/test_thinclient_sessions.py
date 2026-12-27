@@ -314,7 +314,7 @@ class Settings(unittest.TestCase):
         # who, where, which profile and when; nothing about what was done
         self.assertEqual(names, {'session_id', 'user', 'full_name', 'profile', 'device', 'site', 'status',
                                  'started_at', 'last_seen', 'ended_at', 'duration_seconds', 'end_reason',
-                                 'closed_by_server', 'short', 'planned_end', 'proof'})
+                                 'closed_by_server', 'short', 'planned_end', 'proof', 'signin'})
         reasons = [f for f in session['fields'] if f['fieldname'] == 'end_reason'][0]['options'].split('\n')
         self.assertEqual(reasons, [''] + list(rules.END_REASONS))
         self.assertEqual(rules.END_REASONS, ('sign-out', 'idle', 'restart', 'short-session', 'restricted-hours',
@@ -963,10 +963,19 @@ class OpenedAgain(CallsBase):
 
     def test_only_a_beat(self):
         self.silent()
-        self.event(self.t, 'start', self.T0)
-        self.assertEqual(self.row()['status'], 'ended')
-        self.event(self.t, 'end', self.now, 'unknown')
-        self.assertEqual(self.row()['status'], 'ended')
+        before = self.row()
+        for kind, reason in (('start', None), ('end', 'unknown')):
+            self.event(self.t, kind, self.now, reason)
+            self.assertEqual(self.row(), before)
+
+    def test_what_the_web_window_sends_is_taken_again(self):
+        """`ask_from_pc`, `mark_for_pc` and `blocked` all read the ticket through this one."""
+        from erpnext_drive_integrations.thinclient_sessions import web_sites_api
+        self.silent()
+        self.assertEqual(web_sites_api._work_ticket({'ticket': self.t})[1]['error'], 'tc_session_ended')
+        self.beat()
+        claim, refusal = web_sites_api._work_ticket({'ticket': self.t})
+        self.assertEqual((claim['u'], refusal), ('ann@example.com', None))
 
     def test_a_beat_kept_from_long_ago_says_nothing_about_now(self):
         self.silent()

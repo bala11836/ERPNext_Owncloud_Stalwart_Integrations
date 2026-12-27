@@ -532,7 +532,7 @@ class App {
     s.noteLeft = 0;
     this.cancelPick();
     this.closeFind();
-    if (this.outside) this.outside.wipe();
+    this.webOut().catch(() => {});      // the wipe below waits for it
     this.nameUs();
     this.block.clear();
     this.block.setting(true);
@@ -540,6 +540,8 @@ class App {
     this.copies();
     this.refresh();
   }
+
+  webOut() { return this.outside ? this.outside.wipe() : Promise.resolve(); }
 
   // What our sites keep in the engine (sign-ins, lists, drafts, what works without a connection) goes at a sign-out, as on a thin client: the next
   // person may sit at the same PC. Not at once: the Desk's sign-out still needs it, and so does each app's own. It goes when the Desk has been
@@ -667,7 +669,7 @@ class App {
     const began = up(), slow = [], timed = (name, p) => soon(p).finally(() => { const ms = up() - began; if (ms > SLOW) slow.push(`${name} ${Math.round(ms / 1000)} s`); });      // for the log: what kept it
     const go = await timed('cookies', this.cookiesOut()).catch(() => []);
     const workers = await Promise.allSettled([timed('workers', s.clearStorageData({ storages: ['serviceworkers'] }))]);      // before what they could write to
-    const done = await Promise.allSettled([...workers.map(w => w.status === 'fulfilled' ? 0 : Promise.reject(w.reason)), timed('storage', s.clearStorageData({ storages: ['filesystem', 'indexdb', 'localstorage', 'shadercache', 'websql', 'cachestorage'] })), timed('cache', s.clearCache()), timed('code', s.clearCodeCaches({})), timed('names', s.clearHostResolverCache()), timed('cookies on the disk', s.cookies.flushStore())]);
+    const done = await Promise.allSettled([...workers.map(w => w.status === 'fulfilled' ? 0 : Promise.reject(w.reason)), timed('storage', s.clearStorageData({ storages: ['filesystem', 'indexdb', 'localstorage', 'shadercache', 'websql', 'cachestorage'] })), timed('cache', s.clearCache()), timed('code', s.clearCodeCaches({})), timed('names', s.clearHostResolverCache()), timed('cookies on the disk', s.cookies.flushStore()), timed('outside websites', this.webOut())]);
     if (lives(this.desk)) this.desk.webContents.navigationHistory.clear();
     await soon(this.cookiesOut()).catch(() => { this.leftover = true; });      // one may have come meanwhile
     clearTimeout(late);
@@ -1163,7 +1165,7 @@ class App {
     this.window.setContentProtection(blocked);
     this.log('screen: copies of it are ' + (blocked ? 'blocked' : 'allowed, by the ' + why));
   }
-  // The ERP has the setting. It is asked here and not by the Desk's page, so that no script in a page can say it. Without an answer it stays.
+  // The ERP has the setting. It is asked here and not by the Desk's page, so that no script in a page can say it. CopyBlock.said: what no answer means.
   async askCopies() {
     const { turn } = this.state;
     this.copiesAt = up() + COPIES_AGAIN * MINUTE;
@@ -1171,9 +1173,9 @@ class App {
     try {
       const r = await this.session.fetch(this.config.deskOrigin + COPIES, { cache: 'no-store', redirect: 'error', signal: AbortSignal.timeout(10000) });
       if (r.status === 200) said = ((await r.json()).message || {}).screen_copies_blocked;
-    } catch { if (turn === this.state.turn) this.copiesAt = up() + MINUTE; }      // no answer at all: soon again
-    if (turn !== this.state.turn || this.state.ending || typeof said !== 'boolean') return;
-    this.block.setting(said);
+    } catch { /* no answer at all */ }
+    if (turn !== this.state.turn || this.state.ending) return;
+    if (!this.block.said(said)) this.copiesAt = up() + MINUTE;      // soon again
     this.copies();
   }
 
@@ -1352,7 +1354,7 @@ class App {
     Object.assign(s, { asking: false, forPause: false, pauseWaits: false, unsaved: [], deskLoaded: false, deskTrying: false, deskReady: false });
     this.cancelPick();
     this.closeFind();
-    if (this.outside) this.outside.wipe();
+    this.webOut().catch(() => {});      // the next wipe tries again
     if (lives(this.desk)) this.desk.webContents.loadURL('about:blank').catch(() => {});
   }
 

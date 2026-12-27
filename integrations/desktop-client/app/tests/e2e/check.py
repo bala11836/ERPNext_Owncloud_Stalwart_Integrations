@@ -216,8 +216,10 @@ def first_start():
 
 
 def bridge(wc):
-    check("the Desk has its bridge", desk("[desktopClient.version, Object.isFrozen(desktopClient), Object.keys(desktopClient).sort().join()]") ==
-          ["v0.1.0", True, "can,helper,keepOffline,lock,notify,on,restartForUpdate,signedOut,support,unsaved,version,web"], desk("Object.keys(desktopClient).join()"))
+    said = desk("[desktopClient.version, Object.isFrozen(desktopClient), Object.keys(desktopClient).sort().join()]")
+    # The answer itself, and how often the Desk loaded: a second question would hide what the first one met.
+    check("the Desk has its bridge", said == ["v0.1.0", True, "can,helper,keepOffline,lock,notify,on,restartForUpdate,signedOut,support,unsaved,version,web"],
+          (said, log()[-900:]))
     desk("try { window.desktopClient = 1 } catch (e) {} try { delete window.desktopClient } catch (e) {} 0")
     check("what the app can do is told, and cannot be changed", desk("[desktopClient.can, Object.isFrozen(desktopClient.can)]") == [["lock", "keys-1225", "web", "support"], True], desk("desktopClient.can"))
     check("a page cannot replace it", desk("typeof desktopClient") == "object")
@@ -810,6 +812,66 @@ def leaves_nothing(wc):
     main.run("(() => { delete it.session.clearStorageData })()")
     nothing, got = finds(load)
     check("a sign-out while a wipe still runs: nothing of that one is left either", during is True and nothing, (during, got))
+
+    # An answer to the one before that comes late sets their sign-in again: before the wipe, or after it.
+    late_answer = "fetch('/late?after=%s&name=%s&value=%s', {keepalive: true}).catch(() => 0); 0"
+    value = lambda name: main.run("it.session.cookies.get({name: '%s'}).then((l) => l.map((c) => c.value).join())" % name)
+    for after, when in ((1.5, "before the wipe"), (7, "after the wipe")):
+        until(lambda: main.run(SETTLED) is True, 20)
+        his = value("sid")
+        desk(late_answer % (after, "sid", his))
+        sites.run("frame", late_answer % (after, "token", his))
+        signs_out("location.href = '/login'")      # nobody said so
+        time.sleep(after + 4)
+        check(f"a late answer to the one who left, {when}: their sign-in does not come back", (value("sid"), value("token")) == ("", ""), (value("sid") != "", value("token") != ""))
+        sites.opened.clear()
+        nothing, got = next_one(f"after{after}")
+        check(f"a late answer to the one who left, {when}: the next one is not in as them", nothing and his and not any(his in c for c in sites.opened), (got, sites.opened))
+    signs_out("location.href = '/login'")
+    sites.run("login", late_answer % (0, "sid", "of-new"))
+    time.sleep(6)
+    check("the sign-in of the next one, begun before the wipe, stays", value("sid") == "of-new", value("sid"))
+    next_one("new")
+
+    # Somebody else's Desk is there by redirects alone, and a slow frame keeps it from finishing: it loads again before they have begun anything.
+    until(lambda: main.run(SETTLED) is True, 20)
+    desk(keep)
+    sites.slow, sites.user, load = True, "typing", sites.loads.get("desk")
+    sites.opened.clear()
+    desk("setTimeout(() => location.reload(), 100); 0")
+    until(lambda: sites.loads.get("desk") != load)
+    soon = until(lambda: len(sites.opened) == 2, 8)      # the frame takes 15 seconds
+    sites.slow = False
+    until(lambda: main.run(SETTLED) is True, 40)
+    check("another person's Desk with a slow frame loads again at once, not when they are at work", soon, len(sites.opened))
+    nothing, got = finds(None)
+    check("and only once, without anything of the first one", nothing and len(sites.opened) == 2, (got, len(sites.opened)))
+
+    # A server that gives the next one the sign-in of the one who left: the Desk does not open as them, and does not load without end.
+    sites.same = value("sid")
+    desk("desktopClient.signedOut(); 0")
+    sites.opened.clear()
+    main.run("(() => { it.loadDesk() })()")
+    time.sleep(12)
+    check("a server that gives out an old sign-in again: the Desk does not load without end", 2 <= len(sites.opened) <= 5, len(sites.opened))
+    sites.same = ""
+    check("and it comes when the server has a new one", until(lambda: main.run(SETTLED) is True, 45), log()[-300:])
+    time.sleep(1)
+
+    # The engine never answers a clearing; and it does not let go of the cookies.
+    desk("desktopClient.signedOut(); 0")
+    main.run("(() => { it.session.clearStorageData = () => new Promise(() => {}); it.loadDesk() })()")
+    load, sites.user = sites.loads.get("desk"), "waits"
+    check("a wipe that never ends does not keep the Desk away, and its mark stays", until(lambda: sites.loads.get("desk") != load, 30) and until(lambda: main.run(SETTLED) is True, 20) and mark.exists(), mark.exists())
+    main.run("(() => { delete it.session.clearStorageData; const c = it.session.cookies; it.removes = c.remove; c.remove = () => Promise.reject(new Error('no')) })()")
+    desk("desktopClient.signedOut(); 0")
+    load, sites.user = sites.loads.get("desk"), "after"
+    main.run("(() => { it.loadDesk() })()")
+    time.sleep(12)
+    check("while the last one's sign-in cannot be removed, the Desk does not open", sites.loads.get("desk") == load and main.run("it.state.deskFailed") is True, main.run("it.state.deskFailed"))
+    main.run("(() => { it.session.cookies.remove = it.removes })()")
+    nothing, got = finds(load)
+    check("it opens when it can", nothing, got)
 
     # A pause comes while the last person's things are being wiped.
     main.run("(() => { const was = it.session.clearStorageData.bind(it.session); it.session.clearStorageData = (o) => new Promise((d) => setTimeout(d, 4000)).then(() => was(o)) })()")

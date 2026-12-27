@@ -228,6 +228,7 @@ thin clients").
 | A public suffix (`co.in`, `gov.in`, `github.io`) is refused as a site and beneath one. One listed from before stays, and the administrators are told every day until it is removed. | Design: below it anybody can have a website, and all of them would open. |
 | A list in force that breaks a rule here is not taken over, not in part either: nothing is stored or sent and the page refuses to save. | Design: else one bad entry would empty the list on every thin client. |
 | A list saved from an older page is refused. | Design: it would silently undo a decision made since. |
+| Approving a website is done on the page only, without the key phone: an exception to the rule that approvals are confirmed there. Administrators only; the never list, the three questions and the log stand in its place. | Owner, 27 December 2026: "on the page only". `tests/test_presence_gates.py` (`ON_THE_PAGE`) names it, so any other new decision still needs the phone. |
 | An administrator may decide their own request; the log says so. | Owner, 26 December 2026 (a site may have one administrator). |
 | What a person only tried to open is not kept; a request, a decision and a file are. | P236 (13 December 2026): never the sites visited. |
 | The two file lists are always sent to the thin clients, also empty. | A thin client reads a missing list as "every site has it", so that an image that comes before this ERP changes nothing. |
@@ -275,7 +276,9 @@ Fixed in code: 20 addresses per site; a reason of 1 to 300 characters; 600 files
 
 | Code | When |
 |:--|:--|
-| `not_address` | not a public host name, or an address the thin client does not take: one with `?`, `#`, `'` or `$`, or one of our own hosts, also those only the settings profile knows (`allowed_hosts`: the publisher refuses the list, and the page names the new addresses under our own domain) (an IP address in any form, a port, a user name, letters outside a to z; punycode is taken), or a public suffix |
+| `not_address` | not a public host name (an IP address in any form, a port, a user name, letters outside a to z; punycode is taken), or an address the thin client does not take: one with `?`, `#`, `'` or `$`. `ask` also answers it for a public suffix |
+| `own_site` | one of our own hosts, also one only the settings profile knows (`allowed_hosts`): the publisher then refuses the list, and the new address under our own domain is meant. When several new ones could be meant, `not_address` names them |
+| `whole_ending` | a public suffix, as a site or beneath one |
 | `never` | the address, or one beneath the site, is on the never list |
 | `no_reason` | no reason, or a longer one than 300 characters |
 | `too_many` | more requests than `asks_per_day`; the person reads "You have asked for many sites today. Try again tomorrow, or talk to your administrator." |
@@ -285,9 +288,9 @@ Fixed in code: 20 addresses per site; a reason of 1 to 300 characters; 600 files
 | `not_saved` | a limit, a name that is not allowed, the same address twice, the list in force is not known, or the settings publisher did not take the list; nothing is kept. When the publisher gave no clear answer it may have taken the list: the hourly job then sends the stored one again |
 | `not_found`, `decided`, `bad_request` | no such request, or no such site (`record`); decided already; a value that makes no sense |
 | `not_allowed` | a file against the site's tick (it is written into the log all the same) |
-| `list_in_force_refused` (alert inbox) | the first reading of the publisher's list found an entry our rules refuse; the line says which. Put it right in the settings profile or at the publisher; the next opening of the page reads it again |
-| `list_refused` (alert inbox) | the publisher refuses the stored list, because its rules or the settings profile changed; the line names our own hosts in the list. Remove that site |
-| `public_suffix` (alert inbox) | a public suffix listed from before; remove it, and add the exact sites instead |
+| `list_in_force_refused` (alert inbox) | The clients go on with the publisher's list; the page shows none and cannot save. Why: the first reading of the publisher's list found an entry our rules refuse; the line says which. Put it right in the settings profile or at the publisher; the next opening of the page reads it again |
+| `list_refused` (alert inbox) | the publisher refuses the stored list, because its rules or the settings profile changed: the clients go on with the list before it, and nothing changed since reaches them. The line names the entry to remove; its code shows when it is not known which entry it is. It closes when the publisher takes a list |
+| `public_suffix` (alert inbox) | a public suffix listed from before; the list works and the clients open everything below it; remove it, and add the exact sites instead |
 | `web_list_only_on_its_page`, `web_setting_out_of_range`, `web_list_too_long` | a save of the record type itself |
 
 What the log's lines say (`action`): `asked`, `approved`, `refused`, `seen`, `site_added`, `site_changed`, `site_removed`, `answers` (what was answered for a removed site: the words that were yes), `address_added`,

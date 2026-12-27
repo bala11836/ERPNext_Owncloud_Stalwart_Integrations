@@ -1031,6 +1031,10 @@ def _suspended_key(user):
     return 'p172:suspended:' + str(user)
 
 
+def _ended_key(user):
+    return 'p198:suspended-ended:' + str(user)
+
+
 def suspended(user):
     """The person's key is suspended (an incident HR confirmed: Suspended, not yet Lifted). Cached for a few minutes;
     a decision forgets it."""
@@ -1051,6 +1055,7 @@ def suspended(user):
 def forget_suspended(user):
     try:
         frappe.cache.delete_value(_suspended_key(user))
+        frappe.cache.delete_value(_ended_key(user))
     except Exception:  # noqa: BLE001
         pass
 
@@ -1113,6 +1118,23 @@ def end_all_sessions(user):
     _enqueue('end_sessions_job', user=user)
 
 
+def end_what_they_opened(user):
+    """And at the sign-in service, by a job: every session of the person there, with Drive, mail and chat (P198)."""
+    from erpnext_drive_integrations.portal import phone_signout
+    phone_signout.safely(phone_signout.end_everything_later, user)
+
+
+def _first_refusal(user):
+    """Once for each suspension (`forget_suspended`), and at most once a day: the check runs on every request of the person."""
+    try:
+        if frappe.cache.get_value(_ended_key(user)):
+            return False
+        frappe.cache.set_value(_ended_key(user), '1', expires_in_sec=86400)
+        return True
+    except Exception:  # noqa: BLE001 - no cache: HR's decision asked for it already
+        return False
+
+
 def end_sessions_job(user, devices=None):
     """Background job: revoke the person's phone-app tokens (all, or those on `devices`) and, for all, Frappe's own
     sessions."""
@@ -1126,11 +1148,12 @@ def end_sessions_job(user, devices=None):
 
 def open_incident(user, employee, day, why, action, doctype=None, name=None):
     """A person away today acted (owner, D2 of 2 December 2026): every session of the person ends now (in the
-    registry, at once), and a job writes the incident (the day's work listed on it), asks the sign-in service to end
+    registry, at once; at the sign-in service with what they opened, by a job), and a job writes the incident (the day's work listed on it), asks the sign-in service to end
     the second devices' sessions, and tells the project manager and HR (Inbox, phone). The key is suspended only when
     HR confirms (`decide_incident`). Nothing of the refused request is kept; the job is queued whatever it does."""
     line = f'{frappe.utils.now_datetime():%H:%M:%S} {action} {doctype or ""} {name or ""} on {request_device() or "no device"}'
     end_all_sessions(user)
+    end_what_they_opened(user)
     _enqueue('record_incident_job', user=user, employee=employee, day=str(day), why=why, line=line)
 
 
@@ -1239,6 +1262,7 @@ def decide_incident(name, decision, reason, version=None):
         after_commit.add(lambda: forget_suspended(doc.user))  # a request in between cached the old answer
     if target == SUSPENDED:
         end_all_sessions(doc.user)
+        end_what_they_opened(doc.user)
     try:
         from erpnext_drive_integrations.notifications import service as notices
         notices.resolve(INCIDENT, doc.name, doc.state)
@@ -1288,6 +1312,8 @@ def check_request():
     user = frappe.session.user
     if suspended(user):
         end_all_sessions(user)
+        if _first_refusal(user):
+            end_what_they_opened(user)
         refuse(_('Your sign-in key is suspended. HR or the admin will contact you.'), 'key_suspended',
                frappe.AuthenticationError)
     device = request_device()

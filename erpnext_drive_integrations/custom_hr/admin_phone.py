@@ -269,6 +269,7 @@ def set_enabled(user, enabled, reason):
         _no_new_rights(doc, actor)
     if not enabled:
         presence.end_all_sessions(user)
+        presence.end_what_they_opened(user)
     record(actor, f'{user}: account {"on" if enabled else "off"}', reason)
     return {'code': 'done', 'user': user, 'enabled': enabled}
 

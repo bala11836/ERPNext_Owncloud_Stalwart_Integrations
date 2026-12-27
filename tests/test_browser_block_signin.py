@@ -9,6 +9,7 @@ runs the same policies in a real authentik. Written with AI assistance (Claude).
 """
 import contextlib
 import copy
+import datetime
 import itertools
 import json
 import os
@@ -141,6 +142,7 @@ class Authentik(unittest.TestCase):
         class Application(Row):
             objects = t.Application
         self.app_class = Application
+        self.logins = Rows()        # authentik's log of logins
         self.events, self.left, self.cache_seconds, self.chat, self.chat_says = [], [], 0, [], 200
         self.kept = {}
         t.OAuth.create(client_id='chat', name='Chat')
@@ -163,7 +165,7 @@ class Authentik(unittest.TestCase):
             'authentik.providers.oauth2.id_token': dict(IDToken=lambda: types.SimpleNamespace(_resolve_sub=lambda provider, user: 'sub-' + user.username)),
             'authentik.providers.oauth2.utils': dict(create_logout_token=lambda provider, iss, sub, key=None: (provider.client_id, iss, sub, key)),
             'authentik.lib.utils.http': dict(get_http_session=lambda: types.SimpleNamespace(post=post)),
-            'authentik.events.models': dict(Event=types.SimpleNamespace(new=lambda action, **kw: types.SimpleNamespace(
+            'authentik.events.models': dict(Event=types.SimpleNamespace(objects=self.logins, new=lambda action, **kw: types.SimpleNamespace(
                 from_http=lambda http, user: self.events.append(kw), save=lambda: self.events.append(kw)))),
             'authentik.events.signals': dict(get_login_event=lambda what: what.event),
             'authentik.root.middleware': dict(ClientIPMiddleware=types.SimpleNamespace(get_client_ip=lambda http: http.address)),
@@ -466,9 +468,56 @@ class TheErpsCall(Authentik):
         self.assertTrue(self.call(self.staff, 'end', sessions='all', at=200)[0])
         self.assertEqual(self.left_of(self.staff), [0, 0, 0, 0])
 
+    def signed_in(self, c, device=None, at=1000, user=None, key=True):
+        """A session as authentik has it, whose login event is in the log; and what it opened. The token's time is the login's."""
+        user, moment = user or self.staff, datetime.datetime.fromtimestamp(at, datetime.timezone.utc)
+        event = self.event(device=device, created=moment, user=types.SimpleNamespace(pk=user.pk))
+        self.logins.append(event)
+        session = self.opened(user, c)
+        session.event = event
+        for table in (self.t.Refresh, self.t.Access):
+            for token in table.filter(session=session):
+                token.auth_time = moment
+        return session
+
+    def test_the_kill_switch_ends_everything_but_the_phones_own(self):
+        phone, mail = self.signed_in('a', 'phone', 1000), self.signed_in('b', 'phone', 1001)     # the app, and its mail in the phone's browser
+        for c, device in (('c', None), ('d', 'qr'), ('e', 'tablet'), ('f', 'apple')):
+            self.signed_in(c, device, 1010 + ord(c))
+        hers = self.signed_in('0', None, 1000, self.anna)
+        moment = lambda at: datetime.datetime.fromtimestamp(at, datetime.timezone.utc)
+        loose = [self.t.Refresh.create(user=self.staff, session=None, auth_time=moment(at)) for at in (1001, 1010 + ord('c'), 5)]
+        self.assertEqual(self.call(self.staff, 'end', sessions='others', at=2000), (True, 'BROWSER_BLOCK_OK'))
+        self.assertEqual(list(self.t.Session), [phone, mail, hers])
+        for table in (self.t.Refresh, self.t.Device, self.t.Access):
+            self.assertEqual([t.session for t in table if t.session], [phone, mail, hers])
+        self.assertEqual([t in self.t.Refresh for t in loose], [True, False, False], "the phone's mail goes on after its sign-in there is over")
+        self.assertEqual([c[4] for c in self.chat], ['key-c', 'key-d', 'key-e', 'key-f'], "each by its name: the phone's chat stays")
+        self.signed_in('9', None, 2100)
+        self.assertTrue(self.call(self.staff, 'end', sessions='others', at=2000)[0])
+        self.assertEqual(self.left_of(self.staff)[0], 3, 'asked again: a computer signed in since stays')
+
+    def test_the_kill_switch_says_what_is_left(self):
+        self.signed_in('c'), self.signed_in('d')
+        self.chat_says = None
+        self.assertEqual(self.call(self.staff, 'end', sessions='others', at=2000), (False, 'chat'))
+        self.assertEqual((self.left_of(self.staff), len(self.chat)), ([0, 0, 0, 0], 0))
+        self.chat_says = 200
+        self.assertTrue(self.call(self.staff, 'end', sessions='others', at=2000)[0])
+        self.assertEqual([c[4] for c in self.chat], ['key-c', 'key-d'])
+        odd = self.signed_in('a', 'phone')
+        with mock.patch.dict(vars(self.modules['authentik.events.signals']), get_login_event=lambda what: 1 / 0):
+            self.assertFalse(self.call(self.staff, 'end', sessions='others', at=3000)[0], 'not read: it could be the phone')
+        self.assertIn(odd, self.t.Session)
+
+    def test_everything_asked_again_leaves_a_later_sign_in(self):
+        self.signed_in('a', 'phone', 1000), self.signed_in('b', 'phone', 2100)
+        self.assertTrue(self.call(self.staff, 'end', sessions='all', at=2000)[0])
+        self.assertEqual([len(t.filter(user=self.staff)) for t in (self.t.Session, self.t.Refresh, self.t.Access)], [1, 1, 1])
+
     def test_an_end_that_names_nothing_right_is_refused(self):
         good = self.opened(self.staff, 'a').uuid
-        for sessions, at in (('', ''), ('all', ''), ('all', 'x'), ('all', '-1'), (good + ',', ''), (good.upper(), ''), (good + '\n', ''), (good + ',all', '1'), ("x' or 1", '')):
+        for sessions, at in (('', ''), ('all', ''), ('all', 'x'), ('all', '-1'), ('others', ''), ('others', 'x'), (good + ',', ''), (good.upper(), ''), (good + '\n', ''), (good + ',all', '1'), ("x' or 1", '')):
             self.assertEqual(self.call(self.staff, 'end', sessions=sessions, at=at), (False, 'sessions'), sessions)
         self.assertEqual(self.call(self.erp, 'end', sessions=good), (False, 'person'))
         self.assertEqual(self.call(self.staff, 'end', caller=self.staff, sessions=good), (False, 'caller'))

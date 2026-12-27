@@ -6,13 +6,14 @@ by the phone's QR code, tablets, an Apple sign-in, and any session with no devic
 * `listing` (the app's `my_sessions`): the other sessions on this site, with the device class and the times; never
   an address.
 * `end` (the app's `end_other_sessions`): ends them here at once (the sign-in registry: the next request of each
-  browser is signed out), asks the sign-in service to end them in every application and to block the tablet's key
+  browser is signed out), ends what they opened (Drive, mail and chat: `portal.phone_signout.end_others`; the phone's own
+  stay, and what fails is asked again every minute), asks the sign-in service to end them in every application and to block the tablet's key
   until the admin allows it again, ends the phone's send-only token (BG-1b: the app asks for a new one at its next
   unlocked sign-in), and queues a job that revokes the other devices' app tokens. It is recorded in the Activity Log (`kill-switch`) and the admin is alerted (no names in the alert).
 * What could not be ended is named in the answer (`not_ended`) and alerted as a serious alert:
   `signin_service` (the sign-in service could not be asked: the sessions of the other applications may live until
-  they expire), `other_apps` (the sign-in service ended the second devices only, because its policy does not know
-  the kill switch yet), `tablet_block` (the tablet's key is not blocked).
+  they expire), `other_apps` (Drive, mail or chat of those sessions may still be open; or the sign-in service ended the
+  second devices only, because its policy does not know the kill switch yet), `tablet_block` (the tablet's key is not blocked).
 
 * `allow_tablet` (the app's `tablet_allow`): the admin allows a person's tablet again, with a reason; an approval,
   so on the admin's key phone, and never for oneself.
@@ -91,9 +92,14 @@ def end():
     from erpnext_drive_integrations.custom_hr import send_token
     send_token.end(user, send_token.KILL_SWITCH)
     not_ended, tablet_blocked = [], False
+    # First: once the command below has ended a session, nobody can tell which chat it had opened.
+    from erpnext_drive_integrations.portal import phone_signout
+    opened_ended = phone_signout.safely(phone_signout.end_others, user)
     try:
         signin_service.end_other_sessions(user, RECORD)
         tablet_blocked = True
+        if not opened_ended:
+            not_ended.append(OTHER_APPS)
     except signin_service.Refused:
         # The sign-in service's policy does not know the kill switch yet: the second devices (QR sign-ins and the
         # tablet) end there as before; an Apple sign-in and the tablet's key are not covered.

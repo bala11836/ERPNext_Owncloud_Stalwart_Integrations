@@ -17,7 +17,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 import test_presence_gates as gates  # noqa: E402  (the fake site; imported as a module so its tests run once, there)
 
 from erpnext_drive_integrations.custom_hr import app_settings, kill_switch, signin_service  # noqa: E402
-from erpnext_drive_integrations.portal import mobile, sso  # noqa: E402
+from erpnext_drive_integrations.portal import mobile, phone_signout, sso  # noqa: E402
 
 fake = gates.fake
 
@@ -26,7 +26,10 @@ class KillSwitch(gates.Site):
     def setUp(self):
         super().setUp()
         self.records, self.alerts = [], []
+        self.opened_ended = True
         patches = [
+            mock.patch.object(phone_signout, 'end_others', create=True,
+                              side_effect=lambda u: self.calls.append(('end_others', u)) or self.opened_ended),
             mock.patch.object(fake, 'get_doc', side_effect=lambda doc: types.SimpleNamespace(
                 insert=lambda **_: self.records.append(doc))),
             mock.patch.object(app_settings, 'alert', side_effect=lambda key, title, detail, state='open',
@@ -99,6 +102,24 @@ class KillSwitch(gates.Site):
         # The phone still passes the fixed rule afterwards.
         self.forget_device()
         gates.presence.guard('approve')
+
+    def test_what_they_opened_ends_first_and_the_phone_stays(self):
+        self.everyone_signs_in()
+        with mock.patch.object(phone_signout, 'end_everything') as everything:
+            kill_switch.end()
+        everything.assert_not_called()                          # that would sign the phone out too
+        asked = [c for c in self.calls if c[0] in ('end_others', 'end_other')]
+        self.assertEqual(asked, [('end_others', 'pm@x'), ('end_other', 'pm@x')], 'after the second nobody can tell whose chat it was')
+        self.assertEqual(self.live(), ['phone'])
+
+    def test_what_is_left_open_there_is_said(self):
+        self.everyone_signs_in()
+        self.opened_ended = False
+        answer = kill_switch.end()
+        self.assertEqual((answer['not_ended'], answer['tablet_blocked']), (['other_apps'], True))
+        self.assertTrue(any(severity == 'critical' for _, severity, _ in self.alerts))
+        with mock.patch.object(phone_signout, 'end_others', side_effect=OSError('registry')):
+            self.assertEqual(kill_switch.end()['not_ended'], ['other_apps'])
 
     def test_a_laptop_signed_in_by_qr_code_ends(self):
         # P172 (one computer session per person, owner 24 December 2026): the computer signed in by passkey first is

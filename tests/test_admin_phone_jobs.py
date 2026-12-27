@@ -67,7 +67,7 @@ class SettingsDoc(dict):
 class Jobs(gates.Site):
     def setUp(self):
         super().setUp()
-        self.records, self.ended = [], []
+        self.records, self.ended, self.opened = [], [], []
         self.users = {ADMIN: UserDoc(ADMIN, ['System Manager', 'Employee']),
                       ADMIN2: UserDoc(ADMIN2, ['System Manager']),
                       PERSON: UserDoc(PERSON, ['Employee', 'Field Supervisor'])}
@@ -90,6 +90,7 @@ class Jobs(gates.Site):
             mock.patch.object(app_settings, 'value', side_effect=lambda key: {'phone_admin_roles': self.allowed}[key]),
             mock.patch.object(access, 'is_owner', side_effect=lambda user=None: self.owner),
             mock.patch.object(presence, 'end_all_sessions', side_effect=self.ended.append),
+            mock.patch.object(presence, 'end_what_they_opened', create=True, side_effect=self.opened.append),
             mock.patch.object(fake.db, 'sql', create=True, side_effect=self.run_sql),
             mock.patch.object(signin_service, 'phone_public_key', side_effect=self.key),
             mock.patch.object(fake.db, 'set_value', side_effect=lambda d, n, f, v: setattr(self, 'sealed', v)),
@@ -301,7 +302,7 @@ class Jobs(gates.Site):
     def test_switch_an_account_off_and_on(self):
         self.as_admin()
         self.assertEqual(admin_phone.set_enabled(PERSON, '0', REASON), {'code': 'done', 'user': PERSON, 'enabled': False})
-        self.assertEqual((self.users[PERSON].enabled, self.ended), (0, [PERSON]))
+        self.assertEqual((self.users[PERSON].enabled, self.ended, self.opened), (0, [PERSON], [PERSON]), 'Drive, mail and chat too')
         self.assertEqual(admin_phone.set_enabled(PERSON, 0, REASON)['code'], 'nothing_to_do')
         self.assertEqual(admin_phone.set_enabled(PERSON, 1, REASON)['code'], 'done')
         self.assertEqual((self.users[PERSON].enabled, self.ended), (1, [PERSON]))

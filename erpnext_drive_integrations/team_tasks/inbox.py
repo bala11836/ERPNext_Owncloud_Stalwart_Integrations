@@ -91,10 +91,16 @@ def waiting_records(user):
 def alerts(user):
     if not _exists(ALERT) or not frappe.has_permission(ALERT, 'read'):
         return []
+    fields = ['name', 'title', 'severity', 'link', 'last_seen', 'source']
+    numbered = _has_field(ALERT, 'problem')
     rows = frappe.get_list(ALERT, filters={'status': 'Open'},
-                           fields=['name', 'title', 'severity', 'link', 'last_seen', 'source'],
+                           fields=fields + (['problem', 'taken_by', 'reminded_at'] if numbered else []),
                            order_by='last_seen desc', limit_page_length=inbox_rules.MAX_ITEMS)
-    return [{'name': r.get('name'), 'title': r.get('title'), 'severity': r.get('severity'), 'link': r.get('link'),
+    shown = {}
+    if any(r.get('problem') for r in rows):
+        from erpnext_drive_integrations.admin_alerts import problems
+        shown = {r['name']: problems.shown(r, user) for r in rows if r.get('problem')}
+    return [{'problem': shown.get(r.get('name')), 'name': r.get('name'), 'title': r.get('title'), 'severity': r.get('severity'), 'link': r.get('link'),
              'source': r.get('source'), 'since': r.get('last_seen')} for r in rows]
 
 

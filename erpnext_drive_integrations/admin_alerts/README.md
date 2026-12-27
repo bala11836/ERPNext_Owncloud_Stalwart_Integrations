@@ -31,6 +31,9 @@ below; the ERP address is otherwise behind the sign-in gateway).
 - `erpnext_drive_integrations/admin_alerts/**`: `api.py` (report endpoint, mail, daily summary, seen tracking),
   `hooks.py` (the `/admin-alerts` route and the daily job), the **System Alert** DocType (read, report and
   delete for System Manager; nothing is created or edited in the UI).
+- `problems.py`: numbered problems (HELP-4), faults that should never happen: the number, "Take it", "Solved", the reminder after
+  `problem_remind_minutes` (Phone App Settings, default 60, 10 to 1440) and the Desk's report. The rules and codes are in the
+  [guide](../../docs/guides/admin-alerts.md), "Numbered problems".
 - `erpnext_drive_integrations/www/admin_alerts.py` and `.html`: the page (plain HTML, no outside assets).
 - `erpnext_drive_integrations/public/app-logos/alerts.svg`: the alerts' icon. The Desk has no Alerts entry in its bar
   (owner, 29 November 2026): alerts move into the Inbox, the Desk's home (P121); until then `/admin-alerts` is
@@ -177,6 +180,8 @@ relay source lies in those networks, so relayed public visitors never reach it.
 - `tests/admin_alerts/test_api.py` (fake Frappe): token accepted only for a configured source with its token;
   strict validation; new, repeat, turn-critical, resolve and reopen; mail only when due; recipients; daily
   summary; unread count and marking seen without changing `modified`.
+- `tests/admin_alerts/test_problems.py`: numbers with several workers at once, one winner, give back, solve, reminder, limits. Not covered:
+  MariaDB's own locks (faked here); check two reports at the same moment on the test site.
 - `tests/admin_alerts/test_desk_entry.py`: the Alerts entry only for admins, with the count, and the Desk survives
   an error; the page sends guests to sign-in, refuses others and marks what it showed as seen.
 - `tests/test_send_alert.py`: the run wrapper (resolve on success, marked lines on failure, `--warn-exit`,

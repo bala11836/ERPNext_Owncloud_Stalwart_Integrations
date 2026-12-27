@@ -4,7 +4,7 @@ integrations/desktop-client/CONTRACT.md, section 17, and docs/guides/support-hel
 All need the signed-in session of the Desk. A refusal is `{"ok": false, "code": ...}`: `bad_request`, `not_signed_in`, `already`,
 `device_unknown`, `nobody`, `too_many`, `not_allowed`, `taken_by_other`, `not_available` (the relay is not set up here); `viewer` also `waiting` and the reasons
 of a request that is over.
-The texts a person sees are the Desk's. Written with AI assistance (Claude).
+`take` also names a `problem` when the refusal is a fault of ours. The texts a person sees are the Desk's. Written with AI assistance (Claude).
 """
 import hashlib
 import secrets
@@ -16,6 +16,7 @@ from erpnext_drive_integrations.support_help import devices, pages, people, requ
 
 ASKS_PER_HOUR = 10
 SHOWN_SECONDS = 60            # so long the other helpers read that somebody was faster
+SHOWN_MINUTES = 10            # so long after the list named a request to a helper a refusal is a fault
 ENDED_MINUTES = 10            # so long an ended request stays in `mine` and in its helper's list
 TICKETS = 'support-help:ticket:'
 TICKET_SECONDS = 30
@@ -54,7 +55,7 @@ def ask(kind=None):
     device = devices.of(session, user, record['way'] if 'way' in record.keys() else None)
     if not device:
         return _no('device_unknown')
-    if not people.helpers(user, kind):
+    if next(people.helpers(user, kind), None) is None:
         return _no('nobody')
     return {'ok': True, 'id': requests.create(kind, user, session, device)}
 
@@ -130,12 +131,14 @@ def list():  # noqa: A001 - the contract's name
         own = _is(row, 'helper', user) or (_is(before, 'helper', user) and row['state'] == requests.ENDED)
         state = row['state']
         if not own:
-            if state == requests.ENDED or not people.may_help(user, row['person'], row['kind']):
+            if state == requests.ENDED or not people.may_help(user, row['person'], row['kind'], requests.late(row)):
                 continue
             if state != requests.WAITING:
                 if requests.older(row, 'taken_at', seconds=SHOWN_SECONDS):
                     continue
                 state = 'taken_by_other'
+            else:
+                frappe.cache.set_value(_shown_key(row['name'], user), 1, expires_in_sec=SHOWN_MINUTES * 60)
         out.append({'id': row['name'], 'name': people.full_name(row['person']), 'kind': row['kind'], 'state': state, 'mine': own,
                     'reason': (row['reason'] or '') if own else ''})
     return {'requests': out}
@@ -146,9 +149,9 @@ def take(id=None):  # noqa: A002
     """The first helper gets it. The same helper may ask again after no answer or a lost connection; the person is asked anew."""
     from erpnext_drive_integrations.portal import sso
     user, session = _user(), sso.computer_session()
-    row = requests.locked(id) if user and session else None      # without a session that can end, no view could end with it
-    if not row or not people.may_help(user, row['person'], row['kind']):
-        return _no('not_allowed')
+    row = requests.locked(id) if user else None
+    if not row or not session or not people.may_help(user, row['person'], row['kind'], requests.late(row)):   # no session that can end: no view could end with it
+        return _refused(row, user, 'not_allowed' if session else 'no_session')
     own, state = _is(row, 'helper', user), row['state']
     if state in (requests.TAKEN, requests.ALLOWED) and not own:
         return _no('taken_by_other')
@@ -158,8 +161,31 @@ def take(id=None):  # noqa: A002
         and _still_there(row)))
     if state != requests.WAITING and not again:
         return _no('not_allowed')
+    if int(row['attempt'] or 0) >= requests.ATTEMPTS:
+        return _refused(row, user, 'attempts')
     requests.take(row, user, session)
     return {'ok': True}
+
+
+def _shown_key(id_, user):
+    return f'support-help:shown:{id_}:{user}'
+
+
+def _refused(row, user, why):
+    """Refused although the request still waits and this helper was shown it: a fault, reported as a numbered problem (owner, 27 December
+    2026). The number is in the answer only when it was written; somebody who was never shown the request learns nothing."""
+    answer = _no('not_allowed')
+    if row and row['state'] == requests.WAITING and frappe.cache.get_value(_shown_key(row['name'], user)):
+        try:
+            from erpnext_drive_integrations.admin_alerts import problems
+            number = problems.raise_problem('HELP', 'take', why, user,
+                                            f"{problems.full_name(user)} could not help {problems.full_name(row['person'])}.")
+        except Exception as error:  # noqa: BLE001 - the refusal stands as it was before
+            frappe.log_error(title='Help: a refusal could not be reported', message=type(error).__name__)
+            number = None
+        if number:
+            answer['problem'] = number
+    return answer
 
 
 def _still_there(row):

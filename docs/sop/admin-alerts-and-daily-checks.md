@@ -55,6 +55,18 @@ Every working day, first thing. Also after any release, restart or power or netw
    office and site networks as usual so they stop alerting.
 8. Write one line for the day: all clear, or what was found and who has it.
 
+## A problem with a number (HELP-4, DRIVE-12)
+
+**Who:** any administrator. **When:** it is in the Desk's Inbox or on `/admin-alerts`.
+
+1. Press **Take it**, only if you will look at it now. If it says that a colleague is working on it, leave it to them.
+2. Look for the cause: the page `/admin-alerts` shows what failed and the error code; the times lead to the ERP's Error Log. If the line names
+   an earlier number, read its cause first: the last repair did not hold.
+3. Repair it, or pass it to the operator. The person does not have to do anything.
+4. Write the cause in one line and press **Solved**. No file names, no texts of mails or chats. The person is told.
+5. **If it goes wrong:** you cannot go on with it: ask the operator to give it back (`problems.give_back`; it has no button yet). A number that
+   comes back after "Solved" more than once goes to the owner.
+
 ## Checks
 
 - Every item above was looked at, not assumed.

@@ -87,7 +87,7 @@
     // Help inside the Desk (P198, P347; owner, 26 December 2026): only the support relay, one container of ours, reaches the
     // viewing port (TCP 5900) of a thin client and of a Windows client, and nothing else of them or of any other node. No
     // node has a rule to the relay: the helper's Desk reaches it by the site's own address. The device lets it in only while
-    // the person has allowed a view, and only with that view's one-time secret.
+    // the person has allowed a view, and once for each attempt of that view.
     {"action": "accept", "src": ["tag:support-relay"], "proto": "tcp", "dst": ["tag:thinclient:5900", "tag:desktopclient:5900"]}
   ]
 }

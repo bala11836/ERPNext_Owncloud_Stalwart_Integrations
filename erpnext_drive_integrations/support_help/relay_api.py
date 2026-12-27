@@ -65,8 +65,8 @@ def _relay():
 @frappe.whitelist(allow_guest=True, methods=['POST'])
 @limited
 def redeem(ticket=None, view=None):
-    """For a ticket shown for the first time within 30 seconds: the device's node name, the tag it must have, the one-time
-    secret for it, and how many seconds the view may last."""
+    """For a ticket shown for the first time within 30 seconds, once for each attempt: the device's node name, the tag it must
+    have, the attempt for the relay's line, and how many seconds the view may last."""
     from erpnext_drive_integrations.support_help.api import TICKET_SECONDS, ticket_key
     if not _relay() or not isinstance(ticket, str) or not once.WORD.fullmatch(ticket) or not requests.readable(view):
         return _no('not_allowed')
@@ -81,11 +81,10 @@ def redeem(ticket=None, view=None):
     if not row or row['state'] != requests.ALLOWED or int(row['attempt'] or 0) != kept['attempt'] \
             or not people.same(row['helper'], kept['helper']):
         return _no('not_allowed')
-    secret = requests.secret_of(row)
-    if not secret:
+    if not requests.redeem(row):
         return _no('not_allowed')
     return {'ok': True, 'device': row['device'], 'tag': 'tag:desktopclient' if rules.is_desktop(row['device']) else 'tag:thinclient',
-            'secret': secret, 'seconds': requests.seconds_left(row), 'attempt': kept['attempt']}
+            'seconds': requests.seconds_left(row), 'attempt': kept['attempt']}
 
 
 @frappe.whitelist(allow_guest=True, methods=['POST'])

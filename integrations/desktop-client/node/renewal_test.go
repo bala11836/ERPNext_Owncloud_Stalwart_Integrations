@@ -295,13 +295,14 @@ func TestViewCalls(t *testing.T) {
 		}
 		return status, []byte(answer), fail
 	}}
-	answer = `{"message":{"ok":true,"allowed":true,"state":"taken","helper":"Priya","secret_sha256":"x","challenge":"y","seconds":5,"answer_seconds":30,"reason":""}}`
-	if s, err := calls.View(t.Context(), view); err != nil || s != (support.State{Allowed: true, State: "taken", Helper: "Priya", SecretSHA256: "x", Challenge: "y", Seconds: 5, AnswerSeconds: 30}) {
+	answer = `{"message":{"ok":true,"allowed":true,"state":"taken","helper":"Priya","attempt":7,"challenge":"y","seconds":5,"answer_seconds":30,"reason":""}}`
+	if s, err := calls.View(t.Context(), view); err != nil || s != (support.State{Allowed: true, State: "taken", Helper: "Priya", Attempt: 7, Challenge: "y", Seconds: 5, AnswerSeconds: 30}) {
 		t.Fatalf("%+v %v", s, err)
 	}
 	for a, usable := range map[string]bool{
 		`{"message":{"ok":true,"allowed":false,"state":"ended","reason":"lost"}}`: true, `{"message":{"ok":false,"code":"not_known"}}`: true,
 		`{"message":{"ok":false,"code":"bad_proof"}}`: false, `{"message":{"ok":false,"allowed":true}}`: false, `{"message":{"ok":true}}`: false,
+		`{"message":{"ok":true,"allowed":true,"attempt":"1"}}`: false, `{"message":{"ok":true,"allowed":true,"attempt":1.5}}`: false,
 		`{"message":{"ok":true,"allowed":"yes"}}`: false, `{"ok":true,"allowed":true}`: false, `<html>`: false, ``: false, `{"message":null}`: false,
 	} {
 		answer = a

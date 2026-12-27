@@ -57,7 +57,7 @@ func (s *screen) tell(b []byte) error {
 	return s.toHelp.Flush()
 }
 
-// open is the protocol's beginning, step by step: no password (the ticket and the secret were it), one kind of picture.
+// open is the protocol's beginning, step by step: no password (the ticket was it), one kind of picture.
 func (s *screen) open() error {
 	v, err := read(s.device, 12)
 	if err != nil {

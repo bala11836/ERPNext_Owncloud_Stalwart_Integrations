@@ -12,7 +12,7 @@ Somebody who may help sees what the person sees, inside the Desk, to help them. 
 
 ## Who
 
-The person who asks, on a thin client or in the Windows client. The helper: for work, somebody above the person in the staff records;
+The person who asks, on a thin client or in the Windows client. The helper: for work, somebody of the person's department (without one, somebody above them), after 10 minutes an administrator too;
 for the computer, an administrator. The guide has the rules: [help inside the Desk](../guides/support-help.md).
 
 ## When

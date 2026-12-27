@@ -641,11 +641,10 @@ class Areas(OwnerSite):
         self.with_groups()
         self.let(HR, BOSS, 'group', MANAGEMENT)
         at = datetime.datetime(2026, 12, 24, 10, 15)
-        with mock.patch.object(report, 'NOT_AGREED', ()):    # as it will be once the owner agreed them
-            said = report.said([(at, code, values) for code, values in self.lines()])
-        self.assertEqual([part['heading'] for part in said], ['Administrators and heads', 'Departments, projects and groups'])
-        self.assertEqual(said[0]['lines'], ['Thursday at 10:15: Head (head of Accounts) let Meena into Accounts.'])
-        self.assertEqual(said[1]['lines'], [
+        said = report.said([(at, code, values) for code, values in self.lines()])
+        self.assertEqual([part['heading'] for part in said], ['Administrators and heads'])
+        self.assertEqual(said[0]['lines'], [
+            'Thursday at 10:15: Head (head of Accounts) let Meena into Accounts.',
             'Thursday at 10:15: Head (head of Accounts) took Meena out of Accounts.',
             'Thursday at 10:15: Manager (project manager of project Bridge) did not let Boss into project Bridge.',
             'Thursday at 10:15: Hr (HR Head) let Boss into Management.'])
@@ -687,6 +686,34 @@ class Areas(OwnerSite):
         self.assertEqual((listed['area'], sorted(p['user'] for p in listed['placed'])), ('P-2', sorted([A, MEENA])))
         self.done(OWNER, areas.area_answer, 'manager', 'P-2', [MEENA], [A], 'placed')
         self.assertEqual([self.sees(user, project='P-2') for user in (A, MEENA)], [False, True])
+
+    def test_the_hr_head_can_confirm_project_managers_once_that_is_decided(self):
+        self.make_owner()
+        w = self.world.committed
+        w['User']['hr2@x'] = dict(w['User'][HR], email='hr2@x')
+        for user in (A, HR, MEENA, BOSS):
+            w['Employee'][f'EMP-{user}']['designation'] = 'Project Manager'
+            w['Team Task Scope Item'][user] = {'parent': user, 'parenttype': 'Team Task Scope', 'project': 'P-2'}
+        w['Employee'][f'EMP-{BOSS}']['cell_number'] = w['Employee'][f'EMP-{HR}']['cell_number'] = '9876500001'     # the HR Head's second account
+        waits = lambda user: sorted(p['user'] for one in self.mine(user).values() if one['kind'] == 'manager' for p in one['placed'])  # noqa: E731
+        answer = lambda user, *people: self.refusal(user, areas.area_answer, 'manager', 'P-2', list(people), [], 'placed')  # noqa: E731
+        self.assertEqual((waits(OWNER), waits(HR)), (sorted([A, HR, MEENA, BOSS]), []), 'today the owner')
+        self.assertEqual(answer(HR, MEENA), 'owner_only')
+        with mock.patch.object(areas, 'HR_CONFIRMS_MANAGERS', True):
+            self.assertEqual((waits(OWNER), waits(HR)), (sorted([HR, BOSS]), sorted([A, MEENA])))
+            for person in (HR, BOSS):
+                self.assertEqual(answer(HR, person), 'owner_only', 'nobody themselves, by a second account neither')
+            for user in (OWNER, A, HEAD):
+                self.assertEqual(answer(user, MEENA), 'area_hr_head_only', user)
+            self.done(HR, areas.area_answer, 'manager', 'P-2', [MEENA], [A], 'placed')
+            self.assertEqual([self.sees(user, project='P-2') for user in (MEENA, A)], [True, False])
+            self.assertEqual({values['role'] for _, values in self.lines()}, {'hr_head'})
+            self.done(OWNER, areas.area_answer, 'manager', 'P-2', [HR], [], 'placed')
+            self.suspended.update({HR, 'hr2@x'})
+            self.assertEqual(waits(OWNER), [BOSS])
+            w['Team Task Scope Item']['new'] = {'parent': MEENA, 'parenttype': 'Team Task Scope', 'project': 'P-3'}
+            self.assertEqual(waits(OWNER), sorted([BOSS, MEENA]), 'without an HR Head the owner answers')
+            self.done(OWNER, areas.area_answer, 'manager', 'P-3', [MEENA], [], 'placed')
 
     def test_an_administrator_who_was_project_manager_by_rows_on_the_first_day_waits_too(self):
         self.world.committed['Employee'][f'EMP-{A}']['designation'] = 'Project Manager'

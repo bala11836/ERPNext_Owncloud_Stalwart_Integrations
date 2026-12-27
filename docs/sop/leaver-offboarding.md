@@ -45,8 +45,8 @@ told where that is possible; steps 2 and 3 first.
    present setup (owner, 26 November 2026). **A personal mailbox** (the few moved from the old provider, owner,
    27 November 2026) is not deleted or redirected: once the staff record says Left and the account is
    switched off, it takes no mail and sends none within about a minute (with the release of [content privacy](../guides/content-privacy.md); before that
-   nothing does this by itself). A sender hears that the person no longer works here, and the successor's address if the HR Head named one. Take the person off mailing lists and out of colleagues'
-   forwarding rules. It is kept under the retention rule, and only
+   nothing does this by itself). A sender hears that the person no longer works here, and the successor's address if the HR Head named one. The program takes the person off
+   the mail server's lists, switches off their own rules and cancels mail that waits to be sent. Tell colleagues whose rule still sends there: they get the server's notice. It is kept under the retention rule, and only
    the HR Head decides who may read it, on the key phone, with a reason, once the employee is set to Left (owner, 27 December 2026;
    replaces ~~only the owner~~, 1 December 2026). Company mail is
    kept under the retention rule; do not delete it.

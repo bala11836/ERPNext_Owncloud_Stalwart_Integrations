@@ -35,7 +35,8 @@ SILENT_SECONDS = 900                     # the program asks every minute; withou
 MISSING_TIMES = 5                        # so many answers in a row without it, before something counts as gone from the mail server
 # mail: {address: {id, kind: person, shared or other}}; shared: the list of shared mailboxes; staff: {person: their staff records}
 EMPTY = {'v': 0, 'adopted': False, 'open': {}, 'taken': [], 'noted': [], 'mail': {}, 'shared': [], 'staff': {}, 'members': [], 'special': [], 'seen': 0,
-         'lines': [], 'kept': [], 'tell': {}, 'when': 'at_once', 'off': {}, 'follow': {}}
+         'lines': [], 'kept': [], 'tell': {}, 'when': 'at_once', 'off': {}, 'follow': {}, 'worked': {}, 'once': []}
+# worked: {person: those of their staff records that we saw Active}; once: [{user, uuid}] of everybody who is or was an owner or HR Head here
 # lines: not written down yet; kept: [seconds, code, values], until the record of administrators has them; tell, when: mailbox_message.py;
 # off: {person: who has left and was switched off}, follow: {person: their successor}: mailbox_left.py
 
@@ -241,6 +242,28 @@ def _records(users):
     return {row['name']: row['status'] for user in users for row in frappe.get_all('Employee', filters={'user_id': user}, fields=['name', 'status'])}
 
 
+def _works(uuid, users, state, people):
+    """Whether this person may still read. Three things end it: locked in the sign-in service, switched off here, or a staff record that says they are
+    gone while none is Active (`_gone`). No record at all ends nothing (an accountant from outside, the owner), and neither does what is
+    not known because the sign-in service did not answer."""
+    if not (people.get(uuid) or {}).get('active', True) or any(not frappe.db.get_value('User', user, 'enabled') for user in users):
+        return False
+    return not _gone(uuid, users, state)
+
+
+def _statuses(uuid, users, state):
+    """The staff records linked now, and those known as theirs that somebody has unlinked."""
+    known = {name: frappe.db.get_value('Employee', name, 'status') for name in state['staff'].get(uuid, [])}
+    return {name: status for name, status in dict(known, **_records(users)).items() if status}
+
+
+def _gone(uuid, users, state):
+    """Left, or not Active any more. A record that was never Active is one still being made: office staff are saved Inactive until the HR Head
+    has set the account and Active."""
+    states, worked = _statuses(uuid, users, state), state['worked'].get(uuid, [])
+    return 'Active' not in states.values() and any(status == 'Left' or name in worked for name, status in states.items())
+
+
 def _left(whose, state):
     """Every account of the person is switched off and every staff record says Left: those linked now, and those we knew as theirs before (`staff`),
     so neither a record of somebody else nor one that was linked away makes it so."""
@@ -256,10 +279,11 @@ def _learn(state, approved, people, first=False):
     for uuid, person in approved['people'].items():
         if not person['mailbox'] or _name_waits(uuid, approved, people):
             continue
-        linked = {name for name, status in _records(_users(uuid, approved, people)).items() if first or status == 'Active'}
-        new = linked - set(state['staff'].get(uuid, []))
-        if new:
-            state['staff'][uuid] = sorted(new | set(state['staff'].get(uuid, [])))
+        records = _records(_users(uuid, approved, people))
+        active = {name for name, status in records.items() if status == 'Active'}
+        for book, names in (('staff', set(records) if first else active), ('worked', active)):
+            if names - set(state[book].get(uuid, [])):
+                state[book][uuid] = sorted(names | set(state[book].get(uuid, [])))
 
 
 # ---------- who decides ----------
@@ -270,28 +294,76 @@ def _refuse_administrator(user, code):
     ownership.refuse(code)
 
 
-def decides(user, about, approved, people, reader=None):
-    """Refuses unless this person decides. `about`: the accounts whose mailbox it is; `reader`: who would open it."""
-    good, both = heads(approved, people)
+def _remember(state, approved, people):
+    """Everybody who is the owner or an HR Head, or was one since this was installed: their mailbox stays the owner's to decide when the role
+    is off. By the account and by the person, so that a new name hides nobody."""
+    book = ownership.readable() or {}
+    log = (book.get('installed') or {}).get('log') or []
+    for user in sorted({*access_holders(), *ownership.users(), *(row['user'] for row in log if row['role'] == 'hr_head')}):
+        uuid = _person(user, approved, people) or ''
+        one = next((o for o in state['once'] if rules.one_account(o['user'], user)), None)
+        if one is None:
+            state['once'].append({'user': user, 'uuid': uuid})
+        elif uuid and not one['uuid']:
+            one['uuid'] = uuid
+
+
+def owner_only(about, state, approved, people, known=None):
+    """Whether only the owner decides about the mailbox of these accounts: an HR Head's, a former one's or a former owner's, by whichever account
+    of theirs. The present owner's own is judged as before: nobody opens it."""
+    if any(same(each, head, approved, people) for each in about for head in sum(known or heads(approved, people), [])):
+        return True
+    if any(ownership.is_owner_account(each) for each in about):
+        return False
+    _remember(state, approved, people)
+    uuids = {_person(each, approved, people) for each in about} - {None}
+    return any(one['uuid'] in uuids or any(same(each, one['user'], approved, people) for each in about) for one in state['once'])
+
+
+def judged(user, about, approved, people, state, reader=None, known=None):
+    """(as what this person decides: hr_head or owner, else None; the refusal). `about`: the accounts whose mailbox it is; `reader`: who would open
+    it; `known`: the answer of `heads`, when it was asked already. The list for the phone asks here too, so it shows what the signed call does."""
+    good, both = known or heads(approved, people)
     one = lambda a, b: same(a, b, approved, people)
     if rules.among(user, both):
-        _refuse_administrator(user, 'mailbox_two_roles')
+        return None, 'mailbox_two_roles'
     if any(each and one(user, each) for each in [reader, *about]):
-        ownership.refuse('mailbox_not_for_yourself')
+        return None, 'mailbox_not_for_yourself'
     owner = access.is_owner(user)
-    if any(one(each, head) for each in about for head in good + both):
-        if not owner:
-            ownership.refuse('mailbox_owner_decides')
-        return 'owner'
+    if owner_only(about, state, approved, people, (good, both)):
+        return ('owner', None) if owner else (None, 'mailbox_owner_decides')
     if rules.among(user, good):
-        return 'hr_head'
+        return 'hr_head', None
     if owner and reader and any(one(reader, head) for head in good):
-        return 'owner'
-    if not good:
-        ownership.refuse('mailbox_no_hr_head')
-    if rules.among(user, _administrators(approved, people)):
-        _refuse_administrator(user, 'mailbox_hr_head_only')
-    ownership.refuse('mailbox_hr_head_only')
+        return 'owner', None
+    return None, 'mailbox_hr_head_only' if good else 'mailbox_no_hr_head'
+
+
+def decides(user, about, approved, people, state, reader=None):
+    """Refuses unless this person decides, and writes it down when it was an administrator who tried."""
+    who, code = judged(user, about, approved, people, state, reader)
+    if code == 'mailbox_two_roles' or code == 'mailbox_hr_head_only' and rules.among(user, _administrators(approved, people)):
+        _refuse_administrator(user, code)
+    if code:
+        ownership.refuse(code)
+    return who
+
+
+def for_start(user):
+    """`decides_mailboxes` of the app's start answer: whether `mailbox_list` would answer this person. From what is kept here, without a call to
+    the sign-in service; a doubt is a no, and every call checks again."""
+    try:
+        owner = access.is_owner(user)
+        if not owner and not rules.among(user, access_holders()):
+            return False
+        approved = guard.read()
+        if not isinstance(approved, dict) or read() is ownership.UNREADABLE:
+            return False
+        good, both = heads(approved, {})
+        return not rules.among(user, both) and (owner or rules.among(user, good))
+    except Exception:  # noqa: BLE001 - the app starts all the same
+        frappe.log_error(title='Whether the mailbox screen is shown could not be read')
+        return False
 
 
 def _now():
@@ -335,10 +407,12 @@ def _open(mailbox, reader, reason, emergency, asked, hold_back=None, successor=F
             or not frappe.db.get_value('User', reader, 'enabled'):
         ownership.refuse('not_found')
     whose = _whose(mailbox, state, approved, people)
-    by = decides(asked, whose['users'], approved, people, reader)
+    by = decides(asked, whose['users'], approved, people, state, reader)
     if not whose['kind']:
         ownership.refuse('mailbox_not_one_person')
     uuid = _person(reader, approved, people)
+    if not _works(uuid, [reader], state, people):
+        ownership.refuse('not_found')
     if any(each and _name_waits(each, approved, people) for each in (uuid, whose['uuid'])):
         ownership.refuse('mailbox_name_waits')
     if any(same(reader, each, approved, people) for each in whose['users']):
@@ -418,9 +492,12 @@ def _end(state, approved, people):
 
 
 def _over(one, state, admins, approved, people):
-    if one['kind'] == 'found':
-        return False
-    if one['until'] and time.time() >= one['until'] or not frappe.db.get_value('User', one['reader'], 'enabled'):
+    if one['kind'] == 'found':      # it was there before us: whoever signs in with this mail login now
+        if guard.mode() != 'on':     # while we only watch, nothing of today closes
+            return False
+        reads = [(uuid, _users(uuid, approved, people)) for uuid, p in people.items() if _login(p['mailbox']) == one['login']]
+        return bool(reads) and not any(_works(uuid, [user] if user else [], state, people) for uuid, users in reads for user in users or [None])
+    if one['until'] and time.time() >= one['until'] or not _works(one['person'], [one['reader']], state, people):
         return True
     if one['kind'] == 'shared':
         return False
@@ -447,12 +524,16 @@ def _still(one, state, both, approved, people):
 def mailbox_list():
     """For the HR Head and the owner. `decides`: hr_head or owner; `open`: who opens what now (`id`, `mailbox`, `kind`: shared, left,
     emergency, found; `name`, `whose`, `until`, `may_extend`, `ends_soon`); `left_days`: how long the mailbox of somebody who left opens; `mailboxes`: `address`, `kind`
-    (shared, personal), `whose`, `left`, `takes_no_mail`, `successor` (the user whose address senders are told, or None); `new_shared`: groups that are
+    (shared, personal), `whose`, `left`, `owner_decides` (an HR Head's, a former one's, a former owner's), `takes_no_mail`, `successor` (the user whose address senders are told, or None); `new_shared`: groups that are
     not on the list of shared mailboxes yet; `readers`: `user`, `name`, and whether they may be
     chosen now for a `shared` or a `personal` mailbox (not oneself, no administrator for a personal one); `changes`: own
     mailboxes that wait for an answer (`id`, `name`, `before`, `after`, `others`); `hours`; `message`: when the person hears of an emergency (at_once, over);
+    `no_staff_record`: who reads a second mailbox and has no Active staff record (`user`, `name`, `mailboxes`, `record`: none, not_active): nothing
+    ends by itself when they leave, so the HR Head links a record or closes it;
     `messages`: who has not heard yet (`id`, `whose`, `name`, `start`, `end`, `hold`: asked, held; `hold_by`, `hold_reason`, `hold_until`). An HR Head does
     not see here that their own mailbox is open. Nothing about what is in a mailbox.
+    `may_decide` of each of `mailboxes` and `open`: whether this caller decides about it, by the rule of the signed calls (closing is open to everybody who
+    gets this list); `owner_may` of a reader: an HR Head, whom the owner may choose for any mailbox too.
     Refusals: phone_only, mailbox_hr_head_only, mailbox_no_hr_head, mailbox_two_roles, server_only, signin_service_error."""
     user = ownership.require_app()
     state = _read()
@@ -464,30 +545,51 @@ def mailbox_list():
         ownership.refuse('mailbox_hr_head_only' if good else 'mailbox_no_hr_head')
     from erpnext_drive_integrations.custom_hr import mailbox_left, mailbox_message
     mine = 'hr_head' if rules.among(user, good) else 'owner'
+    may = lambda users, reader=None: judged(user, users, approved, people, state, reader, (good, both))[0] is not None
     boxes = []
     for address in sorted(state['mail']):
         whose = _whose(address, state, approved, people)
         if whose['kind']:
             named = (state['follow'].get(whose['uuid']) or {}).get('user')
             boxes.append({'address': address, 'kind': whose['kind'], 'whose': whose['name'], 'left': whose['kind'] == 'personal' and _left(whose, state),
+                          'owner_decides': owner_only(whose['users'], state, approved, people, (good, both)),
+                          'may_decide': may(whose['users']) and not any(ownership.is_owner_account(each) for each in whose['users']),
                           'takes_no_mail': whose['uuid'] in state['off'], 'successor': named if mailbox_left.address(named, state, approved, people) else None})
     admins, readers = _administrators(approved, people), []
     for uuid, p in people.items():
         if _own(uuid, _login(p['mailbox']), state, approved, people):
             for each in sorted(_users(uuid, approved, people)):
-                if frappe.db.get_value('User', each, 'enabled'):
+                if _works(uuid, [each], state, people):
                     shared = not (same(user, each, approved, people) or any(same(each, b, approved, people) for b in both) or _name_waits(uuid, approved, people))
                     readers.append({'user': each, 'name': ownership.full_name(each), 'shared': shared,
-                                    'personal': shared and not _administers(each, admins, approved, people)})
+                                    'personal': shared and not _administers(each, admins, approved, people),
+                                    'owner_may': any(same(each, head, approved, people) for head in good)})
     sees = lambda uuid: not any(same(user, each, approved, people) for each in _users(uuid, approved, people))
-    return {'code': 'done', 'message': mailbox_message._setting(mailbox_message.WHEN), 'messages': mailbox_message.waiting(state, sees), 'decides': mine, 'hours': _hours(), 'left_days': mailbox_left.days(), 'mailboxes': boxes, 'readers': readers,
+    seen = [o for o in state['open'].values() if not _over(o, state, admins, approved, people) and (not o['whose'] or sees(o['whose']))]
+    may_open = {o['id']: may(_users(o['whose'], approved, people) if o['whose'] else (), o['reader'] or None) for o in seen}
+    return {'code': 'done', 'no_staff_record': _no_record(seen, state, approved, people), 'message': mailbox_message._setting(mailbox_message.WHEN), 'messages': mailbox_message.waiting(state, sees), 'decides': mine, 'hours': _hours(), 'left_days': mailbox_left.days(), 'mailboxes': boxes, 'readers': readers,
             'new_shared': _unlisted(state),
-            'open': [{'id': o['id'], 'mailbox': o['mailbox'], 'kind': o['kind'], 'whose': o['whose_name'], 'until': o['until'] or None, 'may_extend': o['kind'] == 'left',
+            'open': [{'id': o['id'], 'mailbox': o['mailbox'], 'kind': o['kind'], 'whose': o['whose_name'], 'until': o['until'] or None,
+                      'may_decide': may_open[o['id']], 'may_extend': o['kind'] == 'left' and may_open[o['id']],
                       'ends_soon': o['kind'] == 'left' and o['until'] - time.time() <= mailbox_left.REMIND_SECONDS,
-                      'name': ownership.full_name(o['reader']) if o['reader'] else o['login']} for o in sorted(state['open'].values(), key=lambda o: (o['mailbox'], o['login']))
-                     if not _over(o, state, admins, approved, people) and (not o['whose'] or sees(o['whose']))],
+                      'name': ownership.full_name(o['reader']) if o['reader'] else o['login']} for o in sorted(seen, key=lambda o: (o['mailbox'], o['login']))],
             'changes': [{'id': c['id'], 'name': c['name'], 'before': c['before'], 'after': c['after'], 'others': c['others']}
-                        for c in guard._open()[2] if c['kind'] == 'mailbox' and whose_answer(c, approved, people) == mine]}
+                        for c in guard._open()[2] if c['kind'] == 'mailbox' and whose_answer(c, approved, people, state) == mine]}
+
+
+def _no_record(seen, state, approved, people):
+    found = {}
+    for one in seen:
+        for uuid in [one['person']] if one['person'] else [uuid for uuid, p in people.items() if _login(p['mailbox']) == one['login']]:
+            users = _users(uuid, approved, people)
+            states = _statuses(uuid, users, state)
+            if 'Active' in states.values() or any(ownership.is_owner_account(user) for user in users):
+                continue
+            user = one['reader'] or next(iter(sorted(users)), '')
+            row = found.setdefault(uuid, {'user': user, 'name': ownership.full_name(user) if user else one['login'], 'mailboxes': [],
+                                          'record': 'not_active' if states else 'none'})
+            row['mailboxes'] = sorted({*row['mailboxes'], one['mailbox']})
+    return sorted(found.values(), key=lambda row: row['name'])
 
 
 def _unlisted(state):
@@ -515,7 +617,7 @@ def mailbox_share(mailbox, request_id=None):
     def act():
         user, address, state = ownership.signed(), _login(mailbox), _read()
         approved, people = _now()
-        decides(user, (), approved, people)
+        decides(user, (), approved, people, state)
         _ready(state)
         if address not in state['mail']:
             ownership.refuse('not_found')
@@ -564,10 +666,9 @@ def mailbox_change_decide(ids, approve, request_id=None):
     return request_log.once('mailbox_change_decide', request_id, act, content={'ids': ids, 'approve': yes})
 
 
-def whose_answer(change, approved, people):
-    """'owner' for the own mailbox of an HR Head, 'hr_head' for everybody else's."""
-    good, both = heads(approved, people)
-    return 'owner' if any(same(u, head, approved, people) for u in _users(change['person'], approved, people) for head in good + both) else 'hr_head'
+def whose_answer(change, approved, people, state=None):
+    """'owner' for the own mailbox of an HR Head, now or before, and of a former owner; 'hr_head' for everybody else's."""
+    return 'owner' if owner_only(_users(change['person'], approved, people), state or _read(), approved, people) else 'hr_head'
 
 
 def may_change(user, change, approve, approved, people):
@@ -576,10 +677,10 @@ def may_change(user, change, approve, approved, people):
         ownership.refuse('owner_only')
     uuid, after = change['person'], _login(change['after'])
     who = _users(uuid, approved, people)
-    decides(user, who, approved, people)
+    state = _read()
+    decides(user, who, approved, people, state)
     if not approve or not after:
         return
-    state = _read()
     _ready(state)
     if not who:
         ownership.refuse('mailbox_not_one_person')
@@ -696,6 +797,7 @@ def tidy():
     _end(state, approved, people)
     if people and state['adopted']:
         _learn(state, approved, people)
+        _remember(state, approved, people)
     from erpnext_drive_integrations.custom_hr import mailbox_left, mailbox_message
     mailbox_message.setting_seen(state)
     if people:
@@ -733,8 +835,8 @@ def report_lines(first, until):
 
 # ---------- on the server ----------
 
-def adopt():
-    """Once: who is a member of which mailbox now becomes the beginning, the groups there become the list of shared mailboxes, and each person's staff
+def adopt(former=()):
+    """`former`: the accounts of HR Heads and owners from before this was installed; nothing here knows them. Once: who is a member of which mailbox now becomes the beginning, the groups there become the list of shared mailboxes, and each person's staff
     records are known as theirs. Answers the lists, for the HR Head to read."""
     guard._server()
     state = _read()
@@ -746,6 +848,10 @@ def adopt():
     logins = {_login(p['mailbox']) for p in people.values()} - {''}
     state['shared'] = sorted([*state['shared'], *_unlisted(state)])
     state['shared'] = [a for a in state['shared'] if _whose(a, state, approved, people)['kind'] == 'shared']
+    for user in former:
+        if not frappe.db.get_value('User', {'name': user}, 'name'):
+            ownership.refuse('not_found')
+        state['once'].append({'user': user, 'uuid': _person(user, approved, people) or ''})
     found = [pair for pair in state['members'] if pair[0] in logins and all(a in state['mail'] for a in pair)]
     now = int(time.time())
     for login, mailbox in found:
@@ -754,6 +860,7 @@ def adopt():
                                'at': now, 'until': 0, 'whose': '', 'whose_name': '', 'login_id': state['mail'][login]['id'],
                                'mailbox_id': state['mail'][mailbox]['id'], 'gone': 0}
     _learn(state, approved, people, first=True)
+    _remember(state, approved, people)
     state['adopted'] = True
     _keep(state)
     return {'code': 'started', 'members': found, 'shared': state['shared'],

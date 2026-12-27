@@ -39,7 +39,7 @@ write Priya's mailbox on their own account.
       `/etc/mailbox-access/config.json` (root, 0600): `erp_url`, `token_file`, `admin_url`, `recovery_credential` (as in the retention
       profile), `state` (`/var/lib/mailbox-access/state.json`).
    3. `python3 mailbox_access.py run --profile ...` once, by hand; then on the business system
-      `... execute erpnext_drive_integrations.custom_hr.mailbox_access.adopt`. It lists who is a member of which mailbox now, and that stays;
+      `... execute erpnext_drive_integrations.custom_hr.mailbox_access.adopt` (`--kwargs "{'former': ['<account>']}"` names who was HR Head or owner before). It lists who is a member of which mailbox now, and that stays;
       which groups are on the list of shared mailboxes from now on (`shared`); and which accounts never open (`refused`): the archive, its reader and
       the programs' accounts must stand there. One that is missing goes into the profile as `never` (a list of addresses).
       **The HR Head reads this list** and closes what is wrong.
@@ -79,7 +79,7 @@ minute apart), also after the stop.
      (`mailbox_opened_message`): at once, which it starts with (owner, 27 December 2026; replaces ~~when it is over~~ of the same day), and again only if it ended earlier than said; or when it is over. There is no "never".
    - **The owner alone holds that message back,** for an investigation. The HR Head asks, when opening (with "at once" later is too late for the first message) or later; the owner signs. Until the owner has
      answered it waits, but no longer than the end of the opening. After 14 days (the owner's setting) the owner is asked again, every day.
-   - **An HR Head's own mailbox:** the owner decides, under the same rules. An HR Head who should read something themselves asks another HR Head, or the owner.
+   - **An HR Head's own mailbox:** the owner decides, under the same rules; also about somebody who was an HR Head or the owner before, when the role is off and after they have left. An HR Head who should read something themselves asks another HR Head, or the owner.
 3. **One person follows another** (owner, 27 December 2026: "build"). Priya has left, Meena takes over:
    - The HR Head opens Priya's mailbox for Meena, once. It stands beside Meena's own as "Priya (left)", with the name the mail server has. Nothing is moved, copied or redirected.
    - A week before the 90 days are over the HR Head is reminded, and can extend it with a reason: 90 days from that day. Otherwise it closes by itself.
@@ -108,6 +108,14 @@ minute apart), also after the stop.
   roles, also by a second account, decides nothing, and the owner is told. Without an HR Head nobody decides; no administrator takes their place.
 - **Nobody decides for themselves,** neither about their own mailbox nor for their own reading, also not through a second account. One human is recognised
   by the staff record, its mail addresses and mobile number, and the mail address in the sign-in service.
+- **Who no longer works here reads nothing.** A second mailbox closes within a minute when its reader is locked in the sign-in service, or their account here is switched off, or
+  their staff record says Left or is not Active any more, also when somebody unlinked it from the account. Any one of the three is enough. If they come back, the mailbox stays closed until somebody decides again.
+  - **No staff record ends nothing** (an accountant from outside, somebody who is not linked yet, the owner), and neither does one that was never Active: office staff are saved
+    Inactive until the HR Head has set the account and Active. The HR Head sees these readers in a list of their own and links a record or closes the mailbox: when such a person leaves, only their
+    account or the lock ends it.
+  - While `mailbox_approval` is at `watch` nothing closes that people had before the protection. What the HR Head opened here ends as decided.
+- **Who was HR Head or owner is remembered,** by account and by person, so taking the role off does not hand their mailbox to somebody else's decision. Those from before the installation
+  are named once at `adopt`.
 - **Only two kinds open at all:** the own mailbox of exactly one person we know, and a shared one on the list. Everything else is refused, also in an
   emergency and as somebody's own: the archive, whoever reads it, a program's account, an administrator's account on the mail server, a mailbox nobody
   is known for or two people have, a group with another role or with permissions (told to the owner when people use it). The business system refuses it, and the program on the mail host refuses it by itself.
@@ -166,6 +174,9 @@ minute apart), also after the stop.
   typed. Of Priya only the first name is told.
 - **Who has left** is the same question as for opening: every staff record of theirs says Left and every account is switched off. **Back** is only an account that is switched on, or a known staff
   record that no longer says Left; not a changed name, a newly linked record or a missing answer. Both are lines in Monday's report. The owner's account is never switched off this way.
+- **The ways behind the address are closed too.** The program takes the account off the mail server's lists, switches off its own rules (forwarding, automatic replies) and cancels what still waits
+  to be sent. Once the address is refused, the mailbox itself takes nothing either: a colleague whose own rule still sends there gets the server's notice, a stranger never does. If she comes back, her
+  lists and rules come back within a minute; the cancelled mail stays in her mailbox and does not go out.
 - **Switched off** means that the account loses the rights to sign in and to send. App passwords and API keys never have more rights than their account, so they stop too; they are not deleted.
   Her other addresses (aliases) belong to the same account and are refused with it.
 - **While somebody reads, nothing of ours tells the person:** an HR Head does not see their own mailbox in the list, and the administrators' records say only
@@ -179,8 +190,9 @@ minute apart), also after the stop.
 
 **What stays open**
 
-- **Of a mailbox that takes no mail:** what a colleague's own rule passes on to Priya, or a mailing list of the mail server delivers, does not come through RCPT and still arrives in her old
-  mailbox; take her off such lists. A mail she timed to go out later still goes. A spam sender with a domain of their own can ask for her address and hears the successor's.
+- **Of a mailbox that takes no mail:** mail of hers that is on its way out in that very minute can still go, and so can one she sent in the name of a shared mailbox and timed for later: it belongs to that
+  mailbox. A list outside our server still writes to her address and is refused. A mailing list with nobody else on it refuses its mail. If the domain sends mail to unknown addresses to her mailbox,
+  the program says so and changes nothing. A spam sender with a domain of their own can ask for her address and hears the successor's.
 - An administrator who says Left and switches the account off also stops that person's mail. Monday's report has the line.
 - Whoever holds the mail server's administrator login opens every mailbox there, and can share a folder by hand; the program sees memberships, not such shares.
 - **What the reader copied or forwarded stays with them** when the mailbox is closed, also after an emergency.

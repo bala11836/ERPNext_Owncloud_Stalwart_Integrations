@@ -150,7 +150,7 @@ def person(row, watched):
     groups = {str(g.get('name')) for g in row.get('groups_obj') or ()} & watched
     if row.get('is_superuser') or signin_service.ADMIN_GROUP in {str(g.get('name')) for g in row.get('groups_obj') or ()}:
         groups.add('*')     # administrator of the sign-in service, by whatever group; after the move (full_rights.py) only the group says so
-    return {'pk': row['pk'], 'name': str(row.get('name') or ''), 'username': _text(row.get('username')), 'email': _text(row.get('email')).lower(),
+    return {'pk': row['pk'], 'active': row.get('is_active') is not False, 'name': str(row.get('name') or ''), 'username': _text(row.get('username')), 'email': _text(row.get('email')).lower(),
             'mailbox': _text(attributes.get('office_mailbox')), 'chat': _text(attributes.get('chat_name')), 'groups': sorted(groups),
             'says': _says(attributes, row['uuid']), 'signed': _proved(attributes, row['uuid'], 'mailbox', attributes.get('office_mailbox')),
             'drive': _proved(attributes, row['uuid'], 'drive_admin', 'yes')}
@@ -290,7 +290,7 @@ def _standing(state):
 
 
 def _digest(one):
-    return hashlib.sha256(json.dumps({k: v for k, v in one.items() if k not in ('says', 'signed')}, sort_keys=True).encode()).hexdigest()[:16]
+    return hashlib.sha256(json.dumps({k: v for k, v in one.items() if k not in ('says', 'signed', 'active')}, sort_keys=True).encode()).hexdigest()[:16]
 
 
 # ---------- the comparison (no Frappe, no network) ----------

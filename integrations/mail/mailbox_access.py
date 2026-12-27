@@ -37,8 +37,8 @@ from stalwart_bootstrap import Client  # noqa: E402
 
 CALL = '/api/method/erpnext_drive_integrations.custom_hr.mailbox_access.openings'
 # open: the last answer; given: what this program gave; gone: what it took away and has not told yet; reload: the running
-# mail server has not taken over a changed script yet
-EMPTY = {'open': [], 'given': [], 'gone': [], 'reload': False}
+# mail server has not taken over a changed script yet; left: {account: what mailbox_left.py puts back if the person returns}
+EMPTY = {'open': [], 'given': [], 'gone': [], 'reload': False, 'left': {}}
 
 
 def address(row):

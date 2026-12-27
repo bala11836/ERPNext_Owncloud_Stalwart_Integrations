@@ -3653,11 +3653,14 @@ Made against: commit `c843a4a` (1.22.1, re-applied 2 December 2026, P163), `inte
 ### MAIL-12 The mailbox of somebody who has left takes no mail and sends none (P198; made against Stalwart 1.3.2, from its source)
 
 - **What and why:** `integrations/mail/mailbox_left.py`, run by the program of MAIL-11 (owner, 27 December 2026). One system Sieve script, `p198-left`, at the RCPT stage
-  (`x:MtaStageRcpt`, `script`) refuses the addresses; the account's `permissions` become `Merge` with `authenticate`, `authenticateWithAlias`, `emailSend` and `jmapEmailSubmissionCreate` denied; its
-  `description` gets " (left)".
+  (`x:MtaStageRcpt`, `script`) refuses the addresses; the account's `permissions` become `Merge` with `authenticate`, `authenticateWithAlias`, `emailSend` and `jmapEmailSubmissionCreate` denied, and `emailReceive`
+  while the script refuses the address; its `description` gets " (left)". The account's running script is switched off (`SieveScript/set`), its addresses go from `x:MailingList`, waiting mail is cancelled
+  (`EmailSubmission/set`, and `x:QueuedMessage` for what its rules sent).
 - **Relies on:** a script's `reject` text that begins with three digits and a space being the SMTP answer; `envelope "to"` being the one recipient at that stage; the variables
   `env.authenticated_as` and `env.spf.result`; the same stage running for a mail sent over JMAP; a denied permission winning over the role's, and app passwords
-  and API keys holding no more than their account; `x:Action/set` with `ReloadSettings` taking over a changed script; `Principal/get` answering `description` to whoever the folders are shared with.
+  and API keys holding no more than their account; `x:Action/set` with `ReloadSettings` taking over a changed script; `Principal/get` answering `description` to whoever the folders are shared with;
+  delivery to an account without `emailReceive` failing for good before its rules run, and the notice going to the return path, which for a rule is the colleague; one running script per account, which
+  holds the forwarding, filters and automatic replies of the webmail too; `onSuccessDeactivateScript` and `onSuccessActivateScript`; a query of the queue by `returnPath` finding parts of an address.
 - **Upgrade:** **re-check** on the test site, with one account and an alias of it:
   1. mail from outside to the address, the alias and `address+x`: refused with the sentence, the successor's address only with an SPF pass (**silent** otherwise);
   2. mail from a colleague in the webmail and the phone app: the same sentence on the screen, and the other recipients still get it;
@@ -3665,7 +3668,9 @@ Made against: commit `c843a4a` (1.22.1, re-applied 2 December 2026, P163), `inte
   4. a second change of the script counts without a restart;
   5. an open session, an app password made before, and SMTP with it all stop; reading and sending;
   6. the reader sees the mailbox as "... (left)", read only, and is offered no sender of that name;
-  7. taken back: mail, sign-in, the old name; retention's `status` stays clean throughout.
+  7. a colleague's rule and a list of the server that name the address: nothing arrives, the colleague gets one notice, an outside sender none;
+  8. a forwarding rule and an automatic reply of the account: nothing leaves; a mail timed for later is shown as cancelled and does not go;
+  9. taken back: mail, sign-in, the old name, the list, the rule that ran (and only that one); retention's `status` stays clean throughout.
 - **Not proved yet:** nothing of this has run on a server (27 December 2026).
 - **Tests:** `tests/test_mailbox_left.py` (stand-in; the script's text is compared, not run).
 

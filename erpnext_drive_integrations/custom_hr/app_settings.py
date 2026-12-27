@@ -446,6 +446,9 @@ SETTINGS = (
             'unless the owner chooses another number when opening it', 1, 14, owner_only=True, phone=False),
     Setting('personal_window_most_days', 14, 'number', 'Most days a window for setting up or migration may last',
             'it is never made longer; the owner opens a new one', 1, 14, owner_only=True, phone=False),
+    # Owner, 27 December 2026 ("can we keep it 30min?"): custom_hr/full_rights.py. The sign-in service refuses less than 10 and more than 60.
+    Setting('full_rights_minutes', 30, 'number', 'Minutes of full rights in the sign-in service after the owner approved them',
+            'they end by themselves; the administrator asks again', 10, 60, owner_only=True, phone=False),
     # P198 (owner, 24 December 2026: 7 days, the administrators' setting): desktop_updates/pcs.py.
     Setting('windows_update_alert_days', 7, 'number', 'Days a Windows PC in use may go without an update check',
             'after them the administrators get an alert', 3, 30, phone=False),

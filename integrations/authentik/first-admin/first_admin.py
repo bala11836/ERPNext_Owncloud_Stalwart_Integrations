@@ -32,6 +32,8 @@ from authentik.stages.user_login.models import UserLoginStage
 
 FLOW = "first-admin-passkey-setup"
 LINK_HOURS = 24
+ADMINS = "authentik Admins"
+FULL_RIGHTS = "full-rights"   # integrations/authentik/full-rights: its account and its group
 
 LOAD_IDENTITY = """
 from django.utils import timezone
@@ -46,7 +48,9 @@ if (not invite or not invite.single_use or not invite.expiring or invite.expires
 data = invite.fixed_data or {}
 user = User.objects.filter(pk=data.get("user_pk"), email=data.get("email"), path=data.get("path"),
                            is_active=True).first()
-if not user or not user.is_superuser or user.has_usable_password():
+# The script makes the link in the administrator's own name. Not asked: full rights, which an administrator no longer has
+# once integrations/authentik/full-rights is the only way to them.
+if not user or invite.created_by_id != user.pk or user.has_usable_password():
     return False
 plan.context["pending_user"] = user
 plan.context.setdefault("first_admin_started", timezone.now().isoformat())
@@ -88,6 +92,18 @@ def bind(flow, stage, order, policy=None):
         })
 
 
+def administrators_group():
+    """(the administrators' group, moved). Moved: only the account `full-rights` has full rights, and a new administrator gets
+    none either; they open a window (full_rights.open_on_server, or in the business system)."""
+    others = Group.objects.filter(is_superuser=True).exclude(name=FULL_RIGHTS).order_by("name")
+    group = others.filter(name=ADMINS).first() or others.first()
+    if group:
+        return group, False
+    if Group.objects.filter(name=FULL_RIGHTS, is_superuser=True).exists():
+        return Group.objects.filter(name=ADMINS).first(), True
+    return None, False
+
+
 def switch_off_akadmin(admin=None):
     akadmin = User.objects.filter(username="akadmin").first()
     if akadmin and admin is not None and akadmin.pk == admin.pk:
@@ -111,7 +127,9 @@ def switch_off_akadmin(admin=None):
 def akadmin_only():
     """Existing instances whose administrator is managed elsewhere (for example a
     Google-linked account): only make sure akadmin exists and is switched off."""
-    admins = [u for u in User.objects.filter(is_active=True).exclude(username="akadmin") if u.is_superuser]
+    moved = administrators_group()[1]
+    admins = [u for u in User.objects.filter(is_active=True).exclude(username__in=["akadmin", FULL_RIGHTS])
+              if u.is_superuser or moved and u.groups.filter(name=ADMINS).exists()]
     keyed = [u for u in admins if u.webauthndevice_set.filter(confirmed=True).exists()]
     if not keyed:
         raise SystemExit("FIRST_ADMIN_ERROR no other active administrator with a passkey; nothing changed")
@@ -138,8 +156,7 @@ def run():
     if {str(t.aaguid).lower() for t in types} != set(allowed):
         raise SystemExit("FIRST_ADMIN_ERROR passkey provider metadata is missing in this authentik")
 
-    admins = Group.objects.filter(is_superuser=True).order_by("name")
-    group = admins.filter(name="authentik Admins").first() or admins.first()
+    group, _moved = administrators_group()
     if not group:
         raise SystemExit("FIRST_ADMIN_ERROR no administrator group exists")
 

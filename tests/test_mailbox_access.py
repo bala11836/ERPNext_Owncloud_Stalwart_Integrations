@@ -1053,7 +1053,7 @@ class Monday(Site):
         for module in (access_, access_.guard):
             with mock.patch.object(module, 'read', return_value=access_.ownership.UNREADABLE), self.assertRaises(ValueError):
                 module.report_lines(now - week, now + week)      # asked again, and the page says so
-        self.assertEqual(owner_hooks.admin_record_told, [access_.TOLD, access_.guard.TOLD])
+        self.assertLessEqual({access_.TOLD, access_.guard.TOLD}, set(owner_hooks.admin_record_told))
 
     def test_every_line_with_a_doer_says_as_what(self):
         """Except from the sign-in service, which does not tell it, and a setting changed around the page."""

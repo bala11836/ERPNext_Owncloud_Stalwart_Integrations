@@ -265,6 +265,8 @@ and the alert inbox and the owner read "Ravi changed the time zone from Kolkata 
 else works on, and only the server repairs it.
 
 **Settings (owner):** `personal_case_minutes` 60 (5 to 60), `personal_window_days` 7 (1 to 14), `personal_window_most_days` 14 (1 to 14).
+
+**Full rights in the sign-in service** follow the same way of asking: [their guide](full-rights.md).
 **Refusal codes of personal data:** `reason_needed`, `record_type_not_personal`, `record_not_found`, `case_unknown`, `case_waits_already`, `case_closed`,
 `administrator_unknown`, `kinds_needed`, `days_not_allowed`, `window_open_already`, `window_closed`, `owner_needed`, `export_not_allowed`,
 `role_not_allowed`. Their texts are not agreed yet: people see the code, and no screen shows them.

@@ -18,6 +18,12 @@ Approved passkey providers (P79) come from one setting, [`../passkey-providers.j
 
 One expiring, single-use native invitation link fixes the identity/email and serves as email-possession proof. Enrollment rejects an identity with existing keys. Recovery snapshots old keys after invitation validation, requires a fresh allowed replacement registration and assertion, then removes only that snapshot transactionally. Abandoned/failed recovery preserves old keys; concurrent newer keys are preserved. Provider AAGUID values are reported metadata, not cryptographic vendor attestation.
 
+## Who may make an invitation
+
+A person with full rights, the account of [full rights for a while](../full-rights/README.md) (its invitation still counts after the rights ended),
+or an account of the business system's group with the business system's signature over exactly that invitation. For the last one put
+`{"public_key": ..., "site": ..., "caller_group": ...}` in `/data/cloud-invitations/erp-invitations.json` before `install_native.py`; without the file it opens nothing.
+
 ## Tests and upgrades
 
 Run test_recovery_guard.py and test_invitations.mjs offline. test_native.py and smoke_single_email.py require a compatible native authentik environment and their documented outer rollback/mock-mail controls. Never treat a mocked send or a reached WebAuthn stage as a completed device ceremony. No test should send real invitation email unintentionally.

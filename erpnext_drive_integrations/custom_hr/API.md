@@ -3622,6 +3622,7 @@ the phone's own list with it): `custom_hr.api.admin_role_set`, `custom_hr.api.ad
 `custom_hr.api.admin_user_enable`, `custom_hr.api.create_shifts`, `custom_hr.api.person_block`,
 `custom_hr.api.pn_join`, `custom_hr.api.review_many`, `custom_hr.api.save_site`, `custom_hr.api.tablet_allow`,
 `custom_hr.content_guard.content_change_decide`,
+`custom_hr.full_rights_api.owner_full_rights_decide`,
 `custom_hr.installed.installed_confirm`, `custom_hr.installed.installed_give`, `custom_hr.installed.installed_take`,
 `custom_hr.face_api.face_phone_lift`, `custom_hr.face_api.face_unblock`, `custom_hr.mailbox_access.mailbox_change_decide`,
 `custom_hr.mailbox_access.mailbox_close`, `custom_hr.mailbox_access.mailbox_open`,

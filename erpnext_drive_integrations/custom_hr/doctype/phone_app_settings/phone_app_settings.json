@@ -144,6 +144,7 @@
   "personal_case_minutes",
   "personal_window_days",
   "personal_window_most_days",
+  "full_rights_minutes",
   "windows_update_alert_days",
   "update_approval_remind_days",
   "problem_remind_minutes",
@@ -1181,6 +1182,14 @@
    "fieldtype": "Int",
    "default": "14",
    "description": "Default 14; allowed 1 to 14. It is never made longer; the owner opens a new one. Security setting (owner only).",
+   "permlevel": 1
+  },
+  {
+   "fieldname": "full_rights_minutes",
+   "label": "Minutes of full rights in the sign-in service after the owner approved them",
+   "fieldtype": "Int",
+   "default": "30",
+   "description": "Default 30; allowed 10 to 60. They end by themselves; the administrator asks again. Security setting (owner only).",
    "permlevel": 1
   },
   {

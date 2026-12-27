@@ -212,9 +212,9 @@ class World:
     def get_doc(self, *args, **_):
         if isinstance(args[0], dict):
             row = args[0]
-            if row['doctype'] == 'Personal Data Case':
-                row = dict(row, name=f"CASE-{len(self.rows('Personal Data Case')) + 1}", creation=gates.NOW[0])
-                return types.SimpleNamespace(insert=lambda **_: self.write('Personal Data Case', row['name'], row), flags=Bag(), name=row['name'])
+            if row['doctype'] in ('Personal Data Case', 'Full Rights Window'):
+                row = dict(row, name=f"CASE-{len(self.rows(row['doctype'])) + 1}", creation=gates.NOW[0])
+                return types.SimpleNamespace(insert=lambda **_: self.write(row['doctype'], row['name'], row), flags=Bag(), name=row['name'])
             keep = {'Notification Log': lambda: self.notices.append((row['for_user'], row['subject'])),
                     'Activity Log': lambda: self.logs.append(row)}.get(row['doctype'], lambda: self.write(
                         row['doctype'], row['name'], {k: v for k, v in row.items() if k not in ('doctype', '__newname')}))

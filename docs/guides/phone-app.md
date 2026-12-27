@@ -90,6 +90,12 @@ colleague signs the app and we exchange the keys after the development", 1 Decem
   fingerprint and signal. The page shows no mail. Not in the app yet: a changed own mailbox, a new group for the list of shared
   ones, holding back the message to the person, and who takes over at present. The rules are in
   [content privacy](content-privacy.md).
+- **Heads and administrators** (owner and MD, 27 December 2026): the owner, and before the handover the first administrator, sees
+  in the app under More, "Heads and administrators", who is HR Head, administrator or head of a department, by whom and since
+  when. "Choose a person" asks who, what they should be and, for a head, which department; department and sign-in name stand
+  beside each name, so two people of one name are told apart. "Take off" stands beside each name. A new owner is asked once "Do
+  you know them all?" and confirms exactly the list on the screen, or taps "Later"; nobody waits for it. Every step needs the
+  fingerprint and signal. The rules are in [the owner and the administrators](owner-and-administrators.md), section 3a.
 - **HR's requests for other people** (P283; Q6 on #383, 15 December 2026; decided by the owner, 16 December 2026): in "People in HR", HR asks for a day off for
   holiday work (compensatory leave), on-duty or work-from-home days (attendance request) or a shift for a person, each
   with the fingerprint and a reason; the person's approver on record who is HR (HR when none, and for a shift) approves or rejects it under "Requests waiting for a decision" on HR's home (an approver without an HR role cannot yet: open for the owner); a waiting request HR does not decide says why, without buttons;

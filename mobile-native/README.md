@@ -920,6 +920,20 @@ tap leads to a finished screen. This folder currently holds the foundation every
   or an address, since a red one goes into a test build's report. No screenshot, no picture with an error report. On a server
   without the calls there is no row and no page. Left out: `changes`, `new_shared`, `messages`, `no_staff_record`, and
   who takes over at present (the list's `successor`).
+- **Heads and administrators** (owner and MD, 27 December 2026; `core` `Installed` IN1 to IN10, `app` `InstalledScreen.kt`): under
+  More (group Admin) only for who the start answer names (`chooses_heads`: the owner, before the handover the first administrator;
+  `Access.choosesHeads`, R24), never worked out from a role. The page reads `installed_list` and `installed_choices` together, live
+  and never kept. "Choose a person" goes page by page: person, role, department for a head; another person starts without a role,
+  another role without a department. "Take off" stands on every row. For a new owner (`to_confirm`) the list is one signed page
+  with "Yes, confirm the list" (it sends the `mark` of the list shown) and "Later", which sends and keeps nothing; a list with a
+  row that could not be read is never confirmed. The three steps are signed decisions (outbox C77 to C79, never kept), through
+  the same step as Mailboxes (`SignedStep.kt`): both readings once more before the fingerprint, nothing signed when what was shown
+  changed, the same request again only from the open page and only while the server takes the signature. A department is said by
+  its label, by its record name where two have one label. An account is sent, never shown: the sign-in name and the department tell
+  people apart, and two whom nothing tells apart cannot be chosen. A refusal is the server's agreed sentence for the codes the app
+  knows, else one general sentence; a refusal also drops the older list. `setup_line` and `no_top_line` are shown as sent;
+  `setup_uncounted` is not shown. No screenshot, no picture with an error report. On a server without the calls there is no row and
+  no page.
 - **HR's requests for other people** (Q6 on #383; `core` `HrRequests` HQ1 to HQ11, `app` `HrRequestsScreen.kt`): in
   People in HR, only on a server with `hr_request_make` (contract `fedeecfdd66f` or newer; `no_employee`, `link_untrusted` and "Link to this user again" (`hr_employee_relink`) from `ca564738c547`). A person's page lists their
   days off for holiday work (Compensatory Leave Request), on-duty or work-from-home days (Attendance Request) and

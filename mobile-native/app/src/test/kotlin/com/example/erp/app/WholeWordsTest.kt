@@ -413,4 +413,96 @@ class WholeWordsTest {
     @Test fun s8_mailboxesPagesAndSentencesAreNeverBroken() = mailboxes()
 
     @Test @Config(qualifiers = "w360dp-h640dp") fun s8_mailboxesPagesAndSentencesAreNeverBrokenAt360() = mailboxes()
+
+    /** "Heads and administrators": every page and every sentence it can say, with a long name and a long department. */
+    private fun headsAndAdministrators() {
+        fun row(role: String, more: String) =
+            """{"role": "$role", "user": "p@example.com", "full_name": "Priya Raghunathan", "by_name": "Anita", "at": "2026-12-27T10:15:00", "enabled": false, "owner": true, "unknown": false, "both_roles": null, "until_handover": false, "same_name": true, "was_hr_head": true, $more}"""
+        val fields = mapOf(
+            "code" to "done", "mark" to "m1", "to_confirm" to "true", "no_hr_head" to "true", "both_until_handover" to "p@example.com",
+            "setup_line" to "During set-up, 3 mailboxes were opened in an emergency and 5 personal records were read.", "no_top_line" to "Nobody can let people in here yet: project A, Stores.",
+            "items" to "[${row("administrator", "\"department\": null")}, ${row("department_head", "\"department\": \"Accounts and Purchasing - X\"")}]",
+            "ended" to """[{"full_name": "Priya Raghunathan", "department": "Accounts and Purchasing - X"}]""",
+            "people" to """[{"user": "p@example.com", "full_name": "Priya Raghunathan", "department": "Accounts and Purchasing - X", "sign_in_name": "priya"}]""",
+            "departments" to """[{"name": "Accounts and Purchasing - X", "label": "Accounts and Purchasing"}]""",
+        )
+        val said = with(com.example.erp.core.Installed) {
+            val all = read(fields, ServerAttendance.nested(fields["items"]), ServerAttendance.nested(fields["ended"]), ServerAttendance.nested(fields["people"]), ServerAttendance.nested(fields["departments"]))!!
+            val who = all.people.single()
+            val done = mapOf<String, String?>("code" to "done", "owner_is_administrator" to "true")
+            listOf(ROW, READING, UNREAD_ROW, NO_PERSON, NO_DEPARTMENT, UNKNOWN, OFF, BOTH, SAME_NAME, WAS_HR_HEAD, BEFORE, NOT_SIGNED_IN, LOOKS_THE_SAME, CHANGED, TOO_LATE, NOT_DONE, TWO_ROLES, CONFIRMED, UNTIL_HANDOVER) +
+                com.example.erp.core.InstalledRole.entries.flatMap { listOf(question(all, who, it, "Accounts and Purchasing - X"), given(all, who, it, "Accounts and Purchasing - X", done).second) } +
+                all.rows.flatMap { row -> listOf(row, row.copy(role = com.example.erp.core.InstalledRole.HR_HEAD)).flatMap { listOf(takeQuestion(all, it), taken(all, it, done).second, chosen(it.copy(by = null))) } }
+        }
+        val lists = Transport { _, _, _ -> Reply.Answer(200, fields = fields) }
+        val sends = Transport { _, _, _ -> Reply.Answer(200, fields = mapOf("code" to "done")) }
+        val server = ServerInstalled(lists, ServerAdminLists(lists, sends, Tracer(), openSms = { _, _ -> true }))
+        fun everyWord(look: Drawn) {
+            val texts = compose.onAllNodes(SemanticsMatcher.keyIsDefined(SemanticsActions.GetTextLayoutResult), useUnmergedTree = true).fetchSemanticsNodes()
+            assertTrue("$look: nothing is drawn", texts.size > 2)
+            for (text in texts) {
+                val laid = laid(text)
+                val words = laid.layoutInput.text.text
+                val lines = (0 until laid.lineCount).map { words.substring(laid.getLineStart(it), laid.getLineEnd(it)) }
+                assertFalse("$look: cut off: $lines", cutOff(laid))
+                assertTrue("$look: broken inside a word: $lines", lines.dropLast(1).all { it.isEmpty() || it.last().isWhitespace() || it.last() == '-' })
+            }
+        }
+        fun tap(label: String) {
+            waitFor(label)
+            compose.onNode(hasText(label) and hasClickAction()).performScrollTo().performClick()
+            compose.waitForIdle()
+        }
+        var first = true
+        for (palette in listOf(Palettes.LIGHT, Palettes.OUTDOOR)) for (text in listOf(1.0f, 1.3f, 2.0f)) for (turn in 0..1) {
+            AdminListIds.clear()
+            look = Drawn(text, palette, turn)
+            if (first) compose.setContent {
+                key(look) {
+                    val context = LocalContext.current
+                    val phone = Density(context.createConfigurationContext(Configuration(LocalConfiguration.current).apply { fontScale = if (look.text == 1.3f) 1f else look.text }))
+                    CompositionLocalProvider(LocalDensity provides phone) {
+                        ErpTheme(look.palette, if (look.text == 1.3f) TextSize.LARGE else TextSize.PHONE) {
+                            if (look.turn == 0) InstalledScreen(server, { _, done -> done(true, null) }, onLeave = {})
+                            else AdminPage({}, com.example.erp.core.Installed.TITLE) { for (words in said) Notice(StatusKind.WARN, words) }
+                        }
+                    }
+                }
+            }
+            first = false
+            compose.waitForIdle()
+            if (turn == 1) {
+                waitFor(said.last())
+                everyWord(look)
+                continue
+            }
+            waitFor("Do you know them all?")
+            everyWord(look)
+            tap("Later")
+            tap("Choose a person")
+            waitFor("Sign-in name: priya")
+            everyWord(look)
+            tap("Priya Raghunathan")
+            waitFor("What should Priya Raghunathan be?")
+            everyWord(look)
+            tap("Head of a department")
+            waitFor("Which department does")
+            everyWord(look)
+            tap("Accounts and Purchasing")
+            waitFor("Until the handover only.")
+            everyWord(look)
+            tap("Choose")
+            waitFor("is now the head of")
+            everyWord(look)
+            tap("Back")
+            waitFor("Take off")
+            compose.onAllNodes(hasText("Take off") and hasClickAction())[1].performScrollTo().performClick()
+            waitFor("off as head of")
+            everyWord(look)
+        }
+    }
+
+    @Test fun s9_headsAndAdministratorsAreNeverBroken() = headsAndAdministrators()
+
+    @Test @Config(qualifiers = "w360dp-h640dp") fun s9_headsAndAdministratorsAreNeverBrokenAt360() = headsAndAdministrators()
 }

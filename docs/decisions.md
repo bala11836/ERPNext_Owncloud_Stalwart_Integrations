@@ -1225,6 +1225,25 @@ affected. The points are design, not the owner's words.
   `MailboxesTest`, `MailboxesScreenTest`; guides `docs/guides/phone-app.md`, `docs/guides/content-privacy.md`. No server change
   here. AI-assisted by Claude Code.
 
+### Phone app: "Heads and administrators" (27 December 2026)
+
+- **Decided:** the owner and the MD, 27 December 2026: the owner (before the handover the first administrator) chooses the HR
+  Head, the administrators and the heads of the departments on the phone, takes them off, and as a new owner confirms the list
+  once. Administrator and HR Head are never one person; the exception while a site is set up says "Until the handover only.".
+- **What:** under More, only for who the server names in its start answer. Each step is signed with the fingerprint, after the
+  list was read once more; what is signed is what the page says. Nothing chosen goes over to another person, role or department.
+- **Why online only:** these are the highest rights there are. So nothing of the page is kept on the phone, nobody decides from
+  an older list, and a step the server did not confirm is never sent later: only the open page repeats it, with the same
+  request ID, while the server still takes the signature.
+- **Two people of one name:** department and sign-in name stand beside each name, on the page before the fingerprint and in its
+  question too. Two whom nothing tells apart cannot be chosen until one has signed in.
+- **Left out:** what an administrator loses when an owner confirms the ownership (`roles_to_go`; it belongs to that step, which the
+  app does not have), "Confirm a change from the computer" for the owner, and the parts of the set-up that could not be counted.
+- **Open:** lines that the owner and the MD have not agreed yet are marked in `Installed.kt` (`needs both words`). (P198, P398)
+- **Where:** `mobile-native` core `Installed.kt` (path table IN1 to IN10), `Access.kt` (R24), app `InstalledScreen.kt`,
+  `SignedStep.kt` (shared with Mailboxes); tests `InstalledTest`, `InstalledScreenTest`; guides `docs/guides/phone-app.md`,
+  `docs/guides/owner-and-administrators.md`. No server change here. AI-assisted by Claude Code.
+
 ### The load test plays a morning of 200 phones on ten made-up sites, from another computer (P144, 24 December 2026)
 
 - **Decided:** the owner's side, 24 December 2026, on #225 (comment 8039322051): up to 200 made-up accounts on ten made-up

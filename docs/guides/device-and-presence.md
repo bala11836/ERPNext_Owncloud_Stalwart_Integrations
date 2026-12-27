@@ -359,7 +359,9 @@ code, then the page "Change this setting?". The row is there for the admin on th
   sign-in, confirmed on which phone sign-in) and stays as a Computer Change Request; so does a "Not me". An attempt with
   another person's phone, or with other values than those started, is written there too (`computer-change: ...`),
   once an hour for the same person and change. A change nobody confirmed is deleted after
-  `computer_change_keep_days` (30, 7 to 90). The code in the QR and the computer's session are read by no role in the ERP.
+  `computer_change_keep_days` (30, 7 to 90). Its minutes are counted in real time (`ends_utc`; owner, 27 December 2026):
+  another time zone in System Settings makes no waiting change live longer or shorter. A change that waits while the
+  update is put in has ended, and so has one started between the deploy and `bench migrate`: start it again. The code in the QR and the computer's session are read by no role in the ERP.
 
 **Code.** `custom_hr/computer_changes.py` (everything above; `LISTS_ALLOWED` is the one place that says which lists the
 computer may read, today settings and people), `custom_hr/doctype/computer_change_request/`, `custom_hr/api.py`

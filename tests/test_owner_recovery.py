@@ -477,7 +477,11 @@ class TheTimeZone(Site):
                                       get_doc_before_save=lambda: types.SimpleNamespace(time_zone='Asia/Kolkata'))
         self.assertEqual(owner_hooks.doc_events['System Settings'], {'on_update': owner_hooks.O + 'zone_changed'})
         fake.session.user = ADMINS[0]
-        ownership.zone_changed(saved)
+        with mock.patch.object(ownership, 'tell') as told, mock.patch('erpnext_drive_integrations.custom_hr.app_settings.alert') as inbox:
+            ownership.zone_changed(saved)
+        text = owner_rules.text('notice_time_zone', **told.call_args.kwargs)
+        self.assertTrue(text.endswith(' changed the time zone from Kolkata to Kiritimati.'), text)
+        self.assertEqual((told.call_args.args[0], inbox.call_args.args[1:]), (ownership.users(), (text, '')))
         self.assertIn('Asia/Kolkata to Pacific/Kiritimati', json.dumps([TABLES['Activity Log'], base.LOGGED], default=str))
         before = len(TABLES['Activity Log'])
         saved.has_value_changed = lambda field: False

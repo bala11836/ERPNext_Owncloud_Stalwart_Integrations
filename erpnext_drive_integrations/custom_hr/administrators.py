@@ -284,6 +284,8 @@ def lift(user):
         except signin_service.Unavailable as error:
             presence.refuse(f'The sign-in service could not be used: {error}', 'signin_service_error',
                             frappe.ValidationError)
+    from erpnext_drive_integrations.portal import phone_signout
+    phone_signout.safely(phone_signout.let_back_in, person)
     ownership.record(f'the pause of {person} was lifted')
     ownership.tell([u for u in (person, by) if not rules.one_account(u, actor)], 'notice_admin_lifted',
                    name=ownership.full_name(person))

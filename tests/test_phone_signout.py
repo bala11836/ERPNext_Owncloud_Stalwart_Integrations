@@ -541,6 +541,31 @@ class AtTheSignInService(Case):
                 self.assertEqual(self.left(later=60), [], 'asked again')
                 self.assertTrue(set(self.asked) <= {'others'})
 
+    def test_without_our_part_there_everything_is_not_done_and_that_is_said(self):
+        self.answers = [404]
+        self.assertFalse(phone_signout.end_everything('pm@x'), 'Drive, mail and chat may still be open')
+        self.assertEqual((sorted(self.gone), self.left(later=60)), (['a', 'b', 'c', 'e', 'f'], []))
+
+    def test_somebody_let_back_in_is_not_signed_out_again(self):
+        with mock.patch.object(signin_service, 'config', return_value=('x', 'y')):
+            phone_signout.end_everything_later('pm@x')
+            phone_signout.end_everything_later('hr@x')
+        phone_signout._remember('pm@x', UUIDS['a'])
+        phone_signout.let_back_in('pm@x')
+        self.assertEqual(self.logged, ['P198: a sign-out was not finished'], 'said, not silent')
+        for method, kwargs in self.jobs:                    # a job that was still waiting
+            if kwargs['user'] == 'pm@x':
+                self.assertTrue(phone_signout.end_everything('pm@x', kwargs['at']))
+        self.assertEqual(self.asked, [])
+        self.assertEqual(self.left(later=60), [])
+        self.assertEqual(sorted(self.asked), sorted(['all', UUIDS['a']]), 'the other person, and what was named')
+
+    def test_everyone_who_lets_a_person_back_in_says_so(self):
+        for name, function in (('presence', 'decide_incident'), ('administrators', 'lift'), ('admin_phone', None)):
+            code = (Path(__file__).resolve().parents[1] / f'erpnext_drive_integrations/custom_hr/{name}.py').read_text(encoding='utf-8')
+            part = code if function is None else code[code.index(f'def {function}('):].partition('\ndef ')[0]
+            self.assertIn('phone_signout.let_back_in', part, name)
+
     def test_everything_later_is_kept_before_the_job(self):
         with mock.patch.object(signin_service, 'config', return_value=('x', 'y')):
             phone_signout.end_everything_later('pm@x')

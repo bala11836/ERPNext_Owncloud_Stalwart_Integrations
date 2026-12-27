@@ -313,6 +313,12 @@ SETTINGS = (
     Setting('browser_signin_block', 'no', 'yes_no', 'People on the list "PC Browser Block" sign in on a computer only in '
             'ERP Desktop', 'or on a thin client, and on a phone only with our phone app; no: everyone may use any browser',
             owner_only=True, phone=False),
+    Setting('phone_key_only', 'no', 'yes_no', 'Only the phone app\'s own key proves a phone', 'yes: a sign-in of the phone app '
+            'without its key counts as a computer; look first at how many have none',
+            owner_only=True, phone=False),
+    Setting('signin_person_check', 'watch', 'choice', 'Compare each session with the person at the sign-in service',
+            'watch: a difference is only reported to the administrators; on: that session ends and the person signs in again',
+            choices=('off', 'watch', 'on'), owner_only=True, phone=False),
     # P302 (owner and MD, 19 December 2026, #225): a site's edge recorded by tapping its corners, with a typed distance
     # and direction for a corner nobody can reach (site_boundary_service `start` with `way=corners`).
     Setting('boundary_corner_points', 'yes', 'yes_no', 'Site edges may be recorded by tapping the corners',

@@ -81,6 +81,9 @@ TEXTS.update({
     # The list of people without a normal browser (portal/browser_block.py): the owner is told.
     'notice_browser_pass': '{by} gave {name} a pass for normal browsers until {until}. Reason: {reason}.',
     'notice_browser_off_list': '{by} took {name} off the list. {name} can use any browser now. Reason: {reason}.',
+    # Agreed on 27 December 2026, also for the administrators' alert inbox.
+    'notice_pass_untold': "{name}'s pass works, but the owner could not be told. Please tell them.",
+    'notice_time_zone': '{by} changed the time zone from {before} to {after}.',
 })
 # Codes shown without a sentence. Empty since 26 December 2026, and tests/test_owner_and_administrators.py keeps it so.
 NO_TEXT_YET = ()

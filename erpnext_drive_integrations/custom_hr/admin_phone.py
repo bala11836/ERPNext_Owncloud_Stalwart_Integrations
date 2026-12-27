@@ -267,6 +267,8 @@ def set_enabled(user, enabled, reason):
         _save_account(doc)
     if enabled:
         _no_new_rights(doc, actor)
+        from erpnext_drive_integrations.portal import phone_signout
+        phone_signout.safely(phone_signout.let_back_in, user)
     if not enabled:
         presence.end_all_sessions(user)
         presence.end_what_they_opened(user)

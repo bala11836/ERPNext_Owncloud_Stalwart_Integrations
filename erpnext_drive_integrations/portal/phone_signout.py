@@ -4,7 +4,9 @@ When the sign-in of the phone app ends, wanted or by the server, every computer 
 client, our Windows client, a PC browser) is signed out too: here on its next request, and at the sign-in service by a
 job queued at once, which also ends what those sessions opened: the refresh tokens of Drive and mail, and chat's own
 session (`end_there`; the work is done by integrations/authentik/browser-block, one piece for the browser block, this and
-"end all sessions"). The other places that end a person's sessions use it too: `end_everything` (an administrator's block, an
+"end all sessions"). A newer computer sign-in ends the older one the same way (`end_older`: the new session starts at once, a job
+does the rest and never touches what a signed-in browser uses), and so do a second device's idle time, its longest sign-in
+and the network rule (`end_now`, before the sign-in service's own command, after which chat could not be told). The other places that end a person's sessions use it too: `end_everything` (an administrator's block, an
 undone new phone), `end_everything_later` (an incident, a suspension, an account switched off) and `end_others` (the kill
 switch: the phone itself stays signed in, its mail, chat and Drive too). What could not be ended is asked for again every
 minute (`retry`). The app needs no change: it already revokes its token when a person signs out.
@@ -35,7 +37,10 @@ NOT_THE_PHONE = ('tablet', 'qr')
 JOB = 'erpnext_drive_integrations.portal.phone_signout.end_signin_sessions'
 WAITS = (0, 2, 8)          # seconds before each try at the sign-in service
 EVERYTHING = 'all'
+OLDER = 'older,'          # before the names of sessions a newer sign-in ended: one that is in use again is left alone
+UNLOCKS = 'unlocks'       # what the thin clients' lock signed in at the sign-in service
 OTHERS = 'others'          # everything but what was signed in with the phone's key on the phone
+OLDER_JOB = 'erpnext_drive_integrations.portal.phone_signout.end_kept'
 ALL_JOB = 'erpnext_drive_integrations.portal.phone_signout.end_everything'
 DONE, OPEN, ABSENT = 'done', 'open', 'absent'
 KEEP_TRYING = 86400        # `retry`: every minute for an hour, then every hour, for a day
@@ -89,6 +94,9 @@ def ended(row, was_live=False):
         return False
     live = _active(row) | ({row['hash']} if was_live else set())
     line = claim(row)
+    if sso.phone_key_only() and mobile.binding_device(row) not in ('phone', 'tablet'):
+        mobile._revoke(row['user'], row['client'], line)
+        return False            # without the key it was a computer: no other computer ends with it
     if not line & live:         # ended before, or dead long ago: nothing ends now
         return False
     mobile._revoke(row['user'], row['client'], line)
@@ -157,6 +165,11 @@ def end_there(user, sessions, at, plainly=True):
 
     from . import browser_block
     result, names = OPEN, sessions.split(',')
+    if sessions.startswith(OLDER):
+        used = names_of(user)
+        names = [name for name in names[1:] if name not in used]
+        if not names:
+            return DONE
     try:
         # 50 at a time, as many as one call takes; every part is asked for, whatever the one before it answered
         if all([browser_block.ask(user, 'end', 'end sessions', sessions=','.join(names[i:i + 50]), at=at) for i in range(0, len(names), 50)]):
@@ -167,7 +180,7 @@ def end_there(user, sessions, at, plainly=True):
         result = ABSENT
         browser_block._once_an_hour('Sessions were ended, but Drive, mail and chat may stay open: the sign-in service has no '
                                     'application ' + browser_block.COMMANDS)
-    if plainly and sessions != OTHERS:      # those the kill switch's own command ends (`signin_service.end_other_sessions`)
+    if plainly and sessions not in (OTHERS, UNLOCKS):      # those the kill switch's own command ends (`signin_service.end_other_sessions`)
         signin_service.end_sessions(user, None if sessions == EVERYTHING else set(names))
     return result
 
@@ -205,16 +218,97 @@ def end_signin_sessions(user, sessions=(), unknown=False, at=None):
 
 def end_everything(user, at=None):
     """"End all sessions": every session and token of the person at the sign-in service, the phone's and a tablet's too, and all
-    their chat sign-ins. One try now; False: not all of it yet, and `retry` goes on."""
+    their chat sign-ins. One try now; False: not all of it, and `retry` goes on, unless that part is not set up there."""
     from erpnext_drive_integrations.custom_hr import signin_service
+    if at and not _ends('SELECT 1 FROM signin_ends WHERE site=? AND user=? AND sessions=? AND at=?', frappe.local.site, user, EVERYTHING, at):
+        return True     # done by `retry`, or the person was let back in before this job ran
     at = at or _remember(user, EVERYTHING)
     try:
-        if end_there(user, EVERYTHING, at) == OPEN:
-            return False
+        result = end_there(user, EVERYTHING, at)
     except signin_service.Unavailable:
         return False
-    _forget(user, EVERYTHING, at)
-    return True
+    if result != OPEN:
+        _forget(user, EVERYTHING, at)
+    return result == DONE
+
+
+def let_back_in(user):
+    """The person may sign in again (a suspension lifted, an account switched on): an "all" that is still open would end what they
+    sign in to from now on, so it goes, and it is said that it was not finished."""
+    _ends()
+    rows = _ends('SELECT at FROM signin_ends WHERE site=? AND user=? AND sessions=?', frappe.local.site, user, EVERYTHING)
+    for row in rows:
+        _forget(user, EVERYTHING, row['at'])
+    if rows:
+        frappe.log_error(title='P198: a sign-out was not finished', message=f'{user} was let back in first: look at their sessions in '
+                         'Drive, mail and chat by hand')
+
+
+# ---------- a newer sign-in, and a second device's limits ----------
+
+def names_of(user, browsers=None, devices=None):
+    """The sign-in service's names of the sessions of these browsers, or of every browser of the person that is still signed in
+    (only those on `devices`)."""
+    where, values = 'b.revoked=0', []
+    if browsers is not None:
+        where, values = f's.browser IN ({",".join("?" * len(browsers))})', list(browsers)
+    elif devices is not None:
+        where, values = f'b.revoked=0 AND s.device IN ({",".join("?" * len(devices))})', list(devices)
+    with sso.registry() as db:
+        return {row['idp'] for row in db.execute('SELECT DISTINCT s.idp FROM sessions s JOIN browsers b ON b.id=s.browser WHERE s.site=?'
+                                                 f' AND s.user=? AND s.idp IS NOT NULL AND {where}', (frappe.local.site, user, *values)).fetchall()}
+
+
+def _later(user, sessions):
+    frappe.enqueue(OLDER_JOB, queue='short', enqueue_after_commit=False, user=user, sessions=sessions, at=_remember(user, sessions))
+
+
+def end_older(user, browsers):
+    """These browsers were ended by a newer sign-in: a job ends what they had opened. Never the new session's own, also where both
+    are one session of the sign-in service (the same computer with its cookies cleared), and never one in use again by then."""
+    names = names_of(user, browsers) - names_of(user)
+    if names:
+        _later(user, OLDER + ','.join(sorted(names)))
+    return names
+
+
+def end_unlocks(user):
+    """A thin client's Desk was signed out: the sign-ins its lock left at the sign-in service end too."""
+    from erpnext_drive_integrations.custom_hr import signin_service
+    try:
+        signin_service.config()
+    except signin_service.Unavailable:
+        return
+    _later(user, UNLOCKS)
+
+
+def end_kept(user, sessions, at):
+    """Background job: one try; `retry` goes on."""
+    from erpnext_drive_integrations.custom_hr import signin_service
+    try:
+        done = end_there(user, sessions, at) != OPEN
+    except signin_service.Unavailable:
+        return False
+    if done:
+        _forget(user, sessions, at)
+    return done
+
+
+def end_now(user, names):
+    """A second device's time is over: its sessions end there with what they opened, before the sign-in service's own command does
+    it in its way. One try, `retry` goes on. None: the sign-in service was not reached."""
+    from erpnext_drive_integrations.custom_hr import signin_service
+    if not names:
+        return DONE
+    sessions = ','.join(sorted(names))
+    at = _remember(user, sessions)
+    try:
+        result = end_there(user, sessions, at, plainly=False)
+    except signin_service.Unavailable:
+        return None
+    if result != OPEN:
+        _forget(user, sessions, at)
+    return result
 
 
 def end_everything_later(user):

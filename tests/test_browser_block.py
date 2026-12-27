@@ -708,9 +708,14 @@ class TheSignInService(Case):
             emptied = self.row(pass_reason='old', off_reason='old', changed=('pass_until',))
             emptied.validate()
             self.assertEqual((emptied.pass_reason, emptied.off_reason), (None, None), 'an old reason serves nothing new')
-            with mock.patch.object(ownership, 'tell', return_value=0), mock.patch.object(fake, 'msgprint', create=True) as shown:
+            with mock.patch.object(ownership, 'tell', return_value=0), mock.patch.object(fake, 'msgprint', create=True) as shown, \
+                    mock.patch.object(gates.app_settings, 'alert') as inbox:
                 given.validate(), given.on_update()
-            shown.assert_called_once_with('owner_not_told')
+                said = "Priya's pass works, but the owner could not be told. Please tell them."
+                shown.assert_called_once_with(said.replace("'", '&#x27;'))
+                self.assertEqual(inbox.call_args.args[1:], (said, ''))
+                block.tell_owner('notice_browser_off_list', 'pm@x', reason='x')
+                self.assertEqual((shown.call_args.args, inbox.call_count), (('owner_not_told',), 1), 'no text is agreed for this one')
             self.assertEqual(fake.local.response['code'], 'owner_not_told')
             self.jobs.pop()
             gone = self.row(off_reason='left the field')

@@ -5,7 +5,8 @@
   setting was at the start counts for that opening; a change of it is a line in Monday's report.
 * **Not** for a shared mailbox and not to somebody who has left (that is a line in the report).
 * **Only the owner holds it back,** for an investigation: the HR Head asks, the owner signs. While nobody answered it waits no longer than the
-  end of the opening. After `mailbox_hold_days` the owner is asked again, every day, and it is a line in the report.
+  end of the opening. After `mailbox_hold_days` the owner is asked again, every day, and it is a line in the report; without an answer the
+  person is told `owner_rules.NO_ANSWER_DAYS` after that first question.
 * **Sent means sent:** the notice and the mail are looked for again, and made again when they are missing or the mail failed.
 
 It stands in the sealed state of mailbox_access.py, under `tell`. Guide: docs/guides/content-privacy.md. Written with AI assistance (Claude).
@@ -93,7 +94,7 @@ def ask(state, mark, by, reason):
         ownership.refuse('mailbox_not_ready')
     one.update(hold='asked', hold_by=ownership.full_name(by), hold_reason=reason)
     _line(state, 'line_mailbox_asked', one, **boxes.doer(by), reason=reason)
-    guard._say('notice_mailbox_hold_asked', by=ownership.full_name(by), whose=one['whose_name'])
+    one['asked_told'] = bool(guard._say('notice_mailbox_hold_asked', by=one['hold_by'], whose=one['whose_name']))
 
 
 @frappe.whitelist(methods=['POST'])
@@ -130,7 +131,7 @@ def mailbox_message_decide(id, hold, request_id=None):   # noqa: A002
         if yes and 'notice_mailbox_hold_again' not in rules.TEXTS:
             ownership.refuse('mailbox_not_ready')
         until = int(time.time()) + _setting(HOLD_DAYS) * DAY if yes else 0
-        one.update(hold='held' if yes else '', hold_until=until, asked_at=0)
+        one.update(hold='held' if yes else '', hold_until=until, asked_at=0, again=0)
         _line(state, 'line_mailbox_held' if yes else 'line_mailbox_released', one, **boxes.doer(user),
               **({'value': shown(until), 'reason': one['hold_reason']} if yes else {}))
         boxes._save(state)
@@ -149,38 +150,48 @@ def waiting(state, sees):
 
 def tidy(state, approved, people):
     """Tells who can be told now. The caller keeps the state."""
+    for mark, one in list(state['tell'].items()):
+        guard.apart(None, _look, state, mark, one, approved, people)      # one that is broken stops no other
+
+
+def _look(state, mark, one, approved, people):
     from erpnext_drive_integrations.custom_hr import mailbox_access as boxes
     now = int(time.time())
-    for mark, one in list(state['tell'].items()):
-        if one['hold'] == 'held':
-            if now >= one['hold_until'] and now - one['asked_at'] >= DAY:
-                if not one['asked_at']:
-                    _line(state, 'line_mailbox_again', one)
+    if one['hold'] == 'asked' and not one.get('asked_told', True):      # nobody got the question: again
+        one['asked_told'] = bool(guard._say('notice_mailbox_hold_asked', by=one['hold_by'], whose=one['whose_name']))
+    if one['hold'] == 'held' and one.get('again') and now - one['again'] >= rules.NO_ANSWER_DAYS * DAY:
+        one.update(hold='', hold_until=0, asked_at=0, again=0)      # nobody is left untold for ever
+        guard.unsaid('line_mailbox_no_answer', {})
+    if one['hold'] == 'held':
+        if now >= one['hold_until'] and now - one['asked_at'] >= DAY:
+            if not one.get('again'):
+                one['again'] = now
+                _line(state, 'line_mailbox_again', one)
+            if guard._say('notice_mailbox_hold_again', whose=one['whose_name']):
                 one['asked_at'] = now
-                guard._say('notice_mailbox_hold_again', whose=one['whose_name'])
-            continue
-        if not one['end']:
-            if one['when'] == 'at_once' and not one['told_start'] and one['hold'] != 'asked':
-                one['told_start'] = _tell(state, one, approved, people, 'notice_mailbox_open_now', name=one['name'], end=shown(one['until']), reason=one['reason'])
-            continue
-        if one['told_start'] and one['end'] >= one['until'] - 60:
+        return
+    if not one['end']:
+        if one['when'] == 'at_once' and not one['told_start'] and one['hold'] != 'asked':
+            one['told_start'] = _tell(state, one, approved, people, 'notice_mailbox_open_now', name=one['name'], end=shown(one['until']), reason=one['reason'])
+        return
+    if one['told_start'] and one['end'] >= one['until'] - 60:
+        del state['tell'][mark]
+        return
+    if boxes._left({'uuid': one['whose'], 'users': boxes._users(one['whose'], approved, people)}, state):
+        if not one['left']:
+            one['left'] = True
+            _line(state, 'line_mailbox_gone', one)
+        elif now - one['end'] > KEEP_LEFT:
             del state['tell'][mark]
-            continue
-        if boxes._left({'uuid': one['whose'], 'users': boxes._users(one['whose'], approved, people)}, state):
-            if not one['left']:
-                one['left'] = True
-                _line(state, 'line_mailbox_gone', one)
-            elif now - one['end'] > KEEP_LEFT:
-                del state['tell'][mark]
-            continue
-        # Nobody hears it while the mailbox is still read: until the mail server has taken it away, or while a second emergency runs.
-        if now - one['end'] < GONE_WAIT and any((t['login_id'], t['mailbox_id']) == (one['login_id'], one['mailbox_id']) for t in state['taken']):
-            continue
-        if one['when'] == 'over' and now - one['end'] < _setting(HOLD_DAYS) * DAY and any(
-                o['kind'] == 'emergency' and o['whose'] == one['whose'] for o in state['open'].values()):
-            continue
-        if _tell(state, one, approved, people, 'notice_mailbox_opened', name=one['name'], start=shown(one['start']), end=shown(one['end']), reason=one['reason']):
-            del state['tell'][mark]
+        return
+    # Nobody hears it while the mailbox is still read: until the mail server has taken it away, or while a second emergency runs.
+    if now - one['end'] < GONE_WAIT and any((t['login_id'], t['mailbox_id']) == (one['login_id'], one['mailbox_id']) for t in state['taken']):
+        return
+    if one['when'] == 'over' and now - one['end'] < _setting(HOLD_DAYS) * DAY and any(
+            o['kind'] == 'emergency' and o['whose'] == one['whose'] for o in state['open'].values()):
+        return
+    if _tell(state, one, approved, people, 'notice_mailbox_opened', name=one['name'], start=shown(one['start']), end=shown(one['end']), reason=one['reason']):
+        del state['tell'][mark]
 
 
 def _tell(state, one, approved, people, code, **values):

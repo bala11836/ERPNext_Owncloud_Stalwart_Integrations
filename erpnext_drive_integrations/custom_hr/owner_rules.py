@@ -59,6 +59,23 @@ REFUSALS = {
     ('request_too_old',): 'This request is too old. Start again.',
     ('nothing_to_stop',): 'There is nothing to stop.',
     ('already_voted',): 'You have already answered.',
+    # What an HR Head or the owner is refused with about a mailbox (mailbox_access.py), agreed on 27 December 2026.
+    ('mailbox_hr_head_only',): 'Only the HR Head decides this.',
+    ('mailbox_no_hr_head',): 'There is no HR Head yet. Ask the owner.',
+    ('mailbox_two_roles',): 'You are HR Head and administrator. Ask the owner to change one of the two.',
+    ('mailbox_owner_decides',): 'Only the owner decides about this mailbox.',
+    ('mailbox_not_for_yourself',): 'You cannot decide this for yourself. Ask another HR Head or the owner.',
+    ('mailbox_reason',): 'Please write why.',
+    ('mailbox_still_here',): 'This person still works here. It opens only in an emergency.',
+    ('mailbox_open_already',): 'This mailbox is already open for this person.',
+    ('mailbox_own_already',): "This is already the person's own mailbox.",
+    ('mailbox_reader_own',): 'This person needs a mailbox of their own first.',
+    ('mailbox_reader_admin',): "An administrator cannot open somebody's personal mailbox.",
+    ('mailbox_second_only',): 'This could not be done.',     # its own sentence was not shown to the owner
+    ('mailbox_of_the_owner', 'mailbox_not_one_person'): 'This mailbox cannot be opened.',
+    ('mailbox_not_ready',): 'This does not work at the moment. Try again in a few minutes.',
+    ('mailbox_name_waits',): 'A name or mail address was changed and the owner has not answered yet. Try again after that.',
+    ('mailbox_not_longer',): 'Only the mailbox of somebody who has left can stay open longer.',
 }
 TEXTS.update({code: sentence + NOTHING for codes, sentence in REFUSALS.items() for code in codes})
 TEXTS['password_needed'] = TEXTS['make_password']
@@ -106,26 +123,33 @@ TEXTS.update({
     'notice_mailbox_open_now': 'Your mailbox is open for {name} until {end}. Reason: {reason}. Questions? Ask HR.',
     # To the HR Head, a week before the mailbox of somebody who has left closes (mailbox_left.py; owner, 27 December 2026).
     'notice_mailbox_left_ends': '{name} can read the mailbox of {whose}, who has left, until {until}. Extend it if {name} still needs it.',
+    # To the owner, at once (content_guard.py, mailbox_access.py; agreed on 27 December 2026). No technical name stands in them.
+    'notice_content_impersonate': 'Administrators can sign in as other people again. Have it switched off.',
+    'notice_content_drive_admin': "{name} became Drive's administrator without your approval.",
+    'notice_content_groups': '{name} is now in: {value}. Do you agree?',
+    'notice_content_rules': 'The rules for opening mail, files and chat were changed. Did you know about this?',
+    'notice_content_setup': '{by} changed how people sign in. Did you know about this?',
+    'notice_content_account': "{by} changed {name}'s account in the sign-in service. Did you know about this?",
+    'notice_content_recovery': '{name} signed in with a recovery link. Did you know about this?',
+    'notice_content_lowered': 'The protection of mailboxes was turned down. If this was not you, call the person who runs the server.',
+    'notice_content_silent': 'We could not check for 1 hour who may open mail and files. Call the person who runs the server.',
+    'notice_content_unreadable': 'The list of who may open mail and files is missing or was changed. Call the person who runs the server.',
+    'notice_content_log': "Part of the sign-in service's record is missing. Call the person who runs the server.",
+    'notice_mailbox_two_roles': '{name} is HR Head and administrator. That must be two people. Until then {name} cannot decide about mailboxes.',
+    'notice_mailbox_shrunk': 'The mail server suddenly names far fewer mailboxes than before. Call the person who runs the server.',
+    'notice_mailbox_special': 'The shared mailbox {mailbox} gives its members other rights too. It is not opened for anybody. Call the person who runs the server.',
+    'notice_mailbox_hold_asked': '{by} asks not to tell {whose} yet that the mailbox was opened. Do you agree?',
+    'notice_mailbox_hold_again': '{whose} still does not know that the mailbox was opened. Hold the message back longer?',
 })
 # Not sent while the site is being set up (`installed.quiet`; owner, 27 December 2026: "otherwise everybody gets too many messages").
 QUIET_IN_SETUP = frozenset({'notice_you_are_admin', 'notice_admin_added', 'notice_admin_removed', 'notice_no_hr_head', 'notice_browser_pass'})
-# Codes shown without a sentence; tests/test_owner_and_administrators.py names each. Those of content_guard.py wait for the owner's texts
-# and those of mailbox_access.py too (proposals in docs/guides/content-privacy.md, section 8).
-NO_TEXT_YET = ('notice_content_username', 'notice_content_email', 'notice_content_mailbox', 'notice_content_chat', 'notice_content_groups',
-               'notice_content_drive_admin', 'notice_content_rules', 'notice_content_impersonate', 'notice_content_silent',
-               'notice_content_unreadable', 'notice_content_account', 'notice_content_setup', 'notice_content_secret',
-               'notice_content_recovery', 'notice_content_log', 'notice_content_more', 'notice_content_lowered',
-               'notice_mailbox_waits', 'notice_mailbox_two_roles', 'notice_mailbox_shrunk', 'notice_mailbox_special',
-               'notice_mailbox_hold_asked', 'notice_mailbox_hold_again',
-               # mailbox_access.py: the lines of Monday's report (those for somebody who has left are agreed, 27 December 2026), then what the phone app is refused with
-               'line_mailbox_title', 'line_mailbox_shared', 'line_mailbox_emergency', 'line_mailbox_ended',
-               'line_mailbox_closed', 'line_mailbox_own', 'line_mailbox_unknown', 'line_mailbox_listed',
-               'line_mailbox_asked', 'line_mailbox_held', 'line_mailbox_again', 'line_mailbox_released', 'line_mailbox_untold',
-               'line_mailbox_gone', 'line_mailbox_when') + (MAILBOX_CODES := (
-               'mailbox_hr_head_only', 'mailbox_no_hr_head', 'mailbox_two_roles', 'mailbox_owner_decides', 'mailbox_not_for_yourself',
-               'mailbox_reason', 'mailbox_still_here', 'mailbox_open_already', 'mailbox_own_already', 'mailbox_reader_own',
-               'mailbox_reader_admin', 'mailbox_second_only', 'mailbox_of_the_owner', 'mailbox_not_ready', 'mailbox_not_one_person', 'mailbox_name_waits',
-               'mailbox_not_longer'))
+# Codes that reach nobody yet, because their sentence is not agreed (proposals in docs/guides/content-privacy.md, section 8).
+# tests/test_owner_and_administrators.py names each. The other `line_mailbox_...` are agreed; Monday's sentences stand in admin_record/rules.py.
+NO_TEXT_YET = ('notice_content_username', 'notice_content_email', 'notice_content_mailbox', 'notice_content_chat', 'notice_content_secret',
+               'notice_content_more', 'notice_mailbox_waits',
+               'line_mailbox_title', 'line_mailbox_shared', 'line_mailbox_emergency', 'line_mailbox_ended', 'line_mailbox_closed',
+               'line_mailbox_own', 'line_mailbox_unknown', 'line_mailbox_listed', 'line_mailbox_again', 'line_mailbox_no_answer', 'line_mailbox_when')
+MAILBOX_CODES = tuple(code for codes in REFUSALS for code in codes if code.startswith('mailbox_'))   # what the phone app is refused with
 
 
 def text(code, /, **values):

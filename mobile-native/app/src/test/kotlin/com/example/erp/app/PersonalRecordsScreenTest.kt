@@ -256,6 +256,57 @@ class PersonalRecordsScreenTest {
         assertEquals("one fingerprint", 1 to 2, asked.size to sent.size)
     }
 
+    /** The first answer was lost, then [reply] refuses: the yes may stand, so "Nothing was changed" is said only when the server knows it. */
+    private fun refusedAfterALostOne(reply: Reply.Answer, words: String = PersonalRecords.TOO_LATE) {
+        answers += Reply.NoConnection("lost", sent = true)
+        answers += reply
+        open()
+        question()
+        tap(YES)
+        shown("No answer yet.")
+        read = list(waiting = "[]", open = rows(runs))
+        nextTry()
+        shown(words)
+        shown("Allowed")
+        if (words == PersonalRecords.TOO_LATE) for (never in listOf("Nothing was", "nothing was", "not there any more")) absent(never)
+        absent(YES)
+        assertEquals("one fingerprint, one request ID", 1 to 1, asked.size to sent.map { it.id }.toSet().size)
+    }
+
+    @Test
+    fun aGateways404AfterALostOneSaysNothingOfTheChange() = refusedAfterALostOne(Reply.Answer(404, null))
+
+    @Test
+    fun signedOutAfterALostOneSaysNothingOfTheChange() = refusedAfterALostOne(Reply.Answer(401, null))
+
+    @Test
+    fun theSignInPageAfterALostOneSaysNothingOfTheChange() = refusedAfterALostOne(Reply.Answer(302, null))
+
+    @Test
+    fun aBare403AfterALostOneSaysNothingOfTheChange() = refusedAfterALostOne(Reply.Answer(403, null))
+
+    /** Given before the server looks at the request ID. */
+    @Test
+    fun thePhoneRefusedAfterALostOneSaysNothingOfTheChange() = refusedAfterALostOne(refusal("phone_not_confirmed"))
+
+    @Test
+    fun theServersOwnNoAfterALostOneKeepsItsWords() = refusedAfterALostOne(refusal("case_closed"), PersonalRecords.CLOSED)
+
+    /** The same for "End it now". */
+    @Test
+    fun anEndRefusedAfterALostOneSaysNothingOfTheChange() {
+        read = list(waiting = "[]", open = rows(runs))
+        answers += Reply.NoConnection("lost", sent = true)
+        answers += Reply.Answer(401, null)
+        open()
+        tap("End it now")
+        tap("End")
+        shown("No answer yet.")
+        nextTry()
+        shown(PersonalRecords.TOO_LATE)
+        for (never in listOf("nothing was saved", "Nothing was", "asks again by itself")) absent(never)
+    }
+
     @Test
     fun aCodeNobodyKnowsIsNeverShown() {
         answers += refusal("strange_code", 417)

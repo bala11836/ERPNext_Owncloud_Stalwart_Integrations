@@ -1,5 +1,5 @@
-"""The mails of a file request (P397): the request to the sender, the one-time code, and "the file is ready" or "it had
-a virus" to each of our recipients. The texts are the owner's (`request_rules.py`).
+"""The mails of a file request (P397): the request to the sender and its reminders, the one-time code, and "the file is
+ready", "it had a virus" or "we are still checking it" to each of our recipients. The texts are the owner's (`request_rules.py`).
 
 * Every mail goes to one address alone and is part of the first mail's thread (`In-Reply-To`, `References`, the same
   subject). Frappe threads only to its own Communication records, so `ThreadedMail` writes the two headers itself.
@@ -68,6 +68,12 @@ def ask(doc, name, reply_to, address, ends):
     """To the sender only. An answer goes to the person it speaks of; the mail server's script finds it by our id."""
     text = asks.request_text(name, address, ends, bool(doc.get('automatic')))
     send(doc, doc.sender, text, REPLIED, message_id=doc.reply_id, reply_to=reply_to)
+
+
+def remind(doc, name, address, number):
+    """To the sender only, with the same link as the request. An answer to it is found like one to the request."""
+    send(doc, doc.sender, asks.reminder_text(name, address), GENERATED,
+         message_id=asks.reminder_id(doc.reply_id, number), reply_to=doc.named)
 
 
 def code(doc, value, minutes):

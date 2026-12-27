@@ -83,8 +83,26 @@ class InABrowser(unittest.TestCase):
         self.assertTrue(all('cookie' not in headers for _, _, headers in self.calls))
         self.assertLessEqual(page.evaluate('document.documentElement.scrollWidth'), 360)
 
+    def test_the_sender_says_no_after_the_code(self):
+        page = self.open({'open_link': [{'ok': True}], 'confirm': [self.RIGHT],
+                          'decline': [{'ok': False}, {'ok': False, 'code': 'link_declined', 'person': 'Ravi <b>'}]})
+        self.sees(page, 'We sent a code to your mail address. Enter it here.')
+        no = page.get_by_role('button', name='I will not send it')
+        self.assertFalse(no.count() and no.is_visible())
+        page.fill('#typed', '123456')
+        page.keyboard.press('Enter')
+        self.sees(page, 'Choose the file to send to Ravi <b>.')
+        no.click()
+        self.sees(page, 'Something went wrong. Try again in a few minutes.')
+        no.click()      # the first press had arrived; its answer was lost
+        self.sees(page, 'Thank you. We will tell Ravi <b>. You can close this page.')
+        self.assertFalse(page.locator('button:visible, input:visible').count())
+        self.assertEqual([m for m, *_ in self.calls], ['open_link', 'confirm', 'decline', 'decline'])
+        self.assertIn('t1', self.calls[-1][1])
+
     def test_links_that_take_nothing(self):
         for answer, text in (({'ok': False, 'code': 'link_ended', 'person': 'Ravi'}, 'This link has ended. Please write to Ravi.'),
+                             ({'ok': False, 'code': 'link_declined', 'person': 'Ravi'}, 'This link has ended. Please write to Ravi.'),
                              ({'ok': False, 'code': 'link_not_found'}, 'This link has ended.'),
                              ({'ok': False, 'code': 'link_used', 'person': 'Ravi'}, 'Your file was sent. You can close this page.')):
             page = self.open({'open_link': [answer]})

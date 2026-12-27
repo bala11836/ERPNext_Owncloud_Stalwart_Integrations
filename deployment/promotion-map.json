@@ -108,9 +108,10 @@
       ],
       "live": [
         "company_mail_domains in File Link Settings lists all our mail domains; empty means nobody is noticed",
-        "keep_days equals the mail archive's retention_days"
+        "keep_days equals the mail archive's retention_days",
+        "File Link Settings shows two reminders, 24 hours and 5000 MB for waiting files (docs/guides/file-requests.md), and the host has that much free disk"
       ],
-      "not_covered": "The test site takes no mail from outside: the sender check, blind copies and the spam mark need a temporary listener there, and one real mail from an outside address right after promotion. The production proxy route of the upload page (GET /file-request and POST open_link, confirm, part, finish) is checked right after promotion too."
+      "not_covered": "The test site takes no mail from outside: the sender check, blind copies and the spam mark need a temporary listener there, and one real mail from an outside address right after promotion. The production proxy route of the upload page (GET /file-request and POST open_link, confirm, part, finish, decline) is checked right after promotion too."
     },
     {
       "name": "DMS",

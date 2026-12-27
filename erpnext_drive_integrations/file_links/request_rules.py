@@ -31,10 +31,11 @@ from erpnext_drive_integrations.file_links import rules
 
 DOCTYPE, EVENT, KEPT, WRITTEN = 'File Request', 'File Request Event', 'Kept Mail File', 'Mail Written To'
 PAGE_PATH = '/file-request'
-NOTICED, ASKED, RECEIVED, ENDED, LOCKED = 'Noticed', 'Asked', 'Received', 'Ended', 'Locked'
-STATES = (NOTICED, ASKED, RECEIVED, ENDED, LOCKED)
+NOTICED, ASKED, RECEIVED, ENDED, LOCKED, DECLINED = 'Noticed', 'Asked', 'Received', 'Ended', 'Locked', 'Declined'
+STATES = (NOTICED, ASKED, RECEIVED, ENDED, LOCKED, DECLINED)
 KINDS = ('Mail noticed', 'Not asked', 'Request sent', 'Link opened', 'Code sent', 'Code right', 'Wrong code', 'Uploaded',
-         'Attached to an answer', 'Kept', 'Virus', 'Refused', 'Told', 'Opened', 'Ended')
+         'Attached to an answer', 'Kept', 'Virus', 'Refused', 'Told', 'Opened', 'Ended',
+         'Reminder sent', 'Declined')
 
 PART_BYTES = 4 * 1024 * 1024    # an upload comes in parts: Frappe takes at most 25 MB in one request
 RESEND_SECONDS = 60             # opening the page again within a minute sends no second code
@@ -46,6 +47,7 @@ KEEP_DAYS = 2557                # seven years, the mail archive's own keeping ti
 UPLOAD_MINUTES = 120            # a right code opens the upload for so long
 LINKS_MAX = 200
 TEXT_MAX = 2 * 1024 * 1024      # of one text of a mail; the mail server searches less with our list of hosts
+WAITING_MINUTES = 60            # so long without an answer of the scanner: our people and the administrators are told
 REPLY_MARK = 'file-request.'    # our requests' Message-ID starts with it; the mail server's script looks for it
 
 REFUSALS = {
@@ -55,6 +57,7 @@ REFUSALS = {
     'link_ended': 'the time is over',
     'link_locked': 'too many wrong codes',
     'link_used': 'the file has arrived already',
+    'link_declined': 'the sender said that the file will not come',
     'mail_failed': 'the code could not be mailed',
     'code_needed': 'no code was typed, or none was sent yet',
     'code_expired': "the code's time is over",
@@ -64,6 +67,7 @@ REFUSALS = {
     'file_too_large': 'above the size limit',
     'file_incomplete': 'less or more arrived than the page says it sent',
     'too_many_files': 'an answer brought more files than are taken from one mail',
+    'waiting_full': 'the scanner does not answer, and no more files may wait for it',
     'refused_kind': 'a program, or a file that can carry one unseen',
     'locked_archive': 'an archive that cannot be looked into, or that the virus scanner would not read whole',
     'infected': 'the scanner found a virus',
@@ -454,12 +458,34 @@ def digest(secret, purpose, *values):
                     hashlib.sha256).hexdigest()
 
 
+def upload_token(secret, reply_id):
+    """The upload link's secret (43 characters), made from the site's key and the random Message-ID of our request. It is
+    stored nowhere, and a reminder makes the same one again; who reads the records has no key and cannot."""
+    if not secret or not reply_id:
+        raise ValueError("an upload link needs the site's key and our request's id")
+    return rules._b64(hmac.new(rules._key(secret, 'file-request-upload-link'), str(reply_id).encode(),
+                               hashlib.sha256).digest())
+
+
+def reminder_id(reply_id, number):
+    """A reminder's own Message-ID, from which `request_id` finds the request's."""
+    local, _, host = reply_id.partition('@')
+    return f'{local}.{number}@{host}'
+
+
+def request_id(ident):
+    """The Message-ID of the request that an answer to it or to one of its reminders names."""
+    return re.sub(r'^(' + re.escape(REPLY_MARK) + r'[0-9a-f]{32})\.\d@', r'\1@', ident)
+
+
 def refusal(state, expires_at, now):
     """Why the upload page takes nothing, or None while the request waits for its file."""
     if state == RECEIVED:
         return 'link_used'
     if state == LOCKED:
         return 'link_locked'
+    if state == DECLINED:
+        return 'link_declined'
     if state != ASKED or expires_at is None or now > expires_at:
         return 'link_ended'
     return None
@@ -483,7 +509,7 @@ def address_of(base_url, token):
     return f"{str(base_url).rstrip('/')}{PAGE_PATH}#{token}"
 
 
-# ---------- the texts (owner, 26 December 2026) ----------
+# ---------- the texts (owner, 26 and 27 December 2026) ----------
 
 MONTHS = ('January February March April May June July August September October November December').split()
 
@@ -513,7 +539,14 @@ def request_text(name, address, ends, automatic):
 
 
 def code_text(value, minutes):
-    return _paragraphs(f'Your code is {value}. It works for {minutes} minutes. Give it to nobody.')
+    return _paragraphs(f'Your code is {value}. It works for {minutes} minutes. Do not give it to anyone.')
+
+
+def reminder_text(name, address):
+    name = html.escape(name)
+    return _paragraphs(f'This is an automatic reminder. {name} is still waiting for the file.',
+                       f'Please upload it here: {_link(address)}',
+                       f"If you do not want to send it, open the link and choose 'I will not send it'. We will tell {name}.")
 
 
 def ready_text(file_name, address):
@@ -522,3 +555,8 @@ def ready_text(file_name, address):
 
 def virus_text(file_name):
     return _paragraphs(f'The sender uploaded {html.escape(file_name)}, but it had a virus. We did not keep it.')
+
+
+def checking_text(file_names):
+    return _paragraphs(*(f'The sender uploaded {html.escape(name)}. We are still checking it for viruses. '
+                         'You will get it when the check is done.' for name in file_names))

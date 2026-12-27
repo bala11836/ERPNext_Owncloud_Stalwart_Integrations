@@ -24,6 +24,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.toArgb
@@ -68,6 +69,7 @@ import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleOwner
 import androidx.lifecycle.LifecycleRegistry
 import androidx.lifecycle.compose.LocalLifecycleOwner
+import com.example.erp.core.Building
 import com.example.erp.core.Drawing
 import com.example.erp.core.DrawnFence
 import com.example.erp.core.FenceShape
@@ -252,17 +254,26 @@ class DrawFenceScreenTest {
     private class StandIn(private val taps: List<Pair<Double, Double>>, var tilt: Double = 0.0, draws: Boolean = true) : FenceMap {
         var draws by mutableStateOf(draws)
 
+        /** The place under the cross. */
+        var middleAt by mutableStateOf(MIDDLE)
+
         override fun ready(context: Context) = true
 
         @Composable
         override fun Show(
-            modifier: Modifier, site: SiteMapGot.Ready, photo: Boolean, here: PlaceRead.Fix?, saved: DrawnFence.SavedPoint?, drawing: Drawing, margin: List<FenceShape.Corner>, wrong: Boolean, picked: Int?,
+            modifier: Modifier, site: SiteMapGot.Ready, photo: Boolean, here: PlaceRead.Fix?, saved: DrawnFence.SavedPoint?, drawing: Drawing, margin: List<FenceShape.Corner>, wrong: Boolean, picked: Int?, marked: Building?,
             middle: MapMiddle, onTap: (Double, Double) -> Unit, onMove: (Int, Double, Double) -> Unit, onPick: (Int) -> Unit, onWhere: () -> Unit,
         ) {
             if (draws) SideEffect { middle.drawn = true }
             DisposableEffect(Unit) { onDispose { middle.gone() } }
-            middle.at = { use -> MapLibreFenceMap.onFlat(tilt, { tilt = 0.0 }) { use(MIDDLE.first, MIDDLE.second) } }
+            middle.at = { use -> MapLibreFenceMap.onFlat(tilt, { tilt = 0.0 }) { use(middleAt.first, middleAt.second) } }
+            var zoomed by remember { mutableIntStateOf(0) }
+            middle.show = { zoomed = it.size }
+            val (latitude, longitude) = middleAt
+            SideEffect { middle.cross = FenceShape.Corner(latitude, longitude) }
             Column(modifier.verticalScroll(rememberScrollState())) {
+                Text("Marked: ${marked?.outline?.size}")
+                Text("Zoomed to $zoomed")
                 Text("The phone at ${here?.latitude}")
                 Text("The pin at ${saved?.at?.latitude}, ${saved?.radiusM}")
                 MainButton("Where am I", onWhere)
@@ -812,13 +823,219 @@ class DrawFenceScreenTest {
         shown("The blocks are shown")
     }
 
+    // ---- P379, "Use this building": one test per group of rows of the agreed table; the rules themselves are in DrawnFenceTest, F24-F26.
+
+    /** [places] (latitude, longitude) as one ring of the file, closed on its first place. */
+    private fun ring(places: List<Pair<Double, Double>>) = (places + places.first()).joinToString(",", "[", "]") { (lat, lon) -> "[$lon,$lat]" }
+
+    /** A square building of [size] degrees (0.001 is about 110 m) from its south-west corner, with an open yard when asked. */
+    private fun house(lat: Double, lon: Double, size: Double = 0.0004, yard: Boolean = false): String {
+        fun box(at: Double, to: Double) = ring(listOf(lat + at to lon + at, lat + at to lon + to, lat + to to lon + to, lat + to to lon + at))
+        return SiteShapesTest.outline("[${box(0.0, size)}${if (yard) "," + box(size * 0.4, size * 0.6) else ""}]")
+    }
+
+    private fun houses(vararg one: String) {
+        gotMaps += SiteMapGot.Ready(java.io.File("site.pmtiles"), siteMap, false, SiteShapes.read(SiteShapesTest.file(SiteShapesTest.details(*one))))
+    }
+
+    private val onHouse = LAT + 0.0051 to LON + 0.0001
+    private val onYard = LAT + 0.0071 to LON + 0.0001
+
+    /** One plain building, one with a yard, a small one, a large one and one that crosses itself, all far apart. */
+    private fun village() = houses(
+        house(LAT + 0.005, LON), house(LAT + 0.007, LON, yard = true), house(LAT + 0.009, LON, 0.00005), house(LAT - 0.009, LON + 0.002, 0.006),
+        SiteShapesTest.outline("[${ring(bowtie.map { (lat, lon) -> lat - 0.003 to lon })}]"),
+    )
+
+    private fun use() = tap(DrawnFence.USE_BUILDING)
+    private fun StandIn.crossOn(place: Pair<Double, Double>) = compose.runOnIdle { middleAt = place }.also { compose.waitForIdle() }
+
+    @Test
+    fun theBuildingAtTheCrossBecomesTheFenceInOneTap() {
+        village()
+        val map = StandIn(square)
+        show(map)
+        shown(DrawnFence.USE_HOW)
+        shown("Marked: null")
+        map.crossOn(onHouse)
+        shown("Marked: 5")
+        tapTargets("use")
+        use()
+        shown("Corners: 4")
+        shown("The fence now follows this building: 4 corners. Check them, and move a corner where needed.")
+        shown(DrawnFence.ROUGH)
+        shown("Zoomed to 4")
+        gone(DrawnFence.USE_HOW)
+        assertEquals("no yard", 0, compose.onAllNodesWithText(DrawnFence.USE_YARD).fetchSemanticsNodes().size)
+        use()
+        shown(DrawnFence.USE_ALREADY)
+        shown("Corners: 4")
+        tap("Undo")
+        shown("Corners: 0")
+        gone(DrawnFence.USE_ALREADY)
+        // From here on it is a fence like any other: moved, closed, named, signed, sent.
+        use()
+        tap("Drag corner 1")
+        gone("The fence now follows")
+        tap("Undo")
+        tap("Done")
+        assertEquals("after Done", 0, compose.onAllNodesWithText(DrawnFence.USE_BUILDING).fetchSemanticsNodes().size)
+        shown("Marked: null")
+        compose.onNode(hasSetTextAction() and hasText("Name of the zone", substring = true)).performTextInput("Store")
+        tap("Save with your fingerprint")
+        shown("Saved.")
+        val points = JSONArray(proposals().single().args["points"])
+        val tapped = listOf(LAT + 0.005 to LON, LAT + 0.005 to LON + 0.0004, LAT + 0.0054 to LON + 0.0004, LAT + 0.0054 to LON).map { DrawnFence.corner(it.first, it.second) }
+        assertEquals("as one tapped by hand", tapped, points.indices().map { FenceShape.Corner(points.getJSONObject(it).getDouble("latitude"), points.getJSONObject(it).getDouble("longitude")) })
+    }
+
+    @Test
+    fun cornersAlreadyThereAreReplacedOnlyAfterTheQuestion() {
+        village()
+        val map = StandIn(square)
+        show(map)
+        for (i in 0 until 3) tap("Map place ${i + 1}")
+        map.crossOn(onYard)
+        val question = "Replace the 3 corners you drew with the corners of this building?"
+        use()
+        shown(question)
+        shown("Corners: 3")
+        tap(DrawnFence.USE_KEEP)
+        gone(question)
+        shown("Corners: 3")
+        shown("Zoomed to 0")
+        use()
+        tap(DrawnFence.USE_REPLACE)
+        gone(question)
+        shown("Corners: 4")
+        shown(DrawnFence.USE_YARD)
+        shown("Zoomed to 4")
+        tap("Undo")
+        shown("Corners: 3")
+    }
+
+    @Test
+    fun aBuildingThatCannotBeUsedChangesNothingAndIsSaid() {
+        drawnZones = """{"min_area_m2": 100.0, "max_area_m2": 200000.0, "max_points": 500}"""
+        village()
+        val map = StandIn(square)
+        show(map)
+        tap("Map place 1")
+        for ((place, words) in listOf(
+            MIDDLE to DrawnFence.USE_NONE,
+            (LAT + 0.00902 to LON + 0.00002) to DrawnFence.USE_SMALL,
+            (LAT - 0.006 to LON + 0.005) to "This building is larger than 20 hectares, the most that may be drawn on the map. Nothing was changed.",
+            (LAT - 0.003 to LON + 0.0001) to DrawnFence.USE_DAMAGED,
+        )) {
+            map.crossOn(place)
+            use()
+            shown(words)
+            shown("Corners: 1")
+            // At another building, or at none, it is no longer true.
+            map.crossOn(onHouse)
+            gone(words)
+        }
+        shown("Zoomed to 0")
+    }
+
+    @Test
+    fun twoBuildingsEquallyNearAreNotMarked() {
+        houses(house(LAT + 0.005, LON), house(LAT + 0.005, LON))
+        val map = StandIn(square)
+        show(map)
+        map.crossOn(onHouse)
+        use()
+        shown(DrawnFence.USE_SEVERAL)
+        shown("Marked: null")
+        shown("Corners: 0")
+    }
+
+    @Test
+    fun aBuildingWithTooManyCornersIsSaid() {
+        drawnZones = """{"min_area_m2": 100.0, "max_area_m2": 200000.0, "max_points": 3}"""
+        village()
+        val map = StandIn(square)
+        show(map)
+        map.crossOn(onHouse)
+        use()
+        shown("This building has more than 3 corners, so it cannot be used. Nothing was changed. Tap the corners yourself.")
+        shown("Corners: 0")
+    }
+
+    @Test
+    fun onATiltedMapTheFirstTapOnlyTurnsItFlat() {
+        village()
+        val map = StandIn(square, tilt = 45.0)
+        show(map)
+        map.crossOn(onHouse)
+        use()
+        shown(DrawnFence.USE_FLAT_NOW)
+        shown("Corners: 0")
+        assertEquals("flat now", 0.0, map.tilt, 0.0)
+        use()
+        shown("Corners: 4")
+    }
+
+    @Test
+    fun theButtonIsThereOnlyWhereItCanBeUsed() {
+        village()
+        val map = StandIn(square)
+        show(map)
+        map.crossOn(onHouse)
+        fun away(where: String) = assertEquals(where, 0, compose.onAllNodesWithText(DrawnFence.USE_BUILDING).fetchSemanticsNodes().size)
+        shown(DrawnFence.USE_BUILDING)
+        word(SHOW_PHOTO)
+        away("the photo")
+        shown("Marked: null")
+        gone(DrawnFence.USE_HOW)
+        word(SHOW_MAP)
+        shown(DrawnFence.USE_BUILDING)
+        for (i in 0 until 3) tap("Map place ${i + 1}")
+        tap("Tap corner 2")
+        away("a picked corner")
+        tap("Cancel")
+        shown(DrawnFence.USE_BUILDING)
+    }
+
+    @Test
+    fun withoutBuildingsThereIsNoButton() {
+        show(StandIn(square))
+        shown(DRAW_HOW)
+        for (words in listOf(DrawnFence.USE_BUILDING, DrawnFence.USE_HOW)) assertEquals(words, 0, compose.onAllNodesWithText(words).fetchSemanticsNodes().size)
+    }
+
+    private fun usedAt() {
+        village()
+        val map = StandIn(square)
+        show(map, Palettes.OUTDOOR)
+        for (i in 0 until 3) tap("Map place ${i + 1}")
+        map.crossOn(onYard)
+        buttons(DrawnFence.USE_BUILDING, "Undo", "Add corner", "Done")
+        use()
+        shown("Replace the 3 corners you drew with the corners of this building?")
+        tapTargets("question")
+        nothingCutOff()
+        tap(DrawnFence.USE_REPLACE)
+        shown(DrawnFence.USE_YARD)
+        buttons(DrawnFence.USE_BUILDING, "Undo", "Add corner", "Done")
+        tapTargets("used")
+    }
+
+    @Test
+    @Config(qualifiers = "w384dp-h853dp-300dpi", fontScale = 2.0f)
+    fun aBuildingIsUsedAtDoubleFontSize() = usedAt()
+
+    @Test
+    @Config(qualifiers = "w1100dp-h800dp")
+    fun aBuildingIsUsedOnATablet() = usedAt()
+
     /** A map that adds a corner wherever it is touched. */
     private object TouchMap : FenceMap {
         override fun ready(context: Context) = true
 
         @Composable
         override fun Show(
-            modifier: Modifier, site: SiteMapGot.Ready, photo: Boolean, here: PlaceRead.Fix?, saved: DrawnFence.SavedPoint?, drawing: Drawing, margin: List<FenceShape.Corner>, wrong: Boolean, picked: Int?,
+            modifier: Modifier, site: SiteMapGot.Ready, photo: Boolean, here: PlaceRead.Fix?, saved: DrawnFence.SavedPoint?, drawing: Drawing, margin: List<FenceShape.Corner>, wrong: Boolean, picked: Int?, marked: Building?,
             middle: MapMiddle, onTap: (Double, Double) -> Unit, onMove: (Int, Double, Double) -> Unit, onPick: (Int) -> Unit, onWhere: () -> Unit,
         ) {
             SideEffect { middle.drawn = true }
@@ -966,7 +1183,7 @@ class DrawFenceScreenTest {
         assertTrue("$where only ${seen.height} px of a line of: $words", seen.height >= laidOut(node).getLineBottom(0) - 1)
     }
 
-    /** On the MD's phone (720x1600 at 300 dpi): the map's share of the page at the start and once drawing, and what stands where. */
+    /** On the MD's phone (720x1600 at 300 dpi): the map's share of the page at the start and once drawing, with "Use this building" on a row of its own (P379), and what stands where. */
     private fun fullScreen(atStart: Double, drawing: Double) {
         gotMaps += withBuildings().copy(map = siteMap.copy(credit = realCredit))
         show(TouchMap)
@@ -978,7 +1195,7 @@ class DrawFenceScreenTest {
         // The count and what is missing, without scrolling.
         for (said in listOf("Corners: 0", "A fence needs at least 3 corners before it can be closed.")) compose.onNodeWithText(said).assertIsDisplayed()
         shown(DrawnFence.ROUGH)
-        buttons("Undo", "Add corner", "Done")
+        buttons(DrawnFence.USE_BUILDING, "Undo", "Add corner", "Done")
         compose.onNodeWithText("Undo").assertIsNotEnabled()
         compose.onNodeWithText("Done").assertIsNotEnabled()
         val touch = { compose.onNodeWithTag("map").performTouchInput { click(androidx.compose.ui.geometry.Offset(width - 4.dp.toPx(), height * 0.6f)) } }
@@ -1003,11 +1220,11 @@ class DrawFenceScreenTest {
 
     @Test
     @Config(qualifiers = "w384dp-h853dp-300dpi")
-    fun theMapFillsAPhone() = fullScreen(atStart = 0.6, drawing = 0.75)
+    fun theMapFillsAPhone() = fullScreen(atStart = 0.6, drawing = 0.67)
 
     @Test
     @Config(qualifiers = "w384dp-h853dp-300dpi", fontScale = 2.0f)
-    fun theMapFillsAPhoneAtDoubleFontSize() = fullScreen(atStart = 0.5, drawing = 0.55)
+    fun theMapFillsAPhoneAtDoubleFontSize() = fullScreen(atStart = 0.42, drawing = 0.47)
 
     /** The cross marks the place that Add corner takes: a corner at the middle of the map, and Undo takes it away. */
     @Test
@@ -1204,7 +1421,7 @@ class DrawFenceScreenTest {
 
         @Composable
         override fun Show(
-            modifier: Modifier, site: SiteMapGot.Ready, photo: Boolean, here: PlaceRead.Fix?, saved: DrawnFence.SavedPoint?, drawing: Drawing, margin: List<FenceShape.Corner>, wrong: Boolean, picked: Int?,
+            modifier: Modifier, site: SiteMapGot.Ready, photo: Boolean, here: PlaceRead.Fix?, saved: DrawnFence.SavedPoint?, drawing: Drawing, margin: List<FenceShape.Corner>, wrong: Boolean, picked: Int?, marked: Building?,
             middle: MapMiddle, onTap: (Double, Double) -> Unit, onMove: (Int, Double, Double) -> Unit, onPick: (Int) -> Unit, onWhere: () -> Unit,
         ) {
             SideEffect { middle.drawn = true; tap = onTap; pick = onPick }
@@ -1262,6 +1479,8 @@ class DrawFenceScreenTest {
                 tapTargets(where)
                 firstLineInSight(credit, where)
                 nothingCutOff(scrolls = credit, where = where)
+                val drawn = compose.onAllNodesWithText(SHOW_PHOTO).fetchSemanticsNodes().isNotEmpty()
+                assertEquals("$where Use this building", if (drawn && "Undo" in words) 1 else 0, compose.onAllNodesWithText(DrawnFence.USE_BUILDING).fetchSemanticsNodes().size)
             }
             waitFor("Corners: 0")
             whole("Undo", "Add corner", "Done")

@@ -65,6 +65,9 @@ class MapLibreFenceMapTest {
             // own line, its problem line and the ring of a picked corner were missing on phones.
             assertFalse(look.name, "\$type" in style)
             val order = JSONObject(style).getJSONArray("layers").let { all -> (0 until all.length()).map { all.getJSONObject(it).getString("id") } }
+            assertTrue("${look.name}: the marked building's edge over the buildings, under the fence", order.indexOf("mark") in order.indexOf("blocks")..order.indexOf("band"))
+            fun wide(id: String) = JSONObject(style).getJSONArray("layers").getJSONObject(order.indexOf(id)).getJSONObject("paint").getDouble("line-width")
+            assertTrue("${look.name}: twice as thick as any building's own edge (3, outdoors 4)", wide("mark") >= if (look == Palettes.OUTDOOR) 8.0 else 6.0)
             for (id in fence) assertTrue("${look.name}: $id", order.indexOf(id) > order.indexOf("blocks"))
         }
         for (photo in listOf(true, false)) for (flat in listOf(true, false)) assertTrue(MapLibreFenceMap.layersOn(photo, flat).keys.none { it in fence })

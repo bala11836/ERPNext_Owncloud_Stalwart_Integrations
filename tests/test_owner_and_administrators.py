@@ -1245,7 +1245,9 @@ class Wiring(unittest.TestCase):
         registered = hooks['doc_events']['User']['validate']
         self.assertIn('erpnext_drive_integrations.custom_hr.administrators.guard_user',
                       registered if isinstance(registered, list) else [registered])
-        self.assertEqual(hooks['auth_hooks'][-1], 'erpnext_drive_integrations.custom_hr.administrators.check_request')
+        self.assertEqual(hooks['auth_hooks'][-2:], ['erpnext_drive_integrations.custom_hr.administrators.check_request',
+                                                    'erpnext_drive_integrations.admin_record.service.before_request'], 'the record only notes, and only what passed')
+        self.assertEqual(hooks['after_request'][0], 'erpnext_drive_integrations.admin_record.service.after_request')
 
 
 if __name__ == '__main__':

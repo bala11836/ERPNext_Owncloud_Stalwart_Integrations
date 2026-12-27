@@ -908,7 +908,7 @@ tap leads to a finished screen. This folder currently holds the foundation every
   Work) only for who the start answer names (`decides_mailboxes`: an HR Head who is no administrator, and the owner;
   `Access.decidesMailboxes`, R23), never worked out from a role. The page lists who opens which mailbox
   (`mailbox_access.mailbox_list`, read live, never kept), with "Extend" where the row's `may_extend` says so and "Close" on every
-  row. "Open a mailbox" goes page by page: which one (only where `may_decide` says yes; for the owner also through a reader
+  row; the reader's account (`user`) stands under it and before both steps. "Open a mailbox" goes page by page: which one (only where `may_decide` says yes; for the owner also through a reader
   with `owner_may`; any other says why not; the signed-in person's own is left out), who (only readers marked `shared` or `personal`), then for a personal one the
   emergency's warning, the reason, and for a leaver the tick who takes over. `until` is in seconds and shown in the site's time
   zone; `hours` and `left_days` are the list's. For a leaver's mailbox "Who takes over from ...?" names whom

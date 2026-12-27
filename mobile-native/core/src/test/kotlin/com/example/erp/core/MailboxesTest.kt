@@ -201,6 +201,7 @@ class MailboxesTest {
         for (code in listOf("decision_too_old", "stale_decision", "signature_expired")) assertEquals("an earlier try may stand", Mailboxes.TOO_LATE, Mailboxes.refusal(code, "Nothing was decided. Late."))
         assertEquals(listOf("mailbox_not_ready", "signin_service_error"), (codes + "signin_service_error" + "not_found" + "strange_code").filter(Mailboxes::stays))
         assertFalse("after a lost answer nobody knows that", "Nothing" in Mailboxes.TOO_LATE)
+        assertEquals("This could not be checked just now. Nothing was changed. Try again.", Mailboxes.refusal("signin_service_error", "signin_service_error"))
         // The list itself.
         for (code in codes) assertEquals(code, Mailboxes.NOT_DONE, Mailboxes.listRefusal(code))
         assertEquals("Open this on your key phone.", Mailboxes.listRefusal("phone_only"))
@@ -237,6 +238,13 @@ class MailboxesTest {
         assertNull(Mailboxes.closeMoved(read(open = listOf(left + ("until" to at + 60)))!!, row))
         assertEquals(Mailboxes.GONE, Mailboxes.closeMoved(read()!!, row))
         assertEquals(Mailboxes.CHANGED, Mailboxes.closeMoved(read(open = listOf(left + ("name" to "Asha")))!!, row))
+        // Two people of the same name: their accounts differ.
+        val mine = row(left + ("user" to "meena@example.com"))
+        assertEquals("meena@example.com", mine.user)
+        for (none in listOf(null, "", 1)) assertNull("$none", row(left + ("user" to none)).user)
+        val other = read(open = listOf(left + ("user" to "meena.das@example.com")))!!
+        assertEquals(Mailboxes.CHANGED, Mailboxes.closeMoved(other, mine))
+        assertEquals(Mailboxes.CHANGED, Mailboxes.extendMoved(other, mine))
         assertNull("the last week began meanwhile", Mailboxes.extendMoved(read(open = listOf(left + ("ends_soon" to true)))!!, row))
         assertEquals("made longer by somebody else", Mailboxes.CHANGED, Mailboxes.extendMoved(read(open = listOf(left + ("until" to at + 60)))!!, row))
         assertEquals(Mailboxes.GONE, Mailboxes.extendMoved(read()!!, row))

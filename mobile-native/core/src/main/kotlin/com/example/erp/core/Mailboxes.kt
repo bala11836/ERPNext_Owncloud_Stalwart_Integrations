@@ -42,9 +42,12 @@ import java.time.ZoneId
 /** `found`: it was so before the rule. */
 enum class MailboxKind(val server: String) { SHARED("shared"), LEFT("left"), EMERGENCY("emergency"), FOUND("found") }
 
-/** Who opens what now. [reader]: a name, for `found` perhaps a mail address; [until] in seconds. */
+/**
+ * Who opens what now. [reader]: a name, for `found` perhaps a mail address; [user]: the reader's account, null for `found` and
+ * from an older server; [until] in seconds.
+ */
 data class OpenMailbox(
-    val id: String, val address: String, val kind: MailboxKind, val whose: String?, val reader: String,
+    val id: String, val address: String, val kind: MailboxKind, val whose: String?, val reader: String, val user: String?,
     val until: Long?, val mayExtend: Boolean, val endsSoon: Boolean,
 ) {
     /** Opened from one person's own mailbox. */
@@ -151,7 +154,8 @@ object Mailboxes {
     /** Which mailbox it is, where the sentence only has the person's name: two people may have the same one. */
     fun mailbox(of: String): String = "Mailbox: ${address(of)}" // NEW TEXT, needs both words
 
-    fun reader(reader: MailboxReader): String = "For: ${address(reader.user)}" // NEW TEXT, needs both words
+    /** Whose account it is: two people may have the same name. */
+    fun reader(user: String): String = "For: ${address(user)}" // NEW TEXT, needs both words
 
     // ---------- choosing ----------
 
@@ -268,7 +272,7 @@ object Mailboxes {
 
     fun closeMoved(now: MailboxLists, row: OpenMailbox): String? {
         val same = now.open.firstOrNull { it.id == row.id } ?: return GONE
-        return if (same.address == row.address && same.reader == row.reader && same.kind == row.kind) null else CHANGED
+        return if (same.address == row.address && same.reader == row.reader && same.user == row.user && same.kind == row.kind) null else CHANGED
     }
 
     fun extendMoved(now: MailboxLists, row: OpenMailbox): String? {
@@ -326,7 +330,7 @@ object Mailboxes {
     private val LATE = SignedDecision.STALE_CODES + SignedDecision.EXPIRED_CODE
 
     /** The refusals of every approval that the app words as on its other pages. */
-    private val AS_ELSEWHERE = setOf("no_check_in", "away_today", "key_suspended", "signin_service_error")
+    private val AS_ELSEWHERE = setOf("no_check_in", "away_today", "key_suspended")
 
     /** Nothing is wrong with what was chosen, only the time: the page stays for another try. After every other refusal the list is read again. */
     fun stays(code: String?): Boolean = code == "mailbox_not_ready" || code == "signin_service_error"
@@ -337,6 +341,7 @@ object Mailboxes {
         return when (code) {
             null, "server_only", "not_signed_in", "request_too_old", "phone_only", "phone_not_confirmed" -> words
             in REFUSALS -> NOT_DONE
+            "signin_service_error" -> SIGN_IN_SERVICE
             "not_found" -> if (running) GONE else NOT_FOUND
             in LATE -> TOO_LATE
             in AS_ELSEWHERE -> AdminPhone.refusal(code)
@@ -375,7 +380,7 @@ object Mailboxes {
         val whose = row.text("whose")
         if (whose == null && (kind == MailboxKind.LEFT || kind == MailboxKind.EMERGENCY)) return null
         return OpenMailbox(
-            row.text("id") ?: return null, row.text("mailbox") ?: return null, kind, whose, row.text("name") ?: return null,
+            row.text("id") ?: return null, row.text("mailbox") ?: return null, kind, whose, row.text("name") ?: return null, row.text("user"),
             (row["until"] as? Number)?.toLong(), mayExtend = kind == MailboxKind.LEFT && row["may_extend"] == true, endsSoon = row["ends_soon"] == true,
         )
     }

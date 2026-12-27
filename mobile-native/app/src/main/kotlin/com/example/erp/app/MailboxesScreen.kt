@@ -146,6 +146,7 @@ private fun OpenNow(list: MailboxLists, zone: ZoneId?, fresh: Boolean, onOpen: (
             if (Mailboxes.reminds(row)) Status(StatusKind.WARN, words) else Text(words, style = MaterialTheme.typography.titleMedium, color = Look.Ink)
             // The sentence of a person's mailbox has only the name.
             if (row.personal) Text(Mailboxes.address(row.address), style = MaterialTheme.typography.bodyMedium, color = Look.Muted)
+            row.user?.let { Text(Mailboxes.reader(it), style = MaterialTheme.typography.bodyMedium, color = Look.Muted) }
             if (fresh && row.mayExtend) OutlineButton(Mailboxes.EXTEND_IT, { onExtend(row) })
             if (fresh) OutlineButton(Mailboxes.CLOSE_IT, { onClose(row) })
         }
@@ -201,7 +202,7 @@ private fun OpenPages(steps: MailboxSteps, list: MailboxLists) {
             ) { key, submit ->
                 Text(question, style = MaterialTheme.typography.titleMedium, color = Look.Ink)
                 if (which.whose != null) Text(Mailboxes.mailbox(which.address), style = MaterialTheme.typography.bodyLarge, color = Look.Ink)
-                Text(Mailboxes.reader(who), style = MaterialTheme.typography.bodyLarge, color = Look.Ink)
+                Text(Mailboxes.reader(who.user), style = MaterialTheme.typography.bodyLarge, color = Look.Ink)
                 if (which.whose != null) Text(Mailboxes.reason(reason), style = MaterialTheme.typography.bodyLarge, color = Look.Ink)
                 if (which.left && follows) Text(Mailboxes.takesOver(which, who), style = MaterialTheme.typography.bodyLarge, color = Look.Ink)
                 closes(steps.server, which, list)?.let { Text(it, style = MaterialTheme.typography.bodyLarge, color = Look.Ink) }
@@ -306,6 +307,7 @@ private fun ExtendPage(steps: MailboxSteps, row: OpenMailbox) {
         Text(question, style = MaterialTheme.typography.titleMedium, color = Look.Ink)
         Text(Mailboxes.rowText(row, steps.server.zone()), style = MaterialTheme.typography.bodyLarge, color = Look.Ink)
         Text(Mailboxes.mailbox(row.address), style = MaterialTheme.typography.bodyLarge, color = Look.Ink)
+        row.user?.let { Text(Mailboxes.reader(it), style = MaterialTheme.typography.bodyLarge, color = Look.Ink) }
         ReasonField(reason, { reason = Presence.limit(it) }, REASON)
         MainButton(Mailboxes.EXTEND_IT, {
             val problem = Presence.reasonProblem(reason)
@@ -325,6 +327,7 @@ private fun ClosePage(steps: MailboxSteps, row: OpenMailbox) {
     ) { key, submit ->
         Text(question, style = MaterialTheme.typography.titleMedium, color = Look.Ink)
         Text(Mailboxes.mailbox(row.address), style = MaterialTheme.typography.bodyLarge, color = Look.Ink)
+        row.user?.let { Text(Mailboxes.reader(it), style = MaterialTheme.typography.bodyLarge, color = Look.Ink) }
         MainButton(Mailboxes.CLOSE_IT, { submit(AdminChange(key, Mailboxes.CLOSE, Mailboxes.CLOSE_IT, args, Mailboxes.signs(question)), null) }, icon = R.drawable.ic_fingerprint)
         OutlineButton(Mailboxes.CANCEL, steps.onFresh)
     }

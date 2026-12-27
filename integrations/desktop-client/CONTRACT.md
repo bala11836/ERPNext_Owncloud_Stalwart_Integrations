@@ -565,8 +565,9 @@ direct viewer go: administrators' devices no longer reach the viewing port.
 **The request.** ERP module `support_help/` (record "Help Request"). `kind` is `work` or `computer`. States: `waiting`, `taken`, `allowed`, then `ended` with
 a `reason`: `cancelled`, `declined`, `no_answer`, `ended_person`, `ended_helper`, `lost`, `time_limit`, `not_allowed`, `cover_failed`, `signed_out`.
 
-Who may help, checked at every step and every 20 seconds of a view: `work`: everyone above the person by `Employee.reports_to`, up the line (a loop or a switched-off
-account ends the walk), none: the administrators; `computer`: administrators. A paused administrator does not count. Never the person themselves.
+Who may help, checked at every step and every 20 seconds of a view: `work`: at once everyone active in the person's own department (any project, any level; exactly this
+department); after `support_help_admin_minutes` (10; 1 to 60) without anybody taking it the administrators too. No department, or nobody else in it: everyone above the person by `Employee.reports_to`, then the
+administrators. `computer`: administrators. A paused administrator does not count. Never the person themselves.
 
 Calls (`support_help/api.py`, POST unless named, the ERP session of the Desk; refusals `{ok: false, code}`):
 
@@ -576,7 +577,7 @@ Calls (`support_help/api.py`, POST unless named, the ERP session of the Desk; re
 | `cancel`, `keep_waiting`, `end` | the person | `id` | `{ok}` |
 | `mine` GET | the person | - | `{request: {id, kind, state, helper, asked_at, reason} or null}` |
 | `list` GET | a helper | - | `{requests: [{id, name, kind, state}]}`, only those this person may take, and those another took a moment ago (`taken_by_other`) |
-| `take`, `drop`, `end` | a helper | `id` | `take`: `{ok}` or `taken_by_other`, `not_allowed`; `drop`: back to `waiting` |
+| `take`, `drop`, `end` | a helper | `id` | `take`: `{ok}` or `taken_by_other`, `not_allowed` (with `problem`, such as `HELP-4`, when it is a fault of ours); `drop`: back to `waiting` |
 | `viewer` | the helper, after Allow | `id` | `{ok, url, ticket}`: the relay's address on this site and a ticket good once, for 30 seconds |
 | `may_show` | the person's Desk, before it draws a page | `id`, `app`, `route` | `{ok, show: true or false}`; anything unsure is false |
 

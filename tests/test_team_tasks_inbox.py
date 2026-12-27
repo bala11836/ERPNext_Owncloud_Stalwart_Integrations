@@ -174,7 +174,9 @@ def setUpModule():
     from unittest import mock
 
     from erpnext_drive_integrations.custom_hr import installed, ownership
-    for patch in (mock.patch.object(installed, 'heads', return_value=None), mock.patch.object(ownership, 'read', return_value=None)):
+    from erpnext_drive_integrations.team_tasks import areas
+    for patch in (mock.patch.object(installed, 'heads', return_value=None), mock.patch.object(ownership, 'read', return_value=None),
+                  mock.patch.object(areas, '_now', return_value=(True, {}))):   # the owner switched the rule on: tests/test_team_areas.py has both
         patch.start()
         unittest.addModuleCleanup(patch.stop)
 
@@ -304,7 +306,7 @@ class Turnaround(unittest.TestCase):
              done('old', MECH, 'Assets', 60, 40, due_days_ago=50)]  # outside the 30 days
 
     def test_per_person_and_per_department_add_up_to_the_total(self):
-        top = rules.person('Administrator', rules.TOP, server=True)
+        top = rules.person('Administrator', rules.TOP, everything=True)
         speed = rules.turnaround(top, self.TASKS, TODAY)
         self.assertEqual(speed['total'], {'done': 3, 'on_time': 2, 'share_on_time': 67, 'average_days': 4.0})
         self.assertEqual(sum(r['done'] for r in speed['by_person']), 3)

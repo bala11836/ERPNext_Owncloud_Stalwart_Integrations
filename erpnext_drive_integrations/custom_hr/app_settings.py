@@ -330,6 +330,10 @@ SETTINGS = (
             'on: a session of somebody else ends and the person signs in again; watch: only reported to the administrators, for a '
             'test site until its first clean run',
             choices=('off', 'watch', 'on'), owner_only=True, phone=False),
+    # Owner, 27 December 2026: team_tasks/areas.py. What counts is that module's sealed record; this is how the owner changes it.
+    Setting('areas_by_top_person', 'no', 'yes_no', 'Only the top person of a department or project lets people in',
+            'yes: the level "Top management" opens nothing; the head, the project manager and the HR Head let people in on the phone; no: as before',
+            owner_only=True, phone=False),
     Setting('mailbox_approval', 'watch', 'choice', 'A mailbox opens only when the HR Head approved it for that person',
             'on: a mailbox typed in the sign-in service or on the mail server stays closed until then; watch: it opens and the HR Head is told; '
             'off: nobody is told',

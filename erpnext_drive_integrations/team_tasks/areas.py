@@ -9,7 +9,9 @@
   the list of spaces or a designation. The HR Head's own entry needs the owner's yes. Without an HR Head nobody is let in.
 * **What it opens:** reading the tasks and the chat rooms of the area. Directing its tasks stays with the top person.
 * **It ends by itself** when the person leaves, is locked, or their account is no longer the one of their employee record.
-* **The first day:** nobody is let in by the old level. Each top person sees who had access to their area through it, and answers.
+* **The first day** is the day the owner switches the rule on (`SETTING`, off by default: who sees what stays as it was, by the old level).
+  Nobody is let in by the old level then. Each top person sees who had access to their area through it, and answers. Only the owner switches it,
+  on the key phone, on and off; both are lines of the Monday report. What counts is the sealed record, not the setting's field.
 
 What was decided stands sealed in the sign-in registry, outside the database, as in custom_hr/mailbox_access.py: no form, no import, no REST
 call and no role reaches it. Guide: docs/guides/team-tasks-and-inbox.md. Written with AI assistance (Claude).
@@ -26,14 +28,16 @@ from erpnext_drive_integrations.team_tasks import rules
 DEPARTMENT, PROJECT, GROUP = 'department', 'project', 'group'   # a group: the address of its room (chat_rooms/rules.py `belongs`)
 DOCTYPES = {DEPARTMENT: ('Department', 'department_name'), PROJECT: ('Project', 'project_name')}
 ONLY = {DEPARTMENT: 'area_head_only', PROJECT: 'area_manager_only', GROUP: 'area_hr_head_only'}   # who else tries gets this sentence
+SETTING = 'areas_by_top_person'
 STARTED = 'areas_started'
-LOCAL = 'team_task_areas'
+LOCAL = 'team_task_areas'      # (is the rule on, who was let in), read once a request
 KEEP_SECONDS = 100 * 86400   # the lines of the weekly report, which shows twelve weeks
 LINES = 2000
 MOST = 200                   # names in one answer to the first day's list
-# `open`: {area: {account: {employee, by, at}}}; `before`: {account: {employee, all, projects}}, who had access through the old level, None
-# until the first migrate; `answered`: {area: [accounts]}; `lines`: [seconds, code, values].
-EMPTY = {'v': 0, 'open': {}, 'before': None, 'answered': {}, 'lines': []}
+# `on`: the rule is in force. `open`: {area: {account: {employee, by, at}}}; `before`: {account: {employee, all, projects}}, who had access through the old level when it was switched on, None
+# before that; `answered`: {area: [accounts]}; `lines`: [seconds, code, values].
+EMPTY = {'v': 0, 'on': False, 'open': {}, 'before': None, 'answered': {}, 'lines': []}
+NO_SCREEN = 'area_no_screen'   # shown as the code: its text is proposed, not agreed
 refuse = ownership.refuse
 
 
@@ -201,32 +205,41 @@ def top_of(user):
 
 # ---------- what the tasks and the chat ask ----------
 
+def on():
+    """Is the rule in force. A record that cannot be read means yes: nothing opens because of a damage."""
+    return _now()[0]
+
+
 def let_in():
     """{(account, employee): {'department': {...}, 'project': {...}, 'group': {...}}} of everybody let in, read once a request. A record that cannot be read
     lets nobody in, and no task or room fails for it."""
+    return _now()[1]
+
+
+def _now():
     local = getattr(frappe, 'local', None)
-    found = getattr(local, LOCAL, None)
-    if found is not None or local is None:
-        return found or {}
+    kept = getattr(local, LOCAL, None)
+    if kept is not None or local is None:
+        return kept or (False, {})
     try:
         state = read()
-    except Exception:  # noqa: BLE001
-        state = ownership.UNREADABLE
+    except Exception:  # noqa: BLE001 - a site that never switched it on goes on as before
+        state = ownership.UNREADABLE if frappe.db.get_global(STARTED) else EMPTY
     found = {}
     if state is ownership.UNREADABLE:
         frappe.log_error(title='Who was let into a department or project cannot be read: nobody is')
-        state = EMPTY
+        state = dict(EMPTY, on=True)
     for key, people in state['open'].items():
         kind, _, area = key.partition(':')
         for user, one in people.items():
             found.setdefault((user, one['employee']), {DEPARTMENT: set(), PROJECT: set(), GROUP: set()})[kind].add(area)
-    setattr(local, LOCAL, found)
-    return found
+    setattr(local, LOCAL, (bool(state['on']), found))
+    return getattr(local, LOCAL)
 
 
 def opened(user, employee):
-    """(departments, projects, groups) somebody was let into and still is."""
-    mine = let_in().get((user, employee)) if employee else None
+    """(departments, projects, groups) somebody was let into and still is; nothing while the rule is off."""
+    mine = let_in().get((user, employee)) if employee and on() else None
     return (mine[DEPARTMENT], mine[PROJECT], mine[GROUP]) if mine and _here(user, employee) else (set(), set(), set())
 
 
@@ -262,6 +275,8 @@ def _top(kind, area, people=()):
     administrator's try is a line of the record of administrators."""
     from erpnext_drive_integrations.custom_hr import access
     user = ownership.signed()
+    if not on():
+        refuse('area_not_on')
     if kind not in ONLY or not area or not (area in _groups() if kind == GROUP else frappe.db.exists(DOCTYPES[kind][0], area)):
         refuse('not_found')
     of_hr_heads = [bool(installed.same_person(each, _hr_heads())) for each in people if kind == GROUP]
@@ -343,12 +358,15 @@ def without_top():
 @frappe.whitelist(methods=['GET'])
 def areas_list():
     """For the head of a department, a project manager and the HR Head (the groups), and for the owner the groups with the HR Heads only, whose
-    own entry the owner decides. `areas` is empty for everybody else. Each: `kind` (department, project, group), `area`, `label`, `people` (`user`, `name`, `by`, `at`: seconds), `waiting` (`user`, `name`: had access through the old level, yes or no is
+    own entry the owner decides. `on`: the owner switched the rule on; until then `areas` is empty for everybody, as it is for everybody else later. Each: `kind` (department, project, group), `area`, `label`, `people` (`user`, `name`, `by`, `at`: seconds), `waiting` (`user`, `name`: had access through the old level, yes or no is
     asked), `history` (`act`: in, off, no, over; `name`, `by`, `at`), newest first. `people`: whom one may let in (`owner_decides`: in a group only
     the owner). Refusals: phone_only, server_only."""
     from erpnext_drive_integrations.team_tasks import service
     from erpnext_drive_integrations.custom_hr import access
     user = ownership.require_app()
+    _seen(user)
+    if not on():
+        return {'code': 'done', 'on': False, 'areas': [], 'people': []}
     mine, state, hr = top_of(user), _read(), _hr_heads()
     owner, out = access.is_owner(user), []
     heads_of_hr = {u for u in service.assignable() if installed.same_person(u, hr)}
@@ -366,7 +384,7 @@ def areas_list():
             'history': [{'act': code.split('_')[2], 'name': values['name'], 'by': values.get('by'), 'at': at}
                         for at, code, values in reversed(state['lines']) if values.get('area') == key and (shown is None or values['user'] in shown)]})
     people = [{'user': u, 'name': p['label'], 'owner_decides': u in heads_of_hr} for u, p in sorted(service.assignable().items()) if u != user] if mine else []
-    return {'code': 'done', 'areas': out, 'people': people}
+    return {'code': 'done', 'on': True, 'areas': out, 'people': people}
 
 
 def _once(method, request_id, action, **content):
@@ -375,7 +393,7 @@ def _once(method, request_id, action, **content):
 
 @frappe.whitelist(methods=['POST'])
 def area_let_in(kind, area, user, request_id=None):
-    """Let somebody look into my department or project; signed. Refusals: those of every signed decision, not_found, person_inactive,
+    """Let somebody look into my department or project; signed. Refusals: those of every signed decision, area_not_on, not_found, person_inactive,
     area_head_only, area_manager_only, area_hr_head_only, owner_only (an HR Head's own entry into a group), area_not_for_yourself,
     area_already, request_too_old, server_only."""
     def act():
@@ -392,7 +410,7 @@ def area_let_in(kind, area, user, request_id=None):
 
 @frappe.whitelist(methods=['POST'])
 def area_take_back(kind, area, user, request_id=None):
-    """Take somebody out again; signed, by whoever is the top person now. Refusals: those of every signed decision, not_found, the three
+    """Take somebody out again; signed, by whoever is the top person now. Refusals: those of every signed decision, area_not_on, not_found, the three
     area_..._only, owner_only, area_not_in, request_too_old, server_only."""
     def act():
         by, state, key = _top(kind, area, [str(user)]), _read(), _key(kind, area)
@@ -533,21 +551,53 @@ def _move(kind, old, new):
         _save(state)
 
 
-def setup():
-    """At every migrate, once: who had access through the old level. Nobody of them is let in; the top persons are asked."""
-    if not frappe.db.exists('DocType', 'Team Task Level'):
+# ---------- the owner's switch ----------
+
+def _seen(user):
+    """This person's phone app asks for the list, so it has the screen."""
+    with _registry() as db:
+        db.execute('CREATE TABLE IF NOT EXISTS team_areas_seen (site TEXT NOT NULL, user TEXT NOT NULL, PRIMARY KEY(site, user))')
+        db.execute('INSERT OR IGNORE INTO team_areas_seen (site, user) VALUES (?, ?)', (frappe.local.site, user))
+
+
+def why_not_on(user):
+    """Why the owner may not switch it on yet, as a code, or None. An app without the screen never asks for the list, and without the screen
+    nobody could be let in: the owner's own phone must have it."""
+    with _registry() as db:
+        db.execute('CREATE TABLE IF NOT EXISTS team_areas_seen (site TEXT NOT NULL, user TEXT NOT NULL, PRIMARY KEY(site, user))')
+        seen = db.execute('SELECT 1 FROM team_areas_seen WHERE site=? AND user=?', (frappe.local.site, user)).fetchone()
+    return None if seen else 'area_no_screen'
+
+
+def switched(value):
+    """The owner saved the setting (Phone App Settings, which takes it from nobody else). On: today is the first day. Nobody who had access through
+    the old level is let in; the top persons are asked. Who was let in before stays let in."""
+    state, now = _read(), value == 'yes'
+    if state['on'] == now:
         return
-    state = read()
-    if state is ownership.UNREADABLE or state['before'] is not None:
-        return
-    levels, rows, state['before'] = _levels(), _rows(), {}
+    state['on'] = now
+    if now:
+        state['before'], state['answered'] = _old_level(), {}
+        _end(state)
+    by = frappe.session.user
+    state['lines'].append([int(time.time()), 'line_area_switch_on' if now else 'line_area_switch_off',
+                           {'by': ownership.full_name(by), 'role': 'owner'}])
+    _save(state)
+    ownership.record('Only the top person of an area lets people in: ' + ('on' if now else 'off'))
+    from erpnext_drive_integrations.chat_rooms import sync
+    if sync.settings():
+        frappe.enqueue('erpnext_drive_integrations.chat_rooms.sync.sync_spaces', queue='short', enqueue_after_commit=True)
+
+
+def _old_level():
+    """Who sees areas through the old level: {account: {employee, all, projects}}."""
+    levels, rows, found = _levels(), _rows(), {}
     for person in _staff():
         user, level = person.get('user_id'), levels.get(person.get('designation'))
         given = sorted({row['project'] for row in rows if row['parent'] == user and row.get('project')})
         if user and (level == rules.TOP or level == rules.HEAD and given):   # a head with a project's row saw that project
-            state['before'][user] = {'employee': person['name'], 'all': level == rules.TOP, 'projects': given}
-    with contextlib.suppress(Changed):
-        _keep(state)
+            found[user] = {'employee': person['name'], 'all': level == rules.TOP, 'projects': given}
+    return found
 
 
 # ---------- the owner's Monday report ----------

@@ -429,6 +429,27 @@ class TheBrowserBlock(SiteTest):
             self.assertEqual(len(told), 3)
 
 
+class TheTopPersonsSwitch(SiteTest):
+    """Owner, 27 December 2026: only the owner switches it, on only when their phone has the screen (team_tasks/areas.py)."""
+    def test_its_switch(self):
+        from erpnext_drive_integrations.team_tasks import areas
+        page, told = 'Phone App Settings', []
+        with mock.patch.object(areas, 'why_not_on', return_value='area_no_screen') as why, mock.patch.object(areas, 'switched', side_effect=told.append):
+            with self.assertRaisesRegex(Refused, 'area_no_screen'):
+                self.save_page(page, {'areas_by_top_person': 'yes'}, 'owner@x')
+            why.return_value = None
+            with self.assertRaises(Refused):
+                self.save_page(page, {'areas_by_top_person': 'yes'}, 'admin@x')
+            self.assertEqual(told, [])
+            self.save_page(page, {'areas_by_top_person': 'yes'}, 'owner@x')
+            with self.assertRaises(Refused):
+                self.save_page(page, {'areas_by_top_person': 'no'}, 'admin@x')
+            self.save_page(page, {'remind_hours': 4}, 'admin@x')
+            self.assertEqual(told, ['yes'])
+            self.save_page(page, {'areas_by_top_person': 'no'}, 'owner@x')
+            self.assertEqual(told, ['yes', 'no'])
+
+
 class Versions(SiteTest):
     def test_every_save_that_changes_a_value_is_a_numbered_version(self):
         self.save_page('Phone App Settings', {'remind_hours': 4}, 'admin@x')

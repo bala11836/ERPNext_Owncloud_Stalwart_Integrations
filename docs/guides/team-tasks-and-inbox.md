@@ -8,7 +8,7 @@ decisions, my work, notices and dashboards in one place.
 
 | Level (from the designation) | Sees, besides their own tasks and the ones they gave |
 |:--|:--|
-| Top management | nothing by itself since 27 December 2026: their own place, and what its top person lets them into (section 3a). ~~everything~~ |
+| Top management | until the owner switches `areas_by_top_person` on: everything; from then on nothing by itself, only their own place and what its top person lets them into (section 3a) |
 | Department head | their departments, in every project |
 | Project manager | every department, in their projects |
 | Site supervisor or engineer | the tasks of the people who report to them |
@@ -71,6 +71,16 @@ Each thing appears once.
 
 ## 3a. Who may look into a department, a project or a group
 
+**Off by default.** The owner's setting `areas_by_top_person` (Phone App Settings) puts all of this in force; until then who sees which tasks and
+rooms stays as it was, top management sees everything, `closed` is not looked at and the calls refuse (`area_not_on`).
+
+- Only the owner switches it, on the key phone, on and off, and each change is a line of the Monday report. What counts is a sealed record on
+  the server: writing the setting's field some other way changes nothing.
+- It cannot be switched on before the owner's own phone app has the screen (`area_no_screen`): an app that has it asks for the list. The server
+  does not know it of the others: before switching on, check that the heads, project managers and the HR Head have that app version, or
+  raise the oldest version the site accepts.
+- The day it is switched on is the first day (6). Switched off and on again, it is a first day again; whom a top person let in stays let in.
+
 Projects and departments are two dimensions: the project manager is top in their projects, the head in their department across all projects.
 
 1. **Somebody else looks in only when the top person lets them in**, signed on the key phone: the head for the department, the project
@@ -100,7 +110,7 @@ Projects and departments are two dimensions: the project manager is top in their
   - a supervisor sees the people who report to them, not a whole site;
   - team members don't see each other's tasks;
   - a person without an employee record counts as team member;
-  - only the server's own `Administrator` sees everything (27 December 2026; ~~and top management~~);
+  - only the server's own `Administrator` sees everything once `areas_by_top_person` is on (27 December 2026; until then top management too);
   - scope rows count only for the three management levels;
   - child departments are not followed.
 - **One Inbox is the home of the Desk and the phone** (owner, 29 November 2026; decision "One Inbox is the home").
@@ -154,7 +164,7 @@ changed since the screen showed it), `wrong_state`, `unknown_action`, `reason_ne
 `request_id` sent with other content is refused.
 
 **Refusal codes of letting in** (raised, with the signed decision's own): `area_head_only`, `area_manager_only`, `area_hr_head_only`,
-`owner_only`, `area_not_for_yourself`, `area_already`, `area_not_in`, `person_inactive`, `not_found`, `request_too_old`, `server_only`.
+`area_not_on`, `owner_only`, `area_not_for_yourself`, `area_already`, `area_not_in`, `person_inactive`, `not_found`, `request_too_old`, `server_only`.
 
 **Late saves** (`custom_hr/late_save.py`, called by `api._late`): `add` and `act` take `made_at` (the phone's clock,
 ISO 8601) and `clock_offset_s` (server minus phone, seconds). The corrected time is `made_at + clock_offset_s`; it is
@@ -167,6 +177,7 @@ answer is kept gets that answer, whatever its age now.
 |:--|:--|:--|
 | Team Task Level rows | none (Team member) | HR Manager |
 | Team Task Scope rows | none | HR Manager, at onboarding |
+| `areas_by_top_person` (Phone App Settings) | no (yes or no) | owner |
 | The first day's list | at most 200 names in one answer | fixed in code |
 | Lines kept for the weekly report | 100 days, at most 2,000 | fixed in code |
 | `cloud_inbox_dashboards` | neutral names | admin, site config (private) |

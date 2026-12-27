@@ -10,7 +10,6 @@ doc_events = {"User": {"on_update": A + "person_changed", "after_rename": A + "a
               "Department": {"after_rename": A + "area_renamed", "after_delete": A + "area_gone"},
               "Project": {"after_rename": A + "area_renamed", "after_delete": A + "area_gone"}}
 scheduler_events = {"hourly": [A + "tidy"]}
-after_migrate = [A + "setup"]
 admin_record_told = [A + "report_lines"]
 person_locked = [A + "locked"]
 has_permission = {"Team Task": "erpnext_drive_integrations.team_tasks.permissions.has_permission",

@@ -27,8 +27,8 @@ def who(user=None):
 
     - Level: the employee's designation, through `Team Task Level`. A designation nobody listed is a team member.
       A user without an employee record is a team member too. The level "Top management" opens
-      nothing by itself. Only `Administrator`, as which the server's own work runs, sees everything.
-    - Projects: a project manager's rows of `Team Task Scope`. A row makes nobody else see a project (owner, 27 December 2026).
+      nothing by itself once the owner switched the rule of areas.py on; until then everything, as before. Only `Administrator`, as which the server's own work runs, sees everything.
+    - Projects: a project manager's rows of `Team Task Scope`. With that rule on a row makes nobody else see a project (owner, 27 December 2026).
     - Heads of departments: whom the owner installed (owner, 27 December 2026; custom_hr/installed.py), whatever the designation or a
       row says. A site without that record goes by the designation and the rows, as before.
     - Team: the people whose employee record reports to this person.
@@ -39,7 +39,7 @@ def who(user=None):
     if not user or user == 'Guest':
         return rules.person(None, rules.NO_LOGIN)
     if user == 'Administrator':
-        return rules.person(user, rules.TOP, server=True)
+        return rules.person(user, rules.TOP, everything=True)
     employee = frappe.db.get_value('Employee', {'user_id': user, 'status': 'Active'},
                                    ['name', 'designation', 'department'], as_dict=True)
     level = rules.MEMBER
@@ -55,13 +55,15 @@ def who(user=None):
     if employee:
         from erpnext_drive_integrations.custom_hr import installed
         level, departments = installed.level(user, level, departments, areas.heads(), rules.TOP, rules.HEAD, rules.PM, rules.SUPERVISOR)
-    if level != rules.PM:
+    ruled = areas.on()
+    if ruled and level != rules.PM:
         projects = set()
     team = []
     if employee:
         team = [u for u in frappe.get_all('Employee', filters={'reports_to': employee['name'], 'status': 'Active'},
                                           pluck='user_id') if u]
-    return rules.person(user, level, projects, departments, team, areas.opened(user, employee['name'] if employee else None))
+    return rules.person(user, level, projects, departments, team, areas.opened(user, employee['name'] if employee else None),
+                        everything=level == rules.TOP and not ruled)
 
 
 def assignable():

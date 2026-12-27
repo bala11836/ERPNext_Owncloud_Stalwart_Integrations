@@ -54,7 +54,7 @@ REFUSALS = {
     ('code_limit',): 'Too many codes today. Try again tomorrow.',
     ('face_needed',): 'Do the face check first.',
     ('face_not_usable',): 'Your face check cannot be used here. Try another way.',
-    ('way_not_available',): 'This way is not set up. Try another way.',
+    ('way_not_available', 'area_not_on'): 'This way is not set up. Try another way.',
     ('request_running',): 'A request is already running.',
     ('request_too_old',): 'This request is too old. Start again.',
     ('nothing_to_stop',): 'There is nothing to stop.',

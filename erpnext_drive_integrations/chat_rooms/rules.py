@@ -183,7 +183,7 @@ def _in_room(room, alias, own_department, wide, projects, let_departments, let_g
                 or room['single'] and room['departments'] & let_departments)
 
 
-def space_members(spaces, people, sites, departments):
+def space_members(spaces, people, sites, departments, ruled=True):
     """Who belongs in each space and room (owner, 29 November 2026), as {alias: sorted chat names}.
 
     * A person's own place: the field sites they are an enabled member of (enabled sites only), and the head-office
@@ -194,12 +194,15 @@ def space_members(spaces, people, sites, departments):
     * Whom the head of a department let in (`let_in`: departments, projects, groups; team_tasks/areas.py) is in that department's rooms in
       every space, whom the project manager let in, in every room of the project's spaces, whom the HR Head let in, in that group.
     * A closed room has only those the HR Head let in.
+    * `ruled` False (the owner has not switched the rule of areas.py on): as before, top management in every room of every space, and no room is closed.
     * A person is in a space whenever they are in one of its rooms, and in the spaces of their own place.
 
     `people`: [{'user', 'chat_name', 'level', 'projects', 'departments', 'department'}] (only people with a valid
     chat name are used); `sites`: as for `wanted_rooms`, each with its 'project'; `departments`: [{'name', 'label'}].
     """
     of = belongs(spaces, sites, departments)
+    if not ruled:
+        of = {alias: dict(one, closed=False, group=False) for alias, one in of.items()}
     places = {space['alias']: _places(space, sites) for space in spaces}
     members = {space['alias']: set() for space in spaces}
     members.update({room['alias']: set() for space in spaces for room in space['rooms']})
@@ -218,7 +221,7 @@ def space_members(spaces, people, sites, departments):
         for space in spaces:
             own = p.get('department') if space['alias'] in home else None
             for room in space['rooms']:
-                if (room['everyone'] and not room['closed']
+                if (not ruled and level == TOP or room['everyone'] and not of[room['alias']]['closed']
                         or _in_room(of[room['alias']], room['alias'], own, wide, projects, let_departments, let_groups)):
                     members[room['alias']].add(name)
                     members[space['alias']].add(name)

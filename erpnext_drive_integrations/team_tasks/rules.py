@@ -7,7 +7,8 @@ cannot disagree.
 A task is a dict: name, title, state, due_date (date or None), project, department, responsible, assigned_by,
 needs_proof ('', 'Note' or 'File'), needs_check (bool), checked_by, completed_by, revision (int).
 A person is a dict: user, level, projects (set), departments (set), team (set of users who report to them), let_in (departments and
-projects whose top person let them look in, areas.py) and server (the built-in account, which the server's own work runs as).
+projects whose top person let them look in, areas.py) and everything (sees everything: the built-in account, which the
+server's own work runs as, and top management while the owner has not switched the rule of areas.py on).
 """
 import datetime
 
@@ -58,10 +59,10 @@ def level_of(label):
     return MEMBER
 
 
-def person(user, level=MEMBER, projects=(), departments=(), team=(), let_in=((), ()), server=False):
+def person(user, level=MEMBER, projects=(), departments=(), team=(), let_in=((), ()), everything=False):
     return {'user': user, 'level': level if level in LEVELS else MEMBER, 'projects': set(projects or ()),
             'departments': set(departments or ()), 'team': set(team or ()) - {user},
-            'let_in': {'departments': set(let_in[0]), 'projects': set(let_in[1])}, 'server': server}
+            'let_in': {'departments': set(let_in[0]), 'projects': set(let_in[1])}, 'everything': everything}
 
 
 # --- who sees what -------------------------------------------------------------------------------------------------
@@ -75,11 +76,11 @@ def in_slice(who, task):
     """The part of everyone's tasks this person's level opens, their own tasks aside.
 
     A department head: their departments in every project. A project manager: every department in their projects. Who is
-    both sees both together. Top management: nothing by the level itself (owner, 27 December 2026). A supervisor or engineer: the tasks of the people who report to them. A team member: nothing
+    both sees both together. Top management: nothing by the level itself once the rule of areas.py is on (owner, 27 December 2026). A supervisor or engineer: the tasks of the people who report to them. A team member: nothing
     more. A designation without a login: nothing at all.
     """
     level = who['level']
-    if who.get('server'):
+    if who.get('everything'):
         return True
     if level in MANAGERS and (
             (task.get('department') and task.get('department') in who['departments'])
@@ -166,7 +167,7 @@ def check_action(who, task, action, reason=None, note=None, has_file=False, to_u
         if not isinstance(due_date, datetime.date):
             raise RuleError('date_needed', 'Please give the new due date.')
         if not manages(who, task) or (is_responsible and who['user'] != task.get('assigned_by')
-                                      and not who.get('server')):
+                                      and not who.get('everything')):
             raise RuleError('not_allowed', 'The due date is moved by the person who gave the task or a manager.')
     elif not manages(who, task):  # reopen, cancel
         raise RuleError('not_allowed', 'Only the person who gave the task or a manager of it may do this.')

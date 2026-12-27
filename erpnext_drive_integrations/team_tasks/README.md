@@ -24,7 +24,7 @@ The phone shows the same parts in three tabs: Cockpit (dashboards), Tasks (`mine
 
 | Level | Sees, besides their own tasks and the ones they gave |
 |---|---|
-| Top management | nothing by itself since 27 December 2026: their own place, and what its top person lets them into (`areas.py`) |
+| Top management | until the owner switches `areas_by_top_person` on: everything; from then on nothing by itself, only their own place and what its top person lets them into (`areas.py`) |
 | Department head | their departments, in every project |
 | Project manager | every department, in their projects |
 | Site supervisor or engineer | the tasks of the people who report to them |

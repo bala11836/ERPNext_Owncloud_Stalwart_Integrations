@@ -540,6 +540,8 @@ SAID = {
     'line_installed_off_administrator': (INSTALLED, '{by}: {name} is no longer administrator.'),
     'line_installed_off_hr_head': (INSTALLED, '{by}: {name} is no longer HR Head.'),
     'line_installed_off_department_head': (INSTALLED, '{by}: {name} is no longer head of {department}.'),
+    'line_area_switch_on': (AREAS, '{by} switched on that only the top person of a department or project lets people in.'),
+    'line_area_switch_off': (AREAS, '{by} switched off that only the top person of a department or project lets people in.'),
     'line_area_in_department': (AREAS, '{by} (head of {department}) let {name} into {department}.'),
     'line_area_off_department': (AREAS, '{by} (head of {department}) took {name} out of {department}.'),
     'line_area_no_department': (AREAS, '{by} (head of {department}) did not let {name} into {department}.'),

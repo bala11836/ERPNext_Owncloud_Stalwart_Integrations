@@ -71,6 +71,9 @@ CROSSED = {
     ('support-help', 'admin-alerts'): (ALERT, 'support_help/api.py'),
     ('team-tasks', 'admin-record'): ("an administrator who tries to let somebody into an area is a line in the record of administrators", 'team_tasks/areas.py'),
     ('team-tasks', 'chat-rooms'): ("the groups that only the HR Head opens are rooms of the chat, and its rooms follow at once when somebody is let in", 'team_tasks/areas.py'),
+    ('team-tasks', 'portal-sso'): ("who was let into an area stands sealed in the sign-in registry, out of the database's reach", 'team_tasks/areas.py'),
+    ('chat-rooms', 'portal-sso'): ("whose rooms still have to follow stands in the sign-in registry until it is done", 'chat_rooms/sync.py'),
+    ('custom-hr', 'team-tasks'): ("the owner's setting switches on who lets people into departments and projects", 'custom_hr/doctype/phone_app_settings/phone_app_settings.py'),
     ('team-tasks', 'admin-alerts'): ("the Inbox says who has a numbered problem in the words of the alert inbox", 'team_tasks/inbox.py'),
     ('chat-rooms', 'team-tasks'): ("the levels and projects that decide who is in which room are the team tasks' records", 'chat_rooms/sync.py'),
     ('custom-hr', 'admin-board'): (

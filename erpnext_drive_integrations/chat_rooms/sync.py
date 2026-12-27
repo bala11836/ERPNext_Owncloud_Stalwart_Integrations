@@ -257,6 +257,12 @@ def collect_people(chat_names):
     return people
 
 
+def _ruled():
+    """The owner switched on that only an area's top person lets people in (team_tasks/areas.py)."""
+    from erpnext_drive_integrations.team_tasks import areas
+    return areas.on()
+
+
 def _departments():
     return [{'name': row['name'], 'label': row.get('department_name')} for row in frappe.get_all('Department', fields=['name', 'department_name'])]
 
@@ -286,7 +292,7 @@ def sync_spaces():
         frappe.log_error(title='Chat spaces not updated', message=str(error))
         return {'failed': 1}
     sites, chat_names = collect()
-    members = rules.space_members(spaces, collect_people(chat_names), sites, _departments())
+    members = rules.space_members(spaces, collect_people(chat_names), sites, _departments(), _ruled())
     return apply_spaces(chat, spaces, members)
 
 
@@ -336,7 +342,7 @@ def _rooms_of(user):
     here = user in chat_names
     members = {alias: room['members'] for alias, room in rules.wanted_rooms(sites, dict(chat_names, **{user: name})).items()}
     if frappe.conf.get('chat_spaces'):
-        found = rules.space_members(rules.wanted_spaces(frappe.conf.get('chat_spaces')), collect_people(chat_names), sites, _departments())
+        found = rules.space_members(rules.wanted_spaces(frappe.conf.get('chat_spaces')), collect_people(chat_names), sites, _departments(), _ruled())
         members.update(sorted(found.items(), key=lambda one: not one[0].startswith('space-')))
     return [(alias, here and name in names, name) for alias, names in members.items()]
 

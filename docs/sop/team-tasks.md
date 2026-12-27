@@ -31,7 +31,7 @@ whether a designation's people sign in: people tell it, at the moments below.
    Team member, No login.
 3. A designation whose people do not sign in (workers recorded by a supervisor) gets **No login**. Such people
    cannot be given tasks.
-4. "Top management" opens nothing by itself (27 December 2026); the top person of an area lets such people in (section 7).
+4. "Top management" opens nothing by itself once the owner has switched `areas_by_top_person` on; the top person of an area lets such people in (section 7).
 5. A designation without a row counts as Team member. Check the list against the designations once a quarter.
 
 ### 2. When a person is onboarded, or moves (HR Manager)
@@ -78,7 +78,8 @@ Part of onboarding, after the employee record exists ([Invite a user](invite-a-u
 ### 7. Letting somebody look into a department, a project or a group
 
 Who: the **head** for their department in every project, the **project manager** for their project, the **HR Head** for the company-wide and
-closed groups. Nobody else can, and nobody stands in while the post is empty.
+closed groups. Nobody else can, and nobody stands in while the post is empty. All of this starts when the **owner** switches
+`areas_by_top_person` on in Phone App Settings; before that they check that every top person's phone app has the screen.
 
 1. Check that the person needs to read there: they see all its tasks and chat rooms, with earlier messages. Then let them in on the key phone.
 2. **Take them out** the same day the need ends. It ends by itself only when they leave or are locked.

@@ -13,7 +13,7 @@ module). The ERP's bot `@erp` keeps the spaces and rooms in step with the sites 
 | Role | Sees |
 |:--|:--|
 | Everyone with a login and a chat name | their own place: the field sites they are an enabled member of, or the head-office space; their department's room; every room marked "everyone" |
-| Top management | nothing by itself since 27 December 2026: their own place, and what its top person lets them into. ~~every room of every space~~ |
+| Top management | until the owner switches `areas_by_top_person` on: every room of every space; from then on only their own place and what its top person lets them into |
 | Somebody let in by a top person | the rooms of that department or project, or that one group ([how](team-tasks-and-inbox.md)) |
 | HR Head | decides who is in the groups: rooms of no project and no single department, and closed rooms; is in none of them without the owner's yes |
 | Department head | their departments' rooms in every space |
@@ -192,7 +192,7 @@ module). The ERP's bot `@erp` keeps the spaces and rooms in step with the sites 
 | `CI_CHAT_CONFIGURE_CALL_PUBLIC_ADDRESS` | empty: calls only over the private network. For Yes above: the server's own single public IPv4 address; needs `FEDERATION` and `CALLS` on | operator (deployment setting, private profile) |
 | `CI_CHAT_CONFIGURE_CALL_AS_TOKEN`, `CI_CHAT_CONFIGURE_CALL_HS_TOKEN` | made by the renderer (at least 32 characters, different from each other and from the bot's); only used with calls on | deployment secret, never typed |
 | `chat_rooms` (`url`, `server_name`, `token`) | none: the module does nothing without them | admin, site config |
-| `chat_spaces` | none; a room may be `closed` (default no): only whom the HR Head lets in | admin, site config (private list) |
+| `chat_spaces` | none; a room may be `closed` (default no; counts once `areas_by_top_person` is on): only whom the HR Head lets in | admin, site config (private list) |
 | Trying again for one person | every 5 minutes, for 24 hours | fixed in code |
 | `cloud_chat_web_url` | none: no Desk entry; `https://` and a host name, with or without the `/` at the end (anything else: no entry) | admin, site config |
 | `cloud_features.chat_rooms` | on | admin |

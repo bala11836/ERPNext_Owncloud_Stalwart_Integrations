@@ -30,7 +30,7 @@ A site's members, a team's lead and workers, a department's people; levels come 
 
 ## Rules that must not be broken
 
-- A closed room holds only whom the HR Head let in; no level opens a room by itself (27 December 2026).
+- Once the owner switched `areas_by_top_person` on, a closed room holds only whom the HR Head let in; no level opens a room by itself (27 December 2026).
 - A lock never waits for the chat server.
 - Only the bot invites, removes and changes rooms; nothing holds an admin token (P73).
 - The business system stores nothing about rooms: a room is found by its fixed address (P73).

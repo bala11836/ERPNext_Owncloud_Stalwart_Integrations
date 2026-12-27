@@ -76,8 +76,8 @@ class Rules(unittest.TestCase):
                 ('administrator_protected', 'Only the owner can change an administrator.'),
                 ('admin_paused', 'This administrator is paused. Only the owner can lift it.'),
                 ('admin_not_confirmed', 'The owner has not confirmed this administrator.'),
-                ('already_admin not_admin already_paused not_paused owner_exists', 'This is already done.'),
-                ('own_request two_roles', 'Choose another person.'),
+                ('already_admin not_admin already_paused not_paused owner_exists area_already area_not_in', 'This is already done.'),
+                ('own_request two_roles area_not_for_yourself', 'Choose another person.'),
                 ('not_found person_inactive', 'This person was not found or cannot sign in.'),
                 ('role_profile', "This person's roles come from a role profile. Change the profile first."),
                 ('last_admin', 'This is the last administrator who can sign in.'),
@@ -90,7 +90,7 @@ class Rules(unittest.TestCase):
                 ('code_limit', 'Too many codes today. Try again tomorrow.'),
                 ('face_needed', 'Do the face check first.'),
                 ('face_not_usable', 'Your face check cannot be used here. Try another way.'),
-                ('way_not_available', 'This way is not set up. Try another way.'),
+                ('way_not_available area_not_on', 'This way is not set up. Try another way.'),
                 ('request_running', 'A request is already running.'),
                 ('request_too_old', 'This request is too old. Start again.'),
                 ('nothing_to_stop', 'There is nothing to stop.'),
@@ -116,7 +116,12 @@ class Rules(unittest.TestCase):
             'notice_pass_untold': "{name}'s pass works, but the owner could not be told. Please tell them.",
             'acting_refused': 'You cannot open the Desk as {name}. Sign in as yourself.',
             'notice_acting_refused': '{by} tried to open the Desk as {name} on {day} at {time}. It was refused.',
-            'notice_time_zone': '{by} changed the time zone from {before} to {after}.'})
+            'notice_time_zone': '{by} changed the time zone from {before} to {after}.',
+            # Agreed with the MD and the owner on 27 December 2026 (team_tasks/areas.py).
+            'area_head_only': 'Only the head of {area} can do this. Nothing was changed.',
+            'area_manager_only': 'Only the project manager of project {area} can do this. Nothing was changed.',
+            'area_hr_head_only': 'Only the HR Head can do this. Nothing was changed.',
+            'notice_area_let_in': '{by} let you into {area}.'})
         self.assertEqual(owner_rules.TEXTS, agreed)
         waiting = ['notice_content_' + kind for kind in ('username', 'email', 'mailbox', 'chat', 'groups', 'drive_admin', 'rules', 'impersonate', 'silent', 'unreadable',
                                                       'account', 'setup', 'secret', 'recovery', 'log', 'more', 'lowered')]

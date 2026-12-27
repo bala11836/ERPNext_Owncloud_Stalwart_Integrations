@@ -36,7 +36,7 @@ deleted.
 | Person | Spaces and rooms |
 |---|---|
 | Everyone with a login | their own place: the field sites they are an enabled member of, or the head-office space when on none; there, the room of their own department (employee record); and every room marked "everyone" |
-| Top management | nothing by itself since 27 December 2026: their own place, and what its top person lets them into (`team_tasks/areas.py`) |
+| Top management | until the owner switches `areas_by_top_person` on: everything; from then on nothing by itself, only their own place and what its top person lets them into (`team_tasks/areas.py`) |
 | Somebody let in by a top person | every room of that department, or of that project's spaces, but no closed one; or the one group the HR Head let them into |
 | Department head (installed by the owner, 27 December 2026) | the rooms of their departments in every space |
 | Project manager | every room of the spaces of their projects (a space's projects are its sites' projects) |
@@ -99,7 +99,7 @@ Site config, private, never in Git:
   {"space": "North", "sites": ["North Yard"], "rooms": ["Plan", "Stores"]}]`.
   - A room without `departments` is fed by the department of the same name (ERPNext's name without the company's
     abbreviation); a space without `sites` is the field site of the same name.
-  - `"closed": true` on a room (pay, one person's record, an investigation): only whom the HR Head lets in, stronger than `everyone`.
+  - `"closed": true` on a room (pay, one person's record, an investigation): only whom the HR Head lets in, stronger than `everyone`; counts once the owner switched `areas_by_top_person` on.
   - `head_office`: the space of everyone who is on no field site.
   - Space names must differ from each other, and room names within a space; each needs a letter or digit.
   - A wrong list is refused as a whole and logged as "Chat spaces not updated". Run once by hand with

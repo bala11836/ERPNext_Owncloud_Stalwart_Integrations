@@ -70,13 +70,19 @@ class Areas(OwnerSite):
                       mock.patch('erpnext_drive_integrations.admin_record.service', record, create=True)):
             patch.start()
             self.addCleanup(patch.stop)
-        areas.setup()
         w.commit()
         self.done(A, installed.give, HEAD, 'department_head', 'Accounts - X')
+        self.switch('yes')
 
     def act(self, user, **more):
         super().act(user, **more)
         setattr(fake.local, areas.LOCAL, None)
+
+    def switch(self, value):
+        """What Phone App Settings calls after the owner saved it."""
+        self.act(OWNER)
+        areas.switched(value)
+        self.queued.clear()
 
     def let(self, by, user, kind='department', area='Accounts - X'):
         return self.done(by, areas.area_let_in, kind, area, user)
@@ -92,9 +98,10 @@ class Areas(OwnerSite):
     def mine(self, user):
         return {one['area']: one for one in self.done(user, areas.areas_list)['areas']}
 
-    def lines(self):
+    def lines(self, switch=False):
+        """Of the Monday report: those of the owner's switch, or the others."""
         now = datetime.datetime.now(datetime.timezone.utc)
-        return [(code, values) for _, code, values in areas.report_lines(now - WEEK, now + WEEK)]
+        return [(code, values) for _at, code, values in areas.report_lines(now - WEEK, now + WEEK) if ('switch' in code) == switch]
 
     # ---------- the level ----------
 
@@ -254,9 +261,7 @@ class Areas(OwnerSite):
 
     def test_the_list_is_made_once(self):
         self.world.committed['Employee'][f'EMP-{MEENA}']['designation'] = 'Director'
-        self.act(A)
-        areas.setup()
-        self.assertEqual(list(areas.read()['before']), [BOSS], 'a designation given after the update asks nobody')
+        self.assertEqual([p['user'] for p in self.mine(HEAD)['Accounts - X']['waiting']], [BOSS], 'a designation given afterwards asks nobody')
 
     # ---------- the rooms ----------
 
@@ -461,6 +466,56 @@ class Areas(OwnerSite):
                 sync.retry()
             self.assertFalse(again.called, 'done')
 
+    # ---------- the owner's switch ----------
+
+    def test_off_everything_stays_as_it_was_and_the_calls_wait(self):
+        self.let(HEAD, MEENA)
+        self.world.committed['Team Task Scope Item']['r2'] = {'parent': HEAD, 'parenttype': 'Team Task Scope', 'project': 'P-2'}
+        self.switch('no')
+        self.assertTrue(self.sees(BOSS, department='Stores - X', project='P-2'), 'top management sees everything')
+        self.assertEqual(permissions.query_for(service.who(BOSS)), '')
+        self.assertTrue(rules.manages(service.who(BOSS), task('Stores - X')))
+        self.assertTrue(self.sees(HEAD, project='P-2'), 'a row of a head')
+        self.assertFalse(self.sees(MEENA, department='Accounts - X'), 'letting in opens nothing yet')
+        self.assertEqual(self.done(HEAD, areas.areas_list), {'code': 'done', 'on': False, 'areas': [], 'people': []})
+        for call in (areas.area_let_in, areas.area_take_back, areas.area_answer):
+            self.assertEqual(self.refusal(HEAD, call, 'department', 'Accounts - X', [BOSS] if call is areas.area_answer else BOSS), 'area_not_on')
+        spaces = chat_rules.wanted_spaces(LAYOUT)
+        people = [{'user': BOSS, 'chat_name': 'boss.d', 'level': rules.TOP}, {'user': PM, 'chat_name': 'pm.m', 'level': rules.PM, 'projects': {'P-1'}}]
+        found = chat_rules.space_members(spaces, people, [], [{'name': 'Accounts - X', 'label': 'Accounts'}], ruled=False)
+        self.assertTrue(all('boss.d' in names for names in found.values()), 'every room')
+        self.assertIn('pm.m', found[PAY], 'no room is closed yet')
+        self.assertFalse(sync._ruled())
+
+    def test_a_site_that_never_switched_it_on_goes_on_when_the_record_cannot_be_read(self):
+        with areas._registry() as db:
+            db.execute('DELETE FROM team_areas')
+        self.globals.clear()
+        with mock.patch.object(areas, 'read', side_effect=OSError('no registry')):
+            self.assertTrue(self.sees(BOSS, department='Stores - X'))
+            self.globals[areas.STARTED] = '1'
+            self.assertFalse(self.sees(BOSS, department='Stores - X'), 'once switched on, a damage opens nothing')
+
+    def test_switched_on_again_it_is_a_first_day_again(self):
+        self.done(HEAD, areas.area_answer, 'department', 'Accounts - X', None, [BOSS])
+        self.let(HEAD, MEENA)
+        self.switch('no')
+        self.switch('yes')
+        self.assertTrue(self.sees(MEENA, department='Accounts - X'), 'the head let them in')
+        self.assertFalse(self.sees(BOSS, department='Accounts - X'))
+        self.assertEqual([p['user'] for p in self.mine(HEAD)['Accounts - X']['waiting']], [BOSS], 'they had access again in between')
+        self.assertEqual([code for code, _ in self.lines(True)], ['line_area_switch_on', 'line_area_switch_off', 'line_area_switch_on'])
+        self.switch('yes')
+        self.assertEqual(len([code for code, _ in self.lines(True)]), 3, 'nothing changed')
+
+    def test_it_waits_for_the_screen_on_the_owners_phone(self):
+        self.make_owner()
+        self.assertEqual(areas.why_not_on(OWNER), 'area_no_screen')
+        self.done(HEAD, areas.areas_list)
+        self.assertEqual(areas.why_not_on(OWNER), 'area_no_screen', "another person's phone says nothing about the owner's")
+        self.done(OWNER, areas.areas_list)
+        self.assertIsNone(areas.why_not_on(OWNER))
+
     # ---------- where nobody can let people in ----------
 
     def test_projects_and_departments_without_a_top_person_are_named(self):
@@ -508,7 +563,7 @@ class Areas(OwnerSite):
         self.assertNotIn('@', str(self.lines()), 'names, no accounts')
 
     def test_the_hooks_name_what_exists(self):
-        named = [*hooks.after_migrate, *hooks.admin_record_told, *hooks.person_locked, *hooks.scheduler_events['hourly'],
+        named = [*hooks.admin_record_told, *hooks.person_locked, *hooks.scheduler_events['hourly'],
                  *(name for events in hooks.doc_events.values() for name in events.values())]
         for path in named:
             self.assertTrue(callable(getattr(areas, path.rpartition('.')[2])), path)

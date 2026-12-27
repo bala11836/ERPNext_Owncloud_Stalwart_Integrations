@@ -35,7 +35,7 @@ The level comes from the designation, the slice from what onboarding gave the pe
 
 ## Rules that must not be broken
 
-- A level opens no area by itself; only its top person lets somebody in, signed (27 December 2026).
+- Once the owner switched `areas_by_top_person` on, a level opens no area by itself; only its top person lets somebody in, signed (27 December 2026).
 - One Inbox for the Desk and the phone, from the same calls (P121).
 - The task is our own record, not ERPNext's project task (P121).
 - What a person may not open is left out of the Inbox. The one exception is a worker's notice that HR cancelled their own approved

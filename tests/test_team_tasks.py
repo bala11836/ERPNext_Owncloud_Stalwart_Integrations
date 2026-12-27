@@ -147,7 +147,7 @@ def task(name, **values):
 
 PEOPLE = {
     CEO: rules.person(CEO, rules.TOP),
-    SERVER: rules.person(SERVER, rules.TOP, server=True),
+    SERVER: rules.person(SERVER, rules.TOP, everything=True),
     HEAD: rules.person(HEAD, rules.HEAD, departments=['Assets']),
     PM: rules.person(PM, rules.PM, projects=['Site 2']),
     SUP: rules.person(SUP, rules.SUPERVISOR, team=[MECH]),
@@ -174,7 +174,9 @@ def setUpModule():
     from unittest import mock
 
     from erpnext_drive_integrations.custom_hr import installed, ownership
-    for patch in (mock.patch.object(installed, 'heads', return_value=None), mock.patch.object(ownership, 'read', return_value=None)):
+    from erpnext_drive_integrations.team_tasks import areas
+    for patch in (mock.patch.object(installed, 'heads', return_value=None), mock.patch.object(ownership, 'read', return_value=None),
+                  mock.patch.object(areas, '_now', return_value=(True, {}))):   # the owner switched the rule on: tests/test_team_areas.py has both
         patch.start()
         unittest.addModuleCleanup(patch.stop)
 

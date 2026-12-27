@@ -336,6 +336,8 @@ It replaces decisions 13 and 26 of 1 December 2026 ("the HR Head and the admin")
     it waits `mailbox_hold_days` (14; 1 to 90; the owner's setting, the same as for mailboxes); then the owner is asked again every day. Without an answer the person is told
     **7 days** after that first question, because nobody may be left untold for ever (our default, not the owner's words; `owner_rules.NO_ANSWER_DAYS`). The question is on the owner's phone too (state `Hold`).
   - Every step (asked, refused, opened, ended, told, and what the owner decided about the message) is a line with its reason in the owner's log and, sealed, in the record of what administrators do.
+  - The job that ends all this runs every ten minutes, each case, account and question by itself: one that fails is a line in the Error Log and is tried again. After an hour
+    of failures of the same step (`FAILS_MINUTES`, fixed) one more line says so. An entry in the administrators' inbox of alerts waits for its words.
   - **Who made a record, and when, is never written again** (`custom_hr/record_maker.py`, every record type and its rows). A save that sends another `owner` or `creation` is
     not refused, the two are put back (Frappe alone refuses an ordinary save, but takes them at a cancel and in the rows of a record); so "who made it never approves it", "who linked this account" and "they may read it, they made it" cannot be got round. Only a command on
     the server itself may write them; a data import may not.

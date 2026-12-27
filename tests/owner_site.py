@@ -123,7 +123,7 @@ class World:
         if not hasattr(self.local, 'snapshot'):
             with self.guard:
                 self.local.snapshot = copy.deepcopy(self.committed)
-            self.local.writes, self.local.holds, self.local.after = {}, False, []
+            self.local.writes, self.local.holds, self.local.after, self.local.points = {}, False, [], {}   # a commit ends the savepoints
         return self.local
 
     def rows(self, doctype):
@@ -157,10 +157,12 @@ class World:
 
     def savepoint(self, name):
         tx = self.tx()
-        tx.points = dict(getattr(tx, 'points', {}), **{name: copy.deepcopy(tx.writes)})
+        tx.points = dict(tx.points, **{name: copy.deepcopy(tx.writes)})
 
     def rollback(self, save_point=None):
         if save_point:   # the lock stays, as in InnoDB
+            if save_point not in self.tx().points:
+                raise RuntimeError(f'SAVEPOINT {save_point} does not exist')
             self.tx().writes = copy.deepcopy(self.tx().points[save_point])
             return
         self._end()

@@ -1502,13 +1502,13 @@ class Windows(OwnerSite):
 
     def fails_for(self, name, broken, error=ValueError):
         """`window.<name>` fails for this account or case, inside the step and after what the step wrote before it."""
-        was, logged = getattr(window, name), []
+        was, logged, self.lines = getattr(window, name), [], []
 
         def call(*args, **more):
             if broken in (args[0], args[1] if len(args) > 1 else None, getattr(args[1] if len(args) > 1 else None, 'name', None)):
                 raise error('a name')
             return was(*args, **more)
-        patches = [mock.patch.object(window, name, call), mock.patch.object(fake, 'log_error', lambda title=None, message=None, **_: logged.append(message))]
+        patches = [mock.patch.object(window, name, call), mock.patch.object(fake, 'log_error', lambda title=None, message=None, **_: (logged.append(message), self.lines.append((title, message))))]
         for patch in patches:
             patch.start()
             self.addCleanup(patch.stop)
@@ -1544,6 +1544,85 @@ class Windows(OwnerSite):
         cases = self.world.committed['Personal Data Case']
         self.assertEqual((cases[first]['state'], cases[second]['state']), ('Waiting', 'Ended'), 'what the failed one wrote is undone')
         self.assertEqual(logged, [f'the question of case {first}: ValueError'])
+
+    def hours(self):
+        return [message for title, message in self.lines if title.endswith('has failed for an hour')]
+
+    def test_a_step_that_fails_for_an_hour_is_one_more_line_and_no_alert_yet(self):
+        self.world.committed['User'][A]['roles'].append('Records Window Pay')
+        self.fails_for('_put_roles', A)
+        alerts = len(self.world.alerts)
+        for _ in range(6):
+            self.ticks(minutes=10)
+        self.assertEqual(self.hours(), [], '50 minutes')
+        since = (gates.NOW[0] - datetime.timedelta(minutes=50)).isoformat()
+        for _ in range(3):
+            self.ticks(minutes=10)
+        self.assertEqual(self.hours(), [f'the window roles of one account: at every run since {since}'], 'once')
+        self.assertEqual(self.world.alerts[alerts:], [], 'its words are not agreed')
+
+    def test_a_run_that_worked_starts_the_hour_again(self):
+        for _ in range(3):
+            self.world.committed['User'][A]['roles'].append('Records Window Pay')
+            self.fails_for('_put_roles', A)
+            for _ in range(4):
+                self.ticks(minutes=10)
+            self.assertEqual(self.hours(), [])
+            self.put_right()
+            self.ticks(minutes=10)
+
+    def commits_inside(self, then):
+        """Saving A's account ends sessions, and Frappe commits there (`frappe.sessions.delete_session`): once, as the user type changes once."""
+        was, done = window._put_roles, []
+
+        def call(user, roles):
+            was(user, roles)
+            if user == A and not done:
+                done.append(user)
+                self.world.commit()
+                then()
+        return mock.patch.object(window, '_put_roles', call)
+
+    def test_a_step_that_lost_its_savepoint_ends_alone(self):
+        first, second = self.opened(user=A), self.opened(user=B)
+
+        def fails():
+            raise ValueError('a name')
+        logged = []
+        with self.commits_inside(fails), mock.patch.object(fake, 'log_error', lambda title=None, message=None, **_: logged.append(message)):
+            self.ticks(days=8)
+        cases = self.world.committed['Personal Data Case']
+        self.assertEqual((cases[first]['state'], cases[second]['state']), ('Open', 'Ended'))
+        self.assertEqual(logged, [f'the end of case {first}: ValueError'])
+        self.assertEqual(list(self.state()['open']), [first])
+        self.assertEqual(ownership._mirror(), self.state())
+        self.ticks(minutes=10)
+        self.assertEqual((self.state()['open'], self.world.committed['Personal Data Case'][first]['state']), ({}, 'Ended'))
+        self.assertEqual(ownership._mirror(), self.state())
+
+    def test_a_commit_while_a_window_ends_loses_nobody_elses_change(self):
+        self.opened(user=A)
+
+        def another():
+            with ownership.change() as state:
+                state['marker'] = 'kept'
+            self.world.commit()
+        with self.commits_inside(another):
+            self.ticks(days=8)
+        self.assertEqual((self.state()['open'], self.state().get('marker')), ({}, 'kept'))
+        self.assertEqual(ownership._mirror(), self.state())
+
+    def test_an_answer_at_the_moment_a_question_runs_out_stands(self):
+        case, was = self.asked(A), window._rows
+
+        def rows(filters):
+            found = was(filters)
+            if filters == {'state': 'Waiting'}:
+                self.world.committed['Personal Data Case'][case]['state'] = 'Open'   # another call was first
+            return found
+        with mock.patch.object(window, '_rows', rows):
+            self.ticks(days=8)
+        self.assertEqual(self.world.committed['Personal Data Case'][case]['state'], 'Open')
 
     def test_a_deadlock_ends_the_run(self):
         class Busy(Exception):

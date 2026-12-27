@@ -1091,7 +1091,7 @@ class Windows(OwnerSite):
 
     def lines(self, **ago):
         until = ownership.now() + datetime.timedelta(minutes=1)
-        with mock.patch.dict(record_rules.SAID, {each: ('Normal', '{whose} {name}') for each in (personal_told.UNTOLD, personal_told.NO_ACCOUNT)}):
+        with mock.patch.dict(record_rules.SAID, {each: ('Normal', '{whose} {name}') for each in (personal_told.UNTOLD, personal_told.NO_ACCOUNT, 'line_record_changed')}):
             return personal_told.report_lines(until - datetime.timedelta(**ago or {'days': 7}), until)
 
     def test_an_account_that_is_off_at_the_reading_only_delays_the_message(self):
@@ -1109,11 +1109,61 @@ class Windows(OwnerSite):
             self.world.notices.clear()
             self.assertEqual((self.state()['tell'], self.ticks(minutes=10)), ({}, []), 'once')
 
-    def test_somebody_who_left_meanwhile_is_not_waited_for(self):
+    def codes(self, **ago):
+        return [each[1] for each in self.lines(**ago)]
+
+    def test_what_changes_after_the_yes_takes_no_message_away(self):
+        """Left and back, the reader's own mail address on the staff record, the record linked to the reader, or linked to nobody."""
+        staff = self.world.committed['Employee'][f'EMP-{PERSON}']
+        before = dict(staff)
+        for change in ({'status': 'Left'}, {'personal_email': A}, {'user_id': A}, {'user_id': None}):
+            with self.subTest(change):
+                case = self.slip()
+                staff.update(change)
+                self.assertEqual([n[0] for n in self.looks(case)], [PERSON], 'the account they had at the yes')
+                self.assertEqual(self.codes(minutes=5), ['line_record_changed'])
+                self.world.notices.clear()
+                staff.clear()
+                staff.update(before)
+                self.assertEqual((self.ticks(days=1), self.codes(minutes=5)), ([], []), 'once')
+
+    def test_a_change_with_the_account_off_is_one_line_and_the_message_waits(self):
+        staff, account = self.world.committed['Employee'][f'EMP-{PERSON}'], self.world.committed['User'][PERSON]
+        before = dict(staff)
+        for change in ({'status': 'Left'}, {'user_id': A}, {'personal_email': A}):
+            with self.subTest(change):
+                case = self.slip()
+                staff.update(change)
+                account['enabled'] = 0
+                self.assertEqual(self.looks(case), [], 'nor does the reader get it')
+                self.assertEqual(self.codes(minutes=5), [personal_told.UNTOLD])
+                staff.clear()
+                staff.update(before)
+                account['enabled'] = 1
+                self.assertEqual([n[0] for n in self.ticks(minutes=10)], [PERSON], 'back: told')
+                self.assertEqual((self.codes(minutes=5), self.state()['tell']), ([], {}), 'and no second line')
+                self.world.notices.clear()
+
+    def test_leaving_later_takes_no_line_away_and_the_wait_has_an_end(self):
         self.world.committed['User'][PERSON]['enabled'] = 0
         self.looks(self.slip())
+        self.assertEqual(self.codes(), [personal_told.UNTOLD])
         self.world.committed['Employee'][f'EMP-{PERSON}']['status'] = 'Left'
-        self.assertEqual((self.ticks(minutes=10), self.state()['tell']), ([], {}))
+        self.ticks(minutes=10)
+        self.assertEqual(self.codes(), [personal_told.UNTOLD], 'the report has not collected it yet')
+        self.ticks(days=20)
+        self.assertEqual(self.codes(), [], 'not every week for who has left')
+        self.assertTrue(self.state()['tell'])
+        self.ticks(days=80)
+        self.assertEqual(self.state()['tell'], {})
+        self.assertEqual(self.codes(days=101), [personal_told.UNTOLD])
+
+    def test_who_had_left_at_the_yes_stays_untold_whatever_changes(self):
+        staff = self.world.committed['Employee'][f'EMP-{PERSON}']
+        staff['status'] = 'Left'
+        case = self.slip()
+        staff['status'] = 'Active'
+        self.assertEqual((self.looks(case), self.lines(), self.state()['tell']), ([], [], {}))
 
     def test_the_owner_reads_every_week_who_could_not_be_told(self):
         self.world.committed['User'][PERSON]['enabled'] = 0
@@ -1133,7 +1183,7 @@ class Windows(OwnerSite):
                          'the sentence is not agreed: no line, and the page stays complete')
         self.world.committed['User'][PERSON]['enabled'] = 1
         self.ticks(minutes=10)
-        self.assertEqual(self.lines(), [])
+        self.assertEqual(len(self.lines(days=1)), 1, 'told now; what was written down stays for the report')
         with mock.patch.object(ownership, 'read', lambda: ownership.UNREADABLE):
             self.assertRaises(ValueError, personal_told.report_lines, until, until)
 
@@ -1157,20 +1207,22 @@ class Windows(OwnerSite):
 
     def test_an_account_that_was_there_once_is_named_every_week(self):
         """However an administrator took it away: before the question, or between the yes and the reading."""
-        history = {'V-1': {'ref_doctype': 'Employee', 'docname': 'EMP-NO', 'owner': A, 'data': '{"changed": [["user_id", "meena@x", null]]}'}}
+        history = {'V-1': {'ref_doctype': 'Employee', 'docname': 'EMP-NO-1', 'owner': A, 'data': '{"changed": [["user_id", "meena@x", null]]}'}}
         every = [personal_told.UNTOLD] * 3
-        for name, before in (('the history of the staff record', {'Version': history}),
+        for number, (name, before) in enumerate((('the history of the staff record', {'Version': history}),
                              ('an account with their address', {'User': dict(self.world.committed['User'], **{'meena@x': {'enabled': 0, 'roles': []}})}),
-                             ('a deleted one', {'Deleted Document': {'D-1': {'deleted_doctype': 'User', 'deleted_name': 'meena@x'}}})):
+                             ('a deleted one', {'Deleted Document': {'D-1': {'deleted_doctype': 'User', 'deleted_name': 'meena@x'}}})), 1):
             with self.subTest(name), mock.patch.dict(self.world.committed, before):
-                self.world.committed['Employee']['EMP-NO'] = {'status': 'Active', 'company_email': 'Meena@x'}
-                self.looks(self.slip('EMP-NO'))
+                employee = f'EMP-NO-{number}'   # one each: a case that still waits speaks again
+                self.world.committed['Employee'][employee] = {'status': 'Active', 'company_email': 'Meena@x'}
+                self.looks(self.slip(employee))
                 first, second, third = self.weekly()
                 self.assertEqual([first, *second, *third], every)
-                self.world.committed['Employee']['EMP-NO']['status'] = 'Left'
-                self.ticks(minutes=10)
+                self.world.committed['Employee'][employee]['status'] = 'Left'
+                self.ticks(days=2)
         case = self.slip()
         self.world.committed['Employee'][f'EMP-{PERSON}']['user_id'] = None   # between the yes and the reading, without a trace
+        self.world.committed['User'].pop(PERSON)
         self.looks(case)
         first, second, third = self.weekly()
         self.assertEqual([first, *second, *third], every)
@@ -1388,6 +1440,48 @@ class Windows(OwnerSite):
         self.assertEqual(rows('open'), {'SLIP-1': None, 'SLIP-9': None, 'SLIP-H': 'The Head', None: None})
         self.act(A)
         self.assertNotIn('whose', str(window.mine()))
+
+    def test_the_list_and_the_call_agree_on_who_may_end_it(self):
+        self.world.committed['Salary Slip']['SLIP-9'] = {'employees': [Row(doctype='Payroll Employee Detail', employee=e) for e in ('EMP-1', 'EMP-2')]}
+        said = {}
+        for user in (HR, OWNER):
+            theirs, several = self.asked(), self.done(A, window.ask, 'Salary Slip', 'SLIP-9', self.WHY)['case']
+            owners, pay = self.done(A, window.ask, 'Salary Slip', 'SLIP-H', self.WHY)['case'], self.opened(user=B)
+            for case, by in ((theirs, HR), (several, HR), (owners, OWNER)):
+                self.done(by, window.decide, case, True)
+            self.act(user)
+            found = {each['name']: each for each in window.waiting()['open']}
+            self.assertEqual(found[several]['whose'], None)
+            said[user] = [found[case]['may_end'] if case in found else None for case in (theirs, several, owners, pay)]
+            for case, each in found.items():
+                self.act(user)
+                with self.subTest(user=user, record=each['record_name']):
+                    if each['may_end']:
+                        self.assertEqual(window.finish(case)['state'], 'Ended')
+                    else:
+                        self.assertEqual(self.code(window.finish, case), 'case_unknown')
+                self.world.rollback()
+            for case in (theirs, several, owners, pay):
+                self.done(OWNER, window.finish, case)
+            self.act(HR)
+            self.assertNotIn('may_end', str(window.waiting()['waiting']))
+        self.assertEqual(said, {HR: [True, True, False, None], OWNER: [True] * 4})
+
+    def test_what_is_over_is_not_in_the_list_and_the_list_closes_nothing(self):
+        case, pay = self.asked(), self.opened(days=1, user=B)
+        self.done(HR, window.decide, case, True)
+        names = lambda: {each['name'] for each in window.waiting()['open']}
+        self.act(OWNER)
+        self.assertEqual(names(), {case, pay})
+        self.later(minutes=61)
+        for user, left in ((HR, set()), (OWNER, {pay})):
+            self.act(user)
+            self.assertEqual(names(), left, user)
+        self.world.commit()
+        self.assertEqual(self.world.committed['Personal Data Case'][case]['state'], 'Open', 'the ten-minute run closes it')
+        self.assertIn(case, self.state()['open'])
+        self.ticks(minutes=1)
+        self.assertEqual(self.world.committed['Personal Data Case'][case]['state'], 'Ended')
 
     def test_the_list_says_how_long_a_record_opens(self):
         for setting, minutes in ((60, 60), (15, 15), (600, 60)):

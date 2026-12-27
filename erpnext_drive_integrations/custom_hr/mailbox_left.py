@@ -35,7 +35,7 @@ def mailbox_extend(id, reason, request_id=None):   # noqa: A002 - the field's na
         user, state = ownership.signed(), boxes._read()
         approved, people = boxes._now()
         one = state['open'].get(str(id))
-        boxes.decides(user, boxes._users(one['whose'], approved, people) if one and one['whose'] else (), approved, people, one['reader'] if one else None)
+        boxes.decides(user, boxes._users(one['whose'], approved, people) if one and one['whose'] else (), approved, people, state, one['reader'] if one else None)
         if not one or boxes._over(one, state, boxes._administrators(approved, people), approved, people):
             ownership.refuse('not_found')
         if one['kind'] != 'left':
@@ -65,8 +65,7 @@ def remind(state, approved, people):
         values = {'name': ownership.full_name(one['reader']), 'whose': one['whose_name'], 'until': day(one['until'])}
         whose = boxes._users(one['whose'], approved, people)
         may = [u for u in boxes.heads(approved, people)[0] if not any(boxes.same(u, each, approved, people) for each in [one['reader'], *whose])]
-        of_a_head = any(boxes.same(u, each, approved, people) for u in boxes.access_holders() for each in whose)
-        ownership.tell(may if may and not of_a_head else ownership.users(), code, **values)
+        ownership.tell(may if may and not boxes.owner_only(whose, state, approved, people) else ownership.users(), code, **values)
         one['told'] = int(time.time())
 
 
@@ -111,7 +110,7 @@ def mailbox_successor(mailbox, successor=None, request_id=None):
         boxes._ready(state)
         named = frappe.db.get_value('User', {'name': str(successor)}, 'name') if successor else None
         whose = boxes._whose(box, state, approved, people)
-        boxes.decides(user, whose['users'], approved, people, named)
+        boxes.decides(user, whose['users'], approved, people, state, named)
         if box not in state['mail'] or successor and not named:
             ownership.refuse('not_found')
         if whose['kind'] != 'personal':

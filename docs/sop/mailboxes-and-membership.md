@@ -26,14 +26,15 @@ mail meant for others, so the steps are written here.
 
 - **HR Head:** decides who opens each mailbox, on the key phone (owner, 27 December 2026; replaces ~~the owner decides~~). No
   administrator holds this role too.
-- **Owner:** decides about an HR Head's own mailbox, and for the only HR Head who should read one.
+- **Owner:** decides about an HR Head's own mailbox, also a former one's and a former owner's, and for the only HR Head who should read one.
 - **Admin:** makes the mailboxes on the mail server and types each person's own mailbox in the sign-in service. Adds no members.
 
 ## When
 
 - A person joins, changes role or leaves ([joiner access](joiner-access.md), [leavers](leaver-offboarding.md)
   step 5).
-- Once a quarter: compare each mailbox's members with the people who should be there.
+- Once a quarter: compare each mailbox's members with the people who should be there. **HR Head:** go through the readers without an Active staff record too; link their record, or
+  close the mailbox when they no longer need it.
 
 ## Steps
 

@@ -90,7 +90,10 @@ def _read():
 def _keep(state):
     """Written only over the version it was made from."""
     was, now = state['v'], int(time.time())
-    state['lines'] = [one for one in state['lines'] if now - one[0] < KEEP_SECONDS][-LINES:]
+    good = _lines(state)
+    if len(good) < len(state['lines']):
+        good.append([int(now), 'line_area_damaged', {}])     # no sentence: that week's page says it is not complete
+    state['lines'] = [one for one in good if now - one[0] < KEEP_SECONDS][-LINES:]
     sealed = ownership.seal(dict(state, v=was + 1))
     with _registry() as db:
         if was == 0:
@@ -142,6 +145,17 @@ def _line(state, act, key, user, by=None):
         elif kind != GROUP:
             values.pop('role')   # the sentence says it: head of Accounts, project manager of project A
     state['lines'].append([int(time.time()), f'line_area_{act}_{kind}', values])
+
+
+# The lines an area's own list shows: those about a person. The others (a room, the switch, a change of a record, one of a later version) stand
+# only in the Monday report.
+ACTS = {f'line_area_{act}_{kind}': act for act in ('in', 'off', 'no', 'over', 'own', 'not') for kind in ONLY}
+
+
+def _lines(state):
+    """The lines that can be read: a damaged one takes no list from anybody and stops no change."""
+    return [one for one in state['lines'] if isinstance(one, list) and len(one) == 3 and isinstance(one[0], (int, float))
+            and isinstance(one[1], str) and isinstance(one[2], dict)]
 
 
 # ---------- who is who ----------
@@ -621,8 +635,8 @@ def areas_list():
                        for u, one in sorted(inside.items()) if shown is None or u in shown],
             'waiting': [{'user': u, 'name': ownership.full_name(u)} for u in _waiting(state, key) if shown is None or u in shown],
             'placed': [{'user': u, 'name': ownership.full_name(u)} for u in _unconfirmed(state, key, claims) if shown is None or u in shown],
-            'history': [{'act': code.split('_')[2], 'name': values['name'], 'by': values.get('by'), 'at': at}
-                        for at, code, values in reversed(state['lines']) if values.get('area') == key and (shown is None or values['user'] in shown)]})
+            'history': [{'act': ACTS[code], 'name': values['name'], 'by': values.get('by'), 'at': at} for at, code, values in reversed(_lines(state))
+                        if values.get('area') == key and values.get('name') and code in ACTS and (shown is None or values.get('user') in shown)]})
     people = [{'user': u, 'name': p['label'], 'owner_decides': u in heads_of_hr} for u, p in sorted(service.assignable().items()) if u != user] if mine else []
     named = lambda doctype, field, names: [frappe.db.get_value(doctype, name, field) or name for name in names]  # noqa: E731
     return {'code': 'done', 'on': True, 'areas': out, 'people': people, 'rooms': [
@@ -888,7 +902,7 @@ def _move(kind, old, new, into=None):
                     state[part][after] = state[part].pop(before_)
         for one in state['rooms'].values():
             one[kind + 's'] = sorted(new if each == old else each for each in one[kind + 's'])
-        for _at, _code, values in state['lines']:
+        for _at, _code, values in _lines(state):
             if values.get('area') == was:
                 values['area'] = now
     if kind == PROJECT:
@@ -1019,7 +1033,7 @@ def _what_changed(doc):
 
 def _changed_lines(state, user, role, what):
     now = int(time.time())
-    today = [one for one in state['lines'] if one[1] in ('line_area_changed', 'line_area_changed_more') and one[2].get('user') == user and one[0] > now - 86400]
+    today = [one for one in _lines(state) if one[1] in ('line_area_changed', 'line_area_changed_more') and one[2].get('user') == user and one[0] > now - 86400]
     for name, part, before, after in what:
         if len(today) < CHANGES_A_DAY:
             line = [now, 'line_area_changed', {'by': ownership.full_name(user), 'role': role, 'user': user, 'name': str(name)[:80], 'part': part,
@@ -1056,4 +1070,5 @@ def report_lines(first, until):
     if state is ownership.UNREADABLE:
         raise ValueError('who was let into an area cannot be read')
     return [[at, code, {key: value for key, value in values.items() if key not in ('area', 'user')}]
-            for at, code, values in state['lines'] if first.timestamp() <= at < until.timestamp()]
+            for at, code, values in _lines(state) if first.timestamp() <= at < until.timestamp()] + (
+        [] if len(_lines(state)) == len(state['lines']) else [[int(first.timestamp()), 'line_area_damaged', {}]])

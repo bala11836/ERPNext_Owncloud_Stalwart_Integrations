@@ -10,8 +10,8 @@ it is recorded are written here. The reader's sign-ins are the access log.
 
 ## Who
 
-- **Owner:** approves every look into the archive. For a leaver's mail, only the owner opens it (owner,
-  1 December 2026; [leavers](leaver-offboarding.md)).
+- **Owner:** approves every look into the archive. The archive stays the owner's. The personal mailbox of somebody
+  who left is the HR Head's decision (owner, 27 December 2026; replaces ~~only the owner~~, 1 December 2026; [leavers](leaver-offboarding.md)).
 - **The archive reader:** one dedicated account in the group Mail Archive Readers; it signs in with a passkey, to
   mail only.
 - **Admin:** keeps the reader account. A change of its group is told to the owner, who approves it ([content privacy](../guides/content-privacy.md)).
@@ -51,7 +51,7 @@ server's log on its data volume, which is backed up.
 - 24 November 2026 (P69): a journal copy of every message, no permanent deletion, one read-only reader whose
   sign-ins are the access log.
 - 26 November 2026 (P69): the archive reader signs in with a passkey, to mail only.
-- 1 December 2026 (owner): after a person leaves, only the owner opens their mail.
+- 1 December 2026 (owner): ~~after a person leaves, only the owner opens their mail~~; replaced on 27 December 2026 for their mailbox: the HR Head decides.
 - 1 December 2026 (owner, "as recommended"): the reader's sign-ins are reviewed once a quarter, at the quarterly
   recovery check (`quarterly-recovery-check.md`).
 

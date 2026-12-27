@@ -3582,6 +3582,18 @@ Made against: commit `c843a4a` (1.22.1, re-applied 2 December 2026, P163), `inte
 - **Not proved yet:** nothing of this has run on a server (26 December 2026).
 - **Tests:** `tests/test_file_mail.py`, `tests/test_file_requests.py` (fake server).
 
+### MAIL-11 A second mailbox given and taken by our program (P198; made against Stalwart 1.3.2, from its source)
+
+- **What and why:** the HR Head decides who opens another mailbox (owner, 27 December 2026); it stands beside the person's own.
+  `integrations/mail/mailbox_access.py` asks the ERP every minute and writes it with the administrator login of the mail server.
+- **Relies on:** `x:Account/get` and `x:Account/set` with `memberGroupIds` (a member reaches the group's mailbox and may send as it);
+  `Mailbox/get` and `Mailbox/set` with `shareWith` in another account, which that login may because it holds `Impersonate`; a shared folder's account and a
+  group both listed in the reader's JMAP session; a session losing the right when it is taken away; both webmail and phone app showing every account of it.
+- **Upgrade:** **re-check** on the test site: open and close one group and one personal mailbox, and look with a session that was open before.
+  `stalwart_bootstrap.py` writes a member list anew: the program puts its own back within a minute.
+- **Not proved yet:** nothing of this has run on a server (27 December 2026).
+- **Tests:** `tests/test_mailbox_access.py` (stand-in).
+
 ### MAIL-8 Webhook to the ERP for mail alerts, and the ERP's account-listing login (P149; made against Stalwart 1.1.1)
 
 - **What:** `alerts_setup` in `integrations/mail/stalwart_bootstrap.py`, when the profile has `alerts`:

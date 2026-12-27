@@ -115,7 +115,7 @@ private companion.
 | # | Procedure | Who | When | Status | SOP | Private |
 |---|---|---|---|---|---|---|
 | D1 | Sender accounts and their source-address restriction | operator | network change, recreate | in use | [sender accounts](mail-sender-accounts.md) | yes |
-| D2 | Mailbox membership and send-as (shared, and the personal ones moved from the old provider) | owner decides; admin | joiner, role change, leaver, quarterly | in use | [mailboxes](mailboxes-and-membership.md) | yes |
+| D2 | Mailbox membership and send-as (shared, and the personal ones moved from the old provider) | HR Head decides (an HR Head's own: owner); admin | joiner, role change, leaver, quarterly | in use | [mailboxes](mailboxes-and-membership.md) | yes |
 | D3 | Mail server after a restart (settings reload) | operator | reboot, upgrade | in use | [mail server restart](mail-server-restart.md) | yes |
 | D4 | Mail archive access and its access-log review | owner approves; archive reader | business or legal request; quarterly review | in use | [mail archive](mail-archive-access.md) | yes |
 | D5 | Keeping company mail, drafts clean-up, the seven-year purge (staff notice not decided) | owner, operator | set-up; before enabling the purge | in use (keeping); purge after review | [mail retention](mail-retention-and-purge.md) | yes |

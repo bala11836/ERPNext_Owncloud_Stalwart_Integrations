@@ -445,6 +445,8 @@ def report(first):
         pages.append({'title': f'{name}, {rules.week_text(first)}', 'parts': [{'heading': h, 'lines': t} for h, t in found.items()],
                       'nothing': None if found else rules.text('nothing', name=name),
                       'too_little': rules.text('too_little') if rules.whole_weeks(first, since) < rules.ENOUGH_WEEKS else None})
+    for path in frappe.get_hooks('admin_record_pages') or []:      # another module's page of the same form
+        pages += frappe.get_attr(path)(first)
     return pages
 
 

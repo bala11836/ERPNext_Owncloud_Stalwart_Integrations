@@ -29,6 +29,8 @@ Frappe on MariaDB with its scheduler, and `custom-hr`: who the owner is, the sea
   `salary`, `bank`, `id_paper`, `personnel`, `report`, `owner` or `other`; `None` finds it from the kind of record. It is written
   although the request is undone. It writes nothing for people who are not administrators.
 - Something the owner approved for one record: `service.note('open', what, call, doctype, name, case=<id>)`.
+- Another page in Monday's report: name a function in the hook `admin_record_pages`; it gets the Monday and answers a list of pages like
+  `service.report` makes (`title`, `parts`, `nothing`, `too_little`), only with agreed texts.
 - A migration window: name a function in the hook `admin_record_window`; it gets the user and answers the window's id or `None`.
 
 ## Configuration

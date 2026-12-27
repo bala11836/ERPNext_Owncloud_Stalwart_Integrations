@@ -1227,6 +1227,7 @@
         "tests/test_browser_block_signin.py",
         "tests/test_signin_settings.py",
         "tests/test_content_guard.py",
+        "tests/test_mailbox_access.py",
         "tests/test_archive_reader_signin.py",
         "tests/test_signin_text.py"
       ],

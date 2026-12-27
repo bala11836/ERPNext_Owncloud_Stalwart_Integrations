@@ -686,7 +686,9 @@ class MatrixChat internal constructor(
     private suspend fun readBack() {
         while (true) {
             behind.receive()
-            for (w in rooms.values + threads.values) if (w.isBehind && !w.paused) {
+            // Chosen anew after every read: an opened conversation, which the person looks at, goes before the rooms.
+            while (true) {
+                val w = (threads.values + rooms.values).firstOrNull { it.isBehind && !it.paused } ?: break
                 if (w.readAt?.let { now() - it < retryMs() } == true) w.paused = true else read(w)
                 poke()
             }

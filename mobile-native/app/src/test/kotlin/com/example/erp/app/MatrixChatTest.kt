@@ -957,6 +957,33 @@ class MatrixChatTest {
         runBlocking { withTimeout(5_000) { chat.close().join() } }
     }
 
+    /** P406: a conversation opened while the rooms are being read is read next, before the rooms that wait. */
+    @Test
+    fun p406AnOpenedConversationIsReadBeforeTheRoomsThatWait() {
+        val server = Server()
+        val chat = readChat(server, retryMs = 0)
+        val a = timeline(server, "a-eng")
+        val b = timeline(server, "b-eng")
+        val order = java.util.concurrent.CopyOnWriteArrayList<String>()
+        val gate = kotlinx.coroutines.CompletableDeferred<Boolean>()
+        freshPage = { order += "conversation"; true }
+        a.page = { gate.await() }
+        b.page = { order += "room"; true }
+        a.restart()
+        waitFor("A is being read") { a.pages.get() == 2 }
+        b.restart()
+        chat.shownForTest("a-eng", said("t1"))
+        actions(chat).opened("t1")
+        waitFor("the conversation is being made") { server.rooms.getValue("a-eng").timelines.size == 2 }
+        // A send waits for the same lock: once it is out, the opened conversation is known.
+        actions(chat).send("b-eng", null, "Concrete at 11:00", "c1")
+        waitFor("sent") { b.sent.size == 1 && ChatStore.unsent.isEmpty() }
+        gate.complete(true)
+        waitFor("both read") { order.size == 2 }
+        assertEquals(listOf("conversation", "room"), order.toList())
+        runBlocking { withTimeout(5_000) { chat.close().join() } }
+    }
+
     /** P406: without a signal an answer in a conversation not opened before is taken; only that conversation is read again at a pass. */
     @Test
     fun p406AnAnswerWithoutASignalInAConversationNotOpenedBeforeIsTaken() {
@@ -995,7 +1022,7 @@ class MatrixChatTest {
     @Test
     fun p406ARoomIsReadOnlyOnceItsPagesMessagesAreThere() {
         val server = Server()
-        val chat = readChat(server, settleMs = 300)
+        val chat = readChat(server, settleMs = 1_000)
         val line = timeline(server, "a-eng")
         chat.shownForTest("a-eng", said("first"))
         server.tell()

@@ -277,9 +277,9 @@ private fun stillOpen(room: Room, last: ChatThread): ChatThread? {
     if (now.any { it.id == last.id }) return last.copy(messages = now)
     if (room.read == RoomRead.WHOLE) return null
     if (now.isEmpty()) return last
-    // By time, the person's own unsent ones last; those of [last] are left out: sent meanwhile, they have a new ID.
+    // The first message first (it is the title), then by time, the person's own unsent ones last; those of [last] are left out: sent meanwhile, they have a new ID.
     val both = (now + last.messages.filter { it.clientId == null }).distinctBy { it.id }
-    return last.copy(messages = both.sortedWith(compareBy({ it.clientId != null }, { it.at })))
+    return last.copy(messages = both.sortedWith(compareBy({ it.id != last.id }, { it.clientId != null }, { it.at })))
 }
 
 @Composable

@@ -124,8 +124,10 @@ class IdentityProxyRender(unittest.TestCase):
         names = ['CI_DMS_PAPERLESS_PAPERLESS_ADMIN_' + name for name in ('USER', 'PASSWORD', 'MAIL')]
         profile = {'instance': 'identity-fixture', 'tier': 'production', 'domain': 'example.net', 'network': 'identity-fixture', 'network_subnet': '192.0.2.0/24',
                    'hosts': {key: f'{key}.example.net' for key in ('erp', 'sso', 'drive', 'office', 'mail', 'dms', 'respond')},
-                   'erp_image': 'erp:fixture', 'mail_image': 'mail:fixture', 'projects': ['dms'], 'settings': dict.fromkeys(names, 'old-value')}
-        with tempfile.TemporaryDirectory() as work, mock.patch('sys.stderr', new_callable=io.StringIO) as said:
+                   'erp_image': 'erp:fixture', 'mail_image': 'mail:fixture', 'projects': ['dms'],
+                   'settings': {**dict.fromkeys(names, 'old-value'), 'CI_DMS_PAPERLESS_PAPERLESS_SOCIALACCOUNT_PROVIDERS': '{}'}}
+        with tempfile.TemporaryDirectory() as work, mock.patch('sys.stderr', new_callable=io.StringIO) as said, \
+                mock.patch.object(prepare_runtime.os, 'geteuid', return_value=1000, create=True):
             root = prepare_runtime.prepare(ROOT, Path(work) / 'runtime', profile)
             for path in (p for p in root.rglob('*') if p.is_file()):
                 self.assertNotIn(b'old-value', path.read_bytes(), path.name)

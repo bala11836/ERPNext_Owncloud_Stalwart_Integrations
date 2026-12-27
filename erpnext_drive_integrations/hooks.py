@@ -11,8 +11,8 @@ app_license = "AGPL-3.0-or-later; see LICENSES.md"
 required_apps = ["erpnext", "hrms"]
 
 _list_hooks = ["before_request", "after_request", "on_login", "on_session_creation",
-               "on_logout", "app_include_js", "web_include_js", "auth_hooks",
-               "before_install", "after_install", "before_migrate", "after_migrate", "before_job", "admin_record_window"]
+               "on_logout", "before_job", "after_job", "app_include_js", "web_include_js", "auth_hooks",
+               "before_install", "after_install", "before_migrate", "after_migrate", "admin_record_window"]
 _dict_hooks = ["override_whitelisted_methods", "permission_query_conditions", "has_permission", "doctype_js",
                "extend_doctype_class"]
 for _key in _list_hooks:
@@ -42,10 +42,12 @@ def _feature_enabled(name, configured):
 _ALWAYS = {"personal": "erpnext_drive_integrations.custom_hr.personal_hooks",
            "pay": "erpnext_drive_integrations.custom_hr.pay_hooks",
            "presence": "erpnext_drive_integrations.custom_hr.presence_hooks",
+           # P398: what administrators do is written down, and the logs stay as they are.
+           "admin_record": "erpnext_drive_integrations.admin_record.hooks",
            # P398: the owner and the administrators. Last of all: its check of the caller runs after every hook that signs
            # one in (the phone app's token, the send-only token of presence_hooks).
            "owner": "erpnext_drive_integrations.custom_hr.owner_hooks"}
-for _feature in ("portal", "custom_hr", "onboarding", "drive_store", "chat_rooms", "mobile_push", "notifications", "team_tasks", "admin_alerts", "thinclient_sessions", "phone_app", "file_links", "file_archive", "outside_chat", "support_help", "personal", "pay", "presence", "owner"):
+for _feature in ("portal", "custom_hr", "onboarding", "drive_store", "chat_rooms", "mobile_push", "notifications", "team_tasks", "admin_alerts", "thinclient_sessions", "phone_app", "file_links", "file_archive", "outside_chat", "support_help", "personal", "pay", "presence", "admin_record", "owner"):
     if _feature not in _ALWAYS and not _feature_enabled(_feature, _configured):
         continue
     _fragment = import_module(_ALWAYS.get(_feature) or f"erpnext_drive_integrations.{_feature}.hooks")

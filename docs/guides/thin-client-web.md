@@ -273,7 +273,7 @@ settings of the list. The step `thinclient_sessions/patches/web_ticks.py` gives 
 |:--|:--|:--|:--|
 | `all_thin_clients_new` | off | on, off | off: 20 sites and 100 addresses together; on: 100 and 400. An older image refuses the longer list whole, so only once every thin client has the new image |
 | `asks_per_day` | 20 | 1 to 200 | requests for a site, per person in 24 hours |
-| `log_days` | 365 | 30 to 3650 | the log and decided requests are deleted after this |
+| `log_days` | 365 | 180 to 3650 (the least the law allows for logs, 27 December 2026; before: 30) | the log and decided requests are deleted after this |
 
 Fixed in code: 20 addresses per site; a reason of 1 to 300 characters; 600 files recorded per person and hour (`RECORDS_PER_HOUR`; more are answered with status 429).
 

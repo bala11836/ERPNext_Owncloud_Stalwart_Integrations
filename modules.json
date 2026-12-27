@@ -362,6 +362,7 @@
         "tests/owner_site.py",
         "tests/test_owner_and_administrators.py",
         "tests/test_personal_data.py",
+        "tests/test_personal_data_record.py",
         "tests/test_owner_recovery.py",
         "tests/test_request_ids.py",
         "tests/test_late_saves.py",
@@ -538,6 +539,34 @@
           "license": "Apache-2.0",
           "url": "https://github.com/owncloud/ocis"
         },
+        {
+          "name": "Frappe Framework",
+          "license": "MIT",
+          "url": "https://github.com/frappe/frappe"
+        }
+      ]
+    },
+    {
+      "id": "admin-record",
+      "title": "Record of what administrators do",
+      "summary": "Every act of an administrator that matters is one sealed line, chained to the one before, with a copy on another server; the logs of the ERP cannot be deleted, shared or shortened; every Monday the owner alone has one page of facts for each administrator (P398).",
+      "readme": "erpnext_drive_integrations/admin_record/README.md",
+      "paths": [
+        "erpnext_drive_integrations/admin_record/**",
+        "erpnext_drive_integrations/www/admin_report.*",
+        "tools/admin_record_copy.py",
+        "tests/test_admin_record.py"
+      ],
+      "depends_on": [
+        "erp-addon-shell",
+        "custom-hr",
+        "portal-sso",
+        "deployment"
+      ],
+      "tests": [
+        "tests/test_admin_record.py"
+      ],
+      "upstream": [
         {
           "name": "Frappe Framework",
           "license": "MIT",

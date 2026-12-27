@@ -243,17 +243,18 @@ Where it differs from the sections above, this part counts. The owner of a part 
 
 ## 11. An update is approved on a phone; no key of ours elsewhere
 
-**Update list v2.** Two readers: the Windows client's updater (`update/internal/wcu`) and the thin client. Fixed on 25 December 2026; another form gets another
-first line. Examples, good and one or more for every refusal: `update/internal/wcu/testdata/list-v2.json` (made by `tests/desktop_update_vectors.py`).
+**Update list v2, list of phones v2.** Two readers: the Windows client's updater (`update/internal/wcu`) and the thin client. Fixed on 25 December 2026; the list of phones, the owner's lost phone and
+the channel `test` changed on 27 December 2026, before any release, so the first line stays. Another form after a release gets another first line. Examples, good and one or more for every refusal:
+`update/internal/wcu/testdata/list-roles.json` (107 cases, made by `tests/desktop_update_vectors.py`). `list-v2.json` is the frozen older form, only for the thin client's reader until that reads this one.
 
 **The file:** at most 2,097,152 bytes, three parts joined by one LF each, nothing before, between or after them:
 
 1. `wc-update-v2`
-2. the envelope: `{"chain":[{"list":L,"approval":A},...],"approval":A}`, with `A` = `{"body":...,"signed":...,"signature":...}`. `chain` is `[]` when empty, at most 500 links
+2. the envelope: `{"chain":[LINK,...],"approval":A}`, with `A` = `{"body":...,"signed":...,"signature":...}` and `LINK` = `{"list":L,"approval":A,"second"?:A,"stop"?:A}`. `chain` is `[]` when empty, at most 500 links
 3. the update list
 
 **One spelling.** The envelope, the update list and each list of phones are JSON without spaces, with the fields in the order shown here and no others. An
-optional field is there only when it says something (never `false`, `""` or `null`). A reader writes what it read again and refuses it when a byte differs; so
+optional field (`?`) is there only when it says something (never `false`, `""` or `null`). A reader writes what it read again and refuses it when a byte differs; so
 names twice, other escapes and bytes behind the end are out. `L`, `body` and the phones' keys are base64 with `=`; `signed` and `signature` are base64url
 without `=`. No line breaks in them. Times are UTC in whole seconds, `2027-01-10T12:00:00Z`; days are `2027-01-31`.
 
@@ -262,7 +263,7 @@ without `=`. No line breaks in them. Times are UTC in whole seconds, `2027-01-10
 | Field | Rule |
 |:--|:--|
 | `product` | equal to the reader's own, letter for letter. **The thin client's is always `thinclient`**; a Windows client's comes from `config.json` and may not be that, in any spelling |
-| `channel` | equal to the reader's own: `stable`, or `trial` for trial builds |
+| `channel` | equal to the reader's own: `stable` on the real site, `test` on a test site, `trial...` for trial builds |
 | `serial` | whole number above 0, the clock's seconds (Unix time). Never below the highest this reader has taken; the same one again is fine. At most 86,400 above the time of the approval |
 | `version`, `paused_below` | 2 to 4 numbers of up to 5 digits with dots, no zero in front (`1.2.3`); compared by number, missing ones are 0 |
 | `issued`, `expires` | `expires` after `issued` |
@@ -272,61 +273,109 @@ without `=`. No line breaks in them. Times are UTC in whole seconds, `2027-01-10
 
 A reader that cannot carry out `too_old_after`, `paused` or `paused_below` refuses a list that has it (`list_invalid`): the administrator approved it.
 
-**A list of phones:** `{"v":1,"product","channel","serial","prev"?,"phones":[...]}`. `phones`: 1 to 20 P-256 public keys (SubjectPublicKeyInfo, DER, uncompressed point), sorted by
-their base64 text as bytes, none twice. `prev`: the SHA-256 (hex) of the exact bytes of the list before it; only the first list has none, and that one is in the
-reader's own settings (`trusted_phones`), never in `chain`. **Each product and channel has its own lists of phones,** so a phone counts for the thin client only after an
-approval of its own.
+**A list of phones:** `{"v":2,"product","channel","serial","prev"?,"owner","admin"?,"helper"?}`. The last three are P-256 public keys (SubjectPublicKeyInfo, DER, uncompressed point), none in two places.
+`prev`: the SHA-256 (hex) of the exact bytes of the list before it; only the first list has none, and that one is in the reader's own settings (`trusted_phones`), never in `chain`.
+**Each product and channel has its own lists of phones,** so a phone counts for the thin client only after an approval of its own.
+
+| Phone | Approves updates | Changes the list | The owner's phone is lost |
+|:--|:--|:--|:--|
+| `owner` | yes, alone | yes, alone; nobody else can | can stop the new one, alone |
+| `admin` | yes, alone | no | puts in the new one together with `helper`; can stop it alone |
+| `helper` | **no** (`approval_unknown`) | no | puts in the new one together with `admin`; can stop it alone |
+
+**Two people on a real site.** A first list without `admin` is good only for the channel `test` and for channels that begin with `trial`; else the reader refuses its own settings (`config_phones`). Once a list has
+`admin`, a later one without is `chain_broken`: another administrator is put in the place in one step.
 
 **The chain.** The reader starts from the newest list of phones it knows. For each link in order: `serial` not above the known one's: skip it. Otherwise `prev` must
-be the known list's SHA-256, product and channel the reader's own, and a phone of the known list must have approved it; then it is the known one. The
+be the known list's SHA-256, product and channel the reader's own, and **the known list's `owner`** must have approved it (`approval`, key `phones`); then it is the known one. The
 reader keeps the newest for good, also when the update list after it is refused, and never goes back.
+
+**The owner's lost phone.** A link with `second` is the one exception. All of this must hold, else `chain_broken` (a wrong signer: `approval_unknown`):
+
+- the known list has `admin` and `helper`; the new one has the same two, another `owner`, and `prev` = the known list's SHA-256;
+- `approval` is by the known list's `admin`, `second` by its `helper`, both with the key `recovery` over the same text;
+- `stop`, when there is one, is by any **one** of `owner`, `admin`, `helper` of the known list, never by the new phone, with the key `recovery_stop`. A `stop` in a link without `second` is `chain_broken`.
+
+**When the new phone counts: two waits, both must be over.**
+
+1. 24 hours after the later of the two approvals. For each, the later of the phone's own clock and its corrected clock counts.
+2. 24 hours after **this reader** first read the step. It keeps in its own store the step, when it read it, how long ago that provably is, the latest time its clock has shown, and the time since the system's start at the
+   last check. The time since the start (sleep counted) decides, so a clock set forward shortens nothing. Over a restart the wall clock decides, from the latest time it has shown, and never less than the time since the start.
+   What cannot be kept has not been waited.
+
+| Until both are over | After |
+|:--|:--|
+| the list before it holds; `admin` goes on approving updates, and so does the lost phone | the new `owner` counts, the lost phone no longer |
+| what the new phone signs is not taken yet (`list_not_yet`); a list of phones it signed for a time before wait 1 is over is `chain_broken` | the new phone approves updates and changes the list |
+| no other change of the list follows the old one | a second replacement may follow this one, with its own 24 hours |
+
+**A stop, and when it is too late.**
+
+- A stop counts when its own time (the earlier of that phone's two clocks) is before the later end of the two waits. A later one is `chain_broken`.
+- A known stop stays, also when a later file leaves it out.
+- **Final:** when both waits are over and the file the reader reads **then** has the step without a stop, the new list becomes the known list. From then on no stop counts, whatever time it names, also after a restart, a changed clock or an
+  update of the reader. The time in a stop is its signer's own word, so later nothing could tell a new one from an old one.
+- A reader that was off when its hours ended still takes a stop from the first file it reads afterwards, if that stop's time is early enough.
+- After a stop the owner's old phone, or a new replacement with a higher serial, goes on from the list before.
+- **Known limit, accepted by the owner on 27 December 2026:** a server in wrong hands can hold a stop back from the PCs. It cannot make one up, and it cannot shorten a wait.
 
 **The approval.** What the phone app sends for a settings change (`custom_hr.presence_rules`):
 
 - `signature`: ECDSA P-256 with SHA-256 over the 21 bytes `unformat-decision-v1` + LF, then the decoded `signed`. DER, or r and s side by side in 64 bytes.
-  The key is one of the trusted phones'. Checked first; nothing else is read before it holds.
+  The key is the one of the phone that may sign this (above). Checked first; nothing else is read before it holds.
 - `signed`, at most 8,192 bytes decoded: a JSON object with `user` (not empty), `method` = `erpnext_drive_integrations.custom_hr.api.admin_setting_set`, `request_id`,
   `body_sha256` (hex, of the decoded `body`), `signed_at` (ISO 8601 with a zone), and perhaps `clock_offset_s` (a number of seconds, at most 86,400 either way; missing or `null` is 0).
-  The time of the approval is `signed_at` + `clock_offset_s`.
-- `body`, at most 32,768 bytes decoded: a JSON object with `page` = `desktop_updates`, `key` = `release` for an update list or `phones` for a list of phones, `computer_request` (not
+  The time of the approval is `signed_at` + `clock_offset_s`. `user` is the sign-in name, or the mark of the key (SHA-256 of its DER, 64 small hex digits), so that the public file names nobody; a mark must be the one of the key that signed (`approval_other`).
+- `body`, at most 32,768 bytes decoded: a JSON object with `page` = `desktop_updates`, `key` = `release`, `phones`, `recovery` or `recovery_stop`, `computer_request` (not
   empty), `request_id` (not empty, the same as in `signed`) and `value`.
 - Both objects are written by the phone app, so spaces and the order are free; but valid UTF-8, no name twice, no object or array inside, nothing
   behind the end. Unknown names are allowed.
 - **`value` is the text the phone showed, and equals the text the reader makes itself,** byte for byte, lines joined by LF:
 
-| `release` | `phones` |
+| `release` | `phones`, `recovery`, `recovery_stop` |
 |:--|:--|
-| `<product> <version>` | `Phones that approve updates of <product>` |
+| `<product> <version>` | `phones`: `Phones that approve updates of <product>`; `recovery`: `New phone of the owner, counts after 24 hours`; `recovery_stop`: `Stop the owner's new phone` |
 | `Code <code of package.sha256>` | `Channel <channel>` |
-| `Channel <channel>` | `Phone <code of the SHA-256 of the key's DER>`, one line for each, in the list's order |
-| `Pause: none`, or `every version`, or `every version older than <paused_below>`, or `every version, and later still every version older than <paused_below>` | `List <SHA-256 of the list's bytes, hex>` |
-| `Older versions stop after <too_old_after>`, only when there is one | |
-| `List <SHA-256 of the list's bytes, hex>` | |
+| `Channel <channel>` | `Owner <code>` |
+| `Pause: none`, or `every version`, or `every version older than <paused_below>`, or `every version, and later still every version older than <paused_below>` | `Administrator <code>`, only when there is one |
+| `Older versions stop after <too_old_after>`, only when there is one | `Second administrator, signs no updates <code>`, only when there is one |
+| `List <SHA-256 of the list's bytes, hex>` | `List <SHA-256 of the list's bytes, hex>`; for a stop too it is the new list, the one that is stopped |
 
-  A code is the first 80 bits of a SHA-256 in Crockford's base32 (`0123456789ABCDEFGHJKMNPQRSTVWXYZ`), four groups of four with `-`.
-  **One approval never covers both products:** the product is in the first line and in the hash of the last one.
+  A code is the first 80 bits of a SHA-256 in Crockford's base32 (`0123456789ABCDEFGHJKMNPQRSTVWXYZ`), four groups of four with `-`; a phone's is of its key's DER.
+  **One approval never covers both products:** the product is in the bytes that the last line's hash covers.
 
 **Dates.** `now` is the reader's clock. Refused: an approval or `issued` more than 24 hours ahead; `now` after `expires`; `now` more than 60 days (5,184,000 seconds) after the approval. For a
 link of the chain only the first counts, and its serial's limit: a list of phones does not run out.
 
-**Refusals.** The reader changes nothing (but keeps the newer phones) and writes a code to its log:
+**Refusals.** The reader changes nothing (but keeps the newer phones) and writes a code to its log, never to a person:
 
 | Code | When |
 |:--|:--|
 | `list_too_large`, `list_damaged` | the size; the first line, the envelope's or the list's spelling, another `v` |
-| `chain_broken` | a list of phones: its spelling, `prev`, product, channel, keys, or over 500 links |
+| `chain_broken` | a list of phones: its spelling, `v`, `prev`, product, channel, keys, a phone twice, `admin` left out, over 500 links; the owner's new phone: any rule above, a stop that is too late |
 | `list_product`, `list_channel`, `list_invalid` | for another product, another channel; any other rule of a field, a serial too far ahead of the approval |
-| `approval_unknown` | no trusted phone's signature |
+| `approval_unknown` | not signed by a phone that may sign this |
 | `approval_other` | signed for something else: `method`, `user`, `body_sha256`, `page`, `key`, `computer_request`, `request_id`, `value` |
 | `approval_damaged`, `approval_clock` | base64, sizes, JSON, `signed_at`; `clock_offset_s` |
-| `list_not_yet`, `list_expired`, `list_serial` | the dates; a serial below the highest taken |
+| `list_not_yet`, `list_expired`, `list_serial` | the dates, or the owner's new phone does not count here yet; a serial below the highest taken |
+| `config_phones` | the first list in the reader's own settings: not valid, or without `admin` where it needs one |
+| `package_phones` | the update's own `trusted_phones` are neither the list that counts, nor the known one, nor one that it comes from |
 
-**A new beginning.** When all phones are lost, the ERP makes a list without `prev`, with a higher serial (`desktop_updates.api.restart_phones`). It is never in `chain`, and a
-reader takes it from its own settings only. A reader compares the serial of the list in its settings with the one it has kept, and the higher one counts. So on a Windows
-PC the new setup file, started over the old version, is the visit; before it, the PC refuses every later update list (`approval_unknown`, `chain_broken`) and changes nothing.
+**A new beginning.** When the owner's phone is lost and the other two cannot help, the ERP makes a list without `prev`, with a higher serial (`desktop_updates.api.restart_phones`). It is never in `chain`, and a
+reader takes it from its own settings only. A reader compares the serial of the list in its settings with the one it has kept, and the higher one counts. **Only a setup file brings one:** an update that carries other phones
+is refused (`package_phones`), whoever approved it. So on a Windows PC the new setup file, started over the old version, is the visit; before it, the PC refuses every later update list
+(`approval_unknown`, `chain_broken`) and changes nothing.
 
 **Not on a thin client.** Once a thin client has its first list (signed setting `update.phone_approval`, mode `key-and-phone`), it keeps that on the PC, and no settings file switches it off or
-replaces the first list, also not one with a higher serial: else whoever holds the settings key could swap the phones. After all phones are lost, each thin client needs a visit with a fresh stick.
+replaces the first list, also not one with a higher serial: else whoever holds the settings key could swap the phones. After a new beginning each thin client needs a visit with a fresh stick.
+
+**What the thin client's reader must do with a list of phones v2.** It is switched off and knows only `{"v":1,...,"phones":[...]}`; that form is gone. Before `thinclient` is switched on in `desktop_updates/products.py` it
+
+- reads `owner`, `admin`, `helper` as above, and refuses `v` 1 (`chain_broken` in the chain, `config_phones` in its settings);
+- takes updates from `owner` and `admin` only, changes of the list from `owner` only, and never a list that leaves `admin` out;
+- reads `second` and `stop`, keeps its own 24 hours beside the kept links on `TC_DATA`, and makes the change final as above. Without a store it can write, the hours never end and the list before holds;
+- takes the channel `test`, and a first list without `admin` only there and for `trial...`;
+- passes all 107 cases of `list-roles.json`. Given to the reader: `known_phones`, `known_recovery`, `known_waited_s`, `last_serial`. Expected: the code, `phones_after`, `counts_after`.
 
 **The rest, for the Windows client**
 
@@ -337,6 +386,10 @@ replaces the first list, also not one with a higher serial: else whoever holds t
   the thin client's package is `latest.json`, at most 65,536 bytes, its list `latest.list` beside it, never with
   `too_old_after`, `paused` or `paused_below`; it is off until the owner decides that its image checks the approval. Trial builds have a
   throw-away test phone (`update/cmd/testphone`).
+- **Each site sees its own channel only.** A test site's is `test`, every other site's `stable`; the server decides, not a person. Another channel's build is refused (`release_channel`). The page gives the file for
+  the setup file on a real site only after the administrator was added (`admin_needed`).
+- **Three people.** Whenever somebody is put on the list, or two put in the owner's new phone, everybody on it needs an active employee record (`person_unknown`), and no two the same one (`person_same`). Taking the second administrator
+  off is never blocked. Only the server can check this: a PC sees phones, not people.
 - The node's `GET /updates/status` answers `{"machine_key","version","last_good","reason"}`; the Desk gives it to `desktop_updates.api.pc_told` once an hour.
 
 ## 12. The approval's key in the TPM
@@ -655,6 +708,19 @@ show it. Taking a request and seeing the picture needs neither: every helper's D
 One place in the top bar, `#ph-notice`, beside `#ph-status`; no switch turns it off. It shows the newest message with its button, `+N` for more, and a click opens the list. Only messages without a number of
 their own. The Desk has one function, `notices.put({key, text, actions, stay})` and `notices.drop(key)`; `stay` is `act` (until acted on or dropped), `seen` (until opened or closed) or
 `short` (6 seconds). The same `key` replaces. Every `#ph-saved` message goes through it. The Windows client's `notify` has one more `kind`: `help` ("Someone is seeking help.").
+
+**The update phones tell here too.** The Desk asks `desktop_updates.api.news` and puts each answer under the key `updates-phone`, until it was seen:
+
+- `news()` → `{"ok":true,"news":[{"id":"<row>:<n>","event":"updates_phone","text":"..."}]}`. `text` is a whole sentence of the server; the Desk shows it as it is and makes none of its own. Empty for everybody it is not for.
+- `seen(id)` → `{"ok":true}`. It ends that one message for the person who asks, not for the others. An unknown id, or somebody else's, changes nothing and gets the same answer.
+
+| What happened | Who is told |
+|:--|:--|
+| a phone can now approve updates, or no longer can | the owner |
+| the administrator and the second administrator both approved the owner's new phone | the owner, with the time from which it counts and whom to call |
+| the owner's new phone was stopped | the owner, the administrator and the second administrator |
+
+The same text goes out by mail at once; a mail that fails stops nothing. Kept for 30 days.
 
 ## 19. File requests in mail (P397), the rest of section 16's last part
 

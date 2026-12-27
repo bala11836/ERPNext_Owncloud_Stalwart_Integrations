@@ -1,0 +1,8 @@
+{
+  "_comment": "The copy of the record of what administrators do (P398), on another server than the ERP. Installed as /etc/admin-record/config.json (0600 root:root); read by tools/admin_record_copy.py. The token stands in its own root-only file; the ERP's site config holds only its SHA-256 (admin_record_copy.token_sha256). `address`: the ERP server's private address, when this server cannot reach the name there. `alert` is the mail sender of tools/host_check.py; `to` is the owner's own address, not the administrators' list.",
+  "url": "https://erp.example.com/api/method/erpnext_drive_integrations.admin_record.api.copy",
+  "address": "",
+  "token_file": "/etc/admin-record/token",
+  "folder": "/var/lib/admin-record",
+  "alert": {"smtp_host": "mail.example.com", "smtp_port": 465, "security": "ssl", "username": "alerts@example.com", "password_file": "/etc/admin-record/mail-password", "sender": "alerts@example.com", "to": ["owner@example.com"]}
+}

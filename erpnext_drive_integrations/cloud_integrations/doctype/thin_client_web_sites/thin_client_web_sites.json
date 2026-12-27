@@ -13,7 +13,7 @@
      "description": "Off: at most 20 sites and 100 addresses together. On: 100 and 400. An older image refuses a longer list, so switch it on only when every thin client has the new one."},
     {"fieldname": "asks_per_day", "fieldtype": "Int", "label": "Requests for a site, per person and day", "default": "20",
      "description": "1 to 200"},
-    {"fieldname": "log_days", "fieldtype": "Int", "label": "Days the log is kept", "default": "365", "description": "30 to 3650"},
+    {"fieldname": "log_days", "fieldtype": "Int", "label": "Days the log is kept", "default": "365", "description": "180 to 3650"},
     {"fieldname": "sites", "fieldtype": "Table", "label": "Sites", "options": "Thin Client Web Site", "read_only": 1},
     {"fieldname": "addresses", "fieldtype": "Table", "label": "Addresses", "options": "Thin Client Web Address",
      "read_only": 1},

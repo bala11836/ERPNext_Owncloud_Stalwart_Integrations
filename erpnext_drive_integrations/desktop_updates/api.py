@@ -25,7 +25,7 @@ def first_phones(product=None, name=None):
 @frappe.whitelist(methods=['POST'])
 @computer_changes.limited(20, 'POST')
 def restart_phones(product=None, reason=None):
-    """The owner's computer, when no phone that counts belongs to an administrator any more: ask for a list that begins again.
+    """The owner's computer, when the owner's phone is lost and the other two cannot put in the new one: ask for a list that begins again.
     Every PC then needs a new setup file."""
     require_user()
     return service.restart_phones(product, reason)
@@ -50,10 +50,42 @@ def start_release(product=None, version=None, reason=None, paused=0, false_alarm
 
 @frappe.whitelist(methods=['POST'])
 @computer_changes.limited(60, 'POST')
-def start_phones(product=None, reason=None, add=None, remove=None):
-    """The administrator's computer: ask for another list of the phones that count."""
+def start_phones(product=None, reason=None, add=None, remove=None, helper=None, owner=0):
+    """The owner's computer: ask for another list of the phones that count. `add`: the administrator who signs updates too;
+    `helper`: the second administrator, who signs none; `remove`: a phone's code; `owner`: pass the owner's place on."""
     require_user()
-    return service.start_phones(product, reason, add, remove)
+    return service.start_phones(product, reason, add, remove, helper, owner)
+
+
+@frappe.whitelist(methods=['POST'])
+@computer_changes.limited(20, 'POST')
+def start_owner_phone(product=None, reason=None):
+    """The administrator's or the second administrator's computer: put in the owner's new phone. Both have to approve."""
+    require_user()
+    return service.start_owner_phone(product, reason)
+
+
+@frappe.whitelist(methods=['POST'])
+@computer_changes.limited(20, 'POST')
+def stop_owner_phone(product=None, reason=None):
+    """The computer of whoever has the owner's phone on the list: stop the new one before it counts."""
+    require_user()
+    return service.stop_owner_phone(product, reason)
+
+
+@frappe.whitelist(methods=['GET'])
+def news():
+    """What the Desk's fixed place tells the owner about the phones for updates; empty for everybody else."""
+    require_user()
+    return service.news()
+
+
+@frappe.whitelist(methods=['POST'])
+@computer_changes.limited(60, 'POST')
+def seen(id=None):
+    """The owner has read one of `news`."""
+    require_user()
+    return service.seen(id)
 
 
 @frappe.whitelist(methods=['GET'])

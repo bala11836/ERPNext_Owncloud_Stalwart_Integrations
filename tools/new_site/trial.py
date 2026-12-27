@@ -107,6 +107,11 @@ def wizard_args(email, password):
 
 
 def main():
+    # The trial builds no assets. Frappe reads their list whenever a form is customised, and fails without one.
+    os.makedirs('assets', exist_ok=True)
+    if not os.path.exists('assets/assets.json'):
+        with open('assets/assets.json', 'w') as out:
+            out.write('{}')
     print('A new site')
     frappe_command('new-site', SITE, '--db-root-password', os.environ.get('DB_ROOT', 'throwaway'), '--admin-password', BUILT_IN,
                    '--mariadb-user-host-login-scope=%')

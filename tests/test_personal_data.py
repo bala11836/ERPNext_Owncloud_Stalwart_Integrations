@@ -2042,11 +2042,15 @@ class TheOtherApps(OwnerSite):
 
     def field(self, before=None, **values):
         """A Custom Field as Frappe hands it to the hooks: `before` is what is stored, None for a new one."""
-        doc = Row({'dt': 'Employee', 'fieldname': 'pan_number', 'fieldtype': 'Data', 'label': 'PAN Number', 'permlevel': 1} | values)
-        doc.set = doc.__setitem__
-        doc.is_new = lambda: before is None
-        doc.get_doc_before_save = lambda: before
-        return doc
+        class Field(Row):
+            set = Row.__setitem__
+
+            def is_new(self):
+                return before is None
+
+            def get_doc_before_save(self):
+                return before
+        return Field({'dt': 'Employee', 'fieldname': 'pan_number', 'fieldtype': 'Data', 'label': 'PAN Number', 'permlevel': 1} | values)
 
     def test_a_personal_field_is_never_changed_and_a_new_one_shows_itself_nowhere(self):
         stored = self.field()
@@ -2076,7 +2080,8 @@ class TheOtherApps(OwnerSite):
         module = types.SimpleNamespace(docfield_properties={'label': 'Data', 'in_global_search': 'Check', 'fetch_from': 'Small Text', 'permlevel': 'Int'})
         with mock.patch.dict('sys.modules', {'frappe.custom.doctype.customize_form.customize_form': module}), \
                 mock.patch.object(fake.db, 'exists', lambda kind, name=None: 'Employee-pan_number'), \
-                mock.patch.object(fake, 'get_doc', lambda *a, **k: self.field(stored, name='Employee-pan_number')):
+                mock.patch.object(fake, 'get_meta', lambda *a, **k: types.SimpleNamespace(get_field=lambda field: self.field()), create=True), \
+                mock.patch.object(fake, 'get_doc', lambda *a, **k: self.field(stored, name='Employee-pan_number', permlevel=0)):
             for df in ({'in_global_search': 1}, {'permlevel': 0}, {'fetch_from': 'user.birth_date'}):
                 self.act(A, 'qr')
                 self.assertEqual(self.code(Extended().update_in_custom_field, Row({'fieldname': 'pan_number', 'label': 'PAN Number', 'permlevel': 1} | df), 1), 'server_only', df)

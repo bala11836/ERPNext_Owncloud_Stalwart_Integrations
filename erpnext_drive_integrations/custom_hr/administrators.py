@@ -824,15 +824,18 @@ class CustomizeGuard:
         from frappe.custom.doctype.customize_form.customize_form import docfield_properties
         name = frappe.db.exists('Custom Field', {'dt': self.doc_type, 'fieldname': df.get('fieldname')})
         if name and not _may():
-            field, changed = frappe.get_doc('Custom Field', name), False
-            for key in docfield_properties:
-                if key != 'idx' and (df.get(key) or None) != (field.get(key) or None):
-                    field.set(key, df.get(key))
-                    changed = True
-            if changed and (self.doc_type == 'Employee' and field.get('fieldname') in personal_rules.EMPLOYEE_LEVELS):
-                refuse('server_only')
-            if changed:
-                guard_custom_field(field, 'validate')
+            keys = [key for key in docfield_properties if key != 'idx']
+            differs = lambda other: [key for key in keys if (df.get(key) or None) != (other.get(key) or None)]
+            if self.doc_type == 'Employee' and df.get('fieldname') in personal_rules.EMPLOYEE_LEVELS:
+                # Against what the form showed: its level may stand in a Property Setter and not in the field itself.
+                if differs(frappe.get_meta('Employee', cached=False).get_field(df.get('fieldname'))):
+                    refuse('server_only')
+            else:
+                field = frappe.get_doc('Custom Field', name)
+                if changed := differs(field):
+                    for key in changed:
+                        field.set(key, df.get(key))
+                    guard_custom_field(field, 'validate')
         return super().update_in_custom_field(df, i)
 
 

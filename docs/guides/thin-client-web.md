@@ -181,6 +181,8 @@ default; Frappe's version history records who changed what):
 | `downloads_check_seconds` | 4 | 2 to 60 | how often the Desk looks for new downloads while the web window is open |
 | `handover_max_mb` | 100 | 1 to 100 | the largest Drive file a person may add to the web browser (the thin client takes at most 100 MB) |
 
+The same screen holds the site's locale and "Name on the screen" ([The Desk](desk-portal.md)).
+
 Refusals when saving: `web_setting_out_of_range`, `web_setting_not_a_number`.
 
 **Tests:** `tests/test_desk_web_app.py` (the settings and their screen, the mark, the helper's calls, downloads,
@@ -199,7 +201,11 @@ One list for the thin client and the Windows client, on the page **Websites** (`
 thin clients").
 
 1. **A person** opens an address that is not on the list. The Desk asks why they need it and sends the request. An address on the never
-   list cannot be asked for.
+   list cannot be asked for. The address may also be typed into the command box (Alt+Space): "Ask for ..." leads to the same question
+   ([The Desk](desk-portal.md)).
+   **Known limit, thin client:** a link clicked in Mail, Chat, the office editor or the business system opens a window that the thin client
+   closes; its message to the Desk carries no address (`consent-extension/background.js`), so the person reads "This site is not allowed."
+   and is not asked, also for a site on the list. A link clicked inside the Web window carries its host. In the Windows client both do.
 2. **The administrators** get a line in the alert inbox and see the request at the top of the page. They answer three questions (Is it for our
    work? Can people sign in with a personal account? Can files be sent out through it?), set the ticks and approve, or refuse with a
    reason the person sees. How to judge: SOP [Approving a website](../sop/website-approval.md).
@@ -278,7 +284,7 @@ Fixed in code: 20 addresses per site; a reason of 1 to 300 characters; 600 files
 | `whole_ending` | a public suffix, as a site or beneath one |
 | `never` | the address, or one beneath the site, is on the never list |
 | `no_reason` | no reason, or a longer one than 300 characters |
-| `too_many` | more requests than `asks_per_day` |
+| `too_many` | more requests than `asks_per_day`; the person reads "You have asked for many sites today. Try again tomorrow, or talk to your administrator." |
 | `needs_answers` | the three questions are not answered |
 | `needs_why` | it breaks a guideline (`broken`: `not_work`, `personal_send_out`) and no reason is written |
 | `needs_confirm` | addresses (`hosts`) beneath a site would get "Upload files" (they are new, or the tick is) and the administrator has not said yes to each (`confirmed`) |

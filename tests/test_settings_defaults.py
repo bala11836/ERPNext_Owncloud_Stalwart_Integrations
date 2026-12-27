@@ -235,7 +235,7 @@ def code_defaults():
         'App Crash Settings': {s['key']: s['default'] for s in crash_rules.SETTINGS},
         'Mail Check Settings': {k: v[0] for k, v in monitor.SETTINGS.items()},
         'Desk File Tab Settings': {k: v[0] for k, v in file_tabs.SETTINGS.items()},
-        'Desk Web Settings': {k: v[0] for k, v in web_app.SETTINGS.items()},
+        'Desk Web Settings': {k: v[0] for table in (web_app.SETTINGS, web_app.NAME_SETTINGS) for k, v in table.items()},
         'Thin Client Profile Settings': {**{k: v[0] for k, v in thin_rules.SETTINGS.items()},
                                          **{k: v[0] for k, v in thin_rules.SWITCHES.items()}},
     }

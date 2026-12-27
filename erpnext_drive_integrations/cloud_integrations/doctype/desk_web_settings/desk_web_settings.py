@@ -9,7 +9,8 @@ from erpnext_drive_integrations.portal import site_locale, web_app
 class DeskWebSettings(Document):
     def validate(self):
         try:
-            web_app.check({key: self.get(key) for key in web_app.SETTINGS})
+            for table in (web_app.SETTINGS, web_app.NAME_SETTINGS):
+                web_app.check({key: self.get(key) for key in table}, table)
             site_locale.check(self.get(site_locale.FIELD))
         except (web_app.SettingError, site_locale.SettingError) as e:
             frappe.throw(str(e), title=e.code)

@@ -134,7 +134,7 @@ class InABrowser(shared.Browser):
         self.answers('web_sites_api.ask', {'ok': True, 'state': 'never'})
         page = self.client()
         self.outside(page, {'type': 'blocked', 'host': 'bad.tax.example.net'})
-        self.assertEqual(self.called('ask'), [{'host': 'bad.tax.example.net', 'reason': ''}])
+        self.assertEqual(self.called('ask'), [{'host': 'bad.tax.example.net', 'client': 'windows', 'reason': ''}])
         self.assertEqual(page.evaluate("WEB.filter(x=>x[0]==='open').length"), 0)
         self.assertEqual(self.notice(page), 'This site is not allowed.')
 

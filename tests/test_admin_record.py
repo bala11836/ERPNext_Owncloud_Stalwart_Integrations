@@ -1464,15 +1464,48 @@ class TheReport(Site):
         codes |= {'notice_content_' + kind for kind in kinds - set(content_guard.AT_ONCE) - {'silent', 'unreadable', 'more', 'lowered'}}
         codes |= {'line_pass', 'line_late', 'line_full_rights_ended'} | {f'line_installed_{act}_{role}' for act in ('on', 'off') for role in ('administrator', 'hr_head', 'department_head')}
         codes |= {f'line_area_{act}_{kind}' for act in ('in', 'off', 'no', 'over', 'own', 'not') for kind in ('department', 'project', 'group')}
-        codes |= {'line_area_' + one for one in ('switch_on', 'switch_off', 'own_manager', 'not_manager', 'room', 'changed', 'changed_more', 'afresh')}   # team_tasks/areas.py
+        codes |= {'line_area_' + one for one in ('switch_on', 'switch_off', 'own_manager', 'not_manager', 'own_level', 'not_level', 'room', 'changed', 'changed_more', 'afresh')}   # team_tasks/areas.py
         self.assertEqual(codes, set(rules.SAID))
 
-    def test_a_sentence_the_owner_has_not_agreed_is_not_drawn(self):
+    def test_the_sentences_of_departments_projects_and_groups_are_drawn_as_agreed(self):
+        """Agreed by the owner on 27 December 2026."""
+        head, manager, hr = {'by': 'Priya', 'department': 'Accounts'}, {'by': 'Ravi', 'project': 'A'}, {'by': 'Priya', 'role': 'hr_head', 'group': 'Management'}
+        owner, name = {'by': 'Ravi', 'role': 'owner'}, {'name': 'Anil'}
+        asked = {
+            'in_department': (head, 'Priya (head of Accounts) let Anil into Accounts.'),
+            'off_department': (head, 'Priya (head of Accounts) took Anil out of Accounts.'),
+            'no_department': (head, 'Priya (head of Accounts) did not let Anil into Accounts.'),
+            'over_department': (head, 'Anil can no longer see Accounts. It ended by itself.'),
+            'own_department': (head, 'Priya (head of Accounts) confirmed Anil in Accounts.'),
+            'not_department': (head, 'Priya (head of Accounts) did not confirm Anil in Accounts.'),
+            'in_project': (manager, 'Ravi (project manager of project A) let Anil into project A.'),
+            'off_project': (manager, 'Ravi (project manager of project A) took Anil out of project A.'),
+            'no_project': (manager, 'Ravi (project manager of project A) did not let Anil into project A.'),
+            'over_project': (manager, 'Anil can no longer see project A. It ended by itself.'),
+            'own_project': (manager, 'Ravi (project manager of project A) confirmed Anil in project A.'),
+            'not_project': (manager, 'Ravi (project manager of project A) did not confirm Anil in project A.'),
+            'in_group': (hr, 'Priya (HR Head) let Anil into Management.'),
+            'off_group': (hr, 'Priya (HR Head) took Anil out of Management.'),
+            'no_group': (hr, 'Priya (HR Head) did not let Anil into Management.'),
+            'over_group': (hr, 'Anil can no longer see Management. It ended by itself.'),
+            'own_group': (hr, 'Priya (HR Head) confirmed Anil at the site Management.'),
+            'not_group': (hr, 'Priya (HR Head) did not confirm Anil at the site Management.'),
+            'own_manager': (dict(owner, manager='A'), 'Ravi (owner) confirmed Anil as project manager of project A.'),
+            'not_manager': (dict(owner, manager='A'), 'Ravi (owner) did not confirm Anil as project manager of project A.'),
+            'own_level': (dict(owner, level='Site supervisor or engineer'), 'Ravi (owner) confirmed Anil as Site supervisor or engineer.'),
+            'not_level': (dict(owner, level='Site supervisor or engineer'), 'Ravi (owner) did not confirm Anil as Site supervisor or engineer.'),
+            'switch_on': (owner, 'Ravi (owner) switched on that only the top person of a department or project lets people in.'),
+            'switch_off': (owner, 'Ravi (owner) switched off that only the top person of a department or project lets people in.'),
+            'room': (hr, 'Priya (HR Head) confirmed what the chat room Management belongs to.'),
+            'changed': ({'by': 'Ravi', 'role': 'administrator', 'part': 'department', 'before': 'Stores', 'after': 'Accounts'},
+                        'Ravi (administrator) changed the department of Anil: Stores to Accounts.'),
+            'changed_more': ({'by': 'Ravi', 'role': 'administrator', 'count': 12}, 'Ravi (administrator) changed 12 more of them on that day.'),
+            'afresh': ({}, 'The list of who was let in was lost and begun afresh on the server.')}
+        self.assertEqual({'line_area_' + code for code in asked}, {code for code in rules.SAID if code.startswith('line_area_')})
         at = datetime.datetime(2026, 12, 24, 10, 15, tzinfo=datetime.timezone.utc)
-        page = rules.said([(at, 'line_area_off_department', {'by': 'Priya', 'role': 'hr_head', 'name': 'Anil', 'department': 'Accounts'}),
-                           (at, 'line_area_in_department', {'by': 'Priya', 'name': 'Anil', 'department': 'Accounts'})])
-        self.assertEqual(page, [{'heading': 'Administrators and heads', 'lines': ['Thursday at 10:15: Priya (head of Accounts) let Anil into Accounts.']}])
-        self.assertEqual(rules.NOT_AGREED, {code for code in rules.SAID if code.startswith('line_area_')} - {'line_area_in_department'})
+        for code, (values, sentence) in asked.items():
+            self.assertEqual(rules.said([(at, 'line_area_' + code, dict(name, **values))]),
+                             [{'heading': 'Administrators and heads', 'lines': ['Thursday at 10:15: ' + sentence]}], code)
 
     def test_a_week_that_is_no_week(self):
         with mock.patch.object(service, 'report_on', return_value=True):

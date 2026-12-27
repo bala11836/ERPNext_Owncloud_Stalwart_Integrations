@@ -8,8 +8,8 @@ described in [Thin clients](thin-clients.md) once it lands. This guide covers bo
 
 Office staff on a thin client need a few government sites (income tax, GST, e-way bills) beside the Desk. The thin
 client has one kiosk browser and no address bar, so the owner decided (10 December 2026) on a **Web** app on the Desk's
-bar, like Mail and Drive: it opens a **separate, sandboxed browser window** with tiles of the allowed sites, no address
-bar and no tabs. Since P231 (owner, 12 December 2026) the web window opens **below the Desk bar, like any other app**,
+bar, like Mail and Drive: it opens a **separate, sandboxed browser window** with tiles of the allowed sites, ~~no address
+bar and no tabs~~ (27 December 2026: a tab in which an address can be typed, section 6). Since P231 (owner, 12 December 2026) the web window opens **below the Desk bar, like any other app**,
 with no bar or buttons of its own: the person switches with the Desk bar, and the window keeps its pages while another
 app is in front.
 
@@ -100,7 +100,7 @@ ahead, the Desk tells the thin client to end the web session (the window closes,
 
 | Rule | Who decided, when, why | Decision log |
 |:--|:--|:--|
-| A Web app on the Desk's bar on thin clients: a separate, sandboxed window with tiles of allowed government sites, no address bar, no tabs; it stays open beside the Desk. | Owner, 10 December 2026 (P219). | "The Web app on thin clients, the Desk's side (P219)" |
+| A Web app on the Desk's bar on thin clients: a separate, sandboxed window with tiles of allowed government sites, ~~no address bar, no tabs~~ (replaced 27 December 2026, section 6); it stays open beside the Desk. | Owner, 10 December 2026 (P219). | "The Web app on thin clients, the Desk's side (P219)" |
 | Downloads are saved straight away into the person's Drive, Personal, Downloads. | Owner, 10 December 2026: "go, save straight away". | same |
 | At sign-out, a notice for downloads not saved yet: Save (preselected), Delete (asked twice), Stay. | Owner, 10 December 2026: "at the logoff, let the user get a notice saying his files in memory need to be stored". | same |
 | Only a browser the thin client marked calls its helper; elsewhere nothing is called. | P219 agreement with the thin client side: on an ordinary PC, Chrome would ask the person about the local network. | same |
@@ -188,7 +188,7 @@ Refusals when saving: `web_setting_out_of_range`, `web_setting_not_a_number`.
 **Tests:** `tests/test_desk_web_app.py` (the settings and their screen, the mark, the helper's calls, downloads,
 "Add a file from Drive", the sign-out notice, the scripts parse; P231 `WebBelowTheDeskBar`: the calls in order, run
 with node); `tests/test_desk_app_access.py` (Web in the list);
-`tests/test_web_sites_requests.py` and `tests/test_thinclient_web_sites.py` (section 6).
+`tests/test_web_sites_requests.py`, `tests/test_web_sites_address.py` and `tests/test_thinclient_web_sites.py` (section 6).
 
 ## 6. Which websites, and files to and from them (P374, P397; the ERP's side)
 
@@ -200,13 +200,15 @@ with node); `tests/test_desk_app_access.py` (Web in the list);
 One list for the thin client and the Windows client, on the page **Websites** (`/thin-client-web-sites`; until 26 December 2026 "Web sites on
 thin clients").
 
-1. **A person** opens an address that is not on the list. The Desk asks why they need it and sends the request. An address on the never
-   list cannot be asked for. The address may also be typed into the command box (Alt+Space): "Ask for ..." leads to the same question
-   ([The Desk](desk-portal.md)).
+1. **A person** types or pastes an address into a new tab (the `+` of the outside window), or follows a link to a site that is not on the list. The tab
+   shows the client's own page: "This site is not on our list. Why do you need it?", the full address, a box for the reason and "Ask admin to allow". An
+   address on the never list cannot be asked for. ~~The address may also be typed into the command box (Alt+Space).~~ (Replaced 27 December 2026: it is for
+   commands only.) On a thin client without the new page, and for an address blocked inside a page, the Desk asks as before; that request holds the host only.
    **Known limit, thin client:** a link clicked in the business system, the documents app or an ONLYOFFICE plug-in opens a window that the thin client
    closes; its message to the Desk carries no address (`consent-extension/background.js`), so the person reads "This site is not allowed."
    and is not asked, also for a site on the list. Mail, Chat, Drive and the editor tell the Desk the host themselves ([The Desk](desk-portal.md)). A link clicked inside the Web window carries its host. In the Windows client both do.
-2. **The administrators** get a line in the alert inbox and see the request at the top of the page. They answer three questions (Is it for our
+2. **The administrators** get a line in the alert inbox and see the request at the top of the page: who, why, the full address and the page whose link led
+   there (both as text, never a link), from which client and when. They answer three questions (Is it for our
    work? Can people sign in with a personal account? Can files be sent out through it?), set the ticks and approve, or refuse with a
    reason the person sees. How to judge: SOP [Approving a website](../sop/website-approval.md).
 3. **An approval that breaks a guideline** needs a written reason and goes to the alert inbox, unread for the other administrators.
@@ -233,6 +235,9 @@ thin clients").
 | An address beneath a site with "Upload files" gets the files too, so the page says so first (Add / Cancel): before an address is added, and for each address already there when "Upload files" is ticked later. After one Cancel the tick stays off and the list stays as it is. The server takes neither without it. The log's line `address_added` then says `upload`. Without the tick nothing is asked. | Owner, 27 December 2026. |
 | Approving a website is done on the page only, without the key phone: an exception to the rule that approvals are confirmed there. Administrators only; the never list, the three questions and the log stand in its place. | Owner, 27 December 2026: "on the page only". `tests/test_presence_gates.py` (`ON_THE_PAGE`) names it, so any other new decision still needs the phone. |
 | An administrator may decide their own request; the log says so. | Owner, 26 December 2026 (a site may have one administrator). |
+| A person types the address and asks from the blocked page; the administrator gets the full address. | Owner, 27 December 2026: "yes, build the + tab and ask admin button". Replaces "no address bar" (10 December 2026) and the command box. The alternative was a separate "Ask for a website" button. |
+| The list is decided by the host alone; the server takes it out of the address itself, and a different one sent beside it is refused. | Design: else a harmless host is asked for with another site's address beneath it. |
+| The full address stands in the request only, for the page **Websites**. The log, the alerts, the errors, the version history and the administrators' record hold the host. The part after `?` is deleted with the answer, the rest 30 days later; the page it came from is kept without that part from the start. An address inside the reason is cut to its host in the log and the alert at once, and in the request with the answer. | Design (contract, 27 December 2026): an address can hold a name, a number or a key to somebody's account. |
 | What a person only tried to open is not kept; a request, a decision and a file are. | P236 (13 December 2026): never the sites visited. |
 | The two file lists are always sent to the thin clients, also empty. | A thin client reads a missing list as "every site has it", so that an image that comes before this ERP changes nothing. |
 
@@ -283,6 +288,8 @@ Fixed in code: 20 addresses per site; a reason of 1 to 300 characters; 600 files
 | `own_site` | one of our own hosts, also one only the settings profile knows (`allowed_hosts`): the publisher then refuses the list, and the new address under our own domain is meant. When several new ones could be meant, `not_address` names them |
 | `whole_ending` | a public suffix, as a site or beneath one |
 | `never` | the address, or one beneath the site, is on the never list |
+| `failed` | `ask`, `ask_from_pc`: something broke on the server, nothing was kept (status 500). The error log names the kind of error only: Frappe would otherwise keep the address with it |
+| `tc_bad_ticket`, `tc_old_ticket`, `ws_not_work`, `ws_unavailable` | the thin client's calls: no ticket of ours or its account is switched off; too old; not a Work session (status 403); no rate limiter (503) |
 | `no_reason` | no reason, or a longer one than 300 characters |
 | `too_many` | more requests than `asks_per_day`; the person reads "You have asked for many sites today. Try again tomorrow, or talk to your administrator." |
 | `needs_answers` | the three questions are not answered |
@@ -306,6 +313,11 @@ saved"; the list is never sent without them. An hourly job sends the list again 
 
 **What this does not stop:** a big host with many people's sites beneath it that is no public suffix itself (`amazonaws.com`); another address of the same organisation (`www.` or a second domain) is a new site with new answers; an address added beneath a site is checked against the never list and logged, but asks no questions (only the confirmation above); the ERP writes down
 the files a client reports, and cannot see one a client does not report; a person who can run code on the server can change everything.
+
+**The calls for asking:** `ask` (the person at the Desk: `url`, `from_url`, `client` = `windows` or `thin`, `reason`; or `host` alone) and `ask_from_pc` (the thin client's web
+helper, a guest with the Work session's `ticket`; the person is the ticket's, 600 calls a minute per address). An address is `https` or `http`, at most 2,000 characters, without a name, a
+password or a port of its own; else `not_address`. `mark_for_pc` gives the thin client the name and the time to draw over the outside window ([The Desk](desk-portal.md)).
+In the Windows client the page in the tab never calls the ERP: the Desk does it for the page (`{type: "ask"}`, `desktopClient.web.answered`).
 
 ### Setup checklist
 

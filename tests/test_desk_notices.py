@@ -8,17 +8,13 @@ Drive's page, for the Windows client, for the thin client's extension and for th
 This file: the pure parts, the place for messages, and asking for websites. The rest, in files that can run side by side:
 `test_desk_notices_web.py`, `_help.py`, `_helper.py`, `_files.py`, `_mail.py`, `_news.py`, `_name.py`; common: `desk_notices_page.py`. Written with AI assistance.
 """
-import importlib.util
 import json
 import shutil
-import sys
-import types
 import unittest
-from unittest import mock
 
 from tests import desk_notices_page as shared
 from tests import test_desk_windows_client as wc
-from tests.desk_notices_page import COVER, PAGE, RELAY_PASS, ROOT, SITE, SUPPORT, THIN_WEB, part
+from tests.desk_notices_page import COVER, PAGE, RELAY_PASS, SITE, THIN_WEB, part
 
 
 @unittest.skipUnless(shutil.which('node'), 'needs node')
@@ -120,30 +116,6 @@ console.log(JSON.stringify([b([0,44,1000,600],1,0,0),b([10.2,44.5,20.1,50],1.25,
         out = wc.node(part('P374-MODEL') + 'const s=webSiteList(%s);console.log(JSON.stringify(["x.a.example","B.A.example","nota.example","c.example","",null,"a.example/x"].map(h=>webSiteOf(h,s))));' % json.dumps(sites))
         self.assertEqual(out, ['a', 'b', '', '', '', '', ''])
 
-    def test_what_counts_as_a_typed_address(self):
-        typed = {'icegate.example.org': 'icegate.example.org', ' https://Icegate.Example.org/x?y=1#z ': 'icegate.example.org', 'HTTPS://a-b.example.org': 'a-b.example.org',
-                 'leave': '', 'example.': '', 'icegate.example.org.': '', 'http://icegate.example.org': '', 'ftp://a.example.org': '', 'javascript:a.example.org': '',
-                 '10.0.0.1': '', 'https://192.168.1.10/admin': '', '1.2.3.0x4': '', 'a.example.org:8443': '', 'user@example.org': '', 'https://u:p@a.example.org': '',
-                 'a.example.org b': '', 'a..example.org': '', 'https:///a.example.org': '', 'https://a.example.org\\x': '', 'https://a.example.org/' + 'x' * 300: '', '': '',
-                 'erp.ours.example': '', 'https://drive.ours.example/f': '', 'ours.example': '', 'notours.example': 'notours.example', 'chat.example.net': '', 'x.chat.example.net': '', 'example.net': 'example.net'}
-        out = wc.node(part('P374-MODEL') + 'console.log(JSON.stringify(%s.map(t=>typedHost(t,["ours.example","chat.example.net",""]))));' % json.dumps(list(typed)))
-        self.assertEqual(dict(zip(typed, out)), typed)
-
-
-class OurOwnDomain(unittest.TestCase):
-    def test_the_server_tells_the_page_its_own_domain(self):
-        frappe, boot, oauth = types.ModuleType('frappe'), types.ModuleType('frappe.boot'), types.ModuleType('frappe.utils.oauth')
-        boot.get_app_data, oauth.get_oauth2_authorize_url = None, None
-        with mock.patch.dict(sys.modules, {'frappe': frappe, 'frappe.boot': boot, 'frappe.utils': types.ModuleType('frappe.utils'), 'frappe.utils.oauth': oauth}):
-            spec = importlib.util.spec_from_file_location('place_holder_own', ROOT / 'erpnext_drive_integrations/www/place_holder.py')
-            page = importlib.util.module_from_spec(spec)
-            spec.loader.exec_module(page)
-            for host, own in (('erp.example.co.in', 'example.co.in'), ('ERP.example.com:443', 'example.com'), ('localhost', ''), ('10.0.0.1:8000', ''), ('', '')):
-                frappe.local = types.SimpleNamespace(request=types.SimpleNamespace(host=host))
-                self.assertEqual(page.own_domain(), own, host)
-            frappe.local = types.SimpleNamespace()
-            self.assertEqual(page.own_domain(), '')
-        self.assertIn('data-own="{{ own_domain | e }}"', PAGE)
 
 
 @unittest.skipUnless(wc.CHROME and wc.sync_playwright, 'needs Playwright for Python and Chrome')
@@ -227,7 +199,7 @@ accept:[...document.querySelectorAll('#ph-notice-acts button')].every(b=>{const 
         page.click('#ph-web-ask-go')
         self.run_on(page, 1000)
         self.assertEqual((self.notice(page), self.buttons(page)), ('Sent to your administrator.', ['OK']))
-        self.assertEqual(self.called('ask')[-1], {'host': 'tender.example.org', 'reason': 'For the tender'})
+        self.assertEqual(self.called('ask')[-1], {'host': 'tender.example.org', 'client': 'windows', 'reason': 'For the tender'})
         self.press(page, 'OK')
         self.run_on(page, 3000)
         for _ in range(3):              # going back in the site: refused again without a click
@@ -240,141 +212,51 @@ accept:[...document.querySelectorAll('#ph-notice-acts button')].every(b=>{const 
         self.assertTrue(box.is_visible())
         page.click('#ph-web-ask-cancel')
         self.run_on(page, 3000)
-        self.assertEqual([b for b in self.called('ask') if b['reason']], [{'host': 'tender.example.org', 'reason': 'For the tender'}], 'cancelled: nothing sent')
+        self.assertEqual([b for b in self.called('ask') if b['reason']], [{'host': 'tender.example.org', 'client': 'windows', 'reason': 'For the tender'}], 'cancelled: nothing sent')
         self.outside(page, {'type': 'blocked', 'host': 'mail.example.org'})
         self.assertFalse(box.is_visible())
         self.assertEqual(self.notice(page), 'This site is not allowed.')
 
-    def test_a_typed_address_on_the_list_opens(self):
-        self.states()
-        page = self.client()
-        self.assertEqual(self.typed(page, 'https://tax.example.net/pay'), [['Open tax.example.net'], ''])
-        self.assertEqual(self.called('ask'), [{'host': 'tax.example.net', 'reason': ''}], 'the host only, never what follows it')
-        self.assertEqual(page.evaluate("WEB.filter(x=>x[0]==='open')"), [], 'nothing before the person chooses it')
-        page.keyboard.press('Enter')
-        self.run_on(page, 3000)
-        self.assertFalse(page.locator('#ph-commands').is_visible())
-        self.assertEqual(page.evaluate("WEB.filter(x=>x[0]==='open')"), [['open', 'tax']])
+    def test_the_command_box_is_for_commands_only(self):
+        for page in (self.client, lambda: self.base(client=False, query='?thinclient=1', first=THIN_WEB)):
+            self.states()
+            self.calls.clear()
+            page = page()
+            for text in ('tax.example.net', 'https://tax.example.net/pay', 'tender.example.org', 'mail.example.org'):
+                self.assertEqual(self.typed(page, text), [[], 'No command found.'], text)
+                page.keyboard.press('Enter')
+            self.assertEqual(self.typed(page, 'sign out'), [['Sign out'], ''])
+            self.assertEqual(self.called('ask'), [])
 
-    def test_a_typed_address_that_is_not_on_the_list_is_asked_for(self):
-        self.states()
-        page = self.client()
-        for turn in range(2):           # the second time at once too: the person chose it
-            self.assertEqual(self.typed(page, 'tender.example.org'), [['Ask for tender.example.org'], ''])
-            self.assertFalse(page.locator('#ph-web-ask').is_visible())
-            self.assertEqual([b for b in self.called('ask') if b['reason']], [])
-            page.click('#ph-cmd-list [role=option]')
-            self.run_on(page, 1000)
-            self.assertEqual(page.locator('#ph-web-ask p').inner_text(), 'This site is not on our list. Why do you need it?')
-            if not turn:
-                page.click('#ph-web-ask-cancel')
-                self.run_on(page, 1000)
-        page.keyboard.type('For the tender')
-        page.click('#ph-web-ask-go')
+    def answered(self, page, **event):
+        page.evaluate("([e])=>{window.SAID=[];EXTRA.web.answered=x=>{SAID.push(x);};if(desktopClient.web)desktopClient.web.answered=EXTRA.web.answered;OUTSIDE(e);}", [dict(type='ask', **event)])
         self.run_on(page, 1000)
-        self.assertEqual(self.notice(page), 'Sent to your administrator.')
-        self.assertEqual([b for b in self.called('ask') if b['reason']], [{'host': 'tender.example.org', 'reason': 'For the tender'}])
+        return page.evaluate('SAID')
 
-    def test_a_typed_address_that_is_never_allowed(self):
-        self.states()
-        page = self.client()
-        self.assertEqual(self.typed(page, 'mail.example.org'), [[], 'This site is not allowed.'])
-        page.keyboard.press('Enter')
-        self.run_on(page, 3000)
-        self.assertTrue(page.locator('#ph-commands').is_visible(), 'nothing to press')
-        self.assertEqual((self.notice(page), page.evaluate("WEB.filter(x=>x[0]==='open')")), ('', []))
-        self.assertEqual(self.typed(page, 'mail.example.orgx'), [['Ask for mail.example.orgx'], ''], 'the text goes with the address')
-
-    def test_a_typed_address_already_asked_for(self):
-        self.states()
-        page = self.client()
-        self.assertEqual(self.typed(page, 'waiting.example.org'), [['Ask for waiting.example.org'], ''])
-        page.keyboard.press('Enter')
-        self.run_on(page, 3000)
-        self.assertEqual((self.notice(page), page.locator('#ph-web-ask').is_visible()), ('Sent to your administrator.', False))
-
-    def test_what_offers_nothing(self):
-        self.states()
-        page = self.client()
-        for text in ('erp.example.com', 'drive.example.com', 'https://mail.example.com/x', '10.0.0.1', 'http://tender.example.org', 'tender', 'a@tender.example.org'):
-            self.assertEqual(self.typed(page, text), [[], 'No command found.'], text)
-        self.assertEqual(self.called('ask'), [])
-        self.assertEqual(self.typed(page, 'co.in'), [[], 'No command found.'], 'the ERP takes it for no address')
-
-    def test_our_own_domain_from_the_server_offers_nothing(self):
-        self.states()
-        page = self.client()
-        page.evaluate("document.getElementById('ph-commands').dataset.own='tender.example.org'")
-        self.assertEqual(self.typed(page, 'www.tender.example.org'), [[], 'No command found.'])
-        self.assertEqual(self.called('ask'), [])
-
-    def test_no_call_at_every_key_and_none_for_an_older_text(self):
-        self.states()
-        page = self.client()
-        page.keyboard.press('Alt+Space')
-        for n in range(1, len('tender.example.org') + 1):
-            page.fill('#ph-cmd-find', 'tender.example.org'[:n])
-            page.clock.run_for(100)
-        self.assertEqual(self.called('ask'), [])
-        self.assertEqual(page.locator('#ph-cmd-none').inner_text(), '', 'not "No command found." while it is looked up')
-        self.run_on(page, 2000)
-        self.assertEqual([b['host'] for b in self.called('ask')], ['tender.example.org'])
-        for text in ('tender.example.org/a', 'tender.example.org/ab', 'tender.example.org'):
-            self.assertEqual(self.typed(page, text)[0], ['Ask for tender.example.org'], text)
-        self.assertEqual(len(self.called('ask')), 1, 'known while the box is open')
-        page.fill('#ph-cmd-find', 'gone.example.org')
-        page.clock.run_for(100)
-        page.keyboard.press('Escape')
-        self.run_on(page, 2000)
-        self.assertEqual(len(self.called('ask')), 1, 'closed: not asked')
-
-    def test_commands_stay_above_the_typed_address(self):
-        self.states()
-        page = self.base(first=SUPPORT, commands=[{'name': 'Site tender.example.org papers', 'path': '/desk/papers'}])
-        self.assertEqual(self.typed(page, 'tender.example.org')[0], ['Site tender.example.org papers', 'Ask for tender.example.org'])
-        self.assertEqual(page.locator('#ph-cmd-list [aria-selected=true]').inner_text(), 'Site tender.example.org papers')
-        page.keyboard.press('ArrowDown')
-        page.keyboard.press('Enter')
-        self.run_on(page, 3000)
-        self.assertTrue(page.locator('#ph-web-ask').is_visible())
-
-    def test_a_typed_address_without_the_erps_answer(self):
+    def test_the_clients_own_page_asks_through_the_desk(self):
         self.answers('web_sites_api.sites', {'sites': [SITE]})
-        self.answers('web_sites_api.ask', None)
-        page = self.client()
-        self.assertEqual(self.typed(page, 'tender.example.org'), [[], 'No command found.'])
-        self.assertEqual(self.typed(page, 'tax.example.net'), [['Open tax.example.net'], ''], 'the list this page has')
+        for says, state in (({'ok': False, 'error': 'no_reason'}, 'no_reason'), ({'ok': True, 'state': 'sent'}, 'sent'), ({'ok': True, 'state': 'waiting'}, 'waiting'),
+                            ({'ok': True, 'state': 'allowed'}, 'allowed'), ({'ok': True, 'state': 'never'}, 'never'), ({'ok': False, 'error': 'too_many'}, 'too_many'),
+                            ({'ok': False, 'error': 'not_address'}, 'not_address'), ({'ok': False, 'error': 'failed'}, 'failed'), (None, 'failed'), ({'ok': True, 'state': 'x'}, 'failed')):
+            self.answers('web_sites_api.ask', says)
+            page = self.client()
+            self.calls.clear()
+            lists = page.evaluate("WEB.filter(x=>x[0]==='sites').length")
+            got = self.answered(page, id='a1', url='https://tender.example.org/x?y=1', from_url='https://tax.example.net/', reason='For the tender')
+            self.assertEqual(got, [{'id': 'a1', 'state': state}])
+            self.assertEqual(self.called('ask'), [{'url': 'https://tender.example.org/x?y=1', 'from_url': 'https://tax.example.net/', 'client': 'windows', 'reason': 'For the tender'}])
+            self.assertEqual((page.locator('#ph-web-ask').is_visible(), self.notice(page)), (False, ''), 'the words stand in the tab')
+            if state == 'allowed':
+                self.assertGreater(page.evaluate("WEB.filter(x=>x[0]==='sites').length"), lists, 'the new list comes first')
 
-    def test_a_long_typed_address_on_a_narrow_screen(self):
+    def test_the_clients_own_page_asks_for_the_state_only_and_never_without_a_number(self):
         self.states()
         page = self.client()
-        page.set_viewport_size({'width': 320, 'height': 600})
-        self.typed(page, '.'.join(['a' * 60] * 3) + '.example.org')
-        self.assertEqual(page.evaluate("(()=>{const b=document.getElementById('ph-commands'),l=document.getElementById('ph-cmd-list');return[b.scrollWidth-b.clientWidth,l.scrollWidth-l.clientWidth];})();"), [0, 0])
-
-    def test_a_typed_address_in_a_browser_and_where_the_web_app_is_not(self):
-        self.states()
-        for page in (self.base(client=False), self.base()):
-            self.assertEqual(self.typed(page, 'tender.example.org'), [[], 'No command found.'])
+        self.assertEqual(self.answered(page, url='https://tender.example.org/'), [])
         self.assertEqual(self.called('ask'), [])
-
-    def test_a_typed_address_on_the_thin_client(self):
-        self.states()
-        page = self.base(client=False, query='?thinclient=1', first=THIN_WEB)
-        page.evaluate('WEBNOW.show=200')
-        for _ in range(20):
-            self.run_on(page, 1000)
-            if page.locator('#ph-web').is_visible():
-                break
-        self.assertEqual(self.typed(page, 'https://tax.example.net/pay')[0], ['Open tax.example.net'])
-        page.keyboard.press('Enter')
-        self.run_on(page, 2000)
-        self.assertTrue(page.evaluate('WEBNOW.shown'))
-        self.assertEqual(page.evaluate('WEBNOW.site'), 'tax')
-        self.assertEqual(self.typed(page, 'tender.example.org')[0], ['Ask for tender.example.org'])
-        page.keyboard.press('Enter')
-        self.run_on(page, 3000)
-        self.assertTrue(page.locator('#ph-web-ask').is_visible())
+        self.answers('web_sites_api.ask', {'ok': False, 'error': 'no_reason'})
+        self.assertEqual(self.answered(page, id=7, url='https://tender.example.org/', from_url=None), [{'id': 7, 'state': 'no_reason'}])
+        self.assertEqual(self.called('ask'), [{'url': 'https://tender.example.org/', 'from_url': '', 'client': 'windows', 'reason': ''}])
 
 
 if __name__ == '__main__':

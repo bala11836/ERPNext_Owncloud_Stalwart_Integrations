@@ -651,7 +651,7 @@ MAILBOXES, SIGN_IN, SETTINGS = 'Mailboxes', 'Sign-in service', 'Settings'
 PASSES, INSTALLED = 'Browser passes', 'Administrators and heads'
 LINKS = ' Open invitations for: {links}.'
 LINKS_SHOWN = False   # a proposal the owner has not seen: not shown before it is agreed
-AREAS = 'Departments, projects and groups'      # a proposal, shown only once its sentences are agreed (NOT_AGREED)
+AREAS = INSTALLED     # a heading of their own, 'Departments, projects and groups', is proposed and not agreed
 SAID = {
     'line_mailbox_shared': (MAILBOXES, '{by} let {name} open the shared mailbox {mailbox}.{why}'),
     'line_mailbox_left': (MAILBOXES, '{by} let {name} read {box}, who has left, until {until}.{why}'),
@@ -702,6 +702,8 @@ SAID = {
     'line_area_not_project': (AREAS, '{by} (project manager of project {project}) did not confirm {name} in project {project}.'),
     'line_area_own_group': (AREAS, '{by} confirmed {name} at the site {group}.'),
     'line_area_not_group': (AREAS, '{by} did not confirm {name} at the site {group}.'),
+    'line_area_own_level': (AREAS, '{by} confirmed {name} as {level}.'),
+    'line_area_not_level': (AREAS, '{by} did not confirm {name} as {level}.'),
     'line_area_own_manager': (AREAS, '{by} confirmed {name} as project manager of project {manager}.'),
     'line_area_not_manager': (AREAS, '{by} did not confirm {name} as project manager of project {manager}.'),
     'line_area_in_department': (INSTALLED, '{by} (head of {department}) let {name} into {department}.'),
@@ -717,9 +719,6 @@ SAID = {
     'line_area_no_group': (AREAS, '{by} did not let {name} into {group}.'),
     'line_area_over_group': (AREAS, '{name} can no longer see {group}. It ended by itself.'),
 }
-# Sentences (and the heading AREAS) the owner has not agreed yet: such an event is kept in its sealed record and not drawn. The rule they belong to
-# is off by default (team_tasks/areas.py); agree them before it is switched on, and empty this.
-NOT_AGREED = frozenset(code for code in SAID if code.startswith('line_area_')) - {'line_area_in_department'}
 ROLES = {'hr_head': 'HR Head', 'owner': 'owner', 'administrator': 'administrator', 'server': 'on the server'}
 MOVING = 'Set-up and data moving, {days}: {n}.'   # what an administrator did in a window the owner opened
 NOT_MOVING = ('rights', 'approve', 'pass', 'console')
@@ -742,7 +741,7 @@ def _sentence(at, code, values):
         n = int(given['count'])
         given['changes'] = 'Nothing was changed.' if n == 0 else '1 change was made.' if n == 1 else f'{n:,} changes were made.'
     given['open'] = LINKS.format(links=given['links']) if LINKS_SHOWN and 'links' in given else ''
-    words = dict.fromkeys(('name', 'mailbox', 'value', 'department', 'whose', 'project', 'group', 'manager', 'part', 'before', 'after'), 'not known')
+    words = dict.fromkeys(('name', 'mailbox', 'value', 'department', 'whose', 'project', 'group', 'manager', 'level', 'part', 'before', 'after'), 'not known')
     words.update(given, by=doer(given), why=f' Reason: {given["reason"]}' if 'reason' in given else '',
                  used=f' Also used by: {given["others"]}.' if 'others' in given else '',
                  box='the mailbox ' + (f'of {given["whose"]}' if 'whose' in given else given.get('mailbox', 'not known')),
@@ -755,8 +754,6 @@ def said(events, whole=True, waits=False):
     has not confirmed the list of heads and administrators."""
     parts = {}
     for at, code, values in sorted(events, key=lambda each: each[0]):
-        if code in NOT_AGREED:
-            continue
         if code not in SAID:
             whole = False
             continue

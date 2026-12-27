@@ -19,7 +19,10 @@
     "decided_by",
     "decided_at",
     "answer",
-    "seen"
+    "seen",
+    "url",
+    "from_url",
+    "client"
   ],
   "fields": [
     {
@@ -88,6 +91,37 @@
       "fieldtype": "Check",
       "label": "Seen by the person",
       "default": "0",
+      "read_only": 1
+    },
+    {
+      "fieldname": "url",
+      "fieldtype": "Small Text",
+      "label": "Full address",
+      "description": "Only on the page Websites. Without the part after ? once answered, empty 30 days later.",
+      "read_only": 1,
+      "hidden": 1,
+      "permlevel": 1,
+      "no_copy": 1,
+      "print_hide": 1,
+      "report_hide": 1
+    },
+    {
+      "fieldname": "from_url",
+      "fieldtype": "Small Text",
+      "label": "From the page",
+      "description": "As the full address, never with the part after ?.",
+      "read_only": 1,
+      "hidden": 1,
+      "permlevel": 1,
+      "no_copy": 1,
+      "print_hide": 1,
+      "report_hide": 1
+    },
+    {
+      "fieldname": "client",
+      "fieldtype": "Select",
+      "label": "Client",
+      "options": "\nwindows\nthin",
       "read_only": 1
     }
   ],

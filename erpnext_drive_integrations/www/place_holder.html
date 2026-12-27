@@ -1390,10 +1390,13 @@ function declinedText(m){const from=outsideWords(m.sender,80),what=outsideWords(
 /* P397-MODEL-END */
 /* P397 (owner, 27 December 2026): the sender of a mail will not send the file. Told until seen, as above; also in a PC's browser.
    ok: false means switched off: not asked again in this load. */
-if(!ownWindow){let on=true;const seen=new Set();async function requestNews(){if(document.hidden||!on)return;const a=await deskErp('file_links.file_requests.news');if(!a)return;if(a.ok!==true||!Array.isArray(a.news)){on=false;return;}
- for(const m of a.news.slice(0,20)){const id=m&&m.event==='declined'&&typeof m.id==='string'?m.id:'',key='file-request:'+id,text=id&&declinedText(m);if(!text||seen.has(id)||notices.has(key))continue;
-  notices.put({key,text,stay:'seen',gone:()=>{seen.add(id);void deskErp('file_links.file_requests.seen',{id}).then(r=>{if(!r)seen.delete(id);});}});}}
- setTimeout(()=>void requestNews(),10000);setInterval(()=>void requestNews(),300000);}
+function erpNews(calls,event,named,textOf){if(ownWindow)return;let on=true;const seen=new Set();async function ask(){if(document.hidden||!on)return;const a=await deskErp(calls+'.news');if(!a)return;if(a.ok!==true||!Array.isArray(a.news)){on=false;return;}
+ for(const m of a.news.slice(0,20)){const id=m&&m.event===event&&typeof m.id==='string'?m.id:'',key=named+':'+id,text=id&&textOf(m);if(!text||seen.has(id)||notices.has(key))continue;
+  notices.put({key,text,stay:'seen',gone:()=>{seen.add(id);void deskErp(calls+'.seen',{id}).then(r=>{if(!r)seen.delete(id);});}});}}
+ setTimeout(()=>void ask(),10000);setInterval(()=>void ask(),300000);}
+erpNews('file_links.file_requests','declined','file-request',declinedText);
+/* The owner reads that a phone may approve updates, or may no longer (27 December 2026): the ERP's own words; nobody else gets one. */
+erpNews('desktop_updates.api','updates_phone','updates-phone',m=>typeof m.text==='string'?m.text:'');
 /* P347 (owner, 26 December 2026): help. A person asks ("Get help", first in their menu); a helper sees this window inside their own
    Desk, view only (CONTRACT.md, section 17). This page asks, says what the ERP says, and covers. The question "Allow / Decline" and the
    strip while somebody looks are drawn by the thin client or the Windows client itself, never by this page: a page could be made to

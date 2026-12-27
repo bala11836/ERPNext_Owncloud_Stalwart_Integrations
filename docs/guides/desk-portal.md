@@ -684,7 +684,7 @@ the message gets a second line of the bar and the applications start below it. I
 | Message | How long it stays |
 |---|---|
 | A request for help, a file somebody offers with LocalSend | until answered, cancelled or ended |
-| A website approved or refused; a file not saved; a file back from the archive; a sender who will not send a file; a problem with a number | until opened in the list, answered or closed (×) |
+| A website approved or refused; a file not saved; a file back from the archive; a sender who will not send a file; a problem with a number; for the owner, a phone that may or may no longer approve updates | until opened in the list, answered or closed (×) |
 | A file saved | 6 seconds |
 
 **Help, for the person.** "Get help" is first in the person's menu. It shows only where the screen can be viewed: on a thin client whose
@@ -755,7 +755,8 @@ and downloads), `P198-ARCHIVE`, `P347-MODEL` (boxes, the covering, texts) and th
 picture is `public/support_help/viewer.js`, loaded only when a view opens.
 
 Calls to the ERP: `support_help.api` (`ask`, `cancel`, `keep_waiting`, `mine`, `end`, `list`, `take`, `drop`, `viewer`, `may_show`),
-`file_links.file_requests` (`state`, `ask`, for Mail; `news`, `seen`), `thinclient_sessions.web_sites_api` (`sites`, `ask`, `answers`, `seen`, `record`), `file_archive.api` (`state`, `ask`, `news`, `seen`).
+`file_links.file_requests` (`state`, `ask`, for Mail; `news`, `seen`), `desktop_updates.api` (`news`, `seen`: the ERP's own text for the owner, asked as
+rarely as the file requests' news and stopped the same way), `thinclient_sessions.web_sites_api` (`sites`, `ask`, `answers`, `seen`, `record`), `file_archive.api` (`state`, `ask`, `news`, `seen`).
 
 | Refusal | What the person reads |
 |---|---|

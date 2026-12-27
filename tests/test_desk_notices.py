@@ -1427,6 +1427,28 @@ const at='https://erp.example.com/received-file?id='+'a'.repeat(43);console.log(
             self.assertGreater(len(self.called('news')), 1)
             self.assertEqual(self.notice(page), '')
 
+    def test_the_owner_reads_about_the_phones_for_updates(self):
+        text = "Meena's phone can now approve updates. <b>Asha</b> approved this on 27 December at 14:30."
+        self.answers('desktop_updates.api.news', {'ok': True, 'news': [{'id': 'E-1:0', 'event': 'updates_phone', 'text': text}, {'id': 'E-1:1', 'event': 'other', 'text': 'x'},
+                                                                       {'id': 'E-1:2', 'event': 'updates_phone', 'text': 5}, {'event': 'updates_phone', 'text': 'x'}, None]})
+        self.answers('desktop_updates.api.seen', {'ok': True})
+        page = self.base(client=False)
+        self.run_on(page, 15000)
+        self.assertEqual((self.notice(page), page.locator('#ph-notice-more').is_visible(), self.called('seen')), (text, False, []))
+        self.run_on(page, 60000)
+        self.assertEqual(self.notice(page), text, 'until seen')
+        page.click('#ph-notice-acts button')
+        self.run_on(page, 301000)
+        self.assertEqual((self.called('seen'), self.notice(page)), ([{'id': 'E-1:0'}], ''))
+
+    def test_the_news_about_phones_costs_others_one_call_now_and_then(self):
+        self.answers('desktop_updates.api.news', [{'ok': True, 'news': []}, {'ok': False, 'code': 'not_available'}])
+        page = self.base(client=False)
+        self.run_on(page, 100000)
+        self.assertEqual(len(self.called('news')), 1)
+        self.run_on(page, 601000)
+        self.assertEqual((len(self.called('news')), self.notice(page)), (2, ''), 'switched off: not asked again')
+
     def test_file_requests_switched_off_are_asked_about_once(self):
         self.answers('file_requests.news', {'ok': False, 'code': 'not_available'})
         page = self.base(client=False)

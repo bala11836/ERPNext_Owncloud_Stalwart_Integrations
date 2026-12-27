@@ -199,6 +199,7 @@ class UpdateCardTest {
         // Back, and still off.
         assertEquals(1, count(UpdateWords.CANNOT_SWITCH))
         wanted()
+        busy = true // a beat of the phone may begin at the same moment (U42)
         desk.goOn()
         assertEquals("back at the app it goes on by itself", listOf("begun"), begun)
     }

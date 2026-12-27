@@ -150,7 +150,8 @@ class UpdateDesk(
         val step = AppUpdate.now.value.step
         if (AppUpdate.busy || step !in SelfUpdate.BY_ITSELF || !AppUpdate.wanted(context, offer)) return
         if (Recover.online == false) return AppUpdate.unfinished(context, offer)
-        if (busy() || (step == UpdateStep.ASK_DATA && metered())) return
+        // Back from Android's settings (ALLOW) it goes on at once: the run itself waits for a save.
+        if ((step != UpdateStep.ALLOW && busy()) || (step == UpdateStep.ASK_DATA && metered())) return
         // A signal that came back since the last try is a reason to try at once.
         val signalAgain = step == UpdateStep.LOST && (Recover.returnedAt ?: 0) > beganAt
         if (!signalAgain && SystemClock.elapsedRealtime() - beganAt < SelfUpdate.restMs(step)) return

@@ -250,6 +250,17 @@ def entries(new, people, caller, changed):
     return out
 
 
+def _heard(state, new, people):
+    """Whether the log still says what is there. The setting is written at least every half hour, and the log must show it: a right that was
+    taken away may give an empty list instead of a refusal."""
+    own = str(people[state['caller']]['pk']) if state['caller'] in people else None
+    for event in new:
+        model = (event.get('context') or {}).get('model') or {}
+        if own and str((event.get('user') or {}).get('pk')) == own == str(model.get('pk')) and model.get('model_name') == 'user':
+            state['unheard'] = 0
+    return not state['unheard'] or time.time() - state['unheard'] < LASTS
+
+
 def _write_down(state, found):
     """Into the list, where it stays until the owner has decided. The same thing again is counted. A flood of one kind becomes one line that
     says so; it takes no room from another kind, nor from anybody who has an account."""
@@ -405,10 +416,11 @@ def _keep_mode(state, people):
     want = mode()
     _caller(state, people)
     says, now = people[state['caller']]['says'], int(time.time())
-    if _mode_of(says)[0] == want and (want == 'on' or _mode_of(says)[1] - now > LASTS / 2):
+    if _mode_of(says)[0] == want and LASTS / 2 < _mode_of(says)[1] - now <= LASTS:     # also `on`: what is written must show in the log
         state['mode'] = says
         return
     text = f'{want} {now + LASTS}'
+    state['unheard'] = state['unheard'] or now
     _store(people[state['caller']]['pk'], state['caller'], 'mode', text)
     state['mode'] = text
 
@@ -478,7 +490,11 @@ def compare():
     state['last'] = last
     if log:
         _write_down(state, noted + ([('log', '', 'missing', '')] if log[2] else []))
-        state.update(silent=0, silent_told=0, log=log[1])
+        state['log'] = log[1]
+        if _heard(state, log[0], people):
+            state.update(silent=0, silent_told=0)
+        else:
+            state['silent'], log = state['silent'] or state['unheard'], None
     found += _setting(state, people) + _standing(state)
     told = _told(state, found) + (0 if log else _silent(state))
     unsigned = _sign_again(state, people)
@@ -626,7 +642,7 @@ def start():
         return {'code': 'already_started', 'open': len(found), 'without_signature': _sign_again(state, people)}
     place = events(None)[1]
     people, digests, impersonate = look()
-    state = {'v': 0, 'people': people, 'rules': digests, 'told': [], 'silent': 0, 'silent_told': 0, 'more_at': 0, 'drive_admin': '', 'caller': '', 'mode': '',
+    state = {'v': 0, 'people': people, 'rules': digests, 'told': [], 'silent': 0, 'silent_told': 0, 'more_at': 0, 'unheard': 0, 'drive_admin': '', 'caller': '', 'mode': '',
              'had': {}, 'entries': {}, 'log': place, 'last': {uuid: _digest(p) for uuid, p in people.items()}}
     unsigned = _sign_again(state, people)
     _keep_mode(state, people)

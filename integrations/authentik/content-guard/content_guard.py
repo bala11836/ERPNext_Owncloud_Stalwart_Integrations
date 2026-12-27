@@ -46,13 +46,14 @@ def acting(token, user):
 
 MODE = '''
 def signed_mode(account):
-    """The setting the business system signed on this account, "" for none. "off" and "watch" name when they end; "on" never does."""
+    """The setting the business system signed on this account, "" for none. "off" and "watch" name when they end; "on" never does.
+    An end more than two hours away comes from a wrong clock and does not count."""
     import time
     text = (account.attributes or {}).get("unformat_content_mode")
     word, _, until = str(text).partition(" ")
     if word not in ("off", "watch", "on") or not (until.isascii() and until.isdigit() and len(until) < 12) or not proven(account, "mode", text):
         return ""
-    return word if word == "on" or int(until) > time.time() else ""
+    return word if word == "on" or 0 < int(until) - time.time() <= 7200 else ""
 
 
 def mailbox_mode():

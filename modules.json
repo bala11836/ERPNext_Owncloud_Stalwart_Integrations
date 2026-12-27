@@ -1118,6 +1118,7 @@
         "tests/test_thinclient_sessions.py",
         "tests/test_localsend_windows_client.py",
         "tests/test_thinclient_web_sites.py",
+        "tests/test_web_sites_address.py",
         "tests/test_web_sites_requests.py"
       ],
       "depends_on": [
@@ -1128,6 +1129,7 @@
         "tests/test_thinclient_sessions.py",
         "tests/test_localsend_windows_client.py",
         "tests/test_thinclient_web_sites.py",
+        "tests/test_web_sites_address.py",
         "tests/test_web_sites_requests.py"
       ],
       "upstream": []

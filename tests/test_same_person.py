@@ -240,7 +240,30 @@ class Acting(Case):
     def test_a_missing_claim_is_seen_on_the_server(self):
         self.signed_in(sid='without')
         self.signed_in(sid='with', unformat_acting=False)
-        self.assertEqual(same_person.check(), {'sign_ins': 2, 'without_the_claim': 1})
+        self.assertEqual(same_person.check(), {'clean': False, 'setting': 'watch', 'sign_ins': 2, 'without_the_claim': 1, 'differences': {}})
+
+    def test_the_check_before_a_release(self):
+        self.assertFalse(same_person.check()['clean'], 'nobody signed in: it shows nothing')
+        self.signed_in(unformat_acting=False)
+        self.assertTrue(same_person.check()['clean'])
+        self.how = 'off'
+        self.assertFalse(same_person.check()['clean'], 'nothing was compared')
+        self.how = 'on'
+        with mock.patch.object(app_settings, 'alert'):
+            same_person.report('pm@x', 'old_session')
+            self.assertTrue(same_person.check()['clean'], 'signed in before the release')
+            for code in ('other_account', 'not_comparable'):
+                same_person.report('pm@x', code)
+                self.assertFalse(same_person.check()['clean'])
+        self.assertEqual(same_person.check()['differences'], {'old_session': 1, 'other_account': 1, 'not_comparable': 1})
+
+    def test_set_below_on_the_owner_and_the_administrators_are_told(self):
+        with mock.patch.object(app_settings, 'alert') as inbox, mock.patch.object(ownership, 'users', return_value=['owner@x']), \
+                mock.patch.object(ownership, 'tell', return_value=1) as told:
+            for how in ('watch', 'off', 'on'):
+                same_person.lowered(how)
+        self.assertEqual([call.kwargs['line'] for call in told.call_args_list], ['signin_person_check_lowered: watch', 'signin_person_check_lowered: off'])
+        self.assertEqual([call.args[3] for call in inbox.call_args_list], ['open', 'open', 'resolved'])
 
 
 class TheModes(Case):
@@ -265,7 +288,7 @@ class TheModes(Case):
 
     def test_the_setting(self):
         setting = app_settings.BY_KEY[same_person.SETTING]
-        self.assertEqual((setting.default, setting.choices, setting.owner_only, setting.phone), ('watch', ('off', 'watch', 'on'), True, False))
+        self.assertEqual((setting.default, setting.choices, setting.owner_only, setting.phone), ('on', ('off', 'watch', 'on'), True, False))
 
     def test_watch_reports_once_a_day_without_the_page(self):
         self.signed_in()

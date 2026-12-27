@@ -1,28 +1,35 @@
-"""A person who has our Windows client signs in on a computer only there (P198; owner, 25 and 26 December 2026). Off by
-default, and nobody is concerned who is not on the list ("PC Browser Block").
+"""The browser is off for everybody once our Windows client is out (P198; owner, 25 to 27 December 2026): "admin cant even put
+somebody on any browser ever again", then "lets allow that 24hr pass". One switch, the owner's: `browser_signin_block`, off by default.
 
-With the setting `browser_signin_block` on, a person on the list signs in only on a thin client, in our Windows client,
-with our phone app, or in any browser while a pass of at most 24 hours runs. The check stands in two places:
+While it is on, everybody signs in only on a thin client, in our Windows client, with our phone app, or in any browser while a pass
+of at most 24 hours runs, which an administrator gives to one person ("PC Browser Block": one row for each pass). New accounts are
+covered at once, and nobody can be taken out of it. The check stands in two places (below).
+
+One exception, until our iPhone app and our Apple client are out (owner, 27 December 2026): a member of the Apple group, who signs in
+with their Apple Passwords key, keeps the browser on an iPhone or iPad (`browser_apple_phone`) and on a Mac (`browser_apple_mac`).
+The key and the group are certain, from the signed token; the kind of device is only what the browser says of itself. Each such
+sign-in is written down (`apple_sign_ins`, for the owner).
 
 1. **At the common sign-in service** (integrations/authentik/browser-block), so it covers the ERP, Drive, mail and chat.
-   `sync` tells it who is on the list and how long a pass runs: at once after a change and every minute. When a pass
-   ends, the sign-in service ends the browser's sessions.
+   `sync` tells it the switch and the passes: at once after a new pass and every minute. When the switch is turned on, and when a
+   pass ends, the sign-in service ends the browser's sessions.
 2. **Here, at the ERP's own sign-in**, the second layer with the same rule, from what a browser cannot say of itself:
    * a thin client: the signed token says that the sign-in came through the thin clients' gate (`unformat_gate`);
    * our Windows client: its node signs a challenge of this one sign-in with the key an administrator approved
      (`private_network/client_renewal.py`; in the PC's security chip where the node keeps it there). That the sign-in came
-     through the Windows clients' own gate (`unformat_desktop_gate`) is kept with it: without it nobody can be listed;
+     through the Windows clients' own gate (`unformat_desktop_gate`) is kept with it;
    * the phone app: the device its own key signed (`unformat_device` phone or tablet), or its OAuth client, whose sign-in
      opens no Desk. A phone's browser, whatever it calls itself, and an Apple passkey in a browser are ordinary browsers.
 
-How each sign-in was made is kept with it (`sessions.way`), whether the block is on or not, so `report` shows beforehand
-whom it would refuse. Sessions from before it was switched on end at their next request unless they were proven.
+A program with a token of its own makes no session here, so it is never asked. How each sign-in was made, and on what kind of device,
+is kept with it (`sessions.way`, `sessions.kind`), whether the block is on or not, so `report` shows beforehand whom it would refuse.
+Sessions from before it was switched on end at their next request unless they were proven.
 
-The way back needs no browser on a computer: the setting opens on a phone; `bench --site <site> execute
-erpnext_drive_integrations.portal.browser_block.off` switches the block off here and at the sign-in service whatever the
-setting says (`on_again` undoes it), and `...browser_block.let_in --kwargs "{'user': ..., 'hours': 4}"` lets one person in.
-With the ERP down, the sign-in service has its own `off()`. A setting that cannot be read stops nobody here and changes
-nothing there. Written with AI assistance (Claude).
+**Against everybody being locked out:** the owner can switch it on only after signing in through a client of ours (`why_not_on`); a
+setting that cannot be read stops nobody; and the way back needs no browser: `bench --site <site> execute
+erpnext_drive_integrations.portal.browser_block.off` switches it off here and at the sign-in service whatever the setting says
+(`on_again` undoes it), `...browser_block.let_in --kwargs "{'user': ..., 'hours': 4}"` lets one person in, and with the ERP down the
+sign-in service has its own `off()` and `let_in()`. The owner is told of each. Written with AI assistance (Claude).
 """
 import html
 import json
@@ -45,22 +52,19 @@ TEXT_WAIT = 'Signing you in\u2026'
 TEXT_PC = 'This PC could not be confirmed. Close ERP Desktop and open it again. If it still fails, tell your administrator.'
 TEXT_THIN = 'This thin client could not be confirmed. Switch it off and on again. If it still fails, tell your administrator.'
 TRY_AGAIN = 'Try again'
-ADMIN_TEXTS = {     # the list's own refusals; the code stands beside each in the answer
+ADMIN_TEXTS = {     # refusals at the switch and at a pass; the code stands beside each in the answer
     'no_windows_client': '{name} has not used ERP Desktop yet. They would be locked out. Nothing was changed.',
-    'thin_client_not_ready': "{name}'s thin client is not ready for this yet. They would be locked out. Nothing was changed.",
-    'last_administrator': 'At least one administrator must still be able to sign in with a browser. Nothing was changed.',
     'pass_too_long': 'A pass can last 24 hours at most.',
     'pass_needs_reason': 'Write why {name} needs a pass.',
-    'off_needs_reason': 'Write why {name} is taken off the list.',
 }
 SETTING = 'browser_signin_block'
 OFF_KEY = 'cloud_browser_block_off'     # site config: the way back
-LIST = 'PC Browser Block'
-LIST_CACHE = 'p198:pc-browser-block'
+LIST = 'PC Browser Block'              # the passes, one row for each person who has or had one
+LIST_CACHE = 'p198:browser-passes'
 CLIENT_COOKIE = 'unformat_client'      # 'thin' or 'desktop': the sign-in service chooses its text by it, nothing else
 GATE_CLAIM, DESKTOP_GATE_CLAIM = 'unformat_gate', 'unformat_desktop_gate'
 OWN_KEY = ('phone', 'tablet')     # the phone app signed in on that very device (P173); never 'apple' or 'qr'
-PHONE, PHONE_BROWSER, APP, APP_ELSEWHERE, THIN, WINDOWS, BROWSER = 'phone', 'phone-browser', 'app', 'app-not-a-phone', 'thin-client', 'windows-client', 'browser'
+PHONE, PHONE_BROWSER, APP, APP_ELSEWHERE, THIN, WINDOWS, BROWSER, APPLE = 'phone', 'phone-browser', 'app', 'app-not-a-phone', 'thin-client', 'windows-client', 'browser', 'apple-browser'
 PHONES = re.compile(r'Android|iPhone|iPad|iPod')
 APPS = re.compile(PHONES.pattern + '|okhttp/|CFNetwork/')      # what the phone app's own calls say, not its browser's
 # A phone app's sign-in that names no device may be finished, and nothing else: in a PC's browser it opens no Desk.
@@ -73,7 +77,13 @@ PASS_HOURS = 24
 REPORT_DAYS = 30
 COMMANDS = 'browser-block-commands'     # the sign-in service's application for `sync` (integrations/authentik/browser-block)
 JOB = 'erpnext_drive_integrations.portal.browser_block.sync'
-RETRY_REFUSED = 3600                    # seconds until a refused or failed person is asked for again
+RETRY_REFUSED = 3600                    # seconds until a refused pass is asked for again
+EVERYBODY = ''                          # the switch's own line among what the sign-in service was told
+APPLE_SETTINGS = {'phone': 'browser_apple_phone', 'mac': 'browser_apple_mac'}     # the owner's switch for each kind of Apple device
+KEEP_PASSES = 730                       # days the owner's lists of passes and of Apple sign-ins go back
+KINDS = (('iPhone|iPod', 'iPhone'), ('iPad', 'iPad'), ('Android.*Mobile', 'Android phone'), ('Android', 'Android tablet'), ('Windows', 'Windows PC'),
+         ('Macintosh', 'Mac or iPad'), ('CrOS|Linux|X11', 'Linux PC'))      # as in integrations/authentik/browser-block
+APPLE_KINDS = ('iPhone', 'iPad', 'Mac or iPad')
 
 
 # ---------- whom it concerns ----------
@@ -89,8 +99,8 @@ def switched_on():
         return False
 
 
-def listed():
-    """{user: the end of a pass (seconds of the real time), or ''} of everyone on the list; the record type may not be there before the migrate."""
+def passes_now():
+    """{user: the end of their pass (seconds of the real time), or ''}; the record type may not be there before the migrate."""
     found = frappe.cache.get_value(LIST_CACHE)
     if not isinstance(found, dict):
         try:
@@ -118,10 +128,24 @@ def pass_left(ends):
 
 def blocked(user):
     """Whether this person may not use an ordinary browser now."""
-    people = listed()
-    if user not in people or not switched_on():
-        return False
-    return not (pass_left(people[user]) or 0) > 0
+    return switched_on() and not (pass_left(passes_now().get(user)) or 0) > 0
+
+
+def kind_of(agent):
+    """What kind of device a browser says it is on: for `report` only, it decides nothing."""
+    return next((name for sign, name in KINDS if re.search(sign, str(agent or ''))), None)
+
+
+def apple_kind():
+    """What an Apple device's browser says of itself: 'phone' (an iPad may say it is a Mac), 'mac', or None. It proves nothing."""
+    agent = str(frappe.get_request_header('User-Agent', '') or '')
+    return 'phone' if re.search('iPhone|iPad|iPod', agent) else 'mac' if 'Macintosh' in agent else None
+
+
+def apple_open(kind):
+    """Whether the Apple group's exception still runs for this kind of device."""
+    from erpnext_drive_integrations.custom_hr import app_settings
+    return kind in APPLE_SETTINGS and app_settings.value(APPLE_SETTINGS[kind]) == 'yes'
 
 
 def on_a_phone():
@@ -140,7 +164,7 @@ def text_for(user):
         return TEXT_PHONE, False
     if frappe.request and frappe.request.cookies.get(sso.THINCLIENT_COOKIE, '') == '1':
         return TEXT_THIN, True
-    left = pass_left(listed().get(user))
+    left = pass_left(passes_now().get(user))
     return (TEXT_PASS if left is not None and -86400 < left <= 0 else TEXT), False
 
 
@@ -152,24 +176,30 @@ def way(claims, app):
         return PHONE
     if (claims or {}).get(GATE_CLAIM) is True:
         return THIN
+    if sso.claim_device(claims) == 'apple' and sso.apple_member(claims) and apple_kind():
+        return APPLE
     if app:         # the app's address; a browser that does not say it is a phone's may be a computer's (or a phone's "desktop site")
         return APP if on_a_phone() else APP_ELSEWHERE
     return PHONE_BROWSER if on_a_phone() else BROWSER
 
 
 def refuses(way, user):
-    """Whether this sign-in needs a proof first: an ordinary browser, a phone's too, of a person on the list."""
+    """Whether this sign-in needs a proof first: an ordinary browser, a phone's too."""
+    if way == APPLE:
+        return blocked(user) and not apple_open(apple_kind())
     return way in ((BROWSER, PHONE_BROWSER, APP, APP_ELSEWHERE) if sso.phone_key_only() else (BROWSER, PHONE_BROWSER)) and blocked(user)
 
 
 def stops(record, path):
-    """What happens to this session of a person on the list: False: nothing; END: it was made before the block was
+    """What happens to this session while the block holds: False: nothing; END: it was made before the block was
     switched on, and nothing proved it; REFUSE: only this request is refused, because the phone app's own sign-in hangs on
     this browser and would end with it."""
     if not blocked(record['user']):
         return False
     keys = record.keys()
     if 'device' in keys and record['device'] in OWN_KEY:
+        return False
+    if 'apple_group' in keys and record['device'] == 'apple' and record['apple_group'] and apple_open(apple_kind()):
         return False
     made = record['way'] if 'way' in keys else None
     if made in (THIN, WINDOWS):
@@ -369,23 +399,24 @@ def mark_client(response, request):
 
 
 def wanted():
-    """{user: what the sign-in service must hold}: '' refused, 'pass <until>', 'ended <until>' (for a day, for its text). It
-    raises when the setting or the list cannot be read: then nothing is changed there, neither way."""
+    """What the sign-in service must hold: {EVERYBODY: 'on phone,mac' (the Apple exceptions that run), user: 'pass <until>' or 'ended <until>' (for a day, for its text)};
+    nothing while it is off. It raises when the setting or the passes cannot be read: then nothing is changed there, neither way."""
     from erpnext_drive_integrations.custom_hr import app_settings
     if frappe.conf.get(OFF_KEY):
         return {}
     frappe.db.get_singles_dict(app_settings.DOCTYPE, cast=False)   # raises here; `value` would answer the default, "no"
     if app_settings.value(SETTING) != 'yes':
         return {}
-    out = {}
+    out = {EVERYBODY: 'on ' + ','.join(kind for kind in APPLE_SETTINGS if apple_open(kind))}
     for row in frappe.get_all(LIST, fields=['user', 'pass_ends']):
         left = pass_left(row['pass_ends'])
-        out[row['user']] = '' if left is None or left <= -86400 else f"{'pass' if left > 0 else 'ended'} {row['pass_ends']}"
+        if left is not None and left > -86400:
+            out[row['user']] = f"{'pass' if left > 0 else 'ended'} {row['pass_ends']}"
     return out
 
 
 def _told():
-    """{user: {state, until, problem, at}} as last told; the table is made here, so no migrate is needed."""
+    """{user or EVERYBODY: {state, until, problem, at}} as last told (EVERYBODY's `until`: since when it is not whole); the table is made here, so no migrate is needed."""
     with sso.registry() as db:
         db.execute('CREATE TABLE IF NOT EXISTS browser_block (site TEXT NOT NULL, user TEXT NOT NULL, state TEXT NOT NULL,'
                    ' until INTEGER NOT NULL, problem TEXT, at INTEGER NOT NULL, PRIMARY KEY(site, user))')
@@ -404,33 +435,37 @@ def _keep(user, state, until=0, problem=None):
 def ask(user, action, reason, **values):
     """One call of the sign-in service's part: yes or no. authentik gives this account no reason."""
     from erpnext_drive_integrations.custom_hr import signin_service
-    query = urlencode({'person': signin_service.person_pk(user), 'action': action, **values, 'reason': signin_service.reason_text(reason)})
+    query = urlencode({**({'person': signin_service.person_pk(user)} if user else {}), 'action': action, **values, 'reason': signin_service.reason_text(reason)})
     return (signin_service._client_call('GET', f'core/applications/{COMMANDS}/check_access/?{query}') or {}).get('passing') is True
 
 
-def _command(user, action, until, reason):
+def _command(user, state, until):
     from erpnext_drive_integrations.custom_hr import signin_service
-    if ask(user, action, reason, until=until):
+    if user == EVERYBODY:
+        if not (ask(user, 'everybody', 'switch', apple=state.partition(' ')[2]) if state else ask(user, 'nobody', 'switch')):
+            raise signin_service.Unavailable('not_whole')     # what was open is not all ended yet, or it is switched off there
         return
-    mark = (signin_service.person(user)[1].get('attributes') or {}).get('unformat_browser_block') if action == 'block' else None
+    if ask(user, 'pass', 'pass' if (pass_left(until) or 0) > 0 else 'pass ended', until=until):
+        return
+    mark = (signin_service.person(user)[1].get('attributes') or {}).get('unformat_browser_block')
     if isinstance(mark, dict) and mark.get('until') == until and mark.get('ended') is True and mark.get('chat') is False:
-        raise signin_service.Unavailable('chat')     # the person is marked; only chat did not answer, and is asked again in a minute
+        raise signin_service.Unavailable('chat_open')     # the pass is over; only chat did not answer, and is asked again in a minute
     raise signin_service.Refused('refused')
 
 
 def sync():
-    """Every minute, and at once after a change of the list. Answers the people the sign-in service could not be told about."""
+    """Every minute, and at once after a new pass. Answers the people the sign-in service could not be told about."""
     return tell_signin_service()[1]
 
 
 def tell_signin_service():
-    """What the sign-in service holds is made what it must hold: (`done`, `partly`, `not_read` or `not_set_up`, the people it
-    could not be told about). A pass that has ended loses its reason, so the next needs its own."""
+    """What the sign-in service holds is made what it must hold: (`done`, `partly`, `not_read` or `not_set_up`, the people, or
+    EVERYBODY, it could not be told about). A pass that has ended loses its reason, so the next needs its own."""
     from erpnext_drive_integrations.custom_hr import signin_service
     try:
         want, told = wanted(), _told()
         for user, state in want.items():
-            if state.startswith('ended') and frappe.db.get_value(LIST, user, 'pass_reason'):
+            if user != EVERYBODY and state.startswith('ended') and frappe.db.get_value(LIST, user, 'pass_reason'):
                 frappe.db.set_value(LIST, user, 'pass_reason', None, update_modified=False)
     except Exception:  # noqa: BLE001 - what cannot be read changes nothing
         _once_an_hour('The browser block could not be read; the sign-in service keeps what it has')
@@ -438,50 +473,63 @@ def tell_signin_service():
     try:
         signin_service.config()
     except signin_service.Unavailable:
-        return 'not_set_up', sorted({*want, *told})     # not set up on this site: the check here stands alone, and `report` says so
+        return 'not_set_up', sorted({*want, *told}, key=str)     # not set up on this site: the check here stands alone, and `report` says so
     failed = []
-    for user in sorted({*want, *told}):
+    # Switched on: the running passes first, so that their sessions are not ended with everybody's. Switched off: everybody first.
+    for user in sorted({*want, *told}, key=lambda user: ((user == EVERYBODY) == (EVERYBODY in want), user)):
         state, before = want.get(user), told.get(user)
         if before and before['state'] == state and (not before['problem'] or time.time() - before['at'] < RETRY_REFUSED
                                                     and before['problem'] == 'refused'):
             if before['problem']:
                 failed.append(user)
             continue
-        until = int(state.partition(' ')[2] or 0) if state else 0
-        left = pass_left(until)
+        until = int(state.partition(' ')[2] or 0) if state and user != EVERYBODY else 0
         try:
-            _command(user, 'unblock' if state is None else 'block', until, 'pass' if left and left > 0 else 'list')
+            _command(user, state, until)
             _keep(user, state, until)
         except signin_service.Unavailable as error:     # Refused is one of them
-            problem = 'refused' if isinstance(error, signin_service.Refused) else 'chat_open' if str(error) == 'chat' else 'unavailable'
+            problem = 'refused' if isinstance(error, signin_service.Refused) else str(error) if str(error) in ('chat_open', 'not_whole') else 'unavailable'
+            if user == EVERYBODY:
+                until = before['until'] if before and before['problem'] else clock()
             _keep(user, state if state is not None else before['state'], until, problem)
-            _once_an_hour(f'The sign-in service was not told about {user} ({problem})')
+            _once_an_hour(f'The sign-in service was not told about {user or "everybody"} ({problem})')
             failed.append(user)
     return 'partly' if failed else 'done', failed
 
 
 def compare():
-    """Every hour: a mark that was taken away, changed or left over at the sign-in service is put right by the next `sync`.
-    A pass given there from the command line stays until it ends."""
+    """Every hour: the switch and the passes are asked for again, so what was changed, taken away or left over at the sign-in service
+    is put right by the next `sync`. A pass given there from the command line stays until it ends, and the owner is told of it. So is
+    the owner, once a day, while the sign-in service does not hold what the switch says (`browser_block_not_everywhere`)."""
     from erpnext_drive_integrations.custom_hr import signin_service
     told = _told()
-    if not told and not switched_on():
+    switch = told.pop(EVERYBODY, None)
+    if switch and switch['problem'] and clock() - switch['until'] >= 3600:
+        if not frappe.cache.get_value('p198:not-everywhere'):
+            frappe.cache.set_value('p198:not-everywhere', 1, expires_in_sec=86400)
+            tell_owner_code('browser_block_not_everywhere')
+    elif switch and not switch['problem']:
+        _keep(EVERYBODY, 'ask again')
+    if not switched_on():
         return
     try:
         rows = signin_service.client().pages('core/users/?' + urlencode({'page_size': 200}))
     except Exception:  # noqa: BLE001 - a list that cannot be read in full changes nothing; `sync` logs what fails
         return
     marks = {signin_service.username(row.get('username')): (row.get('attributes') or {}).get('unformat_browser_block') for row in rows}
-    ours = {signin_service.username(user): user for user in {*told, *listed()}}
+    ours = {signin_service.username(user): user for user in {*told, *passes_now()}}
     for name, mark in marks.items():
-        user, now = ours.get(name, name), int(time.time())
-        until = mark.get('until') if isinstance(mark, dict) else 0
-        if isinstance(mark, dict) and mark.get('by') == 'server' and isinstance(until, int) and until > now:
-            continue
+        user, now = ours.get(name, name), clock()
+        until = mark.get('until') if isinstance(mark, dict) and isinstance(mark.get('until'), int) else 0
+        if until and mark.get('by') == 'server':
+            if until > now - 86400:
+                _given_at_the_signin_service(user, until)
+            if until > now:
+                continue
         kept = told.get(user)
-        if kept and not kept['problem'] and (not mark or until != kept['until']):
-            _keep(user, None) if not mark else _keep(user, 'unlike')
-        elif mark and not kept:
+        if kept and not kept['problem'] and until != kept['until']:
+            _keep(user, 'unlike')
+        elif not kept and until and (until > now or mark.get('ended') is not True):
             _keep(user, 'left over')
 
 
@@ -493,7 +541,7 @@ def _once_an_hour(what):
 
 
 def changed():
-    """After a change of the list: forget it, now and once the change is kept (another request may have read the old list in
+    """After a new pass: forget what was read, now and once the change is kept (another request may have read the old rows in
     between), and then tell the sign-in service."""
     forget_list()
     frappe.db.after_commit.add(forget_list)
@@ -502,19 +550,63 @@ def changed():
 
 # ---------- the administrator ----------
 
-def tell_owner(code, user, **values):
-    """The owner hears at once who let whom use any browser, and why."""
+def _passes_table(db):
+    """The owner's list of passes: in the registry, which no screen of an administrator can change or empty."""
+    db.execute('CREATE TABLE IF NOT EXISTS browser_passes (site TEXT NOT NULL, user TEXT NOT NULL, given_by TEXT NOT NULL, reason TEXT NOT NULL,'
+               ' given INTEGER NOT NULL, until INTEGER NOT NULL, PRIMARY KEY(site, user, given_by, until))')
+
+
+def pass_given(user, until, at, reason, by=None):
+    """A pass was given: it stands in the owner's list, and the owner is told at once. until: seconds of the real time; at: the
+    site's own time of day, for the text."""
     from erpnext_drive_integrations.custom_hr import ownership
-    if not ownership.tell(ownership.users(), code, by=ownership.full_name(frappe.session.user), name=ownership.full_name(user), **values):
+    by = by or frappe.session.user
+    with sso.registry() as db:
+        _passes_table(db)
+        db.execute('DELETE FROM browser_passes WHERE site=? AND given<?', (frappe.local.site, clock() - KEEP_PASSES * 86400))
+        if not db.execute('INSERT OR IGNORE INTO browser_passes(site,user,given_by,reason,given,until) VALUES(?,?,?,?,?,?)',
+                          (frappe.local.site, user, by, reason, clock(), int(until))).rowcount:
+            return
+    if not ownership.tell(ownership.users(), 'notice_browser_pass', by=ownership.full_name(by), name=ownership.full_name(user), until=at, reason=reason):
         # No owner is named, or no notice could be sent: whoever did it must know, and the administrators.
         frappe.local.response['code'] = 'owner_not_told'
-        if code != 'notice_browser_pass':       # taken off the list: no text is agreed, so the code
-            frappe.msgprint('owner_not_told')
-            return
         from erpnext_drive_integrations.custom_hr import app_settings, owner_rules
         said = owner_rules.text('notice_pass_untold', name=ownership.full_name(user))
         frappe.msgprint(html.escape(said))
         app_settings.alert('browser-pass-untold-' + sso.digest(user)[:16], said[:140], '')
+
+
+def keep_apple(user, kind):
+    """A sign-in by the Apple group's exception, for the owner's list."""
+    with sso.registry() as db:
+        _apple_table(db)
+        db.execute('DELETE FROM browser_apple WHERE site=? AND at<?', (frappe.local.site, clock() - KEEP_PASSES * 86400))
+        db.execute('INSERT INTO browser_apple(site,user,kind,at) VALUES(?,?,?,?)', (frappe.local.site, user, kind or 'not known', clock()))
+
+
+def _apple_table(db):
+    db.execute('CREATE TABLE IF NOT EXISTS browser_apple (site TEXT NOT NULL, user TEXT NOT NULL, kind TEXT NOT NULL, at INTEGER NOT NULL)')
+
+
+def _given_at_the_signin_service(user, until):
+    from datetime import timedelta
+
+    from frappe.utils import now_datetime
+    try:
+        pass_given(user, until, (now_datetime() + timedelta(seconds=until - clock())).strftime('%H:%M'), 'From the command line', by='Administrator')
+    except Exception:  # noqa: BLE001 - the comparison goes on; the pass stands in the owner's list
+        frappe.log_error(title='P198: a pass of the sign-in service was not told to the owner')
+
+
+def tell_owner_code(code):
+    """The owner, and the administrators' alert inbox, hear of something for which no text is agreed yet: its code."""
+    from erpnext_drive_integrations.custom_hr import app_settings, ownership
+    app_settings.alert(code.replace('_', '-'), code, '')
+    try:
+        return ownership.tell(ownership.users(), code, line=code)
+    except Exception:  # noqa: BLE001 - the way back never fails because of a notice
+        frappe.log_error(title='P198: the owner was not told: ' + code)
+        return 0
 
 
 def refuse_admin(code, user):
@@ -523,63 +615,79 @@ def refuse_admin(code, user):
     frappe.throw(ADMIN_TEXTS[code].format(name=html.escape(ownership.full_name(user))))   # the Desk shows it as HTML
 
 
-def why_not(user):
-    """Why this person may not be put on the list, as a code, or None: nobody is locked out by the list itself."""
-    from erpnext_drive_integrations.private_network import client_renewal
-    rows = sign_ins(user)
-    # Seen through the Windows clients' own gate too: a client that does not use it is refused at the sign-in service.
-    if not frappe.db.exists(client_renewal.RECORD, {'person': user}) or not any(row['gate'] for row in rows):
-        return 'no_windows_client'
-    ways = {row['way'] for row in rows}
-    from frappe.utils import add_days, now_datetime
-    if THIN not in ways and frappe.db.exists('Thin Client Session', {'user': user, 'started_at': ['>', add_days(
-            now_datetime(), -REPORT_DAYS)]}):
-        return 'thin_client_not_ready'
-    if 'System Manager' in frappe.get_roles(user):
-        # Read and locked in the table itself: two administrators who list each other at once wait for one another.
-        on_the_list = {row[0] for row in frappe.db.sql(f'SELECT user FROM `tab{LIST}` FOR UPDATE')}
-        others = {row for row in frappe.get_all('Has Role', filters={'role': 'System Manager', 'parenttype': 'User'}, pluck='parent')
-                  if row not in ('Administrator', 'Guest', user) and row not in on_the_list
-                  and frappe.db.get_value('User', row, 'enabled')}
-        if not others:
-            return 'last_administrator'
-    return None
+def why_not_on(user):
+    """Why the owner may not switch it on yet, as a code, or None: a computer of ours must have brought them here in the last
+    days, through its own gate, or nobody could be sure of a way to switch it off again."""
+    return None if any(row['way'] == THIN or row['way'] == WINDOWS and row['gate'] for row in sign_ins(user)) else 'no_windows_client'
 
 
 def sign_ins(user):
     """This person's sign-ins of the last days on this site: how each was made, when, and whether it is still open."""
     with sso.registry() as db:
         return [dict(row) for row in db.execute(
-            'SELECT s.way, s.gate, s.device, s.created, b.revoked FROM sessions s JOIN browsers b ON b.id=s.browser'
+            'SELECT s.way, s.gate, s.device, s.kind, s.apple_group, s.created, b.revoked FROM sessions s JOIN browsers b ON b.id=s.browser'
             ' WHERE s.site=? AND s.user=? AND s.created>? ORDER BY s.created DESC',
             (frappe.local.site, user, int(time.time()) - REPORT_DAYS * 86400)).fetchall()]
 
 
 @frappe.whitelist(methods=['GET'])
-def report(everyone=0):
-    """The dry run: for each person on the list (or everyone who signed in lately) what the block does or would do.
-    `refused`: how many of their sign-ins it would not have let in; `not_known`: made before ways were kept; `desktop_gate`:
-    a sign-in through the Windows clients' gate was seen; `signin_service`: `told`, `not_told`, `refused`, `unavailable`, or
-    `chat_open`: marked there, but chat did not answer and may still be open."""
+def report():
+    """The dry run, before the switch is turned on: everyone who signed in here in the last days, and what it does or would do.
+    `browser_only`: nothing but ordinary browsers, so they could not work any more; `devices`: what those browsers ran on (iPhones
+    too). `refused`: how many of their sign-ins it would not have let in (`app_without_key` are among them: the sign-in service
+    knows the phone app only by its own key); `not_known`: made before ways were kept; `desktop_gate`: a sign-in through the Windows
+    clients' gate was seen; `apple_only`: nothing but Apple devices; `in_apple_group`: as the last sign-in said, so who is in the
+    group and has no Apple device is `in_apple_group` without `apple_device`. Drive, mail and chat opened without the Desk are not seen here: `browser_only()` at the sign-in service.
+    `signin_service`: `told`, `not_told`, `not_whole`, or `unavailable`."""
     frappe.only_for('System Manager')
     from erpnext_drive_integrations.private_network import client_renewal
-    people = set(listed())
-    if str(everyone) in ('1', 'true', 'True'):
-        with sso.registry() as db:
-            people |= {row['user'] for row in db.execute('SELECT DISTINCT user FROM sessions WHERE site=? AND created>?', (
-                frappe.local.site, int(time.time()) - REPORT_DAYS * 86400)).fetchall()}
+    with sso.registry() as db:
+        people = {row['user'] for row in db.execute('SELECT DISTINCT user FROM sessions WHERE site=? AND created>?', (
+            frappe.local.site, int(time.time()) - REPORT_DAYS * 86400)).fetchall()}
     out, there = [], {user: row['problem'] or 'told' for user, row in _told().items()}
-    for user in sorted(people):
-        count, last = {}, {}
-        for row in sign_ins(user):
-            kind = row['way'] or (PHONE if row['device'] in OWN_KEY else 'not_known')
-            count[kind] = count.get(kind, 0) + 1
-            last.setdefault(kind, row['created'])
-        out.append({'user': user, 'listed': user in listed(), 'sign_ins': count, 'last': last, 'refused': count.get(BROWSER, 0) + count.get(PHONE_BROWSER, 0),
-                    'desktop_gate': any(row['gate'] for row in sign_ins(user)), 'signin_service': there.get(user, 'not_told'),
-                    'not_known': count.get('not_known', 0), 'may_be_listed': why_not(user) or 'yes',
+    for user in people:
+        count, last, devices = {}, {}, {}
+        rows = sign_ins(user)
+        for row in rows:
+            way = row['way'] or (PHONE if row['device'] in OWN_KEY else 'not_known')
+            count[way] = count.get(way, 0) + 1
+            last.setdefault(way, row['created'])
+            if way in (BROWSER, PHONE_BROWSER):
+                kind = row['kind'] or 'not known'
+                devices[kind] = devices.get(kind, 0) + 1
+        without_key = count.get(APP, 0) + count.get(APP_ELSEWHERE, 0)
+        refused = count.get(BROWSER, 0) + count.get(PHONE_BROWSER, 0) + without_key
+        left = pass_left(passes_now().get(user))
+        if not apple_open('phone') and not apple_open('mac'):
+            refused += count.get(APPLE, 0)
+        apple = {row['kind'] in APPLE_KINDS for row in rows if row['kind']}
+        out.append({'user': user, 'apple_only': apple == {True}, 'apple_device': True in apple, 'in_apple_group': bool(rows and rows[0]['apple_group']), 'browser_only': bool(devices) and sum(devices.values()) == len(rows), 'devices': devices, 'sign_ins': count, 'last': last,
+                    'refused': refused, 'app_without_key': without_key, 'not_known': count.get('not_known', 0), 'pass': bool(left and left > 0),
+                    'desktop_gate': any(row['gate'] for row in rows),
                     'windows_clients': len(frappe.get_all(client_renewal.RECORD, filters={'person': user}, pluck='name'))})
-    return {'on': switched_on(), 'days': REPORT_DAYS, 'people': out}
+    return {'on': switched_on(), 'days': REPORT_DAYS, 'signin_service': there.get(EVERYBODY, 'not_told'),
+            'people': sorted(out, key=lambda row: (not row['browser_only'], row['user']))}
+
+
+@frappe.whitelist(methods=['GET'])
+def passes(days=90):
+    """For the owner only: how often each administrator gave a pass, to whom, and each one with its reason, newest first."""
+    from erpnext_drive_integrations.custom_hr import access, ownership
+    if not access.is_owner(frappe.session.user):
+        ownership.refuse('owner_only')
+    days = min(max(int(days), 1), KEEP_PASSES)
+    with sso.registry() as db:
+        _passes_table(db)
+        rows = [dict(row) for row in db.execute('SELECT user, given_by, reason, given, until FROM browser_passes WHERE site=? AND given>?'
+                                                ' ORDER BY given DESC, rowid DESC', (frappe.local.site, clock() - days * 86400)).fetchall()]
+    by = {}
+    for row in rows:
+        row['to_themself'] = row['user'] == row['given_by']
+        one = by.setdefault(row['given_by'], {'by': row['given_by'], 'name': ownership.full_name(row['given_by']), 'passes': 0, 'to_themself': 0, 'to': {}})
+        one['passes'] += 1
+        one['to_themself'] += row['to_themself']
+        one['to'][row['user']] = one['to'].get(row['user'], 0) + 1
+    return {'days': days, 'administrators': sorted(by.values(), key=lambda one: -one['passes']), 'passes': rows}
 
 
 @frappe.whitelist(methods=['GET'])
@@ -601,15 +709,32 @@ def phones_without_key():
             'people_without_key': len({row['user'] for row in without}), 'people_signed_in_without_key': len(live)}
 
 
+@frappe.whitelist(methods=['GET'])
+def apple_sign_ins(days=90):
+    """For the owner only: every sign-in here by the Apple group's exception, newest first: who, when, what the browser said it ran
+    on. A sign-in to Drive, mail or chat alone stands in the sign-in service's event log (`browser_block`, result `apple`)."""
+    from erpnext_drive_integrations.custom_hr import access, ownership
+    if not access.is_owner(frappe.session.user):
+        ownership.refuse('owner_only')
+    days = min(max(int(days), 1), KEEP_PASSES)
+    with sso.registry() as db:
+        _apple_table(db)
+        rows = [dict(row) for row in db.execute('SELECT user, kind, at FROM browser_apple WHERE site=? AND at>? ORDER BY at DESC, rowid DESC',
+                                                (frappe.local.site, clock() - days * 86400)).fetchall()]
+    return {'days': days, 'phone': apple_open('phone'), 'mac': apple_open('mac'), 'sign_ins': rows}
+
+
 def off():
     """From the server's command line, when nobody can sign in: the block is off, whatever the setting says."""
     from frappe.installer import update_site_config
     update_site_config(OFF_KEY, 1)
     frappe.conf[OFF_KEY] = 1
     how, left = tell_signin_service()
+    tell_owner_code('browser_block_off')
+    frappe.db.commit()
     return 'The browser block is off on this site' + {
         'done': ' and at the sign-in service.',
-        'partly': '. The sign-in service still holds ' + ', '.join(left) + ': it is asked again every minute, or use off() there.',
+        'partly': '. The sign-in service still holds ' + ', '.join(user or 'everybody' for user in left) + ': it is asked again every minute, or use off() there.',
         'not_read': '. What the sign-in service holds could not be read and was not changed: use off() there.',
         'not_set_up': '. The sign-in service is not set up on this site and was not asked: if it blocks anybody, use off() there.'}[how]
 
@@ -624,7 +749,7 @@ def on_again():
 def let_in(user, hours=4):
     """From the command line: a pass for one person (`PC Browser Block` checks it as from the Desk)."""
     from frappe.utils import add_to_date, now_datetime
-    doc = frappe.get_doc(LIST, user)
+    doc = frappe.get_doc(LIST, user) if frappe.db.exists(LIST, user) else frappe.get_doc({'doctype': LIST, 'user': user})
     now = now_datetime()
     doc.pass_until, doc.pass_reason = add_to_date(now, hours=int(hours)), f'From the command line at {now:%H:%M:%S}'
     doc.save(ignore_permissions=True)

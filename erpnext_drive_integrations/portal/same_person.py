@@ -1,6 +1,8 @@
 """The second check: is the business system's session the person whom the sign-in service let in now? (P198; owner, 27 December
-2026.) The setting `signin_person_check`: `off`; `watch` (the default): a difference is only reported to the administrators'
-alert inbox, at most once a day for each person, without names of pages; `on`: that session ends and the person signs in again.
+2026: "ofcourse yes", on in production from day one.) The setting `signin_person_check`: `on` (the default): that session ends and
+the person signs in again; `watch`: a difference is only reported to the administrators' alert inbox, at most once a day for each
+person, without names of pages, for the test site until a clean run there (`check`); `off`. Only the owner sets it lower, and the
+owner and the administrators are told (`lowered`).
 
 **Where the name comes from.** The proxy asks the sign-in service before every ordinary request (forward auth) and writes the
 answer into `X-authentik-uid` and `X-authentik-username`. On that route the proxy removes what a browser sent under these
@@ -43,6 +45,7 @@ REPEAT = 600                          # the same administrator as the same perso
 NEWS_DAYS = 30                        # so long the owner's notice stands in the Desk when it is not read
 JOB = 'erpnext_drive_integrations.portal.same_person.report'
 TELL_JOB = 'erpnext_drive_integrations.portal.same_person.tell'
+LOWERED = 'signin_person_check_lowered'
 
 
 def mode():
@@ -126,11 +129,34 @@ def ends(record):
 
 
 def report(user, code):
-    """Background job: one line in the administrators' alert inbox. No text is agreed for it yet, so the code stands there."""
+    """Background job: one line in the administrators' alert inbox, and one for `check`. No text is agreed for it yet, so the
+    code stands there."""
     from erpnext_drive_integrations.custom_hr import app_settings
+    _differences('INSERT INTO person_differences(site, at, code) VALUES(?,?,?)', frappe.local.site, _now(), code)
     said = f'{user or "-"}: {code}'
     app_settings.alert('signin-person-' + sso.digest(f'{user}|{code}')[:16], 'signin_person_differs', said)
     frappe.db.commit()
+
+
+def _now():
+    import time
+    return int(time.time())
+
+
+def _differences(query, *values):
+    with sso.registry() as db:
+        db.execute('CREATE TABLE IF NOT EXISTS person_differences (site TEXT NOT NULL, at INTEGER NOT NULL, code TEXT NOT NULL)')
+        return db.execute(query, values).fetchall()
+
+
+def lowered(how):
+    """The owner set the check to `how`: below `on` the owner and the administrators are told, and the alert stands until it is on
+    again. No text is agreed for it yet, so the code and the value stand there."""
+    from erpnext_drive_integrations.custom_hr import app_settings, ownership
+    said = f'{LOWERED}: {how}'
+    app_settings.alert('signin-person-check-lowered', said, '', 'resolved' if how == ON else 'open')
+    if how != ON:
+        ownership.tell(ownership.users(), LOWERED, line=said)
 
 
 # ---------- an administrator acting as somebody else ----------
@@ -220,9 +246,15 @@ def seen(id=None):
 
 
 def check():
-    """From the server (`bench execute`), read only: the sign-ins of the last day, and how many came without the claim. It must be 0:
-    otherwise the sign-in service's tool (login-claim) was not applied anew, and nobody acting as somebody else is refused."""
-    import time
+    """From the server (`bench execute`): `clean` must be true before a release. The sign-ins of the last day, and how many came
+    without the claim; it must be 0: otherwise the sign-in service's tool (login-claim) was not applied anew, and nobody acting as
+    somebody else is refused. `differences`: what the comparison found in the last seven days, by code; `old_session` (signed in
+    before this release) harms nothing, any other is looked at before the release. A site where it is off, or where nobody signed
+    in, shows nothing, so it is not clean."""
     with sso.registry() as db:
-        rows = db.execute('SELECT acting FROM sessions WHERE site=? AND created>?', (frappe.local.site, int(time.time()) - DAY)).fetchall()
-    return {'sign_ins': len(rows), 'without_the_claim': sum(row['acting'] is None for row in rows)}
+        rows = db.execute('SELECT acting FROM sessions WHERE site=? AND created>?', (frappe.local.site, _now() - DAY)).fetchall()
+    found, how, without = {}, mode(), sum(row['acting'] is None for row in rows)
+    for row in _differences('SELECT code FROM person_differences WHERE site=? AND at>?', frappe.local.site, _now() - 7 * DAY):
+        found[row['code']] = found.get(row['code'], 0) + 1
+    return {'clean': how in (WATCH, ON) and bool(rows) and not without and not set(found) - {UNSURE}, 'setting': how, 'sign_ins': len(rows),
+            'without_the_claim': without, 'differences': found}

@@ -76,9 +76,9 @@ own login event, and nothing when it is not certain (register AUTHENTIK-22). See
 
 ### The browser block (P198)
 
-People on the ERP's list "PC Browser Block" sign in only on a thin client, in ERP Desktop or with the phone app.
+While the owner's switch in the ERP is on, everybody signs in only on a thin client, in ERP Desktop or with the phone app.
 `browser-block/browser_block_signin.py` (run in `ak shell`: `plan`, `apply` with a receipt, `check`, `rollback`; way back `off`,
-`on_again`, `let_in`, `unmark`) checks it for every application (register AUTHENTIK-23). Off until the ERP marks somebody. See
+`on_again`, `let_in`, `unmark`) checks it for every application (register AUTHENTIK-23). Off until then. See
 [`browser-block/README.md`](browser-block/README.md).
 
 ### The "thin client only" group (P193)

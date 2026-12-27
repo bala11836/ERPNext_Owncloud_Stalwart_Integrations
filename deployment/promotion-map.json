@@ -203,7 +203,7 @@
       "name": "Passkey sign-in claim for the ERP (operator tool, P198)",
       "paths": ["integrations/authentik/login-claim/**"],
       "stacks": [],
-      "live": ["run login-claim/login_claim.py in ak shell with the deployment's private profile (plan, apply with a receipt, check) on the sign-in service; then one passkey sign-in to the ERP and a look at `login` in its sign-in registry"],
+      "live": ["run login-claim/login_claim.py in ak shell with the deployment's private profile (plan, apply with a receipt, check) on the sign-in service; then one passkey sign-in to the ERP and a look at `login` in its sign-in registry", "before the ERP add-on is released to production: `bench execute erpnext_drive_integrations.portal.same_person.check` on the test site answers clean: true, and again on production the same day (signin_person_check is on there from day one)"],
       "not_covered": "Not run on any authentik yet. Without it the ERP works as before and renews no Windows client's approval (not_by_passkey)."
     },
     {
@@ -211,7 +211,7 @@
       "paths": ["integrations/authentik/browser-block/**"],
       "stacks": [],
       "live": ["run browser-block/browser_block_signin.py in ak shell with the deployment's private profile (plan, apply with a receipt, check) on the sign-in service, after the Windows clients' gate runs and login-claim has its address; then the list 'Before the switch is turned on' in its README"],
-      "not_covered": "Not run on any authentik yet. Until the ERP's switch browser_signin_block is on, nobody is marked and it changes nothing."
+      "not_covered": "Not run on any authentik yet. Until the ERP's switch browser_signin_block is on, it stops nobody."
     },
     {
       "name": "Sign-in text and the deployment's name (operator tool, P206)",

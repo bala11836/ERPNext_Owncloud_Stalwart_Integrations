@@ -168,7 +168,10 @@ account is active, no newer session was opened on that thin client or by that pe
 the sign-in it was opened with still stands and is the person's newest on a computer (`sso.computer_session_current`; the row
 keeps that sign-in's hash in `signin`, unseen). A sign-out, any end the thin client named, a sign-in ended by the phone, an
 administrator or the sign-in service, an account switched off and a newer session stay final; so does anything that cannot be
-read. It opens once, behind a lock on the row, where all of this is asked again; the beat's answer is unchanged. In the log it is one session, and its time
+read. It opens once, behind a lock on the row, where all of this is asked again; the beat's answer is unchanged. A new session's
+`ticket` is committed first and only then closes the older ones on that thin client, so it holds nobody else's rows; when the
+database stops it against a beat (a deadlock), it is written once more. An older session that could not be closed costs no
+ticket: the next session there or the hourly job closes it. In the log it is one session, and its time
 counts from its start to its last word with the silence in it, as for a break the hourly job did not meet and for an end that
 arrives late. While it is closed, it shows as `unknown` at its last word. No attendance record reads this log.
 

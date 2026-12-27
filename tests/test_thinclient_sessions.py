@@ -96,6 +96,8 @@ def make_frappe():
     frappe.local = types.SimpleNamespace(response={}, flags=types.SimpleNamespace())
     frappe.form_dict = {}
     frappe.PermissionError = PermissionError_
+    frappe.QueryDeadlockError = type('QueryDeadlockError', (Exception,), {})
+    frappe.log_error = lambda *a, **k: None
 
     def throw(message, exc=None, title=None):
         raise (exc or ValidationError)(message)
@@ -148,7 +150,7 @@ def make_frappe():
 
     def set_single_value(doctype, field, value):
         frappe.single[field] = value
-    frappe.db = types.SimpleNamespace(set_value=set_value, get_value=get_value, get_values=get_values, rollback=lambda: None, exists=exists, set_single_value=set_single_value,
+    frappe.db = types.SimpleNamespace(set_value=set_value, get_value=get_value, get_values=get_values, rollback=lambda: None, commit=lambda: None, exists=exists, set_single_value=set_single_value,
                                       get_single_value=lambda doctype, field: frappe.single.get(field),
                                       sql_list=lambda query, values=(): [k for k in frappe.single
                                                                          if not isinstance(frappe.single[k], list)])
@@ -1144,10 +1146,86 @@ class OpenedAgain(CallsBase):
         self.beat()
         newer = [set(f) for f in FRAPPE.store.locked_reads]
         self.assertEqual(newer, [{'device', 'name', 'creation'}, {'user', 'name', 'creation'}])
+
+    def test_a_ticket_locks_nobody_elses_rows_and_looks_for_older_sessions_after_its_commit(self):
+        """A locking read by `device` and `status` may lock every open row: two people signing in would stop each other."""
+        self.silent()
+        self.beat()
         FRAPPE.store.locked_reads.clear()
-        self.ticket(sid=SID2, user='boss@example.com')
-        self.assertEqual(FRAPPE.store.locked_reads, [{'device': 'thinclient-a1b2c3', 'status': 'open'}])
-        self.assertEqual(self.row()['status'], 'ended')
+        steps, real = [], FRAPPE.db.get_values
+
+        def read(*a, **k):
+            steps.append('read')
+            return real(*a, **k)
+
+        def commit():
+            steps.append(('commit', FRAPPE.store.rows[SID2]['status'], self.row()['status']))
+        with mock.patch.object(FRAPPE.db, 'commit', commit), mock.patch.object(FRAPPE.db, 'get_values', read):
+            self.assertTrue(self.ticket(sid=SID2, user='boss@example.com')['ok'])
+        self.assertEqual(steps, [('commit', 'open', 'open'), 'read', ('commit', 'open', 'ended')])
+        self.assertEqual(FRAPPE.store.locked_reads, [])
+
+    def test_an_end_that_came_while_the_older_session_is_closed_stays(self):
+        self.silent()
+        self.beat()
+        FRAPPE.store.at_lock = lambda: FRAPPE.store.rows[SID].update(status='ended', end_reason='sign-out')
+        self.ticket(sid=SID2)
+        self.assertEqual(self.row()['reason'], 'sign-out')
+
+    def test_a_deadlock_costs_no_ticket(self):
+        """The database undoes the whole of it: the row and its sign-in are written once more, together."""
+        for at_ in ('insert', 'signin'):
+            with self.subTest(at_):
+                FRAPPE.store.rows.clear()
+                self.now, undone = self.T0, []
+                create, value = api._create, FRAPPE.db.set_value
+
+                def stopped(*a, **k):
+                    if not undone:
+                        raise FRAPPE.QueryDeadlockError
+                    return create(*a, **k)
+
+                def stopped_later(doctype, name, field, *a, **k):
+                    if not undone and field == 'signin':
+                        raise FRAPPE.QueryDeadlockError
+                    return value(doctype, name, field, *a, **k)
+
+                def rollback():
+                    undone.append(1)
+                    FRAPPE.store.rows.clear()
+                with mock.patch.object(FRAPPE.db, 'rollback', rollback), \
+                        mock.patch.object(*((api, '_create', stopped) if at_ == 'insert' else (FRAPPE.db, 'set_value', stopped_later))):
+                    self.assertTrue(self.ticket()['ok'])
+                self.assertEqual((len(undone), self.row()['status'], FRAPPE.store.rows[SID]['signin']), (1, 'open', 'key-1'))
+
+    def test_a_second_deadlock_keeps_nothing(self):
+        with mock.patch.object(api, '_create', side_effect=FRAPPE.QueryDeadlockError) as create, mock.patch.object(FRAPPE.db, 'commit') as commit:
+            with self.assertRaises(FRAPPE.QueryDeadlockError):
+                self.ticket()
+        self.assertEqual((create.call_count, commit.called, FRAPPE.store.rows), (2, False, {}))
+
+    def test_what_fails_before_the_commit_keeps_no_session(self):
+        with mock.patch.object(api.rules, 'make_ticket', side_effect=RuntimeError), mock.patch.object(FRAPPE.db, 'commit') as commit:
+            with self.assertRaises(RuntimeError):
+                self.ticket()
+        commit.assert_not_called()
+
+    def test_an_older_session_that_cannot_be_closed_costs_no_ticket(self):
+        for times, closed in ((1, True), (2, False)):
+            with self.subTest(times=times):
+                FRAPPE.store.rows.clear()
+                self.silent()
+                self.beat()
+                real, left = FRAPPE.db.get_values, [times]
+
+                def stopped(*a, **k):
+                    left[0] -= 1
+                    if left[0] >= 0:
+                        raise FRAPPE.QueryDeadlockError
+                    return real(*a, **k)
+                with mock.patch.object(FRAPPE.db, 'get_values', stopped), mock.patch.object(FRAPPE, 'log_error') as log:
+                    self.assertTrue(self.ticket(sid=SID2)['ok'])
+                self.assertEqual((self.row()['status'], log.called), ('ended' if closed else 'open', not closed))
 
     def test_two_that_block_each_other_end_no_beat_with_an_error(self):
         self.silent()

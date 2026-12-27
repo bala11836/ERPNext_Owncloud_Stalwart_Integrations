@@ -318,6 +318,34 @@ accept:[...document.querySelectorAll('#ph-notice-acts button')].every(b=>{const 
         self.assertEqual(self.called('ask'), [], 'it never left this computer')
         page.context.set_offline(False)
 
+    def test_an_earlier_try_that_ended_unknown_is_remembered(self):
+        """It may have been sent: without a connection, or when the ERP says `failed` to the next try, the question comes back."""
+        self.answers('web_sites_api.sites', {'sites': [SITE]})
+        page = self.client()
+        box = page.locator('#ph-web-ask')
+        self.ask_in_the_box(page, lambda: self.lose_the_answer(page, None))
+        self.assertTrue(box.is_visible())
+        page.unroute('**/*web_sites_api.ask')
+        page.context.set_offline(True)
+        for _ in range(2):
+            page.click('#ph-web-ask-go')
+            self.run_on(page, 1000)
+            self.assertEqual((self.notice(page), box.is_visible(), page.input_value('#ph-web-ask-why')), ('', True, 'For the tender'))
+        self.assertEqual(self.answered(page, id='a1', url='https://Tender.example.org/x', reason='For the tender'), [], 'the same site asked from a tab')
+        self.assertEqual(self.answered(page, id='a2', url='https://other.example.org/x', reason='For the tender'), [{'id': 'a2', 'state': 'failed'}])
+        page.click('#ph-web-ask-cancel')
+        self.run_on(page, 2000)
+        self.outside(page, {'type': 'blocked', 'host': 'tender.example.org'})
+        self.assertNotIn('Nothing was sent', self.notice(page), 'asked for again: the question, not a sentence that may be untrue')
+        page.context.set_offline(False)
+        self.answers('web_sites_api.ask', {'ok': False, 'error': 'failed'})
+        self.assertEqual(self.answered(page, id='a3', url='https://tender.example.org/x', reason='For the tender'), [], 'this try kept nothing; the first may have')
+        self.answers('web_sites_api.ask', {'ok': True, 'state': 'waiting'})
+        self.assertEqual([g['state'] for g in self.answered(page, id='a4', url='https://tender.example.org/x', reason='For the tender')][-1:], ['waiting'])
+        page.context.set_offline(True)
+        self.assertEqual(self.answered(page, id='a5', url='https://tender.example.org/x', reason='For the tender')[-1:], [{'id': 'a5', 'state': 'failed'}], 'known by now')
+        page.context.set_offline(False)
+
     def ask_in_the_box(self, page, before_sending):
         self.answers('web_sites_api.ask', {'ok': False, 'error': 'no_reason'})
         self.outside(page, {'type': 'blocked', 'host': 'tender.example.org'})

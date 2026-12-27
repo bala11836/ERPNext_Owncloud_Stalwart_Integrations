@@ -124,12 +124,22 @@ def _full_name(user):
 
 
 def _close_others(device, keep, now):
-    """A new session on a thin client closes any other still open there as "unknown", at its last word."""
-    # A locking read: one a beat opened a moment ago (`_open_again`) is seen too, or waited for.
-    for doc in frappe.db.get_values(SESSION, {'device': device, 'status': 'open'}, FIELDS, as_dict=True, for_update=True, order_by=None):
-        if doc['name'] != keep:
-            for row in rules.stale([_row(doc)], now, minutes_=0):
-                _save(row)
+    """A new session on a thin client closes any other still open there as "unknown", at its last word. Called after `ticket` committed:
+    a plain read then shows one that a beat opened a moment ago (`_open_again`), and locks nobody else's rows. Each is asked again behind
+    the lock on its own row and written by itself, so an end that came first stays. It never costs the ticket: what cannot be closed now
+    is closed by the next session there or by the hourly job."""
+    for last in (False, True):
+        try:
+            for name, in frappe.db.get_values(SESSION, {'device': device, 'status': 'open', 'name': ['!=', keep]}, 'name', order_by=None):
+                doc = frappe.db.get_value(SESSION, name, FIELDS, as_dict=True, for_update=True)
+                for row in rules.stale([_row(doc)], now, minutes_=0) if doc else []:
+                    _save(row)
+                frappe.db.commit()
+            return
+        except Exception:  # noqa: BLE001 - the new session is on record already
+            frappe.db.rollback()
+            if last:
+                frappe.log_error(title='P198: an older session on a thin client could not be closed')
 
 
 def _refuse(code, message, status):
@@ -175,25 +185,37 @@ def ticket(profile=None, session_id=None, device=None, tz=None, challenge=None, 
     known = rules.known_as(s, device, was)
     now = int(clock())
     row = _load(session_id)
+    taken = lambda: _refuse('tc_session_taken', 'This session belongs to someone else; reload the page.', 409)
     if row and row['user'] != user:
-        return _refuse('tc_session_taken', 'This session belongs to someone else; reload the page.', 409)
+        return taken()
     short = bool(row and row.get('short'))
     if profile == 'personal' and row is None:
         try:
             short = rules.decide(s, known, user, frappe.get_roles(user), _now_in(tz), _shorts(user, now))['short']
         except rules.Refused as exc:
             return _refuse(exc.code, exc.message, 403)
-    if row is None:
-        site = (s['devices'].get(known) or {}).get('site', '')
-        row = _create(session_id, user, profile, device, site, now, short, proof)
-    _keep_signin(session_id)
-    _close_others(device, session_id, now)
+    site = (s['devices'].get(known) or {}).get('site', '')
+    for last in (False, True):
+        try:
+            row = row or _create(session_id, user, profile, device, site, now, short, proof)
+            _keep_signin(session_id)
+            break
+        except frappe.QueryDeadlockError:      # with a beat's locking reads: the database undid all of it, so once more
+            frappe.db.rollback()
+            if last:
+                raise
+            row = _load(session_id)
+            if row and row['user'] != user:
+                return taken()
     issued = row['started'] if row and row.get('started') else now
     answer = {'ok': True, 'ticket': rules.make_ticket(_key(), session_id, user, profile, device, tz, issued, short, was),
               'user': user, 'full_name': _full_name(user), 'profile': profile}
     if profile == 'personal':
         answer['short'] = short
         answer['policy'] = rules.policy(s, known, user, frappe.get_roles(user), _now_in(tz), row)
+    # The answer is ready: nothing after this commit can fail the ticket, so no session is kept that nobody got a ticket for.
+    frappe.db.commit()
+    _close_others(device, session_id, now)
     return answer
 
 
@@ -205,6 +227,8 @@ def _keep_signin(session_id):
         key = sso.computer_session()
         if key:
             frappe.db.set_value(SESSION, session_id, 'signin', key, update_modified=False)
+    except frappe.QueryDeadlockError:       # the new row went with it: `ticket` writes both again
+        raise
     except Exception:  # noqa: BLE001 - no sign-in stops for it
         pass
 
@@ -233,8 +257,8 @@ def _goes_on(row, claim, lock=False):
 
 def _open_again(row, claim):
     """Opened once: of two beats the second finds it open behind the lock; an end that came first stays. Everything is asked
-    again behind the lock. A beat and a new session's ticket that block each other: the database stops the beat, which wrote
-    nothing yet, and the next one finds the newer session."""
+    again behind the lock. A beat and a new session's ticket that block each other: the database stops either of them. The ticket is
+    written once more; a stopped beat leaves the session closed, and the next beat asks again."""
     if not _goes_on(row, claim):
         return row
     try:

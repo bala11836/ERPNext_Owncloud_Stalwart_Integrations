@@ -31,6 +31,8 @@ Frappe on MariaDB with its scheduler, and `custom-hr`: who the owner is, the sea
   although the request is undone. It writes nothing for people who are not administrators.
 - A new call that only reads: add its full name to `quiet_calls.txt` (a test finds our own GET calls that are missing). One that hands out a file: `rules.FILES`.
   One that runs a function its caller names: `rules.INNER`.
+- `personal_window.py` writes each step of a question about one record as the kind `case` (`code`: asked, refused, opened, ended; `by`, `reason`), under the
+  administrator it is about. The weekly report has no sentence for it.
 - Something the HR Head or the owner approved for one record: `service.note('open', what, call, doctype, name, case=<id>, whose=<name>, by=<name>)`: whose record, and who approved.
 - What somebody else than an administrator decided and the owner reads on Monday: name a function in the hook `admin_record_told`. It
   gets two moments and answers `[seconds, code, values]`, or with a fourth part that tells the event from others when `values` can change; it raises when it cannot

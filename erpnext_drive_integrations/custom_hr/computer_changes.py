@@ -38,7 +38,7 @@ from zoneinfo import ZoneInfo
 import frappe
 from frappe import _
 
-from erpnext_drive_integrations.custom_hr import admin_phone, presence, request_log
+from erpnext_drive_integrations.custom_hr import access, admin_phone, presence, request_log
 from erpnext_drive_integrations.custom_hr import presence_rules as rules
 
 DOCTYPE = 'Computer Change Request'
@@ -63,8 +63,8 @@ UPDATES = 'desktop_updates'   # P198: no settings page; an update of the Windows
 # sign-in service's own event. If it has no mark, None is added here, once both agents and the owner agree.
 COMPUTER_DEVICES = (rules.QR,)
 
-# Questions that are no settings; the second: `personal_window`, the third: `full_rights` (27 December 2026)
-CARRIED = (UPDATES, 'personal_data', 'full_rights')
+PERSONAL = 'personal_data'   # `personal_window` (27 December 2026): the one page an HR Head uses too, for one record of a person
+CARRIED = (UPDATES, PERSONAL, 'full_rights')   # questions that are no settings; the third: `full_rights`
 
 ROW = ['name', 'user', 'state', 'setting_page', 'setting_key', 'before_value', 'new_value', 'reason', 'expires_at',
        'creation', 'computer_session', 'computer_mark', 'computer_signed_in_at', 'closed_because', 'public_id']
@@ -112,13 +112,15 @@ def _too_long_ago(record):
                                       presence.setting('second_device_max_hours')))
 
 
-def require_admin_computer():
+def require_admin_computer(heads=False, owner=False):
     """The admin on their own signed-in computer: (user, the sign-in's registry row). A browser session made by a
     verified sign-in of this very person, on a device of COMPUTER_DEVICES, not older than `second_device_max_hours`;
-    never an app token, an API key, a password session or the built-in Administrator."""
+    never an app token, an API key, a password session or the built-in Administrator. `heads`: also an HR Head;
+    `owner`: also the owner, who need not be an administrator."""
     from erpnext_drive_integrations.portal import mobile, sso
     user = frappe.session.user
-    if user in admin_phone.PROTECTED_USERS or not set(admin_phone.MAY) & set(frappe.get_roles(user)):
+    if user in admin_phone.PROTECTED_USERS or not (
+            _admin(user) or heads and access.is_hr_head(user) or owner and access.is_owner(user)):
         _refuse(_('Only the admin can do this.'), 'not_allowed', frappe.PermissionError)
     token = mobile.token_binding_now() is not None or frappe.get_request_header('Authorization')
     record = None if token or not sso.session_subject() else sso.current_record()
@@ -140,10 +142,20 @@ def _computer_live(row):
                 and record['device'] in COMPUTER_DEVICES and not _too_long_ago(record))
 
 
+def _admin(user):
+    return bool(set(admin_phone.MAY) & set(frappe.get_roles(user)))
+
+
 def _require_app():
-    """The admin in the app itself on the key phone: (user, the app's sign-in). A web page on the phone cannot sign."""
+    """The admin, or an HR Head or the owner (`_open` keeps them to PERSONAL), in the app itself on the key phone: (user,
+    the app's sign-in). A web page on the phone cannot sign."""
+    from erpnext_drive_integrations.custom_hr import admin_tools
     from erpnext_drive_integrations.portal import mobile
-    user = admin_phone.require_admin()
+    user = frappe.session.user
+    if not _admin(user) and (access.is_hr_head(user) or access.is_owner(user)):
+        admin_tools.require_phone()
+    else:
+        user = admin_phone.require_admin()
     binding = mobile.token_binding_now()
     if binding is None:
         _refuse(_('Do this in the app on your key phone.'), rules.PHONE_ONLY, frappe.PermissionError)
@@ -295,7 +307,7 @@ def keep(user, record, page, key, before, after, reason, also=None):
 
 def _mine(change, lock=False):
     """This computer sign-in's own change, or refused (one answer, whatever the reason)."""
-    user, record = require_admin_computer()
+    user, record = require_admin_computer(heads=True, owner=True)
     row = (_locked if lock else _read)({'public_id': str(change or '')})
     if not row or row.user != user or row.computer_session != record['hash']:
         _refuse(_('This change was not started here. Start again.'), 'change_unknown')
@@ -334,7 +346,8 @@ def show(change):
         doctype, label, default, span, _owner_only = admin_phone.known_setting(row.setting_page, row.setting_key)
         if _stored(doctype, row.setting_key) != (row.before_value or ''):
             admin_phone.refuse_changed()
-    return {'change': change, 'page': row.setting_page, 'key': row.setting_key, 'label': label,
+    more = {'heading': _carrier(PERSONAL).heading(row)} if row.setting_page == PERSONAL else {}
+    return {**more, 'change': change, 'page': row.setting_page, 'key': row.setting_key, 'label': label,
             'default': admin_phone._plain(default), 'range': span, 'before': row.before_value or '',
             'value': row.new_value or '', 'reason': row.reason, 'started_at': _text(row.creation),
             'computer_signed_in_at': _text(row.computer_signed_in_at), 'expires_in_s': _seconds_left(row)}
@@ -447,6 +460,8 @@ def _open(row, user):
     if not _computer_live(row):
         _refuse(_('The computer was signed out, so nothing was changed. Sign in there and start again.'),
                 'computer_signed_out')
+    if row.setting_page != PERSONAL and not _admin(user):   # an HR Head and the owner: personal records, nothing else
+        _refuse(_('Only the admin can do this.'), 'not_allowed', frappe.PermissionError)
     return row
 
 

@@ -291,6 +291,7 @@ class TheWeek(unittest.TestCase):
         self.assertEqual(said(once, dict(once)), {'Normal': ["Ravi read Meena's salary slip on Tuesday at 11:00. Priya approved it."]}, 'agreed; one line for each case')
         self.assertEqual(said(dict(once, what='id_paper', window='W1')), {'Normal': ["Ravi read Meena's ID paper on Tuesday at 11:00. Priya approved it."]}, 'in a window too')
         self.assertEqual(said(did('open', 1, 'salary', 11, case='C1')), {'Normal': ['Ravi read a salary slip on Tuesday at 11:00.']}, 'nothing is made up')
+        self.assertEqual(said(did('open', 1, 'other', 11, case='C2')), {'Normal': ['Ravi read a personnel record on Tuesday at 11:00.']})
 
     def test_unusual_is_against_the_same_persons_own_weeks(self):
         before = [did('export', -7 * n) for n in range(1, 9)]

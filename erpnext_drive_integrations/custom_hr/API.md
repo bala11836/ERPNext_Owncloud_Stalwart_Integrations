@@ -295,6 +295,7 @@ System Manager without one is let in, with `employee` null and no `check_in_site
 | `app_download_url` | P143: the download page (`/app-download` on this site), open without signing in, with the QR code |
 | `has_mailbox`, `mailboxes`, `office_mailbox` | M3: mailboxes are shared in the present setup (owner, 26 November 2026; no personal mailbox). `mailboxes` lists the addresses of every mailbox the person reaches on the mail server: the account they sign in as (the private `cloud_mail_logins`, else their own address; it may be a shared account) and every group account it belongs to, read through the mail alerts' account-listing login and kept for ten minutes. `has_mailbox` is true when there is at least one; `office_mailbox` is the first, or null (kept for the shape asked for in M3). The app lists every mailbox its own JMAP session gives |
 | `chat_name` | CH-T2 (10 December 2026): the person's chat name (the User field `custom_chat_name` that the chat module adds), or null when they have none. Left out on a site without that field (no chat). The app opens Chat only with one; null takes chat off the phone, a missing field changes nothing (P392) |
+| `answers_personal_records` | Owner, 27 December 2026: true for the owner and for an HR Head who is no administrator under any account: the app shows them the questions about one personal record (`personal_api.owner_data_list`); false for everybody else. A hint; every call checks again |
 | `access_number` | P396 (25 December 2026): one whole number for what the person may do now (their roles, their places in the teams of the switched-on sites, where they check a supervisor, the teams they lead, their Employee record, their chat name on a site with chat). It names nothing and gives nothing; null when it could not be read. See "The access number" |
 
 Each of `sites[]`: `name`, `label`, `project`, `project_name`, `company`, `supervisor`, `approver`, `verifier`
@@ -3531,6 +3532,46 @@ not away). The owner's own calls do not hang on them, so nobody can lock the own
 They stand in `custom_hr/installed.py`. `owner_state` answers `list_to_confirm` to the owner while the list waits; it blocks nothing. Refusals beside those of
 `administrator_add` and `administrator_remove`: `two_roles` (an administrator is never the HR Head, with a second account neither).
 
+### One personal record (27 December 2026)
+
+Method path `erpnext_drive_integrations.custom_hr.personal_api.<call>`. The page "Read one personal record" of the owner and of an HR Head who is no
+administrator: show it when the start answer says `answers_personal_records`. An administrator asks on the computer; one of these two answers here.
+
+| Call | Takes | Answers |
+|:--|:--|:--|
+| `owner_data_list` (GET) | | `code`, `waiting` and `open` (rows as below), `minutes` (how long an approved record stays open, at most 60), `messages`; for the owner also `roles`, `kinds`, `days`, `most_days` (else `{}`, `[]`, null, null) |
+| `owner_data_decide` (approval, signed) | `case`: the row's `name`; `approve`: `1` or `0`; `hold_back`: only with `approve` 1, why the person should not be told yet (5 to 1,000 characters), left out for "tell them"; `request_id` | `code`, `case`, `state` (`Open` or `Refused`); with `Open` also `until` |
+| `owner_data_end` (POST, not signed: it only takes away) | `case`, `request_id` | `code`, `case`, `state`. Ending one that is over already answers the same |
+
+A row of `waiting` (what this person answers) and `open` (the owner: everything open; an HR Head: the single records):
+
+| Field | What it is |
+|:--|:--|
+| `name` | the case: `case` of the other calls |
+| `kind` | `record`, or `window` (only in the owner's `open`) |
+| `state` | `Waiting` or `Open` |
+| `administrator`, `administrator_name` | who asks: the account and the name to show |
+| `whose` | the name of the person whose record it is. Null when it is about several people or about somebody unknown, in a row that somebody else answers, and for a window |
+| `reason` | what the administrator wrote |
+| `record_type`, `record_name` | the kind of record ("Salary Slip") and its ID; null for a window |
+| `data_kinds`, `days` | a window's kinds ("employees, pay") and days; null for a record |
+| `creation`, `opened_at`, `ends_at` | when it was asked, opened, and ends: the site's time, no zone; null while not yet |
+| `closed_at`, `closed_because` | always null here |
+
+`messages`: whom an approved case was not told yet: `case`, `whose`, `administrator_name`, `read_at`, `hold` (null, `asked`, `held`), `hold_by`, `hold_reason`,
+`hold_until`.
+
+**The alert.** A question comes as every other approval does: kind `approval`, no `about`, a `mark`, and nothing that says whose record, who asks or what waits. In
+`notifications.api.waiting` its item has `doctype` `Personal Data Case`, `docname` (the case), `reason` `approval`, `state` `Waiting`: open this page, never
+`approval`. It is reminded as every decision, and leaves the phone when somebody answered, the administrator took the question back, it is 7 days old, or this
+person may not answer it any more.
+
+Refusals: `owner_data_list`: `phone_only`, `owner_only`, `administrator_no_approval`. `owner_data_decide`: `phone_only`, `signature_*`, `hr_head_only`,
+`owner_only`, `own_request`, `administrator_no_approval`, `case_unknown`, `case_closed` (somebody answered already, or it is over: read the list again),
+`record_not_found`, `administrator_unknown`, `reason_needed`, `hold_not_ready`, `signin_service_error`, `server_only`, and those of every approval (`no_check_in`,
+`away_today`). Until the texts for the owner's side of it are agreed, any `hold_back` answers `hold_not_ready` and nothing is decided: send the answer again
+without it only when the person says so. `owner_data_end`: `phone_only`, `case_unknown`. `hr_head_only`, `own_request` and `no_hr_head` have their agreed text; the message of the others here can be only the code.
+
 ### Refusals
 
 Each has its agreed text as the message, beside the `code` (`owner_rules.TEXTS`; the texts and their groups are in the guide "The owner and
@@ -3637,7 +3678,8 @@ the phone's own list with it): `custom_hr.api.admin_role_set`, `custom_hr.api.ad
 `custom_hr.owner_api.owner_pass_on`, `custom_hr.owner_api.owner_password_set`,
 `custom_hr.owner_api.owner_recovery_stop`, `custom_hr.owner_api.owner_recovery_vote`,
 `custom_hr.personal_api.owner_data_decide`, `custom_hr.personal_api.owner_role_set`,
-`custom_hr.personal_api.owner_window_open`,
+`custom_hr.personal_api.owner_window_open`, `custom_hr.personal_api.message_hold`,
+`custom_hr.personal_api.message_decide`,
 `custom_hr.site_zones.decide_zone`, `custom_hr.site_zones.propose_circle`, `custom_hr.site_zones.retire_zone`,
 `custom_hr.site_zones.zone_settings`, `phone_app.api.number_check_in_person`,
 `phone_app.api.number_check_receiver_add`, `phone_app.api.number_check_receiver_remove`,

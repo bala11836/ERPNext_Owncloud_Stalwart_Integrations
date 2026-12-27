@@ -5,6 +5,7 @@ What only a real site shows (Frappe applying the rights to lists, forms, reports
 docs/sop/personal-data.md, "Checks on the test site".
 """
 import datetime
+import importlib
 import json
 import sys
 import types
@@ -17,6 +18,7 @@ sys.path.insert(0, str(ROOT))
 sys.path.insert(0, str(ROOT / 'tests'))
 from owner_site import (A, B, C, OWNER, PERSON, Account, OwnerSite, Row, administrators, fake, owner_rules,  # noqa: E402
                         ownership)
+from erpnext_drive_integrations.notifications import service as notifications  # noqa: E402
 from erpnext_drive_integrations.custom_hr import (access, permissions, personal_data, personal_hooks,  # noqa: E402
                                                    personal_insights, personal_roles, personal_rules, presence)
 from erpnext_drive_integrations.custom_hr import personal_rules as rules  # noqa: E402
@@ -24,6 +26,10 @@ from erpnext_drive_integrations.custom_hr import personal_window as window  # no
 from owner_site import gates  # noqa: E402
 
 HEAD, EXEC = 'HR Manager', 'HR User'
+HR = 'hema@x'
+
+
+ASKED = 'Anna asks to read one personal record. Open the request to see which one and why.'
 
 
 class Roles(OwnerSite):
@@ -109,7 +115,7 @@ class Roles(OwnerSite):
             self.world.commit()
         self.assertNotIn(HEAD, self.roles(A))
         self.assertIn(HEAD, self.roles(PERSON), 'an HR Head who is no administrator is left alone')
-        self.assertEqual(self.state()['waiting'], {A: [HEAD]})
+        self.assertEqual(self.state()['waiting'], {}, 'nobody gives it back: an administrator is not the HR Head')
         with self.on_server():
             self.world.rollback()
             self.assertEqual(personal_roles.settle(), {}, 'once')
@@ -119,6 +125,20 @@ class Roles(OwnerSite):
             self.world.rollback()
             self.assertEqual(personal_roles.settle(), {}, 'and the next migrate leaves it')
         self.assertNotIn(HEAD, self.roles(A))
+
+    def test_a_migrate_takes_a_role_and_nobody_is_told_of_an_attack(self):
+        from erpnext_drive_integrations.custom_hr import owner_hooks
+        self.world.committed['User'][A]['roles'] += [HEAD, EXEC]
+        ours = [path.rpartition('.') for path in owner_hooks.after_migrate if path.rpartition('.')[2] in ('setup', 'settle', 'check')]
+        self.assertEqual([each[2] for each in ours], ['setup', 'settle', 'check'])
+        with self.on_server(), mock.patch.object(ownership, 'tampering') as alarm:
+            self.world.rollback()
+            for module, _, name in ours:
+                getattr(importlib.import_module(module), name)()
+            self.world.commit()
+        alarm.assert_not_called()
+        self.assertNotIn('notice_tampering', [n[1] for n in self.world.notices])
+        self.assertEqual((set(self.roles(A)) & {HEAD, EXEC}, self.state()['waiting']), (set(), {A: [EXEC]}))
 
     def test_nothing_is_taken_from_the_owner(self):
         self.done(OWNER, administrators.add, OWNER)
@@ -790,16 +810,50 @@ class Windows(OwnerSite):
         self.pushed = []
         for patch in (mock.patch.object(presence, 'setting', side_effect=lambda key: self.numbers[key] if key in self.numbers else before(key)),
                       mock.patch.object(window, '_note', side_effect=lambda *a, **k: self.pushed.append((a, k))),
-                      mock.patch.object(fake, 'get_meta', self.meta, create=True)):
+                      mock.patch.object(fake, 'get_meta', self.meta, create=True), *self.phones()):
             patch.start()
             self.addCleanup(patch.stop)
         self.world.committed['Salary Slip'] = {'SLIP-1': {'employee': 'EMP-1', 'employee_name': 'Some One', 'net_pay': 5, 'secret': 'x'},
-                                               'SLIP-2': {'employee': 'EMP-2', 'net_pay': 6}}
+                                               'SLIP-2': {'employee': 'EMP-2', 'net_pay': 6},
+                                               'SLIP-H': {'employee': f'EMP-{HR}', 'net_pay': 7}}
+        self.make_head(HR)
+        self.signin_people()
+        fake.conf[window.ANSWERED] = 1
+        self.addCleanup(fake.conf.pop, window.ANSWERED, None)
         self.world.committed['Personal Data Case'] = {}
         self.make_owner()
 
-    def meta(self, _doctype):
-        fields = [Row(fieldname='employee_name', label='Name', fieldtype='Data'), Row(fieldname='net_pay', label='Net pay', fieldtype='Currency'),
+    def phones(self):
+        """The notification service: `ringing` is {case: the people whose phone shows its alert}, `rang` every call of it."""
+        self.ringing, self.rang = {}, []
+
+        def notify(users, kind, doctype, name, **more):
+            new = {u for u in users if u != fake.session.user} - self.ringing.setdefault(name, set())
+            self.ringing[name] |= new
+            self.rang += [(user, kind, doctype, name, more) for user in sorted(new)]
+
+        def close_others(doctype, name, keep):
+            self.ringing[name] = self.ringing.get(name, set()) & set(keep)
+        return [mock.patch.object(notifications, 'notify', notify), mock.patch.object(notifications, 'close_others', close_others),
+                mock.patch.object(notifications, 'resolve', lambda doctype, name: self.ringing.pop(name, None))]
+
+    HIRING = {'Job Applicant': [('email_id', 'Data', 'Email'), ('phone_number', 'Data', 'Phone')],
+              'Employee Referral': [('email', 'Data', 'Email'), ('referrer', 'Link', 'Employee')],
+              'Job Offer': [('job_applicant', 'Link', 'Job Applicant'), ('applicant_email', 'Data', 'Email'), ('reports_to', 'Link', 'Employee')],
+              'Interview': [('job_applicant', 'Link', 'Job Applicant')],
+              'Interview Feedback': [('interview', 'Link', 'Interview'), ('interviewer', 'Link', 'User')]}
+
+    def meta(self, doctype):
+        if doctype in self.HIRING:
+            return types.SimpleNamespace(fields=[Row(fieldname=n, label=n, fieldtype=t, options=o) for n, t, o in self.HIRING[doctype]],
+                                         has_field=lambda name: name in {f[0] for f in self.HIRING[doctype]})
+        if doctype == 'Employee':
+            return types.SimpleNamespace(fields=[], has_field=lambda name: name == 'job_applicant')
+        fields = [Row(fieldname='employee', label='Employee', fieldtype='Link', options='Employee'),
+                  Row(fieldname='employees', label='Employees', fieldtype='Table', options='Payroll Employee Detail'),
+                  Row(fieldname='party_type', label='Party type', fieldtype='Link', options='DocType'),
+                  Row(fieldname='party', label='Party', fieldtype='Dynamic Link', options='party_type'),
+                  Row(fieldname='employee_name', label='Name', fieldtype='Data'), Row(fieldname='net_pay', label='Net pay', fieldtype='Currency'),
                   Row(fieldname='secret', label='Secret', fieldtype='Password')]
         return types.SimpleNamespace(fields=fields, has_field=lambda name: name in {f.fieldname for f in fields})
 
@@ -821,11 +875,11 @@ class Windows(OwnerSite):
     def test_one_record_for_one_hour_for_one_person(self):
         case = self.asked()
         self.act(A)
-        self.assertEqual(self.code(window.read, case), 'case_closed', 'not before the owner said yes')
-        self.done(OWNER, window.decide, case, True)
+        self.assertEqual(self.code(window.read, case), 'case_closed', 'not before the HR Head said yes')
+        self.done(HR, window.decide, case, True)
         self.act(A, 'qr')
         found = window.read(case)
-        self.assertEqual((found['record_name'], [f['value'] for f in found['fields']]), ('SLIP-1', ['Some One', '5']), 'never a password')
+        self.assertEqual((found['record_name'], [f['value'] for f in found['fields']]), ('SLIP-1', ['EMP-1', 'Some One', '5']), 'never a password')
         self.assertEqual(self.pushed[-1][0][:4], ('open', 'Salary Slip', 'SLIP-1', case))
         self.assertFalse(window.live(A), 'a case opens nothing else')
         self.assertEqual(self.roles(), {'System Manager'})
@@ -835,16 +889,470 @@ class Windows(OwnerSite):
         self.act(A, 'qr')
         self.assertEqual(self.code(window.read, case), 'case_closed', 'an hour later')
 
-    def test_only_the_owner_with_a_signature_answers(self):
+    def test_only_the_hr_head_with_a_signature_answers(self):
         case = self.asked()
-        for user in (A, B, PERSON):
+        self.assertEqual([n for n in self.world.notices if n[1] == ASKED or n[1].startswith('notice_case')], [(HR, ASKED)], 'the owner is not asked')
+        for user in (A, B, PERSON, OWNER):
             self.act(user)
-            self.assertEqual(self.code(window.decide, case, True), 'owner_only', user)
-        self.act(OWNER, 'qr', app=False)
-        self.assertNotEqual(self.code(window.decide, case, True), 'done')
-        self.done(OWNER, window.decide, case, False)
-        self.act(OWNER)
+            self.assertEqual(self.code(window.decide, case, True), 'hr_head_only', user)
+        self.act(HR, 'qr', app=False)
+        self.assertEqual(self.code(window.decide, case, True), 'phone_only')
+        before = len(self.signatures)
+        self.done(HR, window.decide, case, False)
+        self.assertEqual(self.signatures[before:], [HR])
+        self.act(HR)
         self.assertEqual(self.code(window.decide, case, True), 'case_closed', 'answered once')
+
+    def test_an_opened_record_is_told_to_who_asked_and_not_to_the_owner(self):
+        case = self.asked()
+        self.world.notices.clear()
+        self.done(HR, window.decide, case, True)
+        self.assertEqual(self.world.notices, [(A, 'notice_case_opened')])
+
+    def test_the_owner_answers_for_a_record_of_an_hr_head(self):
+        other = self.make_head('hana@x')
+        self.world.committed['Payroll Entry'] = {'PAY-1': {'employees': [Row(doctype='Payroll Employee Detail', employee='EMP-1'),
+                                                                        Row(doctype='Payroll Employee Detail', employee=f'EMP-{HR}')]}}
+        self.world.committed['Expense Claim'] = {'EXP-1': {'party_type': 'Employee', 'party': f'EMP-{HR}'},
+                                                 'EXP-2': {'party_type': 'Supplier', 'party': f'EMP-{HR}'}}
+        for about in (('Salary Slip', 'SLIP-H'), ('Employee', f'EMP-{HR}'), ('Payroll Entry', 'PAY-1'), ('Expense Claim', 'EXP-1')):
+            self.world.notices.clear()
+            case = self.done(A, window.ask, *about, self.WHY)['case']
+            self.assertEqual(self.world.notices, [(OWNER, ASKED)], about)
+            for user in (HR, other, B):
+                self.act(user)
+                self.assertEqual(self.code(window.decide, case, True), 'owner_only', (about, user))
+            self.done(OWNER, window.decide, case, True)
+        self.act(A)
+        self.assertFalse(window._is_the_owners(fake.get_doc('Expense Claim', 'EXP-2')))
+        self.world.committed['Employee']['EMP-1'] = {'user_id': PERSON, 'reports_to': f'EMP-{HR}'}
+        self.act(A)
+        self.assertFalse(window._is_the_owners(fake.get_doc('Employee', 'EMP-1')), 'reporting to the HR Head makes it no record of theirs')
+
+    def test_the_owner_answers_for_their_own_record(self):
+        self.world.committed['Salary Slip']['SLIP-O'] = {'employee': f'EMP-{OWNER}'}
+        for about in (('Salary Slip', 'SLIP-O'), ('Employee', f'EMP-{OWNER}')):
+            self.world.notices.clear()
+            case = self.done(A, window.ask, *about, self.WHY)['case']
+            self.assertEqual(self.world.notices, [(OWNER, ASKED)], about)
+            self.act(HR)
+            self.assertEqual(self.code(window.decide, case, True), 'owner_only', about)
+            self.done(OWNER, window.decide, case, True)
+            self.act(A, 'qr')
+            self.assertEqual(window.read(case)['record_name'], about[1])
+
+    def test_an_owner_who_asks_for_what_only_the_owner_answers_gets_nothing(self):
+        self.world.committed['Employee'][f'EMP-{A}']['company_email'] = OWNER   # the administrator is the owner's second account
+        for about in (('Salary Slip', 'SLIP-H'), ('Employee', f'EMP-{OWNER}'), ('Employee', f'EMP-{A}')):
+            self.act(A)
+            self.assertEqual(self.code(window.ask, *about, self.WHY), 'own_request', about)
+        case = self.asked()
+        self.act(OWNER)
+        self.assertEqual(self.code(window.decide, case, True), 'hr_head_only')
+        self.done(HR, window.decide, case, True)
+
+    def test_a_record_that_becomes_the_owners_after_the_yes_closes(self):
+        row = lambda employee: Row(doctype='Payroll Employee Detail', employee=employee)
+        self.world.committed['Payroll Entry'] = {'PAY-1': {'employees': [row('EMP-1')]}}
+        case = self.done(A, window.ask, 'Payroll Entry', 'PAY-1', self.WHY)['case']
+        self.done(HR, window.decide, case, True)
+        self.act(A, 'qr')
+        window.read(case)
+        self.world.committed['Payroll Entry']['PAY-1']['employees'].append(row(f'EMP-{HR}'))
+        self.act(A, 'qr')
+        self.assertEqual(self.code(window.read, case), 'case_closed')
+        self.world.committed['Payroll Entry']['PAY-1']['employees'].pop()
+        self.act(A, 'qr')
+        self.assertEqual(self.code(window.read, case), 'case_closed', 'closed for good, not only while the row stands')
+        self.assertEqual(self.world.committed['Personal Data Case'][case]['state'], 'Ended')
+        case = self.done(A, window.ask, 'Salary Slip', 'SLIP-H', self.WHY)['case']
+        self.done(OWNER, window.decide, case, True)
+        self.act(A, 'qr')
+        self.assertEqual(window.read(case)['record_name'], 'SLIP-H', "the owner's own yes stays")
+
+    def test_hiring_papers_of_an_hr_head_or_the_owner_are_the_owners(self):
+        w = self.world.committed
+        w['Employee'][f'EMP-{HR}'].update(personal_email='Hema@Home.example', cell_number='+91 98765 43210')
+        w['Employee'][f'EMP-{OWNER}']['job_applicant'] = 'APP-O'
+        w['Job Applicant'] = {'APP-M': {'email_id': 'hema@home.EXAMPLE'}, 'APP-P': {'email_id': 'old@x.example', 'phone_number': '098765-43210'},
+                              'APP-O': {'email_id': 'other@x.example'}, 'APP-1': {'email_id': 'new@x.example', 'phone_number': '+91 90000 00001'}}
+        w['Job Offer'] = {'OFF-M': {'job_applicant': 'APP-M'}, 'OFF-O': {'job_applicant': 'APP-O'}, 'OFF-T': {'applicant_email': HR},
+                          'OFF-1': {'job_applicant': 'APP-1', 'reports_to': f'EMP-{HR}'}}
+        w['Interview'] = {'INT-P': {'job_applicant': 'APP-P'}, 'INT-1': {'job_applicant': 'APP-1'}}
+        w['Interview Feedback'] = {'FB-P': {'interview': 'INT-P', 'interviewer': PERSON}, 'FB-H': {'interview': 'INT-1', 'interviewer': HR},
+                                   'FB-1': {'interview': 'INT-1', 'interviewer': PERSON}}
+        w['Employee Referral'] = {'REF-1': {'email': 'new@x.example', 'referrer': f'EMP-{HR}'}, 'REF-M': {'email': 'hema@home.example', 'referrer': 'EMP-1'}}
+        for doctype, theirs in (('Employee Referral', 'REF-'), ('Job Applicant', 'APP-'), ('Job Offer', 'OFF-'), ('Interview', 'INT-'), ('Interview Feedback', 'FB-')):
+            for name in w[doctype]:
+                self.act(A)
+                self.assertEqual(window._is_the_owners(fake.get_doc(doctype, name)), name != theirs + '1', name)
+        case = self.done(A, window.ask, 'Interview', 'INT-P', self.WHY)['case']
+        self.act(HR)
+        self.assertEqual(self.code(window.decide, case, True), 'owner_only')
+
+    def test_an_administrator_of_the_sign_in_service_only_answers_nothing(self):
+        case = self.asked()
+        for there in ({'username': HR, 'email': 'x@x', 'groups': ['*']}, {'username': 'other', 'email': HR.upper(), 'groups': ['*']},
+                      {'username': A, 'email': HR, 'groups': []}):   # the last: one person there, an administrator here by the other account
+            self.there = {'u1': there}
+            self.act(HR)
+            self.assertEqual(self.code(window.decide, case, True), 'administrator_no_approval', there)
+            self.act(A)
+            self.assertEqual(self.code(window.ask, 'Salary Slip', 'SLIP-2', self.WHY), 'no_hr_head', there)
+        self.there = None
+        self.act(HR)
+        self.assertEqual(self.code(window.decide, case, True), 'signin_service_error', 'not known is not "no administrator"')
+        self.there = {'u1': {'username': HR, 'email': HR, 'groups': []}, 'u2': {'username': A, 'email': A, 'groups': ['*']}}
+        self.done(HR, window.decide, case, True)
+
+    def test_who_was_an_administrator_there_when_the_owner_looked_still_counts(self):
+        from erpnext_drive_integrations.custom_hr import content_guard
+        case = self.asked()
+        self.there = {'u1': {'username': HR, 'email': HR, 'groups': []}}
+        was = {'people': {'u1': {'username': HR, 'email': HR, 'groups': ['*']}}, 'had': {}, 'v': 1}
+        for approved, code in ((was, 'administrator_no_approval'), (ownership.UNREADABLE, 'server_only')):
+            with mock.patch.object(content_guard, 'read', lambda approved=approved: approved):
+                self.act(HR)
+                self.assertEqual(self.code(window.decide, case, True), code)
+
+    def test_the_agreed_texts_and_the_codes_that_wait(self):
+        from erpnext_drive_integrations.custom_hr import personal_texts
+        self.assertEqual({code: personal_texts.text(
+                code, name='Ravi', record='salary slip', moment='Tuesday at 11:05', by='Priya', reason='wrong amount') for code in personal_texts.TEXTS}, {
+            'notice_record_read': 'Ravi read your salary slip on Tuesday at 11:05. Priya approved it. Reason: wrong amount. Questions? Ask HR.',
+            'notice_case_asked': 'Ravi asks to read one personal record. Open the request to see which one and why.',
+            'hr_head_only': 'Only the HR Head can answer this. Nothing was changed.',
+            'own_request': 'You cannot answer your own request. Nothing was changed.',
+            'no_hr_head': 'There is no HR Head who can answer. Ask the owner to name one. Nothing was changed.'})
+        for code in ('administrator_no_approval', 'heading_case_read', 'case_closed'):
+            self.assertEqual(personal_texts.text(code), code, 'not agreed: the code')
+        self.world.committed['User'][A]['full_name'] = 'Anna <b>'
+        case = self.asked()
+        self.assertEqual(window.heading(types.SimpleNamespace(setting_key=case)), 'heading_case_read')
+        self.assertNotIn('<', self.world.notices[-1][1])
+
+    # ---------- the person is told (personal_told.py) ----------
+
+    def slip(self, employee=f'EMP-{PERSON}', by=HR, hold_back=None, kind='Salary Slip', **values):
+        """An approved case about this employee: its ID. What was told before is forgotten."""
+        self.world.committed.setdefault(kind, {})['TOLD'] = {'employee': employee, **values}
+        case = self.done(A, window.ask, kind, 'TOLD', self.WHY)['case']
+        self.done(by, window.decide, case, True, hold_back)
+        self.world.notices.clear()
+        return case
+
+    def looks(self, case):
+        self.done(A, window.read, case)
+        return self.told()
+
+    def told(self):
+        return [n for n in self.world.notices if ' read your ' in n[1]]
+
+    def agreed_holds(self):
+        """As if the owner had agreed the two sentences the hold-back needs."""
+        from erpnext_drive_integrations.custom_hr import personal_texts
+        patch = mock.patch.dict(personal_texts.TEXTS, notice_record_hold_asked='{by} asks about {whose}', notice_record_hold_again='{whose} still')
+        patch.start()
+        self.addCleanup(patch.stop)
+
+    def ticks(self, **time):
+        self.later(**time)
+        with self.on_server():
+            self.world.rollback()
+            window.tick()
+            self.world.commit()
+        return self.told()
+
+    def test_the_person_is_told_once_at_the_first_reading(self):
+        case = self.slip()
+        self.assertEqual(self.told(), [], 'approved, not read')
+        found = self.looks(case)
+        self.assertEqual([n[0] for n in found], [PERSON])
+        self.assertRegex(found[0][1], r'^Anna read your salary slip on \w+day at \d\d:\d\d\. .+ approved it\. Reason: Payslip shows the wrong bank\. '
+                                      r'Questions\? Ask HR\.$')
+        self.assertEqual(self.looks(case), found, 'not at every look')
+        self.assertEqual(self.ticks(hours=2), found, 'nor when the case is over')
+        self.assertEqual(self.state()['tell'], {})
+        self.assertEqual(self.world.mails, [], 'no mail: its subject would stand on the locked screen')
+        self.assertIn('told', [k.get('code') for _a, k in self.pushed], 'and that is written down')
+
+    def test_who_is_not_told(self):
+        self.world.committed['Employee']['EMP-NO'] = {'status': 'Active'}
+        self.assertEqual(self.looks(self.slip('EMP-NO')), [], 'no account')
+        self.world.committed['Employee'][f'EMP-{PERSON}']['status'] = 'Left'
+        self.assertEqual(self.looks(self.slip()), [], 'has left')
+        self.world.committed['Employee'][f'EMP-{PERSON}']['status'] = 'Active'
+        self.world.committed['User'][PERSON]['enabled'] = 0
+        self.assertEqual(self.looks(self.slip()), [], 'switched off')
+        self.world.committed['User'][PERSON]['enabled'] = 1
+        self.assertEqual(self.looks(self.slip(f'EMP-{A}')), [], 'their own record')
+        rows = [Row(doctype='Payroll Employee Detail', employee=each) for each in (f'EMP-{PERSON}', f'EMP-{B}')]
+        self.assertEqual(self.looks(self.slip(None, kind='Payroll Entry', employees=rows)), [], 'about several people')
+        self.assertEqual([n[0] for n in self.looks(self.slip(None, kind='Payroll Entry', employees=rows[:1]))], [PERSON], 'a run for one')
+        self.assertEqual(self.state()['tell'], {})
+
+    def test_until_the_app_can_answer_there_is_no_question_and_a_window_still_opens(self):
+        fake.conf.pop(window.ANSWERED)
+        self.world.notices.clear()
+        for about in ('SLIP-1', 'SLIP-H'):
+            self.act(A)
+            self.assertEqual(self.code(window.ask, 'Salary Slip', about, self.WHY), 'answers_not_ready')
+        self.assertEqual((self.world.committed['Personal Data Case'], self.world.notices), ({}, []), 'nothing waits, nobody is told')
+        self.opened()
+        self.assertTrue(window.live(A, 'pay'))
+
+    def test_no_open_window_silences_a_record_that_was_approved(self):
+        case = self.slip()
+        self.opened('leave')
+        self.done(OWNER, administrators.add, OWNER)   # an owner who is an administrator with a window of their own
+        self.opened('leave', user=OWNER)
+        self.world.notices.clear()
+        self.act(A)
+        self.assertTrue(window.quiet(A), 'the reader is inside a window')
+        self.assertEqual([n[0] for n in self.looks(case)], [PERSON])
+        self.assertEqual([n[0] for n in self.looks(self.slip(f'EMP-{HR}', by=OWNER))], [HR], 'approved by an owner inside a window')
+
+    def test_during_set_up_nobody_is_told_and_not_later_either(self):
+        with ownership.change() as state:   # before the first owner confirmed
+            owner = state['owner']
+            state.update(owner=None, handed=None)
+        with ownership.change() as state:
+            state['handed'] = None
+        self.world.commit()
+        case = self.slip()
+        self.act(A)
+        self.assertTrue(window.set_up())
+        self.assertEqual(self.looks(case), [])
+        with ownership.change() as state:
+            state['owner'] = owner
+        self.world.commit()
+        self.assertEqual(self.looks(case), [], 'read again after the handover')
+        self.assertEqual(self.ticks(hours=2), [])
+        self.assertIn('open', {a[0] for a, _k in self.pushed}, 'the reading is written down')
+
+    def test_the_owner_is_told_as_everybody_is(self):
+        self.assertEqual([n[0] for n in self.looks(self.slip(f'EMP-{HR}', by=OWNER))], [HR])
+
+    def test_a_message_that_was_not_written_is_tried_again(self):
+        case = self.slip()
+        with mock.patch.object(ownership, 'tell', return_value=0):
+            self.assertEqual(self.looks(case), [])
+        self.assertEqual([n[0] for n in self.ticks(minutes=10)], [PERSON])
+        self.assertEqual(len(self.ticks(minutes=10)), 1)
+
+    def test_without_agreed_sentences_for_the_owner_nothing_is_held(self):
+        from erpnext_drive_integrations.custom_hr import personal_told
+        case = self.slip()
+        self.act(HR)
+        self.assertEqual(self.code(personal_told.ask, case, 'An investigation'), 'hold_not_ready')
+        self.act(OWNER)
+        self.assertEqual(self.code(personal_told.decide, case, True), 'hold_not_ready')
+
+    def test_only_the_owner_holds_it_back(self):
+        from erpnext_drive_integrations.custom_hr import personal_told
+        self.agreed_holds()
+        case = self.slip(hold_back='An investigation')
+        self.assertEqual(self.looks(case), [], 'the owner is asked first')
+        for user, code in ((HR, 'owner_only'), (A, 'owner_only'), (PERSON, 'owner_only')):
+            self.act(user)
+            self.assertEqual(self.code(personal_told.decide, case, True), code, user)
+        for user in (A, PERSON):
+            self.act(user)
+            self.assertEqual(self.code(personal_told.ask, case, 'An investigation'), 'hr_head_only', user)
+        self.act(OWNER)
+        self.assertEqual([(m['case'], m['hold'], m['hold_reason']) for m in window.waiting()['messages']], [(case, 'asked', 'An investigation')])
+        self.done(OWNER, personal_told.decide, case, True)
+        self.assertEqual(self.ticks(days=13), [])
+        self.world.notices.clear()
+        self.ticks(days=2)
+        again = [n for n in self.world.notices if n[1].endswith(' still')]
+        self.assertEqual([n[0] for n in again], [OWNER], 'asked again after 14 days')
+        self.ticks(hours=1)
+        self.assertEqual(len([n for n in self.world.notices if n[1].endswith(' still')]), 1, 'once a day')
+        self.done(OWNER, personal_told.decide, case, False)
+        found = self.told()
+        self.assertEqual([n[0] for n in found], [PERSON])
+        self.assertRegex(found[0][1], r' on \d+ \w+ at \d\d:\d\d\. ', 'the date: that weekday is long ago')
+        steps = [k.get('code') for a, k in self.pushed if a[0] == 'case']
+        self.assertEqual([s for s in steps if s in ('hold_asked', 'held', 'released', 'told')], ['hold_asked', 'held', 'released', 'told'])
+
+    def test_a_question_nobody_answers_holds_it_no_longer_than_the_case_is_open(self):
+        self.agreed_holds()
+        case = self.slip(hold_back='An investigation')
+        self.looks(case)
+        self.assertEqual(self.ticks(minutes=30), [])
+        self.assertEqual([n[0] for n in self.ticks(minutes=31)], [PERSON])
+
+    def test_the_owners_own_yes_holds_it_at_once_and_an_unread_case_leaves_nothing(self):
+        self.agreed_holds()
+        case = self.slip(f'EMP-{HR}', by=OWNER, hold_back='An investigation')
+        self.assertEqual(self.state()['tell'][case]['hold'], 'held')
+        self.ticks(hours=2)
+        self.assertEqual(self.state()['tell'], {}, 'nobody read it')
+
+    def test_the_app_shows_the_entry_to_who_may_answer_and_the_start_asks_no_other_service(self):
+        from erpnext_drive_integrations.custom_hr import content_guard
+        self.there = None   # the sign-in service does not answer
+        for user, may in ((HR, True), (OWNER, True), (A, False), (PERSON, False)):
+            self.assertIs(window.may_answer(user), may, user)
+        with mock.patch.object(content_guard, 'read', lambda: {'people': {'u1': {'username': HR, 'email': HR, 'groups': ['*']}}, 'had': {}, 'v': 1}):
+            self.assertIs(window.may_answer(HR), False, 'an administrator of the sign-in service')
+        with mock.patch.object(content_guard, 'read', lambda: ownership.UNREADABLE), mock.patch.object(ownership, 'refuse', side_effect=AssertionError):
+            self.assertIs(window.may_answer(HR), False, 'not known, and no refusal in the answer')
+        self.world.committed['Employee'][f'EMP-{A}']['company_email'] = HR
+        self.act(HR)
+        self.assertIs(window.may_answer(HR), False, 'the second account of an administrator')
+
+    def test_an_hr_heads_second_record_is_the_owners_too(self):
+        self.world.committed['Employee'][f'EMP-{HR}']['cell_number'] = '+91 98765 43210'
+        self.world.committed['Employee']['EMP-1'] = {'user_id': None, 'cell_number': '09876543210'}
+        case = self.asked()
+        self.act(HR)
+        self.assertEqual(self.code(window.decide, case, True), 'owner_only')
+
+    def test_nobody_answers_their_own_question(self):
+        second = self.make_head('second@x')
+        self.world.committed['Employee'][f'EMP-{A}']['company_email'] = second
+        case = self.asked()
+        self.assertNotIn((second, ASKED), self.world.notices)
+        self.act(second)
+        self.assertEqual(self.code(window.decide, case, True), 'own_request', 'a second account of who asked')
+        self.world.committed['User'][A]['roles'].append(HEAD)
+        self.act(A)
+        self.assertEqual(self.code(window.decide, case, True), 'own_request')
+
+    def test_the_owner_does_not_answer_their_own_question_either(self):
+        case = self.done(A, window.ask, 'Salary Slip', 'SLIP-H', self.WHY)['case']
+        self.world.committed['Employee'][f'EMP-{A}']['company_email'] = OWNER   # one person, as is seen only now
+        self.act(OWNER)
+        self.assertEqual(self.code(window.decide, case, True), 'own_request')
+
+    def test_an_administrator_with_the_role_hr_head_is_refused_and_told(self):
+        self.world.committed['User'][B]['roles'].append(HEAD)
+        case = self.asked()
+        self.assertNotIn((B, ASKED), self.world.notices)
+        self.act(B)
+        self.assertEqual(self.code(window.decide, case, True), 'administrator_no_approval')
+        self.act(B)
+        self.assertEqual(self.code(window.waiting), 'administrator_no_approval')
+        self.world.committed['Employee'][f'EMP-{HR}']['company_email'] = B
+        self.world.committed['Employee'][f'EMP-{B}']['company_email'] = 'other@x'
+        self.act(HR)
+        self.assertEqual(self.code(window.decide, case, True), 'administrator_no_approval', 'an administrator through another account')
+
+    def test_without_an_hr_head_nobody_answers(self):
+        waits = self.asked()
+        self.world.committed['User'][HR]['enabled'] = 0
+        self.world.committed['User'][B]['roles'].append(HEAD)
+        self.act(A)
+        self.assertEqual(self.code(window.ask, 'Salary Slip', 'SLIP-2', self.WHY), 'no_hr_head')
+        self.world.committed['User'][HR]['roles'].remove(HEAD)
+        for user, code in ((OWNER, 'hr_head_only'), (A, 'hr_head_only'), (HR, 'hr_head_only'), (B, 'administrator_no_approval')):
+            self.act(user)
+            self.assertEqual(self.code(window.decide, waits, True), code, user)
+
+    def test_who_answers_is_asked_again_when_they_answer(self):
+        case = self.asked()
+        self.world.committed['User'][PERSON]['roles'].append(HEAD)
+        self.world.committed['Employee']['EMP-1'] = {'user_id': PERSON}
+        self.act(HR)
+        self.assertEqual(self.code(window.decide, case, True), 'owner_only', 'the person became an HR Head meanwhile')
+
+    def test_an_answer_never_opens_a_window(self):
+        case = self.asked()
+        self.world.committed['Personal Data Case'][case].update(kind='window', data_kinds='pay', days=7)
+        for user in (HR, OWNER):
+            self.act(user)
+            self.assertEqual(self.code(window.decide, case, True), 'case_closed', user)
+
+    def test_each_sees_what_they_answer(self):
+        theirs, owners = self.asked(), self.done(A, window.ask, 'Salary Slip', 'SLIP-H', self.WHY)['case']
+        pay = self.opened(user=B)
+        self.act(HR)
+        found = window.waiting()
+        self.assertEqual(([each['name'] for each in found['waiting']], found['open'], found['roles'], found['kinds']), ([theirs], [], {}, []))
+        self.assertNotIn('code', fake.local.response or {}, 'a look is no refusal')
+        self.act(HR)
+        self.assertEqual(self.code(window.finish, pay), 'case_unknown', 'a window is the owner\'s')
+        self.act(OWNER)
+        found = window.waiting()
+        self.assertEqual(([each['name'] for each in found['waiting']], [each['name'] for each in found['open']]), ([owners], [pay]))
+        self.act(PERSON)
+        self.assertEqual(self.code(window.waiting), 'owner_only')
+        self.done(HR, window.decide, theirs, True)
+        self.done(HR, window.finish, theirs)
+        self.act(A, 'qr')
+        self.assertEqual(self.code(window.read, theirs), 'case_closed', 'the HR Head ended it')
+
+    def test_whose_record_it_is_stands_only_where_one_answers(self):
+        self.world.committed['Employee'].update({'EMP-1': {'employee_name': 'Some One'}, f'EMP-{HR}': dict(self.world.committed['Employee'][f'EMP-{HR}'], employee_name='The Head')})
+        self.world.committed['Salary Slip']['SLIP-9'] = {'employees': [Row(doctype='Payroll Employee Detail', employee=e) for e in ('EMP-1', 'EMP-2')]}
+        theirs, owners = self.asked(), self.done(A, window.ask, 'Salary Slip', 'SLIP-H', self.WHY)['case']
+        several = self.done(A, window.ask, 'Salary Slip', 'SLIP-9', self.WHY)['case']
+        self.opened(user=B)
+        rows = lambda key: {each['record_name']: each['whose'] for each in window.waiting()[key]}
+        self.act(HR)
+        self.assertEqual(rows('waiting'), {'SLIP-1': 'Some One', 'SLIP-9': None}, 'none for several people')
+        self.act(OWNER)
+        self.assertEqual((rows('waiting'), rows('open')), ({'SLIP-H': 'The Head'}, {None: None}))
+        self.done(HR, window.decide, theirs, True)
+        self.done(HR, window.decide, several, True)
+        self.done(OWNER, window.decide, owners, True)
+        self.act(HR)
+        self.assertEqual(rows('open'), {'SLIP-1': 'Some One', 'SLIP-9': None, 'SLIP-H': None}, "the HR Head's own: the owner answers it")
+        self.act(OWNER)
+        self.assertEqual(rows('open'), {'SLIP-1': None, 'SLIP-9': None, 'SLIP-H': 'The Head', None: None})
+        self.act(A)
+        self.assertNotIn('whose', str(window.mine()))
+
+    def test_the_list_says_how_long_a_record_opens(self):
+        for setting, minutes in ((60, 60), (15, 15), (600, 60)):
+            self.numbers['personal_case_minutes'] = setting
+            self.act(HR)
+            self.assertEqual(window.waiting()['minutes'], minutes)
+
+    # ---------- the alert on the phone ----------
+    def test_a_question_rings_on_the_phone_of_who_answers_and_names_nobody(self):
+        case, owners = self.asked(), self.done(A, window.ask, 'Salary Slip', 'SLIP-H', self.WHY)['case']
+        self.assertEqual(self.rang, [(HR, 'decide', 'Personal Data Case', case, {'reason': 'approval', 'state': 'Waiting'}),
+                                     (OWNER, 'decide', 'Personal Data Case', owners, {'reason': 'approval', 'state': 'Waiting'})])
+        self.opened(user=B)
+        self.assertEqual(len(self.rang), 2, 'a window asks nobody')
+
+    def test_the_alert_goes_with_the_question(self):
+        for answer in (lambda case: self.done(HR, window.decide, case, True), lambda case: self.done(HR, window.decide, case, False),
+                       lambda case: self.done(A, window.finish, case)):
+            case = self.asked()
+            self.assertEqual(self.ringing, {case: {HR}})
+            answer(case)
+            self.assertEqual(self.ringing, {})
+            self.done(HR, window.finish, case)
+        self.asked()
+        self.later(days=8)
+        with self.on_server():
+            self.world.rollback()
+            window.tick()
+        self.assertEqual(self.ringing, {}, 'nobody answered it')
+
+    def test_the_alert_follows_who_may_answer(self):
+        case = self.asked()
+        self.make_head('hari@x')
+        with self.on_server():
+            self.world.rollback()
+            window.tick()
+            window.tick()
+        self.assertEqual((self.ringing, [each[0] for each in self.rang]), ({case: {HR, 'hari@x'}}, [HR, 'hari@x']), 'each once')
+        self.world.committed['User'][HR]['roles'].remove(HEAD)
+        with self.on_server():
+            self.world.rollback()
+            window.tick()
+        self.assertEqual(self.ringing, {case: {'hari@x'}})
+
+    def test_phones_that_cannot_be_told_stop_no_question(self):
+        with mock.patch.object(notifications, 'notify', side_effect=RuntimeError), mock.patch.object(notifications, 'resolve', side_effect=RuntimeError):
+            case = self.asked()
+            self.done(HR, window.decide, case, True)
+        self.assertEqual(self.world.committed['Personal Data Case'][case]['state'], 'Open')
 
     def test_what_can_be_asked(self):
         self.act(PERSON)
@@ -971,10 +1479,28 @@ class Windows(OwnerSite):
             self.assertFalse(personal_data.kept_permission(Row(own, owner=B), 'read', A), "another's file")
             self.assertFalse(personal_data.sees_all(A), 'copies, faces and everything else stay closed')
 
+    def test_the_hr_head_answers_from_a_computer_too(self):
+        from erpnext_drive_integrations.custom_hr import computer_changes
+        case, owners, kept = self.asked(), self.done(A, window.ask, 'Salary Slip', 'SLIP-H', self.WHY)['case'], []
+        with mock.patch.object(computer_changes, 'require_admin_computer', lambda **_: (fake.session.user, {})), \
+                mock.patch.object(computer_changes, 'keep', lambda *a: kept.append(a) or {'change': 'x'}):
+            for user, which, code in ((A, case, 'hr_head_only'), (OWNER, case, 'hr_head_only'), (HR, owners, 'owner_only')):
+                self.act(user, 'qr')
+                self.assertEqual(self.code(window.question, which), code, user)
+            self.act(HR, 'qr')
+            self.assertEqual(self.code(window.question, None, A, 'pay', 7, self.WHY), 'owner_only', 'no window')
+            self.done(HR, window.question, case)
+        change = Row(setting_page=kept[0][2], setting_key=case, new_value=kept[0][5])
+        self.act(A)
+        self.assertEqual(self.code(window.approve, change, A, ''), 'hr_head_only')
+        self.done(HR, window.approve, change, HR, '')
+        self.act(A, 'qr')
+        self.assertEqual(window.read(case)['record_name'], 'SLIP-1')
+
     def test_the_question_on_the_owners_computer_is_what_the_phone_signs(self):
         kept, computer = [], {'hash': 'h' * 64}
         from erpnext_drive_integrations.custom_hr import computer_changes
-        with mock.patch.object(computer_changes, 'require_admin_computer', lambda: (fake.session.user, computer)), \
+        with mock.patch.object(computer_changes, 'require_admin_computer', lambda **_: (fake.session.user, computer)), \
                 mock.patch.object(computer_changes, 'keep', lambda *a: kept.append(a) or {'change': 'x'}):
             self.act(A, 'qr')
             self.assertEqual(self.code(window.question, None, A, 'pay', 7, self.WHY), 'owner_only')
@@ -1026,6 +1552,10 @@ class ANewSite(OwnerSite):
         window.guard_new_site(Row(doctype='Data Import', reference_doctype='Item'))
         self.act(PERSON, 'qr')
         window.guard_new_site(new)
+        self.world.committed['User'][A]['roles'].append(HEAD)   # does HR's work on a site that runs already
+        self.act(A, 'qr')
+        window.guard_new_site(new)
+        self.world.committed['User'][A]['roles'].remove(HEAD)
         with self.on_server():
             fake.session.user = 'Administrator'
             window.guard_new_site(new)

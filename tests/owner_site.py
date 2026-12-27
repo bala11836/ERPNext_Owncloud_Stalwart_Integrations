@@ -21,7 +21,7 @@ sys.modules['erpnext_drive_integrations.custom_hr.face_phone'] = face_phone
 import erpnext_drive_integrations.custom_hr as custom_hr  # noqa: E402
 
 custom_hr.face_phone = face_phone
-from erpnext_drive_integrations.custom_hr import (access, admin_tools, administrators, app_settings, owner_hooks,  # noqa: E402
+from erpnext_drive_integrations.custom_hr import (access, admin_tools, administrators, app_settings, content_guard, owner_hooks,  # noqa: E402
                                                        owner_recovery, owner_rules, ownership, presence, send_token,
                                                        signin_service)
 from erpnext_drive_integrations.portal import mobile, phone_signout  # noqa: E402
@@ -38,6 +38,8 @@ TEXT_FIELDS = ('enabled', 'user_type', 'email', 'username', 'api_key', 'api_secr
 # The record's own clock (UTC) shows the time of the fake site, which lies in UTC here.
 ownership._clock = lambda: gates.NOW[0].replace(tzinfo=__import__('datetime').timezone.utc)
 ownership.zone = lambda: __import__('datetime').timezone.utc
+if not hasattr(gates.utils, 'getdate'):   # work_from_home.py (who is one person) reads it when it is imported
+    gates.utils.getdate = lambda value=None: gates.utils.get_datetime(value or gates.NOW[0]).date()
 
 
 # Rights as Frappe HR ships them, for a few of the personal record types, and one role somebody made.
@@ -206,6 +208,8 @@ class World:
             return [r for r in rows if doctype == 'DocPerm' and (not isinstance(wanted, list) or r.parent in wanted[1])]
         else:
             rows = [Row(r, name=n) for n, r in self.rows(doctype).items()]
+            if doctype == 'Employee':
+                rows = [r for r in rows if all(r.get(k) in v[1] for k, v in filters.items() if isinstance(v, list) and v[0] == 'in')]
         rows = [r for r in rows if all(isinstance(v, list) or r.get(k) == v for k, v in filters.items())]
         return [r.get(pluck) for r in rows] if pluck else rows
 
@@ -274,11 +278,11 @@ class OwnerSite(gates.Site):
                                          'role_profiles': [], 'full_name': user.split('@')[0].title()}
             w.committed['Employee'][f'EMP-{user}'] = {'user_id': user, 'status': 'Active', 'employee_name': 'x'}
         self.enrolled = {A, B, C, OWNER, PERSON}
-        self.signatures, self.mails = [], w.mails
+        self.signatures, self.mails, self.there = [], w.mails, {}
         db = types.SimpleNamespace(
             get_tables=lambda cached=True: [f'tab{each}' for each in (
                 'Singles', 'Sessions', 'User', 'Employee', 'Customer', 'File', 'Communication', *w.rows('DocType'))],
-            sql=w.sql, get_value=w.get_value, set_value=w.set_value, exists=w.exists, commit=w.commit, rollback=w.rollback,
+            sql=w.sql, get_value=w.get_value, set_value=w.set_value, get_global=lambda key: None, exists=w.exists, commit=w.commit, rollback=w.rollback,
             escape=lambda value: "'" + str(value).replace("'", "''") + "'",
             after_commit=types.SimpleNamespace(add=lambda call: w.tx().after.append(call)), is_table_missing=lambda e: False)
         fake.local = Each(site='site1', response={}, request=None, request_ip='203.0.113.7', headers={})
@@ -314,6 +318,17 @@ class OwnerSite(gates.Site):
             ownership.setup()
             w.commit()
 
+    def signin_people(self):
+        """From here on `self.there` is who the sign-in service has: {uuid: {username, email, groups}}; None: it does not answer."""
+        patch = mock.patch.object(content_guard, 'look', side_effect=self.look)
+        patch.start()
+        self.addCleanup(patch.stop)
+
+    def look(self):
+        if self.there is None:
+            raise signin_service.Unavailable('no answer')
+        return self.there, {}, False
+
     def key(self, user):
         if user not in self.enrolled:
             raise signin_service.Unavailable('The sign-in service gives no single phone key for this person.')
@@ -331,7 +346,7 @@ class OwnerSite(gates.Site):
     def act(self, user, claim='phone', app=True):
         """This person's next request: a new transaction, signed in as they are."""
         self.world.rollback()
-        for name in ('p398_authority', 'p398_power_roles', 'p398_wizard', 'personal_opening_roles'):
+        for name in ('p398_authority', 'p398_power_roles', 'p398_wizard', 'personal_opening_roles', 'personal_administrators'):
             if hasattr(fake.local, name):
                 delattr(fake.local, name)
         self.sign_in(claim, user=user, sid=f'{claim}-{user}')
@@ -356,6 +371,14 @@ class OwnerSite(gates.Site):
     def state(self):
         self.world.rollback()
         return ownership.read()
+
+    def make_head(self, user, *more):
+        """A person with the role HR Head, their employee record and key phone."""
+        self.world.committed['User'][user] = {'enabled': 1, 'user_type': 'System User', 'email': user, 'roles': ['HR Manager', *more],
+                                              'role_profiles': [], 'full_name': user.split('@')[0].title()}
+        self.world.committed['Employee'][f'EMP-{user}'] = {'user_id': user, 'status': 'Active', 'employee_name': 'x'}
+        self.enrolled.add(user)
+        return user
 
     def make_owner(self, user=OWNER, by=A):
         self.done(by, ownership.name_owner, user)

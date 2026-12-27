@@ -79,17 +79,17 @@ CROSSED = {
     ('custom-hr', 'admin-record'): (
          "a read of one approved personal record, a try with the built-in account, a question for full rights, a new API key and a refused try are lines in the record of administrators; "
          "the record builds on custom-hr, so declaring it here would make a circle",
-         'custom_hr/administrators.py custom_hr/api_keys.py custom_hr/full_rights.py custom_hr/mailbox_access.py custom_hr/personal_window.py'),
+         'custom_hr/administrators.py custom_hr/api_keys.py custom_hr/full_rights.py custom_hr/mailbox_access.py custom_hr/personal_told.py custom_hr/personal_window.py'),
     ('custom-hr', 'desktop-updates'): (
         "an update is approved like a setting changed on a computer, and its signature may carry the mark of the phone's key; the updates build on custom-hr, so declaring it here would make a circle",
         'custom_hr/computer_changes.py custom_hr/presence.py'),
     ('custom-hr', 'team-tasks'): ("who heads a department before the owner installs the heads is read once with the levels of the team tasks, which build on custom-hr", 'custom_hr/installed.py'),
     ('custom-hr', 'mobile-push'): ("the wake message of the send-only token is a phone alert", 'custom_hr/send_token.py'),
     ('custom-hr', 'notifications'): (
-        "a decision about attendance, a site or a phone is told to the people it concerns; the word the phone app knows the "
+        "a decision about attendance, a site, a phone or one personal record is told to the people it concerns; the word the phone app knows the "
         "notice of a cancelled day by stands with the notices' rules",
         'custom_hr/admin_phone.py custom_hr/admin_tools.py custom_hr/attendance_exception.py custom_hr/exception_rules.py '
-        'custom_hr/face_service.py custom_hr/hr_writes.py custom_hr/mail_reach.py custom_hr/patches/hr_confirm_waiting.py custom_hr/phone_requests.py '
+        'custom_hr/face_service.py custom_hr/hr_writes.py custom_hr/mail_reach.py custom_hr/patches/hr_confirm_waiting.py custom_hr/personal_window.py custom_hr/phone_requests.py '
         'custom_hr/presence.py custom_hr/real_database_integration_tests.py custom_hr/send_token.py custom_hr/site_boundary_service.py '
         'custom_hr/site_zones.py custom_hr/teams.py'),
     ('custom-hr', 'phone-app-server'): (

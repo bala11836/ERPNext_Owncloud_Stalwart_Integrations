@@ -63,7 +63,7 @@ func startControl(t *testing.T) *testcontrol.Server {
 	relayHTTP := httptest.NewTLSServer(derpserver.Handler(relay))
 	t.Cleanup(func() { relayHTTP.CloseClientConnections(); relayHTTP.Close(); relay.Close() })
 	control := &testcontrol.Server{
-		Logf: quiet,
+		Logf: quiet, MagicDNSDomain: "example.com",
 		DERPMap: &tailcfg.DERPMap{Regions: map[tailcfg.DERPRegionID]*tailcfg.DERPRegion{1: {RegionID: 1, RegionCode: "test", Nodes: []*tailcfg.DERPNode{{
 			Name: "t1", RegionID: 1, HostName: "127.0.0.1", IPv4: "127.0.0.1", IPv6: "none", STUNPort: -1,
 			DERPPort: relayHTTP.Listener.Addr().(*net.TCPAddr).Port, InsecureForTests: true,
@@ -660,7 +660,7 @@ func (e *viewERP) answer(w http.ResponseWriter, r *http.Request, site string, kn
 	}
 	e.challenge = randomHex(32)
 	reply, _ := json.Marshal(map[string]any{"message": map[string]any{"ok": true, "allowed": e.state != "ended", "state": e.state, "helper": "Priya",
-		"attempt": 1, "challenge": e.challenge, "seconds": 3600, "answer_seconds": 20, "reason": ""}})
+		"attempt": 1, "relay": "test-server.example.com", "challenge": e.challenge, "seconds": 3600, "answer_seconds": 20, "reason": ""}})
 	w.Write(reply)
 }
 

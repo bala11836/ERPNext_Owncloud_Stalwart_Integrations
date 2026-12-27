@@ -9,6 +9,7 @@ Kept: the application, what failed, the error code, the persons and the times; n
 A refusal of a call is `{"ok": false, "code": ...}`. Written with AI assistance (Claude).
 """
 import datetime
+import hashlib
 import json
 
 import frappe
@@ -52,9 +53,11 @@ def _next(series):
     return int(frappe.db.sql('SELECT `current` FROM `tabSeries` WHERE `name` = %s FOR UPDATE', (series,))[0][0])
 
 
-def _write(application, what, code, person, title):
+def _write(application, what, code, person, title, about):
     series, now = SERIES.format(application), _now()
     fault = f'{application}:{what}:{code}'
+    if about:
+        fault += ':' + hashlib.sha256(f'{person}\n{about}'.lower().encode('utf-8')).hexdigest()[:32]
     _hold(series)
     row = frappe.db.get_value(api.DOCTYPE, {'fault': fault, 'status': 'Open'}, ['name', 'problem', 'repeat_count', 'people'],
                               as_dict=True, for_update=True)
@@ -76,9 +79,10 @@ def _write(application, what, code, person, title):
     return number
 
 
-def raise_problem(application, what, code, person, title):
+def raise_problem(application, what, code, person, title, about=None):
     """The number of this fault, new or the open one it counts on; None when it could not be written. `person`: the account that is
-    told when it is solved. `title`: the administrators' line, with names of persons only."""
+    told when it is solved. `title`: the administrators' line, with names of persons only. `about`: the other person of a fault between two;
+    each pair has its own number."""
     if application not in APPLICATIONS:
         raise ValueError('no such application')
     try:
@@ -89,7 +93,7 @@ def raise_problem(application, what, code, person, title):
         frappe.log_error(title='A problem could not be numbered', message=type(error).__name__)
         return None
     try:
-        return _write(application, what, code, person, title)
+        return _write(application, what, code, person, title, about)
     except Exception as error:  # noqa: BLE001
         try:
             frappe.db.rollback(save_point='numbered_problem')

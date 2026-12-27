@@ -262,7 +262,7 @@ func (r *rig) wantEnd(want string) {
 	r.t.Helper()
 	select {
 	case e := <-r.logged:
-		if e.Ended != want || e.View != testView {
+		if e.Ended != want || e.View != testView[:8] {
 			r.t.Fatalf("%+v, want %s", e, want)
 		}
 	case <-time.After(8 * time.Second):

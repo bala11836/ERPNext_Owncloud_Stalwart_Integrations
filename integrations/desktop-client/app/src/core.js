@@ -467,6 +467,33 @@ class OfflineCopy {
   items() { return { inbox: this.#inbox, tasks: this.#tasks }; }
 }
 
+// ---- copies of the screen ----------------------------------------------------------------------------------------------
+
+// Whether Windows keeps our window out of every copy of the screen. Yes, until the ERP says that copies are allowed, and but for the time a person
+// shares a whole screen that our window is on, or a helper looks: Windows gives the node (PrintWindow) a black picture otherwise. The page's own part (preload-desk.js) says each second that such a share runs; it counts only after
+// a pick by the person, and when it stops, for whatever reason, the block is back.
+class CopyBlock {
+  static BEGINS = 10000; static BEAT = 3500;
+  #off = false; #shares = new Map();
+  setting(blocked) { this.#off = blocked === false; }
+  // display: of the picked screen, '' when it is not known. Anything but a screen needs no pause: our own window is never offered.
+  picked(frame, source, now) { if (String(source.id).startsWith('screen:')) this.#shares.set(frame, { display: String(source.display_id || ''), begins: now + CopyBlock.BEGINS, until: null }); }
+  runs(frame, yes, now) {
+    const s = this.#shares.get(frame);
+    if (!s || (s.until === null && now > s.begins)) return false;
+    if (yes) s.until = now + CopyBlock.BEAT; else if (s.until !== null) this.#shares.delete(frame);
+    return true;
+  }
+  clear() { this.#shares.clear(); }      // the page went, or the person
+  // '' (blocked), 'setting', 'help' or 'share'
+  open(display, now, helped = false) {
+    if (this.#off) return 'setting';
+    if (helped) return 'help';
+    for (const s of this.#shares.values()) if (s.until !== null && now < s.until && (!s.display || !display || s.display === String(display))) return 'share';
+    return '';
+  }
+}
+
 // ---- files and versions ----------------------------------------------------------------------------------------------
 
 // The name of a file that goes into the person's Drive. It comes from a server, so it is not trusted.
@@ -617,4 +644,4 @@ const moveBoxes = (boxes, down) => boxes.map(([x, y, w, h]) => { const top = Mat
 
 module.exports = { isReceived, samePerson, keepsThings, fromOf, KEPT_COOKIES, cookiesToGo, cookieKey, reaches, isDeskPage, moveBoxes, DeskWatch, CLIENT_COOKIE, clientCookie, PAGES, parseAddress, isAppAddress, ipv4, isPrivateNetwork, isHostName, isLoopback, parseConfig, decide, isOurs, originOf, kindOf, mayDownload, linkOf, leavesDesk, takenLink, atSignIn, signInFailed,
   keyOf, deskWord, route, KeyHold, FileRequests, ProxyRule, resolverRules, isChat, mayCapture, nodeHello, parseNodeLine, restartPause, noticeText, parseDeskCall, isCount, CALL_MOST, coverOf, isPage, parsePageCall,
-  pageFileType, SupportQuestion, Notices, OfflineCopy, fileName, fileType, reachesOut, nameFrom, weakensUs, badArguments, compareVersions, isTooOld, readyVersion, lastGood, PauseWait, pauseTry, STARTS_AWAY_SECONDS };
+  pageFileType, SupportQuestion, Notices, OfflineCopy, CopyBlock, fileName, fileType, reachesOut, nameFrom, weakensUs, badArguments, compareVersions, isTooOld, readyVersion, lastGood, PauseWait, pauseTry, STARTS_AWAY_SECONDS };

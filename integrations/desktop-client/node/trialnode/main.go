@@ -6,6 +6,7 @@ package main
 
 import (
 	"bufio"
+	"cmp"
 	"context"
 	"encoding/json"
 	"errors"
@@ -16,6 +17,7 @@ import (
 	"path/filepath"
 	"time"
 
+	"example.com/erp/wc-node/support"
 	"tailscale.com/derp/derpserver"
 	"tailscale.com/envknob"
 	"tailscale.com/ipn"
@@ -33,11 +35,12 @@ type trialNode struct {
 }
 
 type request struct {
-	Do      string `json:"do"`
-	Name    string `json:"name"`
-	Proto   string `json:"proto"`
-	Address string `json:"address"` // host:port
-	Ports   []struct {
+	Do       string `json:"do"`
+	Name     string `json:"name"`
+	Hostname string `json:"hostname"` // what it asks to be called, when that is not Name
+	Proto    string `json:"proto"`
+	Address  string `json:"address"` // host:port
+	Ports    []struct {
 		Proto string `json:"proto"`
 		Port  string `json:"port"`
 	} `json:"ports"`
@@ -58,7 +61,7 @@ func main() {
 		if err == nil && r.Do == "start" {
 			dir, _ := os.MkdirTemp("", "trialnode")
 			kept, _ := store.NewFileStore(quiet, filepath.Join(dir, "state"))
-			n := &trialNode{store: kept, srv: &tsnet.Server{Dir: dir, Store: kept, Hostname: r.Name, ControlURL: control, UserLogf: quiet, Logf: quiet}}
+			n := &trialNode{store: kept, srv: &tsnet.Server{Dir: dir, Store: kept, Hostname: cmp.Or(r.Hostname, r.Name), ControlURL: control, UserLogf: quiet, Logf: quiet}}
 			nodes[r.Name] = n
 			err = n.srv.Start()
 		}
@@ -78,6 +81,8 @@ func main() {
 						err = n.listen(p.Proto, p.Port)
 					}
 				}
+			case "whois":
+				answer, err = n.whois(r.Address)
 			case "reach":
 				answer = map[string]any{"reached": n.reach(r.Proto, r.Address)}
 			default:
@@ -113,6 +118,21 @@ func (n *trialNode) state() (map[string]any, error) {
 		peers = append(peers, p.HostName)
 	}
 	return map[string]any{"state": st.BackendState, "auth_url": st.AuthURL, "machine_key": digits, "peers": peers}, nil
+}
+
+// whois is what the network says of a caller, and what support viewing makes of it (support.RelayName).
+func (n *trialNode) whois(address string) (map[string]any, error) {
+	lc, err := n.srv.LocalClient()
+	if err != nil {
+		return nil, err
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	defer cancel()
+	w, err := lc.WhoIs(ctx, address)
+	if err != nil {
+		return map[string]any{"name": "", "tags": []string{}, "relay": ""}, nil // not known yet
+	}
+	return map[string]any{"name": w.Node.Name, "tags": w.Node.Tags, "relay": support.RelayName(w)}, nil
 }
 
 func (n *trialNode) login() error {

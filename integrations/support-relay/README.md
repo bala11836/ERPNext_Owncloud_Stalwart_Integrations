@@ -45,12 +45,12 @@ view (`lost`).
 seconds after the last yes. The time limit is the ERP's. The ERP not reachable is `lost` from the start. When the device leaves, the relay waits up to 4 seconds for the
 reason the device gives the ERP. The Desk closing the connection is `ended_helper`, a connection that breaks is `lost`.
 
-**What it keeps.** No picture. One line of log for each view: time, id, seconds, reason. No name and no ticket.
+**What it keeps.** No picture. One line of log for each view: time, the first 8 characters of its id, seconds, reason. No name and no ticket.
 
 ## Requirements
 
 - The private network's control server with the tag `tag:support-relay` in its policy (`integrations/headscale/policy.hujson`).
-- The business system with `support_help`, and its site configuration `cloud_support_relay` with a `key` of 32 characters or more.
+- The business system with `support_help`, and its site configuration `cloud_support_relay` with a `key` of 32 characters or more and the relay's `node` name.
 - A proxy that ends TLS, passes WebSocket and sees the caller's own address.
 - **Helpers on the private network.** The proxy's route takes private-network addresses only. A helper elsewhere can take a request but gets
   no picture (`lost`). Who comes through:
@@ -90,7 +90,10 @@ Nothing is counted by network address: all thin clients share the gate's. The ga
    site configuration, never through a chat or a mail.
 3. The policy with `tag:support-relay` is on the control server. Make a single-use key with exactly this tag, write it into
    `authkey`, start the stack.
-4. The container is healthy once it has joined with its own tag. Empty `authkey`. Install the proxy's route
+4. The container is healthy once it has joined with its own tag. Empty `authkey`. **Write the node's full name into the ERP's site configuration**,
+   beside `key`: `"node": "support-relay.<the private network's domain>"`, lower case, no dot at the end. Take the name from the control server's
+   list (`headscale nodes list`, the column of the name, followed by `base_domain`), not from habit: a second node that asks for the same name gets
+   another one. The devices take only this node; without the setting there is no picture. After a new join or a rename, look again. Install the proxy's route
    (`deployment/config/proxy/cloud-support-relay.yaml`) with the private network's address range (`prefix_v4` of the Headscale profile) in place of the
    placeholder; a relay or router that forwards public visitors must not lie inside it. On the test site: `"support_relay": true` in the profile, which
    uses `admin_networks`.

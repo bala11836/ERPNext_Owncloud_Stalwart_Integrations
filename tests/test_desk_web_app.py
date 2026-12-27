@@ -74,6 +74,20 @@ class Settings(unittest.TestCase):
         with mock.patch.dict(sys.modules, {'frappe': frappe}):
             self.assertEqual(web_app.settings()['downloads_check_seconds'], 4)
 
+    def test_the_name_on_the_screen_is_off_until_it_is_switched_on(self):
+        web_app, frappe = load_web_app({})
+        self.assertIsNone(web_app.name_for_desk('Asha Rao'))
+        for stored, strength in (({'name_on_screen': 1}, 2), ({'name_on_screen': '1', 'name_on_screen_strength': 3}, 3), ({'name_on_screen': 1, 'name_on_screen_strength': 9}, 2)):
+            web_app, _ = load_web_app(stored)
+            out = web_app.name_for_desk('A' * 100)
+            self.assertEqual((out['name'], out['strength']), ('A' * 60, strength))
+            self.assertIsInstance(out['now'], int)
+            self.assertIsNone(web_app.name_for_desk(''))
+        self.assertIsNone(load_web_app({'name_on_screen': 7})[0].name_for_desk('Asha Rao'))
+        for bad in ({'name_on_screen_strength': 0}, {'name_on_screen_strength': 4}, {'name_on_screen': 2}):
+            with self.assertRaises(web_app.SettingError):
+                web_app.check(bad, web_app.NAME_SETTINGS)
+
     def test_only_people_allowed_the_web_app_get_it(self):
         web_app, frappe = load_web_app()
         with mock.patch.dict(sys.modules, {'frappe': frappe}):

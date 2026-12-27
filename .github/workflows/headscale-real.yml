@@ -6,7 +6,7 @@ on:
   workflow_dispatch:      # by hand, when the path filters below skip a commit
   push:
     branches: ['p198/**', main]
-    paths: &paths ['integrations/headscale/**', 'integrations/desktop-client/node/trialnode/**', 'integrations/desktop-client/node/go.mod', 'mobile-native/pn/tags.txt', '.github/workflows/headscale-real.yml']
+    paths: &paths ['integrations/headscale/**', 'integrations/desktop-client/node/trialnode/**', 'integrations/desktop-client/node/support/**', 'integrations/desktop-client/node/go.mod', 'mobile-native/pn/tags.txt', '.github/workflows/headscale-real.yml']
   pull_request:
     paths: *paths
 permissions:

@@ -137,17 +137,13 @@ Each closes by itself when it is no longer true:
 | `single` | "Some archived files have only one good copy. We keep trying to make the second one." | the good copy was read, and the second could not be made |
 | `broken` | "An archived file is damaged in both places. Get it from the backup now." | both places answered, neither copy is right, and the file is not here; mailed at once |
 | `setup` | "The archive cannot be switched on yet: the two storage places are not set up." | an administrator tried to switch a kind on; also shown at the switch; closes when the set-up has run |
+| `unread` | "Some archive copies cannot be read right now. Check both storage places today." | `store_missing`: both places are silent, or one is and a copy is in doubt; `copies_unread` |
+| `profile` | "The archive's storage places or its key are not set up correctly on the server. Correct the set-up; until then archived files may not come back." | `same_place`, `key_missing`, `no_profile`, `stores_wrong`, `keys_wrong`; also shown when a switch is refused for `keys_wrong` |
+| `missing` | "A file is missing, and the archive has no right copy of it. Get it from the backup now." | `original_missing`; mailed at once |
+| `damaged` | "A file on the server was found damaged. Check that it opens; if not, get it from the backup." | `damaged_here`; the archive may already have made it whole from a good copy |
+| `unfinished` | "Part of the archive's nightly work did not finish. It is tried again by itself. If this message is still here in two days, look at the error log." | `not_deleted`: copies of a deleted file are still in a store; or a part of the work that moves no files ended with an error (the log's `failed`) |
 
-No words are agreed yet for these, so the title is the code:
-
-| Key | Title | Said when |
-|:--|:--|:--|
-| `place` | "File archive: store_missing" | both places are silent, or one is and a copy is in doubt |
-| `place` | "File archive: same_place", or the code of what the deployment profile lacks | see the codes below |
-| `damaged` | "File archive: damaged_here" | a file's bytes here are not the ones its record names |
-| `delete` | "File archive: not_deleted" | copies of a deleted file are still in a store |
-| `untold` | "File archive: original_missing", `key_missing` or `copies_unread` | see the codes below |
-| `step` | "File archive: step_failed" | a part of the night's work that moves no files ended with an error |
+The inbox never shows a code: the codes are in the list of archived files and in the error log.
 
 **Refusals:** `not_available` (this kind has no archive), `not_found` (no such file, or not theirs to open: one answer for
 both), `too_many`, `not_reached`, `not_allowed`. (`state` answers `too_many` for more than 100 files at once; the Desk never asks that.)
@@ -205,8 +201,7 @@ where it is.
 
 ## 6. Open
 
-- Texts that nobody has agreed yet are codes: the second table under "What the administrators read", and a switch refused
-  for another reason than the storage places (`keys_wrong`, `module_missing`, `no_safe_way`).
+- A text that nobody has agreed yet is a code: a switch refused because of `module_missing` or `no_safe_way`.
 - One machine with several addresses, or two virtual machines on one computer, look like two places; the SOP asks.
 - After a deletion at the end of the keeping time, a bucket with versions or a NAS with snapshots holds the sealed copy
   until its own time is over.

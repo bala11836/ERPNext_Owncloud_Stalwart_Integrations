@@ -574,7 +574,7 @@ def _checked(path, name, run=None):
 
 def _take(doc, path, name, found, how, promised=False):
     """Keep a file that was checked (`found`) and is clean; tell our recipients of a kept file, and once of a virus.
-    `promised`: they were told that we still check it, so they hear of any end. The file at `path` stays; the caller removes it."""
+    `promised`: it had to wait and the sender thinks it is here, so our recipients hear of any end. The file at `path` stays; the caller removes it."""
     if found.problem:
         virus = found.problem == incoming.INFECTED
         kept_files.event(doc.name, 'Virus' if virus else 'Refused', f'{found.problem}: {found.detail}',
@@ -701,7 +701,7 @@ def _look_at_waiting(name, run=None):
                 return incoming.NOT_SCANNED
             break
         looked.append((path, file_name, found))
-    promised = bool(int(doc.waiting_told or 0))
+    promised = doc.state == asks.RECEIVED      # the sender was told that it was sent, so our people hear of any end
     if full:
         kept_files.event(name, 'Refused', 'waiting_full')
     else:

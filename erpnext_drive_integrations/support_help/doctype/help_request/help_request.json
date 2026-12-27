@@ -11,6 +11,7 @@
  "search_fields": "person,helper",
  "description": "P198, P347: a person asked for help and who helped. Written only by support_help; never a picture or a page name.",
  "field_order": [
+  "offer",
   "kind",
   "person",
   "person_name",
@@ -33,6 +34,14 @@
   "moments"
  ],
  "fields": [
+  {
+   "fieldname": "offer",
+   "fieldtype": "Data",
+   "label": "Named so to those who may help",
+   "read_only": 1,
+   "hidden": 1,
+   "search_index": 1
+  },
   {
    "fieldname": "kind",
    "fieldtype": "Select",

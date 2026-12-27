@@ -6,9 +6,14 @@ sections 16, 17, 18 and 20). The texts are the agreed ones, word for word.
 Drive's page, for the Windows client, for the thin client's extension and for the picture's program
 (tests/test_desk_windows_client.py has the common ones). Nothing leaves this computer. Written with AI assistance.
 """
+import importlib.util
 import json
 import shutil
+import sys
+import types
 import unittest
+from pathlib import Path
+from unittest import mock
 from urllib.parse import quote
 
 try:
@@ -17,6 +22,7 @@ except ImportError:
     import test_desk_windows_client as wc
 
 PAGE, SCRIPT = wc.PAGE, wc.SCRIPT
+ROOT = Path(__file__).resolve().parents[1]
 
 
 RELAY_PASS = 'c' * 32 + '/1-' + 'a' * 64 + '-' + 'b' * 64   # as support_help.relay_api.address makes it
@@ -139,6 +145,31 @@ console.log(JSON.stringify([b([0,44,1000,600],1,0,0),b([10.2,44.5,20.1,50],1.25,
         out = wc.node(part('P374-MODEL') + 'const s=webSiteList(%s);console.log(JSON.stringify(["x.a.example","B.A.example","nota.example","c.example","",null,"a.example/x"].map(h=>webSiteOf(h,s))));' % json.dumps(sites))
         self.assertEqual(out, ['a', 'b', '', '', '', '', ''])
 
+    def test_what_counts_as_a_typed_address(self):
+        typed = {'icegate.example.org': 'icegate.example.org', ' https://Icegate.Example.org/x?y=1#z ': 'icegate.example.org', 'HTTPS://a-b.example.org': 'a-b.example.org',
+                 'leave': '', 'example.': '', 'icegate.example.org.': '', 'http://icegate.example.org': '', 'ftp://a.example.org': '', 'javascript:a.example.org': '',
+                 '10.0.0.1': '', 'https://192.168.1.10/admin': '', '1.2.3.0x4': '', 'a.example.org:8443': '', 'user@example.org': '', 'https://u:p@a.example.org': '',
+                 'a.example.org b': '', 'a..example.org': '', 'https:///a.example.org': '', 'https://a.example.org\\x': '', 'https://a.example.org/' + 'x' * 300: '', '': '',
+                 'erp.ours.example': '', 'https://drive.ours.example/f': '', 'ours.example': '', 'notours.example': 'notours.example', 'chat.example.net': '', 'x.chat.example.net': '', 'example.net': 'example.net'}
+        out = wc.node(part('P374-MODEL') + 'console.log(JSON.stringify(%s.map(t=>typedHost(t,["ours.example","chat.example.net",""]))));' % json.dumps(list(typed)))
+        self.assertEqual(dict(zip(typed, out)), typed)
+
+
+class OurOwnDomain(unittest.TestCase):
+    def test_the_server_tells_the_page_its_own_domain(self):
+        frappe, boot, oauth = types.ModuleType('frappe'), types.ModuleType('frappe.boot'), types.ModuleType('frappe.utils.oauth')
+        boot.get_app_data, oauth.get_oauth2_authorize_url = None, None
+        with mock.patch.dict(sys.modules, {'frappe': frappe, 'frappe.boot': boot, 'frappe.utils': types.ModuleType('frappe.utils'), 'frappe.utils.oauth': oauth}):
+            spec = importlib.util.spec_from_file_location('place_holder_own', ROOT / 'erpnext_drive_integrations/www/place_holder.py')
+            page = importlib.util.module_from_spec(spec)
+            spec.loader.exec_module(page)
+            for host, own in (('erp.example.co.in', 'example.co.in'), ('ERP.example.com:443', 'example.com'), ('localhost', ''), ('10.0.0.1:8000', ''), ('', '')):
+                frappe.local = types.SimpleNamespace(request=types.SimpleNamespace(host=host))
+                self.assertEqual(page.own_domain(), own, host)
+            frappe.local = types.SimpleNamespace()
+            self.assertEqual(page.own_domain(), '')
+        self.assertIn('data-own="{{ own_domain | e }}"', PAGE)
+
 
 # ---------- the whole page
 
@@ -158,6 +189,10 @@ window.draw=()=>{const at=frappe.router.current_route,label=at[0]==='Form'?at[1]
 window.go=()=>{const s=frappe.router.path_on_screen().split('/').slice(2).map(decodeURIComponent),r=frappe.router;r.current_route=frappe.workspaces[s[0]]?['Workspaces',frappe.workspaces[s[0]].name]:r.routes[s[0]]?(s[1]?['Form',r.routes[s[0]].doctype,...s.slice(1)]:['List',r.routes[s[0]].doctype,'List']):s;if(DRAW)draw();};
 window.visit=p=>{history.pushState(null,'',p);go();};addEventListener('popstate',go);go();</script>"""
 ENDED = 'The help has ended. Your screen is no longer shown.'
+# The thin client's Web helper: a stand-in in the page.
+THIN_WEB = """window.thinclientWebToken='t';window.WEBNOW={show:404,shown:false};{const was=window.fetch;window.fetch=(u,o)=>{u=String(u);if(!u.includes(':8768'))return was(u,o);
+const say=(status,x)=>Promise.resolve(new Response(JSON.stringify(x),{status,headers:{'Content-Type':'application/json'}}));if(u.endsWith('/web/show')){WEBNOW.site=JSON.parse(o.body).site;if(WEBNOW.show===200)WEBNOW.shown=true;return say(WEBNOW.show,WEBNOW.show===200?{ok:true}:{error:'unknown-site'});}
+if(u.endsWith('/web/status'))return say(200,{available:true,open:WEBNOW.shown,shown:WEBNOW.shown,sites:[],unsaved:[]});return say(200,u.includes('/downloads')?[]:{ok:true});};}"""
 VIEWER = """export async function open(url,ticket,element,{onCovered,onEnded}){window.PICTURE={url,ticket,onCovered,onEnded,closed:0};element.textContent='picture';return{close(){window.PICTURE.closed++;}};}"""
 
 
@@ -302,6 +337,165 @@ accept:[...document.querySelectorAll('#ph-notice-acts button')].every(b=>{const 
         self.assertFalse(box.is_visible())
         self.assertEqual(self.notice(page), 'This site is not allowed.')
 
+    # ---- a web address typed into the command box
+    def typed(self, page, text):
+        """What the box offers for it: [the lines, the text beneath them]."""
+        if not page.locator('#ph-commands').is_visible():
+            page.keyboard.press('Alt+Space')
+            if not page.locator('#ph-commands').is_visible():       # a PC's browser keeps that key
+                page.click('#ph-user')
+                page.click('#ph-commands-open')
+        page.fill('#ph-cmd-find', text)
+        self.run_on(page, 2000)
+        return [page.locator('#ph-cmd-list [role=option]').all_inner_texts(), page.locator('#ph-cmd-none').inner_text()]
+
+    def states(self, **more):
+        """The ERP's answers as web_sites_api.ask gives them."""
+        never, sent = {'ok': True, 'state': 'never'}, {'ok': True, 'state': 'sent'}
+        self.answers('web_sites_api.sites', {'sites': [SITE]})
+        self.answers('web_sites_api.ask', lambda b: {'tax.example.net': {'ok': True, 'state': 'allowed'}, 'mail.example.org': never, 'waiting.example.org': {'ok': True, 'state': 'waiting'},
+                                                     'co.in': {'ok': False, 'error': 'not_address'}}.get(b['host']) or (more.get('sent', sent) if b['reason'] else {'ok': False, 'error': 'no_reason'}))
+
+    def test_a_typed_address_on_the_list_opens(self):
+        self.states()
+        page = self.client()
+        self.assertEqual(self.typed(page, 'https://tax.example.net/pay'), [['Open tax.example.net'], ''])
+        self.assertEqual(self.called('ask'), [{'host': 'tax.example.net', 'reason': ''}], 'the host only, never what follows it')
+        self.assertEqual(page.evaluate("WEB.filter(x=>x[0]==='open')"), [], 'nothing before the person chooses it')
+        page.keyboard.press('Enter')
+        self.run_on(page, 3000)
+        self.assertFalse(page.locator('#ph-commands').is_visible())
+        self.assertEqual(page.evaluate("WEB.filter(x=>x[0]==='open')"), [['open', 'tax']])
+
+    def test_a_typed_address_that_is_not_on_the_list_is_asked_for(self):
+        self.states()
+        page = self.client()
+        for turn in range(2):           # the second time at once too: the person chose it
+            self.assertEqual(self.typed(page, 'tender.example.org'), [['Ask for tender.example.org'], ''])
+            self.assertFalse(page.locator('#ph-web-ask').is_visible())
+            self.assertEqual([b for b in self.called('ask') if b['reason']], [])
+            page.click('#ph-cmd-list [role=option]')
+            self.run_on(page, 1000)
+            self.assertEqual(page.locator('#ph-web-ask p').inner_text(), 'This site is not on our list. Why do you need it?')
+            if not turn:
+                page.click('#ph-web-ask-cancel')
+                self.run_on(page, 1000)
+        page.keyboard.type('For the tender')
+        page.click('#ph-web-ask-go')
+        self.run_on(page, 1000)
+        self.assertEqual(self.notice(page), 'Sent to your administrator.')
+        self.assertEqual([b for b in self.called('ask') if b['reason']], [{'host': 'tender.example.org', 'reason': 'For the tender'}])
+
+    def test_a_typed_address_that_is_never_allowed(self):
+        self.states()
+        page = self.client()
+        self.assertEqual(self.typed(page, 'mail.example.org'), [[], 'This site is not allowed.'])
+        page.keyboard.press('Enter')
+        self.run_on(page, 3000)
+        self.assertTrue(page.locator('#ph-commands').is_visible(), 'nothing to press')
+        self.assertEqual((self.notice(page), page.evaluate("WEB.filter(x=>x[0]==='open')")), ('', []))
+        self.assertEqual(self.typed(page, 'mail.example.orgx'), [['Ask for mail.example.orgx'], ''], 'the text goes with the address')
+
+    def test_a_typed_address_already_asked_for(self):
+        self.states()
+        page = self.client()
+        self.assertEqual(self.typed(page, 'waiting.example.org'), [['Ask for waiting.example.org'], ''])
+        page.keyboard.press('Enter')
+        self.run_on(page, 3000)
+        self.assertEqual((self.notice(page), page.locator('#ph-web-ask').is_visible()), ('Sent to your administrator.', False))
+
+    def test_what_offers_nothing(self):
+        self.states()
+        page = self.client()
+        for text in ('erp.example.com', 'drive.example.com', 'https://mail.example.com/x', '10.0.0.1', 'http://tender.example.org', 'tender', 'a@tender.example.org'):
+            self.assertEqual(self.typed(page, text), [[], 'No command found.'], text)
+        self.assertEqual(self.called('ask'), [])
+        self.assertEqual(self.typed(page, 'co.in'), [[], 'No command found.'], 'the ERP takes it for no address')
+
+    def test_our_own_domain_from_the_server_offers_nothing(self):
+        self.states()
+        page = self.client()
+        page.evaluate("document.getElementById('ph-commands').dataset.own='tender.example.org'")
+        self.assertEqual(self.typed(page, 'www.tender.example.org'), [[], 'No command found.'])
+        self.assertEqual(self.called('ask'), [])
+
+    def test_no_call_at_every_key_and_none_for_an_older_text(self):
+        self.states()
+        page = self.client()
+        page.keyboard.press('Alt+Space')
+        for n in range(1, len('tender.example.org') + 1):
+            page.fill('#ph-cmd-find', 'tender.example.org'[:n])
+            page.clock.run_for(100)
+        self.assertEqual(self.called('ask'), [])
+        self.assertEqual(page.locator('#ph-cmd-none').inner_text(), '', 'not "No command found." while it is looked up')
+        self.run_on(page, 2000)
+        self.assertEqual([b['host'] for b in self.called('ask')], ['tender.example.org'])
+        for text in ('tender.example.org/a', 'tender.example.org/ab', 'tender.example.org'):
+            self.assertEqual(self.typed(page, text)[0], ['Ask for tender.example.org'], text)
+        self.assertEqual(len(self.called('ask')), 1, 'known while the box is open')
+        page.fill('#ph-cmd-find', 'gone.example.org')
+        page.clock.run_for(100)
+        page.keyboard.press('Escape')
+        self.run_on(page, 2000)
+        self.assertEqual(len(self.called('ask')), 1, 'closed: not asked')
+
+    def test_commands_stay_above_the_typed_address(self):
+        self.states()
+        page = self.base(first=SUPPORT, commands=[{'name': 'Site tender.example.org papers', 'path': '/desk/papers'}])
+        self.assertEqual(self.typed(page, 'tender.example.org')[0], ['Site tender.example.org papers', 'Ask for tender.example.org'])
+        self.assertEqual(page.locator('#ph-cmd-list [aria-selected=true]').inner_text(), 'Site tender.example.org papers')
+        page.keyboard.press('ArrowDown')
+        page.keyboard.press('Enter')
+        self.run_on(page, 3000)
+        self.assertTrue(page.locator('#ph-web-ask').is_visible())
+
+    def test_a_typed_address_without_the_erps_answer(self):
+        self.answers('web_sites_api.sites', {'sites': [SITE]})
+        self.answers('web_sites_api.ask', None)
+        page = self.client()
+        self.assertEqual(self.typed(page, 'tender.example.org'), [[], 'No command found.'])
+        self.assertEqual(self.typed(page, 'tax.example.net'), [['Open tax.example.net'], ''], 'the list this page has')
+
+    def test_a_long_typed_address_on_a_narrow_screen(self):
+        self.states()
+        page = self.client()
+        page.set_viewport_size({'width': 320, 'height': 600})
+        self.typed(page, '.'.join(['a' * 60] * 3) + '.example.org')
+        self.assertEqual(page.evaluate("(()=>{const b=document.getElementById('ph-commands'),l=document.getElementById('ph-cmd-list');return[b.scrollWidth-b.clientWidth,l.scrollWidth-l.clientWidth];})();"), [0, 0])
+
+    def test_a_typed_address_in_a_browser_and_where_the_web_app_is_not(self):
+        self.states()
+        for page in (self.base(client=False), self.base()):
+            self.assertEqual(self.typed(page, 'tender.example.org'), [[], 'No command found.'])
+        self.assertEqual(self.called('ask'), [])
+
+    def test_a_typed_address_on_the_thin_client(self):
+        self.states()
+        page = self.base(client=False, query='?thinclient=1', first=THIN_WEB)
+        page.evaluate('WEBNOW.show=200')
+        for _ in range(20):
+            self.run_on(page, 1000)
+            if page.locator('#ph-web').is_visible():
+                break
+        self.assertEqual(self.typed(page, 'https://tax.example.net/pay')[0], ['Open tax.example.net'])
+        page.keyboard.press('Enter')
+        self.run_on(page, 2000)
+        self.assertTrue(page.evaluate('WEBNOW.shown'))
+        self.assertEqual(page.evaluate('WEBNOW.site'), 'tax')
+        self.assertEqual(self.typed(page, 'tender.example.org')[0], ['Ask for tender.example.org'])
+        page.keyboard.press('Enter')
+        self.run_on(page, 3000)
+        self.assertTrue(page.locator('#ph-web-ask').is_visible())
+
+    def test_too_many_requests(self):
+        self.states(sent={'ok': False, 'error': 'too_many'})
+        page = self.client()
+        self.outside(page, {'type': 'blocked', 'host': 'tender.example.org'})
+        page.keyboard.type('For the tender')
+        page.click('#ph-web-ask-go')
+        self.run_on(page, 1000)
+        self.assertEqual((self.notice(page), self.buttons(page)), ('You have asked for many sites today. Try again tomorrow, or talk to your administrator.', ['OK']))
+
     def test_a_blocked_page_without_an_address(self):
         self.answers('web_sites_api.ask', {'ok': False, 'error': 'no_reason'})
         page = self.client()
@@ -329,7 +523,7 @@ accept:[...document.querySelectorAll('#ph-notice-acts button')].every(b=>{const 
         page = self.client()
         for count in (1, 2, 3):          # each time from an application, a moment after the one before
             page.evaluate("document.querySelector('[data-app-id=erpnext]').click();OUTSIDE({type:'blocked',host:'tax.example.net'})")
-            self.run_on(page, 1000)
+            self.run_on(page, 3000)          # two calls, one after the other
             self.assertEqual(page.evaluate("WEB.filter(x=>x[0]==='open').length"), count)
         self.assertFalse(page.locator('#ph-say').is_visible())
 
@@ -397,9 +591,7 @@ accept:[...document.querySelectorAll('#ph-notice-acts button')].every(b=>{const 
         self.assertEqual(page.evaluate(self.FRONT)[:2], [False, ['erpnext']])
 
     def test_a_refused_web_window_on_the_thin_client(self):
-        web = """window.thinclientWebToken='t';window.WEBNOW={show:404,shown:false};{const was=window.fetch;window.fetch=(u,o)=>{u=String(u);if(!u.includes(':8768'))return was(u,o);
-const say=(status,x)=>Promise.resolve(new Response(JSON.stringify(x),{status,headers:{'Content-Type':'application/json'}}));if(u.endsWith('/web/show')){if(WEBNOW.show===200)WEBNOW.shown=true;return say(WEBNOW.show,WEBNOW.show===200?{ok:true}:{error:'unknown-site'});}
-if(u.endsWith('/web/status'))return say(200,{available:true,open:WEBNOW.shown,shown:WEBNOW.shown,sites:[],unsaved:[]});return say(200,u.includes('/downloads')?[]:{ok:true});};}"""
+        web = THIN_WEB
         page = self.base(client=False, query='?thinclient=1', first=web)
         page.evaluate("document.querySelector('[data-app-id=erpnext]').click()")
         for _ in range(20):
@@ -454,6 +646,8 @@ if(u.endsWith('/web/status'))return say(200,{available:true,open:WEBNOW.shown,sh
         down = lambda d: page.evaluate('d=>ON.download(Object.assign(d,d.text?{blob:new Blob([d.text])}:{}))', d)
         down({'name': 'In Drive.pdf', 'from': 'https://drive.example.com/dav/spaces/a/In%20Drive.pdf', 'text': 'x'})
         self.run_on(page, 2000)
+        self.assertEqual(self.notice(page), 'This file is already in Drive.')
+        self.run_on(page, 6000)
         self.assertEqual(self.notice(page), '')
         page.evaluate("document.querySelector('[data-app-id=drive]').click()")
         self.run_on(page, 1000)
@@ -960,6 +1154,40 @@ if(ANSWERS&&d.type==='cover')postMessage({source:'thinclient',type:'cover-ok',se
         self.assertEqual((self.notice(page), self.called('end'), page.evaluate('PICTURE.closed')), ('The help has ended.', [{'id': 'HR-7'}], 1))
         self.assertFalse(page.locator('#ph-help-view').is_visible())
 
+    def test_the_view_has_an_id_of_its_own(self):
+        """The list's id is good for `take` only; the others get the one `take` answers, also after a reload and when asking again."""
+        page = self.helper()
+        self.answers('support_help.api.take', lambda b: self.row(state='taken', mine=True, reason='') or {'ok': True, 'id': 'VIEW-1'})
+        self.press(page, 'Help')
+        self.run_on(page, 3000)
+        self.assertEqual(self.notice(page), 'Waiting for Priya to allow it.')
+        self.press(page, 'Cancel')
+        self.run_on(page, 1000)
+        self.assertEqual((self.called('take'), self.called('drop')), ([{'id': 'HR-7'}], [{'id': 'VIEW-1'}]))
+        self.press(page, 'Help')
+        self.run_on(page, 3000)
+        self.row(state='taken', reason='no_answer')
+        self.run_on(page, 3000)
+        self.press(page, 'Ask again')
+        self.run_on(page, 1000)
+        self.assertEqual(self.called('take')[-1], {'id': 'HR-7'})
+        page.reload()
+        self.run_on(page, 20000)
+        self.assertEqual(self.notice(page), 'Waiting for Priya to allow it.')
+        self.picture(page)
+        self.assertEqual({b['id'] for b in self.called('viewer')}, {'VIEW-1'})
+        page.click('#ph-help-end')
+        self.run_on(page, 1000)
+        self.assertEqual(self.called('end'), [{'id': 'VIEW-1'}])
+        self.assertIsNone(page.evaluate("sessionStorage.getItem('cloud-desk-help')"))
+
+    def test_a_helper_who_took_too_many(self):
+        page = self.helper()
+        self.answers('support_help.api.take', lambda b: self.row(state='ended', mine=True, reason='') or {'ok': False, 'code': 'too_many'})
+        self.press(page, 'Help')
+        self.run_on(page, 1000)
+        self.assertEqual((self.notice(page), len(self.called('take'))), ('The help has ended.', 1))
+
     def test_no_answer_and_declined(self):
         page = self.helper()
         self.press(page, 'Help')
@@ -1184,7 +1412,7 @@ const at='https://erp.example.com/received-file?id='+'a'.repeat(43);console.log(
     # ---- file requests in mail
 
     def test_mails_file_requests(self):
-        states = {'<a@x>': 'not_asked', '<b@x>': 'made up'}
+        states = {'<a@x>': 'not_asked', '<b@x>': 'made up', '<d@x>': 'declined', '<v@x>': 'virus', '<l@x>': 'locked', '<r@x>': 'refused'}
         self.answers('file_links.file_requests.state', lambda b: {'state': states.get(b['message_id'], 'not_a_file_link')})
         self.answers('file_links.file_requests.ask', lambda b: {'state': 'asked' if b['confirmed'] else 'confirm'})
         page = self.base(client=False)
@@ -1204,14 +1432,182 @@ const at='https://erp.example.com/received-file?id='+'a'.repeat(43);console.log(
                       {'call': 'ask', 'message_id': '<a@x>', 'link': 'javascript:1'}, {'call': 'state', 'message_id': ['<a@x>']}):
             say('mail', id='w', **wrong)
         say('chat', id='5', call='state', message_id='<a@x>')
+        for n, m in (('6', '<d@x>'), ('7', '<v@x>'), ('8', '<l@x>'), ('9', '<r@x>')):
+            say('mail', id=n, call='state', message_id=m)
         got = frame('mail').evaluate('GOT')
         self.assertEqual({o for o, _ in got}, {'https://erp.example.com'})
         self.assertEqual(got[0][1], {'source': 'cloud-desk', 'type': 'file-request', 'id': '1', 'state': 'not_asked'})
-        self.assertEqual([(d['id'], d['state']) for _, d in got], [('1', 'not_asked'), ('2', 'confirm'), ('3', 'asked'), ('4', None)] + [('w', None)] * 6)
+        self.assertEqual([(d['id'], d['state']) for _, d in got], [('1', 'not_asked'), ('2', 'confirm'), ('3', 'asked'), ('4', None)] + [('w', None)] * 6 + [('6', 'declined'), ('7', 'virus'), ('8', 'locked'), ('9', 'refused')])
         self.assertEqual(self.calls, [('state', {'message_id': '<a@x>'}), ('ask', {'message_id': '<a@x>', 'link': link, 'confirmed': False}),
-                                      ('ask', {'message_id': '<a@x>', 'link': link, 'confirmed': True}), ('state', {'message_id': '<b@x>'})])
+                                      ('ask', {'message_id': '<a@x>', 'link': link, 'confirmed': True}), ('state', {'message_id': '<b@x>'}), *[('state', {'message_id': m}) for m in ('<d@x>', '<v@x>', '<l@x>', '<r@x>')]])
         self.assertEqual(frame('chat').evaluate('GOT'), [], 'only Mail may ask')
         self.assertEqual(self.notice(page), '')
+
+    def test_the_sender_will_not_send_the_file(self):
+        news = [{'id': 'r1', 'event': 'declined', 'sender': 'Kumar', 'subject': 'Drawings for gate 4'}, {'id': 'r2', 'event': 'declined', 'sender': 'Kumar', 'subject': ''},
+                {'id': 'r3', 'event': 'made up', 'sender': 'Kumar', 'subject': 'x'}, {'event': 'declined', 'sender': 'Kumar'}, None]
+        self.answers('file_requests.news', {'ok': True, 'news': news})
+        self.answers('file_requests.seen', {'ok': True})
+        for client in (False, True):          # a PC's browser too: the mail is read there as well
+            self.calls.clear()
+            page = self.base(client=client)
+            self.run_on(page, 15000)
+            self.assertEqual((self.notice(page), self.buttons(page)), ('Kumar will not send the file you were waiting for.', ['×']))
+            self.assertEqual((page.locator('#ph-notice-more').is_visible(), self.called('seen')), (True, []), 'one for each request, told until seen')
+            page.click('#ph-notice-acts button')
+            self.assertEqual(self.notice(page), 'Kumar will not send the file you were waiting for: Drawings for gate 4.')
+            page.click('#ph-notice-acts button')
+            self.run_on(page, 1000)
+            self.assertEqual(sorted(b['id'] for b in self.called('seen')), ['r1', 'r2'])
+            self.run_on(page, 301000)         # an answer from before does not bring them back
+            self.assertGreater(len(self.called('news')), 1)
+            self.assertEqual(self.notice(page), '')
+
+    def test_the_owner_reads_about_the_phones_for_updates(self):
+        text = "Meena's phone can now approve updates. <b>Asha</b> approved this on 27 December at 14:30."
+        self.answers('desktop_updates.api.news', {'ok': True, 'news': [{'id': 'E-1:0', 'event': 'updates_phone', 'text': text}, {'id': 'E-1:1', 'event': 'other', 'text': 'x'},
+                                                                       {'id': 'E-1:2', 'event': 'updates_phone', 'text': 5}, {'event': 'updates_phone', 'text': 'x'}, None]})
+        self.answers('desktop_updates.api.seen', {'ok': True})
+        page = self.base(client=False)
+        self.run_on(page, 15000)
+        self.assertEqual((self.notice(page), page.locator('#ph-notice-more').is_visible(), self.called('seen')), (text, False, []))
+        self.run_on(page, 60000)
+        self.assertEqual(self.notice(page), text, 'until seen')
+        page.click('#ph-notice-acts button')
+        self.run_on(page, 301000)
+        self.assertEqual((self.called('seen'), self.notice(page)), ([{'id': 'E-1:0'}], ''))
+
+    def test_the_owner_reads_that_acting_for_somebody_was_refused(self):
+        self.answers('same_person.news', {'ok': True, 'news': [{'id': 'A-1', 'event': 'acting_refused', 'text': 'The <b>text</b> of the ERP.'}]})
+        self.answers('same_person.seen', {'ok': True})
+        page = self.base(client=False)
+        self.run_on(page, 15000)
+        self.assertEqual(self.notice(page), 'The <b>text</b> of the ERP.')
+        page.click('#ph-notice-acts button')
+        self.run_on(page, 1000)
+        self.assertEqual((self.called('seen'), self.notice(page)), ([{'id': 'A-1'}], ''))
+
+    def test_the_news_about_phones_costs_others_one_call_now_and_then(self):
+        self.answers('desktop_updates.api.news', [{'ok': True, 'news': []}, {'ok': False, 'code': 'not_available'}])
+        page = self.base(client=False)
+        self.run_on(page, 100000)
+        self.assertEqual(len(self.called('news')), 1)
+        self.run_on(page, 601000)
+        self.assertEqual((len(self.called('news')), self.notice(page)), (2, ''), 'switched off: not asked again')
+
+    def test_file_requests_switched_off_are_asked_about_once(self):
+        self.answers('file_requests.news', {'ok': False, 'code': 'not_available'})
+        page = self.base(client=False)
+        self.run_on(page, 15000)
+        self.run_on(page, 601000)
+        self.assertEqual((len(self.called('news')), self.notice(page)), (1, ''))
+
+    def test_file_requests_are_asked_about_again_when_the_erp_did_not_answer(self):
+        self.answers('file_requests.news', [None, {'ok': True, 'news': []}])
+        page = self.base(client=False, first="{const f=window.fetch;let n=0;window.fetch=(u,o)=>String(u).includes('file_requests.news')&&!n++?Promise.reject(new Error('down')):f(u,o);}")
+        self.erp['file_requests.news'] = {'ok': True, 'news': [{'id': 'r1', 'event': 'declined', 'sender': 'Kumar', 'subject': ''}]}
+        self.run_on(page, 15000)
+        self.assertEqual(self.notice(page), '')
+        self.run_on(page, 301000)
+        self.assertEqual(self.notice(page), 'Kumar will not send the file you were waiting for.')
+
+    def test_a_sender_and_a_subject_are_words_from_outside(self):
+        cases = [('Kumar', 'Is this the one?', 'Kumar will not send the file you were waiting for: Is this the one?'),
+                 ('Kumar', 'Plan.', 'Kumar will not send the file you were waiting for: Plan.'),
+                 ('<img src=x onerror=boom()>', '<b>x</b>', '<img src=x onerror=boom()> will not send the file you were waiting for: <b>x</b>.'),
+                 ('Ku\u202emar\n\u200b', ' a\t\n b\u2066 ', 'Kumar will not send the file you were waiting for: a b.'),
+                 ('k' * 500, 's' * 500, 'k' * 80 + ' will not send the file you were waiting for: ' + 's' * 100 + '.'),
+                 ('', 'x', ''), (None, 'x', ''), ('Kumar', None, 'Kumar will not send the file you were waiting for.')]
+        out = wc.node(part('P397-MODEL') + 'console.log(JSON.stringify(%s.map(([sender,subject])=>declinedText({sender,subject}))));' % json.dumps([c[:2] for c in cases]))
+        self.assertEqual(out, [c[2] for c in cases])
+
+    # ---- the texts of 27 December 2026, and problems with a number
+    def test_nobody_can_help_and_asked_too_often(self):
+        for code, text in (('nobody', 'There is nobody here who can help you. Please call a colleague.'),
+                           ('too_many', 'You have asked for help many times. Please call a colleague, or try again in an hour.'), ('bad_request', 'Could not send. Nothing was sent.')):
+            self.answers('support_help.api.mine', {'ok': True, 'request': None})
+            self.answers('support_help.api.ask', {'ok': False, 'code': code})
+            page = self.client()
+            self.ask(page)
+            self.assertEqual(page.inner_text('#ph-say-text'), text)
+
+    def test_a_file_that_is_in_drive_already(self):
+        page = self.client()
+        page.evaluate("ON.download({name:'Plan.pdf',from:'https://drive.example.com/remote.php/dav/files/a/Plan.pdf',blob:new Blob(['x'])})")
+        self.run_on(page, 1000)
+        self.assertEqual(self.notice(page), 'This file is already in Drive.')
+        self.run_on(page, 7000)
+        self.assertEqual(self.notice(page), '')
+
+    def test_the_archive_says_why_it_did_not_take_a_question(self):
+        self.answers('file_archive.api.state', {'ok': True, 'files': {'f1': {'state': 'archived'}}})
+        for says, text in (({'ok': False, 'code': 'too_many'}, 'You have asked for many files today. Try again tomorrow, or talk to your administrator.'),
+                           ({'ok': False, 'code': 'not_reached'}, 'The archive cannot be reached now. Try again later.'), (None, 'The archive cannot be reached now. Try again later.'),
+                           ({'ok': False, 'code': 'not_found'}, 'Could not send. Nothing was sent.'), ({'ok': False, 'code': 'not_available'}, 'Could not send. Nothing was sent.')):
+            self.answers('file_archive.api.ask', says)
+            page = self.client()
+            page.evaluate("document.querySelector('[data-app-id=drive]').click()")
+            self.run_on(page, 1000)
+            next(f for f in page.frames if 'drive.example' in f.url).evaluate("""addEventListener('message',e=>{if(e.data&&e.data.type==='web-files')parent.postMessage({source:'cloud-session',type:'web-files',id:e.data.id,ok:true,
+items:[{id:'f1',name:'Plan.pdf',folder:false,size:2048,space:'s',path:'Plan.pdf'}]},'https://erp.example.com');})""")
+            page.evaluate("document.getElementById('ph-web-add').click()")
+            self.run_on(page, 2000)
+            page.click('#ph-web-pick-list >> text=Ask for it')
+            self.run_on(page, 1000)
+            self.assertEqual(page.inner_text('#ph-say-text'), text)
+
+    PROBLEM = 'Something went wrong. We reported it as problem %s. You do not need to do anything.'
+
+    def test_a_refused_helper_gets_a_number_when_it_is_our_fault(self):
+        self.assertEqual(wc.node(SCRIPT[SCRIPT.index('const problemText='):].split('\n')[0] + 'console.log(JSON.stringify(["HELP-4","<b>4","help-4","H-4","HELP-","HELP-1234567890","HELP-4 x",4,null].map(problem=>problemText({problem}))));'),
+                         [self.PROBLEM % 'HELP-4'] + [''] * 8)
+        for problem, text in (('HELP-4', self.PROBLEM % 'HELP-4'), (None, 'Priya is seeking help with their work.')):
+            page = self.helper()
+            self.answers('support_help.api.take', dict({'ok': False, 'code': 'not_allowed'}, **({'problem': problem} if problem else {})))
+            self.calls.clear()
+            self.press(page, 'Help')
+            self.run_on(page, 4000)
+            self.assertEqual((self.notice(page), len(self.called('take'))), (text, 1), problem)
+            if problem:
+                self.assertEqual(self.buttons(page), ['OK'])
+                self.run_on(page, 60000)
+                self.assertEqual(self.notice(page), text, 'until seen')
+
+    def not_saved(self, reason, says):
+        """A download the Windows client gave that Drive refuses three times."""
+        self.answers('admin_alerts.problems.report', says)
+        self.calls.clear()
+        page = self.client()
+        page.evaluate("document.querySelector('[data-app-id=drive]').click()")
+        self.run_on(page, 1000)
+        next(f for f in page.frames if 'drive.example' in f.url).evaluate("r=>{window.DRIVE_SAYS={ok:false,reason:r};}", reason)
+        page.evaluate("ON.download({name:'Secret plan.pdf',from:'https://mail.example.com/x',blob:new Blob(['x'])})")
+        for _ in range(12):
+            self.run_on(page, 4000)
+            if self.notice(page):
+                break
+        return page
+
+    def test_a_file_that_could_not_be_saved_three_times_is_a_numbered_problem(self):
+        page = self.not_saved('not-found', {'ok': True, 'problem': 'DRIVE-12'})
+        self.assertEqual((self.notice(page), self.buttons(page)), (self.PROBLEM % 'DRIVE-12', ['OK']))
+        self.assertEqual(self.called('report'), [{'kind': 'drive_not_saved', 'code': 'not-found'}], 'once, and never the name')
+        self.assertTrue(page.evaluate('desktopClient&&true'))
+        page.click('#ph-notice-acts button')
+        next(f for f in page.frames if 'drive.example' in f.url).evaluate('delete window.DRIVE_SAYS')
+        for _ in range(20):
+            self.run_on(page, 4000)
+            if self.notice(page):
+                break
+        self.assertEqual(self.notice(page), 'Saved to Drive → Downloads: Secret plan.pdf', 'the Desk went on trying')
+
+    def test_without_a_number_the_text_stays_as_it_was(self):
+        old = 'Could not save "Secret plan.pdf" to Drive yet (%s). The Desk keeps trying, and asks you before you sign out.'
+        for says in ({'ok': False, 'code': 'too_many'}, {'ok': True, 'problem': 'DRIVE 12'}, None):
+            self.assertEqual(self.notice(self.not_saved('not-found', says)), old % 'it is no longer there')
+        for reason, words in (('too-large', 'it is too large'), ('signed-out', 'Drive is still signing in')):
+            self.assertEqual(self.notice(self.not_saved(reason, {'ok': True, 'problem': 'DRIVE-12'})), old % words)
+            self.assertEqual(self.called('report'), [], 'the person can do something about it')
 
     def test_without_the_erps_answer_mail_gets_null(self):
         page = self.base(client=False)
@@ -1233,6 +1629,87 @@ const at='https://erp.example.com/received-file?id='+'a'.repeat(43);console.log(
         self.assertEqual(self.notice(page), 'Plan.pdf is back from the archive. You can open it until 14 March.', 'late first, then here: both are told')
 
     # ---- three places, one page
+
+    # ---- the name and the time over the Desk (off until it is switched on)
+    NAME = {'name': 'Ravi <b>&"Kumar', 'strength': 3}
+
+    def marks(self, page, clip=None):
+        """How many points of the picture are darker or lighter than the plain grey laid under everything."""
+        from io import BytesIO
+        from PIL import Image
+        shot = Image.open(BytesIO(page.screenshot(clip=clip))).convert('L')
+        plain = max(shot.getcolors(1 << 24))[1]
+        return sum(n for n, v in shot.getcolors(1 << 24) if abs(v - plain) > 6)
+
+    def shown_name(self, page):
+        for _ in range(100):
+            if page.evaluate("document.getElementById('ph-name').style.backgroundImage!==''"):
+                return
+            page.wait_for_timeout(20)
+        self.fail('no picture')
+
+    def test_without_the_setting_no_name_is_drawn(self):
+        self.assertEqual(self.base(client=False).locator('#ph-name').count(), 0)
+
+    def test_the_name_lies_over_everything_and_takes_nothing(self):
+        for client in (False, True):
+            page = self.base(client=client, name=self.NAME)
+            self.shown_name(page)
+            about = page.evaluate("(()=>{const e=document.getElementById('ph-name'),s=getComputedStyle(e),r=e.getBoundingClientRect();return{open:e.matches(':popover-open'),events:s.pointerEvents,hidden:e.getAttribute('aria-hidden'),text:e.textContent,inert:e.inert,size:[r.left,r.top,r.width,r.height],own:decodeURIComponent(s.backgroundImage)};})();")
+            self.assertEqual({k: about[k] for k in ('open', 'events', 'hidden', 'text', 'inert', 'size')},
+                             {'open': True, 'events': 'none', 'hidden': 'true', 'text': '', 'inert': True, 'size': [0, 0, 1280, 800]})
+            self.assertNotIn('<b>', about['own'], 'a name is never markup')
+            page.click('#ph-user')          # it takes no click and no key
+            page.click('#ph-commands-open')
+            page.keyboard.type('leave')
+            self.assertEqual(page.input_value('#ph-cmd-find'), 'leave')
+            page.keyboard.press('Escape')
+            page.emulate_media(media='print')
+            self.assertEqual(page.evaluate("getComputedStyle(document.getElementById('ph-name')).display"), 'none', 'never on paper')
+
+    def test_the_name_is_drawn_over_a_box_a_menu_an_application_and_a_whole_screen(self):
+        grey = "const s=document.createElement('style');s.textContent='body *{visibility:hidden!important}html,body,dialog,iframe,.TEST{background:#888!important;background-image:none!important}dialog::backdrop{background:#888!important}.TEST{visibility:visible!important}';"
+        page = self.base(client=False, name=self.NAME)
+        self.shown_name(page)
+        page.evaluate("(()=>{" + grey + "document.head.append(s);const d=document.createElement('dialog');d.id='t-box';d.className='TEST';d.style.cssText='width:600px;height:400px;border:0;outline:0';document.body.append(d);const f=document.createElement('iframe');f.id='t-full';f.className='TEST';f.style.cssText='position:fixed;left:0;top:400px;width:600px;height:300px;border:0';f.srcdoc='<body style=\"background:#888;margin:0\">';f.allowFullscreen=true;document.body.append(f);})();")
+        page.wait_for_timeout(100)
+        self.assertGreater(self.marks(page, {'x': 0, 'y': 400, 'width': 600, 'height': 300}), 300, 'over a frame')
+        page.evaluate("document.getElementById('t-box').showModal()")
+        page.wait_for_timeout(50)
+        self.assertGreater(self.marks(page, {'x': 400, 'y': 250, 'width': 450, 'height': 300}), 300, 'over a box opened later')
+        page.evaluate("document.getElementById('t-box').close()")
+        page.mouse.click(5, 5)
+        page.evaluate("document.getElementById('t-full').requestFullscreen()")
+        page.wait_for_timeout(300)
+        self.assertTrue(page.evaluate('!!document.fullscreenElement'))
+        self.assertGreater(self.marks(page), 1000, 'over the whole screen')
+
+    def test_the_time_goes_on_without_a_moment_without_the_name(self):
+        page = self.base(client=False, name=self.NAME)
+        self.shown_name(page)
+        asked = len(self.asked)
+        page.evaluate("window.SEEN=[];new MutationObserver(()=>SEEN.push(document.getElementById('ph-name').style.backgroundImage!=='')).observe(document.getElementById('ph-name'),{attributes:true,attributeFilter:['style']});")
+        was = page.evaluate("document.getElementById('ph-name').style.backgroundImage")
+        page.clock.run_for(61000)
+        for _ in range(100):
+            if page.evaluate("SEEN.length"):
+                break
+            page.wait_for_timeout(20)
+        self.assertEqual(page.evaluate("[SEEN.every(x=>x),document.getElementById('ph-name').style.backgroundImage!==arguments0]".replace('arguments0', json.dumps(was))), [True, True])
+        self.assertFalse([a for a in self.asked[asked:] if 'svg' in a[1]], 'nothing is loaded')
+
+    def test_the_text_of_the_name(self):
+        model = part('NAME-ON-SCREEN')
+        out = wc.node(model + "console.log(JSON.stringify([nameText('Ravi Kumar',new Date(2026,11,27,14,5).getTime()),nameTile('a<b>&\"c',1,100)]));")
+        self.assertEqual(out[0], 'Ravi Kumar · 27 Dec 2026 · 14:05')
+        self.assertIn('a&#60;b&#62;&#38;&#34;c', out[1])
+        self.assertIn('opacity="0.07"', out[1])
+
+    def test_a_computer_with_a_wrong_clock_shows_the_servers_time(self):
+        page = self.base(client=False, name=dict(self.NAME, now=1798378500))
+        self.shown_name(page)
+        want = page.evaluate("(()=>{const d=new Date(1798378500000);return d.getDate()+' '+['Jan','Feb','Mar','Apr','May','Jun','Jul','Aug','Sep','Oct','Nov','Dec'][d.getMonth()]+' '+d.getFullYear();})();")
+        self.assertIn(want, page.evaluate("decodeURIComponent(document.getElementById('ph-name').style.backgroundImage)"))
 
     def test_a_plain_browser_has_no_client_parts(self):
         page = self.base(client=False)

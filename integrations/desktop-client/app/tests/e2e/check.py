@@ -33,7 +33,7 @@ CONFIG = {
 
 def check(name, ok, detail=""):
     results.append((name, bool(ok)))
-    print(("PASS " if ok else "FAIL ") + name + (f"  [{detail}]" if detail != "" and not ok else ""), flush=True)
+    print(("PASS " if ok else "FAIL ") + name + (f"  [{detail() if callable(detail) else detail}]" if detail != "" and not ok else ""), flush=True)
     return ok
 
 
@@ -112,7 +112,10 @@ def desk(js, seconds=20):
 
 
 def picture(name):
+    # The window is kept out of pictures like these, so for a moment it is not.
+    main.run("(() => { it.window.setContentProtection(false) })()", 3)
     win.picture(work / "pictures" / (name + ".png"))
+    main.run("(() => { it.window.setContentProtection(it.blocked) })()", 3)
 
 
 def lay_out():
@@ -201,6 +204,8 @@ def first_start():
     check("nothing was loaded before the approval", not node.asked, node.asked)
     node.up()
     check("the Desk loads through the node", until(lambda: "desk" in sites.jobs, 40), log()[-600:])
+    # While nobody is known the Desk loads a second time: what a check asks the first page is lost with it.
+    check("and it is there to stay", until(lambda: main.run(SETTLED) is True, 20), log()[-600:])
     check("the title is the page's", until(lambda: win.text_of(wc.window) == "Desk"), win.text_of(wc.window))
     check("the proxy's password was right the first time", node.asked and not node.wrong, (node.asked, node.wrong))
     left, top, right, bottom = win.rect(wc.window)
@@ -704,15 +709,10 @@ def leaves_nothing(wc):
     comes_back()
     check("another person comes back, and nobody said that the first one left: wiped", desk(has)[0] == "" and main.run("it.holds && !it.due") is True, desk(has))
 
-    # A wipe that the engine does not finish.
     mark = root / "data" / "signed-out"
     desk(keep)
-    main.run("(() => { it.session.clearStorageData = () => Promise.reject(new Error('no')) })()")
     comes_back("desktopClient.signedOut(); location.href = '/login'")
-    check("a wipe that did not finish: its mark stays, also with somebody in the Desk", "not all of it" in log() and main.run("it.holds") is True and mark.exists(), (mark.exists(), log()[-300:]))
-    main.run("(() => { delete it.session.clearStorageData })()")
-    comes_back("desktopClient.signedOut(); location.href = '/login'")
-    check("after one that did, the mark goes", main.run("it.holds && !it.due") is True and not mark.exists() and desk(has)[0] == "", (mark.exists(), desk(has)))
+    check("after a wipe, the mark goes", main.run("it.holds && !it.due") is True and not mark.exists() and desk(has)[0] == "", (mark.exists(), desk(has)))
 
     # The Desk has not finished loading (a slow frame) when somebody signs out, or a pause comes: what they kept is known all the same.
     def slowly(user):
@@ -827,6 +827,16 @@ def leaves_nothing(wc):
         sites.opened.clear()
         nothing, got = next_one(f"after{after}")
         check(f"a late answer to the one who left, {when}: the next one is not in as them", nothing and his and not any(his in c for c in sites.opened), (got, sites.opened))
+    # An app's frame is a process of its own and goes a moment later than the Desk: what it still asks for then is no newcomer's.
+    until(lambda: main.run(SETTLED) is True, 20)
+    sites.run("frame", late_answer % (0, "own", "while-here"))
+    check("while the Desk is there, an app's frame can sign in", until(lambda: value("own") == "while-here", 10), value("own"))
+    sites.run("frame", "addEventListener('pagehide', () => { %s }); 0" % (late_answer % (1, "token", "as-it-goes")))
+    signs_out("location.href = '/login'")
+    time.sleep(6)
+    check("what an app's frame asks for as it goes brings no sign-in back", value("token") == "", value("token"))
+    sites.run("login", "setTimeout(() => { location.href = 'https://desk.example.com/app' }, 100); 0")
+    until(lambda: main.run(SETTLED) is True, 30)
     signs_out("location.href = '/login'")
     sites.run("login", late_answer % (0, "sid", "of-new"))
     time.sleep(6)
@@ -851,19 +861,20 @@ def leaves_nothing(wc):
     sites.same = value("sid")
     desk("desktopClient.signedOut(); 0")
     sites.opened.clear()
-    main.run("(() => { it.loadDesk() })()")
+    # The answer to "whose is it" takes 2 seconds here, so that one can look.
+    main.run("(() => { it.persons = it.person; it.person = () => it.persons().then((w) => new Promise((d) => setTimeout(d, 2000, w))); it.loadDesk() })()")
+    until(lambda: sites.opened and "desk.example.com/app" in str(main.run("it.desk.webContents.mainFrame.url")), 20)
+    time.sleep(0.5)
+    check("a page that may be the one before's is not seen until that is known", main.run("it.desk.getVisible()") is False and "/app" in main.run("it.desk.webContents.mainFrame.url"), main.run("[it.desk.getVisible(), it.desk.webContents.mainFrame.url]"))
+    main.run("(() => { delete it.person })()")
     time.sleep(12)
     check("a server that gives out an old sign-in again: the Desk does not load without end", 2 <= len(sites.opened) <= 5, len(sites.opened))
     sites.same = ""
-    check("and it comes when the server has a new one", until(lambda: main.run(SETTLED) is True, 45), log()[-300:])
+    check("and it comes when the server has a new one, and is seen", until(lambda: main.run(SETTLED) is True and main.run("it.desk.getVisible()") is True, 45), log()[-300:])
     time.sleep(1)
 
-    # The engine never answers a clearing; and it does not let go of the cookies.
-    desk("desktopClient.signedOut(); 0")
-    main.run("(() => { it.session.clearStorageData = () => new Promise(() => {}); it.loadDesk() })()")
-    load, sites.user = sites.loads.get("desk"), "waits"
-    check("a wipe that never ends does not keep the Desk away, and its mark stays", until(lambda: sites.loads.get("desk") != load, 30) and until(lambda: main.run(SETTLED) is True, 20) and mark.exists(), mark.exists())
-    main.run("(() => { delete it.session.clearStorageData; const c = it.session.cookies; it.removes = c.remove; c.remove = () => Promise.reject(new Error('no')) })()")
+    # The engine does not let go of the cookies.
+    main.run("(() => { const c = it.session.cookies; it.removes = c.remove; c.remove = () => Promise.reject(new Error('no')) })()")
     desk("desktopClient.signedOut(); 0")
     load, sites.user = sites.loads.get("desk"), "after"
     main.run("(() => { it.loadDesk() })()")
@@ -873,8 +884,8 @@ def leaves_nothing(wc):
     nothing, got = finds(load)
     check("it opens when it can", nothing, got)
 
-    # A pause comes while the last person's things are being wiped.
-    main.run("(() => { const was = it.session.clearStorageData.bind(it.session); it.session.clearStorageData = (o) => new Promise((d) => setTimeout(d, 4000)).then(() => was(o)) })()")
+    # A pause comes while the last person's things are being wiped. (Two such calls follow each other, and a wipe has 10 seconds before the program starts again.)
+    main.run("(() => { const was = it.session.clearStorageData.bind(it.session); it.session.clearStorageData = (o) => new Promise((d) => setTimeout(d, 2000)).then(() => was(o)) })()")
     desk("desktopClient.signedOut(); 0")
     load = sites.loads.get("desk")
     main.run("(() => { it.loadDesk(); setTimeout(() => { it.state.paused = true; it.stop(); it.refresh() }, 1000) })()")
@@ -975,6 +986,69 @@ def leaves_nothing(wc):
             check("Windows ends before the Desk of another person has finished: nothing of the first one at the next start", got[0] == "", got)
         once.session_ends()
         once.ended()
+
+
+def wipe_unfinished(_):
+    """The engine does not clear what the last person kept: the program starts again, once, and the folder goes before the engine opens it."""
+    mine, mark, folder = secrets.token_hex(8), root / "data" / "signed-out", root / "data" / "browser" / "Partitions" / "desk"
+    keep = "(() => { localStorage.who = '%s'; return 1 })()" % mine
+    stub = "(() => { it.session.clearStorageData = () => %s })()"
+    hangs, fails = "new Promise(() => {})", "Promise.reject(new Error('no'))"
+    alive = lambda pid: f'"{pid}"' in subprocess.run(["tasklist", "/fo", "csv", "/nh", "/fi", f"PID eq {pid}"], capture_output=True, text=True).stdout
+
+    def starts(user):
+        for seen in (sites.jobs, node.heard):
+            seen.clear()
+        sites.user = user
+        wc = Wc()
+        until(lambda: node.said("config"), 30)
+        node.up()
+        until(lambda: main.run(SETTLED) is True, 40)
+        time.sleep(1)
+        desk(keep)
+        return wc
+
+    def leaves(wc, how, user):
+        """Gives whether the program ended and is there again by itself, before any Desk."""
+        for seen in (node.heard, sites.opened):
+            seen.clear()
+        main.run(stub % how)
+        desk("desktopClient.signedOut(); 0")
+        sites.user = user
+        main.run("(() => { it.loadDesk() })()")
+        again = wc.ended(40) == 0 and until(lambda: node.said("config"), 30)
+        return bool(again) and not sites.opened
+
+    def ends():
+        pid, window = main.run("process.pid"), main.run("it.hwnd()")
+        win.user32.SendMessageW(int(re.sub(r"[^0-9]", "", str(window)) or 0), 0x16, 1, 0)
+        until(lambda: not alive(pid), 20)
+
+    for name, how in (("fails", fails), ("never ends", hangs)):
+        wc, at = starts("first"), len(log())
+        check(f"a wipe that {name}: the program starts again, before any Desk", leaves(wc, how, "second"), (log()[at:], len(sites.opened)))
+        node.up()
+        until(lambda: main.run(SETTLED) is True, 40)
+        kept = desk("localStorage.who || ''")
+        check(f"a wipe that {name}: once, and the next one finds nothing", kept == "" and log()[at:].count("start: 0.1.0") == 1 and not mark.exists(), (kept, log()[at:]))
+        ends()
+
+    # The folder cannot go either: something else holds a file in it.
+    wc, at = starts("first"), len(log())
+    with open(folder / "held.txt", "w") as held:
+        held.write("x")
+        held.flush()
+        check("a folder that cannot go: the program starts again", leaves(wc, hangs, "second"), log()[at:])
+        main.run(stub % hangs)
+        node.up()
+        time.sleep(30)
+        check("a folder that cannot go, and a wipe that never ends: the Desk stays closed, and there is no second start",
+              not sites.opened and main.run("it.state.deskFailed") is True and log()[at:].count("start: 0.1.0") == 1 and mark.exists(), (len(sites.opened), log()[at:]))
+        main.run("(() => { delete it.session.clearStorageData })()")
+        until(lambda: main.run(SETTLED) is True, 60)
+        kept = desk("localStorage.who || ''")
+        check("it opens as soon as the engine can clear it", kept == "" and len(sites.opened) == 1 and not mark.exists(), (kept, log()[at:]))
+        ends()
 
 
 def support_leaves(wc):
@@ -1726,7 +1800,8 @@ def open_chat():
       f.allow = 'fullscreen; clipboard-read; clipboard-write; camera; microphone; display-capture; autoplay';
       if (sandbox) f.sandbox = 'allow-same-origin allow-scripts allow-forms allow-popups allow-popups-to-escape-sandbox allow-downloads allow-modals allow-top-navigation-by-user-activation';
       document.body.append(f); } 0""")
-    return check("Chat, a call in it and another site are there", until(lambda: {"chat", "call", "mail"} <= set(sites.jobs)))
+    return check("Chat, a call in it and another site are there", until(lambda: {"chat", "call", "mail"} <= set(sites.jobs)),
+                 lambda: (sorted(sites.jobs), main.run("[it.page, it.veiled, it.desk.webContents.isLoading(), it.state.deskReady, ...it.desk.webContents.mainFrame.framesInSubtree.map((f) => f.url)]"), log()[-600:]))
 
 
 def calls(wc):
@@ -2323,8 +2398,115 @@ def too_long():
     os._exit(2)
 
 
+def shield(wc):
+    """No other program gets a picture of the window, but for the time a whole screen is shared or a helper looks."""
+    top, x = strip(wc), 220
+    y = top + 300
+    GREEN = "0,200,0"
+
+    def lays_out():
+        ok = open_chat()
+        desk("{ const g = document.createElement('div'); g.style = 'position:fixed;left:20px;top:200px;width:400px;height:200px;background:rgb(0,200,0);z-index:9'; document.body.append(g) } 0")
+        sites.run("call", "document.getElementById('do').onclick = () => { window.shared = 'asked'; navigator.mediaDevices.getDisplayMedia({video: true}).then((s) => { window.stream = s; window.video = document.createElement('video'); video.muted = true; video.srcObject = s; video.play(); window.shared = 'given' }, (e) => { window.shared = 'no: ' + e.name }) }; 0")
+        return ok
+    green = lambda c: isinstance(c, str) and len(c.split(",")) == 3 and all(abs(int(a) - b) < 12 for a, b in zip(c.split(","), (0, 200, 0)))
+    theirs = lambda: win.seen(wc.window, x, y)
+    shared = lambda: sites.run("call", "(() => { const c = document.createElement('canvas'); c.width = video.videoWidth; c.height = video.videoHeight; const g = c.getContext('2d'); g.drawImage(video, 0, 0); const q = video.videoWidth / screen.width; return [...g.getImageData(Math.floor(%d * q), Math.floor(%d * q), 1, 1).data].slice(0, 3).join() })()" % (x, y))
+    itself = "it.desk.webContents.capturePage().then((p) => { const z = p.getSize(), m = p.toBitmap(), i = (220 + 300 * z.width) * 4; return [m[i + 2], m[i + 1], m[i]].join() })"
+    blocked = lambda: win.affinity(wc.window) == 17
+    opens, shuts = (lambda: until(lambda: not blocked(), 6)), (lambda: until(blocked, 6))
+
+    def shares(kind):
+        sites.run("call", "window.shared = ''")
+        win.click(510, top + 230)
+        items = until(lambda: main.run("it.state.picking && it.state.picking.items.map((i) => i.title)"), 15) or []
+        wanted = items[:1] if kind == "screen" else items[-1:] if len(items) > 1 else []
+        return bool(wanted) and wc.press_button(wanted[0]) and until(lambda: sites.run("call", "window.shared") == "given", 15)
+
+    if not lays_out():
+        return
+    time.sleep(1)
+    got = theirs()
+    print("  other programs:", got)
+    check("from the start the window is kept out of copies", blocked() and got.get("affinity") == "17", got)
+    check("a copy of the screen, of the window and of its small live picture has nothing of it", got.keys() >= {"screen", "window", "thumbnail"} and not any(green(got[k]) for k in ("screen", "window", "thumbnail")), got)
+    check("it is drawn all the same", green(main.run(itself)), main.run(itself))
+    if check("another window is shared", shares("window")):
+        time.sleep(3)
+        check("another window is shared: no pause", blocked())
+        sites.run("call", "stream.getTracks().forEach((t) => t.stop()); 0")
+    check("a whole screen is shared", shares("screen"))
+    check("a whole screen is shared: the pause comes", opens())
+    time.sleep(3)
+    got = theirs()
+    check("and the Desk is seen in it", green(shared()), shared())
+    print("  other programs during the pause:", got)
+    check("the ways of looking work: now each sees it", all(green(got.get(k)) for k in ("screen", "window", "thumbnail")), got)
+    time.sleep(5)
+    check("the pause lasts as long as the share", not blocked())
+    sites.run("call", "stream.getTracks().forEach((t) => t.stop()); 0")
+    check("the share ends: blocked again", shuts())
+    sites.run("call", "window.stream = null; 0")
+    time.sleep(4)
+    check("and stays so", blocked())
+
+    ends = {"Chat goes": lambda: desk("document.querySelectorAll('iframe').forEach((f) => { if (f.src.includes('chat')) f.remove() }); 0"),
+            "the Desk loads again": lambda: desk("setTimeout(() => location.reload(), 50); 0"),
+            "the page crashes": lambda: main.run("(() => { it.desk.webContents.forcefullyCrashRenderer() })()"),
+            "the sign-out": lambda: desk("desktopClient.signedOut(); 0")}
+    for name, how in ends.items():
+        if name != "Chat goes":
+            until(lambda: main.run(SETTLED + " && it.state.deskReady") is True, 60)
+            time.sleep(1)
+            lays_out()
+        if check(f"shared once more, before: {name}", shares("screen") and opens()):
+            how()
+            check(f"blocked again: {name}", shuts())
+        if name == "Chat goes":
+            desk("setTimeout(() => location.reload(), 50); 0")
+            time.sleep(3)
+    main.run("(() => { it.loadDesk() })()")
+    time.sleep(3)
+    until(lambda: main.run(SETTLED + " && it.state.deskReady") is True, 60)
+    lays_out()
+
+    # Help: the node reads the window with PrintWindow.
+    node.say(t="support_ask", id="p1", name="Support person")
+    time.sleep(1)
+    check("a question alone is no pause", blocked())
+    node.say(t="support_started", id="p1", name="Support person")
+    check("a helper looks: the pause comes", opens())
+    time.sleep(1.5)
+    got = theirs()
+    check("and the node can read the window", got.get("window") not in (None, "0,0,0"), got)
+    node.say(t="support_ended", id="p1", reason="ended")
+    check("the view ends: blocked again", shuts())
+    node.say(t="support_started", id="p2", name="Support person")
+    if check("a second view", opens()):
+        node.end()
+        check("the node goes: blocked again", shuts())
+    until(lambda: main.run("!!it.node") is True, 20)
+    time.sleep(6)
+    node.up()
+
+    # The setting is the server's.
+    until(lambda: main.run(SETTLED + " && it.state.deskReady") is True, 60)
+    for value, name, is_blocked in ((False, "copies are allowed", False), (True, "copies are blocked", True), (False, "allowed once more", False), ("no", "nonsense changes nothing", False)):
+        sites.copies = value
+        main.run("it.askCopies().then(() => 0)")
+        time.sleep(1)
+        check(f"the server says: {name}", blocked() is is_blocked, win.affinity(wc.window))
+    desk("desktopClient.signedOut(); 0")
+    check("a sign-out: blocked until the next person's server says something else", shuts())
+    sites.copies = None
+    main.run("(() => { it.loadDesk() })()")
+    until(lambda: main.run(SETTLED) is True, 40)
+    main.run("it.askCopies().then(() => 0)")
+    check("a server that does not know the setting: blocked", blocked())
+
+
 PARTS = {"window": (bridge, keys, held_keys, find_and_zoom, sites_rule, elsewhere, sign_in_failed, print_closes, printing, away_and_back, update_ready, outside_link, quit_it),
-         "links": (one_window, ends_in_print), "files": (files, pdf, files_and_sign_out, node_ends, support, support_leaves, lock_windows, leaves_nothing), "web": (outside,), "calls": (calls, sign_outs, processes), "paused": (), "fix": (), "wait": (), "node": ()}
+         "links": (one_window, ends_in_print), "files": (files, pdf, files_and_sign_out, node_ends, support, support_leaves, lock_windows, leaves_nothing, wipe_unfinished), "web": (outside,), "shield": (shield,), "calls": (calls, sign_outs, processes), "paused": (), "fix": (), "wait": (), "node": ()}
 parts = sys.argv[5:] or list(PARTS)
 work.mkdir(parents=True, exist_ok=True)
 watch = threading.Timer(1500 * len(parts) if len(parts) < 3 else 2400, too_long)

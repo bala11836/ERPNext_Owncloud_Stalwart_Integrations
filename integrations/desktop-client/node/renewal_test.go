@@ -295,8 +295,8 @@ func TestViewCalls(t *testing.T) {
 		}
 		return status, []byte(answer), fail
 	}}
-	answer = `{"message":{"ok":true,"allowed":true,"state":"taken","helper":"Priya","attempt":7,"challenge":"y","seconds":5,"answer_seconds":30,"reason":""}}`
-	if s, err := calls.View(t.Context(), view); err != nil || s != (support.State{Allowed: true, State: "taken", Helper: "Priya", Attempt: 7, Challenge: "y", Seconds: 5, AnswerSeconds: 30}) {
+	answer = `{"message":{"ok":true,"allowed":true,"state":"taken","helper":"Priya","attempt":7,"relay":"support-relay.example.com","challenge":"y","seconds":5,"answer_seconds":30,"reason":""}}`
+	if s, err := calls.View(t.Context(), view); err != nil || s != (support.State{Allowed: true, State: "taken", Helper: "Priya", Attempt: 7, Relay: "support-relay.example.com", Challenge: "y", Seconds: 5, AnswerSeconds: 30}) {
 		t.Fatalf("%+v %v", s, err)
 	}
 	for a, usable := range map[string]bool{

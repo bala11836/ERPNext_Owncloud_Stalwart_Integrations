@@ -125,6 +125,7 @@ func (v viewCalls) View(ctx context.Context, view string) (support.State, error)
 		State         string `json:"state"`
 		Helper        string `json:"helper"`
 		Attempt       int    `json:"attempt"`
+		Relay         string `json:"relay"`
 		Challenge     string `json:"challenge"`
 		Reason        string `json:"reason"`
 		Seconds       int    `json:"seconds"`
@@ -139,7 +140,7 @@ func (v viewCalls) View(ctx context.Context, view string) (support.State, error)
 	if !m.OK || m.Allowed == nil {
 		return no, errNoAnswer
 	}
-	return support.State{Allowed: *m.Allowed, State: m.State, Helper: m.Helper, Attempt: m.Attempt, Challenge: m.Challenge, Reason: m.Reason,
+	return support.State{Allowed: *m.Allowed, State: m.State, Helper: m.Helper, Attempt: m.Attempt, Relay: m.Relay, Challenge: m.Challenge, Reason: m.Reason,
 		Seconds: m.Seconds, AnswerSeconds: m.AnswerSeconds}, nil
 }
 

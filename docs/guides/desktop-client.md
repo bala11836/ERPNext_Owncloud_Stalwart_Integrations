@@ -47,7 +47,7 @@ Operator, once per company:
    Renewal needs the site settings `host_name` (https) and `cloud_thinclient_approval`.
    **The sign-in service** gets the claim `unformat_login` ([README](../../integrations/authentik/login-claim/README.md)). Without it
    everything works but the renewal: each PC is approved again after 30 days. The order of the two does not matter.
-4. **The phones that approve updates** are set up: on a test site only the owner's; in production two, of which either one approves alone (owner, 26 December 2026; not enforced) ([SOP](../sop/update-approval-phones.md)); their list goes into the settings as `trusted_phones`. ~~The
+4. **The phones that approve updates** are set up: on a test site only the owner's; in production the owner's and an administrator's, either one approves alone (owner, 26 December 2026; not enforced), and a second administrator's, which approves no update and helps when the owner's phone is lost ([SOP](../sop/update-approval-phones.md)); their list goes into the settings as `trusted_phones`. ~~The
    signing key and its spare~~ (replaced 25 December 2026).
 5. **The settings** (`config.json`, section 5) are written in the private deployment profile. In `hosts`, name every
    address of ours that must go through the private network, the sign-in service too, and name that service as
@@ -298,7 +298,7 @@ on this PC"; the log names the rule, never the value.
 | `publisher` | none, needed to install | up to 60 characters: installed apps and file properties. The real one stands only in the private profile. Windows' warning on a downloaded setup file says "unknown publisher" until the file has a Windows signature |
 | `update_url` | none, needed to install | the `https` address of `updates.list`; the package lies beside it. On the ordinary internet: a name that is in `hosts` (on any port), or an address of a private network, is refused when packing and when signing. What a name resolves to is not checked: try it from outside |
 | `update_channel` | `stable` | small letters, digits, `-`, up to 20; a name that begins with `trial` is refused (a trial build sets its own) |
-| `trusted_phones` | none, needed to install | the first list of phones that approve updates, 1 to 20, as the business system gives it ([guide](updates-approved-on-a-phone.md)). ~~`update_key`, `update_key_spare`~~ |
+| `trusted_phones` | none, needed to install | the first list of phones that approve updates, as the business system gives it: `owner`, and at most one `admin` and one `helper`, all different; a test site has the owner alone ~~1 to 20 phones without roles~~ ([guide](updates-approved-on-a-phone.md)). ~~`update_key`, `update_key_spare`~~ |
 
 **Set in the business system** (Phone App Settings), without a new version:
 

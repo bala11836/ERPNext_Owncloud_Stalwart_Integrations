@@ -910,7 +910,6 @@ def begin_again():
     _begin(state)
     state['lines'].append([int(time.time()), 'line_area_afresh', {}])
     _save(state)
-    frappe.db.commit()
     return {'before': len(state['before']), 'places': sum(map(len, state['places'].values()))}
 
 

@@ -1037,7 +1037,7 @@ class TheReport(Site):
         first, = self.taken([line])
         self.later(minutes=10)
         second, = self.taken([line])
-        self.assertEqual((first[0], first[1]), ('2026-12-23T00:00:00+00:00', second[0]), 'asked from where it was last read')
+        self.assertEqual((first, second), (('2026-12-23T00:00:00+00:00', '2026-12-25T09:50:00+00:00'), ('2026-12-24T09:50:00+00:00', '2026-12-25T10:00:00+00:00')), 'a day again')
         self.assertEqual([(a['kind'], a['code'], a['values']['name']) for a in self.lines() if a['kind'] == 'told'], [('told', 'line_mailbox_ended', 'Meena')])
         self.assertEqual(service.verify(), [])
         self.assertNotIn('Meena', str(self.sqlite.execute(f'SELECT * FROM `tab{rules.LINE}`').fetchall()), 'sealed')
@@ -1058,20 +1058,82 @@ class TheReport(Site):
         self.taken([[self.THURSDAY, 'line_nobody_knows', {}]], [line])
         self.assertEqual(self.decided((0, 0)), {**there, **lost}, 'an event without a sentence')
 
+    def told_lines(self):
+        return [a['code'] for a in self.lines() if a['kind'] == 'told']
+
+    def test_one_bad_event_blocks_no_other(self):
+        self.tick()
+        self.later(days=2)
+        good = [self.THURSDAY, 'line_mailbox_ended', {'name': 'Meena', 'mailbox': 'priya@x'}]
+        class Bad(list):
+            def __init__(self, *row):
+                super().__init__(row)
+        source = [good, [self.THURSDAY, 'line_pass', None], [self.THURSDAY, 'line_pass', {'x': object}], [self.THURSDAY, 7, {}], [self.THURSDAY]]
+        for _ in range(3):
+            self.taken(source)
+            self.later(minutes=10)
+        self.assertEqual(sorted(self.told_lines()), ['line_damaged'] * 4 + ['line_mailbox_ended'], 'each once')
+        self.later(days=5)
+        self.taken([good])
+        self.assertEqual(self.decided((0,)), {'Mailboxes': ['Thursday at 10:15: Meena can no longer open priya@x. It ended by itself.'], 'Not complete': [rules.SAID_LOST]})
+
+    def test_an_event_stored_late_or_while_the_clock_was_wrong_is_taken_once(self):
+        event = lambda hours, name: [self.THURSDAY + 3600 * hours, 'line_mailbox_ended', {'name': name, 'mailbox': 'p@x'}]
+        names = lambda: [a['values']['name'] for a in self.lines() if a['kind'] == 'told']
+        self.tick()
+        self.later(days=1, hours=8)          # Thursday 18:00
+        self.taken([event(1, 'one')])
+        self.taken([event(1, 'one'), event(2, 'late'), event(2, 'late')])
+        self.assertEqual(names(), ['one', 'late', 'late'], 'two that are the same are two')
+        self.later(hours=20)                 # the clock jumps ahead and comes back
+        self.taken([event(1, 'one')])
+        self.later(hours=-19)
+        self.taken([event(1, 'one'), event(7.9, 'after')])
+        self.assertEqual(names(), ['one', 'late', 'late', 'after'])
+        self.assertEqual(service.verify(), [])
+
+    def test_a_part_whose_own_record_is_broken_is_asked_again_and_said_once(self):
+        event = [self.THURSDAY, 'line_mailbox_ended', {'name': 'M', 'mailbox': 'p@x'}]
+        self.tick()
+        self.later(days=2)
+        self.taken([event])
+        stood = service._state()['taken']
+        broken = lambda: [event, [int(datetime.datetime.fromisoformat(asked).timestamp()), 'line_broken', {}]]
+        for _ in range(3):
+            self.later(minutes=10)
+            asked = '2026-12-24T09:50:00+00:00'
+            self.taken(broken())
+        self.assertEqual(service._state()['taken'], stood, 'not moved on')
+        self.assertEqual(self.told_lines(), ['line_mailbox_ended', 'line_broken'], 'said once')
+        self.later(minutes=10)
+        self.taken([event])
+        self.assertGreater(service._state()['taken']['0'], stood['0'])
+        self.assertEqual(service._state()['broken'], [])
+
+    def test_changes_that_fell_out_of_the_log_are_said(self):
+        from erpnext_drive_integrations.custom_hr import installed
+        with self.on_server(), ownership.change() as state:
+            for _ in range(installed.KEPT + 1):
+                installed._log(installed._book(state), 'on', installed.HEAD, PERSON, A, 'Accounts')
+        codes = lambda first: {row[1] for row in service.sources.installed_changes(first, at(9))}
+        self.assertEqual(codes(at(0)), {'line_installed_on_department_head', 'line_lost'})
+        self.assertNotIn('line_lost', rules.SAID)
+        self.assertEqual(codes(at(2, 23)), set(), 'nothing of these days is gone')
+
     def test_passes_and_installed_people_as_their_parts_keep_them(self):
         from erpnext_drive_integrations import portal
         from erpnext_drive_integrations.admin_record import sources
         when = datetime.datetime.fromtimestamp(self.THURSDAY, datetime.timezone.utc)
         rows = [{'user': PERSON, 'given_by': by, 'reason': 'r', 'given': self.THURSDAY, 'until': self.THURSDAY + 9} for by in (A, 'Administrator')]
         changes = [{'act': 'on', 'role': 'hr_head', 'user': PERSON, 'department': None, 'by': by, 'at': when.isoformat()} for by in (OWNER, A, 'Administrator')]
-        installed = types.SimpleNamespace(changes=lambda *_: changes, waiting=lambda: when.isoformat())
+        installed = types.SimpleNamespace(KEPT=200, changes=lambda *_: changes, waiting=lambda: when.isoformat())
         block = types.SimpleNamespace(passes_between=lambda first, until: rows)
         with mock.patch.object(portal, 'browser_block', block, create=True), mock.patch.object(sources, '_installed', return_value=installed), \
                 mock.patch.dict(sys.modules, {'erpnext_drive_integrations.portal.browser_block': block}):
             passes, people, waits = sources.passes(when, when), sources.installed_changes(when, when), sources.list_waits()
-        self.assertEqual([(at, code, v['by'], v['role'], v['until']) for at, code, v in passes],
+        self.assertEqual([(at, code, v['by'], v['role'], v['until']) for at, code, v, _ in passes],
                          [(self.THURSDAY, 'line_pass', by, role, self.THURSDAY + 9) for by, role in (('Anna', 'administrator'), (None, 'server'))])
-        self.assertEqual([(at, code, v['role']) for at, code, v in people],
+        self.assertEqual([(at, code, v['role']) for at, code, v, _ in people],
                          [(self.THURSDAY, 'line_installed_on_hr_head', role) for role in ('owner', 'administrator', 'server')])
         self.assertIs(waits, True)
         self.assertEqual(rules.doer(passes[1][2]), 'Somebody (on the server)')
@@ -1084,7 +1146,7 @@ class TheReport(Site):
         self.assertEqual(service.sources.installed_changes(first, until), [])
         with self.on_server(), ownership.change() as state:
             installed._log(installed._book(state), 'on', installed.HEAD, PERSON, A, 'Accounts')
-        (_, code, values), = service.sources.installed_changes(first, until)
+        (_, code, values, _), = service.sources.installed_changes(first, until)
         self.assertEqual((code, values['by'], values['role'], values['department']), ('line_installed_on_department_head', 'Anna', 'administrator', 'Accounts'))
         with mock.patch.object(ownership, 'read', return_value=ownership.UNREADABLE), self.assertRaises(ValueError):
             service.sources.installed_changes(first, until)

@@ -77,8 +77,13 @@ switched on (`rules.WARN_OWNER`): its sentence is not agreed yet.
 **What others decided.** The HR Head is no administrator, so this record does not watch them. The module that carries the decision out
 keeps it, and every ten minutes the job takes what is new by the hook `admin_record_told` and writes it as sealed lines of this record:
 in the chain of marks, in the copy on the other server and kept as long. An event is taken when it is ten minutes old, so until then only
-the module has it. A module that cannot be read is asked again from the same moment; until it answers, and when an event has no sentence,
-the page says that it is not complete.
+the module has it. Each run asks again for the day before, so an event stored late, or while the clock was wrong, is taken too; none is
+written twice. One stored more than a day late is missed. A module that cannot be read, or says that its own record is broken, is asked
+again from the same moment; until it is whole, and when an event is damaged or has no sentence, the page says that it is not complete.
+
+**Limit: browser passes.** Their list is a plain table in the sign-in registry. No screen reaches it, but somebody with access to the server
+can change it in the 10 to 20 minutes before a pass is taken; afterwards the sealed line stands. When an administrator gives a pass in the
+Desk, that act is a sealed line of its own at once, without the reason; a pass made on the server has only the table.
 
 **One personal record that was approved** for an administrator is a line on that administrator's page, one for each case: "Ravi read Meena's
 salary slip on Tuesday at 11:05. Priya approved it." (owner, 27 December 2026). Whose record it is and who approved it come with the line

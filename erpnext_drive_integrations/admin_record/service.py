@@ -29,11 +29,12 @@ from erpnext_drive_integrations.custom_hr import owner_recovery, owner_rules, ow
 HELD = 'admin_record_acts'
 WHO, ASKED, BEGUN = 'admin_record_who', 'admin_record_asked', 'admin_record_begun'
 ROW = 'state'
-HOLD = 600       # seconds an event of another part may need until it is kept there: only older ones are taken
+HOLD, OVERLAP = 600, 86400   # an event of another part is taken when it is ten minutes old, and asked for again for a day
+BROKEN, DAMAGED = 'line_broken', 'line_damaged'   # a part says its own record is broken; an event that cannot be read. Neither has a sentence
 AT_ONCE = 200   # lines written while everybody else's next line waits
 FIRST = {'rev': 0, 'seq': 0, 'chain': '', 'anchor': [0, ''], 'began': None, 'closed': None, 'first_day': None, 'verified': None,
          'series': None, 'told': [], 'untold': [], 'mailed_week': None, 'on_week': None, 'report_on': False,
-         'day_seq': 0, 'warned': None, 'taken': {}}
+         'day_seq': 0, 'warned': None, 'taken': {}, 'takes': 0, 'broken': []}
 STAMP = '%Y-%m-%d %H:%M:%S'
 
 
@@ -792,33 +793,79 @@ def told(first):
 
 def _take():
     """What others decided becomes lines of this record, in the chain and in the copy outside. The parts that carry it out keep it
-    themselves, sealed or out of an administrator's reach, and hand it over by the hook `admin_record_told`: function(first, until), two
-    aware datetimes, answers [seconds, code, values] and raises when it cannot read. Each is asked from where it was last read; one that
-    fails is asked again, and the page says that it is not complete."""
+    themselves and hand it over by the hook `admin_record_told`: function(first, until), two aware datetimes, answers
+    [seconds, code, values] or [seconds, code, values, what tells it from others], and raises when it cannot read. Each is asked again
+    for the day before what was taken (OVERLAP), for an event that was stored late or while the clock was wrong; what stands in this
+    record already is not written twice. One that fails, or says `line_broken`, is asked again from the same moment, and the page
+    says that it is not complete."""
     until = int(ownership.now().timestamp()) - HOLD
     for path in frappe.get_hooks('admin_record_told') or []:
         state = _state()
-        since = state['taken'].get(path)
-        if since is None:
-            since = int(datetime.fromisoformat(state['began'] or str(_utc().date())).replace(tzinfo=timezone.utc).timestamp())
+        began = int(datetime.fromisoformat(state['began'] or str(_utc().date())).replace(tzinfo=timezone.utc).timestamp())
+        since = max(began, min(state['taken'].get(path, began), until) - OVERLAP)
         if since >= until:
             continue
         try:
-            rows = frappe.get_attr(path)(*(datetime.fromtimestamp(each, timezone.utc) for each in (since, until)))
-            lines = [{'kind': 'told', 'what': 'other', 'code': str(code), 'values': {k: v for k, v in values.items() if v not in (None, '')},
-                      'happened': datetime.fromtimestamp(at, timezone.utc).strftime(STAMP)} for at, code, values in sorted(rows, key=lambda row: row[0])]
+            rows = list(frappe.get_attr(path)(*(datetime.fromtimestamp(each, timezone.utc) for each in (since, until))))
         except Exception:  # noqa: BLE001
             frappe.db.rollback()
             if not frappe.cache.get_value(f'admin_record:source:{path}'):
                 frappe.cache.set_value(f'admin_record:source:{path}', 1, expires_in_sec=86400)
                 frappe.log_error(title='A part of the weekly report could not be read')
             continue
+        broken, lines, times = False, [], {}
+        for row in rows:
+            line = _told_line(path, row, since, until)
+            if line is None:
+                continue
+            if line['code'] == BROKEN:
+                broken = True
+                continue
+            times[line['key']] = times.get(line['key'], 0) + 1   # the same twice in one second are two
+            lines.append(dict(line, key=f'{line["key"]}:{times[line["key"]]}'))
+        known = _keys(since) if lines else set()
+        new = sorted((line for line in lines if line['key'] not in known), key=lambda line: line['happened'])
         frappe.db.commit()
-        with _change() as state:
-            if state['taken'].get(path) in (None, since):   # else another job was faster
-                for line in lines:
-                    _line(state, line)
-                state['taken'] = dict(state['taken'], **{path: until})
+        with _change() as now:
+            if (now['takes'], now['taken'].get(path)) != (state['takes'], state['taken'].get(path)):
+                continue   # another job was faster
+            if broken and path not in now['broken']:   # once, until it is whole again
+                new.append({'kind': 'told', 'what': 'other', 'code': BROKEN, 'values': {}, 'happened': _utc().strftime(STAMP)})
+            for line in new:
+                _line(now, line)
+            now['takes'] += bool(new)
+            now['broken'] = sorted({*now['broken'], path} if broken else {*now['broken']} - {path})
+            if not broken:
+                now['taken'] = dict(now['taken'], **{path: until})
+
+
+def _told_line(path, row, since, until):
+    """The line of one event, or None for one whose time has not come. One that cannot be read becomes a line without a sentence, so
+    it stops no other and the page says that it is not complete."""
+    line = {'kind': 'told', 'what': 'other'}
+    try:
+        at, code, values, *own = row
+        if at >= until:
+            return None
+        if at < since or not isinstance(code, str):
+            raise ValueError
+        values = {str(k): v for k, v in values.items() if v not in (None, '')}
+        json.dumps(values)
+        line.update(code=code, values=values, happened=datetime.fromtimestamp(at, timezone.utc).strftime(STAMP),
+                    key=_mark_of(path, int(at), code, *(own or [values])))
+    except Exception:  # noqa: BLE001
+        line.update(code=DAMAGED, values={}, happened=_utc().strftime(STAMP), key=_mark_of(path, DAMAGED, repr(row)))
+    return line
+
+
+def _mark_of(*parts):
+    return hashlib.sha256(json.dumps(parts, sort_keys=True).encode()).hexdigest()[:24]
+
+
+def _keys(since):
+    """The events that stand in this record already: written since then, because none is written before it happened."""
+    return {(_open(sealed) or {}).get('key') for sealed, in frappe.db.sql(
+        f'SELECT `sealed` FROM `tab{rules.LINE}` WHERE `at`>=%s AND `day` IS NULL', (datetime.fromtimestamp(since, timezone.utc).strftime(STAMP),))}
 
 
 def report_on():

@@ -10,6 +10,11 @@ from authentik.stages.authenticator_webauthn.models import WebAuthnDevice
 
 ROOT=Path('/data/cloud-invitations')
 source=(ROOT/'native_recovery.py').read_text()
+# Only when the business system may make invitations: {"public_key": full_rights.public_key, "caller_group": its account's group}.
+if (ROOT / "erp-invitations.json").exists():
+ import json
+ said = json.loads((ROOT / "erp-invitations.json").read_text())
+ source = source.replace('ERP_KEY = ""', "ERP_KEY = " + repr(said["public_key"])).replace('ERP_GROUP = ""', "ERP_GROUP = " + repr(said["caller_group"]))
 slugs=['cloud-first-time-enrollment','cloud-passkey-recovery-invitation']
 flows=list(Flow.objects.filter(slug__in=slugs))
 assert len(flows)==2

@@ -48,6 +48,7 @@ object PersonalRecords {
     const val TITLE = "Read one personal record"
 
     const val ROW = "Answer who may read one record." // NEW TEXT, needs both words
+    const val READING = "Reading the list." // NEW TEXT, needs both words
     const val NOBODY_ASKS = "Nobody asks to read a record." // NEW TEXT, needs both words
     const val OPEN_NOW = "Can be read now" // NEW TEXT, needs both words
     const val NO_NAME = "This record is about several people, or the name is not shown." // NEW TEXT, needs both words

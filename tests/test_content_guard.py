@@ -1,0 +1,706 @@
+"""Nobody opens another person's content by a change in the sign-in service: `custom_hr/content_guard.py` (the business system) and
+`integrations/authentik/content-guard/content_guard.py` (the sign-in service).
+
+The claims' texts run here as authentik 2026.8.7 runs them (a function body with `request` and `token`), with the business
+system's real signatures; authentik itself is a stand-in, so this proves the rules, not authentik. These fail if a typed mailbox, a
+copied proof, a renamed account or an acting session gives mail; if two people cannot share a mailbox; if a difference is not told to
+the owner, told twice, or accepted by anyone else; if a change that was undone, or one behind ten decoys, is not told; if a silent sign-in service counts as "no difference" for ever; if "impersonate" stays on.
+"""
+import base64
+import contextlib
+import copy
+import datetime
+import importlib.util
+import json
+import os
+import re
+import sys
+import tempfile
+import types
+import unittest
+import urllib.parse
+from pathlib import Path
+from unittest import mock
+
+from owner_site import A, OWNER, OwnerSite, fake, owner_hooks, owner_rules, ownership, signin_service
+
+from erpnext_drive_integrations.custom_hr import app_settings, content_guard as guard, request_log
+from erpnext_drive_integrations.phone_app import signup_authentik
+
+ROOT = Path(__file__).resolve().parents[1]
+spec = importlib.util.spec_from_file_location('content_guard_signin', ROOT / 'integrations/authentik/content-guard/content_guard.py')
+tool = importlib.util.module_from_spec(spec)
+spec.loader.exec_module(tool)
+BASE = 'https://sso.example.com'
+RAVI, PRIYA, MD = ('%08d-0000-4000-8000-000000000000' % n for n in (1, 2, 3))
+ERP = '%08d-0000-4000-8000-000000000000' % 50
+CAPS = {'capabilities': ['can_save_media']}
+
+
+def stored(user):
+    """A row read from the table: only `save` changes what is kept."""
+    row = User(**copy.deepcopy(vars(user)))
+    row.save = lambda update_fields: vars(user).update({'saved': update_fields, **{f: getattr(row, f) for f in update_fields}})
+    return row
+
+
+class User(types.SimpleNamespace):
+    is_authenticated = True
+
+
+class Site(OwnerSite):
+    """The business system, with a sign-in service of three people that answers as authentik's API does."""
+
+    def setUp(self):
+        super().setUp()
+        make = lambda pk, uuid, name, **attributes: User(pk=pk, uuid=uuid, name=name, username=name.lower() + '@x', email=name.lower() + '@x',
+                                                         is_active=True, is_superuser=name == 'MD', type='internal', attributes=attributes, groups=[])
+        fake.conf.custom_hr_owners = [{'user': OWNER, 'sub': 'sub-' + OWNER}]
+        self.users = [make(1, RAVI, 'Ravi', chat_name='ravi'), make(2, PRIYA, 'Priya', office_mailbox='priya@x', chat_name='priya'), make(3, MD, 'MD')]
+        self.users.append(User(**dict(vars(make(50, ERP, 'ERP')), type='service_account', groups=['ERP'])))
+        self.setting, self.events, self.page_size = 'on', [], 100
+        self.log(0, 'login', path='/api/v3/flows/executor/default/')
+        self.rules = {tool.MAIL: 'a', 'other': 'b'}
+        self.caps, self.down, self.asked, self.key_in_place = copy.deepcopy(CAPS), False, [], True
+        client = types.SimpleNamespace(call=self.api)
+        globals_ = {}
+        fake.db.get_global = lambda key: globals_.get(key)
+        fake.db.set_global = lambda key, value: globals_.update({key: value})
+        self.globals, self.cache = globals_, {}
+        texts = {code: code + ' {}'.format('{name}') if code not in ('notice_content_more', 'notice_content_silent', 'notice_content_unreadable') else code
+                 for code in owner_rules.NO_TEXT_YET if code.startswith('notice_content_')}
+        for patch in (mock.patch.object(signin_service, 'client', return_value=client), mock.patch.object(guard, 'mode', side_effect=lambda: self.setting),
+                      mock.patch.dict(owner_rules.TEXTS, texts),
+                      mock.patch.object(signin_service, '_client_call', side_effect=self.client_call),
+                      mock.patch.object(fake, 'cache', types.SimpleNamespace(get_value=self.cache.get, set_value=lambda k, v, **_: self.cache.update({k: v})))):
+            patch.start()
+            self.addCleanup(patch.stop)
+
+    def client_call(self, method, path, data=None):
+        try:
+            return self.api(method, path)
+        except signup_authentik.SigninServiceError as error:
+            raise signin_service.Unavailable(str(error)) from None
+
+    def log(self, minute, action, pk=50, path='/api/v3/core/users/1/', model=None, request=None):
+        """One event as authentik's API lists it; `minute` counts from noon."""
+        at = datetime.datetime(2026, 12, 27, 12, tzinfo=datetime.timezone.utc) + datetime.timedelta(minutes=minute)
+        number = f'event-{len(self.events)}-{minute}'
+        app = 'authentik_core' if (model or [''])[0] in ('user', 'group', 'token') else 'authentik_flows'
+        self.events.append({'pk': number, 'action': action, 'created': at.isoformat().replace('+00:00', 'Z'), 'user': {'pk': pk, 'username': f'u{pk}'}, 'context': {
+            'http_request': {'path': path, 'request_id': request or number}, **({'model': {'app': app, 'model_name': model[0], 'pk': model[1], 'name': model[2]}} if model else {})}})
+
+    def changed(self, minute, pk, by=3, **more):
+        self.log(minute, 'model_updated', by, f'/api/v3/core/users/{pk}/', ('user', pk, f'u{pk}'), **more)
+
+    def api(self, method, path, data=None):
+        name, _, query = path.partition('?')
+        self.asked.append(name)
+        if self.down:
+            raise signup_authentik.SigninServiceError('The sign-in service could not be reached.')
+        if path == 'root/config/':
+            return self.caps
+        if path == 'core/users/me/':
+            return {'user': {'pk': 50}}
+        if path == 'core/brands/current/':
+            return {'flow_recovery': 'lost-key'}
+        query = urllib.parse.parse_qs(query)
+        lists = {'core/users/': lambda: [dict(copy.deepcopy(vars(u)), groups_obj=[{'name': g} for g in u.groups]) for u in self.users],
+                 'propertymappings/provider/scope/': lambda: [{'name': n, 'scope_name': 's', 'expression': t} for n, t in self.rules.items()],
+                 'events/events/': lambda: sorted((e for e in self.events if e['action'] in query['actions']), key=lambda e: e['created'], reverse=True)}
+        if name in lists:
+            rows, page = lists[name](), int(query['page'][0])
+            return {'results': rows[(page - 1) * self.page_size:page * self.page_size], 'pagination': {'next': page + 1 if len(rows) > page * self.page_size else 0}}
+        found = re.fullmatch(r'core/applications/content-guard-commands/check_access/\?(.*)', path)
+        query = dict(urllib.parse.parse_qsl(found.group(1), keep_blank_values=True))
+        return {'passing': self.key_in_place and self.command(query)}
+
+    def command(self, query, **over):
+        """The policy's real text."""
+        caller = types.SimpleNamespace(pk=50, is_authenticated=True, is_active=True, is_superuser=False, type='service_account',
+                                       all_groups=lambda: types.SimpleNamespace(filter=lambda name: types.SimpleNamespace(exists=lambda: name == 'ERP')))
+        vars(caller).update({k: v for k, v in over.items() if k in vars(caller)})
+        rows = types.SimpleNamespace(select_for_update=lambda: types.SimpleNamespace(filter=lambda pk: types.SimpleNamespace(
+            first=lambda: next((stored(u) for u in self.users if u.pk == pk), None))))
+        application = type('Application', (), {'slug': over.get('slug', tool.APP)})
+        http = types.SimpleNamespace(path=f'/api/v3/core/applications/{tool.APP}/check_access/', user=caller, GET=query,
+                                     META={'HTTP_AUTHORIZATION': over.get('header', 'Bearer token')})
+        request = types.SimpleNamespace(http_request=http, obj=application(), context={})
+        modules = {'authentik': {}, 'authentik.core': {}, 'authentik.core.models': {'Application': application, 'User': types.SimpleNamespace(objects=rows)},
+                   'django': {}, 'django.db': {'transaction': types.SimpleNamespace(atomic=contextlib.nullcontext)}}
+        with fakes(modules):
+            self.messages = []
+            return run(tool._text(tool.COMMAND_RULE, guard.public_key(), 'ERP'), request=request, ak_message=self.messages.append)
+
+    def claim(self, user, rule=None, session=None, key=None):
+        text = tool._text(rule or tool.MAIL_RULE, guard.public_key() if key is None else key, 'ERP')
+        accounts = Rows(User(**vars(u), all_groups=lambda u=u: Rows(types.SimpleNamespace(name=g) for g in u.groups)) for u in self.users)
+        with fakes({'authentik': {}, 'authentik.core': {}, 'authentik.core.models': {'User': types.SimpleNamespace(objects=accounts)}}):
+            return run(text, request=types.SimpleNamespace(user=user), token=types.SimpleNamespace(session=types.SimpleNamespace(user=session or user)))
+
+    def refused(self, *args, **more):
+        with self.assertRaises(ValueError):
+            self.claim(*args, **more)
+
+    def start(self):
+        with self.on_server():
+            return guard.start()
+
+    def job(self):
+        self.world.notices.clear()
+        return guard.compare()
+
+    def phone(self, user=OWNER):
+        """The owner's signed decision; who may give it is tested in test_owner_and_administrators.py."""
+        out = contextlib.ExitStack()
+        out.enter_context(mock.patch.object(ownership, 'signed_owner', side_effect=lambda: user if user == OWNER else ownership.refuse('owner_only')))
+        out.enter_context(mock.patch.object(request_log, 'once', side_effect=lambda m, r, action, **_: action()))
+        return out
+
+    def decide(self, approve, kinds=None):
+        with self.on_server():
+            ids = [c['id'] for c in guard.changes_on_server() if kinds is None or c['kind'] in kinds]
+        with self.phone():
+            return guard.content_change_decide(json.dumps(ids), approve)
+
+
+def run(text, **context):
+    code = 'def handler(' + ', '.join(context) + '):\n' + ''.join('    ' + line for line in text.splitlines(True)) + '\n'
+    space = {}
+    exec(compile(code, 'authentik', 'exec'), space)
+    return space['handler'](**context)
+
+
+@contextlib.contextmanager
+def fakes(modules):
+    made = {}
+    for name, values in modules.items():
+        made[name] = types.ModuleType(name)
+        made[name].__path__ = []
+        vars(made[name]).update(values)
+    with mock.patch.dict(sys.modules, made):
+        yield
+
+
+class Prevention(Site):
+    def setUp(self):
+        super().setUp()
+        self.answer = self.start()
+        self.ravi, self.priya, self.md, self.erp = self.users
+
+    def test_the_approved_mailbox_opens_and_a_typed_one_does_not(self):
+        self.assertEqual(self.claim(self.priya), {'office_mailbox': 'priya@x'})
+        self.md.attributes['office_mailbox'] = 'priya@x'
+        self.refused(self.md)
+        self.md.attributes['unformat_content_proof'] = copy.deepcopy(self.priya.attributes['unformat_content_proof'])
+        self.refused(self.md)                                      # copied with its proof
+        self.md.username = self.md.email = self.md.name = 'priya@x'
+        self.refused(self.md)                                      # renamed too
+        self.assertEqual(self.claim(self.md, key=''), {'office_mailbox': 'priya@x'}, 'before: whoever typed it had it')
+
+    def test_two_people_share_a_mailbox_each_with_a_proof_of_their_own(self):
+        self.ravi.attributes['office_mailbox'] = 'priya@x'
+        self.refused(self.ravi)
+        self.job()
+        self.assertEqual(self.decide(True)['code'], 'done')
+        self.assertEqual(self.claim(self.ravi), self.claim(self.priya))
+
+    def test_only_the_owners_setting_closes_a_mailbox_that_is_not_approved(self):
+        self.md.attributes['office_mailbox'] = 'priya@x'
+        for setting, told in (('watch', 1), ('off', 0), ('on', 1)):
+            self.setting = setting
+            self.assertEqual(self.job()['told'], told, setting)
+            if setting == 'on':
+                self.refused(self.md)
+            else:
+                self.assertTrue(self.claim(self.md))
+        old = self.erp.attributes['unformat_content_mode'], copy.deepcopy(self.erp.attributes['unformat_content_proof'])
+        self.erp.attributes['unformat_content_mode'] = 'off'       # typed by an administrator
+        self.refused(self.md)
+        del self.erp.attributes['unformat_content_mode']
+        self.refused(self.md)
+        self.ravi.attributes.update(unformat_content_mode='off', unformat_content_proof={'mode': guard.proof('mode', RAVI, 'off')})
+        self.refused(self.md)                                      # another account's word
+        self.job()
+        self.assertEqual((self.erp.attributes['unformat_content_mode'], self.erp.attributes['unformat_content_proof']), old, 'put back')
+        self.assertIn((OWNER, 'notice_content_rules mailbox_approval'), self.world.notices)
+
+    def test_a_lost_signature_is_stored_again_only_for_an_approved_mailbox(self):
+        self.md.attributes['office_mailbox'] = 'priya@x'
+        del self.priya.attributes['unformat_content_proof']
+        self.refused(self.priya)
+        self.job()
+        self.assertTrue(self.claim(self.priya))
+        self.refused(self.md)
+
+    def test_a_failed_first_signing_is_repeated(self):
+        del self.priya.attributes['unformat_content_proof']
+        with self.on_server():
+            with mock.patch.object(guard, '_store', side_effect=signin_service.Unavailable('x')):
+                self.assertEqual(guard.start()['without_signature'], ['priya@x'])
+            self.assertEqual(guard.start()['without_signature'], [])
+        self.assertTrue(self.claim(self.priya))
+
+    def test_nobody_opens_mail_or_chat_as_somebody_else(self):
+        for rule in (tool.MAIL_RULE, tool.CHAT_RULE, tool.DRIVE_RULE):
+            self.assertTrue(self.claim(self.priya, rule=rule))
+            self.refused(self.priya, rule=rule, session=self.md)
+        self.assertEqual(self.claim(self.priya, rule=tool.CHAT_RULE), {'chat_name': 'priya'})
+        self.refused(self.md, rule=tool.CHAT_RULE)
+        nobody = types.SimpleNamespace(is_authenticated=True, username='AnonymousUser', attributes={})
+        self.assertEqual(self.claim(nobody), {}, 'discovery')
+
+    def test_drives_admin_is_only_the_owners(self):
+        self.users.append(User(**dict(vars(self.ravi), pk=9, uuid='9' * 8, name='Owner', username=OWNER, email=OWNER, attributes={})))
+        owner, roles = self.users[-1], lambda user: self.claim(user, rule=tool.DRIVE_RULE)['roles']
+        self.job()
+        with self.on_server():
+            with self.assertRaises(Exception):
+                guard.drive_admin(A)
+            with mock.patch.object(ownership, 'users', return_value=[OWNER, 'ravi@x']):
+                guard.drive_admin('ravi@x')
+                self.assertEqual(roles(self.ravi), ['ocisAdmin'])
+                old = copy.deepcopy(self.ravi.attributes['unformat_content_proof'])
+                self.assertEqual(guard.drive_admin(OWNER)['before'], 'ravi@x')
+        self.assertEqual([roles(u) for u in (owner, self.ravi, self.md)], [['ocisAdmin'], ['ocisUser'], ['ocisUser']])
+        self.md.attributes['unformat_content_proof'] = owner.attributes['unformat_content_proof']
+        self.assertEqual(roles(self.md), ['ocisUser'], 'a copied one')
+        self.assertEqual(self.job()['open'], 0)
+        self.ravi.attributes['unformat_content_proof'] = old
+        self.assertEqual((roles(self.ravi), self.job()['told']), (['ocisAdmin'], 1), 'an old one put back works, and is told')
+        self.decide(False)
+        self.assertEqual((roles(self.ravi), self.job()['open']), (['ocisUser'], 0))
+
+    def test_the_command_takes_only_what_is_signed_and_only_from_the_business_system(self):
+        good = {'person': '1', 'kind': 'mailbox', 'value': 'x@x', 'proof': guard.proof('mailbox', RAVI, 'x@x')}
+        for over in ({'header': ''}, {'header': 'Bearer '}, {'header': 'Basic x'}, {'is_superuser': True}, {'type': 'internal'}, {'is_active': False}, {'slug': 'x'}):
+            self.assertFalse(self.command(good, **over), over)
+        for wrong in ({'person': '3'}, {'person': 'x'}, {'person': '77'}, {'value': 'y@x'}, {'kind': 'drive_admin'}, {'kind': 'chat'}, {'kind': 'mode', 'value': 'off', 'proof': guard.proof('mode', RAVI, 'off')}, {'proof': ''}, {'value': 'x' * 255}):
+            self.assertFalse(self.command({**good, **wrong}), wrong)
+        self.assertNotIn('office_mailbox', self.ravi.attributes)
+        self.assertFalse(hasattr(self.ravi, 'saved'))
+        self.assertTrue(self.command(good))
+        self.assertEqual((self.ravi.saved, self.claim(self.ravi)), (['attributes'], {'office_mailbox': 'x@x'}))
+        self.assertNotIn(good['proof'], str(self.messages))
+
+
+class Comparison(Site):
+    def test_nothing_before_the_start_and_what_the_start_says(self):
+        self.assertEqual(guard.compare(), {'code': 'not_started'})
+        self.assertEqual(self.asked, [])
+        answer = self.start()
+        self.assertEqual((answer['mailboxes'], answer['groups'], answer['without_signature']), ([['priya@x', 'priya@x']], [['md@x', 'administrator']], []))
+        with self.on_server():
+            self.assertEqual(guard.start()['code'], 'already_started')
+        self.asked.clear()
+        self.assertEqual(self.job(), {'code': 'compared', 'open': 0, 'told': 0})
+        self.assertEqual(len(self.asked), 4, 'its cost: the events, the people, the rules, "impersonate"')
+
+    def test_every_change_that_opens_something_is_told_once(self):
+        def mail(): self.users[2].attributes['office_mailbox'] = 'priya@x'
+        def shape(): self.users[2].attributes['office_mailbox'] = ['priya@x']
+        def chat(): self.users[2].attributes['chat_name'] = 'priya'
+        def name(): self.users[2].username = 'priya@x'
+        def address(): self.users[2].email = 'priya@x'
+        def reader(): self.users[0].groups.append('Mail Archive Readers')
+        def admin(): self.users[0].is_superuser = True
+        def rule(): self.rules[tool.MAIL] = 'return {"office_mailbox": "priya@x"}'
+        def another_rule(): self.rules['mine'] = 'x'
+        def no_rule(): del self.rules['other']
+        def acting(): self.caps['capabilities'].append('can_impersonate')
+        def newcomer(): self.users.append(User(**dict(vars(self.users[0]), pk=9, uuid='9', name='New', username='new@x', email='new@x', attributes={'chat_name': 'priya'})))
+        def successor(): self.users[1:2] = [User(**dict(vars(self.users[1]), pk=9, uuid='9', attributes={}))]
+        self.start()
+        people, rules, caps = self.users, self.rules, self.caps
+        for change, kind, told in ((mail, 'mailbox', 1), (shape, 'mailbox', 1), (chat, 'chat', 1), (name, 'username', 1), (address, 'email', 1), (reader, 'groups', 1),
+                                   (admin, 'groups', 1), (rule, 'rules', 1), (another_rule, 'rules', 1), (no_rule, 'rules', 1),
+                                   (acting, 'impersonate', 1), (newcomer, 'chat', 1), (successor, 'username', 2)):
+            with self.subTest(change.__name__):
+                self.users, self.rules, self.caps = copy.deepcopy(people), dict(rules), copy.deepcopy(caps)
+                self.job()
+                change()
+                self.assertEqual(self.job()['told'], told)
+                self.assertIn('notice_content_' + kind, [text.split(' ')[0] for _, text in self.world.notices])
+                self.assertEqual((self.job()['told'], self.world.notices), (0, []), 'once')
+                with self.on_server():
+                    found = guard.changes_on_server()
+                if kind in ('mailbox', 'chat', 'username', 'email') and change is not shape:
+                    self.assertEqual(found[0]['others'], ['Priya'])
+
+    def test_what_opens_nothing_is_not_asked(self):
+        self.start()
+        self.users.append(User(**dict(vars(self.users[0]), pk=9, uuid='9', name='Meena', username='meena@x', email='meena@x', attributes={'chat_name': 'meena'})))
+        self.users[1].name = 'Priya K'
+        self.users[2].is_superuser = False
+        del self.users[1].attributes['office_mailbox']
+        self.assertEqual(self.job(), {'code': 'compared', 'open': 0, 'told': 0})
+        self.users[1].attributes['office_mailbox'] = 'priya@x'
+        self.users[2].is_superuser = True
+        self.assertEqual(self.job()['told'], 2, 'taken away and put back is a new decision')
+
+    def test_the_first_chat_name_is_silent_unless_somebody_has_or_had_it(self):
+        self.users.append(User(**dict(vars(self.users[0]), pk=9, uuid='9', name='Meena', username='meena@x', email='meena@x', attributes={})))
+        self.start()
+        self.users[4].attributes['chat_name'] = 'meena'
+        self.assertEqual(self.job()['told'], 0)
+        del self.users[1].attributes['chat_name']                  # first taken from Priya, minutes later used by the administrator
+        self.assertEqual(self.job()['told'], 0)
+        self.users[2].attributes['chat_name'] = 'priya'
+        self.assertEqual(self.job()['told'], 1)
+        with self.on_server():
+            self.assertEqual(guard.changes_on_server()[0]['others'], ['Priya'])
+        self.users[0].attributes['office_mailbox'] = 'old-archive@x'
+        self.assertEqual(self.job()['told'], 1, 'a mailbox may hold mail without having a person')
+
+    def test_ten_decoys_hide_nothing(self):
+        self.start()
+        for n in range(12):
+            self.users.append(User(**dict(vars(self.users[0]), pk=100 + n, uuid=f'0{n:02}', name=f'D{n}', username=f'd{n}', email=f'd{n}', attributes={'chat_name': 'priya'})))
+        self.rules['mine'] = 'x'
+        self.users[0].is_superuser = True
+        self.assertEqual(self.job()['told'], 10)
+        self.assertEqual([t.split(' ')[0] for _, t in self.world.notices][:2] + [self.world.notices[-1][1]], ['notice_content_rules', 'notice_content_groups', 'notice_content_more'])
+        self.assertEqual((self.job()['told'], self.job()['told']), (4, 0), 'the rest follows')
+
+    def test_more_people_than_twenty_pages(self):
+        self.users += [User(**dict(vars(self.users[0]), pk=100 + n, uuid=f'u{n}', name=f'P{n}', username=f'p{n}', email=f'p{n}', attributes={})) for n in range(60)]
+        self.page_size = 2
+        self.start()
+        self.users[-1].attributes['office_mailbox'] = 'priya@x'
+        self.assertEqual(self.job()['told'], 1)
+
+    def test_without_an_agreed_text_the_error_log_has_it_and_the_owner_no_code(self):
+        self.start()
+        self.users[2].attributes['office_mailbox'] = 'priya@x'
+        texts = {k: v for k, v in owner_rules.TEXTS.items() if not k.startswith('notice_content_')}
+        with mock.patch.dict(owner_rules.TEXTS, texts, clear=True), mock.patch.object(fake, 'log_error', create=True) as logged:
+            self.assertEqual((self.job()['told'], self.world.notices), (0, []))
+            self.assertIn('notice_content_mailbox', logged.call_args.kwargs['title'])
+            logged.reset_mock()
+            self.job()
+            logged.assert_not_called()
+        self.assertEqual(self.job()['told'], 1, 'told as soon as the text is agreed')
+
+    def test_a_test_site_after_a_refresh_has_nothing_started(self):
+        self.start()
+        with self.on_server(), self.assertRaises(Exception):
+            guard.after_test_refresh()                             # never on production
+        fake.conf.cloud_test_copy = True
+        self.addCleanup(fake.conf.pop, 'cloud_test_copy', None)
+        with self.on_server():
+            guard.after_test_refresh()
+        self.assertEqual(guard.compare(), {'code': 'not_started'})
+        self.assertIn('content_guard.after_test_refresh()', (ROOT / 'erpnext_drive_integrations/operations/quarantine.py').read_text(encoding='utf-8'))
+
+    def test_a_silent_sign_in_service_is_no_difference_but_is_told_after_an_hour(self):
+        self.start()
+        self.down = True
+        self.assertEqual(self.job(), {'code': 'not_read', 'told': 0})
+        with mock.patch.object(guard.time, 'time', return_value=guard.time.time() + 3601):
+            self.assertEqual((self.job()['told'], self.world.notices), (1, [(OWNER, 'notice_content_silent')]))
+            self.assertEqual(self.job()['told'], 0)
+        self.down = False
+        self.assertEqual(self.job()['code'], 'compared')
+        self.caps = {}
+        self.assertEqual(self.job()['code'], 'not_read', 'an answer without the list is no "off"')
+
+    def test_a_registry_that_was_taken_away_or_written_is_told(self):
+        self.start()
+        with guard._registry() as db:
+            db.execute('DELETE FROM content_guard')
+        self.assertEqual(self.job()['code'], 'unreadable')
+        self.assertEqual(self.world.notices, [(OWNER, 'notice_content_unreadable')])
+        self.job()
+        self.assertEqual(self.world.notices, [])
+        with guard._registry() as db:
+            db.execute("INSERT INTO content_guard VALUES ('site1', 5, 'x')")
+        self.assertEqual(self.job()['code'], 'unreadable')
+
+    def test_two_at_once_do_not_overwrite_each_other(self):
+        self.start()
+        first, second = guard.read(), guard.read()
+        guard._keep(first)
+        with self.assertRaises(guard.Changed):
+            guard._keep(second)
+
+    def test_the_job_runs_every_five_minutes(self):
+        self.assertEqual(owner_hooks.scheduler_events['cron'], {'*/5 * * * *': [guard.__name__ + '.compare']})
+
+
+class TheEventLog(Site):
+    """What was changed and put back between two comparisons, and what administrators do to the sign-in service itself."""
+
+    def setUp(self):
+        super().setUp()
+        self.start()
+
+    def kinds(self):
+        self.job()
+        return sorted(text.split(' ')[0].removeprefix('notice_content_') for _, text in self.world.notices)
+
+    def test_made_and_undone(self):
+        self.changed(1, 3)
+        self.changed(2, 3)
+        self.assertEqual((self.kinds(), self.kinds()), (['account'], []), 'told once')
+        with self.on_server():
+            found = guard.changes_on_server()
+        self.assertEqual([(c['kind'], c['name'], c['by']) for c in found], [('account', 'MD', 'MD')])
+        self.decide(True)
+        self.assertEqual(self.job()['open'], 0)
+
+    def test_one_change_that_still_stands_is_told_once_and_not_twice(self):
+        self.users[2].attributes['office_mailbox'] = 'priya@x'
+        self.changed(1, 3, request='r')
+        self.changed(1, 3, request='r')
+        self.assertEqual(self.kinds(), ['mailbox'])
+        self.users[2].name = 'M D'                                 # the last of two requests: the first may have hidden something
+        self.changed(2, 3)
+        self.changed(3, 3)
+        self.assertEqual(self.kinds(), ['account'])
+
+    def test_what_counts(self):
+        flow = '/api/v3/flows/executor/lost-key/'
+        for kind, event in (('setup', dict(action='model_updated', pk=3, path='/api/v3/flows/instances/x/', model=('flow', 'x', 'sign-in'))),
+                            ('setup', dict(action='model_created', pk=3, path='/api/v3/core/tokens/', model=('token', 'x', 't'))),
+                            ('setup', dict(action='model_deleted', pk=3, path='/api/v3/x/', model=('never_heard_of', 'x', 't'))),
+                            ('account', dict(action='password_set', pk=2, path='/api/v3/core/users/2/set_password/')),
+                            ('account', dict(action='impersonation_started', pk=3)), ('secret', dict(action='secret_view', pk=3, path='/api/v3/core/tokens/x/view_key/')),
+                            ('recovery', dict(action='login', pk=2, path=flow)), ('recovery', dict(action='login', pk=1, path=f'/api/v3/flows/executor/{guard.RECOVERY}/')),
+                            (None, dict(action='login', pk=2, path='/api/v3/flows/executor/default/')),
+                            (None, dict(action='password_set', pk=2, path='/api/v3/flows/executor/x/')),
+                            (None, dict(action='model_updated', pk=2, path=flow, model=('user', 2, 'priya'))),
+                            (None, dict(action='model_updated', pk=50, model=('user', 2, 'priya')))):
+            with self.subTest(str(event)):
+                self.log(len(self.events), **event)
+                self.assertEqual(self.kinds(), [kind] if kind else [])
+
+    def test_the_same_thing_again_after_an_hour(self):
+        for minute, later, told in ((1, 0, 1), (2, 300, 0), (3, 3700, 1), (3, 3800, 0)):
+            self.log(minute, 'model_updated', 3, '/api/v3/x/', ('flow', 'x', 'sign-in'))
+            with mock.patch.object(guard.time, 'time', return_value=1_800_000_000 + later):
+                self.assertEqual(self.job()['told'], told, later)
+
+    def test_an_event_that_was_deleted_or_comes_late(self):
+        self.changed(5, 3)
+        self.kinds()
+        self.changed(1, 1)                                         # stored late, with an earlier time
+        self.changed(1, 1)
+        self.assertEqual(self.kinds(), ['account'])
+        del self.events[1]
+        self.assertEqual((self.kinds(), self.kinds()), (['log'], []))
+
+    def test_a_long_silence_misses_nothing(self):
+        self.page_size = 3
+        for minute in range(1, 40):
+            self.log(minute, 'login', path='/api/v3/flows/executor/default/')
+        self.changed(2, 3)
+        self.assertEqual(self.kinds(), ['account'])
+
+    def test_a_log_that_cannot_be_read_is_not_read(self):
+        self.events.append({'pk': 'x', 'action': 'login', 'created': 'soon'})
+        self.assertEqual(self.job()['code'], 'not_read')
+
+
+class TheOwnerDecides(Site):
+    def setUp(self):
+        super().setUp()
+        self.start()
+        self.users[2].attributes['office_mailbox'] = 'priya@x'
+        self.users[2].username = 'other@x'
+        self.job()
+
+    def test_approved(self):
+        self.assertEqual(self.decide(True), {'code': 'done', 'stays': []})
+        self.assertEqual((self.claim(self.users[2]), self.job()['open']), ({'office_mailbox': 'priya@x'}, 0))
+
+    def test_refused_puts_the_mailbox_back_and_keeps_the_rest_in_the_list(self):
+        answer = self.decide(False)
+        self.assertNotIn('office_mailbox', self.users[2].attributes)
+        self.assertEqual((len(answer['stays']), self.job()), (1, {'code': 'compared', 'open': 1, 'told': 0}))
+
+    def test_only_the_owner(self):
+        with self.phone(A), self.assertRaises(Exception) as said:
+            guard.content_change_decide('["x"]', True)
+        self.assertIn('owner', str(said.exception).lower())
+        fake.local.request = object()
+        for call in (guard.start, guard.stop, guard.changes_on_server, lambda: guard.decide_on_server('["x"]', True), lambda: guard.drive_admin(OWNER)):
+            with self.assertRaises(Exception) as said:
+                call()
+            self.assertIn('server', str(said.exception))
+
+    def test_something_else_than_was_shown_is_refused(self):
+        with self.on_server():
+            ids = [c['id'] for c in guard.changes_on_server()]
+        self.users[2].attributes['office_mailbox'] = 'ravi@x'
+        with self.phone():
+            for wrong in (ids, [], 'x', ['x'], [1]):
+                with self.assertRaises(Exception):
+                    guard.content_change_decide(wrong if isinstance(wrong, list) else json.dumps(wrong), True)
+        self.refused(self.users[2])
+
+    def test_a_sign_in_service_that_says_no_changes_nothing(self):
+        self.key_in_place = False
+        with self.assertRaises(Exception):
+            self.decide(True)
+        self.assertEqual(self.job()['open'], 2)
+
+    def test_impersonate_cannot_be_approved_away(self):
+        self.caps['capabilities'].append('can_impersonate')
+        self.assertEqual(len(self.decide(True, ['impersonate'])['stays']), 1)
+
+    def test_the_codes_have_a_line_in_the_guide_and_no_invented_text(self):
+        text = (ROOT / 'docs/guides/content-privacy.md').read_text(encoding='utf-8')
+        code = Path(guard.__file__).read_text(encoding='utf-8')
+        for kind in guard.FIELDS + ('rules', 'impersonate', 'drive_admin', 'silent', 'unreadable', 'account', 'setup', 'secret', 'recovery', 'log', 'more'):
+            self.assertNotIn(owner_rules.text('notice_content_' + kind), ('',))
+            self.assertIn('notice_content_' + kind, text)
+        for used in set(re.findall(r"refuse\('(\w+)'\)", code)):
+            self.assertIn(used, owner_rules.TEXTS, 'no refusal without an agreed text')
+
+
+class Rows(list):
+    def filter(self, **want):
+        def fits(row):
+            for key, value in want.items():
+                if key == 'provider':
+                    ok = row in value.property_mappings
+                elif key == 'property_mappings__name':
+                    ok = any(m.name == value for m in row.property_mappings)
+                elif key == 'name__in':
+                    ok = row.name in value
+                else:
+                    ok = getattr(row, key, None) == value
+                if not ok:
+                    return False
+            return True
+        return Rows(r for r in self if fits(r))
+
+    def exists(self):
+        return bool(self)
+
+    def first(self):
+        return self[0] if self else None
+
+    def get(self, **want):
+        return self.filter(**want)[0]
+
+    def add(self, row):
+        if row not in self:
+            self.append(row)
+
+    def remove(self, row):
+        if row in self:
+            super().remove(row)
+
+    def delete(self):
+        for row in list(self):
+            row.delete()
+
+    def create(self, **values):
+        row = types.SimpleNamespace(pk=len(self) + 1, **values)
+        row.delete = lambda: Rows.remove(self, row)
+        if 'policy' in values:
+            row.policy_id = values['policy'].pk
+        row.assign_perms = lambda perm: setattr(row, 'perms', perm)
+        self.append(row)
+        return row
+
+    def update_or_create(self, defaults, **want):
+        row = self.filter(**want).first()
+        made = row is None
+        if made:
+            row = self.create(provider_id=None, **want)
+        vars(row).update(defaults)
+        return row, made
+
+    def get_or_create(self, **want):
+        return self.update_or_create({}, **want)
+
+
+class Bindings(Rows):
+    """`filter` gives a new list; deleting a row must take it out of this one."""
+
+
+class TheTool(unittest.TestCase):
+    def setUp(self):
+        self.tenant = types.SimpleNamespace(impersonation=True, save=lambda: None)
+        self.mappings, self.providers, self.roles, self.apps, self.policies, self.bindings = Rows(), Rows(), Rows(), Rows(), Rows(), Bindings()
+        self.before = {m['name']: m for m in json.loads((ROOT / 'deployment/scope-mappings.example.json').read_text(encoding='utf-8'))}
+        for name in (tool.MAIL, tool.CHAT):
+            self.mappings.create(name=name, expression=self.before[name]['expression'], scope_name=self.before[name]['scope_name'])
+        self.providers.create(name='Mail', property_mappings=Rows([self.mappings[0]]))
+        self.providers.create(name='Drive', property_mappings=Rows())
+        group = types.SimpleNamespace(name='ERP', roles=Rows())
+        caller = User(pk=1, uuid='1', username='erp', is_active=True, is_superuser=False, type='service_account', attributes={}, all_groups=lambda: Rows([group]))
+        self.caller, self.priya = caller, User(pk=2, uuid='2', username='priya', is_active=True, is_superuser=False, type='internal', attributes={'office_mailbox': 'p@x'})
+        rows = lambda **models: {k: types.SimpleNamespace(objects=v) for k, v in models.items()}
+        modules = {'authentik.tenants.utils': {'get_current_tenant': lambda: self.tenant},
+                   'authentik.core.models': rows(User=Rows([caller, self.priya]), Group=Rows([group]), Application=self.apps),
+                   'authentik.policies.expression.models': rows(ExpressionPolicy=self.policies), 'authentik.policies.models': rows(PolicyBinding=self.bindings),
+                   'authentik.providers.oauth2.models': rows(OAuth2Provider=self.providers, ScopeMapping=self.mappings),
+                   'authentik.rbac.models': rows(Role=self.roles), 'django.db': {'transaction': types.SimpleNamespace(atomic=contextlib.nullcontext)}}
+        for name in list(modules):
+            for part in range(1, name.count('.') + 1):
+                modules.setdefault('.'.join(name.split('.')[:part]), {})
+        folder = tempfile.TemporaryDirectory()
+        self.addCleanup(folder.cleanup)
+        self.receipt = str(Path(folder.name) / 'receipt.json')
+        for context in (fakes(modules), mock.patch.dict(os.environ, {'AUTHENTIK_WEB__BASE_URL': BASE})):
+            context.__enter__()
+            self.addCleanup(context.__exit__, None, None, None)
+        from cryptography.hazmat.primitives import serialization as s
+        from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
+        self.private = Ed25519PrivateKey.generate()
+        public = base64.b64encode(self.private.public_key().public_bytes(s.Encoding.Raw, s.PublicFormat.Raw)).decode()
+        self.profile = {'expect_base_url': BASE, 'public_key': public, 'caller_group': 'ERP', 'mail_providers': ['Mail'],
+                        'drive_providers': ['Drive'], 'replace': [tool.MAIL, tool.CHAT]}
+
+    def test_on_twice_and_back(self):
+        was = [(m.name, m.expression) for m in self.mappings]
+        self.assertIn('switch "impersonate" off', tool.apply(self.profile, self.receipt))
+        self.assertIs(self.tenant.impersonation, False)
+        self.assertEqual(self.roles[0].perms, tool.VIEW)
+        self.assertEqual(tool.check(self.profile), [])
+        self.assertEqual(tool.apply(self.profile, self.receipt), [])
+        self.tenant.impersonation = True
+        self.assertEqual(tool.check(self.profile), ['switch "impersonate" off'])
+        self.assertEqual(tool.rollback(self.receipt), 'rolled back')
+        self.assertEqual(([(m.name, m.expression) for m in self.mappings], self.apps, self.policies, self.roles, self.tenant.impersonation), (was, [], [], [], True))
+
+    def test_the_receipt_follows_a_provider_that_comes_later(self):
+        tool.apply({**self.profile, 'drive_providers': []}, self.receipt)
+        self.providers.create(name='Phone mail', property_mappings=Rows())
+        tool.apply({**self.profile, 'mail_providers': ['Mail', 'Phone mail']}, self.receipt)
+        self.assertEqual([m.name for m in self.providers[2].property_mappings], [tool.MAIL])
+        tool.rollback(self.receipt)
+        self.assertEqual([[m.name for m in p.property_mappings] for p in self.providers], [[tool.MAIL], [], []])
+
+    def test_signatures_are_asked_for_only_when_the_setting_is_there(self):
+        tool.apply(self.profile, self.receipt)
+        self.assertNotIn(self.profile['public_key'], self.mappings.get(name=tool.MAIL).expression)
+        strict = {**self.profile, 'signed_only': True}
+        with self.assertRaisesRegex(RuntimeError, 'setting'):
+            tool.apply(strict, self.receipt)
+        text = json.dumps(['unformat-content-1', 'mode', '1', 'watch'], separators=(',', ':')).encode()
+        self.caller.attributes['unformat_content_mode'] = 'watch'
+        self.caller.attributes['unformat_content_proof'] = {'mode': base64.b64encode(self.private.sign(text)).decode()}
+        tool.apply(strict, self.receipt)
+        self.assertEqual(tool.check(strict), [])
+        self.assertIn(self.profile['public_key'], self.mappings.get(name=tool.MAIL).expression)
+
+    def test_what_stops_it(self):
+        for over, why in (({'replace': []}, 'not ours yet'), ({'caller_group': 'x'}, 'no group'), ({'mail_providers': ['x']}, 'no OAuth2 provider'),
+                          ({'expect_base_url': 'https://other.example.com'}, 'not the one')):
+            with self.assertRaisesRegex(RuntimeError, why):
+                tool.apply({**self.profile, **over}, self.receipt)
+        self.providers[0].property_mappings.append(self.mappings.create(name='mine', scope_name='profile', expression='return {"office_mailbox": "p@x"}'))
+        with self.assertRaisesRegex(RuntimeError, 'mine'):
+            tool.apply(self.profile, self.receipt)
+        self.assertIs(self.tenant.impersonation, True)
+        for bad in ({'public_key': 'x'}, {'public_key': ''}, {'signed_only': 1}, {'mail_providers': []}, {'drive_providers': 'Drive'}):
+            with self.assertRaises(ValueError):
+                tool.plan({**self.profile, **bad})
+
+
+if __name__ == '__main__':
+    unittest.main()

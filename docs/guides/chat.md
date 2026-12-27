@@ -157,6 +157,9 @@ module). The ERP's bot `@erp` keeps the spaces and rooms in step with the sites 
   in. ~~Only people of this server may start a call; anyone of this server may join a call that exists~~ (1 December
   2026, lk-jwt-service 0.10.0 without an application service).
 
+- **Chat has no administrator** and no route to Synapse's admin interface; `tests/test_content_privacy_setup.py` fails when one appears. A changed chat name is told to
+  the owner ([content privacy](content-privacy.md)).
+
 ## 5. In the code
 
 | Part | Where |

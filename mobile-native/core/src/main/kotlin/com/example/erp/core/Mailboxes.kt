@@ -354,7 +354,10 @@ object Mailboxes {
         "server_only" -> SERVER_PERSON
         "signin_service_error" -> SIGN_IN_SERVICE
         else -> REFUSALS[code]
-    }
+    }?.let(::onlyRead)
+
+    /** The agreed sentence of a refused step for a list that was only read: nobody tried a change, and one whose answer was lost may have been carried out. */
+    internal fun onlyRead(words: String): String = words.replace(" Nothing was changed.", "")
 
     // ---------- MA1: the answer ----------
 

@@ -656,8 +656,8 @@ class MailboxesScreenTest {
     fun theListRefusedIsSaidInWords() {
         read = refusal("mailbox_two_roles")
         open()
-        shown("You are HR Head and administrator. Ask the owner to change one of the two. Nothing was changed.")
-        for (none in listOf("mailbox_two_roles", "Nobody opens")) absent(none)
+        shown("You are HR Head and administrator. Ask the owner to change one of the two.")
+        for (none in listOf("mailbox_two_roles", "Nobody opens", "Nothing was changed")) absent(none)
         noButton("Open a mailbox")
     }
 
@@ -717,6 +717,15 @@ class MailboxesScreenTest {
         shown(words)
         if (words == Mailboxes.TOO_LATE) for (never in listOf("Nothing was changed", "nothing was saved", "was not found")) absent(never)
         assertEquals("one fingerprint, one request ID", 1 to 1, asked.size to sent.map { it.id }.toSet().size)
+    }
+
+    /** Carried out, its answer lost, and now the list is refused too: nobody may read that nothing was changed. */
+    @Test
+    fun aListRefusedAfterALostOneSaysNothingOfTheChange() {
+        readAfter = refusal("signin_service_error")
+        refusedAfterALostOne(Reply.Answer(404, null), Mailboxes.TOO_LATE)
+        shown("This could not be checked just now. Try again.")
+        absent("Nothing was changed")
     }
 
     @Test

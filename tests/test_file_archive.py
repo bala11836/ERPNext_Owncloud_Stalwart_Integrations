@@ -170,6 +170,7 @@ import erpnext_drive_integrations.admin_alerts as alerts_package  # noqa: E402
 
 alerts_package.api = alerts
 
+from erpnext_drive_integrations.file_archive.engine import Report  # noqa: E402
 from erpnext_drive_integrations.file_archive import api, engine, found, guards, kinds, ledger, rules, sealing, service, stores  # noqa: E402
 from erpnext_drive_integrations.file_archive.kinds import links  # noqa: E402
 
@@ -336,6 +337,14 @@ class Case(unittest.TestCase):
     BROKEN = 'An archived file is damaged in both places. Get it from the backup now.'
     NOT_YET = 'The archive cannot be switched on yet: the two storage places are not set up.'
 
+    UNREAD = 'Some archive copies cannot be read right now. Check both storage places today.'
+    PROFILE = ("The archive's storage places or its key are not set up correctly on the server. Correct the set-up; "
+               'until then archived files may not come back.')
+    MISSING = 'A file is missing, and the archive has no right copy of it. Get it from the backup now.'
+    HERE = 'A file on the server was found damaged. Check that it opens; if not, get it from the backup.'
+    UNFINISHED = ("Part of the archive's nightly work did not finish. It is tried again by itself. If this message is still "
+                  'here in two days, look at the error log.')
+
     @staticmethod
     def titles():
         return sorted(alert['title'] for alert in ALERTS.values())
@@ -371,7 +380,7 @@ class Moving(Case):
         frappe.db.singles['archive_links'] = '1'
         service.tick(), service.work()
         self.assertEqual(len(QUEUED), 1)
-        self.assertEqual(self.titles(), ['File archive: no_profile'])
+        self.assertEqual(self.titles(), [self.PROFILE])
 
     def test_old_files_move_and_young_ones_stay(self):
         for n, size in enumerate((0, 1, SMALL_PIECE - 1, SMALL_PIECE, SMALL_PIECE + 1, 5 * SMALL_PIECE)):
@@ -545,7 +554,7 @@ class Moving(Case):
         self.assertEqual(ALERTS, {})
         with mock.patch.object(engine.Engine, 'step', broken):
             self.assertEqual(service.work().failed, [('step', 'failed_ConnectionError')])
-        self.assertEqual(self.titles(), ['File archive: step_failed'])      # not: "some files could not be moved"
+        self.assertEqual(self.titles(), [self.UNFINISHED])      # not: "some files could not be moved"
 
     def test_a_file_that_is_damaged_before_its_first_move_is_told_and_stays(self):
         for says in (False, True):
@@ -558,7 +567,7 @@ class Moving(Case):
                 report = service.work()
                 self.assertEqual((report.moved, [code for _, code in report.damaged]), (0, ['damaged_here']))
                 self.assertEqual((self.entry('f1').problem, self.entry('f1').state), ('damaged_here', rules.COPYING))
-                self.assertEqual(ALERTS['file-archive-damaged']['title'], 'File archive: damaged_here')
+                self.assertEqual(ALERTS['file-archive-damaged']['title'], self.HERE)
                 self.assertIn('f1', self.files.bytes)
                 # Made whole by hand, from a backup: it goes, and the alert closes.
                 self.files.bytes['f1'] = content(1, 2500)
@@ -864,7 +873,7 @@ class Back(Case):
         os.rename(self.path('b'), self.path('b-away'))
         report = service.work()
         self.assertEqual([code for _, code in report.undeleted], ['not_deleted'])
-        self.assertEqual(ALERTS['file-archive-delete']['title'], 'File archive: not_deleted')
+        self.assertEqual(ALERTS['file-archive-unfinished']['title'], self.UNFINISHED)
         os.rename(self.path('b-away'), self.path('b'))
         NOW[0] += timedelta(hours=2)
         self.assertEqual(service.work().deleted, 1)
@@ -890,7 +899,7 @@ class Back(Case):
             frappe.db.table(doctype).clear()
         self.files.rows.pop('f3')       # its record is not in that database either
         service.work()                  # the night job goes on meanwhile; it finds files without bytes, and tells
-        self.assertEqual(self.titles(), ['File archive: original_missing'])
+        self.assertEqual(self.titles(), [self.MISSING])
         names = [p.name for p in self.copies('a')]
         looked = found.copies()
         self.assertEqual((sorted(c['copy'] for c in looked['unknown']), looked['adopted'], looked['left']), (sorted(names), 0, 3))
@@ -914,7 +923,7 @@ class Back(Case):
         good = self.copies('a')[0].read_bytes()
         self.damage('a')
         self.bring(), service.work()
-        self.assertEqual(self.titles(), ['File archive: store_missing'])
+        self.assertEqual(self.titles(), [self.UNREAD])
         self.copies('a')[0].write_bytes(good)
         self.again('b')
         NOW[0] += timedelta(hours=2)
@@ -924,7 +933,7 @@ class Back(Case):
         self.setUp()
         self.away('a', 'b')
         service.work()
-        self.assertEqual(self.titles(), ['File archive: store_missing'])
+        self.assertEqual(self.titles(), [self.UNREAD])
         self.again('a')
         service.work()
         self.assertEqual(self.titles(), [self.PLACE])
@@ -936,7 +945,7 @@ class Back(Case):
         service.setup(replace=2)
         self.away('a')
         service.work()
-        self.assertEqual(self.titles(), ['File archive: store_missing'])
+        self.assertEqual(self.titles(), [self.UNREAD])
 
     def test_a_wrong_copy_seen_earlier_is_not_forgotten_when_the_stores_stop_answering(self):
         self.damage('a'), self.damage('b')
@@ -999,7 +1008,7 @@ class Back(Case):
         self.damage('a'), self.damage('b')
         NOW[0] += timedelta(days=31)
         service.work()
-        self.assertEqual(self.titles(), ['File archive: damaged_here'])
+        self.assertEqual(self.titles(), [self.HERE])
         # It is gone here too, at the end of its days, and nobody asks.
         del self.files.bytes['f1']
         NOW[0] += timedelta(days=1)
@@ -1009,7 +1018,7 @@ class Back(Case):
         self.files.bytes['f1'] = b'X' + self.TEXT[1:]
         NOW[0] += timedelta(days=1)
         service.work()
-        self.assertEqual(self.titles(), ['File archive: damaged_here'])
+        self.assertEqual(self.titles(), [self.HERE])
         # Fetched from the backup and put in its place: the alert closes, and the copies are made anew.
         self.files.bytes['f1'] = self.TEXT
         NOW[0] += timedelta(days=1)
@@ -1017,12 +1026,48 @@ class Back(Case):
         self.assertNotIn(self.BROKEN, self.titles())
         self.assertTrue(all(len(self.copies(s)) == 1 for s in 'ab'))
 
+    def test_every_code_has_its_words_and_no_code_reaches_the_inbox(self):
+        entry = next(iter(frappe.db.table(rules.ENTRY)))
+        at_entry = {'original_missing': self.MISSING, 'key_missing': self.PROFILE, 'copies_unread': self.UNREAD,
+                    'damaged_here': self.HERE, 'not_deleted': self.UNFINISHED, 'both_copies_wrong': self.BROKEN,
+                    'one_copy_only': self.SINGLE, 'copy_mended': self.MENDED}
+        seen = {}
+        for code, title in at_entry.items():
+            ALERTS.clear()
+            frappe.db.set_value(rules.ENTRY, entry, {'problem': code})
+            service._tell_admins(Report(), False)
+            self.assertEqual(self.titles(), [title], code)
+            seen.update(ALERTS)
+        frappe.db.set_value(rules.ENTRY, entry, {'problem': ''})
+        of_a_step = ({'stores': [(0, 'store_missing')]}, self.PLACE), ({'stores': [(0, 'store_missing'), (1, 'store_missing')]}, self.UNREAD), \
+            ({'stores': [(1, 'same_place')]}, self.PROFILE), ({'failed': [('step', 'failed_KeyError')]}, self.UNFINISHED), \
+            ({'undeleted': [(entry, 'not_deleted')]}, self.UNFINISHED), ({'damaged': [(entry, 'damaged_here')]}, self.HERE)
+        for found, title in of_a_step:
+            ALERTS.clear()
+            service._tell_admins(Report(**found), False)
+            self.assertEqual(self.titles(), [title], found)
+            seen.update(ALERTS)
+        good = dict(frappe.conf['file_archive'])
+        for conf, code in ((None, 'no_profile'), ({**good, 'stores': []}, 'stores_wrong'), ({**good, 'keys': []}, 'keys_wrong')):
+            ALERTS.clear()
+            frappe.conf['file_archive'] = conf
+            service.work()
+            self.assertEqual((self.titles(), LOGGED[-1][0]), ([self.PROFILE], f'File archive: {code}'))
+            seen.update(ALERTS)
+        frappe.conf['file_archive'] = good
+        self.assertEqual({alert['title'] for alert in seen.values() if alert['severity'] == 'critical'}, {self.BROKEN, self.MISSING})
+        # Every alert the module can send has words, not a code.
+        for title in service.ALERTS.values():
+            self.assertNotRegex(title, r'File archive:|[a-z]_[a-z]')
+        self.assertEqual({alert['title'] for alert in seen.values()} | {service.ALERTS[one] for one in ('move', 'deliver', 'setup')},
+                         set(service.ALERTS.values()))
+
     def test_a_wrong_file_put_back_by_hand_is_not_called_gone(self):
         self.damage('a'), self.damage('b')
         self.files.bytes['f1'] = b'X' + self.TEXT[1:]       # the entry is still away
         NOW[0] += timedelta(days=181)
         service.work()
-        self.assertEqual(self.titles(), ['File archive: damaged_here'])
+        self.assertEqual(self.titles(), [self.HERE])
         self.assertEqual(self.entry('f1').problem, 'damaged_here')
 
     def test_a_copy_that_cannot_be_read_in_the_check_is_told(self):
@@ -1035,7 +1080,7 @@ class Back(Case):
         NOW[0] += timedelta(days=181)
         with mock.patch.object(stores.FolderStore, 'get', unreadable):
             service.work()
-        self.assertEqual(self.titles(), ['File archive: copies_unread'])
+        self.assertEqual(self.titles(), [self.UNREAD])
         NOW[0] += timedelta(days=1)
         service.work()
         self.assertEqual(self.titles(), [])
@@ -1233,7 +1278,7 @@ class Back(Case):
         frappe.conf['file_archive']['keys'] = [OLD_KEY]
         self.bring()
         self.assertEqual(service.work().undelivered[0][1], 'key_missing')
-        self.assertEqual(self.titles(), ['File archive: key_missing'])      # at once: nothing opens without its key
+        self.assertEqual(self.titles(), [self.PROFILE])      # at once: nothing opens without its key
         self.assertEqual(api.news()['news'], [])
         frappe.conf['file_archive']['keys'] = [OLD_KEY, KEY]
         NOW[0] += timedelta(hours=2)
@@ -1470,10 +1515,12 @@ class SetUp(Case):
         self.start(on=False)
         self.assertEqual(self.titles(), [])
         keys, frappe.conf['file_archive']['keys'] = frappe.conf['file_archive']['keys'], []
-        with self.assertRaisesRegex(frappe.ValidationError, 'keys_wrong'):      # the places are set up; the key is not
+        with self.assertRaisesRegex(frappe.ValidationError, f'^{self.PROFILE}$'):   # the places are set up; the key is not
             page.validate()
-        self.assertEqual(self.titles(), [])
+        self.assertEqual(self.titles(), [self.PROFILE])
         frappe.conf['file_archive']['keys'] = keys
+        service.setup()
+        self.assertEqual(self.titles(), [])
         page.validate()
         page.archive_drive = 1
         with self.assertRaisesRegex(frappe.ValidationError, 'no_safe_way'):

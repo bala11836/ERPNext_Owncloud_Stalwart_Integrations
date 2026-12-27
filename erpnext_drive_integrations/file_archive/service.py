@@ -32,12 +32,10 @@ MB, GB = 1000 ** 2, 1000 ** 3
 STORE_FIELDS = ('store_1', 'store_2')
 LIST = '/desk/archived-file'
 GONE = (rules.DELETING, rules.DELETED)
-# Codes at an entry that need a person at once and have no agreed words: their code is the alert's title.
-UNTOLD = ('original_missing', 'key_missing', 'copies_unread')
 OTHER = ('in_use', 'copy_mended', 'copy_remade', 'gone_here', 'damaged_here', 'both_copies_wrong', 'original_missing',
          'key_missing')      # no reason for the first alert: nothing failed on its way into the archive, or it has its own
 # While one of these stands, or a wrong copy was seen since the last check, nobody can say "nothing is lost".
-DOUBT = (*UNTOLD, 'both_copies_wrong', 'one_copy_only', 'damaged_here')
+DOUBT = ('original_missing', 'key_missing', 'copies_unread', 'both_copies_wrong', 'one_copy_only', 'damaged_here')
 NOT_SET_UP = ('no_profile', 'stores_wrong', 'stores_not_set_up')
 MOVING_PARTS = ('cut off', 'way back', *rules.KINDS)    # a step's parts that take files to the archive
 MENDED_DAYS = 7             # so long the administrators see that a damaged copy was replaced
@@ -49,9 +47,14 @@ ALERTS = {'move': 'Some files could not be moved to the archive. Nothing was los
           'single': 'Some archived files have only one good copy. We keep trying to make the second one.',
           'broken': 'An archived file is damaged in both places. Get it from the backup now.',
           'setup': 'The archive cannot be switched on yet: the two storage places are not set up.',
-          # No words are agreed for these: their codes, explained in the same guide.
-          'damaged': 'File archive: damaged_here', 'delete': 'File archive: not_deleted',
-          'untold': 'File archive: original_missing', 'step': 'File archive: step_failed'}
+          'unread': 'Some archive copies cannot be read right now. Check both storage places today.',
+          'profile': "The archive's storage places or its key are not set up correctly on the server. "
+                     'Correct the set-up; until then archived files may not come back.',
+          'missing': 'A file is missing, and the archive has no right copy of it. Get it from the backup now.',
+          'damaged': 'A file on the server was found damaged. Check that it opens; if not, get it from the backup.',
+          'unfinished': "Part of the archive's nightly work did not finish. It is tried again by itself. "
+                        'If this message is still here in two days, look at the error log.'}
+AT_ONCE = ('broken', 'missing')     # mailed at once; the others are in the daily mail
 
 
 # ---------- settings and profile ----------
@@ -167,9 +170,9 @@ def work():
         except NotSetUp as error:
             if wanted() or _anything():
                 frappe.log_error(title=f'File archive: {error}')
-                _alert('place', True, f'File archive: {error}')
+                _alert('profile', True)
                 if frappe.db.exists(rules.ENTRY, {'state': rules.DELETING}):
-                    _alert('delete', True)
+                    _alert('unfinished', True)
             return None
         begun, quiet = time.monotonic(), rules.quiet(now, on)
         limits = {'after_days': on['archive_after_days'], 'back_days': on['archive_back_days'],
@@ -211,12 +214,14 @@ def _tell_admins(report, quiet):
     _alert('broken', _problem('both_copies_wrong'))     # set only while the file is not here
     _alert('single', _problem('one_copy_only'))
     _alert('mended', _problem('copy_mended', modified=['>', add_days(now_datetime(), -MENDED_DAYS)]))
-    untold = next(filter(_problem, UNTOLD), None)
-    _alert('untold', bool(untold), f'File archive: {untold}')
-    _alert('place', bool(report.stores), _place(report.stores))
-    _alert('step', any(part not in MOVING_PARTS for part, _ in report.failed))
+    _alert('missing', _problem('original_missing'))
+    trouble = _place(report.stores)
+    _alert('place', trouble == 'place')
+    _alert('unread', trouble == 'unread' or _problem('copies_unread'))
+    _alert('profile', trouble == 'profile' or _problem('key_missing'))
     _alert('damaged', bool(report.damaged) or _problem('damaged_here'))
-    _alert('delete', bool(report.undeleted) or _problem('not_deleted'))
+    _alert('unfinished', bool(report.undeleted) or _problem('not_deleted')
+           or any(part not in MOVING_PARTS for part, _ in report.failed))
     if report.unmoved or any(part in MOVING_PARTS for part, _ in report.failed):
         _alert('move', True)
     elif quiet and report.finished and not report.stores and not frappe.db.exists(rules.ENTRY, {
@@ -225,14 +230,16 @@ def _tell_admins(report, quiet):
 
 
 def _place(found):
-    """What to say of stores that do not serve. "Nothing is lost" only when the other place answers and no copy there is
+    """Which alert stores that do not serve need, or None. "Nothing is lost" only when the other place answers and no copy there is
     known to be wrong, missing or still to be proven."""
     codes, places = {code for _, code in found}, {index for index, _ in found}
-    if codes != {'store_missing'}:
-        return f"File archive: {'same_place' if 'same_place' in codes else 'store_missing'}"
+    if not codes:
+        return None
+    if 'same_place' in codes:
+        return 'profile'
     doubt = len(places) > 1 or frappe.db.exists(rules.ENTRY, {'problem': ['in', DOUBT], 'state': ['not in', GONE]}) \
         or frappe.db.exists(rules.ENTRY, {'checked_at': ['<=', LONG_AGO], 'state': ['not in', GONE]})
-    return 'File archive: store_missing' if doubt else ALERTS['place']
+    return 'unread' if doubt else 'place'
 
 
 def _problem(code, **more):
@@ -241,18 +248,20 @@ def _problem(code, **more):
 
 def cannot_switch_on(why):
     """An administrator tried to switch a kind on: the words for it, also in the alert inbox until the set-up has run."""
-    if why not in NOT_SET_UP:
+    which = 'setup' if why in NOT_SET_UP else 'profile' if why == 'keys_wrong' else None
+    if which is None:
         return f'This kind cannot be switched on here ({why}).'
-    _alert('setup', True)
-    return ALERTS['setup']
+    _alert(which, True)
+    return ALERTS[which]
 
 
-def _alert(which, opened, title=None):
+def _alert(which, opened):
     from erpnext_drive_integrations.admin_alerts import api as alerts
     if not alerts.enabled():
         return
-    alerts.upsert('erp', {'key': f'file-archive-{which}', 'severity': 'critical' if which == 'broken' else 'warning',
-                          'state': 'open' if opened else 'resolved', 'title': title or ALERTS[which], 'detail': '', 'host': '', 'link': LIST})
+    alerts.upsert('erp', {'key': f'file-archive-{which}', 'severity': 'critical' if which in AT_ONCE else 'warning',
+                          'state': 'open' if opened else 'resolved', 'title': ALERTS[which],
+                          'detail': '', 'host': '', 'link': LIST})
     frappe.db.commit()
 
 
@@ -347,5 +356,6 @@ def setup(replace=None):
             frappe.db.set_value(rules.ENTRY, name, {'checked_at': LONG_AGO, 'next_try': None})
     frappe.db.commit()
     _alert('setup', False)
+    _alert('profile', _problem('key_missing'))      # stores and key were just proven; an older key may be missing
     return {'ok': True, 'keeps_deleted': [store.keeps_deleted() for store in both],
             'kinds': {kind: why_not(kind) or 'ready' for kind in rules.KINDS}}

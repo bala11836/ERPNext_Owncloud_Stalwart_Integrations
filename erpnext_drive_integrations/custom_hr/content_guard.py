@@ -21,9 +21,11 @@ import base64
 import collections
 import contextlib
 import datetime
+import functools
 import hashlib
 import json
 import time
+import unicodedata
 import urllib.parse
 
 import frappe
@@ -325,7 +327,7 @@ def _write_down(state, found):
 
 
 def _standing(state):
-    return [{'id': e['id'], 'kind': e['kind'], 'person': e['person'], 'name': e['name'], 'by': e['by'], 'before': '', 'after': e['count'], 'others': []}
+    return [{'id': e['id'], 'kind': e['kind'], 'person': e['person'], 'name': e['name'] or ('Somebody' if e['kind'] in ('account', 'recovery') else ''), 'by': e['by'], 'before': '', 'after': e['count'], 'others': []}
             for e in state['entries'].values()]
 
 
@@ -340,81 +342,101 @@ def _change(kind, who, before, after, **more):
     return dict(more, id=mark, kind=kind, person=who, before=before, after=after)
 
 
+@functools.lru_cache(maxsize=65536)
 def _same(name):
     """Two names that read the same in a warning."""
-    return plain(name).casefold()
+    return plain(unicodedata.normalize('NFKC', name)).casefold()
 
 
-def _called(state, people):
-    """Who somebody is in a warning: the full name of their account in the business system, found by the sign-in name (or address) their account at the
-    sign-in service was approved with; without one, the sign-in name itself. Never the name shown there: everybody writes their own, and could
-    write a colleague's. The full name is the one of the day the account was first seen here (`_names_here`): an administrator writes those too. A new
-    account with a name or address that is or was somebody else's is nobody we know (''): "Somebody". People with the same full
-    name are all called by their sign-in names. `called.user(uuid)`: the account in the business system."""
-    known, low, asked, names = state['people'], signin_service.username, {}, state.setdefault('names', {})
-    same = collections.Counter(_same(each['name']) for each in names.values() if each['name'])
+class _called:
+    """Who somebody is in a warning and in the owner's list. One rule: a full name or sign-in name is shown only when it belongs to exactly one person we
+    know, compared with every kept full name, sign-in name and address of all others, those they had before and those of people who are gone
+    included. First the full name of their account in the business system as it was when they were first seen (`_names_here`), then the sign-in name
+    they were approved with; when neither is theirs alone, '': "Somebody". The owner's yes to such a name changes nothing about that; before it, such
+    an account takes no name from anybody. Never the name shown in the sign-in service."""
 
-    def here(login):
-        if login not in asked:
-            asked[login] = login and frappe.db.get_value('User', {'name': login}, 'name') or ''
-        return asked[login]
+    def __init__(self, state, people):
+        self.known, self.people, self.names = state['people'], people, state.setdefault('names', {})
+        self.logins, self.fulls = collections.defaultdict(set), collections.defaultdict(set)
+        for uuid, p in [*((u, p) for u, p in people.items() if u not in self.known), *self.known.items()]:
+            for field in ('username', 'email'):
+                self.logins[_same(p[field])].add(uuid)
+        for field in ('username', 'email'):
+            for value, entry in state['had'].get(field, {}).items():
+                self.logins[_same(value)].add(entry[0])
+        for uuid, one in self.names.items():
+            if not one.get('asked'):      # one that waits for the owner takes nobody's name away
+                self.fulls[_same(one['name'])].add(uuid)
+        self.new = {uuid: self._full(uuid) for uuid in people if uuid not in self.names}      # not kept yet: as it is now
+        for uuid, name in self.new.items():
+            self.fulls[_same(name)].add(uuid)
 
-    def find(uuid, login=''):
-        """(whether it is somebody we know, the account here, the sign-in name)"""
-        old, now = known.get(uuid), people.get(uuid) or {}
-        who = old or now
-        login, number = low(who.get('username') or login), who.get('pk')
-        # The older account keeps a name that two of them have.
-        others = [p for each, p in known.items() if each != uuid and (number is None or p['pk'] < number)]
-        had = state['had'].get('username', {}).get(login) or state['had'].get('email', {}).get(login)
-        theirs = lambda name, fields: any(name and name == low(p[field]) for p in others for field in fields)
-        if theirs(login, ('email',)) and not theirs(login, ('username',)) or not old and (theirs(login, ('username',)) or had and had[0] != uuid):
-            return False, '', ''
-        address = low(who.get('email')) if old else ''
-        return True, here(login) or (here(address) if not theirs(address, ('username', 'email')) else ''), who.get('username') or login
+    def user(self, uuid):
+        """The account in the business system: by the sign-in name, else the address, that nobody else has or had."""
+        p = self.known.get(uuid) or self.people.get(uuid) or {}
+        for login in (p.get('username'), p.get('email')):
+            if login and not self.others(login, uuid, full=False):
+                user = frappe.db.get_value('User', {'name': signin_service.username(login)}, 'name')
+                if user:
+                    return user
+        return ''
 
-    def called(uuid, login=''):
-        if uuid in names:
-            name, ours, login = names[uuid]['name'], True, (known.get(uuid) or people.get(uuid) or {}).get('username') or login
-        else:
-            ours, user, login = find(uuid, login)
-            name = ownership.full_name(user) if user else ''
-        if name and same[_same(name)] > (uuid in names):
-            name = ''
-        return name or login if ours else ''
-    called.user = lambda uuid: find(uuid)[1]
-    return called
+    def _full(self, uuid):
+        user = self.user(uuid)
+        return ownership.full_name(user) if user else ''
+
+    def others(self, text, uuid, full=True):
+        """Who else has this name or address. `full` False: as sign-in name or address. An account that is not known yet takes no name from one that is."""
+        if not text:
+            return set()
+        found = (self.logins.get(_same(text), set()) | (self.fulls.get(_same(text), set()) if full else set())) - {uuid}
+        return {each for each in found if each in self.known or uuid not in self.known}
+
+    def __call__(self, uuid, login=''):
+        """`login`: the sign-in name the event log has, for an account that is not there any more."""
+        full = self.names[uuid]['name'] if uuid in self.names else self.new.get(uuid, '')
+        login = (self.known.get(uuid) or self.people.get(uuid) or {}).get('username') or login
+        return next((text for text in (full, login) if text and not self.others(text, uuid)), '')
 
 
 def _names_here(state, people):
     """Keeps each person's full name in the business system as it is when they are first seen, sealed with the rest: whoever administers that system
     could give somebody a colleague's name before doing something. Of an administrator of the sign-in service a changed name, or an account
-    here that they did not have, is a difference for the owner; of others nothing is asked, and warnings go on with the kept name."""
-    names, user_of, changed = state.setdefault('names', {}), _called(state, people).user, []
+    here that they did not have, is a difference for the owner; of others nothing is asked, and warnings go on with the kept name. Whoever
+    comes later with a full name that is somebody else's sign-in name or address is one too: it takes that name from them (`_called`)."""
+    names, changed = state.setdefault('names', {}), []
+    first, called = not names, _called(state, people)
 
     def look_at(uuid):
         kept, admin = names.get(uuid), '*' in state['people'][uuid]['groups']
         if kept is None:
-            user = user_of(uuid)
+            user = called.user(uuid)
             if user or admin:
-                names[uuid] = {'user': user, 'name': ownership.full_name(user) if user else ''}
+                name = ownership.full_name(user) if user else ''
+                names[uuid] = {'user': user, 'name': name}
+                if not first and called.others(name, uuid, full=False):
+                    names[uuid]['asked'] = True      # until the owner's yes
+        elif kept.get('asked'):
+            pass      # below
         elif admin:
-            user = kept['user'] or user_of(uuid)
+            user = kept['user'] or called.user(uuid)
             now = ownership.full_name(user) if user and frappe.db.get_value('User', {'name': user}, 'name') else kept['name']
             if now != kept['name']:
                 changed.append((uuid, user, kept['name'], now))
     for uuid in [u for u in state['people'] if u in people]:
         apart(None, look_at, uuid)      # one odd account stops no other, and does not close the owner's list
     called, found = _called(state, people), []      # when all names are there
+    changed += [(uuid, one['user'], '', one['name']) for uuid, one in names.items()
+                if one.get('asked') and uuid in people and called.others(one['name'], uuid, full=False)]
     for uuid, user, before, now in changed:
-        others = sorted({called(each) for each, one in names.items() if each != uuid and one['name'] and _same(one['name']) == _same(now)})
-        found.append(dict(_change('name here', uuid, before, now, name=called(uuid), others=others, by='', user=user), kind='account'))
+        others = sorted({called(each) or 'Somebody' for each in called.others(now, uuid)})
+        found.append(dict(_change('name here', uuid, before, now, name=called(uuid) or 'Somebody', others=others, by='', user=user), kind='account'))
     return found
 
 
 def differences(state, people, digests, impersonate, called=None):
-    """What the owner must decide, and the people as they may be kept without asking. `called(uuid)`: how somebody is named (`_called`)."""
-    label = lambda uuid, p: called and called(uuid) or p['username']
+    """What the owner must decide, and the people as they may be kept without asking. `called`: how somebody is named (`_called`)."""
+    label = lambda uuid, p: (called(uuid) or 'Somebody') if called else p['username']
     found, kept = [], {uuid: dict(p) for uuid, p in state['people'].items()}
     for uuid, now in people.items():
         old = kept.get(uuid)
@@ -432,7 +454,8 @@ def differences(state, people, digests, impersonate, called=None):
             # The others who have it or had it: people who are gone still keep their names and mailbox.
             had = state['had'].get(field, {}).get(after) if field in UNIQUE and after else None
             others = sorted({label(u, p) for u, p in state['people'].items() if u != uuid and p[field] == after}
-                            | ({had[1]} if had and had[0] != uuid else set())
+                            | ({label(had[0], {'username': had[1]})} if had and had[0] != uuid else set())
+                            | ({label(u, {}) for u in called.others(after, uuid)} if called and field in ('username', 'email') else set())
                             | {label(u, p) for u, p in people.items() if u != uuid and p[field] == after}) if field in UNIQUE and after else []
             takes_away = set(after) <= set(before) if field == 'groups' else not after
             # A first name of one's own opens nothing, unless somebody else has or had it. A mailbox may hold mail without having a person.

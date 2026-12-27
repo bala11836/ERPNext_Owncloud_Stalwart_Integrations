@@ -87,7 +87,7 @@ class MailboxesTest {
     @Test
     fun ma3_theAgreedSentenceOfEachRow() {
         assertEquals("Meena opens accounts@example.com", said(shared))
-        assertEquals("ravi@example.com opens accounts@example.com. It was so before.", said(found))
+        assertEquals("ravi@example.com could already open accounts@example.com before.", said(found))
         assertEquals("Meena reads Priya's mailbox until 28-Dec-26, 10:15 (emergency)", said(urgent))
         assertEquals("Priya (left): Meena can read it until 28-Dec-26, 10:15.", said(left))
         val soon = left + ("ends_soon" to true)

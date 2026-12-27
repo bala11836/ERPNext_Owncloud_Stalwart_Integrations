@@ -114,6 +114,10 @@
   "phone_key_only",
   "signin_person_check",
   "mailbox_approval",
+  "mailbox_emergency_hours",
+  "mailbox_left_days",
+  "mailbox_opened_message",
+  "mailbox_hold_days",
   "api_key_accounts",
   "section_fence",
   "fence_times",
@@ -954,12 +958,44 @@
   },
   {
    "fieldname": "mailbox_approval",
-   "label": "A mailbox opens only when the owner approved it for that person",
+   "label": "A mailbox opens only when the HR Head approved it for that person",
    "fieldtype": "Select",
    "options": "off\nwatch\non",
    "default": "watch",
    "permlevel": 1,
-   "description": "Default watch; allowed off, watch, on. On: a mailbox typed in the sign-in service stays closed until then; watch: it opens and the owner is told; off: nobody is told. The owner."
+   "description": "Default watch; allowed off, watch, on. On: a mailbox typed in the sign-in service or on the mail server stays closed until then; watch: it opens and the HR Head is told; off: nobody is told. The owner."
+  },
+  {
+   "fieldname": "mailbox_emergency_hours",
+   "label": "Hours an emergency opens a personal mailbox",
+   "fieldtype": "Int",
+   "default": "24",
+   "permlevel": 1,
+   "description": "Default 24; allowed 1 to 72. Then it closes by itself; a longer time needs a new decision with a reason. The owner."
+  },
+  {
+   "fieldname": "mailbox_left_days",
+   "label": "Days the mailbox of somebody who has left stays open for a reader",
+   "fieldtype": "Int",
+   "default": "90",
+   "permlevel": 1,
+   "description": "Default 90; allowed 14 to 365. Then it closes by itself; the HR Head is reminded a week before and may extend it, with a reason. It counts for what is opened or extended after the change. The owner."
+  },
+  {
+   "fieldname": "mailbox_opened_message",
+   "label": "When a person hears that their mailbox was opened in an emergency",
+   "fieldtype": "Select",
+   "options": "at_once\nover",
+   "default": "at_once",
+   "description": "Default at_once; allowed at_once, over. With at_once: when it opens, and again only if it ended earlier than said; over: when it is over. It counts for openings that start after the change. The administrator."
+  },
+  {
+   "fieldname": "mailbox_hold_days",
+   "label": "Days the message about an opened mailbox may be held back",
+   "fieldtype": "Int",
+   "default": "14",
+   "permlevel": 1,
+   "description": "Default 14; allowed 1 to 90. Only the owner holds it back; then the owner is asked again. The owner."
   },
   {
    "fieldname": "api_key_accounts",

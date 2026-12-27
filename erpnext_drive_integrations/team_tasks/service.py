@@ -27,8 +27,9 @@ def who(user=None):
 
     - Level: the employee's designation, through `Team Task Level`. A designation nobody listed is a team member.
       A user without an employee record is a team member too. Only `Administrator` is top management by itself.
-    - Projects and departments: the rows of the person's `Team Task Scope`. A department head without rows heads
-      the department of their employee record.
+    - Projects: the rows of the person's `Team Task Scope`.
+    - Heads of departments: whom the owner installed (owner, 27 December 2026; custom_hr/installed.py), whatever the designation or a
+      row says. A site without that record goes by the designation and the rows, as before.
     - Team: the people whose employee record reports to this person.
     """
     user = user or frappe.session.user
@@ -48,6 +49,9 @@ def who(user=None):
     departments = {row.get('department') for row in scope if row.get('department')}
     if level == rules.HEAD and not departments and employee and employee.get('department'):
         departments = {employee['department']}
+    if employee:
+        from erpnext_drive_integrations.custom_hr import installed
+        level, departments = installed.level(user, level, departments, installed.heads(), rules.TOP, rules.HEAD, rules.PM, rules.SUPERVISOR)
     team = []
     if employee:
         team = [u for u in frappe.get_all('Employee', filters={'reports_to': employee['name'], 'status': 'Active'},

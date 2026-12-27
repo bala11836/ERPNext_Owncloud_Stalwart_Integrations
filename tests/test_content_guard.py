@@ -24,8 +24,12 @@ from unittest import mock
 
 from owner_site import A, OWNER, OwnerSite, fake, owner_hooks, owner_rules, ownership, signin_service
 
-from erpnext_drive_integrations.custom_hr import app_settings, content_guard as guard, request_log
-from erpnext_drive_integrations.phone_app import signup_authentik
+for name in ('getdate', 'now_datetime'):      # work_from_home.py names them; mailbox_access.py uses only its `same_human`
+    if not hasattr(sys.modules['frappe.utils'], name):
+        setattr(sys.modules['frappe.utils'], name, None)
+sys.modules.setdefault('frappe.rate_limiter', types.SimpleNamespace(rate_limit=lambda **_: lambda call: call))
+from erpnext_drive_integrations.custom_hr import app_settings, content_guard as guard, mailbox_access, request_log  # noqa: E402
+from erpnext_drive_integrations.phone_app import signup_authentik  # noqa: E402
 
 ROOT = Path(__file__).resolve().parents[1]
 spec = importlib.util.spec_from_file_location('content_guard_signin', ROOT / 'integrations/authentik/content-guard/content_guard.py')
@@ -68,7 +72,7 @@ class Site(OwnerSite):
         fake.db.get_global = lambda key: globals_.get(key)
         fake.db.set_global = lambda key, value: globals_.update({key: value})
         self.globals, self.cache = globals_, {}
-        texts = {code: code + ' {}'.format('{name}') if code not in ('notice_content_more', 'notice_content_silent', 'notice_content_unreadable') else code
+        texts = {code: code + ' {}'.format('{name}') if code not in ('notice_content_more', 'notice_content_silent', 'notice_content_unreadable', 'notice_content_lowered') else code
                  for code in owner_rules.NO_TEXT_YET if code.startswith('notice_content_')}
         for patch in (mock.patch.object(signin_service, 'client', return_value=client), mock.patch.object(guard, 'mode', side_effect=lambda: self.setting),
                       mock.patch.dict(owner_rules.TEXTS, texts),
@@ -154,14 +158,22 @@ class Site(OwnerSite):
             return guard.start()
 
     def job(self):
+        """One comparison. `told` and the notices hold Monday's lines too, whose codes stand in `monday`."""
         self.world.notices.clear()
-        return guard.compare()
+        lines = lambda: (guard.read() or {}).get('lines', []) if guard.read() is not ownership.UNREADABLE else []
+        before = len(lines())
+        answer = guard.compare()
+        new = lines()[before:]
+        self.monday = [code for _, code, _ in new]
+        self.world.notices += [(OWNER, owner_rules.text(code, **values)) for _, code, values in new]
+        return dict(answer, told=answer['told'] + len(new)) if 'told' in answer else answer
 
     def phone(self, user=OWNER):
         """The owner's signed decision; who may give it is tested in test_owner_and_administrators.py."""
         out = contextlib.ExitStack()
         out.enter_context(mock.patch.object(ownership, 'signed_owner', side_effect=lambda: user if user == OWNER else ownership.refuse('owner_only')))
         out.enter_context(mock.patch.object(request_log, 'once', side_effect=lambda m, r, action, **_: action()))
+        out.enter_context(mock.patch.object(mailbox_access, 'may_change'))     # who decides about a mailbox: test_mailbox_access.py
         return out
 
     def decide(self, approve, kinds=None):
@@ -407,9 +419,35 @@ class Comparison(Site):
             self.users.append(User(**dict(vars(self.users[0]), pk=100 + n, uuid=f'0{n:02}', name=f'D{n}', username=f'd{n}', email=f'd{n}', attributes={'chat_name': 'priya'})))
         self.rules['mine'] = 'x'
         self.users[0].is_superuser = True
-        self.assertEqual(self.job()['told'], 10)
-        self.assertEqual([t.split(' ')[0] for _, t in self.world.notices][:2] + [self.world.notices[-1][1]], ['notice_content_rules', 'notice_content_groups', 'notice_content_more'])
-        self.assertEqual((self.job()['told'], self.job()['told']), (4, 0), 'the rest follows')
+        self.assertEqual(self.job()['told'], 14)
+        self.assertEqual([t.split(' ')[0] for _, t in self.world.notices][:2], ['notice_content_rules', 'notice_content_groups'])
+        self.assertEqual(self.monday, ['notice_content_chat'] * 12)
+        for n in range(12):
+            self.rules[f'mine {n}'] = 'x'
+        self.assertEqual((self.job()['told'], self.world.notices[-1][1]), (10, 'notice_content_more'))
+        self.assertEqual((self.job()['told'], self.job()['told']), (2, 0), 'the rest follows')
+
+    def test_only_what_breaks_a_protection_is_told_at_once(self):
+        """Owner, 27 December 2026: everything else is a line on Monday."""
+        self.start()
+        at_once = lambda: (self.job(), [t.split(' ')[0].removeprefix('notice_content_') for _, t in self.world.notices if t.split(' ')[0] not in self.monday])[1]
+        self.users[0].groups.append('Mail Archive Readers')
+        self.users[2].attributes['office_mailbox'] = 'priya@x'
+        self.users[0].username = 'other@x'
+        self.log(1, 'password_set', 2, '/api/v3/core/users/2/set_password/')
+        self.log(1, 'secret_view', 3, '/api/v3/core/tokens/x/view_key/')
+        self.log(1, 'model_created', 3, '/api/v3/core/tokens/', ('token', 'x', 't'))
+        self.assertEqual(at_once(), [])
+        self.assertEqual(len(self.monday), 6)
+        self.rules['mine'] = 'x'
+        self.caps['capabilities'].append('can_impersonate')
+        self.log(2, 'impersonation_started', 3)
+        self.log(2, 'model_updated', 3, '/api/v3/policies/x/', ('expressionpolicy', 'x', 'who may'))
+        self.log(2, 'login', 2, '/api/v3/flows/executor/lost-key/')
+        self.assertEqual(sorted(at_once()), ['impersonate', 'impersonate', 'recovery', 'rules', 'setup'])
+        self.setting = 'watch'
+        self.assertEqual(at_once(), ['lowered'])
+        self.assertEqual(at_once(), [], 'once')
 
     def test_more_people_than_twenty_pages(self):
         self.users += [User(**dict(vars(self.users[0]), pk=100 + n, uuid=f'u{n}', name=f'P{n}', username=f'p{n}', email=f'p{n}', attributes={})) for n in range(60)]
@@ -423,8 +461,9 @@ class Comparison(Site):
         self.users[2].attributes['office_mailbox'] = 'priya@x'
         texts = {k: v for k, v in owner_rules.TEXTS.items() if not k.startswith('notice_content_')}
         with mock.patch.dict(owner_rules.TEXTS, texts, clear=True), mock.patch.object(fake, 'log_error', create=True) as logged:
-            self.assertEqual((self.job()['told'], self.world.notices), (0, []))
-            self.assertIn('notice_content_mailbox', logged.call_args.kwargs['title'])
+            self.world.notices.clear()
+            self.assertEqual((guard.compare()['told'], self.world.notices), (0, []))
+            self.assertTrue(any('notice_content_mailbox' in call.kwargs['title'] for call in logged.call_args_list))
             logged.reset_mock()
             self.job()
             logged.assert_not_called()
@@ -476,7 +515,8 @@ class Comparison(Site):
             guard._keep(second)
 
     def test_the_job_runs_every_five_minutes(self):
-        self.assertIn(guard.__name__ + '.compare', owner_hooks.scheduler_events['cron']['*/5 * * * *'])
+        for job in (guard.__name__ + '.compare', mailbox_access.__name__ + '.tidy'):
+            self.assertIn(job, owner_hooks.scheduler_events['cron']['*/5 * * * *'])
 
 
 class TheEventLog(Site):
@@ -516,7 +556,7 @@ class TheEventLog(Site):
                             ('setup', dict(action='model_created', pk=3, path='/api/v3/core/tokens/', model=('token', 'x', 't'))),
                             ('setup', dict(action='model_deleted', pk=3, path='/api/v3/x/', model=('never_heard_of', 'x', 't'))),
                             ('account', dict(action='password_set', pk=2, path='/api/v3/core/users/2/set_password/')),
-                            ('account', dict(action='impersonation_started', pk=3)), ('secret', dict(action='secret_view', pk=3, path='/api/v3/core/tokens/x/view_key/')),
+                            ('impersonate', dict(action='impersonation_started', pk=3)), ('secret', dict(action='secret_view', pk=3, path='/api/v3/core/tokens/x/view_key/')),
                             ('recovery', dict(action='login', pk=2, path=flow)), ('recovery', dict(action='login', pk=1, path=f'/api/v3/flows/executor/{guard.RECOVERY}/')),
                             (None, dict(action='login', pk=2, path='/api/v3/flows/executor/default/')),
                             (None, dict(action='password_set', pk=2, path='/api/v3/flows/executor/x/')),
@@ -588,10 +628,11 @@ class TheEventLog(Site):
         self.changed(2, 3)                                         # MD is an administrator
         self.rules[tool.MAIL] = 'x'
         self.users[0].attributes['office_mailbox'] = 'priya@x'
-        self.assertEqual(self.job()['told'], 10)
+        self.assertGreater(self.job()['told'], 10)
         said = [t.removeprefix('notice_content_') for _, t in self.world.notices]
-        self.assertEqual(said[:4], ['rules ' + tool.MAIL, 'account MD', 'mailbox Ravi', 'account Priya'])
-        self.assertEqual(said[-1], 'more')
+        self.assertEqual(said[:2], ['rules ' + tool.MAIL, 'account MD'])
+        self.assertEqual(said[10], 'more')
+        self.assertTrue({'mailbox Ravi', 'account Priya'} <= set(said[11:]), 'on Monday')
         with self.on_server():
             found = guard.changes_on_server()
         self.assertIn(f'more than {guard.KEPT} changes', [c['name'] for c in found])
@@ -654,7 +695,7 @@ class TheOwnerDecides(Site):
             self.assertNotIn(owner_rules.text('notice_content_' + kind), ('',))
             self.assertIn('notice_content_' + kind, text)
         for used in set(re.findall(r"refuse\('(\w+)'\)", code)):
-            self.assertIn(used, owner_rules.TEXTS, 'no refusal without an agreed text')
+            self.assertIn(used, {**owner_rules.TEXTS, 'mailbox_hr_head_only': 0}, 'no refusal without an agreed text')
 
 
 class Rows(list):

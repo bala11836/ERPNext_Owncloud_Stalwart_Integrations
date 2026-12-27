@@ -261,6 +261,10 @@ class Windows(OwnerSite):
         now, week = ownership.now(), datetime.timedelta(days=7)
         self.assertEqual(full_rights.report_lines(now - week, now + week), [line], 'the Monday report has it')
         self.assertEqual((full_rights.report_lines(now - week, now), full_rights.report_lines(now + week, now + 2 * week)), ([], []))
+        from erpnext_drive_integrations.admin_record import rules as record_rules
+        for count, said in ((4, '4 changes were made.'), (1, '1 change was made.'), (0, '0 changes were made.')):
+            self.assertEqual(record_rules.said([(now, line[1], {'name': 'Ravi', 'count': count, 'links': ''})])[0]['lines'],
+                             [f"{record_rules.moment(now)}: Ravi's full rights have ended. {said}"])
         self.assertIn('erpnext_drive_integrations.custom_hr.full_rights.report_lines', owner_hooks.admin_record_told)
         self.assertEqual(self.queued, [content_guard.__name__ + '.compare'], 'the comparison follows at once')
 

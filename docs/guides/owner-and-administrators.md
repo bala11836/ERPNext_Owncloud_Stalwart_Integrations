@@ -86,7 +86,7 @@ accepted at once (step 1) only the owner stops. That it was the master password 
 | `administrator_protected` | "Only the owner can change an administrator." |
 | `admin_paused`; `admin_not_confirmed` | "This administrator is paused. Only the owner can lift it."; "The owner has not confirmed this administrator." |
 | `already_admin`, `not_admin`, `already_paused`, `not_paused`, `owner_exists` | "This is already done." |
-| `own_request`; `not_found`, `person_inactive` | "Choose another person."; "This person was not found or cannot sign in." |
+| `own_request`, `two_roles` (its own text is proposed); `not_found`, `person_inactive` | "Choose another person."; "This person was not found or cannot sign in." |
 | `role_profile`; `last_admin` | "This person's roles come from a role profile. Change the profile first."; "This is the last administrator who can sign in." |
 | `no_owner`, `not_named`; `owner_named_already` | "There is no owner yet."; "An owner has already been named." |
 | `several_owners`, `owner_record_unreadable`, `server_only` | "This needs the person who runs the server." |
@@ -105,6 +105,30 @@ the mail with the code: "Your code is 12345678. It works for 15 minutes. Give it
 
 A new refusal or message needs an agreed text first: `NO_TEXT_YET` in `custom_hr/owner_rules.py` is empty, and a test keeps it so.
 
+## 3a. Who installs the heads, the HR Head and the administrators
+
+Decided by the owner on 27 December 2026: "administrator and HR head are two separate roles / owner (or the 1st administrator who implements the system, before he
+delegate ownership to the real owner) installs heads of each dept", then "build the table with both safeguards". The phone app has no screen for it yet.
+
+1. **Before the handover** the first administrator installs the heads of the departments, the HR Head and further administrators, on the key phone. The first
+   administrator is whoever holds the role without having got it from another person: the setup wizard or the server gave it, or they held it before the update that brought this rule
+   (then there may be several). An administrator installed by them installs nobody. The HR Head's role is given and taken by these calls and on the server only (`owner_phone_only`).
+2. **At the handover** (the owner confirmed) this ends in the same moment: from then on only the owner installs and takes off.
+3. **The new owner sees the list once:** name, role, by whom, when. They confirm it, or take somebody off first. Until then the list is shown again and the weekly report says so. It
+   blocks nobody's work. If somebody came or went since the owner opened the list, the confirmation is refused (`request_too_old`) and the list read again. The next owner sees it once too; and so does
+   an owner from before this rule, after the update.
+4. **An administrator is never the HR Head,** with a second account neither. Two accounts count as one person when they share the employee record, a mobile number, a private mail address, a
+   passport or PAN number, the same sign-in, or the name together with the day of birth. The same name alone is only marked on the list. Both the HR Head and a head of a department need an active employee record.
+5. **Somebody who holds both today,** one person setting up everything: they keep both while the site has no owner. At the handover, and at an update of a site whose owner has confirmed, they stay administrator
+   and the HR Head's role comes off. The list shows it, and that there is no HR Head: the owner installs one. Two accounts of one person found later stand on the list; nothing is taken by itself.
+6. **The owner's own account may hold both.** The owner stands above them, and becomes the administrator by itself when the last one goes: that must never fail.
+7. **A head of a department** sees the department's tasks and chat rooms in every project. Who was one before the update by designation or `Team Task Scope` stays one; afterwards neither makes one.
+
+When two departments are merged, the heads of the one that goes are taken off and the owner gets the list again.
+
+Not closed: a designation with the level "Top management" (Team Task Level) opens every task and chat room, and HR and administrators set designations. Somebody with two accounts that share nothing of
+the above is not recognised: the owner knows the people on the list. After a refresh of the test site, or a record started afresh on the server, the heads are again those of the designations and rows.
+
 ## 4. The rules (logic)
 
 All by the owner on 25 December 2026, unless a line says otherwise.
@@ -112,7 +136,9 @@ All by the owner on 25 December 2026, unless a line says otherwise.
 | Rule | Why |
 |:--|:--|
 | The first administrator names the owner once; after that only the owner passes it on | Whoever sets the system up must not keep the last word over it |
-| Only the owner adds or removes administrators | Otherwise one administrator could remove the others |
+| Only the owner adds or removes administrators. Before the handover the first administrator may add them (27 December 2026; until then: the owner only) | Otherwise one administrator could remove the others |
+| Heads, HR Head and administrators are installed by the owner, before the handover by the first administrator; the new owner confirms the list once (27 December 2026) | Whoever sets the system up must not leave people in it whom the owner does not know |
+| Administrator and HR Head are two people (27 December 2026) | Who runs the technology has no business in personal records |
 | Administrators are equal and cannot touch each other's role | The same |
 | The last administrator may leave only when the owner can take over | Somebody must be able to run the system |
 | The emergency pause; only the owner lifts it | An administrator whose phone is stolen must be stopped at once, also when the owner is not there |
@@ -161,6 +187,7 @@ It replaces decisions 13 and 26 of 1 December 2026 ("the HR Head and the admin")
   administrator, and for an account without an employee, so are Accounts Manager, Accounts User and the approver roles, also when they come through a Role Profile. The owner gives the Accounts
   roles to anybody, also an outside accountant or auditor without an employee record. An administrator who holds one from
   before loses it when the site has an owner (one who stands in the site config counts), and waits for that owner; before that nothing is taken. An HR Head who is no administrator keeps the role.
+  *Changed 27 December 2026:* ~~the owner may give an administrator the HR Head's role too~~; that is refused (`two_roles`, section 3a).
 - **Attendance, check-ins, leave, shifts, expense claims, appraisals, grievances and the like open by person** (`personal_people.py`), not by the role
   Employee: one's own, those of the people below one, and those one is named to decide. An administrator gets one's own and what they are named for.
 - **Drivers (licence, address), Activity Cost and Timesheet (what an hour of a person costs)** are closed to administrators but their own, whatever other role
@@ -210,6 +237,7 @@ It replaces decisions 13 and 26 of 1 December 2026 ("the HR Head and the admin")
 |:--|:--|
 | `erpnext_drive_integrations/custom_hr/ownership.py` | the sealed record **Owner Record** (encrypted, no role has a right on it) with a copy in the sign-in registry; naming, confirming, passing on, the server commands |
 | `custom_hr/administrators.py` | who is an administrator; adding, removing, leaving, pausing, lifting; the hourly check |
+| `custom_hr/installed.py` | who installed whom, the owner's list, one person one of the two roles, the heads of the departments; `tests/test_installed.py` |
 | `custom_hr/owner_recovery.py` | getting ownership back |
 | `custom_hr/owner_rules.py` | the numbers and the texts |
 | `custom_hr/owner_hooks.py` | every way round that is refused (below) |
@@ -244,7 +272,7 @@ else works on, and only the server repairs it.
 `role_not_allowed`. Their texts are not agreed yet: people see the code, and no screen shows them.
 
 **Refusal codes:** `owner_only`, `not_allowed`, `phone_only`, `signature_needed`, `phone_not_confirmed`, `owner_exists`, `owner_named_already`,
-`not_named`, `no_owner`, `several_owners`, `own_request`, `not_found`, `person_inactive`, `already_admin`, `not_admin`, `last_admin`, `role_profile`,
+`not_named`, `no_owner`, `several_owners`, `own_request`, `two_roles`, `not_found`, `person_inactive`, `already_admin`, `not_admin`, `last_admin`, `role_profile`,
 `already_paused`, `not_paused`, `admin_paused`, `admin_not_confirmed`, `password_needed`, `password_weak`, `password_common`, `password_wrong`, `password_locked`,
 `owner_phone_needed`, `mail_invalid`, `mail_not_outside`, `mail_not_sent`, `code_wrong`, `code_expired`, `code_limit`, `way_not_available`, `request_running`,
 `request_too_old`, `already_voted`, `nothing_to_stop`, `face_needed`, `face_not_usable`, `face_owner_only`, `owner_record_unreadable`.

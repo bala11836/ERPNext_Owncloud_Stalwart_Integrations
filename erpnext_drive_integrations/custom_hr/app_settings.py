@@ -330,9 +330,20 @@ SETTINGS = (
             'on: a session of somebody else ends and the person signs in again; watch: only reported to the administrators, for a '
             'test site until its first clean run',
             choices=('off', 'watch', 'on'), owner_only=True, phone=False),
-    Setting('mailbox_approval', 'watch', 'choice', 'A mailbox opens only when the owner approved it for that person',
-            'on: a mailbox typed in the sign-in service stays closed until then; watch: it opens and the owner is told; off: nobody is told',
+    Setting('mailbox_approval', 'watch', 'choice', 'A mailbox opens only when the HR Head approved it for that person',
+            'on: a mailbox typed in the sign-in service or on the mail server stays closed until then; watch: it opens and the HR Head is told; '
+            'off: nobody is told',
             choices=('off', 'watch', 'on'), owner_only=True, phone=False),
+    Setting('mailbox_emergency_hours', 24, 'number', 'Hours an emergency opens a personal mailbox', 'then it closes by itself; a longer time needs a new decision with a reason',
+            1, 72, owner_only=True, phone=False),
+    Setting('mailbox_left_days', 90, 'number', 'Days the mailbox of somebody who has left stays open for a reader',
+            'then it closes by itself; the HR Head is reminded a week before and may extend it, with a reason. It counts for what is opened or extended after the change',
+            14, 365, owner_only=True, phone=False),
+    Setting('mailbox_opened_message', 'at_once', 'choice', 'When a person hears that their mailbox was opened in an emergency',
+            'at_once: when it opens, and again only if it ended earlier than said; over: when it is over. It counts for openings that start after the change',
+            choices=('at_once', 'over'), phone=False),
+    Setting('mailbox_hold_days', 14, 'number', 'Days the message about an opened mailbox may be held back', 'only the owner holds it back; then the owner is asked again',
+            1, 90, owner_only=True, phone=False),
     Setting('api_key_accounts', [], 'users', 'Programs\' accounts that may have an API key',
             'user accounts, one a line; empty: no account may have one. Never a person\'s', owner_only=True, phone=False),
     # P302 (owner and MD, 19 December 2026, #225): a site's edge recorded by tapping its corners, with a typed distance

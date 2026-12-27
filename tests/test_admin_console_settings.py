@@ -122,7 +122,7 @@ class Facts(unittest.TestCase):
                 self.assertNotIn('chat_announcement_posters', file.read_text(encoding='utf-8').lower(), file.name)
 
     def test_no_inner_code_stands_in_a_settings_text(self):
-        """The console, the phone and the settings pages: no refusal code, no function name, no register number. Two settings
+        """The console, the phone and the settings pages: no refusal code, no function name, no register number. Three settings
         have such words as the values one types."""
         code = re.compile(r'\b[A-Za-z]+_[a-z_0-9]+\b|\b[PS]\d+\b')
         hr = gates.ROOT / 'erpnext_drive_integrations/custom_hr/doctype'
@@ -131,7 +131,7 @@ class Facts(unittest.TestCase):
             for field in json.loads((hr / name / f'{name}.json').read_text(encoding='utf-8'))['fields']:
                 texts[field['fieldname']] = texts.get(field['fieldname'], '') + ' ' + (field.get('description') or '')
         found = {key: set(code.findall(text)) for key, text in texts.items() if code.search(text)}
-        self.assertEqual(found, {'tasks_count': {'to_confirm'}, 'late_signature_kinds': {'check_out'}})
+        self.assertEqual(found, {'tasks_count': {'to_confirm'}, 'late_signature_kinds': {'check_out'}, 'mailbox_opened_message': {'at_once'}})
 
     def test_what_a_phone_gets_later_is_really_sent_to_it(self):
         """`next_sync` and `server_now_phone_later` only for what the start answer or the face sync holds, and the app's core reads."""

@@ -77,7 +77,7 @@ class Rules(unittest.TestCase):
                 ('admin_paused', 'This administrator is paused. Only the owner can lift it.'),
                 ('admin_not_confirmed', 'The owner has not confirmed this administrator.'),
                 ('already_admin not_admin already_paused not_paused owner_exists', 'This is already done.'),
-                ('own_request', 'Choose another person.'),
+                ('own_request two_roles', 'Choose another person.'),
                 ('not_found person_inactive', 'This person was not found or cannot sign in.'),
                 ('role_profile', "This person's roles come from a role profile. Change the profile first."),
                 ('last_admin', 'This is the last administrator who can sign in.'),
@@ -116,11 +116,17 @@ class Rules(unittest.TestCase):
             'notice_pass_untold': "{name}'s pass works, but the owner could not be told. Please tell them.",
             'acting_refused': 'You cannot open the Desk as {name}. Sign in as yourself.',
             'notice_acting_refused': '{by} tried to open the Desk as {name} on {day} at {time}. It was refused.',
-            'notice_time_zone': '{by} changed the time zone from {before} to {after}.'})
+            'notice_time_zone': '{by} changed the time zone from {before} to {after}.',
+            'notice_mailbox_opened': 'Your mailbox was opened for {name} from {start} to {end}. Reason: {reason}. Questions? Ask HR.',
+            'notice_mailbox_open_now': 'Your mailbox is open for {name} until {end}. Reason: {reason}. Questions? Ask HR.',
+            'notice_mailbox_left_ends': '{name} can read the mailbox of {whose}, who has left, until {until}. Extend it if {name} still needs it.'})
         self.assertEqual(owner_rules.TEXTS, agreed)
         waiting = ['notice_content_' + kind for kind in ('username', 'email', 'mailbox', 'chat', 'groups', 'drive_admin', 'rules', 'impersonate', 'silent', 'unreadable',
-                                                      'account', 'setup', 'secret', 'recovery', 'log', 'more')]
-        self.assertEqual(list(owner_rules.NO_TEXT_YET), waiting, 'content_guard.py: they wait for the owner; every other one has its text')
+                                                      'account', 'setup', 'secret', 'recovery', 'log', 'more', 'lowered')]
+        waiting += ['notice_mailbox_waits', 'notice_mailbox_two_roles', 'notice_mailbox_shrunk', 'notice_mailbox_special',
+                          'notice_mailbox_hold_asked', 'notice_mailbox_hold_again'] + ['line_mailbox_' + kind for kind in (
+            'title', 'shared', 'emergency', 'ended', 'closed', 'own', 'unknown', 'listed', 'asked', 'held', 'again', 'released', 'untold', 'gone', 'when')] + list(owner_rules.MAILBOX_CODES)
+        self.assertEqual(list(owner_rules.NO_TEXT_YET), waiting, 'content_guard.py and mailbox_access.py: they wait for the owner; every other one has its text')
         with self.assertRaises(KeyError):
             owner_rules.text('a_code_nobody_knows')
 
@@ -128,7 +134,7 @@ class Rules(unittest.TestCase):
         import re
         from pathlib import Path
         folder = Path(owner_rules.__file__).parent
-        for name in ('ownership', 'administrators', 'owner_recovery', 'owner_rules'):
+        for name in ('ownership', 'administrators', 'installed', 'owner_recovery', 'owner_rules'):
             code = (folder / f'{name}.py').read_text(encoding='utf-8')
             for used in re.findall(r"(?<![.\w])(?:ownership\.)?refuse\('(\w+)'", code) + re.findall(r"rules\.text\('(\w+)'", code) \
                     + re.findall(r"'(notice_\w+)'", code):

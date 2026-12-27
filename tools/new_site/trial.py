@@ -244,6 +244,10 @@ def over_the_web(stamp):
     for row in now['errors']:
         print('   ', row['method'], '|', str(row['error']).strip().splitlines()[-1][:300] if row['error'] else '')
 
+    print('The owner record, with real connections at the same moment')
+    import owner_record
+    owner_record.tried(check)
+
 
 if __name__ == '__main__':
     main()

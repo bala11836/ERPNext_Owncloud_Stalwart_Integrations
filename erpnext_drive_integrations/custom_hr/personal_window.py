@@ -606,7 +606,9 @@ def before_work():
         return
     for tries_left in (2, 1, 0):
         try:
-            return _end_what_is_over(user)
+            if _end_what_is_over(user):
+                frappe.db.commit()
+            return
         except Exception as error:  # noqa: BLE001
             if not tries_left or not _was_busy(error):
                 raise
@@ -627,8 +629,7 @@ def _end_what_is_over(user):
         _right_roles(user)
     for case in ended:
         _end(case, 'time')
-    if ended or left:
-        frappe.db.commit()
+    return bool(ended or left)
 
 
 def _hold(case):

@@ -748,6 +748,8 @@ class Review(unittest.TestCase):
         jobs |= {('checkout.py', 'close_due_entries')}
         # P319 (agreed by the owner, 22 December 2026): the alert of a call the database undid, right after its rollback.
         jobs |= {('request_log.py', '_tell_undone')}
+        # P398: a call whose lock was lost to a commit inside it: after its rollback, only its own row goes, right before its refusal.
+        jobs |= {('request_log.py', 'lost')}
         # 27 December 2026: a window that is over ends in the auth hook, before the call and its request ID are looked at.
         jobs |= {('personal_window.py', 'before_work')}
         # 27 December 2026: a read that is refused because the record became the owner's keeps the end of its case. The call

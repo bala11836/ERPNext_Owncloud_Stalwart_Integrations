@@ -721,14 +721,15 @@ class PayPrivacy(Harness):
                  'frappe.custom.doctype.property_setter.property_setter', 'frappe.permissions')
         with unittest.mock.patch.dict(sys.modules, {**{n: types.ModuleType(n) for n in names[:-2]},
                                                     names[-2]: property_setter, names[-1]: permissions}):
-            data.setup()
+            with unittest.mock.patch.object(data, '_show_nowhere', create=True):
+                data.setup()
         self.assertEqual({(d, f, level) for d, f, _p, level in setters},
-                         {('Employee', f, level) for f, level in rules.EMPLOYEE_LEVELS.items()} | {('User', 'birth_date', 2)})
+                         {('Employee', f, level) for f, level in rules.EMPLOYEE_LEVELS.items()} | {('User', 'birth_date', 2), ('Access Log', 'page', 2)})
         for each in (*rules.TYPES, 'Employee'):
             self.assertIn(('Custom DocPerm', 'C-' + each, 'role', 'Owner Records'), moved)
         self.assertEqual({r for r in rights if r[1] == 'System Manager'}, {('Employee', 'System Manager', 0, 'read')})
         self.assertEqual({r[2] for r in rights if r[1] == 'HR User'}, {2}, 'the HR Exec: personal data, no pay')
-        self.assertEqual({r[2] for r in rights if r[1] == 'HR Manager' and r[0] != 'Email Queue'}, {1, 2})
+        self.assertEqual({r[2] for r in rights if r[1] == 'HR Manager' and r[0] not in ('Email Queue', *rules.TAX_PAPERS)}, {1, 2})
         self.assertEqual({r[1:] for r in rights if r[0] == 'Email Queue'}, {('HR Manager', 0, 'read')}, 'a payslip that was not sent')
 
     def test_my_pay_details_is_only_ones_own(self):

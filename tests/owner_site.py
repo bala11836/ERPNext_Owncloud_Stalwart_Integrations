@@ -359,6 +359,7 @@ class OwnerSite(gates.Site):
                 delattr(fake.local, name)
         self.sign_in(claim, user=user, sid=f'{claim}-{user}')
         fake.local.app = gates._Row(device=claim) if app else None
+        fake.local.session_obj = object()   # Frappe begins a session for every request but a sign-in
         fake.local.response = {}
 
     def done(self, user, call, *args, **kwargs):

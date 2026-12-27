@@ -126,6 +126,7 @@ def prepare(source,runtime,receipts,profile,output):
     mail_file=write('mail-bootstrap.private.json',mail)
     enrollment={'tier':'test','source':str(source),'administrator_email':owner,'users':[],
         'drive_container':containers['drive'],'dms_container':containers['dms'],
+        'files_api_url':'http://drive-ocis:9200','files_host_url':'http://127.0.0.1:'+str(values['CI_DRIVE_OCIS_HOST_PORT']),
         'files_url':'https://'+hosts['drive'],'paperless_url':'http://dms-paperless:8000',
         'paperless_public_url':'https://'+hosts['dms'],'office_space_id':'','office_processor':owner,
         'worker_config':path('/run/secrets/document-worker.json'),'worker_state':path('/state'),

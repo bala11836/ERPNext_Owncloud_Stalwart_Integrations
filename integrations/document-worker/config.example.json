@@ -1,5 +1,6 @@
 {
   "files_url": "https://drive.example.com",
+  "files_api_url": "http://drive-ocis:9200",
   "paperless_url": "http://dms-paperless:8000",
   "paperless_public_url": "https://dms.example.com",
   "office_space_id": "REPLACE_SHARED_SPACE_ID",

@@ -37,7 +37,8 @@ RECORD = 'owner'   # the Activity Log's subject
 PAD = 8192         # the sealed text's length tells nobody what is in it
 OPEN_LOCAL, READ_LOCAL = 'p398_open', 'p398_read'
 UNREADABLE = object()
-EMPTY = {'v': 0, 'owner': None, 'private': {}, 'next': None, 'admins': [], 'paused': {}, 'recovery': None}
+EMPTY = {'v': 0, 'owner': None, 'private': {}, 'next': None, 'admins': [], 'paused': {}, 'recovery': None,
+         'given': {}, 'waiting': {}}   # personal_roles: the roles that open personal data, by account
 SERVER = ('Administrator', 'Guest')
 
 
@@ -650,6 +651,8 @@ def after_test_refresh():
         return None
     found = administrators.holders()
     _afresh(found)
+    from erpnext_drive_integrations.custom_hr import personal_roles
+    personal_roles.settle()
     return found
 
 

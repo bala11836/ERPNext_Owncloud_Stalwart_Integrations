@@ -40,6 +40,13 @@ ownership._clock = lambda: gates.NOW[0].replace(tzinfo=__import__('datetime').ti
 ownership.zone = lambda: __import__('datetime').timezone.utc
 
 
+# Rights as Frappe HR ships them, for a few of the personal record types, and one role somebody made.
+PERSONAL_RIGHTS = [('Salary Slip', 0, 'HR Manager'), ('Salary Slip', 0, 'HR User'), ('Salary Slip', 0, 'Employee'),
+                   ('Additional Salary', 0, 'System Manager'), ('Interview', 0, 'Interviewer'),
+                   ('Leave Application', 0, 'Leave Approver'), ('Leave Application', 0, 'All'), ('Appraisal', 0, 'Made Up'),
+                   ('Employee', 1, 'HR Manager'), ('Employee', 0, 'Stock Manager')]
+
+
 class Row(Bag):
     pass
 
@@ -192,9 +199,10 @@ class World:
             rows = [Row(parent=u, parenttype='User', role_profile=p) for u, d in self.rows('User').items()
                     for p in d.get('role_profiles', ())]
         elif doctype in ('DocPerm', 'Custom DocPerm'):
-            rows = [Row(role=r, write=1, create=1, parent='User', if_owner=0) for r in ('System Manager', 'User Maker')] \
-                if doctype == 'DocPerm' else []
-            return rows
+            rows = [Row(role=r, read=1, write=1, create=1, parent='User', if_owner=0, permlevel=0) for r in ('System Manager', 'User Maker')]
+            rows += [Row(role=r, read=1, parent=p, if_owner=0, permlevel=level) for p, level, r in PERSONAL_RIGHTS]
+            wanted = filters.get('parent')
+            return [r for r in rows if doctype == 'DocPerm' and (not isinstance(wanted, list) or r.parent in wanted[1])]
         else:
             rows = [Row(r, name=n) for n, r in self.rows(doctype).items()]
         rows = [r for r in rows if all(isinstance(v, list) or r.get(k) == v for k, v in filters.items())]
@@ -314,7 +322,7 @@ class OwnerSite(gates.Site):
     def act(self, user, claim='phone', app=True):
         """This person's next request: a new transaction, signed in as they are."""
         self.world.rollback()
-        for name in ('p398_authority', 'p398_power_roles', 'p398_wizard'):
+        for name in ('p398_authority', 'p398_power_roles', 'p398_wizard', 'personal_opening_roles'):
             if hasattr(fake.local, name):
                 delattr(fake.local, name)
         self.sign_in(claim, user=user, sid=f'{claim}-{user}')

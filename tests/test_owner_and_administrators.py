@@ -680,7 +680,7 @@ class WaysRound(OwnerSite):
         self.act(A, 'qr')
         self.assertEqual(self.code(new.save), 'owner_phone_only', 'a new account made with it')
         self.act(A, 'qr')
-        self.account(roles=roles('Employee', 'HR User')).save()   # everything else works as before
+        self.account(roles=roles('Employee', 'Sales User')).save()   # everything else works as before
 
     def test_a_background_job_and_a_scheduled_one_are_held_too(self):
         self.act(A, 'qr')
@@ -760,8 +760,10 @@ class WaysRound(OwnerSite):
         with mock.patch.dict('sys.modules', self.console()):
             self.assertEqual(self.code(administrators.console_execute, json.dumps({'type': 'Python', 'console': 'x'})), 'server_only')
             self.assertEqual(self.code(administrators.console_execute, json.dumps({'console': 'x'})), 'server_only')
-            self.act(A, 'qr')
-            self.assertEqual(administrators.console_execute(json.dumps({'type': 'SQL'})), 'ran')
+            self.act(A, 'qr')   # a query reads every table past every right (27 December 2026)
+            self.assertEqual(self.code(administrators.console_execute, json.dumps({'type': 'SQL'})), 'server_only')
+            with self.on_server():
+                self.assertEqual(administrators.console_execute(json.dumps({'type': 'SQL'})), 'ran')
 
     def console(self):
         module = types.ModuleType('system_console')
@@ -778,7 +780,8 @@ class WaysRound(OwnerSite):
         for whom in (B, OWNER, 'Administrator'):
             self.assertEqual(self.code(administrators.refuse_login, types.SimpleNamespace(user=whom)), 'administrator_protected')
             self.act(A, 'qr')
-        administrators.refuse_login(types.SimpleNamespace(user=PERSON))
+        self.assertEqual(self.code(administrators.refuse_login, types.SimpleNamespace(user=PERSON)), 'owner_only')   # nobody, since 27 December
+        self.act(A, 'qr')
         administrators.refuse_login(types.SimpleNamespace(user=A))
 
     def test_the_site_config_among_the_backups_never_leaves_by_the_web(self):
@@ -1175,7 +1178,6 @@ class TheReview(OwnerSite):
                 self.act(A, 'qr', app=False)
                 self.assertEqual(self.code(self.world.event, 'Report', 'validate', Row(query=query)), 'server_only')
             self.act(A, 'qr', app=False)
-            self.assertEqual(administrators.console_execute(json.dumps({'type': 'SQL', 'console': 'select 1'})), 'ran')
             self.world.event('Report', 'validate', Row(query='select name from tabCustomer'))
 
     def test_a_personal_data_request_neither_switches_off_nor_renames_an_administrator(self):

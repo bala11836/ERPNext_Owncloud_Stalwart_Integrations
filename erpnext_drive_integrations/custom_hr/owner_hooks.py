@@ -22,6 +22,9 @@ doc_events = {
     "Role Profile": _all(A + "guard_profile", "validate", "before_rename", "on_trash"),
     "Role": _all(A + "guard_role", "validate", "before_rename", "on_trash"),
     "Custom DocPerm": _all(A + "guard_permission", "validate", "on_trash"),
+    "Custom Role": _all(A + "guard_custom_role", "validate", "on_trash"),
+    "Property Setter": _all(A + "guard_property", "validate", "on_trash"),
+    "Custom Field": _all(A + "guard_custom_field", "validate", "on_trash"),
     "DocShare": _all(A + "guard_share", "validate"),
     "DocType": _all(A + "guard_doctype", "validate", "before_rename", "on_trash"),
     "OAuth Client": _all(A + "guard_oauth_client", "validate", "before_rename", "on_trash"),
@@ -35,12 +38,13 @@ doc_events = {
     "Employee": {**_all(R + "guard_employee", "validate", "on_trash"), "before_rename": R + "guard_rename"},
 }
 # After Frappe signed the caller in, whatever they came with (a cookie, a token, an API key).
-auth_hooks = [A + "check_request"]
+auth_hooks = ["erpnext_drive_integrations.custom_hr.personal_insights.remember_caller", A + "check_request"]
 before_request = [A + "refuse_backup_download"]
 on_login = [A + "refuse_login"]
 scheduler_events = {"hourly": [A + "check"]}
 after_install = [O + "setup"]
-after_migrate = [O + "setup"]
+after_migrate = [O + "setup", "erpnext_drive_integrations.custom_hr.personal_roles.settle",
+                 "erpnext_drive_integrations.custom_hr.personal_insights.clear_copies"]
 W = "frappe.desk.page.setup_wizard.setup_wizard."
 override_whitelisted_methods = {"frappe.desk.doctype.system_console.system_console.execute_code": A + "console_execute",
                                 **{W + call: A + call for call in ("setup_complete", "complete_app_setup",

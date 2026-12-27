@@ -16,7 +16,7 @@
 * **Only the owner holds it back,** as with a mailbox opened in an emergency (mailbox_message.py): the HR Head asks, with the approval or
   before the first reading, and the owner signs. While the owner has not answered it waits no longer than the case is open: then the person is told. After the owner's
   yes it waits `mailbox_hold_days` (the owner's setting, the same as for mailboxes); then the owner is asked again every day. Without an
-  answer the person is told NO_ANSWER_DAYS after that first question: nobody is left untold for ever.
+  answer the person is told `owner_rules.NO_ANSWER_DAYS` after that first question: nobody is left untold for ever.
 
 It stands in the sealed owner record under `tell`, by case. A message that could not be written is tried again every ten minutes.
 """
@@ -26,6 +26,7 @@ import json
 import frappe
 
 from erpnext_drive_integrations.custom_hr import ownership, personal_texts
+from erpnext_drive_integrations.custom_hr.owner_rules import NO_ANSWER_DAYS   # by name: mailbox_message.py reads it here too
 
 HOLD_DAYS = 'mailbox_hold_days'   # app_settings.py: 14, 1 to 90; the owner's
 # Their sentences are not agreed yet: no line until they stand in admin_record.rules.SAID.
@@ -35,7 +36,6 @@ LINKED_DAYS = 90
 TOLD = 'erpnext_drive_integrations.custom_hr.personal_told.report_lines'
 LEFT_DAYS = 90   # so long the message still waits for somebody who left after the yes: they may be back
 AGAIN_DAYS = 7
-NO_ANSWER_DAYS = 7   # the owner is asked every day whether to hold back longer; after so many days without an answer the person is told
 HOLD = 'Hold'        # the state of the owner's alert (notifications/service.py): this case waits for their word about the message
 
 
@@ -334,25 +334,33 @@ def _due(one, now):
 
 
 def tidy():
+    """Each case by itself: one that cannot be read or told never stops the others."""
     now = ownership.now()
-    due = [case for case, one in ((ownership.readable() or {}).get('tell') or {}).items() if _due(one, now)]
-    for case in due:
-        row = _window()._row(case)
-        with ownership.change() as state:
-            one = (state.get('tell') or {}).get(case)
-            if not one or not _due(one, now):
-                continue
-            if one['hold'] == 'held' and one.get('again') and now - ownership.when(one['again']) >= datetime.timedelta(days=NO_ANSWER_DAYS):
-                one.update(hold='', hold_until=None, asked=None)
-                if row:
-                    _window()._step('released', row, 'no answer', reason=one['hold_reason'])
-            if one['hold'] == 'held':
-                one['asked'] = now.isoformat()
-                one['again'] = one.get('again') or one['asked']
-                _window()._tell(ownership.users(), 'notice_record_hold_again', whose=one['whose'] or case)
-            elif not row or _told(state, row, one):
-                del state['tell'][case]
-        ring(case)
+    for case in list((ownership.readable() or {}).get('tell') or {}):
+        if _window()._alone(f'the message about case {case}', lambda: _tidy(case, now)):
+            _window()._alone(f'the alert about case {case}', lambda: ring(case))
+
+
+def _tidy(case, now):
+    """True when there was something to do."""
+    if not _due(ownership.readable()['tell'][case], now):
+        return False
+    row = _window()._row(case)
+    with ownership.change() as state:
+        one = (state.get('tell') or {}).get(case)
+        if not one or not _due(one, now):
+            return False
+        if one['hold'] == 'held' and one.get('again') and now - ownership.when(one['again']) >= datetime.timedelta(days=NO_ANSWER_DAYS):
+            one.update(hold='', hold_until=None, asked=None)
+            if row:
+                _window()._step('released', row, 'no answer', reason=one['hold_reason'])
+        if one['hold'] == 'held':
+            one['asked'] = now.isoformat()
+            one['again'] = one.get('again') or one['asked']
+            _window()._tell(ownership.users(), 'notice_record_hold_again', whose=one['whose'] or case)
+        elif not row or _told(state, row, one):
+            del state['tell'][case]
+    return True
 
 
 def report_lines(first, until):

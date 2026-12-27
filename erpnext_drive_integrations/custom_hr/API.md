@@ -3531,7 +3531,7 @@ These calls are not yet in the list the `contract` number is made of (`contract.
 | Call | Takes | Answers |
 |:--|:--|:--|
 | `installed_list` (GET) | nothing | the fields of the next table |
-| `installed_choices` (GET) | nothing | `code`, `people`: `user` (what `installed_give` takes), `full_name`, `department` (its record name, or null), `sign_in_name` (or null until the person has signed in once), enabled accounts only; `departments`: `name` (what `installed_give` takes) and `label` (what to show) |
+| `installed_choices` (GET) | nothing | `code`, `people`: `user` (what `installed_give` takes), `full_name`, `department` (its record name, or null), `sign_in_name` (or null until the person has signed in once), `head_until_handover` (new; true: chosen as head of a department now, by whoever asks, this person ends as one at the handover, as `until_handover` in the list says it afterwards: an administrator by whichever account, or only at the sign-in service; false once there is an owner, and for whoever the person already named as the owner chooses; missing means not known), enabled accounts only; `departments`: `name` (what `installed_give` takes) and `label` (what to show) |
 | `installed_give` (POST, signed) | `user`; `role`: `administrator`, `hr_head` or `department_head`; `department`: only for `department_head`; `request_id` | `code` `done`, `user`, `role` |
 | `installed_take` (POST, signed) | the same | the same; an administrator taken off by the owner: also what `administrator_remove` answers |
 | `installed_confirm` (POST, signed) | `mark` of the list that was shown; `request_id` | `code` `done`; `request_too_old`: the list changed since, read it again ("The list has changed. Please look again. Nothing was changed.") |
@@ -3558,6 +3558,7 @@ These calls are not yet in the list the `contract` number is made of (`contract.
 | `department` | the record name for a head, else null |
 | `by`, `by_name`, `at` | who chose them and when (the site's own time); null from before this rule; `by_name` also null when it was done on the server |
 | `enabled` | whether the account is on |
+| `left` | new; true: the account is on, but the staff record says that the person has left (its state, or a leaving date that has passed); never the owner. Show nothing yet: its words are not agreed |
 | `owner` | whether it is the owner's account |
 | `unknown` | true: holds the role, but the record does not know them (given in the database) |
 | `both_roles` | the account of the same person in the other role (their own when one account holds both), or null |
@@ -3682,6 +3683,28 @@ start answer says `decides_mailboxes`. The server checks every call again.
 | `new_shared[]` | groups that are not on the list of shared mailboxes yet |
 | `changes[]` | own mailboxes that wait for an answer: `id`, `name`, `before`, `after`, `others` |
 | `message`, `messages[]` | when the person hears of an emergency (`at_once`, `over`); who has not heard yet: `id`, `whose`, `name`, `start`, `end`, `hold` (null, `asked`, `held`), `hold_by`, `hold_reason`, `hold_until` |
+
+**Refusals about a mailbox** (agreed by the owner on 27 December 2026; the codes are the same as before). Each sentence ends with "Nothing was changed.":
+
+| Code | Sentence |
+|:--|:--|
+| `mailbox_hr_head_only` | Only the HR Head decides this. |
+| `mailbox_no_hr_head` | There is no HR Head yet. Ask the owner. |
+| `mailbox_two_roles` | You are HR Head and administrator. Ask the owner to change one of the two. |
+| `mailbox_owner_decides` | Only the owner decides about this mailbox. |
+| `mailbox_not_for_yourself` | You cannot decide this for yourself. Ask another HR Head or the owner. |
+| `mailbox_reason` | Please write why. |
+| `mailbox_still_here` | This person still works here. It opens only in an emergency. |
+| `mailbox_open_already` | This mailbox is already open for this person. |
+| `mailbox_own_already` | This is already the person's own mailbox. |
+| `mailbox_reader_own` | This person needs a mailbox of their own first. |
+| `mailbox_reader_admin` | An administrator cannot open somebody's personal mailbox. |
+| `mailbox_second_only` | This could not be done. |
+| `mailbox_of_the_owner` | This mailbox cannot be opened. |
+| `mailbox_not_one_person` | This mailbox cannot be opened. |
+| `mailbox_not_ready` | This does not work at the moment. Try again in a few minutes. |
+| `mailbox_name_waits` | A name or mail address was changed and the owner has not answered yet. Try again after that. |
+| `mailbox_not_longer` | Only the mailbox of somebody who has left can stay open longer. |
 
 `may_decide` is this caller's, by the rule of the signed call: the owner for a mailbox with `owner_decides`, an HR Head who is no administrator for every other one, nobody for their own
 or for the owner's. For the owner, a reader with `owner_may` counts beside it. Closing is open to everybody who gets the list. The refusals and their texts: `owner_rules.MAILBOX_CODES` and

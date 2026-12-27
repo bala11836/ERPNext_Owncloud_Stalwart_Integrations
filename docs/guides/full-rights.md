@@ -10,8 +10,8 @@ owner approves on the key phone, and the rights end by themselves after 30 minut
 - **Owner:** approves or refuses; reads afterwards what was done.
 - **Whoever runs the server:** opens a window with a command in an emergency, sets it up and moves today's administrators over.
 
-**State:** the rules and calls are built, no screen yet. A sentence the owner agreed (`full_rights_texts.TEXTS`, `SCREEN`) is used; a notice whose
-sentence still waits goes to the error log. The move waits until all are agreed (`AGREED`).
+**State:** the rules and calls are built, no screen yet. The owner agreed every sentence (27 December 2026; `full_rights_texts.TEXTS`, `SCREEN`,
+`AGREED`), so notices go out and the move is no longer held back by the texts. A new sentence is agreed first.
 
 ## Setting it up from scratch
 
@@ -37,7 +37,7 @@ Do it with a second person who keeps a server session open. The invitation servi
    screen for it.
 3. Within 30 minutes the administrator opens the page `/if/flow/full-rights/` of the sign-in service in the browser in which they are
    signed in as themselves, and uses their own passkey. That browser is then the full-rights account.
-   The other administrators are told of every window, also when the owner answered their own question.
+   The other administrators are told of every window that is open, also when the owner answered their own question. The owner gets no such message.
 4. The rights end at a fixed time after that sign-in. The administrator or the owner can end them earlier. More time means a new question.
 5. At the end the sign-in service deletes the account's sessions and tokens, switches the account off and takes back what would keep the
    rights. That it ended, with the number of changes, is a line in the owner's Monday report (`report_lines`), no message.
@@ -49,7 +49,7 @@ Do it with a second person who keeps a server session open. The invitation servi
 | Situation | What happens |
 |:--|:--|
 | The business system or its job runner is down during a window | The session still ends at its time. The clean-up follows at the next event in the sign-in service, from the business system once it is back, or with `close_on_server()` |
-| The sign-in service cannot be reached for the end | The owner is told once, 15 minutes after the latest end; it is tried again every five minutes |
+| The sign-in service cannot be reached for the end | The owner is told 15 minutes after the latest end and again every day; it is tried again every five minutes |
 | The administrator is removed or paused | The window ends within five minutes |
 | The owner cannot be reached, or the business system is down | [Emergency on the server](../sop/super-admin-dual-approval.md): `open_on_server(username, reason, minutes)`. The owner is told, with the reason |
 | A window nobody recorded, or the account is on without one | It is ended and the owner is told |
@@ -57,7 +57,9 @@ Do it with a second person who keeps a server session open. The invitation servi
 | The sign-in service says "ended" but the window still runs | The owner is told at once and again every day; it is tried again every five minutes |
 | Another window runs in the place of the one we know | Both are ended. After a real emergency the window is opened again on the server |
 | After the move somebody else has full rights while no window is open | The owner is told once of each change, with the names. No window opens until that is put right |
-| What stands on the account has a form nobody can read | Everything open is ended and the owner is told |
+| What stands on the account has a form nobody can read | Everything open is ended and the owner is told. Each window and each later step is looked at on its own, so one that cannot be read stops no other |
+| A time on the account no calendar can show | It counts as no time: the window is over, and the line in the list stays without it |
+| The owner gets no warning (switched-off account, a notice that cannot be written) | It does not count as told. It is tried again every hour until the owner has it; meanwhile the other administrators it is not about hear it once, and the error log has it once (`_warn`) |
 | The administrator lost their own passkey | A recovery link from the server first (`ak create_recovery_key`), then a new passkey, then the question |
 
 ## The rules (logic)
@@ -85,8 +87,30 @@ programs and of administrators (also a recovery link for one, whoever's page mad
 on the account. **Only listed for the owner:** new administrators, who else got a role through a group, other people's new tokens and passkeys, open invitations and recovery links, every
 new, changed or deleted policy, mapping, flow, step, provider, sign-in page and blueprint, and secrets that were looked at.
 
-**Messages during set-up:** until the first owner has confirmed the handover nobody is told, except the two warnings (something was left behind;
-full rights without an approval). Everything is written down as always (owner, 27 December 2026).
+**What others wrote in a message:** a reason or a name stands on one line, without double quotes; a name has at most 60 characters and
+nothing in it ends a sentence, so that nobody can write their own behind it (`ownership.short`, for every message). Ten names stand in one
+message; more come in further ones. At most 20 warnings of each kind wait for an owner who cannot be reached; more stand in the error log.
+
+**Messages during set-up:** until the first owner has confirmed the handover nobody is told, except the warnings to the owner (`WARNINGS`: something
+was left behind; full rights without an approval; opened on the server; an end nobody could check; somebody with full rights all the time; an open link
+for the owner or an administrator). While the owner's window for moving data is open for an administrator, neither that administrator's question nor
+their full rights are told of; the question stands on the owner's list, and the administrator still gets the answer. Everything is written down as
+always (owner, 27 December 2026).
+
+**Who hears what**
+
+| Message | To | How often |
+|:--|:--|:--|
+| `notice_full_rights_asked` | owner | once for each question |
+| `notice_full_rights_opened`, `notice_full_rights_refused` | the administrator who asked | once |
+| `notice_full_rights_open_others` | the other administrators, not the owner | once for each window; not for one that was over when it was first seen |
+| `notice_full_rights_server` | owner | once for each window opened on the server |
+| `notice_full_rights_not_checked` | owner | at once, then every day until the end was seen |
+| `notice_full_rights_others` | owner | once for each change of who it is |
+| `notice_full_rights_link` | owner | once for each window |
+| `notice_full_rights_found`, `notice_full_rights_unknown` | owner | once for each window |
+
+When ending fails, the page says that the end could not be checked, not "Nothing was opened": the rights may still be open.
 
 **Limits**
 

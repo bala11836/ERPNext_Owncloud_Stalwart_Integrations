@@ -104,6 +104,40 @@ A review of our own code by AI agents, not an outside audit. Found and changed b
   Everything is still recorded, and the owner is still told about tampering. The first list after the handover shows the counts.
 - **Where:** guide [the owner](guides/owner-and-administrators.md); SOP [personal data](sop/personal-data.md); `custom_hr/personal_window.py`, `personal_data.py`, `personal_told.py`, `installed.py`.
 
+### A new site starts by itself, and no app opens tax papers to an administrator (P403, P198, 27 December 2026)
+
+- **What was wrong** (found by installing on an empty site for the first time): the install stopped, because the site had no language yet; the setup wizard could not make its first user; the first migrate would have raised a false alarm; and the
+  signed-out page showed an error to a person still signed in. No unit test had shown it, so "New site" on GitHub now installs all our apps, runs the wizard and tries the ways around at every change of these parts.
+- **The first administrator holds only the technical roles** (design, after the owner's "admin takes care of technical aspects"). Frappe's wizard gives every role there is; the ones that open pay, payments, bank accounts or people's records are left out,
+  and the owner gives them. Alternative: take them off at the handover; dropped, because until then the first administrator would read everything.
+- **What a new site is:** nobody is administrator and no owner is recorded. Frappe's own mark "set-up complete" does not count, because an administrator could clear it. Nothing is let through because a site is new; roles are only taken away.
+- **Form 16, TDS Return and TDS Challan are pay** (design, same decision of the owner). The HR Head reads them; the role Payroll Manager makes and files them. Alternative: HR Head files too; left out, because nobody asked for it and the owner can give the role.
+- **Report rights for a country** pass only word for word as the apps ship them. Replaces: whatever the wizard wrote passed, and a first company in another country was refused later. Alternative: such companies on the server only; dropped, because it is ordinary work.
+- **No hidden field stands in the search** (design): Frappe's search index knows no levels, so a PAN ticked for it is shown to everybody who may read the employee. An existing personal field is changed on the server only; a new one passes without such a tick,
+  and so do Property Setter and Customize Form, which Frappe lets write past every check. Every migrate takes such ticks away and builds the employees' index again. ERPNext itself ships the private mail address in the index; it is taken out.
+- **Invoices in Italy** (design): ERPNext's fields there copy the number of any bank account, also a person's, into an invoice without asking who may read it. They are made without the copying, and lose it at the next migrate where they exist already; the number is typed.
+- **The first password sign-in after the cache was emptied** was refused with "Only the owner can do this", because Frappe has Administrator in the session at that moment. It passes now; sign-ins through the sign-in service were not affected.
+- **A list that must be complete:** the check asks the real site which records with pay, tax, bank, identity, health or family fields an administrator reads. One that is not on the reviewed list stops it, also when it comes with a new app version.
+- **Where:** guide [the owner](guides/owner-and-administrators.md); `tools/new_site/`, `.github/workflows/new-site.yml`; `custom_hr/personal_rules.py`, `personal_roles.py`, `administrators.py`.
+
+AI-assisted by Claude Code.
+
+### A save never writes who made a record, or when (design, 27 December 2026, P398)
+
+- **Decided:** both are put back at every save, for every record type and its rows; the save itself is not refused. Only a command on the server may write them.
+- **Why:** that whoever made a record never approves it, who linked an account, and what somebody may read as the maker all rest on these two. Frappe refuses others in an ordinary save, but
+  takes them as sent at a cancel and in the rows of a record, and asks for rights by the sent maker.
+- **Where:** guide [the owner](guides/owner-and-administrators.md); `custom_hr/record_maker.py`; `docs/upstream-customizations.md`, HRMS-6; tests `tests/test_record_maker.py`.
+  AI-assisted by Claude Code.
+
+### A held message about a read record does not wait for ever (design, 27 December 2026, P398)
+
+- **Decided:** only the owner may hold back the message to a person whose record was read (the owner's decision, above). It waits for the owner's first answer no longer than the case is open. After the owner's yes it waits
+  `mailbox_hold_days` (14; 1 to 90). Then the owner is asked every day, and without an answer the person is told 7 days after the first of these questions.
+- **Why:** nobody may be left untold for ever. **The 7 days are our default, not the owner's words.**
+- **Where:** guide [the owner](guides/owner-and-administrators.md); SOP [personal data](sop/personal-data.md); `custom_hr/personal_told.py`, `NO_ANSWER_DAYS` in `custom_hr/owner_rules.py`; tests `tests/test_personal_data.py`.
+  AI-assisted by Claude Code.
+
 ### The record of administrators, and the owner's report every Monday (owner, 27 December 2026, P398)
 
 - **Decided** (owner: "keep watching an admin's log, sumnmarize and build an integrity report"; "Is this the report you have in mind? / yes"): what administrators do is written to a record they can neither read nor change. Every Monday the owner
@@ -130,7 +164,10 @@ A review of our own code by AI agents, not an outside audit. Found and changed b
 - **Decided** (owner: "build the one-hour rule ... can we keep it 30min?"): an administrator asks with a reason, the owner approves on the phone, and after 30 minutes the rights end by themselves. Replaces "about an hour" of 1 December 2026
   for the sign-in service. Alternative: standing full rights, watched; dropped, because one stolen sign-in would then open everything at any hour.
 - **A lost passkey is no reason for full rights** (owner: the person first gets the chance to make a new key): the person makes a new key themselves.
-- **Switched off until its last messages are agreed** (`AGREED` in `custom_hr/full_rights_texts.py`): the move of the standing rights is refused before that.
+- **Its messages** (owner, 27 December 2026: "yes, these texts are fine, put them in"): the owner hears at once of full rights opened on the server, of an end nobody could check (every day until it is seen), of somebody who has them all the time and
+  of an open link for the owner or an administrator; the other administrators hear of every window. The first four also go out during set-up and while data is moved. Replaces: switched off until its last messages are agreed.
+  The extra mail from the sign-in service itself stays off.
+- **A warning counts as told only when somebody it is for got it** (design): until then it is kept and tried every hour, and the other administrators it is not about hear it once. Otherwise a switched-off owner account would silence it for good.
 - **Known limit:** whoever has full rights can run their own rules inside the sign-in service and so, in theory, use its key. New and changed rules are listed for the owner; that is told, not prevented.
 - **Where:** guide [full rights](guides/full-rights.md); `custom_hr/full_rights.py`, `full_rights_api.py`.
 
@@ -144,12 +181,23 @@ A review of our own code by AI agents, not an outside audit. Found and changed b
   locked for everyone"); only the system's own jobs use it.
 - **Where:** guide [sign-in](guides/sign-in.md); SOP [browser off](sop/browser-block-and-pass.md), [acting as somebody else](sop/admin-impersonation.md).
 
+### Six colour themes for the Desk, chosen by each person (P198; owner, 27 December 2026)
+The person's menu gets "Colour" with six names: Unformat (default), Ocean, Forest, Plum, Brick, Graphite, each in light and dark. The bars,
+links, buttons and plain areas of the Desk and its applications follow it; red, amber and green, printouts, mails and the name over the
+screen do not change. Why: the app should look like an app of its own, not like a browser with a border. The choice is kept with the person
+on the server, so it follows them to another computer. Only the name is told to the applications; the values stand in one list in the code,
+with a contrast of at least 4.5 for text and 3 for controls, checked by a test.
+The Windows client's window, tabs and own pages follow it while the person is signed in; before and after that the default counts, so nobody sees whose PC it was.
+
 ### Outside websites: an address may be typed, and asked for with one button (owner, 27 December 2026, P374)
 
 - **Decided** (owner: "yes, build the + tab and ask admin button"): the outside window has a `+` for a new tab with one box for an address. A listed site opens there; for any other the tab shows "This site is not on our list. Why do you
   need it?" with "Ask admin to allow". Alt+Space stays for commands only.
 - **Replaces** "no address bar" of 10 December 2026, and the web address in the command box of 27 December 2026.
 - **Why:** a full address is long to type, and the administrator needs all of it to decide quickly. What opens is still only what is on the list; ~~nothing goes to a search engine~~ (replaced the same day, below).
+- **Words in the box** (owner, later on 27 December 2026: "lets change. lets go with 'a' / when she type gst portal, load the duckduckgo results automatically with gst portal as the string"): they open DuckDuckGo's results (`html.duckduckgo.com`) in the
+  same tab, only while that website is on the list. Not searched, because it would carry something of ours or a mistake outside: another kind of address, a mail address, a number address, a
+  name of a private network, the short name of a site of ours; then the box says "This is not a website address. Check it and try again." A full address of our own sites opens in the Desk, as a link to it does. A clicked result is treated as any clicked address. The words stand in no log and never reach our server.
 - **The full address stands in the request only;** logs, alerts and errors hold the host. The part after `?` is deleted with the answer, the rest 30 days later.
 - **Alternative:** a separate "Ask for a website" button.
 - **Where:** guide [outside websites](guides/thin-client-web.md); SOP [approving a website](sop/website-approval.md).

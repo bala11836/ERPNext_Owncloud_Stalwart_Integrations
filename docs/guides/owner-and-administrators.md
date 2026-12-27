@@ -24,8 +24,9 @@ to another one, and how the owner comes back after losing their phone.
    refused in the browser (`server_only`).
    What a new site does by itself (P403): the install sets the formats of the site's locale before a language is chosen; the time from which links of staff records are
    stamped (`hr_link_stamp_since`) is set and recorded as a settings version in one step, so no migrate moves it and no alarm comes by itself. The wizard gives its first user every
-   role there is, but not `Phone Report Reader` nor the roles that open the personal records and accounts these rules know: they are left out, and only the owner gives them. While the wizard runs, and only in its
-   own request, the rights on reports that it makes for the company's country pass; later the same change is refused (`server_only`). **When is it a new site?** While nobody holds System Manager, no owner is
+   role there is, but not `Phone Report Reader`, nor those that open personal records, payments or bank accounts (`Payroll Manager` and the roles of the payment apps too), nor those
+   for daily work with people: they are left out, and only the owner gives them. The rights on reports that the apps write for the first company of a country pass, in the wizard and later, but only word for word as
+   the apps ship them (`administrators.COUNTRY_REPORTS`); every other change is refused (`server_only`). **When is it a new site?** While nobody holds System Manager, no owner is
    recorded or configured, and the owner's record can be read. Frappe's own mark "set-up complete" does not count, so clearing it opens nothing. Run on every change by "New site" on GitHub
    (`tools/new_site/trial.py`): install, wizard over the web, the ways around, three migrates.
 3. The first administrator exists and has a key phone ([first administrator](../sop/first-administrator-and-emergency-sign-in.md),
@@ -135,6 +136,7 @@ delegate ownership to the real owner) installs heads of each dept", then "build 
    department the first administrator chose for themselves (or for a second account of theirs). Only what an owner chose stays, this one or an earlier one: `by` of the entry decides, by that very account. A head from before this rule, or one made on the server, has no known maker and ends too.
    Until then the row says `until_handover` (not for what the person already named as the owner chose); afterwards the owner's list names them under `ended` until they confirm, and the log and the weekly report have the change. The owner may choose them again, and that stays.
    ~~Only what the first administrator chose for themselves ends~~ (*replaced the same day*).
+   Whoever chooses reads it beforehand: `installed_choices` marks such a person `head_until_handover`, by the same rule. Only the first administrator gets the mark; it may show that somebody administers the sign-in service, which an administrator may know.
    If the approved list of the sign-in service cannot be read at that moment, whoever is an administrator only there stays a head; it is tried again every hour, and the owner gets the list again when somebody ended by it.
    A first administrator who is paused gets the same answer everywhere, `admin_paused`: no page, no list, no names, no choosing.
 6. **The owner never holds both either.** An owner who is the HR Head takes that role off before they add themselves as an administrator. When the last administrator goes, the owner still becomes one by itself, which
@@ -142,7 +144,7 @@ delegate ownership to the real owner) installs heads of each dept", then "build 
 7. **A head of a department** sees the department's tasks and chat rooms in every project. Who was one before the update by designation or `Team Task Scope` stays one; afterwards neither makes one.
 
 **No HR Head left** (taken off, the account switched off or deleted, their leaving date passed or the staff record says Left, the handover): the administrators and the owner hear it at once, "There is no HR Head. Choose one.", once for each case (told again at the next hourly look while nobody could be told, by mail at most once in 24 hours); the list goes on saying
-it. A role taken in the database is seen within the hour, and so is a last day that is over. Whoever has left stays on the list, to be taken off, and cannot be chosen (`person_inactive`). The same look (`access.works_here`) decides which administrators can act:
+it. A role taken in the database is seen within the hour, and so is a last day that is over. Whoever has left stays on the list, to be taken off, and cannot be chosen (`person_inactive`); their row is marked `left` while the account is on (the words for it are not agreed yet, so nothing is shown). The same look (`access.works_here`) decides which administrators can act:
 who has left is not counted as the last one and does not vote. They go on hearing every warning while their account is on (`administrators.told`), and may stop a request for the owner's new phone: others write the staff records. No staff record does this to the owner,
 and only the owner or the server changes the state or the leaving date in the owner's own (`owner_only`).
 **When an administrator or HR Head no longer counts by the staff record,** the owner and the person hear at once: "By the staff record, Ravi has left and no longer counts as administrator. If this is wrong, ask HR.", or "... no longer counts as HR Head. ..." (owner, 27 December 2026).
@@ -248,8 +250,11 @@ It replaces decisions 13 and 26 of 1 December 2026 ("the HR Head and the admin")
 - **No administrator sees personal data.** An administrator sees a person's name, department, designation, phone, work mail and account. The HR Head
   (HR Manager) sees everybody's pay, bank details, papers, faces and personnel records; the person their own; the HR Exec what was decided before (no pay).
   The owner sees what the owner saw before, while they are an administrator (the role Owner Records, given and taken by the system only).
+- **The tax papers count as pay** (P403): Form 16, TDS Return and TDS Challan of India Payroll, and on the employee the UAN, the name at the provident fund, the ESIC number and how
+  the salary is paid. The HR Head reads the papers; making and filing them needs the role Payroll Manager, which the owner gives. The text of a report that somebody made into a
+  PDF, which Frappe keeps in its Access Log, is closed to administrators too. A new kind in any app we install stops the check "New site" until somebody has looked at it (`tools/new_site/records.py`).
 - **The roles that open personal data are the owner's to give,** on the phone: HR Manager and every role that reads a personal record type. For an
-  administrator, and for an account without an employee, so are Accounts Manager, Accounts User and the approver roles, also when they come through a Role Profile. The owner gives the Accounts
+  administrator, and for an account without an employee, so are Accounts Manager, Accounts User, the roles of the payment apps (`personal_rules.PAYING`) and the approver roles, also when they come through a Role Profile. The owner gives the Accounts
   roles to anybody, also an outside accountant or auditor without an employee record. An administrator who holds one from
   before loses it once an owner has confirmed on the phone, and it waits for that owner. Before that nothing is taken, also when an owner stands in
   the site config. HR Manager comes off then too and does not wait: an administrator is not the HR Head. An HR Head who is no administrator keeps the role.
@@ -328,11 +333,11 @@ It replaces decisions 13 and 26 of 1 December 2026 ("the HR Head and the admin")
     record". The Monday report still has the line. A record with a field `employee` is about that person, whoever else stands in it.
   - **Only the owner holds the message back,** for an investigation: the HR Head asks with the approval (`hold_back`) or before the first reading
     (`message_hold`), the owner signs (`message_decide`). While the owner has not answered, it waits no longer than the case is open; then the person is told. After the owner's yes
-    it waits `mailbox_hold_days` (14; 1 to 90; the owner's setting, the same as for mailboxes); then the owner is asked again every day. Without an answer the person is told 7 days
-    after that first question. The question is on the owner's phone too (state `Hold`).
+    it waits `mailbox_hold_days` (14; 1 to 90; the owner's setting, the same as for mailboxes); then the owner is asked again every day. Without an answer the person is told
+    **7 days** after that first question, because nobody may be left untold for ever (our default, not the owner's words; `owner_rules.NO_ANSWER_DAYS`). The question is on the owner's phone too (state `Hold`).
   - Every step (asked, refused, opened, ended, told, and what the owner decided about the message) is a line with its reason in the owner's log and, sealed, in the record of what administrators do.
   - **Who made a record, and when, is never written again** (`custom_hr/record_maker.py`, every record type and its rows). A save that sends another `owner` or `creation` is
-    not refused, the two are put back; so "who made it never approves it", "who linked this account" and "they may read it, they made it" cannot be got round. Only a command on
+    not refused, the two are put back (Frappe alone refuses an ordinary save, but takes them at a cancel and in the rows of a record); so "who made it never approves it", "who linked this account" and "they may read it, they made it" cannot be got round. Only a command on
     the server itself may write them; a data import may not.
   - The phone app shows the entry only where `bootstrap` says `answers_personal_records`: the owner, and an HR Head who is no administrator.
   - **Until the phone app has the page on which an HR Head answers,** nobody gets a single record: the question is refused at once (`answers_not_ready`),

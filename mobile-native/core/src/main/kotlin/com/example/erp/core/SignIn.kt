@@ -545,8 +545,8 @@ object SignIn {
         "fa5cc7eaf751",
         // 27 Dec 2026 (additive): 7adbca8070a2, P398, the calls of the app's page "Read one personal record" and its record are covered (`custom_hr/personal_api.py`, `Personal Data Case`); no call changed.
         "7adbca8070a2",
-        // 27 Dec 2026 (additive): 9fd1cbd9a374, P398, the calls of the app's page "Mailboxes" are covered (`custom_hr/mailbox_access.py`, `custom_hr/mailbox_left.py`); no call changed.
-        "9fd1cbd9a374",
+        // 27 Dec 2026 (additive): 8539ce4842cd, P398, the calls of the app's page "Mailboxes" are covered (`custom_hr/mailbox_access.py`, `custom_hr/mailbox_left.py`); no call changed.
+        "8539ce4842cd",
     )
 
     private val encoder = Base64.getUrlEncoder().withoutPadding()

@@ -262,7 +262,13 @@ Made against: v16.60.2 (`2df0425`).
   `custom_hr/hr_writes.py` `install` records the time stamp as a settings version itself; `phone_app/test_reports.py` `_leave_out` takes the
   report reader role off the first administrator; `www/signed_out.py` raises `frappe.Redirect(302)`. In `custom_hr/administrators.py`,
   `guard_share` lets through the row by which Frappe shares an account with its own person at every save (`User.share_with_self`), and
-  `guard_custom_role` the report rights Frappe HR makes for the company's country, only inside the wizard's own request.
+  `guard_custom_role` the report rights ERPNext and Frappe HR write for the first company of a country, only word for word as
+  they ship them (`COUNTRY_REPORTS`; read in their `regional/*/setup.py`). `keep_level` gives the fields Frappe HR adds to Employee their
+  level at once, and makes ERPNext's two bank fields for Italy (`ITALY`) without "fetch from". `refuse_login` takes "Administrator"
+  without a session (`frappe.local.session_obj`) for nobody: with an empty cache `frappe.init` connects as Administrator.
+  `CustomizeGuard` is mixed into Customize Form, because `update_in_custom_field` writes with `db_update` past every hook; virtual fields on
+  record types with hidden fields are refused (`Document.get_valid_dict` computes them with the whole record). `personal_data._show_nowhere`
+  takes the hidden fields out of the search index (`frappe.utils.global_search` asks no level; ERPNext ships `Employee.personal_email` in it).
 - **Upgrade:** **re-check:** "New site" (`.github/workflows/new-site.yml`) runs by itself when a pin changes and must pass.
 - **Made against:** Frappe 16.63.1, ERPNext 16.62.0, Frappe HR 16.60.2.
 
@@ -1406,6 +1412,9 @@ Made against: v16.60.0 (`1b2d7e0`). See also FRAPPE-5, -7, -8.
   itself (`database/query.py`, `check_filter_field_permission`): look at it again, our guide relies on it.
   **Upgrade: re-check** each of these, new modules for Insights' list (`personal_rules.OPEN_MODULES`, also for texts and reports: `OPEN_TEXT`, `OPEN_REPORTS`), new personal types and fields, and the tests of the SOP [personal data](sop/personal-data.md), "Checks on the test site".
   **Silent** if a wrapped function moves: old values or files show again.
+  Since P403 also India Payroll (`TAX_PAPERS`, its rows of System Manager become Owner Records and the HR Head gets read, report, export and print; five fields on Employee), the roles of
+  payment_integration_utils and razorpayx_integration (`PAYING`), and Frappe's `Access Log.page` on level 2 (`frappe.utils.print_format.report_to_pdf` keeps the whole report there). "New site"
+  asks a real site with all our apps for every record type with such a field that an administrator reads, and stops at one nobody has looked at (`tools/new_site/records.py`, `REVIEWED`).
   Since the third review also: the arguments of every read Frappe gives a text (`personal_calls.SHAPES`: `model/qb_query.py` execute, `Database.get_value`, `exists`,
   `count`, `get_single_value`, `get_last_doc`; the forms of fields and filters in `database/query.py`) and the names of its other functions (`personal_templates._PLAIN`; a
   new one is not there until it is added): **re-check** both at every upgrade; `before_rename` on every record type (`model/rename_doc.py` rewrites links by a query); a mixin on Frappe HR's
@@ -1413,9 +1422,9 @@ Made against: v16.60.0 (`1b2d7e0`). See also FRAPPE-5, -7, -8.
   every party type of the account type when none is given). Look for new reports and tools of that kind.
 
 
-- **Who made a record is never written again** (27 December 2026; `custom_hr/record_maker.py`, every record type). Frappe (read in v16.63.1) writes `owner` and
-  `creation` of an existing record as a client sends them (`Document._save`, `db_update`) and compares the **sent** owner when it asks for rights
-  (`permissions.get_doc_permissions`, `is_user_owner`). A permission hook and an event for `"*"` put the stored ones back. **Upgrade: re-check** that the hooks of `"*"`
+- **Who made a record is never written again** (27 December 2026; `custom_hr/record_maker.py`, every record type). Frappe (v16.63.1) refuses another `owner` or
+  `creation` in a save, submit or change after the submit (`Document.validate_set_only_once`), but stores them as sent at a cancel (`frappe.client.save` with docstatus 2)
+  and in the rows of a record, and compares the **sent** owner when it asks for rights (`permissions.get_doc_permissions`, `is_user_owner`). A permission hook and an event for `"*"` put the stored ones back. **Upgrade: re-check** that the hooks of `"*"`
   are still asked before those of the record type and before the owner is compared (`has_controller_permissions`, `reversed`), that `before_validate`, `before_cancel` and
   `before_update_after_submit` still run before `db_update`, and that `set_user_and_timestamp` still fills a new record itself. **Silent** if it breaks: whoever made a record could approve it.
 

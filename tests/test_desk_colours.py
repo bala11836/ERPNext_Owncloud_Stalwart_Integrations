@@ -189,6 +189,9 @@ class OneList(unittest.TestCase):
         for name, text in READ.items():
             self.assertEqual(desk_colours.BLOCK.findall(text), [desk_colours.block(name in desk_colours.TS)], name)
 
+    def test_the_windows_clients_pages(self):
+        self.assertEqual((ROOT / desk_colours.CSS).read_text(encoding='utf-8'), desk_colours.sheet())
+
     def test_only_a_name_is_told(self):
         self.assertIn('dark:dark(),colour:look.colour}', PAGE)
         self.assertIn('applyDeskColour(e.data.colour, e.data.dark === true);',

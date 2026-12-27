@@ -331,6 +331,31 @@ class Owner(SiteTest):
         self.save_page('Phone App Settings', {'remind_hours': 4}, 'admin@x')  # the rest is the admin's
         self.assertEqual(self.a.values()['lock_away_minutes'], 10)
 
+    def test_copies_of_the_screen_are_blocked_until_the_owner_says_no(self):
+        """Fails if the Windows client hears anything but yes or no, if an administrator can switch it, on the page or around it, or
+        if a change is not kept as a version and told to the owner."""
+        name, answered = 'erpnext_drive_integrations.thinclient_sessions.desktop_client_api', []
+        self.frappe.whitelist = lambda **kw: (lambda fn: answered.append((fn.__name__, kw)) or fn)
+        forget(name)
+        self.addCleanup(forget, name)
+        api = importlib.import_module(name)
+        self.assertEqual(answered, [('settings', {'methods': ['GET']})])  # no guest
+        self.assertEqual(api.settings(), {'screen_copies_blocked': True})
+        label, page = self.a.BY_KEY['screen_copies_blocked'].label, 'Phone App Settings'
+        with self.assertRaises(Refused):
+            self.save_page(page, {'screen_copies_blocked': 'no'}, 'admin@x')
+        self.save_page(page, {'remind_hours': 4}, 'owner@x')
+        self.assertEqual((api.settings(), self.site.notices), ({'screen_copies_blocked': True}, []))
+        self.save_page(page, {'screen_copies_blocked': 'no'}, 'owner@x')
+        self.assertEqual(api.settings(), {'screen_copies_blocked': False})
+        self.assertEqual((len(self.site.notices), self.site.mails), (1, [(('owner@x',), label)]))
+        newest = self.site.versions[-1]
+        self.assertEqual((json.loads(newest.settings)['app']['screen_copies_blocked'], newest.changed_by), ('no', 'owner@x'))
+        self.save_page(page, {'screen_copies_blocked': 'yes'}, 'owner@x')
+        self.site.singles[page]['screen_copies_blocked'] = 'no'  # written around the page
+        self.a.forget_newest()
+        self.assertEqual(api.settings(), {'screen_copies_blocked': True})
+
     def test_before_is_what_the_database_holds_not_what_the_form_claims(self):
         self.save_page('Phone App Settings', {'lock_away_minutes': 10}, 'owner@x')
         module = self.fresh('doctype.phone_app_settings.phone_app_settings')

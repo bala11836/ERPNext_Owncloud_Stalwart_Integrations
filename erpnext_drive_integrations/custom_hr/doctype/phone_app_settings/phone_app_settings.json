@@ -108,6 +108,7 @@
   "thinclient_ticket_proof",
   "thinclient_key_days",
   "browser_signin_block",
+  "screen_copies_blocked",
   "phone_key_only",
   "signin_person_check",
   "section_fence",
@@ -897,6 +898,15 @@
    "default": "no",
    "permlevel": 1,
    "description": "Default no; allowed yes or no. Or on a thin client, and on a phone only with our phone app. Look at the report of who would be refused first. The owner."
+  },
+  {
+   "fieldname": "screen_copies_blocked",
+   "label": "Block copies of the screen in ERP Desktop",
+   "fieldtype": "Select",
+   "options": "yes\nno",
+   "default": "yes",
+   "permlevel": 1,
+   "description": "Default yes; allowed yes or no. A screenshot or a recording by another program does not show its window; it pauses only while the person shares the whole screen or a helper looks. A program that is open follows within 10 minutes. The owner."
   },
   {
    "fieldname": "phone_key_only",

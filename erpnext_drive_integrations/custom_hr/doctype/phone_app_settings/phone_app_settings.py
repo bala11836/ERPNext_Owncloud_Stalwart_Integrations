@@ -24,6 +24,8 @@ class PhoneAppSettings(Document):
         # at once when it changes (the hourly check keeps it standing).
         self.flags.signature_was = app_settings.effective(app_settings.BY_KEY['decision_signature'],
                                                           previous.get('decision_signature'))
+        self.flags.copies_was = app_settings.effective(app_settings.BY_KEY['screen_copies_blocked'],
+                                                       previous.get('screen_copies_blocked'))
         roles = set(frappe.get_all('Role', pluck='name'))
         try:
             values = app_settings.validate(stored, previous, is_owner(), roles, held)
@@ -51,3 +53,7 @@ class PhoneAppSettings(Document):
         if was is not None and was != self.get('decision_signature'):
             app_settings.forget_newest()
             app_settings.signature_notice()
+        was, now = (self.flags or {}).get('copies_was'), self.get('screen_copies_blocked')
+        if was is not None and was != now:
+            # It guards the owner's data: a change made in the owner's name reaches the owner, not only the version history.
+            app_settings.tell_owners(app_settings.BY_KEY['screen_copies_blocked'].label, f'{was} -> {now}')

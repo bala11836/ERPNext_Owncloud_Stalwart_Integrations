@@ -24,6 +24,8 @@ ended. **Never** the sites visited, page titles or anything typed (owner, 13 Dec
   readers; P329: "LocalSend transfers" (`/app/localsend-transfer`), only for System Manager.~~ Since P369 step 1 both
   are sections of Admin's tab "Thin clients" (`/thin-clients`, `admin_board/desk.py`), each with the same rule;
   `localsend_api.transfers` (GET, System Manager, newest first, at most 200) fills the LocalSend section.
+- `desktop_client_api.py`: what our Windows client asks for itself (P198): `settings` (GET, signed in) answers
+  `{screen_copies_blocked: true|false}` from Phone App Settings; only the owner changes it.
 - `localsend.py` (no Frappe) and `localsend_api.py`: P329, the LocalSend transfer record (below).
 - `setup.py`: the role "Personal profile on thin clients": given to each new user (User `before_insert`) and, once, to
   everyone at the first migrate (`install`).

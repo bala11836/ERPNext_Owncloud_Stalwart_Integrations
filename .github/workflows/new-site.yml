@@ -1,0 +1,41 @@
+# A brand-new site with the versions we pin (P403): our app installs, two migrates, Frappe's setup wizard makes the first
+# administrator over the web, and nobody can bring the set-up about again. Everything on the runner, made-up names, nothing private.
+name: New site
+on:
+  workflow_dispatch:      # by hand, when the path filters below skip a commit
+  push:
+    branches: ['p198/**', main]
+    paths: &paths ['tools/new_site/**', '.github/workflows/new-site.yml', 'deployment/upstream-lock.json', 'deployment/build-lock.json',
+                   'erpnext_drive_integrations/hooks.py', 'erpnext_drive_integrations/**/hooks.py', 'erpnext_drive_integrations/**/setup.py',
+                   'erpnext_drive_integrations/custom_hr/**', 'erpnext_drive_integrations/portal/s*.py', 'erpnext_drive_integrations/phone_app/test_reports.py',
+                   'erpnext_drive_integrations/**/doctype/*settings/**', 'erpnext_drive_integrations/www/signed_out.py']
+  pull_request:
+    paths: *paths
+permissions:
+  contents: read
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+jobs:
+  site:
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: The database, Redis and Python we pin
+        run: |
+          image() { python3 -c "import json;print(json.load(open('deployment/stacks/erp.compose.json'))['services']['$1']['image'])"; }
+          docker network create site
+          docker run -d --name db --network site -e MARIADB_ROOT_PASSWORD=throwaway "$(image db)" \
+            --character-set-server=utf8mb4 --collation-server=utf8mb4_unicode_ci --skip-character-set-client-handshake
+          docker run -d --name redis --network site "$(image redis-cache)"
+          docker run -d --name erp --network site -v "$PWD:/src:ro" "$(python3 -c "import json;print(json.load(open('deployment/build-lock.json'))['python_image'])")" sleep infinity
+      - name: Frappe, ERPNext, Frappe HR and our app
+        run: docker exec erp bash /src/tools/new_site/prepare.sh
+      - name: Install, migrate, wizard, migrate, and the ways around
+        run: docker exec -w /bench/sites erp /bench/env/bin/python -u /src/tools/new_site/trial.py
+      - name: What the server wrote
+        if: failure()
+        run: docker exec erp bash -c 'tail -n 150 /bench/logs/web.txt; tail -n 80 /bench/logs/frappe.log' || true

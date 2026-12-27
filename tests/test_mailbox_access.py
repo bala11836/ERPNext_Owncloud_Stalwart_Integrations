@@ -587,6 +587,7 @@ class OneBadAnswer(Site):
         self.assertEqual(self.mail.reads(MEENA, 'old@x'), 'member')
 
     def test_one_missing_account_or_one_missing_answer_forgets_nothing(self):
+        self.assertEqual(access_.MISSING_TIMES, 5)
         number = self.mail.of('old@x')
         row = self.mail.rows.pop(number)
         for _ in range(access_.MISSING_TIMES + 2):

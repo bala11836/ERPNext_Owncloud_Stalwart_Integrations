@@ -96,9 +96,11 @@ and the settings-signing key (it stays on the production host, root-only).
   never clash.
 - **Deny by default** (6 December 2026): admins reach everything; phones and thin clients reach only the server tag
   on 443. Each wider rule is a decision of its own.
-- **Thin clients reach the call server's media port** (owner, 25 December 2026, P140: calls only over the private network): UDP
+- **Thin clients and phones reach the call server's media port** (owner, 25 December 2026, P140: calls only over the private network): UDP
   7882 on `tag:erp`, one way. The operator's `check_calls.py` proves that the server carries the tag, and the
   server's own firewall lets that port in from the private network's interface only ([calls in chat](../sop/chat-calls.md), step 4).
+  The phones' line came on 27 December 2026: without it a call on a phone would have no sound and no picture. The phone app has no
+  calls yet.
 - **A build VM, reached only by a developer PC on SSH** (owner, 8 December 2026, "go headscale"): `tag:builddev`
   reaches `tag:buildvm` on port 22; the VM reaches nothing and the PC reaches nothing else. Decision log, "A build VM
   on the private network, reached only by a developer PC on SSH (P29)". How to add one: the

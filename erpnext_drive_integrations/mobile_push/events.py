@@ -3,7 +3,8 @@ to whom, is decided by the notification service (`notifications/events.py`), whi
 
 One alert is this module's own (P396; the owner and the MD, 25 December 2026): "Your access in the app has changed.", to
 the person whose role, place in a site's team or account changed, whoever changed it and wherever (the phone, a computer,
-the Desk): it follows the save of the User or the Field Site itself. It names nothing (`rules.ACCESS_CHANGED`)."""
+the Desk): it follows the save of the User or the Field Site itself, and a head of a department who was chosen or taken off
+(`custom_hr/installed.py`), which no role shows. It names nothing (`rules.ACCESS_CHANGED`)."""
 import frappe
 
 
@@ -41,7 +42,9 @@ def on_user_update(doc, method=None):
         if last:
             _queue('last_alert', user=doc.name, kind=rules.ACCESS_CHANGED)
     elif before and (_roles(doc) != _roles(before) or not before.get('enabled')):
-        _access_changed([doc.name])
+        from erpnext_drive_integrations.custom_hr import installed
+        if not (before.get('enabled') and installed.quiet_roles(_roles(doc) ^ _roles(before))):
+            access_changed([doc.name])
 
 
 def _roles(doc):
@@ -51,7 +54,7 @@ def _roles(doc):
 def on_site_update(doc, method=None):
     """P396: who got, lost or changed a place in this site's team (all of them when the site is switched on or off)."""
     before, now = _places(_before(doc)), _places(doc)
-    _access_changed([user for user in {*before, *now} if before.get(user) != now.get(user)])
+    access_changed([user for user in {*before, *now} if before.get(user) != now.get(user)])
 
 
 def _places(doc):
@@ -68,7 +71,7 @@ def _places(doc):
     return found
 
 
-def _access_changed(users):
+def access_changed(users):
     """One alert to each of these people, after the commit, once in this request however many saves it makes. Also to
     the person who made the change, when it is their own access. Not while the site is installed, migrated or patched."""
     from erpnext_drive_integrations.mobile_push import rules, sender

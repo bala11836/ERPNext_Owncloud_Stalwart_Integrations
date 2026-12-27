@@ -274,6 +274,7 @@ System Manager without one is let in, with `employee` null and no `check_in_site
 | `manager` | true for the admin: a System Manager, or the user Administrator (the role "Field Attendance Manager" is retired, owner 1 December 2026) |
 | `hr` | true for an HR Manager or HR User (P158). A hint for the app's menus; every call checks the roles itself |
 | `hr_head` | true for the HR Head: the role HR Manager, who works across every project (P159) |
+| `chooses_heads` | true for the owner, and before the handover for the first administrator: show the page "Heads and administrators" (P398) |
 | `server_now` | The server's clock (the site's local time, `YYYY-MM-DD HH:MM:SS`) |
 | `server_now_utc` | The same moment in UTC, ISO 8601 with its offset: `2026-12-01T03:30:00+00:00` (P158) |
 | `time_zone` | The site's time zone (System Settings), for example `Asia/Kolkata`; null if it cannot be read (P158) |
@@ -3197,7 +3198,7 @@ off for longer still gets it when it comes back); `remove` and `send_wake` a day
 
 ### `access_changed`: the person's own access changed (P396, 25 December 2026)
 
-After a role, a place in a site's team or the account of a person changed, one message of kind `access_changed` goes to that
+After a role, a place in a site's team, a department somebody heads or the account of a person changed, one message of kind `access_changed` goes to that
 person's phone, with nothing but `v`, `kind` and `alert_id`. The app shows its own fixed sentence, "Your access in the app has
 changed.", and takes nothing from the message: the open app reads `bootstrap` again (first finishing what is open), a closed one
 at its next opening. An app that does not know the kind drops it. It has no `mark`: its entry goes with the next start answer.
@@ -3523,15 +3524,48 @@ not away). The owner's own calls do not hang on them, so nobody can lock the own
 
 ### Who is installed: heads, HR Head, administrators (27 December 2026; the phone app has no screen for it yet)
 
-| What | Call | Sends | Answers |
-|:--|:--|:--|:--|
-| The list: for the owner, and before the handover for the first administrator | `installed_list` (GET) | | `items` (`role`: `administrator`, `hr_head`, `department_head`; `user`, `full_name`, `department`, `by`, `by_name`, `at`: null from before this rule or when the server did it; `enabled`, `owner`, `both_roles`: the account of the same person in the other role; `same_name`: only the name is the same; `was_hr_head`: the HR Head's role was taken at the handover), `to_confirm`, `mark`, `no_hr_head` |
-| Install one | `installed_give` | `user`, `role`, `department` (only for `department_head`) | `code`, `user`, `role` |
-| Take one off | `installed_take` | the same | the same; an administrator taken off by the owner as `administrator_remove` |
-| The owner confirms what they saw | `installed_confirm` | `mark` of the list | `code`; `request_too_old`: the list changed since, read it again |
+Method path `erpnext_drive_integrations.custom_hr.installed.<call>`. For the owner, and before the handover for the first administrator; everybody else gets
+`owner_only`. The start answer (`bootstrap`) says with `chooses_heads` (true or false) whether to show the page; missing means no.
+These calls are not yet in the list the `contract` number is made of (`contract.py`), so the number did not change: the app's own change adds them with its screen.
+
+| Call | Takes | Answers |
+|:--|:--|:--|
+| `installed_list` (GET) | nothing | the fields of the next table |
+| `installed_choices` (GET) | nothing | `code`, `people`: `user` (what `installed_give` takes), `full_name`, `department` (its record name, or null), `sign_in_name` (or null until the person has signed in once), enabled accounts only; `departments`: `name` (what `installed_give` takes) and `label` (what to show) |
+| `installed_give` (POST, signed) | `user`; `role`: `administrator`, `hr_head` or `department_head`; `department`: only for `department_head`; `request_id` | `code` `done`, `user`, `role` |
+| `installed_take` (POST, signed) | the same | the same; an administrator taken off by the owner: also what `administrator_remove` answers |
+| `installed_confirm` (POST, signed) | `mark` of the list that was shown; `request_id` | `code` `done`; `request_too_old`: the list changed since, read it again |
+
+| `installed_list` answers | What it is |
+|:--|:--|
+| `code` | `done` |
+| `items` | one row for each role a person holds, as below |
+| `to_confirm` | true for an owner who has not confirmed the list yet |
+| `mark` | goes back with `installed_confirm` |
+| `no_hr_head` | true: nobody with an enabled account is the HR Head |
+| `handover_done` | false until the first owner has confirmed |
+| `both_until_handover` | the caller's own account while they may choose themselves as HR Head although they are an administrator (show "Until the handover only."), else null |
+| `setup_line` | for the first owner until they confirm the list: one line on what was done during set-up without a message, else null |
+| `setup_uncounted` | the parts that could not be counted or read; there is no text for it, show nothing |
+| `no_top_line` | for the first owner until they confirm the list: one line naming the departments without a head and the projects without a project manager, else null (its wording is proposed) |
+
+| A row of `items` | What it is |
+|:--|:--|
+| `role` | `administrator`, `hr_head`, `department_head` |
+| `user`, `full_name` | the account and the name |
+| `department` | the record name for a head, else null |
+| `by`, `by_name`, `at` | who chose them and when (the site's own time); null from before this rule; `by_name` also null when it was done on the server |
+| `enabled` | whether the account is on |
+| `owner` | whether it is the owner's account |
+| `unknown` | true: holds the role, but the record does not know them (given in the database) |
+| `both_roles` | the account of the same person in the other role (their own when one account holds both), or null |
+| `until_handover` | true for one person who holds both while the site is set up |
+| `same_name` | true: an administrator and an HR Head have the same name; it may be two people |
+| `was_hr_head` | true: the HR Head's role was taken off this administrator |
 
 They stand in `custom_hr/installed.py`. `owner_state` answers `list_to_confirm` to the owner while the list waits; it blocks nothing. Refusals beside those of
-`administrator_add` and `administrator_remove`: `two_roles` (an administrator is never the HR Head, with a second account neither).
+`administrator_add` and `administrator_remove`: `two_roles` (an administrator is never the HR Head, with a second account neither, the owner neither). The texts of
+the screen are in the guide, section 3a. The person who was chosen or taken off gets `access_changed`; `access_number` changes for a head of a department too.
 
 ### Who can see a department, a project or a group (27 December 2026; the phone app has no screen for it yet)
 

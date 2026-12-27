@@ -86,7 +86,8 @@ accepted at once (step 1) only the owner stops. That it was the master password 
 | `administrator_protected` | "Only the owner can change an administrator." |
 | `admin_paused`; `admin_not_confirmed` | "This administrator is paused. Only the owner can lift it."; "The owner has not confirmed this administrator." |
 | `already_admin`, `not_admin`, `already_paused`, `not_paused`, `owner_exists` | "This is already done." |
-| `own_request`, `two_roles` (its own text is proposed); `not_found`, `person_inactive` | "Choose another person."; "This person was not found or cannot sign in." |
+| `two_roles` (27 December 2026) | "One person cannot be administrator and HR Head. Choose another person." |
+| `own_request`; `not_found`, `person_inactive` | "Choose another person."; "This person was not found or cannot sign in." |
 | `role_profile`; `last_admin` | "This person's roles come from a role profile. Change the profile first."; "This is the last administrator who can sign in." |
 | `no_owner`, `not_named`; `owner_named_already` | "There is no owner yet."; "An owner has already been named." |
 | `several_owners`, `owner_record_unreadable`, `server_only` | "This needs the person who runs the server." |
@@ -115,14 +116,47 @@ delegate ownership to the real owner) installs heads of each dept", then "build 
    (then there may be several). An administrator installed by them installs nobody. The HR Head's role is given and taken by these calls and on the server only (`owner_phone_only`).
 2. **At the handover** (the owner confirmed) this ends in the same moment: from then on only the owner installs and takes off.
 3. **The new owner sees the list once:** name, role, by whom, when. They confirm it, or take somebody off first. Until then the list is shown again and the weekly report says so. It
-   blocks nobody's work. If somebody came or went since the owner opened the list, the confirmation is refused (`request_too_old`) and the list read again. The next owner sees it once too; and so does
+   blocks nobody's work. Whoever holds one of the two roles without the record knowing it (written into the database on the server) stands on the list marked `unknown`; such an administrator is
+   refused every request until the owner chooses them or takes them off. If somebody came or went, was renamed, switched on or off, or turned out to hold both roles since the owner opened the list, the confirmation is refused (`request_too_old`) and the list read again. The next owner sees it once too; and so does
    an owner from before this rule, after the update.
 4. **An administrator is never the HR Head,** with a second account neither. Two accounts count as one person when they share the employee record, a mobile number, a private mail address, a
-   passport or PAN number, the same sign-in, or the name together with the day of birth. The same name alone is only marked on the list. Both the HR Head and a head of a department need an active employee record.
-5. **Somebody who holds both today,** one person setting up everything: they keep both while the site has no owner. At the handover, and at an update of a site whose owner has confirmed, they stay administrator
-   and the HR Head's role comes off. The list shows it, and that there is no HR Head: the owner installs one. Two accounts of one person found later stand on the list; nothing is taken by itself.
-6. **The owner's own account may hold both.** The owner stands above them, and becomes the administrator by itself when the last one goes: that must never fail.
+   passport or PAN number, the same sign-in, or the name together with the day of birth. The same name alone is only marked on the list. An owner who is no administrator may be the HR Head. Both the HR Head and a head of a department need an active employee record.
+5. **One person who sets up everything:** before the handover the first administrator may choose themselves as the HR Head too, nobody else (`both_until_handover`; the screen says "Until the handover only."). The
+   list says so while it lasts (`until_handover`), and so does the function for the weekly report (`both_roles`). At the handover, and at an update of a site whose owner has confirmed, they stay administrator
+   and the HR Head's role comes off; it cannot be given again, on the server neither. If it cannot be taken (a role profile), the handover goes on, the list shows both and it is tried again every hour.
+   Two accounts of one person found later stand on the list; nothing is taken by itself.
+6. **The owner never holds both either.** An owner who is the HR Head takes that role off before they add themselves as an administrator. When the last administrator goes, the owner still becomes one by itself, which
+   never fails, and an HR Head's role of theirs comes off in the same step; a second account of theirs is only shown. ~~The owner's own account may hold both~~ (*replaced the same day,* 27 December 2026).
 7. **A head of a department** sees the department's tasks and chat rooms in every project. Who was one before the update by designation or `Team Task Scope` stays one; afterwards neither makes one.
+
+**No HR Head left** (taken off, the account switched off or deleted, the handover): the administrators and the owner hear it at once, "There is no HR Head. Choose one.", once for each case; the list goes on saying
+it. A role taken in the database is seen within the hour.
+
+**While the site is being set up** (until the first owner has confirmed), and in a window the owner opened, nobody is told any of this: no message that somebody was chosen or taken off, none about a missing HR Head, none about a browser
+pass. The owner, 27 December 2026: "exempt all this ethic stuff from implementation and migration phase. otherwise everybody gets too many messages". It is all written down and stands on the owner's list; at the
+handover the message about a missing HR Head goes out once, if it is true. Alarms go on (a role changed around the system, a pause, the browser rule switched off). Asked in one place: `installed.quiet`, which asks `personal_window.quiet`.
+Set-up lasts as long as no owner is named and confirmed, and there is no time limit yet: an administrator could put it off. So the list says that the handover has not happened (`handover_done`).
+The first owner's list carries one line without names until they confirm it (agreed with the MD's agent, 27 December 2026): "During set-up, 3 mailboxes were opened in an emergency and 5 personal records were read." It is
+left out when both are 0. The numbers come from `during_setup()` of `mailbox_access.py` and `personal_window.py`; if one cannot be read there is no line and `setup_uncounted` names it, never a 0.
+A second line (proposed) names the departments without a head and the projects without a project manager: "Nobody can let people in here yet: project A, Stores." (`areas.without_top()` of Team Tasks). It blocks nothing.
+
+**The person hears of it** after that: the phone app's own alert "Your access in the app has changed." (`access_changed`), its kind only, for all three roles; an administrator also gets the messages agreed before.
+
+**The screen** (agreed by the owner on 27 December 2026; "Until the handover only." with the MD's agent the same day). "Priya", "Accounts" and "Meena" are examples:
+
+| Situation | Text | Choices |
+|:--|:--|:--|
+| Name of the screen | Heads and administrators | Choose a person |
+| What the person becomes | What should Priya be? | Head of a department, HR Head, Administrator |
+| Which department | Which department does Priya head? | the departments |
+| Before the fingerprint | Priya will be the head of Accounts. | Choose, Cancel |
+| The same, HR Head | Meena will be the HR Head. This person sees everybody's pay and personal records. | Choose, Cancel |
+| The same, the first administrator themselves | the same, with "Until the handover only." | Choose, Cancel |
+| Done | Priya is now the head of Accounts. | Back |
+| Taking off | Take Priya off as head of Accounts? | Take off, Cancel |
+| Both roles in one person | One person cannot be administrator and HR Head. Choose another person. Nothing was changed. | choose another |
+| The new owner's list, once | These people were chosen before you became the owner. Do you know them all? | Yes, confirm the list; Take off (beside each name); Later |
+| No HR Head | There is no HR Head. Choose one. | Choose a person |
 
 When two departments are merged, the heads of the one that goes are taken off and the owner gets the list again.
 
@@ -139,7 +173,7 @@ All by the owner on 25 December 2026, unless a line says otherwise.
 | The first administrator names the owner once; after that only the owner passes it on | Whoever sets the system up must not keep the last word over it |
 | Only the owner adds or removes administrators. Before the handover the first administrator may add them (27 December 2026; until then: the owner only) | Otherwise one administrator could remove the others |
 | Heads, HR Head and administrators are installed by the owner, before the handover by the first administrator; the new owner confirms the list once (27 December 2026) | Whoever sets the system up must not leave people in it whom the owner does not know |
-| Administrator and HR Head are two people (27 December 2026) | Who runs the technology has no business in personal records |
+| Administrator and HR Head are two people, the owner included (27 December 2026) | Who runs the technology has no business in personal records |
 | Administrators are equal and cannot touch each other's role | The same |
 | The last administrator may leave only when the owner can take over | Somebody must be able to run the system |
 | The emergency pause; only the owner lifts it | An administrator whose phone is stolen must be stopped at once, also when the owner is not there |

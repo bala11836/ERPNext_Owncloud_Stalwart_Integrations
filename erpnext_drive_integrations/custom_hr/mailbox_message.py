@@ -1,8 +1,8 @@
 """The person whose mailbox was opened in an emergency is told (owner, 27 December 2026: "build the message after the 24 hours").
 
-* **One message,** in the Desk and to their own mailbox, when the opening is over. An administrator may set `mailbox_opened_message` to
-  `at_once` instead: then at the start, and once more only if it ended earlier than was said. There is no value for "never". What the setting
-  was at the start counts for that opening; a change of it is a line in Monday's report.
+* **One message,** in the Desk and to their own mailbox, when the mailbox opens, and once more only if it ended earlier than was said. An
+  administrator may set `mailbox_opened_message` to `over` instead: then when the opening is over. There is no value for "never". What the
+  setting was at the start counts for that opening; a change of it is a line in Monday's report.
 * **Not** for a shared mailbox and not to somebody who has left (that is a line in the report).
 * **Only the owner holds it back,** for an investigation: the HR Head asks, the owner signs. While nobody answered it waits no longer than the
   end of the opening. After `mailbox_hold_days` the owner is asked again, every day, and it is a line in the report.
@@ -18,7 +18,7 @@ import frappe
 
 from erpnext_drive_integrations.custom_hr import content_guard as guard, owner_rules as rules, ownership, request_log
 
-WHEN = 'mailbox_opened_message'      # app_settings.py: over, at_once; an administrator's
+WHEN = 'mailbox_opened_message'      # app_settings.py: at_once, over; an administrator's
 HOLD_DAYS = 'mailbox_hold_days'      # app_settings.py: 14, 1 to 90; the owner's
 AGAIN_SECONDS = 3600                 # a mail that failed is tried again so often
 DAY = 86400

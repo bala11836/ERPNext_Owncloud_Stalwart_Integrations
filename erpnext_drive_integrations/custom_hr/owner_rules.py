@@ -86,7 +86,7 @@ TEXTS.update({
     'acting_refused': 'You cannot open the Desk as {name}. Sign in as yourself.',
     'notice_acting_refused': '{by} tried to open the Desk as {name} on {day} at {time}. It was refused.',
     'notice_time_zone': '{by} changed the time zone from {before} to {after}.',
-    # To the person whose mailbox was opened in an emergency (mailbox_message.py): when it is over, or at once.
+    # To the person whose mailbox was opened in an emergency (mailbox_message.py): at once, or when it is over.
     'notice_mailbox_opened': 'Your mailbox was opened for {name} from {start} to {end}. Reason: {reason}. Questions? Ask HR.',
     'notice_mailbox_open_now': 'Your mailbox is open for {name} until {end}. Reason: {reason}. Questions? Ask HR.',
 })

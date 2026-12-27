@@ -975,9 +975,9 @@
    "fieldname": "mailbox_opened_message",
    "label": "When a person hears that their mailbox was opened in an emergency",
    "fieldtype": "Select",
-   "options": "over\nat_once",
-   "default": "over",
-   "description": "Default over; allowed over, at_once. Over: when it is over; at_once: when it opens, and again only if it ended earlier than said. It counts for openings that start after the change. The administrator."
+   "options": "at_once\nover",
+   "default": "at_once",
+   "description": "Default at_once; allowed at_once, over. At_once: when it opens, and again only if it ended earlier than said; over: when it is over. It counts for openings that start after the change. The administrator."
   },
   {
    "fieldname": "mailbox_hold_days",

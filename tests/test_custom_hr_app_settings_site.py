@@ -412,7 +412,7 @@ class TheMailboxApproval(SiteTest):
             with self.assertRaises(Refused):
                 self.save_page(page, {'mailbox_hold_days': 30}, 'admin@x')
             told.assert_not_called()
-            self.save_page(page, {'mailbox_opened_message': 'at_once'}, 'admin@x')
+            self.save_page(page, {'mailbox_opened_message': 'over'}, 'admin@x')
             told.assert_called_once_with('admin@x')
 
 

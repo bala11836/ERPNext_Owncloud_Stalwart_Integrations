@@ -72,8 +72,8 @@ minute apart), also after the stop.
    - **Somebody's personal one, in an emergency:** read only, with a reason, for 24 hours (the owner's setting). It ends by itself, also when the
      business system is away. Nothing makes it longer: afterwards it is a new decision with a new reason.
      **The person hears it,** in the Desk and by mail to their own mailbox: who, from when to when, and the reason. When, an administrator sets
-     (`mailbox_opened_message`): when it is over, or at once (then again only if it ended earlier than said). There is no "never".
-   - **The owner alone holds that message back,** for an investigation. The HR Head asks, when opening or later; the owner signs. Until the owner has
+     (`mailbox_opened_message`): at once, which it starts with (owner, 27 December 2026; replaces ~~when it is over~~ of the same day), and again only if it ended earlier than said; or when it is over. There is no "never".
+   - **The owner alone holds that message back,** for an investigation. The HR Head asks, when opening (with "at once" later is too late for the first message) or later; the owner signs. Until the owner has
      answered it waits, but no longer than the end of the opening. After 14 days (the owner's setting) the owner is asked again, every day.
    - **An HR Head's own mailbox:** the owner decides, under the same rules. An HR Head who should read something themselves asks another HR Head, or the owner.
 3. **A mailbox is taken away.** The administrator or the HR Head removes it. Nobody is asked, because nothing opens.
@@ -211,7 +211,7 @@ alone), POST, signed, with `request_id`. Holding back works only once `notice_ma
 | `cloud_content_guard.groups` (site config) | `Mail Archive Readers`, `authentik Admins` | more names; the two always count, and every administrator of the sign-in service whatever the group | operator |
 | `mailbox_approval` (Phone App Settings) | watch | off: nobody is told of a mailbox; watch: it opens, the HR Head is told; on: it stays closed until the HR Head approved it | owner |
 | `mailbox_emergency_hours` (Phone App Settings) | 24 | 1 to 72 | owner |
-| `mailbox_opened_message` (Phone App Settings) | over | over: when it is over; at_once: when it opens | administrator |
+| `mailbox_opened_message` (Phone App Settings) | at_once | at_once: when it opens; over: when it is over | administrator |
 | `mailbox_hold_days` (Phone App Settings) | 14 | 1 to 90 | owner |
 | `cloud_mailbox_access.token_sha256` (site config) | none: the program gets no answer, nothing opens | 64 hex digits | operator |
 | How often the program asks | every minute | the timer | operator |

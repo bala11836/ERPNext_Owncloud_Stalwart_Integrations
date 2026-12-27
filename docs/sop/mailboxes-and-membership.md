@@ -42,8 +42,8 @@ mail meant for others, so the steps are written here.
    - Somebody's personal mailbox: only after the staff record says Left and the person's account is switched off, or as an emergency for 24 hours. Read only.
      What the reader copies meanwhile stays with them.
    - A new shared mailbox: the HR Head first puts it on the list of shared mailboxes. The archive and the accounts of programs never open.
-   - **The person reads your reason:** after an emergency (or at once, as the administrator has set it) they get a message with who, from when to when, and
-     why. For an investigation ask the owner to hold it back, best when you open the mailbox. Only the owner can.
+   - **The person reads your reason:** at once, when an emergency opens (or when it is over, as the administrator has set it), they get a message with who, from when to when, and
+     why. For an investigation ask the owner to hold it back, in the same step as you open the mailbox: a minute later they may know. Only the owner can.
    - Nobody for themselves. An emergency that is over is asked for again, with a new reason.
 2. **Closing it:** the HR Head closes it on the key phone. The administrator adds nobody by hand on the mail server: it stands in the owner's
    report on Monday, and with the protection on it is taken away again. **Until the phone app has the screen** nothing changes: members are set by

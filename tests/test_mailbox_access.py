@@ -37,6 +37,8 @@ HR, HR2, MEENA, PRIYA = 'hr@x', 'hr2@x', 'meena@x', 'priya@x'
 TOKEN = 'made-up-token'
 
 
+DEFAULTS = json.dumps(access_.EMPTY)     # as installed; most tests start with "when it is over"
+
 class MailServer:
     """What the program asks of the mail server: accounts, memberships, and each folder's shares."""
 
@@ -111,7 +113,7 @@ class Site(base.Site):
         self.addCleanup(folder.cleanup)
         self.profile = {'state': str(Path(folder.name) / 'state.json')}
         record = types.SimpleNamespace(refused=lambda *a, **k: self.refused_acts.append(k['code']))
-        for patch in (mock.patch.object(base.request_log, 'once', side_effect=lambda m, r, action, **_: action()), mock.patch.object(access_, 'time', sql), mock.patch.object(program, 'ask', self.ask), mock.patch.object(program.time, 'time', sql.time),
+        for patch in (mock.patch.dict(access_.EMPTY, when=getattr(self, 'when', 'over')), mock.patch.object(base.request_log, 'once', side_effect=lambda m, r, action, **_: action()), mock.patch.object(access_, 'time', sql), mock.patch.object(program, 'ask', self.ask), mock.patch.object(program.time, 'time', sql.time),
                       mock.patch.object(app_settings, 'value', side_effect=lambda key: 24 if key == access_.HOURS else 'over' if key == message.WHEN else 14 if key == message.HOLD_DAYS else self.setting),
                       mock.patch.object(fake, 'get_request_header', create=True, side_effect=lambda name, default=None:
                                         self.token if name == access_.HEADER else default),
@@ -873,6 +875,24 @@ class ThePersonIsTold(Site):
             self.pass_time(2 * 86400)
             self.assertEqual((len(self.desk), len(self.queue)), (2, 2) if early else (1, 1))
 
+    def test_as_installed_the_person_hears_it_at_once(self):
+        """Owner, 27 December 2026: the setting starts as "at once"."""
+        self.assertEqual(json.loads(DEFAULTS)['when'], app_settings.BY_KEY[message.WHEN].default)
+        form = json.loads((Path(message.__file__).parent / 'doctype/phone_app_settings/phone_app_settings.json').read_text(encoding='utf-8'))
+        self.assertEqual([f['default'] for f in form['fields'] if f['fieldname'] == message.WHEN], ['at_once'])
+
+    def test_the_way_back_keeps_the_record_and_it_goes_on(self):
+        self.emergency()
+        before = access_.written()
+        access_.forget()
+        self.assertEqual((access_.read()['open'], access_.read()['adopted'], access_.written()), ({}, False, before))
+        access_.note('line_mailbox_when', by='Ravi', value='at once')
+        lines, whole = access_.written()
+        self.assertEqual((len(lines), whole), (len(before[0]) + 1, True))
+        with mock.patch.object(access_, 'read', return_value=base.ownership.UNREADABLE):
+            access_.forget()
+        self.assertEqual(access_._rows(), [])
+
     def test_the_setting_counts_for_the_next_opening_and_is_a_line(self):
         self.emergency()
         self.when = 'at_once'
@@ -886,7 +906,7 @@ class ThePersonIsTold(Site):
 
     def test_the_setting_has_no_never_and_an_administrator_may_change_it(self):
         setting = app_settings.BY_KEY[message.WHEN]
-        self.assertEqual((setting.default, setting.choices, setting.owner_only), ('over', ('over', 'at_once'), False))
+        self.assertEqual((setting.default, setting.choices, setting.owner_only), ('at_once', ('at_once', 'over'), False))
         days = app_settings.BY_KEY[message.HOLD_DAYS]
         self.assertEqual((days.default, days.low, days.high, days.owner_only), (14, 1, 90, True))
 

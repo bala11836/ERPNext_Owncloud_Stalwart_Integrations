@@ -32,7 +32,7 @@ SILENT_SECONDS = 900                     # the program asks every minute; withou
 MISSING_TIMES = 5                        # so many answers in a row without it, before something counts as gone from the mail server
 # mail: {address: {id, kind: person, shared or other}}; shared: the list of shared mailboxes; staff: {person: their staff records}
 EMPTY = {'v': 0, 'adopted': False, 'open': {}, 'taken': [], 'noted': [], 'mail': {}, 'shared': [], 'staff': {}, 'members': [], 'special': [], 'seen': 0,
-         'lines': [], 'last': [0, ''], 'anchor': [0, ''], 'tell': {}, 'when': 'over'}
+         'lines': [], 'last': [0, ''], 'anchor': [0, ''], 'tell': {}, 'when': 'at_once'}
 # lines: not written down yet; last, anchor: number and mark of the newest line, and of the one before the oldest; tell, when: mailbox_message.py
 
 
@@ -470,7 +470,7 @@ def mailbox_list():
     emergency, found; `name`, `whose`, `until`); `mailboxes`: `address`, `kind` (shared, personal), `whose`, `left`; `new_shared`: groups that are
     not on the list of shared mailboxes yet; `readers`: `user`, `name`, and whether they may be
     chosen now for a `shared` or a `personal` mailbox (not oneself, no administrator for a personal one); `changes`: own
-    mailboxes that wait for an answer (`id`, `name`, `before`, `after`, `others`); `hours`; `message`: when the person hears of an emergency (over, at_once);
+    mailboxes that wait for an answer (`id`, `name`, `before`, `after`, `others`); `hours`; `message`: when the person hears of an emergency (at_once, over);
     `messages`: who has not heard yet (`id`, `whose`, `name`, `start`, `end`, `hold`: asked, held; `hold_by`, `hold_reason`, `hold_until`). An HR Head does
     not see here that their own mailbox is open. Nothing about what is in a mailbox.
     Refusals: phone_only, mailbox_hr_head_only, mailbox_no_hr_head, mailbox_two_roles, server_only, signin_service_error."""
@@ -785,7 +785,13 @@ def accept_smaller():
 
 def forget():
     """With content_guard's own way back, and after a refresh of the test site. What is open on the mail server closes at the program's next
-    run, or with its `close`."""
+    run, or with its `close`. The record of openings and closings stays and goes on; only one that this server cannot read (a copy of another
+    site's) is started anew."""
+    state = read()
+    if state is not ownership.UNREADABLE and state['v']:
+        fresh = json.loads(json.dumps(EMPTY))
+        return _keep(dict(fresh, v=state['v'], last=state['last'], anchor=state['anchor']))
     with _registry() as db:
+        db.execute('DELETE FROM mailbox_lines WHERE site=?', (frappe.local.site,))
         db.execute('DELETE FROM mailbox_access WHERE site=?', (frappe.local.site,))
     frappe.db.set_global(STARTED, None)

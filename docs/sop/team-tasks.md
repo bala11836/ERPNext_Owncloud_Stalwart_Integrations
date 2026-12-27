@@ -88,7 +88,7 @@ closed groups. Nobody else can, and nobody stands in while the post is empty. Al
 5. **HR Head:** your own entry into a group needs the owner's yes.
 6. **When somebody joins or moves** (new department, new site): their record alone opens nothing. The head confirms the department, the project
    manager the site, the HR Head a site of no project. Check that you know the person and expected them; if not, say no and tell the owner.
-7. **New project manager:** the owner confirms each one (before the handover the first administrator), after asking whoever wanted it.
+7. **New project manager, or a designation with a wider level for somebody without a department:** the owner confirms each one (before the handover the first administrator), after asking whoever wanted it.
 8. **A chat room that a new department, project or site would open:** the HR Head or the owner confirms it, only when the change was wanted.
    A room that was a group stays one until then.
 
@@ -100,8 +100,14 @@ error log says "Who was let into a department or project cannot be read" or "Cha
 1. First try to restore the sign-in registry from the backup of the same moment as the site. Then nothing below is needed.
 2. If there is none: `bench --site <site> execute erpnext_drive_integrations.team_tasks.areas.begin_again`. It refuses while the list can be read, and outside
    the server.
-3. It is a first day again: the own places of today's records count, nobody is let in, and each top person is asked again. **Before running it,**
-   check departments, project managers and sites with the HR Head: what stands in the records at that moment counts without a further question.
+3. It is a first day again: the own places of today's records count, but not those of administrators and HR, whom the top persons are asked about. Nobody is
+   let in, and each top person is asked again. What stands in the records at that moment counts for everybody else, so **before running it** check with
+   the HR Head and the owner:
+   - who changed department, designation, site or project since the last Monday report, and whether each was wanted;
+   - each project manager and each field site's people;
+   - who reports to whom;
+   - that no new department, project or site bears the name of a company-wide or closed chat room: such a room would open to it;
+   - that each administrator's and HR person's second accounts are known (the same mobile number, private mail address or ID paper, or the same name and day of birth, on both records).
 4. Tell the owner, the heads, the project managers and the HR Head. The owner's Monday report has a line.
 
 ## What is recorded, and where

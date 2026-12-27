@@ -59,7 +59,7 @@ def question(case=None, user=None, kinds=None, days=None, reason=None):
 @frappe.whitelist(methods=['GET'])
 def owner_data_list():
     """For the owner and an HR Head: `waiting` (the single cases this person answers), `open` (cases, for the owner windows too), each row with
-    `whose` (the person's name; null for several people, and in a row somebody else answers) and in `open`
+    `whose` (the person's name; null for several people, and in a row somebody else answers), in `waiting` `person_is` (`left` or `asker`: nobody will be told; else null) and in `open`
     `may_end` (whether `owner_data_end` of this person works), `minutes` (how long a record opens), and for
     the owner only `roles` (roles that open personal data and wait, by administrator), `kinds`, `days`, `most_days` (else empty).
     Refusals: phone_only, owner_only, administrator_no_approval."""

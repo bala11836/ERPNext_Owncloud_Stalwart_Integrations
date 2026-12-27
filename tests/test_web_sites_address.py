@@ -15,6 +15,7 @@ MARK = 'marker7'
 URL = f'https://shop.example/{MARK}-path?q={MARK}-query'
 FROM = f'https://tax.example/{MARK}-from?t={MARK}-token'
 DAY = 86400
+SESSION = 'Thin Client Session'
 
 
 class Addresses(unittest.TestCase):
@@ -46,8 +47,14 @@ class Addresses(unittest.TestCase):
         for bad in (None, '', 'about:blank', 'https://10.0.0.1/x', 7):
             self.assertEqual(W.page_before(bad), '')
         for text, want in ((f'See {URL} please', 'See shop.example please'), (f'shop.example/{MARK}', 'shop.example'), (f'https://me:{MARK}@shop.example/x', 'shop.example'),
-                           ('For the order', 'For the order'), ('Is it OK? Yes/no, 3/4.', 'Is it OK? Yes/no, 3/4.')):
-            self.assertEqual(W.hosts_only(text), want)
+                           ('For the order', 'For the order'), ('Is it OK? At 10:30, R&D; 50% of it.', 'Is it OK? At 10:30, R&D; 50% of it.'), ('and / or', 'and / or'),
+                           (f'https://me:{MARK}@shop.example', 'shop.example'), (f'me:{MARK}@shop.example', 'shop.example'), (f'(https://shop.example/{MARK})', 'shop.example'),
+                           (f'http://intranet/{MARK}', 'intranet'), (f'intranet/{MARK}', 'intranet…'), (f'//shop.example/{MARK}', 'shop.example'), (f'/{MARK}', '…'), (f'?q={MARK}', '…'),
+                           (f'token={MARK}', 'token…'), (f'https%3A%2F%2Fshop.example%2F{MARK}', 'shop.example'), (f'https%253A%252F%252Fshop.example%252F{MARK}', 'shop.example'),
+                           (f'shop.example%2F{MARK}', 'shop.example'), (f'a%20{MARK}', 'a…'), (f'https:\\\\shop.example\\{MARK}', 'shop.example'), (f'https://me:{MARK}', 'me'),
+                           (f'https：／／shop.example／{MARK}', 'shop.example'), (f'https://a.example/{MARK},https://b.example/{MARK}', 'a.example'), ('GST/TDS', 'GST…')):
+            self.assertEqual(W.hosts_only(text), want, text)
+            self.assertNotIn(MARK, W.hosts_only(text))
 
 
 class Calls(shared.Site):
@@ -56,6 +63,7 @@ class Calls(shared.Site):
     def setUp(self):
         super().setUp()
         self.fake, self.frappe = shared.FAKE, sys.modules['frappe']
+        self.fake.tables[SESSION] = {}
         self.fake.enabled = {'ravi@example.com': 1, 'gone@example.com': 0}
         password = types.ModuleType('frappe.utils.password')
         password.get_encryption_key = lambda: 'k' * 44
@@ -72,7 +80,9 @@ class Calls(shared.Site):
         finally:
             self.frappe.local.form_dict.clear()
 
-    def ticket(self, user='ravi@example.com', profile='work', age=60):
+    def ticket(self, user='ravi@example.com', profile='work', age=60, session=None):
+        """The ticket of a session that is open, unless `session` says otherwise."""
+        self.fake.tables[SESSION]['a1' * 16] = {'name': 'a1' * 16, 'user': user, 'status': 'open', **(session or {})}
         rules = self.api.rules
         return rules.make_ticket(self.api.sessions._key(), 'a1' * 16, user, profile, 'tc-1', 'UTC', int(self.now) - age)
 
@@ -134,6 +144,34 @@ class Calls(shared.Site):
                 self.assertEqual(got['error'], code)
         self.assertEqual(self.stored(), [])
 
+    def test_a_ticket_ends_with_its_session(self):
+        """Copied from a thin client it would ask, and get the name, for hours after the sign-out."""
+        def refused():
+            for name in ('ask_from_pc', 'mark_for_pc', 'blocked'):
+                got = self.call(name, user='Guest', ticket=ticket, url=URL, reason='x', items=[{'site': 'tax', 'host': 'new.example', 'count': 1}])
+                self.assertEqual((got['ok'], got['error'], self.frappe.local.response), (False, 'tc_session_ended', {'http_status_code': 403}), name)
+        self.add()
+        for session in ({'status': 'ended', 'end_reason': 'sign-out'}, {'status': 'ended', 'end_reason': 'unknown', 'closed_by_server': 1}, {'user': 'ann@example.com'}):
+            ticket = self.ticket(session=session)
+            refused()
+        self.fake.tables[SESSION].clear()          # not known here: the thin client's next word writes it again
+        refused()
+        self.assertEqual((self.stored(), self.fake.single['addresses']), ([], []))
+        ticket = self.ticket()
+        self.assertEqual(self.call('blocked', user='Guest', ticket=ticket, items=[{'site': 'tax', 'host': 'new.example', 'count': 1}]), {'ok': True, 'new': 1})
+        self.assertEqual(self.call('ask_from_pc', user='Guest', ticket=ticket, url=URL, reason='x')['state'], 'sent')
+
+    def test_an_error_while_the_ticket_is_read_keeps_nothing_of_it(self):
+        ticket = self.ticket()
+        for where, broken in ((self.api.sessions, '_load'), (self.api, '_body'), (self.api.sessions, '_key')):
+            with mock.patch.object(where, broken, mock.Mock(side_effect=RuntimeError(f'lost: {URL}'))):
+                for name in ('ask_from_pc', 'mark_for_pc', 'blocked'):
+                    self.assertEqual(self.call(name, user='Guest', ticket=ticket, url=URL, from_url=FROM, reason=MARK), {'ok': False, 'error': 'failed'}, (broken, name))
+                    self.assertEqual(self.frappe.local.response, {'http_status_code': 500})
+        self.assertEqual(len(self.fake.errors), 9)
+        self.assertNotIn(ticket, json.dumps(self.fake.errors))
+        self.assertNotIn(MARK, json.dumps(self.fake.errors))
+
     def test_the_thin_client_calls_are_limited_as_blocked_is(self):
         code = (ROOT / APP / 'thinclient_sessions/web_sites_api.py').read_text(encoding='utf-8')
         for name in ('blocked', 'ask_from_pc', 'mark_for_pc'):
@@ -192,7 +230,7 @@ class Calls(shared.Site):
 
     def test_what_is_deleted_and_when(self):
         self.call('ask', url=URL, from_url=FROM, reason=f'For {URL}')
-        self.call('ask', url=URL.replace('shop', 'late'), reason='For the order')
+        self.call('ask', url=URL.replace('shop', 'late'), from_url=FROM, reason=f"See {URL.replace('shop', 'late')}")
         rid = self.stored()[0]['name']
         self.assertEqual(self.stored()[0]['url'], URL)
         self.assertTrue(self.api.decide(rid, False, why='No')['ok'])
@@ -201,12 +239,22 @@ class Calls(shared.Site):
         self.now += 30 * DAY - 60
         self.api.purge()
         self.assertIn(MARK, self.stored()[0]['url'])
+        self.assertIn(MARK + '-query', self.stored()[1]['url'], 'one that waits keeps its address until then')
         self.now += 120
         self.api.purge()
         done, waits = self.stored()
         self.assertEqual((done['url'], done['from_url'], done['host'], done['state']), ('', '', 'shop.example', 'Refused'))
-        self.assertIn(MARK + '-query', waits['url'], 'one that waits keeps its address')
+        self.assertEqual((waits['url'], waits['from_url'], waits['reason'], waits['host'], waits['state']), ('', '', 'See late.example', 'late.example', 'Waiting'), 'nobody answered it')
+        self.assertEqual([r['host'] for r in self.api.requests()['requests']], ['late.example'], 'it can still be decided')
         self.assertNotIn(MARK, json.dumps(self.fake.versions, default=str))
+
+    def test_the_page_before_is_deleted_also_without_an_address(self):
+        self.call('ask', host='shop.example', from_url=FROM, reason='For the order')
+        self.assertIn(MARK, self.stored()[0]['from_url'])
+        self.assertTrue(self.api.decide(self.stored()[0]['name'], False, why='No')['ok'])
+        self.now += 30 * DAY + 60
+        self.api.purge()
+        self.assertEqual(self.stored()[0]['from_url'], '')
 
     def test_the_record_type_shows_the_address_to_nobody(self):
         """An administrator reads it on the page for websites only: not in the list, a report, an export or the API."""

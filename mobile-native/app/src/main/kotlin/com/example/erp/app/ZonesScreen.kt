@@ -219,7 +219,8 @@ private fun SiteZonesPage(server: ServerZones, site: TeamSite, place: PlaceReade
     val scope = rememberCoroutineScope()
     var version by remember { mutableIntStateOf(0) }
     val read = rememberListed(version) { server.zones(site.name) }
-    val invitations = if (server.admin) rememberListed(version) { server.invitations(site.name) } else null
+    var inviteAsk by remember { mutableIntStateOf(0) } // the invitations alone, read again by themselves
+    val invitations = if (server.admin) rememberListed(version + inviteAsk) { server.invitations(site.name) } else null
     var page by remember { mutableStateOf<ZonePage?>(null) }
     val sending = remember { ZoneSending(server, sign, scope) }
     val again: () -> Unit = { page = null; sending.answer = null; version++ }
@@ -248,7 +249,9 @@ private fun SiteZonesPage(server: ServerZones, site: TeamSite, place: PlaceReade
 
     // Only here, with no form, walk or drawing open (a reading closes them), and not while something is signed or sent: read
     // again by itself once the connection is back. Never [again]: the last answer in words stays.
-    AutoRecover((read?.offline == true || invitations?.offline == true) && !sending.busy) { version++ }
+    AutoRecover(read?.offline == true && !sending.busy) { version++ }
+    // Only the invitations are missing: the zones, and their buttons, stay as they are.
+    AutoRecover(read?.offline == false && invitations?.offline == true && !sending.busy) { inviteAsk++ }
     AdminPage({ if (!sending.busy) onBack() }, "Zones: ${site.label}", test = TestPage.SITE_ZONES) {
         when {
             read == null -> Status(StatusKind.WAIT, "Reading the zones.")

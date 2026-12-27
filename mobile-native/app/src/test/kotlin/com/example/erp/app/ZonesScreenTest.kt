@@ -103,9 +103,12 @@ class ZonesScreenTest {
     private var dead: Set<String> = emptySet()
     private val calls = CopyOnWriteArrayList<String>()
 
+    @Volatile
+    private var refused: String? = null
+
     private val reader = Transport { method, args, _ ->
         calls += method
-        if (method in dead) Reply.NoConnection("no signal") else when (method) {
+        if (method in dead) Reply.NoConnection("no signal") else if (method == refused) Reply.Answer(403, fields = mapOf("code" to "not_allowed")) else when (method) {
             ServerAttendance.BOOTSTRAP -> Reply.Answer(200, fields = mapOf("user" to "admin@example.com", "sites" to BOOT, "contract" to contract))
             Zones.ZONES -> Reply.Answer(
                 200,
@@ -325,10 +328,10 @@ class ZonesScreenTest {
 
     private fun reads(method: String) = calls.count { it == method }
 
-    /** P2 D3: the zones, and the invitations alone, are read again without a tap once the connection is back. */
+    /** P2 D3: read again without a tap once the connection is back; the invitations alone without touching the zones. */
     @Test
     fun theZonesAreReadAgainWhenTheConnectionReturns() {
-        dead = setOf(Zones.ZONES)
+        dead = setOf(Zones.ZONES, Zones.INVITATIONS)
         show()
         waitFor(Why.NO_CONNECTION.sentence)
         absent("North camp")
@@ -336,14 +339,36 @@ class ZonesScreenTest {
         passNow()
         shown("North camp")
         waitFor(Why.NO_CONNECTION.sentence)
+        val before = reads(Zones.ZONES)
         dead = emptySet()
         passNow()
         shown("Ravi")
-        val before = reads(Zones.ZONES)
+        assertEquals("the zones stood there: not read again", before, reads(Zones.ZONES))
+        val invites = reads(Zones.INVITATIONS)
         passNow()
         compose.waitForIdle()
-        assertEquals("nothing is missing: nothing is read", before, reads(Zones.ZONES))
+        assertEquals("nothing is missing: nothing is read", listOf(before, invites), listOf(reads(Zones.ZONES), reads(Zones.INVITATIONS)))
         assertTrue(sent.isEmpty())
+    }
+
+    @Test
+    fun theSitesAreReadAgainWhenTheConnectionReturns() {
+        dead = setOf(ServerAttendance.BOOTSTRAP)
+        show()
+        waitFor(Why.NO_CONNECTION.sentence)
+        dead = emptySet()
+        passNow()
+        shown("North camp")
+    }
+
+    @Test
+    fun refusedZonesAreNotReadByThemselves() {
+        refused = Zones.ZONES
+        show()
+        waitFor("Try again")
+        val before = reads(Zones.ZONES)
+        repeat(3) { passNow(); compose.waitForIdle() }
+        assertEquals(before, reads(Zones.ZONES))
     }
 
     /** P2 D3: a reading closes an open page, so none comes by itself while one is open: what was typed stays. */
@@ -354,10 +379,10 @@ class ZonesScreenTest {
         waitFor(Why.NO_CONNECTION.sentence)
         tap("Change the zone settings")
         type(Zones.REASON_LABEL, "Workers wait at the gate")
-        val before = reads(Zones.ZONES)
+        val before = listOf(reads(Zones.ZONES), reads(Zones.INVITATIONS))
         dead = emptySet()
         repeat(3) { passNow(); compose.waitForIdle() }
-        assertEquals(before, reads(Zones.ZONES))
+        assertEquals(before, listOf(reads(Zones.ZONES), reads(Zones.INVITATIONS)))
         shown("Workers wait at the gate")
         shown("Save with your fingerprint")
     }

@@ -141,13 +141,15 @@ delegate ownership to the real owner) installs heads of each dept", then "build 
    never fails, and an HR Head's role of theirs comes off in the same step; a second account of theirs is only shown. ~~The owner's own account may hold both~~ (*replaced the same day,* 27 December 2026).
 7. **A head of a department** sees the department's tasks and chat rooms in every project. Who was one before the update by designation or `Team Task Scope` stays one; afterwards neither makes one.
 
-**No HR Head left** (taken off, the account switched off or deleted, their leaving date passed or the staff record says Left, the handover): the administrators and the owner hear it at once, "There is no HR Head. Choose one.", once for each case; the list goes on saying
+**No HR Head left** (taken off, the account switched off or deleted, their leaving date passed or the staff record says Left, the handover): the administrators and the owner hear it at once, "There is no HR Head. Choose one.", once for each case (told again at the next hourly look while nobody could be told, by mail at most once in 24 hours); the list goes on saying
 it. A role taken in the database is seen within the hour, and so is a last day that is over. Whoever has left stays on the list, to be taken off, and cannot be chosen (`person_inactive`). The same look (`access.works_here`) decides which administrators can act:
 who has left is not counted as the last one and does not vote. They go on hearing every warning while their account is on (`administrators.told`), and may stop a request for the owner's new phone: others write the staff records. No staff record does this to the owner,
 and only the owner or the server changes the state or the leaving date in the owner's own (`owner_only`).
 **When an administrator or HR Head no longer counts by the staff record,** the owner and the person hear at once: "By the staff record, Ravi has left and no longer counts as administrator. If this is wrong, ask HR.", or "... no longer counts as HR Head. ..." (owner, 27 December 2026).
 Once for each change, on the day it begins to count: a last day in the future counts from the day after it. A change by a script or in the database is seen within the hour. With the account off only the owner is told. Not before the handover, nor later what happened
 before it; a window for moving data does not silence it (`installed.look_for_leavers`). The weekly report has no line for it: no agreed sentence fits.
+It counts as told only once the owner got it: else it is sent again at the next hourly look, which is a job of its own. The bell comes at every change, a mail at most once in 24 hours for each person and role. Names in it are
+put on one line, with single quotes, and cut at 60 characters (`ownership.tell_once`, `ownership.short`: for every notice about something that goes on).
 
 **While the site is being set up** (until the first owner has confirmed), and in a window the owner opened, nobody is told any of this: no message that somebody was chosen or taken off, none about a missing HR Head, none about a browser
 pass. The owner, 27 December 2026: "exempt all this ethic stuff from implementation and migration phase. otherwise everybody gets too many messages". It is all written down and stands on the owner's list; at the
@@ -258,10 +260,11 @@ It replaces decisions 13 and 26 of 1 December 2026 ("the HR Head and the admin")
   *Known limit:* somebody who answers and has no phone with the app gets the usual mail "Something waits for your decision". Its link opens a record they may not
   read on the computer: they answer in the app only. Before the app has the page nobody can ask (`answers_not_ready`), so no such mail goes out.
 - **What the confirmation takes is shown before it and told after it.** The person who is about to confirm sees which administrators lose which roles, and
-  whether nobody is HR Head afterwards (`owner_state`: `roles_to_go`, `no_hr_head_then`). Whoever loses a role hears of it; that no HR Head is left, the owner and the administrators hear (`installed.look_for_hr_head`).
+  whether nobody is HR Head afterwards (`owner_state`: `roles_to_go` with a `line` each, `no_hr_head_then` with `no_hr_head_line`). Whoever loses a role hears of it; that no HR Head is left, the owner and the administrators hear (`installed.look_for_hr_head`).
 - **Set-up has a reminder.** While nobody has confirmed as the owner, the person who is named (or stands in the site config) hears of it every 7 days, and the
   operator in the inbox of alerts, until the owner confirms.
-  All of these messages go out once their texts are agreed (`personal_texts.TEXTS`); until then nothing is sent, and the two fields are in the answer.
+  Agreed words: `personal_texts.TEXTS` (owner, 27 December 2026). Each message goes once for each time a role was really taken off; before the handover nobody
+  hears of roles.
 - **Attendance, check-ins, leave, shifts, expense claims, appraisals, grievances and the like open by person** (`personal_people.py`), not by the role
   Employee: one's own, those of the people below one, and those one is named to decide. An administrator gets one's own and what they are named for.
 - **Drivers (licence, address), Activity Cost and Timesheet (what an hour of a person costs)** are closed to administrators but their own, whatever other role
@@ -318,14 +321,19 @@ It replaces decisions 13 and 26 of 1 December 2026 ("the HR Head and the admin")
     The accounts that stood on the staff record in those days are told too, when they are on, not the reader's and on nobody else's record.
     A linking done during set-up does not count, nor a first linking done by the administrator of a window for Employees while it was open. It is the time of
     the linking that counts, not when the staff record was made: every later one gives the line.
-    Known limit: a link written past the ERP (SQL on the server) leaves no history. All lines are printed once their sentences are agreed. After the handover a single record that somebody approved is always told at once: an open window, whoever's it is, silences
+    In a record rebuilt on the server after damage nobody knows when set-up ended: then every linking of the last 90 days gives the line, but one done in a window.
+    Who made a record, and when, cannot be written by a save (`record_maker.py`, below), so a staff record cannot be dated back. Known limit: a link written past the ERP (SQL on the server) leaves no history. All lines are printed once their sentences are agreed. After the handover a single record that somebody approved is always told at once: an open window, whoever's it is, silences
     only what is done inside it.
   - **A record about several people** (a payroll run, a training list) tells nobody: one look would write to the whole company, and the message says "your
     record". The Monday report still has the line. A record with a field `employee` is about that person, whoever else stands in it.
   - **Only the owner holds the message back,** for an investigation: the HR Head asks with the approval (`hold_back`) or before the first reading
-    (`message_hold`), the owner signs (`message_decide`). Unanswered, it waits no longer than the case is open. After 14 days the owner is asked again,
-    every day. There is no setting. It works once the sentences to the owner are agreed (`hold_not_ready` until then).
+    (`message_hold`), the owner signs (`message_decide`). While the owner has not answered, it waits no longer than the case is open; then the person is told. After the owner's yes
+    it waits `mailbox_hold_days` (14; 1 to 90; the owner's setting, the same as for mailboxes); then the owner is asked again every day. Without an answer the person is told 7 days
+    after that first question. The question is on the owner's phone too (state `Hold`).
   - Every step (asked, refused, opened, ended, told, and what the owner decided about the message) is a line with its reason in the owner's log and, sealed, in the record of what administrators do.
+  - **Who made a record, and when, is never written again** (`custom_hr/record_maker.py`, every record type and its rows). A save that sends another `owner` or `creation` is
+    not refused, the two are put back; so "who made it never approves it", "who linked this account" and "they may read it, they made it" cannot be got round. Only a command on
+    the server itself may write them; a data import may not.
   - The phone app shows the entry only where `bootstrap` says `answers_personal_records`: the owner, and an HR Head who is no administrator.
   - **Until the phone app has the page on which an HR Head answers,** nobody gets a single record: the question is refused at once (`answers_not_ready`),
     nothing waits and nobody is told. Once the app has it: `personal_record_answers` = 1 in the site config, on the server. Windows do not depend on it: the
@@ -353,7 +361,9 @@ It replaces decisions 13 and 26 of 1 December 2026 ("the HR Head and the admin")
 - **Insights** asks only a list of tables: those of the business modules, accounts and employees without the personal fields; bookings and bank accounts for
   the Accounts roles. Every other table, also one a new version brings, answers only to the HR Head, in their own request. It stops for charts of
   such data shown to others, alerts by mail and copies in the data store, which are cleared at every migrate.
-- **A new owner** is told of a window that is open, and can end it.
+- **Who gets a message about a window** (owner, 27 December 2026), each once: its administrator when it opens and when it ends; at the end every HR Head who
+  still works here, to check ten people. The owner gets none, the weekly report shows it. A new owner gets none either: a window that runs on stands in
+  their list of what is open (phone) and on the page "Open a window for data moving", and they can end it. *Replaced:* a new owner was to be told.
 - **The owner's page for a window** (`/data-window`, "Open a window for data moving"; owner, 27 December 2026): on the owner's own computer, an entry of
   Admin in the Desk. Who, what (Employees, Leave and attendance, Pay), days and why; then a QR code for the key phone, which opens it. The page and its entry
   exist for the owner alone; the server asks again at every call (`personal_api.window_choices`, `question`, `computer_change_status`,
@@ -403,11 +413,12 @@ else works on, and only the server repairs it.
 
 **Full rights in the sign-in service** follow the same way of asking: [their guide](full-rights.md).
 **Refusal codes of personal data:** `reason_needed`, `record_type_not_personal`, `record_not_found`, `case_unknown`, `case_waits_already`, `case_closed`,
-`administrator_unknown`, `hr_head_only`, `no_hr_head`, `administrator_no_approval`, `kinds_needed`, `days_not_allowed`, `window_open_already`, `window_closed`, `owner_needed`, `hold_not_ready`, `answers_not_ready`, `export_not_allowed`,
+`administrator_unknown`, `hr_head_only`, `no_hr_head`, `administrator_no_approval`, `kinds_needed`, `days_not_allowed`, `window_open_already`, `window_closed`, `owner_needed`, `answers_not_ready`, `export_not_allowed`,
 `role_not_allowed`, `own_request`. Agreed texts (owner, 27 December 2026) are in `personal_texts.py`: `notice_case_asked`, `hr_head_only`, `own_request`,
-`no_hr_head`, `window_open_already`. Nobody reads a code: until its own words are agreed a refusal says the nearest agreed sentence
-(`personal_texts.refusal`; the code stays in the answer) and a message to a person is not sent: nobody is told yet that a record or a window was opened, refused or ended. So the HR Head gets no message yet to check what came in
-through a window: the owner tells them (SOP, part C).
+`no_hr_head`, `window_open_already`, `administrator_unknown`, `days_not_allowed`, `kinds_needed`, the two sentences on the owner's phone and the three
+messages about a window, what is said around the owner's confirmation, the two messages to who asked for one record (opened, refused; none during set-up)
+and the two to the owner about holding a message back. Nobody reads a code: until its own words are agreed a refusal says the nearest agreed sentence
+(`personal_texts.refusal`; the code stays in the answer) and a message to a person is not sent.
 
 **Refusal codes:** `owner_only`, `not_allowed`, `phone_only`, `signature_needed`, `phone_not_confirmed`, `owner_exists`, `owner_named_already`,
 `not_named`, `no_owner`, `several_owners`, `own_request`, `two_roles`, `not_found`, `person_inactive`, `already_admin`, `not_admin`, `last_admin`, `role_profile`,

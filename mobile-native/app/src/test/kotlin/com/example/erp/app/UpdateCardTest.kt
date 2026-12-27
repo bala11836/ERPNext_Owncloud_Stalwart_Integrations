@@ -70,6 +70,7 @@ class UpdateCardTest {
 
     /** What happens while the app looks at the connection, and whether each begin held the lock of a wipe (U36). */
     private var meanwhile: () -> Unit = {}
+    private var busy = false
     private val underLock = mutableListOf<Boolean>()
     private var opens = true
 
@@ -81,7 +82,7 @@ class UpdateCardTest {
     /** The questions to the company system on their way (U40): called with its answer. */
     private val asked = mutableListOf<(Boolean) -> Unit>()
 
-    private fun desk(news: UpdateNews? = UpdateNews(offer, line, page)) = UpdateDesk(app, { pages -> opens.also { if (it) opened += pages.first() } }, { day }, { meanwhile(); metered }, ask = { then -> asked += then }) { given, mobile, anyway ->
+    private fun desk(news: UpdateNews? = UpdateNews(offer, line, page)) = UpdateDesk(app, { pages -> opens.also { if (it) opened += pages.first() } }, { day }, { meanwhile(); metered }, busy = { busy }, ask = { then -> asked += then }) { given, mobile, anyway ->
         beganWith = given
         underLock += Thread.holdsLock(AppUpdate)
         begun += listOfNotNull("begun", "mobile".takeIf { mobile }, "anyway".takeIf { anyway }).joinToString(" ")
@@ -230,6 +231,23 @@ class UpdateCardTest {
         AppUpdate.wipe(app)
         desk.tap(UpdateTap.NOW)
         assertEquals("after a sign-out it is asked again", "begun", begun.last())
+    }
+
+    /** U42: a page's own save, or its camera, is open: the update does not begin beside it; a tap still does. */
+    @Test
+    fun u42_nothingGoesOnByItselfWhileAPageIsBusy() {
+        val desk = desk()
+        wanted()
+        busy = true
+        desk.goOn()
+        assertTrue(begun.isEmpty())
+        assertTrue("still wanted", AppUpdate.wanted(app, offer))
+        busy = false
+        desk.goOn()
+        assertEquals(listOf("begun"), begun)
+        busy = true
+        desk.tap(UpdateTap.NOW)
+        assertEquals(2, begun.size)
     }
 
     /** A sign-out between the look at what the person asked for and the start: the start would take it back. */

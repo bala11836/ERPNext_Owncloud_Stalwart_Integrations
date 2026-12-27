@@ -106,7 +106,7 @@ class AppUpdateTest {
         val installed get() = did.any { it.startsWith("commit") }
     }
 
-    private val none = UnsentWork({ 0 }, {}, { false })
+    private val none = UnsentWork({ 0 }, {}, { false }, page = { false })
     private val waits = CopyOnWriteArrayList<Long>()
 
     private fun run(server: Pretend?, phone: Phone, work: UnsentWork = none, mobileData: Boolean = false, anyway: Boolean = false, pause: (Long) -> Unit = { waits += it }) =
@@ -176,7 +176,7 @@ class AppUpdateTest {
         }
         // Switched off again while the file came down: not handed over, the file stays.
         val phone = Phone()
-        val work = UnsentWork({ phone.may = false; 0 }, {}, { false })
+        val work = UnsentWork({ phone.may = false; 0 }, {}, { false }, page = { false })
         Pretend(whole()).use { s -> assertEquals(UpdateNow(UpdateStep.ALLOW), run(s, phone, work)) }
         assertFalse(phone.installed)
         assertArrayEquals(apk, file.readBytes())
@@ -536,17 +536,17 @@ class AppUpdateTest {
         var left = 2
         var sent = 0
         val phone = Phone()
-        assertNull(run(null, phone, UnsentWork({ left }, { sent++ }, { false })) { left-- })
+        assertNull(run(null, phone, UnsentWork({ left }, { sent++ }, { false }, page = { false })) { left-- })
         assertEquals(1, sent)
         assertTrue(phone.installed)
         // Still waiting after a minute: said, nothing installed, the file stays.
         val stuck = Phone()
-        assertEquals(UpdateNow(UpdateStep.UNSENT, waiting = 3), run(null, stuck, UnsentWork({ 3 }, {}, { false })))
+        assertEquals(UpdateNow(UpdateStep.UNSENT, waiting = 3), run(null, stuck, UnsentWork({ 3 }, {}, { false }, page = { false })))
         assertEquals(SelfUpdate.SEND_WAIT_MS, waits.sum())
         assertFalse(stuck.installed)
         assertTrue(file.exists())
         // "Update now" all the same: the person's choice.
-        assertNull(run(null, stuck, UnsentWork({ 3 }, {}, { false }), anyway = true))
+        assertNull(run(null, stuck, UnsentWork({ 3 }, {}, { false }, page = { false }), anyway = true))
         assertTrue(stuck.installed)
     }
 
@@ -556,14 +556,14 @@ class AppUpdateTest {
         part(apk.size)
         var sent = 0
         val steps = mutableListOf<UpdateStep>()
-        val locked = UnsentWork({ 2.also { steps += AppUpdate.now.value.step } }, { sent++ }, { false }, open = { false })
+        val locked = UnsentWork({ 2.also { steps += AppUpdate.now.value.step } }, { sent++ }, { false }, open = { false }, page = { false })
         assertEquals(UpdateNow(UpdateStep.UNSENT, waiting = 2), run(null, Phone(), locked))
         assertTrue("no wait: $waits", waits.isEmpty())
         assertEquals(0, sent)
         assertFalse("never said to be sending", UpdateStep.SENDING in steps)
         // Locked in the middle of the minute: the same.
         var open = true
-        assertEquals(UpdateNow(UpdateStep.UNSENT, waiting = 2), run(null, Phone(), UnsentWork({ 2 }, { sent++ }, { false }, open = { open })) { waits += it; open = false })
+        assertEquals(UpdateNow(UpdateStep.UNSENT, waiting = 2), run(null, Phone(), UnsentWork({ 2 }, { sent++ }, { false }, open = { open }, page = { false })) { waits += it; open = false })
         assertEquals(listOf(SelfUpdate.SEND_LOOK_MS), waits)
         assertEquals(1, sent)
     }
@@ -573,10 +573,10 @@ class AppUpdateTest {
     fun u20_noneIsNeverAskedAbout() {
         part(apk.size)
         val phone = Phone()
-        assertNull(run(null, phone, UnsentWork({ 0 }, {}, { false }, open = { false })))
+        assertNull(run(null, phone, UnsentWork({ 0 }, {}, { false }, open = { false }, page = { false })))
         assertTrue(phone.installed)
         var left = 1
-        val asked = run(null, Phone(), UnsentWork({ left.also { left = 0 } }, {}, { false }, open = { false }))
+        val asked = run(null, Phone(), UnsentWork({ left.also { left = 0 } }, {}, { false }, open = { false }, page = { false }))
         assertEquals(UpdateNow(UpdateStep.UNSENT, waiting = 1), asked)
     }
 
@@ -609,14 +609,36 @@ class AppUpdateTest {
         assertTrue(second.installed)
     }
 
+    /** What the outbox kept of the save begun meanwhile is asked about too, but not after "Update now" to the question. */
+    @Test
+    fun u42_whatIsKeptOfASaveBegunMeanwhileIsAskedAboutToo() {
+        part(apk.size)
+        for (anyway in listOf(false, true)) {
+            // The save begins after the first look at the page, and ends in the wait of the second one.
+            var looks = 0
+            var kept = 0
+            val phone = Phone()
+            val work = UnsentWork({ kept }, {}, { false }, page = { looks++ in 1..2 })
+            val end = run(null, phone, work, anyway = anyway) { waits += it; kept = 1 }
+            assertEquals("anyway=$anyway", if (anyway) null else UpdateNow(UpdateStep.UNSENT, waiting = 1), end)
+            assertEquals("anyway=$anyway: it was waited for", 1, waits.size)
+            assertEquals("anyway=$anyway", anyway, phone.installed)
+            waits.clear()
+        }
+    }
+
     /** Still on its way after the wait: nothing is handed over, also after "Update now" to the question; the file stays. */
     @Test
     fun u42_aSaveThatDoesNotEndHoldsTheUpdateBack() {
         part(apk.size)
         for (anyway in listOf(false, true)) {
             val phone = Phone()
-            assertEquals(UpdateNow(UpdateStep.OFFER), run(null, phone, UnsentWork({ 0 }, {}, { false }, page = { true }), anyway = anyway))
+            var sent = 0
+            assertEquals(UpdateNow(UpdateStep.OFFER), run(null, phone, UnsentWork({ 1 }, { sent++ }, { false }, page = { true }), anyway = anyway))
             assertEquals("anyway=$anyway", listOf("abandon"), phone.did)
+            assertEquals("anyway=$anyway: one wait, then at once", SelfUpdate.SEND_WAIT_MS, waits.sum())
+            assertEquals("anyway=$anyway", 0, sent)
+            waits.clear()
             assertTrue(file.exists())
         }
     }

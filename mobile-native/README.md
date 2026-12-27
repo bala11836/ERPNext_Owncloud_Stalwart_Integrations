@@ -656,7 +656,8 @@ tap leads to a finished screen. This folder currently holds the foundation every
     without the key if that is more; nothing can be sent either, so the question comes at once.
   - **A page's own save on its way** (`OPEN_WORK`, P396) is waited for before Android gets the file; what the outbox kept of it
     then counts as not sent. Still on its way after the wait: the offer comes back, the file stays, and the app tries again.
-    Not covered: a save that ended without an answer and is not kept in the outbox is known to its page only.
+    While a page is busy so, no update goes on by itself. Not covered: a save that ended without an answer and is not kept in
+    the outbox (only its page knows of it), and a save begun after Android got the file.
   - **A release refused for good** (`SelfUpdate.FOR_GOOD`) is remembered by its SHA-256 (with the reason and the Android version,
     beside the display settings, gone with a wipe) and not loaded again; its sentence stays, without a button. A required
     release that was unreadable (Android read no app, or no signing certificates of it) or did not work on the phone is offered again after OK (`SelfUpdate.forGood`): that may have

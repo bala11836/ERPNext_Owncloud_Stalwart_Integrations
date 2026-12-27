@@ -281,8 +281,10 @@ discussion that led to a decision is not repeated here.
 - **A page's own save goes first.** While a save, a fingerprint question or a face capture is open (what P396 already waits
   for), Android does not get the file. What the outbox kept of a save without a clear answer is then asked about with the
   existing question. If a save is still on its way after the wait, the offer comes back, the file stays and the app tries again.
-- **Not covered:** a save that ended without an answer and is not kept in the outbox. Only its page knows of it, and "It stays
+  Meanwhile no update goes on by itself.
+- **Not covered, 1:** a save that ended without an answer and is not kept in the outbox. Only its page knows of it, and "It stays
   on this phone after the update." would not be true of it, so it needs a sentence of its own.
+- **Not covered, 2:** a save begun after Android got the file, before the person taps Update in Android's window.
 - **A sign-out is not taken back.** The app looks whether the update is still wanted, and starts it, under the lock of the
   wipe. Before, a sign-out between the two could be followed by a new download. No step of the wipe is changed.
 - **Where:** `mobile-native` `core` `SelfUpdate.kt` (rows U36, U42), `app` `AppUpdate.kt`, `UpdateCard.kt` and `MainActivity.kt`;

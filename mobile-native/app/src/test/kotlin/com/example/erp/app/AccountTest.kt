@@ -2692,7 +2692,7 @@ class AccountTest {
             override fun metered(context: Context) = false
         }
         val waits = mutableListOf<Long>()
-        fun load() = AppUpdate.run(app, HttpTransport(server.base, route = { null }), com.example.erp.core.UpdateOffer("0.2.0", "a".repeat(64)), UnsentWork({ 0 }, {}, { false }), phone = phone, pause = { waits += it })
+        fun load() = AppUpdate.run(app, HttpTransport(server.base, route = { null }), com.example.erp.core.UpdateOffer("0.2.0", "a".repeat(64)), UnsentWork({ 0 }, {}, { false }, page = { false }), phone = phone, pause = { waits += it })
         fun loads() = server.requests.count { it.path == com.example.erp.core.SelfUpdate.PATH }
         server.settings = """{"private_network": "yes", "private_network_fallback": "no"}"""
         val account = signedInAndOpen(server)

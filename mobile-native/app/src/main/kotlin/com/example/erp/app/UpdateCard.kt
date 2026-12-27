@@ -40,6 +40,8 @@ class UpdateDesk(
     private val open: (List<Intent>) -> Boolean,
     private val today: () -> Long = { LocalDate.now().toEpochDay() },
     private val metered: () -> Boolean = { PhoneEnv.metered(context) },
+    /** U42: a page's own save, a fingerprint question or a camera is open: nothing goes on by itself meanwhile. */
+    private val busy: () -> Boolean,
     /** U40: asks the company system which release it names now; then, on the main thread, whether to go on with [news]. */
     private val ask: (then: (goOn: Boolean) -> Unit) -> Unit,
     private val begin: (UpdateOffer, mobileData: Boolean, anyway: Boolean) -> Unit,
@@ -148,7 +150,7 @@ class UpdateDesk(
         val step = AppUpdate.now.value.step
         if (AppUpdate.busy || step !in SelfUpdate.BY_ITSELF || !AppUpdate.wanted(context, offer)) return
         if (Recover.online == false) return AppUpdate.unfinished(context, offer)
-        if (step == UpdateStep.ASK_DATA && metered()) return
+        if (busy() || (step == UpdateStep.ASK_DATA && metered())) return
         // A signal that came back since the last try is a reason to try at once.
         val signalAgain = step == UpdateStep.LOST && (Recover.returnedAt ?: 0) > beganAt
         if (!signalAgain && SystemClock.elapsedRealtime() - beganAt < SelfUpdate.restMs(step)) return

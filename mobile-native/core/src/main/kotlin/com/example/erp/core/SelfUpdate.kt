@@ -56,7 +56,8 @@ package com.example.erp.core
  * |     |                                                            | (app UpdateCardTest, as U30 to U33)                         |
  * | U30 | what the person began, the app in front again              | goes on by itself; not on mobile data without a yes, not    |
  * |     |                                                            | without signal, not sooner than [restMs]; never what waits  |
- * |     |                                                            | for the person's own tap                                    |
+ * |     |                                                            | for the person's own tap, nor while a page's save, question or |
+ * |     |                                                            | camera is open (app OPEN_WORK)                              |
  * | U31 | too old to go on, no release the app can check             | today's line, or that the new one is not ready; no button   |
  * | U32 | Android's own window or settings page                      | opened by a tap only; one that does not open is FAILED      |
  * | U33 | the first opening after an update of this app's own        | said once, until OK                                         |
@@ -81,7 +82,8 @@ package com.example.erp.core
  * |     |                                                            | every check after all: the refusal is forgotten             |
  * | U42 | a page's own save is on its way when the file is ready     | its answer is waited for ([SEND_WAIT_MS]) before Android gets |
  * |     | (also a fingerprint question or a face capture: app        | the file; what the outbox keeps of it is then unsent work   |
- * |     | OPEN_WORK)                                                 | (U20). Still on its way: OFFER, and tried again by itself   |
+ * |     | OPEN_WORK)                                                 | (U20). Still on its way: OFFER, and tried again by itself.  |
+ * |     |                                                            | Not covered: a save begun after Android got the file        |
  */
 
 /** A release the app may install: its [version], and the [sha256] the owner entered. [required]: the app is too old to go on. */

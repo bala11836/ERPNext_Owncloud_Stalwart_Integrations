@@ -889,6 +889,17 @@ class TheSignInService(Case):
                               'has_value_changed': lambda key: key in changed if isinstance(changed, tuple) else changed, **values})
         return made
 
+    def test_a_pass_while_the_site_is_being_set_up_tells_nobody_and_is_written_down(self):
+        notes = []
+        for quiet, told in ((True, 0), (False, 1)):
+            with mock.patch.object(ownership, 'tell', side_effect=lambda *a, **v: notes.append(a) or 1), mock.patch.object(installed, 'quiet', return_value=quiet), \
+                    mock.patch.object(ownership, 'users', return_value=['owner@x']), mock.patch.object(ownership, 'full_name', side_effect=str), \
+                    mock.patch.object(installed, 'holds_power', return_value=True):
+                fake.session, fake.local.response = Bag(user='admin@x'), {}
+                block.pass_given('pm@x', block.clock() + 3600 + told, '14:30', 'laptop broken')
+            self.assertEqual((len(notes), fake.local.response), (told, {}))
+        self.assertEqual(len(block.passes_between(block.clock() - 60, block.clock() + 60)), 2)
+
     def test_a_passs_record(self):
         fake.session = Bag(user='admin@x')
         notes = []

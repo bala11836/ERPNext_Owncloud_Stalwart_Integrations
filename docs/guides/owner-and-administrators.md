@@ -130,9 +130,13 @@ delegate ownership to the real owner) installs heads of each dept", then "build 
 7. **A head of a department** sees the department's tasks and chat rooms in every project. Who was one before the update by designation or `Team Task Scope` stays one; afterwards neither makes one.
 
 **No HR Head left** (taken off, the account switched off or deleted, the handover): the administrators and the owner hear it at once, "There is no HR Head. Choose one.", once for each case; the list goes on saying
-it. A role taken in the database is seen within the hour. On a new site, where nobody was the HR Head yet, it is told at the handover.
+it. A role taken in the database is seen within the hour.
 
-**The person hears of it:** the phone app's own alert "Your access in the app has changed." (`access_changed`), its kind only, for all three roles; an administrator also gets the messages agreed before.
+**While the site is being set up** (until the first owner has confirmed) nobody is told any of this: no message that somebody was chosen or taken off, none about a missing HR Head, none about a browser
+pass. The owner, 27 December 2026: "exempt all this ethic stuff from implementation and migration phase. otherwise everybody gets too many messages". It is all written down and stands on the owner's list; at the
+handover the message about a missing HR Head goes out once, if it is true. Alarms go on (a role changed around the system, a pause, the browser rule switched off). Asked in one place: `installed.quiet`.
+
+**The person hears of it** after that: the phone app's own alert "Your access in the app has changed." (`access_changed`), its kind only, for all three roles; an administrator also gets the messages agreed before.
 
 **The screen** (agreed by the owner on 27 December 2026; "Until the handover only." with the MD's agent the same day). "Priya", "Accounts" and "Meena" are examples:
 

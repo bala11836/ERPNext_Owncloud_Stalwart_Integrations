@@ -460,7 +460,8 @@ class Installed(OwnerSite):
         self.done(A, installed.take, HR, 'hr_head')
         self.assertEqual(self.missing(), [])
         self.done(A, installed.take, 'second@x', 'hr_head')
-        self.assertEqual(self.missing(), [A, B, C], 'before the handover the administrators')
+        self.hourly()
+        self.assertEqual(self.missing(), [], 'nobody is told while the site is being set up')
         self.make_owner()
         self.assertEqual(self.missing(), sorted([A, B, C, OWNER]))
         self.done(OWNER, ownership.pass_on, PERSON)
@@ -547,6 +548,57 @@ class Installed(OwnerSite):
         self.assertEqual(self.roles(OWNER), ['Employee', 'System Manager'])
 
     # ---------- one person sets up everything ----------
+
+    def test_nobody_is_told_anything_of_this_until_the_first_owner_confirmed(self):
+        from erpnext_drive_integrations.mobile_push import events, sender
+        jobs = []
+        with mock.patch.object(sender, 'configured', return_value=True), mock.patch.object(sender, 'queue', return_value='short'), \
+                mock.patch.object(fake, 'enqueue', lambda method, **job: jobs.append(job['users']), create=True):
+            self.assertTrue(installed.quiet())
+            self.done(A, installed.give, 'second@x', 'administrator')
+            self.done(A, installed.give, HR, 'hr_head')
+            self.done(A, installed.give, PERSON, 'department_head', 'Accounts')
+            self.done(A, installed.take, PERSON, 'department_head', 'Accounts')
+            self.done(A, installed.take, 'second@x', 'administrator')
+            self.done(A, installed.take, HR, 'hr_head')
+            before = Row(name=HR, enabled=1, roles=[Row(role='Employee')])
+            for more, told in ((['HR Manager'], 0), (['System Manager'], 0), (['HR Manager', 'Stock User'], 1)):
+                doc = types.SimpleNamespace(name=HR, enabled=1, get_doc_before_save=lambda: before,
+                                            get=lambda key, more=more: [Row(role=r) for r in ['Employee', *more]])
+                jobs.clear()
+                fake.flags = type(fake.flags)()
+                self.done(A, events.on_user_update, doc)
+                self.assertEqual(len(jobs), told, more)
+            jobs.clear()
+        self.assertEqual((self.world.notices, jobs), ([], []))
+        day = datetime.timedelta(days=1)
+        self.world.rollback()
+        self.assertEqual(len(installed.changes(ownership.now() - day, ownership.now() + day)), 6, 'and all of it is written down')
+        self.make_owner()
+        self.assertFalse(installed.quiet())
+        self.assertEqual(self.missing(), sorted([A, B, C, OWNER]), 'at the handover, because it is true')
+        self.done(OWNER, installed.give, 'second@x', 'administrator')
+        self.assertTrue(self.world.notices)
+
+    def test_a_site_in_use_never_counts_as_being_set_up_again(self):
+        with mock.patch.object(ownership, 'read', return_value=ownership.UNREADABLE):
+            self.assertFalse(installed.quiet())
+        self.make_owner()
+        with self.on_server():
+            self.world.rollback()
+            with ownership.change() as state:
+                state['installed'].pop('handed_over')   # an owner from before this rule
+            ownership.setup()
+            with ownership.change() as state:
+                state['owner'] = None                   # taken back on the server
+            self.world.commit()
+            self.world.rollback()
+            self.assertFalse(installed.quiet())
+            ownership._afresh([A])
+            self.assertFalse(installed.quiet())
+            with mock.patch.dict(fake.conf, {'cloud_test_copy': True}):
+                ownership._afresh([A])
+                self.assertTrue(installed.quiet(), 'a refreshed test copy begins anew')
 
     def test_the_first_administrator_may_be_the_hr_head_until_the_handover_and_never_again(self):
         found = self.done(A, installed.installed_list)

@@ -42,7 +42,9 @@ def on_user_update(doc, method=None):
         if last:
             _queue('last_alert', user=doc.name, kind=rules.ACCESS_CHANGED)
     elif before and (_roles(doc) != _roles(before) or not before.get('enabled')):
-        access_changed([doc.name])
+        from erpnext_drive_integrations.custom_hr import installed
+        if not (before.get('enabled') and installed.quiet_roles(_roles(doc) ^ _roles(before))):
+            access_changed([doc.name])
 
 
 def _roles(doc):

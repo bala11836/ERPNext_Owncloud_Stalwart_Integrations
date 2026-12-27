@@ -89,6 +89,8 @@ TEXTS.update({
     'notice_acting_refused': '{by} tried to open the Desk as {name} on {day} at {time}. It was refused.',
     'notice_time_zone': '{by} changed the time zone from {before} to {after}.',
 })
+# Not sent while the site is being set up (`installed.quiet`; owner, 27 December 2026: "otherwise everybody gets too many messages").
+QUIET_IN_SETUP = frozenset({'notice_you_are_admin', 'notice_admin_added', 'notice_admin_removed', 'notice_no_hr_head', 'notice_browser_pass'})
 # Codes shown without a sentence; tests/test_owner_and_administrators.py names each. Those of content_guard.py wait for the owner's texts
 # (proposals in docs/guides/content-privacy.md, section 8).
 NO_TEXT_YET = ('notice_content_username', 'notice_content_email', 'notice_content_mailbox', 'notice_content_chat', 'notice_content_groups',

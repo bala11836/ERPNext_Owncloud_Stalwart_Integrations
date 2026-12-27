@@ -591,6 +591,7 @@ def _passes_table(db):
 def pass_given(user, until, at, reason, by=None):
     """A pass was given: it stands in the owner's list and in the weekly report (`passes_between`). Since 27 December 2026 the owner is told
     at once only of a pass for an administrator, the HR Head or the owner: that account opens everything, and a week is too long there.
+    Nobody is told while the site is being set up (`installed.quiet`).
     until: seconds of the real time; at: the site's own time of day, for the text."""
     from erpnext_drive_integrations.custom_hr import installed, ownership
     by = by or frappe.session.user
@@ -600,7 +601,7 @@ def pass_given(user, until, at, reason, by=None):
         if not db.execute('INSERT OR IGNORE INTO browser_passes(site,user,given_by,reason,given,until) VALUES(?,?,?,?,?,?)',
                           (frappe.local.site, user, by, reason, clock(), int(until))).rowcount:
             return
-    if installed.holds_power(user) and not ownership.tell(ownership.users(), 'notice_browser_pass', by=ownership.full_name(by), name=ownership.full_name(user), until=at, reason=reason):
+    if installed.holds_power(user) and not installed.quiet() and not ownership.tell(ownership.users(), 'notice_browser_pass', by=ownership.full_name(by), name=ownership.full_name(user), until=at, reason=reason):
         # No owner is named, or no notice could be sent: whoever did it must know, and the administrators.
         frappe.local.response['code'] = 'owner_not_told'
         from erpnext_drive_integrations.custom_hr import app_settings, owner_rules

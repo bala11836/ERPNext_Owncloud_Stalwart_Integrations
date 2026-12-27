@@ -91,6 +91,19 @@ def stamp(state, before):
         _log(book, 'on', ADMIN, user, by)
 
 
+def quiet():
+    """Whether the site is still being set up: until the first owner has confirmed, nobody is told who was chosen or taken off, of a missing HR
+    Head or of a browser pass; all of it is written down and stands on the owner's list (owner, 27 December 2026). The one place where
+    this module and those that ask it find out. Alarms (somebody changes a role around the system, a pause) are always sent."""
+    state = ownership.read()
+    return isinstance(state, dict) and not state['owner'] and not (state.get('installed') or {}).get('handed_over')
+
+
+def quiet_roles(changed):
+    """For the phone app's "your access changed" (mobile_push/events.py): only these two roles changed, while the site is being set up."""
+    return bool(changed) and set(changed) <= {rules.ADMIN_ROLE, HR_ROLE} and quiet()
+
+
 # ---------- one person, one of the two roles ----------
 
 def _digits(value):
@@ -248,16 +261,14 @@ def separate(state, only=None):
     return both
 
 
-def look_for_hr_head(left=False):
-    """The administrators and the owner hear at once that no HR Head is left, once until there is one again: what needs one waits. `left`:
-    one has just gone. On a new site, where nobody was the HR Head yet, nothing is missing before the handover."""
+def look_for_hr_head():
+    """The administrators and the owner hear at once that no HR Head is left, once until there is one again: what needs one waits. Not
+    before the handover, which looks itself."""
     state = ownership.readable()
-    if state is None:
+    if state is None or quiet():
         return
     here, book = any(frappe.db.get_value('User', user, 'enabled') for user in holders()), state.get('installed') or {}
     if here is not bool(book.get('no_hr_head')):
-        return
-    if not here and not (left or ownership.users() or book.get(HR) or any(row['role'] == HR for row in book.get('log', []))):
         return
     with ownership.change() as state:
         book = _book(state)
@@ -280,8 +291,7 @@ def look_again():
 
 def after_account(doc, method=None):
     """User on_update: the HR Head's role was given or taken, or an HR Head's account switched off or on."""
-    before = doc.get_doc_before_save()
-    look_for_hr_head(left=bool(before) and HR_ROLE in {row.get('role') for row in before.get('roles') or []})
+    look_for_hr_head()
 
 
 def holds_power(user):
@@ -307,6 +317,7 @@ def setup(state):
     book = _book(state)
     book[HR] = {user: kept for user, kept in book[HR].items() if rules.among(user, holders())}   # a role taken by SQL on the server
     if state['owner']:
+        book.setdefault('handed_over', ownership.now().isoformat())   # an owner from before this rule
         if not book.get('confirmed') and not book.get('list'):
             book['list'] = {'since': ownership.now().isoformat()}
 
@@ -314,7 +325,8 @@ def setup(state):
 def handover(state):
     """The last step of `ownership.confirm`: the new owner gets the list, and one person no longer holds both roles."""
     book = _book(state)
-    book.update(list={'since': ownership.now().isoformat()}, confirmed=None, no_hr_head=None)   # a new owner hears it too
+    book.update(list={'since': ownership.now().isoformat()}, confirmed=None, no_hr_head=None,   # a new owner hears it too
+                handed_over=book.get('handed_over') or ownership.now().isoformat())
     separate(state)
     look_for_hr_head()
 
@@ -383,7 +395,7 @@ def headed(user):
 def _tell_access(people):
     """The phone app's alert "your access changed" to heads who were chosen or taken off: its kind only. For a role the save of the account
     sends it. Nothing where the phone channel is switched off."""
-    if (frappe.conf.get('cloud_features') or {}).get('mobile_push', True) is not False:
+    if not quiet() and (frappe.conf.get('cloud_features') or {}).get('mobile_push', True) is not False:
         from erpnext_drive_integrations.mobile_push import events
         events.access_changed(people)
 
@@ -425,7 +437,7 @@ def renamed(state, old, new):
 def deleted(user):
     """An account was deleted (administrators.after_user_deleted): a new one of the same name heads nothing."""
     kept = (ownership.readable() or {}).get('installed') or {}
-    look_for_hr_head(left=bool(_mine(user, kept.get(HR))))
+    look_for_hr_head()
     if not _mine(user, [*(heads() or ()), *kept.get(HR, ())]):
         return
     with ownership.change() as state:

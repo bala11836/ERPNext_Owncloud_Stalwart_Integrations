@@ -419,6 +419,10 @@ def tell(people, code, link=None, mail=True, line=None, **values):
     `line`: shown in place of the code's agreed text, while there is none. `mail=False`: only in the ERP, for what administrators must not read in the list of sent mails. Answers how many
     were told."""
     title, told = line or rules.text(code, **values), 0
+    if code in rules.QUIET_IN_SETUP:
+        from erpnext_drive_integrations.custom_hr import installed
+        if installed.quiet():
+            return 0
     for user in sorted({str(u) for u in people if u and u not in SERVER}):
         try:
             if not frappe.db.get_value('User', user, 'enabled'):
@@ -693,6 +697,8 @@ def _afresh(admins):
     state = dict(json.loads(json.dumps(EMPTY)), v=version + 1, admins=list(admins))
     from erpnext_drive_integrations.custom_hr import installed
     installed.accept(state)
+    if frappe.conf.get('cloud_test_copy') is not True:   # repaired on a site in use: it is not being set up again
+        state['installed']['handed_over'] = now().isoformat()
     sealed = seal(state)
     if frappe.db.exists(DOCTYPE, ROW):
         frappe.db.set_value(DOCTYPE, ROW, FIELD, sealed)

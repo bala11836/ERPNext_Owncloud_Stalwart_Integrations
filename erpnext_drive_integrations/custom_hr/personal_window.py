@@ -569,7 +569,11 @@ def _asked(row):
         if frappe.get_meta(row.record_type).has_field('employee_name'):
             person = frappe.db.get_value(row.record_type, row.record_name, 'employee_name')
         return '\n'.join([who, f'{row.record_type}: {row.record_name}' + (f' ({person})' if person else '')])
-    return '\n'.join([who, row.data_kinds, f'{row.days} days'])
+    return '\n'.join([who, _kinds(row), f'{row.days} day' + 's' * (int(row.days) != 1)])
+
+
+def _kinds(row):
+    return ', '.join(personal_texts.KINDS[kind] for kind in rules.KINDS if kind in (row.data_kinds or '').split(', '))
 
 
 def about(change):
@@ -578,13 +582,40 @@ def about(change):
     if not row or row.state != WAITING or _asked(row) != change.new_value:
         from erpnext_drive_integrations.custom_hr import admin_phone
         admin_phone.refuse_changed()
-    return DOCTYPE, '', None
+    # Agreed words only: the title of the owner's page, or the first sentence of the message about the question.
+    return personal_texts.WINDOW_TITLE if row.kind == WINDOW else personal_texts.text(
+        'notice_case_asked', name=ownership.full_name(row.administrator)).split('. ')[0] + '.', '', None
 
 
 def heading(change):
-    """`computer_changes.show`: what stands above the question for one record; None for a window. The code until its text is agreed."""
+    """`computer_changes.show`: what stands above the question; None until its text is agreed."""
     row = _row(change.setting_key)
-    return personal_texts.text('heading_case_read') if row and row.kind == RECORD else None
+    code = None if not row else 'heading_case_read' if row.kind == RECORD else 'heading_window_open'
+    return personal_texts.text(code) if code and personal_texts.agreed(code) else None
+
+
+def line(change):
+    """`computer_changes.show`: a window in one sentence ("Ravi may ..."), its reason beside it; None for a record and until it is agreed."""
+    row = _row(change.setting_key)
+    if not row or row.kind != WINDOW or not personal_texts.agreed('line_window_open'):
+        return None
+    until = (ownership.now() + datetime.timedelta(days=int(row.days))).astimezone(ownership.zone())
+    return personal_texts.text('line_window_open', name=ownership.full_name(row.administrator), day=f'{until.day} {until:%B}', kinds=_kinds(row))
+
+
+def choices():
+    """The page "Open a window for data moving" (www/data-window.html), for the owner alone on their own computer: whom and what they
+    can choose, and which windows are open."""
+    from erpnext_drive_integrations.custom_hr import access, administrators, computer_changes
+    person, _record = computer_changes.require_admin_computer(owner=True)
+    if not access.is_owner(person):
+        ownership.refuse('owner_only')
+    state = ownership.current()
+    return {'administrators': sorted(({'user': user, 'full_name': ownership.full_name(user)} for user in administrators.active(state)),
+                                     key=lambda each: (each['full_name'].lower(), each['user'])),
+            'kinds': list(rules.KINDS), 'days': _days(None), 'most_days': _most(),
+            'open': [{'case': case, 'user': entry['user'], 'until': ownership.shown(entry['until'])}
+                     for case, entry in (state.get('open') or {}).items() if entry['kind'] == WINDOW and _counts(state, entry)]}
 
 
 def may_answer(user):

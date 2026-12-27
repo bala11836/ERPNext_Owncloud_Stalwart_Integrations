@@ -545,6 +545,8 @@ object SignIn {
         "fa5cc7eaf751",
         // 27 Dec 2026 (additive): 6bee374da546, P398, the calls of the app's page "Read one personal record" are covered (`custom_hr/personal_api.py`); no call changed.
         "6bee374da546",
+        // 27 Dec 2026 (additive): f135b58cbaee, P398, the calls of the app's page "Mailboxes" are covered (`custom_hr/mailbox_access.py`, `custom_hr/mailbox_left.py`); no call changed.
+        "f135b58cbaee",
     )
 
     private val encoder = Base64.getUrlEncoder().withoutPadding()

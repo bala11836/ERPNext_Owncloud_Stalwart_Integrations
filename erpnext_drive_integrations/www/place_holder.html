@@ -238,9 +238,11 @@ const inside=(app,path)=>{if(!app||typeof path!=='string'||!/^\/(?!\/)[^\s\\]*$/
    page that an application of this person's own list names; another site: only its own address. */
 /* The page of a file somebody sent us (P397; the mail "The file you were sent is ready"): this address with its id, nothing else. */
 const FILE_LINK=/^\/received-file\?id=[A-Za-z0-9_-]{20,140}$/,fileLink=path=>typeof path==='string'&&FILE_LINK.test(path);
+/* An address with the parameter "cmd" calls something on the server: never a link, however it is written (hasCommand in the Windows client). */
+function hasCmd(s){for(let n=0,last='';n<5&&s!==last;n++){if(/[?&;#][\s+]*cmd[\s+]*(?:[=&;#[]|$)/i.test(s))return true;last=s;s=s.replace(/%([0-9a-f]{2})/gi,(all,h)=>String.fromCharCode(parseInt(h,16)));}return false;}
 function linkRule(path){if(fileLink(path))return path;if(typeof path!=='string'||path.length>4000||!/^\/(desk\/|insights(?=[\/?#]|$))[^\s\\]*$/.test(path))return'';
  let u;try{u=new URL(path,'https://desk.invalid');}catch(_){return'';}
- return u.origin==='https://desk.invalid'&&/^\/(desk\/|insights(\/|$))/.test(u.pathname)?u.pathname+u.search+u.hash:'';}
+ return u.origin==='https://desk.invalid'&&/^\/(desk\/|insights(\/|$))/.test(u.pathname)&&!hasCmd(path)?u.pathname+u.search+u.hash:'';}
 /* The Desk's own address ("/", "/place_holder", with or without a place in it): never loaded again, see openLink. */
 function deskOwn(d,origin){if(!d||(d.site&&d.site!==origin)||typeof d.path!=='string'||d.path.length>4000||!/^\/(?!\/)[^\s\\]*$/.test(d.path))return false;try{const u=new URL(d.path,origin);return u.origin===origin&&(u.pathname==='/'||u.pathname==='/place_holder');}catch(_){return false;}}
 /* `site` is an app's id or, from the Windows client and the thin client, which know no apps, the origin of one of our sites

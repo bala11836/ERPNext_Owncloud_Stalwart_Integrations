@@ -1884,6 +1884,18 @@ def typed_address(wc):
         check("a click on a result: its target is asked for as any clicked address", until(lambda: page() == {"kind": "ask", "url": "https://post.example.com/form?id=7", "state": "form"}, 10), (page(), log()[at:]))
         check("the Desk heard nothing of the words", len(asks()) == 0 and "gst" not in json.dumps(desk("got")), desk("got"))
     check("the log has no address and no word", not re.search("example|flights|tender|gst|duck", log()[at:]), log()[at:])
+    # A tab that began with one website and shows another, which is then taken off the list.
+    sites.jobs.pop("bank", None)
+    sites.jobs.pop("page", None)
+    desk(f"desktopClient.web.sites({json.dumps([BANK, POST])}); desktopClient.web.open('bank'); 0")
+    until(lambda: "bank" in sites.jobs, 20)
+    sites.run("bank", "setTimeout(() => { location.href = 'https://post.example.com/page' }, 100); 0")
+    until(lambda: "page" in sites.jobs, 20)
+    there = lambda: main.run("it.outside.views.map((v) => v.webContents.getURL())")
+    ids = lambda: [t["site"] for t in [g[1] for g in desk("got") if g[0] == "web" and g[1]["type"] == "tabs"][-1]["tabs"]]
+    check("a tab that went to another website is that website, for the Desk too", until(lambda: "post" in ids(), 10), ids())
+    desk(f"desktopClient.web.sites({json.dumps([BANK])}); 0")
+    check("and it goes when that one is taken off the list", until(lambda: not any("post.example.com" in u for u in there()) and "post" not in ids(), 10), (there(), ids()))
     desk("desktopClient.signedOut(); 0")
     check("nothing typed is left after the sign-out", until(lambda: main.run("it.outside.state.tabs.length === 0 && it.slots.web.view.webContents.executeJavaScript('document.querySelector(\"#own\").innerHTML')") == "", 10))
     win._powershell("Set-Clipboard -Value ' '")

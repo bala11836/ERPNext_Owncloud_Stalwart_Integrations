@@ -1110,6 +1110,8 @@ class App {
     if (go === 'web') return this.outsideLink(address);
     if (go !== 'load') { this.log('site: blocked in a new window, ' + core.kindOf(config, address)); return; }
     if (!this.deskRuns()) { if (this.desk) this.desk.webContents.loadURL(address).catch(() => {}); return; }      // at the sign-in: nothing is open that could be lost
+    // Not a link, and not asked for as a file either: with the person's sign-in it would do what it says.
+    if (core.originOf(address) === config.deskOrigin && core.hasCommand(address)) { this.log('site: blocked in a new window, an address with a command'); return; }
     const link = core.linkOf(config, address);
     // A file somebody sent is a file while it is here; in the archive, or ended, its address is a page.
     if (link && !link.site && core.isReceived(link.path)) { this.lateFile([config.deskOrigin + link.path], '', wc, true, link); return; }

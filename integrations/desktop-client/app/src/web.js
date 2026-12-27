@@ -9,6 +9,8 @@ const { parseAddress, ipv4, isHostName } = require('./core.js');
 const LIMITS = { sites: 100, hosts: 400, siteHosts: 20 };
 const GROUPS = ['mail', 'transfer', 'storage', 'social'];
 const isHost = h => typeof h === 'string' && isHostName(h) && h.includes('.') && !h.endsWith('.') && !ipv4(h);
+// Whether a name stands in a text by itself: no letter or digit of another word touches it.
+const has = (text, name, after = '') => new RegExp(`(?<![a-z0-9])${name.replace(/[.\-]/g, '\\$&')}${after || '(?![a-z0-9])'}`).test(text);
 const under = (host, entry) => host === entry || host.endsWith('.' + entry);
 
 // Words typed in the + tab go to this page, only while it is on the Desk's list (owner, 27 December 2026).
@@ -58,7 +60,8 @@ class Sites {
   // The address to load for one that may open, or ''. Plain http is never loaded: the same place by https is.
   listed(address) { const a = parseAddress(address); return a && a.port === (a.scheme === 'https' ? 443 : 80) && this.ofHost(a.host) ? address.replace(/^http:/i, 'https:') : ''; }
   // how: 'exact', the site itself; 'short', also by the first part of its name alone, as in "erp/app"; else it and everything below it.
-  own(host, how) { return this.#ours.some(o => (how === 'exact' ? host === o : under(host, o) || (how === 'short' && host === o.split('.')[0]))); }
+  // 'in': the text has it somewhere, or its short name before a slash, also with something attached.
+  own(host, how) { return this.#ours.some(o => (how === 'exact' ? host === o : how === 'in' ? has(host, o) || has(host, o.split('.')[0], '/') : under(host, o) || (how === 'short' && host === o.split('.')[0]))); }
   // The address that searches for these words, or '': the search page is not on the list.
   search(words) { return this.ofHost(SEARCH) ? `https://${SEARCH}/html/?q=${encodeURIComponent(words)}` : ''; }
   // Whether an administrator could allow it at all: not what is never allowed, our own sites, a bare number, a name of the office, another port.
@@ -87,8 +90,16 @@ const WORDS_MOST = 200;
 const PRIVATE = ['localhost', 'local', 'localdomain', 'internal', 'intranet', 'private', 'lan', 'home', 'corp', 'home.arpa', 'ts.net'];
 const MACHINES = ['server', 'nas', 'share', 'fileserver', 'printer', 'router', 'storage', 'backup', 'host', 'pc'];      // only before a slash: alone they are everyday words
 const SCHEMES = /^(?:javascript|vbscript|data|file|blob|about|mailto|tel|sms|ftp|ftps|sftp|smb|ssh|ws|wss|chrome|edge|view-source|ms-[a-z-]+|filesystem|jar|res|shell|search-ms|https?):/i;
+const UNSEEN = /[\p{Cf}\p{Default_Ignorable_Code_Point}]/gu;
+const V4 = /(?<!\d)(?<!\d\.)(\d{1,3})\.(\d{1,3})\.(\d{1,3})\.(\d{1,3})(?!\.?\d)/g, V6 = /(?<![a-z0-9])[0-9a-f:.]*:[0-9a-f:.]*(?![a-z0-9])/g;
+// Something of ours or of a private network anywhere in the text.
+function hasInside(text, own) {
+  const t = text.toLowerCase();
+  return own(t, 'in') || MACHINES.some(m => has(t, m, '/')) || has(t, 'localhost') || PRIVATE.some(p => new RegExp(`[a-z0-9]\\.${p.replace('.', '\\.')}(?![a-z0-9])(?!\\.[a-z0-9])`).test(t)) ||
+    [...t.matchAll(V4)].some(m => m.slice(1).every(x => x <= 255)) || [...t.matchAll(V6)].some(([m]) => net.isIPv6(m.replace(/[.]+$/, '')) || net.isIPv6(m.replace(/^:(?!:)|[.]+$/g, '').replace(/(?<!:):$/, '')));
+}
 function typed(text, own) {
-  const s = String(text).normalize('NFKC').replace(/[\u3002\uff61]/g, '.').replace(/\s+/g, ' ').trim(), said = String(text).replace(/\s+/g, ' ').trim();
+  const s = String(text).replace(UNSEEN, '').normalize('NFKC').replace(UNSEEN, '').replace(/[\u3002\uff61]/g, '.').replace(/\s+/g, ' ').trim(), said = String(text).replace(/\s+/g, ' ').trim();
   if (!s || /[\u0000-\u001f\u007f]/.test(s)) return {};
   const inside = (host, short, path) => { const h = host.toLowerCase().replace(/^\[|\]$/g, '').replace(/\.$/, ''); return !!net.isIP(h) || own(h, short ? 'short' : '') || (path && MACHINES.includes(h)) || PRIVATE.some(p => under(h, p)); };
   const hostOf = x => { const h = x.split(/[/?#]/)[0]; return net.isIPv6(h) ? h : h.replace(/:\d*$/, ''); };
@@ -101,7 +112,7 @@ function typed(text, own) {
     }
     if (/^[a-z][a-z0-9+.-]*:/i.test(s)) return {};
   }
-  if (/^[/\\]/.test(s)) return {};
+  if (/^[/\\]/.test(s) || hasInside(s, own)) return {};
   for (const part of s.split(' ')) {
     const word = part.replace(/^[("'<\u201c\u2018]+|[)"'>,;.!\u201d\u2019]+$/g, '');
     if (SCHEMES.test(word) || /[a-z0-9]:\/\//i.test(word) || word.includes('\\') || /[^@]@[^@]/.test(word) || inside(hostOf(word), word.includes('/') || !s.includes(' '), word.includes('/'))) return {};

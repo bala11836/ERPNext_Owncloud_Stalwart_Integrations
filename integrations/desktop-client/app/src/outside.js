@@ -167,11 +167,22 @@ class Outside {
 
   setSites(list) {
     if (!this.sites.set(list)) return false;
-    for (const t of [...this.#tabs]) if (t.site && !this.sites.get(t.site)) this.#end(t); else if (t.page && t.page.state === 'opening') this.#go(t, t.page.url);
+    for (const t of [...this.#tabs]) { this.#listed(t); if (this.#tabs.includes(t) && t.page && t.page.state === 'opening') this.#go(t, t.page.url); }
     this.filter.recheck();
     if (this.#tabs.length) this.#said = '';      // a Desk that loaded again hears what is open
     this.#changed();
     return true;
+  }
+
+  // The site of a view's page; '' for an empty window. A page that a site made itself has the site's origin in its address.
+  #siteAt(view) { const at = view.webContents.getURL().replace(/^blob:/i, ''); return !at || at === 'about:blank' ? '' : this.sites.of(at); }
+  // The tab is the site of the page in front: its name, its rights and what the Desk hears go by that.
+  #follow(tab) { const v = [...tab.views].reverse().find(x => this.#siteAt(x) !== ''), site = v && this.#siteAt(v); if (site) tab.site = site.id; else if (v || !tab.views.length) tab.site = ''; }
+  // Every page that is off the list goes, and an empty window with the page that opened it.
+  #listed(tab) {
+    let stays = !!this.sites.get(tab.site);      // for a page that is still on its way
+    for (const v of [...tab.views]) { const site = this.#siteAt(v); if (site !== '') stays = !!site; if (!stays) this.#drop(v); }
+    if (this.#tabs.includes(tab)) this.#follow(tab);
   }
 
   // One tab for each site; a site that is open already comes to the front as it was. Returns '' or why not.
@@ -180,8 +191,8 @@ class Outside {
     if (!site) { this.app.log('web: that site is not on the list'); return 'not_listed'; }
     if (!this.sites.of(site.url)) { this.app.log('web: that site is never allowed'); return 'never_allowed'; }
     this.shown = true;
-    let tab = this.#tabs.find(t => t.key === id) || this.#tabs.find(t => t.site === id);
-    if (!tab) { this.#tabs.push(tab = this.#tab(id, id)); this.#load(tab, site.url); }
+    let tab = this.#tabs.find(t => t.site === id);
+    if (!tab) { this.#tabs.push(tab = this.#tab(this.#tabs.some(t => t.key === id) ? 'new.' + ++this.#count : id, id)); this.#load(tab, site.url); }
     this.activate(tab.key);
     return '';
   }
@@ -272,6 +283,7 @@ class Outside {
   askCancel() {
     const tab = this.#asks;
     if (!tab || tab.page.kind !== 'ask') return;
+    this.#listed(tab);
     if (tab.views.length) { this.#still(tab); tab.page = null; } else if (tab.page.typed) this.#box(tab, tab.page.url); else { this.#end(tab); return; }
     this.#changed();
   }
@@ -312,6 +324,7 @@ class Outside {
     // A video fills the site's own area, not the screen: with the tabs gone, a site could pass for the Desk.
     wc.on('leave-html-full-screen', () => this.app.fit());
     wc.on('page-title-updated', () => this.#changed());
+    wc.on('did-navigate', () => { if (tab.views.includes(view)) { this.#follow(tab); this.#changed(); } });
     wc.on('content-bounds-updated', e => e.preventDefault());
     return view;
   }
@@ -384,6 +397,7 @@ class Outside {
     this.app.removeView(view);
     tab.views.splice(tab.views.indexOf(view), 1);
     if (!tab.views.length && !tab.page) { this.#gone(tab); return; }
+    this.#follow(tab);
     this.#changed();
   }
   #said = '';

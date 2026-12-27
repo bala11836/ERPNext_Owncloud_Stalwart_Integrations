@@ -355,3 +355,62 @@ test('an address of our own opens in the Desk, and its box goes', async t => {
   assert.deepEqual([o.state.tabs.map(x => x.id), views.length], [['bank'], 1], 'nothing of it was loaded outside');
   assert.ok(!/erp|task/.test(log.join()), log.join());
 });
+
+const post = { ...bank, id: 'post', name: 'Post', url: 'https://post.example.net/', hosts: ['post.example.net'] };
+const comes = (view, url) => { view.webContents.at = url; view.webContents.emit('did-navigate', {}, url); };
+const tabsOf = told => told.filter(x => x.type === 'tabs').pop().tabs.map(x => x.site);
+
+test('a tab is the site of the page in front, not the one it began with', async t => {
+  const { o, told, opens } = await make(t);
+  const view = await opens();
+  assert.ok(o.setSites([bank, post]));
+  comes(view, 'https://bank.example.net/');
+  comes(view, 'https://post.example.net/x');
+  assert.deepEqual([o.state.tabs.map(x => x.name), tabsOf(told)], [['Post'], ['post']]);
+  assert.equal(o.open('bank'), '');
+  assert.deepEqual([o.state.tabs.map(x => x.name), new Set(o.state.tabs.map(x => x.id)).size], [['Post', 'Example Bank'], 2], 'the first site opens again beside it');
+  assert.equal(o.open('post'), '');
+  assert.equal(o.front, view);
+  assert.ok(o.setSites([post]));
+  assert.deepEqual([o.state.tabs.map(x => x.name), view.webContents.gone], [['Post'], false], 'what began with a removed site stays while its page is listed');
+});
+
+test('a website taken off the list goes, also when the tab began with another', async t => {
+  const { o, told, opens } = await make(t);
+  const view = await opens();
+  o.setSites([bank, post]);
+  comes(view, 'https://post.example.net/x');
+  assert.ok(o.setSites([bank]));
+  assert.deepEqual([view.webContents.gone, o.state.tabs, tabsOf(told)], [true, [], []]);
+});
+
+test('of a page and the window it opened, only what is off the list goes', async t => {
+  const { o, told, opens } = await make(t);
+  const first = await opens();
+  o.setSites([bank, post]);
+  comes(first, 'https://bank.example.net/');
+  const wc = first.webContents.asks({ url: 'https://post.example.net/pay' }).createWindow({}), second = views[views.length - 1];
+  assert.equal(second.webContents, wc);
+  comes(second, 'https://post.example.net/pay');
+  assert.deepEqual(tabsOf(told), ['post']);
+  o.setSites([bank]);
+  assert.deepEqual([second.webContents.gone, first.webContents.gone, o.front === first, tabsOf(told), o.state.tabs[0].name], [true, false, true, ['bank'], 'Example Bank']);
+  const blank = first.webContents.asks({ url: 'about:blank' }).createWindow({});
+  o.setSites([post]);
+  assert.deepEqual([first.webContents.gone, blank.gone, o.state.tabs], [true, true, []], 'an empty window goes with the page that opened it');
+});
+
+test('Cancel never goes back to a website that is off the list', async t => {
+  const { o, opens } = await make(t);
+  const view = await opens();
+  o.show();
+  o.setSites([bank, post]);
+  comes(view, 'https://post.example.net/x');
+  clicks(view);
+  goes(view, 'https://other.example.org/x');
+  assert.equal(o.state.page.back, true);
+  o.setSites([bank]);
+  assert.deepEqual([view.webContents.gone, o.state.page.kind, o.state.page.back], [true, 'ask', false], 'the question stays, nothing is behind it');
+  o.askCancel();
+  assert.deepEqual([o.state.tabs, o.front], [[], null]);
+});

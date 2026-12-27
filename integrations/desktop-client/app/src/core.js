@@ -147,11 +147,22 @@ const odd = s => s.length > 4000 || /[\0-\x20\\\x7F]/.test(s);
 const isReceived = p => /^\/received-file\?id=[A-Za-z0-9_-]{20,140}$/.test(p);
 const isDeskPath = p => !odd(p) && (p.startsWith('/desk/') || /^\/insights(?:$|[/?])/.test(p) || isReceived(p));
 
+// An address with the parameter "cmd" calls something on the server: never a link, however it is written. The Desk has the same rule (hasCmd in
+// www/place_holder.html).
+function hasCommand(s) {
+  for (let n = 0, last = ''; n < 5 && s !== last; n++) {
+    if (/[?&;#][\s+]*cmd[\s+]*(?:[=&;#[]|$)/i.test(s)) return true;
+    last = s;
+    s = s.replace(/%([0-9a-f]{2})/gi, (all, h) => String.fromCharCode(parseInt(h, 16)));
+  }
+  return false;
+}
+
 // A link to one of our own sites opens in the running Desk (CONTRACT.md 10). `site` is empty for the Desk's own origin; `path`
 // is empty when it is the Desk's page itself. null for an address the Desk has no place for: a file, a print, the sign-in.
 function linkOf(config, s) {
   const a = parseAddress(s);
-  if (!a || !config.sites.includes(a.origin)) return null;
+  if (!a || !config.sites.includes(a.origin) || hasCommand(s)) return null;
   let rest = a.rest.startsWith('/') ? a.rest : '/' + a.rest;
   if (odd(rest)) return null;
   if (a.origin !== config.deskOrigin) return a.origin === config.sign_in_site || rest.startsWith('//') ? null : { site: a.origin, path: rest };
@@ -681,6 +692,6 @@ class DeskWatch {
 // The Desk's boxes, moved down to where its page stands. `down` need not be whole (125 and 150 %): up and down to whole pixels, never smaller.
 const moveBoxes = (boxes, down) => boxes.map(([x, y, w, h]) => { const top = Math.floor(y + down); return [x, top, w, Math.ceil(y + down + h) - top]; });
 
-module.exports = { isReceived, samePerson, keepsThings, fromOf, KEPT_COOKIES, cookiesToGo, cookieKey, reaches, isDeskPage, moveBoxes, DeskWatch, CLIENT_COOKIE, clientCookie, PAGES, parseAddress, isAppAddress, ipv4, isPrivateNetwork, isHostName, isLoopback, parseConfig, decide, isOurs, originOf, kindOf, mayDownload, linkOf, leavesDesk, takenLink, atSignIn, signInFailed,
+module.exports = { hasCommand, isReceived, samePerson, keepsThings, fromOf, KEPT_COOKIES, cookiesToGo, cookieKey, reaches, isDeskPage, moveBoxes, DeskWatch, CLIENT_COOKIE, clientCookie, PAGES, parseAddress, isAppAddress, ipv4, isPrivateNetwork, isHostName, isLoopback, parseConfig, decide, isOurs, originOf, kindOf, mayDownload, linkOf, leavesDesk, takenLink, atSignIn, signInFailed,
   keyOf, deskWord, route, KeyHold, FileRequests, ProxyRule, resolverRules, isChat, mayCapture, nodeHello, parseNodeLine, restartPause, noticeText, parseDeskCall, nameText, NameCover, isCount, CALL_MOST, coverOf, isPage, parsePageCall,
   pageFileType, SupportQuestion, Notices, OfflineCopy, CopyBlock, fileName, fileType, reachesOut, nameFrom, weakensUs, badArguments, compareVersions, isTooOld, readyVersion, lastGood, PauseWait, pauseTry, STARTS_AWAY_SECONDS };

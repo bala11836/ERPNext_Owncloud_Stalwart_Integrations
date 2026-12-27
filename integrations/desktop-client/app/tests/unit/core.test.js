@@ -102,6 +102,10 @@ test('links', () => {
     ['/place', ''], ['/place/', ''], ['/place#drive', ''], ['/place?x=1', ''], ['/place#open:/desk/x', '/desk/x'], ['/place?a=1&open=%2Fdesk%2Fx%3Fy#z', '/desk/x?y'],
     ['/place#open:https://other.example.com/desk/', ''], ['/place?open=%2Fdesk%2Fa%20b', ''], ['/place?reopen=/desk/x', '']]) assert.equal(of(erp + s), '|' + want, s);
   for (const s of ['/desk', '/insightsx', '/files/a.pdf', '/api/method/x', '/printview?a', '/login', '/', '/desk/a b', '/desk/a\\b', '/place2', '//desk/x', '/desk/' + 'x'.repeat(5000)]) assert.equal(of(erp + s), 'no', s);
+  // Never one that calls something on the server, however it is written.
+  for (const s of ['/desk/x?cmd=logout', '/desk/x?a=1&cmd=x', '/desk/x?CMD=x', '/desk/x?%63md=x', '/desk/x?%2563md=x', '/desk/x?a=1%26cmd=x', '/desk/x?cmd', '/desk/x?+cmd+=x', '/desk/x?a;cmd=x', '/desk/x#?cmd=x', '/insights?cmd=x', '/app/x?cmd=x', '/place?cmd=x', '/place#open:/desk/x?cmd=x', '/place?open=%2Fdesk%2Fx%3Fcmd%3Dx']) { assert.equal(of(erp + s), 'no', s); yes(c.hasCommand(erp + s), s); }
+  assert.equal(of(files + '/f?cmd=x'), 'no');
+  for (const s of ['/desk/cmd', '/desk/x?command=1', '/desk/x?a=cmd', '/desk/x?xcmd=1', '/desk/x?q=100%']) assert.equal(of(erp + s), '|' + s, s);
   // A file somebody sent: exactly this address.
   const sent = '/received-file?id=' + 'aZ0_-'.repeat(4);
   for (const s of [sent, sent + 'x'.repeat(120), '/place#open:' + sent]) assert.equal(of(erp + s), '|' + s.replace('/place#open:', ''), s);

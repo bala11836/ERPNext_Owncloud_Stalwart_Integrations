@@ -125,6 +125,9 @@ delegate ownership to the real owner) installs heads of each dept", then "build 
    list says so while it lasts (`until_handover`), and so does the function for the weekly report (`both_roles`). At the handover, and at an update of a site whose owner has confirmed, they stay administrator
    and the HR Head's role comes off; it cannot be given again, on the server neither. If it cannot be taken (a role profile), the handover goes on, the list shows both and it is tried again every hour.
    Two accounts of one person found later stand on the list; nothing is taken by itself.
+   A department the first administrator chose themselves (or a second account of theirs) as the head of ends at the handover too (27 December 2026): until then its row says `until_handover`, afterwards the owner's list
+   names it under `ended` until they confirm. The owner may choose them again, and that stays.
+   A first administrator who is paused gets the same answer everywhere, `admin_paused`: no page, no list, no names, no choosing.
 6. **The owner never holds both either.** An owner who is the HR Head takes that role off before they add themselves as an administrator. When the last administrator goes, the owner still becomes one by itself, which
    never fails, and an HR Head's role of theirs comes off in the same step; a second account of theirs is only shown. ~~The owner's own account may hold both~~ (*replaced the same day,* 27 December 2026).
 7. **A head of a department** sees the department's tasks and chat rooms in every project. Who was one before the update by designation or `Team Task Scope` stays one; afterwards neither makes one.
@@ -138,7 +141,7 @@ handover the message about a missing HR Head goes out once, if it is true. Alarm
 Set-up lasts as long as no owner is named and confirmed, and there is no time limit yet: an administrator could put it off. So the list says that the handover has not happened (`handover_done`).
 The first owner's list carries one line without names until they confirm it (agreed with the MD's agent, 27 December 2026): "During set-up, 3 mailboxes were opened in an emergency and 5 personal records were read." It is
 left out when both are 0. The numbers come from `during_setup()` of `mailbox_access.py` and `personal_window.py`; if one cannot be read there is no line and `setup_uncounted` names it, never a 0.
-A second line (proposed) names the departments without a head and the projects without a project manager: "Nobody can let people in here yet: project A, Stores." (`areas.without_top()` of Team Tasks). It blocks nothing.
+A second line (proposed) names the departments without a head and the projects without a project manager: "Nobody can let people in here yet: project A, Stores." (`areas.without_top()` of Team Tasks, which answers `projects` and `departments`). It blocks nothing.
 
 **The person hears of it** after that: the phone app's own alert "Your access in the app has changed." (`access_changed`), its kind only, for all three roles; an administrator also gets the messages agreed before.
 
@@ -160,7 +163,8 @@ A second line (proposed) names the departments without a head and the projects w
 
 When two departments are merged, the heads of the one that goes are taken off and the owner gets the list again.
 
-Not closed: a designation with the level "Top management" (Team Task Level) opens every task and chat room, and HR and administrators set designations. Somebody with two accounts that share nothing of
+Once the owner switches `areas_by_top_person` on, the level "Top management" opens nothing by itself: the head or the project manager lets people in ([team tasks](team-tasks-and-inbox.md), 3a). Not closed: administrators and HR
+still write the rows that make a project manager. Somebody with two accounts that share nothing of
 the above is not recognised: the owner knows the people on the list. After a refresh of the test site, or a record started afresh on the server, the heads are again those of the designations and rows.
 
 ## 4. The rules (logic)

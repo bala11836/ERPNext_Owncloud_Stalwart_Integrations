@@ -45,6 +45,12 @@ class PhoneAppSettings(Document):
             self.flags.browser_changed = any(values[key] != was[key] for key in BROWSER)
             self.flags.mailbox_approval = values['mailbox_approval'] != app_settings.effective(
                 app_settings.BY_KEY['mailbox_approval'], previous.get('mailbox_approval'))
+            top = 'areas_by_top_person'
+            if values[top] != app_settings.effective(app_settings.BY_KEY[top], previous.get(top)):
+                from erpnext_drive_integrations.team_tasks import areas      # nobody could be let in without the phone's screen
+                if values[top] == 'yes' and areas.why_not_on(frappe.session.user):
+                    raise app_settings.SettingError(areas.NO_SCREEN, 'area_no_screen')
+                self.flags.areas = values[top]
             key = 'mailbox_opened_message'
             self.flags.mailbox_message = values[key] != app_settings.effective(app_settings.BY_KEY[key], previous.get(key))
             check = 'signin_person_check'
@@ -82,6 +88,9 @@ class PhoneAppSettings(Document):
         if (self.flags or {}).get('person_check'):
             from erpnext_drive_integrations.portal import same_person
             same_person.lowered(self.flags.person_check)
+        if (self.flags or {}).get('areas'):
+            from erpnext_drive_integrations.team_tasks import areas
+            areas.switched(self.flags.areas)
         was = (self.flags or {}).get('signature_was')
         if was is not None and was != self.get('decision_signature'):
             app_settings.forget_newest()

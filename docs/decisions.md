@@ -52,6 +52,69 @@ A review of our own code by AI agents, not an outside audit. Found and changed b
 - **Rolling back** past this change only while no recovery, naming, lock or code is open in the owner's record.
 - **Where:** [sign-in](guides/sign-in.md), [the owner](guides/owner-and-administrators.md), [file requests](guides/file-requests.md).
 
+### Administrators look after the system, not after people's records (owner, 27 December 2026, P398)
+
+- **Decided** (owner: "admin takes care of technical aspects. he doesn't have any business to look at personal records", then "build the separation together with the report"): no administrator sees pay, bank details, identity papers or
+  personnel records; the HR Head does. Reports, exports, files and sharing follow the same rule. Administrators keep name, department, phone and account. Alternatives: administrators see everything and are watched; one administrator
+  named for people's data. Dropped: the first prevents nothing, the second joins two roles that belong to two people.
+- **Administrator and HR Head are two people** (owner: "administrator and HR head are two separate roles"). Whoever becomes the owner or an administrator loses the HR Head role and is told. The owner, or before the handover the first
+  administrator, chooses the HR Head and the heads of departments.
+- **One record, when an administrator needs it:** asked with a reason, answered by the HR Head on the phone, open for a short time. For the owner's own record only the owner answers. The person is told at once (owner: "tell her at once"),
+  with who read, who approved and why; only the owner may hold that message back.
+- **Set-up and moving data in** (owner: "build the migration window"): only the owner opens a window, for one administrator, for chosen kinds of records, 7 days as standard and 14 at most. It replaces broad rights during set-up.
+- **Quiet during set-up** (owner: "exempt all this ethic stuff from implementation and migration phase. otherwise everybody gets too many messages"): until the handover and inside such a window people get no such messages, also not later.
+  Everything is still recorded, and the owner is still told about tampering. The first list after the handover shows the counts.
+- **Where:** guide [the owner](guides/owner-and-administrators.md); SOP [personal data](sop/personal-data.md); `custom_hr/personal_window.py`, `personal_data.py`, `personal_told.py`, `installed.py`.
+
+### The record of administrators, and the owner's report every Monday (owner, 27 December 2026, P398)
+
+- **Decided** (owner: "keep watching an admin's log, sumnmarize and build an integrity report"; "Is this the report you have in mind? / yes"): what administrators do is written to a record they can neither read nor change. Every Monday the owner
+  gets a page for each administrator, with "normal", "unusual" or "please ask".
+- **Facts, no verdict on a person** (design): the page says what happened and what to ask. Alternative: a score for trust; dropped, because a program cannot know why somebody did something.
+- **Kept for one year, with a second copy outside the server;** the owner is told at once when the record is touched or a day is missing (owner: "go"). The administrators are told in writing that they are recorded.
+- **At once, not on Monday** (owner: "yes, all three at once"): something could not be recorded; somebody does far more than usual for them; the browser rule was switched off on the server.
+- **Who was let in** is a page of the same report: every mailbox, record, role and pass that was opened, by whom and why.
+- **Known limits:** reading ordinary lists is not written down, exporting and deleting is; two accounts with nothing in common cannot be known as one person.
+- **Where:** guide [the record](guides/admin-record.md); SOP [the record](sop/admin-record.md); `erpnext_drive_integrations/admin_record/`.
+
+### Who opens somebody else's mailbox, and a leaver's mail (owner, 27 December 2026, P398)
+
+- **Decided** (owner: "HR head"; "build the table with both safeguards"): the HR Head decides about shared mailboxes, and about a person's own mailbox after they left or in an emergency. An emergency needs a reason, is read only and ends
+  after 24 hours. Nobody opens one for themselves. The mailbox of an HR Head or an owner is the owner's to decide.
+- **The person is told** (owner: "keep it admin configurable item", "start with at once"): at once or when the 24 hours are over, a setting, never not at all. Only the owner may hold it back.
+- **A leaver's mailbox** (owner: "build"): it takes no more mail and sends none; a stranger who writes gets the successor's address. The successor reads the old mail beside their own for 90 days, extendable with a reason. Alternative: copy the mail into the
+  successor's mailbox; dropped, because the mail would lose its owner and could never be taken back.
+- **The watching starts in `watch`** (design) and is switched to `on` after the test site: what was opened before the rule stays until then.
+- **Where:** guide [content](guides/content-privacy.md), [leavers](guides/leavers.md); SOP [mailboxes](sop/mailboxes-and-membership.md); `custom_hr/mailbox_access.py`.
+
+### Full rights in the sign-in service for 30 minutes, never standing (owner, 27 December 2026, P398)
+
+- **Decided** (owner: "build the one-hour rule ... can we keep it 30min?"): an administrator asks with a reason, the owner approves on the phone, and after 30 minutes the rights end by themselves. Replaces "about an hour" of 1 December 2026
+  for the sign-in service. Alternative: standing full rights, watched; dropped, because one stolen sign-in would then open everything at any hour.
+- **A lost passkey is no reason for full rights** (owner: the person first gets the chance to make a new key): the person makes a new key themselves.
+- **Switched off until its last messages are agreed** (`AGREED` in `custom_hr/full_rights_texts.py`): the move of the standing rights is refused before that.
+- **Known limit:** whoever has full rights can run their own rules inside the sign-in service and so, in theory, use its key. New and changed rules are listed for the owner; that is told, not prevented.
+- **Where:** guide [full rights](guides/full-rights.md); `custom_hr/full_rights.py`, `full_rights_api.py`.
+
+### No ordinary browser once the Windows client is out, and nobody in another person's Desk (owner, 27 December 2026, P198)
+
+- **Decided** (owner: "browser is off the moment wc is published"; "my decision is same for mobile browser and desktop browser"): sign-in in an ordinary browser, on a computer or a phone, is closed for everybody. Replaces: closing it person by person.
+- **Two exceptions:** the pass of 26 December 2026 for one named person, 24 hours at most, with a reason, the owner told at once (owner: "lets allow that 24hr pass"); and the group of people with Apple devices, chosen by the owner, until there is an app
+  for them (owner: "we'll allow until that").
+- **A Desk that does not belong to the person who signed in is closed by the server from day one in production** (owner: "ofcourse yes"). `watch` is only for the test site. Replaces: watch first, in production too.
+- **Nobody opens the Desk as somebody else, administrators included** (owner: "yes, always refuse and tell me"): refused at once, and the owner is told. The built-in account "Administrator" stays locked for everybody, the owner too (owner: "yes, keep it
+  locked for everyone"); only the system's own jobs use it.
+- **Where:** guide [sign-in](guides/sign-in.md); SOP [browser off](sop/browser-block-and-pass.md), [acting as somebody else](sop/admin-impersonation.md).
+
+### The Windows client refuses screen copies and shows the person's name on the screen (owner, 27 December 2026, P198)
+
+- **Decided** (owner: "yes, block screen copies with that exception"): the window refuses screen copies. It pauses that while the person shares their screen in a call or a helper looks, and starts again by itself.
+- **A photo with a phone cannot be prevented,** so name and time stand faintly over the whole Desk on both clients, not on printouts (owner: "yes, add the name on the screen"; strength "middle"). Alternative: a picture that disturbs cameras but
+  not eyes; we know of none that works on ordinary screens. Both are settings, and a change is logged.
+- **Where:** guide [the Windows client](guides/desktop-client.md), [thin clients](guides/thin-clients.md).
+
+_AI-assisted by Claude Code (the six entries above)._
+
 ### The Windows client runs on Electron; thin clients stay on Chromium (owner, 26 December 2026, P198)
 
 - **Decided (owner):** Electron for the whole client, the Desk and outside websites. **Replaces** CEF (24 December 2026).
@@ -17739,7 +17802,7 @@ check themselves in keep their existing workflows.
   switched off (replaces "tailnet and relayed internet" of 1 December 2026 in "Calls in chat" above), with screen
   sharing in the Desk window. This entry is the thin client's part.
 - **What:** the private network's policy lets thin clients reach the call server's UDP port 7882 on the ERP's node, UDP
-  and that port only (the same line as the Windows client's). The Desk window's Chromium refuses screen sharing to every
+  and that port only (the same line as the Windows client's). Since 27 December 2026 phones reach it too, for calls in the phone app later. The Desk window's Chromium refuses screen sharing to every
   page but the Desk's host and `media.hosts` (`ScreenCaptureAllowed` false, `ScreenCaptureAllowedByOrigins`, the same
   list as the camera and the microphone); the Web window keeps `ScreenCaptureAllowed` false.
 - **Held:** sharing the screen or a window on sway needs PipeWire, WirePlumber, `xdg-desktop-portal` and

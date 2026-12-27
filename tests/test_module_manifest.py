@@ -69,6 +69,10 @@ FILL = "after an update the shell asks each module's own settings reader what ap
 CROSSED = {
     ('admin-alerts', 'custom-hr'): ("after how long a numbered problem is told again is a phone app setting", 'admin_alerts/problems.py'),
     ('support-help', 'admin-alerts'): (ALERT, 'support_help/api.py'),
+    ('team-tasks', 'admin-record'): ("an administrator who tries to let somebody into an area is a line in the record of administrators", 'team_tasks/areas.py'),
+    ('team-tasks', 'chat-rooms'): ("the groups that only the HR Head opens are rooms of the chat, and its rooms follow at once when somebody is let in", 'team_tasks/areas.py'),
+    ('team-tasks', 'portal-sso'): ("who was let into an area stands sealed in the sign-in registry, out of the database's reach", 'team_tasks/areas.py'),
+    ('chat-rooms', 'portal-sso'): ("whose rooms still have to follow stands in the sign-in registry until it is done", 'chat_rooms/sync.py'),
     ('team-tasks', 'admin-alerts'): ("the Inbox says who has a numbered problem in the words of the alert inbox", 'team_tasks/inbox.py'),
     ('chat-rooms', 'team-tasks'): ("the levels and projects that decide who is in which room are the team tasks' records", 'chat_rooms/sync.py'),
     ('custom-hr', 'admin-board'): (
@@ -83,7 +87,7 @@ CROSSED = {
     ('custom-hr', 'desktop-updates'): (
         "an update is approved like a setting changed on a computer, and its signature may carry the mark of the phone's key; the updates build on custom-hr, so declaring it here would make a circle",
         'custom_hr/computer_changes.py custom_hr/presence.py'),
-    ('custom-hr', 'team-tasks'): ("who heads a department before the owner installs the heads is read once with the levels of the team tasks, which build on custom-hr", 'custom_hr/installed.py'),
+    ('custom-hr', 'team-tasks'): ("who heads a department before the owner installs the heads is read once with the levels of the team tasks, which build on custom-hr; the owner's setting switches the rule of areas.py", 'custom_hr/doctype/phone_app_settings/phone_app_settings.py custom_hr/installed.py'),
     ('custom-hr', 'mobile-push'): ("the wake message of the send-only token is a phone alert; a head who was chosen or taken off hears of it through the "
                                     "alert that their access changed", 'custom_hr/installed.py custom_hr/send_token.py'),
     ('custom-hr', 'notifications'): (

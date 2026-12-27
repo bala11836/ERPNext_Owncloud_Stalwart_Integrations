@@ -77,13 +77,21 @@ same day each time the number has doubled. It takes `admin_record_many_times` (5
 `admin_record_many_least` (200) acts; from `admin_record_many_lines` (2000) on it is always told. The same is asked of the
 records opened, exported or deleted, with limits of their own (`admin_record_rows_least` 1000, `admin_record_rows_new` 2000,
 `admin_record_rows_lines` 5000): one export of 9,000 rows is one act and 9,000 records, and the message says 9,000. When both are high, one
-message comes, with the higher number. The usual day is the middle one of the days with any act in the 28 days up to the last one, the
-busiest fifth left out. It needs 5 such days; after a pause the last usual day that was known counts, as long as the record keeps it. For
-somebody who never had one, `admin_record_many_new` (500) counts instead. The accounts of one person count together, as the rule on the
-two roles knows them (the same employee record, mobile number, private mail address, ID paper, or name and day of birth). Data moving in
-a window the owner opened counts neither way; refused tries, rights, approvals, passes and the console count there too. Each day's
+message comes, with the higher number. A day is a calendar day or any 24 hours; those over midnight
+are said as "on Wednesday and Thursday", in one message. The usual day is the middle one of the days with any act in the 28 days up to
+the last one, the busiest fifth left out. It needs 5 such days; after a pause the last usual day that was known counts, as long as the
+record keeps it. For somebody who never had one, `admin_record_many_new` (500) counts instead. The usual day at most doubles in 28 days,
+also from the start, so five wild days do not make the next one usual. Data moving in a window the owner opened counts neither way;
+refused tries, rights, approvals, passes and the console count there too.
+
+**Several accounts of one person.** Each account is judged alone. Accounts that surely belong to one person are also added up, against the
+lowest usual day among them, and the message names them all, the one that did the most first. Sure is: the same staff record (linked to it, or
+the only one on which HR wrote the sign-in name as a mail address), or the same identity at the sign-in service. A shared phone number, name or
+address is not: the owner would hear the wrong name. **Two accounts with nothing of this in common cannot be known as one person: somebody
+who has two such accounts can split the work between them, and each counts only for itself.** Each day's
 closing line keeps the numbers of each account, sealed like the rest, so no old lines are read again; its day is the day in UTC.
-**Limit:** somebody who does a little more every week raises the usual day with it, up to the upper limit. Lists of records that are neither
+**Limit:** somebody who does more
+every week can double the usual day every 28 days, up to the upper limit. Lists of records that are neither
 personal nor records of what people did are not written down, so reading them is not counted; exporting or deleting them is.
 
 **What others decided.** The HR Head is no administrator, so this record does not watch them. The module that carries the decision out

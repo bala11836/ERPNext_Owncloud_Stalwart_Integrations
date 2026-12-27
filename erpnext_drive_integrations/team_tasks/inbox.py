@@ -177,7 +177,8 @@ def _decide_and_inform(me, today, mine=None, tasks=None):
     mine = rules.my_tasks(me, tasks, today, service.soon_days()) if mine is None else mine
     unassigned = []
     if me['level'] in rules.MANAGERS:
-        unassigned = [t for t in rules.visible(me, tasks) if t.get('state') in rules.PENDING and not t.get('responsible')]
+        unassigned = [t for t in rules.visible(me, tasks) if t.get('state') in rules.PENDING and not t.get('responsible')
+                      and rules.manages(me, t)]
     shown = lambda found: [_out(t, today) for t in found]
     decide = _finish(inbox_rules.decisions(approvals(user), waiting_records(user),
                                            confirm=shown(mine['groups']['to_confirm']), unassigned=shown(unassigned)))

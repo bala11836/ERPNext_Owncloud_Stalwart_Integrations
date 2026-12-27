@@ -971,6 +971,7 @@
         "erpnext_drive_integrations/team_tasks/**",
         "erpnext_drive_integrations/public/team_tasks/**",
         "tests/test_team_tasks.py",
+        "tests/test_team_areas.py",
         "tests/test_team_tasks_inbox.py"
       ],
       "depends_on": [
@@ -979,6 +980,7 @@
       ],
       "tests": [
         "tests/test_team_tasks.py",
+        "tests/test_team_areas.py",
         "tests/test_team_tasks_inbox.py"
       ],
       "upstream": [

@@ -32,6 +32,8 @@ and what to check, and what the bot does on its own so nobody does it by hand.
 ## Steps (changing the list)
 
 1. Write the change the owner asked for in the private `chat_spaces` list in the ERP's site config.
+   Mark a room `"closed": true` when it is about pay, one person's record or an investigation: then only the HR Head lets people in. Whoever
+   was in it is out until the HR Head does. The space does not list a closed room.
 2. Wait for the next run (at most an hour) or save any Field Site to start one.
 3. Check in the Desk's chat screen that the space and its rooms appear, with the right people.
 4. **A wrong list is refused as a whole** and logged ("Chat spaces not updated"): fix it and save again. **A space or

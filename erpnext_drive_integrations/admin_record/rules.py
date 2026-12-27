@@ -436,34 +436,70 @@ def _sums(acts):
     return found
 
 
-def _people(acts, number):
-    by = {}
+def _counting(acts, number):
+    """(act, account, number) of what counts for "far more than usual": not what other parts told, nor the data moving in a window the
+    owner opened. A refused try counts there too."""
     for each in acts:
         who = each.get('behind') or each.get('user')
         if who and each.get('kind') != 'told' and (not each.get('window') or each['kind'] in NOT_MOVING + ('refused', 'tamper')):
-            by[who] = by.get(who, 0) + number(each)
-    return {who: n for who, n in by.items() if n}
+            n = number(each)
+            if n:
+                yield each, who, n
 
 
-def done(acts):
-    """{account: acts}, without what other parts told and the data moving in a window the owner opened. A refused try counts there too."""
-    return _people(acts, _times_done)
+def _records(each):
+    return _rows_done(each) if each['kind'] in ('open', 'list', 'export', 'delete') else 0
 
 
-def touched(acts):
-    """{account: records opened, exported or deleted}: one export of 9,000 rows is one act and 9,000 records."""
-    return _people(acts, lambda each: _rows_done(each) if each['kind'] in ('open', 'list', 'export', 'delete') else 0)
+# What is counted: acts, and records opened, exported or deleted. One export of 9,000 rows is one act and 9,000 records.
+COUNTED = {'by': _times_done, 'rows': _records}
 
 
-def usual(days):
+def per_account(acts, kind):
+    """{account: how many}."""
+    by = {}
+    for _, who, n in _counting(acts, COUNTED[kind]):
+        by[who] = by.get(who, 0) + n
+    return by
+
+
+def events(acts, kind):
+    """[(moment, account, how many)], oldest first."""
+    return sorted((each['at'], who, n) for each, who, n in _counting(acts, COUNTED[kind]))
+
+
+def stretches(events):
+    """The parts of `events` that are looked at: each calendar day, and the 24 hours with the most when they go over midnight."""
+    days = {}
+    for each in events:
+        days.setdefault(each[0].date(), []).append(each)
+    best, most, start, n = [], 0, 0, 0
+    for end, each in enumerate(events):
+        n += each[2]
+        while each[0] - events[start][0] >= timedelta(days=1):
+            n -= events[start][2]
+            start += 1
+        if n > most:
+            best, most = events[start:end + 1], n
+    return [*days.values(), *([best] if best and best[0][0].date() != best[-1][0].date() else [])]
+
+
+def usual(days, start, floor=0):
     """The usual day of {day: number}: the middle one of the days with any, the busiest fifth left out, in the 28 days up to the last
-    one. With too few there, as after a pause, the 28 days before count: the last usual day that was known. None when there is none."""
-    days = {day: n for day, n in days.items() if n}
+    one. With too few there, as after a pause, the 28 days before count: the last usual day that was known. It is never more than twice
+    that of 28 days before, or twice `start` when none was known then (`floor`: a lower one counts as this), so nobody raises
+    their own in a few days. None when there is none."""
+    days, known = {day: n for day, n in days.items() if n}, None
+    ends = []   # the last days of the stretches of 28 days, the newest first
     for last in sorted(days, reverse=True):
+        if ends and last > ends[-1][0] - timedelta(days=USUAL_DAYS):
+            continue
         near = sorted(n for day, n in days.items() if last - timedelta(days=USUAL_DAYS) < day <= last)
         if len(near) >= USUAL_NEEDS:
-            return median(near[:-ceil(len(near) / 5)])
-    return None
+            ends.append((last, median(near[:-ceil(len(near) / 5)])))
+    for _, middle in reversed(ends):
+        known = min(middle, 2 * max(start if known is None else known, floor))
+    return known
 
 
 def many_from(known, times, least, new, most):
@@ -608,6 +644,7 @@ MAILBOXES, SIGN_IN, SETTINGS = 'Mailboxes', 'Sign-in service', 'Settings'
 PASSES, INSTALLED = 'Browser passes', 'Administrators and heads'
 LINKS = ' Open invitations for: {links}.'
 LINKS_SHOWN = False   # a proposal the owner has not seen: not shown before it is agreed
+AREAS = 'Departments, projects and groups'      # a proposal, shown only once its sentences are agreed (NOT_AGREED)
 SAID = {
     'line_mailbox_shared': (MAILBOXES, '{by} let {name} open the shared mailbox {mailbox}.{why}'),
     'line_mailbox_left': (MAILBOXES, '{by} let {name} read {box}, who has left, until {until}.{why}'),
@@ -646,7 +683,36 @@ SAID = {
     'line_installed_off_administrator': (INSTALLED, '{by}: {name} is no longer administrator.'),
     'line_installed_off_hr_head': (INSTALLED, '{by}: {name} is no longer HR Head.'),
     'line_installed_off_department_head': (INSTALLED, '{by}: {name} is no longer head of {department}.'),
+    'line_area_switch_on': (AREAS, '{by} switched on that only the top person of a department or project lets people in.'),
+    'line_area_switch_off': (AREAS, '{by} switched off that only the top person of a department or project lets people in.'),
+    'line_area_afresh': (AREAS, 'The list of who was let in was lost and begun afresh on the server.'),
+    'line_area_changed': (AREAS, '{by} changed the {part} of {name}: {before} to {after}.'),
+    'line_area_changed_more': (AREAS, '{by} changed {count} more of them on that day.'),
+    'line_area_room': (AREAS, '{by} confirmed what the chat room {group} belongs to.'),
+    'line_area_own_department': (AREAS, '{by} (head of {department}) confirmed {name} in {department}.'),
+    'line_area_not_department': (AREAS, '{by} (head of {department}) did not confirm {name} in {department}.'),
+    'line_area_own_project': (AREAS, '{by} (project manager of project {project}) confirmed {name} in project {project}.'),
+    'line_area_not_project': (AREAS, '{by} (project manager of project {project}) did not confirm {name} in project {project}.'),
+    'line_area_own_group': (AREAS, '{by} confirmed {name} at the site {group}.'),
+    'line_area_not_group': (AREAS, '{by} did not confirm {name} at the site {group}.'),
+    'line_area_own_manager': (AREAS, '{by} confirmed {name} as project manager of project {manager}.'),
+    'line_area_not_manager': (AREAS, '{by} did not confirm {name} as project manager of project {manager}.'),
+    'line_area_in_department': (INSTALLED, '{by} (head of {department}) let {name} into {department}.'),
+    'line_area_off_department': (AREAS, '{by} (head of {department}) took {name} out of {department}.'),
+    'line_area_no_department': (AREAS, '{by} (head of {department}) did not let {name} into {department}.'),
+    'line_area_over_department': (AREAS, '{name} can no longer see {department}. It ended by itself.'),
+    'line_area_in_project': (AREAS, '{by} (project manager of project {project}) let {name} into project {project}.'),
+    'line_area_off_project': (AREAS, '{by} (project manager of project {project}) took {name} out of project {project}.'),
+    'line_area_no_project': (AREAS, '{by} (project manager of project {project}) did not let {name} into project {project}.'),
+    'line_area_over_project': (AREAS, '{name} can no longer see project {project}. It ended by itself.'),
+    'line_area_in_group': (AREAS, '{by} let {name} into {group}.'),
+    'line_area_off_group': (AREAS, '{by} took {name} out of {group}.'),
+    'line_area_no_group': (AREAS, '{by} did not let {name} into {group}.'),
+    'line_area_over_group': (AREAS, '{name} can no longer see {group}. It ended by itself.'),
 }
+# Sentences (and the heading AREAS) the owner has not agreed yet: such an event is kept in its sealed record and not drawn. The rule they belong to
+# is off by default (team_tasks/areas.py); agree them before it is switched on, and empty this.
+NOT_AGREED = frozenset(code for code in SAID if code.startswith('line_area_')) - {'line_area_in_department'}
 ROLES = {'hr_head': 'HR Head', 'owner': 'owner', 'administrator': 'administrator', 'server': 'on the server'}
 MOVING = 'Set-up and data moving, {days}: {n}.'   # what an administrator did in a window the owner opened
 NOT_MOVING = ('rights', 'approve', 'pass', 'console')
@@ -669,7 +735,7 @@ def _sentence(at, code, values):
         n = int(given['count'])
         given['changes'] = 'Nothing was changed.' if n == 0 else '1 change was made.' if n == 1 else f'{n:,} changes were made.'
     given['open'] = LINKS.format(links=given['links']) if LINKS_SHOWN and 'links' in given else ''
-    words = dict.fromkeys(('name', 'mailbox', 'value', 'department', 'whose'), 'not known')
+    words = dict.fromkeys(('name', 'mailbox', 'value', 'department', 'whose', 'project', 'group', 'manager', 'part', 'before', 'after'), 'not known')
     words.update(given, by=doer(given), why=f' Reason: {given["reason"]}' if 'reason' in given else '',
                  used=f' Also used by: {given["others"]}.' if 'others' in given else '',
                  box='the mailbox ' + (f'of {given["whose"]}' if 'whose' in given else given.get('mailbox', 'not known')),
@@ -682,6 +748,8 @@ def said(events, whole=True, waits=False):
     has not confirmed the list of heads and administrators."""
     parts = {}
     for at, code, values in sorted(events, key=lambda each: each[0]):
+        if code in NOT_AGREED:
+            continue
         if code not in SAID:
             whole = False
             continue

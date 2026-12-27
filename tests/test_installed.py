@@ -11,11 +11,11 @@ from pathlib import Path
 from unittest import mock
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
-from owner_site import (A, B, C, OWNER, PASSWORD, PERSON, Account, OwnerSite, administrators, fake, gates, owner_hooks,  # noqa: E402
+from owner_site import (A, B, C, OWNER, PASSWORD, PERSON, Account, OwnerSite, Row, administrators, fake, gates, owner_hooks,  # noqa: E402
                         owner_rules, ownership, presence)
 from erpnext_drive_integrations.custom_hr import installed  # noqa: E402
 
-HR, fake_row = 'hr@x', gates._Row
+HR = 'hr@x'
 
 
 class Installed(OwnerSite):
@@ -218,7 +218,7 @@ class Installed(OwnerSite):
         doc = Account(self.world, HR)
         doc.set('roles', [])
         self.assertEqual(self.code(installed.guard_two_roles, doc), 'owner_phone_only')
-        row = fake_row(role='HR Manager', parenttype='User', parent=PERSON)
+        row = Row(role='HR Manager', parenttype='User', parent=PERSON)
         for event in ('on_update', 'after_delete'):
             self.act(A, 'qr')
             self.assertEqual(owner_hooks.doc_events['Has Role'][event], 'erpnext_drive_integrations.custom_hr.installed.guard_role_row')
@@ -230,7 +230,7 @@ class Installed(OwnerSite):
         self.act(OWNER)   # another of the owner's calls (personal_roles.give): under the same authority, not through `give`
         for roles in ([], [{'role': 'HR Manager'}]):
             doc = Account(self.world, HR)
-            doc.set('roles', [fake_row(**r) for r in roles])
+            doc.set('roles', [Row(**r) for r in roles])
             with administrators._authority():
                 doc.save()
         self.world.commit()
@@ -262,7 +262,7 @@ class Installed(OwnerSite):
         self.act(OWNER)
         doc = Account(self.world, B)
         doc.append('roles', {'role': 'HR Manager'})
-        self.assertEqual(self.code(doc.save), 'owner_phone_only')
+        self.assertEqual(self.code(doc.save), 'administrator_protected')   # the older rule on an administrator's account comes first
         self.act(OWNER)
         doc = Account(self.world, B)
         doc.append('roles', {'role': 'HR Manager'})

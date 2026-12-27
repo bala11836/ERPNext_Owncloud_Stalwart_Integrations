@@ -19,6 +19,7 @@ import java.time.LocalDateTime
  * | P2  | `more` true with `next`                                      | the next page with `after` = `next`, until `more` is false (at most [MOST_PAGES]) |
  * | P3  | a `waiting` row about payment, purchase, leave, petty cash, store | opens on the phone: `approval` read live ([opensHere])         |
  * | P3b | R12: a `waiting` row with no `about` (any other workflow document: Journal Entry, Sales Order, ...) that is none of the app's own kinds ([generic]) | opens on the phone the same way; the server's `approval` decides whether it is one (`own_screen` otherwise) |
+ * | P3c | a `waiting` row with no `about` whose `reason` is neither `approval` nor empty (a newer server's new kind of record) | never opened as an approval: listed, and [Approvals.notHere] says it cannot be decided here yet |
  * | P4  | `about` a code this app does not know (in `approval`'s answer) | [NOT_KNOWN], never a guess (the last guard: a newer server's kind) |
  * | P5  | `amount` decimal text with `currency`                        | through Money.shown: ₹1,50,000.00; another currency by its code with its own decimals; never rounded (R14) |
  * | P6b | `amount` with `currency` null on a money document             | "Currency not sent", never rupees; the last guard: no decision ([CURRENCY_MISSING]) |
@@ -249,9 +250,10 @@ object OtherApprovals {
     /**
      * P3b (R12): a row without an `about` code that is none of the app's own kinds (attendance and its exceptions, a
      * sign-up, a team request, an incident, a number check, a zone, an entry returned before 1 December): a workflow
-     * document of ERPNext or Frappe HR, decided through the same generic calls.
+     * document of ERPNext or Frappe HR, decided through the same generic calls. P3c: only when it waits as an approval
+     * (reason `approval`, or none on an old record); any other reason is a kind of record this app does not know yet.
      */
-    fun generic(item: WaitingItem): Boolean = item.about == null && item.aboutCode == null && item.reason != Approvals.RETURNED && Approvals.lead(item.doctype) == null &&
+    fun generic(item: WaitingItem): Boolean = item.about == null && item.aboutCode == null && (item.reason == "approval" || item.reason.isEmpty()) && Approvals.lead(item.doctype) == null &&
         !SignupChecks.isSignup(item) && !TeamDecisions.isTeam(item)
 
     /** P3, P3b: a `waiting` row this app opens as one of these approvals. */

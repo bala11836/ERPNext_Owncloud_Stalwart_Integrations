@@ -117,6 +117,23 @@ class OtherApprovalsTest {
         assertEquals("Approve journal entry ₹2,500.00: Cement supplier", OtherApprovals.question("Approve", item("about" to null, "doctype" to "Journal Entry", "amount" to "2500.00", "currency" to "INR")))
     }
 
+    /** P3c: a new kind of record (a reason this app does not know) is said to be not decidable here yet, never opened as an approval. */
+    @Test
+    fun aRecordWithAnUnknownReasonIsNeverOpenedAsAnApproval() {
+        for (reason in listOf("hr_request", "verify", Approvals.HR_REASON, "Approval", Approvals.RETURNED)) {
+            val row = waiting(null, "Some New Request", reason)
+            assertFalse(reason, OtherApprovals.opensHere(row))
+            assertFalse(reason, Approvals.signedHere(row))
+        }
+        val stays = "This kind of approval cannot be decided in the app yet. It stays in your list until the app can open it, or until someone else decides it."
+        assertEquals(stays, Approvals.notHere(waiting(null, "Some New Request", "hr_request"), null))
+        // Still opened: an own workflow document, and an old record without a reason.
+        assertTrue(OtherApprovals.opensHere(waiting(null, "Some Own Document")))
+        assertTrue(OtherApprovals.opensHere(waiting(null, "Some Own Document", "")))
+        // The kinds with their own code stay as they are: a payment opens whatever its reason.
+        for (reason in listOf("approval", "", "hr_request")) assertTrue(reason, OtherApprovals.opensHere(waiting(About.PAYMENT, reason = reason)))
+    }
+
     @Test
     fun p4_anUnknownKindCodeIsNeverAGuessNorAWebPointer() {
         for (code in listOf("loan", "attendance")) {

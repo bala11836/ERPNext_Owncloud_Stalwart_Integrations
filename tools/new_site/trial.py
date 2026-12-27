@@ -105,7 +105,7 @@ def main():
     print('A new site')
     frappe_command('new-site', SITE, '--db-root-password', os.environ.get('DB_ROOT', 'throwaway'), '--admin-password', BUILT_IN,
                    '--mariadb-user-host-login-scope=%')
-    for app in ('erpnext', 'hrms'):
+    for app in ('erpnext', 'hrms', 'india_compliance', 'india_payroll'):
         frappe_command('--site', SITE, 'install-app', app)
     done = frappe_command('--site', SITE, 'install-app', 'erpnext_drive_integrations', fine=False)
     check('our app installs before the wizard', done.returncode == 0, (done.stdout + done.stderr)[-3000:])

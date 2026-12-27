@@ -928,7 +928,7 @@ tap leads to a finished screen. This folder currently holds the foundation every
 - **Other approvals of any kind** (R12): a workflow document without its own kind code (a Journal Entry, a Sales
   Order, a Task) opens on the same approval page as payments and purchases, through the same `approval` and
   `approval_decide` calls and the same signed decision; a document without a kind is money unless the server sends `money` false, so one without
-  its amount is "Amount hidden from you" and not decided (fail closed); such rows never promise a fingerprint in Cockpit's counts. Only a kind code this app does not know is not decided,
+  its amount is "Amount hidden from you" and not decided (fail closed); such rows never promise a fingerprint in Cockpit's counts. Only a kind code this app does not know, or a document without a kind that waits for another reason than an approval, is not decided,
   with words that never point to the web.
 - **Attendance exceptions** (`core` `Exceptions`, `app` `ExceptionsScreen.kt`; AD3, the owner's API.md "Attendance
   exceptions"): under More (group Work) for the admin, HR and a project manager (core `Access.exceptions`, R18), only
@@ -1239,7 +1239,7 @@ tap leads to a finished screen. This folder currently holds the foundation every
   `no_check_in` (with "Check in"), `away_today` and `key_suspended` (with "Sign out", after the one question), the request-ID codes; a lost
   or damaged answer keeps the ID; a damaged one is checked by itself, and Try again first asks `request_status` (a done
   first answer stands, otherwise the same call again). A document of any other kind (no kind code) opens on the same page (R12); only a kind code the
-  app does not know is not decided, and nothing opens on the web (MD, 13 Dec 2026). A server that
+  app does not know, or such a document waiting for another reason than an approval, is not decided, and nothing opens on the web (MD, 13 Dec 2026). A server that
   asks a reason for a rejection (`reason_needed`, `review` or `hr_confirm`) gets it typed in the app (N26, 5 Dec): "The
   server asks for a reason. Write it below, then reject again.", a reason of at least five visible characters, sent in
   `remarks` and named in the fingerprint question; never the web. `review` and `hr_confirm` are guarded like every

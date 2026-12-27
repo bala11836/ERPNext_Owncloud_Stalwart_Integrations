@@ -77,6 +77,8 @@ phone). HR reviews it with the person and decides with a reason: **Suspend** (th
 refused everywhere until HR **Lifts** it) or **Clear** (it was legitimate; the rest of the day passes). HR is the HR Head, or the HR Exec of the person's site; never for oneself. **No administrator** reads or decides an incident,
 nor reads a request to register a face again, except the owner while an administrator (owner, 27 December 2026: "admin takes care of technical aspects. he doesn't have any business to look at personal records"). ~~HR or the admin~~
 (until then). Whoever sets the system up alone and holds both roles does it until the handover. An administrator's phone still has the place "Away-day incidents"; it says that there is none for them.
+The owner while an administrator decides them on the phone; in the Desk the list opens for HR only (System Manager has no right on the record type). An administrator who is also a project manager is told, as every project manager of that site,
+that something happened there, without a name; they open and decide nothing.
 
 **Apple users** (until the iPhone app): a member of the Apple exception group signed in with Apple counts as their
 key phone for verify, approve and pay while the owner's switch is on; each such action is recorded as

@@ -109,16 +109,19 @@ def leaving_date_passed(record):
 
 
 def works_here(user):
-    """Whether somebody counts as one who can act or answer: the account is on, and no staff record says that they have gone, by its state or
-    by the leaving date alone (the state is often changed later). Somebody without a staff record has not left, and one record that goes on is
-    enough. No staff record takes the owner's place away: others write it."""
-    if not user or not frappe.db.get_value('User', user, 'enabled'):
-        return False
+    """Whether somebody counts as one who can act or answer: the account is on, and the staff record does not say that they have gone."""
+    return bool(user and frappe.db.get_value('User', user, 'enabled')) and not gone_by_record(user)
+
+
+def gone_by_record(user):
+    """Whether the staff record says that somebody has gone, by its state or by the leaving date alone (the state is often changed later).
+    Somebody without a staff record has not left, and one record that goes on is enough. No staff record takes the owner's place away: others
+    write it."""
     records = frappe.get_all('Employee', filters={'user_id': user}, fields=['status', 'relieving_date']) or []
     if not records or any(row.get('status') != 'Left' and not leaving_date_passed(row) for row in records):
-        return True
-    from erpnext_drive_integrations.custom_hr import ownership
-    return bool(ownership.is_owner_account(user))
+        return False
+    from erpnext_drive_integrations.custom_hr import owner_rules, ownership
+    return not owner_rules.among(user, ownership.users())   # `is_owner_account` refuses while the owner is not known: here nobody is
 
 
 def hr_people():

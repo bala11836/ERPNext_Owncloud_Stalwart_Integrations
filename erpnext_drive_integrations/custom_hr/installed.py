@@ -33,6 +33,7 @@ from erpnext_drive_integrations.custom_hr import owner_rules as rules
 ADMIN, HR, HEAD = 'administrator', 'hr_head', 'department_head'
 HR_ROLE = 'HR Manager'
 TAKES_OVER = 'p398_owner_takes_over'
+LEFT = {ADMIN: 'notice_left_administrator', HR: 'notice_left_hr_head'}
 KEPT_DAYS = 100   # how long a change stays in the log: by age only, never by number, so none is lost before the weekly report took it
 refuse = ownership.refuse
 
@@ -283,7 +284,7 @@ def look_for_hr_head():
         if here is not bool(book.get('no_hr_head')):
             return   # another request was first
         book['no_hr_head'] = None if here else ownership.now().isoformat()
-        people = [*administrators.active(state), *ownership.users()]
+        people = [*administrators.told(state), *ownership.users()]
     if not here:
         ownership.tell(people, 'notice_no_hr_head')
 
@@ -294,12 +295,51 @@ def look_again():
     if state and state['owner'] and any(rules.among(user, state['admins']) for user in holders()):
         with ownership.change() as state:
             separate(state)
+    _look_at_heads_again()
     look_for_hr_head()
+    look_for_leavers()
 
 
 def after_account(doc, method=None):
     """User on_update: the HR Head's role was given or taken, or an HR Head's account switched off or on."""
     look_for_hr_head()
+    look_for_leavers()
+
+
+def after_employee(doc, method=None):
+    """Employee on_update: a state or a leaving date that makes an administrator or an HR Head count as gone, or as here again."""
+    if any(doc.has_value_changed(field) for field in ('status', 'relieving_date', 'user_id')):
+        look_for_hr_head()
+        look_for_leavers()
+
+
+def _gone(state):
+    """{role: [accounts]} of the administrators and HR Heads whose staff record says that they have left, also with the account off."""
+    from erpnext_drive_integrations.custom_hr import access
+    return {role: [u for u in people if access.gone_by_record(u)] for role, people in ((ADMIN, sorted(state['admins'])), (HR, holders()))}
+
+
+def look_for_leavers():
+    """An administrator or HR Head does not count any more, by the staff record (`access.gone_by_record`): the owner and the person hear it at once,
+    once for each change; with the account off the owner alone. Others write staff records: a mistake, or somebody put out of the way, must not pass
+    unseen, so no window silences it. A last day in the future counts from the day after it. What no save shows (the clock, a script) is seen within
+    the hour. Not before the handover, and nothing of that time later (`handover`)."""
+    from erpnext_drive_integrations.custom_hr import personal_window
+    state = ownership.readable()
+    if state is None or personal_window.set_up():
+        return
+    now, kept = _gone(state), (state.get('installed') or {}).get('gone') or {}
+    if all(now[role] == kept.get(role, []) for role in now):
+        return
+    with ownership.change() as state:
+        book, now = _book(state), _gone(state)
+        kept = book.get('gone') or {}   # another request may have been first
+        new = [(role, user) for role, people in now.items() for user in people if not rules.among(user, kept.get(role))]
+        book['gone'] = now
+    for role, user in new:
+        ownership.record(f'{user} no longer counts as {role}, by the staff record')
+        person = [user] if frappe.db.get_value('User', user, 'enabled') else []
+        ownership.tell([*(u for u in ownership.users() if not rules.one_account(u, user)), *person], LEFT[role], name=ownership.full_name(user))
 
 
 def holds_power(user):
@@ -332,14 +372,14 @@ def setup(state):
 
 def _every_admin(state):
     """The administrators here, and the accounts of those who administer the sign-in service only, as the owner approved them: no question goes
-    to that service, so a handover never fails for it."""
+    to that service, so a handover never fails for it. Second: whether that approval could be read."""
     from erpnext_drive_integrations.custom_hr import personal_who
-    found = set(_admins(state))
+    found, read = set(_admins(state)), True
     try:
         found |= personal_who.administrators(live=False)
     except (ValueError, frappe.PermissionError, frappe.ValidationError):
-        frappe.log_error(title='P398: who administers the sign-in service only was not known at the handover')
-    return sorted(found - set(administrators.BUILT_IN))
+        read = False
+    return sorted(found - set(administrators.BUILT_IN)), read
 
 
 def _by_an_owner(kept, owners):
@@ -358,9 +398,28 @@ def _ends(user, kept, owners, admins):
                 or same_person(user, admins) or any(personal_who.same_person(user, each) for each in admins))
 
 
+def _look_at_heads_again():
+    """Hourly, while the approved list of the sign-in service could not be read at the handover: a head who is an administrator only there is still
+    one. Once it can be read they end as at the handover, and an owner who has confirmed the list already gets it again."""
+    state = ownership.readable()
+    if not (state and state['owner'] and (state.get('installed') or {}).get('look_again')) or not _every_admin(state)[1]:
+        return
+    with ownership.change() as state:
+        book = _book(state)
+        was = book.get('ended') or []
+        _end_heads(state)
+        if book['ended'] and not book.get('list'):
+            book['list'] = {'since': ownership.now().isoformat()}
+        book['ended'] = [*was, *book['ended']]
+
+
 def _end_heads(state, before=None):
     """At the confirmation of an owner; they see on the list who ended (`ended`) and may choose them again. `before`: the owner until now."""
-    book, ended, admins = _book(state), [], _every_admin(state)
+    book, ended = _book(state), []
+    admins, read = _every_admin(state)
+    book['look_again'] = not read
+    if not read:
+        frappe.log_error(title='P398: who administers the sign-in service only was not known at the handover; it is looked at again every hour')
     known = [*book.get('owners', []), book.get('first_owner'), *(each['user'] for each in (before, state['owner']) if each),
              *(each['user'] for each in ownership._config())]
     book['owners'] = owners = sorted({each for each in known if each})
@@ -384,6 +443,8 @@ def handover(state, before=None):
     book.update(list={'since': ownership.now().isoformat()}, confirmed=None, no_hr_head=None)   # a new owner hears it too
     separate(state)
     _end_heads(state, before)
+    if not before and not state.get('handed'):
+        book['gone'] = _gone(state)   # who left during set-up: nobody is told later either
     look_for_hr_head()
 
 
@@ -489,6 +550,7 @@ def renamed(state, old, new):
         book['first_owner'] = new
     if (was := _mine(old, book.get('owners'))):
         book['owners'] = sorted({*book['owners'], new} - {was})
+    book['gone'] = {role: sorted(new if rules.one_account(u, old) else u for u in people) for role, people in (book.get('gone') or {}).items()}
     for people in (book[ADMIN], book[HR], *(book.get(HEAD) or {}).values()):
         if (kept := _mine(old, people)):
             people[new] = people.pop(kept)
@@ -607,7 +669,7 @@ def give(user, role, department=None):
                 _log(book, 'on', role, person, actor, department)
                 if role == HEAD:
                     _tell_access([person])
-        others = administrators.active(state, but=actor)
+        others = administrators.told(state, but=actor)
     ownership.record(f'{person} installed as {role}' + (f' of {department}' if department else ''))
     if role == ADMIN:
         ownership.tell([person], 'notice_you_are_admin')
@@ -653,7 +715,7 @@ def take(user, role, department=None):
                     book[HEAD].pop(department)
                 _log(book, 'off', role, person, actor, department)
                 _tell_access([person])
-        others = administrators.active(state, but=actor)
+        others = administrators.told(state, but=actor)
     ownership.record(f'{person} is no longer {role}' + (f' of {department}' if department else ''))
     if role == ADMIN:
         ownership.tell([person, *others], 'notice_admin_removed', name=ownership.full_name(person))
@@ -729,7 +791,7 @@ def items(state):
     the record does not know them."""
     book, owners, found = _book(state), ownership.users(), []
     hr, admins = holders(), _admins(state)
-    ending, named = [] if owners else _every_admin(state), ownership._named(state)   # what the one who is named chose stays
+    ending, named = [] if owners else _every_admin(state)[0], ownership._named(state)   # what the one who is named chose stays
 
     def row(role, user, kept, department=None, unknown=False):
         by = (kept or {}).get('by')

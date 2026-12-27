@@ -74,6 +74,9 @@ TEXTS.update({
     'notice_admin_lifted': '{name} is active again.',
     'notice_you_are_admin': 'You are now an administrator.',
     'notice_no_hr_head': 'There is no HR Head. Choose one.',   # agreed on 27 December 2026
+    # installed.look_for_leavers, to the owner and the person (owner, 27 December 2026: "go")
+    'notice_left_administrator': 'By the staff record, {name} has left and no longer counts as administrator. If this is wrong, ask HR.',
+    'notice_left_hr_head': 'By the staff record, {name} has left and no longer counts as HR Head. If this is wrong, ask HR.',
     'notice_owner_tries': 'Someone tried five times to become the owner again and failed. Call the owner.',
     'notice_tampering': 'Someone tried to change the owner or an administrator outside the allowed way.',
     # Only to the owner's old phone and recovery email: administrators never learn that a master password exists.

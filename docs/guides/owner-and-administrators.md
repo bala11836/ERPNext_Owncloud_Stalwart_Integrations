@@ -135,6 +135,7 @@ delegate ownership to the real owner) installs heads of each dept", then "build 
    department the first administrator chose for themselves (or for a second account of theirs). Only what an owner chose stays, this one or an earlier one: `by` of the entry decides, by that very account. A head from before this rule, or one made on the server, has no known maker and ends too.
    Until then the row says `until_handover` (not for what the person already named as the owner chose); afterwards the owner's list names them under `ended` until they confirm, and the log and the weekly report have the change. The owner may choose them again, and that stays.
    ~~Only what the first administrator chose for themselves ends~~ (*replaced the same day*).
+   If the approved list of the sign-in service cannot be read at that moment, whoever is an administrator only there stays a head; it is tried again every hour, and the owner gets the list again when somebody ended by it.
    A first administrator who is paused gets the same answer everywhere, `admin_paused`: no page, no list, no names, no choosing.
 6. **The owner never holds both either.** An owner who is the HR Head takes that role off before they add themselves as an administrator. When the last administrator goes, the owner still becomes one by itself, which
    never fails, and an HR Head's role of theirs comes off in the same step; a second account of theirs is only shown. ~~The owner's own account may hold both~~ (*replaced the same day,* 27 December 2026).
@@ -142,7 +143,11 @@ delegate ownership to the real owner) installs heads of each dept", then "build 
 
 **No HR Head left** (taken off, the account switched off or deleted, their leaving date passed or the staff record says Left, the handover): the administrators and the owner hear it at once, "There is no HR Head. Choose one.", once for each case; the list goes on saying
 it. A role taken in the database is seen within the hour, and so is a last day that is over. Whoever has left stays on the list, to be taken off, and cannot be chosen (`person_inactive`). The same look (`access.works_here`) decides which administrators can act:
-who has left is not counted as the last one, is told nothing and does not vote. No staff record does this to the owner.
+who has left is not counted as the last one and does not vote. They go on hearing every warning while their account is on (`administrators.told`), and may stop a request for the owner's new phone: others write the staff records. No staff record does this to the owner,
+and only the owner or the server changes the state or the leaving date in the owner's own (`owner_only`).
+**When an administrator or HR Head no longer counts by the staff record,** the owner and the person hear at once: "By the staff record, Ravi has left and no longer counts as administrator. If this is wrong, ask HR.", or "... no longer counts as HR Head. ..." (owner, 27 December 2026).
+Once for each change, on the day it begins to count: a last day in the future counts from the day after it. A change by a script or in the database is seen within the hour. With the account off only the owner is told. Not before the handover, nor later what happened
+before it; a window for moving data does not silence it (`installed.look_for_leavers`). The weekly report has no line for it: no agreed sentence fits.
 
 **While the site is being set up** (until the first owner has confirmed), and in a window the owner opened, nobody is told any of this: no message that somebody was chosen or taken off, none about a missing HR Head, none about a browser
 pass. The owner, 27 December 2026: "exempt all this ethic stuff from implementation and migration phase. otherwise everybody gets too many messages". It is all written down and stands on the owner's list; at the

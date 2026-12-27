@@ -669,6 +669,8 @@ class Records(OwnerSite):
             self.assertEqual(personal_hooks.joined_query_conditions[doctype], personal_hooks.P + 'record_query', doctype)
             self.assertEqual(personal_hooks.joined_has_permission[doctype], personal_hooks.P + 'record_permission', doctype)
             self.assertIn(doctype, personal_rules.RIGHTS, 'and no administrator gives himself the right')
+        kept = json.loads((Path(personal_hooks.__file__).parent / 'doctype/presence_incident/presence_incident.json').read_text(encoding='utf-8'))
+        self.assertEqual([row['role'] for row in kept['permissions']], ['HR Manager', 'HR User'])
 
     def test_the_lists_agree(self):
         self.assertEqual(set(personal_hooks.KEPT), set(personal_data.KEPT))

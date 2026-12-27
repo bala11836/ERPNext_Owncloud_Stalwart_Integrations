@@ -77,10 +77,11 @@ A new master password or recovery email: the owner, on their own phone, at any t
 
 ### F. The owner's own staff record says that they have left
 
-A state "Left" or a leaving date entered by mistake. The owner stays the owner: no staff record changes that, and nobody has to be named or confirmed again. But chat rooms, tasks and mailboxes follow the staff record.
+A state "Left" or a leaving date entered by mistake. It is from before this release, or was entered before there was an owner, by the owner, or on the server: nobody else can change these two in the owner's record. The owner stays the owner: no staff
+record changes that, and nobody has to be named or confirmed again. But chat rooms, tasks and mailboxes follow the staff record.
 
-1. The HR Head opens the owner's Employee record, empties the leaving date ("Relieving Date"), sets the state back to Active and saves. Is the owner the HR Head too, another person with HR's rights does it; is there nobody, the operator does it on
-   the server and writes down why.
+1. **The owner corrects it on a computer,** if they are an administrator or the HR Head: open their own Employee record, empty the leaving date ("Relieving Date"), set the state back to Active, save. The HR Head cannot do it for them (`owner_only`).
+   **Otherwise the operator does it on the server,** after speaking to the owner, and writes down who asked and why.
 2. The owner looks whether their chat rooms and tasks are there again, within the hour at the latest.
 3. Look in the record's history who entered it and ask them. If nobody can explain it, treat it as an attempt to shut the owner out: look through the administrators and HR people together.
 

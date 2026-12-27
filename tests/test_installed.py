@@ -14,7 +14,7 @@ from unittest import mock
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from owner_site import (A, B, C, OWNER, PASSWORD, PERSON, Account, OwnerSite, Row, administrators, fake, gates, owner_hooks,  # noqa: E402
                         owner_rules, ownership, presence)
-from erpnext_drive_integrations.custom_hr import installed, personal_roles, personal_window  # noqa: E402
+from erpnext_drive_integrations.custom_hr import access, installed, personal_roles, personal_window  # noqa: E402
 
 HR = 'hr@x'
 ASKED = installed._asked
@@ -807,6 +807,79 @@ class Installed(OwnerSite):
         with mock.patch.object(personal_who, '_there', side_effect=ValueError('unreadable')):
             self.make_owner()
         self.assertEqual(installed.heads(), {PERSON: {'Accounts'}}, 'those here are known all the same')
+
+    def test_an_approval_that_could_not_be_read_at_the_handover_is_looked_at_again(self):
+        from erpnext_drive_integrations.custom_hr import personal_who
+        self.done(A, installed.give, PERSON, 'department_head', 'Accounts')
+        self.done(A, installed.give, HR, 'department_head', 'Stores')
+        with mock.patch.object(personal_who, '_there', side_effect=ValueError('unreadable')):
+            self.make_owner()
+            self.hourly()
+        self.done(OWNER, installed.confirm, self.done(OWNER, installed.installed_list)['mark'])
+        self.assertEqual(set(installed.heads()), {PERSON, HR})
+        with mock.patch.object(personal_who, '_there', return_value={PERSON}):
+            self.hourly()
+            self.assertEqual(installed.heads(), {HR: {'Stores'}})
+            found = self.done(OWNER, installed.installed_list)
+            self.assertEqual(([r['user'] for r in found['ended']], found['to_confirm']), ([PERSON], True), 'the list comes back')
+            self.done(OWNER, installed.give, HR, 'department_head', 'Accounts')
+        with mock.patch.object(personal_who, '_there', return_value={HR}):
+            self.hourly()
+        self.assertEqual(installed.heads(), {HR: {'Stores', 'Accounts'}}, 'read once: what comes later is no part of the handover')
+
+    def left(self, user, day=None, save=True):
+        """The staff record gets a leaving date, by an ordinary save or by the clock."""
+        self.world.committed['Employee'][f'EMP-{user}']['relieving_date'] = day
+        if save:
+            with self.on_server():
+                self.world.rollback()
+                self.world.event('Employee', 'on_update', types.SimpleNamespace(has_value_changed=lambda field: field == 'relieving_date', name=f'EMP-{user}',
+                                                                               status='Active', get={'user_id': user, 'name': f'EMP-{user}'}.get))
+                self.world.commit()
+
+    def test_who_no_longer_counts_by_the_staff_record_hears_it_and_so_does_the_owner(self):
+        today = gates.NOW[0].date()
+        yesterday, tomorrow = str(today - datetime.timedelta(days=1)), str(today + datetime.timedelta(days=1))
+
+        def heard():
+            found = sorted((who, line) for who, line in self.world.notices if line.startswith('By the staff record'))
+            self.world.notices.clear()
+            return found
+
+        def words(user, what, *people):
+            line = f'By the staff record, {ownership.full_name(user)} has left and no longer counts as {what}. If this is wrong, ask HR.'
+            return sorted((who, line) for who in people)
+        self.done(A, installed.give, HR, 'hr_head')
+        self.left(C, yesterday)
+        self.hourly()
+        self.make_owner()
+        self.hourly()
+        self.assertEqual(heard(), [], 'not before the handover, and nothing of that time later')
+        self.left(B, tomorrow)
+        self.hourly()
+        self.assertEqual(heard(), [], 'a last day that is still to come')
+        self.left(B, yesterday, save=False)
+        self.hourly()
+        self.assertEqual(heard(), words(B, 'administrator', OWNER, B), 'by the clock or a script: within the hour')
+        with mock.patch.object(personal_window, 'quiet', lambda actor=None: True):
+            self.left(HR, yesterday)
+        self.assertEqual(heard(), words(HR, 'HR Head', OWNER, HR), 'at the save, and no window for moving data silences it')
+        self.hourly()
+        self.assertEqual(heard(), [], 'once')
+        self.left(HR)
+        self.world.committed['User'][HR]['enabled'] = 0
+        self.left(HR, yesterday)
+        self.assertEqual(heard(), words(HR, 'HR Head', OWNER), 'here again and gone again is a new change; with the account off the owner alone')
+        self.left(PERSON, yesterday)
+        self.left(OWNER, yesterday)
+        self.assertEqual(heard(), [], 'nobody with one of the two roles, and never the owner')
+
+    def test_a_record_that_cannot_be_read_stops_no_list(self):
+        self.done(A, installed.give, HR, 'hr_head')
+        self.world.committed['Employee'][f'EMP-{HR}']['relieving_date'] = '2020-01-31'
+        self.world.rollback()
+        with mock.patch.object(ownership, 'read', lambda: ownership.UNREADABLE):
+            self.assertIs(access.works_here(HR), False)
 
     def test_a_renamed_owner_is_still_the_one_who_chose(self):
         self.make_owner()

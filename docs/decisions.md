@@ -38,10 +38,15 @@ discussion that led to a decision is not repeated here.
   who ended and may choose them again. It holds at every confirmation, also when ownership is passed on later. Alternative: only at the first handover; dropped, because a head who became an administrator in between would never be looked at.
 - **Whoever has left does not count as being there** (design): the leaving date in the staff record is enough, the last day still counts as a working day. It is asked wherever only "is the account on" was asked: whether there is an HR Head, who answers
   for a personal record or a mailbox, which administrators can act or vote on the owner's new phone, who helps, chat rooms and areas. Such an administrator still counts in how many votes are needed, and may still stop a request for the owner's
-  new phone: others write the staff records. No staff record takes the owner's place away.
+  new phone: others write the staff records. No staff record takes the owner's place away, and only the owner (or the server) changes the leaving date in the owner's own.
+- **The owner and the person hear it at once** (owner: "go", 27 December 2026, to the two sentences): "By the staff record, Ravi has left and no longer counts as administrator. If this is wrong, ask HR.", and the same with "HR Head". Once for each change, on the
+  day it begins to count; not before the handover; with the account off, only the owner.
+- **A staff record silences no warning** (design, after a review by an AI agent): a request for the owner's new phone, a new owner, a new administrator: every administrator hears of it whose account is on and who is not paused, also one with a leaving date. Else
+  whoever writes staff records could give the administrators a leaving date first.
 - **Away-day incidents and requests to register a face again are HR's** (the rule "Administrators look after the system" below, applied to two records it had missed): no administrator reads or decides them, except the owner while one. Replaces the words "HR (or the
   admin)" in the entry of 2 December 2026, which described the build; the owner's own words there are "only after HR confirms".
 - **Known limit:** the incident of the only HR Head waits until there is another one, an HR Exec of their site, or an owner who is an administrator. Their sessions end at once all the same.
+- **If the approved list of the sign-in service cannot be read at the handover,** a head who is an administrator only there stays for the moment; it is looked at again every hour until it could be read, and the owner gets the list again if somebody ended.
 - **Where:** guides [the owner](guides/owner-and-administrators.md), section 3a, and [device and presence](guides/device-and-presence.md); SOP [the owner](sop/owner-setup-and-passing-on.md); `custom_hr/installed.py` (`_end_heads`), `access.py` (`works_here`), `presence.py`
   (`may_decide_incidents`); tests `tests/test_installed.py`, `tests/test_presence_gates.py`, `tests/test_owner_recovery.py`. AI-assisted by Claude Code.
 

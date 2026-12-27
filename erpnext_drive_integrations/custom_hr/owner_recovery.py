@@ -145,8 +145,8 @@ def guard_face(doc, method=None):
 
 
 def guard_employee(doc, method=None):
-    """Employee validate and on_trash (registered always): the owner's employee record keeps its account and its state
-    (Left deletes the face), and no other record is linked to the owner's account, unless the owner does it."""
+    """Employee validate and on_trash (registered always): the owner's employee record keeps its account, its state
+    (Left deletes the face) and its leaving date (they would count as gone), and no other record is linked to the owner's account, unless the owner does it."""
     if ownership.console() or (not ownership.users() and ownership.read() is not ownership.UNREADABLE):
         return
     from erpnext_drive_integrations.custom_hr import access
@@ -157,9 +157,13 @@ def guard_employee(doc, method=None):
         was, now = (before.get('user_id') if before else None) or None, doc.get('user_id') or None
         moved = was != now
         touched = (moved and now and ownership.is_owner_account(now)) or (
-            before is not None and (moved or before.get('status') != doc.get('status')) and owners_employee(doc.name))
+            before is not None and (moved or before.get('status') != doc.get('status') or _day(before) != _day(doc)) and owners_employee(doc.name))
     if touched and not access.is_owner():
         refuse('owner_only')
+
+
+def _day(record):
+    return str(record.get('relieving_date') or '')[:10]
 
 
 def guard_rename(doc, method=None, old=None, new=None, merge=False):
@@ -549,7 +553,7 @@ def vote():
 
 def _tell_all(state, code):
     from erpnext_drive_integrations.custom_hr import administrators
-    ownership.tell(administrators.active(state, but=state['owner']['user']), code)
+    ownership.tell(administrators.told(state, but=state['owner']['user']), code)
     _tell_owner(state, code)
 
 

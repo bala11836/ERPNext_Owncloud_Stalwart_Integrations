@@ -584,6 +584,14 @@ class Stopping(Site):
         with mock.patch.dict(TABLES['Employee'], {'GONE-3': {'user_id': ADMINS[3], 'status': 'Left', 'relieving_date': (NOW[0] - timedelta(days=9)).date()}}):
             self.assertEqual(self.as_(ADMINS[3], owner_recovery.stop)['code'], 'stopped')
 
+    def test_a_leaving_date_silences_no_warning(self):
+        """Who writes staff records could else give every administrator a leaving date and then ask for the owner's new phone."""
+        gone = {f'GONE-{n}': {'user_id': user, 'status': 'Active', 'relieving_date': (NOW[0] - timedelta(days=9)).date()} for n, user in enumerate(ADMINS)}
+        with mock.patch.dict(TABLES['Employee'], gone):
+            self.waiting()
+            told = {n['for_user'] for n in TABLES['Notification Log'].values()}
+        self.assertLessEqual(set(ADMINS), told)
+
     def test_a_paused_one_stops_nothing(self):
         self.waiting()
         with ownership.change() as state:
@@ -790,6 +798,18 @@ class TheOwnersEmployeeRecord(Site):
             self.refused_for('server_only', doctype, 'before_rename', Doc(name='EMP-1', employee='EMP-1'), 'EMP-1', 'NEW', False)
             self.refused_for('server_only', doctype, 'before_rename', Doc(name='EMP-9', employee='EMP-9'), 'EMP-9', 'EMP-1', True)
             self.as_('hrhead@example.com', self.hook, doctype, 'before_rename', Doc(name='EMP-9', employee='EMP-9'), 'EMP-9', 'NEW', False)
+
+    def test_the_owners_leaving_date_is_the_owners(self):
+        """An HR person or an administrator could else make the owner count as gone."""
+        for was, now in ((None, '2026-12-01'), ('2030-01-01', None), ('2030-01-01', '2026-12-01')):
+            doc = Doc(name='EMP-1', user_id=OWNER, status='Active', relieving_date=now, is_new=lambda: False,
+                      get_doc_before_save=lambda was=was: Doc(name='EMP-1', user_id=OWNER, status='Active', relieving_date=was))
+            for user in ('hrhead@example.com', ADMINS[0]):
+                self.assertEqual(self.as_refused(user, owner_recovery.guard_employee, doc), 'owner_only', (was, now, user))
+            self.as_(OWNER, owner_recovery.guard_employee, doc)
+        same = Doc(name='EMP-1', user_id=OWNER, status='Active', relieving_date=NOW[0].date(), is_new=lambda: False,
+                   get_doc_before_save=lambda: Doc(name='EMP-1', user_id=OWNER, status='Active', relieving_date=str(NOW[0].date())))
+        self.as_('hrhead@example.com', owner_recovery.guard_employee, same)
 
     def test_the_owners_face_row_is_not_given_to_another_record(self):
         doc = Doc(name='EMP-1', employee='EMP-9', templates='locked:[1]', model_id='m', is_new=lambda: False)

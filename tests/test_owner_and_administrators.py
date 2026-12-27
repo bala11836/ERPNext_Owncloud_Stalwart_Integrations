@@ -126,6 +126,8 @@ class Rules(unittest.TestCase):
             'area_hr_head_only': 'Only the HR Head can do this. Nothing was changed.',
             'notice_area_let_in': '{by} let you into {area}.',
             'notice_mailbox_opened': 'Your mailbox was opened for {name} from {start} to {end}. Reason: {reason}. Questions? Ask HR.',
+            'notice_left_administrator': 'By the staff record, {name} has left and no longer counts as administrator. If this is wrong, ask HR.',
+            'notice_left_hr_head': 'By the staff record, {name} has left and no longer counts as HR Head. If this is wrong, ask HR.',
             'notice_mailbox_open_now': 'Your mailbox is open for {name} until {end}. Reason: {reason}. Questions? Ask HR.',
             'notice_mailbox_left_ends': '{name} can read the mailbox of {whose}, who has left, until {until}. Extend it if {name} still needs it.'})
         self.assertEqual(owner_rules.TEXTS, agreed)

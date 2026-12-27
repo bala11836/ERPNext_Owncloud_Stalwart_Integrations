@@ -175,6 +175,7 @@
       "summary": "The single installed Frappe app: hook composition with per-feature switches (cloud_features), bootstrap, migration, shared role fixtures and app logos.",
       "readme": "erpnext_drive_integrations/README.md",
       "paths": [
+        "tools/new_site/**",
         "pyproject.toml",
         "MANIFEST.in",
         "erpnext_drive_integrations/__init__.py",
@@ -257,6 +258,7 @@
         "erpnext_drive_integrations/portal/*",
         "erpnext_drive_integrations/portal/patches/*",
         "tests/test_site_locale.py",
+        "tests/test_signed_out_page.py",
         "erpnext_drive_integrations/public/session.js",
         "erpnext_drive_integrations/public/signin-restart.*",
         "tests/test_signin_restart.py",

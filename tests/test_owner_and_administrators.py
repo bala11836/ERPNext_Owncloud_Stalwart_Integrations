@@ -782,6 +782,11 @@ class WaysRound(OwnerSite):
         self.world.event('Custom Role', 'validate', Row(report='Sales Register', ref_doctype='Sales Invoice'))
         self.world.event('Custom DocPerm', 'validate', Row(parent='ToDo', role='HR User'))
         self.world.event('DocShare', 'validate', Row(share_doctype='User', read=1))
+        # P403: Frappe shares each account with its own person at every save (User.share_with_self); refused, no account could be saved.
+        own = dict(share_doctype='User', share_name=PERSON, user=PERSON, read=1, write=1, share=1)
+        self.world.event('DocShare', 'validate', Row(own))
+        for other in ({'user': A}, {'share_name': A}, {'everyone': 1}, {'user': None, 'share_name': None}, {'share_doctype': 'Role'}):
+            self.refused('server_only', 'DocShare', ('validate',), Row({**own, **other}))
 
     def test_code_sign_ins_and_packages(self):
         for doctype in ('Server Script', 'Package Import', 'Social Login Key', 'LDAP Settings'):
@@ -1089,6 +1094,31 @@ class TheReview(OwnerSite):
         modules = self.wizard([])
         modules['frappe.desk.page.setup_wizard.setup_wizard'].setup_complete = setup_complete
         return mock.patch.dict('sys.modules', modules)
+
+    def test_the_wizard_makes_its_own_report_rights_and_nobody_else_does(self):
+        """P403: Frappe HR's step for India, in the wizard's request only; neither a flag nor the same call later opens it."""
+        self.new_site()
+        made = []
+
+        def rights(new=True):
+            self.world.event('Custom Role', 'validate', Row(report='Any', ref_doctype='Employee', is_new=lambda: new))
+            made.append(new)
+        with self.real_order(stages=[rights]):
+            self.act('Administrator', 'qr', app=False)
+            self.assertEqual(self.code(rights), 'server_only', 'before the wizard')
+            administrators.setup_complete(args='{}')
+            self.assertEqual(made, [True])
+            self.world.commit()
+            self.assertEqual(self.code(rights), 'server_only', 'after it, in the same request')
+            self.act('Administrator', 'qr', app=False)
+            fake.flags['in_setup_wizard'] = True
+            self.addCleanup(fake.flags.pop, 'in_setup_wizard', None)
+            self.assertEqual(self.code(rights), 'server_only', 'the flag alone')
+            self.assertEqual(self.code(administrators.setup_complete, args='{}'), 'server_only')
+        self.new_site()
+        with self.real_order(stages=[lambda: rights(new=False)]):
+            self.act('Administrator', 'qr', app=False)
+            self.assertEqual(self.code(administrators.setup_complete, args='{}'), 'server_only', 'a row that is there stays as it is')
 
     def test_the_wizard_signs_in_as_the_account_it_made(self):
         self.new_site()

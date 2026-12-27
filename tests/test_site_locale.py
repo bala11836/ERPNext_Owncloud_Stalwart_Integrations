@@ -130,11 +130,15 @@ def fake_frappe(stored_locale=None, system=None, save_fails=False):
             return dict.get(self, key)
 
         def save(self, ignore_permissions=False):
+            if not self.get('language') and not self.flags.ignore_mandatory:
+                raise RuntimeError('MandatoryError: language')   # System Settings asks for it
             if save_fails:
                 raise RuntimeError('a value no longer validates')
             calls.saved.append(dict(self))
 
-    doc = Doc(system or {})
+    doc = Doc({'language': 'en'} if system is None else system)
+    doc.flags = types.SimpleNamespace(ignore_mandatory=False)
+    calls.flags = doc.flags
     frappe.db = types.SimpleNamespace(
         sql=lambda query, values: rows,
         set_single_value=lambda doctype, field, value: calls.set_single.append((doctype, field, value)),
@@ -145,6 +149,18 @@ def fake_frappe(stored_locale=None, system=None, save_fails=False):
 
 
 class InstallAndPatch(unittest.TestCase):
+    def test_a_new_site_has_no_language_yet_and_gets_its_formats_all_the_same(self):
+        # P403: at install Frappe saves every settings page (init_singles); this page's save stopped the whole install.
+        frappe, calls = fake_frappe(system={})
+        with mock.patch.dict(sys.modules, {'frappe': frappe}):
+            written = site_locale.apply(name='India')
+        self.assertEqual((calls.saved[0]['number_format'], written['time_zone']), ('#,##,###.##', 'Asia/Kolkata'))
+        self.assertNotIn('language', written)   # chosen in the setup wizard, not here
+        frappe, calls = fake_frappe()
+        with mock.patch.dict(sys.modules, {'frappe': frappe}):
+            site_locale.apply(name='India')
+        self.assertFalse(calls.flags.ignore_mandatory)   # a site in use: every rule of the page holds
+
     def test_a_site_without_a_locale_gets_india_and_its_formats(self):
         frappe, calls = fake_frappe()
         with mock.patch.dict(sys.modules, {'frappe': frappe}):

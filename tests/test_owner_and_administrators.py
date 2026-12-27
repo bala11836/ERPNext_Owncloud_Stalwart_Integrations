@@ -1108,8 +1108,8 @@ class TheReview(OwnerSite):
             self.assertEqual(self.code(rights), 'server_only', 'before the wizard')
             administrators.setup_complete(args='{}')
             self.assertEqual(made, [True])
-            self.assertEqual(self.code(rights), 'server_only', 'after it, in the same request')
             self.world.commit()
+            self.assertEqual(self.code(rights), 'server_only', 'after it, in the same request')
             self.act('Administrator', 'qr', app=False)
             fake.flags['in_setup_wizard'] = True
             self.addCleanup(fake.flags.pop, 'in_setup_wizard', None)

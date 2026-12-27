@@ -39,9 +39,13 @@ write Priya's mailbox on their own account.
       `/etc/mailbox-access/config.json` (root, 0600): `erp_url`, `token_file`, `admin_url`, `recovery_credential` (as in the retention
       profile), `state` (`/var/lib/mailbox-access/state.json`).
    3. `python3 mailbox_access.py run --profile ...` once, by hand; then on the business system
-      `... execute erpnext_drive_integrations.custom_hr.mailbox_access.adopt`. It lists who is a member of which mailbox now, and that stays.
+      `... execute erpnext_drive_integrations.custom_hr.mailbox_access.adopt`. It lists who is a member of which mailbox now, and that stays;
+      which groups are on the list of shared mailboxes from now on (`shared`); and which accounts never open (`refused`): the archive, its reader and
+      the programs' accounts must stand there. One that is missing goes into the profile as `never` (a list of addresses).
       **The HR Head reads this list** and closes what is wrong.
-   4. Install `deployment/mailbox-access.service.example` and `.timer.example`. A shared mailbox is an account of type Group on the mail server.
+   4. Install `deployment/mailbox-access.service.example` and `.timer.example`. A shared mailbox is an account of type Group on the mail server,
+      with the built-in Group role and no permissions of its own.
+   5. Many mailboxes were deleted on purpose, and the program's answer is refused: `... execute ....mailbox_access.accept_smaller`, once.
    The way back: stop the timer, `mailbox_access.py close`: it takes away what it gave, and nothing else.
 6. Documents: the [emergency account](../sop/documents-emergency-account.md).
 7. Optional, not tried: Drive's Admin only by the owner's signature (`drive_admin`, and Drive's role driver `oidc`), see the tool's README.
@@ -62,10 +66,15 @@ minute apart), also after the stop.
    address), so nothing counts as approved by itself.
 2. **A person opens a second mailbox.** The HR Head chooses the mailbox and the person on the key phone and signs. Within about a minute it stands
    beside the person's own mailbox, in our webmail and our phone app; their sign-in stays what it is.
-   - **A shared one** (a group on the mail server): the person reads and sends, until the HR Head closes it.
-   - **Somebody's personal one, after they left** (the staff record says Left): read only, with a reason, until it is closed or the person comes back.
+   - **A shared one** (a plain group that is on the list of shared mailboxes): the person reads and sends, until the HR Head closes it. The HR Head
+     puts a new group on the list.
+   - **Somebody's personal one, after they left** (every staff record of theirs says Left and their account is switched off): read only, with a reason, until it is closed or the person comes back.
    - **Somebody's personal one, in an emergency:** read only, with a reason, for 24 hours (the owner's setting). It ends by itself, also when the
      business system is away. Nothing makes it longer: afterwards it is a new decision with a new reason.
+     **The person hears it,** in the Desk and by mail to their own mailbox: who, from when to when, and the reason. When, an administrator sets
+     (`mailbox_opened_message`): when it is over, or at once (then again only if it ended earlier than said). There is no "never".
+   - **The owner alone holds that message back,** for an investigation. The HR Head asks, when opening or later; the owner signs. Until the owner has
+     answered it waits, but no longer than the end of the opening. After 14 days (the owner's setting) the owner is asked again, every day.
    - **An HR Head's own mailbox:** the owner decides, under the same rules. An HR Head who should read something themselves asks another HR Head, or the owner.
 3. **A mailbox is taken away.** The administrator or the HR Head removes it. Nobody is asked, because nothing opens.
 4. **Something else changes** (a sign-in name, a mail address, a chat name, a group that opens content, an administrator of the sign-in service, a
@@ -88,8 +97,20 @@ minute apart), also after the stop.
   roles, also by a second account, decides nothing, and the owner is told. Without an HR Head nobody decides; no administrator takes their place.
 - **Nobody decides for themselves,** neither about their own mailbox nor for their own reading, also not through a second account. One human is recognised
   by the staff record, its mail addresses and mobile number, and the mail address in the sign-in service.
-- **Personal** is a mailbox one person signs in with or had. Who typed it on a second account makes it no shared one. When nobody is known, it opens
-  only as an emergency. The owner's own mailbox is not opened here, and no administrator reads a personal one.
+- **Only two kinds open at all:** the own mailbox of exactly one person we know, and a shared one on the list. Everything else is refused, also in an
+  emergency and as somebody's own: the archive, whoever reads it, a program's account, an administrator's account on the mail server, a mailbox nobody
+  is known for or two people have, a group with another role or with permissions (told to the owner when people use it). The business system refuses it, and the program on the mail host refuses it by itself.
+  This replaces ~~when nobody is known, it opens only as an emergency~~ (27 December 2026, the same day: the archive opened that way).
+- The owner's own mailbox is not opened here, and no administrator reads a personal one.
+- **Names count as they are, as they were approved, and as they were before.** A name or address an administrator changed makes nobody's mailbox
+  nobody's. While such a change of the person or the reader waits for the owner, their mailbox does not open, and what is open is held back.
+- **Left** means: every staff record we knew as this person's says Left, no other record was linked meanwhile, and their account is switched off. A
+  person without a record of their own has never left; only an emergency opens their mailbox.
+- **Everything is asked again at every answer,** each minute: whether the reader is there, became an administrator, has both roles, shares their
+  mailbox; whether the mailbox is still of the kind that opens.
+- **One bad answer of the mail server forgets nobody.** Who shared a mailbox before is forgotten only when both accounts are in the answer and the
+  membership is missing five times in a row. An answer that has lost more than a fifth at once is not believed; the owner is told.
+- **What has ended is named to the program until it has looked** at the memberships and folders themselves and says it is gone, also when its own file was lost.
 - **Only for a person with a mailbox of their own** that nobody else signs in to: otherwise it would open for them too. When somebody else is
   given that mailbox later, the second one is held back.
 - **Told at once** (owner, 27 December 2026): a changed rule or sign-in flow, "impersonate", a sign-in by the recovery way, a log that is missing or
@@ -117,10 +138,27 @@ minute apart), also after the stop.
 - **Chat has no administrator** and no address that leads to Synapse's admin interface. **Drive's Admin is only the owner's.**
 - **The documents app has one superuser,** the emergency account: off, for at most four hours at a time, at an address that works once.
 
+- **The person is told** (owner, 27 December 2026: "build the message after the 24 hours"; "b or c keep it admin configurable item"). Not for a shared
+  mailbox, and not when they have left: that is a line in Monday's report, and who comes back is told then. It is sent when the mail server has taken the
+  reading away (at most an hour later), and not while a second emergency on the same mailbox runs (at most `mailbox_hold_days`). A notice or mail that failed
+  is made again every hour; after a day it is a line in the report. What the setting was at the start counts; a change of it is a line in the report.
+- **While somebody reads, nothing of ours tells the person:** an HR Head does not see their own mailbox in the list, and the administrators' records say only
+  "a personal mailbox opened". The reader can mark, move and delete nothing, so an unread mail stays unread.
+
+**What the person could notice while somebody reads**
+
+- The webmail's page of whom one shares folders with shows the reader's name, and so would another mail program that shows a folder's rights.
+  The person could even take the share away there; within a minute the program gives it again.
+- An administrator can look at the mail server or read the sent mails in the business system. The message there holds the reason.
+
 **What stays open**
 
 - Whoever holds the mail server's administrator login opens every mailbox there, and can share a folder by hand; the program sees memberships, not such shares.
-- The HR Head marks people as Left, and could do so wrongly to open a mailbox. The staff record's history and Monday's report show it.
+- **What the reader copied or forwarded stays with them** when the mailbox is closed, also after an emergency.
+- An HR Head and an administrator together can say Left and switch the account off while the person still works here. Monday's report shows it.
+- The program knows a program's account by its role, permissions and password, and the archive's reader by the shares. An ordinary account that only a
+  program uses looks like a person's; it does not open either, because no person is known for it.
+- When the program's file is lost and the business system does not answer, an emergency ends only when it answers again.
 - A second account that shares neither staff record, address nor mobile number with the first is not recognised.
 - While our mail server does not answer, or the program there is stopped, an opening that has ended stays. The owner is told after an hour.
 - Whoever administers the sign-in service can still make a recovery link for Priya's account and sign in as Priya. Priya's own passkeys stay, and
@@ -143,6 +181,7 @@ minute apart), also after the stop.
 | Part | Where |
 |:--|:--|
 | The approved state, the signature, the comparison | `erpnext_drive_integrations/custom_hr/content_guard.py` (kept sealed in the sign-in registry, outside the database) |
+| The message to the person, and who holds it back | `erpnext_drive_integrations/custom_hr/mailbox_message.py` |
 | Who decides about a mailbox, second mailboxes, the lines for Monday | `erpnext_drive_integrations/custom_hr/mailbox_access.py` (its own sealed row beside it) |
 | The program on the mail server | `integrations/mail/mailbox_access.py` |
 | The sign-in service's half | `integrations/authentik/content-guard/content_guard.py` |
@@ -156,18 +195,22 @@ changed since it was read), `server_only` (not started, or its state cannot be r
 or refused), `request_too_old` (a comparison was faster: ask again).
 
 **Calls** (phone app, the HR Head, and the owner for an HR Head): `mailbox_access.mailbox_list` (GET), `mailbox_open` (`mailbox`, `reader`, `reason`,
-`emergency`), `mailbox_close` (`id`), `mailbox_change_decide` (`ids`, `approve`), each POST with `request_id` and signed on the key phone (kind `approve`).
+`emergency`, `hold_back`: why the owner should hold back the message), `mailbox_close` (`id`), `mailbox_share` (`mailbox`: a new group onto the list), `mailbox_change_decide` (`ids`, `approve`), each POST with `request_id` and signed on the key phone (kind `approve`).
 Refusals: those of every signed decision, `not_found`, `server_only`, `signin_service_error`, `request_too_old`, and the `mailbox_...` codes of section 8.
+**The message:** `mailbox_message.mailbox_message_hold` (`id`, `reason`: the HR Head asks), `mailbox_message.mailbox_message_decide` (`id`, `hold` 1 or 0: the owner
+alone), POST, signed, with `request_id`. Holding back works only once `notice_mailbox_hold_asked` and `notice_mailbox_hold_again` are agreed (`mailbox_not_ready` until then).
 **The program:** `mailbox_access.openings` (POST, header `X-Mailbox-Access-Token`).
 
 **On the server:** `public_key`, `start`, `changes_on_server`, `decide_on_server` (takes a mailbox back, never gives one), `drive_admin`, `stop`;
-`mailbox_access.adopt`.
+`mailbox_access.adopt`, `accept_smaller`.
 
 | Setting | Default | Range | Who |
 |:--|:--|:--|:--|
 | `cloud_content_guard.groups` (site config) | `Mail Archive Readers`, `authentik Admins` | more names; the two always count, and every administrator of the sign-in service whatever the group | operator |
 | `mailbox_approval` (Phone App Settings) | watch | off: nobody is told of a mailbox; watch: it opens, the HR Head is told; on: it stays closed until the HR Head approved it | owner |
 | `mailbox_emergency_hours` (Phone App Settings) | 24 | 1 to 72 | owner |
+| `mailbox_opened_message` (Phone App Settings) | over | over: when it is over; at_once: when it opens | administrator |
+| `mailbox_hold_days` (Phone App Settings) | 14 | 1 to 90 | owner |
 | `cloud_mailbox_access.token_sha256` (site config) | none: the program gets no answer, nothing opens | 64 hex digits | operator |
 | How often the program asks | every minute | the timer | operator |
 | Silence of the program | 15 minutes: no new decision; 1 hour: the owner is told, then daily | fixed in code | - |
@@ -215,6 +258,18 @@ Until they are agreed the owner sees none of these, and no code either: they sta
 | `notice_content_lowered` | The protection of mailboxes was turned down to "{value}". If this was not you, call the person who runs the server. |
 | `notice_mailbox_waits` | HR Head: {name} was given the mailbox {value} as their own. Do you agree? |
 | `notice_mailbox_two_roles` | {name} is HR Head and administrator. That must be two people. Until then {name} cannot decide about mailboxes. |
+| `notice_mailbox_shrunk` | The mail server suddenly names far fewer mailboxes than before. Call the person who runs the server. |
+| `notice_mailbox_special` | The shared mailbox {mailbox} gives its members other rights too. It is not opened for anybody. Call the person who runs the server. |
+| `notice_mailbox_hold_asked` | {by} asks not to tell {whose} yet that the mailbox was opened. Do you agree? |
+| `notice_mailbox_hold_again` | {whose} still does not know that the mailbox was opened. Hold the message back longer? |
+| `line_mailbox_asked` | {by} asked the owner not to tell {whose} yet that {name} opened the mailbox. Reason: {reason} |
+| `line_mailbox_held` | {by} decided that {whose} is not told until {value} that {name} opened the mailbox. Reason: {reason} |
+| `line_mailbox_again` | {whose} still does not know that {name} opened the mailbox. The time is over, and the owner was asked again. |
+| `line_mailbox_released` | {by} decided that {whose} is told that {name} opened the mailbox. |
+| `line_mailbox_untold` | {whose} could not be told yet that {name} opened the mailbox. We keep trying. |
+| `line_mailbox_gone` | {whose} has left and was not told that {name} opened the mailbox. |
+| `line_mailbox_when` | {by} changed when people hear that their mailbox was opened in an emergency: {value}. |
+| `line_mailbox_listed` | {by} put {mailbox} on the list of shared mailboxes. |
 | `line_mailbox_title` | Who may open mail and files |
 | `line_mailbox_shared` | {by} let {name} open the shared mailbox {mailbox}. |
 | `line_mailbox_left` | {by} let {name} read the mailbox of {whose}, who has left. Reason: {reason} |
@@ -236,7 +291,12 @@ Until they are agreed the owner sees none of these, and no code either: they sta
 | `mailbox_reader_admin` | An administrator cannot open somebody's personal mailbox. |
 | `mailbox_second_only` | This mailbox belongs to others. Refuse this, then open it as a second mailbox. |
 | `mailbox_of_the_owner` | The owner's mailbox is not opened here. |
+| `mailbox_not_one_person` | This mailbox cannot be opened for anybody. |
+| `mailbox_name_waits` | A name or mail address was changed and the owner has not answered yet. Try again after that. |
 | `mailbox_not_ready` | This does not work at the moment. Nothing was opened. Try again in a few minutes. |
+
+**Agreed on 27 December 2026 and live:** `notice_mailbox_opened`: "Your mailbox was opened for {name} from {start} to {end}. Reason: {reason}. Questions? Ask
+HR."; `notice_mailbox_open_now`: "Your mailbox is open for {name} until {end}. Reason: {reason}. Questions? Ask HR."
 
 The `line_...` are sentences of Monday's report; so are the ten changes above it that are not told at once.
 

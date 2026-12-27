@@ -115,6 +115,8 @@
   "signin_person_check",
   "mailbox_approval",
   "mailbox_emergency_hours",
+  "mailbox_opened_message",
+  "mailbox_hold_days",
   "api_key_accounts",
   "section_fence",
   "fence_times",
@@ -968,6 +970,22 @@
    "default": "24",
    "permlevel": 1,
    "description": "Default 24; allowed 1 to 72. Then it closes by itself; a longer time needs a new decision with a reason. The owner."
+  },
+  {
+   "fieldname": "mailbox_opened_message",
+   "label": "When a person hears that their mailbox was opened in an emergency",
+   "fieldtype": "Select",
+   "options": "over\nat_once",
+   "default": "over",
+   "description": "Default over; allowed over, at_once. Over: when it is over; at_once: when it opens, and again only if it ended earlier than said. It counts for openings that start after the change. The administrator."
+  },
+  {
+   "fieldname": "mailbox_hold_days",
+   "label": "Days the message about an opened mailbox may be held back",
+   "fieldtype": "Int",
+   "default": "14",
+   "permlevel": 1,
+   "description": "Default 14; allowed 1 to 90. Only the owner holds it back; then the owner is asked again. The owner."
   },
   {
    "fieldname": "api_key_accounts",

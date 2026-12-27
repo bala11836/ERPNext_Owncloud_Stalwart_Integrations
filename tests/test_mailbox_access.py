@@ -23,7 +23,7 @@ for name in ('getdate', 'now_datetime'):      # work_from_home.py names them; `s
     if not hasattr(sys.modules['frappe.utils'], name):
         setattr(sys.modules['frappe.utils'], name, None)
 sys.modules.setdefault('frappe.rate_limiter', types.SimpleNamespace(rate_limit=lambda **_: lambda call: call))
-from erpnext_drive_integrations.custom_hr import app_settings, content_guard as guard, mailbox_access as access_  # noqa: E402
+from erpnext_drive_integrations.custom_hr import app_settings, content_guard as guard, mailbox_access as access_, mailbox_message as message  # noqa: E402
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / 'integrations/mail'))
@@ -111,7 +111,7 @@ class Site(base.Site):
         self.profile = {'state': str(Path(folder.name) / 'state.json')}
         record = types.SimpleNamespace(refused=lambda *a, **k: self.refused_acts.append(k['code']))
         for patch in (mock.patch.object(base.request_log, 'once', side_effect=lambda m, r, action, **_: action()), mock.patch.object(access_, 'time', sql), mock.patch.object(program, 'ask', self.ask), mock.patch.object(program.time, 'time', sql.time),
-                      mock.patch.object(app_settings, 'value', side_effect=lambda key: 24 if key == access_.HOURS else self.setting),
+                      mock.patch.object(app_settings, 'value', side_effect=lambda key: 24 if key == access_.HOURS else 'over' if key == message.WHEN else 14 if key == message.HOLD_DAYS else self.setting),
                       mock.patch.object(fake, 'get_request_header', create=True, side_effect=lambda name, default=None:
                                         self.token if name == access_.HEADER else default),
                       mock.patch.dict(sys.modules, {'erpnext_drive_integrations.admin_record.service': record}),
@@ -767,6 +767,193 @@ class TryingToGetIn(Site):
             self.every_call(HR)
         self.world.committed['User'][HR]['roles'] = ['HR Manager', 'System Manager']
         self.every_call(HR)
+
+
+class ThePersonIsTold(Site):
+    """Owner, 27 December 2026: the person whose mailbox was opened in an emergency hears it, when it is over or at once."""
+    HELD = {'notice_mailbox_hold_asked': 'asked', 'notice_mailbox_hold_again': 'again {whose}'}
+
+    def setUp(self):
+        self.when, self.days = 'over', 14
+        super().setUp()
+        self.desk, self.queue, self.broken = {}, {}, False
+        make, exists, get_value = fake.get_doc, fake.db.exists, fake.db.get_value
+
+        def get_doc(*args, **more):
+            if isinstance(args[0], dict) and args[0]['doctype'] == 'Notification Log' and args[0]['for_user'] != OWNER:
+                name = f'N{len(self.desk)}'
+                return types.SimpleNamespace(insert=lambda **_: self.desk.update({name: (args[0]['for_user'], args[0]['subject'])}) or types.SimpleNamespace(name=name))
+            return make(*args, **more)
+
+        def sendmail(recipients, subject, message, **_):
+            if self.broken:
+                raise OSError('no mail')
+            name = f'M{len(self.queue)}'
+            self.queue[name] = {'to': recipients, 'subject': subject, 'message': message, 'status': 'Sent'}
+            return types.SimpleNamespace(name=name)
+        settings = {access_.HOURS: 24, message.HOLD_DAYS: 14}
+        for patch in (mock.patch.object(fake, 'get_doc', get_doc), mock.patch.object(fake, 'sendmail', sendmail),
+                      mock.patch.object(fake.db, 'exists', lambda d, f=None, *a, **k: f in self.desk if d == 'Notification Log' else exists(d, f, *a, **k)),
+                      mock.patch.object(fake.db, 'get_value', lambda d, f=None, *a, **k: self.queue.get(f, {}).get('status') if d == 'Email Queue'
+                                        else get_value(d, f, *a, **k)),
+                      mock.patch.object(message, 'time', access_.time),
+                      mock.patch.object(app_settings, 'value', side_effect=lambda key: self.when if key == message.WHEN else settings.get(key, self.setting))):
+            patch.start()
+            self.addCleanup(patch.stop)
+
+    def emergency(self, **more):
+        return self.open(PRIYA, reason='a client waits', emergency=1, **more)
+
+    def pass_time(self, seconds, times=3):
+        self.shift += seconds
+        for _ in range(times):
+            self.run_program()
+            access_.tidy()
+
+    def said(self):
+        return [subject for _, subject in self.desk.values()], [m['message'] for m in self.queue.values() if m['to'] != [OWNER]]
+
+    def close(self, mark, by=HR):
+        self.done(by, access_.mailbox_close, mark, request_id=f'99{len(self.lines()):014d}')
+
+    def test_one_message_when_it_is_over(self):
+        self.emergency()
+        self.pass_time(24 * 3600 - 600)
+        self.assertEqual(self.said(), ([], []), 'nobody hears it while somebody reads')
+        self.pass_time(700)
+        (notice,), (mail,) = self.said()
+        self.assertRegex(notice, r'^Your mailbox was opened for Meena from \d+ \w+, \d\d:\d\d to \d+ \w+, \d\d:\d\d\. Reason: a client waits\. Questions\? Ask HR\.$')
+        self.assertEqual((mail, self.desk['N0'][0], self.queue['M0']['to']), (notice, PRIYA, [PRIYA]))
+        self.assertNotIn('a client waits', self.queue['M0']['subject'])
+        self.pass_time(5 * 86400)
+        self.assertEqual((len(self.desk), len(self.queue), access_.read()['tell']), (1, 1, {}), 'once')
+
+    def test_ended_earlier_only_after_the_mail_server_took_it_away(self):
+        mark = self.emergency()['id']
+        self.close(mark)
+        access_.tidy()
+        self.assertEqual(self.said()[0], [])
+        self.pass_time(120)
+        self.assertEqual(len(self.said()[0]), 1)
+
+    def test_not_for_a_shared_one_and_not_after_somebody_left(self):
+        self.close(self.open()['id'])
+        self.pass_time(86400)
+        self.emergency()
+        self.leave(PRIYA)
+        self.pass_time(2 * 86400)
+        self.assertEqual(self.said(), ([], []))
+        self.assertEqual(self.lines().count('line_mailbox_gone'), 1)
+        self.world.committed['Employee'][f'EMP-{PRIYA}']['status'] = 'Active'
+        self.world.committed['User'][PRIYA]['enabled'] = 1
+        self.pass_time(60)
+        self.assertEqual(len(self.said()[0]), 1, 'marked as Left by mistake, or to hide it')
+
+    def test_at_once_and_again_only_if_it_ended_earlier(self):
+        self.when = 'at_once'
+        for early in (False, True):
+            self.desk.clear()
+            self.queue.clear()
+            mark = self.emergency()['id']
+            self.pass_time(60)
+            self.assertRegex(self.said()[0][0], r'^Your mailbox is open for Meena until \d+ \w+, \d\d:\d\d\. Reason: a client waits\. Questions\? Ask HR\.$')
+            if early:
+                self.close(mark)
+                self.pass_time(120)
+                self.assertRegex(self.said()[0][-1], '^Your mailbox was opened for Meena from ')
+            self.pass_time(2 * 86400)
+            self.assertEqual((len(self.desk), len(self.queue)), (2, 2) if early else (1, 1))
+
+    def test_the_setting_counts_for_the_next_opening_and_is_a_line(self):
+        self.emergency()
+        self.when = 'at_once'
+        message.setting_changed('ravi@x')
+        self.assertEqual(access_.read()['lines'][-1][1:], ['line_mailbox_when', {'by': 'Ravi', 'value': 'at once'}])
+        self.pass_time(60)
+        self.assertEqual((self.said(), self.lines().count('line_mailbox_when')), (([], []), 1))
+        self.when = 'over'       # written around the page
+        self.pass_time(60)
+        self.assertEqual(access_.read()['lines'][-1][1:], ['line_mailbox_when', {'by': 'Somebody', 'value': 'when it is over'}])
+
+    def test_the_setting_has_no_never_and_an_administrator_may_change_it(self):
+        setting = app_settings.BY_KEY[message.WHEN]
+        self.assertEqual((setting.default, setting.choices, setting.owner_only), ('over', ('over', 'at_once'), False))
+        days = app_settings.BY_KEY[message.HOLD_DAYS]
+        self.assertEqual((days.default, days.low, days.high, days.owner_only), (14, 1, 90, True))
+
+    def test_tried_again_until_it_is_out(self):
+        self.emergency()
+        self.broken = True
+        self.pass_time(24 * 3600 + 60)
+        self.pass_time(86400 + 60)
+        self.assertEqual((self.said()[1], self.lines().count('line_mailbox_untold')), ([], 1))
+        self.broken = False
+        self.pass_time(3700, 1)
+        self.assertEqual(len(self.queue), 1)
+        self.queue['M0']['status'] = 'Error'           # the mail failed later
+        self.pass_time(3700)
+        self.assertEqual((len(self.queue), access_.read()['tell']), (2, {}))
+
+    def test_a_notice_that_a_database_lost_is_made_again(self):
+        self.emergency()
+        self.pass_time(24 * 3600 + 60, 1)
+        self.desk.clear()
+        self.queue.clear()
+        self.pass_time(3700)
+        self.assertEqual((len(self.desk), len(self.queue)), (1, 1))
+
+    def test_only_the_owner_holds_it_back_and_is_asked_again(self):
+        with mock.patch.dict(owner_rules.TEXTS, self.HELD):
+            mark = self.emergency()['id']
+            self.no('mailbox_hr_head_only', message.mailbox_message_hold, by=A, id=mark, reason='an investigation')
+            self.world.notices.clear()
+            self.done(HR, message.mailbox_message_hold, mark, 'an investigation', request_id='1234567890123456')
+            self.assertEqual(self.world.notices, [(OWNER, 'asked')])
+            for by in (HR, 'ravi@x'):
+                self.no('owner_only', message.mailbox_message_decide, by=by, id=mark, hold=1)
+            self.assertTrue(self.done(OWNER, message.mailbox_message_decide, mark, 1, request_id='1234567890123457')['until'])
+            self.pass_time(13 * 86400)
+            self.assertEqual((self.said(), self.world.notices), (([], []), [(OWNER, 'asked')]))
+            for _ in range(3):
+                self.pass_time(86400)
+            self.assertEqual((self.said(), self.world.notices[1:]), (([], []), [(OWNER, 'again Priya')] * 3), 'never silently for good')
+            self.done(OWNER, message.mailbox_message_decide, mark, 0, request_id='1234567890123458')
+            self.pass_time(60)
+            self.assertEqual(len(self.said()[0]), 1)
+        self.assertEqual([c for c in self.lines() if c in ('line_mailbox_asked', 'line_mailbox_held', 'line_mailbox_again', 'line_mailbox_released')],
+                         ['line_mailbox_asked', 'line_mailbox_held', 'line_mailbox_again', 'line_mailbox_released'])
+
+    def test_a_question_nobody_answers_holds_it_no_longer_than_the_opening(self):
+        self.when = 'at_once'
+        with mock.patch.dict(owner_rules.TEXTS, self.HELD):
+            self.emergency(hold_back='an investigation')
+            self.pass_time(3600)
+            self.assertEqual(self.said(), ([], []))
+            self.pass_time(24 * 3600)
+            self.assertRegex(self.said()[0][0], '^Your mailbox was opened')
+
+    def test_nothing_is_held_back_while_the_owner_could_not_be_asked_again(self):
+        mark = self.emergency()['id']
+        self.no('mailbox_not_ready', message.mailbox_message_hold, id=mark, reason='an investigation')
+        self.no('mailbox_not_ready', message.mailbox_message_decide, by=OWNER, id=mark, hold=1)
+
+    def test_an_hr_head_does_not_see_their_own_and_no_log_names_the_person(self):
+        logged = []
+        with mock.patch.object(fake, 'log_error', side_effect=lambda **k: logged.append(k)):
+            self.open(HR2, by=OWNER, reason='a client waits', emergency=1)
+            self.act(HR2)
+            shown = access_.mailbox_list()
+            self.assertNotIn(HR2, [o['mailbox'] for o in shown['open']])
+            self.assertEqual(shown['messages'], [])
+            self.act(HR)
+            shown = access_.mailbox_list()
+            self.assertIn(HR2, [o['mailbox'] for o in shown['open']])
+            self.assertEqual([(m['whose'], m['name'], m['end']) for m in shown['messages']], [('Hr2', 'Meena', None)])
+        for each in (*logged, *self.world.logs):
+            self.assertFalse(any(word in json.dumps(each, default=str) for word in (HR2, 'Hr2', 'a client waits')), each)
+        with mock.patch.dict(owner_rules.TEXTS, self.HELD):
+            self.no('mailbox_owner_decides', message.mailbox_message_hold, id=shown['messages'][0]['id'], reason='an investigation')
+            self.no('mailbox_not_for_yourself', message.mailbox_message_hold, by=HR2, id=shown['messages'][0]['id'], reason='an investigation')
 
 
 class Monday(Site):

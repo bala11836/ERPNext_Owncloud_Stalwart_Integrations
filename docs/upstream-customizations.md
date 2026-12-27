@@ -3612,8 +3612,10 @@ Made against: commit `c843a4a` (1.22.1, re-applied 2 December 2026, P163), `inte
   `integrations/mail/mailbox_access.py` asks the ERP every minute and writes it with the administrator login of the mail server.
 - **Relies on:** `x:Account/get` and `x:Account/set` with `memberGroupIds` (a member reaches the group's mailbox and may send as it);
   `Mailbox/get` and `Mailbox/set` with `shareWith` in another account, which that login may because it holds `Impersonate`; a shared folder's account and a
-  group both listed in the reader's JMAP session; a session losing the right when it is taken away; both webmail and phone app showing every account of it.
-- **Upgrade:** **re-check** on the test site: open and close one group and one personal mailbox, and look with a session that was open before.
+  group both listed in the reader's JMAP session; the form of an ordinary account (`roles` User or, for a group, Default; `permissions` Inherit; `credentials`
+  only of type AppPassword), by which the archive and the programs' accounts are refused; a session losing the right when it is taken away; both webmail and phone app showing every account of it.
+- **Upgrade:** **re-check** on the test site: open and close one group and one personal mailbox, see that `adopt` lists the archive, its reader and every
+  program under `refused` and no person there, and look with a session that was open before.
   `stalwart_bootstrap.py` writes a member list anew: the program puts its own back within a minute.
 - **Not proved yet:** nothing of this has run on a server (27 December 2026).
 - **Tests:** `tests/test_mailbox_access.py` (stand-in).

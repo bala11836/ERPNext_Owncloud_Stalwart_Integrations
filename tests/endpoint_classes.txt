@@ -54,6 +54,8 @@ custom_hr.mailbox_access.mailbox_list
 custom_hr.mailbox_access.mailbox_open
 custom_hr.mailbox_access.mailbox_share
 custom_hr.mailbox_access.openings
+custom_hr.mailbox_message.mailbox_message_decide
+custom_hr.mailbox_message.mailbox_message_hold
 custom_hr.owner_api.administrator_add
 custom_hr.owner_api.administrator_leave
 custom_hr.owner_api.administrator_lift

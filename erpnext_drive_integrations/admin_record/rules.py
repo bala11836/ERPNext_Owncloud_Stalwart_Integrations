@@ -504,15 +504,23 @@ def text(code, **values):
 SAID_AGREED = False
 SAID_TITLE = 'Who was let in, {week}'
 SAID_LOST = 'This page is not complete. Call the person who runs the server.'
-MAILBOXES, SIGN_IN = 'Mailboxes', 'Sign-in service'
+MAILBOXES, SIGN_IN, SETTINGS = 'Mailboxes', 'Sign-in service', 'Settings'
 SAID = {
     'line_mailbox_shared': (MAILBOXES, '{by} let {name} open the shared mailbox {mailbox}.{why}'),
     'line_mailbox_left': (MAILBOXES, '{by} let {name} read {box}, who has left. It stays open until it is closed.{why}'),
     'line_mailbox_emergency': (MAILBOXES, '{by} let {name} read {box}, as an emergency, until {until}.{why}'),
     'line_mailbox_ended': (MAILBOXES, '{name} can no longer open {mailbox}. It ended by itself.'),
+    'line_mailbox_listed': (MAILBOXES, '{by} put {mailbox} on the list of shared mailboxes.'),
     'line_mailbox_closed': (MAILBOXES, '{by} closed the mailbox {mailbox} for {name}.'),
     'line_mailbox_own': (MAILBOXES, '{by} approved {mailbox} as the own mailbox of {name}.'),
     'line_mailbox_unknown': (MAILBOXES, '{name} was given the mailbox {mailbox} on the mail server. The HR Head did not decide this.'),
+    'line_mailbox_asked': (MAILBOXES, '{by} asked the owner not to tell {whose} yet that {name} opened the mailbox.{why}'),
+    'line_mailbox_held': (MAILBOXES, '{by} decided that {whose} is not told until {value} that {name} opened the mailbox.{why}'),
+    'line_mailbox_again': (MAILBOXES, '{whose} still does not know that {name} opened the mailbox. The time is over, and the owner was asked again.'),
+    'line_mailbox_released': (MAILBOXES, '{by} decided that {whose} is told that {name} opened the mailbox.'),
+    'line_mailbox_untold': (MAILBOXES, '{whose} could not be told yet that {name} opened the mailbox. We keep trying.'),
+    'line_mailbox_gone': (MAILBOXES, '{whose} has left and was not told that {name} opened the mailbox.'),
+    'line_mailbox_when': (SETTINGS, '{by} changed when people hear that their mailbox was opened in an emergency: {value}.'),
     'notice_content_mailbox': (SIGN_IN, '{by} gave {name} the mailbox {value} as their own.{used}'),
     'notice_content_username': (SIGN_IN, '{by} gave {name} the sign-in name {value}.{used}'),
     'notice_content_email': (SIGN_IN, '{by} gave {name} the mail address {value}.{used}'),
@@ -538,7 +546,7 @@ def said(events, owners, whole=True):
         by = given.get('by') or 'Somebody'
         if heading == MAILBOXES:
             by = (THE_OWNER if by in owners else HR_HEAD).format(by)
-        words = dict.fromkeys(('name', 'mailbox', 'value'), 'not known')
+        words = dict.fromkeys(('name', 'mailbox', 'value', 'whose'), 'not known')
         words.update(given, by=by, why=f' Reason: {given["reason"]}' if 'reason' in given else '',
                      used=f' Also used by: {given["others"]}.' if 'others' in given else '',
                      box=f'the mailbox {given.get("mailbox")} of {given.get("whose") or "somebody not known"}',

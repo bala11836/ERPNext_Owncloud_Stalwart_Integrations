@@ -336,6 +336,11 @@ SETTINGS = (
             choices=('off', 'watch', 'on'), owner_only=True, phone=False),
     Setting('mailbox_emergency_hours', 24, 'number', 'Hours an emergency opens a personal mailbox', 'then it closes by itself; a longer time needs a new decision with a reason',
             1, 72, owner_only=True, phone=False),
+    Setting('mailbox_opened_message', 'over', 'choice', 'When a person hears that their mailbox was opened in an emergency',
+            'over: when it is over; at_once: when it opens, and again only if it ended earlier than said. It counts for openings that start after the change',
+            choices=('over', 'at_once'), phone=False),
+    Setting('mailbox_hold_days', 14, 'number', 'Days the message about an opened mailbox may be held back', 'only the owner holds it back; then the owner is asked again',
+            1, 90, owner_only=True, phone=False),
     Setting('api_key_accounts', [], 'users', 'Programs\' accounts that may have an API key',
             'user accounts, one a line; empty: no account may have one. Never a person\'s', owner_only=True, phone=False),
     # P302 (owner and MD, 19 December 2026, #225): a site's edge recorded by tapping its corners, with a typed distance

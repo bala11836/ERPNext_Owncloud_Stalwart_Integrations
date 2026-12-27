@@ -560,6 +560,8 @@ METHOD_KINDS = {
     'custom_hr.mailbox_access.mailbox_close': SIGNAL_ONLY,
     'custom_hr.mailbox_access.mailbox_share': SIGNAL_ONLY,
     'custom_hr.mailbox_access.mailbox_change_decide': SIGNAL_ONLY,
+    'custom_hr.mailbox_message.mailbox_message_hold': SIGNAL_ONLY,
+    'custom_hr.mailbox_message.mailbox_message_decide': SIGNAL_ONLY,
     'custom_hr.owner_api.administrator_lift': SIGNAL_ONLY,
     'custom_hr.owner_api.owner_recovery_vote': SIGNAL_ONLY,
     'custom_hr.owner_api.owner_recovery_stop': SIGNAL_ONLY,

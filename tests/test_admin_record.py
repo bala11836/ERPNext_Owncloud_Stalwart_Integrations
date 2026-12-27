@@ -1009,7 +1009,7 @@ class TheReport(Site):
         from erpnext_drive_integrations.custom_hr import content_guard, owner_hooks
         self.assertEqual(root.admin_record_told, owner_hooks.admin_record_told)
         folder = ROOT / 'erpnext_drive_integrations/custom_hr'
-        source = ''.join((folder / name).read_text(encoding='utf-8') for name in ('mailbox_access.py', 'content_guard.py'))
+        source = ''.join((folder / name).read_text(encoding='utf-8') for name in ('mailbox_access.py', 'mailbox_message.py', 'content_guard.py'))
         codes = set(re.findall(r"'(line_mailbox_[a-z]+)'", source)) | {'line_mailbox_' + kind for kind in ('shared', 'left', 'emergency')}
         kinds = {code[len('notice_content_'):] for code in owner_rules.NO_TEXT_YET if code.startswith('notice_content_')}
         codes |= {'notice_content_' + kind for kind in kinds - set(content_guard.AT_ONCE) - {'silent', 'unreadable', 'more', 'lowered'}}

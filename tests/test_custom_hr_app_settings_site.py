@@ -403,6 +403,18 @@ class TheMailboxApproval(SiteTest):
             self.save_page(page, {'mailbox_approval': 'on'}, 'owner@x')
             told.assert_called_once()
 
+    def test_an_administrator_changes_when_the_person_hears_of_an_opened_mailbox(self):
+        from erpnext_drive_integrations.custom_hr import mailbox_message
+        page = 'Phone App Settings'
+        with mock.patch.object(mailbox_message, 'setting_changed') as told:
+            with self.assertRaises(Refused):
+                self.save_page(page, {'mailbox_opened_message': 'never'}, 'owner@x')
+            with self.assertRaises(Refused):
+                self.save_page(page, {'mailbox_hold_days': 30}, 'admin@x')
+            told.assert_not_called()
+            self.save_page(page, {'mailbox_opened_message': 'at_once'}, 'admin@x')
+            told.assert_called_once_with('admin@x')
+
 
 class TheBrowserBlock(SiteTest):
     """P198: the owner switches it on only with a way in of their own, and the sign-in service hears of each change at once."""

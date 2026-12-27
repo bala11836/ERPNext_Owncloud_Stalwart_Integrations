@@ -15,7 +15,11 @@ def _once(method, request_id, action, **content):
     for key in ('master_password', 'code', 'address'):
         if content.get(key):
             content[key] = owner_rules.digest(ownership.secret('request'), key, content[key])
-    return request_log.once(method, request_id, action, content=content)
+    if method == 'owner_recovery_stop':
+        owner_recovery.hold_for_stop()
+    answer = request_log.once(method, request_id, action, content=content)
+    request_log.then(request_id)
+    return answer
 
 
 # ---------- everybody: what this person is ----------

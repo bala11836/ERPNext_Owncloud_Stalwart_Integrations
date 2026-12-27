@@ -622,6 +622,7 @@ def made_offline_at():
 
 
 NO_RELEASE_LOCAL = 'p217_no_release'
+MARK_LOCAL = 'p217_mark'
 
 
 DECIDES_LOCAL = 'p217_decides'
@@ -722,6 +723,13 @@ def keep_pay_mark():
         _set_local(NO_RELEASE_LOCAL, True)
 
 
+def release_mark():
+    """The signature of this request counts again: the request was undone (also `request_log.lost`, after a commit emptied `after_rollback`)."""
+    release = _local(MARK_LOCAL)
+    if release:
+        release()
+
+
 def once_only(signature, user, request_id, window, resend=0, strict=False):
     """A signature counts for one request: a second request with it is refused `signature_used`, unless the first one's
     answer is kept under its request ID (a resend after a lost answer, which `request_log.once` answers). `strict`:
@@ -741,9 +749,10 @@ def once_only(signature, user, request_id, window, resend=0, strict=False):
         # with a payout keeps it (`keep_pay_mark`) unless the owner's `pay_resend_after_rollback` is yes and RazorpayX
         # still keys the payout by the entry's name; a Payment Entry made in this very request always keeps it, as a
         # rollback gives its name back (`keep_mark_for`). A pay carried out and committed is answered by request_log.
+        _set_local(MARK_LOCAL, lambda: None if _local(NO_RELEASE_LOCAL) else cache.delete_value(key))
         after_rollback = getattr(frappe.db, 'after_rollback', None)
         if after_rollback is not None and hasattr(after_rollback, 'add'):
-            after_rollback.add(lambda: None if _local(NO_RELEASE_LOCAL) else cache.delete_value(key))
+            after_rollback.add(release_mark)
         return
     if not strict and frappe.db.exists(request_log.LOG, {'request_id': request_id, 'user': user}):
         return

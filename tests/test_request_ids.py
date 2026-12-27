@@ -748,6 +748,8 @@ class Review(unittest.TestCase):
         jobs |= {('checkout.py', 'close_due_entries')}
         # P319 (agreed by the owner, 22 December 2026): the alert of a call the database undid, right after its rollback.
         jobs |= {('request_log.py', '_tell_undone')}
+        # P398: a call whose lock was lost to a commit inside it: after its rollback, only its own row goes, right before its refusal.
+        jobs |= {('request_log.py', 'lost')}
         # 27 December 2026: a window that is over ends in the auth hook, before the call and its request ID are looked at.
         jobs |= {('personal_window.py', 'before_work')}
         # 27 December 2026: a read that is refused because the record became the owner's keeps the end of its case. The call
@@ -756,6 +758,12 @@ class Review(unittest.TestCase):
         # P398: a wrong try at getting ownership back is counted before its refusal (open calls without a request_id, so
         # there is no request row to keep), and the two repair steps that only run by bench.
         jobs |= {('owner_recovery.py', '_counted'), ('ownership.py', 'take_from_server'), ('ownership.py', 'accept_on_server')}
+        # P398: a step of the ten-minute job, the jobs for the mails to the owner's recovery address and for a lift that was cut short, and what is
+        # carried out after `once` has ended and its answer is kept (`request_log.then`, and `_unlock`, which only it and that job call).
+        jobs |= {('personal_window.py', '_alone'), ('owner_recovery.py', 'send_mails'), ('owner_recovery.py', '_next_mail'),
+                 ('administrators.py', 'finish_lifts'), ('administrators.py', '_unlock'), ('request_log.py', 'then')}
+        # P398: the owner's stop takes its locks as the first statements of a transaction, before its ID is looked at.
+        jobs |= {('owner_recovery.py', 'hold_for_stop')}
         import ast
         for path in files:
             if path.exists():

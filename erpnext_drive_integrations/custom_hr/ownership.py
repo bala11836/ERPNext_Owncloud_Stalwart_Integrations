@@ -223,13 +223,40 @@ def read():
         return None   # before this update's migrate
     state, damaged = _newer(stored, _mirror())   # an emptied row too: the copy then counts
     if damaged:   # or only a change committed after this request's snapshot: a locking read sees the newest row
-        rows = frappe.db.sql(f'SELECT `{FIELD}` FROM `tab{DOCTYPE}` WHERE name=%s LOCK IN SHARE MODE', (ROW,))
+        from erpnext_drive_integrations.custom_hr import request_log
+        try:
+            rows = frappe.db.sql(f'SELECT `{FIELD}` FROM `tab{DOCTYPE}` WHERE name=%s LOCK IN SHARE MODE', (ROW,))
+        except request_log._busy():   # with `innodb_snapshot_isolation` the database refuses this and undoes the call: the app sends it again
+            request_log.in_progress()
         state, damaged = _newer(unseal(rows[0][0]) if rows else None, _mirror())
         if damaged:
             tampering('the row')
     if state is not None:
         setattr(frappe.local, READ_LOCAL, (state,))
     return state
+
+
+def at_the_start():
+    """`read`, where nothing of the request is written or locked yet. When the copy is newer than the row that this request sees, somebody changed the
+    record between the two looks, and `read` is refused: the database gives no lock on a row that changed after the first look. Then the row is
+    locked as the first statement of a new transaction, which waits its turn and sees the newest, so nobody is refused only because others are busy."""
+    from erpnext_drive_integrations.custom_hr import request_log
+    try:
+        return read()
+    except Exception as error:  # noqa: BLE001
+        if not request_log.undone(error):
+            raise
+    frappe.db.rollback()
+    forget()
+    frappe.clear_messages()
+    frappe.local.response.pop('code', None)
+    try:
+        frappe.db.sql(f'SELECT name FROM `tab{DOCTYPE}` WHERE name=%s LOCK IN SHARE MODE', (ROW,))
+        return read()   # kept for the request
+    except request_log._busy():
+        request_log.in_progress()
+    finally:
+        frappe.db.rollback()
 
 
 def current():
@@ -255,18 +282,59 @@ def forget():
 
 
 @contextlib.contextmanager
+def _no_commit():
+    """Frappe's own switch, which it sets around every hook: a commit or a full rollback inside only warns. It is private to Frappe, so a version
+    without it falls back to the second look in `change`."""
+    db, switch = frappe.db, '_disable_transaction_control'
+    if not isinstance(getattr(db, switch, None), int):
+        yield
+        return
+    setattr(db, switch, getattr(db, switch) + 1)
+    try:
+        yield
+    finally:
+        setattr(db, switch, getattr(db, switch) - 1)
+
+
+def sessions_end(user):
+    """Before an account is saved in a change. Frappe forgets the account's roles, and its sessions when the user type changes, but the rows follow
+    only with our commit (`_no_commit`): a request in between puts the old ones back into the cache. So they are taken out after it as well. One
+    that read the rows before the commit and writes later still can: `right_cache` and `personal_window._session_stands` look at every request."""
+    after_commit = getattr(frappe.db, 'after_commit', None)
+    had = [row[0] for row in frappe.db.sql('SELECT sid FROM `tabSessions` WHERE user=%s', (user,)) or []]
+    if after_commit is not None:
+        after_commit.add(lambda: (frappe.clear_cache(user=user), [frappe.cache.hdel('session', sid) for sid in had]))
+
+
+def right_cache(user, never):
+    """The cached roles of this account without `never`, for this request whatever another one writes: Frappe keeps them without any mark of how
+    old they are, so a request that began before the change can write the old ones after our last clearing. Answers whether they were there."""
+    frappe.clear_cache(user=user)
+    roles = frappe.get_roles(user)   # read anew from the table, or what such a request has just written
+    if not set(roles) & set(never):
+        return False
+    frappe.cache.hset('roles', user, [role for role in roles if role not in never])
+    return True
+
+
+@contextlib.contextmanager
 def change():
     """The one way to change the record: its row is locked first (InnoDB gives the newest committed text to a locking
     read), so two people acting at the same moment run one after the other and the second sees what the first did. What
     the block leaves in the yielded dict is sealed and written in the caller's own transaction; a refusal inside writes
-    nothing. A change inside a change is part of it."""
+    nothing. A change inside a change is part of it.
+    Nothing commits inside the block (`_no_commit`): Frappe does when it ends the sessions of an account whose user type changes, and that would
+    store half of the change and give the lock back. Should one get through all the same, the row is locked and compared once more before it is
+    written: when somebody changed it meanwhile, this call is refused and the app sends it again (`request_log.lost`)."""
     from erpnext_drive_integrations.custom_hr import request_log
     opened = getattr(frappe.local, OPEN_LOCAL, None)
     if opened is not None:
         yield opened
         return
+    def locked():
+        return frappe.db.sql(f'SELECT `{FIELD}` FROM `tab{DOCTYPE}` WHERE name=%s FOR UPDATE', (ROW,))
     try:
-        rows = frappe.db.sql(f'SELECT `{FIELD}` FROM `tab{DOCTYPE}` WHERE name=%s FOR UPDATE', (ROW,))
+        rows = locked()
     except request_log._busy():
         request_log.in_progress()
     if not rows:
@@ -278,13 +346,20 @@ def change():
     before = json.dumps(state, sort_keys=True)
     setattr(frappe.local, OPEN_LOCAL, state)
     try:
-        yield state
+        with _no_commit():
+            yield state
     finally:
         forget()
     if not state.get('handed') and (state['owner'] or json.loads(before)['owner']):
         state['handed'] = now().isoformat()
     if json.dumps(state, sort_keys=True, default=str) == before:
         return
+    try:
+        again = locked()
+    except request_log._busy():   # after a commit inside, and another call wrote since
+        again = None
+    if not again or again[0][0] != rows[0][0]:
+        request_log.lost()
     from erpnext_drive_integrations.custom_hr import installed
     installed.stamp(state, json.loads(before))
     state['v'] += 1

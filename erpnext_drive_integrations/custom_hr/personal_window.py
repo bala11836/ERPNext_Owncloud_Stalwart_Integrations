@@ -201,6 +201,7 @@ def read(case):
         refuse('record_not_found', frappe.ValidationError)
     doc = frappe.get_doc(entry['type'], entry['name'])
     if entry.get('by') != 'owner' and _is_the_owners(doc):   # it changed, or somebody became an HR Head: this yes was not the owner's
+        _hold(case)
         _end(case, 'changed')
         _note('refused', entry['type'], entry['name'], case, code='case_closed')
         frappe.db.commit()   # the refusal undoes the request, and nothing else was written in it
@@ -483,7 +484,7 @@ def tick():
     question is a step by itself (`_alone`): one that fails stops no other."""
     from erpnext_drive_integrations.custom_hr import personal_told
     setattr(frappe.local, FAILING, [])
-    for case in list((ownership.readable() or {}).get('open') or {}):
+    for case in _alone('the windows that are over', over) or ():
         _alone(f'the end of case {case}', lambda: _end_when_over(case))
     for user in _alone('the accounts with a window role', _with_window_roles) or ():
         _alone('the window roles of one account', lambda: _right_roles(user))
@@ -510,14 +511,14 @@ def _tell_what_keeps_failing():
 
 
 def _end_when_over(case):
+    _hold(case)   # the first statement of its transaction (`_alone`): it waits its turn, and what is read after it is the newest
     if case not in over():
         return
     entry = ownership.readable()['open'][case]
     if entry['kind'] == WINDOW:
-        # First, while nothing of the record is changed yet: when the save changes the user type, Frappe ends the sessions and commits, and the
-        # lock on the record is gone. What another call wrote then would be written over.
+        # First, while nothing of the record is changed yet (see `ownership.change`: should something commit inside, nothing is written over).
         _right_roles(entry['user'])
-    with ownership.change():   # around all of it, so that the record is written last (`_alone`)
+    with ownership.change():   # around all of it: one change
         _end(case, 'time')
 
 
@@ -529,7 +530,7 @@ def _with_window_roles():
 def _right_roles(user):
     held = {row['role'] for row in frappe.get_all('Has Role', filters={'parent': user, 'parenttype': 'User'}, fields=['parent', 'role']) or []}
     if held & set(ROLES.values()) != live_roles(user):
-        # Saving the account can change the record too: written last (`_alone`). A record that cannot be read keeps no role alive.
+        # Saving the account can change the record too: one change. A record that cannot be read keeps no role alive.
         with ownership.change() if ownership.readable() else contextlib.nullcontext():
             _put_roles(user, live_roles(user))
 
@@ -545,29 +546,22 @@ def _still_waits(row):
 
 
 def _alone(what, step):
-    """One step of the ten-minute job by itself: when it fails, what it wrote is undone, a line says so without any name, and the next one runs. It
-    answers what the step answers. Nothing may follow `ownership.change` in a step: the copy of the record is written with the commit."""
-    frappe.db.savepoint('personal_step')
+    """One step of the ten-minute job by itself, in a transaction of its own: its locks go before the next one takes its first, or the job would
+    hold the record while it waits for the next case, and whoever ends that case holds it and waits for the record. When it fails, also because
+    the database gave it up, what it wrote is undone, a line says so without any name, and the next one runs. It answers what the step answers."""
+    frappe.db.commit()
+    ownership.forget()
     try:
-        return step()
+        answer = step()
+        frappe.db.commit()
+        return answer
     except Exception as error:  # noqa: BLE001 - tried again in ten minutes
-        if _was_busy(error):
-            raise   # the database has given up the whole transaction
-        try:
-            frappe.db.rollback(save_point='personal_step')
-        except Exception:  # noqa: BLE001 - something in the step committed (Frappe does when it ends sessions) and the savepoint went with it
-            frappe.db.rollback()   # what was written since; a copy of the record that waits for the commit goes too
-        ownership.forget()   # what the step read of its own changes
+        frappe.db.rollback()   # a copy of the record that waits for the commit goes with it
+        ownership.forget()
         getattr(frappe.local, FAILING, []).append(what)
         frappe.log_error(title='A step of the ten-minute job for personal data failed', message=f'{what}: {type(error).__name__}')
+        frappe.db.commit()
         return None
-
-
-def _was_busy(error):
-    """Also when it was turned into "in progress" for an app on the way up (`request_log.in_progress`)."""
-    while error is not None and not isinstance(error, ownership._busy()):
-        error = error.__cause__ or error.__context__
-    return error is not None
 
 
 def _remind_to_confirm():
@@ -600,18 +594,72 @@ def _remind_to_confirm():
 def before_work():
     """auth_hooks and before_job: a window that is over ends before anything else of this person runs. Nothing of the request has
     been written yet, so this is saved on its own; if it cannot be, nothing runs."""
+    _session_stands()
+    from erpnext_drive_integrations.custom_hr import request_log
     user = frappe.session.user
     if user in (None, '', *ownership.SERVER):
         return
-    ended = over(user)
-    for case in ended:
-        _end(case, 'time')
+    for tries_left in (2, 1, 0):
+        try:
+            ownership.at_the_start()
+            if _end_what_is_over(user):
+                frappe.db.commit()
+                ownership.right_cache(user, set(ROLES.values()) - live_roles(user))   # after it: the commit has the cache cleared once more
+            return
+        except Exception as error:  # noqa: BLE001
+            meanwhile = getattr(frappe, 'TimestampMismatchError', None)   # the account was saved by who ends it, after this call's first look
+            if not tries_left or not (request_log.undone(error) or meanwhile and isinstance(error, meanwhile)):
+                raise
+            # Somebody else ends it at this moment. Nothing of the request is lost: look again, from the start.
+            frappe.db.rollback()
+            ownership.forget()
+            frappe.clear_messages()
+            frappe.local.response.pop('code', None)
+
+
+def _end_what_is_over(user):
+    ended = sorted(over(user))
     # A role that no open window explains, also because the owner record cannot be read: it comes off all the same.
     left = set(frappe.get_roles(user)) & set(ROLES.values()) - live_roles(user)
+    for case in ended:
+        _hold(case)
     if left:
-        _put_roles(user, live_roles(user))
-    if ended or left:
-        frappe.db.commit()
+        _right_roles(user)
+    for case in ended:
+        _end(case, 'time')
+    return bool(ended or left)
+
+
+def _session_row(kept):
+    """`kept`: the hash under which Frappe stores the session."""
+    table = frappe.qb.DocType('Sessions')
+    return frappe.qb.from_(table).select(table.user).where(table.sid == kept).limit(1).run()
+
+
+def _session_stands():
+    """A session that was ended stays ended. Frappe asks the table only when its cache does not know a session, and a request that was under way
+    while the session was ended writes it back into the cache when it is done (`Session.update`), minutes later perhaps. So the row is asked for
+    at every request that came with a session cookie: no list of ended sessions, and nothing that depends on the moment."""
+    session = getattr(frappe.local, 'session_obj', None)
+    sid = getattr(session, 'sid', None)
+    if not sid or sid == 'Guest' or getattr(frappe.session, 'sid', None) != sid:   # a token or a key signed this call: no session of Frappe's
+        return
+    from frappe.sessions import hash_sid
+    kept = hash_sid(sid)
+    if _session_row(kept):
+        return
+    frappe.cache.hdel('session', kept)
+    frappe.local.response['session_expired'] = 1
+    raise frappe.AuthenticationError('Your SSO session has ended. Sign in again.')   # the sentence of portal/sso.py for the same
+
+
+def _hold(case):
+    """Everybody who ends a window locks in this order: the case, the owner record, the account. Else two of them wait for each other."""
+    from erpnext_drive_integrations.custom_hr import request_log
+    try:
+        frappe.db.get_value(DOCTYPE, case, 'name', for_update=True)
+    except request_log._busy():
+        request_log.in_progress()
 
 
 def before_job(method=None, kwargs=None, transaction_type=None, **_more):
@@ -639,6 +687,7 @@ def _put_roles(user, roles):
     doc.set('roles', [row for row in doc.get('roles') or [] if row.get('role') not in ROLES.values()])
     for role in sorted(roles):
         doc.append('roles', {'role': role})
+    ownership.sessions_end(user)
     with administrators._authority():
         doc.save(ignore_permissions=True)
 

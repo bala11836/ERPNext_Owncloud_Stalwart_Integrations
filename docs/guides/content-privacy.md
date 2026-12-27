@@ -1,7 +1,7 @@
 # Mail, files, chat and documents: no administrator opens them
 
 **State:** built on 27 December 2026, not released, **not tried with the real sign-in service, mail server, Drive or documents app**; the
-phone app's screen for the owner's decision does not exist yet. Tried with stand-ins, and the documents part with a real Django.
+phone app's screens for the decisions of the owner and the HR Head do not exist yet. Tried with stand-ins, and the documents part with a real Django.
 Development is assisted by AI agents.
 
 ## 1. What it is for, and who uses it
@@ -12,8 +12,9 @@ write Priya's mailbox on their own account.
 
 | Role | Does |
 |:--|:--|
-| Owner | approves who gets which mailbox, who reads the archive, and every change of a name; keeps the emergency password of the documents app; alone holds Drive's Admin |
-| Administrator | prepares: types the mailbox on the person in the sign-in service. With `mailbox_approval` at `on` it opens nothing until the owner approves |
+| HR Head | decides on the key phone who opens a shared mailbox, and somebody's personal one after they left or in an emergency; approves each person's own mailbox (owner, 27 December 2026) |
+| Owner | decides who is administrator and HR Head, about an HR Head's own mailbox, the rules, and a protection that is switched off; approves who reads the archive and every change of a name; keeps the emergency password of the documents app; alone holds Drive's Admin |
+| Administrator | prepares: types a person's own mailbox in the sign-in service. With `mailbox_approval` at `on` it opens nothing until the HR Head approves. Decides about no mailbox, also not as HR Head: those are two people |
 | Operator | has access to the server; runs the set-up and the emergency opening |
 
 ## 2. Setting it up from scratch
@@ -26,15 +27,34 @@ write Priya's mailbox on their own account.
    **The owner reads this list:** what is wrong in it now would be approved.
    A name in `without_signature`: run `start` again; it stores only what is missing.
 4. `signed_only` true, `apply` and `check` again. The claims' rules changed by that: the owner approves it. Mail still works as before,
-   because the owner's setting `mailbox_approval` is `watch`: a mailbox that is not approved opens, and the owner is told.
-   **It stays at `watch` in production until the texts of section 8 are agreed and the phone app has a screen for the decision.** Until then
-   what the owner should read stands only in the administrators' error log ("Content guard: ..."), and the operator shows it to the owner.
+   because the owner's setting `mailbox_approval` is `watch`: a mailbox that is not approved opens, and the HR Head is told.
+   **It stays at `watch` in production until the texts of section 8 are agreed and the phone app has the screens for the decisions.** Until then
+   what the owner and the HR Head should read stands only in the administrators' error log ("Content guard: ..."), and the operator shows it to the owner.
    Before the owner sets `on`: `content_guard.changes_on_server` lists the mailboxes that would close.
-5. Documents: the [emergency account](../sop/documents-emergency-account.md).
-6. Optional, not tried: Drive's Admin only by the owner's signature (`drive_admin`, and Drive's role driver `oidc`), see the tool's README.
+5. **Second mailboxes.** There must be an HR Head (the role HR Manager) who is no administrator. The rights stand on the mail server, and the
+   business system gets none there; a small program on the mail server's host asks it every minute:
+   1. Make a token (`openssl rand -hex 32`), in a file only root reads. The business system's site config gets its SHA-256:
+      `cloud_mailbox_access`: `{"token_sha256": "..."}`.
+   2. `/opt/mailbox-access` gets `mailbox_access.py`, `mailbox_left.py`, `retention.py` and `stalwart_bootstrap.py` from `integrations/mail`;
+      `/etc/mailbox-access/config.json` (root, 0600): `erp_url`, `token_file`, `admin_url`, `recovery_credential` (as in the retention
+      profile), `state` (`/var/lib/mailbox-access/state.json`).
+   3. `python3 mailbox_access.py run --profile ...` once, by hand; then on the business system
+      `... execute erpnext_drive_integrations.custom_hr.mailbox_access.adopt`. It lists who is a member of which mailbox now, and that stays;
+      which groups are on the list of shared mailboxes from now on (`shared`); and which accounts never open (`refused`): the archive, its reader and
+      the programs' accounts must stand there. One that is missing goes into the profile as `never` (a list of addresses).
+      **The HR Head reads this list** and closes what is wrong.
+   4. Install `deployment/mailbox-access.service.example` and `.timer.example`. A shared mailbox is an account of type Group on the mail server,
+      with the built-in Group role and no permissions of its own.
+   5. Many mailboxes were deleted on purpose, and the program's answer is refused: `... execute ....mailbox_access.accept_smaller`, once.
+   6. With `mailbox_approval` at `on`, whoever has left is switched off on the mail server by the same program (section 3, number 3). Look at `mailbox_access.py plan` first: it names
+      them. The mail server's RCPT stage must run no other script; the program sets its own there and lets the running server take it over.
+   The way back: stop the timer, `mailbox_access.py close`: it takes away what it gave, and every address takes mail again. Accounts of people who have left stay
+   switched off, because an old key would work again.
+6. Documents: the [emergency account](../sop/documents-emergency-account.md).
+7. Optional, not tried: Drive's Admin only by the owner's signature (`drive_admin`, and Drive's role driver `oidc`), see the tool's README.
 
 **Before a planned stop of the business system** (an update, a move), because `watch` ends an hour later: run `content_guard.start`, whose `without_signature` must be empty, and
-`content_guard.changes_on_server`, whose mailboxes would be closed meanwhile: the owner decides about them first. Compare the clocks of the two servers (`date -u` on each, not more than a
+`content_guard.changes_on_server`, whose mailboxes would be closed meanwhile: the HR Head decides about them first. Compare the clocks of the two servers (`date -u` on each, not more than a
 minute apart), also after the stop.
 
 **An installation that already runs** takes the same steps, in the same order. **The way back:** `rollback` with the receipt of the tool, then
@@ -42,47 +62,134 @@ minute apart), also after the stop.
 
 ## 3. The workflow
 
-1. **A person gets a mailbox.** The administrator types it in the sign-in service. Within five minutes the owner is told. The owner
-   approves: the business system signs it. The owner refuses: the old value is put back. Before the owner's answer it opens at `watch` and
+1. **A person gets their own mailbox.** The administrator types it in the sign-in service. Within five minutes the HR Head is told. They
+   approve: the business system signs it. They refuse: the old value is put back. A mailbox somebody else has or had, or a shared one, can only be
+   refused here: it opens as a second one (2). For an HR Head the owner answers. Before the answer it opens at `watch` and
    `off`, and stays closed at `on`. Our own onboarding gives nobody a mailbox (an invitation fixes only the sign-in name and the mail
    address), so nothing counts as approved by itself.
-2. **A mailbox is taken away.** The administrator removes it. Nobody is asked, because nothing opens.
-3. **Something else changes** (a sign-in name, a mail address, a chat name, a group that opens content, an administrator of the sign-in service, a
-   claims' rule): the owner is told once. Approved, it is the new state. Refused, it stays in the list until somebody puts it back.
-4. **"Impersonate" is switched on again:** told once. It cannot be approved, only switched off.
-5. **An administrator does something in the sign-in service** that leaves no difference: changed and put back, a password set, a secret key
+2. **A person opens a second mailbox.** The HR Head chooses the mailbox and the person on the key phone and signs. Within about a minute it stands
+   beside the person's own mailbox, in our webmail and our phone app; their sign-in stays what it is.
+   - **A shared one** (a plain group that is on the list of shared mailboxes): the person reads and sends, until the HR Head closes it. The HR Head
+     puts a new group on the list.
+   - **Somebody's personal one, after they left** (every staff record of theirs says Left and their account is switched off): read only, with a reason,
+     for 90 days (the owner's setting `mailbox_left_days`), or until it is closed or the person comes back.
+   - **Somebody's personal one, in an emergency:** read only, with a reason, for 24 hours (the owner's setting). It ends by itself, also when the
+     business system is away. Nothing makes it longer: afterwards it is a new decision with a new reason.
+     **The person hears it,** in the Desk and by mail to their own mailbox: who, from when to when, and the reason. When, an administrator sets
+     (`mailbox_opened_message`): at once, which it starts with (owner, 27 December 2026; replaces ~~when it is over~~ of the same day), and again only if it ended earlier than said; or when it is over. There is no "never".
+   - **The owner alone holds that message back,** for an investigation. The HR Head asks, when opening (with "at once" later is too late for the first message) or later; the owner signs. Until the owner has
+     answered it waits, but no longer than the end of the opening. After 14 days (the owner's setting) the owner is asked again, every day.
+   - **An HR Head's own mailbox:** the owner decides, under the same rules. An HR Head who should read something themselves asks another HR Head, or the owner.
+3. **One person follows another** (owner, 27 December 2026: "build"). Priya has left, Meena takes over:
+   - The HR Head opens Priya's mailbox for Meena, once. It stands beside Meena's own as "Priya (left)", with the name the mail server has. Nothing is moved, copied or redirected.
+   - A week before the 90 days are over the HR Head is reminded, and can extend it with a reason: 90 days from that day. Otherwise it closes by itself.
+   - Priya's address takes no mail any more. The sender hears "Priya no longer works here. Please write to meena@example.com." The HR Head names Meena while opening, or
+     separately, or nobody; then, or when Meena leaves too, only the first sentence.
+   - Nobody sends as Priya: her account signs in no more, by whatever key. The same happens for everybody who has left, also when nobody reads their mailbox.
+   - Her mails stay under the retention rule and in the archive. If she comes back, or "Left" was a mistake, the program switches all of it on again within about a minute.
+4. **A mailbox is taken away.** The administrator or the HR Head removes it. Nobody is asked, because nothing opens.
+5. **Something else changes** (a sign-in name, a mail address, a chat name, a group that opens content, an administrator of the sign-in service, a
+   claims' rule): the owner decides in the list. Told at once is only what breaks a protection (section 4); everything else is a line in Monday's
+   report. Approved, it is the new state. Refused, it stays in the list until somebody puts it back.
+6. **"Impersonate" is switched on again:** told once. It cannot be approved, only switched off.
+7. **An administrator does something in the sign-in service** that leaves no difference: changed and put back, a password set, a secret key
    looked at, a sign-in flow, policy, source, provider, access key or passkey changed, somebody signed in by a recovery flow. Read from the
    service's own event log and told; the same administrator at the same thing again only after an hour. It stays in the list until the owner
    has decided; there is nothing to put back.
-6. **Once, for something in the documents app that needs full rights:** the operator opens the emergency account for an hour, the owner types the password.
+8. **Once, for something in the documents app that needs full rights:** the operator opens the emergency account for an hour, the owner types the password.
 
 ## 4. The rules
 
 - **One person, one signature.** The signature covers the account's own number, so it works for nobody else, also not after a renaming.
-  "One mailbox, one account" would be wrong: shared mailboxes are the normal case ([SOP](../sop/mailboxes-and-membership.md)).
+  "One mailbox, one account" would be wrong: some people share one today, and that stays; new ones open it as a second one ([SOP](../sop/mailboxes-and-membership.md)).
+- **The HR Head decides about mailboxes** (owner, 27 December 2026: "HR head"; "HR head, after resign or incase of some exigency"). This replaces
+  ~~the owner approves each mailbox~~ (26 December 2026) and ~~only the owner opens the mailbox of somebody who left~~ (1 December 2026).
+- **HR Head and administrator are two people** (owner, the same day: "administrator and HR head are two separate roles"). Somebody with both
+  roles, also by a second account, decides nothing, and the owner is told. Without an HR Head nobody decides; no administrator takes their place.
+- **Nobody decides for themselves,** neither about their own mailbox nor for their own reading, also not through a second account. One human is recognised
+  by the staff record, its mail addresses and mobile number, and the mail address in the sign-in service.
+- **Only two kinds open at all:** the own mailbox of exactly one person we know, and a shared one on the list. Everything else is refused, also in an
+  emergency and as somebody's own: the archive, whoever reads it, a program's account, an administrator's account on the mail server, a mailbox nobody
+  is known for or two people have, a group with another role or with permissions (told to the owner when people use it). The business system refuses it, and the program on the mail host refuses it by itself.
+  This replaces ~~when nobody is known, it opens only as an emergency~~ (27 December 2026, the same day: the archive opened that way).
+- The owner's own mailbox is not opened here, and no administrator reads a personal one.
+- **Names count as they are, as they were approved, and as they were before.** A name or address an administrator changed makes nobody's mailbox
+  nobody's. While such a change of the person or the reader waits for the owner, their mailbox does not open, and what is open is held back.
+- **Left** means: every staff record we knew as this person's says Left, no other record was linked meanwhile, and their account is switched off. A
+  person without a record of their own has never left; only an emergency opens their mailbox.
+- **Everything is asked again at every answer,** each minute: whether the reader is there, became an administrator, has both roles, shares their
+  mailbox; whether the mailbox is still of the kind that opens.
+- **One bad answer of the mail server forgets nobody.** Who shared a mailbox before is forgotten only when both accounts are in the answer and the
+  membership is missing five times in a row. An answer that has lost more than a fifth at once is not believed; the owner is told.
+- **What has ended is named to the program until it has looked** at the memberships and folders themselves and says it is gone, also when its own file was lost.
+- **Only for a person with a mailbox of their own** that nobody else signs in to: otherwise it would open for them too. When somebody else is
+  given that mailbox later, the second one is held back.
+- **Told at once** (owner, 27 December 2026): a changed rule or sign-in flow, "impersonate", a sign-in by the recovery way, a log that is missing or
+  silent, a protection turned down, one person with both roles, a new administrator of the sign-in service or of Drive. **Everything else is a
+  line in Monday's report,** every opening of a mailbox too. The report must be turned on (`/admin-report`).
+- **A membership typed on the mail server** is a line in the report; with `mailbox_approval` at `on` it is taken away within a minute.
 - **Acting as somebody else gives no mail and no chat,** even if "impersonate" is on again. The Desk refuses it too (`portal/same_person.py`).
 - **Taking away is free, giving is a decision.** Names people have or had stay theirs: somebody else with one of them is told. A first
   chat name, sign-in name or mail address nobody has or had is not. A first mailbox always is: it may hold mail without having a person.
-- **The gravest first, and one of each kind in turn.** At most ten notices at one comparison: "impersonate", rules and administrators first, then
+- **The gravest first, and one of each kind in turn.** Of what is told at once, at most ten notices at one comparison: "impersonate", rules and administrators first, then
   one of each other kind in turn, the oldest accounts first. So no flood of made-up changes holds back a real one. "More changes wait" says so, at most
   once an hour. Of made-up or set-up things 200 of a kind stand in the list, and one line says there were more; accounts that exist always stand in it.
 - **A lost signature** of an approved mailbox is stored again at the next comparison.
 - **A missing, altered or old setting at the sign-in service counts as `on`,** and is put back within five minutes. `off` and `watch` are signed
   for one hour and renewed every half hour, because every site begins at `watch`: without an end, an administrator could keep that signature and put it back for
   good. **When the business system is away for days,** the setting therefore becomes `on` after at most an hour. The signatures of approved mailboxes have no end: they
-  stay open. Closed is only a mailbox that the owner has not approved, until the business system is back.
+  stay open. Closed is only a mailbox that nobody has approved, until the business system is back.
   An end more than two hours ahead does not count either, so a wrong clock of the business system makes the setting `on`, never `watch` for a year.
 - **Without the event log the comparison goes on:** people, rules and the setting. That the log cannot be read is told after an hour and every day.
   An empty log is no proof: the business system stores the setting every half hour, also at `on`, and the log must show that. When it does not for an hour, it
   counts as not read.
-- **Until a text is agreed the owner sees nothing,** never a bare code; the administrators' error log has it, and it is told as soon as the
+- **Until a text is agreed the owner and the HR Head see nothing,** never a bare code; the administrators' error log has it, and it is told as soon as the
   text is there.
 - **A sign-in service that does not answer** is no difference. After an hour the owner is told that nothing could be compared, and again every day it lasts.
 - **Chat has no administrator** and no address that leads to Synapse's admin interface. **Drive's Admin is only the owner's.**
 - **The documents app has one superuser,** the emergency account: off, for at most four hours at a time, at an address that works once.
 
+- **Every opening and closing of a mailbox is a line** with whose act it was (`by`, and `role`: `hr_head` or `owner`). The [record of administrators](admin-record.md) takes the lines
+  over every ten minutes, into its chain and the copy on the other server, and keeps them as long as its own. Here they stay sealed for 100 days, and in any case until they were
+  taken; there is no cap. If an older state is put back, so that lines may be missing, the owner is told and Monday's page says that it is not complete.
+- **During set-up nobody gets a message** about a mailbox opened, given or closed (owner, 27 December 2026: "exempt all this ethic stuff from implementation and migration phase"): until the
+  first owner has confirmed the handover. Everything is still a line and stands in the lists. What was opened before the handover is not told later either; a migration window for an administrator
+  later does not silence the HR Head's openings. Asked when the act happens, in one place, `mailbox_access.quiet`, which asks `personal_window.quiet`.
+- **The person is told** (owner, 27 December 2026: "build the message after the 24 hours"; "b or c keep it admin configurable item"). Not for a shared
+  mailbox, and not when they have left: that is a line in Monday's report, and who comes back is told then. It is sent when the mail server has taken the
+  reading away (at most an hour later), and not while a second emergency on the same mailbox runs (at most `mailbox_hold_days`). A notice or mail that failed
+  is made again every hour; after a day it is a line in the report. What the setting was at the start counts; a change of it is a line in the report.
+- **The mail server refuses during delivery** (the SMTP command RCPT) and writes no reply. So there is no loop between two automatic systems, and nobody whose address was
+  forged gets a mail from us. The *sender's* mail server tells its own sender; a colleague sees it in the webmail at once.
+- **The successor's address is told only to** a colleague who is signed in, or when the sender's domain names the sending server as its own (SPF pass). Everybody else gets the first
+  sentence only, so somebody who tries addresses under a false name collects no new one. It is always the successor's own approved mailbox on our mail server, never an address somebody
+  typed. Of Priya only the first name is told.
+- **Who has left** is the same question as for opening: every staff record of theirs says Left and every account is switched off. **Back** is only an account that is switched on, or a known staff
+  record that no longer says Left; not a changed name, a newly linked record or a missing answer. Both are lines in Monday's report. The owner's account is never switched off this way.
+- **Switched off** means that the account loses the rights to sign in and to send. App passwords and API keys never have more rights than their account, so they stop too; they are not deleted.
+  Her other addresses (aliases) belong to the same account and are refused with it.
+- **While somebody reads, nothing of ours tells the person:** an HR Head does not see their own mailbox in the list, and the administrators' records say only
+  "a personal mailbox opened". The reader can mark, move and delete nothing, so an unread mail stays unread.
+
+**What the person could notice while somebody reads**
+
+- The webmail's page of whom one shares folders with shows the reader's name, and so would another mail program that shows a folder's rights.
+  The person could even take the share away there; within a minute the program gives it again.
+- An administrator can look at the mail server or read the sent mails in the business system. The message there holds the reason.
+
 **What stays open**
 
+- **Of a mailbox that takes no mail:** what a colleague's own rule passes on to Priya, or a mailing list of the mail server delivers, does not come through RCPT and still arrives in her old
+  mailbox; take her off such lists. A mail she timed to go out later still goes. A spam sender with a domain of their own can ask for her address and hears the successor's.
+- An administrator who says Left and switches the account off also stops that person's mail. Monday's report has the line.
+- Whoever holds the mail server's administrator login opens every mailbox there, and can share a folder by hand; the program sees memberships, not such shares.
+- **What the reader copied or forwarded stays with them** when the mailbox is closed, also after an emergency.
+- An HR Head and an administrator together can say Left and switch the account off while the person still works here. Monday's report shows it.
+- The program knows a program's account by its role, permissions and password, and the archive's reader by the shares. An ordinary account that only a
+  program uses looks like a person's; it does not open either, because no person is known for it.
+- When the program's file is lost and the business system does not answer, an emergency ends only when it answers again.
+- A second account that shares neither staff record, address nor mobile number with the first is not recognised.
+- While our mail server does not answer, or the program there is stopped, an opening that has ended stays. The owner is told after an hour.
 - Whoever administers the sign-in service can still make a recovery link for Priya's account and sign in as Priya. Priya's own passkeys stay, and
   the service's event log shows it. Nothing here stops or tells it.
 - Making a recovery link leaves nothing in the event log; only its use is told. The switch "impersonate" is compared, but on and off again
@@ -93,7 +200,7 @@ minute apart), also after the stop.
   does is not told; looking at its key is.
 - A signature of the setting `watch` from the last hour can be put back after the owner chose `on`: up to five minutes, and the owner is told.
 - They can rewrite the claims' rules. The owner is told within five minutes.
-- A mailbox a person had, with the owner's approval, and lost can be put back with its old signature. The owner is told within five minutes.
+- A mailbox a person had, with approval, and lost can be put back with its old signature. The owner is told within five minutes.
 - A changed chat name or sign-in name counts at once in chat and Drive. The owner is told within five minutes; it is not prevented.
 - Until Drive's role driver is changed, an Admin of Drive can make another one, and nothing here sees it.
 - The person with access to the server can do everything.
@@ -103,22 +210,44 @@ minute apart), also after the stop.
 | Part | Where |
 |:--|:--|
 | The approved state, the signature, the comparison | `erpnext_drive_integrations/custom_hr/content_guard.py` (kept sealed in the sign-in registry, outside the database) |
+| The message to the person, and who holds it back | `erpnext_drive_integrations/custom_hr/mailbox_message.py` |
+| Who decides about a mailbox, second mailboxes, the lines for Monday | `erpnext_drive_integrations/custom_hr/mailbox_access.py` (its own sealed row beside it) |
+| One person follows another: longer, the reminder, the successor, who has left | `erpnext_drive_integrations/custom_hr/mailbox_left.py` |
+| The program on the mail server | `integrations/mail/mailbox_access.py`, for people who have left `integrations/mail/mailbox_left.py` |
 | The sign-in service's half | `integrations/authentik/content-guard/content_guard.py` |
 | The documents app | `integrations/dms/cloud_session/emergency.py` |
-| Tests | `tests/test_content_guard.py`, `tests/test_content_privacy_setup.py`, `integrations/dms/test_native.py` (a real Django) |
-| Register | AUTHENTIK-24, DMS-7 |
+| Tests | `tests/test_content_guard.py`, `tests/test_mailbox_access.py`, `tests/test_mailbox_left.py`, `tests/test_content_privacy_setup.py`, `integrations/dms/test_native.py` (a real Django) |
+| Register | AUTHENTIK-24, DMS-7, MAIL-11, MAIL-12, WEBMAIL-7 |
 
 **Calls** (phone app, the owner): `content_guard.content_changes` (GET) and `content_guard.content_change_decide` (POST: `ids`, `approve`, `request_id`; answers
 `stays`, what only the sign-in service can put back). Refusals: `phone_only`, `owner_only`, those of every owner decision, `not_found` (the list
 changed since it was read), `server_only` (not started, or its state cannot be read), `signin_service_error` (the sign-in service did not answer
 or refused), `request_too_old` (a comparison was faster: ask again).
 
-**On the server:** `public_key`, `start`, `changes_on_server`, `decide_on_server`, `drive_admin`, `stop`.
+**Calls** (phone app, the HR Head, and the owner for an HR Head): `mailbox_access.mailbox_list` (GET), `mailbox_open` (`mailbox`, `reader`, `reason`,
+`emergency`, `hold_back`: why the owner should hold back the message), `mailbox_close` (`id`), `mailbox_share` (`mailbox`: a new group onto the list), `mailbox_change_decide` (`ids`, `approve`), each POST with `request_id` and signed on the key phone (kind `approve`).
+Refusals: those of every signed decision, `not_found`, `server_only`, `signin_service_error`, `request_too_old`, and the `mailbox_...` codes of section 8.
+**The message:** `mailbox_message.mailbox_message_hold` (`id`, `reason`: the HR Head asks), `mailbox_message.mailbox_message_decide` (`id`, `hold` 1 or 0: the owner
+alone), POST, signed, with `request_id`. Holding back works only once `notice_mailbox_hold_asked` and `notice_mailbox_hold_again` are agreed (`mailbox_not_ready` until then).
+**After somebody left:** `mailbox_open` takes `successor` 1 (the reader takes over); `mailbox_left.mailbox_extend` (`id`, `reason`; answers `until`) and `mailbox_left.mailbox_successor` (`mailbox`,
+`successor`: a user, or nothing), both POST, signed, with `request_id`.
+**The program:** `mailbox_access.openings` (POST, header `X-Mailbox-Access-Token`).
+
+**On the server:** `public_key`, `start`, `changes_on_server`, `decide_on_server` (takes a mailbox back, never gives one), `drive_admin`, `stop`;
+`mailbox_access.adopt`, `accept_smaller`.
 
 | Setting | Default | Range | Who |
 |:--|:--|:--|:--|
 | `cloud_content_guard.groups` (site config) | `Mail Archive Readers`, `authentik Admins` | more names; the two always count, and every administrator of the sign-in service whatever the group | operator |
-| `mailbox_approval` (Phone App Settings) | watch | off: nobody is told of a mailbox; watch: it opens, the owner is told; on: it stays closed until the owner approved it | owner |
+| `mailbox_approval` (Phone App Settings) | watch | off: nobody is told of a mailbox; watch: it opens, the HR Head is told; on: it stays closed until the HR Head approved it | owner |
+| `mailbox_emergency_hours` (Phone App Settings) | 24 | 1 to 72 | owner |
+| `mailbox_left_days` (Phone App Settings) | 90 | 14 to 365; counts for what is opened or extended after the change | owner |
+| The reminder before that end | 7 days | fixed in code | - |
+| `mailbox_opened_message` (Phone App Settings) | at_once | at_once: when it opens; over: when it is over | administrator |
+| `mailbox_hold_days` (Phone App Settings) | 14 | 1 to 90 | owner |
+| `cloud_mailbox_access.token_sha256` (site config) | none: the program gets no answer, nothing opens | 64 hex digits | operator |
+| How often the program asks | every minute | the timer | operator |
+| Silence of the program | 15 minutes: no new decision; 1 hour: the owner is told, then daily | fixed in code | - |
 | `cloud_content_guard.recovery_flows` (site config) | our own recovery flow and the brand's | more slugs; the two always count | operator |
 | How often | every 5 minutes | fixed in code | - |
 | How long a signed `off` or `watch` counts | 1 hour, renewed at half | fixed in code | - |
@@ -134,12 +263,25 @@ Drive has a service that writes down who read, shared and deleted which file. Wh
 
 ## 7. Not tried yet
 
-The tool on a real authentik; a webmail sign-in with a refused and an approved mailbox; a real update of authentik (its own
+The program on a real mail server: membership and folder shares given and taken, and both seen in the webmail and the phone app as a second mailbox;
+for somebody who has left the list in MAIL-12 of the [register](../upstream-customizations.md); the tool on a real authentik; a webmail sign-in with a refused and an approved mailbox; a real update of authentik (its own
 mappings may change: the owner is then asked once); Drive with the role driver `oidc`; Paperless itself starting with the emergency account.
 
-## 8. Texts that wait for the owner
+## 8. Texts
 
-Until they are agreed the owner sees none of these, and no code either: they stand in the administrators' error log.
+**Agreed by the owner on 27 December 2026,** for a person who follows another. The first goes to the HR Head; the others are lines of Monday's page.
+
+| Code | Text |
+|:--|:--|
+| `notice_mailbox_left_ends` | {name} can read the mailbox of {whose}, who has left, until {until}. Extend it if {name} still needs it. |
+| `line_mailbox_extended` | {by} let {name} read the mailbox of {whose}, who has left, longer, until {until}. Reason: {reason} |
+| `line_mailbox_successor` | {by} decided that people who write to {whose}, who has left, are told to write to {name}. |
+| `line_mailbox_nobody` | {by} decided that people who write to {whose}, who has left, are told no other address. |
+| `line_mailbox_off` | {whose} has left. {mailbox} takes no mail and sends none. |
+| `line_mailbox_back` | {whose} is back. {mailbox} takes mail and sends again. |
+| `line_mailbox_left` | {by} let {name} read the mailbox of {whose}, who has left, until {until}. Reason: {reason} |
+
+**These still wait for the owner.** Until they are agreed the owner sees none of these, and no code either: they stand in the administrators' error log.
 
 | Code | Proposal |
 |:--|:--|
@@ -159,6 +301,50 @@ Until they are agreed the owner sees none of these, and no code either: they sta
 | `notice_content_recovery` | {name} signed in with a recovery link. Did you know about this? |
 | `notice_content_log` | Part of the sign-in service's record is missing. Call the person who runs the server. |
 | `notice_content_more` | {count} more changes wait in the list. |
+| `notice_content_lowered` | The protection of mailboxes was turned down to "{value}". If this was not you, call the person who runs the server. |
+| `notice_mailbox_waits` | HR Head: {name} was given the mailbox {value} as their own. Do you agree? |
+| `notice_mailbox_two_roles` | {name} is HR Head and administrator. That must be two people. Until then {name} cannot decide about mailboxes. |
+| `notice_mailbox_shrunk` | The mail server suddenly names far fewer mailboxes than before. Call the person who runs the server. |
+| `notice_mailbox_special` | The shared mailbox {mailbox} gives its members other rights too. It is not opened for anybody. Call the person who runs the server. |
+| `notice_mailbox_hold_asked` | {by} asks not to tell {whose} yet that the mailbox was opened. Do you agree? |
+| `notice_mailbox_hold_again` | {whose} still does not know that the mailbox was opened. Hold the message back longer? |
+| `line_mailbox_asked` | {by} asked the owner not to tell {whose} yet that {name} opened the mailbox. Reason: {reason} |
+| `line_mailbox_held` | {by} decided that {whose} is not told until {value} that {name} opened the mailbox. Reason: {reason} |
+| `line_mailbox_again` | {whose} still does not know that {name} opened the mailbox. The time is over, and the owner was asked again. |
+| `line_mailbox_released` | {by} decided that {whose} is told that {name} opened the mailbox. |
+| `line_mailbox_untold` | {whose} could not be told yet that {name} opened the mailbox. We keep trying. |
+| `line_mailbox_gone` | {whose} has left and was not told that {name} opened the mailbox. |
+| `line_mailbox_when` | {by} changed when people hear that their mailbox was opened in an emergency: {value}. |
+| `line_mailbox_listed` | {by} put {mailbox} on the list of shared mailboxes. |
+| `line_mailbox_title` | Who may open mail and files |
+| `line_mailbox_shared` | {by} let {name} open the shared mailbox {mailbox}. |
+| `line_mailbox_emergency` | {by} let {name} read the mailbox of {whose} for {hours} hours, as an emergency. Reason: {reason} |
+| `line_mailbox_ended` | {name} can no longer open {mailbox}. It ended by itself. |
+| `line_mailbox_closed` | {by} closed the mailbox {mailbox} for {name}. |
+| `line_mailbox_own` | {by} approved {mailbox} as the own mailbox of {name}. |
+| `line_mailbox_unknown` | {name} was given the mailbox {mailbox} on the mail server, without the HR Head. |
+| `mailbox_hr_head_only` | Only the HR Head decides this. |
+| `mailbox_no_hr_head` | There is no HR Head yet. Ask the owner. |
+| `mailbox_two_roles` | You are HR Head and administrator. Ask the owner to change one of the two. |
+| `mailbox_owner_decides` | This is the mailbox of an HR Head. Only the owner decides. |
+| `mailbox_not_for_yourself` | You cannot decide this for yourself. Ask another HR Head or the owner. |
+| `mailbox_reason` | Please write why. |
+| `mailbox_still_here` | This person still works here. It opens only in an emergency. |
+| `mailbox_open_already` | This mailbox is already open for this person. |
+| `mailbox_own_already` | This is already the person's own mailbox. |
+| `mailbox_reader_own` | This person needs a mailbox of their own first. |
+| `mailbox_reader_admin` | An administrator cannot open somebody's personal mailbox. |
+| `mailbox_second_only` | This mailbox belongs to others. Refuse this, then open it as a second mailbox. |
+| `mailbox_of_the_owner` | The owner's mailbox is not opened here. |
+| `mailbox_not_one_person` | This mailbox cannot be opened for anybody. |
+| `mailbox_name_waits` | A name or mail address was changed and the owner has not answered yet. Try again after that. |
+| `mailbox_not_longer` | Only the mailbox of somebody who has left can stay open longer. |
+| `mailbox_not_ready` | This does not work at the moment. Nothing was opened. Try again in a few minutes. |
+
+**Agreed on 27 December 2026 and live:** `notice_mailbox_opened`: "Your mailbox was opened for {name} from {start} to {end}. Reason: {reason}. Questions? Ask
+HR."; `notice_mailbox_open_now`: "Your mailbox is open for {name} until {end}. Reason: {reason}. Questions? Ask HR."
+
+The `line_...` are sentences of Monday's report; so are the ten changes above it that are not told at once.
 
 `{by}` is "Somebody" where the service does not say who. `{name}` of a set-up is, for example, "sign-in flow default-authentication".
 

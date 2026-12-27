@@ -37,6 +37,8 @@ The register entry WEBMAIL-1 in `docs/upstream-customizations.md` lists what ups
 
 ## Configuration
 
+`mailbox_access.py` gives a person's account a second mailbox as the HR Head decided, and takes it away (profile and steps: [content privacy](../../docs/guides/content-privacy.md), section 2).
+
 Webmail OIDC settings are rendered by the runtime renderer into the mail stack; Stalwart is initialised with `integrations/mail/stalwart_bootstrap.py`. Credentials stay in Stalwart's native store.
 
 ## Virus scanning (P273)

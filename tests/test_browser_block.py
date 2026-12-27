@@ -34,7 +34,7 @@ from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey 
 from erpnext_drive_integrations.portal import browser_block as block, mobile, phone_signout, same_person, sso  # noqa: E402
 from erpnext_drive_integrations.private_network import client_renewal, once  # noqa: E402
 from erpnext_drive_integrations.support_help import devices  # noqa: E402
-from erpnext_drive_integrations.custom_hr import access, owner_rules, ownership, signin_service  # noqa: E402
+from erpnext_drive_integrations.custom_hr import access, installed, owner_rules, ownership, signin_service  # noqa: E402
 
 ROW = 'erpnext_drive_integrations.cloud_integrations.doctype.pc_browser_block.pc_browser_block'
 
@@ -565,9 +565,29 @@ class TheAdministrator(Case):
         self.assertEqual(there['KINDS'], block.KINDS)
         self.assertIsNone(block.kind_of('curl/8'))
 
+    def test_only_a_powerful_accounts_pass_is_told_at_once_and_every_one_is_in_the_weekly_list(self):
+        roles = {'hr@x': ['HR Manager'], 'ravi@x': ['System Manager'], 'pm@x': ['Employee']}
+        with mock.patch.object(ownership, 'tell', return_value=1) as told, mock.patch.object(ownership, 'users', return_value=['owner@x']), \
+                mock.patch.object(ownership, 'is_owner_account', side_effect=lambda user: user == 'owner@x'), \
+                mock.patch.object(fake, 'get_roles', side_effect=lambda user: roles.get(user, []), create=True), \
+                mock.patch.object(ownership, 'full_name', side_effect=str):
+            now, notices = block.clock(), []
+            for user in ('pm@x', 'ravi@x', 'hr@x', 'owner@x'):
+                block.pass_given(user, now + 100, '12:00', 'laptop broken', by='carl@x')
+                notices.append(told.call_count)
+            self.assertEqual(notices, [0, 1, 2, 3])
+            self.assertEqual([row['user'] for row in block.passes_between(now, now + 1)], ['pm@x', 'ravi@x', 'hr@x', 'owner@x'])
+            self.assertEqual(block.passes_between(now + 1, now + 2), [])
+            told.return_value = 0
+            with mock.patch.object(gates.app_settings, 'alert') as alert, mock.patch.object(fake, 'msgprint', create=True):
+                block.pass_given('pm@x', now + 200, '12:00', 'laptop broken', by='carl@x')
+                self.assertFalse(alert.called)
+                block.pass_given('ravi@x', now + 200, '12:00', 'laptop broken', by='carl@x')
+                self.assertTrue(alert.called)
+
     def test_the_owners_list_of_passes(self):
         with mock.patch.object(ownership, 'tell', return_value=1), mock.patch.object(ownership, 'users', return_value=['owner@x']), \
-                mock.patch.object(ownership, 'full_name', side_effect=str):
+                mock.patch.object(ownership, 'full_name', side_effect=str), mock.patch.object(installed, 'holds_power', return_value=False):
             now = block.clock()
             for by, user, until in (('ravi@x', 'pm@x', 100), ('ravi@x', 'pm@x', 200), ('ravi@x', 'ravi@x', 300), ('hr@x', 'pm@x', 100), ('ravi@x', 'pm@x', 200)):
                 block.pass_given(user, now + until, '12:00', 'laptop broken', by=by)
@@ -804,7 +824,8 @@ class TheSignInService(Case):
         ends, notes = self.epoch('2026-12-02 14:30:00'), []
         self.rows = [{'username': 'hr@x', 'attributes': {'unformat_browser_block': {'until': ends, 'by': 'server', 'ended': False}}}]
         with mock.patch.object(ownership, 'tell', side_effect=lambda people, code, **v: notes.append(owner_rules.text(code, **v)) or 1), \
-                mock.patch.object(ownership, 'users', return_value=['owner@x']), mock.patch.object(ownership, 'full_name', side_effect=str):
+                mock.patch.object(ownership, 'users', return_value=['owner@x']), mock.patch.object(ownership, 'full_name', side_effect=str), \
+                mock.patch.object(installed, 'holds_power', return_value=True):
             self.told()
             block.compare(), block.sync(), block.compare(), block.sync()
             self.assertEqual(notes, ['Administrator gave hr@x a pass for normal browsers until 14:30. Reason: From the command line.'])
@@ -872,7 +893,7 @@ class TheSignInService(Case):
         fake.session = Bag(user='admin@x')
         notes = []
         with mock.patch.object(ownership, 'tell', side_effect=lambda people, code, **v: notes.append((people, owner_rules.text(code, **v))) or 1), \
-                mock.patch.object(ownership, 'users', return_value=['owner@x']), \
+                mock.patch.object(ownership, 'users', return_value=['owner@x']), mock.patch.object(installed, 'holds_power', return_value=True), \
                 mock.patch.object(ownership, 'full_name', side_effect=lambda u: {'admin@x': 'Ravi', 'pm@x': 'Priya'}[u]), \
                 mock.patch.object(fake, 'throw', side_effect=lambda text, *_: (_ for _ in ()).throw(ValueError(text))):
             for code, row, step in (('pass_too_long', self.row(pass_until='2026-12-03 11:00:01', pass_reason='x'), 'validate'),

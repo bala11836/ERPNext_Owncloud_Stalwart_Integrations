@@ -236,8 +236,7 @@ def _whose(mailbox, state, approved, people):
     users = _users(uuid, approved, people)
     if not users or account and account not in users or any(row.get('user_id') not in users for row in staff):
         return nothing
-    person = people.get(uuid) or approved['people'].get(uuid) or {}
-    return {'kind': 'personal', 'uuid': uuid, 'users': users, 'name': person.get('name') or person.get('username') or sorted(users)[0]}
+    return {'kind': 'personal', 'uuid': uuid, 'users': users, 'name': guard._called(approved, people)(uuid) or sorted(users)[0]}
 
 
 def _status(row):

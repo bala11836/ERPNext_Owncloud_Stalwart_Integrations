@@ -1111,6 +1111,12 @@ class ThePersonIsTold(Site):
             self.pass_time(24 * 3600)
             self.assertRegex(self.said()[0][0], '^Your mailbox was opened')
 
+    def test_whose_mailbox_it_is_is_not_what_the_sign_in_service_shows(self):
+        next(u for u in self.users if u.username == PRIYA).name = 'Anita'
+        self.job()
+        self.emergency()
+        self.assertEqual([one['whose_name'] for one in access_.read()['tell'].values()], ['Priya'])
+
     def test_a_broken_message_stops_no_other(self):
         self.when = 'at_once'
         self.emergency()

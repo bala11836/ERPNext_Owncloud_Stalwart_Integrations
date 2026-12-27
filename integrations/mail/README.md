@@ -114,10 +114,11 @@ Webmail matches the policy:
 The app has a small JMAP client of its own (no library). What the server side gives it:
 
 - **Sign-in:** the app signs in through the same sign-in client as the webmail (`office-mail`), because the mail
-  server accepts one issuer (`lenientIssuerMatch: False`). It comes back through the verified https App Link
-  `https://<ERP host>/mail-signed-in`, on the ERP's host where `/.well-known/assetlinks.json` is served (P134).
-  The path is outside `/app` because Frappe redirects `/app/*` to `/desk/*` with the query. Opened in a browser
-  (no app, or the link not verified), the ERP shows a static "Open the app" page that removes the sign-in answer from
+  server accepts one issuer (`lenientIssuerMatch: False`). The app walks the sign-in itself, without a browser, and
+  reads its return inside the app (P392). The return address `https://<ERP host>/mail-signed-in` stays registered at
+  the sign-in service; no link opens the app for it.
+  The path is outside `/app` because Frappe redirects `/app/*` to `/desk/*` with the query. Opened in a browser,
+  the ERP shows a static "Open the app" page that removes the sign-in answer from
   the address bar; the page needs no sign-in, so the answer never travels to the sign-in gate. Scopes
   `openid email profile offline_access office_mail`; no `password` grant on any client.
   - **Tokens (ML-2; owner, 6 December 2026):** `office-mail` is a public client, so the app uses the sign-in
@@ -137,8 +138,9 @@ The app has a small JMAP client of its own (no library). What the server side gi
     defaults 5, 30, 7; ranges 1-60 minutes, 1-90 days, 0-29 days and below the refresh token's days), or,
     for an isolated test sign-in service, its private set-up in the operations repository. On production the
     path is added by hand: SOP [mail in the phone app](../../docs/sop/mail-in-the-phone-app.md).
-- **The mail address** for the app (the JMAP session `https://<mail host>/.well-known/jmap`) goes only into the
-  app's private build settings, never into this repository.
+- **The mail address** for the app (the JMAP session `https://<mail host>/jmap/session`) goes only into the
+  app's private build settings, never into this repository. Not `/.well-known/jmap`: that address answers with a
+  redirect (307) to the session, and the app follows no redirect.
 - **Mailboxes are shared** in the present setup (owner, 26 November 2026): a person reaches one or more mailboxes,
   which may be group accounts. The JMAP session lists every account the person reaches; the app shows each.
 - **Limits** are the mail server's, read from the JMAP session as the webmail reads them: `maxSizeUpload` (core) and

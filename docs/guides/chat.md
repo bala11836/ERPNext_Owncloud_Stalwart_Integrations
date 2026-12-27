@@ -46,10 +46,10 @@ module). The ERP's bot `@erp` keeps the spaces and rooms in step with the sites 
    rooms. Run `bench migrate`.
 7. **Desk menu:** set `cloud_chat_web_url` to the chat screen's address (`https://<host>/`; the slash at the end
    may be left out, the Desk adds it), so a "Chat" entry opens it.
-   **Phone app's return link (P147):** `CI_CHAT_CONFIGURE_APP_REDIRECT` is `https://<ERP host>/chat-signed-in` (the
-   default once the renderer puts in the ERP host). Android opens it in the app only when the ERP serves
-   `/.well-known/assetlinks.json` with the app's signing key fingerprints: the ERP's `cloud_native_app` (`package`,
-   `fingerprints`), set by SOP [native-app-link.md](../sop/native-app-link.md). The app build uses the same address.
+   **Phone app's return address (P147):** `CI_CHAT_CONFIGURE_APP_REDIRECT` is `https://<ERP host>/chat-signed-in` (the
+   default once the renderer puts in the ERP host). The chat sign-in service lists it for the app's client and compares
+   it exactly; the app build uses the same address. The app walks the sign-in itself and reads this return inside the
+   app (P392), so chat needs no `/.well-known/assetlinks.json`.
    Before a release, check the private profile: an explicit `CI_CHAT_CONFIGURE_APP_REDIRECT` must be removed or be
    exactly that address, because any other value (an old private scheme) stops the chat deploy.
 8. **Phone alerts (optional):** place Google's service-account key as `fcm-key.json` in the stack's root-only key
@@ -60,8 +60,8 @@ module). The ERP's bot `@erp` keeps the spaces and rooms in step with the sites 
     - within the hour they are in their space and rooms;
     - an attempt to encrypt a room is refused;
     - another Matrix app cannot sign in;
-    - on a test phone the app's chat sign-in comes back into the app; `https://<ERP host>/chat-signed-in?code=x` in a
-      browser shows "Open the app" and drops `code` from the address bar.
+    - on a test phone the app signs in to chat without opening a browser (P392);
+      `https://<ERP host>/chat-signed-in?code=x` in a browser shows "Open the app" and drops `code` from the address bar.
 
 ## 3. The workflow
 
@@ -98,13 +98,15 @@ module). The ERP's bot `@erp` keeps the spaces and rooms in step with the sites 
 - **Sign-in only through the sign-in service.** People cannot change the name or mail address from it.
 - **Only our two clients may sign in:** the Desk's chat screen and the phone app (owner, 29 November 2026, P18;
   register CHAT-9).
-- **The phone app's sign-in comes back through a verified https link** (owner, 6 December 2026, C2 on #225;
-  P147; register CHAT-9): `https://<ERP host>/chat-signed-in`, on the ERP's host, which already serves the app's
-  `assetlinks.json` (P134) and does the same for mail (`/mail-signed-in`, P148). Why: any app on a phone can claim a
-  private scheme and catch the sign-in; a verified link reaches only the app signed with our key. It replaced the
-  private scheme (`in.unformat.erp:/chat`), which the configuration now refuses: the app had not shipped chat, so no
-  phone in use depends on it. Opened in a browser, the address shows a static "Open the app" page, needs no sign-in
-  and is not written to the ERP's access log.
+- **The phone app walks its chat sign-in itself** (owner, 24 December 2026, on #225; P392): no browser opens, and the
+  app reads the return inside its own sign-in and never opens it. Before, the browser handed the return to the app
+  through a verified link; the app has no such link for chat or mail any more.
+- **The return address stays an https address on the ERP's host** (owner, 6 December 2026, C2 on #225; P147; register
+  CHAT-9): `https://<ERP host>/chat-signed-in`, registered for the app's client at the chat sign-in service, as mail's
+  (`/mail-signed-in`, P148) is at the sign-in service. Why: any app on a phone can claim a private scheme and catch the
+  sign-in. It replaced the private scheme (`in.unformat.erp:/chat`), which the configuration now refuses: the app had
+  not shipped chat, so no phone in use depends on it. Opened in a browser, the address shows a static "Open the app"
+  page, needs no sign-in and is not written to the ERP's access log.
 - **No consent page for our two clients** (29 November 2026; register CHAT-10).
 - **No room is ever encrypted**, enforced by the server, so the company can keep, search and export every message
   (owner, 29 November 2026; decision "Chat: spaces and department rooms, no encryption", register CHAT-2).
@@ -180,7 +182,7 @@ module). The ERP's bot `@erp` keeps the spaces and rooms in step with the sites 
 | `CI_CHAT_CONFIGURE_FEDERATION` | `off` | admin (deployment setting) |
 | `LOCALPART_TEMPLATE` | the `chat_name` claim | deployment |
 | `APP_REDIRECT` | `https://<ERP host>/chat-signed-in`; only that path on an https host is accepted | deployment |
-| `cloud_native_app.fingerprints` (ERP site config) | none: `assetlinks.json` answers 404 and the link opens in a browser | deployment, private ([native-app-link.md](../sop/native-app-link.md)) |
+| `cloud_native_app.fingerprints` (ERP site config) | none: `assetlinks.json` answers 404 and the app's invitation link opens in a browser; the chat sign-in does not use it (P392) | deployment, private ([native-app-link.md](../sop/native-app-link.md)) |
 | `CI_CHAT_CONFIGURE_NETWORK_SUBNET` | `172.30.250.0/24` | deployment, where that range is taken |
 | `CI_CHAT_CONFIGURE_CALLS` | `off` (`on` or `off`) | admin (deployment setting) |
 | `chat_calls_outside` ("Calls with people on other Matrix servers") | `no` (`yes` or `no`) | admin, on the settings page; takes effect when the operator has deployed it |
@@ -196,7 +198,7 @@ module). The ERP's bot `@erp` keeps the spaces and rooms in step with the sites 
 
 - SOPs: [chat-spaces-and-rooms.md](../sop/chat-spaces-and-rooms.md) (the list of spaces and rooms; what the bot
   keeps), [phone-alert-key.md](../sop/phone-alert-key.md) (the alert gateway's key),
-  [native-app-link.md](../sop/native-app-link.md) (the app's key fingerprints for its return links),
+  [native-app-link.md](../sop/native-app-link.md) (the app's key fingerprints for its links),
   [chat-calls.md](../sop/chat-calls.md) (calls: only over the private network), the chat names SOP
   (`chat-names.md`, with P146), [invite-a-user.md](../sop/invite-a-user.md) (chat name at onboarding),
   [leaver-offboarding.md](../sop/leaver-offboarding.md) (deactivate the sign-in account, never delete it).

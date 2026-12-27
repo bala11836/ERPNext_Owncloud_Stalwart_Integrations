@@ -4,8 +4,9 @@
 const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
-const { webFrameMain, app, BaseWindow, WebContentsView, Menu, Tray, clipboard, desktopCapturer, dialog, ipcMain, powerMonitor, screen, session, shell } = require('electron');
+const { webFrameMain, app, BaseWindow, WebContentsView, Menu, Tray, clipboard, desktopCapturer, dialog, ipcMain, nativeTheme, powerMonitor, screen, session, shell } = require('electron');
 const core = require('./core.js');
+const colours = require('./colours.js');
 const { isFileAnswer } = require('./web.js');
 const { Files, again } = require('./files.js');
 const { Node } = require('./node.js');
@@ -87,7 +88,7 @@ class App {
     fs.mkdirSync(this.drop, { recursive: true });
     this.emptyDrop();
     const at = screen.getDisplayNearestPoint(screen.getCursorScreenPoint()).bounds;
-    const w = this.window = new BaseWindow({ ...at, show: false, frame: false, title: this.config.name, backgroundColor: '#ffffff', resizable: true, maximizable: false, fullscreenable: true, roundedCorners: false, thickFrame: false });
+    const w = this.window = new BaseWindow({ ...at, show: false, frame: false, title: this.config.name, backgroundColor: this.shades.canvas, resizable: true, maximizable: false, fullscreenable: true, roundedCorners: false, thickFrame: false });
     // Before anything is in it: a program that copies the screen gets no picture of this window.
     w.setContentProtection(true);
     // Alt+F4 does nothing; Close in the taskbar's menu puts the window away.
@@ -113,6 +114,7 @@ class App {
     w.on('session-end', () => { this.log('window: Windows ends the session'); this.end(true); });
     screen.on('display-metrics-changed', () => this.fit());
     screen.on('display-removed', () => this.fit());
+    nativeTheme.on('updated', () => this.paint());
     this.awayNow = null;
     this.markAgain = 0;
     this.markCover = new core.NameCover();
@@ -134,6 +136,26 @@ class App {
     this.timer = setInterval(() => this.tick(), 1000);
     this.tick();
   }
+
+  // ---- the colours: the person's own while the Desk is there, else the default in the PC's light or dark --------------------
+
+  // Nobody sees at the sign-in who was here before: nothing of it is kept, on the disk neither.
+  get theme() { return this.personTheme || { colour: colours.DESK_DEFAULT, dark: nativeTheme.shouldUseDarkColors }; }
+  get shades() { return colours.deskColours(this.theme.colour, this.theme.dark); }
+  // null: the default again.
+  dress(theme) { this.personTheme = theme && { colour: colours.known(theme.colour), dark: theme.dark }; this.paint(); }
+  paint() {
+    const theme = JSON.stringify(this.theme), c = this.shades;
+    if (theme === this.painted || !this.window || this.window.isDestroyed()) return;
+    this.painted = theme;
+    this.window.setBackgroundColor(c.canvas);
+    for (const [name, slot] of Object.entries(this.slots)) if (name !== 'mark' && lives(slot.view)) { this.ground(name, slot.view); slot.view.webContents.send('wc', 'look', theme); }
+    this.deskGround();
+  }
+  // What a view shows until its page is drawn.
+  ground(name, view) { view.setBackgroundColor(name === 'strip' ? this.shades.bar : this.shades.canvas); }
+  // Another page than the Desk's in its view, as the sign-in, may count on a white ground.
+  deskGround() { if (lives(this.desk)) this.desk.setBackgroundColor(!this.desk.webContents.getURL() || this.onDesk() ? this.shades.canvas : '#ffffff'); }
 
   fit() {
     const w = this.window;
@@ -320,6 +342,7 @@ class App {
       const a = core.parseAddress(q.url), file = a && a.origin === core.PAGES ? a.path.slice(1) : '', type = core.pageFileType(file);
       let body = null;
       if (type && q.method === 'GET') try { body = fs.readFileSync(path.join(this.pages, file)); } catch { /* there is none */ }
+      if (body && file.endsWith('.html')) body = colours.themed(body.toString('utf8'), this.theme);
       return new Response(body, { status: body ? 200 : 404, headers: { 'content-type': (type || 'text/plain') + '; charset=utf-8', 'x-content-type-options': 'nosniff', 'cache-control': 'no-store', 'cross-origin-resource-policy': 'same-origin' } });
     });
     own.setPermissionRequestHandler((wc, p, answer) => answer(false));
@@ -383,7 +406,7 @@ class App {
     s.on('will-download', (e, item, wc) => { e.preventDefault(); this.emptyDrop(); this.lateFile(item.getURLChain(), item.getFilename(), wc); });
 
     this.outside = new Outside({
-      config, log: t => this.log(t), layout: () => this.webChanged(), tell: (event, bytes) => this.tellDesk('web', event, bytes), removeView: v => this.removeView(v),
+      config, log: t => this.log(t), ground: () => this.shades.canvas, layout: () => this.webChanged(), tell: (event, bytes) => this.tellDesk('web', event, bytes), removeView: v => this.removeView(v),
       onKey: (wc, e, input) => this.onKey(wc, e, input, 'web'), window: () => this.window, calm: () => !this.webCovered && this.window.isVisible() && !this.window.isMinimized() && this.deskInFront() && !this.pageNow()[0] && !this.question.open && !this.stopped && !s.ending, emptyDrop: () => this.emptyDrop(), filter: this.checks.filter, fit: () => { this.fit(); this.layout(); },
     }, { never: path.join(__dirname, 'web_never.json'), dropFolder: this.drop });
     await this.outside.start();
@@ -477,6 +500,7 @@ class App {
     if (!call) { this.log("bridge: a page's call was refused"); return; }
     if (call.what === 'act') { this.act(call.act, call.id, slot); return; }
     slot.ready = true;
+    slot.view.webContents.send('wc', 'look', JSON.stringify(this.theme));      // it may have changed while the page loaded
     this.tellPage(slot);
     if (slot.page === 'support-ask') this.questionShown();
     if (slot.page === 'support-bar') this.sayBar();
@@ -520,6 +544,7 @@ class App {
         this.answerDesk(call.n, code);
         break;
       }
+      case 'look': if (this.page !== this.undressed) this.dress(call); break;      // not from the page of somebody who signed out
       case 'web.answered': this.outside.answered(call.id, call.state); break;
       case 'web.mark': this.markSaid = true; this.nameMark = call.mark && { ...call.mark, at: up() }; this.markNow(); this.layout(); break;
       case 'web.show': this.outside.show(); this.focus(); break;
@@ -575,6 +600,8 @@ class App {
 
   signedOut(pageStays) {
     const s = this.state;
+    this.undressed = this.page;
+    this.dress(null);
     s.turn++;
     this.offline.clear();
     this.notices.clear();
@@ -862,6 +889,7 @@ class App {
     if (!slot) {
       const view = new WebContentsView({ webPreferences: { session: this.ownSession, sandbox: true, contextIsolation: true, nodeIntegration: false, focusOnNavigation: false, backgroundThrottling: false, spellcheck: false } });
       slot = this.slots[name] = { view, page: '', state: '', ready: false };
+      if (name !== 'mark') this.ground(name, view);
       const wc = view.webContents;
       const only = e => { if (e.url !== 'about:blank' && !(e.isMainFrame && core.originOf(e.url) === core.PAGES)) e.preventDefault(); };
       wc.on('will-frame-navigate', only);
@@ -945,6 +973,7 @@ class App {
     const view = this.desk = new WebContentsView({ webPreferences: { session: this.session, sandbox: true, contextIsolation: true, nodeIntegration: false, nodeIntegrationInSubFrames: true, webSecurity: true, focusOnNavigation: false, plugins: true,
       backgroundThrottling: false, spellcheck: false, additionalArguments: ['--wc=' + given], disableBlinkFeatures: 'DocumentPictureInPictureAPI' } });
     const wc = view.webContents;
+    this.deskGround();
     wc.setWebRTCIPHandlingPolicy('disable_non_proxied_udp');
     wc.files = new Files(wc, {
       may: address => {
@@ -966,7 +995,7 @@ class App {
     const stays = () => { this.watch.stays(); this.coverAgain(); };
     wc.on('did-stop-loading', () => { this.settle(); if (!wc.isLoadingMainFrame()) stays(); });
     wc.on('input-event', (e, input) => { if (/^(?:rawKeyDown|keyDown|mouseDown|touchStart|pointerDown)$/.test(input.type)) this.touched = true; });
-    wc.on('did-navigate', (e, address, status) => { this.touched = false; this.passkeys = 0; s.deskReady = false; this.started(); this.moved(address); this.committed(status, address); this.pageGone(); this.watch.stays(); this.status = status; });
+    wc.on('did-navigate', (e, address, status) => { this.touched = false; this.passkeys = 0; s.deskReady = false; this.started(); if (!core.isDeskPage(config, address)) this.dress(null); this.deskGround(); this.moved(address); this.committed(status, address); this.pageGone(); this.watch.stays(); this.status = status; });
     wc.on('did-frame-navigate', (e, address, code, text, main, process, frame) => {
       const f = !main && address === 'about:blank' && this.emptying.size ? webFrameMain.fromId(process, frame) : null;
       if (f) this.emptying.delete(f.frameTreeNodeId);

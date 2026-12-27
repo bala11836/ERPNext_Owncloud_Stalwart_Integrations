@@ -124,12 +124,23 @@ A review of our own code by AI agents, not an outside audit. Found and changed b
   locked for everyone"); only the system's own jobs use it.
 - **Where:** guide [sign-in](guides/sign-in.md); SOP [browser off](sop/browser-block-and-pass.md), [acting as somebody else](sop/admin-impersonation.md).
 
+### Six colour themes for the Desk, chosen by each person (P198; owner, 27 December 2026)
+The person's menu gets "Colour" with six names: Unformat (default), Ocean, Forest, Plum, Brick, Graphite, each in light and dark. The bars,
+links, buttons and plain areas of the Desk and its applications follow it; red, amber and green, printouts, mails and the name over the
+screen do not change. Why: the app should look like an app of its own, not like a browser with a border. The choice is kept with the person
+on the server, so it follows them to another computer. Only the name is told to the applications; the values stand in one list in the code,
+with a contrast of at least 4.5 for text and 3 for controls, checked by a test.
+The Windows client's window, tabs and own pages follow it while the person is signed in; before and after that the default counts, so nobody sees whose PC it was.
+
 ### Outside websites: an address may be typed, and asked for with one button (owner, 27 December 2026, P374)
 
 - **Decided** (owner: "yes, build the + tab and ask admin button"): the outside window has a `+` for a new tab with one box for an address. A listed site opens there; for any other the tab shows "This site is not on our list. Why do you
   need it?" with "Ask admin to allow". Alt+Space stays for commands only.
 - **Replaces** "no address bar" of 10 December 2026, and the web address in the command box of 27 December 2026.
-- **Why:** a full address is long to type, and the administrator needs all of it to decide quickly. What opens is still only what is on the list; nothing goes to a search engine.
+- **Why:** a full address is long to type, and the administrator needs all of it to decide quickly. What opens is still only what is on the list.
+- **Words in the box** (owner, later on 27 December 2026: "lets change. lets go with 'a' / when she type gst portal, load the duckduckgo results automatically with gst portal as the string"): they open DuckDuckGo's results (`html.duckduckgo.com`) in the
+  same tab, only while that website is on the list. **Replaces** "nothing goes to a search engine" of the same day. Not searched, because it would carry something of ours or a mistake outside: another kind of address, a mail address, a number address, a
+  name of our own sites or of a private network; then the box says "This is not a website address. Check it and try again." A clicked result is treated as any clicked address. The words stand in no log and never reach our server.
 - **The full address stands in the request only;** logs, alerts and errors hold the host. The part after `?` is deleted with the answer, the rest 30 days later.
 - **Alternative:** a separate "Ask for a website" button.
 - **Where:** guide [outside websites](guides/thin-client-web.md); SOP [approving a website](sop/website-approval.md).

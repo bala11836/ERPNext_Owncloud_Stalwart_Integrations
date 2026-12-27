@@ -39,6 +39,9 @@ PAGES = {
     "alone": "<title>Pay</title><p>a sign-in that wants no opener",
     "frame": "<title>f</title><button>in the frame</button>",
     "page": "<title>Other page</title><p>page",
+    # a stand-in for the search page: its form, and a result that leads over its own redirect
+    "html/": "<title>gst portal at the search page</title><form method=post action=/html/><input id=q name=q style='position:fixed;left:200px;top:20px;width:200px;height:40px'></form>"
+             "<a id=result href='//duckduckgo.com/l/?uddg=https%3A%2F%2Fpost.example.com%2Fform%3Fid%3D7&rut=1' style='position:fixed;left:200px;top:80px;width:200px;height:40px;background:#ddd'>result</a>",
     "printview": "<title>For paper</title><p>A page to print",
     # Chat in the Desk, and in it a frame as Element Web makes it for Element Call.
     "chat": "<title>c</title><style>*{margin:0;border:0}</style><iframe src=/call style='width:500px;height:350px' "
@@ -85,7 +88,7 @@ class Sites:
     def __init__(self, folder):
         cert, key = folder / "cert.pem", folder / "key.pem"
         subprocess.run(["openssl", "req", "-x509", "-newkey", "rsa:2048", "-nodes", "-days", "2", "-subj", "/CN=wc check", "-addext",
-                        "subjectAltName=DNS:*.example.com,DNS:localhost", "-keyout", key, "-out", cert], check=True, capture_output=True)
+                        "subjectAltName=DNS:*.example.com,DNS:localhost,DNS:html.duckduckgo.com", "-keyout", key, "-out", cert], check=True, capture_output=True)
         subprocess.run(["certutil", "-f", "-addstore", "Root", cert], check=True, capture_output=True)
         self.cookies = {}      # host -> every Cookie header it got
         self.jobs, self.loads, self.answers, self.number, self.status = {}, {}, {}, itertools.count(1), 200
@@ -183,6 +186,10 @@ class Sites:
 
             def do_POST(self):
                 body = self.rfile.read(int(self.headers["Content-Length"]))
+                if self.path == "/html/":
+                    sites.posted.append(body)
+                    self.give(200, ("<!doctype html>" + AGENT % "html/" + PAGES["html/"]).encode())
+                    return
                 if self.path != "/said":
                     sites.posted.append(body)
                     self.give(200, b"a,b\r\n", "text/csv", Content_Disposition='attachment; filename="post.csv"')

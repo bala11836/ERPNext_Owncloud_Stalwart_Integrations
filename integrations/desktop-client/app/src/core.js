@@ -443,6 +443,7 @@ function parseDeskCall(name, args) {
   if (name === 'keepOffline' && n === 2) { const inbox = lines(a), tasks = lines(b); return inbox && tasks ? { what: name, inbox, tasks } : null; }
   if (name === 'web.sites' && n === 1 && Array.isArray(a)) return { what: name, sites: a };
   if (name === 'web.open' && n === 2 && isCount(a) && typeof b === 'string') return { what: name, n: a, id: isId(b) ? b : '' };      // it always gets an answer
+  if (name === 'look' && n === 2 && typeof a === 'string' && a.length <= 20 && typeof b === 'boolean') return { what: name, colour: a, dark: b };
   if (name === 'web.answered' && n === 2 && isId(a) && ASK_STATES.includes(b)) return { what: name, id: a, state: b };
   if (name === 'web.mark' && n === 1) { const mark = a === null ? null : markOf(a); return a === null || mark ? { what: name, mark } : null; }
   if (name === 'support.open' && n === 1 && isId(a)) return { what: name, id: a };

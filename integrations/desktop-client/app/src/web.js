@@ -11,6 +11,9 @@ const GROUPS = ['mail', 'transfer', 'storage', 'social'];
 const isHost = h => typeof h === 'string' && isHostName(h) && h.includes('.') && !h.endsWith('.') && !ipv4(h);
 const under = (host, entry) => host === entry || host.endsWith('.' + entry);
 
+// Words typed in the + tab go to this page, only while it is on the Desk's list (owner, 27 December 2026).
+const SEARCH = 'html.duckduckgo.com', RESULT = ['duckduckgo.com', SEARCH];
+
 // web_never.json -> every host in it; null when it is not exactly in its form. Then nothing opens at all.
 function readNever(text) {
   let j;
@@ -31,8 +34,9 @@ function readSites(list) {
     const a = parseAddress(s.url);
     if (!a || a.scheme !== 'https' || a.port !== 443 || !s.hosts.some(h => under(a.host, h))) return null;
     hosts += s.hosts.length;
+    const may = !s.hosts.some(h => under(SEARCH, h) || under(h, SEARCH));      // the search page is for reading
     ids.add(s.id);
-    out.push({ id: s.id, name: s.name, url: s.url, hosts: [...s.hosts], media: s.media === true, upload: s.upload === true, download: s.download === true });
+    out.push({ id: s.id, name: s.name, url: s.url, hosts: [...s.hosts], media: may && s.media === true, upload: may && s.upload === true, download: may && s.download === true });
   }
   return hosts > LIMITS.hosts ? null : out;
 }
@@ -53,6 +57,9 @@ class Sites {
   of(address) { const a = parseAddress(address); return a && a.scheme === 'https' && a.port === 443 ? this.ofHost(a.host) : null; }
   // The address to load for one that may open, or ''. Plain http is never loaded: the same place by https is.
   listed(address) { const a = parseAddress(address); return a && a.port === (a.scheme === 'https' ? 443 : 80) && this.ofHost(a.host) ? address.replace(/^http:/i, 'https:') : ''; }
+  own(host) { return this.#ours.some(o => under(host, o)); }
+  // The address that searches for these words, or '': the search page is not on the list.
+  search(words) { return this.ofHost(SEARCH) ? `https://${SEARCH}/html/?q=${encodeURIComponent(words)}` : ''; }
   // Whether an administrator could allow it at all: not what is never allowed, our own sites, a bare number, a name of the office, another port.
   mayAsk(address) {
     const a = parseAddress(address), h = a ? a.host.replace(/\.$/, '') : '';
@@ -60,18 +67,52 @@ class Sites {
   }
 }
 
-// What a person typed, or where a link leads -> the address as it is asked for, or ''. Without the part after #, at most 2,000 characters, no name or
-// password in it. typed: an address without https:// gets it; words with spaces are no address, and nothing is ever searched for.
+// Where a link leads, or what a person typed -> the address as it is asked for, or ''. Without the part after #, at most 2,000 characters, no name or
+// password in it.
 const ADDRESS_MOST = 2000;
-function askAddress(text, typed) {
-  let s = String(text).trim();
+function askAddress(text) {
+  const s = String(text).trim();
   if (!s || s.length > 65536 || /[\s\u0000-\u001f\u007f]/.test(s)) return '';
-  if (typed && !/^[a-z][a-z0-9+.-]*:\/\//i.test(s)) s = 'https://' + s;
   let u;
   try { u = new URL(s); } catch { return ''; }
   if (!/^https?:$/.test(u.protocol) || u.username || u.password) return '';
   u.hash = '';
   return u.href.length <= ADDRESS_MOST && parseAddress(u.href) ? u.href : '';
+}
+// Address or words? What stands in the box of the + tab -> {url}, {words} for the search page, or {}: neither, and then nothing of it goes anywhere.
+// Words that would carry something of ours outside, or a mistake, are no search: another scheme, a name with an @ and a host, a number address, a
+// name of ours (own) or of a private network, a path of this PC. tests/unit/typed.json is the table that both clients keep to.
+const WORDS_MOST = 200;
+const PRIVATE = ['localhost', 'local', 'localdomain', 'internal', 'intranet', 'private', 'lan', 'home', 'corp', 'home.arpa', 'ts.net'];
+const SCHEMES = /^(?:javascript|vbscript|data|file|blob|about|mailto|tel|sms|ftp|ftps|sftp|smb|ssh|ws|wss|chrome|edge|view-source|ms-[a-z-]+|filesystem|jar|res|shell|search-ms|https?):/i;
+function typed(text, own) {
+  const s = String(text).normalize('NFKC').replace(/[\u3002\uff61]/g, '.').replace(/\s+/g, ' ').trim(), said = String(text).replace(/\s+/g, ' ').trim();
+  if (!s || /[\u0000-\u001f\u007f]/.test(s)) return {};
+  const inside = host => { const h = host.toLowerCase().replace(/^\[|\]$/g, '').replace(/\.$/, ''); return !!net.isIP(h) || own(h) || PRIVATE.some(p => under(h, p)); };
+  const hostOf = x => { const h = x.split(/[/?#]/)[0]; return net.isIPv6(h) ? h : h.replace(/:\d*$/, ''); };
+  if (!s.includes(' ')) {
+    const web = /^https?:\/\//i.test(s), rest = web ? s.replace(/^https?:\/\//i, '') : s, host = hostOf(rest);
+    if (web || (host.includes('.') && !/[\\@:]/.test(host) && !/^[/?#]/.test(s))) {
+      const url = askAddress(web ? s : 'https://' + s), a = url && parseAddress(url);
+      return a && isHost(a.host.replace(/\.$/, '')) && !inside(a.host) ? { url } : {};
+    }
+    if (/^[a-z][a-z0-9+.-]*:/i.test(s) || /[/\\]/.test(s)) return {};
+  }
+  for (const part of s.split(' ')) {
+    const word = part.replace(/^[("'<\u201c\u2018]+|[)"'>,;.!\u201d\u2019]+$/g, '');
+    if (SCHEMES.test(word) || /[a-z0-9]:\/\//i.test(word) || word.includes('\\') || /[^@]@[^@]/.test(word) || inside(hostOf(word))) return {};
+  }
+  return said.length <= WORDS_MOST ? { words: said } : {};
+}
+// A link of the search page leads over its own redirect -> the address behind it; '' when that is none; null: this is no such link.
+function resultOf(address, from) {
+  const a = parseAddress(address), page = parseAddress(from);
+  if (!a || !page || page.host !== SEARCH || a.scheme !== 'https' || a.port !== 443 || !RESULT.includes(a.host)) return null;
+  let u;
+  try { u = new URL(address); } catch { return null; }
+  if (u.pathname !== '/l/') return null;
+  const all = u.searchParams.getAll('uddg');      // this decodes it, once
+  return all.length === 1 && /^https?:\/\//i.test(all[0]) ? askAddress(all[0]) : '';
 }
 // The page whose link led there: without what stands after the ?.
 function fromAddress(address) { const a = askAddress(address); return a ? a.split('?')[0] : ''; }
@@ -191,4 +232,4 @@ class Questions {
   clicked() { this.#number = 0; }
 }
 
-module.exports = { askAddress, fromAddress, Questions, LOCKS, LIMITS, readNever, readSites, Sites, isInside, Filter, SANDBOX, headerOf, isFileAnswer, carried, under };
+module.exports = { typed, resultOf, askAddress, fromAddress, Questions, LOCKS, LIMITS, readNever, readSites, Sites, isInside, Filter, SANDBOX, headerOf, isFileAnswer, carried, under };

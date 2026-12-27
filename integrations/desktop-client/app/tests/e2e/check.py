@@ -1854,8 +1854,26 @@ def typed_address(wc):
     plus()
     paste("cheap flights")
     win.press("enter")
-    check("words are no address: nothing is asked or opened", until(lambda: page().get("wrong") is True, 5) and len(asks()) == 3, (page(), asks()))
-    check("the log has no address", not re.search("example|flights|tender", log()[at:]), log()[at:])
+    check("words are no address: nothing is asked or opened", until(lambda: page().get("wrong") == 1, 5) and len(asks()) == 3, (page(), asks()))
+    check("and the page says so", until(lambda: win.named(wc.window, "This is not a website address. Check it and try again."), 10), win.names(wc.window))
+    ddg = {"id": "ddg", "name": "Search", "url": "https://html.duckduckgo.com/html/", "hosts": ["html.duckduckgo.com"], "media": False, "upload": True, "download": True}
+    desk(f"desktopClient.web.sites({json.dumps([BANK, ddg])}); 0")
+    plus()
+    paste("gst portal")
+    win.press("enter")
+    found = until(lambda: "html/" in sites.jobs, 30)
+    if check("with the search page on the list, words open it in that tab", found and sites.run("html/", "location.href") == "https://html.duckduckgo.com/html/?q=gst%20portal", log()[at:]):
+        area = strip(wc) + round((main.run("it.state.bar") + 44) * main.run("electron.screen.getPrimaryDisplay().scaleFactor"))
+        number, load = len(sites.posted), sites.loads.get("html/")
+        win.click(300, area + 40)
+        win.press("g")
+        win.press("enter")
+        check("its own form works", until(lambda: len(sites.posted) == number + 1, 10) and sites.posted[-1] == b"q=g" and until(lambda: sites.loads.get("html/") != load, 10), sites.posted[number:])
+        time.sleep(1)
+        win.click(300, area + 100)
+        check("a click on a result: its target is asked for as any clicked address", until(lambda: page() == {"kind": "ask", "url": "https://post.example.com/form?id=7", "state": "form"}, 10), (page(), log()[at:]))
+        check("the Desk heard nothing of the words", len(asks()) == 3 and "gst" not in json.dumps(desk("got")), desk("got"))
+    check("the log has no address and no word", not re.search("example|flights|tender|gst|duck", log()[at:]), log()[at:])
     desk("desktopClient.signedOut(); 0")
     check("nothing typed is left after the sign-out", until(lambda: main.run("it.outside.state.tabs.length === 0 && it.slots.web.view.webContents.executeJavaScript('document.querySelector(\"#own\").innerHTML')") == "", 10))
     win._powershell("Set-Clipboard -Value ' '")
@@ -1989,6 +2007,50 @@ def name_over(wc):
     until(shows, 5)
     desk("desktopClient.signedOut(); 0")
     check("gone with the sign-out", until(lambda: not shows() and main.run("it.nameMark") is None and "Person" not in line(), 5), line()[:200])
+    desk_again()
+
+
+def colours(wc):
+    """The window and its pages have the colour of the person's Desk, and only while that person is there."""
+    desk_again()
+    theme = lambda: main.run("it.theme")
+    of = lambda slot: main.run(f"it.slots.{slot}.view.webContents.executeJavaScript('[document.documentElement.dataset.colour, document.documentElement.dataset.theme, getComputedStyle(document.body).backgroundColor]')")
+    rgb = lambda name, dark, which: "rgb(%d, %d, %d)" % tuple(bytes.fromhex(main.run(f"require('./colours.js').deskColours('{name}', {str(dark).lower()}).{which}")[1:]))
+    check("the default first", theme()["colour"] == "unformat", theme())
+    desk(f"desktopClient.web.sites({json.dumps([BANK, POST])}); desktopClient.web.mark(null); 0")
+    for name, dark in (("ocean", False), ("plum", True)):
+        mode = "dark" if dark else "light"
+        desk(f"desktopClient.look('{name}', {str(dark).lower()}); 0")
+        check(f"{name}, {mode}: the row above the Desk", until(lambda: of("strip") == [name, mode, rgb(name, dark, "bar")], 5), of("strip"))
+        desk("desktopClient.web.open('bank'); 0")
+        time.sleep(2)
+        picture(f"21-{name}-{mode}-website")
+        main.run("(() => { it.outside.newTab(); it.focus() })()")
+        check(f"{name}, {mode}: the tabs and the box", until(lambda: of("web") == [name, mode, rgb(name, dark, "canvas")], 5), of("web"))
+        time.sleep(1)
+        picture(f"21-{name}-{mode}-new-tab")
+        main.run("(() => { it.outside.go('other.example.com/form?id=7') })()")
+        time.sleep(1)
+        picture(f"21-{name}-{mode}-ask")
+        main.run("(() => { it.outside.close(it.outside.state.active) })()")
+        main.run("(() => { it.showPage('page', 'offline', {items: {inbox: [], tasks: []}}) })()")
+        check(f"{name}, {mode}: a page of ours that comes later", until(lambda: of("page") == [name, mode, rgb(name, dark, "canvas")], 5), of("page"))
+        time.sleep(1)
+        picture(f"21-{name}-{mode}-offline")
+        main.run("(() => { it.refresh() })()")
+    desk("desktopClient.look('no-such-name', true); 0")
+    check("a name that is not on the list: the default", until(lambda: theme() == {"colour": "unformat", "dark": True}, 5), theme())
+    desk("desktopClient.look('ocean', true); 0")
+    until(lambda: theme()["colour"] == "ocean", 5)
+    desk("desktopClient.signedOut(); desktopClient.look('ocean', true); 0")
+    time.sleep(1)
+    check("after the sign-out the default, whatever the page of the one who left says", theme()["colour"] == "unformat" and of("strip")[0] == "unformat", (theme(), of("strip")))
+    desk_again()
+    check("the next Desk may say its own", desk("desktopClient.look('forest', false); 1") == 1 and until(lambda: theme()["colour"] == "forest", 5), theme())
+    at = len(sites.opened)
+    desk("setTimeout(() => { location.href = 'https://desk.example.com/login' }, 100); 0")
+    check("a sign-in page: the default", until(lambda: theme()["colour"] == "unformat", 10), theme())
+    until(lambda: main.run("it.desk.webContents.getURL()") == "https://desk.example.com/login", 10)
     desk_again()
 
 
@@ -2767,7 +2829,7 @@ def shield(wc):
 
 
 PARTS = {"window": (bridge, keys, held_keys, find_and_zoom, sites_rule, elsewhere, sign_in_failed, print_closes, printing, away_and_back, update_ready, outside_link, quit_it),
-         "links": (one_window, ends_in_print), "files": (files, pdf, files_and_sign_out, node_ends, support, support_leaves, lock_windows, leaves_nothing, wipe_unfinished), "web": (outside, typed_address, name_over), "shield": (shield,), "calls": (calls, sign_outs, processes), "paused": (), "fix": (), "wait": (), "node": ()}
+         "links": (one_window, ends_in_print), "files": (files, pdf, files_and_sign_out, node_ends, support, support_leaves, lock_windows, leaves_nothing, wipe_unfinished), "web": (outside, typed_address, name_over, colours), "shield": (shield,), "calls": (calls, sign_outs, processes), "paused": (), "fix": (), "wait": (), "node": ()}
 parts = sys.argv[5:] or list(PARTS)
 work.mkdir(parents=True, exist_ok=True)
 watch = threading.Timer(1500 * len(parts) if len(parts) < 3 else 2400, too_long)

@@ -5,7 +5,7 @@ const path = require('node:path');
 const crypto = require('node:crypto');
 const { WebContentsView, dialog, session, ipcMain } = require('electron');
 const { fileName, originOf, parseAddress } = require('./core.js');
-const { Sites, Filter, readNever, isFileAnswer, carried, askAddress, fromAddress, Questions, LOCKS, SANDBOX } = require('./web.js');
+const { Sites, Filter, readNever, isFileAnswer, carried, typed, resultOf, askAddress, fromAddress, Questions, LOCKS, SANDBOX } = require('./web.js');
 const { Files, again } = require('./files.js');
 const { readWhole } = require('./win.js');
 
@@ -16,7 +16,7 @@ const ANSWER_FOR = 20000;      // milliseconds the Desk has to answer a question
 const GIVEN_FOR = 10 * 60000;      // milliseconds a file picked from Drive waits for the website's question, and the other way round
 
 // A tab: {key, site, views, questions, page}. key: the site's id, or "new.1" for one that began with an address typed by hand. page: our own page in it
-// (pages/web.html), null while a website is in front: {n, kind: 'new', address, wrong} the box, or {n, kind: 'ask', url, from, typed, state, ask} the
+// (pages/web.html), null while a website is in front: {n, kind: 'new', address, wrong} the box (wrong: how often what was typed was no address), or {n, kind: 'ask', url, from, typed, state, ask} the
 // question for a website that is not on the list. Its state: form, sending, opening, sent, never, too_many, failed.
 // app: {config, tell(event, bytes), log, layout(), front(view), onKey(wc, e, input), hasClick(wc)}
 class Outside {
@@ -128,6 +128,7 @@ class Outside {
   // A frame inside a page is refused without a word: nobody asked for it. A click that leads the tab itself to a website that is not on the list shows
   // our question in that tab, one for each click; what a page's script does by itself is only told to the Desk.
   #blocked(wc, address, main) {
+    if (main && wc) address = resultOf(address, wc.getURL()) ?? address;
     this.app.log(main ? 'web: blocked' : 'web: a frame was refused');
     if (!main) return;
     const tab = wc && this.#tabOf(wc), url = askAddress(address);
@@ -201,14 +202,14 @@ class Outside {
     this.activate(tab.key);
   }
   #count = 0;
-  #box(tab, address) { this.#still(tab); tab.page = { n: ++this.#count, kind: 'new', address, wrong: false }; }
+  #box(tab, address) { this.#still(tab); tab.page = { n: ++this.#count, kind: 'new', address, wrong: 0 }; }
   get #asks() { const t = this.#tabs.find(x => x.key === this.#active); return this.shown && t && t.page ? t : null; }
   // What was typed in the box of the tab in front.
   go(text) {
     const tab = this.#asks;
     if (!tab || tab.page.kind !== 'new') return;
-    const url = askAddress(text, true);
-    if (url) { if (!this.#go(tab, url)) this.#question(tab, url, '', true); } else { tab.page.wrong = true; this.app.log('web: what was typed is no address'); }
+    const { url, words } = typed(text, host => this.sites.own(host)), search = words ? this.sites.search(words) : '';
+    if (url) { if (!this.#go(tab, url)) this.#question(tab, url, '', true); } else if (search) this.#go(tab, search); else { tab.page.wrong++; this.app.log('web: what was typed is no address'); }
     this.#changed();
   }
   // Opens it in this tab, when it is on the list.
@@ -276,6 +277,8 @@ class Outside {
     const view = new WebContentsView({ ...(given || {}), webPreferences: { ...((given && given.webPreferences) || {}), session: this.session, sandbox: true, contextIsolation: true, nodeIntegration: false, nodeIntegrationInSubFrames: true,
       webSecurity: true, focusOnNavigation: false, plugins: false, safeDialogs: true, disableBlinkFeatures: 'FileSystemAccess,FileSystemAccessLocal,DocumentPictureInPictureAPI' } });
     tab.views.push(view);
+    // In the Desk's colour until the website is there, then white: a page may count on it. A window that a page opened may have its content at once.
+    if (!given) { view.setBackgroundColor(this.app.ground()); view.webContents.on('did-navigate', (e, address) => { if (address !== 'about:blank') view.setBackgroundColor('#ffffff'); }); }
     const wc = view.webContents;
     wc.opened = !!given;
     wc.setWebRTCIPHandlingPolicy('disable_non_proxied_udp');
@@ -288,13 +291,13 @@ class Outside {
       chooser: fill => this.#choose(wc, fill),
       lost: () => { this.app.log('web: a page was closed, its file questions could not be watched'); this.#drop(view); },
     });
-    const stay = e => { if (e.url !== 'about:blank' && e.url !== 'about:srcdoc' && !/^blob:/i.test(e.url) && !this.sites.of(e.url)) { e.preventDefault(); this.#blocked(wc, e.url, e.isMainFrame); } };
+    const stay = e => { if (e.url !== 'about:blank' && e.url !== 'about:srcdoc' && !/^blob:/i.test(e.url) && (!this.sites.of(e.url) || (e.isMainFrame && resultOf(e.url, wc.getURL()) !== null))) { e.preventDefault(); this.#blocked(wc, e.url, e.isMainFrame); } };
     wc.on('will-frame-navigate', stay);
     wc.on('will-redirect', stay);
     wc.on('will-attach-webview', e => e.preventDefault());
     wc.setWindowOpenHandler(d => {
       // A payment or sign-in page the site opens: over its own page, in its tab.
-      if (d.url && d.url !== 'about:blank' && !this.sites.of(d.url)) { this.#blocked(wc, d.url, true); return { action: 'deny' }; }
+      if (d.url && d.url !== 'about:blank' && (!this.sites.of(d.url) || resultOf(d.url, wc.getURL()) !== null)) { this.#blocked(wc, d.url, true); return { action: 'deny' }; }
       if (!tab.views.includes(view) || tab.views.length >= 5) return { action: 'deny' };
       return { action: 'allow', createWindow: options => { const v = this.#view(tab, options); this.#ready(v.webContents); this.#changed(); return v.webContents; } };
     });

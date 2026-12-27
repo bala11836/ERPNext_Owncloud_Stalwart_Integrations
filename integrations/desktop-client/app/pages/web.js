@@ -8,7 +8,7 @@
   const make = (kind, name, text) => { const e = document.createElement(kind); e.className = name; if (text !== undefined) e.textContent = text; return e; };
   const letter = (site, name) => { const e = make('span', name, (site.name || '?').trim().charAt(0).toUpperCase()); e.setAttribute('aria-hidden', 'true'); return e; };
   // Our page in the tab in front. It is made anew only for another one, so that what the person types stays; nothing of it stays after its tab.
-  let at = 0;
+  let at = 0, wrong = 0;
   const button = (name, text, does) => { const b = make('button', name, text); b.type = 'button'; b.addEventListener('click', (e) => { if (e.isTrusted) does(); }); return b; };
   function box(page) {
     const input = make('input', 'address');
@@ -18,9 +18,14 @@
     input.autocomplete = 'off';
     input.spellcheck = false;
     input.value = page.address;
-    input.addEventListener('input', () => input.removeAttribute('aria-invalid'));
+    const said = make('p', 'said');
+    said.id = 'wrong';
+    said.setAttribute('role', 'status');
+    input.setAttribute('aria-describedby', 'wrong');
+    wrong = 0;
+    input.addEventListener('input', () => { input.removeAttribute('aria-invalid'); said.textContent = ''; });
     input.addEventListener('keydown', (e) => { const text = input.value.trim(); if (e.isTrusted && !e.isComposing && e.key === 'Enter' && text) wc.act('go', text.slice(0, 5000)); });
-    own.replaceChildren(input);
+    own.replaceChildren(input, said);
     input.focus();
     input.select();
   }
@@ -44,7 +49,7 @@
     own.hidden = !page;
     if (!page) { at = 0; own.replaceChildren(); return; }
     if (page.n !== at) { at = page.n; if (page.kind === 'new') box(page); else question(page); }
-    if (page.kind === 'new') { const input = own.querySelector('input'); if (page.wrong) { input.setAttribute('aria-invalid', 'true'); input.select(); } return; }
+    if (page.kind === 'new') { const input = own.querySelector('input'); if (page.wrong && page.wrong !== wrong) { wrong = page.wrong; input.setAttribute('aria-invalid', 'true'); own.querySelector('.said').textContent = 'This is not a website address. Check it and try again.'; input.select(); } return; }
     if (SAID[page.state]) {
       const p = make('p', 'said', SAID[page.state]);
       p.setAttribute('role', 'status');

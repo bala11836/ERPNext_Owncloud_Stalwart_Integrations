@@ -5,6 +5,7 @@ if (process.isMainFrame && self.origin === 'https://wc.invalid') {
   let state = null, waiting = [];
   const all = [];
   ipcRenderer.on('wc', (e, name, json) => {
+    if (name === 'look') { const {colour, dark} = JSON.parse(json); Object.assign(document.documentElement.dataset, {colour, theme: dark ? 'dark' : 'light'}); return; }
     if (name !== 'state') return;
     state = JSON.parse(json);
     for (const done of waiting) done(state);

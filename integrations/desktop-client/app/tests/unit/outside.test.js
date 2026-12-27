@@ -12,10 +12,12 @@ const makeSession = name => Object.assign(new EventEmitter(), {
   clearData() { this.cleared++; return clears(this); }, clearStorageData: async () => {}, clearCache: async () => {}, clearAuthCache: async () => {}, clearHostResolverCache: async () => {}, closeAllConnections: async () => {},
 });
 class View {
+  setBackgroundColor(c) { this.grounds.push(c); }
   constructor({ webPreferences }) {
     this.session = webPreferences.session;
     this.webContents = Object.assign(new EventEmitter(), { loaded: [], gone: false, getURL() { return this.at || ''; }, isDestroyed() { return this.gone; }, close() { this.gone = true; this.emit('destroyed'); }, async loadURL(a) { this.loaded.push(a); }, setWebRTCIPHandlingPolicy: nothing, setWindowOpenHandler(h) { this.asks = h; } });
     views.push(this);
+    this.grounds = [];
   }
 }
 const ipcMain = new EventEmitter();
@@ -33,7 +35,7 @@ async function make(t) {
   sessions.length = views.length = 0;
   clears = way = () => Promise.resolve();
   ipcMain.removeAllListeners();
-  const log = [], told = [], o = new Outside({ config: { hostNames: [], deskHost: 'erp.example.com', sites: [] }, log: x => log.push(x), layout: nothing, tell: x => { if (told.away) return false; told.push(x); }, removeView: nothing, emptyDrop: nothing, calm: () => true, window: () => null, onKey: nothing, fit: nothing },
+  const log = [], told = [], o = new Outside({ config: { hostNames: [], deskHost: 'erp.example.com', sites: [] }, log: x => log.push(x), ground: () => '#121821', layout: nothing, tell: x => { if (told.away) return false; told.push(x); }, removeView: nothing, emptyDrop: nothing, calm: () => true, window: () => null, onKey: nothing, fit: nothing },
     { never: path.join(__dirname, '../../../../../erpnext_drive_integrations/thinclient_sessions/web_never.json'), dropFolder: '.' });
   await o.start();
   t.after(() => o.filter.stop());
@@ -179,19 +181,18 @@ test('the other answers', async t => {
 });
 
 test('what is no address, and what nobody can allow, is asked of nobody', async t => {
-  const { o, told, opens } = await make(t);
+  const { o, log, told, opens } = await make(t);
   await opens();
   o.show();
   o.newTab();
-  for (const text of ['cheap flights', 'javascript:alert(1)', 'file:///c:/x', 'https://me:secret@other.example.org/', 'other.example.org/' + 'x'.repeat(2000), 'http://']) {
+  let wrong = 0;
+  for (const text of ['cheap flights', 'javascript:alert(1)', 'file:///c:/x', 'https://me:secret@other.example.org/', 'other.example.org/' + 'x'.repeat(2000), 'http://', 'erp.example.com', '192.168.1.1', 'https://[::1]/', 'localhost']) {
     o.go(text);
-    assert.deepEqual([o.state.page.kind, o.state.page.wrong], ['new', true], text);
+    assert.deepEqual([o.state.page.kind, o.state.page.wrong], ['new', ++wrong], text);
   }
-  for (const text of ['erp.example.com', '192.168.1.1', 'https://[::1]/', 'localhost', 'other.example.org:8443']) {
-    o.go(text);
-    if (o.state.page.kind === 'ask') { assert.equal(o.state.page.state, 'never', text); o.askCancel(); }
-    assert.equal(o.state.page.kind, 'new', text);
-  }
+  o.go('other.example.org:8443');
+  assert.deepEqual([o.state.page.kind, o.state.page.state], ['ask', 'never']);
+  assert.ok(!/flights|secret|example/.test(log.join()), log.join());
   assert.deepEqual(asksOf(told), []);
 });
 
@@ -258,4 +259,63 @@ test('no Desk to tell: nothing was sent, and that is said at once', async t => {
   told.away = false;
   o.ask('For work');
   assert.deepEqual([o.state.page.state, asksOf(told).length], ['sending', 1]);
+});
+
+test('a new tab has the colour of the Desk until its website is there', async t => {
+  const { opens } = await make(t), { webContents, grounds } = await opens();
+  webContents.emit('did-navigate', {}, 'about:blank');
+  assert.deepEqual(grounds, ['#121821']);
+  webContents.emit('did-navigate', {}, 'https://bank.example.net/');
+  assert.deepEqual(grounds, ['#121821', '#ffffff']);
+});
+
+const search = { id: 'ddg', name: 'Search', url: 'https://html.duckduckgo.com/html/', hosts: ['html.duckduckgo.com'], media: false, upload: true, download: true };
+const result = to => 'https://duckduckgo.com/l/?uddg=' + encodeURIComponent(to) + '&rut=1';
+
+test('words open the search page in that tab, and leave no trace elsewhere', async t => {
+  const { o, log, told, opens } = await make(t);
+  await opens();
+  o.show();
+  o.setSites([bank, search]);
+  o.newTab();
+  o.go(' gst  portal ');
+  await wait(20);
+  const view = views[views.length - 1];
+  assert.deepEqual(view.webContents.loaded, ['https://html.duckduckgo.com/html/?q=gst%20portal']);
+  assert.equal(o.front, view);
+  o.newTab();
+  o.go('me@other.example.org');
+  assert.equal(o.state.page.wrong, 1);
+  o.close(o.state.active);
+  assert.ok(!/gst|portal|other/.test(log.join() + JSON.stringify(told) + JSON.stringify(o.state)), JSON.stringify([log, told, o.state]));
+});
+
+test('a click on a result goes to its target as any clicked address does', async t => {
+  const { o, log, told, opens } = await make(t);
+  await opens();
+  o.show();
+  o.setSites([bank, search]);
+  o.newTab();
+  o.go('gst portal');
+  await wait(20);
+  const view = views[views.length - 1], wc = view.webContents;
+  wc.at = 'https://html.duckduckgo.com/html/?q=gst%20portal';
+  assert.ok(goes(view, result('https://bank.example.net/a?b=1')));
+  await wait(20);
+  assert.equal(wc.loaded.length, 1, 'not without a click');
+  clicks(view);
+  assert.ok(goes(view, result('https://bank.example.net/a?b=1')));
+  await wait(20);
+  assert.equal(wc.loaded[1], 'https://bank.example.net/a?b=1', 'on the list: it opens');
+  clicks(view);
+  assert.equal(wc.asks({ url: result('https://other.example.org/form?id=7') }).action, 'deny');
+  assert.deepEqual([o.state.page.url, o.state.page.state], ['https://other.example.org/form?id=7', 'form']);
+  o.ask('For work');
+  assert.equal(asksOf(told)[0].from_url, 'https://html.duckduckgo.com/html/', 'without the words');
+  o.askCancel();
+  clicks(view);
+  assert.ok(goes(view, result('javascript:alert(1)')));
+  assert.equal(o.state.page, null);
+  assert.equal(goes(view, 'https://html.duckduckgo.com/html/'), false, "the page's own form stays in its host");
+  assert.ok(!/gst|example/.test(log.join()), log.join());
 });

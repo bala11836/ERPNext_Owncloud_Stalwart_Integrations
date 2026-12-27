@@ -83,6 +83,7 @@ const api = {
   unsaved: (list) => say('unsaved', isArray(list) ? list : []),
   keepOffline: (inbox, tasks) => say('keepOffline', inbox || [], tasks || []),
   signedOut: () => say('signedOut'),
+  look: (name, dark) => say('look', String(name).slice(0, 20), dark === true),
   restartForUpdate: () => say('restartForUpdate'),
   lock: () => new P((done) => { locks.push(done); say('lock'); }),
 };

@@ -111,3 +111,35 @@ test('files in answers and in requests', () => {
   assert.equal(w.carried([...bytes(field('')), blob, blob]), 'blob');
   assert.ok(!w.SANDBOX.includes('allow-downloads'));
 });
+
+test('address or words: the table that both clients share', () => {
+  const { ours, cases } = require('./typed.json'), sites = new w.Sites([], ours);
+  for (const [text, want] of cases) {
+    const got = w.typed(text, host => sites.own(host));
+    assert.equal(got.url ? got.url : got.words ? 'search:' + got.words : 'no', want, text);
+  }
+  assert.deepEqual(w.typed('w'.repeat(100) + ' ' + 'w'.repeat(100), () => false), {}, 'a pasted text is no search');
+  assert.deepEqual(w.typed('example.org/' + 'x'.repeat(2000), () => false), {});
+});
+
+test('a result of the search page: only its own way out, its target taken once', () => {
+  const at = 'https://html.duckduckgo.com/html/?q=x', to = t => 'https://duckduckgo.com/l/?uddg=' + encodeURIComponent(t) + '&rut=1', out = (a, from = at) => w.resultOf(a, from);
+  assert.equal(out(to('https://example.org/a?b=1&c=%2525')), 'https://example.org/a?b=1&c=%2525');
+  assert.equal(out(to('http://example.org/')), 'http://example.org/');
+  assert.equal(out(to('https://example.org/').replace('//duckduckgo', '//html.duckduckgo')), 'https://example.org/');
+  for (const bad of ['javascript:alert(1)', 'file:///c:/x', 'data:text/html,x', '//example.org/', encodeURIComponent('https://example.org/'), 'https://a:b@example.org/', '']) assert.equal(out(to(bad)), '', bad);
+  assert.equal(out('https://duckduckgo.com/l/?rut=1'), '');
+  assert.equal(out(to('https://example.org/') + '&uddg=https%3A%2F%2Fexample.net%2F'), '');
+  for (const not of ['https://duckduckgo.com/y.js?uddg=x', 'https://duckduckgo.com/l/x?uddg=x', 'https://evil.example.org/l/?uddg=x', 'http://duckduckgo.com/l/?uddg=x', 'https://duckduckgo.com:8443/l/?uddg=x', 'https://duckduckgo.com.example.org/l/?uddg=x', 'https://html.duckduckgo.com/html/?q=y']) assert.equal(out(not), null, not);
+  assert.equal(out(to('https://example.org/'), 'https://bank.example.net/'), null, 'only from the search page');
+});
+
+test('the search page never gives or takes a file, whatever is ticked', () => {
+  const s = new w.Sites([]);
+  const on = { media: true, upload: true, download: true };
+  assert.ok(s.set([{ id: 'ddg', name: 'Search', url: 'https://html.duckduckgo.com/html/', hosts: ['html.duckduckgo.com'], ...on }, { id: 'a', name: 'A', url: 'https://example.org/', hosts: ['example.org'], ...on }]));
+  assert.deepEqual(s.list.map(x => [x.media, x.upload, x.download]), [[false, false, false], [true, true, true]]);
+  assert.equal(s.search('gst & portal?'), 'https://html.duckduckgo.com/html/?q=gst%20%26%20portal%3F');
+  s.set([]);
+  assert.equal(s.search('gst'), '');
+});

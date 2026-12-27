@@ -510,3 +510,19 @@ test('no website without the name over it, for at most 10 seconds', () => {
   n.rest();
   same([n.look(200000, x()), n.look(210000, x())], ['', 'missing']);
 });
+
+test('the colours: only a name from the list, and the page has them before it is drawn', () => {
+  const k = require('../../src/colours.js'), html = '<!doctype html>\n<html lang="en">';
+  same(c.parseDeskCall('look', ['ocean', true]), { what: 'look', colour: 'ocean', dark: true });
+  for (const bad of [['ocean'], [1, true], ['x'.repeat(21), true], ['ocean', 'dark']]) same(c.parseDeskCall('look', bad), null);
+  for (const odd of ['', 'Ocean', '__proto__', 'constructor', undefined, '"><script>']) {
+    same([k.known(odd), k.themed(html, { colour: odd, dark: false })], ['unformat', '<!doctype html>\n<html lang="en" data-colour="unformat" data-theme="light">']);
+    same(k.deskColours(odd, true), k.DESK_COLOURS.unformat.dark);
+  }
+  same(k.themed(html, { colour: 'plum', dark: true }), '<!doctype html>\n<html lang="en" data-colour="plum" data-theme="dark">');
+  const pages = path.join(__dirname, '../../pages');
+  for (const f of fs.readdirSync(pages).filter(f => f.endsWith('.html') && f !== 'mark.html')) {
+    const s = fs.readFileSync(path.join(pages, f), 'utf8');
+    yes(s.includes('<html lang="en">') && s.indexOf('href="colours.css"') > 0 && s.indexOf('href="colours.css"') < s.search(/href="(?:pages|web)\.css"/), f);
+  }
+});

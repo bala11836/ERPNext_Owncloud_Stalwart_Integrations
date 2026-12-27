@@ -668,7 +668,7 @@ class Rendering(unittest.TestCase):
         self.assertEqual(headers['Content-Security-Policy'], "frame-ancestors 'self' https://" + self.HOSTS['erp'])
         sign_in = http['middlewares'][http['routers']['isolated-chat-auth']['middlewares'][0]]['headers']['customResponseHeaders']
         self.assertEqual(sign_in['Content-Security-Policy'], "frame-ancestors 'self' https://" + self.HOSTS['erp'])
-        self.assertIn('Path(`/`)', http['routers']['isolated-desk-only-chat-web']['rule'])
+        self.assertTrue(http['routers']['isolated-desk-only-chat-web']['rule'].endswith(' && (PathPrefix(`/`)))'), 'P198: /index.html is the same screen')
         self.assertEqual(http['middlewares']['isolated-desk-only-chat-web']['redirectRegex']['replacement'],
                          'https://' + self.HOSTS['erp'] + '/place_holder#chat:${1}')
         self.assertEqual(headers['X-Content-Type-Options'], 'nosniff')

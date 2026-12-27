@@ -69,12 +69,16 @@ says. A new passkey by an invitation, or by `first-admin.sh`, is made; only the 
  "chat": {"client_id": "chat", "issuer": "https://signin.example.com/application/o/chat/",
           "logout_uri": "https://chat-auth.example.com/upstream/backchannel-logout/01KBCHATSS0PR0V1DERAAAAAAA"},
  "ends_otherwise": {"documents": "its own session of a day; accepted"},
+ "no_sign_in": {},
  "apple_group": "Apple Passwords Exception",
  "exempt": {"archive-reader": "reads the mail archive; reaches mail only"}}
 ```
 
    `erp_clients`: the ERP's own client and the one of the gateway in front of it (its proxy provider's client ID): the phone app's sign-in passes both. `app_returns`: the return address of the app's mail. A wrong
    one is a problem in `plan`; a missing gateway is not seen there, so line 5 below is tried with a real phone before the switch.
+   `no_sign_in`: `{client id: why}` for an application that may give a token without a sign-in and does no harm by it. Any account can make itself an app password in this service (its documentation: "all user account
+   types"), and an application with the grant for programs or the password grant gives a token for it; no flow is known to run then, so our check would not. `plan` and `check` name each such application, one that
+   names no grant types too: leave it only `authorization_code` and `refresh_token`.
    `chat`: the client, the issuer and the ID as in chat's own configuration (`UPSTREAM_CLIENT_ID`, `UPSTREAM_ISSUER`, `UPSTREAM_ID`); chat must run with
    `on_backchannel_logout: logout_all` (`integrations/chat/configure.py`). `exempt`: accounts of no person that need a browser, each with the reason; an administrator
    or the ERP's own account is refused there. `apple_group`: the group of the app-keys rule; empty: nobody has the Apple exception.
@@ -108,7 +112,9 @@ On the test site, in this order; every line must be seen, not assumed:
    Our own clients outside their gate read "This thin client could not be confirmed..." and "This PC could not be confirmed..." (cookie `unformat_client`).
 5. The phone app: signs in, stays signed in, and its mail, files and chat work. On a tablet too. Then in that phone's browser, after the chat and the mail sign-in: the ERP, Drive, the web mail and the documents are
    refused with "Use our phone app to sign in...", and the app goes on.
-   Before the switch, with it off: the owner's switch is refused while a gate address in the profile is wrong (`signin_service_refuses`).
+   `https://<chat screen>/index.html` in that browser opens the Desk's address, which refuses.
+   Before the switch, with it off: the owner's switch is refused while a gate address in the profile is wrong: the gate they came through (`signin_service_refuses`) and the other one
+   (`gate_windows_not_seen`, `gate_thin_not_seen`); after a sign-in through each gate it goes on.
 6. `auth_method_args.unformat_device` in the login event is `phone` for the app and `qr` for a computer that was signed in with it.
 7. What was open when the switch was turned on ends, for everybody (the ERP's report says `told` when it is whole): chat within a minute, also a chat sign-in whose session here is long over; Drive and mail within the life of their
    access token. The same at the end of a pass. Then the phone app: chat, and mail as described above, ask for a sign-in once and stay signed in after it.
@@ -126,6 +132,8 @@ On the test site, in this order; every line must be seen, not assumed:
 12. The same with chat's sign-in service stopped, and started again after five minutes: the rest ends at once, chat within a minute of its return.
 13. An administrator blocks a test person: everything ends, the phone and the tablet too. A renewal of the app, a phone without network and an empty battery end nothing.
 14. After an update of authentik or a new application: `check` again.
+    An app password: a made-up person makes one in this service's own settings and asks `/application/o/token/` for a token with it, for Drive, mail, chat and the ERP's gateway: no token. Only what is seen here
+    counts: the documentation does not say whether an application's list of grant types or its policies are asked.
 15. `logins_missing()`: `sessions_without` and `tokens_without` are 0. Look again after the events' retention time (`event_retention` of the brand) has passed once for a session that is still open: that
     is when an event could go missing. If a number is not 0, note the kind of sign-in before "end all other sessions" is relied on.
 16. A person signs in on a second PC: the new Desk opens at once; on the first one Drive, mail and chat end, chat within seconds; on the new one nothing ends. The same with a second device after its idle time.

@@ -16,7 +16,7 @@ import frappe
 from erpnext_drive_integrations.custom_hr import approval_rules as rules, domain
 from erpnext_drive_integrations.custom_hr.access import (APPROVER, HR_EXEC, HR_HEAD_ROLE, HR_ROLES, eligible_supervisor,
                                                          has_membership, holds_role, is_hr_head, is_manager,
-                                                         project_manager_anywhere, require_user)
+                                                         project_manager_anywhere, require_user, works_here)
 
 REQUEST = 'Field Team Request'
 ASSIGNMENT = 'Field Worker Assignment'
@@ -77,7 +77,7 @@ def hr_heads():
     users = frappe.get_all('Has Role', filters={'role': HR_HEAD_ROLE, 'parenttype': 'User'}, pluck='parent',
                            distinct=True)
     return sorted(u for u in set(users) if u not in ('Administrator', 'Guest')
-                  and frappe.db.get_value('User', u, 'enabled'))
+                  and works_here(u))
 
 
 def site_project_managers(site):

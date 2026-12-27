@@ -196,9 +196,9 @@ def _employee(user):
 
 
 def _here(user, employee):
-    """The same person, still working here and not locked."""
-    from erpnext_drive_integrations.custom_hr import presence
-    return bool(employee) and _employee(user) == employee and bool(frappe.db.get_value('User', user, 'enabled')) and not presence.suspended(user)
+    """The same person, still working here (their leaving date counts, not only the state) and not locked."""
+    from erpnext_drive_integrations.custom_hr import access, presence
+    return bool(employee) and _employee(user) == employee and access.works_here(user) and not presence.suspended(user)
 
 
 def heads():
@@ -409,8 +409,9 @@ def _hr_heads():
 
 
 def _hr_head(user):
-    """The HR Head who decides: no administrator (with a second account neither) and not the owner."""
-    return owner_rules.among(user, _hr_heads()) and not ownership.is_owner_account(user) and not installed.same_person(
+    """The HR Head who decides: still working here, no administrator (with a second account neither) and not the owner."""
+    from erpnext_drive_integrations.custom_hr import access
+    return access.works_here(user) and owner_rules.among(user, _hr_heads()) and not ownership.is_owner_account(user) and not installed.same_person(
         user, installed.holders(owner_rules.ADMIN_ROLE))
 
 

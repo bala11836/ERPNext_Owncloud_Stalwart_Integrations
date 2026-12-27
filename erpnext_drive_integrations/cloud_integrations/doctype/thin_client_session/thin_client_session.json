@@ -25,7 +25,8 @@
     "closed_by_server",
     "short",
     "planned_end",
-    "proof"
+    "proof",
+    "signin"
   ],
   "fields": [
     {
@@ -146,6 +147,16 @@
       "in_standard_filter": 1,
       "length": 20,
       "description": "TPM or Approval; none: it could not prove itself; empty: it was not asked."
+    },
+    {
+      "fieldname": "signin",
+      "fieldtype": "Data",
+      "label": "Sign-in (a hash)",
+      "read_only": 1,
+      "hidden": 1,
+      "print_hide": 1,
+      "report_hide": 1,
+      "no_copy": 1
     }
   ],
   "permissions": [

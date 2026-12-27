@@ -48,7 +48,15 @@ def is_admin(user, state=None):
 
 
 def active(state, but=None):
-    """The administrators who can act: enabled and not paused."""
+    """The administrators who can act: enabled, still working here and not paused."""
+    from erpnext_drive_integrations.custom_hr import access
+    return [u for u in state['admins'] if not rules.one_account(u, but) and not rules.among(u, state['paused'])
+            and access.works_here(u)]
+
+
+def told(state, but=None):
+    """The administrators who hear what happens: every one whose account is on and who is not paused, whatever the staff record says. Others write
+    that: a leaving date would else silence a warning first. Who counts as one who can act is `active`."""
     return [u for u in state['admins'] if not rules.one_account(u, but) and not rules.among(u, state['paused'])
             and frappe.db.get_value('User', u, 'enabled')]
 
@@ -119,9 +127,10 @@ def _phone_ready(user):
 
 
 def _others_can_act(state, leaving):
-    """Whether an administrator stays who can act: enabled, not paused, with an enrolled phone key (as `last_admin`
-    has always counted)."""
-    return any(_phone_ready(u) for u in state['admins']
+    """Whether an administrator stays who can act: enabled, still working here, not paused, with an enrolled phone
+    key (as `last_admin` has always counted)."""
+    from erpnext_drive_integrations.custom_hr import access
+    return any(access.works_here(u) and _phone_ready(u) for u in state['admins']
                if not rules.one_account(u, leaving) and not rules.among(u, state['paused']))
 
 
@@ -159,7 +168,7 @@ def add(user):
         state['admins'] = sorted({*state['admins'], person})
         if not ownership.is_owner_account(person) and (extra := personal_roles.affected(dict(state, admins=[person])).get(person)):
             personal_roles.take(state, person, extra)   # what the owner did not give them waits for the owner
-        others = active(state, but=actor)
+        others = told(state, but=actor)
     ownership.record(f'{person} made an administrator')
     ownership.tell([person], 'notice_you_are_admin')
     ownership.tell([u for u in others if u != person], 'notice_admin_added', name=ownership.full_name(person))
@@ -175,7 +184,7 @@ def remove(user):
         handed = _hand_to_owner(state, person)
         _set_role(person, False)
         state['admins'] = [u for u in state['admins'] if u != person]
-        others = active(state, but=actor)
+        others = told(state, but=actor)
     ownership.record(f'{person} is no longer an administrator' + (', the owner is now' if handed else ''))
     ownership.tell([person, *others], 'notice_admin_removed', name=ownership.full_name(person))
     if handed:
@@ -194,7 +203,7 @@ def leave():
         handed = _hand_to_owner(state, user)
         _set_role(user, False)
         state['admins'] = [u for u in state['admins'] if not rules.one_account(u, user)]
-        others = active(state)
+        others = told(state)
         owners = [state['owner']['user']] if state['owner'] else ownership.users()
     ownership.record(f'{user} stepped down as an administrator' + (', the owner is now' if handed else ''))
     ownership.tell([u for u in [*others, *owners] if not rules.one_account(u, user) and not (handed and u in owners)],

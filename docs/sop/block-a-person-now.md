@@ -63,7 +63,7 @@ the Desk (System Alert).
 ## Lifting the block
 
 - Face phone: the admin's or HR's "Lift" (`face_phone_lift`), then the person registers the phone again.
-- Phone key: lift the suspension at the sign-in service (or "Lift" on the incident when one exists).
+- Phone key: lift the suspension at the sign-in service (or, when an away-day incident exists, HR presses "Lift" on it: the HR Head or the HR Exec of the site).
 - Tablet: "Allow tablet" (`tablet_allow`).
 
 ## When it goes wrong

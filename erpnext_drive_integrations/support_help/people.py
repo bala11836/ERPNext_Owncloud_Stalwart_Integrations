@@ -42,8 +42,9 @@ def paused(user):
 
 def left(user):
     """Whether the person's staff record says they do not work here now. Someone without a staff record has not left."""
-    states = frappe.get_all('Employee', filters={'user_id': user}, pluck='status')
-    return bool(states) and 'Active' not in states
+    from erpnext_drive_integrations.custom_hr import access
+    records = frappe.get_all('Employee', filters={'user_id': user}, fields=['status', 'relieving_date'])
+    return bool(records) and not any(row['status'] == 'Active' and not access.leaving_date_passed(row) for row in records)
 
 
 def account(user):
@@ -78,14 +79,15 @@ def administrators():
 
 def above(person):
     """The accounts of everyone above this person, the nearest first."""
+    from erpnext_drive_integrations.custom_hr import access
     out, seen = [], set()
     for row in frappe.get_all('Employee', filters={'user_id': person, 'status': 'Active'}, fields=['name', 'reports_to']):
         seen.add(row['name'])
         at = row['reports_to']
         while at and at not in seen and len(seen) <= LEVELS:
             seen.add(at)
-            boss = frappe.db.get_value('Employee', at, ['user_id', 'status', 'reports_to'], as_dict=True)
-            if not boss or boss['status'] != 'Active' or same(boss['user_id'], person):
+            boss = frappe.db.get_value('Employee', at, ['user_id', 'status', 'reports_to', 'relieving_date'], as_dict=True)
+            if not boss or boss['status'] != 'Active' or access.leaving_date_passed(boss) or same(boss['user_id'], person):
                 break
             if boss['user_id']:
                 name = account(boss['user_id'])

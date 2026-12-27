@@ -90,10 +90,10 @@ GROUPS = (
 )
 
 
-def job_map(may_open):
-    """The groups with their jobs. `may_open(job)` says whether this person may open the job's link; it is asked only for
+def job_map(may_open, hidden=()):
+    """The groups with their jobs. `hidden`: the ids of jobs that are not this person's at all: not on their map. `may_open(job)` says whether this person may open the job's link; it is asked only for
     a job that has one. A job that may not be opened stays on the map, without a link."""
     keep = ('id', 'title', 'note', 'where', 'badge')
     return [{'id': group, 'title': title, 'subtitle': subtitle,
              'jobs': [dict({key: job[key] for key in keep}, url=job['url'] if job['url'] and may_open(job) else None)
-                      for job in jobs]} for group, title, subtitle, jobs in GROUPS]
+                      for job in jobs if job['id'] not in hidden]} for group, title, subtitle, jobs in GROUPS]

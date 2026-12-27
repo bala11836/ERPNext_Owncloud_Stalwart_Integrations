@@ -122,6 +122,10 @@ Not covered by the tests in the repository; do them before the first release and
 20. An administrator asks for a payslip: the HR Head is told, the owner is not. The HR Head says yes, the administrator reads it, and the next Monday report has
     one line for it. The same for the payslip and the hiring papers of the HR Head and of the owner: only the owner can say yes. An administrator with the role HR Head is refused.
 
+21. An administrator opens the lists Presence Incident and Field Face Reregistration, and "Away-day incidents" on the phone: nothing there. The HR Head sees and decides them.
+22. Give the HR Head of the test site a leaving date of yesterday, the account still on: within the hour the owner hears that there is no HR Head, and a question about a record finds nobody to answer; the owner and the HR Head get the sentence about the staff record, once. Empty the date again.
+23. Give a test administrator a leaving date of yesterday and ask for the owner's new phone by the master password: that administrator still gets the warning and can stop it. The HR Head tries to change the leaving date of the owner: refused.
+
 ## If it goes wrong
 
 - **The wrong kinds or person:** the owner ends it and opens a new one.

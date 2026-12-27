@@ -3,6 +3,7 @@
 The Kotlin code has its own unit tests (`gradle checkAll` in mobile-native). These checks run without Android
 tools, so every contributor and the repository check see at once when a protection is removed.
 """
+import ast
 import importlib.util
 import json
 from pathlib import Path
@@ -2381,10 +2382,13 @@ class MobileNativeTests(unittest.TestCase):
         rules = (NATIVE / 'core/src/main/kotlin/com/example/erp/core/Mailboxes.kt').read_text(encoding='utf-8')
         for other in ('"hold_back"', '"mailbox_share"', '"mailbox_change_decide"', '"mailbox_message', '"openings"'):
             self.assertNotIn(other, rules + screen, other)
-        # The app knows every refusal of the server: it sends the bare code.
-        codes = re.findall(r"'(mailbox_\w+)'", (ROOT / 'erpnext_drive_integrations/custom_hr/owner_rules.py').read_text(encoding='utf-8').split('MAILBOX_CODES := (')[1].split('))')[0])
-        self.assertEqual(len(codes), 17)
-        self.assertEqual(set(re.findall(r'"(mailbox_\w+)" to ', rules)), set(codes))
+        # The app says every refusal of the server in the server's own sentence.
+        refusals = (ROOT / 'erpnext_drive_integrations/custom_hr/owner_rules.py').read_text(encoding='utf-8').split('\nREFUSALS = ')[1].split('\n}\n')[0] + '\n}'
+        theirs = {code: said for codes, said in ast.literal_eval(refusals).items() for code in codes if code.startswith('mailbox_')}
+        fixed = dict(re.findall(r'const val (\w+) = "([^"]+)"', rules))
+        ours = {code: said or fixed[name] for code, said, name in re.findall(r'"(mailbox_\w+)" to (?:"([^"]+)"|(\w+))', rules)}
+        self.assertEqual(len(theirs), 17)
+        self.assertEqual({code: said.removesuffix(' Nothing was changed.') for code, said in ours.items()}, theirs)
 
     def test_calm_camera_only_for_the_self_check_in(self):
         # P318 (owner and MD 20 Dec): calm hints and the check-in voice only where the self check-in asks for the camera.

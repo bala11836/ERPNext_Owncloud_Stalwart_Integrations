@@ -838,8 +838,9 @@ def leaves_nothing(wc):
     sites.opened.clear()
     desk("setTimeout(() => location.reload(), 100); 0")
     until(lambda: sites.loads.get("desk") != load)
-    sites.slow, load = False, sites.loads.get("desk")
-    soon = until(lambda: sites.loads.get("desk") != load, 8)
+    soon = until(lambda: len(sites.opened) == 2, 8)      # the frame takes 15 seconds
+    sites.slow = False
+    until(lambda: main.run(SETTLED) is True, 40)
     check("another person's Desk with a slow frame loads again at once, not when they are at work", soon, len(sites.opened))
     nothing, got = finds(None)
     check("and only once, without anything of the first one", nothing and len(sites.opened) == 2, (got, len(sites.opened)))
@@ -860,13 +861,13 @@ def leaves_nothing(wc):
     main.run("(() => { it.session.clearStorageData = () => new Promise(() => {}); it.loadDesk() })()")
     load, sites.user = sites.loads.get("desk"), "waits"
     check("a wipe that never ends does not keep the Desk away, and its mark stays", until(lambda: sites.loads.get("desk") != load, 30) and until(lambda: main.run(SETTLED) is True, 20) and mark.exists(), mark.exists())
-    main.run("(() => { delete it.session.clearStorageData; it.session.cookies.remove = () => Promise.reject(new Error('no')) })()")
+    main.run("(() => { delete it.session.clearStorageData; const c = it.session.cookies; it.removes = c.remove; c.remove = () => Promise.reject(new Error('no')) })()")
     desk("desktopClient.signedOut(); 0")
     load, sites.user = sites.loads.get("desk"), "after"
     main.run("(() => { it.loadDesk() })()")
     time.sleep(12)
     check("while the last one's sign-in cannot be removed, the Desk does not open", sites.loads.get("desk") == load and main.run("it.state.deskFailed") is True, main.run("it.state.deskFailed"))
-    main.run("(() => { delete it.session.cookies.remove })()")
+    main.run("(() => { it.session.cookies.remove = it.removes })()")
     nothing, got = finds(load)
     check("it opens when it can", nothing, got)
 

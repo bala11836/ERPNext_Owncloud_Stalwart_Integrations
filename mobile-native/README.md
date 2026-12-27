@@ -1213,9 +1213,14 @@ tap leads to a finished screen. This folder currently holds the foundation every
   with `request_status`, "Try again" only when the server never got it) and after a `busy` the phone could not keep (the page
   sends the same request again by itself while it is open), so the server does it once, and wiped at sign-out. A changed entry (417 `TimestampMismatchError`, read as
   `changed`) is read again. **Payments, purchases, leave, petty cash and the store** (the owner's P118; `core`
-  `OtherApprovals.kt` with its path table P1-P26, `app` `ServerApprovals.kt`): their rows carry the title, who sent
+  `OtherApprovals.kt` with its path table P1-P30, `app` `ServerApprovals.kt`): their rows carry the title, who sent
   it, how long it waited and the amount from `notifications.api.approvals` (every page of 100, `after`/`next`, at
-  most 10 pages; a damaged item makes the details unreadable, never a shorter list, and the rows still open); each
+  most 10 pages; a damaged item makes the details unreadable, never a shorter list, and the rows still open), and above
+  the title what the document is for: project, department and party, by the names the server sends (the party not when
+  it is the title). "Multiple projects (N)" for several, "Not tied to a project" only when the server counted none, and
+  nothing where it did not say (an older server, leave, a project the person may not see). The page has the project and
+  the site under the title, and in its card the names of several projects, the department, the cost centre and the
+  party. These names are drawn only: never kept, signed or sent back. Each
   opens on the phone read live (`approval`): title, amount through `Money.shown` (₹1,50,000.00; every decimal the
   server sent, never rounded; another currency by its code with its own decimals; a money amount whose currency the server left out says
   "Currency not sent", never rupees, and is not decided; a money document, by the server's

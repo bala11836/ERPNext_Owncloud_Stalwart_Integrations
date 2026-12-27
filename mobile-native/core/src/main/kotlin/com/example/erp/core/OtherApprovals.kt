@@ -49,6 +49,10 @@ import java.time.LocalDateTime
  * | P26 | P173, R11: the web decides nothing (web sessions are `phone_only`) | no sentence sends anyone to the web; the whole document (`ApprovalDocument`) opens in the app |
  * | P21 | `approval` refused                                           | `not_allowed`/404: may be decided already; `own_screen`/`no_workflow`: nothing to decide here (the whole document opens in the app); signed out: sign in again; unreadable: Try again |
  * | P22 | `others`                                                     | "Also waiting for: <names>" (names only, never a user ID)          |
+ * | P27 | `project_count` 1 with `project_label`; 2 or more with `project_labels` | the project's name; "Multiple projects (N)", never only the first, and on the page each name the person may see |
+ * | P28 | `project_count` 0                                            | "Not tied to a project": only this count says so. No count (an older server, a type with no place for a project, a field the person may not read) or 1 without a name (a project the person may not see): nothing |
+ * | P29 | `site_label`, `department`, `cost_center`, `party_label`     | each by its name, on the page; the row has the project, the department and the party (not when the title says the same) |
+ * | P30 | one of these damaged                                         | as if it was not sent; the item still opens. They are drawn only: never sent back, signed or kept |
  */
 data class Actor(val user: String?, val name: String?) {
     /** The name to show; never the user ID (a mail address), so null when the server gave no other name. */
@@ -78,6 +82,17 @@ data class OtherItem(
     val mark: String?,
     /** b132 (review): the server's `intents`, action -> [OtherApprovals.POSITIVE] / [OtherApprovals.NEGATIVE]; empty when it sends none. */
     val intents: Map<String, String> = emptyMap(),
+    /** P27: the name of the one project it is for. */
+    val projectLabel: String? = null,
+    /** P27, P28: how many different projects it names; null: the server did not say. */
+    val projectCount: Int? = null,
+    /** P27: of several projects, the names this person may see. */
+    val projectLabels: List<String> = emptyList(),
+    val siteLabel: String? = null,
+    val department: String? = null,
+    val costCenter: String? = null,
+    /** P29: the supplier, customer or employee. */
+    val partyLabel: String? = null,
 )
 
 /** P24, P25: the one way on after a refusal: My attendance to check in, or signing out. */
@@ -122,6 +137,15 @@ object OtherApprovals {
             val intent = (v as? String)?.takeUnless { it.any(Char::isISOControl) }
             if (k is String && k in actions && intent != null) k to intent else null
         }.toMap()
+
+    /** P30: a name of what the document is for; anything but a text that can be seen: not sent. */
+    private fun label(raw: Any?): String? = (raw as? String)?.trim()?.takeIf { Inbox.short(it).isNotBlank() }
+
+    /** P28, P30: a count, as a number (in the list) or as its text (one item); anything else: not sent. */
+    private fun count(raw: Any?): Int? = raw?.toString()?.trim()?.toIntOrNull()?.takeIf { it >= 0 }
+
+    /** P28. */
+    const val NO_PROJECT = "Not tied to a project"
 
     private const val API = "erpnext_drive_integrations.notifications.api."
     const val LIST = API + "approvals"
@@ -223,6 +247,9 @@ object OtherApprovals {
             map.text("amount")?.let(Money::parse), map.text("currency")?.let(Inbox::short)?.trim()?.ifEmpty { null }, map["money"]?.let { map.yes("money") },
             actions, map.yes("own"), others, map.text("mark")?.also { if (!MARK.matches(it)) throw Damaged() },
             intents = intents(map["intents"], actions),
+            projectLabel = label(map["project_label"]), projectCount = count(map["project_count"]),
+            projectLabels = (map["project_labels"] as? List<*>).orEmpty().mapNotNull(::label),
+            siteLabel = label(map["site_label"]), department = label(map["department"]), costCenter = label(map["cost_center"]), partyLabel = label(map["party_label"]),
         )
     }
 
@@ -286,6 +313,27 @@ object OtherApprovals {
     fun rowLine(item: OtherItem, now: LocalDateTime): String = listOfNotNull(
         amountLine(item), Inbox.short(item.title), item.sentBy?.shown?.let { "From $it" }, item.since?.let { "waiting ${Format.waiting(it, now)}" },
     ).joinToString(" · ")
+
+    /** P27, P28: the project it is for, or how many; null when there is nothing to say. By the count, never by a name's words. */
+    fun projectLine(item: OtherItem): String? = when (val n = item.projectCount) {
+        null -> null
+        0 -> NO_PROJECT
+        1 -> item.projectLabel?.let(Inbox::short)
+        else -> "Multiple projects ($n)"
+    }
+
+    /** P29: the row's line: the project, the department and the party, only what came; the party not when it is the title. */
+    fun contextLine(item: OtherItem): String? = listOfNotNull(
+        projectLine(item), item.department?.let(Inbox::short), item.partyLabel?.takeIf { it != item.title.trim() }?.let(Inbox::short),
+    ).takeIf { it.isNotEmpty() }?.joinToString(" · ")
+
+    /** P27, P29: the lines of the page's card: each of several projects, the department, the cost centre, the party. */
+    fun contextLines(item: OtherItem): List<String> =
+        (if ((item.projectCount ?: 0) > 1) item.projectLabels else emptyList()).map { "Project: ${Inbox.short(it)}" } +
+            listOfNotNull(
+                item.department?.let { "Department: ${Inbox.short(it)}" }, item.costCenter?.let { "Cost centre: ${Inbox.short(it)}" },
+                item.partyLabel?.let { "Party: ${Inbox.short(it)}" },
+            )
 
     /** P22. */
     fun othersLine(item: OtherItem): String? = item.others.mapNotNull { it.shown }.takeIf { it.isNotEmpty() }?.let { "Also waiting for: " + it.joinToString(", ") }

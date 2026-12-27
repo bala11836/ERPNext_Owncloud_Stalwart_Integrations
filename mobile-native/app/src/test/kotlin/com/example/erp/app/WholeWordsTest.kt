@@ -311,4 +311,97 @@ class WholeWordsTest {
     @Test fun s7_oneRecordsPagesAndSentencesAreNeverBroken() = oneRecord()
 
     @Test @Config(qualifiers = "w360dp-h640dp") fun s7_oneRecordsPagesAndSentencesAreNeverBrokenAt360() = oneRecord()
+
+    /** "Mailboxes": every page and every sentence it can say; a long address goes on in the next line at an "@" or a dot, and is never cut. */
+    private fun mailboxes() {
+        val zone = java.time.ZoneId.of("Asia/Kolkata")
+        val until = 1_790_000_000L
+        val group = "accounts.payable@site.example.com"
+        fun open(kind: String, more: String = "") =
+            """{"id": "$kind", "mailbox": "$group", "kind": "$kind", "whose": "Priya", "name": "Meena", "until": $until, "may_extend": ${kind == "left"}, "ends_soon": false$more}"""
+        val fields = mapOf(
+            "decides" to "hr_head", "hours" to "24", "left_days" to "90",
+            "open" to "[${open("left")}]",
+            "mailboxes" to """[{"address": "priya.kumar@site.example.com", "kind": "personal", "whose": "Priya", "left": true, "may_decide": true}, {"address": "$group", "kind": "shared", "whose": "", "may_decide": true}]""",
+            "readers" to """[{"user": "meena.rao@site.example.com", "name": "Meena", "shared": true, "personal": true}]""",
+        )
+        val all = com.example.erp.core.Mailboxes.read(
+            ServerAttendance.nested("[${listOf("shared", "left", "emergency", "found").joinToString { open(it) }}]"), ServerAttendance.nested(fields["mailboxes"]), ServerAttendance.nested(fields["readers"]), "hr_head", "24", "90",
+        )!!
+        val said = with(com.example.erp.core.Mailboxes) {
+            val who = all.readers.single()
+            listOf(ROW, READING, UNREAD_ROW, NOTHING_OPEN, NO_MAILBOX, NO_PERSON, NOBODY, ONLY_OWNER, NOT_HERE, BY_ITSELF, CHANGED, GONE, NOT_FOUND, TOO_LATE, NOT_DONE, SIGN_IN_SERVICE, SERVER_PERSON) +
+                WORDS.keys.map { refusal(it, null) } + all.open.flatMap { listOf(rowText(it, zone), rowText(it, null), closeQuestion(it), extendQuestion(it)) } +
+                all.boxes.flatMap { listOf(choiceTitle(it), choiceText(all, it), emergency(it, 24), why(it, who), takesOver(it, who), question(it, who)) }
+        }
+        val lists = Transport { _, _, _ -> Reply.Answer(200, fields = fields) }
+        val sends = Transport { _, _, _ -> Reply.Answer(200, fields = mapOf("code" to "done", "until" to "$until")) }
+        val server = ServerMailboxes(lists, ServerAdminLists(lists, sends, Tracer(), openSms = { _, _ -> true }), { zone }, { until * 1000 })
+        fun everyWord(look: Drawn) {
+            val texts = compose.onAllNodes(SemanticsMatcher.keyIsDefined(SemanticsActions.GetTextLayoutResult), useUnmergedTree = true).fetchSemanticsNodes()
+            assertTrue("$look: nothing is drawn", texts.size > 2)
+            for (text in texts) {
+                val laid = laid(text)
+                val words = laid.layoutInput.text.text
+                val lines = (0 until laid.lineCount).map { words.substring(laid.getLineStart(it), laid.getLineEnd(it)) }
+                assertFalse("$look: cut off: $lines", cutOff(laid))
+                assertTrue("$look: broken inside a word: $lines", lines.dropLast(1).all { it.isEmpty() || it.last().isWhitespace() || it.last() == '\u200B' })
+            }
+        }
+        fun tap(label: String) {
+            waitFor(label)
+            compose.onNode(hasText(label) and hasClickAction()).performScrollTo().performClick()
+            compose.waitForIdle()
+        }
+        var first = true
+        for (palette in listOf(Palettes.LIGHT, Palettes.OUTDOOR)) for (text in listOf(1.0f, 1.3f, 2.0f)) for (turn in 0..1) {
+            AdminListIds.clear()
+            look = Drawn(text, palette, turn)
+            if (first) compose.setContent {
+                key(look) {
+                    val context = LocalContext.current
+                    val phone = Density(context.createConfigurationContext(Configuration(LocalConfiguration.current).apply { fontScale = if (look.text == 1.3f) 1f else look.text }))
+                    CompositionLocalProvider(LocalDensity provides phone) {
+                        ErpTheme(look.palette, if (look.text == 1.3f) TextSize.LARGE else TextSize.PHONE) {
+                            if (look.turn == 0) MailboxesScreen(server, { _, done -> done(true, null) }, onLeave = {})
+                            else AdminPage({}, com.example.erp.core.Mailboxes.TITLE) { for (words in said) Notice(StatusKind.WARN, words) }
+                        }
+                    }
+                }
+            }
+            first = false
+            compose.waitForIdle()
+            if (turn == 1) {
+                waitFor(said.last())
+                everyWord(look)
+                continue
+            }
+            waitFor("Priya (left)")
+            everyWord(look)
+            tap("Open a mailbox")
+            waitFor("Shared mailbox")
+            everyWord(look)
+            tap("Shared mailbox")
+            waitFor("Who should open it?")
+            everyWord(look)
+            tap("Meena")
+            waitFor("next to their own mailbox?")
+            everyWord(look)
+            tap("Open")
+            waitFor("Done. ")
+            everyWord(look)
+            tap("Back to the list")
+            tap("Extend")
+            waitFor("Why does Meena")
+            everyWord(look)
+            tap("Cancel")
+            tap("Close")
+            waitFor("Close Priya's mailbox")
+            everyWord(look)
+        }
+    }
+
+    @Test fun s8_mailboxesPagesAndSentencesAreNeverBroken() = mailboxes()
+
+    @Test @Config(qualifiers = "w360dp-h640dp") fun s8_mailboxesPagesAndSentencesAreNeverBrokenAt360() = mailboxes()
 }

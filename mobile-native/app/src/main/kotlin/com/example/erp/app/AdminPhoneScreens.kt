@@ -106,7 +106,7 @@ internal fun ChangePage(
     askedOut: String = "",
     /** With [askAgain]: false once it no longer asks by itself (the time is over); then "Try again" sends the same request. */
     asksItself: () -> Boolean = { true },
-    /** With [askAgain]: true: once the time is over nothing is sent again from here, only [doneLabel] leads back to a fresh list. */
+    /** With [askAgain]: true: once the time is over nothing is sent again from here, only "Back to the list", read again. */
     leavesWhenOver: Boolean = false,
     form: @Composable ColumnScope.(submit: (AdminChange?, String?) -> Unit) -> Unit,
 ) {
@@ -221,7 +221,7 @@ internal fun ChangePage(
             again != null -> {
                 again.args["reason"]?.let { Text("Reason: $it", style = MaterialTheme.typography.bodyLarge, color = Look.Ink) }
                 if (askAgain == null) MainButton("Try again", { send(again) })
-                else if (timeOver) (if (leavesWhenOver) MainButton(doneLabel, back) else SmallAction("Try again", { send(again, SIGNED) }))
+                else if (timeOver) (if (leavesWhenOver) MainButton("Back to the list", back) else SmallAction("Try again", { send(again, SIGNED) }))
                 else {
                     val next: () -> Unit = {
                         if (asksItself()) send(again, SIGNED)

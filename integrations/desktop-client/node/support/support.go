@@ -59,6 +59,7 @@ const (
 )
 
 var idForm = regexp.MustCompile(`^[0-9a-f]{32}$`)
+var nodeForm = regexp.MustCompile(`^[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?(\.[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?)+$`)
 var lineForm = regexp.MustCompile(`^` + hello + ` ([0-9a-f]{32} [1-9][0-9]{0,3})\n$`)
 
 // How a view ended: the words of CONTRACT.md, section 17.
@@ -107,7 +108,8 @@ type State struct {
 	Allowed       bool
 	State         string // taken: the person is to be asked; allowed: the view runs
 	Helper        string
-	Attempt       int // 1 to most; it rises whenever a helper takes the request or asks again
+	Relay         string // the relay's full name on the private network, lower case, no dot at the end
+	Attempt       int    // 1 to most; it rises whenever a helper takes the request or asks again
 	Challenge     string
 	Reason        string
 	Seconds       int // left of a running view, by the ERP's clock
@@ -167,6 +169,7 @@ type request struct {
 
 	// under Support.mu
 	started, bar bool          // support_started was sent; the person sees the bar
+	relay        string        // the name of the node that may come, as the ERP gave it
 	expected     string        // the view and attempt the relay may come for; "" before Allow and once it came
 	conn         chan net.Conn // the relay's connection, handed over once
 	cover        cover
@@ -178,15 +181,6 @@ type cover struct {
 	all   bool
 	boxes []rect
 	w, h  int
-}
-
-// New checks the options and takes hold of the app's process. Nothing listens before Serve.
-func New(o Options) (*Support, error) {
-	open, err := windowSource(o.AppPID)
-	if err != nil {
-		return nil, err
-	}
-	return newSupport(o, open, windowSize)
 }
 
 func newSupport(o Options, open func() (source, error), sizeOf func(uintptr) (int, int)) (*Support, error) {
@@ -406,7 +400,7 @@ func (s *Support) handle(r *request) {
 	switch {
 	case err != nil:
 		record("refused: the ERP gave no answer")
-	case !first.Allowed || first.State != "taken" || first.Attempt < 1 || first.Attempt > most:
+	case !first.Allowed || first.State != "taken" || first.Attempt < 1 || first.Attempt > most || !nodeForm.MatchString(first.Relay) || len(first.Relay) > 253:
 		record("refused: not allowed by the ERP")
 		why = reasonOf(first.Reason)
 		if first.State == "allowed" { // a view of before this program started: nobody can take it over
@@ -438,6 +432,9 @@ func (s *Support) handle(r *request) {
 
 // run asks the person, and shows the window after Allow. It returns why it is over, which the ERP knows by then.
 func (s *Support) run(r *request, first State, name string, record func(string)) error {
+	s.mu.Lock()
+	r.relay = first.Relay
+	s.mu.Unlock()
 	s.o.Send(Message{T: "support_ask", ID: r.id, Name: name})
 	answered, withdrawn := s.consent(r, first)
 	if withdrawn { // the question is no longer this one: whatever was clicked, the ERP hears nothing
@@ -627,9 +624,9 @@ func (s *Support) answer(id, challenge, word string) (bool, error) {
 	return s.o.ERP.Answer(ctx, id, challenge, word)
 }
 
-// same: still the helper and the attempt of `first`, for an answer that allows. Two helpers may have one name; the attempt differs.
+// same: still the helper, the attempt and the relay of `first`, for an answer that allows. Two helpers may have one name; the attempt differs.
 func same(first, now State) bool {
-	return now.Helper == first.Helper && now.Attempt == first.Attempt
+	return now.Helper == first.Helper && now.Attempt == first.Attempt && now.Relay == first.Relay
 }
 
 func reasonOf(word string) error {
@@ -654,8 +651,20 @@ func (s *Support) meet(c net.Conn) {
 		}
 		s.o.Record(Entry{Time: time.Now(), Address: address, Answer: "refused: " + why})
 	}
-	if !s.isRelay(address) {
+	relay := s.relayOf(address)
+	if relay == "" {
 		refused("not the relay")
+		return
+	}
+	s.mu.Lock()
+	open, known := s.cur != nil, s.cur != nil && s.cur.relay == relay
+	s.mu.Unlock()
+	if !known { // before a byte is read
+		why := "no such view"
+		if open {
+			why = "another node with the relay's tag"
+		}
+		refused(why)
 		return
 	}
 	// Read to the byte: what follows is the picture's protocol.
@@ -678,7 +687,7 @@ func (s *Support) meet(c net.Conn) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	r := s.cur
-	if r == nil || r.expected != what || slices.Contains(s.used, what) || r.ctx.Err() != nil {
+	if r == nil || r.relay != relay || r.expected != what || slices.Contains(s.used, what) || r.ctx.Err() != nil {
 		go refused("no such view")
 		return
 	}
@@ -694,12 +703,24 @@ func (s *Support) wasUsed(id string, attempt int) bool {
 	return slices.Contains(s.used, id+" "+strconv.Itoa(attempt))
 }
 
-// isRelay: the private network's own word, never the other side's. Exactly the relay's tag and no other.
-func (s *Support) isRelay(address string) bool {
+// relayOf asks the private network, never the other side, who calls: RelayName of that node.
+func (s *Support) relayOf(address string) string {
 	ctx, cancel := context.WithTimeout(s.ctx, whoisWait)
 	defer cancel()
 	w, err := s.o.WhoIs(ctx, address)
-	return err == nil && w != nil && w.Node != nil && len(w.Node.Tags) == 1 && w.Node.Tags[0] == RelayTag
+	if err != nil {
+		return ""
+	}
+	return RelayName(w)
+}
+
+// RelayName is the name the network gives a node that has exactly the relay's tag and no other, in the form of State.Relay; "" for
+// every other node.
+func RelayName(w *apitype.WhoIsResponse) string {
+	if w == nil || w.Node == nil || len(w.Node.Tags) != 1 || w.Node.Tags[0] != RelayTag {
+		return ""
+	}
+	return strings.TrimSuffix(strings.ToLower(w.Node.Name), ".")
 }
 
 // clean keeps a name to one short line of visible characters (no line breaks, no direction marks).

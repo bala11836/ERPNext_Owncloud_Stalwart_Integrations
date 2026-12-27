@@ -133,22 +133,32 @@ def helpers(person, kind, late=False):
         yield from (user for user in administrators() if not same(user, person) and user not in given)
 
 
-def may_help(user, person, kind, late=False):
+# What the records say of one person, for `may_help`. The list of requests keeps these answers for some seconds (api.py).
+FACTS = {'account': account, 'counts': counts, 'administrator': administrator_now, 'departments': _departments, 'above': above,
+         'some_above': lambda person: _some(above(person)), 'some_colleague': lambda person: _some(colleagues(person)),
+         'full_name': lambda user: full_name(user)}
+
+
+def live(name, who):
+    """A fact read from the records now."""
+    return FACTS[name](who)
+
+
+def may_help(user, person, kind, late=False, fact=live):
     """Whether this one is among `helpers`, without going through a large department: every Desk asks this every 20 seconds."""
     if kind not in (WORK, COMPUTER) or same(user, person):
         return False
     if kind == COMPUTER:
-        return administrator_now(user) and counts(user)
-    if _departments(user) & _departments(person):
-        return counts(user)
-    administrator = administrator_now(user)
+        return fact('administrator', user) and fact('counts', user)
+    if fact('departments', user) & fact('departments', person):
+        return fact('counts', user)
+    administrator = fact('administrator', user)
     if administrator and late:
-        return counts(user)
-    up = above(person)
-    over = any(same(user, each) for each in up)
-    if not (over or administrator) or not counts(user) or _some(colleagues(person)):
+        return fact('counts', user)
+    over = any(same(user, each) for each in fact('above', person))
+    if not (over or administrator) or not fact('counts', user) or fact('some_colleague', person):
         return False
-    return over or not _some(up)
+    return over or not fact('some_above', person)
 
 
 def full_name(user):

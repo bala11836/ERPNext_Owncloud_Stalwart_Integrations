@@ -209,6 +209,15 @@ class Problems(unittest.TestCase):
         self.assertEqual(self.row('HELP-1')['repeat_count'], 4)
         self.assertEqual(set(json.loads(self.row('HELP-1')['people'])), {MEENA, RAVI})
 
+    def test_each_pair_has_its_own_number_and_hears_only_of_that(self):   # the review of 27 December 2026
+        pair = lambda person, about: self.as_(person, self.problems.raise_problem, 'HELP', 'take', 'no_session', person, 'x', about)
+        self.assertEqual([pair(MEENA, 'a@example.com'), pair(RAVI, 'a@example.com'), pair(MEENA, 'b@example.com'), pair(MEENA, 'A@example.com')],
+                         ['HELP-1', 'HELP-2', 'HELP-3', 'HELP-1'])
+        self.assertLessEqual(max(len(row['fault']) for row in self.db.rows['System Alert'].values()), 140)
+        self.as_(MD, self.problems.take, 'HELP-2')
+        self.as_(MD, self.problems.solve, 'HELP-2', 'x')
+        self.assertEqual(self.told(), [(RAVI, 'Problem HELP-2 is solved.')])
+
     def test_a_number_is_not_used_again_after_the_alert_is_deleted(self):
         self.help_()
         self.db.rows['System Alert'].clear()

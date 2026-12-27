@@ -288,7 +288,7 @@ func TestSessionWithARealWindow(t *testing.T) {
 	msgs := make(chan Message, 10)
 	s, err := New(Options{AppPID: uint32(os.Getpid()), Send: func(m Message) { msgs <- m },
 		WhoIs: func(context.Context, string) (*apitype.WhoIsResponse, error) { return relay(RelayTag), nil },
-		ERP:   &fakeERP{s: State{Allowed: true, State: "taken", Helper: "Priya", Attempt: 1}}})
+		ERP:   &fakeERP{s: State{Allowed: true, State: "taken", Helper: "Priya", Relay: relayName, Attempt: 1}}})
 	if err != nil {
 		t.Fatal(err)
 	}

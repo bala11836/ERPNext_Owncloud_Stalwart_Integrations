@@ -6,11 +6,13 @@ device that fell silent, a sign-in that ended, a helper who may not help any mor
 written by the next call that may write, at the latest by the job every 5 minutes (`sweep`).
 
 `attempt` counts up whenever a helper takes the request or asks again. The relay gets the device's name once for each attempt
-(`redeemed`), and the device takes one connection for each. No picture, page or route is ever kept.
+(`redeemed`), and the device takes one connection for each. The row's name is the view's id: the two Desks concerned, the device and
+the relay know it, nobody else. Whoever may help sees `offer`, another random word, good for `take` only. No picture, page or route is ever kept.
 The request's row says how it is now; every time somebody took it has a line of its own, `Help Attempt`, that nothing overwrites.
 Written with AI assistance (Claude).
 """
 import datetime
+import functools
 import json
 import secrets
 import time
@@ -24,7 +26,7 @@ WAITING, TAKEN, ALLOWED, ENDED = 'waiting', 'taken', 'allowed', 'ended'
 OPEN = (WAITING, TAKEN, ALLOWED)
 REASONS = ('cancelled', 'declined', 'no_answer', 'ended_person', 'ended_helper', 'lost', 'time_limit', 'not_allowed', 'cover_failed',
            'signed_out')
-FIELDS = ['name', 'kind', 'person', 'state', 'reason', 'helper', 'helper_session', 'device', 'machine_key', 'session', 'asked_at',
+FIELDS = ['name', 'offer', 'kind', 'person', 'state', 'reason', 'helper', 'helper_session', 'device', 'machine_key', 'session', 'asked_at',
           'waiting_since', 'taken_at', 'attempt', 'allowed_at', 'until', 'ended_at', 'device_seen', 'redeemed', 'moments']
 # These times are read by people, in the site's time. What ends by them is counted by `moments`, the same in seconds of the real
 # time: an administrator can change the site's time zone, and that must make no view longer.
@@ -34,6 +36,19 @@ SILENT_SECONDS = 75           # a device in a view asks every 20 seconds and giv
 GRACE_SECONDS = 60            # for the way of a taken request to the device and back
 WAIT_HOURS = 12               # a request nobody answered ends with the working day
 AGAIN_MINUTES = 10            # so long the same helper may ask again, after no answer or a lost connection
+
+
+def quiet(call):
+    """An error in this call is told by its kind only. Frappe's own entry has the values of the variables, the view's id among them."""
+    @functools.wraps(call)
+    def told(*args, **more):
+        try:
+            return call(*args, **more)
+        except Exception as error:  # noqa: BLE001 - nothing half done stays, and it is no yes
+            frappe.db.rollback()
+            frappe.log_error(title=f'Help: {call.__name__} could not be done', message=type(error).__name__)
+            return {'ok': False, 'code': 'not_available'}
+    return told
 
 
 def now():
@@ -67,9 +82,13 @@ def older(row, field, **span):
     return at is None or time.time() - at > datetime.timedelta(**span).total_seconds()
 
 
-def late(row):
+def live(name, who):
+    return setting(who) if name == 'setting' else people.live(name, who)
+
+
+def late(row, fact=live):
     """Nobody took it for `support_help_admin_minutes` since it was asked: the administrators may help too, and that stays so."""
-    return older(row, 'asked_at', minutes=setting('support_help_admin_minutes'))
+    return older(row, 'asked_at', minutes=fact('setting', 'support_help_admin_minutes'))
 
 
 def ended(reason, at=None):
@@ -88,16 +107,16 @@ def _plus(row, field, seconds=0):
     return now() + datetime.timedelta(seconds=at - time.time() + seconds) if at is not None else now()
 
 
-def _changes(row):
+def _changes(row, fact=live):
     """What the time or other records have done to this request since it was written."""
     if row['state'] not in OPEN:
         return {}
     from erpnext_drive_integrations.portal import sso
-    if not sso.computer_session_live(row['session'], row['person']) or not people.account(row['person']):
+    if not sso.computer_session_live(row['session'], row['person']) or not fact('account', row['person']):
         return ended('signed_out')
     if row['state'] == WAITING:
         return ended('no_answer') if older(row, 'waiting_since', hours=WAIT_HOURS) else {}
-    helps = people.may_help(row['helper'], row['person'], row['kind'], late(row)) and sso.computer_session_live(row['helper_session'], row['helper'])
+    helps = people.may_help(row['helper'], row['person'], row['kind'], late(row, fact), fact) and sso.computer_session_live(row['helper_session'], row['helper'])
     if row['state'] == TAKEN:
         if not helps:
             return back('not_allowed')
@@ -116,9 +135,9 @@ def _changes(row):
     return ended('lost', _plus(row, 'device_seen', seconds=SILENT_SECONDS)) if older(row, 'device_seen', seconds=SILENT_SECONDS) else {}
 
 
-def now_of(row):
+def now_of(row, fact=live):
     """The request as it is at this moment; nothing is written (a GET must not)."""
-    return dict(row, **_with_moments(row, _changes(row))) if row else None
+    return dict(row, **_with_moments(row, _changes(row, fact))) if row else None
 
 
 def _line(row, values, why, at):
@@ -158,6 +177,12 @@ def locked(name):
     return row
 
 
+def offered(offer):
+    """The request the list named so, locked."""
+    name = frappe.db.get_value(DOCTYPE, {'offer': offer}, 'name') if readable(offer) else None
+    return locked(name) if name else None
+
+
 def rows(filters, order_by='asked_at desc', limit=0):
     return [dict(row) for row in frappe.get_all(DOCTYPE, filters=filters, fields=FIELDS, order_by=order_by, limit_page_length=limit)]
 
@@ -171,7 +196,7 @@ def current(filters):
 def create(kind, person, session, device):
     name = secrets.token_hex(16)
     at = now()
-    frappe.get_doc({'doctype': DOCTYPE, 'name': name, 'kind': kind, 'person': person, 'person_name': people.full_name(person)[:140],
+    frappe.get_doc({'doctype': DOCTYPE, 'name': name, 'offer': secrets.token_hex(16), 'kind': kind, 'person': person, 'person_name': people.full_name(person)[:140],
                     'state': WAITING, 'device': device['device'], 'machine_key': device['machine_key'], 'session': session,
                     'attempt': 0, 'redeemed': 0, **_with_moments({}, {'asked_at': at, 'waiting_since': at})}).insert(ignore_permissions=True)
     return name
@@ -211,9 +236,9 @@ def sweep():
         try:
             locked(each['name'])
             frappe.db.commit()
-        except Exception:  # noqa: BLE001 - one that cannot be read does not stop the others
+        except Exception as error:  # noqa: BLE001 - one that cannot be read does not stop the others
             frappe.db.rollback()
-            frappe.log_error(title='Help requests: one could not be looked through')
+            frappe.log_error(title='Help requests: one could not be looked through', message=type(error).__name__)
 
 
 def purge():

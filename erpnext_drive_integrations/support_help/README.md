@@ -42,7 +42,11 @@ guide [help inside the Desk](../../docs/guides/support-help.md); the interface b
 | `support_help_admin_minutes` (Phone App Settings) | 10 | 1 to 60 | owner |
 | `support_help_keep_days` (Phone App Settings) | 365 | 30 to 3650 | owner |
 | `cloud_support_relay` (site configuration) `{"key": ...}` | none: no view | 32 characters or more, a secret | operator |
+| the same, `"node"`: the relay's full name on the private network | none: `viewer` and the device's `view` answer `not_available` | lower case, with its domain, no dot at the end; the devices take no other node | operator |
 | the same, `"host"`: the relay's own name | empty: the Desk's name | a name below the Desk's, or beside it under the same parent domain; anything else: `not_available` and an entry in the error log | operator |
+
+`list` names a request by an id that is good for `take` only; `take` answers `{ok, id}` with the view's id, which every other call wants
+(`list` gives it to its own helper as `view`). At most 5 takes for each helper and request in 10 minutes, then `too_many`.
 
 `take` answers `not_allowed` with `problem` (HELP-4) when the refusal is a fault of ours ([numbered problems](../../docs/guides/admin-alerts.md)).
 

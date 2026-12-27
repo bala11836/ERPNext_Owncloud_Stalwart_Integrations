@@ -124,6 +124,52 @@ sentence is agreed; the alert shows the name or code with `phone_paused`, `phone
 
 ## 4. The rules (logic)
 
+### The three phones, and how each PC checks them
+
+**State:** decided by the owner on 27 December 2026. It replaces "any phone on the list may change the list".
+
+The list of phones says who is who, and every PC reads it that way:
+
+| On the list | Signs updates | Changes the list | Puts in the owner's new phone |
+|:--|:--|:--|:--|
+| `owner` | yes, alone | yes, alone | |
+| `admin`, the administrator | yes, alone | no | together with `helper` |
+| `helper`, the second administrator | **no** | no | together with `admin` |
+
+No phone stands in two places. A real site has an owner and an administrator, and should have a helper; a test site has the owner alone. A new administrator takes the place of the old
+one in the same step. That a real site has two is the server's rule: it asks for no approval of an update without an administrator (`admin_needed`), except for a pause.
+
+**A change of the list counts** when the owner's phone of the list before signed exactly the new one. That covers a new administrator or helper, one taken off, and an owner who passes the
+ownership on while the old phone still works. **One other change counts:** the owner's phone replaced and nothing else, signed by `admin` **and** `helper`. It counts 24 hours after the later
+of the two signatures, and never when a stop is in the file that the old owner's phone signed within those hours. Until it counts, the old list holds, so updates go on.
+
+**What each PC does, whatever the server says**
+
+- It keeps the last list that an owner's phone signed, and beside it a replacement and its stop, once read. A file that leaves out the stop later does not undo it, and a stop that comes late in
+  a later file still takes the new phone back, until that new phone has signed a list of its own.
+- The time is the phones' own. Each says how wrong its clock is, by the server's word; the PC takes the later of the two readings, so a lying server cannot make a signature older.
+- One replacement at a time; a second one counts only after the first was stopped or counts itself. A signature is for one list and one purpose (`phones`, `recovery`, `recovery_stop`).
+
+| Case | What happens |
+|:--|:--|
+| A PC was off for weeks | the file has every step since the beginning; it reads them in order, and a replacement of long ago counts at once, unless stopped |
+| The PC's clock is behind | the new phone counts later there; the administrator's updates go on. Over a day behind: `list_not_yet`, as before |
+| The PC's clock is ahead | the new phone can count too early there. A stop takes it back at the next check |
+| The owner changes the phone as planned | the account's new key phone ends the old one on the server, so it goes the way of a lost phone: two signatures, 24 hours, no visit |
+| Ownership is passed on | the old owner's phone signs the new owner in; if it does not, the two do |
+| One person would be both `admin` and `helper` | refused: one phone cannot stand twice, and the server takes two different people |
+| The owner's phone is lost and there is no helper, or one of the two cannot sign | a new beginning, and a visit to every PC. The administrator goes on signing updates until then |
+| A list in the older form, without roles | refused (`config_phones`, `chain_broken`). No version was ever released, so no Windows PC has one |
+
+**What a hacked update server can still do:** hold things back. It can keep a new list, a replacement **or its stop** from a PC. If `admin` and `helper` act together against the owner *and* the server hides the stop,
+that PC takes their phone after 24 hours, until it reads the stop. It cannot do it with one of the two, and it can invent nothing. **What a thief with the owner's old phone and its unlocked fingerprint can do:**
+stop each replacement; then only the visit is left. **Not enforceable by a PC:** that the two signing phones belong to two people.
+
+**The old phone's stop today:** the server signs the old phone out as soon as the owner's account has its new key phone. Before that, getting ownership back has its own 24 hours, in which the old phone stops everything
+([owner and administrators](owner-and-administrators.md)). After that the stop works only where the old phone still belongs to a working account. A stop from a signed-out phone needs a change of the phone app.
+
+### All rules
+
 | Rule | Who, when, why |
 |:--|:--|
 | An administrator approves each update with the fingerprint, once for all PCs; any one is enough | Owner, 25 December 2026 |

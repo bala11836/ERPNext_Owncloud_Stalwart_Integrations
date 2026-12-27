@@ -217,7 +217,7 @@
       "name": "Content guard at the sign-in service (operator tool)",
       "paths": ["integrations/authentik/content-guard/**", "erpnext_drive_integrations/custom_hr/content_guard.py"],
       "stacks": [],
-      "live": ["in the order of docs/guides/content-privacy.md, section 2: public_key on the ERP, content-guard/content_guard.py in ak shell with the private profile (plan, apply with a receipt, check) and signed_only false, content_guard.start on the ERP, the owner reads its list, then signed_only true, apply and check", "mailbox_approval stays at watch until the owner has agreed the texts in section 8 of that guide and the phone app has the screen; until then the notices stand only in the administrators' error log: read 'Content guard' there and show the owner"],
+      "live": ["in the order of docs/guides/content-privacy.md, section 2: public_key on the ERP, content-guard/content_guard.py in ak shell with the private profile (plan, apply with a receipt, check) and signed_only false, content_guard.start on the ERP, the owner reads its list, then signed_only true, apply and check", "mailbox_approval stays at watch until the owner has agreed the texts in section 8 of that guide and the phone app has the screen; until then the notices stand only in the administrators' error log: read 'Content guard' there and show the owner", "before every planned stop of the ERP: content_guard.start answers without_signature empty, content_guard.changes_on_server lists no mailbox the owner has not decided about, and date -u on the ERP's and the sign-in service's server differs by less than a minute (before and after)"],
       "not_covered": "Not run on any authentik yet. Until start ran the ERP compares nothing and mail works as before."
     },
     {

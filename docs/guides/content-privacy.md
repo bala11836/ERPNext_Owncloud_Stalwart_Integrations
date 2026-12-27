@@ -33,6 +33,10 @@ write Priya's mailbox on their own account.
 5. Documents: the [emergency account](../sop/documents-emergency-account.md).
 6. Optional, not tried: Drive's Admin only by the owner's signature (`drive_admin`, and Drive's role driver `oidc`), see the tool's README.
 
+**Before a planned stop of the business system** (an update, a move), because `watch` ends an hour later: run `content_guard.start`, whose `without_signature` must be empty, and
+`content_guard.changes_on_server`, whose mailboxes would be closed meanwhile: the owner decides about them first. Compare the clocks of the two servers (`date -u` on each, not more than a
+minute apart), also after the stop.
+
 **An installation that already runs** takes the same steps, in the same order. **The way back:** `rollback` with the receipt of the tool, then
 `content_guard.stop`; for the documents app `emergency.rollback`. Each puts back what it found.
 
@@ -67,7 +71,10 @@ write Priya's mailbox on their own account.
   for one hour and renewed every half hour, because every site begins at `watch`: without an end, an administrator could keep that signature and put it back for
   good. **When the business system is away for days,** the setting therefore becomes `on` after at most an hour. The signatures of approved mailboxes have no end: they
   stay open. Closed is only a mailbox that the owner has not approved, until the business system is back.
+  An end more than two hours ahead does not count either, so a wrong clock of the business system makes the setting `on`, never `watch` for a year.
 - **Without the event log the comparison goes on:** people, rules and the setting. That the log cannot be read is told after an hour and every day.
+  An empty log is no proof: the business system stores the setting every half hour, also at `on`, and the log must show that. When it does not for an hour, it
+  counts as not read.
 - **Until a text is agreed the owner sees nothing,** never a bare code; the administrators' error log has it, and it is told as soon as the
   text is there.
 - **A sign-in service that does not answer** is no difference. After an hour the owner is told that nothing could be compared, and again every day it lasts.

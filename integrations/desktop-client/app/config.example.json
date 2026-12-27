@@ -15,5 +15,6 @@
   "name": "Windows client",
   "publisher": "Example",
   "update_url": "https://updates.example.com/windows/updates.list",
-  "trusted_phones": {"v": 2, "product": "WindowsClient", "channel": "stable", "serial": 1, "owner": "MFkwEwYHKoZIzj0CAQYIKoZIzj0DAQcDQgAEj0ekhydA8s78amjVGQ/iCxTTFN7eOrKFlInkQd3zv55+CE4l+u14yFCoYbaTyAFr73cOcTJziY08bepazym2/w=="}
+  "trusted_phones": {"v": 2, "product": "WindowsClient", "channel": "stable", "serial": 1, "owner": "MFkwEwYHKoZIzj0CAQYIKoZIzj0DAQcDQgAEj0ekhydA8s78amjVGQ/iCxTTFN7eOrKFlInkQd3zv55+CE4l+u14yFCoYbaTyAFr73cOcTJziY08bepazym2/w==",
+    "admin": "MFkwEwYHKoZIzj0CAQYIKoZIzj0DAQcDQgAEW5k1SxiJJWnAiv4DnLMH5PoQOJjpf32nE8U78VeA7TIVG6tFjHJVb2n1f2gfqY/aE93+eiDeYLI7Y3tI6LjVQw=="}
 }

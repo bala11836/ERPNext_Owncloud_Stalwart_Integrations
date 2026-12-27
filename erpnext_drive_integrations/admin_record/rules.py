@@ -5,12 +5,18 @@ No Frappe here. The texts are the owner's agreed ones (27 December 2026), word f
 import json
 import re
 from datetime import date, datetime, timedelta
+from pathlib import Path
 from urllib.parse import unquote
+
+from erpnext_drive_integrations.custom_hr import personal_rules
 
 LINE, STATE = 'Admin Record Line', 'Admin Record State'
 KEEP_DAYS = (365, 180, 3650)   # default, least, most; the least is the shortest time the law allows for logs
+MANY_LINES = (20000, 1000, 1000000)   # lines a day that call for a look: default, least, most
+WARN_OWNER = False             # the sentence `many_lines` waits for the owner's word; until then only the server's log says it
 LEAST_DAYS = KEEP_DAYS[1]
 AGAIN_SECONDS = 60             # the same refused try, or the same record opened again, within this time is one
+FLOOD, FLOOD_SECONDS = 600, 600   # more lines than this of one person in ten minutes: repeats are counted, not written one by one
 EARLIER_WEEKS, ENOUGH_WEEKS = 8, 4
 OFTEN = 3                      # refused tries of one kind in a week that move from "Refused" to "Please ask"
 NIGHT = (22, 5)
@@ -19,34 +25,81 @@ NIGHT = (22, 5)
 LOGS = frozenset({'Version', 'Activity Log', 'Permission Log', 'Access Log', 'Deleted Document', 'Console Log', 'Log Settings',
                   'API Request Log', 'Route History', 'View Log', 'Thin Client Web Log', LINE, STATE})
 
-# Personal records by the words of the page.
-PRIVATE = {
-    'Salary Slip': 'salary', 'Bank Details Change Request': 'bank',
-    **dict.fromkeys((
-        'Employee', 'Salary Structure Assignment', 'Additional Salary', 'Employee Tax Exemption Declaration',
-        'Employee Tax Exemption Proof Submission', 'Employee Benefit Application', 'Employee Benefit Claim',
-        'Employee Benefit Ledger', 'Salary Withholding', 'Employee Incentive', 'Retention Bonus', 'Leave Encashment',
-        'Employee Promotion', 'Employee Other Income', 'Payroll Correction', 'Employee Grievance', 'Appraisal',
-        'Employee Separation', 'Exit Interview', 'Full and Final Statement', 'Employee Health Insurance'), 'personnel')}
+# Personal records by the words of the page. Which kinds are personal is the one list of custom_hr/personal_rules.py; beside it
+# only the rows of a salary slip, which are read through their own kind, and health insurance.
+PRIVATE = {**dict.fromkeys((*personal_rules.TYPES, *personal_rules.FACE_TYPES, 'Employee', 'Employee Health Insurance'), 'personnel'),
+           'Salary Slip': 'salary', 'Salary Detail': 'salary', 'Bank Details Change Request': 'bank'}
 # An administrator sees the name, department and phone of a person: opening Employee is daily work, a refusal there is not.
 OPEN_TO_ADMINISTRATORS = frozenset({'Employee'})
 WHATS = ('salary', 'bank', 'id_paper', 'personnel', 'report', 'owner', 'records', 'other')
+# Who may do what: a change of one of these is counted apart.
+ACCOUNTS = frozenset({'User', 'Has Role', 'Role', 'Role Profile', 'Module Profile', 'User Type', 'User Group', 'User Permission', 'DocPerm',
+                      'Custom DocPerm', 'Custom Role', 'DocShare', 'User Invitation', 'OAuth Client', 'Social Login Key', 'LDAP Settings'})
 
+# Frappe undoes what such a request wrote in the database, unless the function commits itself. So a call by GET that is not in QUIET
+# is written down like any other; a page or a record asked for by GET is reading.
+READING = frozenset({'GET', 'HEAD', 'OPTIONS', 'QUERY'})
+QUIET = frozenset(line for line in Path(__file__).with_name('quiet_calls.txt').read_text(encoding='utf-8').splitlines()
+                  if line and not line.startswith('#'))
+RIGHTS = re.compile(r'^frappe\.(core\.(page\.permission_manager|doctype\.(user|role|role_profile|user_permission|user_invitation)|api\.user_invitation)|'
+                    r'share|twofactor)\.|\.(admin_role_set|admin_user_enable|administrator_\w+|owner_role_set|person_block|end_other_sessions)$')
 APPROVE = re.compile(r'(^|_)(approve|decide|reject|apply_workflow)(_|$)')
 PASS_RECORD = 'PC Browser Block'   # a 24-hour pass is saved on this record, with its end
 SETTING = re.compile(r'(^|_)settings?_(set|save|change)|(^|_)(set|save|change|update)_\w*settings?($|_)')
 DELETE = re.compile(r'^(delete|remove|clear|trash|purge|bulk_delete)')
 EXPORT = re.compile(r'export|download_(multi_pdf|template|report|backup)')
-QUIET = re.compile(
-    r'^(get|load|search|is|has|can|list|state|status|count|news|seen|mark|check|ping|validate|view|page|boot|poll|heartbeat|'
-    r'typing|read|sync|trace|refresh|log|login|logout|badges|board|needs|preview|suggest|make_mapped)(_|$)|'
-    r'_(state|status|list|seen|read|get|news|search|query)$|user_settings')
-QUIET_PATHS = re.compile(
-    r'^frappe\.(desk\.(notifications|search|desktop|listview|doctype\.(notification|desktop|list_view))|realtime|'
-    r'model\.utils\.user_settings|client\.(validate_link|is_|get_count))')
 OPEN = {'frappe.desk.form.load.getdoc', 'frappe.client.get', 'frappe.client.get_value', 'frappe.utils.print_format.download_pdf',
         'frappe.www.printview.get_html_and_style'}
-MANY = {'frappe.desk.reportview.get', 'frappe.desk.reportview.get_list', 'frappe.client.get_list', 'frappe.desk.query_report.run'}
+MANY = {'frappe.desk.reportview.get', 'frappe.desk.reportview.get_list', 'frappe.client.get_list', 'frappe.desk.query_report.run',
+        'frappe.desk.query_report.get_data_for_custom_field'}
+# Calls that run the function their caller names: {call: (where its name stands, its first argument, its second)}. That function is
+# what was done. `run_doc_method` names a method of a document instead.
+INNER = {'frappe.model.mapper.make_mapped_doc': ('method', 'source_name', None), 'frappe.model.mapper.map_docs': ('method', 'source_names', None),
+         'frappe.desk.treeview.get_all_nodes': ('tree_method', 'doctype', 'parent'),
+         'frappe.desk.search.search_link': ('query', 'doctype', 'txt'), 'frappe.desk.search.search_widget': ('query', 'doctype', 'txt'),
+         'frappe.client.validate_link_and_fetch': ('query', 'doctype', 'docname'),
+         'frappe.handler.upload_file': ('method', None, None), 'upload_file': ('method', None, None),
+         'erpnext.manufacturing.doctype.workstation.workstation.update_job_card': ('method', None, None)}
+# A method of a document. Frappe's own call, and ours in front of it, take `dt` and `dn`, else `docs`; that of its second interface
+# takes `document`; that of Insights `docs`. What else stands beside them is not looked at.
+ON_DOCUMENT = frozenset({'run_doc_method', 'runserverobj'})
+SECOND = 'frappe.api.v2.run_doc_method'
+# Frappe's door for AI tools: what a tool does, as the request it stands for. The rest of it only describes.
+TOOL_DOOR = '/api/v2/mcp'
+TOOLS = {'list_documents': 'GET', 'count_documents': 'GET', 'get_document': 'GET', 'create_document': 'POST', 'update_document': 'PUT',
+         'delete_document': 'DELETE', 'call_method': 'POST', 'call_document_method': 'POST'}
+TOOLS_TELL = frozenset({'search_doctypes', 'get_doctype_schema', 'search_methods', 'get_method_schema', 'list_document_methods'})
+DOOR_TELLS = frozenset({'initialize', 'ping', 'server/discover', 'tools/list', 'notifications/initialized'})
+# A quiet call that names a personal kind of record opened one. Not these: they show its fields, its rights, a link's title or one's
+# own screen, nothing that stands in a record.
+NAMES_ONLY = frozenset('''
+frappe.desk.search.search_link frappe.desk.search.search_widget frappe.desk.search.get_link_title
+frappe.desk.form.load.getdoctype frappe.desk.listview.get_list_settings frappe.model.utils.user_settings.get frappe.model.utils.user_settings.save
+frappe.client.has_permission frappe.client.get_doc_permissions frappe.client.is_document_amended frappe.realtime.has_permission frappe.share.get_users
+frappe.model.workflow.can_cancel_document frappe.model.workflow.get_common_transition_actions frappe.model.workflow.get_transitions
+frappe.desk.doctype.dashboard_chart.dashboard_chart.get_charts_for_user frappe.desk.doctype.dashboard_chart.dashboard_chart.get_parent_doctypes
+frappe.desk.doctype.number_card.number_card.get_cards_for_user frappe.desk.doctype.kanban_board.kanban_board.get_kanban_boards
+frappe.desk.doctype.global_search_settings.global_search_settings.get_global_search_field_options
+frappe.desk.doctype.list_view_settings.list_view_settings.get_default_listview_fields frappe.desk.doctype.custom_html_block.custom_html_block.get_custom_blocks_for_user
+frappe.desk.doctype_settings.settings_map.get_settings_map frappe.desk.doctype_settings.settings_map.has_settings_map
+frappe.desk.form.grid_import.get_column_map frappe.desk.form.linked_with.get_linked_doctypes frappe.printing.page.print.print.get_print_settings_to_show
+frappe.custom.doctype.custom_field.custom_field.get_fields_label frappe.custom.doctype.customize_form.customize_form.get_orphaned_columns
+frappe.custom.doctype.customize_form.customize_form.get_link_filters_from_doc_without_customisations
+frappe.core.doctype.data_import.data_import.get_import_fields frappe.core.doctype.doctype.doctype.get_row_size_utilization
+frappe.core.doctype.user_permission.user_permission.check_applicable_doc_perm frappe.core.doctype.user_permission.user_permission.get_applicable_for_doctype_list
+frappe.core.page.permission_manager.permission_manager.get_permissions frappe.core.page.permission_manager.permission_manager.get_standard_permissions
+frappe.contacts.address_and_contact.filter_dynamic_link_doctypes frappe.automation_engine.api.get_automation_capabilities
+frappe.email.doctype.email_template.email_template.get_email_templates frappe.studio.api.get_doctype_fields frappe.studio.api.get_sort_fields
+hrms.api.get_doctype_fields hrms.api.get_doctype_states hrms.api.get_permitted_fields_for_write hrms.api.get_workflow
+erpnext_drive_integrations.custom_hr.api.phone_request_status'''.split())
+NAMES_A_KIND = re.compile(r'doctype|(^|_)doc_type$|^document_type$|^dt$|^docs?$|^reference_type$')
+# Our own calls that hand out a file, by names that do not say so.
+FILES = {'erpnext_drive_integrations.' + name for name in ('file_links.erp_files.read', 'file_links.api.fetch', 'file_links.api.chat_file', 'file_links.file_requests.received', 'drive_store.api.file',
+                                                          'onboarding.respond.document_pdf')}
+BANK = {'hrms.hr.page.employee_profile.employee_profile.get_bank_number', 'erpnext_drive_integrations.custom_hr.pay_privacy.get_bank_number'}
+BEFORE = frozenset({'delete', 'rights', 'export'})             # written before the act too
+# Each one written with its name, also in a flood; so is every personal record that was opened (`whole`).
+WHOLE = frozenset({'delete', 'rights', 'export', 'console', 'pass', 'tamper', 'approve', 'setting', 'file'})
 
 
 def _json(value):
@@ -59,79 +112,214 @@ def _json(value):
 
 
 def _word(value):
-    return str(value)[:140] if isinstance(value, (str, int)) and value != '' else None
+    return str(value)[:140] if isinstance(value, (str, int)) and not isinstance(value, bool) and value != '' else None
 
 
-def target(form):
-    """The kind of record and its name (or the report) a call is about; how many names it lists. Never anything else of it."""
-    doc = _json(form.get('doc') or form.get('docs')) or {}
-    doc = doc if isinstance(doc, dict) else {}
+def about(form, call=''):
+    """What a call names: [(kind of record or None, name or None)], the one it acts on first, and how many records it lists.
+    Never anything else of it. A document handed in (`doc`) is what gets saved, whatever `doctype` says beside it."""
+    ran, method = call.partition(':')[:2]
+    if method and ran.rpartition('.')[2] in ON_DOCUMENT:
+        if form.get('dt') and ran != SECOND and not ran.startswith('insights.'):
+            return [(_word(form.get('dt')), _word(form.get('dn')) or _word(form.get('dt')))], None
+        one = _json(form.get('document' if ran == SECOND else 'docs'))
+        one = one if isinstance(one, dict) else {}
+        return [(_word(one.get('doctype')), _word(one.get('name')))], None
+    found, given = [], [each for key in ('doc', 'docs', 'document') for each in _several(_json(form.get(key))) if isinstance(each, dict)]
     names = _json(form.get('items') or form.get('names') or form.get('docnames'))
-    doctype = _word(form.get('doctype') or form.get('dt') or doc.get('doctype')) or _word(form.get('report_name') or form.get('report'))
-    name = _word(form.get('name') or form.get('dn') or form.get('docname') or doc.get('name'))
-    if isinstance(names, list) and names:
-        return doctype, name or _word(names[0]), len(names)
-    return doctype, name, None
+    names = names if isinstance(names, list) else []
+
+    def add(doctype, name):
+        if _word(doctype) and (_word(doctype), _word(name)) not in found:
+            found.append((_word(doctype), _word(name)))
+    name = form.get('name') or form.get('dn') or form.get('docname') or (names[0] if names else None)
+    plain = (form.get('doctype') or form.get('dt') or ('permission_manager' in call and form.get('parent')), name)
+    for each in given:
+        if each.get('doctype') not in [kind for kind, _ in found]:
+            add(each.get('doctype'), each.get('name') or each.get('docname'))
+    # A name beside a document of the same kind, not given: the same record.
+    add(plain[0], plain[1] or next((n for kind, n in found if kind == plain[0]), None))
+    add(form.get('report_name') or form.get('report'), None)
+    listed = len(names) or (len(given) if len(given) > 1 else None)
+    return found or [(None, _word(name))], listed
 
 
-def _kind(verb, call, last):
-    if call in OPEN:
+def _several(value):
+    return value if isinstance(value, list) else [value]
+
+
+def _personal_kind(form):
+    """The first personal kind of record that a call names: beside its name, in the document or in the filters it was given."""
+    def look(values, deeper):
+        for key, value in values.items():
+            if isinstance(value, str) and value in PRIVATE and value not in OPEN_TO_ADMINISTRATORS and NAMES_A_KIND.search(str(key)):
+                return value
+            value = _json(value) if deeper else value
+            found = look(value, False) if deeper and isinstance(value, dict) else next(
+                (each[0] for each in value if isinstance(each, list) and len(each) > 2 and isinstance(each[0], str) and each[0] in PRIVATE and
+                 each[0] not in OPEN_TO_ADMINISTRATORS), None) if deeper and isinstance(value, list) else None
+            if found:
+                return found
+        return None
+    return look(form, True)
+
+
+def whole(act):
+    return act['kind'] in WHOLE or act['kind'] in ('open', 'list') and act['what'] in PERSONAL
+
+
+def _handed(form, name, first, second):
+    """What the function `name` was given by a call that runs it, in the words of `about`."""
+    given = {key: value for key, value in form.items() if key not in (first, second)}
+    one, more = form.get(first), form.get(second)
+    parsed = _json(one)
+    if isinstance(parsed, dict) or isinstance(parsed, list) and any(isinstance(each, dict) for each in parsed):
+        given['doc'] = parsed
+    elif isinstance(parsed, list):
+        given['names'] = parsed
+    elif first == 'doctype' or name.startswith('frappe.client.') or name in OPEN or name in MANY:
+        given.update({key: value for key, value in (('doctype', one), ('name', more)) if value})
+    elif one:
+        given['name'] = one
+    return given
+
+
+def _follow(verb, call, form):
+    """(kind, call, form, the call it came through) of what really runs."""
+    last, quiet = re.split('[./]', call)[-1], call
+    if last in ON_DOCUMENT:
+        last = _word(form.get('method')) or ''
+        quiet = f'{about(form, call + ":")[0][0][0]}:{last}'
+        return _kind(verb, call, last, quiet), f'{call}:{last}'[:140], form, None
+    kind = _kind(verb, call, last, quiet)
+    where, first, second = INNER.get(call) or (None, None, None)
+    name = where and form.get(where)
+    if not name:
+        return kind, call, form, None
+    if not isinstance(name, str):
+        return 'change', call, form, None
+    given, last = _handed({k: v for k, v in form.items() if k != where}, name, first, second), name.rpartition('.')[2]
+    # One that names a function again takes that name from another place of the form than when it is called itself.
+    inner = 'change' if name in INNER or last in ON_DOCUMENT else _kind(verb, name, last, name)
+    return (kind, call, form, None) if inner is None else (inner, name[:140], given, call)
+
+
+def _kind(verb, call, last, quiet):
+    if verb == 'OPTIONS':   # Frappe answers it before it looks at the call
+        return None
+    if call in OPEN or call in BANK:
         return 'open'
     if call in MANY:
         return 'list'
-    if 'system_console' in call or last == 'execute_code':
+    if quiet in QUIET:
+        return None
+    if 'system_console' in call or last in ('execute_code', 'console_execute'):
         return 'console'
     if EXPORT.search(last):
         return 'export'
-    if last.startswith('download'):
+    if last.startswith('download') or call in FILES:
         return 'file'
-    for pattern, kind in ((DELETE, 'delete'), (APPROVE, 'approve'), (SETTING, 'setting')):
-        if pattern.search(last):
-            return kind if verb != 'GET' else None
-    return None if QUIET.search(last) or QUIET_PATHS.search(call) or verb == 'GET' else 'change'
+    if RIGHTS.search(call):
+        return 'rights'
+    return next((kind for pattern, kind in ((DELETE, 'delete'), (APPROVE, 'approve'), (SETTING, 'setting')) if pattern.search(last)), 'change')
 
 
-def act(verb, path, form, status, is_single=lambda doctype: False):
-    """What one request was, or None when it is nothing to write down: {'kind', 'what', 'call', 'type', 'name', 'rows'}.
-    A refusal is always written; reading only where it is personal or a record of what people did; anything that is not known
-    to be reading counts as a change."""
-    form = form if hasattr(form, 'get') else {}
+METHOD = re.compile(r'/api/(?:v1/)?method/([^/]+)(?:/.*)?|/api/v2/method/(?:([^/]+)/)?([^/]+)/?', re.DOTALL)
+RECORD = re.compile(r'/api/(?:v\d/)?(?:resource|document)/([^/]+)(?:/(.+?))??(?:/method/([^/]+))?/?', re.DOTALL)
+
+
+def _tool(form):
+    """(verb, method, record, form) of one request at the door for AI tools, or None when it only asks what there is. `method` and
+    `record` as METHOD and RECORD find them in a path."""
+    if form.get('method') in DOOR_TELLS:
+        return None
+    asked = form.get('params') if isinstance(form.get('params'), dict) else {}
+    tool, given = asked.get('name'), asked.get('arguments') if isinstance(asked.get('arguments'), dict) else {}
+    if form.get('method') != 'tools/call' or not isinstance(tool, str) or tool not in TOOLS:
+        return None if isinstance(tool, str) and tool in TOOLS_TELL else ('POST', None, None, {})
+    args = given.get('args' if tool.startswith('call_') else 'data')
+    args = {key: value for key, value in (args if isinstance(args, dict) else {}).items() if key != 'cmd'}
+    if tool == 'call_method':
+        return 'POST', (None, _word(given.get('method')) or '', None, None), None, args
+    name = str(given['name']) if given.get('name') not in (None, '') else None
+    return TOOLS[tool], None, (None, _word(given.get('doctype')) or '', name, _word(given.get('method')) if tool == 'call_document_method' else None), args
+
+
+def act(verb, path, form, status, is_single=lambda doctype: False, personal_report=lambda name: False):
+    """What one request was, or None when it is nothing to write down: {'kind', 'what', 'call', 'type', 'name', 'rows'}, and where
+    it applies 'also' (what else it named), 'path' (when a `cmd` ran instead of it) and 'failed'. A refusal is always written;
+    reading only where it is personal or a record of what people did; any other call that is not in QUIET counts as a change, by GET
+    too, also when it ended with an error. A call that runs the function its caller names is what that function is."""
+    form = asked = form if hasattr(form, 'get') else {}
+    door = False
     path = unquote(path or '/')
-    doctype, name, listed = target(form)
-    method = re.fullmatch(r'/api/(?:v\d/)?method/([\w.]+)(?:/.*)?', path)
-    record = re.fullmatch(r'/api/(?:v\d/)?(?:resource|document)/([^/]+)(?:/(.+?))?(?:/method/(\w+))?/?', path)
-    call = method[1] if method else _word(form.get('cmd')) or '' if path == '/' else ''
+    # Frappe runs `cmd` first, whatever the path says.
+    call, method, record = str(form.get('cmd') or '')[:140], None, None
+    if not call:
+        method, record = METHOD.fullmatch(path), RECORD.fullmatch(path)
+        door = path.rstrip('/') == TOOL_DOOR and verb == 'POST'
+        if door:
+            tool = _tool(form)
+            if tool is None and status not in (401, 403):
+                return None
+            verb, method, record, form = tool or ('POST', None, None, {})
+        call = SECOND if not door and method and method[3] == 'run_doc_method' and not method[2] else method and (method[1] or (f'{method[2]}/{method[3]}' if method[2] else method[3])) or ''
+    kind = through = None
+    if call:
+        kind, call, form, through = _follow(verb, call, form)
+        personal = kind is None and verb != 'OPTIONS' and (through or call) not in NAMES_ONLY and _personal_kind(form)
+    named, listed = about(form, call)
+    if method and method[2]:
+        named.insert(0, (_word(method[2]), None))
+    doctype, name = named[0]
     if record:
-        doctype, name, call = _word(record[1]), _word(record[2]), record[3] or 'resource'
-        reading = 'open' if name or record[3] else 'list'
-        kind = reading if verb == 'GET' else 'delete' if verb == 'DELETE' else 'change'
-    elif path.startswith(('/private/files/', '/backups/')):
+        named = [(_word(record[1]), _word(record[2]))] + [each for each in named if each[0] and each[0] != record[1]]
+        doctype, name = named[0]
+        runs = verb not in ('PUT', 'PATCH', 'DELETE') and (record[3] or name and (form.get('run_method') or verb == 'POST' and form.get('method')))
+        call = _word(runs) or 'resource'
+        kind = _kind(verb, call, call, f'{doctype}:{call}') if runs else None
+        # Beside what the method did, its answer carries the record.
+        kind = kind or ('open' if name else 'list' if verb in READING else 'change') if runs or verb in READING else 'delete' if verb == 'DELETE' else 'change'
+    elif not call and path.startswith(('/private/files/', '/backups/')):
         kind, call, name = 'file', path.split('/')[1], path[-140:]
-    elif path.startswith('/printview'):
+    elif not call and path.startswith('/printview'):
         kind, call = 'open', 'printview'
     elif call:
-        last = call.rpartition('.')[2]
-        if last == 'run_doc_method':
-            last = _word(form.get('method')) or ''
-            call = f'{call}:{last}'
-        kind = _kind(verb, call, last)
         if kind == 'file':
             name = name or _word(form.get('file_url') or form.get('fid'))
+        if personal:   # it says something of such a record, though it is a quiet call
+            kind = 'open'
+            if doctype != personal:
+                doctype = personal
+                named.insert(0, (doctype, name))
+        if call in BANK:
+            doctype, name = 'Employee', _word(form.get('employee'))
     else:
-        kind = None
-    if kind == 'change' and doctype and is_single(doctype):
+        kind = None if verb in READING else 'change'
+    kinds = [each for each, _ in named if each]
+    if kind in ('change', 'delete') and ACCOUNTS.intersection(kinds):
+        kind = 'rights'
+    if kind == 'change' and any(is_single(each) for each in kinds):
         kind = 'setting'
     if kind == 'change' and doctype == PASS_RECORD and (_json(form.get('doc') or form.get('docs')) or form).get('pass_until'):
         kind = 'pass'
-    kind = 'refused' if status in (401, 403) else kind if status < 400 else None
-    what = PRIVATE.get(doctype) or ('records' if doctype in LOGS else None)
-    if doctype in OPEN_TO_ADMINISTRATORS and kind != 'refused':
-        what = None
-    if '.owner_api.' in call or '.admin_record.' in call:
-        what = 'owner'
-    if kind is None or (kind in ('open', 'list') and not what):
+    failed = status >= 400 and status not in (401, 403)
+    kind = 'refused' if status in (401, 403) else None if failed and kind in ('open', 'list', 'file') else kind
+    if kind is None:
         return None
-    return {'kind': kind, 'what': what or 'other', 'call': (call or path)[:140], 'type': doctype, 'name': name, 'rows': listed}
+    # Every kind it names, so that a harmless one beside it hides nothing.
+    report = _word(form.get('report_name') or form.get('report'))
+    whats = [PRIVATE[each] for each in kinds if each in PRIVATE and (kind == 'refused' or each not in OPEN_TO_ADMINISTRATORS)]
+    whats += ['bank'] if call in BANK else ['report'] if report and personal_report(report) else []
+    whats += ['records'] if LOGS.intersection(kinds) else []
+    what = 'owner' if '.owner_api.' in call or '.admin_record.' in call else whats[0] if whats else None
+    if kind in ('open', 'list') and not what:
+        return None
+    others = ', '.join(' '.join(filter(None, each)) for each in named if each[0] and each != (doctype, name))
+    more = {'also': others[:140], 'path': path[:140] if asked.get('cmd') and path != '/' else None, 'failed': failed,
+            'through': f'{TOOL_DOOR}, {through}' if door and through else TOOL_DOOR if door else through}
+    return dict({'kind': kind, 'what': what or 'other', 'call': (call or path)[:140], 'type': doctype, 'name': name, 'rows': listed},
+                **{key: value for key, value in more.items() if value})
 
 
 def rows(answer):
@@ -169,12 +357,17 @@ def day_text(value):
 ONE_MANY = {'approve': ('1 approval', '{n} approvals'), 'pass': ('1 pass with a reason', '{n} passes with a reason'),
             'setting': ('1 setting changed', '{n} settings changed'), 'delete': ('1 record deleted', '{n} records deleted'),
             'export': ('1 report exported', '{n} reports exported'), 'file': ('1 file downloaded', '{n} files downloaded'),
-            'change': ('1 record changed', '{n} records changed')}
+            'change': ('1 record changed', '{n} records changed'), 'rights': ('1 change of accounts and rights', '{n} changes of accounts and rights'),
+            'console': ('the console used once', 'the console used {n} times'), 'log': ('1 log opened', '{n} logs opened'),
+            'failed': ('1 action ended with an error', '{n} actions ended with an error')}
 TRIED = {'salary': ('a salary slip', 'salary slips'), 'bank': ('bank details', 'bank details'), 'id_paper': ('an ID paper', 'ID papers'),
          'personnel': ('a personnel record', 'personnel records'), 'report': ('a report with personal data', 'reports with personal data'),
-         'owner': ("the owner's page", "the owner's page")}
+         'owner': ("the owner's page", "the owner's page"), 'records': ('a log', 'logs')}
+TRIED_OTHER = 'tried {times} to do something else that is not allowed.'
+FLOODED = 'did more than {n} actions within ten minutes on {moment}.'
 PERSONAL = ('salary', 'bank', 'id_paper', 'personnel', 'report')
-# Unusual: at least this many in the week, and more than three times this person's highest week before.
+# Unusual: at least this many in the week, and more than three times this person's highest week before, the busiest one left out:
+# one busy week does not raise the line for the eight that follow.
 UNUSUAL = {'export': (5, 'exported {n} reports this week. Usually {usual}.'), 'delete': (10, 'deleted {n} records this week. Usually {usual}.'),
            'setting': (10, 'changed {n} settings this week. Usually {usual}.')}
 FILES_LEAST, TIMES_MORE = 50, 3
@@ -184,11 +377,23 @@ def _times(n):
     return {1: 'once', 2: 'twice'}.get(n, f'{n} times')
 
 
+def _times_done(each):
+    return each.get('times') or 1
+
+
 def _sums(acts):
     found = {}
     for each in acts:
-        found[each['kind']] = found.get(each['kind'], 0) + (each.get('rows') or 1 if each['kind'] == 'delete' else 1)
+        kind = 'failed' if each.get('failed') and each['kind'] != 'refused' else \
+            'log' if each['kind'] in ('open', 'list') and each['what'] == 'records' else each['kind']
+        found[kind] = found.get(kind, 0) + (each.get('rows') or 1 if kind == 'delete' else 1) * _times_done(each)
     return found
+
+
+def settle(acts):
+    """Without the lines written before an act whose end is written too. One whose end never came stays, and counts as done."""
+    ended = {a['begun'] for a in acts if a.get('begun') and not a.get('intent')}
+    return [a for a in acts if not (a.get('intent') and a.get('begun') in ended)]
 
 
 def _counted(acts):
@@ -205,6 +410,10 @@ def _usual(numbers):
     return sorted(numbers)[len(numbers) // 2]
 
 
+def _highest(numbers):
+    return sorted(numbers)[-2] if len(numbers) > 1 else max(numbers)
+
+
 def whole_weeks(first, since):
     """How many whole weeks were recorded before the week of `first`, the record having begun on the day `since`."""
     return max(0, (first - monday(since + timedelta(days=6))).days // 7) if since else 0
@@ -214,7 +423,7 @@ def page(acts, first, since):
     """One administrator's week: {heading: [sentence, ...]}, only facts. `acts`: this person's lines with `at` in the site's
     time; `first`: the Monday; `since`: the day the record began."""
     weeks = {}
-    for each in acts:
+    for each in settle(acts):
         weeks.setdefault(monday(each['at'].date()), []).append(each)
     mine = sorted(weeks.get(first, []), key=lambda a: a['at'])
     inside = [a for a in mine if a.get('window') and a['kind'] not in ('refused', 'tamper')]
@@ -228,26 +437,37 @@ def page(acts, first, since):
         if each['kind'] in ('open', 'list', 'export') and each['what'] in PERSONAL and not each.get('case'):
             opened.setdefault((each['what'], each['at'].date()), []).append(each)
     for (what, _day), found in opened.items():
-        n, (one, many) = sum(a.get('rows') or 1 for a in found), TRIED[what]
+        n, (one, many) = sum(((a.get('rows') or 1) - a.get('had', 0)) * _times_done(a) for a in found), TRIED[what]
         ask.append(f'opened {one if n == 1 or one == many else f"{n} {many}"} on {moment(found[0]["at"])}.')
     for what, (one, many) in TRIED.items():
-        n = sum(a['kind'] == 'refused' and a['what'] == what for a in week)
+        n = sum(_times_done(a) for a in week if a['kind'] == 'refused' and a['what'] == what)
         if n >= OFTEN:
             ask.append(f'tried {n} times to open {many}. It was refused.')
         elif n:
             refused.append(f'tried {_times(n)} to open {one}.')
+    n = sum(_times_done(a) for a in week if a['kind'] == 'refused' and a['what'] == 'other')
+    if n:
+        refused.append(TRIED_OTHER.format(times=_times(n)))
+    floods = {}
+    for each in week:
+        if each.get('flood'):
+            floods.setdefault(each['at'].date(), each['at'])
+    unusual += [FLOODED.format(n=FLOOD, moment=moment(when)) for when in floods.values()]
     if len(earlier) >= ENOUGH_WEEKS:
         sums, before = _sums(week), [_sums(w) for w in earlier]
-        if sums.get('file', 0) >= FILES_LEAST and sums['file'] > TIMES_MORE * max(b.get('file', 0) for b in before):
-            days = [a['at'].date() for a in week if a['kind'] == 'file']
-            top = max(sorted(set(days)), key=days.count)
-            unusual.append(f'downloaded {days.count(top)} files on {top:%A}. No reason given.')
+        if sums.get('file', 0) >= FILES_LEAST and sums['file'] > TIMES_MORE * _highest([b.get('file', 0) for b in before]):
+            days = {}
+            for each in week:
+                if each['kind'] == 'file':
+                    days[each['at'].date()] = days.get(each['at'].date(), 0) + _times_done(each)
+            top = max(sorted(days), key=days.get)
+            unusual.append(f'downloaded {days[top]} files on {top:%A}. No reason given.')
         for kind, (least, sentence) in UNUSUAL.items():
             n, others = sums.get(kind, 0), [b.get(kind, 0) for b in before]
-            if n >= least and n > TIMES_MORE * max(others):
+            if n >= least and n > TIMES_MORE * _highest(others):
                 unusual.append(sentence.format(n=n, usual=_usual(others)))
         n, others = _nights(week), [_nights(w) for w in earlier]
-        if n >= 2 and n > max(others):
+        if n >= 2 and n > _highest(others):
             usual = _usual(others)
             unusual.append(f'worked at night on {n} days, between 22:00 and 05:00. Usually {f"on {usual}" if usual else "never"}.')
     found = {'Please ask': ask, 'Unusual': unusual, 'Normal': _counted(week), 'Refused': refused, 'During the migration': _counted(inside)}
@@ -265,6 +485,9 @@ TEXTS = {
     'numbers': 'Record of {day}: {count} actions. Check number {number}.',
     'tamper': '{name} tried to change the records about administrators on {moment}. It was refused.',
     'missing': 'The record of {day} is missing. Call the person who runs the server.',
+    'late': 'The record of {day} was closed more than a day late.',
+    'lost': 'Something administrators did could not be recorded. Call the person who runs the server.',
+    'many_lines': '{name} did {n} things on {day}, far more than usual. Call the person who runs the server.',   # not sent yet: WARN_OWNER
     'changed': 'The records about administrators were changed. Call the person who runs the server.',
     'turned_on': 'The weekly report was turned on.',
     'turned_off': 'The weekly report was turned off.',
@@ -275,11 +498,40 @@ def text(code, **values):
     return TEXTS[code].format(**values)
 
 
-def keep_days(value):
+def keep_days(value, among=KEEP_DAYS):
     """The site config's number, never below the least; anything that is no number is the default."""
-    default, least, most = KEEP_DAYS
+    default, least, most = among
     return max(least, min(most, value)) if isinstance(value, int) and not isinstance(value, bool) else default
 
 
 def shown(at):
     return at.strftime('%Y-%m-%d %H:%M:%S') if isinstance(at, datetime) else str(at)[:19]
+
+
+# ---------- what does not fit ----------
+
+def runs(numbers):
+    """Numbers that follow each other as one break: ['changed:<first>:<last>']."""
+    found = []
+    for number in sorted(set(numbers)):
+        if found and found[-1][1] == number - 1:
+            found[-1][1] = number
+        else:
+            found.append([number, number])
+    return [f'changed:{first}:{last}' for first, last in found]
+
+
+def not_told(problems, told):
+    """The problems the owner has not heard of. A part of a break told before (its old lines are deleted day by day) is no news."""
+    known = sorted([int(n) for n in p.split(':')[1:]] for p in told if p.startswith('changed:'))
+    new = []
+    for problem in problems:
+        if problem.startswith('changed:'):
+            first, last = map(int, problem.split(':')[1:])
+            for a, b in known:
+                first = b + 1 if a <= first <= b else first
+            if first <= last:
+                new.append(problem)
+        elif problem not in told:
+            new.append(problem)
+    return new

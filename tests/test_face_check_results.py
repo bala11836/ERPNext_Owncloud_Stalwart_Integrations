@@ -60,11 +60,13 @@ frappe.utils = utils
 access_log = types.ModuleType('frappe.core.doctype.access_log.access_log')
 access_log.logged = []
 access_log.make_access_log = lambda **kw: access_log.logged.append(kw)
+frappe._ = lambda text: text
 sys.modules.update({'frappe': frappe, 'frappe.utils': utils, 'frappe.core': types.ModuleType('frappe.core'),
                     'frappe.core.doctype': types.ModuleType('frappe.core.doctype'),
                     'frappe.core.doctype.access_log': types.ModuleType('frappe.core.doctype.access_log'),
                     'frappe.core.doctype.access_log.access_log': access_log})
 
+from erpnext_drive_integrations.custom_hr import access as report_access  # noqa: E402
 from erpnext_drive_integrations.custom_hr import app_settings, face_settings  # noqa: E402
 from erpnext_drive_integrations.custom_hr.report.face_check_results import face_check_results as report  # noqa: E402
 
@@ -104,7 +106,8 @@ class Report(unittest.TestCase):
         frappe.get_all = get_all
         fake_service = types.ModuleType('erpnext_drive_integrations.custom_hr.face_service')
         fake_service.rules = lambda: {'match': self.line, 'floor': 0.25}
-        patches = [mock.patch.dict(sys.modules, {fake_service.__name__: fake_service}),
+        patches = [mock.patch.object(report_access, 'sees_people', lambda user=None: False),
+                   mock.patch.dict(sys.modules, {fake_service.__name__: fake_service}),
                    mock.patch.object(app_settings, 'values', lambda **k: app_settings.resolve(self.stored)),
                    mock.patch.object(face_settings, 'value', lambda key: face_settings.resolve(self.stored_face())[key])]
         for p in patches:
@@ -119,8 +122,8 @@ class Report(unittest.TestCase):
         return report.execute(dict(FILTERS, view=view, **extra))
 
     # ---------- who may open it ----------
-    def test_only_the_admin_and_the_hr_head_get_rows(self):
-        for user in ('hr-exec@x', 'sup@x', 'nobody@x'):
+    def test_only_the_hr_head_and_the_owner_get_rows(self):
+        for user in ('hr-exec@x', 'sup@x', 'nobody@x', 'admin@x'):
             frappe.session.user = user
             frappe.local.response = {}
             with self.assertRaisesRegex(PermissionError, '^You are not allowed to see this report.$', msg=user):
@@ -128,23 +131,19 @@ class Report(unittest.TestCase):
             self.assertEqual(frappe.local.response.get('code'), 'not_allowed')
         self.assertEqual(access_log.logged, [], 'a refused view reads nothing and logs nothing')
         self.assertEqual(self.queries, [], 'a refused view reads nothing')
-        for user in ('hr-head@x', 'admin@x'):
-            frappe.session.user = user
-            self.assertTrue(self.run_report()[1], user)
-
-    def test_the_owner_may_narrow_it_to_one_role_and_never_widen_it(self):
-        self.stored = {'face_report_roles': 'System Manager'}
-        with self.assertRaises(PermissionError):
-            self.run_report()
-        frappe.session.user = 'admin@x'
+        frappe.session.user = 'hr-head@x'
         self.assertTrue(self.run_report()[1])
-        with self.assertRaises(app_settings.SettingError):
-            app_settings.resolve({'face_report_roles': 'System Manager\nHR User'})
+        with mock.patch.object(report_access, 'sees_people', lambda user=None: user == 'admin@x'):   # the owner, an administrator
+            frappe.session.user = 'admin@x'
+            self.assertTrue(self.run_report()[1])
+
+    def test_no_other_role_can_be_named(self):
+        for roles in ('System Manager', 'HR Manager\nSystem Manager', 'HR User'):
+            with self.assertRaises(app_settings.SettingError):
+                app_settings.resolve({'face_report_roles': roles})
         setting = app_settings.BY_KEY['face_report_roles']
         self.assertEqual((setting.default, setting.owner_only, setting.phone),
-                         (['System Manager', 'HR Manager'], True, False))
-        with self.assertRaisesRegex(app_settings.SettingError, 'only the owner'):
-            app_settings.validate({'face_report_roles': 'HR Manager'}, {}, owner=False)
+                         (['HR Manager'], True, False))
 
     # ---------- every view is logged ----------
     def test_every_view_writes_who_what_and_the_filters_in_the_access_log(self):
@@ -205,8 +204,8 @@ class Report(unittest.TestCase):
         with self.assertRaisesRegex(Refused, '92 days'):
             report.execute({'from_date': '2026-09-30', 'to_date': '2026-12-31'})
 
-    def test_only_the_on_screen_run_even_for_a_system_manager(self):
-        frappe.session.user = 'admin@x'
+    def test_only_the_on_screen_run_even_for_the_hr_head(self):
+        frappe.session.user = 'hr-head@x'
         refused = ['frappe.desk.query_report.export_query',
                    'frappe.email.doctype.auto_email_report.auto_email_report.download',
                    'frappe.email.doctype.auto_email_report.auto_email_report.send_now',
@@ -295,7 +294,8 @@ class Settings(unittest.TestCase):
         self.assertIs(definition['prepared_report'], 0, 'a prepared report would skip the role check and the log')
         self.assertIs(definition['disable_prepared_report_automation'], 1,
                       'Frappe v16 switches a report to prepared after one run over 15 seconds')
-        self.assertEqual({r['role'] for r in definition['roles']}, set(app_settings.FACE_REPORT_ROLES))
+        self.assertEqual({r['role'] for r in definition['roles']}, {*app_settings.FACE_REPORT_ROLES, 'System Manager'},
+                         'the Desk lists it for the owner too; the server refuses every other administrator')
         source = (folder / 'face_check_results.py').read_text(encoding='utf-8')
         self.assertNotIn('log_error', source, 'nothing of a face check goes into the error log')
 

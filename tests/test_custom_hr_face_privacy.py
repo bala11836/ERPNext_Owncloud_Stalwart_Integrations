@@ -83,6 +83,11 @@ class Base(unittest.TestCase):
         from erpnext_drive_integrations.custom_hr import teams
         self.saved_teams = {n: getattr(teams, n) for n in ('is_hr_exec', 'may_register_at')}
         teams.is_hr_exec = lambda site, user: False
+        from erpnext_drive_integrations.custom_hr import access
+        # Owner, 27 December 2026: an administrator (`manager` here) learns no names; the owner does, while an administrator.
+        seen = mock.patch.object(access, 'sees_people', lambda user=None: user == 'owner')
+        seen.start()
+        self.addCleanup(seen.stop)
         teams.may_register_at = lambda site, user: user in ('hr', 'manager')
         face_service.recordable = lambda site, user, employees, shift=None: {'EMP-MINE', 'EMP-MINE-2'} & set(employees)
         self.required = False
@@ -201,11 +206,11 @@ class Recordable(Base):
 class DuplicateMessage(Base):
     def test_only_hr_and_the_manager_learn_whose_face_it_is(self):
         FRAPPE.db = types.SimpleNamespace(get_value=lambda *a, **k: 'Worker Other')
-        for user in ('sup', 'eng', 'pm'):
+        for user in ('sup', 'eng', 'pm', 'manager'):
             message = face_service.duplicate_message(user, 'EMP-OTHER')
             self.assertNotIn('EMP-OTHER', message, user)
             self.assertNotIn('Worker Other', message, user)
-        for user in ('hr', 'manager'):
+        for user in ('hr', 'owner'):
             self.assertIn('Worker Other (EMP-OTHER)', face_service.duplicate_message(user, 'EMP-OTHER'))
 
 
@@ -444,8 +449,8 @@ class LookAlike(Base):
         self.assertIn('already enrolled as Twin Other (EMP-TWIN)', str(refused.exception))
         self.assertEqual(self.records, [])
 
-    def test_hr_and_the_manager_enrol_a_twin_with_a_reason_and_it_is_recorded(self):
-        for user in ('hr', 'manager'):
+    def test_hr_and_the_owner_enrol_a_twin_with_a_reason_and_it_is_recorded(self):
+        for user in ('hr', 'owner'):
             self.records.clear()
             answer = self.enrol(user, TWIN_REASON, PASSED)
             self.assertTrue(answer['look_alike_override'])

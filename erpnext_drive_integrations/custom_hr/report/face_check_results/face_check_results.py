@@ -11,7 +11,8 @@ Never a prepared report (a background run with stored results would skip the rol
 prepared after one run over 15 seconds), a run as a background job is refused, and a period is at most MAX_DAYS, a
 fixed safety limit, so a run stays short.
 
-Who may open it is the owner's setting `face_report_roles` (System Manager, HR Manager); the server refuses anyone
+Who may open it is the owner's setting `face_report_roles` (HR Manager; no administrator since 27 December 2026, the owner's
+account aside); the server refuses anyone
 else (`not_allowed`). Every view is written in Frappe's Access Log (who, this report and its filters, when). There is
 no export, whoever asks: inside a web request the report runs only through Frappe's on-screen `run`; every other path
 (Export, which Frappe allows any System Manager; the server-side report PDF; Auto Email Report's "Download" and
@@ -54,9 +55,9 @@ FAILED_COLUMNS = [
 
 
 def allowed(user):
-    """The roles of the owner's setting `face_report_roles`; nobody else, whatever the Desk shows."""
-    from erpnext_drive_integrations.custom_hr import app_settings
-    return bool(set(app_settings.values()['face_report_roles']) & set(frappe.get_roles(user)))
+    """The roles of the owner's setting `face_report_roles`, and the owner's account; nobody else, whatever the Desk shows."""
+    from erpnext_drive_integrations.custom_hr import access, app_settings
+    return access.sees_people(user) or bool(set(app_settings.values()['face_report_roles']) & set(frappe.get_roles(user)))
 
 
 def face_checks(rows):

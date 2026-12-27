@@ -31,10 +31,12 @@ A: once per system. B: when ownership changes hands. C: when an administrator jo
    in a safe place, not with the phone. Nobody else sees it, the administrator neither.
 5. The owner adds a recovery email **outside the company's own mail** and enters the code sent there. It must be a mailbox only the owner opens.
 6. The owner accepts their registered face.
-7. If the owner will also do administration, they add themselves as an administrator.
-8. **The owner goes through the list of installed people** (name, role, by whom, when), alone, not over the shoulder of the first administrator. Whoever they do not know or
+7. **The owner goes through the list of installed people** (name, role, by whom, when), alone, not over the shoulder of the first administrator. Whoever they do not know or
    want is taken off. Then they confirm. Until then the list comes back and stands in the weekly report; nobody's work waits for it.
-9. **If the list says that there is no HR Head,** the owner installs one the same day: one person who set everything up loses that role at the handover, and approvals of the HR Head wait until then.
+8. **If the list says that there is no HR Head,** the owner installs one the same day (section E): one person who set everything up loses that role at the handover, and approvals of the HR Head wait until then.
+9. The owner names the HR Head's account in Phone App Settings ("Accounts whose link of an Employee record
+   to a user counts") and links the HR Head's own employee record ([how](hr-requests-for-someone.md)). Only now do the people of the company come in ([personal data](personal-data.md)).
+10. If the owner will also do administration, they add themselves as an administrator.
 
 **Before step 3 the first administrator installs** the heads of the departments, the HR Head and any further administrator (section E). After step 4 they can install nobody.
 
@@ -47,6 +49,8 @@ one first.
 2. The owner passes it on, on their own phone. The next owner does A4 to A6.
 3. Until the next owner has confirmed, the present one stays the owner and can take it back.
 4. Go through the phones that approve updates together ([SOP](update-approval-phones.md)): add the new owner's, remove the old one's.
+5. The new owner links the employee records again that the former owner linked: the HR Head's and the administrators'
+   ([how](hr-requests-for-someone.md)). Until then those people are refused on their own requests.
 
 ### C. Administrators
 

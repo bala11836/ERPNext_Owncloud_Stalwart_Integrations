@@ -1240,12 +1240,17 @@ Made against: v16.60.0 (`886ab6a`). See also FRAPPE-5, -7, -8, -18.
 ### FRAPPE-46 The logs of what people did cannot be deleted, shared or shortened (P398)
 
 - **What and why:** Frappe lets a System Manager delete Access Log and Deleted Document, open any log to other roles, shorten the days in Log Settings and switch off the history of
-  changes. `admin_record/guards.py` refuses all of it in a request or a job; only the server itself may. Log Settings is lifted to 180 days for these logs at every save (Frappe's own default is 90).
-- **How:** hooks only (`admin_record/hooks.py`, always loaded): `doc_events` on the logs, Log Settings, Custom DocPerm, DocShare, Custom Field, Property Setter and DocType; `after_request` and
-  `after_job` write what an administrator did. Nothing of Frappe's is patched.
+  changes. Its door for AI tools (`System Settings.enable_mcp`, on by default) is shut by every migrate and opened only on the server. `admin_record/guards.py` refuses all of it in a request or a job; only the server itself may. Log Settings is lifted to 180 days for these logs at every save (Frappe's own default is 90).
+- **How:** hooks (`admin_record/hooks.py`, always loaded): `doc_events` on the logs, Log Settings, Custom DocPerm, DocShare, Custom Field, Property Setter, DocType, Scheduled Job Type (our own
+  job only) and System Settings (the scheduler); the last of `auth_hooks`, the first of `after_request`, `before_job` and `after_job` write what an administrator did. **One patch, in memory:** from
+  the first request of an administrator in a process, `rq.Queue.enqueue_call` also tells the record who queued a job that will run as `Administrator`; Frappe keeps that nowhere. The job itself is unchanged.
 - **Relies on:** the names of the log document types; `clear_old_logs` deleting without document events; `run_log_clean_up` saving Log Settings before it clears; `after_request` running after the
-  rollback of a refused request and before the answer goes out; `after_job` running after failed jobs too; the names of Frappe's calls listed in `admin_record/rules.py`.
-- **Upgrade:** **re-check** on every Frappe release: new log document types, new ways to clear them, and renamed calls. A renamed call is still written, as a change. **Silent** when `after_request` moves.
+  rollback of a refused request and before the answer goes out; `after_job` running after failed jobs too; the names of Frappe's calls listed in `admin_record/rules.py` and `quiet_calls.txt`; `cmd` running before the path is looked at; `Queue.enqueue_call` getting the job as `kwargs` with `user` and `method`;
+  `run_doc_method` taking `dt` or `docs`, in `/api/v2` `document`; the names and arguments of the tools at `/api/v2/mcp` (`rules.TOOLS`).
+- **Upgrade:** **re-check** on every Frappe release: new log document types, new ways to clear them, and renamed calls. A renamed call is still written, as a change. Read new calls that only read into `quiet_calls.txt`. Look for new calls
+  that run a function named by the caller (a parameter that reaches `frappe.get_attr`, `frappe.call` or `import_module`) and put them into `rules.INNER`; the quiet list may hold no name that
+  writes, commits or runs a template or condition of the caller. Last done on 27 December 2026 over the versions in `deployment/upstream-lock.json`. **Silent** when a quiet call starts to write, and when `after_request`,
+  `auth_hooks` or `enqueue_call` move.
 - **Tests:** `tests/test_admin_record.py`, on a stand-in of Frappe. Not run on a real site yet.
 - **Upstream:** nothing to report: Frappe trusts a System Manager on purpose.
 
@@ -1360,7 +1365,27 @@ Made against: v16.60.0 (`1b2d7e0`). See also FRAPPE-5, -7, -8.
 - **How:** `custom_hr/web.py`, `public/custom_hr/launcher.js`.
 - **Upgrade:** none; a candidate for removal.
 
-### HRMS-6 Pay records only for the person, the HR Head and the admin (decisions 13 and 26)
+### HRMS-6 Personal and pay records: the person and the HR Head, no administrator
+
+- **Since 27 December 2026** (owner; it replaces "and the admin" of decisions 13 and 26 below): `custom_hr/personal_*.py`, registered by
+  `custom_hr/personal_hooks.py`. At every migrate Property Setters put the pay fields of Employee on permlevel 1 and the other personal ones on 2 (also
+  `User.birth_date`); the rows of System Manager on every personal type (`personal_rules.TYPES`, read in Frappe HR and ERPNext 16.60.0) become rows
+  of our role Owner Records; three roles Records Window ... get exactly read, write, create, submit and import. We wrap
+  `frappe.desk.form.load.get_versions` and `get_attachments` (the form carries every old value), `File.is_downloadable`, Insights' data source
+  (`Insights Data Source v3`, read again in 3.51.0) and `data_import.download_template` (it can carry records and asks only for read).
+  Since the review of 27 December 2026 also (read in Frappe 16.63.1, ERPNext 16.62.0, Frappe HR 16.60.2): `frappe.utils.jinja.get_jenv`,
+  `Database.sql` (only while a foreign text is rendered), `workflow.get_workflow_safe_globals`, `TemplatePage.render_template` and
+  `desk.search.sanitize_searchfield` (`personal_templates.install`, once in a process; the fingerprints of the apps' own texts are kept in Redis per release, `remember`); mixins on Report, Employee and User; `clear_user_permissions` and
+  `add_user_permissions`; ERPNext's `employee.create_user`, which writes `user_id` past every check (only HR Head, owner or server); HR Manager reads Email Queue, personal mails only. Frappe checks the level of a field in filters, `order_by` and `group_by`
+  itself (`database/query.py`, `check_filter_field_permission`): look at it again, our guide relies on it.
+  **Upgrade: re-check** each of these, new modules for Insights' list (`personal_rules.OPEN_MODULES`, also for texts and reports: `OPEN_TEXT`, `OPEN_REPORTS`), new personal types and fields, and the tests of the SOP [personal data](sop/personal-data.md), "Checks on the test site".
+  **Silent** if a wrapped function moves: old values or files show again.
+  Since the third review also: the arguments of every read Frappe gives a text (`personal_calls.SHAPES`: `model/qb_query.py` execute, `Database.get_value`, `exists`,
+  `count`, `get_single_value`, `get_last_doc`; the forms of fields and filters in `database/query.py`) and the names of its other functions (`personal_templates._PLAIN`; a
+  new one is not there until it is added): **re-check** both at every upgrade; `before_rename` on every record type (`model/rename_doc.py` rewrites links by a query); a mixin on Frappe HR's
+  Employee Transfer (`on_submit` empties the old `user_id`, then inserts the new employee); ERPNext's reports with a party type (`personal_rules.OWED`; `accounts_receivable.py` takes
+  every party type of the account type when none is given). Look for new reports and tools of that kind.
+
 
 - **What:** Frappe HR gives the Employee role read (and on several, write, create, submit or delete) on its pay
   records, filtered by User Permissions. ERPNext's Employee is a tree on `reports_to`, and a User Permission on one's
@@ -1368,7 +1393,7 @@ Made against: v16.60.0 (`1b2d7e0`). See also FRAPPE-5, -7, -8.
   `permissions.has_user_permission` / `get_allowed_docs_for_doctype`). So a manager read the payslips of everyone
   reporting to them (found on the test site, 1 December 2026), and Frappe HR gives HR User every pay record. The owner
   decided (1 December 2026, decisions 13 and 26): pay records are seen only by the person, the HR Head (HR Manager) and
-  the admin (System Manager); nobody shares or assigns them to anyone else; a person still sees their own salary
+  the admin (System Manager; no more since 27 December 2026); nobody shares or assigns them to anyone else; a person still sees their own salary
   package and bank details.
 - **How:** our hooks and settings; nothing of Frappe HR is patched. All in `custom_hr/pay_privacy.py`, registered by
   `custom_hr/pay_hooks.py`, which the root `hooks.py` loads whatever `cloud_features` says:
@@ -1381,7 +1406,7 @@ Made against: v16.60.0 (`1b2d7e0`). See also FRAPPE-5, -7, -8.
     because Frappe 16's `has_controller_permissions` treats any falsy answer as a refusal. Left out: Employee Advance
     and Overtime Slip (their Expense or Leave Approver, often the manager, must read them), Gratuity, Full and Final
     Statement and Arrear (HR roles only), Payroll Entry (no `employee` link).
-  - DocShare and ToDo `validate`: a pay record is shared or assigned only to its person, the HR Head or the admin,
+  - DocShare and ToDo `validate`: a pay record is shared or assigned only to its person or the HR Head,
     never to everyone (Assign To and Assignment Rules make ToDos and share the record).
   - `override_whitelisted_methods`, each running the pay rule first and then the original function:
     - `hrms.payroll.doctype.salary_slip.salary_slip.make_salary_slip_from_timesheet` (it checks only read on the
@@ -1398,8 +1423,7 @@ Made against: v16.60.0 (`1b2d7e0`). See also FRAPPE-5, -7, -8.
     Head or the admin.
   - `after_migrate` (`pay_privacy.setup`, safe to run again):
     - Property Setters move the Employee fields `ctc`, `salary_mode`, `bank_name`, `bank_ac_no`, `iban` and
-      `ifsc_code` to permlevel 1, and Custom DocPerm rows give HR Manager and System Manager read and write at level 1;
-    - System Manager gets read on Employee and on every pay doctype, so "the admin" of decision 26 sees them;
+      `ifsc_code` to permlevel 1, and Custom DocPerm rows give HR Manager read and write at level 1;
     - shares of pay records made before the rule, to anyone it refuses, are deleted; open assignments to them are
       cancelled through Frappe's own assignment removal (so the record's list of assignees follows); assignment
       rules over pay doctypes that name them are disabled (counts logged, never names).
@@ -1432,7 +1456,7 @@ Made against: v16.60.0 (`1b2d7e0`). See also FRAPPE-5, -7, -8.
   **Silent** if a hook stops being called: managers or HR User see pay again. Test on the test site with two made-up
   people, their manager, an HR User and the HR Head: each person lists and opens only their own slip and sees their
   own pay details; the manager and the HR User list only their own and are refused the others' (403), also through a
-  share or an assignment; the HR Head and the admin list all; the Employee form hides the pay fields from everyone but
+  share or an assignment; the HR Head lists all and an administrator none; the Employee form hides the pay fields from everyone but
   the HR Head and the admin.
 - **Tests:** `tests/test_custom_hr_load_and_payslips.py` (offline; Frappe's side only on the test site).
 ### HRMS-7 Work from home on the Leave Application (P174)

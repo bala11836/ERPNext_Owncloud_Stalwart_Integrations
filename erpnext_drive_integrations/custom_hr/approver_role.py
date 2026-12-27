@@ -55,7 +55,7 @@ MARK_FIELD = dict(fieldname=MARK, label='Given with the role Request Approver', 
 SYNCING = 'custom_hr_approver_syncing'
 JOB = 'erpnext_drive_integrations.custom_hr.approver_role.run'
 DIRTY = 'custom_hr_approver_role_dirty'
-UNLIMITED = ('HR Manager', 'HR User', 'System Manager')
+UNLIMITED = ('HR Manager', 'HR User')   # not System Manager: an administrator sees nobody's requests (27 December 2026)
 
 
 def install():
@@ -195,8 +195,9 @@ def run():
 
 def _limited(user):
     """A holder of the role whose roles give no wider read: the role's rights reach only their own people."""
+    from erpnext_drive_integrations.custom_hr.access import sees_people
     roles = set(frappe.get_roles(user))
-    return ROLE in roles and not roles & set(UNLIMITED) and user not in NEVER
+    return ROLE in roles and not roles & set(UNLIMITED) and user not in NEVER and not sees_people(user)
 
 
 def _people(user, doctype):

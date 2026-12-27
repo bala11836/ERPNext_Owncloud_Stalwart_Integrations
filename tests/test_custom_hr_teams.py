@@ -688,6 +688,7 @@ class FacesPerSite(More):
         self.phone, f, t = face_phone, self.frappe, self.m.teams
         self.patch(face_phone, 'member_site_ids', lambda user, role=None: {
             ('sup@x', 'Supervisor'): ['S1'], ('eng@x', 'Verifier'): ['S2']}.get((user, role), []))
+        self.patch(face_phone, 'sees_people', lambda user: user == 'own@x')
         self.patch(t, 'hr_exec_sites', lambda user: ['S3'] if user == 'hrx@x' else [])
         self.patch(self.m.fs, 'project_sites', lambda site: [site])
         self.assignments = {'S1': ['A1', 'A2'], 'S2': ['B1'], 'S3': ['C1']}
@@ -718,7 +719,8 @@ class FacesPerSite(More):
         self.assertEqual(scope('eng@x'), {'B1'}, 'an engineer, a team lead too')
         self.assertEqual(scope('hrx@x'), {'C1'}, 'an HR Exec, at their sites')
         self.assertIsNone(scope('hrh@x'), 'the HR Head: every site')
-        self.assertIsNone(scope('sm@x'), 'the admin: every site')
+        self.assertEqual(scope('sm@x'), set(), 'no administrator, since 27 December 2026')
+        self.assertIsNone(scope('own@x'), 'the owner, while an administrator')
         self.assertEqual(scope('nobody@x'), set())
 
     def download(self, user, since=0, stored=None):

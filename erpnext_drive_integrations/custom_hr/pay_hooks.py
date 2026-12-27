@@ -1,4 +1,4 @@
-"""Pay privacy hooks (owner, 1 December 2026, decisions 13 and 26; custom_hr/pay_privacy.py).
+"""Pay privacy hooks (owner, 1 December 2026, decision 13, and 27 December 2026; custom_hr/pay_privacy.py).
 
 The app's root hooks.py loads this fragment always, also when field attendance (`cloud_features.custom_hr`) is
 switched off: pay records stay private whatever features a site runs. It imports nothing.

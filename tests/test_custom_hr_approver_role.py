@@ -108,9 +108,11 @@ class ApproverRole(unittest.TestCase):
             else list(site.approvers.get((doctype, employee), [])))
         package = types.ModuleType('erpnext_drive_integrations.custom_hr')
         package.hr_requests = hr_requests
+        package.access = types.SimpleNamespace(sees_people=lambda user: user == 'owner@x')
         patch = mock.patch.dict(sys.modules, {
             'frappe': site.frappe, 'erpnext_drive_integrations': types.ModuleType('erpnext_drive_integrations'),
             'erpnext_drive_integrations.custom_hr': package,
+            'erpnext_drive_integrations.custom_hr.access': package.access,
             'erpnext_drive_integrations.custom_hr.hr_requests': hr_requests})
         patch.start()
         self.addCleanup(patch.stop)

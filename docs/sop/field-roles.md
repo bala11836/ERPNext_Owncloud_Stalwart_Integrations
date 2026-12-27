@@ -101,20 +101,20 @@ Find your role below. These rules hold for every role (owner, 1 December 2026):
 
 ### Pay records, for every role
 
-Owner, 1 December 2026 (decisions 13 and 26):
+Owner, 27 December 2026 (it replaces decisions 13 and 26 of 1 December, which let the admin see them):
 
-- **Who sees pay records:** only the person they are for, the HR Head (role HR Manager) and the admin (System
-  Manager). Pay records are payslips, salary structure assignments, additional salaries, tax exemption declarations
+- **Who sees pay records:** only the person they are for and the HR Head (role HR Manager). No administrator sees them, except one
+  record or a window the owner opens ([personal data](personal-data.md)). Pay records are payslips, salary structure assignments, additional salaries, tax exemption declarations
   and proofs, benefit applications, claims and ledger entries, withholdings, incentives, retention bonuses, leave
   encashments, promotions, other income, payroll corrections and bank details change requests.
 - **HR Exec (HR User) sees none of anyone else's pay**, and the HR Head runs payroll.
 - **A manager never sees the pay records of the people reporting to them:** the system shows a manager only their
   own, whatever "reports to" says, also in the Employee record's dashboard and when making a payslip from a
   timesheet.
-- **Nobody shares or assigns a pay record** to anyone but its person, the HR Head or the admin, and never to
+- **Nobody shares or assigns a pay record** to anyone but its person or the HR Head, and never to
   everyone: the system refuses it.
 - **The salary package and bank details on the Employee record** (CTC, salary mode, bank name, account number, IBAN,
-  IFSC code) are shown to the HR Head and the admin only, also on Frappe HR's Employee Profile page and in the
+  IFSC code) are shown to the HR Head only, also on Frappe HR's Employee Profile page and in the
   Employee record's counts. A person sees their own in our app's My HR ("my pay details"), not on the Employee form
   and not in Frappe HR's own phone pages (its profile no longer shows a person their own salary package or bank).
 - **What the HR Head does now, not the HR Exec:**

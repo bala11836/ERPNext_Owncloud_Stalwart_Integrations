@@ -473,7 +473,8 @@ def items(state):
         other = [u for u in (hr if each['role'] == ADMIN else state['admins'] if each['role'] == HR else []) if not rules.among(u, owners)]
         each['both_roles'] = not each['owner'] and same_person(each['user'], other) or None
         each['same_name'] = not each['owner'] and len({role for role, _u in names.get(_word(each['full_name']), ())}) > 1
-        each['was_hr_head'] = each['role'] == ADMIN and rules.among(each['user'], book.get('was_both'))
+        each['was_hr_head'] = each['role'] == ADMIN and (rules.among(each['user'], book.get('was_both')) or HR_ROLE in (
+            (state.get('waiting') or {}).get(each['user']) or ()))   # personal_roles took it at a migrate
     return found
 
 

@@ -2,6 +2,7 @@
 
 Offline, over the stand-in site of `owner_site.py`: its rows, locks and the registered hooks. The live part is the test site.
 """
+import contextlib
 import datetime
 import json
 import sys
@@ -588,6 +589,43 @@ class Installed(OwnerSite):
         self.assertIs(self.done(A, installed.installed_list)['handover_done'], False)
         self.make_owner()
         self.assertIs(self.done(OWNER, installed.installed_list)['handover_done'], True)
+
+    def test_the_first_owner_reads_what_was_done_quietly_during_set_up_until_they_confirm(self):
+        def during(mailboxes, records):
+            part = types.ModuleType('mailbox_access')
+            part.during_setup = mailboxes
+            path = 'erpnext_drive_integrations.custom_hr.mailbox_access'
+            stack = contextlib.ExitStack()
+            stack.enter_context(mock.patch.dict(sys.modules, {path: part} if mailboxes else {path: types.ModuleType('mailbox_access')}))
+            stack.enter_context(mock.patch.object(personal_window, 'during_setup', records, create=True))
+            stack.enter_context(mock.patch.object(fake, 'log_error', create=True))
+            return stack
+        def line(user=OWNER):
+            answer = self.done(user, installed.installed_list)
+            return answer['setup_line'], answer['setup_uncounted']
+        def broken():
+            raise OSError('the registry')
+        with during(lambda: 3, lambda: 5):
+            self.assertEqual(line(A), (None, []), 'not for the administrator')
+        self.make_owner()
+        self.assertEqual(line(), (None, []), 'the other parts do not count yet')
+        for mailboxes, records, said in ((3, 5, 'During set-up, 3 mailboxes were opened in an emergency and 5 personal records were read.'),
+                                         (1, 1, 'During set-up, 1 mailbox was opened in an emergency and 1 personal record was read.'),
+                                         (0, 0, None)):
+            with during(lambda: mailboxes, lambda: records):
+                self.assertEqual(line(), (said, []))
+        with during(None, lambda: 5):
+            self.assertEqual(line(), (None, []))
+        for bad in (broken, lambda: None, lambda: -1):
+            with during(bad, lambda: 5):
+                self.assertEqual(line(), (None, ['mailbox_access']), 'never a wrong 0')
+        with during(lambda: 3, lambda: 5):
+            self.done(OWNER, installed.confirm, self.done(OWNER, installed.installed_list)['mark'])
+            self.assertEqual(line(), (None, []), 'confirmed')
+            self.done(OWNER, ownership.pass_on, PERSON)
+            self.done(PERSON, ownership.confirm, PASSWORD)
+            self.assertTrue(self.done(PERSON, installed.installed_list)['to_confirm'])
+            self.assertEqual(line(PERSON), (None, []), 'only for the first owner')
 
     def test_whether_it_is_quiet_is_asked_in_one_place_and_a_missing_function_is_no(self):
         with mock.patch.object(personal_window, 'quiet', return_value=True, create=True) as asked:

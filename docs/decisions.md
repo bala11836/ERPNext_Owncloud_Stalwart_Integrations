@@ -24,7 +24,7 @@ discussion that led to a decision is not repeated here.
   no "Reading." line; a conversation that began further back than the limit stays out of sight until the room is opened again.
 - **Known limit:** the library may answer a page before its messages are in the app's list. The app may then ask for one page
   more, or show "No conversations yet." for a moment. To be looked at on the phone run.
-- **Where:** `mobile-native` `MatrixChat.kt` (`readBack`, `page`, `readOn`), `ChatScreen.kt`, core `Chat.kt` (`Room.reading`);
+- **Where:** no manual step: the app does it by itself. `mobile-native` `MatrixChat.kt` (`readBack`, `page`, `readOn`), `ChatScreen.kt`, core `Chat.kt` (`Room.reading`);
   tests `p406*` in `MatrixChatTest` and `ChatScreensTest`. AI-assisted by Claude Code.
 
 ### The sign-up survives a second tap and a late answer — P395 (25 December 2026)

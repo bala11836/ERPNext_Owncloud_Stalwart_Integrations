@@ -1,6 +1,6 @@
 # File requests: a file link in mail becomes an upload to us (P397)
 
-**State:** built on 26 December 2026, on no server yet. Off until `cloud_features.file_requests` is true. What was not
+**State:** built on 26 December 2026, reminders and "I will not send it" on 27 December, on no server yet. Off until `cloud_features.file_requests` is true. What was not
 tried is under "Not tested yet".
 
 ## 1. What it is for, and who uses it
@@ -10,9 +10,9 @@ asked by mail to upload the file on our own page; the file is checked for viruse
 
 | Role | What they do |
 |:--|:--|
-| Our people | read "We asked the sender to upload the file to us." beside the mail; for a sender they never wrote to, click the link and choose **Ask**; open the file from the mail that says it is ready |
-| The sender outside | opens the address in our mail, types the code we mail to them, chooses the file. No account, no app; a phone will do |
-| Admin | the set-up on the servers, the three settings, the error log |
+| Our people | read beside the mail what became of it (section 3); for a sender they never wrote to, click the link and choose **Ask**; open the file from the mail that says it is ready |
+| The sender outside | opens the address in our mail, types the code we mail to them, chooses the file, or presses **I will not send it**. No account, no app; a phone will do |
+| Admin | the set-up on the servers, the settings, the alerts, the error log |
 
 ## 2. Setting it up from scratch
 
@@ -21,7 +21,7 @@ Nothing here has been run on a server yet: do it on the test site first.
 1. **Before you start:** mail retention is in place (`integrations/mail/retention.py status` lists no problem), the
    scanner stack runs and was among the profile's `projects` when the ERP was rendered, so that the ERP's `backend`,
    `queue-short` and `queue-long` reach it at `clamav:3310` ([virus scanning](virus-scanning.md); without it every
-   upload waits a day and is dropped), and `company_mail_domains` in File Link Settings lists all our mail
+   upload waits, and is never opened), and `company_mail_domains` in File Link Settings lists all our mail
    domains. **With an empty `company_mail_domains` nobody is noticed as ours and nothing happens.**
 2. **On the mail host**, add this to the private profile of `retention.py`:
 
@@ -70,7 +70,7 @@ Nothing here has been run on a server yet: do it on the test site first.
 
    `keep_days` must be the `retention_days` of the mail archive, so a file goes when its mail goes.
 5. **Proxy:** the routers `cloud-native-file-request-*` in `deployment/config/proxy/cloud-native-clients.yaml` let the
-   page and its four calls through without a sign-in, and nothing else.
+   page and its five calls through without a sign-in, and nothing else.
 6. **Backup:** the files lie in the site's private folder `private/file_requests` (not in `private/files`). The nightly
    backup takes the ERP's whole sites volume (`paths` in `integrations/backup/backup-production.example.json`), so they
    are in it; check that the host's own profile names that volume. `bench backup` does not take them, and neither does
@@ -93,22 +93,39 @@ unread every minute. Leave `cloud_file_requests` in the site config until the ro
    **Ask**. One request for each mail, whoever clicks.
 3. **The mail to the sender** goes to the sender only, in the thread of their mail, and names one of our people and the
    day the address stops working. Other recipients of their mail get nothing.
+   **Reminders.** 24 and 48 hours later the sender gets the same address again, in the thread, to them only. No reminder
+   goes out once the file came (by upload or by mail), the sender said no, or the request ended, nor while a code has
+   opened the upload.
 4. **The page.** Opening the address mails a six-digit code to the sender's address. The right code opens the upload
    for two hours. The file comes in pieces of 4 MB, so a bad connection costs one piece.
+   Beside **Choose file** stands **I will not send it**: the request ends, no mail goes out, and each of our recipients
+   reads "The sender will not send the file." beside the mail and in the Desk's fixed place.
 5. **The check.** The trail first notes the upload: name, SHA-256, size, network address and browser, whatever becomes of
    the file. Then name, kind and content are checked and the virus scanner reads it. If the scanner does not answer,
-   the file waits, nobody can open it, and it is scanned again every minute for a day.
+   the file waits, nobody can open it, and it is tried again every minute for as long as that takes. After an hour
+   our recipients read once, in the thread: "The sender uploaded Plan.pdf. We are still checking it for viruses. You will
+   get it when the check is done.", and administrators get an alert that ends by itself.
 6. **All of our recipients of the first mail are told**, each in a mail of their own in the same thread: "The file you
    were sent is ready" with an address, or that it had a virus and was not kept.
 7. **Opening it.** Any signed-in colleague with the address may download the file. Each opening is recorded. The address
    is in the mail only; administrators see the names of the files in the records and open none with them.
 8. **Answering our mail with the file attached** works too: at most ten files of that mail go through the same checks,
-   and all recipients of the first mail are told. Only the answer to our very request counts, from its sender, while
-   the request waits; files in any other mail of the thread are left alone.
+   and all recipients of the first mail are told. If the scanner does not answer about one of them, all wait together like
+   an upload. Only the answer to our very request or to one of its reminders counts, from its sender, while the request waits; files in any other mail of the thread are left alone.
 9. **The end.** File and records go when they are as old as the mail archive keeps mail. The record of a mail nobody was
    asked for goes after 30 days; its link then opens as any outside link does. Before that, old files may
    move to the archive on the storage server; the page then offers **Ask for it**. The archive answers only a person who
    has come with the address before, and gives them an address of their own that opens the file for nobody else.
+
+### What stands beside the mail
+
+| `state` | Text |
+|:--|:--|
+| `asked` | We asked the sender to upload the file to us. |
+| `received` | The sender has uploaded the file. |
+| `declined` | The sender will not send the file. |
+| `ended` | The sender did not upload the file in time. |
+| `not_asked`, `not_a_file_link` | nothing |
 
 ## 4. The rules
 
@@ -124,6 +141,14 @@ Decided by the owner on 26 December 2026 unless noted.
 | A link that stands only in a quote, an older mail below, an attached mail or a signature asks nobody by itself; a person can still ask | the sender did not send that file now |
 | Nothing by itself for spam, newsletters, lists and automatic mails | no loops, no confirmation that an address is read |
 | At most three automatic requests a day for one sender (`file_request_auto_per_day`), then by click | a limit on what one sender can cause |
+| One reply and up to two reminders, 24 hours apart (owner, 27 December 2026; replaces "one reply for each mail"), also for a request a person asked for | people forget; more would be a nuisance |
+| Reminders are no automatic requests: they neither count among the three a day nor are held back by them. Each goes out once: it is counted under the request's lock, in the transaction that queues its mail | owner; two workers or a restart send no second one |
+| An answer of a machine to a reminder (out of office, a bounce) causes nothing, and the number of reminders is fixed | no loops |
+| The sender may say no, by a button and only after the code (owner, 27 December 2026) | our mail may be forwarded; whoever has only the address must not say no for the sender, and mail filters open addresses by themselves |
+| A file waits for the scanner without a time limit, by upload or by mail (owner, 27 December 2026; replaces "dropped after a day") | a file that was sent must not be lost because our scanner is away |
+| Files that wait take at most 5,000 MB together (`file_request_waiting_max_mb`). Then the page takes no more ("Something went wrong. Try again in a few minutes."), a mail with a file waits in the ERP's mailbox, and its request stays open | the disk must not fill |
+| One fault, one alert: while the scanner's own monitor has its alert `virus-scanner` open, ours (`file-requests-scanner`) stays silent. Ours is for what that monitor cannot see: the scanner runs and the ERP does not reach it (builder) | owner: not both |
+| A link locked by wrong codes shows "We asked the sender ..." until its time is over, then "... in time." (builder; no text was agreed for it) | both sentences are true |
 | The same link a second time (a quoted mail) asks nobody again; an answer to our request asks nobody (builder, for "once" and "no loops") | two automatic systems must not go on answering each other |
 | The sender gets no receipt by mail; the page says that the file was sent | owner |
 | A virus is not named to the sender; the page says "We do not accept this kind of file." (builder) | our mail tells our people; a stranger learns nothing about the scanner |
@@ -151,6 +176,12 @@ asked by itself. A link that a sender writes below their own "Regards" is theref
 server's script writes from its own variables, with a secret that only the script and the ERP know. An
 `Authentication-Results` line somebody adds to a mail is not read. A mail to the mailbox's own address is refused, and a
 copy without a slip is dropped.
+
+**How a reminder has a link that works** (builder, technical). The upload link's secret is not stored. It is made from the
+site's key (`encryption_key`) and the random Message-ID of our request (HMAC-SHA256, `request_rules.upload_token`); the
+record keeps only its hash. A reminder makes the same one again. Who reads the records has the Message-ID but not the key.
+A new secret for each reminder would have needed several valid hashes for one request and is no safer. If the site's key was
+changed, the old links are dead and no reminder goes out.
 
 **Where the address of a kept file can be read** (builder, technical). The record keeps the SHA-256 of its id
 (`link_digest`), no more. The codes, tickets and upload links of a request are kept as hashes with the site's key; the
@@ -180,7 +211,7 @@ file with an address found so leaves a row "Opened" with their name. Who runs th
 | File checks and the scanner | `incoming.py` |
 | Kept files, openings, deleting | `kept_files.py`; for the archive: `old_files.py`; rows from before `link_digest`: `patches/link_digests.py` |
 | Mails | `request_mail.py` |
-| Calls without a sign-in | `request_public.py`: `open_link`, `confirm`, `part`, `finish` |
+| Calls without a sign-in | `request_public.py`: `open_link`, `confirm`, `part`, `finish`, `decline` |
 | Pages | `www/file_request.html`, `www/received_file.html` |
 | Mail server | `integrations/mail/file_mail.py`, `retention.py` (`journal_script`) |
 | Webmail | `integrations/mail/overlay/components/cloud-file-request.tsx`, `overlay/lib/cloud-file-request.ts`, `source-patches.json` |
@@ -199,10 +230,15 @@ The webmail cannot call the ERP itself. Inside the Desk it asks the page around 
   names, and answers that frame, at the webmail's origin: `{source: 'cloud-desk', type: 'file-request', id, state}`.
   When the call fails: `state: null`.
 
-`state` answers `not_a_file_link`, `not_asked`, `asked`, `received` or `ended`. `ask` answers `asked`, `asked_before`,
+`state` answers `not_a_file_link`, `not_asked`, `asked`, `received`, `declined` or `ended`. `ask` answers `asked`, `asked_before`,
 `confirm` (ask the person, then call again with `confirmed: true`) or `not_a_file_link`. Neither answers anything about the
 sender or the other recipients. Without an answer the webmail behaves as before this feature: nothing is shown and the
 link opens as any outside link does. The sites a computer may open are the business of the thin and Windows clients.
+
+**The Desk's fixed place.** `file_requests.news` (GET) answers `{ok: true, news: [{id, event: 'declined'}]}` for the
+signed-in person until `file_requests.seen` (POST, `id`) was called: "The sender will not send the file." Each of our
+recipients reads it for themselves; for a shared address, which is nobody's account, it stands beside the mail only. While
+the switch is off `news` answers `{ok: false, code: 'not_available'}`; for somebody else's `id` `seen` answers `not_found`.
 
 ### Settings
 
@@ -211,6 +247,9 @@ link opens as any outside link does. The sites a computer may open are the busin
 | `file_request_auto_per_day` (File Link Settings): automatic requests to one sender in a day; 0 = only by click | 3 | 0 to 20 | admin |
 | `file_request_max_mb`: the largest file | 100 | 1 to 500 | admin; above the scanner's own limit it has no effect: 100, or `CLOUD_SCANNER_MAX_MB` in the ERP's environment, which must equal `CI_SCANNER_CLAMAV_MAX_SCAN_MB` |
 | `file_request_days`: how long the address works | 7 | 1 to 30 | admin |
+| `file_request_reminders`: reminders after the request; 0 = none, also for requests that are open | 2 | 0 to 2 | admin |
+| `file_request_reminder_hours`: hours before each reminder; counts from the next one on | 24 | 12 to 168 | admin |
+| `file_request_waiting_max_mb`: space for files that wait for the scanner, together | 5000 | 500 to 100000 | admin; the host needs so much free disk |
 | `code_minutes`, `code_tries`, `codes_per_link_hour`, `looks_per_*_hour`, `downloads_per_*_hour` | as for file links | [files and links](files-and-links.md) | as there |
 | `cloud_features.file_requests` (site config) | off | on, off | admin, on the server |
 | `cloud_file_requests` (site config): `jmap_url`, `mailbox_file`, `slip_key_file` | none | | admin, on the server |
@@ -220,7 +259,8 @@ What ends (the link, the code, the upload) is counted in UTC (`ends_utc` and the
 Settings lets nothing live longer; people read `expires_at`, the site's time.
 Fixed in the code: the upload may take 120 minutes after the code; one person asks at most 50 senders a day; no second
 code within 60 seconds; a copy waits 15 minutes for its slip; ten files from one answer; a mail nobody was asked for is
-forgotten after 30 days; the mailbox holds 2 GB; an alert after 30 minutes without emptying it.
+forgotten after 30 days; the mailbox holds 2 GB; an alert after 30 minutes without emptying it;
+our people and the administrators are told after 60 minutes without an answer of the scanner.
 
 ### Refusal codes
 
@@ -232,6 +272,8 @@ forgotten after 30 days; the mailbox holds 2 GB; an alert after 30 minutes witho
 | `link_ended` | the time is over |
 | `link_locked` | too many wrong codes |
 | `link_used` | the file has arrived already |
+| `link_declined` | the sender said that the file will not come |
+| `waiting_full` | the scanner does not answer, and no more files may wait for it |
 | `mail_failed` | the code could not be mailed |
 | `code_needed` | no code was typed, or none was sent yet |
 | `code_expired` | the code's time is over |
@@ -276,7 +318,11 @@ forgotten after 30 days; the mailbox holds 2 GB; an alert after 30 minutes witho
 - A very large mail text (text size times number of listed hosts above 192 MB) is not searched by the mail server.
 - An address that ended is not renewed for the same mail; the page asks the sender to write to the person.
 - When all our recipients were blind copies, the first of them is named to the sender.
-- A file that could not be scanned for a day is dropped; only the error log and the trail say so.
+- A file the scanner refuses only after it waited (it would not read it whole) goes, and nobody is told: only the trail
+  says so. No text was agreed for it.
+- A file the scanner never answers about, while it answers about others, waits for ever; the alert stays open.
+- Reminders go on when the sender sends the file in a new mail, or as an answer to another mail than ours.
+- **I will not send it** cannot be taken back; the sender writes to the person.
 - A mail no program can take apart (thousands of parts in parts) is dropped from the ERP's mailbox with a line in the
   error log. It was delivered as always and is in the archive.
 - What a file other than a zip or office file unpacks to (a PDF) is not measured; the scanner's setting
@@ -299,6 +345,9 @@ Unit tests use stand-ins for Frappe, the mail server and the scanner. To try on 
 - a known and an unknown sender, the page on a real phone, a file above 25 MB, the scanner's test file, the scanner stopped;
 - the request mail and the "ready" mail stand in the same thread, in the webmail and at the sender's side;
 - the line and the question in the webmail inside the Desk;
+- a reminder in the thread at the sender's side, its link, an answer to it with the file, an out-of-office answer to it;
+- **I will not send it** on a real phone, then the line beside the mail and the message in the Desk's fixed place;
+- the scanner stopped for more than an hour: one alert, one mail to each recipient, the file after its restart;
 - `retention.py status` and `file_mail.py status` after a restart of the mail server.
 
 The test site takes no mail from outside, so the first two need a temporary listener there.

@@ -1,6 +1,6 @@
 """Where a sender uploads a file to us (P397), opened without a sign-in: `/file-request#<secret>` (route rule in
 `file_links/hooks.py`). The secret is in the address's fragment, which the browser never sends here, so this page
-carries no data: its script asks the four open calls of `file_links/request_public.py`. Its scripts and styles are
+carries no data: its script asks the five open calls of `file_links/request_public.py`. Its scripts and styles are
 inline, so it needs no other address of this site."""
 import frappe
 

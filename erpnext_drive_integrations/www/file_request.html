@@ -1,5 +1,5 @@
 <!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="robots" content="noindex, nofollow"><meta name="referrer" content="no-referrer"><title>Choose the file to send</title>
-<style>body{margin:0;background:#f8fafc;color:#26364b;font:18px/1.5 system-ui;min-height:100dvh;display:grid;place-items:center}main{max-width:460px;width:100%;box-sizing:border-box;padding:24px}p{overflow-wrap:anywhere}#wrong{color:#b42318}button{font:inherit;width:100%;min-height:48px;padding:12px 28px;margin-top:12px;border:0;border-radius:9px;background:#086b9f;color:#fff;cursor:pointer}button:disabled{opacity:.55;cursor:default}button:focus-visible,input:focus-visible{outline:3px solid #9bc5e5;outline-offset:3px}#typed{font:inherit;font-size:24px;letter-spacing:.3em;padding:10px 12px;width:100%;box-sizing:border-box;border:1px solid #94a3b8;border-radius:9px}progress{width:100%;height:16px}[hidden]{display:none!important}</style></head>
+<style>body{margin:0;background:#f8fafc;color:#26364b;font:18px/1.5 system-ui;min-height:100dvh;display:grid;place-items:center}main{max-width:460px;width:100%;box-sizing:border-box;padding:24px}p{overflow-wrap:anywhere}#wrong{color:#b42318}button{font:inherit;width:100%;min-height:48px;padding:12px 28px;margin-top:12px;border:0;border-radius:9px;background:#086b9f;color:#fff;cursor:pointer}#no{background:#fff;color:#086b9f;border:1px solid #086b9f}button:disabled{opacity:.55;cursor:default}button:focus-visible,input:focus-visible{outline:3px solid #9bc5e5;outline-offset:3px}#typed{font:inherit;font-size:24px;letter-spacing:.3em;padding:10px 12px;width:100%;box-sizing:border-box;border:1px solid #94a3b8;border-radius:9px}progress{width:100%;height:16px}[hidden]{display:none!important}</style></head>
 <body><main>
 <p id="wrong" role="alert" hidden></p>
 <p id="text" role="status"></p>
@@ -9,6 +9,7 @@
 </form>
 <input type="file" id="file" hidden>
 <button type="button" id="choose" hidden>Choose file</button>
+<button type="button" id="no" hidden>I will not send it</button>
 <progress id="bar" max="1" value="0" aria-labelledby="text" hidden></progress>
 </main>
 <script>
@@ -17,13 +18,13 @@
 	const token = location.hash.replace(/^#/, "");
 	const call = "/api/method/erpnext_drive_integrations.file_links.request_public.";
 	let ticket = "", person = "", maxMb = 0, partBytes = 0;
-	// The texts were agreed with the owner on 26 December 2026; "failed", "mail_failed" and "rate_limited" are those of
-	// our link page (www/file_link, file_links/rules.py).
+	// The texts were agreed with the owner on 26 and 27 December 2026.
 	const T = {
 		code: "We sent a code to your mail address. Enter it here.",
 		wrong: "This code is not right. Try again.",
 		choose: (p) => "Choose the file to send to " + p + ".",
 		done: "Your file was sent. You can close this page.",
+		no: (p) => "Thank you. We will tell " + p + ". You can close this page.",
 		big: (mb) => "This file is too big. The limit is " + mb + " MB.",
 		kind: "We do not accept this kind of file.",
 		over: (p) => "This link has ended." + (p ? " Please write to " + p + "." : ""),
@@ -35,6 +36,7 @@
 		$("text").textContent = text; $("text").hidden = !text;
 		$("wrong").textContent = wrong || ""; $("wrong").hidden = !wrong;
 		for (const id of ["code", "choose", "bar"]) $(id).hidden = !(parts || []).includes(id);
+		$("no").hidden = $("choose").hidden;
 	}
 	// No cookie is sent: the page works the same for a visitor and for someone signed in to this site.
 	async function post(method, body) {
@@ -47,7 +49,7 @@
 	}
 	function refused(a) {
 		if (a.code === "link_used") return show(T.done);
-		if (["link_ended", "link_locked", "link_not_found", "not_available"].includes(a.code)) return show(T.over(a.person));
+		if (["link_ended", "link_locked", "link_declined", "link_not_found", "not_available"].includes(a.code)) return show(T.over(a.person));
 		show("", T[a.code] || T.failed);
 	}
 	async function start() {
@@ -74,6 +76,16 @@
 		refused(a);
 	});
 	$("choose").addEventListener("click", () => $("file").click());
+	// Only this press says no; opening the address never does. "link_declined": an earlier press arrived, its answer did not.
+	$("no").addEventListener("click", async () => {
+		$("no").disabled = $("choose").disabled = true;
+		const a = await post("decline", { ticket });
+		$("no").disabled = $("choose").disabled = false;
+		if (a.ok || a.code === "link_declined") return show(T.no(person));
+		if (a.code === "ticket_ended") return start();
+		if (["link_used", "link_ended", "link_locked"].includes(a.code)) return refused(a);
+		show(T.choose(person), T[a.code] || T.failed, ["choose"]);
+	});
 	const again = (wrong) => { $("choose").textContent = "Choose another file"; show("", wrong, ["choose"]); };
 	$("file").addEventListener("change", async () => {
 		const file = $("file").files[0];
@@ -96,7 +108,7 @@
 		if (a.code === "file_too_large") return again(T.big(maxMb));
 		if (a.code === "refused_kind") return again(T.kind);
 		if (a.code === "ticket_ended") return start();
-		if (["link_used", "link_ended", "link_locked"].includes(a.code)) return refused(a);
+		if (["link_used", "link_ended", "link_locked", "link_declined"].includes(a.code)) return refused(a);
 		show(T.choose(person), T[a.code] || T.failed, ["choose"]);
 	});
 	start();

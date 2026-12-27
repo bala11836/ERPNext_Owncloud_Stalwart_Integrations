@@ -127,10 +127,18 @@ class Scanner(socketserver.ThreadingTCPServer):
     allow_reuse_address = True
     daemon_threads = True
     silent = False
+    pings = scans = 0
 
     class Handler(socketserver.StreamRequestHandler):
         def handle(self):
-            assert self.rfile.read(10) == b'zINSTREAM\0'
+            command = b''
+            while not command.endswith(b'\0'):
+                command += self.rfile.read(1)
+            if command == b'zPING\0':
+                self.server.pings += 1
+                return self.server.silent or self.wfile.write(b'PONG\0')
+            assert command == b'zINSTREAM\0'
+            self.server.scans += 1
             content = b''
             while size := int.from_bytes(self.rfile.read(4), 'big'):
                 content += self.rfile.read(size)
@@ -534,7 +542,9 @@ class Files(unittest.TestCase):
             self.assertEqual(self.check(b'x').problem, 'not_scanned')
         with mock.patch.object(incoming, 'SCANNER_PORT', 1):
             self.assertEqual(self.check(b'x').problem, 'not_scanned')
-        self.assertEqual(incoming.read_answer(b'INSTREAM size limit exceeded. ERROR\0')[0], 'not_scanned')
+        self.assertEqual(incoming.read_answer(b"Can't allocate memory ERROR\0")[0], 'not_scanned')
+        self.assertEqual(incoming.read_answer(b'INSTREAM size limit exceeded. ERROR\0')[0], 'locked_archive',
+                         'an answer: trying again would never end')
 
     # The older Office files: a container of sectors with a directory of named streams.
 
@@ -997,13 +1007,345 @@ class Sender(Case):
         file_requests.scan_waiting()
         self.assertEqual(len(MAILS), 5)
 
-    def test_a_file_that_cannot_be_scanned_for_a_day_goes(self):
+    def test_a_file_waits_for_the_scanner_as_long_as_it_takes(self):
         scanner.silent = True
         upload(self.secret)
-        base.NOW[0] += timedelta(days=1, minutes=1)
+        for _ in range(9):
+            base.NOW[0] += timedelta(days=5)
+            file_requests.scan_waiting()
+            file_requests.sweep()
+        self.assertEqual((len(stored()), base.TABLES[asks.KEPT]), (1, {}))
+        scanner.silent = False
         file_requests.scan_waiting()
-        self.assertEqual(os.listdir(os.path.join(site, 'private', 'file_requests')), [])
-        self.assertTrue(any('could not be scanned' in str(entry) for entry in base.LOGGED))
+        self.assertEqual([k['file_name'] for k in base.TABLES[asks.KEPT].values()], ['Plan.pdf'])
+
+    CHECKING = 'We are still checking it for viruses.'
+
+    def test_our_people_hear_once_after_an_hour_that_it_is_still_checked(self):
+        scanner.silent = True
+        upload(self.secret)
+        base.NOW[0] += timedelta(minutes=59)
+        file_requests.scan_waiting()
+        self.assertEqual(sum(self.CHECKING in m['message'] for m in MAILS), 0)
+        for _ in range(3):
+            base.NOW[0] += timedelta(minutes=2)
+            file_requests.scan_waiting()
+        told = [m for m in MAILS if self.CHECKING in m['message']]
+        self.assertEqual([m['recipients'] for m in told], [[p] for p in OURS])
+        self.assertEqual(told[0]['message'], '<p>The sender uploaded Plan.pdf. We are still checking it for viruses. '
+                                             'You will get it when the check is done.</p>')
+        self.assertEqual(told[0]['headers']['In-Reply-To'], '<first@supplier.example>')
+        scanner.silent = False
+        file_requests.scan_waiting()
+        self.assertEqual(sum('ready' in m['message'] for m in MAILS), 3)
+
+    def test_the_hour_is_real_time(self):
+        scanner.silent = True
+        upload(self.secret)
+        self.zone(26)
+        file_requests.scan_waiting()
+        self.assertEqual(sum(self.CHECKING in m['message'] for m in MAILS), 0)
+
+    def test_the_code_s_mail(self):
+        request_public.open_link(self.secret)
+        self.assertEqual(MAILS[-1]['message'], f'<p>Your code is {the_code()}. It works for 10 minutes. Do not give it to anyone.</p>')
+
+    def test_a_dead_scanner_is_asked_once_a_minute_and_not_once_for_each_file(self):
+        scanner.silent = True
+        upload(self.secret)
+        scanner.pings = scanner.scans = 0
+        file_requests.scan_waiting()
+        self.assertEqual((scanner.pings, scanner.scans), (1, 0))
+
+    def alerts(self, enabled=True):
+        api = types.ModuleType('erpnext_drive_integrations.admin_alerts.api')
+        api.DOCTYPE, rows, told = 'System Alert', base.TABLES.setdefault('System Alert', {}), []
+        rows.clear()
+        self.addCleanup(rows.clear)
+        api.enabled = lambda: enabled
+        api.validate = lambda body: body
+
+        def upsert(source, alert):
+            told.append((alert['key'], alert['state']))
+            key = f"{source}:{alert['key']}"
+            rows[key] = {'name': key, 'alert_key': key, 'status': 'Open' if alert['state'] == 'open' else 'Resolved'}
+        api.upsert = upsert
+        patch = mock.patch.dict(sys.modules, {api.__name__: api})
+        patch.start()
+        self.addCleanup(patch.stop)
+        return rows, told
+
+    def test_administrators_get_one_alert_after_an_hour_that_ends_by_itself(self):
+        _, told = self.alerts()
+        scanner.silent = True
+        upload(self.secret)
+        file_requests.scan_waiting()
+        self.assertEqual(told, [])
+        for _ in range(3):
+            base.NOW[0] += timedelta(minutes=61)
+            file_requests.scan_waiting()
+        self.assertEqual(told, [('file-requests-scanner', 'open')])
+        scanner.silent = False
+        file_requests.scan_waiting()
+        file_requests.scan_waiting()
+        self.assertEqual(told, [('file-requests-scanner', 'open'), ('file-requests-scanner', 'resolved')])
+
+    def test_not_a_second_alert_beside_the_monitor_s_own(self):
+        rows, told = self.alerts()
+        rows['m'] = {'name': 'm', 'alert_key': 'host:virus-scanner', 'status': 'Open'}
+        scanner.silent = True
+        upload(self.secret)
+        base.NOW[0] += timedelta(minutes=61)
+        file_requests.scan_waiting()
+        self.assertEqual(told, [])
+        rows['m']['status'] = 'Resolved'        # the scanner runs, and the ERP still cannot reach it
+        file_requests.scan_waiting()
+        self.assertEqual(told, [('file-requests-scanner', 'open')])
+
+    def test_waiting_files_never_fill_the_disk(self):
+        _, told = self.alerts()
+        scanner.silent = True
+        with mock.patch.object(file_requests, '_waiting_max', lambda: 20), mock.patch.object(file_requests, '_max_mb', lambda: 10 / file_requests.MB):
+            self.assertEqual(upload(self.secret, b'%PDF 78901')['ok'], True)
+            know(outside='two@supplier.example')
+            arrive(people=OURS[:1], sender='two@supplier.example', ident='2@x.example', text='https://we.tl/2')
+            base.as_user('Guest')
+            second = token()
+            file_requests.scan_waiting()
+            self.assertEqual(told, [], 'there is room for one more')
+            with mock.patch.object(file_requests, '_waiting_max', lambda: 15):
+                file_requests.scan_waiting()
+                self.assertEqual(told, [('file-requests-waiting-full', 'open')])
+                self.assertEqual(upload(second, b'%PDF 78901'), {'ok': False, 'code': 'waiting_full'})
+                self.assertEqual(len(stored()), 1, 'the second is not kept')
+            self.assertEqual([r['state'] for r in base.TABLES[asks.DOCTYPE].values()], ['Received', 'Asked'], 'the sender may try again')
+            with mock.patch.object(file_requests, '_waiting_max', lambda: 10):
+                base.NOW[0] += timedelta(minutes=2)
+                request_public.open_link(second)
+                ticket = request_public.confirm(second, the_code())['ticket']
+                self.assertEqual(file_requests.part(second, ticket, '0', b'x')['code'], 'waiting_full', 'before the bytes are sent')
+            scanner.silent = False
+            file_requests.scan_waiting()
+        self.assertEqual(told[-1], ('file-requests-waiting-full', 'resolved'))
+
+    # ---- "I will not send it"
+
+    def ticket(self):
+        request_public.open_link(self.secret)
+        return request_public.confirm(self.secret, the_code())['ticket']
+
+    def test_the_sender_says_no(self):
+        ticket = self.ticket()
+        file_requests.part(self.secret, ticket, '0', b'half')
+        before = len(MAILS)
+        self.assertEqual(request_public.decline(self.secret, ticket), {'ok': True, 'person': 'Ravi'})
+        row = base.TABLES[asks.DOCTYPE][self.row['name']]
+        self.assertEqual((row['state'], row['ticket_digest'], row['remind_utc'], stored()), ('Declined', None, None, []))
+        self.assertEqual((kinds()[-1], len(MAILS)), ('Declined', before), 'no mail')
+        over = {'ok': False, 'code': 'link_declined', 'person': 'Ravi'}
+        self.assertEqual(request_public.open_link(self.secret), over)
+        self.assertEqual(request_public.decline(self.secret, ticket), over)
+        self.assertEqual(file_requests.finish(self.secret, ticket, 'a.pdf', 4), over)
+        for person in OURS:
+            base.as_user(person)
+            self.assertEqual(file_requests.state('first@supplier.example'), {'state': 'declined'})
+            self.assertEqual(file_requests.ask('first@supplier.example', confirmed=1), {'state': 'asked_before'})
+
+    def test_only_with_the_code(self):
+        self.assertEqual(request_public.decline(self.secret, None)['code'], 'ticket_ended')
+        request_public.open_link(self.secret)
+        self.assertEqual(request_public.decline(self.secret, 'x' * 43)['code'], 'ticket_ended')
+        self.assertEqual(request_public.decline('x' * 43, 'x' * 43), {'ok': False, 'code': 'link_not_found'})
+        self.assertEqual(base.TABLES[asks.DOCTYPE][self.row['name']]['state'], 'Asked')
+
+    def test_each_of_ours_reads_the_no_until_seen(self):
+        self.assertEqual(request_public.decline(self.secret, self.ticket())['ok'], True)
+        ident = self.row['name']
+        for person in OURS[:2]:
+            base.as_user(person)
+            self.assertEqual(file_requests.news(), {'ok': True, 'news': [{'id': ident, 'event': 'declined'}]})
+            self.assertEqual(file_requests.seen(ident), {'ok': True})
+            self.assertEqual(file_requests.news()['news'], [])
+            self.assertEqual(file_requests.seen(ident), {'ok': False, 'code': 'not_found'})
+        base.as_user(OURS[2])
+        self.assertEqual(len(file_requests.news()['news']), 1)
+        user('else@example.com')
+        base.as_user('else@example.com')
+        self.assertEqual((file_requests.news()['news'], file_requests.seen(ident)['code'], file_requests.seen('nothing')['code']),
+                         ([], 'not_found', 'not_found'))
+        base.as_user(CUSTOMER)
+        for call in (file_requests.news, file_requests.seen):
+            with self.assertRaises(fake.PermissionError):
+                call()
+
+    def test_a_locked_link_is_not_called_late(self):
+        base.TABLES[asks.DOCTYPE][self.row['name']]['state'] = 'Locked'
+        base.as_user(OURS[0])
+        self.assertEqual(file_requests.state('first@supplier.example'), {'state': 'asked'})
+        base.NOW[0] += timedelta(days=8)
+        self.assertEqual(file_requests.state('first@supplier.example'), {'state': 'ended'})
+
+    # ---- reminders
+
+    def later(self, **time):
+        base.NOW[0] += timedelta(**time)
+        file_requests.remind()
+
+    @staticmethod
+    def reminders():
+        return [m for m in MAILS if 'automatic reminder' in m['message']]
+
+    def test_two_reminders_a_day_apart_each_once(self):
+        self.later(hours=23, minutes=59)
+        self.assertEqual(self.reminders(), [])
+        self.later(minutes=2)
+        file_requests.remind()
+        self.assertEqual(len(self.reminders()), 1)
+        self.later(hours=23, minutes=58)
+        self.assertEqual(len(self.reminders()), 1)
+        self.later(minutes=3)
+        for _ in range(4):
+            self.later(days=1)
+        first, second = self.reminders()
+        self.assertEqual((first['recipients'], first['reply_to'], first['headers']['In-Reply-To']),
+                         ([SENDER], OURS[0], '<first@supplier.example>'))
+        self.assertIn('auto-', first['auto_submitted'])
+        self.assertTrue(first['redact_message_after_send'])
+        self.assertEqual(re.sub(r'<[^>]+>', '|', first['message']),
+                         '|This is an automatic reminder. Ravi is still waiting for the file.||Please upload it here: |'
+                         f'https://erp.example.com/file-request#{self.secret}'
+                         "|||If you do not want to send it, open the link and choose 'I will not send it'. We will tell Ravi.|")
+        ids = {MAILS[0]['message_id'], first['message_id'], second['message_id']}
+        self.assertEqual(len(ids), 3)
+        self.assertTrue(all(i.startswith(asks.REPLY_MARK) for i in ids))
+        self.assertEqual(kinds().count('Reminder sent'), 2)
+
+    def test_the_reminder_s_link_works_and_is_stored_nowhere(self):
+        self.later(hours=25)
+        self.assertEqual(token(), self.secret)
+        self.assertEqual(upload(self.secret), {'ok': True})
+        self.assertNotIn(self.secret, str(base.TABLES[asks.DOCTYPE]) + str(base.TABLES[asks.EVENT]))
+
+    def test_no_reminder_once_it_is_over(self):
+        def uploaded():
+            upload(self.secret)
+
+        def waiting():
+            scanner.silent = True
+            upload(self.secret)
+
+        def declined():
+            request_public.decline(self.secret, self.ticket())
+
+        def locked():
+            row = file_requests._lock(self.row['name'])
+            file_requests._close(row, asks.LOCKED)
+
+        def by_mail():
+            arrive(people=OURS[:1], ident='answer@x.example', text='Here.', files=[('Plan.pdf', b'%PDF')],
+                   In_Reply_To=f"<{MAILS[0]['message_id']}>")
+        for step in (uploaded, waiting, declined, locked, by_mail):
+            with self.subTest(step.__name__):
+                self.addCleanup(setup().stop)
+                know()
+                self.row, _ = arrive(people=OURS)
+                self.secret = token()
+                base.as_user('Guest')
+                step()
+                self.later(hours=25)
+                self.later(hours=25)
+                self.assertEqual(self.reminders(), [])
+
+    def test_not_after_the_end_and_not_while_the_file_is_being_sent(self):
+        settings = base.TABLES[rules.SETTINGS_DOCTYPE][rules.SETTINGS_DOCTYPE]
+        settings['file_request_days'] = 1
+        know(outside='two@supplier.example')
+        arrive(people=OURS[:1], sender='two@supplier.example', ident='2@x.example', text='https://we.tl/2')
+        base.TABLES[asks.DOCTYPE][self.row['name']]['state'] = 'Noticed'
+        self.later(hours=25)
+        self.assertEqual(self.reminders(), [])
+        base.TABLES[asks.DOCTYPE][self.row['name']]['state'] = 'Asked'
+        self.ticket()
+        file_requests.remind()
+        self.assertEqual(self.reminders(), [])
+        self.later(hours=3)
+        self.assertEqual(len(self.reminders()), 1)
+
+    def test_the_settings_of_the_reminders(self):
+        settings = base.TABLES[rules.SETTINGS_DOCTYPE][rules.SETTINGS_DOCTYPE]
+        settings['file_request_reminders'] = 0
+        self.later(hours=25)
+        self.assertEqual(self.reminders(), [])
+        settings['file_request_reminders'], settings['file_request_reminder_hours'] = 1, 48
+        know(outside='two@supplier.example')
+        arrive(people=OURS[:1], sender='two@supplier.example', ident='2@x.example', text='https://we.tl/2')
+        self.later(hours=47)
+        self.assertEqual(self.reminders(), [])
+        self.later(hours=2)
+        self.later(hours=49)
+        self.assertEqual([m['recipients'] for m in self.reminders()], [['two@supplier.example']])
+
+    def test_a_request_asked_by_a_person_is_reminded_too(self):
+        arrive(people=OURS, sender=STRANGER, ident='s@x.example', text='https://we.tl/3')
+        base.as_user(OURS[1])
+        file_requests.ask('s@x.example', confirmed=1)
+        self.later(hours=25)
+        mine = [m for m in self.reminders() if m['recipients'] == [STRANGER]]
+        self.assertEqual(len(mine), 1)
+        self.assertIn('Priya is still waiting', mine[0]['message'])
+
+    def test_reminders_and_the_three_a_day_do_not_count_against_each_other(self):
+        for n in range(2):
+            arrive(people=OURS, ident=f'{n}@x.example', text=f'https://we.tl/n{n}')
+        self.later(hours=25)
+        self.assertEqual(len(self.reminders()), 3, 'more than three mails to the sender in this day are no matter')
+        for n in range(4):
+            arrive(people=OURS, ident=f'b{n}@x.example', text=f'https://we.tl/b{n}')
+        self.assertEqual(sum(r['state'] == 'Asked' for r in base.TABLES[asks.DOCTYPE].values()), 6, 'three each day')
+
+    def test_a_reminder_that_fails_is_sent_later_and_stops_no_other(self):
+        know(outside='two@supplier.example')
+        arrive(people=OURS[:1], sender='two@supplier.example', ident='2@x.example', text='https://we.tl/2')
+        transactions(self)
+        real = request_mail.remind
+
+        def remind(doc, *more):
+            if doc.name == self.row['name']:
+                raise RuntimeError('the queue')
+            return real(doc, *more)
+        with mock.patch.object(request_mail, 'remind', remind):
+            self.later(hours=25)
+        self.assertEqual([m['recipients'] for m in self.reminders()], [['two@supplier.example']])
+        file_requests.remind()
+        file_requests.remind()
+        self.assertEqual(len(self.reminders()), 2)
+
+    def test_two_workers_send_one(self):
+        base.NOW[0] += timedelta(hours=25)
+        other = []
+
+        def lock(name, real=file_requests._lock):
+            if not other:       # the other worker was here first
+                other.append(1)
+                file_requests.remind()
+            return real(name)
+        with mock.patch.object(file_requests, '_lock', lock):
+            file_requests.remind()
+        self.assertEqual(len(self.reminders()), 1)
+
+    def test_a_request_whose_link_cannot_be_made_again_gets_none(self):
+        base.TABLES[asks.DOCTYPE][self.row['name']]['token_digest'] = 'of an earlier key'
+        self.later(hours=25)
+        self.assertEqual((self.reminders(), base.TABLES[asks.DOCTYPE][self.row['name']]['remind_utc']), ([], None))
+
+    def test_a_machine_s_answer_to_a_reminder_starts_nothing(self):
+        self.later(hours=25)
+        mine, count = self.reminders()[0]['message_id'], len(MAILS)
+        for n, more in enumerate(({'Auto_Submitted': 'auto-replied'}, {'sender': 'mailer-daemon@supplier.example'},
+                                  {'slip': {'envelope': ''}}, {})):
+            arrive(people=OURS[:1], ident=f'r{n}@x.example', text=f'I am away. https://we.tl/away{n}',
+                   In_Reply_To=f'<{mine}>', References=f'<{mine}>', **more)
+        self.assertEqual(len(MAILS), count)
 
     def test_a_code_that_could_not_be_mailed_now_is_never_mailed_later(self):
         for works in ('no', 'held'):
@@ -1116,6 +1458,13 @@ class Answered(Case):
                References=f'<first@supplier.example> <{self.ours}>', In_Reply_To='<colleague@example.com>')
         self.assertEqual((base.TABLES[asks.KEPT], len(MAILS)), ({}, 1))
 
+    def test_an_answer_to_a_reminder_counts_too(self):
+        base.NOW[0] += timedelta(hours=25)
+        file_requests.remind()
+        self.ours = MAILS[-1]['message_id']
+        self.assertTrue(self.answer([('Plan.pdf', b'%PDF')]))
+        self.assertEqual(len(base.TABLES[asks.KEPT]), 1)
+
     def test_only_while_the_request_waits(self):
         self.assertTrue(self.answer([('Plan.pdf', b'%PDF')]))
         self.answer([('Other.pdf', b'%PDF other')])
@@ -1141,8 +1490,9 @@ class Answered(Case):
             return (incoming.NOT_SCANNED, 'away') if len(calls) == 2 else real(path, *more, **values)
         files = [('a.pdf', b'%PDF a'), ('b.pdf', b'%PDF b')]
         with mock.patch.object(incoming, 'scan', scan):
-            self.assertFalse(self.answer(files))
             self.assertTrue(self.answer(files))
+            self.assertEqual(base.TABLES[asks.KEPT], {}, 'both wait')
+            file_requests.scan_waiting()
         self.assertEqual(sorted(k['file_name'] for k in base.TABLES[asks.KEPT].values()), ['a.pdf', 'b.pdf'])
         self.assertEqual(kinds().count('Attached to an answer'), 2)
 
@@ -1156,12 +1506,35 @@ class Answered(Case):
         self.assertEqual(base.TABLES[asks.KEPT], {})
         self.assertEqual(sum('virus' in m['message'] for m in MAILS), 3)
 
-    def test_the_mail_waits_for_the_scanner(self):
+    def test_its_files_wait_for_the_scanner_as_long_as_it_takes(self):
         scanner.silent = True
-        self.assertFalse(self.answer([('Plan.pdf', b'%PDF')]))
-        self.assertEqual(os.listdir(os.path.join(site, 'private', 'file_requests')), [])
+        self.assertTrue(self.answer([('Plan.pdf', b'%PDF one'), ('b.exe', b'x'), ('Two.pdf', b'%PDF two')]))
+        self.assertEqual(base.TABLES[asks.DOCTYPE][self.row['name']]['state'], 'Received')
+        base.NOW[0] += timedelta(days=30)
+        file_requests.scan_waiting()
+        self.assertEqual(MAILS[-1]['message'], ''.join(
+            f'<p>The sender uploaded {n}. We are still checking it for viruses. You will get it when the check is done.</p>'
+            for n in ('Plan.pdf', 'Two.pdf')))
+        self.assertEqual(len(MAILS), 4, 'one mail for each of ours')
+        scanner.silent = False
+        file_requests.scan_waiting()
+        self.assertEqual([(k['file_name'], k['source']) for k in base.TABLES[asks.KEPT].values()],
+                         [(n, 'Attached to an answer') for n in ('Plan.pdf', 'Two.pdf')])
+        self.assertEqual([n.rpartition('.')[2] for n in stored()], ['file', 'file'])
+
+    def test_without_room_the_mail_waits_and_the_request_stays_open(self):
+        scanner.silent = True
+        with mock.patch.object(file_requests, '_waiting_max', lambda: 3):
+            for _ in range(9):
+                self.assertFalse(self.answer([('Plan.pdf', b'%PDF')]))
+                self.assertEqual(stored(), [])
+                base.NOW[0] += timedelta(hours=20)
+                file_requests.sweep()
+                file_requests.remind()
+        self.assertEqual(len(MAILS), 1, 'no reminder for a file that came')
         scanner.silent = False
         self.assertTrue(self.answer([('Plan.pdf', b'%PDF')]))
+        self.assertEqual(len(base.TABLES[asks.KEPT]), 1)
 
 
 # ---------- the kept file ----------
@@ -1538,6 +1911,17 @@ class Mailbox(Case):
         intake.poll()
         self.assertEqual((self.server.mails, len(base.TABLES[asks.WRITTEN])), ({}, 3))
 
+    def test_a_mail_whose_file_finds_no_room_is_never_dropped(self):
+        know()
+        self.put(raw_mail(), 60 * 24 * 40)
+        self.put(raw_slip(), 60 * 24 * 40)
+        with mock.patch.object(file_requests, 'arrived', lambda *a: False):
+            intake.poll()
+            intake.poll()
+        self.assertEqual(len(self.server.mails), 2)
+        intake.poll()
+        self.assertEqual((self.server.mails, len(MAILS)), ({}, 1))
+
     def test_a_mail_the_server_does_not_hand_over_is_dropped_after_a_day(self):
         know()
         self.put(raw_mail(ident='gone@x.example'))
@@ -1616,7 +2000,9 @@ class Off(Case):
         self.assertEqual(request_public.confirm('x' * 43, '1')['code'], 'not_available')
         self.assertEqual(file_requests.part('x' * 43, 'x' * 43, '0', b'x')['code'], 'not_available')
         self.assertEqual(file_requests.finish('x' * 43, 'x' * 43, 'a', '1')['code'], 'not_available')
-        for call in (file_requests.state, file_requests.ask, file_requests.received):
+        self.assertEqual(file_requests.decline('x' * 43, 'x' * 43)['code'], 'not_available')
+        self.assertEqual(file_requests.news(), {'ok': False, 'code': 'not_available'})
+        for call in (file_requests.state, file_requests.ask, file_requests.received, file_requests.seen):
             with self.assertRaises(fake.PermissionError):
                 call('a@b.example')
         with mock.patch.object(intake, 'Mailbox', side_effect=AssertionError):
@@ -1627,12 +2013,12 @@ class Off(Case):
 # ---------- the parts together ----------
 
 class Wiring(unittest.TestCase):
-    def test_only_the_page_and_its_four_calls_pass_the_sign_in_gateway(self):
+    def test_only_the_page_and_its_five_calls_pass_the_sign_in_gateway(self):
         import yaml
         http_ = yaml.safe_load((ROOT / 'deployment/config/proxy/cloud-native-clients.yaml').read_text(encoding='utf-8'))['http']
         mine = {' '.join(r['rule'].split()): r for n, r in http_['routers'].items() if 'file-request' in n}
         call = '/api/method/erpnext_drive_integrations.file_links.request_public.'
-        expect = [('/file-request', 'GET')] + [(call + n, 'POST') for n in ('open_link', 'confirm', 'part', 'finish')]
+        expect = [('/file-request', 'GET')] + [(call + n, 'POST') for n in ('open_link', 'confirm', 'part', 'finish', 'decline')]
         self.assertEqual(sorted(mine), sorted(f'Host(`erp.example.com`) && Path(`{p}`) && Method(`{m}`)' for p, m in expect))
         for router in mine.values():
             self.assertEqual(router['middlewares'], ['cloud-native-clean-headers'])
@@ -1646,7 +2032,9 @@ class Wiring(unittest.TestCase):
         for text in ('We sent a code to your mail address. Enter it here.', 'This code is not right. Try again.',
                      'Choose the file to send to ', 'Your file was sent. You can close this page.',
                      'This file is too big. The limit is ', 'We do not accept this kind of file.', 'This link has ended.',
-                     'Please write to ', '>Continue<', '>Choose file<', 'Choose another file', 'width=device-width',
+                     'Please write to ', '>Continue<', '>Choose file<', '>I will not send it<', '"Thank you. We will tell "',
+                     'We could not send the code now. Try again in a few minutes.', 'Something went wrong. Try again in a few minutes.',
+                     'Too many requests. Try again later.', 'Choose another file', 'width=device-width',
                      'credentials: "omit"', 'no-referrer', 'location.hash'):
             self.assertIn(text, page)
         for text in ('{{', '{%', 'innerHTML', 'src=', 'http://', 'https://', 'localStorage', 'location.search'):
@@ -1670,12 +2058,16 @@ class Wiring(unittest.TestCase):
             self.assertTrue(all(f['read_only'] for f in data['fields']))
         fields = {f['fieldname']: f for f in record('file_link_settings')['fields']}
         for key, default, low, high in (('file_request_auto_per_day', 3, 0, 20), ('file_request_max_mb', 100, 1, 500),
-                                        ('file_request_days', 7, 1, 30)):
+                                        ('file_request_days', 7, 1, 30), ('file_request_reminders', 2, 0, 2),
+                                        ('file_request_reminder_hours', 24, 12, 168),
+                                        ('file_request_waiting_max_mb', 5000, 500, 100000)):
             spec = rules.SETTING[key]
             self.assertEqual((spec['default'], spec['low'], spec['high'], fields[key]['default']),
                              (default, low, high, str(default)))
         events = {f['fieldname']: f for f in record('file_request_event')['fields']}
         self.assertEqual(events['kind']['options'].split('\n'), list(asks.KINDS))
+        states = {f['fieldname']: f for f in record('file_request')['fields']}['state']
+        self.assertEqual(states['options'].split('\n'), list(asks.STATES))
         # Every field a step writes exists.
         known = {f['fieldname'] for f in record('file_request')['fields']}
         written = set(re.findall(r"\bdoc\.([a-z_]+)(?:, doc\.[a-z_]+)* =", (APP / 'file_links/file_requests.py').read_text()))
@@ -1684,6 +2076,7 @@ class Wiring(unittest.TestCase):
     def test_the_guide_names_every_setting_code_and_reason(self):
         guide = (ROOT / 'docs/guides/file-requests.md').read_text(encoding='utf-8')
         for word in (*asks.REFUSALS, *asks.REASONS, 'file_request_auto_per_day', 'file_request_max_mb', 'file_request_days',
+                     'file_request_reminders', 'file_request_reminder_hours', 'file_request_waiting_max_mb',
                      'keep_days', 'jmap_url', 'mailbox_file', 'slip_key_file'):
             self.assertIn(f'`{word}`', guide, word)
 

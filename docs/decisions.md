@@ -17741,3 +17741,27 @@ check themselves in keep their existing workflows.
   `thinclient-tpm-reprove.timer`, `thinclient-tailnet-new-code.service`; tests
   `tests/test_thinclient_session_proof.py`, `tests/test_thinclient_desk_screens.py`. No manual step for people; the
   switch is the owner's. AI-assisted by Claude Code.
+
+### The Windows client's fourth build: the owner's answers of 27 December 2026 (P198, P374, P397)
+
+- **Approving a website happens on the page only** (owner: "on the page only"). An exception to the rule that approvals are
+  confirmed on the phone: `ON_THE_PAGE` in `tests/test_presence_gates.py`. Administrators only, never the list of sites that
+  are never allowed, every approval is logged. Alternative: also on the phone, as other approvals.
+- **Only uploaded link files are archived for now; mail and chat files stay in place** (owner: "leave them in place for now
+  but make it an exception and lets keep trying for this"). This replaces "links, chat, email = goes to archive" of 26 December
+  2026 until a safe way is found. Why: guide `docs/guides/file-archive.md`.
+- **Every place that ends all of a person's sessions also ends what they opened** (Drive, mail, chat, documents; owner: "build
+  it"): "End all other sessions" on the phone, an undone new phone, an incident, a suspension, an account switched off. The
+  phone that asked keeps its own. Not covered yet: idle time, the four hours, the network rule, and an older computer ended
+  by a newer sign-in.
+- **Links to our own files and waiting computer changes end in real time**, whatever the site's time zone (owner: "build the
+  time zone fix"): `file_links/times.py`, patch `file_links/patches/link_times.py`. Waiting computer changes end at the
+  migrate; it runs right after the deploy, and the zone is not changed in between.
+- **An administrator who adds one of our own addresses or a whole ending (co.in) reads what is wrong**, and an entry that keeps
+  the clients from using the list is an alert in words (owner: "build the alt+space option with the four texts").
+- **File requests in mail: one reply and up to two reminders, 24 hours apart** (owner: "build it"; replaces one reply for each
+  mail, 26 December 2026). After the code the sender may say "I will not send it", and our people are told. A file waits for
+  the virus scanner without a time limit, within a total size (replaces: dropped after a day); one alert and one notice after an
+  hour. The link in a reminder is derived from the site's key, so it is never stored readable. Alternative: a new link each time.
+
+AI-assisted by Claude Code.

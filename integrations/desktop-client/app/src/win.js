@@ -72,11 +72,12 @@ const markOut = data => {
   try { const f = fs.openSync(markOf(data), 'w'); try { fs.writeSync(f, '1'); fs.fsyncSync(f); } finally { fs.closeSync(f); } return true; } catch { return false; }
 };
 const markIn = data => { try { fs.rmSync(markOf(data), { force: true }); } catch { /* then the next start begins with a sign-in */ } };
+const marked = data => fs.existsSync(markOf(data));
 function clearLeft(data, log = () => {}) {
-  const kept = path.join(data, 'browser', 'Partitions', 'desk'), remove = d => { try { fs.rmSync(d, { recursive: true, force: true, maxRetries: 3 }); } catch (e) { log(`files: something of the last person stays, ${e.code}`); } };
+  const kept = path.join(data, 'browser', 'Partitions', 'desk'), remove = d => { try { fs.rmSync(d, { recursive: true, force: true, maxRetries: 8 }); } catch (e) { log(`files: something of the last person stays, ${e.code}`); } };
   // Versions before 27 December 2026 kept what pages loaded, opened files too.
   if (fs.existsSync(markOf(data))) remove(kept); else for (const d of ['Cache', 'Code Cache']) remove(path.join(kept, d));
   return fs.existsSync(kept);
 }
 
-module.exports = { markOut, markIn, clearLeft, up, cleanEnv, Log, readWhole, writeWhole, runQuietly, bluetooth, lock, today };
+module.exports = { markOut, markIn, marked, clearLeft, up, cleanEnv, Log, readWhole, writeWhole, runQuietly, bluetooth, lock, today };

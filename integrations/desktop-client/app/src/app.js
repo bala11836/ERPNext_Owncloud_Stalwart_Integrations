@@ -13,6 +13,7 @@ const { Outside } = require('./outside.js');
 const win = require('./win.js');
 
 const CLEARS = 10000;      // the engine's time for all of a wipe
+const COPIES = '/api/method/erpnext_drive_integrations.thinclient_sessions.desktop_client_api.settings', COPIES_AGAIN = 10;      // minutes
 const LEAVES = 2000, UNLOADS = 800;      // a page's time to give way before a wipe; the engine ends what is left of it 500 ms after the next one is there
 const SETTLED = 3000;      // milliseconds a page of a sign-out or a sign-in has been there: nothing of the sign-out is on its way any more
 const STRIP = 22, BAR = 44, FIND = 340, NOTE_SECONDS = 20, MINUTE = 60000, CLICK = 5000;
@@ -48,6 +49,9 @@ class App {
     this.covers = { seq: 0, desk: null, place: '', waiting: new Map() };
     this.deskTop = 0;
     this.watch = new core.DeskWatch();
+    this.block = new core.CopyBlock();
+    this.blocked = true;      // no program may copy our window from the screen; see copies()
+    this.copiesAt = Infinity;
     this.opened = this.allowed = this.tooLate = '';      // the view that the Desk opened as a helper; the question that got a yes and has no view yet; one whose page left in between
     this.who = {};      // the ERP's sign-in and user when the Desk was there last: {sid, user}, only in memory
     this.wiping = null;
@@ -67,6 +71,11 @@ class App {
     this.leftAt = this.wipedTo = 0;      // when a person's page went away; and what was set before this went with the last wipe
     this.began = new Map();     // requests on their way, but not of a whole page: id -> when
     this.leftover = this.waits = false;      // cookies that the last wipe could not remove; the Desk waits for a wipe
+    this.unfinished = false;      // the last wipe could not clear something else
+    // This start could not delete what a sign-out left: the engine has to clear it before the Desk comes, and another start would not help.
+    this.restarts = !this.stuck;
+    if (this.stuck) this.due = { told: true, since: null, seen: false };
+    this.veiled = false;      // the Desk's page may be the one of somebody who has left
   }
   log(text) { this.logger.write(text); }
 
@@ -78,6 +87,8 @@ class App {
     this.emptyDrop();
     const at = screen.getDisplayNearestPoint(screen.getCursorScreenPoint()).bounds;
     const w = this.window = new BaseWindow({ ...at, show: false, frame: false, title: this.config.name, backgroundColor: '#ffffff', resizable: true, maximizable: false, fullscreenable: true, roundedCorners: false, thickFrame: false });
+    // Before anything is in it: a program that copies the screen gets no picture of this window.
+    w.setContentProtection(true);
     // Alt+F4 does nothing; Close in the taskbar's menu puts the window away.
     w.on('close', e => { if (!s.ending) { e.preventDefault(); if (up() - this.altF4 > 1000) this.putAway(); } });
     // Alt+Space comes here and not as a key. Held down it comes again and again, the command box once.
@@ -142,6 +153,7 @@ class App {
     if (on('support')) { put(slots.support.view, 0, top, width, BAR); top += BAR; }
     if (on('note')) { bottom -= BAR; put(slots.note.view, 0, bottom, width, BAR); }
     put(this.desk, 0, top, width, (whole ? height : bottom) - top);
+    if (lives(this.desk)) this.desk.setVisible(!this.veiled);
     this.deskTop = top;
     put(slots.page && slots.page.view, 0, top, width, bottom - top);
     const out = this.outside, front = out && this.deskInFront() ? out.front : null, shown = !!out && out.shown && this.deskInFront(), from = top + this.state.bar;
@@ -279,7 +291,7 @@ class App {
     s.cookies.on('changed', (e, cookie, cause, removed) => { if (removed && cookie.name === core.CLIENT_COOKIE && cause !== 'overwrite') this.nameUs(); });
     // The second lock on where a page goes: the first (will-frame-navigate) says no before the page is left.
     s.webRequest.onBeforeRequest((d, answer) => {
-      if (d.resourceType !== 'mainFrame' && !this.began.has(d.id)) this.began.set(d.id, up());
+      if (d.resourceType !== 'mainFrame' && !this.began.has(d.id)) this.began.set(d.id, this.goesOn(d.url) ? -1 : up());
       if (d.resourceType !== 'mainFrame' && d.resourceType !== 'subFrame') return answer({});
       const ok = core.decide(config, { address: d.url, frame: d.resourceType === 'subFrame' }) === 'load';
       if (ok) this.requests.asked(d.url); else this.log('site: a page load was refused, ' + core.kindOf(config, d.url));
@@ -315,7 +327,7 @@ class App {
     });
     s.setPermissionCheckHandler((wc, permission, origin, d) => may(permission, (d && d.securityOrigin) || (d && d.requestingUrl) || origin || '', d && (d.mediaType === 'video' || d.mediaType === 'audio') ? [d.mediaType] : ['other']));
     s.setDisplayMediaRequestHandler((q, answer) => {
-      if (q.frame && core.mayCapture(config, q.frame.origin, ['screen']) === 'pick') this.pickScreen(answer);
+      if (q.frame && core.mayCapture(config, q.frame.origin, ['screen']) === 'pick') this.pickScreen(answer, q.frame.frameToken);
       else { this.log('permission: screen refused'); answer(null); }
     });
     s.on('will-download', (e, item, wc) => { e.preventDefault(); this.emptyDrop(); this.lateFile(item.getURLChain(), item.getFilename(), wc); });
@@ -389,6 +401,7 @@ class App {
       if (bytes) this.file({ name: core.fileName(name), bytes: Buffer.from(bytes), address: f.origin + '/' }); else this.fileFailed();
     });
     ipcMain.on('wc-file-link', e => { if (this.outside && e.senderFrame && this.outside.has(e.sender)) this.outside.fileLink(e.senderFrame); });
+    ipcMain.on('wc-share', (e, on) => { const f = deskFrame(e); if (f && f.origin === this.config.chat_site && this.block.runs(f.frameToken, on === true, up())) this.copies(); });
     ipcMain.on('wc-click', e => { if (deskFrame(e)) this.clicked(e.sender); });
     ipcMain.on('wc-key', (e, input) => { if (input && typeof input === 'object') this.engineKey(e.sender, e.senderFrame, core.keyOf(input)); });
     app.on('login', (e, wc, details, info, answer) => { e.preventDefault(); const a = this.passwordFor(info, wc); if (a) answer(a.user, a.password); else answer(); });
@@ -520,6 +533,10 @@ class App {
     this.closeFind();
     if (this.outside) this.outside.wipe();
     this.nameUs();
+    this.block.clear();
+    this.block.setting(true);
+    this.copiesAt = Infinity;
+    this.copies();
     this.refresh();
   }
 
@@ -547,25 +564,37 @@ class App {
     const of = async name => { const [c] = await this.session.cookies.get({ url: this.config.deskOrigin, name }).catch(() => []); return c ? c.value : ''; };
     return { sid: await of('sid'), user: await of('user_id') };
   }
+  // While no page with a person in it is there, an app's site is asked only by what is still going away with the last one: a frame has a process of
+  // its own, and ends later than the Desk. The sign-in needs the Desk's site and its own.
+  goesOn(address) {
+    const o = core.originOf(address);
+    let at = '';
+    try { at = lives(this.desk) ? this.desk.webContents.mainFrame.url : ''; } catch { /* its process has just ended: no page is there */ }
+    return lives(this.desk) && !core.keepsThings(this.config, at) && o !== this.config.deskOrigin && o !== this.config.sign_in_site;
+  }
+  veil(on) { if (this.veiled === on) return; this.veiled = on; this.layout(); if (!on) this.focus(); }
   // A page with a person in it is there. It can keep things from now on, long before it has finished loading, and a sign-out, a pause or the end of
   // Windows can come before that. Who it is, is settled when it has finished (arrived).
   committed(status, address) {
     const page = ++this.page, at = this.navAt;
-    if (status !== 200 || !core.keepsThings(this.config, address)) return;
+    const ours = status === 200 && core.keepsThings(this.config, address);
+    this.veil(ours && !!(this.past.size || this.leftover || this.unfinished));
+    if (!ours) return;
     this.deskCame = true;
     if (this.due) this.due.seen = true;
     const first = !this.holds;
     if (first) { this.holds = true; this.first = page; this.who = {}; }
     this.person().then(who => {
       // It may have come with the sign-in of somebody who has left, or beside what a wipe could not remove.
-      const past = this.past.has(who.sid) || this.pastAt >= at || this.leftover;
-      if (first && !past) { if (this.first === page) this.who = who; return; }
-      if (!this.holds || this.mixed || (!past && core.samePerson(this.who, who))) return;
+      const past = this.past.has(who.sid) || this.pastAt >= at || this.leftover || this.unfinished, seen = () => { if (this.page === page) this.veil(false); };
+      if (first && !past) { if (this.first === page) this.who = who; return seen(); }
+      if (!this.holds || this.mixed || (!past && core.samePerson(this.who, who))) return seen();
       this.mixed = true;
       win.markOut(this.data);
       if (this.page !== page) { if (this.due) this.due.told = true; return; }
       // At once: with a slow frame in it the page could take long to finish, and the person would be at work.
-      this.due ??= { told: true, since: past ? this.wipedTo : at, seen: false };
+      // `seen`: when that one signs out before the page goes, what they kept goes too.
+      this.due ??= { told: true, since: past ? this.wipedTo : at, seen: true };
       this.due.told = true;
       if (past) this.pasts++;
       this.loadDesk();
@@ -577,7 +606,7 @@ class App {
     const page = this.page, before = this.wiping, who = await this.person(), wiping = before || this.wiping;
     if (this.state.ending || this.page !== page) return;
     const other = this.mixed || (this.first !== page && !core.samePerson(this.who, who));
-    if (!this.due && !wiping && this.holds && other) { win.markOut(this.data); this.due = { told: true, since: this.navAt, seen: false }; this.loadDesk(); return; }      // by redirects alone
+    if (!this.due && !wiping && this.holds && other) { win.markOut(this.data); this.due = { told: true, since: this.navAt, seen: true }; this.loadDesk(); return; }      // by redirects alone
     const due = this.due;
     if (wiping) { await wiping.catch(() => {}); if (!this.state.ending && this.page === page) this.loadDesk(); return; }
     if (due && due.told) return;
@@ -586,6 +615,7 @@ class App {
     // The engine writes cookies every 30 seconds. When Windows ends, or the power goes, before that, the next start would not know this person.
     this.session.cookies.flushStore().catch(() => {});
     this.due = null;
+    this.askCopies();
     this.first = this.pasts = 0;
     this.mixed = false;
     clearTimeout(this.settling);
@@ -625,7 +655,7 @@ class App {
     this.first = 0;
     if (this.who.sid && this.who.sid !== 'Guest') this.past.add(this.who.sid);
     this.who = {};
-    this.incomplete = this.leftover = true;      // until it is known
+    this.incomplete = this.leftover = this.unfinished = true;      // until it is known
     this.wipedTo = due.since === null ? up() : due.since;
     if (again) { await this.emptied().catch(() => { this.empties = false; }); this.leftAt = up(); }
     const since = due.since === null ? up() : due.since, at = lives(this.desk) ? this.desk.webContents.getURL() : '';
@@ -639,11 +669,13 @@ class App {
     if (lives(this.desk)) this.desk.webContents.navigationHistory.clear();
     await soon(this.cookiesOut()).catch(() => { this.leftover = true; });      // one may have come meanwhile
     clearTimeout(late);
-    this.incomplete = this.leftover || done.some(d => d.status !== 'fulfilled');
+    this.unfinished = done.some(d => d.status !== 'fulfilled');
+    this.incomplete = this.leftover || this.unfinished;
+    if (!this.unfinished) this.restarts = true;
     this.log('sign-out: what our sites kept is wiped' + (this.incomplete ? ', not all of it' : ''));
     // The sign-in page in front had begun with a cookie of before: it begins again, but never under somebody's hands.
     const here = lives(this.desk) ? this.desk.webContents.getURL() : '';
-    if (!this.state.ending && !this.touched && !this.passkeys && at && here === at && core.atSignIn(this.config, at) && go.some(c => core.reaches(c, at))) this.loadDesk();
+    if (!this.state.ending && !this.touched && !this.passkeys && at && here === at && core.atSignIn(this.config, at) && (this.unfinished || go.some(c => core.reaches(c, at)))) this.loadDesk();
   }
 
   async lock() {
@@ -731,6 +763,7 @@ class App {
     this.webPage();
     this.layout();
     if (this.outside) this.outside.look();
+    this.copies();
   }
   webPage() { if (this.outside && (this.outside.shown || (this.slots.web && this.slots.web.page))) this.showPage('web', 'web', this.outside.state); }
 
@@ -801,6 +834,17 @@ class App {
       return ok;
     };
     const go = async () => {
+      // Something of the last person is still there, and the engine may clear it later, with the next one's things: a new start deletes it before the
+      // engine opens it. Without the mark on the disk it would not, and one that could not is not followed by another: then the Desk stays closed, and
+      // each try begins with a wipe.
+      if (this.unfinished) {
+        if (!may()) return;
+        if (this.restarts && win.markOut(this.data)) { this.restart(); return; }
+        this.due ??= { told: true, since: this.wipedTo, seen: false };
+        this.log('sign-out: what is left could not be cleared');
+        this.loadFailed(0, '');
+        return;
+      }
       // A second page in a row with one: not again and again, but as when the Desk cannot be reached, with longer and longer pauses.
       const ok = await clean() && this.pasts < 2;
       if (!may()) return;
@@ -809,6 +853,13 @@ class App {
     };
     if (fresh) wc.files.start(true).catch(() => this.log('download: files cannot be watched')).then(go); else go();
     this.layout();
+  }
+
+  restart() {
+    if (this.state.ending) return;
+    this.log('sign-out: a new start clears what is left');
+    app.relaunch({ args: this.away ? ['--autostart'] : [] });
+    this.end(true);
   }
 
   makeDesk() {
@@ -864,7 +915,7 @@ class App {
     return dialog.showMessageBoxSync(this.window, { type: 'none', title: this.config.name, message: `You have unsaved work in ${names}. If you close now, it will be lost.`, buttons: ['Keep working', 'Close anyway'], defaultId: 0, cancelId: 0, noLink: true }) === 1;
   }
 
-  started() { this.state.unsaved = []; this.state.chatsGo = false; this.chats.clear(); this.requests.newPage(); if (this.outside) this.outside.hide(); this.closeFind(); }
+  started() { this.block.clear(); this.copies(); this.state.unsaved = []; this.state.chatsGo = false; this.chats.clear(); this.requests.newPage(); if (this.outside) this.outside.hide(); this.closeFind(); }
   moved(address) {
     const s = this.state, a = core.parseAddress(address);
     const left = !!a && (a.origin !== this.config.deskOrigin || a.path === '/login' || a.path.startsWith('/login/')), signIn = core.atSignIn(this.config, address);
@@ -1101,10 +1152,33 @@ class App {
     this.refresh();
   }
 
+  // Whether other programs may copy our window from the screen now.
+  copies() {
+    if (!this.window || this.window.isDestroyed()) return;
+    const why = this.block.open(screen.getDisplayMatching(this.window.getBounds()).id, up(), !!this.state.on), blocked = !why;
+    if (blocked === this.blocked) return;
+    this.blocked = blocked;
+    this.window.setContentProtection(blocked);
+    this.log('screen: copies of it are ' + (blocked ? 'blocked' : 'allowed, by the ' + why));
+  }
+  // The ERP has the setting. It is asked here and not by the Desk's page, so that no script in a page can say it. Without an answer it stays.
+  async askCopies() {
+    const { turn } = this.state;
+    this.copiesAt = up() + COPIES_AGAIN * MINUTE;
+    let said;
+    try {
+      const r = await this.session.fetch(this.config.deskOrigin + COPIES, { cache: 'no-store', redirect: 'error', signal: AbortSignal.timeout(10000) });
+      if (r.status === 200) said = ((await r.json()).message || {}).screen_copies_blocked;
+    } catch { /* the next time */ }
+    if (turn !== this.state.turn || this.state.ending || typeof said !== 'boolean') return;
+    this.block.setting(said);
+    this.copies();
+  }
+
   // What to share is the person's pick, each time. Our own window is not among them.
-  async pickScreen(answer) {
+  async pickScreen(answer, frame) {
     this.cancelPick();
-    const own = this.window.getMediaSourceId(), pick = this.state.picking = { answer, items: [], sources: [] };
+    const own = this.window.getMediaSourceId(), pick = this.state.picking = { answer, frame, items: [], sources: [] };
     let sources = [];
     try { sources = await desktopCapturer.getSources({ types: ['screen', 'window'], thumbnailSize: { width: 320, height: 180 } }); } catch { /* nothing to pick */ }
     if (this.state.picking !== pick) return;
@@ -1114,7 +1188,7 @@ class App {
     pick.items = pick.sources.map((x, i) => ({ id: String(i), title: x.name, picture: x.thumbnail.isEmpty() ? '' : x.thumbnail.toDataURL() }));
     this.refresh();
   }
-  picked(id) { const p = this.state.picking, source = p && p.sources[Number(id)]; if (!source) return; this.state.picking = null; p.answer({ video: source }); this.refresh(); }
+  picked(id) { const p = this.state.picking, source = p && p.sources[Number(id)]; if (!source) return; this.state.picking = null; if (p.frame) this.block.picked(p.frame, source, up()); p.answer({ video: source }); this.refresh(); }
   cancelPick() { const p = this.state.picking; if (!p) return; this.state.picking = null; try { p.answer(null); } catch { /* the page has gone */ } this.refresh(); }
 
   // ---- the node ------------------------------------------------------------------------------------------------------------
@@ -1192,6 +1266,8 @@ class App {
     if (this.away && !this.tray) this.trayShown(true);
     if (s.noteLeft && !this.away && !--s.noteLeft) this.refresh();      // it waits for a person who is away
     if (!this.configured) return;
+    this.copies();
+    if (now >= this.copiesAt && this.holds && !this.due) this.askCopies();
     this.offline.check(now, this.config.offline_hours);
     this.watchDesk();
     if (now >= s.filesAt || (s.pauseWaits && (!s.unsaved.length || this.pauseWait.over(now)))) { s.filesAt = now + 15 * MINUTE; this.readUpdateFiles(); }

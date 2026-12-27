@@ -1032,8 +1032,14 @@ def wipe_unfinished(_):
         win.user32.SendMessageW(int(re.sub(r"[^0-9]", "", str(window)) or 0), 0x16, 1, 0)
         until(lambda: not alive(pid), 20)
 
-    for name, how in (("fails", fails), ("never ends", hangs)):
+    # An outside website that the last person used counts as much as our own sites.
+    bank = {"id": "bank", "name": "Example Bank", "url": "https://bank.example.com/bank", "hosts": ["bank.example.com"], "media": False, "upload": False, "download": False}
+    ours, web = stub, stub.replace("it.session.clearStorageData", "it.outside.session.clearData")
+    for name, how, stub in (("fails", fails, ours), ("never ends", hangs, ours), ("never ends for an outside website", hangs, web)):
         wc, at = starts("first"), len(log())
+        if stub is web:
+            desk(f"desktopClient.web.sites([{json.dumps(bank)}]); desktopClient.web.open('bank'); 0")
+            check("an outside website is open", until(lambda: "bank" in sites.jobs, 20), log()[at:])
         check(f"a wipe that {name}: the program starts again, before any Desk", leaves(wc, how, "second"), (log()[at:], len(sites.opened)))
         node.up()
         until(lambda: main.run(SETTLED) is True, 40)
@@ -1041,6 +1047,7 @@ def wipe_unfinished(_):
         check(f"a wipe that {name}: once, and the next one finds nothing", kept == "" and log()[at:].count("start: 0.1.0") == 1 and not mark.exists(), (kept, log()[at:]))
         ends()
 
+    stub = ours
     # The folder cannot go either: something else holds a file in it.
     wc, at = starts("first"), len(log())
     with open(folder / "held.txt", "w") as held:
@@ -1736,9 +1743,17 @@ def outside(wc):
     until(lambda: "bank" in sites.jobs)
     bank_js("document.cookie = 'who=me; max-age=9999'; localStorage.who = 'me'; 0")
     check("the site keeps its own things while the person works", bank_js("[document.cookie, localStorage.who]") == ["who=me", "me"])
+    # Its clearing takes 5 seconds, and the next one does not wait for that: a session nobody had.
+    main.run("(() => { const o = it.outside.session, clear = o.clearData.bind(o); it.lastWeb = o; it.webCleared = 0; o.clearData = () => new Promise((d) => setTimeout(d, 5000)).then(clear).then(() => { it.webCleared++ }) })()")
+    at = len(log())
     desk("desktopClient.signedOut(); 0")
     check("the sign-out closes every site", until(lambda: main.run("it.outside.views.length") == 0, 5))
-    time.sleep(2)
+    check("and the next website opens in a session that nobody had, before the old one is cleared", main.run("it.outside.session !== it.lastWeb && it.webCleared === 0") is True)
+    main.run("(() => { it.loadDesk() })()")
+    check("the wipe waits until the old one is cleared", logged("sign-out: what our sites kept is wiped", at, 25) and main.run("it.webCleared > 0") is True, log()[at:])
+    left = main.run("Promise.all([it.lastWeb.cookies.get({}), it.lastWeb.getCacheSize()])")
+    check("nothing is left in it", left == [[], 0], left)
+    until(lambda: main.run(SETTLED + " && it.state.deskReady") is True, 40)
     give(bank)
     sites.jobs.pop("bank", None)
     desk("desktopClient.web.open('bank'); 0")
@@ -1755,6 +1770,9 @@ def outside(wc):
     check("the last site closed: the Desk is in front again, and hears it", until(lambda: main.run("it.outside.shown") is False and events("tabs")[-1:] == [{"type": "tabs", "tabs": []}], 5), events())
     profile = root / "data" / "browser"
     check("no trace of a site on the disk", not any(b"bank.example" in p.read_bytes() for p in profile.rglob("*") if p.is_file() and readable(p)), [str(p) for p in profile.rglob("*") if p.is_file() and readable(p) and b"bank.example" in p.read_bytes()])
+    took = main.run("(() => { const from = Date.now(); return it.outside.wipe().then(() => Date.now() - from) })()")
+    print("measured: clearing the outside websites takes", took, "ms")
+    check("the real clearing takes less than 3 seconds", isinstance(took, int) and took < 3000, took)
 
 
 def readable(path):
@@ -2508,6 +2526,19 @@ def shield(wc):
         until(lambda: asked() == {"message": {"screen_copies_blocked": value}}, 40)      # the way there may still be coming back
         main.run("it.askCopies().then(() => 0)")
         check(f"the server says: {name}", until(lambda: blocked() is is_blocked, 5), lambda: (win.affinity(wc.window), log()[-400:]))
+    asks = lambda: main.run("it.askCopies().then(() => 0)")
+    for status in (403, 500):
+        sites.copies, sites.copies_status = False, 200
+        asks()
+        check(f"copies are allowed, before the {status}", until(lambda: not blocked(), 5))
+        sites.copies_status = status
+        asks()
+        check(f"one {status}: nothing changes, and it asks again within a minute", not blocked() and main.run("it.copiesAt - require('node:os').uptime() * 1000 < 61000") is True, lambda: log()[-300:])
+        asks()
+        check(f"two {status} in a row: blocked again", shuts())
+    sites.copies_status = 200
+    asks()
+    check("the server answers again: allowed", until(lambda: not blocked(), 5))
     desk("desktopClient.signedOut(); 0")
     check("a sign-out: blocked until the next person's server says something else", shuts())
     sites.copies = None

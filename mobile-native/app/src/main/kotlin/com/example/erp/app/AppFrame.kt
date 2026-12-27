@@ -300,6 +300,9 @@ enum class Tool(val title: String, val text: String, val icon: Int, val group: G
     /** AD0, AD1: the sign-up requests this person may decide (core `Access.accessRequests`: the admin, a PM, HR; anyone else while `pending` lists one, b104); only with the server's part. */
     ACCESS("Access requests", "Phone sign-ups waiting for your check or approval.", R.drawable.ic_access_key_person, Group.ADMIN),
 
+    /** R24 (core `Access.choosesHeads`): who is HR Head, administrator or head of a department; the owner's (before the handover the first administrator's), only with the server's part. */
+    INSTALLED(com.example.erp.core.Installed.TITLE, com.example.erp.core.Installed.ROW, R.drawable.ic_groups, Group.ADMIN),
+
     /** AD5 (R17): the phones with the face part, Remove and Lift; the admin only, with the server's part. */
     PHONES("Phones", "Phones that hold workers' faces: remove the face part of a lost phone, or lift it.", R.drawable.ic_phone_lock, Group.ADMIN),
 
@@ -432,6 +435,8 @@ class FrameState(
     val personalRecords: ServerPersonalRecords? = null,
     /** R23: who opens which mailbox against the server, for who decides it (core `Access.decidesMailboxes`); null otherwise (never a stand-in). */
     val mailboxAccess: ServerMailboxes? = null,
+    /** R24: the heads and administrators against the server, for who chooses them (core `Access.choosesHeads`); null otherwise (never a stand-in). */
+    val installed: ServerInstalled? = null,
     /** Tasks against the server and the signed-in user (never shown), while someone is signed in; null otherwise (a test build then shows the stand-in). */
     val tasks: Pair<ServerTasks, String>? = null,
     /** The mobile number check against the server (P184), while someone is signed in; null otherwise (never a stand-in). */
@@ -546,6 +551,7 @@ fun AppFrame(
             (it != Tool.HR || state.testBuild || state.hr != null) && (it != Tool.PRESENCE || state.presence != null) && (it != Tool.FACE_CHECKS || state.faceChecks != null) && (it != Tool.SESSIONS || state.sessions != null) &&
             (it != Tool.READ_RECORD || state.personalRecords?.notThere == false) &&
             (it != Tool.MAILBOXES || state.mailboxAccess?.notThere == false) &&
+            (it != Tool.INSTALLED || state.installed?.notThere == false) &&
             (it != Tool.NUMBER || state.numberCheck != null) && (it != Tool.RECEIVER || state.receiver != null) && (it != Tool.FILES || state.files != null) && (it != Tool.COMPUTER || computerWhy == null) && (it != Tool.ACCESS || state.accessRequests != null) &&
             (it !in setOf(Tool.PHONES, Tool.RECEIVERS) || state.adminLists != null) && (it !in setOf(Tool.ADMIN_HOME, Tool.PEOPLE, Tool.ADMIN_SETTINGS, Tool.SITES) || (state.adminLists != null && state.adminPhone)) && (it != Tool.COMPUTER_CHANGE || (state.adminLists != null && state.computerChange && state.holdsKey)) && (it != Tool.ZONES || state.zones != null) && (it != Tool.WALK || state.walk?.grants()?.isNotEmpty() == true) &&
             (it != Tool.EXCEPTIONS || state.exceptions != null) && (it != Tool.TEAMS || state.teams != null) && (it != Tool.HR_PEOPLE || state.hrPeople != null)
@@ -1244,6 +1250,10 @@ private fun MoreScreen(
         state.mailboxAccess?.let { MailboxesScreen(it, act, onLeave = { onTool(null) }) }
         return
     }
+    if (tool == Tool.INSTALLED) {
+        state.installed?.let { InstalledScreen(it, act, onLeave = { onTool(null) }) }
+        return
+    }
     if (tool == Tool.NUMBER) {
         state.numberCheck?.let { NumberCheckScreen(it, act, onLeave = { onTool(null) }) }
         return
@@ -1289,6 +1299,7 @@ private fun MoreScreen(
                 Tool.MAIL -> Unit // drawn above
                 Tool.READ_RECORD -> Unit // drawn above
                 Tool.MAILBOXES -> Unit // drawn above
+                Tool.INSTALLED -> Unit // drawn above
                 Tool.HR, Tool.PRESENCE, Tool.FACE_CHECKS, Tool.SESSIONS, Tool.NUMBER, Tool.RECEIVER, Tool.FILES, Tool.ADMIN_HOME, Tool.ACCESS, Tool.PHONES, Tool.RECEIVERS, Tool.PEOPLE, Tool.ADMIN_SETTINGS, Tool.COMPUTER_CHANGE, Tool.SITES, Tool.ZONES, Tool.WALK, Tool.EXCEPTIONS, Tool.HR_PEOPLE, Tool.TEAMS, Tool.ATTENDANCE, Tool.TEAM, Tool.FACES, Tool.FACE_TEST, Tool.FACE_PHONE -> Unit // drawn above
                 Tool.TRACE -> TraceScreen(state.traces, showValues = state.testBuild, onAddSample = if (state.testBuild) onAddSample else null)
                 Tool.PHONE -> PhoneScreen(state.phone, state.model, state.version, state.signedIn, state.newerServer, onSignOut, state.updateNotice, if (state.markByFace) ({ com.example.erp.face.FaceWorkCard() }) else null, holdsKey = state.holdsKey, companyNetwork = state.companyNetwork, join = state.joinNetwork, background = { BackgroundRunning(state.alerts, alertActions) }, fence = { com.example.erp.app.fence.FenceCard() })

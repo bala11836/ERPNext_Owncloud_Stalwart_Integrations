@@ -39,7 +39,7 @@ import java.time.ZoneId
  * |      |                   | is open (SignedDecision.NOT_RESENT)                        |                                                     |
  */
 
-/** `found`: it was so before the rule. */
+/** `found`: open before the rule. */
 enum class MailboxKind(val server: String) { SHARED("shared"), LEFT("left"), EMERGENCY("emergency"), FOUND("found") }
 
 /**
@@ -90,28 +90,28 @@ object Mailboxes {
     const val EXTEND_IT = "Extend"
     const val CANCEL = "Cancel"
     const val DONE = "Done"
-    const val CONFIRM = "Confirm" // agreed on the thread, needs both words
-    const val NOBODY_TAKES_OVER = "Nobody takes over" // agreed on the thread, needs both words
+    const val CONFIRM = "Confirm" // the owner agreed, 8125947916; the MD's word is asked
+    const val NOBODY_TAKES_OVER = "Nobody takes over" // the owner agreed, 8125947916; the MD's word is asked
 
-    const val ROW = "See who can open another mailbox, and open or close one." // NEW TEXT, needs both words
-    const val READING = "Reading the list." // NEW TEXT, needs both words
-    const val UNREAD_ROW = "A part of the list could not be read." // NEW TEXT, needs both words
-    const val SHARED = "Shared mailbox" // NEW TEXT, needs both words
-    const val SEARCH = "Search a name or address" // NEW TEXT, needs both words
-    const val NO_MAILBOX = "No mailbox with this name." // NEW TEXT, needs both words
-    const val NO_PERSON = "No person with this name." // NEW TEXT, needs both words
-    const val NOBODY = "Nobody can be chosen for this mailbox." // NEW TEXT, needs both words
-    const val ONLY_OWNER = "Only the owner decides about this mailbox." // NEW TEXT, needs both words
-    const val NOT_HERE = "This mailbox cannot be opened." // agreed on the thread, needs both words
-    const val BY_ITSELF = "It closes by itself." // NEW TEXT, needs both words
-    const val CHANGED = "This has changed. Nothing was decided. Look at it again." // NEW TEXT, needs both words
-    const val GONE = "This mailbox is not open any more." // NEW TEXT, needs both words
-    const val NOT_FOUND = "This mailbox or this person was not found. Nothing was changed." // NEW TEXT, needs both words
+    const val ROW = "See who can open another mailbox, and open or close one." // the owner agreed, 8125947916; the MD's word is asked
+    const val READING = "Reading the list." // the owner agreed, 8125947916; the MD's word is asked
+    const val UNREAD_ROW = "A part of the list could not be read." // the owner agreed, 8125947916; the MD's word is asked
+    const val SHARED = "Shared mailbox" // the owner agreed, 8125947916; the MD's word is asked
+    const val SEARCH = "Search a name or address" // the owner agreed, 8125947916; the MD's word is asked
+    const val NO_MAILBOX = "No mailbox with this name." // the owner agreed, 8125947916; the MD's word is asked
+    const val NO_PERSON = "No person with this name." // the owner agreed, 8125947916; the MD's word is asked
+    const val NOBODY = "Nobody can be chosen for this mailbox." // the owner agreed, 8125947916; the MD's word is asked
+    const val ONLY_OWNER = "Only the owner decides about this mailbox." // the owner agreed, 8125947916; the MD's word is asked
+    const val NOT_HERE = "This mailbox cannot be opened." // the owner agreed, 8125947916; the MD's word is asked
+    const val BY_ITSELF = "It closes by itself." // the owner agreed, 8125947916; the MD's word is asked
+    const val CHANGED = "This has changed. Nothing was decided. Look at it again." // the owner agreed, 8125947916; the MD's word is asked
+    const val GONE = "This mailbox is not open any more." // the owner agreed, 8125947916; the MD's word is asked
+    const val NOT_FOUND = "This mailbox or this person was not found. Nothing was changed." // the owner agreed, 8125947916; the MD's word is asked
     /** Always these words: the page does not know whether an earlier try, whose answer was lost, was carried out. */
     const val TOO_LATE = ComputerChanges.TOO_LATE
-    const val NOT_DONE = "This could not be done. Nothing was changed." // agreed on the thread, needs both words
-    const val SIGN_IN_SERVICE = "This could not be checked just now. Nothing was changed. Try again." // agreed on the thread, needs both words
-    const val SERVER_PERSON = "An administrator has to set this up first. Nothing was changed." // agreed on the thread, needs both words
+    const val NOT_DONE = "This could not be done. Nothing was changed." // the owner agreed, 8125947916; the MD's word is asked
+    const val SIGN_IN_SERVICE = "This could not be checked just now. Nothing was changed. Try again." // the owner agreed, 8125947916; the MD's word is asked
+    const val SERVER_PERSON = "An administrator has to set this up first. Nothing was changed." // the owner agreed, 8125947916; the MD's word is asked
 
     /** The words while an open page asks again by itself, as on the other pages. */
     const val NO_ANSWER_YET = PersonalRecords.NO_ANSWER_YET
@@ -137,7 +137,7 @@ object Mailboxes {
         val until = time(row.until, zone)
         return when (row.kind) {
             MailboxKind.SHARED -> "$reader opens ${address(row.address)}"
-            MailboxKind.FOUND -> "$reader opens ${address(row.address)}. It was so before." // NEW TEXT, needs both words
+            MailboxKind.FOUND -> "$reader could already open ${address(row.address)} before." // the owner agreed, 8125947916; the MD's word is asked
             MailboxKind.EMERGENCY ->
                 if (until != null) "$reader reads $whose's mailbox until $until (emergency)"
                 else "$reader reads $whose's mailbox (emergency). $BY_ITSELF" // NEW TEXT, needs both words
@@ -152,18 +152,18 @@ object Mailboxes {
     fun reminds(row: OpenMailbox): Boolean = row.kind == MailboxKind.LEFT && row.endsSoon && row.mayExtend
 
     /** Which mailbox it is, where the sentence only has the person's name: two people may have the same one. */
-    fun mailbox(of: String): String = "Mailbox: ${address(of)}" // NEW TEXT, needs both words
+    fun mailbox(of: String): String = "Mailbox: ${address(of)}" // the owner agreed, 8125947916; the MD's word is asked
 
     /** Whose account it is: two people may have the same name. */
-    fun reader(user: String): String = "For: ${address(user)}" // NEW TEXT, needs both words
+    fun reader(user: String): String = "For: ${address(user)}" // the owner agreed, 8125947916; the MD's word is asked
 
     // ---------- choosing ----------
 
-    fun choiceTitle(box: MailboxChoice): String = box.whose?.let { "${name(it)}'s mailbox" } ?: SHARED // NEW TEXT, needs both words
+    fun choiceTitle(box: MailboxChoice): String = box.whose?.let { "${name(it)}'s mailbox" } ?: SHARED // the owner agreed, 8125947916; the MD's word is asked
 
     /** The address, that the person has left, and why it cannot be chosen. */
     fun choiceText(list: MailboxLists, box: MailboxChoice): String = listOfNotNull(
-        address(box.address), box.whose?.takeIf { box.left }?.let { "${name(it)} has left." }, // NEW TEXT, needs both words
+        address(box.address), box.whose?.takeIf { box.left }?.let { "${name(it)} has left." }, // the owner agreed, 8125947916; the MD's word is asked
         if (offered(list, box)) null else if (box.ownerDecides && !list.owner) ONLY_OWNER else NOT_HERE,
     ).joinToString("\n")
 
@@ -209,10 +209,10 @@ object Mailboxes {
 
     // ---------- MA11: who takes over, as a step of its own; [who] null: nobody ----------
 
-    fun whoTakesOver(box: MailboxChoice): String = "Who takes over from ${name(box.whose.orEmpty())}?" // agreed on the thread, needs both words
+    fun whoTakesOver(box: MailboxChoice): String = "Who takes over from ${name(box.whose.orEmpty())}?" // the owner agreed, 8125947916; the MD's word is asked
 
     fun successorLine(box: MailboxChoice, who: MailboxReader?): String =
-        if (who == null) NOBODY_TAKES_OVER else "People who write to ${name(box.whose.orEmpty())} will be told to write to ${name(who.name)}." // agreed on the thread, needs both words
+        if (who == null) NOBODY_TAKES_OVER else "People who write to ${name(box.whose.orEmpty())} will be told to write to ${name(who.name)}." // the owner agreed, 8125947916; the MD's word is asked
 
     /** The fingerprint question's line: whose mailbox it is, for "nobody" too. */
     fun successorSigns(box: MailboxChoice, who: MailboxReader?): String = signs(if (who == null) "${whoTakesOver(box)} $NOBODY_TAKES_OVER" else successorLine(box, who))
@@ -235,7 +235,7 @@ object Mailboxes {
 
     fun closeQuestion(row: OpenMailbox): String = when (row.kind) {
         MailboxKind.SHARED, MailboxKind.FOUND -> "Close ${address(row.address)} for ${name(row.reader)}?"
-        else -> "Close ${name(row.whose.orEmpty())}'s mailbox for ${name(row.reader)}?" // NEW TEXT, needs both words
+        else -> "Close ${name(row.whose.orEmpty())}'s mailbox for ${name(row.reader)}?" // the owner agreed, 8125947916; the MD's word is asked
     }
 
     fun extendQuestion(row: OpenMailbox): String = "Why does ${name(row.reader)} still need this mailbox?"

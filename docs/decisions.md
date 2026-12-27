@@ -1199,6 +1199,8 @@ affected. The points are design, not the owner's words.
 - **Why online only:** the answer opens a personal record at that moment. So nothing of the page is kept on the phone, nobody
   decides from an older list, and an answer the server did not confirm is never sent later: only the open page repeats it,
   with the same request ID, while the server still takes the signature.
+- **After a lost answer:** a later refusal that does not tell what became of the first try (no code of the server, or one given
+  before it looks at the request ID) sends the person to the list; it never says that nothing was changed.
 - **Left out:** the owner's windows and the administrators' roles (they stay on the computer).
 - **The alert:** the server rings a new question as an ordinary approval, with nothing of whose record, who asks or what
   waits. Its Inbox row and its tap open this page. The app adds no text of its own to the lock screen.
@@ -1223,7 +1225,8 @@ affected. The points are design, not the owner's words.
 - **Left out:** a changed own mailbox, a new group, holding back the message to the person, readers without a staff record, and
   who takes over at present. No text is agreed for them yet.
 - **Open:** the 17 refusals of the server say "This could not be done. Nothing was changed." until their own words are agreed.
-  Lines that the owner and the MD have not agreed yet are marked in `Mailboxes.kt` (`needs both words`). (P398)
+  The owner agreed the texts on 27 December 2026 (#225, 8125947916); the MD is asked. The marks stand in `Mailboxes.kt`; the few lines
+  marked `needs both words` are agreed by neither yet. (P398)
 - **Where:** `mobile-native` core `Mailboxes.kt` (path table MA1 to MA11), `Access.kt` (R23), app `MailboxesScreen.kt`; tests
   `MailboxesTest`, `MailboxesScreenTest`; guides `docs/guides/phone-app.md`, `docs/guides/content-privacy.md`. No server change
   here. AI-assisted by Claude Code.

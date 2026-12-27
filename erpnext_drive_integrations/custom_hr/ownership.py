@@ -409,11 +409,11 @@ def record(text, reason=''):
     admin_phone.record(frappe.session.user, f'{RECORD}: {text}', reason)
 
 
-def tell(people, code, link=None, mail=True, **values):
+def tell(people, code, link=None, mail=True, line=None, **values):
     """A notice in the ERP (the phone shows it) and by mail to each of these users. It never stops what it tells of.
-    `mail=False`: only in the ERP, for what administrators must not read in the list of sent mails. Answers how many
+    `line`: shown in place of the code's agreed text, while there is none. `mail=False`: only in the ERP, for what administrators must not read in the list of sent mails. Answers how many
     were told."""
-    title, told = rules.text(code, **values), 0
+    title, told = line or rules.text(code, **values), 0
     for user in sorted({str(u) for u in people if u and u not in SERVER}):
         try:
             if not frappe.db.get_value('User', user, 'enabled'):

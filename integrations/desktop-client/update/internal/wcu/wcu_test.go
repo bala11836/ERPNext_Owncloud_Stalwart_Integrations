@@ -71,7 +71,7 @@ func TestOnlyAGoodListIsRead(t *testing.T) {
 		change(&l)
 		return w.approved(l)
 	}
-	read := func(data []byte) error { return third(ReadList(data, conf, conf.Phones, day)) }
+	read := func(data []byte) error { return third(ReadList(data, conf, Trust{Phones: conf.Phones}, day)) }
 	plain := sign(func(*List) {})
 	code(t, "a good list", read(plain), "ok")
 	code(t, "another phone", read(Publish(good, NewPhone().Approve(good, good.Issued), nil)), "approval_unknown")
@@ -386,7 +386,7 @@ func TestDamageIsFound(t *testing.T) {
 	if do(w.store, w.fetch, "setup "+setup) == nil || w.current().Current != "1.1.0" {
 		t.Error("a damaged setup file installed something")
 	}
-	w.conf["product"], w.conf["trusted_phones"] = "another", TrustedPhones("another", "stable", 1, w.phone)
+	w.conf["product"], w.conf["trusted_phones"] = "another", TrustedPhones("another", "stable", 1, w.phone, NewPhone())
 	w.publish("1.4.0", "good")
 	code(t, "another product inside", do(w.store, w.fetch, "check"), "package_product")
 }
@@ -481,7 +481,7 @@ func TestATrialNeverMeetsARelease(t *testing.T) {
 	trial(w)
 	w.must(setup(w, "1.0.0"), "launch")
 	delete(w.conf, "update_channel")
-	w.conf["trusted_phones"] = TrustedPhones("stand-in", "stable", 1, w.phone)
+	w.conf["trusted_phones"] = TrustedPhones("stand-in", "stable", 1, w.phone, NewPhone())
 	code(t, "a release's setup file over a trial", do(w.store, w.fetch, setup(w, "1.2.0")), "other_channel")
 	w.must("remove", setup(w, "1.2.0"), "launch")
 	if st := w.status(); st.Version != "1.2.0" || st.Channel != "stable" {

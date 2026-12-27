@@ -1,23 +1,28 @@
-"""The browser block at the sign-in service, so that it covers the ERP, Drive, mail and chat (P198; owner, 26 December 2026).
+"""The browser block at the sign-in service, so that it covers the ERP, Drive, mail and chat (P198; owner, 26 and 27 December 2026).
 
-A person the ERP has put on its list "PC Browser Block" signs in only: through the thin clients' gate, through the Windows
-clients' own gate, with the phone app's own signed-in key on that phone or tablet, or with a live pass (24 hours at most).
-Everything else is refused: a computer's browser, a phone's browser whatever it calls itself, Drive's desktop and phone
-programs, a QR sign-in outside a gate, an Apple passkey in a browser. **A person without the mark is never touched.**
+One switch of the owner in the ERP, for **everybody**, new accounts at once. While it is on, a person signs in only: through the
+thin clients' gate, through the Windows clients' own gate, with the phone app's own signed-in key on that phone or tablet, or with
+a live pass (24 hours at most). One exception, until our iPhone app and our Apple client are out: a member of the Apple group, with
+their Apple Passwords key, in a browser that says it is on an iPhone or iPad, or on a Mac; one owner's switch for each. The key and
+the group are certain; **the kind of device is only what the browser says**, so a member who makes a PC's browser say "Mac" gets in.
+Each such login is noted in the event log. Everything else is refused: a computer's browser, a phone's browser whatever it calls itself,
+Drive's desktop and phone programs, a QR sign-in outside a gate, anybody else's browser on an Apple device. **While it is off, nobody is
+touched.** No administrator of the ERP can take anybody out of it.
 
 Run inside `ak shell` on an existing authentik (written for 2026.8.7). Load this file, then call one of:
 
     plan(profile)                  # {"problems": [...], "changes": [...]}; changes nothing
-    apply(profile, receipt_path)   # writes the before-state receipt first, then changes; nobody is marked by it
+    apply(profile, receipt_path)   # writes the before-state receipt first, then changes; nobody is stopped by it
     check(profile)                 # [] when the live state matches the profile and nothing makes a hole
-    rollback(receipt_path)         # removes exactly what apply made, and every mark
-    marked()                       # who is marked now
+    rollback(receipt_path)         # removes exactly what apply made, and every pass
+    marked()                       # who has or had a pass
+    browser_only(profile)          # who signed in only with an ordinary browser in the last 30 days, and with what; read only
     off()                          # THE WAY BACK: the check does nothing for anybody, at once, whatever the ERP says
     on_again()                     # the check works again
     logins_missing()               # counts only: sessions and tokens whose login event is missing (the kill switch keeps them)
     end_old_chats(profile)         # optional, once after the first set-up: ends everybody's chat sign-ins, the phones' too
-    let_in(username, hours=4)      # a pass for one person (the ERP may write its own state over it later)
-    unmark(username)               # takes one person's mark away (the ERP may set it again)
+    let_in(username, hours=4)      # a pass for one person; the ERP tells the owner within the hour
+    unmark(username)               # takes one person's pass away
 
 The profile (private: it holds the deployment's addresses and names; no secret):
 
@@ -29,28 +34,31 @@ The profile (private: it holds the deployment's addresses and names; no secret):
      "chat": {"client_id": "...", "issuer": "<MAS's UPSTREAM_ISSUER>",      # chat keeps a session of its own: it is told
               "logout_uri": "https://<chat-auth host>/upstream/backchannel-logout/<UPSTREAM_ID>"},
      "ends_otherwise": {"<client id>": "why"},    # applications without a logout address that were looked at
-     "uncounted_administrators": ["akadmin"]}     # accounts nobody uses: they do not count as the administrator who is left
+     "apple_group": "<the Apple exception group, as in app-keys/>",   # optional: without it nobody has the exception
+     "exempt": {"<user name>": "why"}}            # accounts of no person that need a browser (the mail archive's reader)
 
 What apply makes:
 1. A deny stage right before the login stage of every flow that logs somebody in, with a policy evaluated when it runs.
 2. A policy on every authorization flow (the sign-in of an application with an existing session): a session made before
-   the mark, by a recovery link, with a pass that has ended, or carried to another computer, opens nothing and ends.
+   the switch, by a recovery link, with a pass that has ended, or carried to another computer, opens nothing and ends.
 3. The application `<name>-commands`: the ERP's calls, `GET /api/v3/core/applications/<name>-commands/check_access/
-   ?person=<pk>&action=block|unblock&until=<epoch or 0>&reason=<why>`, answered `passing` or not. Only a service
-   account in `caller_group` with its token in `Authorization: Bearer` is heard; an administrator or a browser's session never. No permission is given
-   to anyone. The last active administrator who is
-   not marked can never be marked.
+   ?action=everybody&apple=phone,mac&reason=<why>` or `action=nobody` (the switch, and for which Apple devices the exception runs) and `?person=<pk>&action=pass&until=<epoch or 0>&reason=<why>` (a pass, or
+   its end), answered `passing` or not. Only a service account in `caller_group` with its token in `Authorization: Bearer` is
+   heard; an administrator or a browser's session never. No permission is given to anyone. `everybody` also ends what is open
+   and not allowed, for some seconds in each call: not `passing` means ask again.
    `&action=end&sessions=<uuid,uuid or all>&at=<epoch>` ends these sessions of anybody, marked or not, also after off(): the
    phone's sign-out, a newer sign-in and "end all sessions" of the ERP. Not `passing` means: ask again.
 
-The mark is `attributes.unformat_browser_block` on the person: {since, until, by, reason, ended, chat}; the last two: what
-was open at the listing or at a pass's end is ended here, and in chat. How a login was made is read from
+The switch is `attributes.unformat_browser_block` of the group `<name>-everybody`: {on, since, by, apple, members, after, again, owed}; the last
+three: how far the ending of what was open has come. A pass is the same attribute on the person: {since, until, by, reason, ended,
+chat}; the last two: what was open at its end is ended here, and in chat. How a login was made is read from
 authentik's own login event (its address), and from `auth_method_args.unformat_device`, which the app-keys rule (P173) writes
 from the counter inside the key's signature. A User-Agent and the cookie `unformat_client` (`thin`
 or `desktop`) only choose which text is shown.
 
-An error never locks out everybody: a mark that cannot be read counts as none, and every binding lets pass when the policy
-breaks. Only for a person whose mark was read does an error refuse. Written with AI assistance (Claude).
+An error never locks out everybody: a switch that cannot be read counts as off, and every binding lets pass when the policy breaks.
+Only once the switch was read as on does an error refuse. A recovery link of the server (`ak create_recovery_key`) runs no flow, so
+it always opens this service's own administration. Written with AI assistance (Claude).
 """
 import ipaddress
 import json
@@ -78,14 +86,26 @@ OWN_KEY = ("phone", "tablet")     # the phone app signed in with its own key on 
 PASS_SECONDS = 24 * 3600 + 300    # five minutes for two clocks
 
 
+def everybody():
+    """The switch as the ERP set it, or None: off, never set, or switched off here."""
+    from authentik.core.models import Group
+    row = Group.objects.filter(name=SETTINGS["state"]).first() if ACTIVE else None
+    state = (row.attributes or {}).get(ATTRIBUTE) if row is not None else None
+    return state if isinstance(state, dict) and state.get("on") is True else None
+
+
 def mark_of(user):
-    """The person's mark, or None: not marked, nobody, switched off here, or it cannot be read (nobody is locked out by that)."""
+    """What is noted on this person (a pass, or {}), or None: the block does not hold for them. That is: it is off, nobody is
+    signing in, an account the operator exempted (never an administrator's), or it cannot be read (nobody is locked out by that)."""
     try:
-        if not ACTIVE or not getattr(user, "pk", None):
+        if not getattr(user, "pk", None) or everybody() is None:
             return None
         from authentik.core.models import User
         row = User.objects.filter(pk=user.pk).first()
-        return (row.attributes or {}).get(ATTRIBUTE) or None if row is not None else None
+        if row is None or (row.username in SETTINGS["exempt"] and not row.is_superuser):
+            return None
+        mark = row.attributes.get(ATTRIBUTE) if isinstance(row.attributes, dict) else None
+        return mark if isinstance(mark, dict) else {}
     except Exception:
         return None
 
@@ -122,6 +142,28 @@ def text_for(mark, http, now):
 
 def own_key(args):
     return isinstance(args, dict) and args.get("unformat_device") in OWN_KEY
+
+
+def apple_kind(agent):
+    """What an Apple device's browser says of itself: "phone" (an iPad may say "Mac"), "mac", or None. No proof of anything."""
+    import re
+    agent = str(agent or "")
+    return "phone" if re.search(r"iPhone|iPad|iPod", agent) else "mac" if "Macintosh" in agent else None
+
+
+def apple_allowed(user, args, agent):
+    """The Apple group's exception: their Apple Passwords key made this login (the app-keys rule wrote it down), they are in the group
+    now, and the owner's switch for this kind of device is on."""
+    if not SETTINGS["apple_group"] or not isinstance(args, dict) or args.get("unformat_device") != "apple":
+        return False
+    state = everybody()
+    return bool(state) and apple_kind(agent) in (state.get("apple") or []) and user.groups.filter(name=SETTINGS["apple_group"]).exists()
+
+
+def agent_of(event):
+    context = getattr(event, "context", None)
+    http = context.get("http_request") if isinstance(context, dict) else None
+    return http.get("user_agent") if isinstance(http, dict) else None
 
 
 def login_allowed(event):
@@ -379,7 +421,7 @@ def end_others(user, at):
 
 def end_what_is_not_allowed(user, everything=False):
     """End every session of the person that no gate and no key of the phone app made, and the tokens given through it.
-    `everything` (at the listing and at a pass's end): also the tokens
+    `everything` (when the switch is turned on and at a pass's end): also the tokens
     whose session is over; the web mail's and the phone app's mail are then the same client, so only `app_made` ones stay."""
     from authentik.core.models import AuthenticatedSession
     from authentik.events.signals import get_login_event
@@ -387,7 +429,8 @@ def end_what_is_not_allowed(user, everything=False):
     ended = 0
     for auth in AuthenticatedSession.objects.filter(user=user).select_related("session"):
         try:
-            if login_allowed(get_login_event(auth)):
+            event = get_login_event(auth)
+            if login_allowed(event) or apple_allowed(user, event.context.get("auth_method_args"), agent_of(event)):
                 continue
         except Exception:
             pass
@@ -421,7 +464,7 @@ def refuse_login(request):
     http = request.http_request
     user = context.get("pending_user") or request.user
     mark = mark_of(user)
-    if not mark:
+    if mark is None:
         return False
     text = SETTINGS["texts"]["desktop"]
     try:
@@ -429,7 +472,11 @@ def refuse_login(request):
         if pass_lives(mark, now) or gate_of(ClientIPMiddleware.get_client_ip(http)):
             return False
         plan = context.get("flow_plan")
-        if own_key((plan.context if plan is not None else context).get("auth_method_args")):
+        args, agent = (plan.context if plan is not None else context).get("auth_method_args"), http.META.get("HTTP_USER_AGENT")
+        if own_key(args):
+            return False
+        if apple_allowed(user, args, agent):
+            note(http, user, result="apple", where="login", device=apple_kind(agent))
             return False
         text = text_for(mark, http, now)
         plan.context["deny_message"] = text
@@ -446,7 +493,7 @@ def refuse_application(request, message):
     http, user = request.http_request, request.user
     remember_chat(http, user)
     mark = mark_of(user)
-    if not mark:
+    if mark is None:
         return False
     text = SETTINGS["texts"]["desktop"]
     try:
@@ -460,6 +507,8 @@ def refuse_application(request, message):
             # A session made behind a gate works only behind the same gate: a cookie carried elsewhere opens nothing.
             if gate is None or gate == gate_of(ClientIPMiddleware.get_client_ip(http)):
                 return False
+        if event is not None and apple_allowed(user, event.context.get("auth_method_args"), http.META.get("HTTP_USER_AGENT")):
+            return False
         text = text_for(mark, http, now)
     except Exception:
         pass
@@ -474,13 +523,75 @@ def refuse_application(request, message):
     return True
 
 
-def last_administrator(person):
-    """Whether no other active administrator, one that somebody uses, would be left without a mark."""
-    from authentik.core.models import User
-    if not person.is_superuser:
-        return False
-    others = (u for u in User.objects.filter(is_active=True, type="internal").exclude(pk=person.pk) if u.is_superuser and u.username not in SETTINGS["uncounted"])
-    return not any(not (u.attributes or {}).get(ATTRIBUTE) for u in others)
+SWEEP_SECONDS = 8     # one call's share; the ERP waits 15 seconds for an answer and asks again each minute
+
+
+def for_everybody(on, by, apple=()):
+    """The switch, and with it the end of what is open and not allowed: once for each person after each switching on. (why it is not
+    whole yet or None, how many sessions ended.) What is not ended yet opens no application anyway (`refuse_application`)."""
+    import time
+    from datetime import datetime, timezone
+    from django.db import transaction
+    from authentik.core.models import Group, User
+
+    def held():
+        return Group.objects.select_for_update().filter(name=SETTINGS["state"]).first()
+
+    def keep(row, state):
+        row.attributes = {**(row.attributes or {}), ATTRIBUTE: state}
+        row.save(update_fields=["attributes"])
+
+    with transaction.atomic():
+        row = held() or Group.objects.create(name=SETTINGS["state"], is_superuser=False, attributes={})
+        state = (row.attributes or {}).get(ATTRIBUTE)
+        state = dict(state) if isinstance(state, dict) else {}
+        if (state.get("on") is True) != on:
+            state = {"on": on, "since": datetime.now(timezone.utc).isoformat(), "by": by, "after": 0, "again": [], "owed": []}
+            keep(row, state)
+        if on:
+            # A device's exception that is over, or a member who left the group: what they have open is looked at once more.
+            members = [u.pk for u in User.objects.filter(groups__name=SETTINGS["apple_group"])] if SETTINGS["apple_group"] else []
+            before = state.get("members", [])
+            look = before if set(state.get("apple", [])) - set(apple) else [pk for pk in before if pk not in members]
+            newer = {**state, "apple": sorted(apple), "members": members, "again": sorted({*state.get("again", []), *look})}
+            if newer != state:
+                state = newer
+                keep(row, state)
+    if not on:
+        return None, 0
+    if not ACTIVE:
+        return "off-here", 0
+    start, now, ended, chat, full = time.time(), int(time.time()), 0, True, True
+    done = set()
+    after, again, owed = state.get("after", 0), list(state.get("again", [])), list(state.get("owed", []))
+    people = [p for p in User.objects.all().order_by("pk") if p.type in ("internal", "external") and (p.pk > after or p.pk in again or p.pk in owed)]
+    for person in people:
+        if time.time() - start > SWEEP_SECONDS:
+            full = False
+            break
+        try:
+            mark = (person.attributes or {}).get(ATTRIBUTE)
+            if (person.username not in SETTINGS["exempt"] or person.is_superuser) and not pass_lives(mark, now):
+                if person.pk > after or person.pk in again:
+                    ended += end_what_is_not_allowed(person, everything=True)
+                chat = chat and bool(tell_chat(person))       # one failure is enough to wait
+                if not chat and person.pk not in owed:
+                    owed.append(person.pk)
+            if chat and person.pk in owed:
+                owed.remove(person.pk)
+            if person.pk in again:
+                again.remove(person.pk)
+                done.add(person.pk)
+        except Exception:
+            if person.pk not in again:
+                again.append(person.pk)
+        after = max(after, person.pk)
+    with transaction.atomic():
+        row = held()
+        now_there = (row.attributes or {}).get(ATTRIBUTE) if row is not None else None
+        if isinstance(now_there, dict) and now_there.get("on") is True and now_there.get("since") == state["since"]:
+            keep(row, {**now_there, "after": after, "again": sorted({*again, *now_there.get("again", [])} - done), "owed": owed})
+    return ("more" if not full else "again" if again else "chat" if owed else None), ended
 
 
 def command(request, message):
@@ -490,7 +601,7 @@ def command(request, message):
     import time
     from datetime import datetime, timezone
     from django.db import transaction
-    from authentik.core.models import Application, Group, User
+    from authentik.core.models import Application, User
     http, obj = request.http_request, request.obj
     if (http is None or request.context.get("flow_plan") is not None or not isinstance(obj, Application) or obj.slug != SETTINGS["app"]
             or not str(getattr(http, "path", "")).endswith("/core/applications/" + obj.slug + "/check_access/")):
@@ -508,12 +619,14 @@ def command(request, message):
     number = str(query.get("person", ""))
     sessions, at = str(query.get("sessions", "")), str(query.get("at", ""))
     code, ended, person, now = None, 0, None, int(time.time())
-    if action not in ("block", "unblock", "end"):
+    if action not in ("everybody", "nobody", "pass", "end"):
         code = "action"
     elif not reason or len(reason) > 280:
         code = "reason"
     elif not (until.isascii() and until.isdigit() and len(until) < 12 and int(until) <= now + PASS_SECONDS):
         code = "until"
+    elif action in ("everybody", "nobody"):
+        code, ended = for_everybody(action == "everybody", caller.username, [k for k in ("phone", "mac") if k in str(query.get("apple", "")).split(",")])
     elif not (number.isascii() and number.isdigit() and len(number) < 12):
         code = "person"
     elif action == "end":
@@ -529,26 +642,21 @@ def command(request, message):
             code = None if told else "chat"
     else:
         with transaction.atomic():
-            # Every change waits for the one before it, so two of them at once cannot mark the last two administrators.
-            list(Group.objects.select_for_update().filter(is_superuser=True).order_by("pk"))
             person = User.objects.select_for_update().filter(pk=int(number)).first()
-            if person is None or person.type != "internal":
+            if person is None or person.type not in ("internal", "external"):
                 code = "person"
-            elif action == "block" and last_administrator(person):
-                code = "last-administrator"
             else:
                 attributes = dict(person.attributes or {})
                 before = attributes.pop(ATTRIBUTE, None)
                 before = before if isinstance(before, dict) else {}
                 live = pass_lives({"until": int(until)}, now)
-                if action == "block":
-                    mark = attributes[ATTRIBUTE] = {"since": datetime.now(timezone.utc).isoformat(), "until": int(until), "by": caller.username,
-                                                    "reason": reason, "ended": not live and before.get("ended") is True,
-                                                    "chat": not live and before.get("chat") is True}
+                mark = attributes[ATTRIBUTE] = {"since": datetime.now(timezone.utc).isoformat(), "until": int(until), "by": caller.username,
+                                                "reason": reason, "ended": not live and before.get("ended") is True,
+                                                "chat": not live and before.get("chat") is True}
                 person.attributes = attributes
                 person.save(update_fields=["attributes"])
-        if code is None and action == "block" and ACTIVE and not live:
-            # Once, at the listing and at each pass's end; a chat that did not answer is asked again by the ERP's next call.
+        if code is None and not live and mark_of(person) is not None:
+            # Once, at each pass's end; a chat that did not answer is asked again by the ERP's next call.
             ended = end_what_is_not_allowed(person, everything=not mark["ended"])
             done = {"ended": True, "chat": mark["chat"] or tell_chat(person)}
             with transaction.atomic():
@@ -579,19 +687,19 @@ CALLS = {
 def names(profile):
     base = profile['name']
     return {'login': f'{base}-login', 'application': f'{base}-application', 'command': f'{base}-command',
-            'stage': f'{base}-refused', 'app': f'{base}-commands'}
+            'stage': f'{base}-refused', 'app': f'{base}-commands', 'state': f'{base}-everybody'}
 
 
 def expression(profile, kind, active=True):
     settings = {'thin': sorted(profile['thin_gate_addresses']), 'desktop': sorted(profile['desktop_gate_addresses']),
                 'caller_group': profile['caller_group'], 'app': names(profile)['app'], 'texts': TEXTS,
-                'chat': profile['chat'], 'uncounted': sorted(profile['uncounted_administrators'])}
+                'chat': profile['chat'], 'exempt': sorted(profile['exempt']), 'apple_group': profile['apple_group'], 'state': names(profile)['state']}
     return f'{HEAD}ACTIVE = {bool(active)!r}\nSETTINGS = {settings!r}\n{RULE}\n{CALLS[kind]}'
 
 
 def checked(profile):
     """The profile, or ValueError naming every problem."""
-    problems, p = [], {'name': 'browser-block', 'chat': None, 'ends_otherwise': {}, 'uncounted_administrators': ['akadmin'], **profile}
+    problems, p = [], {'name': 'browser-block', 'chat': None, 'ends_otherwise': {}, 'exempt': {}, 'apple_group': '', **profile}
     if not isinstance(p.get('expect_base_url'), str) or not p['expect_base_url'].startswith('https://'):
         problems.append('expect_base_url: the https address of the sign-in service this profile is for')
     for key in ('thin_gate_addresses', 'desktop_gate_addresses'):
@@ -612,8 +720,10 @@ def checked(profile):
         problems.append('chat: client_id, issuer and logout_uri (https://<chat-auth host>/upstream/backchannel-logout/<UPSTREAM_ID>)')
     if not isinstance(p['ends_otherwise'], dict) or not all(isinstance(v, str) and v.strip() for v in p['ends_otherwise'].values()):
         problems.append('ends_otherwise: {client id: why}')
-    if not isinstance(p['uncounted_administrators'], list) or not all(isinstance(v, str) and v for v in p['uncounted_administrators']):
-        problems.append('uncounted_administrators: a list of user names')
+    if not isinstance(p['exempt'], dict) or not all(isinstance(v, str) and v.strip() for v in p['exempt'].values()):
+        problems.append('exempt: {user name: why}')
+    if not isinstance(p['apple_group'], str):
+        problems.append('apple_group: the name of the Apple exception group, or nothing')
     if not isinstance(p['name'], str) or not NAME.fullmatch(p['name']):
         problems.append('name: small letters, digits and "-"')
     if problems:
@@ -686,11 +796,17 @@ def _look(profile):
     if os.environ.get('AUTHENTIK_WEB__BASE_URL', '').rstrip('/') != profile['expect_base_url'].rstrip('/'):
         problems.append('this authentik is not the one the profile names (expect_base_url)')
     if not Group.objects.filter(name=profile['caller_group']).exists():
-        problems.append(f'no group {profile["caller_group"]!r}: the ERP could mark nobody')
+        problems.append(f'no group {profile["caller_group"]!r}: the ERP could switch nothing')
     elif not any(not u.is_superuser and u.all_groups().filter(name=profile['caller_group']).exists()       # as `command` asks
                  for u in User.objects.filter(is_active=True, type='service_account')):
         problems.append(f'nobody in the group {profile["caller_group"]!r} may call: it needs an active service account (type '
                         'service_account) that is no administrator; without one every call of the ERP is refused')
+    for name in sorted(profile['exempt']):
+        account = User.objects.filter(username=name).first()
+        if account is None or account.is_superuser or account.all_groups().filter(name=profile['caller_group']).exists():
+            problems.append(f'exempt: {name!r} is no account, or an administrator or the ERP\'s own account, which are never exempt')
+    if profile['apple_group'] and not Group.objects.filter(name=profile['apple_group']).exists():
+        problems.append(f'no group {profile["apple_group"]!r}: nobody would have the Apple exception')
     policies = _policies(profile)
     for kind, policy in policies.items():
         if policy is not None and not policy.expression.startswith(HEAD):
@@ -704,7 +820,7 @@ def _look(profile):
     if not logins:
         problems.append('no flow logs anyone in: nothing to bind')
     if not any(_writes_device(b) for b in FlowStageBinding.objects.filter(target__in=[b.target for b in logins])):
-        problems.append('no sign-in flow names the device (app-keys, P173): the phone app of everybody on the list would be refused')
+        problems.append('no sign-in flow names the device (app-keys, P173): the phone app of everybody would be refused')
     for login in logins:
         ours = FlowStageBinding.objects.filter(target=login.target, stage=stage).first() if stage else None
         if not _in_place(profile, login, ours):
@@ -815,7 +931,7 @@ def apply(profile, receipt_path):
                 ours.delete()                 # its policy bindings go with it
             binding = FlowStageBinding.objects.create(target=login.target, stage=stage, order=order, evaluate_on_plan=False,
                                                       re_evaluate_policies=True, policy_engine_mode='all')
-            # An error lets pass: the policy itself refuses a marked person when something breaks, and nobody else.
+            # An error lets pass: the policy itself refuses when something breaks while the switch is on.
             PolicyBinding.objects.create(target=binding, policy=policies['login'], order=0, enabled=True, negate=False, failure_result=False)
         for flow in _authorization_flows():
             if flow.policy_engine_mode != 'all':
@@ -849,7 +965,7 @@ def _forget_plans():
 
 def rollback(receipt_path):
     from django.db import transaction
-    from authentik.core.models import Application
+    from authentik.core.models import Application, Group
     from authentik.flows.models import FlowStageBinding
     from authentik.policies.expression.models import ExpressionPolicy
     from authentik.policies.models import PolicyBinding
@@ -861,6 +977,8 @@ def rollback(receipt_path):
     with transaction.atomic():
         for name in marked():
             unmark(name)
+        for group in Group.objects.filter(name=n['state']):
+            group.delete()
         for app in Application.objects.filter(slug=n['app']):
             app.delete()
         for stage in DenyStage.objects.filter(name=n['stage']):
@@ -884,6 +1002,45 @@ def rollback(receipt_path):
 def marked():
     from authentik.core.models import User
     return sorted(u.username for u in User.objects.all() if (u.attributes or {}).get(ATTRIBUTE))
+
+
+KINDS = (('iPhone|iPod', 'iPhone'), ('iPad', 'iPad'), ('Android.*Mobile', 'Android phone'), ('Android', 'Android tablet'), ('Windows', 'Windows PC'),
+         ('Macintosh', 'Mac or iPad'), ('CrOS|Linux|X11', 'Linux PC'))      # as in the ERP's portal/browser_block.py
+APPLE_KINDS = ('iPhone', 'iPad', 'Mac or iPad')
+
+
+def kind_of(agent):
+    return next((name for sign, name in KINDS if re.search(sign, str(agent or ''))), 'not known')
+
+
+def browser_only(profile, days=30):
+    """Read only, before the switch. `refused`: the active people whose every login of these days would have been refused, in any
+    application, {user name: {logins, last, devices}}, those of the Apple group not among them where their exception covers it;
+    `apple_only`: who used nothing but Apple devices, and whether they are in the group; `group_without_apple`: who is in the
+    group and used none. It reads the login events, so it sees no further back than they are kept."""
+    from datetime import datetime, timedelta, timezone
+    from authentik.core.models import User
+    from authentik.events.models import Event
+    profile, space, found, allowed = checked(profile), {}, {}, set()
+    exec(compile(expression(profile, 'login').rpartition('\nreturn ')[0], 'rule', 'exec'), space)
+    since = datetime.now(timezone.utc) - timedelta(days=days)
+    members = {u.pk for u in User.objects.filter(groups__name=profile['apple_group'])} if profile['apple_group'] else set()
+    for event in Event.objects.filter(action='login', created__gte=since).order_by('created'):
+        pk = event.user.get('pk')
+        args = (event.context or {}).get('auth_method_args')
+        if space['login_allowed'](event) or pk in members and isinstance(args, dict) and args.get('unformat_device') == 'apple' \
+                and space['apple_kind'](space['agent_of'](event)):
+            allowed.add(pk)
+        row = found.setdefault(pk, {'logins': 0, 'last': None, 'devices': {}})
+        kind = kind_of(space['agent_of'](event))
+        row['logins'] += 1
+        row['last'] = event.created.isoformat()
+        row['devices'][kind] = row['devices'].get(kind, 0) + 1
+    people = [u for u in User.objects.filter(is_active=True).order_by('username') if u.type in ('internal', 'external') and u.username not in profile['exempt']]
+    apple = {u.pk: {kind in APPLE_KINDS for kind in found[u.pk]['devices']} for u in people if u.pk in found}
+    return {'refused': {u.username: found[u.pk] for u in people if u.pk in found and u.pk not in allowed},
+            'apple_only': {u.username: {'in_group': u.pk in members, 'devices': found[u.pk]['devices']} for u in people if apple.get(u.pk) == {True}},
+            'group_without_apple': [u.username for u in people if u.pk in members and True not in apple.get(u.pk, ())]}
 
 
 def end_old_chats(profile):
@@ -927,15 +1084,21 @@ def _switch(active):
 
 
 def off():
-    """Nobody is stopped any more, at once. The marks stay, and the ERP's switch cannot undo it: only on_again() (or apply)."""
+    """Nobody is stopped any more, at once. The ERP notices within the hour and tells the owner; its switch cannot undo it: only on_again() (or apply)."""
     if not _switch(False):
         return 'there is no browser block on this sign-in service'
     return 'the browser block is off at the sign-in service'
 
 
 def on_again():
+    from authentik.core.models import Group
     if not _switch(True):
         return 'there is no browser block on this sign-in service'
+    for group in Group.objects.all():          # what was opened meanwhile ends too, with the ERP's next call
+        state = (group.attributes or {}).get(ATTRIBUTE)
+        if group.name.endswith('-everybody') and isinstance(state, dict):
+            group.attributes = {**group.attributes, ATTRIBUTE: {**state, 'after': 0}}
+            group.save(update_fields=['attributes'])
     return 'the browser block works again'
 
 
@@ -952,19 +1115,18 @@ def _change(username, change):
 
 def let_in(username, hours=4):
     import time
+    from datetime import datetime, timezone
     if not 0 < hours <= 24:
         raise ValueError('a pass can last 24 hours at most')
     until = int(time.time() + hours * 3600)
 
     def change(attributes):
-        if attributes.get(ATTRIBUTE):
-            mark = attributes[ATTRIBUTE] if isinstance(attributes[ATTRIBUTE], dict) else {}
-            attributes[ATTRIBUTE] = {**mark, 'until': until, 'by': 'server', 'reason': 'From the command line',
-                                     'ended': False, 'chat': False}
+        attributes[ATTRIBUTE] = {'since': datetime.now(timezone.utc).isoformat(), 'until': until, 'by': 'server',
+                                 'reason': 'From the command line', 'ended': False, 'chat': False}
     _change(username, change)
     return f'{username} may use any browser for {hours} hours'
 
 
 def unmark(username):
     _change(username, lambda attributes: attributes.pop(ATTRIBUTE, None))
-    return f'{username} is not marked any more'
+    return f'{username} has no pass any more'

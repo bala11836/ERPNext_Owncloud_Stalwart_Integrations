@@ -1,5 +1,5 @@
-# The Windows clients' sign-in gate (P198; owner, 26 December 2026): the way a person on the ERP's list "PC Browser Block"
-# signs in on a PC. It is built as the thin clients' gate (signin-gate.compose.yml) and is never the same one: another
+# The Windows clients' sign-in gate (P198; owner, 26 December 2026): the way everybody signs in on a PC
+# once the owner has closed ordinary browsers. It is built as the thin clients' gate (signin-gate.compose.yml) and is never the same one: another
 # node (tag:signin-gate-desktop), reached only by our Windows clients (tag:desktopclient) on 443 (policy.hujson), and
 # another fixed address, GATE_ADDRESS. With one gate for both, "thin client only" would let Windows clients in.
 # The sign-in service knows the address as desktop_gate_addresses (integrations/authentik/browser-block and login-claim).

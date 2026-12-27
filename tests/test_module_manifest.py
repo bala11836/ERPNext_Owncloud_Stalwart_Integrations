@@ -77,8 +77,8 @@ CROSSED = {
         'custom_hr/computer_changes.py'),
     ('custom-hr', 'admin-alerts'): (ALERT, 'custom_hr/app_settings.py custom_hr/attendance_exception.py custom_hr/face_phone.py custom_hr/teams.py'),
     ('custom-hr', 'desktop-updates'): (
-        "an update is approved like a setting changed on a computer; the updates build on custom-hr, so declaring it here would make a circle",
-        'custom_hr/computer_changes.py'),
+        "an update is approved like a setting changed on a computer, and its signature may carry the mark of the phone's key; the updates build on custom-hr, so declaring it here would make a circle",
+        'custom_hr/computer_changes.py custom_hr/presence.py'),
     ('custom-hr', 'mobile-push'): ("the wake message of the send-only token is a phone alert", 'custom_hr/send_token.py'),
     ('custom-hr', 'notifications'): (
         "a decision about attendance, a site or a phone is told to the people it concerns; the word the phone app knows the "
@@ -94,7 +94,7 @@ CROSSED = {
         "who is signed in, on which device and by which session is the portal's knowledge",
         'custom_hr/access.py custom_hr/admin_tools.py custom_hr/api.py custom_hr/computer_changes.py custom_hr/content_guard.py '
         'custom_hr/kill_switch.py custom_hr/mail_reach.py custom_hr/own_face.py custom_hr/ownership.py custom_hr/presence.py custom_hr/real_database_integration_tests.py '
-        'custom_hr/send_token.py'),
+        'custom_hr/send_token.py custom_hr/doctype/phone_app_settings/phone_app_settings.py'),
     ('custom-hr', 'private-network-devices'): (
         "the phone's call to join is offered here; a phone that is signed out leaves the private network too",
         'custom_hr/api.py custom_hr/app_settings.py custom_hr/send_token.py'),

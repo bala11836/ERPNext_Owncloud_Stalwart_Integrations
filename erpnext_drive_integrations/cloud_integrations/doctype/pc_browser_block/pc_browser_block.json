@@ -9,14 +9,12 @@
   "sort_order": "DESC",
   "title_field": "user",
   "search_fields": "user",
-  "description": "A person who signs in only in ERP Desktop, on a thin client or with our phone app, while the setting for it is on. The person needs a computer with ERP Desktop first. Delete the row to let the person use any browser again; write why first.",
+  "description": "A pass: the person may use any browser until it ends, at most 24 hours. The owner is told.",
   "field_order": [
     "user",
     "pass_until",
     "pass_reason",
-    "off_reason",
-    "pass_ends",
-    "off_reason_at"
+    "pass_ends"
   ],
   "fields": [
     {
@@ -35,7 +33,8 @@
       "fieldtype": "Datetime",
       "label": "May use a browser until",
       "in_list_view": 1,
-      "description": "Empty: no. At most 24 hours from now; then it ends by itself."
+      "description": "At most 24 hours from now; then it ends by itself.",
+      "reqd": 1
     },
     {
       "fieldname": "pass_reason",
@@ -44,23 +43,9 @@
       "description": "Needed with a time above. The owner is told."
     },
     {
-      "fieldname": "off_reason",
-      "fieldtype": "Small Text",
-      "label": "Why off the list",
-      "description": "Needed before this row is deleted. The owner is told."
-    },
-    {
       "fieldname": "pass_ends",
       "fieldtype": "Data",
       "label": "May use a browser until (seconds of the real time)",
-      "hidden": 1,
-      "read_only": 1,
-      "no_copy": 1
-    },
-    {
-      "fieldname": "off_reason_at",
-      "fieldtype": "Data",
-      "label": "Reason written at (seconds of the real time)",
       "hidden": 1,
       "read_only": 1,
       "no_copy": 1

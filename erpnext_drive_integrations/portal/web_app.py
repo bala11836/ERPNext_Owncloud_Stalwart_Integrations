@@ -27,10 +27,10 @@ SETTINGS = {
                                           'is open, in seconds. The Desk also looks each time it comes to the front.'),
     'handover_max_mb': (100, 1, HANDOVER_LIMIT_MB, 'The largest Drive file a person may add to the web browser, in MB.'),
 }
-# The person's name and the time, faintly over the whole Desk (owner, 27 December 2026): on the same screen, for everybody. Off until
-# the owner has seen it. A reload of the Desk takes a change.
+# The person's name and the time, faintly over the whole Desk (owner, 27 December 2026): on the same screen, for everybody. On, at
+# the middle strength (the owner chose it from pictures the same day). A reload of the Desk takes a change.
 NAME_SETTINGS = {
-    'name_on_screen': (0, 0, 1, 'The name of the person signed in, the date and the time stand faintly over the whole Desk.'),
+    'name_on_screen': (1, 0, 1, 'The name of the person signed in, the date and the time stand faintly over the whole Desk.'),
     'name_on_screen_strength': (2, 1, 3, 'How strongly: 1 faint, 2 middle, 3 strong.'),
 }
 

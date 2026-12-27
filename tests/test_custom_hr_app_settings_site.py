@@ -15,6 +15,7 @@ import types
 import unittest
 from datetime import datetime, timedelta
 from pathlib import Path
+from unittest import mock
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
@@ -346,6 +347,47 @@ class Owner(SiteTest):
             self.save_page('Field Face Settings', {'match_line': 0.5}, 'admin@x')
         self.save_page('Field Face Settings', {'match_line': 0.5}, 'owner@x')
         self.assertEqual(self.face.values()['match_line'], 0.5)
+
+
+class ThePersonCheck(SiteTest):
+    def test_only_the_owner_sets_it_lower_and_that_is_told(self):
+        told, page = [], 'Phone App Settings'
+        portal = types.ModuleType('erpnext_drive_integrations.portal')
+        portal.same_person = types.SimpleNamespace(lowered=told.append)
+        with mock.patch.dict(sys.modules, {'erpnext_drive_integrations.portal': portal}):
+            self.assertEqual(self.a.values()['signin_person_check'], 'on')
+            with self.assertRaises(Refused):
+                self.save_page(page, {'signin_person_check': 'watch'}, 'admin@x')
+            self.save_page(page, {'remind_hours': 4}, 'admin@x')
+            self.assertEqual(told, [])
+            for how in ('watch', 'watch', 'off', 'on'):
+                self.save_page(page, {'signin_person_check': how}, 'owner@x')
+        self.assertEqual(told, ['watch', 'off', 'on'])
+
+
+class TheBrowserBlock(SiteTest):
+    """P198: the owner switches it on only with a way in of their own, and the sign-in service hears of each change at once."""
+    def test_its_switch(self):
+        told, why = [], ['no_windows_client']
+        portal = types.ModuleType('erpnext_drive_integrations.portal')
+        portal.browser_block = types.SimpleNamespace(why_not_on=lambda user: why[0], changed=lambda: told.append(1),
+                                                     refuse_admin=lambda code, user: (_ for _ in ()).throw(Refused(f'{code} {user}')))
+        page = 'Phone App Settings'
+        with mock.patch.dict(sys.modules, {'erpnext_drive_integrations.portal': portal}):
+            with self.assertRaisesRegex(Refused, 'no_windows_client owner@x'):
+                self.save_page(page, {'browser_signin_block': 'yes'}, 'owner@x')
+            why[0] = None
+            with self.assertRaises(Refused):
+                self.save_page(page, {'browser_signin_block': 'yes'}, 'admin@x')
+            self.assertEqual(told, [])
+            self.save_page(page, {'browser_signin_block': 'yes'}, 'owner@x')
+            self.assertEqual(len(told), 1)
+            why[0] = 'no_windows_client'
+            self.save_page(page, {'remind_hours': 4}, 'admin@x')      # it is on already: another setting is saved as ever
+            self.assertEqual(len(told), 1)
+            self.save_page(page, {'browser_apple_mac': 'no'}, 'owner@x')
+            self.save_page(page, {'browser_signin_block': 'no'}, 'owner@x')
+            self.assertEqual(len(told), 3)
 
 
 class Versions(SiteTest):

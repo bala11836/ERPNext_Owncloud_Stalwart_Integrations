@@ -38,9 +38,9 @@ Site config keys: `cloud_sso_enforced`, `cloud_sso_auto_provision`, `cloud_oidc_
 
 ### Our native app's sign-in (P134)
 
-The native Android app signs in in the phone's browser with Frappe's own OAuth (`frappe.integrations.oauth2.authorize`,
-`get_token`, `revoke_token`; PKCE S256, required by our own hook `mobile.code_created` because Frappe alone does not require it; a public client without a secret) and comes back through the https App Link
-`https://<this site's host><link_path>`. `portal/native_app.py` does the server's part from the site config key
+The native Android app signs in with Frappe's own OAuth (`frappe.integrations.oauth2.authorize`,
+`get_token`, `revoke_token`; PKCE S256, required by our own hook `mobile.code_created` because Frappe alone does not require it; a public client without a secret). It walks that sign-in itself with the phone's own sign-in key and reads the return address
+`https://<this site's host><link_path>` inside the app; no browser opens. In debug builds only, "Sign in in the browser" still uses the phone's browser and comes back through that address as an https App Link. `portal/native_app.py` does the server's part from the site config key
 **`cloud_native_app`** (set from the private deployment profile; on the test site the profile's `native_app`):
 
 | Key | Needed | Meaning |
@@ -65,7 +65,7 @@ The native Android app signs in in the phone's browser with Frappe's own OAuth (
   the profile no longer names (the key removed, or another `client_id`) is blocked the same way: no usable client is
   left outside `mobile.clients()`.
 - **Its tokens are accepted** by `portal/mobile.py` like those of `cloud_native_mobile_clients` (the master switch
-  `cloud_native_mobile_enabled` stays needed), bound to the browser's sign-in session and PKCE S256.
+  `cloud_native_mobile_enabled` stays needed), bound to the sign-in session they came from (called the browser session below, also when the app walked it itself) and PKCE S256.
 - **`/.well-known/assetlinks.json`** answers the Digital Asset Links statement (`handle_all_urls` for `package` and
   `fingerprints`) to anyone, GET only; without a package and a fingerprint it answers 404. Frappe answers every
   `/.well-known/` path itself, so the proxy route `cloud-native-app-links` (`cloud-native-clients.yaml`) takes exactly
@@ -123,7 +123,7 @@ The native Android app signs in in the phone's browser with Frappe's own OAuth (
 | Setting | Where | Default | Range | What it does |
 |---|---|---|---|---|
 | Keep the app request trace (days) (`trace_keep_days`) | Native Sign-in Settings | 14 | 1 to 30, refused on save | TR-1: how long App Request Trace rows are kept; older rows are removed daily. Why 14: enough for a fault reported a week later, little kept |
-| Maximum age of a phone sign-in (days) (`max_sign_in_days`) | Native Sign-in Settings | 30 | 1 to 90, refused on save | How long a native app sign-in lasts at most, from the sign-in itself. A change applies at once to the phones already signed in. Every change is kept in the record's versions (who, what, when). Why 30: the app asks for the fingerprint at every opening and an unused phone key is removed after 7 days, so this is only a backstop; 30 days means a field person signs in through the browser about once a month, which suits sites without signal |
+| Maximum age of a phone sign-in (days) (`max_sign_in_days`) | Native Sign-in Settings | 30 | 1 to 90, refused on save | How long a native app sign-in lasts at most, from the sign-in itself. A change applies at once to the phones already signed in. Every change is kept in the record's versions (who, what, when). Why 30: the app asks for the fingerprint at every opening and an unused phone key is removed after 7 days, so this is only a backstop; 30 days means a field person signs in again about once a month, which suits sites without signal |
 
 The record type lives in the Mobile Push module (`mobile_push/doctype/native_sign_in_settings`, a Frappe module
 folder); its default and range are kept in one place, `portal/mobile.py`, which also uses the default before the

@@ -19,6 +19,8 @@ class InABrowser(shared.Browser):
         page.evaluate('LOCKS=false')
         page.click('#ph-lock')
         self.assertEqual(page.locator('#ph-say-text').inner_text(), 'It did not work. The screen is not locked. Try again.')
+        self.assertIn('polygon', page.evaluate("getComputedStyle(document.getElementById('ph-say-text'),'::before').clipPath"), 'the warning sign')
+        self.assertRegex(page.locator('#ph-say').aria_snapshot(), r'Warning\W+It did not work')
         page.keyboard.press('Enter')
         self.assertFalse(page.locator('#ph-say').is_visible())
         old = self.desk(first='window.CAN=[];')

@@ -138,12 +138,32 @@ def _publish(rows):
         str(answer.get('message') or '') if status == 400 and answer.get('code') == 'refused' else None)
 
 
+def _search_once(doc, rows, blocked_):
+    """DuckDuckGo comes on the list by itself, once (owner, 27 December 2026): `search` remembers it, so one an administrator
+    removed stays removed. Only in the hourly job, so nobody stands in the log as the one who added it; never over a list that is
+    not known here, and on a full list not before there is room."""
+    if doc.get('search') or not _seeded(doc):
+        return rows
+    try:
+        new = web_sites.with_search(rows, web_sites.limits(doc.get('all_thin_clients_new')), _own_host())
+    except web_sites.Invalid:
+        return rows
+    doc.search = 'set'
+    _store(doc, new, blocked_)
+    for action, site, host, detail in web_sites.changes(rows, new):
+        _log(action, host, site, detail)
+    _answer_listed(new)
+    frappe.db.commit()
+    return new
+
+
 def publish_if_behind():
     """Hourly: the thin clients get the list as it stands here when the publisher does not have it yet: after the update
     that brought the ticks, after the publisher's own update, and after a save whose end is not known."""
     if not _config():
         return
-    doc, sites_, _blocked = _load()
+    doc, sites_, blocked_ = _load()
+    sites_ = _search_once(doc, sites_, blocked_)
     if (_seeded(doc) or sites_) and doc.get('published') != web_sites.digest(web_sites.signed(sites_)):
         taken, refused = _publish(sites_)
         if taken:
@@ -320,6 +340,8 @@ def _change(doc, old, blocked_, new, given):
         return None, {'ok': False, 'error': exc.code, 'index': exc.index, 'broken': exc.broken, 'hosts': exc.hosts}
     now = int(sessions.clock())
     doc.seeded = '1'
+    if web_sites.searches(old) != web_sites.searches(rows):       # an administrator decided about it: `_search_once` does not
+        doc.search = 'set'
     _store(doc, rows, blocked_)
     for action, site, host, detail in web_sites.changes(old, rows):
         _log(action, host, site, detail)

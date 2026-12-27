@@ -127,7 +127,7 @@ class OnlyForThoseWhoMayOpenIt(home.Site):
         self.conf['cloud_private_network'] = self.NETWORK
         without = {j['id'] for g in self.console.job_map()['groups'] for j in g['jobs'] if not j['url']}
         self.assertEqual(without, {j['id'] for *_g, listed in jobs.GROUPS for j in listed
-                                   if j['where'] in (jobs.KEY_PHONE, jobs.NOT_READY)} | {'role_modules'})
+                                   if j['where'] in (jobs.KEY_PHONE, jobs.NOT_READY)} - {'presence'} | {'role_modules'})
 
 
 if __name__ == '__main__':

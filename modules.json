@@ -282,6 +282,8 @@
         "tests/test_slash_search.py",
         "tests/test_two_level_menu.py",
         "tests/portal/**",
+        "tests/test_desk_colours.py",
+        "tools/desk_colours.py",
         "tests/test_desk_top_bar.py",
         "tests/test_desk_web_app.py",
         "tests/test_desk_pane_menus.py",

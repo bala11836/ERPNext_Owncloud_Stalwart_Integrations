@@ -80,11 +80,11 @@ def _computer():
 # ---------- whose phone it is ----------
 
 def _administrators():
-    """The administrators who can act now: enabled and not paused."""
+    """The administrators who can act now: enabled, still working here and not paused."""
     state = ownership.current()
     if state is not None:
         return administrators.active(state)
-    return [user for user in administrators.holders() if frappe.db.get_value('User', user, 'enabled')]
+    return [user for user in administrators.holders() if access.works_here(user)]
 
 
 def _may(user):

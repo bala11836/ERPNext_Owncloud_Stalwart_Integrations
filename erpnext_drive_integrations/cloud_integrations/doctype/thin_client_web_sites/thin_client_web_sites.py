@@ -9,7 +9,7 @@ from erpnext_drive_integrations.thinclient_sessions import web_sites
 
 TABLES = {'sites': ('site_id', 'site_name', 'url', *web_sites.TICKS, 'answered', *web_sites.ANSWERS, 'broken', 'why'),
           'addresses': ('site_id', 'host', 'state', 'times', 'last_seen')}
-HIDDEN = ('seeded', 'ticks', 'published')
+HIDDEN = ('seeded', 'ticks', 'search', 'published')
 
 
 def _text(value):

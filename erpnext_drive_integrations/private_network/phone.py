@@ -168,7 +168,7 @@ def join():
     presence.require_signed_decision(presence_rules.APPROVE, strict=True)
     mark = send_token.key_mark(user)  # the enrolled phone key, readable (`key_check_unavailable` otherwise)
     if presence.suspended(user):
-        _refuse('Your sign-in key is suspended. HR or the admin will contact you.', 'key_suspended',
+        _refuse('Your sign-in key is suspended. HR will contact you.', 'key_suspended',
                 frappe.AuthenticationError)
     if not rules.may_join(frappe.get_roles(user), values['private_network_roles']):
         _refuse('The private network is not open to you. The app works as before.', 'private_network_not_allowed',

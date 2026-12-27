@@ -117,12 +117,6 @@
   ],
   "permissions": [
     {
-      "role": "System Manager",
-      "read": 1,
-      "report": 1,
-      "export": 1
-    },
-    {
       "role": "HR Manager",
       "read": 1,
       "report": 1

@@ -1143,6 +1143,7 @@ def phone_request_cancel(doctype, name):
 @frappe.whitelist(methods=['GET'])
 def presence_incidents(state=None):
     """The incidents (a person away today who acted) this person may decide: HR and the admin."""
+    # Since 27 December 2026 HR only: an administrator gets an empty list (`presence.may_decide_incident`).
     from erpnext_drive_integrations.custom_hr import presence
     require_user()
     return presence.incidents(state)
@@ -1153,6 +1154,7 @@ def presence_incident_decide(name, decision, reason, version=None, request_id=No
     """Suspend (HR confirms: the key is suspended), Clear (legitimate) or, later, Lift an incident, with a reason; HR or the admin, never the person; on the key
     phone. Refusals: decision_invalid, reason_needed, not_found, not_allowed, changed, decided, signin_service_error,
     phone_only, no_check_in."""
+    # Since 27 December 2026 HR only, no administrator (`presence.may_decide_incident`).
     from erpnext_drive_integrations.custom_hr import presence
     return request_log.once('presence_incident_decide', request_id,
                             lambda: presence.decide_incident(name, decision, reason, version), name,

@@ -40,7 +40,8 @@ doc_events = {
                     "Flow Knowledge Settings")},
     "Field Face Enrolment": {**_all(R + "guard_face", "validate", "on_trash"), "before_rename": R + "guard_rename"},
     "System Settings": {"on_update": O + "zone_changed"},
-    "Employee": {"validate": [R + "guard_employee", A + "guard_employee"], "on_trash": R + "guard_employee", "before_rename": R + "guard_rename"},
+    "Employee": {"validate": [R + "guard_employee", A + "guard_employee"],
+                 "on_update": "erpnext_drive_integrations.custom_hr.installed.after_employee", "on_trash": R + "guard_employee", "before_rename": R + "guard_rename"},
     "Department": {"validate": A + "guard_department"},
 }
 # After Frappe signed the caller in, whatever they came with (a cookie, a token, an API key).

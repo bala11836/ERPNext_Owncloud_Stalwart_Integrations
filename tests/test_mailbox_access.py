@@ -1280,8 +1280,10 @@ class DuringSetUp(Site):
 
     def test_with_the_real_answer_of_the_personal_records(self):
         from erpnext_drive_integrations.custom_hr import personal_window
-        if not hasattr(personal_window, 'quiet'):
-            self.skipTest('the personal records are not joined to this branch yet')
+        if not hasattr(personal_window, 'quiet'):      # a branch without the personal records: people are told
+            with mock.patch.object(access_, 'quiet', REALLY_QUIET):
+                self.open(PRIYA, reason='a client waits', emergency=1)
+            return self.assertEqual(len(access_._read()['tell']), 1)
         kept = access_.ownership.readable()
         for name, owner, told in (('set-up', None, 0), ('confirmed', {'user': OWNER, 'sub': 'made-up'}, 1)):
             with self.subTest(name), mock.patch.object(access_, 'quiet', REALLY_QUIET), \

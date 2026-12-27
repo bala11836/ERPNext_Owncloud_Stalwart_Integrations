@@ -31,6 +31,7 @@ from django.utils import timezone
 from authentik.core.models import Application, Group, Session, Token, TokenIntents, User
 from authentik.events.models import Event
 from authentik.flows.models import Flow
+from authentik.root.middleware import SessionMiddleware
 from authentik.stages.authenticator_webauthn.models import WebAuthnDevice, WebAuthnDeviceType
 from authentik.stages.invitation.models import Invitation
 
@@ -84,8 +85,11 @@ class Passkey:
 
 
 def browser(user):
+    """A browser in which this person is signed in as themselves: the cookie in the form authentik's own middleware writes."""
     client = Client()
     client.force_login(user)
+    name = settings.SESSION_COOKIE_NAME
+    client.cookies[name] = SessionMiddleware.encode_session(client.cookies[name].value, user)
     return client
 
 
@@ -105,18 +109,18 @@ def sign_in(client, passkey):
 
 
 def me(client):
-    answer = client.get('/api/v3/core/users/me/')
+    """Who this browser is. Asked with a copy of its cookies: an answer after the end would delete the cookie of the original."""
+    copy = Client()
+    for name, morsel in client.cookies.items():
+        copy.cookies[name] = morsel.value
+    answer = copy.get('/api/v3/core/users/me/')
     return answer.json()['user'] if answer.status_code == 200 else None
 
 
 def row_of(client):
-    """The stored session: the cookie holds its key, plain or in authentik's signed form."""
-    value = client.cookies[settings.SESSION_COOKIE_NAME].value
-    row = Session.objects.including_expired().filter(session_key=value).first()
-    if row is None:
-        import jwt
-        row = Session.objects.including_expired().get(session_key=jwt.decode(value, options={'verify_signature': False})['sid'])
-    return row
+    """The stored session of this browser."""
+    key = SessionMiddleware.decode_session_key(client.cookies[settings.SESSION_COOKIE_NAME].value)
+    return Session.objects.including_expired().get(session_key=key)
 
 
 def full_rights():

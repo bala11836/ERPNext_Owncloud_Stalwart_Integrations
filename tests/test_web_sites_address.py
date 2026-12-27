@@ -208,6 +208,19 @@ class Calls(shared.Site):
         self.assertTrue(self.fake.versions, 'the record type keeps a history of its changes')
         self.nowhere_else()
 
+    def test_failed_means_that_nothing_was_kept_wherever_it_broke(self):
+        """The person reads "Nothing was sent. Please try again." for it; an ask that was kept says `sent`."""
+        ticket = self.ticket()
+        self.frappe.db.commit()
+        for broken in ('_log', '_try_alert'):              # both after the request itself is written
+            for name, fields in (('ask', {}), ('ask_from_pc', {'user': 'Guest', 'ticket': ticket})):
+                with mock.patch.object(self.api, broken, mock.Mock(side_effect=RuntimeError('lost'))):
+                    self.assertEqual(self.call(name, url=URL, reason='For the order', **fields), {'ok': False, 'error': 'failed'}, (broken, name))
+                self.assertEqual((self.stored(), list(self.fake.tables[LOG].values())), ([], []), (broken, name))
+        self.assertEqual(self.call('ask', url=URL, reason='')['error'], 'no_reason', 'the ERP knows of no request')
+        self.assertEqual(self.call('ask', url=URL, reason='For the order')['state'], 'sent')
+        self.assertEqual(self.call('ask', url=URL, reason='')['state'], 'waiting', 'how a lost answer is found out')
+
     def test_an_error_keeps_neither_the_address_nor_the_ticket(self):
         self.fake.alerts_fail = True                       # an error written down while the call goes on
         self.assertEqual(self.call('ask', url=URL, from_url=FROM, reason=f'For {URL}')['state'], 'sent')

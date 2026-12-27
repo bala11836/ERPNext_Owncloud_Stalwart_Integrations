@@ -1082,7 +1082,7 @@ addEventListener('pagehide',()=>{if(window.__cloudSigningOut||window.__cloudSess
    "blocked": then nobody can ask, and the site is only not allowed. A newer one also tells of pages refused without a click
    (going back, a site's second window): the same host keeps one message in the fixed place, and the box with the question
    opens by itself only once in ten minutes for it. */
-const OFF_UP='You cannot upload files to this site. Ask your administrator if your work needs it.',OFF_DOWN='You cannot download files from this site. Ask your administrator if your work needs it.',NOT_SENT='Could not send. Nothing was sent.',TOO_MANY='You have asked for many sites today. Try again tomorrow, or talk to your administrator.';
+const OFF_UP='You cannot upload files to this site. Ask your administrator if your work needs it.',OFF_DOWN='You cannot download files from this site. Ask your administrator if your work needs it.',NOT_SENT='Could not send. Nothing was sent.',NOT_ASKED=NOT_SENT+' Please try again.',TOO_MANY='You have asked for many sites today. Try again tomorrow, or talk to your administrator.';
 let webSites=[],webSitesNext=0,webSitesBusy=null;
 const webErp=(name,data)=>deskErp('thinclient_sessions.web_sites_api.'+name,data);
 /* The sites, from the ERP: at the start, every 10 minutes, and when the menu opens (once a minute at most; now: at once). */
@@ -1100,7 +1100,11 @@ const askBox=$('ph-web-ask'),askWhy=$('ph-web-ask-why'),askGo=$('ph-web-ask-go')
 /* a click in one of our applications while another question is on its way comes after it */
 const askFree=()=>{askHost='';askLast=Date.now();const h=askNext;askNext='';if(h)void askSite(h,false);};
 const siteNote=(host,text,actions)=>notices.put({key:'blocked:'+host,text,stay:'seen',actions:actions||[{label:'OK',run(){}}]}),notAllowed=host=>siteNote(host,'This site is not allowed.');
-function askAnswer(a,host){const st=a&&a.ok===true?a.state:a&&a.error;if(st==='sent'||st==='waiting')siteNote(host,'Sent to your administrator.');else if(st==='allowed'){notices.drop('blocked:'+host);void openHost(host,askFront);}else if(st==='never'||st==='not_address'){if(st==='never')neverHosts.add(host);notAllowed(host);}else if(st!=='no_reason')siteNote(host,st==='too_many'?TOO_MANY:NOT_SENT);return st;}
+/* "Nothing was sent. Please try again." is said only when it is certain (agreed 27 December 2026): there is no connection, the ERP says
+   `failed` (it kept nothing), or the answer got lost and the ERP, asked for the state only, knows of no request. null: not known. */
+async function webAsk(d){const lost={ok:false,error:'failed'};if(d.reason&&navigator.onLine===false)return lost;const a=await webErp('ask',d);if(a||!d.reason)return a;
+const s=await webErp('ask',Object.assign({},d,{reason:''}));return s&&s.error==='no_reason'?lost:s&&s.ok===true?s:null;}
+function askAnswer(a,host){const st=a&&a.ok===true?a.state:a&&a.error;if(st==='sent'||st==='waiting')siteNote(host,'Sent to your administrator.');else if(st==='allowed'){notices.drop('blocked:'+host);void openHost(host,askFront);}else if(st==='never'||st==='not_address'){if(st==='never')neverHosts.add(host);notAllowed(host);}else if(st!=='no_reason')siteNote(host,st==='too_many'?TOO_MANY:st==='failed'?NOT_ASKED:NOT_SENT);return st;}
 function askBoxFor(host){askHost=host;askedOnce.set(host,Date.now());notices.drop('blocked:'+host);askWhy.value='';askGo.disabled=true;askBox.returnValue='';askBox.showModal();askWhy.focus();}
 /* front: Web itself was in front, so a page there may ask over and over without a click; a link in our own applications is a click. */
 /* At most three questions in a row, whatever the hosts; a request that is sent, or ten minutes, begin a new row. */
@@ -1115,7 +1119,7 @@ if(Date.now()-(askedOnce.get(host)||-1e9)<600000){siteNote(host,$('ph-web-ask-te
 inARow=inARow.filter(t=>Date.now()-t<600000);if(inARow.length>2){notAllowed('');askFree();return;}inARow.push(Date.now());askBoxFor(host);}
 askWhy.addEventListener('input',()=>{askGo.disabled=!askWhy.value.trim();});$('ph-web-ask-cancel').addEventListener('click',()=>askBox.close(''));
 askBox.addEventListener('cancel',()=>{askBox.returnValue='';});
-askBox.addEventListener('close',async()=>{const host=askHost,reason=askWhy.value.trim().slice(0,300);if(askBox.returnValue!=='ask'||!reason||!host){askFree();return;}const st=askAnswer(await webErp('ask',{host,client:wc?'windows':'thin',reason}),host);if(st==='no_reason')siteNote(host,NOT_SENT);if(st==='sent')inARow=[];askFree();});
+askBox.addEventListener('close',async()=>{const host=askHost,reason=askWhy.value.trim().slice(0,300);if(askBox.returnValue!=='ask'||!reason||!host){askFree();return;}const st=askAnswer(await webAsk({host,client:wc?'windows':'thin',reason}),host);if(st==='no_reason')siteNote(host,NOT_SENT);if(st==='sent')inARow=[];askFree();});
 const openedHosts=new Map();/* a site that is refused again right after it was opened is not opened over and over */
 function openListed(id,host,front){const again=front&&Date.now()-(openedHosts.get(host)||0)<60000;openedHosts.set(host,Date.now());if(id&&!again)void openWeb(id);else say(notOpen({}),true);}
 async function openHost(host,front){await loadSites(true);openListed(webSiteOf(host,webSites),host,front);}
@@ -1142,7 +1146,8 @@ else if(d.type==='uploaded')void record(d.site,'up',d.name,d.size);
 else if(d.type==='download'){if(!wc)void record(d.site,'down',d.name,d.size);else if(d.blob instanceof Blob)void fromSite(d);}}
 /* The Windows client's own page in a tab asks (a typed address, or a link to a site that is not on the list): the ERP's answer goes back to
    it, and it says the words. Allowed by now: it gets the new list first. The address is passed on and kept nowhere here. */
-async function askForTab(d){const text=x=>typeof x==='string'?x:'',a=await webErp('ask',{url:text(d.url),from_url:text(d.from_url),client:'windows',reason:text(d.reason)}),st=a&&(a.ok===true?a.state:a.error);
+async function askForTab(d){const text=x=>typeof x==='string'?x:'',a=await webAsk({url:text(d.url),from_url:text(d.from_url),client:'windows',reason:text(d.reason)}),st=a&&(a.ok===true?a.state:a.error);
+if(!a&&text(d.reason))return;/* it may have been sent: no answer, and the page puts its question again */
 if(st==='allowed')await loadSites(true);try{wcWeb.answered({id:d.id,state:['sent','waiting','allowed','never','no_reason','too_many','not_address'].includes(st)?st:'failed'});}catch(_){}}
 webForSwitch.event=webEvent;webForSwitch.waiting=()=>wcFilesKept.size>0;
 if(wcWeb)try{wcWeb.on('web',webEvent);}catch(_){}

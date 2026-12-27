@@ -297,13 +297,14 @@ def _finish(state, mark, code, **values):
 
 def _end(state):
     """An emergency that is over, a person who came back, a reader who is gone: closed without anybody asked."""
-    now = time.time()
     for mark, one in list(state['open'].items()):
-        if one['kind'] == 'found':
-            continue
-        if one['until'] and now >= one['until'] or not frappe.db.get_value('User', one['reader'], 'enabled') \
-                or one['kind'] == 'left' and not _left(one['whose']):
+        if _over(one):
             _finish(state, mark, 'line_mailbox_ended')
+
+
+def _over(one):
+    return one['kind'] != 'found' and bool(one['until'] and time.time() >= one['until'] or not frappe.db.get_value('User', one['reader'], 'enabled')
+                                           or one['kind'] == 'left' and not _left(one['whose']))
 
 
 # ---------- the calls of the phone app ----------
@@ -322,7 +323,6 @@ def mailbox_list():
         _refuse_administrator(user, 'mailbox_two_roles')
     if not rules.among(user, good) and not access.is_owner(user):
         ownership.refuse('mailbox_hr_head_only' if good else 'mailbox_no_hr_head')
-    _end(state)      # shown, not stored: the job stores it
     mine = 'hr_head' if rules.among(user, good) else 'owner'
     boxes = []
     for address in sorted(state['mail']):
@@ -332,7 +332,7 @@ def mailbox_list():
                for u in sorted(_users(p)) if frappe.db.get_value('User', u, 'enabled')]
     return {'code': 'done', 'decides': mine, 'hours': _hours(), 'mailboxes': boxes, 'readers': readers,
             'open': [{'id': o['id'], 'mailbox': o['mailbox'], 'kind': o['kind'], 'whose': o['whose_name'], 'until': o['until'] or None,
-                      'name': ownership.full_name(o['reader']) if o['reader'] else o['login']} for o in state['open'].values()],
+                      'name': ownership.full_name(o['reader']) if o['reader'] else o['login']} for o in state['open'].values() if not _over(o)],
             'changes': [{'id': c['id'], 'name': c['name'], 'before': c['before'], 'after': c['after'], 'others': c['others']}
                         for c in guard._open()[2] if c['kind'] == 'mailbox' and whose_answer(c, people) == mine]}
 
@@ -457,7 +457,8 @@ def _still(one, people):
 # ---------- every five minutes ----------
 
 def tidy():
-    """What is over is closed and written down, and two roles in one person are told to the owner, once a day while it lasts."""
+    """What is over is closed and written down. Told to the owner at once, and every day while it lasts: two roles in one person, and a program on the
+    mail server that has not asked for an hour, because only it takes away what has ended."""
     state = read()
     if state is ownership.UNREADABLE:
         return      # content_guard says it: both stand in the same place
@@ -472,6 +473,9 @@ def tidy():
             _keep(state)
         except guard.Changed:
             return
+    if state['seen'] and time.time() - state['seen'] > 3600 + SILENT_SECONDS / 3 and not frappe.cache.get_value('mailbox:silent'):
+        frappe.cache.set_value('mailbox:silent', 1, expires_in_sec=86400)
+        guard._say('notice_content_silent')
     for user in heads(people)[1]:
         if not frappe.cache.get_value('mailbox:two-roles:' + user):
             frappe.cache.set_value('mailbox:two-roles:' + user, 1, expires_in_sec=86400)

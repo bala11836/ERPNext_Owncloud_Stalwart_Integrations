@@ -397,6 +397,27 @@ class TheMailServer(Site):
         self.act(HR)
         self.assertEqual(self.code(access_.mailbox_open, 'accounts@x', MEENA, request_id='1234567890123456'), 'mailbox_not_ready')
 
+    def test_a_program_that_was_stopped_is_told_to_the_owner(self):
+        """Only it takes away what has ended."""
+        self.world.notices.clear()
+        for later, said in ((3000, []), (4000, [(OWNER, 'notice_content_silent')])):
+            self.shift = later
+            access_.tidy()
+            access_.tidy()
+            self.assertEqual(self.world.notices, said)
+
+    def test_the_list_shows_what_is_open_now(self):
+        self.open(PRIYA, reason='a client waits', emergency=1)
+        self.act(HR)
+        shown = access_.mailbox_list()
+        self.assertEqual([(o['mailbox'], o['name'], o['kind'], o['whose']) for o in shown['open']], [(PRIYA, 'Meena', 'emergency', 'Priya')])
+        self.assertEqual({b['address']: b['kind'] for b in shown['mailboxes']}['accounts@x'], 'shared')
+        self.assertNotIn('a client waits', json.dumps(shown))
+        self.shift = 24 * 3600
+        self.assertEqual(access_.mailbox_list()['open'], [])
+        self.act(A)
+        self.assertEqual(self.code(access_.mailbox_list), 'mailbox_hr_head_only')
+
     def test_the_way_back(self):
         self.open()
         self.leave(PRIYA)

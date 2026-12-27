@@ -122,7 +122,7 @@ minute apart), also after the stop.
 - Whoever holds the mail server's administrator login opens every mailbox there, and can share a folder by hand; the program sees memberships, not such shares.
 - The HR Head marks people as Left, and could do so wrongly to open a mailbox. The staff record's history and Monday's report show it.
 - A second account that shares neither staff record, address nor mobile number with the first is not recognised.
-- While our mail server does not answer, an opening that has ended stays until it does.
+- While our mail server does not answer, or the program there is stopped, an opening that has ended stays. The owner is told after an hour.
 - Whoever administers the sign-in service can still make a recovery link for Priya's account and sign in as Priya. Priya's own passkeys stay, and
   the service's event log shows it. Nothing here stops or tells it.
 - Making a recovery link leaves nothing in the event log; only its use is told. The switch "impersonate" is compared, but on and off again
@@ -170,7 +170,7 @@ Refusals: those of every signed decision, `not_found`, `server_only`, `signin_se
 | `mailbox_emergency_hours` (Phone App Settings) | 24 | 1 to 72 | owner |
 | `cloud_mailbox_access.token_sha256` (site config) | none: the program gets no answer, nothing opens | 64 hex digits | operator |
 | How often the program asks | every minute | the timer | operator |
-| Silence of the program before a decision is refused | 15 minutes | fixed in code | - |
+| Silence of the program | 15 minutes: no new decision; 1 hour: the owner is told, then daily | fixed in code | - |
 | `cloud_content_guard.recovery_flows` (site config) | our own recovery flow and the brand's | more slugs; the two always count | operator |
 | How often | every 5 minutes | fixed in code | - |
 | How long a signed `off` or `watch` counts | 1 hour, renewed at half | fixed in code | - |

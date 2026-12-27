@@ -548,6 +548,7 @@ run 51995478453; the checks are listed in [`app/README.md`](../../integrations/d
   more after it, because the browser's data begins anew.
 
 **Not tried yet** (P198, step 1's test on real PCs):
+- the program's memory after about 50 sign-outs with an outside website open each time: the engine keeps each emptied session until the program ends;
 - a key in a real security chip: no test machine had a working one;
 - the owner's list with a real administrator's computer, and the name the control server gives for it; an update from a real server, approved on a real phone;
 - the end of the PC's session after a real sign-out on the phone; the browser block with the real sign-in service;

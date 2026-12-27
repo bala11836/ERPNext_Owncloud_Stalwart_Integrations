@@ -9,6 +9,18 @@ const path = require('node:path');
 const { Files } = require('../../src/files.js');
 const win = require('../../src/win.js');
 
+test('the folder for what a download leaves: one file that cannot go keeps no other one', () => {
+  const folder = fs.mkdtempSync(path.join(os.tmpdir(), 'wc-drop-')), held = path.join(folder, 'b');
+  for (const n of ['a', 'b', 'c']) fs.writeFileSync(path.join(folder, n), 'x');
+  fs.mkdirSync(path.join(folder, 'd')); fs.writeFileSync(path.join(folder, 'd', 'e'), 'x');
+  assert.equal(win.emptyFolder(folder, f => { if (f === held) throw new Error('EBUSY'); fs.rmSync(f, { recursive: true }); }), 1);
+  assert.deepEqual(fs.readdirSync(folder), ['b']);
+  assert.equal(win.emptyFolder(folder), 0);
+  assert.deepEqual(fs.readdirSync(folder), []);
+  fs.rmdirSync(folder);
+  assert.equal(win.emptyFolder(folder), 0, 'no folder, nothing in it');
+});
+
 const turn = () => new Promise(done => setImmediate(done));
 
 test('each file keeps what was said when it was asked for', async () => {

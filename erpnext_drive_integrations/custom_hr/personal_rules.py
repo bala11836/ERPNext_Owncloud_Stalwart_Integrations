@@ -134,7 +134,7 @@ def reads_money(text):
 # Insights: the record types a query of anybody may name, by their module; every other table is the HR Head's.
 OPEN_MODULES = frozenset({'Accounts', 'Assets', 'Buying', 'CRM', 'Selling', 'Stock', 'Manufacturing', 'Subcontracting', 'Projects',
                           'Maintenance', 'Quality Management', 'Support', 'Setup', 'Regional', 'Geo', 'GST India', 'VAT India', 'Team Tasks'})
-OPEN_TYPES = frozenset({'User', 'Employee'})
+OPEN_TYPES = frozenset({'User', 'Employee', 'DocType', 'DocField', 'Custom Field'})   # the last three: Insights reads how tables hang together
 CLOSED_TYPES = frozenset({'Activity Cost', 'Driver', 'Contract', 'Subscription', 'Employee Group Table', 'Transaction Deletion Record'})
 _QUOTED = re.compile(r'[`"]\s*tab([^`"]+)[`"]', re.IGNORECASE)
 _BARE = re.compile(r'(?<![`"\w])tab(\w+)', re.IGNORECASE)

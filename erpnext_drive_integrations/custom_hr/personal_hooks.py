@@ -45,7 +45,7 @@ joined_query_conditions = {**dict.fromkeys(KEPT, D + "kept_query"), **dict.fromk
 joined_has_permission = {**dict.fromkeys(KEPT, D + "kept_permission"), **dict.fromkeys(FACES, P + "record_permission"),
                          "File": D + "file_permission", **dict.fromkeys(BY_PERSON, M + "has_permission"),
                          **dict.fromkeys(PARTIES, M + "party_permission")}
-extend_doctype_class = {"File": D + "FileGuard", "Report": M + "ReportGuard"}
+extend_doctype_class = {"File": D + "FileGuard", "Employee": D + "OwnRecord", "User": D + "OwnRecord", "Report": M + "ReportGuard"}
 doc_events = {**{kind: _on(D + "guard_about", "validate") for kind in ("Notification", "Webhook", "Print Format", "Auto Email Report", "Auto Repeat",
                                                                     "Web Form", "Assignment Rule", "Milestone Tracker")},
               **{kind: _on(D + "guard_script", "validate") for kind in ("Client Script", "Custom HTML Block")},

@@ -235,6 +235,20 @@ class FileGuard:
             self.is_private = 1
 
 
+class OwnRecord:
+    """Mixed into Employee and User: a person's own birth date, address, papers and pay details stay on their own record, though the
+    levels take them off for everybody else (Frappe knows levels by role only, and everybody holds the role Employee)."""
+
+    def apply_fieldlevel_read_permissions(self):
+        mine = frappe.session.user not in ('Guest', 'Administrator') and frappe.session.user == (
+            self.get('name') if self.get('doctype') == 'User' else self.get('user_id'))
+        fields = ('birth_date',) if self.get('doctype') == 'User' else tuple(rules.EMPLOYEE_LEVELS)
+        kept = {field: self.get(field) for field in fields if self.get(field) is not None} if mine else {}
+        super().apply_fieldlevel_read_permissions()
+        for field, value in kept.items():
+            setattr(self, field, value)
+
+
 def public_papers():
     """For the operator, on the server: how many public files belong to personal records, by type. Nothing is changed."""
     from erpnext_drive_integrations.custom_hr import administrators
@@ -290,6 +304,48 @@ def setup():
     sync_owner()
     for doctype in ('Employee', 'User'):
         frappe.clear_cache(doctype=doctype)
+
+
+def way_back():
+    """For the operator, on the server, right before an older release goes back on (docs/sop/personal-data.md): what `setup` moved
+    returns to System Manager, the personal fields open again, and the roles of a window lose their rights. Answers the roles that
+    still wait for the owner: the older release gives them by hand. A migrate of this release does all of it again."""
+    from erpnext_drive_integrations.custom_hr import administrators, ownership
+    if not administrators._may():
+        administrators.refuse('server_only')
+    state = ownership.read()
+    if isinstance(state, dict) and state.get('open'):
+        personal_window.refuse('window_open_already')   # end it first: what it opened is closed by this release only
+    for doctype in (*rules.TYPES, 'Employee'):
+        for row in _rows_of(doctype, rules.OWNER_ROLE):
+            for other in _rows_of(doctype, rules.ADMIN_ROLE):
+                if other['permlevel'] == row['permlevel']:   # Employee: the narrow right `setup` gave
+                    _drop(other)
+            frappe.db.set_value('Custom DocPerm', row['name'], 'role', rules.ADMIN_ROLE, update_modified=False)
+    for role in personal_window.ROLES.values():
+        for row in frappe.get_all('Custom DocPerm', filters={'role': role}, fields=['name']) or []:
+            _drop(row)
+    for row in _rows_of('Email Queue', rules.HEAD):
+        _drop(row)
+    for doctype, fields in (('Employee', rules.EMPLOYEE_LEVELS), ('User', {'birth_date': rules.PERSONAL_LEVEL})):
+        for row in frappe.get_all('Custom DocPerm', filters={'parent': doctype, 'permlevel': rules.PERSONAL_LEVEL}, fields=['name']) or []:
+            _drop(row)
+        for field, level in fields.items():
+            if level == rules.PERSONAL_LEVEL:   # the pay fields had their level before
+                for row in frappe.get_all('Property Setter', filters={'doc_type': doctype, 'field_name': field, 'property': 'permlevel'},
+                                          fields=['name']) or []:
+                    frappe.delete_doc('Property Setter', row['name'], ignore_permissions=True, force=True)
+    for doctype in (*rules.TYPES, 'Employee', 'User', 'Email Queue'):
+        frappe.clear_cache(doctype=doctype)
+    return state.get('waiting') or {} if isinstance(state, dict) else {}
+
+
+def _rows_of(doctype, role):
+    return frappe.get_all('Custom DocPerm', filters={'parent': doctype, 'role': role}, fields=['name', 'permlevel']) or []
+
+
+def _drop(row):
+    frappe.delete_doc('Custom DocPerm', row['name'], ignore_permissions=True, force=True)
 
 
 def _role():

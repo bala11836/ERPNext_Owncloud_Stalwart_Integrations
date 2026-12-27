@@ -250,6 +250,25 @@ class ByPerson(Ways):
         file.before_insert()
         self.assertEqual(file.kept, 1, 'before Frappe writes it to the disk')
 
+    def test_ones_own_birth_date_and_address_stay(self):
+        class Theirs(dict):
+            __getattr__ = dict.get
+            __setattr__ = dict.__setitem__
+
+            def apply_fieldlevel_read_permissions(self):
+                for name in ('date_of_birth', 'current_address', 'birth_date'):
+                    self.pop(name, None)
+        kind = type('Employee', (personal_data.OwnRecord, Theirs), {})
+        for user, stays in ((PERSON, True), (A, False), ('Guest', False)):
+            self.act(user, 'qr')
+            row = kind(doctype='Employee', user_id=PERSON, date_of_birth='1990-01-01', current_address='Street 1')
+            account = kind(doctype='User', name=PERSON, birth_date='1990-01-01')
+            row.apply_fieldlevel_read_permissions()
+            account.apply_fieldlevel_read_permissions()
+            self.assertEqual((row.get('date_of_birth'), row.get('current_address'), account.get('birth_date')),
+                             ('1990-01-01', 'Street 1', '1990-01-01') if stays else (None, None, None))
+        self.assertIn('OwnRecord', personal_hooks.extend_doctype_class['Employee'])
+
     def test_hr_user_sees_mails_about_leave_and_not_about_pay(self):
         self.world.committed['User'][C]['roles'] = ['Made Up']   # reads Appraisal
         self.world.rollback()

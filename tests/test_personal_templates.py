@@ -12,7 +12,7 @@ from jinja2.sandbox import SandboxedEnvironment
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path[:0] = [str(ROOT), str(ROOT / 'tests')]
-from owner_site import OwnerSite, Row, fake  # noqa: E402
+from owner_site import A, OwnerSite, Row, fake  # noqa: E402
 
 from erpnext_drive_integrations.custom_hr import personal_templates as templates  # noqa: E402
 
@@ -82,7 +82,8 @@ class Templates(OwnerSite):
         self.workflow = types.SimpleNamespace(get_workflow_safe_globals=lambda: {'frappe': {'db': {
             'get_value': db.get_value, 'get_list': db.get_list}}})
         self.page = types.SimpleNamespace(TemplatePage=Page)
-        names = {'frappe.utils.jinja': self.jinja, 'frappe.model.workflow': self.workflow,
+        self.search = types.SimpleNamespace(sanitize_searchfield=lambda field: None)
+        names = {'frappe.desk': types.SimpleNamespace(search=self.search), 'frappe.desk.search': self.search, 'frappe.utils.jinja': self.jinja, 'frappe.model.workflow': self.workflow,
                  'frappe.utils.safe_exec': types.SimpleNamespace(render_safe_globals=restricted, get_safe_globals=every),
                  'frappe.database.database': types.SimpleNamespace(Database=kind),
                  'frappe.website.page_renderers.template_page': self.page}
@@ -160,6 +161,18 @@ class Templates(OwnerSite):
             self.jinja.get_jenv().overlay(autoescape=False).from_string('{{ app_method() }}').render()
         with self.assertRaises(Exception):
             ''.join(self.jinja.get_jenv().from_string('{{ app_method() }}').generate())
+
+    def test_no_search_by_a_hidden_field(self):
+        from erpnext_drive_integrations.custom_hr import personal_data
+        self.act(A, 'qr')
+        with mock.patch.object(personal_data, 'sees_all', lambda user: False), \
+                mock.patch.object(fake, 'get_roles', lambda user=None: ['System Manager'], create=True):
+            for field in ('bank_ac_no', 'date_of_birth', 'BIRTH_DATE', 'iban'):
+                self.assertEqual(self.code(self.search.sanitize_searchfield, field), 'server_only', field)
+            for field in ('name', 'employee_name', '', None):
+                self.search.sanitize_searchfield(field)
+        with mock.patch.object(personal_data, 'sees_all', lambda user: True):
+            self.search.sanitize_searchfield('date_of_birth')
 
     def test_a_workflow_condition_asks_nothing_personal(self):
         ask = self.workflow.get_workflow_safe_globals()['frappe']['db']

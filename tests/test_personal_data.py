@@ -273,6 +273,100 @@ class RightsAndLevels(OwnerSite):
 OPEN_TYPES = {each: {} for each in ('Project', 'Sales Invoice', 'Customer', 'Department', 'GL Entry', 'Activity Cost')}
 
 
+class Rights:
+    """Rows of rights and property setters, as Frappe's own functions change them."""
+
+    def __init__(self):
+        self.rows, self.number = {'DocPerm': {}, 'Custom DocPerm': {}, 'Property Setter': {}, 'Role': {}}, 0
+        for role in (HEAD, 'HR User', 'System Manager'):
+            self.rows['Role'][role] = {}
+
+    def add(self, kind, **values):
+        self.number += 1
+        self.rows[kind][f'R{self.number}'] = dict(values)
+
+    def get_all(self, kind, filters=None, fields=None, pluck=None, **_):
+        found = [dict(row, name=name) for name, row in self.rows.get(kind, {}).items() if all(row.get(k) == v for k, v in (filters or {}).items())]
+        return [row[pluck] for row in found] if pluck else found
+
+    def exists(self, kind, where=None):
+        if kind == 'DocType':
+            return True
+        if isinstance(where, str):
+            return where in self.rows.get(kind, {})
+        return bool(self.get_all(kind, where))
+
+    def get_value(self, kind, where, field):
+        return self.get_all(kind, where)[0][field]
+
+    def set_value(self, kind, name, field, value=None, **_):
+        self.rows[kind][name].update(field if isinstance(field, dict) else {field: value})
+
+    def delete_doc(self, kind, name, **_):
+        del self.rows[kind][name]
+
+    def setup_custom_perms(self, doctype):
+        if not self.get_all('Custom DocPerm', {'parent': doctype}):
+            for row in self.get_all('DocPerm', {'parent': doctype}):
+                self.add('Custom DocPerm', **{k: v for k, v in row.items() if k != 'name'})
+
+    def add_permission(self, doctype, role, permlevel=0, ptype=None):
+        self.setup_custom_perms(doctype)
+        where = dict(parent=doctype, role=role, permlevel=permlevel, if_owner=0)
+        if not self.get_all('Custom DocPerm', where):
+            self.add('Custom DocPerm', **where, read=1)
+
+    def update_permission_property(self, doctype, role, level, right, value=1, **_):
+        for row in self.get_all('Custom DocPerm', dict(parent=doctype, role=role, permlevel=level, if_owner=0)):
+            self.rows['Custom DocPerm'][row['name']][right] = value
+
+    def effective(self):
+        out = {}
+        for doctype in {row['parent'] for kind in ('DocPerm', 'Custom DocPerm') for row in self.rows[kind].values()}:
+            rows = self.get_all('Custom DocPerm', {'parent': doctype}) or self.get_all('DocPerm', {'parent': doctype})
+            out[doctype] = sorted((row['role'], row['permlevel'], tuple(sorted(k for k, v in row.items() if v == 1 and k not in ('permlevel', 'if_owner'))))
+                                  for row in rows)
+        return out
+
+
+class TheWayBack(OwnerSite):
+    def test_an_older_release_finds_what_it_had(self):
+        site = Rights()
+        for doctype in (*personal_rules.TYPES, 'Employee', 'User', 'Email Queue'):
+            site.add('DocPerm', parent=doctype, role='System Manager', permlevel=0, if_owner=0, read=1, write=1, create=1, export=1)
+            if doctype not in ('User', 'Email Queue'):
+                site.add('DocPerm', parent=doctype, role=HEAD, permlevel=0, if_owner=0, read=1, write=1)
+        site.add('DocPerm', parent='Employee', role='System Manager', permlevel=1, if_owner=0, read=1, write=1)
+        site.add('DocPerm', parent='Employee', role=HEAD, permlevel=1, if_owner=0, read=1, write=1)
+        before = site.effective()
+        meta = types.SimpleNamespace(has_field=lambda f: True, is_submittable=1, allow_import=1, get_field=lambda f: types.SimpleNamespace(permlevel=0))
+        setter = types.ModuleType('property_setter')
+        setter.make_property_setter = lambda doctype, field, prop, value, *a, **k: site.add('Property Setter', doc_type=doctype, field_name=field, property=prop, value=value)
+        names = {name: types.ModuleType(name) for name in ('frappe.custom', 'frappe.custom.doctype', 'frappe.custom.doctype.property_setter')}
+        names['frappe.custom.doctype.property_setter.property_setter'] = setter
+
+        def get_doc(values):
+            return types.SimpleNamespace(insert=lambda **k: site.rows['Role'].update({values['role_name']: {}}))
+        with mock.patch.dict(sys.modules, {**names, 'frappe.permissions': site}), mock.patch.object(personal_data, 'sync_owner', lambda: None), \
+                mock.patch.multiple(fake, get_all=site.get_all, delete_doc=site.delete_doc, get_meta=lambda d: meta, clear_cache=lambda **k: None,
+                                    get_doc=get_doc, db=site, create=True), \
+                mock.patch.object(ownership, 'read', lambda: {'waiting': {A: [HEAD]}, 'open': {}}):
+            personal_data.setup()
+            window.setup()
+            self.assertNotIn(('System Manager', 0, ('create', 'export', 'read', 'write')), site.effective()['Salary Slip'])
+            self.assertNotEqual(site.effective(), before)
+            self.act(A, 'qr')
+            self.assertEqual(self.code(personal_data.way_back), 'server_only')
+            with self.on_server():
+                self.assertEqual(personal_data.way_back(), {A: [HEAD]})
+        self.assertEqual(site.effective(), before)
+        self.assertEqual({row['field_name'] for row in site.rows['Property Setter'].values()} & set(personal_rules.EMPLOYEE_PERSONAL_FIELDS), set())
+
+    def test_not_while_a_window_is_open(self):
+        with self.on_server(), mock.patch.object(ownership, 'read', lambda: {'open': {'C': {}}}):
+            self.assertEqual(self.code(personal_data.way_back), 'window_open_already')
+
+
 class Insights(OwnerSite):
     """The queries Insights sends itself, past the rights on records."""
     PERSONAL = ('SELECT `t0`.`net_pay` FROM `tabSalary Slip` AS `t0`', 'select date_of_birth from tabEmployee e',

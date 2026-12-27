@@ -235,6 +235,18 @@ def _alone(call):
     return read
 
 
+def searchable(field):
+    """The search behind a link field takes the name of the field to search in, and several (ERPNext's `employee_query`) put it into
+    their query as it is: a bank account would be found digit by digit. Lists, by contrast, check every field they filter by."""
+    from erpnext_drive_integrations.custom_hr import administrators, personal_data
+    named = str(field or '').strip().lower()
+    if not (named == 'birth_date' or named in rules.EMPLOYEE_LEVELS or named in ('iban', 'bank_account_no')):
+        return
+    user = frappe.session.user
+    if not (personal_data.sees_all(user) or named in ('iban', 'bank_account_no') and rules.ACCOUNTS & set(frappe.get_roles(user))):
+        administrators.refuse('server_only')
+
+
 def install():
     """auth_hooks and before_job: put in place once in a process, before any text is rendered."""
     from frappe.utils import jinja
@@ -243,7 +255,8 @@ def install():
     from frappe.database.database import Database
     from frappe.model import workflow
     from frappe.website.page_renderers import template_page
-    made, sql = jinja.get_jenv, Database.sql
+    from frappe.desk import search
+    made, sql, plain = jinja.get_jenv, Database.sql, search.sanitize_searchfield
     conditions, page = workflow.get_workflow_safe_globals, template_page.TemplatePage.render_template
 
     @functools.wraps(made)
@@ -269,7 +282,13 @@ def install():
         setattr(frappe.local, PAGE, self.source)
         return page(self)
 
+    @functools.wraps(plain)
+    def sanitize_searchfield(searchfield):
+        plain(searchfield)
+        searchable(searchfield)
+
     Database.sql = watched_sql
+    search.sanitize_searchfield = sanitize_searchfield   # Frappe imports it at every call
     workflow.get_workflow_safe_globals = get_workflow_safe_globals
     template_page.TemplatePage.render_template = render_template
     get_jenv.personal = True

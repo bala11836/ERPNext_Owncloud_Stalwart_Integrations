@@ -203,9 +203,9 @@ thin clients").
 1. **A person** opens an address that is not on the list. The Desk asks why they need it and sends the request. An address on the never
    list cannot be asked for. The address may also be typed into the command box (Alt+Space): "Ask for ..." leads to the same question
    ([The Desk](desk-portal.md)).
-   **Known limit, thin client:** a link clicked in Mail, Chat, the office editor or the business system opens a window that the thin client
+   **Known limit, thin client:** a link clicked in the business system, the documents app or an ONLYOFFICE plug-in opens a window that the thin client
    closes; its message to the Desk carries no address (`consent-extension/background.js`), so the person reads "This site is not allowed."
-   and is not asked, also for a site on the list. A link clicked inside the Web window carries its host. In the Windows client both do.
+   and is not asked, also for a site on the list. Mail, Chat, Drive and the editor tell the Desk the host themselves ([The Desk](desk-portal.md)). A link clicked inside the Web window carries its host. In the Windows client both do.
 2. **The administrators** get a line in the alert inbox and see the request at the top of the page. They answer three questions (Is it for our
    work? Can people sign in with a personal account? Can files be sent out through it?), set the ticks and approve, or refuse with a
    reason the person sees. How to judge: SOP [Approving a website](../sop/website-approval.md).

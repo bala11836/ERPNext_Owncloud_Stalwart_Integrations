@@ -109,10 +109,11 @@ function deskField(w,on){let left=null,at=0,here=false;
 /* DESK-KEYS-END */
 /* DESK-LINKS-BEGIN */
 /* A link to another website, clicked in this page: on a thin client the browser refuses it without telling the Desk the address, so the
-   page tells the Desk which host it was. Only the host leaves, never the rest of the address. A click the page keeps for itself is not told. The same
+   page tells the Desk which host it was. Only the host leaves, never the rest of the address. A click the page keeps for itself is not told, nor one
+   that no person made; an address a program opens counts only right after the person's click or key. The same
    text in Mail, Chat, Drive and the editor (tests/test_desk_outside_links.py); answers a function for addresses opened by a program. */
 function deskLinks(w,on,tell){const say=u=>{if(!on())return;try{const x=new URL(u,w.location.href);if(/^https?:$/.test(x.protocol)&&x.host!==w.location.host)tell(x.hostname);}catch(_){}};
- for(const t of['click','auxclick'])w.addEventListener(t,e=>{const a=e.button<2?e.target.closest?.('a[href],area[href]'):null;if(a)setTimeout(()=>{if(!e.defaultPrevented)say(a.getAttribute('href')||'');},0);},true);return say;}
+ for(const t of['click','auxclick'])w.addEventListener(t,e=>{const a=e.isTrusted&&e.button<2?e.target.closest?.('a[href],area[href]'):null;if(a)setTimeout(()=>{if(!e.defaultPrevented)say(a.getAttribute('href')||'');},0);},true);return u=>{if(w.navigator.userActivation?.isActive)say(u);};}
 /* DESK-LINKS-END */
 // Told only once the Desk says that it wants to hear of them (a thin client: onMessage, "links").
 let deskLinksOn = false;

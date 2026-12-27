@@ -26,10 +26,11 @@ function deskField(w: Window, on: () => boolean): void {let left: HTMLElement | 
 /* DESK-KEYS-END */
 /* DESK-LINKS-BEGIN */
 /* A link to another website, clicked in this page: on a thin client the browser refuses it without telling the Desk the address, so the
-   page tells the Desk which host it was. Only the host leaves, never the rest of the address. A click the page keeps for itself is not told. The same
+   page tells the Desk which host it was. Only the host leaves, never the rest of the address. A click the page keeps for itself is not told, nor one
+   that no person made; an address a program opens counts only right after the person's click or key. The same
    text in Mail, Chat, Drive and the editor (tests/test_desk_outside_links.py); answers a function for addresses opened by a program. */
 function deskLinks(w: Window, on: () => boolean, tell: (host: string) => void): (u: string) => void {const say=(u: string)=>{if(!on())return;try{const x=new URL(u,w.location.href);if(/^https?:$/.test(x.protocol)&&x.host!==w.location.host)tell(x.hostname);}catch(_){}};
- for(const t of['click','auxclick'] as const)w.addEventListener(t,e=>{const a=e.button<2?(e.target as Element).closest?.('a[href],area[href]'):null;if(a)setTimeout(()=>{if(!e.defaultPrevented)say(a.getAttribute('href')||'');},0);},true);return say;}
+ for(const t of['click','auxclick'] as const)w.addEventListener(t,e=>{const a=e.isTrusted&&e.button<2?(e.target as Element).closest?.('a[href],area[href]'):null;if(a)setTimeout(()=>{if(!e.defaultPrevented)say(a.getAttribute('href')||'');},0);},true);return (u: string)=>{if(w.navigator.userActivation?.isActive)say(u);};}
 /* DESK-LINKS-END */
 export function CloudSessionGuard() {
   useEffect(() => {

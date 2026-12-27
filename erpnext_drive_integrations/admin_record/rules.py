@@ -594,7 +594,7 @@ def _sentence(at, code, values):
     words = dict.fromkeys(('name', 'mailbox', 'value', 'department', 'whose'), 'not known')
     words.update(given, by=doer(given), why=f' Reason: {given["reason"]}' if 'reason' in given else '',
                  used=f' Also used by: {given["others"]}.' if 'others' in given else '',
-                 box='the mailbox ' + (f'of {given["whose"]}' if 'whose' in given else given.get('mailbox', 'not known')), 
+                 box='the mailbox ' + (f'of {given["whose"]}' if 'whose' in given else given.get('mailbox', 'not known')),
                  until=moment(end) if end - at < timedelta(days=7) else day_text(end.date()))
     return heading, sentence.format(**words)
 

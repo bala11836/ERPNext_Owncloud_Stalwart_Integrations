@@ -287,12 +287,13 @@ def take_back(user, state, whole=False):
     elif superusers().exists():
         found["superusers"] = sorted(u.username for u in superusers())
     if known:
+        admins = set(administrators().values_list("pk", flat=True))      # after the move `is_superuser` says it of nobody
         mine = made_by_account(user, moment(state["opened"])) if user is not None else set()
         for token in tokens():
             if str(token.pk) in before["tokens"] or user is not None and token.user_id == user.pk:
                 continue
             # A person may have made an app password of their own in the same half hour: listed, not deleted.
-            if not token.managed and (str(token.pk).replace("-", "") in mine or token.user.type in ("service_account", "internal_service_account") or token.user.is_superuser):
+            if not token.managed and (str(token.pk).replace("-", "") in mine or token.user.type in ("service_account", "internal_service_account") or token.user.is_superuser or token.user_id in admins):
                 found.setdefault("tokens", []).append(token.identifier)
                 token.delete()
             else:

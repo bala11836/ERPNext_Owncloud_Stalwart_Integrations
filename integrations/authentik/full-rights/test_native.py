@@ -328,7 +328,7 @@ def everything():
     old_flow.title = 'Changed'
     old_flow.save()
     Invitation.objects.create(name='for-ravi', flow=old_flow, created_by=full_rights(), expires=REAL_NOW() + timedelta(hours=1), fixed_data={'user_id': ravi.pk, 'email': ravi.email})
-    Token.objects.create(identifier='link-of-priya', user=priya, intent=TokenIntents.INTENT_RECOVERY)
+    Token.objects.create(identifier='link-of-plain', user=plain, intent=TokenIntents.INTENT_RECOVERY)
     left = Token.objects.create(identifier='left-behind', user=erp, intent=TokenIntents.INTENT_API, expiring=False)
     own = Token.objects.create(identifier='own-of-account', user=full_rights(), intent=TokenIntents.INTENT_API, expiring=False)
     account = full_rights()
@@ -357,9 +357,9 @@ def everything():
     check(fresh(plain).has_perm('authentik_core.view_token_key', phone), 'a person still sees the access key they made themselves')
     check({'New role', 'Old role: view_token_key', f'Old role: {mallory.username}', 'For later'} <= set(found['roles']), 'the roles are named')
     check(sorted(found['setup']) == ['changed flow old-flow', 'new scopemapping Sly mapping'], f'every changed or new rule, mapping and flow is named, nothing else {found["setup"]}')
-    check({(row['for'], row['admin']) for row in found['links'] if row['new']} == {(ravi.username, True), (priya.username, True)}, f'open links are named, and for whom {found["links"]}')
+    check({(row['for'], row['admin']) for row in found['links'] if row['new']} == {(ravi.username, True), (plain.username, False)}, f'open links are named, and for whom {found["links"]}')
     Invitation.objects.filter(name='for-ravi').delete()
-    Token.objects.filter(identifier='link-of-priya').delete()
+    Token.objects.filter(identifier='link-of-plain').delete()
 
     # ---------- the server's command, and an approval nobody used ----------
     why = 'the business system is down'
@@ -417,8 +417,13 @@ def everything():
 
     def nobody():
         return not any(fresh(u).is_superuser for u in (priya, ravi, mallory, plain, helper)) and module['moved']()
+    Token.objects.create(identifier='link-of-ravi', user=ravi, intent=TokenIntents.INTENT_RECOVERY)
+    hide()       # the list as the opening wrote it: only the rights are hidden below
+    check(call('close', 'c5') and nobody() and not Token.objects.including_expired().filter(identifier='link-of-ravi').exists(),
+          'after the move too a new recovery link for an administrator is deleted')
+    check(call('open', 'c5b', priya, 10), 'again')
     hide().save()
-    check(not nobody() and call('close', 'c5') and nobody(), 'after the move the list is not asked: everybody but the account loses the rights')
+    check(not nobody() and call('close', 'c5b') and nobody(), 'after the move the list is not asked: everybody but the account loses the rights')
     check(call('open', 'c6', priya, 10) and me(at_priya)['username'] == priya.username, 'once more')
     row = hide()
     row.attributes['unformat_full_rights']['only_way'] = False            # and the mark on the account

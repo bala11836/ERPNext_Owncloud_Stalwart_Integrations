@@ -73,7 +73,7 @@ Do it with a second person who keeps a server session open. The invitation servi
 | An invitation may be made by the business system's account when it is signed | 27 December 2026; people without the app go to the owner first, **not built** | `native_recovery.may_invite` |
 
 **What the clean-up takes back:** people and groups that gained full rights during the window, tokens the account made, new tokens of
-programs and of anybody with full rights, new roles, new holders and new permissions of authentik's own roles, passkeys and a password put
+programs and of administrators (also a recovery link for one), new roles, new holders and new permissions of authentik's own roles, passkeys and a password put
 on the account. **Only listed for the owner:** new administrators, other people's new tokens, open invitations and recovery links, every
 new, changed or deleted policy, mapping, flow, step, provider, sign-in page and blueprint, and secrets that were looked at.
 

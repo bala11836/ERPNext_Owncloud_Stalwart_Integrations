@@ -14,6 +14,7 @@ import com.example.erp.core.Access
 import com.example.erp.core.AccessWatch
 import com.example.erp.core.AppSettings
 import com.example.erp.core.Attendance
+import com.example.erp.core.ChatConnect
 import com.example.erp.core.Door
 import com.example.erp.core.Earlier
 import com.example.erp.core.Grant
@@ -31,11 +32,14 @@ import com.example.erp.core.Saver
 import com.example.erp.core.SignIn
 import com.example.erp.core.SignInConfig
 import com.example.erp.core.SignInFailure
+import com.example.erp.core.SelfUpdate
 import com.example.erp.core.SignedDecision
 import com.example.erp.core.Start
 import com.example.erp.core.TokenAnswer
 import com.example.erp.core.Tokens
 import com.example.erp.core.Tracer
+import com.example.erp.core.UpdateNews
+import com.example.erp.core.UpdateOffer
 import com.example.erp.core.UseMark
 import com.example.erp.core.Transport
 import java.security.SecureRandom
@@ -89,6 +93,8 @@ class Account(
     private val renewWaitMs: Long = RENEW_WAIT_MS,
     /** b137 (SD17): the wait before a decision answered `busy` is sent again by itself; a test waits nothing. */
     private val busyPause: (Long) -> Unit = Thread::sleep,
+    /** P392: mail on this phone, asked for only when it is needed; a test its own. */
+    private val mail: () -> MailLink = { MailLink.of(context) },
 ) {
     private val app = context.applicationContext
     private val prefs = app.getSharedPreferences(FILE, Context.MODE_PRIVATE)
@@ -253,6 +259,7 @@ class Account(
     fun beginSignOut(): Boolean {
         if (signingOut) return false
         signingOut = true
+        SignInJar.endAll() // P392: no chat or mail sign-in goes on beside a sign-out
         return true
     }
 
@@ -453,6 +460,27 @@ class Account(
 
     /** Every call of the app: it carries the token, and a refusal is one renewal away from "signed out" (S11 to S15). */
     val transport = Transport { method, args, trackingId -> signedCall(method, args, trackingId, read = false) }
+
+    /** P384: what the last start answer says about updates of the app; about the app, not the person. */
+    @Volatile
+    var update: UpdateNews? = null
+        private set
+
+    /** P384: the release's file over this app's one connection; the page is public, so no token goes with it. */
+    internal fun updateApp(offer: UpdateOffer, work: UnsentWork, mobileData: Boolean, anyway: Boolean) {
+        http?.let { AppUpdate.start(app, it, offer, work, mobileData, anyway) }
+    }
+
+    /**
+     * P384 (U40): the start answer asked for again, for what it says about updates. True: there is one now, in [update]; also
+     * while the app is locked, where nothing can be asked and the last one is all there is.
+     */
+    internal fun askUpdate(): Boolean {
+        if (!Session.isOpen) return true
+        val before = update
+        start(byItself = true)
+        return update !== before // every start answer makes its own, also when it says the same
+    }
 
     /** The same for calls that only read: sent as GET (see [HttpTransport.callAs]). */
     val reader = Transport { method, args, trackingId -> signedCall(method, args, trackingId, read = true) }
@@ -983,6 +1011,7 @@ class Account(
     private fun ended(of: Int, why: SignInFailure = SignInFailure.ENDED, faces: Boolean = false, serverSaid: Boolean = true) {
         if (of != generation) return
         generation++
+        SignInJar.endAll() // P392: mail's and chat's own sign-ins end with the ERP's, whatever ended it
         granted = emptyList()
         access.forget() // P396
         fresh = null
@@ -1000,7 +1029,8 @@ class Account(
         ServerSiteMaps.wipe(app) // P298 (Opus review of fd78b039): the kept site maps go with any ending too
         forgetServerFiles(app) // DF14: the files opened from Drive go with any ending too
         // b61: mail goes with any ending of the ERP sign-in (its pair, its session, the recent mail kept).
-        MailLink.wipe(app)
+        // P392: its renewal is ended at the sign-in service too, best effort, as at a sign-out.
+        endMail()
         // Only the account's switch-off and the server's ending codes end face work on this phone (P135, DA-1, b93).
         // Never a bare 401 or the phone's own
         // clock (too long unused): the downloaded faces have their own proven limit and their own lock (PhoneFaces),
@@ -1017,6 +1047,13 @@ class Account(
         // of b5014ac8, S4; of 19c7660, B1: never signed out for good).
         prefs.edit(commit = true) { USE_KEYS.forEach(::remove) }
         show(Door.Out(why.sentence))
+    }
+
+    /** Mail on this phone goes, now; its renewal is revoked afterwards on a thread of its own (locked: nothing can be read to revoke). */
+    private fun endMail() {
+        val tell = mail().beforeSignOut()
+        MailLink.wipe(app)
+        kotlin.concurrent.thread { tell() }
     }
 
     /** S34: a use now; [serverMs] the server's own time when a start answer brought it. */
@@ -1143,6 +1180,9 @@ class Account(
                 // A late answer of an earlier sign-in: nothing follows (no alerts, crash reports or faces for it).
                 if (!use(startText(result.fields), firstHand = true, mine = mine, byItself = byItself, begun = begun)) return
                 tellAlerts()
+                // P392: the server names no mailbox: the mail server is asked once whether that is so, only where mail is kept
+                // ([MailLink.check]); only its own clear answer takes mail from this phone. On its own thread.
+                if ((door as? Door.In)?.facts?.mailbox == false) kotlin.concurrent.thread { mail().check() }
                 // BG-1 (N1): the send-only token, only from the open app and the phone's own sign-in.
                 user?.let { me -> if (door is Door.In && Session.isOpen) SendJob.issue(app, me, transport) }
                 // P288: the site circles of the key phone (its token), from this start answer; none: nothing is watched.
@@ -1166,6 +1206,7 @@ class Account(
                     val erased = eraseOutbox(now = chat, withOutbox = times)
                     // B70's kept word stays: `no_access` keeps the tokens, so a restart still follows the server's last word.
                     generation++
+                    SignInJar.endAll() // P392
                     PhoneReports.forget(app) // P331: a deactivation takes the unsent phone reports too (after the number moved)
                     granted = emptyList()
                     grantedBy++
@@ -1176,7 +1217,7 @@ class Account(
                 KeptCopies.wipe(app)
                 ServerSiteMaps.wipe(app) // P298: the kept site maps go with the account's refusal too
                 forgetServerFiles(app) // DF14
-                MailLink.wipe(app) // b61: mail goes with the account's refusal too
+                endMail() // b61: mail goes with the account's refusal too
                 com.example.erp.face.FaceKit.withdraw(app)
                 ChatStore.forget(app) // a deactivation ends chat on this phone too (C19; review of b60, L1)
             }
@@ -1362,6 +1403,8 @@ class Account(
             putInt(ANSWER_BOOT, now.boot)
             (answer["time_zone"] as? String)?.let { putString(SITE_ZONE, it) } ?: remove(SITE_ZONE)
         }
+        if (who != null) update = SelfUpdate.news(answer, appVersion, config.server) // P384
+        if (firstHand && who != null && update?.offer == null) AppUpdate.tidy(app)
         when (val start = SignIn.start(answer, appVersion, keptLock)) {
             Start.Unreadable -> if (door !is Door.In && door !is Door.Update) show(Door.Stuck(SignInFailure.WHO_UNKNOWN.sentence, retry = true))
             is Start.Update -> show(Door.Update(start.have, start.need))
@@ -1377,6 +1420,9 @@ class Account(
                 // phone the decision is made here (second review of b5014ac8, SF2, SF3). One an opening asked for is a use;
                 // one the open app asked for by itself is not.
                 if (firstHand && !stillUsed(now, start.settings.settings.keyUnusedDays, aUse = !byItself)) return false
+                // P392: the person's chat name was taken away (sent, and empty): chat goes from this phone, nothing else. A server
+                // that does not send the field, a kept start answer and no answer at all say nothing about it.
+                if (firstHand && ChatConnect.nameTakenAway(answer) && ChatStore.SESSION in Safe(app).names()) ChatStore.forget(app)
                 SettingsInUse.now = start.settings.settings
                 // b108 (PN20): the hold rule kept only from the company system's own start answer, before anything else is
                 // sent; never from the defaults a cold start has before its start answer (Opus recheck).
@@ -1558,6 +1604,9 @@ class Account(
  *     `ServerSiteMaps.wipe`; `Safe.wipe` does it too). Signed fences not sent yet are in the safe and go with item 3.
  * 17. the person's own face kept for the check-in hint (P349, `OwnFaceKeep`): the sealed copy with its times, the yes
  *     (in the safe) and the role answer. `FaceKit.forget` and `Safe.wipe` delete it and say whether it went.
+     * 18. the app's own update (P384, `AppUpdate.wipe`): a download on its way stops; its folder (`noBackupFilesDir/update`)
+     *     goes, and its entries beside the display settings: the release asked for, its size, the day of "Later", "updated",
+     *     and the release this phone refused.
      * Not wiped: the two Outdoor switches and the text size of Display, and whether the battery question and card were
      * answered (P334, [BatteryAsk]), and the page about alerts (P382, [AlertAsk]), which are the phone's and say nothing about a person.
      * Whichever piece adds another kept list adds it here.
@@ -1598,6 +1647,7 @@ class Account(
         listOf(
             {
                 generation++
+                SignInJar.endAll() // P392
                 granted = emptyList()
                 access.forget() // P396
                 attempt = null
@@ -1640,6 +1690,7 @@ class Account(
             },
             // P298: the kept site maps and their open copies (`Safe.wipe` does it too); false when a file stays.
             { check(ServerSiteMaps.wipe(app)) },
+            { check(AppUpdate.wipe(app)) }, // P384, item 18
             // Last: a sign-out's mark ([SIGN_OUT_DUE], P331) is in this file. It stays, alone, while something above failed
             // (Opus review of 9cd367587): the next start then wipes again, also without the note, and says when it is done.
             // The file keeps its time, from which [finishWipe] counts [ERASE_AFTER_MS]: else each failed start began the day anew.

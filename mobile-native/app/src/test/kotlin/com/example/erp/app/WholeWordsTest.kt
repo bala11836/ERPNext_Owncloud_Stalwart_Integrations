@@ -238,7 +238,7 @@ class WholeWordsTest {
         val at = java.time.LocalDateTime.of(2026, 12, 27, 11, 30)
         val named = com.example.erp.core.RecordRequest("PDC-1", "Meena", "Ravi", "Salary Slip", "SAL-0001", "Bank asks for the slip", at, at)
         val said = with(com.example.erp.core.PersonalRecords) {
-            listOf(ROW, READING, NOBODY_ASKS, OPEN_NOW, NO_NAME, CHANGED, CLOSED, GONE, ASKER_GONE, ADMINISTRATOR, NOT_DONE, NO_ANSWER_YET, limits(null), limits(60)) +
+            listOf(ROW, READING, NOBODY_ASKS, UNREAD_ROW, ANSWERED_THERE, OPEN_NOW, NO_NAME, TOO_LATE, CANNOT_END, CHANGED, CLOSED, GONE, ASKER_GONE, ADMINISTRATOR, NOT_DONE, NO_ANSWER_YET, limits(null), limits(60)) +
                 listOf("hr_head_only", "own_request", "owner_only", "no_hr_head", "phone_only", "phone_not_confirmed").map { refusal(it, null) } +
                 listOf(named, named.copy(asker = null, whose = null)).flatMap { row ->
                     listOf(
@@ -288,7 +288,7 @@ class WholeWordsTest {
                 everyWord(look)
                 continue
             }
-            waitFor("Can be read now")
+            waitFor("Allowed")
             everyWord(look)
             tap(com.example.erp.core.PersonalRecords.rowTitle(named))
             waitFor("Why: ")
@@ -300,7 +300,7 @@ class WholeWordsTest {
             tap(com.example.erp.core.PersonalRecords.rowTitle(named))
             tap("No")
             waitFor(com.example.erp.core.PersonalRecords.CLOSED)
-            waitFor("Can be read now")
+            waitFor("Allowed")
             everyWord(look)
             tap("End it now")
             waitFor("End it now?")

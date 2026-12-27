@@ -896,7 +896,7 @@ tap leads to a finished screen. This folder currently holds the foundation every
   shows who asks, which record, whose it is (or that the name is not shown), why, and for how long, all before the
   fingerprint; the app reads the list once more and signs nothing when the question changed or went. Yes and no are the
   signed decision `owner_data_decide` (outbox C71, never kept): without a clear answer the open page sends the same request again by
-  itself, only while the server takes the signature (`signal_seconds`). "End it now" (`owner_data_end`, C72) is asked once and
+  itself, only while the server takes the signature (`signal_seconds`). "End it now" (`owner_data_end`, C72; only in a row that names whose record it is, until the server says who may end it) is asked once and
   needs no fingerprint. From an older list without signal nothing can be decided. A refusal is said in words, never as
   its code, and once the signature's time is over the page only leads back to the list, read again. A row that could not be
   read is said. On a server without the calls there is no row and no page. No screenshot, no picture with an error report.

@@ -259,7 +259,7 @@ enum class Tool(val title: String, val text: String, val icon: Int, val group: G
     HR_PEOPLE("People in HR", "Find a person: their leave and attendance. HR's approvals are in Inbox.", R.drawable.ic_groups, Group.WORK, module = "hr"),
 
     /** R22 (core `Access.personalRecords`): the HR Head answers who may read one personal record; only with the server's part. */
-    READ_RECORD(com.example.erp.core.PersonalRecords.TITLE, com.example.erp.core.PersonalRecords.ROW, R.drawable.ic_id_document, Group.WORK, module = "hr"),
+    READ_RECORD(com.example.erp.core.PersonalRecords.TITLE, com.example.erp.core.PersonalRecords.ROW, R.drawable.ic_id_document, Group.WORK),
     ALERTS("Alerts", "Whether alerts reach this phone, and a test.", R.drawable.ic_bell, Group.APP, screen = Screen.ALERTS),
 
     /** The kill switch (P183): the person's other sign-ins, ended in one signed step; shown only while signed in. */

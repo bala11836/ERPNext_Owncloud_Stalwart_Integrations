@@ -75,7 +75,8 @@ colleague signs the app and we exchange the keys after the development", 1 Decem
 - **Read one personal record** (owner and MD, 27 December 2026): when an administrator asks on the computer to read one
   personal record, the HR Head (or the owner) finds the question in the app under More, "Read one personal record". The page
   shows who asks, which record, whose it is and why. "Yes" and "No" need the fingerprint and signal. A yes is for this one
-  record, read only, and ends by itself; "End it now" ends it at once, without a fingerprint. Nobody answers their own
+  record, read only, and ends by itself; "End it now" ends it at once, without a fingerprint, but
+  stands only where the page names whose record it is: any other ends by itself. Nobody answers their own
   request. A new question rings as any approval does and stands in Inbox; the alert does not say whose record it is, who
   asks or what waits, and a tap opens this page. Windows and roles are handled on the computer only.
 - **HR's requests for other people** (P283; Q6 on #383, 15 December 2026; decided by the owner, 16 December 2026): in "People in HR", HR asks for a day off for

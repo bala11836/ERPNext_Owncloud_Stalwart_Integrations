@@ -170,7 +170,7 @@ class PersonalRecordsTest {
         assertFalse(Approvals.opensHere(row))
         assertTrue("it waits for this person", Approvals.counted(row))
         assertEquals("Read one personal record", Approvals.heading(row))
-        assertEquals("This is answered under More, Read one personal record.", Approvals.notHere(row, null))
+        assertEquals("This is answered under More, Read one personal record. If that is not there, you cannot answer it now.", Approvals.notHere(row, null))
     }
 
     @Test

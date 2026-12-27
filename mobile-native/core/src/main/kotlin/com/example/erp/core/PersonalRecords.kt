@@ -56,10 +56,10 @@ object PersonalRecords {
 
     const val ROW = "Answer who may read one record." // NEW TEXT, needs both words
     const val READING = "Reading the list." // NEW TEXT, needs both words
-    const val NOBODY_ASKS = "Nobody asks to read a record." // NEW TEXT, needs both words
+    const val NOBODY_ASKS = "No request waits for you." // NEW TEXT, needs both words
     const val UNREAD_ROW = "A request could not be read." // NEW TEXT, needs both words
-    const val ANSWERED_THERE = "This is answered under More, Read one personal record." // NEW TEXT, needs both words
-    const val OPEN_NOW = "Can be read now" // NEW TEXT, needs both words
+    const val ANSWERED_THERE = "This is answered under More, Read one personal record. If that is not there, you cannot answer it now." // NEW TEXT, needs both words
+    const val OPEN_NOW = "Allowed" // NEW TEXT, needs both words
     const val NO_NAME = "This record is about several people, or the name is not shown." // NEW TEXT, needs both words
     const val NO = "No" // NEW TEXT, needs both words
     const val END_NOW = "End it now" // NEW TEXT, needs both words
@@ -120,12 +120,12 @@ object PersonalRecords {
         val running = open as? List<*> ?: return null
         // Nobody answers a question whose reason is not there.
         val questions = asked.mapNotNull { row(it, "Waiting") }.filter { it.reason != null }
-        val open = running.mapNotNull { row(it, "Open") }
+        val allowed = running.mapNotNull { row(it, "Open") }
         // A window stays on the computer; any other row that is not here was damaged.
         val windows = (asked + running).count { (it as? Map<*, *>)?.get("kind") == "window" }
         return RecordRequests(
-            questions, open, minutes?.trim()?.toIntOrNull()?.takeIf { it in 5..60 },
-            unread = questions.size + open.size + windows < asked.size + running.size,
+            questions, allowed, minutes?.trim()?.toIntOrNull()?.takeIf { it in 5..60 },
+            unread = questions.size + allowed.size + windows < asked.size + running.size,
         )
     }
 

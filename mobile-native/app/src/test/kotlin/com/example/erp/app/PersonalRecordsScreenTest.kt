@@ -154,9 +154,10 @@ class PersonalRecordsScreenTest {
 
     /** The next automatic try, once the last one is over on the page too. */
     private fun nextTry() {
-        compose.waitUntil(WAIT_MS) { !AdminListIds.sending && compose.onAllNodesWithText("Sending. Wait for the answer.").fetchSemanticsNodes().isEmpty() }
+        settled()
         passNow()
     }
+    private fun settled() = compose.waitUntil(WAIT_MS) { !AdminListIds.sending && compose.onAllNodesWithText("Sending. Wait for the answer.").fetchSemanticsNodes().isEmpty() }
 
     /** Everything stands on the page before the fingerprint; the yes is exactly what is signed, once, and never a "hold back". */
     @Test
@@ -181,7 +182,7 @@ class PersonalRecordsScreenTest {
         noButton(YES)
         read = list(waiting = "[]")
         tap("Back to the list")
-        shown("Nobody asks to read a record.")
+        shown("No request waits for you.")
         assertEquals(0, left)
     }
 
@@ -223,7 +224,7 @@ class PersonalRecordsScreenTest {
         shown(words)
         absent(code)
         compose.waitUntil(WAIT_MS) { reads.size == 3 }
-        if (after == null) shown(ROW) else shown("Nobody asks to read a record.")
+        if (after == null) shown(ROW) else shown("No request waits for you.")
         noButton(YES)
         assertEquals(1, sent.size)
         assertTrue("its request ID is not used again", AdminListIds.isEmpty())
@@ -250,7 +251,7 @@ class PersonalRecordsScreenTest {
         read = list(waiting = "[]", open = rows(runs))
         nextTry()
         shown("The time for this answer is over. The list shows what counts now.")
-        shown("Can be read now")
+        shown("Allowed")
         for (text in listOf("Nothing was", YES, "Try again")) absent(text)
         assertEquals("one fingerprint", 1 to 2, asked.size to sent.size)
     }
@@ -321,7 +322,7 @@ class PersonalRecordsScreenTest {
         noButton(YES)
         read = list(waiting = "[]", open = rows(runs))
         tap("Back to the list")
-        shown("Can be read now")
+        shown("Allowed")
         assertEquals("one fingerprint, one request", 1 to 1, asked.size to sent.size)
     }
 
@@ -329,17 +330,30 @@ class PersonalRecordsScreenTest {
     @Test
     fun aTapAfterTheSignaturesTimeSendsNothing() {
         repeat(20) { answers += Reply.NoConnection("lost", sent = true) }
+        var at = Recover.clock()
+        Recover.clock = { at }
+        fun tick() {
+            settled()
+            Recover.tick(open = true)
+            androidx.compose.runtime.snapshots.Snapshot.sendApplyNotifications()
+            compose.waitForIdle()
+        }
         open()
         question()
         tap(YES)
         shown("No answer yet.")
-        var tries = 0
-        while (!Recover.slow && tries++ < 15) nextTry()
+        // The fast tries (5, 15 and 60 s) are used up inside the signature's time.
+        for (wait in listOf(5_000L, 15_000L, 60_000L)) {
+            tick()
+            at += wait
+            tick()
+        }
+        tick()
+        settled()
         assertTrue("the automatic tries slowed down", Recover.slow)
         waitFor("Try again")
         val before = sent.size
-        val over = Recover.clock() + SettingsInUse.windows.signalSeconds * 1000L
-        Recover.clock = { over }
+        at += SettingsInUse.windows.signalSeconds * 1000L
         tap("Try again")
         shown(SignedDecision.noAnswer())
         assertEquals(before, sent.size)
@@ -429,7 +443,7 @@ class PersonalRecordsScreenTest {
         read = list(waiting = "[]", open = rows(runs))
         answers += Reply.NoConnection("lost", sent = true)
         open()
-        shown("Can be read now")
+        shown("Allowed")
         shown("Salary Slip SAL-0002")
         tap("End it now")
         shown("End it now? Meena can no longer read this record.")
@@ -447,8 +461,8 @@ class PersonalRecordsScreenTest {
         for (one in sent) assertEquals(PersonalRecords.END to mapOf("case" to "PDC-2", "request_id" to one.id), one.method to one.args)
         read = list(waiting = "[]")
         tap("Back to the list")
-        shown("Nobody asks to read a record.")
-        absent("Can be read now")
+        shown("No request waits for you.")
+        absent("Allowed")
     }
 
     @Test
@@ -472,13 +486,13 @@ class PersonalRecordsScreenTest {
         noButton("End it now")
     }
 
-    /** A damaged row is said, never "Nobody asks". */
+    /** A damaged row is said, never "No request waits". */
     @Test
     fun aDamagedRowIsSaid() {
         read = list(waiting = rows(asks - "reason"))
         open()
         shown("A request could not be read.")
-        absent("Nobody asks")
+        absent("No request waits")
         noButton("Meena asks.")
     }
 
@@ -488,7 +502,7 @@ class PersonalRecordsScreenTest {
         read = Reply.Answer(404, null)
         open()
         shown(Why.SERVER_FAILED.sentence)
-        absent("Nobody asks")
+        absent("No request waits")
         assertFalse(server.notThere)
         assertEquals(0, left)
     }
@@ -496,11 +510,30 @@ class PersonalRecordsScreenTest {
     /** Its alert's tap and its Inbox row open this page, never the page of the other approvals. */
     @Test
     fun theAlertAndTheInboxRowOpenThisPage() {
+        inbox(server)
+        shown(ROW)
+        compose.onNode(hasText(Place.INBOX.label) and isSelectable()).performClick()
+        compose.waitForIdle()
+        tap(PersonalRecords.TITLE)
+        shown(ROW)
+        assertEquals("nothing is asked or sent by opening it", 0, asked.size + sent.size)
+    }
+
+    /** Rung, but without the page (an older start answer): said in words, nothing to press that leads nowhere. */
+    @Test
+    fun anAlertWithoutThePageSaysSo() {
+        inbox(null)
+        shown("If that is not there, you cannot answer it now.")
+        noButton(YES)
+        assertEquals(0, asked.size + sent.size)
+    }
+
+    private fun inbox(records: ServerPersonalRecords?) {
         val phone = PhoneCheck(listOf(PhoneLine(StatusKind.OK, R.drawable.ic_fingerprint, "Fingerprint sensor", "Ready to use.")), usable = true)
         val mark = "0123456789abcdef0123456789abcdef"
-        val calls = CopyOnWriteArrayList<String>()
-        val inbox = Transport { method, _, _ ->
-            calls += method
+        val waits = Transport { method, _, _ ->
+            // Never the page of the other approvals.
+            assertFalse(method, method.endsWith(".approval"))
             when (method.substringAfterLast('.')) {
                 "waiting" -> Reply.Answer(200, fields = mapOf("items" to """[{"mark": "$mark", "reason": "approval", "doctype": "Personal Data Case", "docname": "PDC-1", "state": "Waiting", "waiting_since": "2026-12-27 10:42:00"}]"""))
                 "team_requests" -> Reply.Answer(200, fields = mapOf("value" to "[]"))
@@ -511,18 +544,11 @@ class PersonalRecordsScreenTest {
         compose.setContent {
             ErpTheme(Palettes.LIGHT) {
                 AppFrame(
-                    FrameState(Palettes.LIGHT, testBuild = false, emptyList(), phone, "Test Phone", "0.1.0", true, true, false, lux = 24f, inbox = ServerInbox(inbox, none, Tracer()) { null }, personalRecords = server),
+                    FrameState(Palettes.LIGHT, testBuild = false, emptyList(), phone, "Test Phone", "0.1.0", true, true, false, lux = 24f, inbox = ServerInbox(waits, none, Tracer()) { null }, personalRecords = records),
                     { what, done -> sign(what, done) }, AlertActions({}, {}, {}, {}, { false }, {}), {}, {}, {}, goTo = Place.INBOX, goItem = InboxJump(mark),
                 )
             }
         }
-        shown(ROW)
-        compose.onNode(hasText(Place.INBOX.label) and isSelectable()).performClick()
-        compose.waitForIdle()
-        tap(PersonalRecords.TITLE)
-        shown(ROW)
-        assertFalse("$calls", calls.any { it.endsWith(".approval") })
-        assertEquals("nothing is asked or sent by opening it", 0, asked.size + sent.size)
     }
 
     /** A server without the call: the page goes at once, with no error line. */

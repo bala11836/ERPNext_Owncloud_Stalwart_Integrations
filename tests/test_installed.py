@@ -728,7 +728,7 @@ class Installed(OwnerSite):
             return self.done(user, installed.chooses_heads, user)
         found = self.done(A, installed.installed_choices)
         self.assertEqual({p['user'] for p in found['people']}, {A, B, C, OWNER, PERSON, HR})
-        self.assertIn({'user': HR, 'full_name': 'Hr', 'department': 'Stores - X', 'sign_in_name': 'hina'}, found['people'])
+        self.assertIn({'user': HR, 'full_name': 'Hr', 'department': 'Stores - X', 'sign_in_name': 'hina', 'head_until_handover': False}, found['people'])
         self.assertEqual(found['departments'], [{'name': 'Stores - X', 'label': 'Stores'}])
         self.assertEqual((shown(A), shown(OWNER), shown(HR)), (True, False, False))
         self.make_owner()
@@ -739,6 +739,54 @@ class Installed(OwnerSite):
             self.assertEqual(self.code(installed.installed_choices), 'owner_only')
         with mock.patch.object(ownership, 'read', return_value=ownership.UNREADABLE):
             self.assertFalse(shown(OWNER), 'the app starts all the same')
+
+    def test_the_choices_say_who_would_end_as_a_head_at_the_handover(self):
+        """The same answer as the list gives once they were chosen, and as the handover does."""
+        from erpnext_drive_integrations.custom_hr import personal_who
+        self.world.committed['User']['second@x']['mobile_no'] = self.world.committed['User'][B]['mobile_no'] = '9876543210'
+
+        def flagged(user):
+            return {p['user'] for p in self.done(user, installed.installed_choices)['people'] if p['head_until_handover']}
+        with mock.patch.object(personal_who, '_there', return_value={PERSON}):
+            first = flagged(A)
+            self.assertEqual(first, {A, B, C, 'second@x', PERSON}, 'administrators here, a second account of one, one at the sign-in service only')
+            for user in (A, B, 'second@x', PERSON, HR):
+                self.done(A, installed.give, user, 'department_head', 'Accounts')
+            listed = {r['user'] for r in self.done(A, installed.installed_list)['items'] if r['role'] == 'department_head' and r['until_handover']}
+            self.assertEqual(listed, first & {A, B, 'second@x', PERSON, HR})
+            self.make_owner()
+            self.assertEqual(set(installed.heads()), {HR}, 'and so it was')
+            self.assertEqual(flagged(OWNER), set(), 'what an owner chooses stays')
+
+    def test_one_look_at_many_people_answers_as_a_look_at_each(self):
+        """`_also_administrators` reads for all at once what `personal_who.same_person` asks for two: by a mail on a staff record, either way."""
+        from erpnext_drive_integrations.custom_hr import personal_who
+        staff = self.world.committed['Employee']
+        staff[f'EMP-{HR}']['company_email'] = B
+        staff[f'EMP-{C}'] = {**staff.get(f'EMP-{C}', {}), 'name': f'EMP-{C}', 'user_id': C, 'status': 'Active', 'prefered_email': PERSON}
+        self.world.rollback()
+        people, admins = [HR, PERSON, 'second@x', OWNER], [A, B, C]
+        each = {user for user in people if installed.same_person(user, admins) or any(personal_who.same_person(user, one) for one in admins)}
+        self.assertEqual(each, {HR, PERSON})
+        self.assertEqual(installed._also_administrators(people, admins), each)
+        self.assertEqual(installed._also_administrators(people, []), set())
+
+    def test_whom_the_person_already_named_chooses_stays(self):
+        self.done(A, ownership.name_owner, B)
+        self.assertEqual({p['user'] for p in self.done(B, installed.installed_choices)['people'] if p['head_until_handover']}, set())
+        self.assertIn(B, {p['user'] for p in self.done(A, installed.installed_choices)['people'] if p['head_until_handover']})
+
+    def test_the_list_marks_who_has_left_by_the_staff_record(self):
+        self.done(A, installed.give, HR, 'hr_head')
+        self.done(A, installed.give, PERSON, 'department_head', 'Accounts')
+        self.make_owner()
+        left = lambda: {r['user'] for r in self.done(OWNER, installed.installed_list)['items'] if r['left']}
+        self.assertEqual(left(), set())
+        for user in (HR, PERSON, OWNER):
+            self.world.committed['Employee'][f'EMP-{user}']['relieving_date'] = '2020-01-31'
+        self.assertEqual(left(), {HR, PERSON}, 'never the owner')
+        self.world.committed['User'][HR]['enabled'] = 0
+        self.assertEqual(left(), {PERSON}, 'the account is off: `enabled` says it')
 
     def test_a_paused_first_administrator_gets_the_same_no_everywhere(self):
         self.assertTrue(self.done(A, installed.chooses_heads, A))

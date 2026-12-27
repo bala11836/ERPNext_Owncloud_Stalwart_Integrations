@@ -109,6 +109,7 @@ def _set_role(user, give):
     else:
         doc.set('roles', [row for row in doc.get('roles') or [] if row.role != ADMIN_ROLE])
     personal_roles.owner_role(doc, give)
+    ownership.sessions_end(user)
     with _authority():
         admin_phone._save_account(doc)
     if (ADMIN_ROLE in {row.role for row in doc.get('roles') or []}) != give:

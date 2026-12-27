@@ -28,6 +28,7 @@ from datetime import timedelta
 import frappe
 
 LOG = 'App Request'
+RUNNING = 'p398_running_requests'   # the rows of the calls that run now (`lost`)
 ENTRY = 'Field Attendance Entry'
 ID = re.compile(r'[A-Za-z0-9_-]{16,80}')
 # The key a call is kept under: the app's ID, or the app's ID with the call's own part (`<attempt_id>:pick`, P157
@@ -140,6 +141,19 @@ def give_back(restore):
     after_rollback = getattr(getattr(frappe, 'db', None), 'after_rollback', None)
     if after_rollback is not None and hasattr(after_rollback, 'add'):
         after_rollback.add(lambda: None if (frappe.local.response or {}).get('code') else restore())
+
+
+def lost():
+    """What this call had locked was changed by another one, because something inside committed half of it. Nothing more of this call is
+    written, and what the commit kept of its being sent goes: its row in this log and the mark of its signature. So the app's resend with the
+    same ID is carried out, not told to wait until `ABANDONED_AFTER`."""
+    from erpnext_drive_integrations.custom_hr import presence
+    frappe.db.rollback()
+    for name in getattr(frappe.local, RUNNING, None) or ():
+        frappe.db.delete(LOG, {'name': name})
+    frappe.db.commit()
+    presence.release_mark()
+    in_progress()
 
 
 def in_progress():
@@ -294,7 +308,12 @@ def once(method, request_id, action, reference=None, reference_doctype=None, con
         return fresh(earlier, refresh) if earlier else in_progress()
     except _busy():
         in_progress()
-    result = action()
+    running = getattr(frappe.local, RUNNING, None) or ()
+    setattr(frappe.local, RUNNING, (*running, row.name))
+    try:
+        result = action()
+    finally:
+        setattr(frappe.local, RUNNING, running)
     values = {'outcome': json.dumps(result, default=str)}
     if callable(reference):  # the record the call made, named only by its answer (leave_apply)
         reference = reference(result)

@@ -513,9 +513,9 @@ def _end_when_over(case):
     if case not in over():
         return
     entry = ownership.readable()['open'][case]
+    _hold(case)
     if entry['kind'] == WINDOW:
-        # First, while nothing of the record is changed yet: when the save changes the user type, Frappe ends the sessions and commits, and the
-        # lock on the record is gone. What another call wrote then would be written over.
+        # First, while nothing of the record is changed yet (see `ownership.change`: should something commit inside, nothing is written over).
         _right_roles(entry['user'])
     with ownership.change():   # around all of it: one change
         _end(case, 'time')
@@ -604,16 +604,36 @@ def before_work():
     user = frappe.session.user
     if user in (None, '', *ownership.SERVER):
         return
-    ended = over(user)
-    # A role that no open window explains, also because the owner record cannot be read: it comes off all the same. Before the record is changed, as in
-    # `_end_when_over`.
+    for tries_left in (2, 1, 0):
+        try:
+            return _end_what_is_over(user)
+        except Exception as error:  # noqa: BLE001
+            if not tries_left or not _was_busy(error):
+                raise
+            # Somebody else ends it at this moment. Nothing of the request is lost: look again, from the start.
+            frappe.db.rollback()
+            ownership.forget()
+            frappe.clear_messages()
+            frappe.local.response.pop('code', None)
+
+
+def _end_what_is_over(user):
+    ended = sorted(over(user))
+    # A role that no open window explains, also because the owner record cannot be read: it comes off all the same.
     left = set(frappe.get_roles(user)) & set(ROLES.values()) - live_roles(user)
+    for case in ended:
+        _hold(case)
     if left:
-        _put_roles(user, live_roles(user))
+        _right_roles(user)
     for case in ended:
         _end(case, 'time')
     if ended or left:
         frappe.db.commit()
+
+
+def _hold(case):
+    """Everybody who ends a window locks in this order: the case, the owner record, the account. Else two of them wait for each other."""
+    frappe.db.get_value(DOCTYPE, case, 'name', for_update=True)
 
 
 def before_job(method=None, kwargs=None, transaction_type=None, **_more):
@@ -641,6 +661,7 @@ def _put_roles(user, roles):
     doc.set('roles', [row for row in doc.get('roles') or [] if row.get('role') not in ROLES.values()])
     for role in sorted(roles):
         doc.append('roles', {'role': role})
+    ownership.sessions_end(user)
     with administrators._authority():
         doc.save(ignore_permissions=True)
 

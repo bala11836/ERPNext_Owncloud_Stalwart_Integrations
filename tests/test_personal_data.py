@@ -1572,7 +1572,7 @@ class Windows(OwnerSite):
             self.put_right()
             self.ticks(minutes=10)
 
-    def commits_inside(self, then):
+    def commits_inside(self, then, forced=True):
         """Saving A's account ends sessions, and Frappe commits there (`frappe.sessions.delete_session`): once, as the user type changes once."""
         was, done = window._put_roles, []
 
@@ -1580,7 +1580,11 @@ class Windows(OwnerSite):
             was(user, roles)
             if user == A and not done:
                 done.append(user)
+                held = fake.db._disable_transaction_control
+                if forced:   # as if Frappe had no such switch any more
+                    fake.db._disable_transaction_control = 0
                 self.world.commit()
+                fake.db._disable_transaction_control = held
                 then()
         return mock.patch.object(window, '_put_roles', call)
 
@@ -1626,6 +1630,90 @@ class Windows(OwnerSite):
         self.assertEqual(self.done(OWNER, window.finish, case)['state'], 'Ended')
         self.assertEqual((self.sealed()['marker'], self.state()['open']), ('kept', {}))
         self.assertEqual(ownership._mirror(), self.sealed())
+
+    def test_nothing_commits_inside_a_change(self):
+        """Frappe's commit where it ends sessions waits for the end of the call: all of a change is stored, or nothing."""
+        case = self.opened(user=A)
+
+        def fails():
+            raise ValueError
+        self.act(OWNER)
+        with self.commits_inside(fails, forced=False):
+            self.assertRaises(ValueError, window.finish, case)
+        self.assertEqual(fake.db._disable_transaction_control, 0)
+        self.world.rollback()
+        self.assertIn(window.ROLES['pay'], self.roles())
+        self.assertEqual(list(self.state()['open']), [case])
+        with self.commits_inside(lambda: None, forced=False):
+            self.assertEqual(self.done(OWNER, window.finish, case)['state'], 'Ended')
+        self.assertEqual((self.state()['open'], self.roles()), ({}, {'System Manager'}))
+
+    def test_a_call_that_lost_its_lock_is_sent_again_with_the_same_id_and_the_same_signature(self):
+        """What the commit kept of it goes: its row in the log of calls, and that its signature was used."""
+        from erpnext_drive_integrations.custom_hr import owner_api, presence, request_log
+        rid, put, lost = '4f1c1a52-6f0e-4a63-9d5c-0c3b7f4f2a11', administrators._set_role, []
+
+        def puts(user, give):
+            put(user, give)
+            if not lost:
+                lost.append(user)
+                held, fake.db._disable_transaction_control = fake.db._disable_transaction_control, 0
+                self.world.commit()
+                fake.db._disable_transaction_control = held
+                self.another_call()
+        signs = mock.patch.object(presence, 'require_signed_decision', side_effect=lambda *a: presence.once_only('signed', OWNER, rid, 120))
+        self.act(OWNER)
+        with mock.patch.object(administrators, '_set_role', puts), signs:
+            self.assertEqual(self.code(owner_api.administrator_add, PERSON, request_id=rid), 'in_progress')
+            self.assertEqual(self.world.committed.get('App Request') or {}, {})
+            alerts = len(self.world.alerts)
+            self.assertEqual(self.done(OWNER, owner_api.administrator_add, PERSON, request_id=rid)['code'], 'done')
+            again = self.done(OWNER, owner_api.administrator_add, PERSON, request_id=rid)
+        self.assertEqual((again['code'], again.get('repeated')), ('done', True))
+        self.assertIn(PERSON, self.state()['admins'])
+        self.assertEqual(self.sealed()['marker'], 'kept')
+        self.act(PERSON)
+        administrators.check_request()
+        with self.on_server():
+            administrators.check()
+        self.assertEqual(self.world.alerts[alerts:], [], 'nobody is told of tampering')
+        self.assertEqual(request_log.LOG, 'App Request')
+
+    def test_a_session_that_ended_is_out_of_the_cache_after_the_commit_too(self):
+        case, out = self.opened(user=A), []
+        with mock.patch.object(self.world, 'sessions', {'one': A, 'two': B}), \
+                mock.patch.object(fake.cache, 'hdel', lambda *a: out.append(a), create=True):
+            self.act(OWNER)
+            window.finish(case)
+            self.assertEqual(out, [])
+            self.world.commit()
+        self.assertEqual(out, [('session', 'one')])
+
+    def test_everybody_locks_the_case_then_the_record_then_the_account(self):
+        """`finish`, the next click and the ten-minute job in one order, or two of them wait for each other."""
+        ways = {'finish': lambda case: self.done(OWNER, window.finish, case), 'click': lambda case: self.done(A, window.before_work),
+                'job': lambda case: self.ticks(minutes=10)}
+        for name, way in ways.items():
+            with self.subTest(name):
+                case, order, put = self.opened(user=A), [], window._put_roles
+                if name != 'finish':
+                    self.later(days=8)
+                read, sql = fake.db.get_value, fake.db.sql
+
+                def reads(doctype, filters, *args, **more):
+                    if doctype == window.DOCTYPE and more.get('for_update'):
+                        order.append('case')
+                    return read(doctype, filters, *args, **more)
+
+                def asks(query, *args, **more):
+                    if 'FOR UPDATE' in query:
+                        order.append('record')
+                    return sql(query, *args, **more)
+                with mock.patch.object(fake.db, 'get_value', reads), mock.patch.object(fake.db, 'sql', asks), \
+                        mock.patch.object(window, '_put_roles', lambda *a: (order.append('account'), put(*a))):
+                    way(case)
+                self.assertEqual(list(dict.fromkeys(order)), ['case', 'record', 'account'])
+                self.assertEqual(self.state()['open'], {})
 
     def test_a_commit_inside_a_change_that_nobody_used_is_no_reason_to_refuse(self):
         case = self.opened(user=A)

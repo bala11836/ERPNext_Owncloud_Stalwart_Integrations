@@ -109,6 +109,7 @@ class Account:
 
 class World:
     """The stored rows and the transactions."""
+    sessions = {}
 
     def __init__(self):
         self.committed = {'User': {}, 'Owner Record': {}, 'Employee': {}, 'Field Face Enrolment': {},
@@ -146,6 +147,8 @@ class World:
         return after
 
     def commit(self):
+        if self.no_commits():   # as Frappe: only a warning
+            return
         with self.guard:
             for (doctype, name), row in self.tx().writes.items():
                 if row is None:
@@ -159,6 +162,12 @@ class World:
         for call in after:
             call()
 
+    def no_commits(self, value=None):
+        """Frappe's own switch of this connection (`Database._disable_transaction_control`)."""
+        if value is not None:
+            self.local.no_commits = value
+        return getattr(self.local, 'no_commits', 0)
+
     def savepoint(self, name):
         tx = self.tx()
         tx.points = dict(tx.points, **{name: copy.deepcopy(tx.writes)})
@@ -169,7 +178,14 @@ class World:
                 raise RuntimeError(f'SAVEPOINT {save_point} does not exist')
             self.tx().writes = copy.deepcopy(self.tx().points[save_point])
             return
+        if self.no_commits():
+            return
         self._end()
+
+    def delete(self, doctype, filters):
+        for name, row in self.rows(doctype).items():
+            if all(name == v if k == 'name' else row.get(k) == v for k, v in filters.items()):
+                self.write(doctype, name, None)
 
     def newest(self, doctype, name):
         """What a locking read sees: the newest committed row, or this transaction's own write."""
@@ -179,6 +195,8 @@ class World:
 
     # ---------- Frappe's calls ----------
     def sql(self, query, values=None, **_):
+        if 'tabSessions' in query:
+            return [[sid] for sid, user in self.sessions.items() if user == values[0]]
         assert 'tabOwner Record' in query, query
         if 'FOR UPDATE' in query and not self.tx().holds:
             self.at_lock()
@@ -193,7 +211,7 @@ class World:
             return next((u for u in self.rows('User') if u.casefold() == str(filters['name']).casefold()), None)
         rows = self.rows(doctype)
         if isinstance(filters, dict):
-            found = [dict(r, name=n) for n, r in rows.items() if all(r.get(k) == v for k, v in filters.items())]
+            found = [dict(r, name=n) for n, r in rows.items() if all((n if k == 'name' else r.get(k)) == v for k, v in filters.items())]
             row = found[0] if found else None
         else:
             row = self.newest(doctype, filters) if for_update else rows.get(filters)
@@ -233,6 +251,9 @@ class World:
             if row['doctype'] in ('Personal Data Case', 'Full Rights Window'):
                 row = dict(row, name=f"CASE-{len(self.rows(row['doctype'])) + 1}", creation=gates.NOW[0])
                 return types.SimpleNamespace(insert=lambda **_: self.write(row['doctype'], row['name'], row), flags=Bag(), name=row['name'])
+            if row['doctype'] == 'App Request':
+                name = f"{row['user']}-{row['request_id']}"
+                return types.SimpleNamespace(insert=lambda **_: self.write(row['doctype'], name, dict(row, creation=gates.NOW[0])), flags=Bag(), name=name)
             keep = {'Notification Log': lambda: self.notices.append((row['for_user'], row['subject'])),
                     'Activity Log': lambda: self.logs.append(row)}.get(row['doctype'], lambda: self.write(
                         row['doctype'], row['name'], {k: v for k, v in row.items() if k not in ('doctype', '__newname')}))
@@ -282,6 +303,16 @@ class Each:
         del self._values()[name]
 
 
+class Connection(types.SimpleNamespace):
+    @property
+    def _disable_transaction_control(self):
+        return self.world.no_commits()
+
+    @_disable_transaction_control.setter
+    def _disable_transaction_control(self, value):
+        self.world.no_commits(value)
+
+
 class OwnerSite(gates.Site):
     def setUp(self):
         super().setUp()
@@ -293,7 +324,8 @@ class OwnerSite(gates.Site):
             w.committed['Employee'][f'EMP-{user}'] = {'user_id': user, 'status': 'Active', 'employee_name': 'x'}
         self.enrolled = {A, B, C, OWNER, PERSON}
         self.signatures, self.mails, self.there = [], w.mails, {}
-        db = types.SimpleNamespace(
+        db = Connection(
+            world=w, delete=w.delete,
             get_tables=lambda cached=True: [f'tab{each}' for each in (
                 'Singles', 'Sessions', 'User', 'Employee', 'Customer', 'File', 'Communication', *w.rows('DocType'))],
             sql=w.sql, get_value=w.get_value, set_value=w.set_value, get_global=lambda key: None, exists=w.exists, commit=w.commit, rollback=w.rollback, savepoint=w.savepoint,

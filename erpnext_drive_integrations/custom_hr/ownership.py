@@ -267,25 +267,49 @@ def forget():
 
 
 @contextlib.contextmanager
+def _no_commit():
+    """Frappe's own switch, which it sets around every hook: a commit or a full rollback inside only warns. It is private to Frappe, so a version
+    without it falls back to the second look in `change`."""
+    db, switch = frappe.db, '_disable_transaction_control'
+    if not isinstance(getattr(db, switch, None), int):
+        yield
+        return
+    setattr(db, switch, getattr(db, switch) + 1)
+    try:
+        yield
+    finally:
+        setattr(db, switch, getattr(db, switch) - 1)
+
+
+def sessions_end(user):
+    """Before an account is saved in a change. When its user type changes, Frappe deletes its sessions and takes them out of the cache, but the
+    rows go only with our commit (`_no_commit`): a request in between would put one back into the cache. So they are taken out after it as well."""
+    after_commit = getattr(frappe.db, 'after_commit', None)
+    had = [row[0] for row in frappe.db.sql('SELECT sid FROM `tabSessions` WHERE user=%s', (user,)) or []]
+    if had and after_commit is not None:
+        after_commit.add(lambda: [frappe.cache.hdel('session', sid) for sid in had])
+
+
+@contextlib.contextmanager
 def change():
     """The one way to change the record: its row is locked first (InnoDB gives the newest committed text to a locking
     read), so two people acting at the same moment run one after the other and the second sees what the first did. What
     the block leaves in the yielded dict is sealed and written in the caller's own transaction; a refusal inside writes
     nothing. A change inside a change is part of it.
-    A commit inside the block (Frappe makes one when it ends the sessions of an account whose user type changes) gives the lock back. So the row is
-    locked and compared once more before it is written: when somebody changed it meanwhile, this call is refused like one that did not get the lock,
-    and the app sends it again. What was committed inside the block stays."""
+    Nothing commits inside the block (`_no_commit`): Frappe does when it ends the sessions of an account whose user type changes, and that would
+    store half of the change and give the lock back. Should one get through all the same, the row is locked and compared once more before it is
+    written: when somebody changed it meanwhile, this call is refused and the app sends it again (`request_log.lost`)."""
     from erpnext_drive_integrations.custom_hr import request_log
     opened = getattr(frappe.local, OPEN_LOCAL, None)
     if opened is not None:
         yield opened
         return
     def locked():
-        try:
-            return frappe.db.sql(f'SELECT `{FIELD}` FROM `tab{DOCTYPE}` WHERE name=%s FOR UPDATE', (ROW,))
-        except request_log._busy():
-            request_log.in_progress()
-    rows = locked()
+        return frappe.db.sql(f'SELECT `{FIELD}` FROM `tab{DOCTYPE}` WHERE name=%s FOR UPDATE', (ROW,))
+    try:
+        rows = locked()
+    except request_log._busy():
+        request_log.in_progress()
     if not rows:
         refuse('owner_record_unreadable')   # `setup` makes the row at every install and migrate
     state, _damaged = _newer(unseal(rows[0][0]), _mirror())
@@ -295,16 +319,20 @@ def change():
     before = json.dumps(state, sort_keys=True)
     setattr(frappe.local, OPEN_LOCAL, state)
     try:
-        yield state
+        with _no_commit():
+            yield state
     finally:
         forget()
     if not state.get('handed') and (state['owner'] or json.loads(before)['owner']):
         state['handed'] = now().isoformat()
     if json.dumps(state, sort_keys=True, default=str) == before:
         return
-    again = locked()
+    try:
+        again = locked()
+    except request_log._busy():   # after a commit inside, and another call wrote since
+        again = None
     if not again or again[0][0] != rows[0][0]:
-        request_log.in_progress()
+        request_log.lost()
     from erpnext_drive_integrations.custom_hr import installed
     installed.stamp(state, json.loads(before))
     state['v'] += 1

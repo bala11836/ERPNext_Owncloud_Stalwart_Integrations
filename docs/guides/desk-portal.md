@@ -556,6 +556,34 @@ the lower / upper header) in documents.
   (`stepSwitch`, `finishSwitch`, `#ph-switcher`), run only when `thinClient` is set. Tests:
   `tests/test_desk_app_switch.py`. No setting.
 
+## The name and the time over the Desk (P198, fourth build)
+
+**State:** built 27 December 2026, **off** until the owner has seen it; on no server yet. Tried in a headless browser only.
+
+**Why:** a photo of the screen taken with a phone cannot be prevented. It then shows whose screen it was, and when: "Ravi Kumar · 27 Dec 2026 · 14:30".
+
+**What it does.** The line is repeated at a slant over the whole Desk: Home, every application, boxes, menus, the command box, a video or a file on
+the whole screen, and a file in its own window; on each screen where a Desk is open. It takes no click and no key, is not read out, not found by a
+search and not selected, and is never printed. Dark letters with a light edge, so it shows on light and on dark pages. It goes on every minute
+without loading anything; the time is the server's, shown in the computer's time zone.
+
+**Who switches it on** (System Manager): **Desk Web Settings**, "Name on the screen". Changes are in the screen's history. An open Desk takes a
+change when it is loaded again.
+
+| Setting | Default | Allowed |
+| --- | --- | --- |
+| `name_on_screen` | off | off, on |
+| `name_on_screen_strength` | 2 | 1 faint, 2 middle, 3 strong; else `web_setting_out_of_range`, `web_setting_not_a_number` |
+
+**What it does not cover:**
+- **The Web window** with the outside websites: on both clients it lies above the Desk. So do the Windows client's own pages and boxes (the offline page, the find bar, "Choose what to share").
+- **Windows of their own** that an application opens (a print view, a sign-in), the browser's print preview and file box, an open choice list.
+- **Our applications opened without the Desk**, in a browser of any computer.
+- **An ordinary browser:** a person who knows the developer tools can take it away there. The two clients have none.
+- It names who was signed in, not who held the phone.
+
+**Code:** `www/place_holder.html` (`NAME-ON-SCREEN`), `portal/web_app.py` (`NAME_SETTINGS`, `name_for_desk`). **Tests:** `tests/test_desk_notices.py`, `tests/test_desk_web_app.py`.
+
 ## The Desk's keys, the menu, the command box and links (P198, third build)
 
 **State:** built 25 December 2026, not released. Tried with real key presses in a headless browser; not on a thin client. The Windows

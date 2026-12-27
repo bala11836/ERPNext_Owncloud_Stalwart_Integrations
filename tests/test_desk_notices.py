@@ -1562,6 +1562,87 @@ items:[{id:'f1',name:'Plan.pdf',folder:false,size:2048,space:'s',path:'Plan.pdf'
 
     # ---- three places, one page
 
+    # ---- the name and the time over the Desk (off until it is switched on)
+    NAME = {'name': 'Ravi <b>&"Kumar', 'strength': 3}
+
+    def marks(self, page, clip=None):
+        """How many points of the picture are darker or lighter than the plain grey laid under everything."""
+        from io import BytesIO
+        from PIL import Image
+        shot = Image.open(BytesIO(page.screenshot(clip=clip))).convert('L')
+        plain = max(shot.getcolors(1 << 24))[1]
+        return sum(n for n, v in shot.getcolors(1 << 24) if abs(v - plain) > 6)
+
+    def shown_name(self, page):
+        for _ in range(100):
+            if page.evaluate("document.getElementById('ph-name').style.backgroundImage!==''"):
+                return
+            page.wait_for_timeout(20)
+        self.fail('no picture')
+
+    def test_without_the_setting_no_name_is_drawn(self):
+        self.assertEqual(self.base(client=False).locator('#ph-name').count(), 0)
+
+    def test_the_name_lies_over_everything_and_takes_nothing(self):
+        for client in (False, True):
+            page = self.base(client=client, name=self.NAME)
+            self.shown_name(page)
+            about = page.evaluate("(()=>{const e=document.getElementById('ph-name'),s=getComputedStyle(e),r=e.getBoundingClientRect();return{open:e.matches(':popover-open'),events:s.pointerEvents,hidden:e.getAttribute('aria-hidden'),text:e.textContent,inert:e.inert,size:[r.left,r.top,r.width,r.height],own:decodeURIComponent(s.backgroundImage)};})();")
+            self.assertEqual({k: about[k] for k in ('open', 'events', 'hidden', 'text', 'inert', 'size')},
+                             {'open': True, 'events': 'none', 'hidden': 'true', 'text': '', 'inert': True, 'size': [0, 0, 1280, 800]})
+            self.assertNotIn('<b>', about['own'], 'a name is never markup')
+            page.click('#ph-user')          # it takes no click and no key
+            page.click('#ph-commands-open')
+            page.keyboard.type('leave')
+            self.assertEqual(page.input_value('#ph-cmd-find'), 'leave')
+            page.keyboard.press('Escape')
+            page.emulate_media(media='print')
+            self.assertEqual(page.evaluate("getComputedStyle(document.getElementById('ph-name')).display"), 'none', 'never on paper')
+
+    def test_the_name_is_drawn_over_a_box_a_menu_an_application_and_a_whole_screen(self):
+        grey = "const s=document.createElement('style');s.textContent='body *{visibility:hidden!important}html,body,dialog,iframe,.TEST{background:#888!important;background-image:none!important}dialog::backdrop{background:#888!important}.TEST{visibility:visible!important}';"
+        page = self.base(client=False, name=self.NAME)
+        self.shown_name(page)
+        page.evaluate("(()=>{" + grey + "document.head.append(s);const d=document.createElement('dialog');d.id='t-box';d.className='TEST';d.style.cssText='width:600px;height:400px;border:0;outline:0';document.body.append(d);const f=document.createElement('iframe');f.id='t-full';f.className='TEST';f.style.cssText='position:fixed;left:0;top:400px;width:600px;height:300px;border:0';f.srcdoc='<body style=\"background:#888;margin:0\">';f.allowFullscreen=true;document.body.append(f);})();")
+        page.wait_for_timeout(100)
+        self.assertGreater(self.marks(page, {'x': 0, 'y': 400, 'width': 600, 'height': 300}), 300, 'over a frame')
+        page.evaluate("document.getElementById('t-box').showModal()")
+        page.wait_for_timeout(50)
+        self.assertGreater(self.marks(page, {'x': 400, 'y': 250, 'width': 450, 'height': 300}), 300, 'over a box opened later')
+        page.evaluate("document.getElementById('t-box').close()")
+        page.mouse.click(5, 5)
+        page.evaluate("document.getElementById('t-full').requestFullscreen()")
+        page.wait_for_timeout(300)
+        self.assertTrue(page.evaluate('!!document.fullscreenElement'))
+        self.assertGreater(self.marks(page), 1000, 'over the whole screen')
+
+    def test_the_time_goes_on_without_a_moment_without_the_name(self):
+        page = self.base(client=False, name=self.NAME)
+        self.shown_name(page)
+        asked = len(self.asked)
+        page.evaluate("window.SEEN=[];new MutationObserver(()=>SEEN.push(document.getElementById('ph-name').style.backgroundImage!=='')).observe(document.getElementById('ph-name'),{attributes:true,attributeFilter:['style']});")
+        was = page.evaluate("document.getElementById('ph-name').style.backgroundImage")
+        page.clock.run_for(61000)
+        for _ in range(100):
+            if page.evaluate("SEEN.length"):
+                break
+            page.wait_for_timeout(20)
+        self.assertEqual(page.evaluate("[SEEN.every(x=>x),document.getElementById('ph-name').style.backgroundImage!==arguments0]".replace('arguments0', json.dumps(was))), [True, True])
+        self.assertFalse([a for a in self.asked[asked:] if 'svg' in a[1]], 'nothing is loaded')
+
+    def test_the_text_of_the_name(self):
+        model = part('NAME-ON-SCREEN')
+        out = wc.node(model + "console.log(JSON.stringify([nameText('Ravi Kumar',new Date(2026,11,27,14,5).getTime()),nameTile('a<b>&\"c',1,100)]));")
+        self.assertEqual(out[0], 'Ravi Kumar · 27 Dec 2026 · 14:05')
+        self.assertIn('a&#60;b&#62;&#38;&#34;c', out[1])
+        self.assertIn('opacity="0.07"', out[1])
+
+    def test_a_computer_with_a_wrong_clock_shows_the_servers_time(self):
+        page = self.base(client=False, name=dict(self.NAME, now=1798378500))
+        self.shown_name(page)
+        want = page.evaluate("(()=>{const d=new Date(1798378500000);return d.getDate()+' '+['Jan','Feb','Mar','Apr','May','Jun','Jul','Aug','Sep','Oct','Nov','Dec'][d.getMonth()]+' '+d.getFullYear();})();")
+        self.assertIn(want, page.evaluate("decodeURIComponent(document.getElementById('ph-name').style.backgroundImage)"))
+
     def test_a_plain_browser_has_no_client_parts(self):
         page = self.base(client=False)
         page.click('#ph-user')

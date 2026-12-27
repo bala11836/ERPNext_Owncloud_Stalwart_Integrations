@@ -181,6 +181,8 @@ default; Frappe's version history records who changed what):
 | `downloads_check_seconds` | 4 | 2 to 60 | how often the Desk looks for new downloads while the web window is open |
 | `handover_max_mb` | 100 | 1 to 100 | the largest Drive file a person may add to the web browser (the thin client takes at most 100 MB) |
 
+The same screen holds the site's locale and "Name on the screen" ([The Desk](desk-portal.md)).
+
 Refusals when saving: `web_setting_out_of_range`, `web_setting_not_a_number`.
 
 **Tests:** `tests/test_desk_web_app.py` (the settings and their screen, the mark, the helper's calls, downloads,

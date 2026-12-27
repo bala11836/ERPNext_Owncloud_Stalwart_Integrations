@@ -132,6 +132,7 @@ def get_context(context):
     # use it is set in Desk App Access (application Web), and its settings come with it.
     from erpnext_drive_integrations.portal import web_app
     context.own_domain = own_domain()
+    context.screen_name = web_app.name_for_desk(fullname)
     context.web_app = web_app.for_desk(bool(app_access.visible([{'id': 'web'}])))
     # P277: how many files the Desk keeps open at once (Desk File Tab Settings, default 4, 2 to 12).
     from erpnext_drive_integrations.portal import file_tabs

@@ -14,6 +14,8 @@ other applications (P189).
 
 `check` and `clean` are plain rules; `settings` and `for_desk` read the site.
 """
+import time
+
 import frappe
 
 DOCTYPE = 'Desk Web Settings'
@@ -24,6 +26,12 @@ SETTINGS = {
     'downloads_check_seconds': (4, 2, 60, 'How often the Desk looks for new downloads from the web browser while it '
                                           'is open, in seconds. The Desk also looks each time it comes to the front.'),
     'handover_max_mb': (100, 1, HANDOVER_LIMIT_MB, 'The largest Drive file a person may add to the web browser, in MB.'),
+}
+# The person's name and the time, faintly over the whole Desk (owner, 27 December 2026): on the same screen, for everybody. Off until
+# the owner has seen it. A reload of the Desk takes a change.
+NAME_SETTINGS = {
+    'name_on_screen': (0, 0, 1, 'The name of the person signed in, the date and the time stand faintly over the whole Desk.'),
+    'name_on_screen_strength': (2, 1, 3, 'How strongly: 1 faint, 2 middle, 3 strong.'),
 }
 
 
@@ -47,9 +55,9 @@ def _number(value):
     return None
 
 
-def check(values):
+def check(values, table=None):
     """Refuse a value that is not a whole number within its range (the save of the settings screen)."""
-    for key, (_default, low, high, _what) in SETTINGS.items():
+    for key, (_default, low, high, _what) in (table or SETTINGS).items():
         if key not in values or values[key] in (None, ''):
             continue
         number = _number(values[key])
@@ -59,24 +67,33 @@ def check(values):
             raise SettingError(f'{key} must be from {low} to {high}; {number} is outside.')
 
 
-def clean(values):
+def clean(values, table=None):
     """The settings in force: each stored value when it is a whole number in range, otherwise its default."""
     out = {}
-    for key, (default, low, high, _what) in SETTINGS.items():
+    for key, (default, low, high, _what) in (table or SETTINGS).items():
         number = _number((values or {}).get(key))
         out[key] = number if number is not None and low <= number <= high else default
     return out
 
 
-def settings():
+def settings(table=None):
     """The settings in force on this site (defaults when the screen was never saved)."""
     try:
         stored = frappe.db.get_singles_dict(DOCTYPE) or {}
     except Exception:  # the doctype is not installed yet (before migrate): the defaults
         stored = {}
-    return clean(stored)
+    return clean(stored, table)
 
 
 def for_desk(allowed):
     """What the Desk page gets: the settings when this person may use the Web app, otherwise None (no button)."""
     return settings() if allowed else None
+
+
+def name_for_desk(full_name):
+    """What the Desk page needs to show the name on the screen, or None while it is off. `now`: the server's time, so that the time
+    on the screen is right on a computer whose clock is not."""
+    values = settings(NAME_SETTINGS)
+    if not values['name_on_screen'] or not full_name:
+        return None
+    return {'name': str(full_name)[:60], 'strength': values['name_on_screen_strength'], 'now': int(time.time())}

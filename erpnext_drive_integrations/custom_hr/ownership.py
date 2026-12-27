@@ -446,6 +446,26 @@ def tell(people, code, link=None, mail=True, line=None, **values):
     return told
 
 
+def tell_once(book, keys, send):
+    """For a notice about something that goes on: sent once while it is so, and again when it begins anew. `book`: a dict the caller keeps in a
+    sealed record and holds locked, changed here; `keys`: text for each thing that is so at this moment; `send(key, mail)` sends one and answers
+    how many of those who must hear got it (`tell`). A key counts as told only when somebody got it: otherwise the next look sends it again.
+    `mail` is true at most once in 24 hours for a key, the bell comes every time. Answers the keys that were told now."""
+    day_ago, moment = now() - datetime.timedelta(days=1), now().isoformat()
+    mailed = {key: at for key, at in (book.get('mailed') or {}).items() if when(at) > day_ago}
+    before = set(book.get('told') or [])
+    new = [key for key in sorted(set(keys) - before) if send(key, key not in mailed)]
+    book['told'] = sorted(before & set(keys) | set(new))
+    book['mailed'] = {**{key: moment for key in new}, **mailed}
+    return new
+
+
+def short(name):
+    """A name somebody typed, for one line of a message: one space between words, no double quote, at most 60 characters."""
+    line = ' '.join(str(name or '').split()).replace('"', "'")
+    return line if len(line) <= 60 else line[:59].rstrip() + '\u2026'
+
+
 def _busy():
     from erpnext_drive_integrations.custom_hr import request_log
     return request_log._busy()

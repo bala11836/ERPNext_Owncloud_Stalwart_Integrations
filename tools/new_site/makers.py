@@ -75,8 +75,10 @@ for item in ("Makers work", "Makers more"):
     make(doctype="Item", item_code=item, item_name=item, item_group=group, stock_uom="Nos", is_stock_item=0, gst_hsn_code=code)
 make(doctype="Customer", customer_name="Makers Customer", customer_type="Company",
      customer_group=frappe.get_all("Customer Group", filters={"is_group": 0}, pluck="name")[0], territory=frappe.get_all("Territory", filters={"is_group": 0}, pluck="name")[0])
+frappe.db.set_single_value("Selling Settings", "allow_against_multiple_purchase_orders", 1)   # many orders here carry the same words
 year = int(%(day)r[:4])
 holidays = make(doctype="Holiday List", holiday_list_name="Makers", from_date=f"{year - 1}-01-01", to_date=f"{year + 1}-12-31").name
+make(doctype="Holiday List Assignment", holiday_list=holidays, applicable_for="Company", assigned_to=company, from_date=f"{year - 1}-01-01").submit()
 cash = frappe.get_all("Account", filters={"company": company, "account_type": "Cash", "is_group": 0}, pluck="name")[0]
 frappe.db.set_value("Company", company, "default_cash_account", cash)
 payable = frappe.db.get_value("Company", company, "default_payroll_payable_account")
@@ -88,8 +90,8 @@ make(doctype="Salary Component", salary_component="Makers Pay", salary_component
 structure = make(doctype="Salary Structure", name="Makers Structure", company=company, currency="INR", is_active="Yes", payroll_frequency="Monthly",
                  earnings=[{"salary_component": "Makers Pay", "abbr": "MKP", "amount": 31000}])
 structure.submit()
-if not frappe.db.exists("Response Rule", {"document_type": "Vendor Onboarding", "enabled": 1}):
-    print("no response rule: the maker's own approval is refused by default")
+if not frappe.db.exists("Response Rule", "Vendor Onboarding"):
+    make(doctype="Response Rule", document_type="Vendor Onboarding", enabled=1, link_valid_days=7, different_approver=1, approver_roles=[{"role": "Purchase Manager"}])
 for state in ("Makers draft", "Makers asked", "Makers agreed"):
     make(doctype="Workflow State", workflow_state_name=state)
 for action in ("Makers ask", "Makers agree"):
@@ -97,7 +99,7 @@ for action in ("Makers ask", "Makers agree"):
 make(doctype="Workflow", workflow_name="Makers", document_type="Material Request", is_active=1, workflow_state_field="workflow_state", send_email_alert=0,
      states=[{"state": "Makers draft", "doc_status": "0", "allow_edit": "Purchase User"}, {"state": "Makers asked", "doc_status": "0", "allow_edit": "Purchase User"},
              {"state": "Makers agreed", "doc_status": "1", "allow_edit": "Purchase Manager"}],
-     transitions=[{"state": "Makers draft", "action": "Makers ask", "next_state": "Makers asked", "allowed": "Purchase User", "allow_self_approval": 1},
+     transitions=[{"state": "Makers draft", "action": "Makers ask", "next_state": "Makers asked", "allowed": "Purchase User", "allow_self_approval": 1, %(sends)r: 1},
                   {"state": "Makers asked", "action": "Makers agree", "next_state": "Makers agreed", "allowed": "Purchase Manager", "allow_self_approval": 0}])
 frappe.db.commit(); frappe.clear_cache()
 print("LOOK" + json.dumps({"company": company, "holidays": holidays, "cash": cash, "payable": payable, "structure": structure.name, "code": code,
@@ -178,8 +180,9 @@ def copied(doc, **values):
     return new(doc.pop('doctype'), **{**{k: v for k, v in doc.items() if k not in ('name', 'docstatus')}, **values})
 
 
-def forged(doc, **values):
-    doc = {**copy.deepcopy(doc), **values, 'owner': OTHER, 'creation': CREATED}
+def forged(doc, date=True, **values):
+    """date: with a made-up day too. Without the guard Frappe itself refuses most saves with another "Created On", and takes another owner."""
+    doc = {**copy.deepcopy(doc), **values, 'owner': OTHER, **({'creation': CREATED} if date else {})}
     for rows in doc.values():
         for row in rows if isinstance(rows, list) else ():
             if isinstance(row, dict) and row.get('doctype'):
@@ -341,7 +344,7 @@ class Side:
             have['assigned'] = in_the_site(ASSIGN % {'site': SITE, 'employee': have['employee']['name'], 'day': DAY, **made})
             month = DAY[:4] + '-05'
             doc = new('Payroll Entry', company=made['company'], posting_date=f'{month}-31', start_date=f'{month}-01', end_date=f'{month}-31', payroll_frequency='Monthly', currency='INR',
-                      exchange_rate=1, payroll_payable_account=made['payable'], cost_center=made['cost_center'], employees=[])
+                      exchange_rate=1, payroll_payable_account=made['payable'], cost_center=made['cost_center'], salary_slip_based_on_timesheet=0, validate_attendance=0, employees=[])
             said = self.hr.ask('POST', '/api/method/run_doc_method', data={'docs': json.dumps(doc), 'method': 'fill_employee_details'})
             doc = said['docs'][0]
             doc['employees'] = [row for row in doc['employees'] if row['employee'] == have['employee']['name']]
@@ -393,6 +396,10 @@ class Side:
     def attacks(self):
         """Each answers (record type, name, who really made it, what must have been changed) after it was sent."""
         maker, found = self.maker, {}
+        both = self.mode == 'with'
+
+        def forged(doc, **values):
+            return globals()['forged'](doc, both, **values)
 
         def draft():
             return maker.save(self.order())
@@ -406,7 +413,7 @@ class Side:
 
         def bulk(call, doctype='Sales Order'):
             name = draft()['name']
-            call(name, {'owner': OTHER, 'creation': CREATED, 'po_no': 'sent'})
+            call(name, {'owner': OTHER, 'po_no': 'sent', **({'creation': CREATED} if both else {})})
             return name
         lists = 'frappe.desk.doctype.bulk_update.bulk_update.submit_cancel_or_update_docs'
 
@@ -483,7 +490,7 @@ class Side:
             except Exception as wrong:  # noqa: BLE001
                 found[way] = f'NOT DONE: {wrong}'
         one_row('set_value on a row', lambda row: maker.call('frappe.client.set_value', doctype='Sales Order Item', name=row, fieldname=json.dumps({'owner': OTHER, 'creation': CREATED})))
-        one_row('REST on a row', lambda row: maker.ask('PUT', f'/api/resource/Sales Order Item/{row}', json={'owner': OTHER, 'creation': CREATED}))
+        one_row('REST on a row', lambda row: maker.ask('PUT', f'/api/resource/Sales Order Item/{row}', json={'owner': OTHER, **({'creation': CREATED} if both else {})}))
 
         for way, desk, doctype, name, real in (('an employee', self.hr, 'Employee', (self.have.get('employee') or {}).get('name'), HR),
                                                ('a vendor', self.maker, 'Vendor Onboarding', (self.have.get('vendor') or {}).get('name'), MAKER)):
@@ -509,18 +516,18 @@ class Side:
 
         def workflow():
             doc = self.maker.call('frappe.model.workflow.apply_workflow', doc=json.dumps(self.request()), action='Makers ask')
-            self.maker.call('frappe.client.save', doc=json.dumps(forged(doc)))
+            self.maker.call('frappe.client.save', doc=json.dumps(forged(doc, self.mode == 'with')))
             return self.maker.call('frappe.model.workflow.apply_workflow', doc=json.dumps(doc), action='Makers agree')['workflow_state']
 
         def leave():
             doc = self.hr.save(new('Leave Application', employee=self.have['employee']['name'], leave_type='Leave Without Pay', from_date=DAY[:4] + '-06-10', to_date=DAY[:4] + '-06-10',
                                    company=self.made['company'], posting_date=DAY, status='Open', leave_approver=BOSS, description='for somebody'))
-            self.hr.call('frappe.client.save', doc=json.dumps(forged(doc)))
+            self.hr.call('frappe.client.save', doc=json.dumps(forged(doc, self.mode == 'with')))
             doc = self.hr.load('Leave Application', doc['name'])
             return self.hr.save({**doc, 'status': 'Approved'})['status']
 
         def vendor():
-            self.maker.call('frappe.client.save', doc=json.dumps(forged(self.maker.load('Vendor Onboarding', self.have['vendor']['name']))))
+            self.maker.call('frappe.client.save', doc=json.dumps(forged(self.maker.load('Vendor Onboarding', self.have['vendor']['name']), self.mode == 'with')))
             return self.maker.call('erpnext_drive_integrations.onboarding.vendor.approve', name=self.have['vendor']['name'])
         tries('a workflow', workflow)
         tries('a leave for somebody', leave)
@@ -559,7 +566,8 @@ def tried(first, check, in_site):
     in_the_site = in_site
     password = secrets.token_hex(12) + 'Aa!'
     since = time.strftime('%Y-%m-%d %H:%M:%S', time.gmtime(time.time() + 19800))   # the site's clock is India's
-    made = in_the_site(MAKE % {'site': SITE, 'maker': MAKER, 'other': OTHER, 'hr': HR, 'boss': BOSS, 'a': WORKERS['with'], 'b': WORKERS['without'], 'password': password, 'day': DAY})
+    from erpnext_drive_integrations.notifications.rules import SENDS as sends
+    made = in_the_site(MAKE % {'site': SITE, 'maker': MAKER, 'other': OTHER, 'hr': HR, 'boss': BOSS, 'a': WORKERS['with'], 'b': WORKERS['without'], 'password': password, 'day': DAY, 'sends': sends})
     base = MySQLdb.connect(host='db', user='root', password=os.environ.get('DB_ROOT', 'throwaway'), database=made['db'][0], charset='utf8mb4', autocommit=True)
     servers, log = [], open('/bench/logs/web.txt', 'a')
     try:
@@ -589,9 +597,10 @@ def tried(first, check, in_site):
         good = [way for way, seen in open_to.items() if isinstance(seen, dict) and not (seen['owner'] and seen['creation'] and seen['rows'])]
         check('the trial itself: without the guard the made-up maker is stored', len(good) >= 15, good)
         stopped, passed = guarded.own_approvals(), free.own_approvals()
-        for way, words in (('a workflow', 'Self approval'), ('a leave for somebody', 'You asked for this leave'), ('a vendor', 'different person')):
+        for way, words, next_one in (('a workflow', 'cannot approve your own', 'Makers agreed'), ('a leave for somebody', 'You asked for this leave', 'Approved'),
+                                     ('a vendor', 'different person', 'submitted by the vendor')):   # the vendor's next rule: nobody has filled the form
             check(f'one\'s own approval after a made-up maker, {way}: refused', stopped[way][0] is True and words in stopped[way][1], stopped[way])
-            check(f'the trial itself: without the guard that rule is passed, {way}', passed[way][0] is not None and words not in passed[way][1], passed[way])
+            check(f'the trial itself: without the guard that rule is passed, {way}', passed[way][0] is not None and next_one in passed[way][1], passed[way])
         times(sides)
     finally:
         for server in servers:

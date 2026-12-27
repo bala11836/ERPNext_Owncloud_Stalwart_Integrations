@@ -233,6 +233,11 @@ test('a new tab and the question for a site that is not on the list', async () =
   assert.deepEqual(await under(), ['', 'cheap <b>flights</b>'], 'the line goes when the person types again, and does not come back by itself');
   await p.run(`tell({...wcPage.state(),page:{n:1,kind:'new',address:'',wrong:2}})`);
   assert.deepEqual(await under(), [NOT, 'cheap <b>flights</b>']);
+  const [x, y] = await p.run(`(()=>{const r=document.getElementById('new').getBoundingClientRect();return [r.x+r.width/2,r.y+r.height/2]})()`);
+  for (const type of ['mousePressed', 'mouseReleased']) await p.s('Input.dispatchMouseEvent', {type, x, y, button: 'left', clickCount: 1});
+  await p.s('Input.insertText', {text: 'typed'});
+  assert.deepEqual(await under(), ['', 'typed'], 'the + with its box there already: the keyboard goes back into it');
+  assert.deepEqual(await p.run('said.splice(0)'), ['new_tab']);
   const url = 'https://other.example.org/<b>x</b>?id=7';
   const ask = async (state, n = 2) => { await p.run(`tell(${JSON.stringify({active: 'new.1', tabs: [{id: 'new.1', name: 'other.example.org', n}], sites: [], page: {n, kind: 'ask', url, state}})})`); await wait(50); };
   const own = () => p.run(`document.getElementById('own').innerText.replace(/\\s*\\n+\\s*/g,'\\n').trim()`);

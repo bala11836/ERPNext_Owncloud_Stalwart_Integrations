@@ -95,7 +95,12 @@
   strip.addEventListener('auxclick', (e) => { const id = site(e); if (e.isTrusted && id && e.button === 1) wc.act('close_site', id); });
   strip.addEventListener('keydown', (e) => { if (e.isTrusted && e.key === 'Enter' && e.target.matches('.tab')) wc.act('show_site', site(e)); });
   home.addEventListener('click', (e) => { if (e.isTrusted) wc.act('show_site', '-'); });
-  document.getElementById('new').addEventListener('click', (e) => { if (e.isTrusted) wc.act('new_tab'); });
+  document.getElementById('new').addEventListener('click', (e) => {
+    if (!e.isTrusted) return;
+    const input = own.querySelector('input');      // its box is there already: the keyboard goes back into it
+    if (input) { input.focus(); input.select(); }
+    wc.act('new_tab');
+  });
   grid.addEventListener('click', (e) => { const b = e.target.closest('[data-open]'); if (e.isTrusted && b) wc.act('open_site', b.dataset.open); });
   wc.on('state', show);
   Promise.resolve(wc.state()).then(show);

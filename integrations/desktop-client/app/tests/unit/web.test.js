@@ -115,8 +115,8 @@ test('files in answers and in requests', () => {
 test('address or words: the table that both clients share', () => {
   const { ours, cases } = require('./typed.json'), sites = new w.Sites([], ours);
   for (const [text, want] of cases) {
-    const got = w.typed(text, (host, short) => sites.own(host, short));
-    assert.equal(got.url ? got.url : got.words ? 'search:' + got.words : 'no', want, text);
+    const got = w.typed(text, (host, how) => sites.own(host, how));
+    assert.equal(got.url ? got.url : got.own ? 'desk:' + got.own : got.words ? 'search:' + got.words : 'no', want, text);
   }
   assert.deepEqual(w.typed('w'.repeat(100) + ' ' + 'w'.repeat(100), () => false), {}, 'a pasted text is no search');
   assert.deepEqual(w.typed('example.org/' + 'x'.repeat(2000), () => false), {});

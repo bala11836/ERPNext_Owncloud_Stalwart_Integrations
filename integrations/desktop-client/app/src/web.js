@@ -57,8 +57,8 @@ class Sites {
   of(address) { const a = parseAddress(address); return a && a.scheme === 'https' && a.port === 443 ? this.ofHost(a.host) : null; }
   // The address to load for one that may open, or ''. Plain http is never loaded: the same place by https is.
   listed(address) { const a = parseAddress(address); return a && a.port === (a.scheme === 'https' ? 443 : 80) && this.ofHost(a.host) ? address.replace(/^http:/i, 'https:') : ''; }
-  // short: also by the first part of its name alone, as in "erp/app".
-  own(host, short) { return this.#ours.some(o => under(host, o) || (short && host === o.split('.')[0])); }
+  // how: 'exact', the site itself; 'short', also by the first part of its name alone, as in "erp/app"; else it and everything below it.
+  own(host, how) { return this.#ours.some(o => (how === 'exact' ? host === o : under(host, o) || (how === 'short' && host === o.split('.')[0]))); }
   // The address that searches for these words, or '': the search page is not on the list.
   search(words) { return this.ofHost(SEARCH) ? `https://${SEARCH}/html/?q=${encodeURIComponent(words)}` : ''; }
   // Whether an administrator could allow it at all: not what is never allowed, our own sites, a bare number, a name of the office, another port.
@@ -80,21 +80,23 @@ function askAddress(text) {
   u.hash = '';
   return u.href.length <= ADDRESS_MOST && parseAddress(u.href) ? u.href : '';
 }
-// Address or words? What stands in the box of the + tab -> {url}, {words} for the search page, or {}: neither, and then nothing of it goes anywhere.
+// Address or words? What stands in the box of the + tab -> {url}, {own} for an address of our own, {words} for the search page, or {}: neither, and then nothing of it goes anywhere.
 // Words that would carry something of ours outside, or a mistake, are no search: another scheme, a name with an @ and a host, a number address, a
 // name of ours (own) or of a private network, a path of this PC. tests/unit/typed.json is the table that both clients keep to.
 const WORDS_MOST = 200;
 const PRIVATE = ['localhost', 'local', 'localdomain', 'internal', 'intranet', 'private', 'lan', 'home', 'corp', 'home.arpa', 'ts.net'];
+const SHORT = ['server', 'fileserver', 'nas', 'router', 'printer'];      // names of an office, alone or before a slash
 const SCHEMES = /^(?:javascript|vbscript|data|file|blob|about|mailto|tel|sms|ftp|ftps|sftp|smb|ssh|ws|wss|chrome|edge|view-source|ms-[a-z-]+|filesystem|jar|res|shell|search-ms|https?):/i;
 function typed(text, own) {
   const s = String(text).normalize('NFKC').replace(/[\u3002\uff61]/g, '.').replace(/\s+/g, ' ').trim(), said = String(text).replace(/\s+/g, ' ').trim();
   if (!s || /[\u0000-\u001f\u007f]/.test(s)) return {};
-  const inside = (host, short) => { const h = host.toLowerCase().replace(/^\[|\]$/g, '').replace(/\.$/, ''); return !!net.isIP(h) || own(h, short) || PRIVATE.some(p => under(h, p)); };
+  const inside = (host, short) => { const h = host.toLowerCase().replace(/^\[|\]$/g, '').replace(/\.$/, ''); return !!net.isIP(h) || own(h, short ? 'short' : '') || (short && SHORT.includes(h)) || PRIVATE.some(p => under(h, p)); };
   const hostOf = x => { const h = x.split(/[/?#]/)[0]; return net.isIPv6(h) ? h : h.replace(/:\d*$/, ''); };
   if (!s.includes(' ')) {
     const web = /^https?:\/\//i.test(s), rest = web ? s.replace(/^https?:\/\//i, '') : s, host = hostOf(rest);
     if (web || (host.includes('.') && !/[\\@:]/.test(host) && !/^[/?#]/.test(s))) {
       const url = askAddress(web ? s : 'https://' + s), a = url && parseAddress(url);
+      if (a && a.scheme === 'https' && a.port === 443 && own(a.host, 'exact')) return { own: url };
       return a && isHost(a.host.replace(/\.$/, '')) && !inside(a.host) ? { url } : {};
     }
     if (/^[a-z][a-z0-9+.-]*:/i.test(s)) return {};
@@ -102,7 +104,7 @@ function typed(text, own) {
   if (/^[/\\]/.test(s)) return {};
   for (const part of s.split(' ')) {
     const word = part.replace(/^[("'<\u201c\u2018]+|[)"'>,;.!\u201d\u2019]+$/g, '');
-    if (SCHEMES.test(word) || /[a-z0-9]:\/\//i.test(word) || word.includes('\\') || /[^@]@[^@]/.test(word) || inside(hostOf(word), word.includes('/'))) return {};
+    if (SCHEMES.test(word) || /[a-z0-9]:\/\//i.test(word) || word.includes('\\') || /[^@]@[^@]/.test(word) || inside(hostOf(word), word.includes('/') || !s.includes(' '))) return {};
   }
   return said.length <= WORDS_MOST ? { words: said } : {};
 }

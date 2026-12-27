@@ -223,7 +223,7 @@ def first_start():
 def bridge(wc):
     said = desk("[desktopClient.version, Object.isFrozen(desktopClient), Object.keys(desktopClient).sort().join()]")
     # The answer itself, and how often the Desk loaded: a second question would hide what the first one met.
-    check("the Desk has its bridge", said == ["v0.1.0", True, "can,helper,keepOffline,lock,notify,on,restartForUpdate,signedOut,support,unsaved,version,web"],
+    check("the Desk has its bridge", said == ["v0.1.0", True, "can,helper,keepOffline,lock,look,notify,on,restartForUpdate,signedOut,support,unsaved,version,web"],
           (said, log()[-900:]))
     desk("try { window.desktopClient = 1 } catch (e) {} try { delete window.desktopClient } catch (e) {} 0")
     check("what the app can do is told, and cannot be changed", desk("[desktopClient.can, Object.isFrozen(desktopClient.can)]") == [["lock", "keys-1225", "web", "support"], True], desk("desktopClient.can"))
@@ -1856,13 +1856,19 @@ def typed_address(wc):
     win.press("enter")
     check("words are no address: nothing is asked or opened", until(lambda: page().get("wrong") == 1, 5) and len(asks()) == 3, (page(), asks()))
     check("and the page says so", until(lambda: win.named(wc.window, "This is not a website address. Check it and try again."), 10), win.names(wc.window))
+    for typed, path in (("https://desk.example.com/desk/task/T-1", "/desk/task/T-1"), ("desk.example.com", "/")):
+        desk("got.length = 0; 0")
+        plus()
+        paste(typed)
+        win.press("enter")
+        check("an address of the Desk opens in the Desk: " + path, until(lambda: any(g[0] == "open-link" and g[1] == {"path": path} for g in desk("got")), 10) and not page() and not asks(), (desk("got"), page()))
     ddg = {"id": "ddg", "name": "Search", "url": "https://html.duckduckgo.com/html/", "hosts": ["html.duckduckgo.com"], "media": False, "upload": True, "download": True}
     desk(f"desktopClient.web.sites({json.dumps([BANK, ddg])}); 0")
     plus()
     paste("gst portal")
     win.press("enter")
     found = until(lambda: "html/" in sites.jobs, 30)
-    if check("with the search page on the list, words open it in that tab", found and sites.run("html/", "location.href") == "https://html.duckduckgo.com/html/?q=gst%20portal", log()[at:]):
+    if check("with the search page on the list, words open it in that tab", found and sites.run("html/", "location.href") == "https://html.duckduckgo.com/html/?q=gst%20portal", (log()[at:], page())):
         area = strip(wc) + round((main.run("it.state.bar") + 44) * main.run("electron.screen.getPrimaryDisplay().scaleFactor"))
         check("it has its look, from its own host", until(lambda: sites.run("html/", "getComputedStyle(document.body).backgroundColor") == "rgb(1, 2, 3)", 10))
         check("its pictures and its counter from other hosts stay away, and nobody is told", until(lambda: sites.run("html/", "[icon, count].every((x) => x.complete && !x.naturalWidth)"), 10)
@@ -1875,7 +1881,7 @@ def typed_address(wc):
         time.sleep(1)
         win.click(300, area + 100)
         check("a click on a result: its target is asked for as any clicked address", until(lambda: page() == {"kind": "ask", "url": "https://post.example.com/form?id=7", "state": "form"}, 10), (page(), log()[at:]))
-        check("the Desk heard nothing of the words", len(asks()) == 3 and "gst" not in json.dumps(desk("got")), desk("got"))
+        check("the Desk heard nothing of the words", len(asks()) == 0 and "gst" not in json.dumps(desk("got")), desk("got"))
     check("the log has no address and no word", not re.search("example|flights|tender|gst|duck", log()[at:]), log()[at:])
     desk("desktopClient.signedOut(); 0")
     check("nothing typed is left after the sign-out", until(lambda: main.run("it.outside.state.tabs.length === 0 && it.slots.web.view.webContents.executeJavaScript('document.querySelector(\"#own\").innerHTML')") == "", 10))
@@ -1966,8 +1972,8 @@ def name_over(wc):
     check("our own page in a tab: the name is over it too, and the + is reached through it", until(lambda: main.run("(it.outside.state.page || {}).kind") == "new", 5) and shows())
     desk("desktopClient.web.hide(); 0")
     check("the Desk in front: no name of ours", until(lambda: not shows(), 5))
-    desk("desktopClient.web.show(); 0")
-    until(shows, 5)
+    desk("desktopClient.web.open('bank'); 0")
+    check("the website again, with its name", until(lambda: shows() and seen(), 5))
     node.say(t="support_ask", id="m1", name="Support person")
     check("a page of ours over everything: no name over it", until(lambda: not shows(), 10))
     node.say(t="support_ended", id="m1", reason="cancelled")
@@ -1988,7 +1994,7 @@ def name_over(wc):
     other.kill()
     other.wait(10)
     back()
-    check("with ours in front again both are there", until(lambda: shows() and seen() and same(), 15), (log()[at:], main.run("it.window.isFocused()")))
+    check("with ours in front again both are there", until(lambda: shows() and seen() and same(), 15), (log()[at:], main.run("[it.window.isFocused(), it.markDrawn, it.webCovered, it.outside.state.active]")))
 
     at = len(log())
     main.run("(() => { it.makeMark = () => { throw new Error('no') }; it.markWindow.destroy() })()")

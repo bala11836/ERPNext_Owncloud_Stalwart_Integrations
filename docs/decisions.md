@@ -140,7 +140,7 @@ The Windows client's window, tabs and own pages follow it while the person is si
 - **Why:** a full address is long to type, and the administrator needs all of it to decide quickly. What opens is still only what is on the list.
 - **Words in the box** (owner, later on 27 December 2026: "lets change. lets go with 'a' / when she type gst portal, load the duckduckgo results automatically with gst portal as the string"): they open DuckDuckGo's results (`html.duckduckgo.com`) in the
   same tab, only while that website is on the list. **Replaces** "nothing goes to a search engine" of the same day. Not searched, because it would carry something of ours or a mistake outside: another kind of address, a mail address, a number address, a
-  name of our own sites or of a private network; then the box says "This is not a website address. Check it and try again." A clicked result is treated as any clicked address. The words stand in no log and never reach our server.
+  name of a private network, the short name of a site of ours; then the box says "This is not a website address. Check it and try again." A full address of our own sites opens in the Desk, as a link to it does. A clicked result is treated as any clicked address. The words stand in no log and never reach our server.
 - **The full address stands in the request only;** logs, alerts and errors hold the host. The part after `?` is deleted with the answer, the rest 30 days later.
 - **Alternative:** a separate "Ask for a website" button.
 - **Where:** guide [outside websites](guides/thin-client-web.md); SOP [approving a website](sop/website-approval.md).

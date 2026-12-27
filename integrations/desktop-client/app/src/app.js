@@ -405,7 +405,7 @@ class App {
     s.on('will-download', (e, item, wc) => { e.preventDefault(); this.emptyDrop(); this.lateFile(item.getURLChain(), item.getFilename(), wc); });
 
     this.outside = new Outside({
-      config, log: t => this.log(t), ground: () => this.shades.canvas, layout: () => this.webChanged(), tell: (event, bytes) => this.tellDesk('web', event, bytes), removeView: v => this.removeView(v),
+      config, log: t => this.log(t), ownLink: a => this.ownLink(a), ground: () => this.shades.canvas, layout: () => this.webChanged(), tell: (event, bytes) => this.tellDesk('web', event, bytes), removeView: v => this.removeView(v),
       onKey: (wc, e, input) => this.onKey(wc, e, input, 'web'), window: () => this.window, calm: () => !this.webCovered && this.window.isVisible() && !this.window.isMinimized() && this.deskInFront() && !this.pageNow()[0] && !this.question.open && !this.stopped && !s.ending, emptyDrop: () => this.emptyDrop(), filter: this.checks.filter, fit: () => { this.fit(); this.layout(); },
     }, { never: path.join(__dirname, 'web_never.json'), dropFolder: this.drop });
     await this.outside.start();
@@ -1090,6 +1090,15 @@ class App {
     const a = core.parseAddress(address);
     this.log('site: a link to another website, for the Desk');
     if (a) this.tellDesk('web', { type: 'blocked', host: a.host });
+  }
+
+  // An address of ours, typed in the box of the outside websites: as a link to it. false: the Desk has no place for it.
+  ownLink(address) {
+    const link = core.linkOf(this.config, address);
+    if (!link || !this.deskRuns()) return false;
+    if (link.path) this.newWindow(this.desk.webContents, null, address, true);
+    else { this.log('site: a link for the Desk, desk'); this.tellDesk('open-link', { path: '/' }); }      // the Desk's page itself: it comes to the front
+    return true;
   }
 
   newWindow(wc, frame, address, click) {

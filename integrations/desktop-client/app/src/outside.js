@@ -210,7 +210,8 @@ class Outside {
   go(text) {
     const tab = this.#asks;
     if (!tab || tab.page.kind !== 'new') return;
-    const { url, words } = typed(text, (host, short) => this.sites.own(host, short)), search = words ? this.sites.search(words) : '';
+    const { url, own, words } = typed(text, (host, how) => this.sites.own(host, how)), search = words ? this.sites.search(words) : '';
+    if (own && this.app.ownLink(own)) return this.close(tab.key);
     if (url) { if (!this.#go(tab, url)) this.#question(tab, url, '', true); } else if (search) this.#go(tab, search); else { tab.page.wrong++; this.app.log('web: what was typed is no address'); }
     this.#changed();
   }

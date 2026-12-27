@@ -35,7 +35,7 @@ async function make(t) {
   sessions.length = views.length = 0;
   clears = way = () => Promise.resolve();
   ipcMain.removeAllListeners();
-  const log = [], told = [], o = new Outside({ config: { hostNames: [], deskHost: 'erp.example.com', sites: [] }, log: x => log.push(x), ground: () => '#121821', layout: nothing, tell: x => { if (told.away) return false; told.push(x); }, removeView: nothing, emptyDrop: nothing, calm: () => true, window: () => null, onKey: nothing, fit: nothing },
+  const log = [], told = [], o = new Outside({ config: { hostNames: [], deskHost: 'erp.example.com', sites: [] }, log: x => log.push(x), ownLink: a => { const ok = !a.endsWith('/login'); if (ok) told.push({ own: a }); return ok; }, ground: () => '#121821', layout: nothing, tell: x => { if (told.away) return false; told.push(x); }, removeView: nothing, emptyDrop: nothing, calm: () => true, window: () => null, onKey: nothing, fit: nothing },
     { never: path.join(__dirname, '../../../../../erpnext_drive_integrations/thinclient_sessions/web_never.json'), dropFolder: '.' });
   await o.start();
   t.after(() => o.filter.stop());
@@ -186,7 +186,7 @@ test('what is no address, and what nobody can allow, is asked of nobody', async 
   o.show();
   o.newTab();
   let wrong = 0;
-  for (const text of ['cheap flights', 'javascript:alert(1)', 'file:///c:/x', 'https://me:secret@other.example.org/', 'other.example.org/' + 'x'.repeat(2000), 'http://', 'erp.example.com', '192.168.1.1', 'https://[::1]/', 'localhost']) {
+  for (const text of ['cheap flights', 'javascript:alert(1)', 'file:///c:/x', 'https://me:secret@other.example.org/', 'other.example.org/' + 'x'.repeat(2000), 'http://', 'erp', 'https://erp.example.com/login', '192.168.1.1', 'https://[::1]/', 'localhost']) {
     o.go(text);
     assert.deepEqual([o.state.page.kind, o.state.page.wrong], ['new', ++wrong], text);
   }
@@ -335,4 +335,18 @@ test('an address of the search page is asked for without its words', async t => 
     assert.ok(!/gst|portal/.test(JSON.stringify(told) + log.join()), JSON.stringify(told));
     o.close(o.state.active);
   }
+});
+
+test('an address of our own opens in the Desk, and its box goes', async t => {
+  const { o, log, told, opens } = await make(t);
+  await opens();
+  o.show();
+  o.setSites([bank, search]);
+  told.length = 0;
+  o.newTab();
+  o.go('https://erp.example.com/app/task/T-1?a=1');
+  await wait(20);
+  assert.deepEqual(told.filter(x => x.own || x.type === 'ask'), [{ own: 'https://erp.example.com/app/task/T-1?a=1' }]);
+  assert.deepEqual([o.state.tabs.map(x => x.id), views.length], [['bank'], 1], 'nothing of it was loaded outside');
+  assert.ok(!/erp|task/.test(log.join()), log.join());
 });

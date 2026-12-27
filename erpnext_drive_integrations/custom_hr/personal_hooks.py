@@ -14,8 +14,9 @@ R = "erpnext_drive_integrations.custom_hr.record_maker."
 # Copies and logs about other records (the same names as personal_data.KEPT; a test keeps them equal).
 KEPT = ("Version", "Deleted Document", "Comment", "Communication", "Email Queue", "Data Import", "Activity Log",
         "Document Share Key", "Error Log", "Submission Queue", "Integration Request", "Milestone", "View Log", "Prepared Report")
-# Our own records with a face, a score or a place that had no rule of their own.
-FACES = ("Field Face Enrolment", "Field Face Attempt", "Field Face Change", "Biometric Consent", "Blocked Face", "Field Fence Event")
+# Our own records with a face, a score or a place, or with what somebody did on a day away, that had no rule of their own.
+FACES = ("Field Face Enrolment", "Field Face Attempt", "Field Face Change", "Field Face Reregistration", "Biometric Consent", "Blocked Face",
+         "Field Fence Event", "Presence Incident")
 
 TYPES = ("Additional Salary", "Appointment Letter", "Appraisal", "Arrear", "Attendance", "Attendance Request",
          "Bank Details Change Request", "Compensatory Leave Request", "Employee", "Employee Advance",

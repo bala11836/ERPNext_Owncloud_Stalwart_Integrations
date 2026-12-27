@@ -664,6 +664,14 @@ class Records(OwnerSite):
         self.assertFalse(permissions.record_permission(Row(), 'read', A))
         self.assertTrue(permissions.record_permission(Row(), 'read', PERSON))
 
+    def test_away_day_incidents_and_requests_to_register_a_face_again(self):
+        for doctype in ('Presence Incident', 'Field Face Reregistration'):
+            self.assertEqual(personal_hooks.joined_query_conditions[doctype], personal_hooks.P + 'record_query', doctype)
+            self.assertEqual(personal_hooks.joined_has_permission[doctype], personal_hooks.P + 'record_permission', doctype)
+            self.assertIn(doctype, personal_rules.RIGHTS, 'and no administrator gives himself the right')
+        kept = json.loads((Path(personal_hooks.__file__).parent / 'doctype/presence_incident/presence_incident.json').read_text(encoding='utf-8'))
+        self.assertEqual([row['role'] for row in kept['permissions']], ['HR Manager', 'HR User'])
+
     def test_the_lists_agree(self):
         self.assertEqual(set(personal_hooks.KEPT), set(personal_data.KEPT))
         self.assertLessEqual(set(personal_hooks.FACES), set(personal_rules.FACE_TYPES))
@@ -1578,6 +1586,15 @@ class Windows(OwnerSite):
         for user, code in ((OWNER, 'hr_head_only'), (A, 'hr_head_only'), (HR, 'hr_head_only'), (B, 'administrator_no_approval')):
             self.act(user)
             self.assertEqual(self.code(window.decide, waits, True), code, user)
+
+    def test_an_hr_head_whose_last_day_is_over_answers_nothing(self):
+        waits = self.asked()
+        self.world.committed['Employee'][f'EMP-{HR}']['relieving_date'] = '2020-01-31'
+        self.act(HR)
+        self.assertFalse(window.may_answer(HR))
+        self.assertEqual(self.code(window.decide, waits, True), 'hr_head_only')
+        self.act(A)
+        self.assertEqual(self.code(window.ask, 'Salary Slip', 'SLIP-2', self.WHY), 'no_hr_head')
 
     def test_who_answers_is_asked_again_when_they_answer(self):
         case = self.asked()

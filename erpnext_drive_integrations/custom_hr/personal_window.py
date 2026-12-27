@@ -125,7 +125,7 @@ def _reason(reason):
 
 def ask(record_type, record_name, reason):
     """An administrator asks to read one record. Nothing opens; who can answer is told."""
-    from erpnext_drive_integrations.custom_hr import personal_who
+    from erpnext_drive_integrations.custom_hr import access, personal_who
     user = _administrator(frappe.session.user)
     if not frappe.conf.get(ANSWERED):
         refuse('answers_not_ready')   # nobody could answer: no question that waits, and nobody is told
@@ -145,7 +145,7 @@ def ask(record_type, record_name, reason):
         if any(personal_who.same_person(each, user) for each in people):
             refuse('own_request')   # the owner asks for what only the owner answers: nobody else steps in
     else:
-        people = [each for each in _heads() if frappe.db.get_value('User', each, 'enabled') and not personal_who.is_administrator(each)]
+        people = [each for each in _heads() if access.works_here(each) and not personal_who.is_administrator(each)]
         if not people:
             refuse('no_hr_head', frappe.ValidationError)   # never the owner or an administrator in their place
     case = _write(kind=RECORD, state=WAITING, administrator=user, reason=reason, record_type=record_type, record_name=record_name)
@@ -177,8 +177,9 @@ def _ring_no_more(case, keep=None):
 
 def _ring_who_answers(row):
     """Who may answer can change while a question waits: another HR Head, another owner."""
+    from erpnext_drive_integrations.custom_hr import access
     try:
-        people = [each for each in {*_heads(), *ownership.users()} if frappe.db.get_value('User', each, 'enabled') and not _why_not(row, each)]
+        people = [each for each in {*_heads(), *ownership.users()} if access.works_here(each) and not _why_not(row, each)]
     except (frappe.PermissionError, frappe.ValidationError):   # the sign-in service does not answer: all stays as it is
         return
     _ring_no_more(row.name, people)
@@ -246,7 +247,7 @@ def _why_not(row, user):
     by_owner = _is_the_owners(frappe.get_doc(row.record_type, row.record_name))
     if by_owner and not access.is_owner(user):
         return 'owner_only'
-    if not by_owner and not access.is_hr_head(user):
+    if not by_owner and not (access.is_hr_head(user) and access.works_here(user)):
         return 'hr_head_only'
     if personal_who.same_person(user, row.administrator):
         return 'own_request'
@@ -657,7 +658,8 @@ def may_answer(user):
     is known here by what the owner approved. Anything not known is a no."""
     from erpnext_drive_integrations.custom_hr import access, personal_who
     try:
-        return access.is_owner(user) or access.is_hr_head(user) and not personal_who.is_administrator(user, live=False)
+        return access.is_owner(user) or access.is_hr_head(user) and access.works_here(user) and not personal_who.is_administrator(
+            user, live=False)
     except (frappe.PermissionError, ValueError):
         return False
 

@@ -40,14 +40,15 @@ doc_events = {
                     "Flow Knowledge Settings")},
     "Field Face Enrolment": {**_all(R + "guard_face", "validate", "on_trash"), "before_rename": R + "guard_rename"},
     "System Settings": {"on_update": O + "zone_changed"},
-    "Employee": {"validate": [R + "guard_employee", A + "guard_employee"], "on_trash": R + "guard_employee", "before_rename": R + "guard_rename"},
+    "Employee": {"validate": [R + "guard_employee", A + "guard_employee"],
+                 "on_update": "erpnext_drive_integrations.custom_hr.installed.after_employee", "on_trash": R + "guard_employee", "before_rename": R + "guard_rename"},
     "Department": {"validate": A + "guard_department"},
 }
 # After Frappe signed the caller in, whatever they came with (a cookie, a token, an API key).
 auth_hooks = ["erpnext_drive_integrations.custom_hr.personal_insights.remember_caller", A + "check_request"]
 before_request = [A + "refuse_backup_download"]
 on_login = [A + "refuse_login"]
-scheduler_events = {"hourly": [A + "check"],
+scheduler_events = {"hourly": [A + "check", "erpnext_drive_integrations.custom_hr.installed.look_for_leavers"],
                     "cron": {"*/5 * * * *": ["erpnext_drive_integrations.custom_hr.content_guard.compare",
                                              "erpnext_drive_integrations.custom_hr.mailbox_access.tidy",
                                              "erpnext_drive_integrations.custom_hr.full_rights.tick"]}}

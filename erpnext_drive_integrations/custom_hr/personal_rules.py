@@ -52,6 +52,8 @@ EMPLOYEE_PERSONAL_FIELDS = (
     'held_on', 'encashment_date', 'leave_encashed', 'external_work_history', 'documents', 'date_of_retirement', 'education', 'bio',
     'resignation_letter_date')
 EMPLOYEE_LEVELS = {**dict.fromkeys(EMPLOYEE_PAY_FIELDS, PAY_LEVEL), **dict.fromkeys(EMPLOYEE_PERSONAL_FIELDS, PERSONAL_LEVEL)}
+# Record types everybody reads in part: the fields that are hidden there, with their level.
+HIDDEN = {'Employee': EMPLOYEE_LEVELS, 'User': {'birth_date': PERSONAL_LEVEL}, 'Access Log': {'page': PERSONAL_LEVEL}}
 # Rows inside a personal record, and Employee's own rows: a query can name their tables directly.
 CHILDREN = ('Salary Detail', 'Payroll Employee Detail', 'Salary Slip Leave', 'Salary Slip Timesheet', 'Employee Cost Center',
             'Employee Benefit Detail', 'Employee Benefit Application Detail', 'Employee Tax Exemption Declaration Category',
@@ -85,6 +87,9 @@ OWED = {**dict.fromkeys(('Accounts Payable', 'Accounts Payable Summary', 'Consol
                          'Consolidated Accounts Receivable Summary'), 'Customer')}
 # Settings of a record type that would show such a field elsewhere: in a title, a search or a picture.
 SHOWING = ('title_field', 'search_fields', 'image_field', 'sort_field')
+
+# Settings of a field that show its value elsewhere. Frappe's search index asks for no level at all.
+SHOWN = ('in_global_search', 'in_preview', 'in_list_view', 'in_standard_filter', 'fetch_from')
 
 # The rights on these are changed on the server only.
 RIGHTS = frozenset((*TYPES, *WORK, *FACE_TYPES, 'Employee', 'Personal Data Case'))

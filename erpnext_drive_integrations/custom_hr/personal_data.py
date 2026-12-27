@@ -289,9 +289,10 @@ def setup():
     """After every migrate, before `pay_privacy.setup`; safe to run again. Frappe copies a type's standard rights into custom
     ones the first time (register HRMS-6: look again at every upgrade)."""
     _role()
-    _levels('Employee', rules.EMPLOYEE_LEVELS)
-    _levels('User', {'birth_date': rules.PERSONAL_LEVEL})   # ERPNext copies the date of birth onto the account
-    _levels('Access Log', {'page': rules.PERSONAL_LEVEL})   # Frappe keeps the whole text of a report that is made into a PDF here
+    # ERPNext copies the date of birth onto the account; Frappe keeps the whole text of a report that is made into a PDF in its Access Log.
+    for doctype, levels in rules.HIDDEN.items():
+        _levels(doctype, levels)
+    _show_nowhere()
     _right('Access Log', rules.OWNER_ROLE, rules.PERSONAL_LEVEL, ('read',))
     for doctype in (*rules.TYPES, *rules.WORK, 'Employee'):
         if frappe.db.exists('DocType', doctype):
@@ -383,12 +384,56 @@ def _role():
         frappe.get_doc({'doctype': 'Role', 'role_name': rules.OWNER_ROLE, 'desk_access': 1}).insert(ignore_permissions=True)
 
 
-def _levels(doctype, levels):
+def _set_property(doctype, field, what, value, kind):
     from frappe.custom.doctype.property_setter.property_setter import make_property_setter
+    make_property_setter(doctype, field, what, value, kind, validate_fields_for_doctype=False)
+
+
+def _levels(doctype, levels):
     meta = frappe.get_meta(doctype)
     for field, level in levels.items():
         if meta.has_field(field) and int(meta.get_field(field).permlevel or 0) != level:
-            make_property_setter(doctype, field, 'permlevel', level, 'Int', validate_fields_for_doctype=False)
+            _set_property(doctype, field, 'permlevel', level, 'Int')
+
+
+def _show_nowhere():
+    """No hidden field stands in the search index, a preview, a list or a filter, whoever ticked it: ERPNext ships the private mail address in
+    the index. Frappe answers a search from that index without a level, so what is in it already goes too. The index of the employees is
+    built again at every migrate: a tick that was taken away before leaves its values there."""
+    from frappe.utils import global_search
+    from erpnext_drive_integrations.custom_hr import administrators
+    again = ['Employee']
+    for doctype, fields in rules.HIDDEN.items():
+        found = False
+        for row in frappe.get_all('Property Setter', filters={'doc_type': doctype, 'field_name': ['in', list(fields)], 'property': ['in', rules.SHOWN]},
+                                  fields=['name', 'value']) or []:
+            if row['value'] not in (None, '', 0, '0'):
+                frappe.delete_doc('Property Setter', row['name'], ignore_permissions=True, force=True)
+                found = True
+        for row in frappe.get_all('Custom Field', filters={'dt': doctype, 'fieldname': ['in', list(fields)]}, fields=['name', *rules.SHOWN]) or []:
+            ticked = {each: None if each == 'fetch_from' else 0 for each in rules.SHOWN if row.get(each)}
+            if ticked:
+                frappe.db.set_value('Custom Field', row['name'], ticked, update_modified=False)
+                found = True
+        frappe.clear_cache(doctype=doctype)
+        meta = frappe.get_meta(doctype)
+        for field in fields:
+            for each in rules.SHOWN[:-1]:          # as the app ships it; none of them ships with "fetch from"
+                if getattr(meta.get_field(field), each, 0):
+                    _set_property(doctype, field, each, 0, 'Check')
+                    found = True
+        if found:
+            frappe.clear_cache(doctype=doctype)
+            again += [doctype] if doctype not in again else []
+    # ERPNext's fields for Italy on a site that has them already (`administrators.keep_level`).
+    for row in frappe.get_all('Custom Field', filters={'dt': 'Payment Schedule', 'fieldname': ['in', list(administrators.ITALY)]},
+                              fields=['name', 'fieldname', 'fetch_from']) or []:
+        if row['fetch_from'] == administrators.ITALY.get(row['fieldname']):
+            frappe.db.set_value('Custom Field', row['name'], {'fetch_from': None, 'read_only': 0}, update_modified=False)
+            frappe.clear_cache(doctype='Payment Schedule')
+    global_search.sync_global_search()             # what waits to be written would come after the new index
+    for doctype in again:
+        global_search.rebuild_for_doctype(doctype)
 
 
 def _to_the_owner(doctype):

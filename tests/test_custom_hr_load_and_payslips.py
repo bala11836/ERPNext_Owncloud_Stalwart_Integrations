@@ -721,7 +721,8 @@ class PayPrivacy(Harness):
                  'frappe.custom.doctype.property_setter.property_setter', 'frappe.permissions')
         with unittest.mock.patch.dict(sys.modules, {**{n: types.ModuleType(n) for n in names[:-2]},
                                                     names[-2]: property_setter, names[-1]: permissions}):
-            data.setup()
+            with unittest.mock.patch.object(data, '_show_nowhere', create=True):
+                data.setup()
         self.assertEqual({(d, f, level) for d, f, _p, level in setters},
                          {('Employee', f, level) for f, level in rules.EMPLOYEE_LEVELS.items()} | {('User', 'birth_date', 2), ('Access Log', 'page', 2)})
         for each in (*rules.TYPES, 'Employee'):

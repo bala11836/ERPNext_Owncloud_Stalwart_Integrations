@@ -9,6 +9,7 @@ import secrets
 import subprocess
 import sys
 import time
+from pathlib import Path
 
 import requests
 
@@ -107,6 +108,12 @@ def wizard_args(email, password):
 
 
 def main():
+    # The trial builds no assets. Frappe reads their list whenever a form is customised, and wants every page part a form names in it.
+    os.makedirs('assets', exist_ok=True)
+    if not os.path.exists('assets/assets.json'):
+        with open('assets/assets.json', 'w') as out:
+            json.dump({f'{part.parts[2]}.page.{part.parent.name.replace("_", "-")}.island.js': f'/assets/frappe/dist/js/{part.name}'
+                       for part in Path('../apps').glob('*/*/*/page/*/*.island.js')}, out)
     print('A new site')
     frappe_command('new-site', SITE, '--db-root-password', os.environ.get('DB_ROOT', 'throwaway'), '--admin-password', BUILT_IN,
                    '--mariadb-user-host-login-scope=%')
@@ -225,12 +232,14 @@ def over_the_web(stamp):
                             chart_of_accounts='Standard', create_chart_of_accounts_based_on='Standard Template')
         check(f'a company in {country}', answer.status_code == 200, (answer.status_code, answer.text[-1500:]))
 
+    records.ticked_before(check, in_the_site)
     print('Two more migrates')
     for turn in ('second', 'third'):
         frappe_command('--site', SITE, 'migrate', '--skip-search-index')
         now = look()
         settings_are_well(f'after the {turn} migrate', now, stamp)
         check(f'after the {turn} migrate: the same administrator', now['holders'] == [FIRST] == now['admins'], (now['holders'], now['admins']))
+        records.gone_after(check, in_the_site)
     print('The error log of the site:')
     for row in now['errors']:
         print('   ', row['method'], '|', str(row['error']).strip().splitlines()[-1][:300] if row['error'] else '')

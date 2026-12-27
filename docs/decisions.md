@@ -125,7 +125,8 @@ AI-assisted by Claude Code.
 ### A save never writes who made a record, or when (design, 27 December 2026, P398)
 
 - **Decided:** both are put back at every save, for every record type and its rows; the save itself is not refused. Only a command on the server may write them.
-- **Why:** that whoever made a record never approves it, who linked an account, and what somebody may read as the maker all rest on these two, and Frappe takes them as a client sends them.
+- **Why:** that whoever made a record never approves it, who linked an account, and what somebody may read as the maker all rest on these two. Frappe refuses others in an ordinary save, but
+  takes them as sent at a cancel and in the rows of a record, and asks for rights by the sent maker.
 - **Where:** guide [the owner](guides/owner-and-administrators.md); `custom_hr/record_maker.py`; `docs/upstream-customizations.md`, HRMS-6; tests `tests/test_record_maker.py`.
   AI-assisted by Claude Code.
 

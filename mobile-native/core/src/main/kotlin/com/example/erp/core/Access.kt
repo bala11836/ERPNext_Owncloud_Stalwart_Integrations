@@ -54,6 +54,9 @@ import java.time.LocalDateTime
  * | R22 | Read one personal record under More, group Work    | only who the server names (`answers_personal_records`: the owner, an HR Head   |
  * |     |                                                    | who is no administrator); never worked out from a role here                    |
  * |     |                                                    | ([personalRecords]). The server checks every call again                        |
+ * | R23 | Mailboxes under More, group Work                   | only who the server names (`decides_mailboxes`: an HR Head who is no           |
+ * |     |                                                    | administrator, the owner); never worked out from a role here                   |
+ * |     |                                                    | ([decidesMailboxes]). The server checks every call again                       |
  *
  * Faces of the team (FACES) has its own entry under More for everyone who may register faces (`sites[].may_register`,
  * P159); inside My team, "Mark by face" shows at a site where the person is the supervisor or the engineer, and "Faces
@@ -79,6 +82,8 @@ data class Facts(
     val requestsTeam: Boolean = false,
     /** R22: `answers_personal_records`: answers an administrator's question about one personal record. */
     val answersRecords: Boolean = false,
+    /** R23: `decides_mailboxes`: decides who opens a mailbox that is not their own. */
+    val decidesMailboxes: Boolean = false,
 )
 
 /**
@@ -128,6 +133,7 @@ object Access {
             mailboxes = (answer["mailboxes"] as? List<*>).orEmpty().filterIsInstance<String>().filter { it.isNotBlank() },
             registers = any("may_register"), hrHead = answer["hr_head"] == true, requestsTeam = any("may_request_team"),
             answersRecords = answer["answers_personal_records"] == true,
+            decidesMailboxes = answer["decides_mailboxes"] == true,
         )
     }
 
@@ -187,6 +193,9 @@ object Access {
 
     /** R22: the questions about one personal record (core PersonalRecords): only a clear yes of the server. */
     fun personalRecords(facts: Facts?): Boolean = facts?.answersRecords == true
+
+    /** R23: who opens a mailbox that is not their own (core Mailboxes): only a clear yes of the server. */
+    fun decidesMailboxes(facts: Facts?): Boolean = facts?.decidesMailboxes == true
 
     /**
      * R19: Faces to check (piece 2): a project manager; and the HR Head (P290: the first face of a site's only project

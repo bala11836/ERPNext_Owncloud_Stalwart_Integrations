@@ -4,6 +4,19 @@ What we decided and why, for anyone building a similar setup from scratch.
 Newest first. Each entry: **decision**, **why**, and where it lives. The
 discussion that led to a decision is not repeated here.
 
+### Sign in with the passkey at once, without typing the mail address (owner, 28 December 2026, P28, P198)
+
+- **Decided (owner):** "A it is": the sign-in page asks for the passkey by itself, with the QR code for the phone. "Use email instead" stays for whoever
+  needs it. "Powered by authentik" and the choice of language go from the sign-in pages; authentik stays named under About.
+- **How** (design): a passkey names its owner, so nobody has to say who they are first. A sign-in flow of its own, `cloud-signin`, asks for the key;
+  today's flow stays as it is behind "Use email instead". The new one has every rule of the old one, and the tool that installs it compares both and
+  refuses when one is missing.
+- **Opening the page ends nobody's login.** Only another person's proven key does.
+- **Alternatives:** the QR code hands the mail address to today's page (one step more, and a page that takes a name from outside); staying as it was.
+- **Limits:** which comes first, the QR code or the computer's own choice of keys, is the browser's decision. Not tried yet: a real phone, the Windows
+  client, our own sign-in service.
+- **Where:** guide `docs/guides/sign-in.md`; `integrations/authentik/signin-page/` (README: the order of installing, each check, the way back); `portal/sso.py`.
+
 ### The editor's pages in a browser process of their own (28 December 2026, P198)
 
 - **What:** every answer of the editor's address carries `Origin-Agent-Cluster: ?1`, and coming back to a page asks the server for the

@@ -13,12 +13,14 @@ Run in `ak shell` with a private profile (README.md):
 * **The old flow is not touched.** It stays the way with a name: for "Use email instead", for the phone app and for the outside readers.
 * **`<name>`** asks for a passkey with nobody known before it: authentik finds the person by the key. Every other step of the old flow is taken
   over behind it, with the same stage, policies and settings. What the old flow asks at its passkey step stands here right after the key, as a
-  refusal: a policy there would skip the key, and nobody is known yet.
+  refusal: a policy there would skip the key, and nobody is known yet. What stands on its login step stays there, and is asked once more just
+  before, so that a "no" comes while nobody's login has ended.
 * **`<name>-email`** is what "Use email instead" opens: it leads into the old flow and says where the person was going.
 * **The page** is authentik's own. The style sheet of the brand hides two lines and says two things in our words (AUTHENTIK-27).
 
 Written with AI assistance (Claude).
 """
+import hashlib
 import json
 import os
 import re
@@ -26,6 +28,7 @@ from pathlib import Path
 
 HEAD = '# Made by integrations/authentik/signin-page/signin_page.py; do not edit here.\n'
 SLUG = re.compile(r'[a-z0-9][a-z0-9_-]{0,60}')
+REFUSAL = 'cloud-recovery-deny'
 SAID, ASK, OTHER = 'Not signed in.', 'Show QR', 'Use email instead'       # agreed with the owner, 28 December 2026
 CSS_BEGIN = '/* signin-page: the passkey at once (P198); made by signin_page.py, do not edit */'
 CSS_END = '/* /signin-page */'
@@ -81,24 +84,48 @@ if http.method == "POST" and not request.context["flow_plan"].context.get("goaut
 return True
 '''
 
-# Just before the login, behind every rule there: a key of another person than the one still signed in here was proven. Their login ends now, with
-# all that hangs on it, and the new one starts in a session of its own. So does an administrator's who acts as somebody, whoever's key it is.
-# Says "no" always: the refusal it stands on is for an error only.
+# Just before the login, behind every refusal there. First it asks authentik's own engine what the steps from here to the login will say, with the
+# very rules that stand on them and the way flows/markers.py asks: when the login step's rule says no, this step refuses, and nobody's login has
+# ended. Then, if the proven key is another person's than the one still signed in here, that login ends, with all that hangs on it, and the new
+# one starts in a session of its own; so does an administrator's who acts as somebody, whoever's key it is.
 ROOM = COMMON + '''
 from django.contrib.auth import logout
 
 from authentik.core.middleware import SESSION_KEY_IMPERSONATE_USER
+from authentik.policies.engine import PolicyEngine
 from authentik.providers.oauth2.views.authorize import SESSION_KEY_LAST_LOGIN_UID
+from authentik.stages.user_login.models import UserLoginStage
 
-person = request.context.get("pending_user")
-if http.user.is_authenticated and person and person.pk and (person.pk != http.user.pk or SESSION_KEY_IMPERSONATE_USER in http.session):
+plan, person = request.context["flow_plan"], request.context.get("pending_user")
+if not (person and person.pk):
+    return True
+for step in plan.bindings[1:]:
+    engine = PolicyEngine(step, person, http)
+    engine.use_cache = False
+    engine.request.context["flow_plan"] = plan
+    engine.request.context.update(plan.context)
+    said = engine.build().result
+    if UserLoginStage.objects.filter(pk=step.stage_id).exists():
+        if not said.passing:
+            for message in said.messages:
+                ak_message(message)
+            return True
+        break
+    if said.passing:
+        return False            # a step another tool put in between: it speaks first, and nothing has ended
+else:
+    return True
+if http.user.is_authenticated and (person.pk != http.user.pk or SESSION_KEY_IMPERSONATE_USER in http.session):
     keep = {key: http.session[key] for key in (SESSION_KEY_GET, SESSION_KEY_HISTORY, SESSION_KEY_LAST_LOGIN_UID) if key in http.session}
     logout(http)
     for key, value in keep.items():
         http.session[key] = value
-    http.session[SESSION_KEY_PLAN] = request.context["flow_plan"]
+    http.session[SESSION_KEY_PLAN] = plan
 return False
 '''
+MARK = '# On the login step: '
+# What a rule on the login step may not read: it is something else in the new flow, or while an old login ends.
+ELSE = re.compile(r'http_request|\.obj\b|\.bindings\b|\.markers\b|flow_pk|["\']auth_method["\']|ak_client_ip')
 
 BACK = COMMON + '''
 to = going()[0] or inside(http.session.get(KEPT))
@@ -111,12 +138,12 @@ return True
 def names(p):
     n = p['name']
     return {'page': n, 'email': f'{n}-email', 'key': f'{n}-passkey', 'lead': f'{n}-by-name',
-            'way': f'{n}-way', 'begin': f'{n}-begin', 'back': f'{n}-back', 'room': f'{n}-room'}
+            'way': f'{n}-way', 'begin': f'{n}-begin', 'back': f'{n}-back', 'room': f'{n}-room', 'refused': f'{n}-refused'}
 
 
 def checked(profile):
     """The profile with its defaults, or ValueError naming every problem."""
-    p, problems = {'name': 'cloud-signin', 'refusal': 'cloud-recovery-deny', 'answer_rules': ['app-keys-handle'], **profile}, []
+    p, problems = {'name': 'cloud-signin', 'refusal': REFUSAL, 'answer_rules': ['app-keys-handle'], **profile}, []
     known = {'expect_base_url', 'brand_domain', 'signin_flow', 'name', 'refusal', 'answer_rules'}
     if set(p) - known:
         problems.append('not known: ' + ', '.join(sorted(set(p) - known)))
@@ -187,6 +214,7 @@ def _read(p):
     old passkey stage, the old flow)"""
     from authentik.flows.models import Flow, FlowStageBinding
     from authentik.policies.expression.models import ExpressionPolicy
+    from authentik.policies.models import Policy
     from authentik.stages.authenticator_validate.models import AuthenticatorValidateStage
     from authentik.stages.deny.models import DenyStage
     from authentik.stages.identification.models import IdentificationStage
@@ -195,9 +223,10 @@ def _read(p):
     flow = Flow.objects.filter(slug=p['signin_flow'], designation='authentication').first()
     if flow is None:
         return ['no sign-in flow ' + p['signin_flow']], {}, None, None
-    refusal = DenyStage.objects.filter(name=p['refusal']).first()
-    if refusal is None:
+    if p['refusal'] != REFUSAL and not DenyStage.objects.filter(name=p['refusal']).exists():
         problems.append('no deny stage ' + p['refusal'])
+    if flow.authentication not in ('none', 'require_unauthenticated'):
+        problems.append(f'{flow.slug} is only for some requests ({flow.authentication}): the new flow would be for all')
     asks = {s.pk: s for s in IdentificationStage.objects.all()}
     keys = {s.pk: s for s in AuthenticatorValidateStage.objects.all()}
     logins = set(UserLoginStage.objects.values_list('pk', flat=True))
@@ -215,8 +244,19 @@ def _read(p):
         problems.append('the step that asks for the name also asks for a password or a captcha: the passkey page would leave that out')
     if [r for r in _rules(first[0]) if r['enabled']]:
         problems.append('the step that asks for the name has rules of its own')
-    if [r for r in _rules(login[0]) if r['enabled']]:
-        problems.append('the login step has rules of its own: another person\'s login would have ended before they refuse')
+    marks = []
+    for r in _rules(login[0]):
+        if not r['enabled'] or not r['policy']:
+            continue                            # a group or a person: authentik asks for the person of the key, in both flows
+        q = Policy.objects.filter(pk=r['policy']).select_subclasses().first()
+        if not isinstance(q, ExpressionPolicy):
+            problems.append(f'{q.name} on the login step is of a kind this tool does not know: whether it holds the same there is not shown')
+        elif ELSE.search(q.expression) or p['signin_flow'] in q.expression:
+            problems.append(f'{q.name} on the login step reads what is different in the new flow ({(ELSE.search(q.expression) or [p["signin_flow"]])[0]})')
+        else:
+            marks.append(f'{MARK}{q.name} {hashlib.sha256(q.expression.encode()).hexdigest()}')
+    if _rules(login[0]) and (login[0].evaluate_on_plan or not login[0].re_evaluate_policies):
+        problems.append('the rules of the login step are not asked when the login comes: nobody is known at the start of the new flow')
     if list(use.device_classes) != ['webauthn'] or use.webauthn_user_verification != 'required' or use.not_configured_action != 'deny' \
             or not use.webauthn_allowed_device_types.exists() or use.last_auth_threshold not in ('seconds=0', 'minutes=0', 'hours=0'):
         problems.append('the passkey step does not ask for a passkey of an allowed kind, with the person checked, every time')
@@ -236,9 +276,10 @@ def _read(p):
     before += [_step(r) for r in rows if first[0].order < r.order < second[0].order]
     for rule in asked:
         # The same question, turned round: "no" there skipped the key and so led to a refusal; here "no" is the refusal itself, and so is an error.
-        before.append({'stage': refusal and refusal.pk, 'evaluate_on_plan': False, 're_evaluate_policies': True, 'policy_engine_mode': 'all',
+        before.append({'stage': None, 'evaluate_on_plan': False, 're_evaluate_policies': True, 'policy_engine_mode': 'all',
                        'invalid_response_action': 'retry', 'rules': [{**rule, 'negate': not rule['negate'], 'failure_result': True, 'order': 0}]})
-    return problems, {'key': stay, 'before': before, 'login': [_step(r) for r in rows if r.order >= login[0].order]}, use, flow
+    return problems, {'key': stay, 'before': before, 'login': [_step(r) for r in rows if r.order >= login[0].order],
+                      'marks': marks}, use, flow
 
 
 def _own_rule(policy):
@@ -251,17 +292,31 @@ def _own_step(stage, policy):
             'rules': _own_rule(policy)}
 
 
-def _wanted(kind, key, lead, rules, behind, p):
-    from authentik.stages.deny.models import DenyStage
+def _wanted(kind, key, lead, refused, rules, behind):
     if kind == 'email':
         return [_own_step(lead, rules['back'])]
-    room = _own_step(DenyStage.objects.get(name=p['refusal']), rules['room'])
+    room = _own_step(refused, rules['room'])
     ask = _own_step(key, rules['begin'])
-    return [_own_step(lead, rules['way']), {**ask, 'rules': ask['rules'] + behind['key']}, *behind['before'], room, *behind['login']]
+    return [_own_step(lead, rules['way']), {**ask, 'rules': ask['rules'] + behind['key']}, *[{**s, 'stage': s['stage'] or refused.pk} for s in behind['before']],
+            room, *behind['login']]
 
 
 RULES = {'way': WAY, 'begin': BEGIN, 'room': ROOM, 'back': BACK}
-KEPT_OF_FLOW = ('title', 'background', 'policy_engine_mode', 'compatibility_mode', 'layout', 'denied_action', 'authentication')
+KEPT_OF_FLOW = ('title', 'background', 'policy_engine_mode', 'compatibility_mode', 'layout', 'denied_action')
+
+
+def _sources(behind):
+    """The rules as they are written: with the room's own note of what stood on the login step, so a change of it is seen."""
+    return {k: HEAD + source + (''.join(line + '\n' for line in behind['marks']) if k == 'room' else '') for k, source in RULES.items()}
+
+
+def _words(p):
+    """What our own refusal says: the text of the refusal the sign-in has today, or authentik's own when there is none."""
+    from authentik.stages.deny.models import DenyStage
+    stage = DenyStage.objects.filter(name=p['refusal']).first()
+    return stage.deny_message if stage else ''
+
+
 KEPT_OF_KEY = ('not_configured_action', 'device_classes', 'last_auth_threshold', 'webauthn_user_verification')
 
 
@@ -270,10 +325,11 @@ def _have(p):
     from authentik.flows.models import Flow
     from authentik.policies.expression.models import ExpressionPolicy
     from authentik.stages.authenticator_validate.models import AuthenticatorValidateStage
+    from authentik.stages.deny.models import DenyStage
     from authentik.stages.redirect.models import RedirectStage
     n = names(p)
     return {**{k: Flow.objects.filter(slug=n[k]).first() for k in ('page', 'email')}, 'key': AuthenticatorValidateStage.objects.filter(name=n['key']).first(),
-            'lead': RedirectStage.objects.filter(name=n['lead']).first(), **{k: ExpressionPolicy.objects.filter(name=n[k]).first() for k in RULES}}
+            'lead': RedirectStage.objects.filter(name=n['lead']).first(), 'refused': DenyStage.objects.filter(name=n['refused']).first(), **{k: ExpressionPolicy.objects.filter(name=n[k]).first() for k in RULES}}
 
 
 def _steps(flow):
@@ -282,12 +338,19 @@ def _steps(flow):
 
 
 def _plain(rules):
-    """Rules without their place: all of them are asked, and other tools number them their own way."""
-    return sorted(({k: v for k, v in r.items() if k != 'order'} for r in rules), key=str)
+    """Rules without their numbers, one after the other as authentik asks them."""
+    return [{k: v for k, v in r.items() if k != 'order'} for r in rules]
 
 
 def _same(a, b):
-    return [{**s, 'rules': _plain(s['rules'])} for s in a] == [{**s, 'rules': _plain(s['rules'])} for s in b]
+    return [_seen(s) for s in a] == [_seen(s) for s in b]
+
+
+def _seen(step):
+    """A step to compare: its rules one after the other as authentik asks them, except on the passkey step, where another tool numbers its own."""
+    from authentik.stages.authenticator_validate.models import AuthenticatorValidateStage
+    rules = [{k: v for k, v in r.items() if k != 'order'} for r in step['rules']]
+    return {**step, 'rules': sorted(rules, key=str) if AuthenticatorValidateStage.objects.filter(pk=step['stage']).exists() else rules}
 
 
 def _brand(p):
@@ -317,20 +380,24 @@ def _look(p):
         problems.append('no brand ' + p['brand_domain'])
     if problems:
         return problems, changes
-    for kind, source in RULES.items():
-        if have[kind] is None or have[kind].expression != HEAD + source:
+    for kind, source in _sources(behind).items():
+        if have[kind] is None or have[kind].expression != source:
             changes.append('policy ' + n[kind])
+    noted = [line for line in (have['room'].expression if have['room'] else '').split('\n') if line.startswith(MARK)]
+    changes += [f'the rule {line[len(MARK):].rpartition(" ")[0]} on the login step of {old.slug} was changed: read it, then apply' for line in noted if line not in behind['marks']]
+    if have['refused'] is None or have['refused'].deny_message != _words(p):
+        changes.append('stage ' + n['refused'])
     key, lead = have['key'], have['lead']
     if key is None or any(getattr(key, f) != getattr(use, f) for f in KEPT_OF_KEY) or list(key.webauthn_hints) != ['hybrid'] \
             or set(key.webauthn_allowed_device_types.values_list('pk', flat=True)) != set(use.webauthn_allowed_device_types.values_list('pk', flat=True)):
         changes.append('stage ' + n['key'])
     if lead is None or (lead.mode, lead.keep_context, lead.target_flow_id) != ('flow', True, old.pk):
         changes.append('stage ' + n['lead'])
-    ready = all(have[k] is not None for k in ('key', 'lead', *RULES))
+    ready = all(have[k] is not None for k in ('key', 'lead', 'refused', *RULES))
     for kind in ('page', 'email'):
         flow = have[kind]
-        wanted = [] if not ready else _wanted(kind, key, lead, have, behind, p)
-        if flow is None or flow.designation != 'authentication' or any(getattr(flow, f) != getattr(old, f) for f in KEPT_OF_FLOW):
+        wanted = [] if not ready else _wanted(kind, key, lead, have['refused'], have, behind)
+        if flow is None or (flow.designation, flow.authentication) != ('authentication', 'none') or any(getattr(flow, f) != getattr(old, f) for f in KEPT_OF_FLOW):
             changes.append('flow ' + n[kind])
         elif not ready or not _same(_steps(flow), wanted):
             changes.append(f'flow {n[kind]}: its steps are not those of {old.slug}')
@@ -354,6 +421,8 @@ def _names_the_flow(p):
     for row in [*ExpressionPolicy.objects.all(), *PropertyMapping.objects.all()]:
         if word(p['signin_flow'], row.expression) and not word(n['page'], row.expression):
             out.append(f'{row.name} names {p["signin_flow"]} and not {n["page"]}: run its own tool with both')
+        elif row.name == 'unformat-login-claim' and not (word(n['page'], row.expression) and word(p['signin_flow'], row.expression)):
+            out.append(f'{row.name} does not name both {p["signin_flow"]} and {n["page"]}: run its own tool with both')
     return out
 
 
@@ -432,6 +501,7 @@ def apply(profile, receipt_path):
     from authentik.flows.models import Flow
     from authentik.policies.expression.models import ExpressionPolicy
     from authentik.stages.authenticator_validate.models import AuthenticatorValidateStage
+    from authentik.stages.deny.models import DenyStage
     from authentik.stages.redirect.models import RedirectStage
     p = checked(profile)
     problems, changes = _look(p)
@@ -449,17 +519,18 @@ def apply(profile, receipt_path):
         receipt.write_text(json.dumps({'profile': p}, indent=2) + '\n', encoding='utf-8')
     with transaction.atomic():
         _, behind, use, old = _read(p)
-        rules = {k: ExpressionPolicy.objects.update_or_create(name=n[k], defaults={'expression': HEAD + source, 'execution_logging': False})[0]
-                 for k, source in RULES.items()}
+        rules = {k: ExpressionPolicy.objects.update_or_create(name=n[k], defaults={'expression': source, 'execution_logging': False})[0]
+                 for k, source in _sources(behind).items()}
+        refused, _ = DenyStage.objects.update_or_create(name=n['refused'], defaults={'deny_message': _words(p)})
         key, _ = AuthenticatorValidateStage.objects.update_or_create(name=n['key'], defaults={
             **{f: getattr(use, f) for f in KEPT_OF_KEY}, 'webauthn_hints': ['hybrid']})
         key.webauthn_allowed_device_types.set(use.webauthn_allowed_device_types.all())
         lead, _ = RedirectStage.objects.update_or_create(name=n['lead'], defaults={'mode': 'flow', 'keep_context': True, 'target_flow': old})
         for kind in ('page', 'email'):
             flow, _ = Flow.objects.update_or_create(slug=n[kind], defaults={
-                'name': n[kind], 'designation': 'authentication', **{f: getattr(old, f) for f in KEPT_OF_FLOW}})
+                'name': n[kind], 'designation': 'authentication', 'authentication': 'none', **{f: getattr(old, f) for f in KEPT_OF_FLOW}})
             _put(flow, _rules(old))
-            _put_steps(flow, _wanted(kind, key, lead, rules, behind, p))
+            _put_steps(flow, _wanted(kind, key, lead, refused, rules, behind))
         brand = _brand(p)
         brand.branding_custom_css = css_with_block(brand.branding_custom_css, css(p))
         brand.save(update_fields=['branding_custom_css'])
@@ -519,7 +590,7 @@ def rollback(receipt_path):
     with transaction.atomic():
         moved = switch_off(p)
         have = _have(p)
-        for kind in ('page', 'email', 'key', 'lead', *RULES):      # a flow takes its steps and their rules with it
+        for kind in ('page', 'email', 'key', 'lead', 'refused', *RULES):      # a flow takes its steps and their rules with it
             if have[kind] is not None:
                 have[kind].delete()
         brand = _brand(p)

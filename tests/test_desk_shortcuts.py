@@ -1,7 +1,7 @@
 """The person's menu, "Shortcuts", "Minimise" and About (owner, 28 December 2026).
 
-- One list of the keys, portal/shortcuts.json. `Listed` fails when a source below handles a key that is in no line and not in
-  `unlisted` either. Another program's keys join by adding its file to SOURCES.
+- One list of the keys, portal/shortcuts.json. `Listed` fails when a source below handles a key that is in no line of its own program
+  and in none of its `unlisted` entries ("in") either. Another program's keys join by adding its file to SOURCES.
 - The box shows only what works on this computer.
 - About in three parts, without a Close button; "More" opens a column to the right.
 
@@ -20,23 +20,40 @@ ROOT = Path(__file__).resolve().parents[1]
 PORTAL = ROOT / 'erpnext_drive_integrations/portal'
 LIST = json.loads((PORTAL / 'shortcuts.json').read_text(encoding='utf-8'))
 MAIN = ['ownCloud Infinite Scale', 'ONLYOFFICE Docs', 'Stalwart', 'Paperless-ngx', 'Synapse', 'authentik']
-# The Desk's own keys, the calculator's, the Windows client's and the search field of Admin's pages.
-SOURCES = ('erpnext_drive_integrations/www/place_holder.html', 'integrations/desktop-client/app/src/core.js',
-           'erpnext_drive_integrations/public/admin_console/core.js')
+# Each source, its name in "in" of `unlisted`, and the parts of the list that are its own.
+SOURCES = {'erpnext_drive_integrations/www/place_holder.html': ('desk', ('Desk', 'Calculator')),
+           'integrations/desktop-client/app/src/core.js': ('windows', ('Desk', 'Apps and Browser')),
+           'erpnext_drive_integrations/public/admin_console/core.js': ('admin', ('Admin pages',))}
 # A key's name as a browser tells it; other texts the sources compare with (an error's code, a sign of the calculator) are none.
 NAME = re.compile(r'^(?:[^\s]| |F\d{1,2}|Key[A-Z]|Arrow(?:Left|Right|Up|Down)|Page(?:Up|Down)|Backquote|Semicolon|Space|Tab|Enter|Escape|Home|End|Insert|'
                   r'Delete|Backspace|Control|Shift|Alt|Meta|ContextMenu|PrintScreen|BrowserRefresh)$')
 WORDS = re.compile(r"'((?:app|tab)-(?:next|previous)|commands|home)'")
+KEY, TEXT = r'(?:\bkey|\bcode|\bk|\bl)\b', r'''(['"`])((?:(?!\1).)*)\1'''
+ENTRY = re.compile(r'''(?:^|[{,])\s*(?:['"]([^'"]+)['"]|(\w+))\s*:''')
+ONLY_KEY = re.compile(r'^(?:F\d{1,2}|Key[A-Z]|Arrow\w+|Page(?:Up|Down)|Backquote|Semicolon|Escape|Insert|Delete|Backspace|ContextMenu|PrintScreen|BrowserRefresh)$')
 
 
 def handled(text):
-    """The keys a source compares with, and the words it makes of them."""
-    found = re.findall(r"(?:\.(?:key|code)|\bk|\bl)\s*===?\s*'([^']*)'", text)
-    return {k for k in found if NAME.match(k)} | set(WORDS.findall(text))
+    """The keys a source compares with or looks up."""
+    found = [m[-1] for m in re.findall(KEY + r'\s*[!=]==?\s*' + TEXT, text)] + [m[1] for m in re.findall(TEXT + r'\s*[!=]==?\s*(?:\w+\.)*' + KEY, text)]
+    for part in re.findall(r'\[([^\[\]]*)\]\)?\s*\.(?:includes|has|indexOf)\(\s*(?:\w+\.)*' + KEY, text):
+        found += [t[1] for t in re.findall(TEXT, part)]
+    found += [m[1] for m in re.findall(r'\bcase\s+' + TEXT + r'\s*:', text)]
+    for part in re.findall(r'\{([^{}]*)\}\s*\[\s*(?:\w+\.)*' + KEY, text):
+        found += [a or b for a, b in ENTRY.findall(part)]
+    # a table with a name, used somewhere else: only names that can be nothing but a key
+    found += [k for k in (a or b for a, b in ENTRY.findall(text)) if ONLY_KEY.match(k)]
+    return {k for k in found if NAME.match(k)}
 
 
-def listed():
-    return {c for app in LIST['apps'] for line in app['keys'] for c in line['code']} | {c for u in LIST['unlisted'] for c in u['code']}
+def words(text, program):
+    """What the Desk and the Windows client make of a key; elsewhere such a word is something else."""
+    return set(WORDS.findall(text)) if program in ('desk', 'windows') else set()
+
+
+def listed(program, parts):
+    return ({c for app in LIST['apps'] if app['name'] in parts for line in app['keys'] for c in line['code']}
+            | {c for u in LIST['unlisted'] if program in u['in'] for c in u['code']})
 
 
 def for_desk():
@@ -48,13 +65,30 @@ def for_desk():
 
 class Listed(unittest.TestCase):
     def test_every_key_the_code_handles_is_in_the_list(self):
-        for name in SOURCES:
-            keys = handled((ROOT / name).read_text(encoding='utf-8'))
+        for name, own in SOURCES.items():
+            text = (ROOT / name).read_text(encoding='utf-8')
+            keys = handled(text) | words(text, own[0])
             self.assertTrue(keys, name)
-            self.assertEqual(sorted(keys - listed()), [], name + ': add the key to portal/shortcuts.json')
+            self.assertEqual(sorted(keys - listed(*own)), [], name + ': add the key to portal/shortcuts.json')
 
     def test_a_new_key_is_found(self):
         self.assertEqual(handled("if(e.key==='F7'||e.code === 'KeyJ')x();if(k==='Insert')y();e.code==='too-large'"), {'F7', 'KeyJ', 'Insert'})
+
+    PLANTED = ("if(e.key==='%s')x();", "if(e.key!=='%s')return;", 'if(e.code == "%s")x();', "if('%s'===k)x();", "if(['Escape','%s'].includes(e.key))x();",
+               'if(new Set(["%s"]).has(input.key))x();', "switch(e.key){case '%s':x();}", 'switch(k){case "%s": x();}', "const go={%s:x}[e.key];",
+               "const go={ArrowDown:1,'%s':2}[e.key];", 'const TABLE = {\n  "%s": x,\n};')
+
+    def test_a_planted_key_fails_in_each_form_and_each_source(self):
+        for name, own in SOURCES.items():
+            text = (ROOT / name).read_text(encoding='utf-8')
+            for form in self.PLANTED:
+                self.assertEqual(handled(text + '\n' + form % 'F7') - listed(*own), {'F7'}, (name, form))
+
+    def test_a_key_of_another_program_is_no_excuse(self):
+        client = 'integrations/desktop-client/app/src/core.js'
+        text = (ROOT / client).read_text(encoding='utf-8')
+        for form in self.PLANTED:
+            self.assertEqual(handled(text + '\n' + form % 'Delete') - listed(*SOURCES[client]), {'Delete'}, form)
 
     def test_the_form(self):
         for app in LIST['apps']:
@@ -62,7 +96,8 @@ class Listed(unittest.TestCase):
                 self.assertLessEqual(set(line), {'keys', 'does', 'on', 'code', 'needs'})
                 self.assertTrue(line['keys'] and line['does'] and line['code'] and line['on'])
                 self.assertLessEqual(set(line['on']), {'windows', 'thin', 'browser'})
-        self.assertTrue(all(u['code'] and u['why'] for u in LIST['unlisted']))
+        self.assertTrue(all(u['code'] and u['why'] and u['in'] and set(u['in']) <= {own[0] for own in SOURCES.values()} for u in LIST['unlisted']))
+        self.assertLessEqual({part for own in SOURCES.values() for part in own[1]}, {app['name'] for app in LIST['apps']})
 
     def test_the_page_gets_no_names_of_the_source_and_opens_without_the_list(self):
         module = for_desk()

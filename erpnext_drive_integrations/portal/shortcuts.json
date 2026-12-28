@@ -28,8 +28,10 @@
   {"keys": ["/"], "does": "Go to the search field", "on": ["windows", "thin", "browser"], "code": ["/"]}]}
 ],
 "unlisted": [
- {"code": ["F5", "BrowserRefresh", "F4", "R", "r", "N", "n"], "why": "They do nothing on purpose: no page loads again and the window never closes by a key."},
- {"code": ["Home"], "why": "With Alt the key before 28 December 2026, still works. In an open menu: its first line."},
- {"code": ["End"], "why": "Moves inside an open menu, as Home does."},
- {"code": [".", ",", "*", "%", "x", "X"], "why": "Typed into the calculator like the digits."}
+ {"code": ["F5", "BrowserRefresh", "F4", "R", "r", "N", "n"], "in": ["desk", "windows"], "why": "They do nothing on purpose: no page loads again and the window never closes by a key."},
+ {"code": ["Home"], "in": ["desk", "windows"], "why": "With Alt the key before 28 December 2026, still works. In an open menu: its first line."},
+ {"code": ["End"], "in": ["desk"], "why": "Moves inside an open menu, as Home does."},
+ {"code": [".", ",", "*", "%", "x", "X", "/", "+", "-"], "in": ["desk"], "why": "Typed into the calculator like the digits."},
+ {"code": ["ArrowUp", "ArrowDown", "Escape"], "in": ["admin"], "why": "Move in the list, and back out of a page or the search field."},
+ {"code": ["Shift", "Alt", "Meta"], "in": ["windows"], "why": "Held together with another key; alone they do nothing."}
 ]}

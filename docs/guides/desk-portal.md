@@ -642,7 +642,7 @@ so both windows show the same.
 only when the program names it (`over-web`, `put-away`, `keys-1228`, `over-1228`).
 
 **The small window on a thin client.** The Desk asks with `{type:'thinclient-over-ask', id, on:true, box}` (the box in the page's pixels) and opens one empty window only after
-`{type:'thinclient-over', id, ok:true}`; no answer within 1.5 seconds or another one: the Browser goes away meanwhile. The window holds a picture of the box, names as text, and
+`{type:'thinclient-over', id, ok:true}`; no answer within 1.5 seconds or another one, no window, or one without the keyboard a second later: the Browser goes away meanwhile. The window holds a picture of the box, names as text, and
 no script; it is given no way back to the Desk. A key or a click there is done to the same line of the box in the page, and to nothing else. It ends with the box (`on:false`),
 and when the thin client closes it, that is cancel. A quick press opens none. While a helper sees the screen it is not used. Code: `layThin`, `smallDraw`; test: `SmallWindow` in
 `tests/test_desk_over_web.py`, with a stand-in for the thin client.

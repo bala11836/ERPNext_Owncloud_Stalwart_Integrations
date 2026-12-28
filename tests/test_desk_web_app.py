@@ -297,7 +297,7 @@ const post=(path,data)=>{calls.push(data===undefined?[path]:[path,data]);return 
 const say=()=>{};const state={open:false};const appShown=[];
 class MutationObserver{constructor(fn){observers.push(fn);}observe(){}}
 const addEventListener=(type,fn)=>{listeners[type]=fn;};
-let current=false,sent=false,openedAt=0,firstLook=true;const helpCover={on:()=>false};const wcWeb=null,appSwitchModel=()=>({});
+let current=false,sent=false,openedAt=0,firstLook=true;const helpCover={on:()=>false};const wcWeb=null,thinClient=false,appSwitchModel=()=>({});
 """
 
 PROBE_RUN = r"""

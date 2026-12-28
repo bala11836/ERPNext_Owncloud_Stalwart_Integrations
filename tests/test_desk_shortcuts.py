@@ -30,6 +30,8 @@ NAME = re.compile(r'^(?:[^\s]| |F\d{1,2}|Key[A-Z]|Arrow(?:Left|Right|Up|Down)|Pa
 WORDS = re.compile(r"'((?:app|tab)-(?:next|previous)|commands|home)'")
 KEY, TEXT = r'(?:\bkey|\bcode|\bk|\bl)\b', r'''(['"`])((?:(?!\1).)*)\1'''
 ENTRY = re.compile(r'''(?:^|[{,])\s*(?:['"]([^'"]+)['"]|(\w+))\s*:''')
+NAMES = ('ArrowLeft ArrowRight ArrowUp ArrowDown PageUp PageDown Backquote Semicolon Space Tab Enter Escape Home End Insert Delete Backspace Control '
+         'Shift Alt Meta ContextMenu PrintScreen BrowserRefresh').split() + ['F%d' % n for n in range(1, 25)] + ['Key' + c for c in 'ABCDEFGHIJKLMNOPQRSTUVWXYZ']
 ONLY_KEY = re.compile(r'^(?:F\d{1,2}|Key[A-Z]|Arrow\w+|Page(?:Up|Down)|Backquote|Semicolon|Escape|Insert|Delete|Backspace|ContextMenu|PrintScreen|BrowserRefresh)$')
 
 
@@ -43,6 +45,15 @@ def handled(text):
         found += [a or b for a, b in ENTRY.findall(part)]
     # a table with a name, used somewhere else: only names that can be nothing but a key
     found += [k for k in (a or b for a, b in ENTRY.findall(text)) if ONLY_KEY.match(k)]
+    # a list, a Set or a Map with a name, asked with the key
+    for name in set(re.findall(r'(\w+)\.(?:includes|has|get|indexOf)\(\s*(?:\w+\.)*' + KEY, text)):
+        for part in re.findall(r'\b' + re.escape(name) + r'\s*=\s*(?:new (?:Set|Map)\()?(\[.*?\])\s*\)?\s*[;,\n]', text, re.S):
+            found += [t[1] for t in re.findall(TEXT, part[:2000])]
+    # a regular expression tried on the key, and the key in small letters
+    for part in re.findall(r'/((?:\\.|[^/\n])+)/\w*\.test\(\s*(?:\w+\.)*' + KEY, text):
+        found += [w for w in re.findall(r'\w+', part) if ONLY_KEY.match(w)]
+    small = [m[1] for m in re.findall(KEY + r'\.toLowerCase\(\)\s*[!=]==?\s*' + TEXT, text)]
+    found += [next((k for k in NAMES if k.lower() == w), w) for w in small]
     return {k for k in found if NAME.match(k)}
 
 
@@ -76,13 +87,15 @@ class Listed(unittest.TestCase):
 
     PLANTED = ("if(e.key==='%s')x();", "if(e.key!=='%s')return;", 'if(e.code == "%s")x();', "if('%s'===k)x();", "if(['Escape','%s'].includes(e.key))x();",
                'if(new Set(["%s"]).has(input.key))x();', "switch(e.key){case '%s':x();}", 'switch(k){case "%s": x();}', "const go={%s:x}[e.key];",
-               "const go={ArrowDown:1,'%s':2}[e.key];", 'const TABLE = {\n  "%s": x,\n};')
+               "const go={ArrowDown:1,'%s':2}[e.key];", 'const TABLE = {\n  "%s": x,\n};',
+               "const K=['%s'];if(K.includes(e.key))x();", "const SOME=new Set(['Escape', '%s']);if(SOME.has(e.key))x();",
+               'const DO = new Map([["%s", x]]);\nDO.get(event.key)?.();', "if(/^(Escape|%s)$/.test(e.key))x();")
 
     def test_a_planted_key_fails_in_each_form_and_each_source(self):
         for name, own in SOURCES.items():
             text = (ROOT / name).read_text(encoding='utf-8')
-            for form in self.PLANTED:
-                self.assertEqual(handled(text + '\n' + form % 'F7') - listed(*own), {'F7'}, (name, form))
+            for form in self.PLANTED + ("if(e.key.toLowerCase()==='%s')x();",):
+                self.assertEqual(handled(text + '\n' + form % ('f7' if 'toLowerCase' in form else 'F7')) - listed(*own), {'F7'}, (name, form))
 
     def test_a_key_of_another_program_is_no_excuse(self):
         client = 'integrations/desktop-client/app/src/core.js'

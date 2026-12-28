@@ -446,6 +446,26 @@ if(click){for(const e of[new PointerEvent('pointerdown',o),new MouseEvent('click
             self.run_on(page, 1000)
             self.assertEqual(page.evaluate('WEBNOW.said'), ['hide', 'show'])
 
+    def test_a_window_without_the_keyboard_or_that_cannot_be_drawn(self):
+        for what, broken in (('no keyboard', 'w.document.hasFocus=()=>false'), ('not drawn', "Object.defineProperty(w.document.head,'replaceChildren',{value(){throw new Error('no');}})")):
+            page = self.outside()
+            page.evaluate("()=>{const open=window.open;window.open=(...a)=>{const w=open(...a);" + broken + ";return w;};}")
+            self.tell(page, 'commands')
+            page.wait_for_timeout(60)
+            self.run_on(page, 2000)
+            self.assertEqual([a['on'] for a in self.to_thin(page)], [True, False], what)
+            for _ in range(100):
+                if len(page.context.pages) == 1:
+                    break
+                page.wait_for_timeout(20)
+            self.assertEqual((len(page.context.pages), page.evaluate('WEBNOW.said'), page.locator('#ph-commands').is_visible()), (1, ['hide'], True), what)
+
+    def test_a_window_that_has_the_keyboard_stays(self):
+        page = self.outside()
+        self.over(page, 'commands')
+        self.run_on(page, 3000)
+        self.assertEqual(([a['on'] for a in self.to_thin(page)], len(page.context.pages), page.evaluate('WEBNOW.said')), ([True], 2, []))
+
     def test_closed_before_the_answer(self):
         page = self.outside()
         page.evaluate('TC=null')

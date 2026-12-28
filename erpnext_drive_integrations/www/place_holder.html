@@ -1194,8 +1194,10 @@ async function layThin(on){const el=on?openNow()[0]:null;if(on?small?.el===el:!s
  const r=el.getBoundingClientRect(),box={x:Math.round(r.left),y:Math.round(r.top),width:Math.ceil(r.width),height:Math.ceil(r.height)},s=small={id:'o'+(++smallNo),el};
  const ok=await askOver(s.id,true,box);if(small!==s)return;
  if(ok)try{s.win=window.open('','ph-over-'+s.id,'popup,width='+box.width+',height='+box.height);}catch(_){}
- if(!s.win){smallEnd();laid=false;layNo=true;place();return;}
- smallDraw(s);}
+ if(!s.win){smallNot();return;}
+ try{smallDraw(s);}catch(_){smallNot();}}
+/* No small window, or one without the keyboard: the Browser goes away meanwhile and the box stands in the page. */
+function smallNot(){smallEnd();laid=false;layNo=true;place();}
 /* The page's own rules, as they hold for this page's width and not for the small window's. */
 function smallRules(rules){let out='';for(const r of rules)out+=r instanceof CSSMediaRule?matchMedia(r.conditionText).matches?smallRules(r.cssRules):'':r.cssText+'\n';return out;}
 function smallDraw(s){const w=s.win,d=w.document,el=s.el,style=d.createElement('style'),shell=d.importNode(el,false);let field=null,from=[],to=[];try{w.opener=null;}catch(_){}
@@ -1225,8 +1227,9 @@ function smallDraw(s){const w=s.win,d=w.document,el=s.el,style=d.createElement('
  d.addEventListener('mousedown',e=>{if(e.target!==field)e.preventDefault();},true);
  d.addEventListener('click',e=>{if(small!==s||e.target===field)return;e.preventDefault();const t=mine(e.target);if(t&&t!==el)t.dispatchEvent(new MouseEvent('click',{bubbles:true,cancelable:true}));},true);
  s.follow=new MutationObserver(s.draw);s.follow.observe(el,{subtree:true,childList:true,characterData:true,attributes:true});s.follow.observe(root,{attributes:true});document.addEventListener('focusin',s.draw);
- s.gone=()=>smallEnd();addEventListener('pagehide',s.gone);
- s.watch=setInterval(()=>{if(small!==s)return;if(w.closed){smallEnd(true);layEnded();}else if(helpCover.on())place();},150);
+ /* A window that came too late for the thin client stands behind the Browser: it never has the keyboard. */
+ let had=false;const since=Date.now();s.gone=()=>smallEnd();addEventListener('pagehide',s.gone);
+ s.watch=setInterval(()=>{if(small!==s)return;if(w.closed){smallEnd(true);layEnded();return;}if(helpCover.on()){place();return;}had=had||d.hasFocus();if(!had&&Date.now()-since>=1000)smallNot();},150);
  (field||w).focus();}
 /* The client ended it by itself: the box closes. */
 function layEnded(){if(!laid)return;laid=false;layTurn++;body.classList.remove('ph-over');deskKeys.cancel?.();closePops();for(const e of openNow())if(LAID.has(e.id)&&e.open)e.close();}

@@ -479,7 +479,24 @@ class DrawnFenceTest {
         val limits = DrawnFence.limits(mapOf("min_area_m2" to 100, "max_area_m2" to 500000, "max_points" to 50, "margin_m" to 40))!!
         assertEquals("Check-ins up to 40 m outside the line still count as inside.", DrawnFence.marginWords(limits))
         assertNull(DrawnFence.marginWords(FenceShape.DEFAULT_LIMITS))
-        assertEquals("Drawn on the map. It counts for attendance only after it is approved and you or the project manager check in inside it once.", DrawnFence.CONFIRM_ON_SITE)
+        assertEquals("Counts after approval and one check-in inside by you or the project manager.", DrawnFence.CONFIRM_ON_SITE)
+    }
+
+    /** The short sentences letter by letter (owner, 28 December 2026, #225, 8145928105); the page's own three are in DrawFenceScreenTest. */
+    @Test
+    fun theShortSentencesAreTheAgreedOnes() {
+        assertEquals("Or put the cross on a building.", DrawnFence.USE_HOW)
+        assertEquals("Can be 10–20 m off. Leave extra room.", DrawnFence.ROUGH)
+        assertEquals("Can be 10–20 m off.", DrawnFence.ROUGH_OFF)
+        assertEquals("Sides cross. Move a corner.", FenceShape.CROSSES)
+        assertEquals("Too small. Draw around the whole place.", FenceShape.TOO_SMALL)
+        assertEquals("Inner yard included.", DrawnFence.USE_YARD)
+        assertEquals("No building here. Move the cross or tap the corners.", DrawnFence.USE_NONE)
+        assertEquals("Two buildings here. Move the cross closer to one.", DrawnFence.USE_SEVERAL)
+        assertEquals("6 corners set. Check them.", DrawnFence.useFollows(6))
+        assertEquals("4 corners set. Check them.", DrawnFence.useFollows(4))
+        assertEquals("Replace your 1 corner?", DrawnFence.useQuestion(1))
+        assertEquals("Replace your 4 corners?", DrawnFence.useQuestion(4))
     }
 
     @Test

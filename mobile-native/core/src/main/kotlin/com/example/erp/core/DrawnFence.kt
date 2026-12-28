@@ -88,8 +88,8 @@ object FenceShape {
     val DEFAULT_LIMITS = Limits(100.0, 50_000_000.0, 500)
 
     const val TOO_FEW = "A fence needs at least 3 corners."
-    const val CROSSES = "Two sides of the fence cross. Move a corner so that no sides cross."
-    const val TOO_SMALL = "The fence is too small for a place of work. Draw it around the whole place."
+    const val CROSSES = "Sides cross. Move a corner."
+    const val TOO_SMALL = "Too small. Draw around the whole place."
     const val TOO_LARGE = "The fence is larger than one site may be. Draw a smaller one, or split it into zones."
 
     /** F6 (owner, 22 December 2026, #476): a drawing over the largest drawn area; the server's site_boundary.DRAWN_TOO_LARGE. */
@@ -433,26 +433,26 @@ object DrawnFence {
     const val SITE_MAP = "erpnext_drive_integrations.custom_hr.site_map.site_map"
 
     const val MAP_NOT_READY = "The site map is not ready yet. Walk the edge instead."
-    const val CONFIRM_ON_SITE = "Drawn on the map. It counts for attendance only after it is approved and you or the project manager check in inside it once."
-    const val ROUGH_OFF = "A line drawn on this picture can be 10 to 20 m off."
-    const val ROUGH = "$ROUGH_OFF Draw around the whole working area with extra room."
+    const val CONFIRM_ON_SITE = "Counts after approval and one check-in inside by you or the project manager."
+    const val ROUGH_OFF = "Can be 10–20 m off."
+    const val ROUGH = "$ROUGH_OFF Leave extra room."
 
-    // ---- F24-F26: "Use this building" (P379); the sentences word for word as agreed (owner, 24 December 2026, #225, 8029565549, 8030625296).
+    // ---- F24-F26: "Use this building" (P379); the sentences word for word as agreed (owner, 24 December 2026, #225, 8029565549, 8030625296; the short ones 28 December 2026, 8145928105).
 
     const val USE_BUILDING = "Use this building"
-    const val USE_HOW = "Or put the cross on a building, then tap Use this building."
-    const val USE_YARD = "The open yard inside the building is part of the fence too."
+    const val USE_HOW = "Or put the cross on a building."
+    const val USE_YARD = "Inner yard included."
     const val USE_REPLACE = "Replace my corners"
     const val USE_KEEP = "Keep my corners"
     const val USE_ALREADY = "The fence already follows this building."
-    const val USE_NONE = "No building at the cross. Move the map until the cross is on the building. New buildings may be missing on this map; then tap the corners yourself."
-    const val USE_SEVERAL = "Two buildings are equally near the cross. Move the map until the cross is on the one you mean."
+    const val USE_NONE = "No building here. Move the cross or tap the corners."
+    const val USE_SEVERAL = "Two buildings here. Move the cross closer to one."
     const val USE_SMALL = "This building is too small for a fence. Nothing was changed. Draw the fence around the whole place."
     const val USE_DAMAGED = "The outline of this building cannot be used. Nothing was changed. Tap the corners yourself."
     const val USE_FLAT_NOW = "The map is flat now. Tap Use this building again."
 
-    fun useFollows(corners: Int) = "The fence now follows this building: $corners corners. Check them, and move a corner where needed."
-    fun useQuestion(corners: Int) = "Replace the $corners corners you drew with the corners of this building?"
+    fun useFollows(corners: Int) = "$corners corners set. Check them."
+    fun useQuestion(corners: Int) = "Replace your $corners ${if (corners == 1) "corner" else "corners"}?"
     fun useLarge(limitM2: Double) = "This building is larger than ${FenceShape.hectares(limitM2)}, the most that may be drawn on the map. Nothing was changed."
     fun useMany(limit: Int) = "This building has more than $limit corners, so it cannot be used. Nothing was changed. Tap the corners yourself."
 

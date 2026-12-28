@@ -1382,20 +1382,18 @@ discussion that led to a decision is not repeated here.
 - **The full-screen drawing page and its texts (agreed: owner, 24 December 2026 (#225, 8030625296)):** on a phone the map fills
   the page; what is said and done stands in a dock under it. A thin cross in the middle marks where "Add corner" puts a corner;
   a tap on a corner only picks it, for "Delete corner N", "Move" or "Cancel". Corners change on the flat map only.
-  Above "Save with your fingerprint" stands "A line drawn on this picture can be 10 to 20 m off." (agreed: owner,
-  24 December 2026 (#225, 8032500598)).
+  Above "Save with your fingerprint" stands "Can be 10–20 m off." (agreed: owner,
+  24 December 2026 (#225, 8032500598); shortened 28 December 2026 (#225, 8145928105)).
+- **The buttons always stay in sight, and the short sentences (agreed: owner, 28 December 2026 (#225, 8145928105)):** while a fence is
+  drawn, "Use this building", "Undo", "Add corner" and "Done" stay in sight, also with the phone lying down and the largest letters;
+  words that do not fit scroll. The page's sentences while drawing and before signing are the short ones of that comment.
 - **"Use this building" (P379; agreed with its texts: owner, 24 December 2026 (#225, 8029565549, 8030625296)):** the building at
   the cross, on it or at most 10 m from its edge, has a thick edge, and one tap makes its outer edge the corners of the drawing;
   corners already there only after a question, and one "Undo" brings them back. It is never simplified: a limit it breaks is said
   and nothing changes. No change on the server; it checks the sent fence as any other. Our own choices, to be tried on a phone:
   - "Equally near" is less than 1 m apart when the cross is beside both; on a building it is that one.
-  - The button stands fixed on its own row while the map keeps 276 dp (its least height, 212 dp, and the row's own 64) and three lines
-    of the words stay in sight. The words give the row its room, not the map, so that at the start the credit's sentence stays as whole as without it;
-    the words that no longer fit scroll. Upright that is from about 495 dp of page at normal text, 580 dp at 1.3 and 625 dp at double
-    size, so on common phones at normal and larger text (a page of 640 dp and more at every size); on a phone
-    lying down the title goes last on a low page, and it is from about 266, 286 and 332 dp where "Undo", "Add corner" and "Done" fit in one row,
-    and from about 330, 350 and 396 dp where they need two (a narrow phone, or double size; up to 8 dp more in Outdoor). On a lower page,
-    so at double size on common phones lying down, the button scrolls with the words.
+  - The words give the button its room, not the map, so that at the start the credit's sentence stays as whole as without it.
+    On a page under 480 dp lying down, Back stands on the map and the title after the words.
   - The tap takes the building with the thick edge, also while the map still glides.
   - After the tap the map zooms so that the whole building is in view, its middle under the cross. In a U-shaped building that middle may lie
     outside the walls, and then the building is marked only when the cross is near one of them.

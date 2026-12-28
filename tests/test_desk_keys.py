@@ -3,7 +3,7 @@ Desk, the same on a thin client and in the Windows client (integrations/desktop-
 
 | Keys | What they do |
 | Ctrl + the key above Tab (Shift: back) | the applications in rotation; "User", the person's menu, is one of the stops |
-| Ctrl+Tab (Shift: back) | the tabs of the application in front |
+| Ctrl+Tab (Shift: back) | the tabs of the application in front, the most recently used first |
 | Alt+Space | the command box |
 | Alt+Home | the Desk's Home |
 | F5, Ctrl+R, Ctrl+F5, Ctrl+Shift+R, Ctrl+N, Alt+F4 | nothing |
@@ -200,7 +200,7 @@ class InABrowser(shared.Browser):
             page.keyboard.press(key)
             self.settle(page)
             seen.append(now())
-        self.assertEqual(seen, ['Alerts', 'Devices', 'Admin', 'Devices'])
+        self.assertEqual(seen, ['Alerts', 'Admin', 'Alerts', 'Devices'], 'the two last used; with Shift the least used')
         page.evaluate("document.querySelector('[data-app-id=drive]').click();document.querySelector('[data-app-id=admin]').click()")
         self.assertEqual(now(), 'Devices', 'the last tab stays')
         page.keyboard.press('Control+PageDown')
@@ -217,7 +217,7 @@ class InABrowser(shared.Browser):
         page.keyboard.press('Control+Tab')
         self.settle(page)
         self.assertEqual(page.locator('#ph-filetabs [aria-selected=true]').inner_text(), 'Alerts')
-        page.evaluate("ON.key({key:'tab-previous'});ON.key('nonsense')")
+        page.evaluate("ON.key({key:'tab-next'});ON.key('nonsense');ON.key('ctrl-up')")
         self.assertEqual(page.locator('#ph-filetabs [aria-selected=true]').inner_text(), 'Admin')
 
     def test_a_quick_press_told_by_the_program_after_ctrl_was_let_go(self):

@@ -269,7 +269,7 @@ PROBE_STUBS = r"""
 const calls=[],listeners={},observers=[],pops=[{hidden:true}],dialogs=[];let dpr=1.25,bottom=45;
 const window={get devicePixelRatio(){return dpr;}};
 const $=id=>({getBoundingClientRect:()=>({bottom})});
-const document={querySelectorAll:()=>pops,querySelector:q=>dialogs.find(d=>d.open)||null,body:{}};
+const document={querySelectorAll:()=>[...pops,...dialogs.filter(d=>d.open)],body:{}};
 const attrs={};const button={setAttribute:(k,v)=>{attrs[k]=v;},removeAttribute:k=>{delete attrs[k];},
  addEventListener:(type,fn,capture)=>{listeners['button-'+type+(capture?'-capture':'')]=fn;}};
 const strip={querySelectorAll:()=>[]};const markStatus=()=>{};const closePops=()=>{pops[0].hidden=true;};
@@ -277,7 +277,7 @@ const post=(path,data)=>{calls.push(data===undefined?[path]:[path,data]);return 
 const say=()=>{};const state={open:false};const appShown=[];
 class MutationObserver{constructor(fn){observers.push(fn);}observe(){}}
 const addEventListener=(type,fn)=>{listeners[type]=fn;};
-let current=false,sent=false,openedAt=0,firstLook=true;const helpCover={on:()=>false};
+let current=false,sent=false,openedAt=0,firstLook=true;const helpCover={on:()=>false};const wcWeb=null,appSwitchModel=()=>({});
 """
 
 PROBE_RUN = r"""
@@ -321,7 +321,7 @@ class WebBelowTheDeskBar(unittest.TestCase):
         self.assertIn("const barTop=()=>Math.ceil(Math.max(1,$('ph-top').getBoundingClientRect().bottom)*(window.devicePixelRatio||1));", BLOCK)
 
     def test_desk_menus_and_dialogs_are_never_under_the_web_window(self):
-        self.assertIn("const covered=()=>[...document.querySelectorAll('.ph-pop,.ph-test-refresh')].some(e=>!e.hidden)||!!document.querySelector('dialog[open]');", BLOCK)
+        self.assertIn("const openNow=()=>[...document.querySelectorAll('.ph-pop,.ph-test-refresh,#ph-switcher,#ph-tabswitch,dialog[open]')].filter(e=>!e.hidden),covered=()=>openNow().length>0;", BLOCK)
         self.assertIn("new MutationObserver(()=>place()).observe(document.body,{subtree:true,attributes:true,attributeFilter:['hidden','open']});", BLOCK)
 
     def test_the_web_window_ending_by_itself_brings_back_the_app_it_covered(self):

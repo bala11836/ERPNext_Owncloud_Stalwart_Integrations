@@ -1,7 +1,7 @@
 """P277 additions of 20 December 2026 (owner: "ALL GOES INTO THIS BUILD. I NEED IT TODAY"), thin clients only:
 
 | Situation | What shows | Choices |
-| Alt+Tab, Alt held | A strip in the middle of the screen: the applications' icons and names, most recent first, the chosen one marked | Tab: next; Shift+Tab: back; let go of Alt: switch; Escape: close without switching |
+| Alt+Tab, Alt held | A strip above the middle of the screen: the applications' icons and names, most recent first, the chosen one marked | Tab: next; Shift+Tab: back; let go of Alt: switch; Escape: close without switching |
 | A quick Alt+Tab | Nothing (no strip) | Swaps the two most recent applications |
 | The person's menu | "Desk N · Thin client v1.N" on one line at the top ("Desk N" only with 2 or more desks; the version only when known) | — |
 
@@ -114,9 +114,9 @@ class SwitchGlue(unittest.TestCase):
 
     def test_keys_on_the_desk(self):
         self.assertIn("document.addEventListener('keydown',e=>{const k=deskKey(e);if(k){e.preventDefault();e.stopPropagation();deskKeys.press(k,'page');return;}", SWITCH)
-        self.assertIn("if(switcher.open&&e.key==='Escape')", SWITCH)
-        self.assertIn("document.addEventListener('keyup',e=>{if(e.key==='Control')upAt=Date.now();if(switcher.open&&(e.key==='Control'||!e.ctrlKey)){e.preventDefault();finishSwitch();}},true);", SWITCH)
-        self.assertIn("document.addEventListener('pointermove',e=>{if(switcher.open&&!e.ctrlKey&&idle)finishSwitch();},true);", SWITCH)
+        self.assertIn("if(!Object.values(IN_POPUP).includes(e.key))return;", SWITCH)
+        self.assertIn("document.addEventListener('keyup',e=>{if(e.key==='Control')upAt=Date.now();if(hold&&(e.key===hold||(holdTold&&e.key==='Control'))){e.preventDefault();endHold();return;}if(kind&&(e.key==='Control'||!e.ctrlKey)){e.preventDefault();finishSwitch();}},true);", SWITCH)
+        self.assertIn("document.addEventListener('pointermove',e=>{if(kind&&!e.ctrlKey&&idle)finishSwitch();},true);", SWITCH)
         # a quick press swaps without the strip flashing up
         self.assertIn('later=setTimeout(paintSwitch,150);', SWITCH)
 
@@ -135,13 +135,14 @@ class SwitchGlue(unittest.TestCase):
         self.assertIn("return;}if(key==='ctrl-up')deskKeys.up();else deskKeys.press(key,'page');", SWITCH)
 
     def test_the_strip_names_and_icons_as_text_and_copies(self):
-        self.assertIn("const nameOf=id=>id==='web'?'Web':id==='calc'?'Calculator':id==='user'?'User':(manifest.get(id)?.name||id);", SWITCH)
+        self.assertIn("const nameOf=id=>id==='web'?'Browser':id==='calc'?'Calculator':id==='user'?'User':(manifest.get(id)?.name||id);", SWITCH)
         self.assertIn("name.textContent=nameOf(id);", SWITCH)
-        self.assertIn("b.setAttribute('aria-selected',String(i===st.at));", SWITCH)
+        self.assertIn("el.setAttribute('aria-selected',String(i===st.at));", SWITCH)
         self.assertIn('return own.cloneNode(true);', SWITCH)
         self.assertNotIn('innerHTML', SWITCH)
         self.assertIn('<div id="ph-switcher" role="listbox" aria-label="Applications" hidden></div>', PAGE)
-        self.assertIn('#ph-switcher{position:fixed;left:50%;top:50%;transform:translate(-50%,-50%);', PAGE)
+        self.assertIn('#ph-switcher{bottom:52%;', PAGE)
+        self.assertIn('#ph-tabswitch{top:52%;', PAGE)
 
     def test_the_most_recent_follows_the_desks_one_show(self):
         self.assertIn("appShown.push(id=>{current=manifest.has(id)?id:'';switcher.used(current);});", SWITCH)
@@ -176,17 +177,17 @@ class WebInTheSwitcher(unittest.TestCase):
         self.assertIn("if(typeof webForSwitch==='object')Object.assign(webForSwitch,{open:()=>state.open,front:()=>current,show:()=>void openWeb(''),leave:()=>{current=false;sent=false;mark(false);}});", self.WEB)
 
     def test_chosen_it_shows_as_the_web_button_does(self):
-        self.assertIn("if(id==='web'){afterWeb=false;if(calcForSwitch.hide)calcForSwitch.hide();if(!webFront()&&webForSwitch.show)webForSwitch.show();return;}", SWITCH)
+        self.assertIn("if(id==='web'){afterWeb=false;if(calcForSwitch.hide)calcForSwitch.hide();const open=()=>{if(!webFront()&&webForSwitch.show)webForSwitch.show();};if(hold)afterHold=open;else open();return;}", SWITCH)
         self.assertIn("async function openWeb(site){const was=sent,my=++turn;current=true;mark(true);closePops();if(typeof webForSwitch==='object')webForSwitch.shown?.();sent=true;openedAt=Date.now();if(helpCover.on()){await helpCover.covered();/* the person went on meanwhile */if(!current||!sent||covered())return;}try{await post('/web/show'", self.WEB)
 
     def test_alt_tab_in_the_web_window_counted_by_the_thin_client(self):
         self.assertIn("if(Number.isInteger(s?.switched)){if(switched!==null&&s.switched>switched){const was=current;current=false;sent=false;mark(false);if(was||state.open)webForSwitch.cameBack?.();}switched=s.switched;}".replace("webForSwitch.cameBack", "if(typeof webForSwitch==='object')webForSwitch.cameBack"), self.WEB)
         # the status is read again whenever the Desk gets the focus back
         self.assertIn("addEventListener('focus',()=>void tick(true));", self.WEB)
-        self.assertIn("webForSwitch.cameBack=()=>{if(switcher.open)return;switcher.used('web');afterWeb=true;known();if(!switcher.step(false,'web'))return;paintSwitch();idle=setTimeout(finishSwitch,3000);};", SWITCH)
+        self.assertIn("webForSwitch.cameBack=()=>{if(kind)return;switcher.used('web');afterWeb=true;known();if(!switcher.step(false,'web'))return;kind='app';paintSwitch();idle=setTimeout(finishSwitch,3000);};", SWITCH)
 
     def test_a_key_reaching_the_desk_while_web_was_in_front(self):
-        self.assertIn("function fromWeb(){if(!webFront())return false;if(webForSwitch.leave)webForSwitch.leave();switcher.used('web');afterWeb=true;return true;}", SWITCH)
+        self.assertIn("if(webForSwitch.leave)webForSwitch.leave();switcher.used('web');afterWeb=true;return true;}", SWITCH)
         self.assertIn("const came=fromWeb(),at=came?'web':front();", SWITCH)
         self.assertIn("if(!switcher.step(back,at))return;", SWITCH)
 

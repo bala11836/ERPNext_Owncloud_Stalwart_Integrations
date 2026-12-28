@@ -3828,7 +3828,7 @@ the phone's own list with it): `custom_hr.api.admin_role_set`, `custom_hr.api.ad
 `custom_hr.personal_api.owner_window_open`, `custom_hr.personal_api.message_hold`,
 `custom_hr.personal_api.message_decide`,
 `custom_hr.site_zones.decide_zone`, `custom_hr.site_zones.propose_circle`, `custom_hr.site_zones.retire_zone`,
-`custom_hr.site_zones.zone_settings`, `phone_app.api.number_check_in_person`,
+`custom_hr.site_zones.zone_settings`, `outside_access.api.release`, `phone_app.api.number_check_in_person`,
 `phone_app.api.number_check_receiver_add`, `phone_app.api.number_check_receiver_remove`,
 `team_tasks.areas.area_answer`, `team_tasks.areas.area_let_in`, `team_tasks.areas.area_room`, `team_tasks.areas.area_take_back`,
 `private_network.api.approve`, `private_network.api.expire`, `private_network.api.one_time_key`,

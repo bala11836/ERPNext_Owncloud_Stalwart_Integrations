@@ -163,7 +163,7 @@ object ChatStore {
      * that number is missing (chat not opened since an update) or cannot be read; a sign-in on a new store leaves 0 ([ChatLink.signedIn]). The safe is asked before
      * this store's lock is taken (as [goodbye]). While chat is open the higher of the two numbers: a message just handed
      * over that the library has not named yet is only in the one [note] wrote before. Read in the order a message goes
-     * (typed, noted, queued), so one that moves on meanwhile is counted twice at worst, never left out.
+     * (typed, noted, queued), so one that moves on meanwhile is counted twice at worst, never left out (but when the phone could not write the number).
      */
     fun unsentCount(context: Context): Int? {
         val typed = unsent.size

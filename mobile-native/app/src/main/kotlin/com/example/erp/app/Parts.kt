@@ -208,7 +208,7 @@ fun SignOutDialog(onSignOut: () -> Unit, onCancel: () -> Unit, list: Boolean = t
     val late by produceState(false, read == null) {
         value = false
         if (read == null) {
-            withContext(Dispatchers.IO) { delay(UNSENT_WAIT_MS) }
+            withContext(Dispatchers.Default) { delay(UNSENT_WAIT_MS) } // apart from the reads, which may hang
             value = true
         }
     }

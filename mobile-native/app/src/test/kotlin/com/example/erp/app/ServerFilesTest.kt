@@ -932,19 +932,32 @@ class ServerFilesTest {
         assertEquals(4, times(DriveFiles.DETAILS))
     }
 
-    /** DF8b: asked to wait (a 429 without a code): said, and read again by itself; no file is fetched by it. */
+    /** DF8b: asked to wait (a 429 without a code), on every page: said, and read again by itself; no file is fetched by it. */
     @Test
     fun filesAskedToWaitAreReadAgainByThemselves() {
-        replies[DriveFiles.PLACES] = Reply.Answer(429)
+        for (method in listOf(DriveFiles.PLACES, DriveFiles.MINE, DriveFiles.FOLDER, DriveFiles.DETAILS)) replies[method] = Reply.Answer(429)
+        fun waitsThen(method: String, good: Reply? = null) {
+            waitFor(com.example.erp.core.Why.SLOW_DOWN.sentence)
+            shown(com.example.erp.core.Recovery.BY_ITSELF_SOON)
+            absent(com.example.erp.core.Recovery.BY_ITSELF)
+            noButton("Try again")
+            assertEquals(method, 1, times(method))
+            if (good == null) replies.remove(method) else replies[method] = good
+            passNow()
+        }
         showFiles()
-        waitFor(com.example.erp.core.Why.SLOW_DOWN.sentence)
-        shown(com.example.erp.core.Recovery.BY_ITSELF_SOON)
-        absent(com.example.erp.core.Recovery.BY_ITSELF)
-        assertEquals(0, compose.onAllNodes(hasText("Try again") and hasClickAction()).fetchSemanticsNodes().size)
-        replies.remove(DriveFiles.PLACES)
-        passNow()
+        waitsThen(DriveFiles.PLACES)
         shown("Site A")
-        assertEquals(2, times(DriveFiles.PLACES))
+        tap("My links")
+        waitsThen(DriveFiles.MINE)
+        shown("Vendor A")
+        back()
+        tap("Site A")
+        waitsThen(DriveFiles.FOLDER)
+        tap("site.png")
+        waitsThen(DriveFiles.DETAILS, details("site.png", "image/png", 5000, image = true))
+        compose.waitUntil(WAIT_MS) { compose.onAllNodes(hasText("Open") and hasClickAction()).fetchSemanticsNodes().isNotEmpty() }
+        for (method in listOf(DriveFiles.MINE, DriveFiles.FOLDER, DriveFiles.DETAILS)) assertEquals(method, 2, times(method))
         assertTrue(fetched.isEmpty())
     }
 

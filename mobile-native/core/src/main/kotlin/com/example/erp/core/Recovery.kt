@@ -186,10 +186,15 @@ class Recovery(private val spread: Spread = Spread.NONE) {
 
         /**
          * R13, R15: why a page that keeps a server failure's "Try again" (the admin's lists, Files) still reads again by
-         * itself after [reply]: no connection, or asked to wait. null: anything else; a server failure too, which such a
-         * page does not tell from a refusal without a code.
+         * itself after [reply]: no connection, or asked to wait. null: anything else, a server failure too.
          */
         fun waits(reply: Reply): Why? = HrRead.why(reply)?.takeIf { (it == Why.NO_CONNECTION || it == Why.SLOW_DOWN) && retries(reply) }
+
+        /**
+         * Whether a list read before still helps after [reply]: nothing was refused, the company system was not reached,
+         * asked to wait or failed (a 5xx without a code). A refusal, by its status or any code, and an unsafe connection: no.
+         */
+        fun keeps(reply: Reply): Boolean = waits(reply) != null || (reply is Reply.Answer && reply.status >= 500 && reply.fields["code"] == null)
 
         /** Said under a reading that a pass reads again (R11). */
         const val BY_ITSELF = "It is read again by itself when the connection is back."

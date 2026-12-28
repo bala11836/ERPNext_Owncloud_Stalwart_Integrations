@@ -111,8 +111,9 @@ tap leads to a finished screen. This folder currently holds the foundation every
     (by the answer's code, R13). Cockpit's attendance, My attendance, My team, Inbox, approvals and sign-up checks do
     not yet carry the reason out of their reads: a refusal there is read again at the passes (a read only; cleanup row).
     The admin's pages and Files are read again only without a connection or when asked to wait (a 429 without a code;
-    `Recovery.waits`), and say so under the reason; a failing server keeps "Try again" there, as it is not told from a
-    refusal. No such reading runs beside a typed form, an open step or a step on its way.
+    `Recovery.waits`), and say so under the reason; a failing server keeps "Try again" there. No such reading runs
+    beside a form that would be sent (a site, a setting's new value, a reason), an open step or a step on its way; the
+    words typed to search on People and Settings stay while the list is read.
     Nothing that decides, approves, pays or signs is automatic. One write is (OUT-2, MD 8 Dec): an own check-in or
     check-out whose answer was lost waits in the outbox for its minutes, and while it waits each pass runs the outbox,
     which asks `request_status` and sends the same request, unchanged, only when it never arrived (`ResendLost`).
@@ -1213,7 +1214,8 @@ tap leads to a finished screen. This folder currently holds the foundation every
   without `number_receiver`, every wipe and sign-out empty the file. The page says only how many wait. A sealed list that cannot be read is never replaced by the
   next message: the page asks before it is removed, and new ones are sealed beside it until then; one message that cannot be read stays in the list the same way (P370). Not yet: check-ins and hand-overs while the app is
   closed or locked, and `receiver_wake` (cleanup 3.58). Without signal a list read before stays on screen "As of 10:42,
-  no connection" and is read again by itself. "Block this person now" (`person_block`, MD-3) on a phone's page: a reason of 5 to 1,000
+  no connection", closed to every step, and is read again by itself; so it is after "wait" or a failing server (a 5xx
+  without a code) came between, but a refusal or an unsafe connection ends it for good (`Recovery.keeps`). "Block this person now" (`person_block`, MD-3) on a phone's page: a reason of 5 to 1,000
   characters, the fingerprint, one request ID; each of its three steps is said in words, and "Partly done. See what
   failed below." when one failed. Its request ID, like every admin step's, is kept in memory only: an app that is closed
   before the answer comes sends a new one next time (the server's steps then mostly find nothing to do, and its log may

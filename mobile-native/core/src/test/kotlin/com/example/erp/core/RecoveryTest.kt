@@ -18,6 +18,17 @@ class RecoveryTest {
     /** A pass now, so the next ones are timed from here. */
     private fun started(): Recovery = Recovery().apply { known(true); arrived(0); assertTrue(pass(0, open)) }
 
+    /** What was read before helps on after no connection, "wait" and a failing server; never after a refusal, whatever its status. */
+    @Test
+    fun aRefusalEndsWhatWasReadBefore() {
+        val coded = mapOf("code" to "refused")
+        for (kept in listOf(Reply.NoConnection("no signal"), Reply.Answer(429), Reply.Answer(500), Reply.Answer(503))) assertEquals(kept.toString(), true, Recovery.keeps(kept))
+        for (ended in listOf(
+            Reply.Answer(401), Reply.Answer(403), Reply.Answer(404), Reply.Answer(417), Reply.Answer(417, fields = coded),
+            Reply.Answer(429, fields = coded), Reply.Answer(503, fields = coded), Reply.Unsafe("SSLPeerUnverifiedException"),
+        )) assertEquals(ended.toString(), false, Recovery.keeps(ended))
+    }
+
     /** R13, R15: the admin's lists and Files: only no connection and a 429 without a code. */
     @Test
     fun r15WhatAnAdminListWaitsFor() {

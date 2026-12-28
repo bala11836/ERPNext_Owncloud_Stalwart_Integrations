@@ -65,7 +65,7 @@ class ServerZones(private val reader: Transport, writer: Transport, tracer: Trac
 
     private fun <T> read(method: String, args: Map<String, String?>, parse: (Map<String, String?>) -> T?): Listed<T> {
         val reply = reader.call(method, args, UUID.randomUUID().toString())
-        problem(reply)?.let { return Listed(null, it, offline = reply is Reply.NoConnection) }
+        problem(reply)?.let { return Listed(null, it, offline = reply is Reply.NoConnection, keeps = com.example.erp.core.Recovery.keeps(reply)) }
         return parse((reply as Reply.Answer).fields)?.let { Listed(it, null) } ?: Listed(null, Zones.UNREADABLE)
     }
 

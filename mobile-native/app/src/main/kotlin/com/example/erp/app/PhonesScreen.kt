@@ -57,10 +57,11 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
-/** A list as read: [value] with the time it was read, or [problem] in words ([offline]: no connection) and [why] the server gave none. [waits]: why it can be read again by itself (core `Recovery.waits`), null: only by a tap. */
+/** A list as read: [value] with the time it was read, or [problem] in words ([offline]: no connection) and [why] the server gave none. [waits]: why it can be read again by itself (core `Recovery.waits`), null: only by a tap. [keeps]: the list read before may be shown again later (core `Recovery.keeps`); not after a refusal. */
 class Listed<out T>(
     val value: T?, val problem: String?, val offline: Boolean = false, val at: LocalDateTime = LocalDateTime.now(), val why: com.example.erp.core.Why? = null,
     val waits: com.example.erp.core.Why? = if (offline) com.example.erp.core.Why.NO_CONNECTION else null,
+    val keeps: Boolean = waits != null,
 )
 
 /**
@@ -83,7 +84,7 @@ class ServerAdminLists(
 
     private fun <T> read(method: String, args: Map<String, String?> = emptyMap(), parse: (Map<String, String?>) -> T?): Listed<T> {
         val reply = reader.call(method, args, UUID.randomUUID().toString())
-        AdminLists.listProblem(reply)?.let { return Listed(null, it, offline = reply is Reply.NoConnection, why = com.example.erp.core.HrRead.why(reply), waits = com.example.erp.core.Recovery.waits(reply)) }
+        AdminLists.listProblem(reply)?.let { return Listed(null, it, offline = reply is Reply.NoConnection, why = com.example.erp.core.HrRead.why(reply), waits = com.example.erp.core.Recovery.waits(reply), keeps = com.example.erp.core.Recovery.keeps(reply)) }
         return parse((reply as Reply.Answer).fields)?.let { Listed(it, null) } ?: Listed(null, com.example.erp.core.Why.UNREADABLE.sentence)
     }
 
@@ -124,7 +125,7 @@ class ServerAdminLists(
      */
     fun computerChange(id: String): Listed<ComputerChange> {
         val reply = reader.call(ComputerChanges.READ, mapOf("change" to id), UUID.randomUUID().toString())
-        ComputerChanges.problem(reply)?.let { return Listed(null, it, offline = reply is Reply.NoConnection, why = com.example.erp.core.HrRead.why(reply)?.takeIf { com.example.erp.core.Recovery.retries(reply) }) }
+        ComputerChanges.problem(reply)?.let { return Listed(null, it, offline = reply is Reply.NoConnection, why = com.example.erp.core.HrRead.why(reply)?.takeIf { com.example.erp.core.Recovery.retries(reply) }, keeps = com.example.erp.core.Recovery.keeps(reply)) }
         val fields = (reply as Reply.Answer).fields
         return ComputerChanges.read(id, fields, ServerAttendance.nested(fields["default"]))?.let { Listed(it, null) } ?: Listed(null, com.example.erp.core.Why.UNREADABLE.sentence)
     }
@@ -132,12 +133,12 @@ class ServerAdminLists(
     /** b113: the sites and the choices for a site (`setup_options`), read together. */
     fun siteSetup(): Listed<Pair<List<SiteRow>, SetupOptions>> {
         val sites = read(com.example.erp.core.HrRead.LIST, AdminPhone.SITE_LIST_ARGS) { AdminPhone.sites(ServerAttendance.nested(it["value"])) }
-        val list = sites.value ?: return Listed(null, sites.problem, sites.offline, waits = sites.waits)
+        val list = sites.value ?: return Listed(null, sites.problem, sites.offline, waits = sites.waits, keeps = sites.keeps)
         val options = read(AdminPhone.SETUP_OPTIONS) { f ->
             fun n(key: String) = ServerAttendance.nested(f[key])
             AdminPhone.options(n("companies"), n("projects"), n("shifts"), n("users"), n("assets"))
         }
-        return options.value?.let { Listed(list to it, null) } ?: Listed(null, options.problem, options.offline, waits = options.waits)
+        return options.value?.let { Listed(list to it, null) } ?: Listed(null, options.problem, options.offline, waits = options.waits, keeps = options.keeps)
     }
 
     /** b113: one site with its members and assets, as the form edits it. */
@@ -242,9 +243,8 @@ internal fun <T> rememberListed(version: Int, byItself: Boolean = false, read: (
         val now = OfflineReads.within({ Listed<T>(null, com.example.erp.core.Why.NO_CONNECTION.sentence, offline = true) }) { read() }
         val before = last
         shown = if (now.offline && before != null) Listed(before.value, asOf(before.at), offline = true, at = before.at) else now
-        // Any other answer without a list ends the one before: it may be a refusal. A busy server ends it too, on the safe
-        // side: [Listed] does not tell the two apart for sure (a refusal in a 417 has the same [Listed.why]).
-        if (!now.offline) last = now.takeIf { it.value != null }
+        // A refusal or an unsafe connection ends the list before for good; no connection, "wait" or a failing server keeps it.
+        if (now.value != null) last = now else if (!now.keeps) last = null
         passing = false
     }
     AutoRecover(byItself && shown?.waits != null && !passing && !AdminListIds.sending) { passing = true; pass++ }

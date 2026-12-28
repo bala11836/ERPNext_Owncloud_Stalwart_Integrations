@@ -822,9 +822,9 @@ class AdminListsScreensTest {
     }
 
     /** The phones list "as of" its time, after a refused step (the only step sent). */
-    private fun phonesAsOf() {
+    private fun phonesAsOf(show: Boolean = true) {
         answers += Reply.Answer(417, fields = mapOf("code" to "refused"))
-        showPhones()
+        if (show) showPhones()
         tap("Engineer Two")
         reason("Found it in the site office")
         tap("Lift the removal with your fingerprint")
@@ -894,19 +894,76 @@ class AdminListsScreensTest {
         }
     }
 
-    /** After a refusal the list read before it is gone: a later tap without a connection never shows it again. */
+    /** After a refusal (also one in a 417) or an unsafe connection the list read before it is gone: a later tap without a connection never shows it again. */
     @Test
     fun aRefusalEndsTheListReadBefore() {
+        val good = phones
+        val refusals = listOf(
+            Reply.Answer(403) to com.example.erp.core.Why.NOT_ALLOWED.sentence,
+            Reply.Answer(417, fields = mapOf("code" to "refused")) to com.example.erp.core.Why.SERVER_FAILED.sentence,
+            Reply.Unsafe("SSLPeerUnverifiedException") to com.example.erp.core.UNSAFE,
+        )
+        for ((round, refusal) in refusals.withIndex()) {
+            if (round > 0) {
+                phones = good
+                tap("Try again")
+                compose.waitUntil(WAIT_MS) { phoneOpens() }
+            }
+            phonesAsOf(show = round == 0)
+            if (round == 0) compose.runOnIdle { slowNow() } // nothing ticks after it: "Try again" stays
+            phones = refusal.first
+            tap("Try again")
+            shown(refusal.second)
+            absent("Supervisor One")
+            phones = noConnection
+            tap("Try again")
+            shown(com.example.erp.core.Why.NO_CONNECTION.sentence)
+            absent("Supervisor One")
+            absent(", no connection.")
+        }
+    }
+
+    /** A failing server or "wait" is no refusal: the list read before is hidden then, and shown "as of" its time without a connection, closed. */
+    @Test
+    fun aFailureOrAWaitKeepsTheListReadBefore() {
         phonesAsOf()
-        phones = Reply.Answer(403)
         compose.runOnIdle { slowNow() }
-        tap("Try again")
-        shown(com.example.erp.core.Why.NOT_ALLOWED.sentence)
-        phones = noConnection
-        tap("Try again")
-        shown(com.example.erp.core.Why.NO_CONNECTION.sentence)
-        absent("Supervisor One")
-        absent(", no connection.")
+        for ((answer, words) in listOf(Reply.Answer(503) to com.example.erp.core.Why.SERVER_FAILED.sentence, Reply.Answer(429) to com.example.erp.core.Recovery.BY_ITSELF_SOON)) {
+            phones = answer
+            tap("Try again")
+            shown(words)
+            absent("Supervisor One")
+            phones = noConnection
+            tap("Try again")
+            shown(", no connection.")
+            shown("Supervisor One")
+            assertTrue("closed to every step", !phoneOpens())
+        }
+        assertEquals("nothing is ever sent by a reading", 1, sent.size)
+    }
+
+    /** A pass's own reading that hangs ends at the read limit: the list "as of" its time stays with its line, and the next pass reads again. */
+    @Test
+    fun aPassThatHangsEndsAtTheReadLimitAndTheNextOneReads() {
+        val good = phones
+        val held = CountDownLatch(1)
+        phonesAsOf()
+        val before = reads.get()
+        OfflineReads.limitMs = 500
+        try {
+            hang = held
+            compose.waitUntil(WAIT_MS) { passNow(); compose.waitForIdle(); reads.get() > before + 1 }
+            shown(", no connection.")
+            shown("Supervisor One")
+            shown(com.example.erp.core.Recovery.BY_ITSELF)
+            phones = good
+            hang = null
+            compose.waitUntil(WAIT_MS) { passNow(); compose.waitForIdle(); phoneOpens() }
+            absent(", no connection.")
+        } finally {
+            held.countDown()
+            OfflineReads.limitMs = OfflineReads.LIMIT_MS
+        }
     }
 
     /** Asked to wait (a 429 without a code): both lists say so and are read again by themselves; no "connection" in the words. */

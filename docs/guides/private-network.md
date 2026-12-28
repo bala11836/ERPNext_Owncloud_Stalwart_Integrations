@@ -212,11 +212,14 @@ REST calls, register HEADSCALE-1, `api.py` the page's calls, `desk.py` the menu 
 
 Refusals: "Not permitted" (not an administrator), "This is not the code a stick shows", "Type the code again to
 confirm", "Type the device name to confirm", "Type the tag to confirm", "This tag is not offered here", "A key lasts
-1 to 24 hours", "Unknown device", and the control server's status ("could not be reached", "answered 401"). `another_server` (error log): something else answers at `base_url`; the person reads "could not be reached".
+1 to 24 hours", "Unknown device", and the control server's status ("could not be reached", "answered 401"). `another_server` (error log, once an hour while it lasts, from the Devices page, the list of thin clients and the admin board): something else
+answers at `base_url`; the person reads "could not be reached".
 
 **Who answers is asked first** (28 December 2026). On the test site `base_url` held a container's address. After a restart that address belonged to
 another of our containers: the list stayed empty, phones were not removed from the private network, and the key was sent there. So the control server must say who it
-is, asked without the key, before the first call with it; a redirect is not followed. It guards against a mix-up, not against a program that pretends.
+is, asked without the key, before the first call with it; a redirect is not followed. It guards against a mix-up, not
+against an attacker inside the container network: a program there can pretend, and the name is looked up again between this question and the call
+with the key.
 
 **Setup checklist.** 1. On the control server, `headscale apikeys create --expiration 90d`. 2. Put
 `cloud_private_network` (the control server's name, never a container's address; key; service user) in the ERP's deployment profile and deploy. 3. Open Devices as

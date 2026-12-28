@@ -52,7 +52,8 @@ def _devices():
         return None, False
     try:
         nodes = headscale.Headscale(settings).nodes()
-    except headscale.HeadscaleError:
+    except headscale.HeadscaleError as error:
+        headscale.log_another_server(error)
         return {'error': 'The control server could not be reached.'}, True
     return rules.devices_summary(network_rules.devices(nodes)), True
 

@@ -2,6 +2,7 @@
 the control server (Headscale v0.29's REST API, faked here), and the page's calls on a fake site with the real
 module. The API key is never returned, shown or logged."""
 import datetime
+import http.client
 import io
 import json
 import sys
@@ -272,6 +273,29 @@ class Client(unittest.TestCase):
         with self.assertRaises(headscale.HeadscaleError):
             headscale.Headscale(rules.settings(RAW), opener=down).nodes()
 
+    def test_an_answer_that_cannot_be_read_never_breaks_the_page(self):
+        class Deep(FakeAnswer):
+            def read(self, *_size):
+                return b'[' * 200000 if not _size else (b'[' * 200000)[:_size[0]]
+
+        class Broken(FakeAnswer):
+            def read(self, *_size):
+                raise http.client.IncompleteRead(b'{')
+        for where in ('/version', '/node'):
+            for what in ('status line', 'deep', 'broken off'):
+                server = FakeServer()
+
+                def answer(request, timeout=None):
+                    if not request.full_url.endswith(where):
+                        return server(request, timeout)
+                    if what == 'status line':
+                        raise http.client.BadStatusLine('SSH-2.0')
+                    return (Deep if what == 'deep' else Broken)({})
+                with self.assertRaises(headscale.HeadscaleError, msg=(where, what)) as caught:
+                    headscale.Headscale(rules.settings(RAW), opener=answer).nodes()
+                self.assertEqual((str(caught.exception), caught.exception.code),
+                                 ('The control server could not be reached.', 'another_server' if where == '/version' else ''), (where, what))
+
     def test_register_tag_expire(self):
         new = self.client.register('hskey-authreq-ABCDEFGH')
         self.assertEqual(self.server.calls[-1][3], {'user': 'admin', 'authId': 'hskey-authreq-ABCDEFGH'})
@@ -347,7 +371,10 @@ def fake_frappe(conf, roles, user='admin@example.com'):
     frappe.throw = throw
     frappe.get_roles = lambda: list(roles)
     frappe.whitelist = lambda **_: (lambda fn: fn)
-    frappe.log_error = lambda title=None, message=None: frappe.logged.append((title, message))
+    frappe.log_error = lambda title=None, message=None, defer_insert=False: frappe.logged.append((title, message))
+    marks = set()
+    frappe.cache = types.SimpleNamespace(make_key=lambda key: 'site|' + key,
+                                         set=lambda key, value, nx=False, ex=None: None if key in marks else marks.add(key) or True)
     frappe.activity = []  # Activity Log rows: subject, user
 
     def get_all(doctype, filters=None, fields=None, **_):
@@ -392,6 +419,20 @@ class Page(unittest.TestCase):
         custom_hr.presence = presence
         self.addCleanup(custom_hr.__dict__.pop, 'presence', None)
         return api
+
+    def test_another_server_is_logged_once_and_the_row_outlives_the_refusal(self):
+        api = self.load()
+        self.server.version = {}
+        rows = []
+        self.frappe.log_error = lambda **more: rows.append(more)
+        for _ in range(3):
+            with self.assertRaises(Refused) as refused:
+                api.devices()
+            self.assertEqual(str(refused.exception), 'The control server could not be reached.')
+        self.assertEqual([(r['message'], r['defer_insert']) for r in rows], [('cloud_private_network.base_url', True)])
+        self.frappe.cache.set = mock.Mock(side_effect=OSError('no cache'))
+        with self.assertRaises(Refused):
+            api.devices()
 
     def test_only_administrators(self):
         api = self.load(roles=('HR Manager',))
@@ -811,6 +852,17 @@ class Join(unittest.TestCase):
         self.server.fail = 503
         self.assertEqual(phone.remove_nodes_job('worker@example.com', 'kill_switch'), 0)
         self.assertTrue(self.frappe.logged)
+
+    def test_the_removal_names_an_answer_that_cannot_be_read(self):
+        phone = self.load()
+
+        def broken(*_args, **_kwargs):
+            raise http.client.BadStatusLine('SSH-2.0')
+        with mock.patch.object(phone, '_client', lambda config: headscale.Headscale(config, opener=broken)):
+            self.assertEqual(phone.remove_nodes_job('worker@example.com', 'kill_switch'), 0)
+        self.assertEqual(self.frappe.logged, [('private-network: phone nodes not removed',
+                                               'kill_switch: The control server could not be reached. another_server')])
+
 
 if __name__ == '__main__':
     unittest.main()

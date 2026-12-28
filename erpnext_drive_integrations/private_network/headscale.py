@@ -7,6 +7,7 @@ Before the first call the server says who it is (`/version`, asked without the k
 another program after a restart, which would then be handed the key. A redirect is not followed, for the same reason.
 """
 import datetime
+import http.client
 import ipaddress
 import json
 import re
@@ -16,6 +17,7 @@ import urllib.parse
 import urllib.request
 
 TIMEOUT = 15
+NO_ANSWER = (urllib.error.URLError, OSError, ValueError, http.client.HTTPException, RecursionError)   # no answer, or none that can be read
 INSIDE = [ipaddress.ip_network(net) for net in ('10.0.0.0/8', '172.16.0.0/12', '192.168.0.0/16', 'fc00::/7')]
 
 
@@ -24,6 +26,20 @@ class HeadscaleError(RuntimeError):
     def __init__(self, message, status=None, code=''):
         super().__init__(message)
         self.status, self.code = status, code
+
+
+def log_another_server(error):
+    """Something else answers there: one line in the error log an hour, however often a page asks. The row is written after
+    the request (defer_insert), so a refusal's rollback, or that of a call that only reads, does not take it away."""
+    if getattr(error, 'code', '') != 'another_server':
+        return
+    import frappe
+    try:
+        if frappe.cache.set(frappe.cache.make_key('private-network:another-server'), 1, nx=True, ex=3600):
+            frappe.log_error(title='private-network: another server answers at the control server\'s address',
+                             message='cloud_private_network.base_url', defer_insert=True)
+    except Exception:  # noqa: BLE001 - the page still says that the server could not be reached
+        pass
 
 
 class _NoRedirect(urllib.request.HTTPRedirectHandler):
@@ -66,7 +82,7 @@ class Headscale:
                 said = json.loads(answer.read(4096).decode('utf-8', 'replace'))
             if not (isinstance(said, dict) and re.fullmatch(r'v?\d+\.\d+\.\d+\S*', str(said.get('version'))) and said.get('commit')):
                 raise ValueError
-        except (urllib.error.URLError, OSError, ValueError) as error:
+        except NO_ANSWER as error:
             silent = isinstance(error, OSError) and not isinstance(error, urllib.error.HTTPError)
             raise HeadscaleError('The control server could not be reached.', code='' if silent else 'another_server') from None
         self._proved = True
@@ -84,10 +100,12 @@ class Headscale:
         except urllib.error.HTTPError as error:
             # The status only: the control server's own message may repeat what was sent (a key), and errors are logged.
             raise HeadscaleError(f'The control server answered {error.code}.', error.code) from None
-        except (urllib.error.URLError, OSError, ValueError):
+        except NO_ANSWER:
             raise HeadscaleError('The control server could not be reached.') from None
         try:
             return json.loads(text) if text.strip() else {}
+        except RecursionError:
+            raise HeadscaleError('The control server could not be reached.') from None
         except ValueError:
             raise HeadscaleError('The control server sent an answer that is not JSON.') from None
 

@@ -776,6 +776,14 @@ class ThinClientsTabCalls(unittest.TestCase):
                 mock.patch.object(network, 'allowed', lambda settings=None: True):
             with mock.patch.object(headscale, 'Headscale', Down):
                 failed = module.thin_clients()
+            rows, marks = [], set()
+            self.frappe.cache.make_key = str
+            self.frappe.cache.set = lambda key, *a, **k: None if key in marks else marks.add(key) or True
+            other = mock.Mock(side_effect=headscale.HeadscaleError('down', code='another_server'))
+            with mock.patch.object(headscale, 'Headscale', other), \
+                    mock.patch.object(self.frappe, 'log_error', lambda **more: rows.append(more['defer_insert']), create=True):
+                self.assertEqual([module.thin_clients()['devices'] for _ in range(3)], ['failed'] * 3)
+            self.assertEqual(rows, [True], 'another server there: in the error log once')
             with mock.patch.object(headscale, 'Headscale', Up):
                 ok = module.thin_clients()
         self.assertEqual((failed['devices'], len(failed['rows'])), ('failed', 1), 'the waiting ones are still listed')

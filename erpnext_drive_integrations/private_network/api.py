@@ -68,8 +68,7 @@ def _record(action, target, detail, severity='info'):
 
 
 def _fail(error):
-    if getattr(error, 'code', '') == 'another_server':
-        frappe.log_error(title='private-network: another server answers at the control server\'s address', message='cloud_private_network.base_url')
+    headscale.log_another_server(error)
     frappe.throw(str(error) or 'The control server could not be reached. Try again in a minute.')
 
 

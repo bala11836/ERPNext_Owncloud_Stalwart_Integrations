@@ -16,6 +16,8 @@ ordinary account, and nothing here gives an ordinary account anything.
   nothing for anybody else. In the own flow only one key counts: the one made with the invitation.
 * **One link, one use.** `<name>-passkey`: the link is used up when it is opened. A new one takes the old key away first.
 * **The ERP only.** Every application's sign-in asks `refuse_application`, also applications that are added later.
+* **And once more without code.** Every other application also refuses the group itself: by its staff group, or by a plain rule "not this group"
+  (`_others`). authentik answers that rule itself, so it holds when our check breaks.
 * **The period** is asked at the sign-in and at each application, by this service's own clock, so it also ends while the ERP is down.
 * **The ERP's calls** are signed by the ERP for this site, for one person and one moment. Whoever only holds the token of the ERP's
   account can let nobody in.
@@ -530,7 +532,7 @@ def names(profile):
     base = profile['name']
     return {**{kind: f'{base}-{kind}' for kind in CALLS}, 'signin': f'{base}-signin', 'enroll': f'{base}-passkey', 'stage': f'{base}-refused',
             'redirect': f'{base}-lead', 'make': f'{base}-make-passkey', 'use': f'{base}-use-passkey', 'login_stage': f'{base}-login',
-            'link': f'{base}-link', 'app': f'{base}-commands', 'claim': f'{base}-claim'}
+            'link': f'{base}-link', 'app': f'{base}-commands', 'claim': f'{base}-claim', 'other': f'{base}-other'}
 
 
 def _settings(p):
@@ -601,10 +603,50 @@ def _open_name(p, slug):
     return f'{p["name"]}-open-{slug}'
 
 
+def _other_expression(p):
+    """Only the text for the plain rule beside it, which can say nothing. It decides nothing alone: an error lets pass, and the plain rule refuses."""
+    return f'{HEAD}if request.user.groups.filter(name={p["group"]!r}).exists():\n    ak_message({TEXTS["outside_other"]!r})\n    return False\nreturn True\n'
+
+
+def _others(p):
+    """[(application, what it needs)] for every application but the ERP's: "keep", "add", "remove" or "ask".
+
+    A staff group on it refuses an outside reader already. Every other one gets the plain rule "not this group", in the mode "all": in "any" that
+    rule would let in everybody else. An application without a provider signs nobody in (the tools' own commands)."""
+    from authentik.core.models import Application
+    from authentik.policies.models import PolicyBinding
+    known, found = {ADMINS, *p['staff_groups'], *p['other_groups']}, []
+    for app in Application.objects.all().order_by('slug'):
+        if app.slug in p['applications'] or not (app.provider_id or app.backchannel_providers.exists()):
+            continue
+        mine, rest = _keeps_out(p, app), []
+        for row in PolicyBinding.objects.filter(target=app, enabled=True):
+            if row.pk not in {b.pk for b in mine}:
+                rest.append(bool(row.group_id and not row.policy_id and not row.negate and row.group.name in known))
+        every = app.policy_engine_mode == 'all'
+        if any(rest) if every else rest and all(rest):
+            need = 'remove' if mine and not every else 'keep'
+        elif not every and len(rest) > 1:
+            need = 'ask'
+        else:
+            plain = [(b.enabled, b.negate, b.failure_result) for b in mine if b.group_id]
+            says = [(b.enabled, b.negate, b.failure_result) for b in mine if b.policy_id]
+            need = 'keep' if every and plain == [(True, True, False)] and says == [(True, False, True)] else 'add'
+        found.append((app, need))
+    return found
+
+
+def _keeps_out(p, app):
+    """Our two rows on another application: the plain rule and its text."""
+    from authentik.policies.models import PolicyBinding
+    return [b for b in PolicyBinding.objects.filter(target=app)
+            if (b.policy.name == names(p)['other'] if b.policy_id else bool(b.group_id and b.group.name == p['group'] and b.negate))]
+
+
 def _policies(p):
     """{name: its text}; None for one whose text needs the staff group it stands for."""
     n = names(p)
-    return {**{n[kind]: expression(p, kind) for kind in CALLS}, **{_open_name(p, slug): None for slug in p['applications']}}
+    return {n['other']: _other_expression(p), **{n[kind]: expression(p, kind) for kind in CALLS}, **{_open_name(p, slug): None for slug in p['applications']}}
 
 
 def _staff_binding(p, app):
@@ -749,6 +791,11 @@ def _look(p):
             problems.append(f'{flow.slug} has other policies in mode {flow.policy_engine_mode!r}: ours must hold on its own (mode all)')
         if flow.policy_engine_mode != 'all' or ours is None or not _bound(PolicyBinding.objects.filter(target=flow, policy=ours), ours, True, True):
             changes.append(f'{flow.slug}: the check on the application\'s sign-in')
+    for app, need in _others(p):
+        if need == 'ask':
+            problems.append(f'{app.slug} has several rules of which one is enough (mode any): give it a staff group, or the mode all')
+        elif need != 'keep':
+            changes.append(f'{app.slug}: the rule without code that keeps outside readers out')
     providers = {x.client_id: x for x in OAuth2Provider.objects.all()}
     mapping = ScopeMapping.objects.filter(name=n['claim']).first()
     if mapping is None or (mapping.expression, mapping.scope_name) != (claim_expression(p), 'openid'):
@@ -821,11 +868,13 @@ def apply(profile, receipt_path):
             said['staff'][slug] = {'group': staff[0].group.name, 'order': staff[0].order}
         elif slug not in said['staff']:
             raise RuntimeError(f'{slug}: the receipt does not say which staff group stood there')
+    for app, need in _others(p):
+        if need == 'add':
+            said.setdefault('apps', {}).setdefault(app.slug, app.policy_engine_mode)
     receipt.touch(mode=0o600)
     receipt.write_text(json.dumps(said, indent=2) + '\n', encoding='utf-8')
     with transaction.atomic():
-        if not Group.objects.filter(name=p['group']).exists():
-            Group.objects.create(name=p['group'], is_superuser=False, attributes={})
+        group = Group.objects.filter(name=p['group']).first() or Group.objects.create(name=p['group'], is_superuser=False, attributes={})
         texts = _policies(p)
         for slug in p['applications']:
             texts[_open_name(p, slug)] = open_expression(p, said['staff'][slug]['group'])
@@ -865,6 +914,19 @@ def apply(profile, receipt_path):
                 flow.save(update_fields=['policy_engine_mode'])
             last = PolicyBinding.objects.filter(target=flow).exclude(policy=policies[n['application']]).order_by('-order').first()
             _bind(flow, policies[n['application']], True, True, last.order + 1 if last else 0)
+        for app, need in _others(p):
+            if need == 'keep':
+                continue
+            for old in _keeps_out(p, app):
+                old.delete()
+            if need == 'add':
+                if app.policy_engine_mode != 'all':         # first: in the mode "any" the rule would open the application
+                    app.policy_engine_mode = 'all'
+                    app.save(update_fields=['policy_engine_mode'])
+                last = PolicyBinding.objects.filter(target=app).order_by('-order').first()
+                order = last.order + 1 if last else 0
+                PolicyBinding.objects.create(target=app, group=group, order=order, enabled=True, negate=True, failure_result=False)
+                _bind(app, policies[n['other']], False, True, order + 1)
         mapping, _ = ScopeMapping.objects.update_or_create(name=n['claim'], defaults={'scope_name': 'openid', 'expression': claim_expression(p), 'description': ''})
         for client in p['erp_clients']:
             OAuth2Provider.objects.get(client_id=client).property_mappings.add(mapping)
@@ -932,6 +994,13 @@ def rollback(receipt_path):
                 PolicyBinding.objects.filter(target=app, policy__name=_open_name(said, slug)).delete()
                 if not PolicyBinding.objects.filter(target=app, group=group).exists():
                     PolicyBinding.objects.create(target=app, group=group, order=before['order'], enabled=True, negate=False, failure_result=False)
+        for app in Application.objects.all():
+            for row in _keeps_out(said, app):
+                row.delete()
+            before = said.get('apps', {}).get(app.slug, app.policy_engine_mode)
+            if before != app.policy_engine_mode and len(PolicyBinding.objects.filter(target=app)) < 2:      # with more, "any" would open it wider
+                app.policy_engine_mode = before
+                app.save(update_fields=['policy_engine_mode'])
         for flow in _authorization_flows():
             others = PolicyBinding.objects.filter(target=flow).exclude(policy__name=n['application'])
             if not others.exists() and said['modes'].get(flow.slug, flow.policy_engine_mode) != flow.policy_engine_mode:
@@ -939,7 +1008,7 @@ def rollback(receipt_path):
                 flow.save(update_fields=['policy_engine_mode'])
         for rows in (Application.objects.filter(slug=n['app']), Flow.objects.filter(slug__in=[n['signin'], n['enroll']]), ScopeMapping.objects.filter(name=n['claim']),
                      *(model.objects.filter(name=name) for name, (model, _) in _stage_wants({**said, 'hours': HOURS}).items()),
-                     ExpressionPolicy.objects.filter(name__in=[*(n[kind] for kind in CALLS), *(_open_name(said, slug) for slug in said['staff'])])):
+                     ExpressionPolicy.objects.filter(name__in=[n['other'], *(n[kind] for kind in CALLS), *(_open_name(said, slug) for slug in said['staff'])])):
             for row in list(rows):
                 row.delete()                  # steps and bindings go with them
     _forget_plans()

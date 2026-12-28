@@ -179,7 +179,7 @@ def everything():
     for slug in ('erp', *OTHERS):
         provider = OAuth2Provider.objects.create(name=slug, client_id=slug, grant_types=['authorization_code'], authorization_flow=to_app, redirect_uris=[RedirectURI(RedirectURIMatchingMode.STRICT, 'https://x.example.com/back')])
         app = Application.objects.create(slug=slug, name=slug, provider=provider)
-        if slug == 'erp':
+        if slug in ('erp', 'mail'):         # the others are open to everybody who has signed in: the hard case
             PolicyBinding.objects.create(target=app, group=staff, order=0)
     signer = Ed25519PrivateKey.generate()
     public = base64.b64encode(signer.public_key().public_bytes(serialization.Encoding.Raw, serialization.PublicFormat.Raw)).decode()
@@ -242,8 +242,21 @@ def everything():
     for slug in OTHERS:
         done, page = opens(browser, slug)
         check(not done and page.startswith('200 '), f'{slug} is refused, by authentik\'s page of a refusal: {page[:40].split()}')
-    print('seen: our text on the page of that refusal:', 'outside_other' in page)
+    check('outside_other' in page, 'with our text on the page')
     check(who(browser) == MEENA and opens(browser, 'erp')[0], 'and the ERP goes on')
+
+    # ---------- our own checks break ----------
+    colleague = Client()
+    google.kept_for(plain)
+    walk(colleague, 'ordinary', plain.username, google)
+    check(who(colleague) == plain.username, 'one of the staff is signed in beside her')
+    ExpressionPolicy.objects.filter(name__in=['outside-reader-application', 'outside-reader-other']).update(expression='raise ValueError("broken by the test")')
+    check(not any(opens(browser, slug)[0] for slug in OTHERS), 'with checks that raise an error every other application still refuses her')
+    check(all(opens(colleague, slug)[0] for slug in ('erp', *OTHERS)), 'and the staff work on')
+    PolicyBinding.objects.filter(target=Application.objects.get(slug='files'), group__name='Outside Readers').update(enabled=False)
+    check(opens(browser, 'files')[0], 'the plain rule is what refuses: without it the broken check lets her pass')
+    check(module['apply'](profile, receipt) and module['check'](profile) == [] and not opens(browser, 'files')[0], 'the tool finds this and puts it right')
+    WebAuthnDevice.objects.filter(user=plain).delete()
 
     # ---------- signing in again ----------
     browser = Client()
@@ -293,7 +306,8 @@ def everything():
 
     module['rollback'](receipt)
     check(not Flow.objects.filter(slug__startswith='outside-reader').exists() and not ExpressionPolicy.objects.filter(name__startswith='outside-reader').exists()
-          and PolicyBinding.objects.filter(target=Application.objects.get(slug='erp'), group=staff).count() == 1, 'the way back leaves nothing')
+          and PolicyBinding.objects.filter(target=Application.objects.get(slug='erp'), group=staff).count() == 1
+          and not PolicyBinding.objects.filter(group__name='Outside Readers').exists() and Application.objects.get(slug='files').policy_engine_mode == 'any', 'the way back leaves nothing')
 
 
 try:

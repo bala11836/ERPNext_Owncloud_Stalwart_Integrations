@@ -97,6 +97,7 @@ class Authentik(signin.Authentik):
         t.Flow.defaults.update(authentication='none')
         t.Group.defaults.update(parents=Rows())
         t.PolicyBinding.defaults.update(group=None, policy=None)
+        t.Application.defaults.update(backchannel_providers=Rows())
         t.OAuth.defaults.update(property_mappings=None)
         manager = lambda rows: types.SimpleNamespace(objects=rows)
         case = self
@@ -200,7 +201,7 @@ class Authentik(signin.Authentik):
         rows, said = [], []
         for bound in self.t.PolicyBinding.filter(target=target).order_by('order'):
             if getattr(bound, 'group', None) is not None:
-                rows.append(bound.group in request.user.groups)
+                rows.append((bound.group in request.user.groups) != bound.negate)
                 continue
             try:
                 result, more = self.evaluate(bound.policy.expression, request)
@@ -513,6 +514,79 @@ class TheErpOnly(Authentik):
         self.now[0] += 14 * DAY
         self.assertEqual(said(meena, event), {})
         self.assertEqual(claims.conflicts([('outside-reader-claim', tool.claim_expression(tool.checked(PROFILE)))]), [], 'the check of the other claims finds nothing in it')
+
+
+class WithoutOurCode(Authentik):
+    """authentik lets pass when a policy itself breaks: a second rule, which is no code, refuses then."""
+    def setUp(self):
+        super().setUp()
+        t, provider = self.t, self.t.OAuth[0]
+        self.apps = {slug: t.Application.create(slug=slug, name=slug, provider=provider, policy_engine_mode=mode)
+                     for slug, mode in (('open', 'any'), ('one', 'any'), ('strict', 'all'), ('mail', 'any'))}
+        self.reader = t.Policy.create(name='somebody else\'s', expression='return True')
+        t.PolicyBinding.create(target=self.apps['one'], policy=self.reader, order=0)
+        t.PolicyBinding.create(target=self.apps['strict'], policy=self.reader, order=4)
+        t.PolicyBinding.create(target=self.apps['mail'], group=self.workspace, order=0)
+        t.PolicyBinding.create(target=self.apps['mail'], group=self.apple, order=1)
+
+    def at_app(self, slug, user):
+        return self.passes(self.apps[slug], types.SimpleNamespace(user=user, http_request=self.http(user=user), context={}, obj=self.apps[slug]))
+
+    def test_every_other_application_refuses_while_our_checks_are_broken(self):
+        meena, event = self.ready()
+        for slug, texts in (('open', ['outside_other']), ('one', ['outside_other']), ('strict', ['outside_other']), ('mail', [])):
+            self.assertEqual(self.at_app(slug, meena), (False, texts), slug)
+        for policy in self.t.Policy:
+            if policy.name.startswith('outside-reader'):
+                policy.expression = 'raise ValueError()'
+        self.assertEqual(self.opens(event, 'mail', app=False), (True, None), 'the check on the flow lets pass: why there is a second rule')
+        for slug in self.apps:
+            self.assertEqual(self.at_app(slug, meena), (False, []), slug)
+            self.assertTrue(self.at_app(slug, self.staff)[0], slug)
+
+    def test_nobody_else_gets_more_or_less(self):
+        before = {(slug, user.username): self.at_app(slug, user)[0] for slug in self.apps for user in (self.staff, self.anna)}
+        tool.apply(PROFILE, self.receipt)
+        self.assertEqual({(slug, user.username): self.at_app(slug, user)[0] for slug in self.apps for user in (self.staff, self.anna)}, before)
+        self.assertEqual([self.apps[s].policy_engine_mode for s in ('open', 'one', 'strict', 'mail')], ['all', 'all', 'all', 'any'])
+        self.assertEqual(len(self.t.PolicyBinding.filter(target=self.apps['mail'])), 2, 'its staff groups keep them out already')
+
+    def test_there_and_back(self):
+        state = lambda: (sorted((b.target.slug, b.order, b.group and b.group.name, b.policy and b.policy.name) for b in self.t.PolicyBinding if b.target in self.t.Application), \
+            [a.policy_engine_mode for a in self.t.Application])
+        before = state()
+        tool.apply(PROFILE, self.receipt)
+        self.assertEqual((tool.check(PROFILE), tool.apply(PROFILE, self.receipt)), ([], []))
+        tool.rollback(self.receipt)
+        self.assertEqual(state(), before)
+
+    def test_the_way_back_opens_nothing_wider(self):
+        tool.apply(PROFILE, self.receipt)
+        for order, group in enumerate((self.workspace, self.apple)):
+            self.t.PolicyBinding.create(target=self.apps['open'], group=group, order=order)
+        tool.rollback(self.receipt)
+        self.assertEqual(self.apps['open'].policy_engine_mode, 'all')
+
+    def test_what_somebody_changed_is_found(self):
+        tool.apply(PROFILE, self.receipt)
+        says = lambda slug: f'{slug}: the rule without code that keeps outside readers out'
+        self.apps['new'] = self.t.Application.create(slug='new', name='new', provider=self.t.OAuth[0], policy_engine_mode='any')
+        self.assertEqual(tool.check(PROFILE), [says('new')])
+        tool.apply(PROFILE, self.receipt)
+        self.apps['open'].policy_engine_mode = 'any'
+        self.t.PolicyBinding.filter(target=self.apps['strict'], group=self.t.Group.get(name='Outside Readers')).first().enabled = False
+        self.assertEqual(tool.check(PROFILE), [says('open'), says('strict')])
+        tool.apply(PROFILE, self.receipt)
+        self.apps['one'].policy_engine_mode = 'any'
+        self.t.PolicyBinding.create(target=self.apps['one'], group=self.workspace, order=9)
+        self.assertIn('one has several rules', tool.check(PROFILE)[0])
+        with self.assertRaisesRegex(RuntimeError, 'several rules'):
+            tool.apply(PROFILE, self.receipt)
+
+    def test_a_tools_own_commands_are_left_alone(self):
+        app = self.t.Application.create(slug='commands', name='x', policy_engine_mode='all')
+        tool.apply(PROFILE, self.receipt)
+        self.assertFalse(self.t.PolicyBinding.filter(target=app))
 
 
 class WhoIsOne(Authentik):

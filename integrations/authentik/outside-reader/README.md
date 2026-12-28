@@ -12,6 +12,7 @@ Tried with stand-ins (`tests/test_outside_reader_signin.py`, `tests/test_outside
 | group `Outside Readers` | who they are, together with the account's type `external` and its period (`unformat_outside`); the group alone gives nothing |
 | flow `outside-reader-passkey` | the link of the invitation: used up when it is opened; the laptop's own passkey is made and used once |
 | flow `outside-reader-signin` | every later sign-in. It cannot be opened by its address: a step right after the name in the ordinary flow leads an outside reader there |
+| a plain group rule on every other application without a staff group, and a policy beside it that says why | refuses an outside reader also when our own check breaks |
 | a policy on every authorization flow | an outside reader opens the ERP and nothing else, in the period, with a sign-in not older than `hours` |
 | a policy in the place of the staff group on the ERP's applications | the staff as before; an outside reader only with a sign-in of the own flow |
 | claim `unformat_outside` | tells the ERP the case and the end |
@@ -102,12 +103,26 @@ Run `check` again after every change of a flow, an application or authentik's ve
 | `outside_again` | the sign-in is older than `hours` |
 | `outside_passkey_title` | the title over the making of the passkey |
 
-At an application, authentik 2026.8.7 shows its own "Request has been denied." and leaves out what a flow's policy says; so the text is also given to the page as a notice (it arrives in the page; how it looks was not seen).
+At an application with the plain rule (below) the page of the refusal shows `outside_other`. At one that a staff group closes, authentik shows only its own "Request has been denied.". What a flow's policy says it leaves out
+(2026.8.7), so there the text is also given to the page as a notice (it arrives in the page; how it looks was not seen).
 
-**When our check at an application breaks** (not its answer, but the program itself), authentik lets the sign-in go on, for everybody: otherwise a fault here would close every application for the whole company. The ERP's application
-has a rule of its own that still asks for the period and refuses when it breaks, and an application that asks for a staff group refuses an outside reader anyway. So give every other application a staff group; `check` cannot do it for you.
+## When our own check breaks
+
+Not its answer, but the program itself: authentik then lets the sign-in go on at the authorization flow, for everybody; otherwise a fault here would close every application for the whole company. So a second rule stands on the applications,
+which is no code of ours: a group rule that authentik answers itself.
+
+| Application | What refuses an outside reader without our code |
+|:--|:--|
+| the ERP's (`applications`) | its own policy refuses when it breaks |
+| one with a group of `staff_groups` or `other_groups` | that group; nothing is changed there |
+| every other one with a provider | the plain rule "not `Outside Readers`", which `apply` puts there, in the mode "all" (in "any" it would let in everybody else) |
+| one with several rules of which one is enough, not all of them such groups | nothing yet: `plan` names it and `apply` stops, until it has a staff group or the mode "all" |
+
+It holds also where no authorization flow runs, for example for a token. **An application added later** gets it at the next `apply`; until then `check` names it, and the check on the flow still refuses there while it works.
+**Who becomes one of the staff** is kept out of the applications with the plain rule until `tidy` has taken the group away (within the hour), or an administrator does it.
+**In the mode "all"** every rule must say yes: who later adds two groups to such an application, of which one should be enough, uses one group for both.
 
 ## The way back
 
-`everybody_out(profile)`: nobody of the group can sign in any more, without the ERP. `rollback('<receipt>')` does this and takes everything out; the staff group stands on the ERP's applications again.
+`everybody_out(profile)`: nobody of the group can sign in any more, without the ERP. `rollback('<receipt>')` does this and takes everything out; the staff group stands on the ERP's applications again. An application that got more rules since keeps the mode "all", so that it does not open wider.
 Afterwards take the two flows out of `exempt_flows` and `outside_readers` out of the browser block's profile.

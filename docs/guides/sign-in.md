@@ -426,6 +426,7 @@ approves, and what they may read, is the business system's own part. Its guide: 
 | Windows Hello stays refused for everybody else, when a key is made and at each sign-in. | Owner, 25 November 2026 (P79), unchanged |
 | Google Password Manager and Bitwarden are not on the outside readers' list: they carry a key to other devices, phones too. | Design, 28 December 2026: "nothing on a phone" |
 | The ERP only: no Drive, mail, chat, documents, no app password, no phone app, thin client or Windows client. | Owner, 28 December 2026 |
+| Every other application refuses them a second time by a plain group rule, which holds when our own check breaks. | Design, 28 December 2026: a broken check lets the sign-in go on for everybody, so that a fault does not close the company |
 | At most 8 hours, at most 90 days. | Owner, 28 December 2026 |
 | A new link after a key was made: only after a new yes of an administrator. | Owner, 28 December 2026 |
 | Only the business system lets anybody in, with its signature; whoever holds only its token cannot. No call makes an ordinary account into an outside reader. | Design, 28 December 2026 |

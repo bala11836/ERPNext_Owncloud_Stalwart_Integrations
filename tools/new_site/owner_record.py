@@ -460,6 +460,7 @@ def roles_after_the_end(way):
         return name
     employee, case = must('Administrator', prepares), a_window(user)
     began, ended_now, over, seen = threading.Barrier(3), threading.Event(), threading.Event(), []
+    one_at_a_time = threading.Lock()   # no click between the emptying and the reading below: it would put the new roles there first
 
     def from_before():
         """A long request: its snapshot is older than the end, and it asks for the roles only after it."""
@@ -467,19 +468,22 @@ def roles_after_the_end(way):
         frappe.get_all('Has Role', filters={'parent': user}, pluck='role')
         began.wait(WAIT)
         ended_now.wait(WAIT)
-        frappe.clear_cache(user=user)
-        return role in frappe.get_roles(user)
+        with one_at_a_time:
+            frappe.clear_cache(user=user)
+            return role in frappe.get_roles(user)
 
     def clicks():
         """One request after the other, as the browser of the same person sends them."""
         began.wait(WAIT)
         while not over.is_set():
-            finished = ended_now.is_set()
-            a_new_request()
-            personal_window.before_work()
-            import frappe
-            seen.append((finished, role in frappe.get_roles(user), hidden_field(employee)))
-            frappe.db.commit()
+            with one_at_a_time:
+                finished = ended_now.is_set()
+                a_new_request()
+                personal_window.before_work()
+                import frappe
+                seen.append((finished, role in frappe.get_roles(user), hidden_field(employee)))
+                frappe.db.commit()
+            time.sleep(0.002)   # or the other one waits for the lock for ever
     old, browser = Person(user, from_before), Person(user, clicks)
     began.wait(WAIT)
     time.sleep(0.5)

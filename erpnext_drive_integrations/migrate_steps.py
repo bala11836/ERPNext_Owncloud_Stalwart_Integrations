@@ -9,6 +9,8 @@ finished. Frappe checks the whole form or the whole list of rights when we add o
 
 Written with AI assistance (Claude Code).
 """
+import re
+
 import frappe
 
 
@@ -41,6 +43,15 @@ def _clash(fields):
     return False
 
 
+def _names_ours(error, fields):
+    """Whether Frappe's words name one of ours, by its name or label, or the record type of a table of ours. Then the mistake is ours, whatever it
+    is. A word of ours in a message about another field stops the update too: rather once too often."""
+    said = re.sub('<[^>]*>', ' ', str(error))
+    words = {word for rows in fields.values() for row in rows
+             for word in (row['fieldname'], row.get('label'), row.get('options') if row['fieldtype'].startswith('Table') else None) if word}
+    return any(re.search(rf'(?<!\w){re.escape(word)}(?!\w)', said) for word in words | {str(frappe._(word)) for word in words})
+
+
 def own_fields(fields):
     """Makes or puts back our custom fields ({form: [field]}). Frappe checks every field of the form with them; when an old one of somebody
     else does not pass, ours are made without that check. What is wrong with ours, or fails then, stops the update: our code reads them."""
@@ -48,13 +59,15 @@ def own_fields(fields):
     frappe.db.savepoint('own_fields')
     try:
         return create_custom_fields(fields, update=True)
-    except frappe.ValidationError:
+    except frappe.ValidationError as error:
         trace = frappe.get_traceback()
         # Before any table was changed, so the savepoint is still there: a field that was kept without its column would never get one.
         frappe.db.rollback(save_point='own_fields')
         for doctype in fields:
             frappe.clear_cache(doctype=doctype)
-        if _clash(fields):
+        if _names_ours(error, fields) or _clash(fields):   # the second try asks no rule about ours any more
             raise
     create_custom_fields(fields, ignore_validate=True, update=True)
-    frappe.log_error(title=f'Fields made although an older one does not pass: {", ".join(fields)}'[:140], message=trace)
+    title = f'Fields made although an older one does not pass: {", ".join(fields)}'[:140]
+    frappe.log_error(title=title, message=trace)
+    print(title)

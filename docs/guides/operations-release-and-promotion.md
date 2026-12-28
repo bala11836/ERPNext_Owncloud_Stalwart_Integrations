@@ -160,7 +160,8 @@ tested.
 
 - **An old record of somebody else does not end an update half done** (found on the test site, 28 December 2026). Rows of a record type that is
   gone are taken out of Log Settings, with one line in the error log; the other rows stay. Our fields, rights and histories are put back also
-  beside a field or a row of rights that Frappe refuses today; that one stays as it is. An assignment of a pay record that was deleted is closed,
+  beside a field of somebody else, or a row of rights of the record type itself, that Frappe refuses today; that one stays as it is. When
+  Frappe's message names one of our own fields the update stops. An assignment of a pay record that was deleted is closed,
   and a role is taken off an account also when the account holds one that is gone. What only makes the Desk handy (links in the menus, the task
   rights of the project roles) is reported in the error log as "not done at this update" when it fails, and tried again at the next update.
   **What stops the update on purpose:** the owner's record, the rights on personal and pay records, the phone app's sign-in, the versions of the

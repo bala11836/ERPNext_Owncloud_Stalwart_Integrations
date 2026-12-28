@@ -161,7 +161,10 @@ CROSSED = {
     ('portal-sso', 'custom-hr'): (
         "the trace of a request names its ID, device and role; the Desk page asks whether the person has a mailbox; a phone's "
         "sign-out ends the person's computer sessions; the browser block, the phone's own key and the second person check are phone app settings, and the owner is told of a refused sign-in",
-        'portal/browser_block.py portal/phone_signout.py portal/report_notice.py portal/same_person.py portal/sso.py portal/trace.py www/place_holder.py'),
+        'portal/browser_block.py portal/outside_signin.py portal/phone_signout.py portal/report_notice.py portal/same_person.py portal/sso.py portal/trace.py www/place_holder.py'),
+    ('portal-sso', 'outside-access'): (
+        "who is an outside reader and until when is that module's record; it builds on portal-sso, so declaring it here would make a circle", 'portal/outside_signin.py'),
+    ('portal-sso', 'phone-app-server'): ("the calls about outside readers go to the sign-in service through the sign-up's client", 'portal/outside_signin.py'),
     ('portal-sso', 'private-network-devices'): (
         "the browser block lets in a computer that is approved for the private network", 'portal/browser_block.py'),
     ('portal-sso', 'team-tasks'): ("the numbers on the Desk's top bar are the Inbox's and the tasks'", 'portal/desk.py'),

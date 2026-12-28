@@ -2,8 +2,8 @@
 
 For auditors and others from outside whom the ERP lets read for some days. How it is used is in the guide
 [sign-in](../../../docs/guides/sign-in.md#outside-readers); this page is for the person who runs the sign-in service. Made with AI assistance.
-Tried with stand-ins (`tests/test_outside_reader_signin.py`, `tests/test_outside_signin.py`); `test_native.py` asks a real authentik on GitHub's
-machine. **Not tried with a real Windows Hello or a real Mac, nor on any site of ours.**
+Tried with stand-ins (`tests/test_outside_reader_signin.py`, `tests/test_outside_signin.py`); `test_native.py` asked a real authentik
+2026.8.7 on GitHub's machine, with a passkey made in software: 41 checks, all passed (28 December 2026). **Not tried with a real Windows Hello or a real Mac, nor on any site of ours.**
 
 ## What it makes
 
@@ -102,7 +102,10 @@ Run `check` again after every change of a flow, an application or authentik's ve
 | `outside_again` | the sign-in is older than `hours` |
 | `outside_passkey_title` | the title over the making of the passkey |
 
-At an application, authentik 2026.8.7 shows its own "Request has been denied." and leaves out what a flow's policy says; the text is also given to the page as a notice.
+At an application, authentik 2026.8.7 shows its own "Request has been denied." and leaves out what a flow's policy says; so the text is also given to the page as a notice (it arrives in the page; how it looks was not seen).
+
+**When our check at an application breaks** (not its answer, but the program itself), authentik lets the sign-in go on, for everybody: otherwise a fault here would close every application for the whole company. The ERP's application
+has a rule of its own that still asks for the period and refuses when it breaks, and an application that asks for a staff group refuses an outside reader anyway. So give every other application a staff group; `check` cannot do it for you.
 
 ## The way back
 

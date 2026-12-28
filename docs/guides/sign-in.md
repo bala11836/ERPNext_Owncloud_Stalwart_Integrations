@@ -405,7 +405,7 @@ sign-ins of 30 days, how many had no key, of how many people, how many are signe
 ### Outside readers (P409)
 
 An auditor or a client's inspector reads in the business system for some days, with the passkey of their own laptop. This part is the sign-in; who asks, confirms and
-approves, and what they may read, is the business system's own part. **State:** built, tried with stand-ins; not released, texts not agreed.
+approves, and what they may read, is the business system's own part. Its guide: [outside access](outside-access.md). **State:** built; tried with stand-ins and on a real authentik with a passkey made in software, not with a real laptop; not released, texts not agreed.
 
 **Workflow**
 1. After the administrator's yes the business system tells the sign-in service the person's mail address, the first and the last day (`admit`) and asks for a link (`invite`). The account is new, of the type
@@ -416,7 +416,7 @@ approves, and what they may read, is the business system's own part. **State:** 
 4. The end comes by itself: the sign-in service refuses by its own clock, also while the business system is down. When the period is stopped or over, the account is off and its passkey, links, sessions and tokens are gone.
 5. **A lost laptop:** a new link only after a new yes of an administrator (`invite` with `new_key`). The old passkey and its sessions are gone before the new link exists.
 6. **An outside reader becomes an employee:** as soon as the account is in a staff group it is no outside reader any more: the old session opens nothing, and within the hour the passkey, the period and the group are taken away.
-   They are then invited like everybody else ([SOP](../sop/invite-a-user.md)).
+   In the business system an administrator releases them first (`outside_access.api.release`); until then their sign-in there is refused. They are then invited like everybody else ([SOP](../sop/invite-a-user.md)).
 
 **Logic**
 

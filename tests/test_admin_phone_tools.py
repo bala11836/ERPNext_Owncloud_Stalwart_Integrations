@@ -755,8 +755,20 @@ class AdminTools(gates.Site):
         self.assertEqual((noted.call_count, self.told), (5, []), 'an answer about one person says nothing about the next')
         self.open, self.suspend_error = True, True
         self.looks()
-        self.assertEqual((set(self.told), len(self.alerts), self.records), ({'suspend'}, 5, []))
+        self.assertEqual((set(self.told), len(self.alerts)), ({'suspend'}, 5))
+        self.assertEqual(sorted(r['subject'] for r in self.records), [f'unblock-person: {p} not finished' for p in people])
+        self.looks()
+        self.assertEqual(len(self.records), 5, 'one entry for each block, however often it is tried')
         self.assertIn('The key of a blocked person is not known to be closed', self.hourly)
+
+    def test_the_job_says_whom_it_is_about_when_only_the_sign_ins_did_not_end(self):
+        self.unblocks()
+        self.hourly = []
+        self.blocked_now()
+        self.open = self.end_error = True
+        self.looks()
+        self.assertEqual((self.open, self.told, len(self.alerts)), (False, ['suspend'], 1))
+        self.assertEqual([(r['subject'], r['status']) for r in self.records], [('unblock-person: pm@x not finished', 'Failed')])
 
     def test_a_block_whose_key_step_failed_is_finished_by_the_job_without_a_second_alert(self):
         for reason, record in (('phone lost', 'face_phones: done, phone_key: failed, sessions: done. phone lost'), ('', None)):

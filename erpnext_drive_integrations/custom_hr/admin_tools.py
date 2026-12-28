@@ -488,6 +488,13 @@ def _close(person):
                 _step(lambda: _end_sessions(person, 'a block stands'))['outcome'] == DONE])
 
 
+def _note_not_finished(person, admin):
+    """Whom the alert is about: the alert itself names nobody."""
+    frappe.get_doc({'doctype': 'Activity Log', 'subject': f'un{RECORD}: {person} not finished'[:140],
+                    'content': 'The marks stand; the key is not known to be closed, or the sign-ins to be ended.', 'operation': '',
+                    'status': 'Failed', 'user': admin}).insert(ignore_permissions=True)
+
+
 def _close_again(person, admin):
     """After the rollback of an unblock: its answer may be lost while the key is open, and the marks stand. So the key is suspended once more,
     under the locks of the marks. Not when somebody else ended them meanwhile. When it is not known to be closed: one critical alert without
@@ -502,9 +509,7 @@ def _close_again(person, admin):
     try:
         if not closed:
             _unfinished(person, 'open', 'unblock', UNBLOCK_TEXTS['signin_service_error'])
-            frappe.get_doc({'doctype': 'Activity Log', 'subject': f'un{RECORD}: {person} not finished'[:140],
-                            'content': 'The marks stand; the key is not known to be closed.', 'operation': '', 'status': 'Failed',
-                            'user': admin}).insert(ignore_permissions=True)
+            _note_not_finished(person, admin)
         frappe.db.commit()
     except Exception as error:  # noqa: BLE001 - the answer goes out all the same
         frappe.logger().error(f'person_unblock: what was not finished could not be written ({type(error).__name__})')
@@ -553,13 +558,16 @@ def _found_open(person):
                             order_by='made_at desc, creation desc', limit=1)
     logged = frappe.get_all('Activity Log', filters={'subject': f'{RECORD}: {person} blocked'[:140]}, fields=['content'],
                             order_by='creation desc', limit=1)
-    told = not (newest and newest[0]['reason']) or bool(logged and 'phone_key: failed' in str(logged[0]['content']).split('. ')[0])
+    told = not newest[0]['reason'] or bool(logged and 'phone_key: failed' in str(logged[0]['content']).split('. ')[0])
     if _close(person):
         frappe.get_doc({'doctype': 'Activity Log', 'subject': f'un{RECORD}: {person} closed again'[:140],
                         'content': 'The marks stand; the key was suspended again.', 'operation': '', 'status': 'Success',
                         'user': frappe.session.user}).insert(ignore_permissions=True)
     else:
         signin_service.log_hourly(person, 'The key of a blocked person is not known to be closed')
+        if not frappe.get_all('Activity Log', filters={'subject': f'un{RECORD}: {person} not finished'[:140],
+                                                       'creation': ['>=', newest[0]['made_at']]}, fields=['content'], limit=1):
+            _note_not_finished(person, frappe.session.user)     # once for this block, however often it is tried
     if not told:
         _unfinished(person, 'open', 'unblock', UNBLOCK_TEXTS['signin_service_error'])
 

@@ -82,7 +82,7 @@ class OverTheWebsite(shared.Browser):
         page.clock.run_for(1000)
         page.evaluate("ON.key('tab-next')")
         self.run_on(page, 300)
-        self.assertEqual(page.locator('#ph-tabswitch button').all_inner_texts(), ['<b>a', '<b>b', '<b>c'], 'the last used first, as text')
+        self.assertEqual(page.locator('#ph-tabswitch button span').all_inner_texts(), ['<b>a', '<b>b', '<b>c'], 'the last used first, as text')
         page.evaluate("ON.key('down');ON.key('ctrl-up')")
         self.assertEqual([w for w in self.web(page) if w[0] == 'tab'], [['tab', 'c']])
 

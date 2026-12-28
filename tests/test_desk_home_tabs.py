@@ -89,7 +89,7 @@ class HomeTabs(Browser):
         page.clock.run_for(1000)
         tell('tab-next')
         self.run_on(page, 300)
-        self.assertEqual(page.locator('#ph-tabswitch button').all_inner_texts(), ['Home', 'Tasks', 'Approvals'])
+        self.assertEqual(page.locator('#ph-tabswitch button span').all_inner_texts(), ['Home', 'Tasks', 'Approvals'])
         tell('down', 'enter', 'ctrl-up')
         self.assertEqual((shown(), page.evaluate(PARTS)), (['Approvals'], ['decide']))
         self.assertEqual(page.evaluate('location.hash'), '')

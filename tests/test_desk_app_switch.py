@@ -136,7 +136,7 @@ class SwitchGlue(unittest.TestCase):
 
     def test_the_strip_names_and_icons_as_text_and_copies(self):
         self.assertIn("const nameOf=id=>id==='web'?'Browser':id==='calc'?'Calculator':id==='user'?'User':(manifest.get(id)?.name||id);", SWITCH)
-        self.assertIn("name.textContent=nameOf(id);", SWITCH)
+        self.assertIn("name.textContent=kind==='tab'?(tabs.find(t=>t.key===id)||{}).label||'':nameOf(id);", SWITCH)
         self.assertIn("el.setAttribute('aria-selected',String(i===st.at));", SWITCH)
         self.assertIn('return own.cloneNode(true);', SWITCH)
         self.assertNotIn('innerHTML', SWITCH)

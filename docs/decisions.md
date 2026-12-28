@@ -185,7 +185,8 @@ were removed long ago; and a second step failed without anybody seeing it.
 - **Empty settings boxes are filled again** with the value that already applies (Frappe changed the values we handed it).
 - **The "New site" check** holds such old rows, and fails on a failure that was only logged.
 - Before production: the same update first on a fresh copy of production's data, and the error log read right after it.
-- **Where:** `migrate_steps.py`, `admin_record/service.py`, `settings_fill.py`, `tools/new_site/old_rows.py`; register FRAPPE-48.
+- **Where:** `migrate_steps.py`, `admin_record/service.py`, `settings_fill.py`, `tools/new_site/old_rows.py`; register FRAPPE-48;
+  guide `docs/guides/operations-release-and-promotion.md`.
 
 ### An owner's stop and pause hold, also while the sign-in service is away (28 December 2026, P398)
 

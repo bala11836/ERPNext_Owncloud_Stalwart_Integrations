@@ -152,6 +152,74 @@ class Popups(shared.Browser):
         self.tell(page, 'cancel', 'ctrl-up')
         self.assertEqual(self.tab(page), 'Alerts')
 
+    LISTEN = ("window.GOT=[];addEventListener('keydown',e=>GOT.push((e.ctrlKey?'Ctrl+':'')+e.key));"
+              "document.getElementById('f').focus();")
+
+    def heard(self, page):
+        """Two applications, a listener in each; the one in front has its field's cursor."""
+        self.open_two(page)
+        self.settle(page, 2000)
+        return [f for f in page.frames if f is not page.main_frame and not f.evaluate(self.LISTEN)]
+
+    def got(self, frames):
+        return [k for f in frames for k in f.evaluate('GOT') if 'Control' not in k]
+
+    def test_enter_held_down_never_reaches_the_opened_page(self):
+        for told in (False, True):
+            page = self.desk(own=shared.ERP_PAGE, apps=[dict(a, url='/desk/' + a['id']) for a in wc.APPS])
+            frames = self.heard(page)
+            page.keyboard.down('Control')
+            if told:
+                self.tell(page, 'app-next')
+            else:
+                page.keyboard.press('Backquote')
+            self.run_on(page, 300)
+            for _ in range(6):                          # the press and the key's own repeats
+                page.keyboard.down('Enter')
+                self.run_on(page, 100)
+            self.assertEqual((self.at(page), page.locator(APPS).is_visible()), ('#drive', False), 'open at the press')
+            page.keyboard.up('Control')
+            page.keyboard.down('Enter')
+            self.run_on(page, 100)
+            self.assertEqual(self.got(frames), [], told)
+            page.keyboard.up('Enter')
+            self.run_on(page, 300)
+            page.keyboard.press('a')
+            self.assertEqual(self.got(frames), ['a'], 'then the page has the keyboard')
+            self.assertEqual(page.evaluate("document.activeElement.tagName"), 'IFRAME')
+
+    def test_an_arrow_before_the_popup_is_drawn_and_the_cursor_afterwards(self):
+        page = self.desk(own=shared.ERP_PAGE, apps=[dict(a, url='/desk/' + a['id']) for a in wc.APPS])
+        frames = self.heard(page)
+        page.keyboard.down('Control')
+        page.keyboard.press('Backquote')
+        page.keyboard.press('ArrowLeft')            # at once: the popup is drawn 150 ms after the press
+        self.assertEqual((self.marked(page), self.got(frames)), ('ERP', []))
+        page.keyboard.press('Escape')
+        page.keyboard.up('Control')
+        self.run_on(page, 300)
+        page.keyboard.press('b')
+        self.assertEqual(self.got(frames), ['b'])
+        front = [f for f in frames if f.evaluate("document.hasFocus()")][0]
+        self.assertEqual(front.evaluate("document.activeElement.id+document.activeElement.value"), 'fb', 'in the field, where the cursor was')
+
+    def test_a_field_of_the_desk_keeps_the_cursor_after_a_cancel(self):
+        page = self.desk()
+        page.evaluate("const i=document.createElement('input');i.id='own';document.body.append(i);i.focus()")
+        self.tell(page, 'app-next', 'cancel', 'ctrl-up')
+        self.assertEqual(page.evaluate('document.activeElement.id'), 'own')
+
+    def test_the_fallback_starts_again_after_each_word(self):
+        page = self.desk()
+        self.open_two(page)
+        self.tell(page, 'app-next')
+        self.run_on(page, 4000)
+        self.tell(page, 'right')
+        self.run_on(page, 4000)
+        self.assertTrue(page.locator(APPS).is_visible())
+        self.run_on(page, 1500)
+        self.assertFalse(page.locator(APPS).is_visible(), 'the release was never told')
+
     def test_never_both_open(self):
         page = self.desk()
         page.evaluate("document.querySelector('[data-app-id=drive]').click();document.querySelector('[data-app-id=admin]').click()")

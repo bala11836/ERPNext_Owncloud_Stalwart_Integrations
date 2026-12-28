@@ -20,18 +20,20 @@ from urllib.parse import parse_qs, quote, urlencode, urlsplit
 
 from cryptography.hazmat.primitives import hashes, serialization
 from cryptography.hazmat.primitives.asymmetric import ec
+from django.conf import settings
 from django.test import Client
 from django.utils import timezone
 
 from authentik.brands.models import Brand
-from authentik.core.models import Application, Group, User
+from authentik.core.models import Application, AuthenticatedSession, Group, User
 from authentik.events.models import Event
 from authentik.flows.models import Flow, FlowStageBinding, Stage
 from authentik.lib.config import CONFIG
 from authentik.policies import process
 from authentik.policies.expression.models import ExpressionPolicy
 from authentik.policies.models import PolicyBinding
-from authentik.providers.oauth2.models import AuthorizationCode, OAuth2Provider, RedirectURI, RedirectURIMatchingMode
+from authentik.providers.oauth2.models import AccessToken, AuthorizationCode, OAuth2Provider, RedirectURI, RedirectURIMatchingMode
+from authentik.root.middleware import SessionMiddleware
 from authentik.stages.authenticator_validate.models import AuthenticatorValidateStage
 from authentik.stages.authenticator_webauthn.models import WebAuthnDevice, WebAuthnDeviceType
 from authentik.stages.deny.models import DenyStage
@@ -298,7 +300,7 @@ def meant(slug):
         for b in PolicyBinding.objects.filter(target=step, enabled=True):
             name = b.policy.name
             if name.startswith(NEW):
-                continue                        # the three rules of the page itself, which refuse nobody
+                continue                        # the rules of the page itself, which refuse nobody
             if step.stage_id in use:
                 out.add((name, b.negate, not b.failure_result))        # skipped on "no": no key, so refused at the gate
             elif step.stage_id in denies:
@@ -306,6 +308,10 @@ def meant(slug):
             else:
                 out.add((name, 'at ' + Stage.objects.get_subclass(pk=step.stage_id).name, b.failure_result))
     return out
+
+
+def session_of(tab):
+    return AuthenticatedSession.objects.get(session__session_key=SessionMiddleware.decode_session_key(tab.web.cookies[settings.SESSION_COOKIE_NAME].value))
 
 
 def everything():
@@ -407,9 +413,33 @@ def everything():
     ids = held.last['device_challenges'][0]['challenge']['allowCredentials']
     check(held.who() == ann.username and ids and held.on(key=bens).who() == ann.username and not held.code, 'asked again on purpose: only the same person')
     check(held.on(key=key).code and held.who() == ann.username, 'who signs in again')
+    for case, more in (('anybody=1', {'anybody': 1}), ('prompt=login', {'prompt': 'login'})):
+        mine = Tab().open().on(key=key)
+        row = {s.pk for s in AuthenticatedSession.objects.filter(user=ann)}
+        for n in range(3):                      # a link on any website: straight to the page, with a new address each time
+            mine.flow, mine.query, mine.code, mine.landed = NEW, urlencode({'next': '/x?' + urlencode({**more, 'n': n})}), None, None
+            mine.step()
+            check(mine.last['device_challenges'][0]['challenge']['allowCredentials'] == [] and mine.who() == ann.username, f'a link from elsewhere, {case}, {n}: her login stays')
+        for name, wrong_key in (('a key nobody has', Passkey()), ('a wrong signature', liar), ('somebody switched off', rows['switched off'][1]), ('somebody blocked', rows['blocked'][1])):
+            mine.step()
+            mine.on(key=wrong_key)
+            check(mine.who() == ann.username, f'{case}, {name}: her login stays {mine.told()}')
+        check(row <= {s.pk for s in AuthenticatedSession.objects.filter(user=ann)}, f'{case}: none of her sessions ended')
+        mine.open(state='mine', later=3600, max_age=600, anybody=1)
+        check(mine.on(key=key).code and mine.who() == ann.username, f'{case}: her own key goes on')
     held.open(state='4', later=3600, max_age=600, anybody=1)
-    check(held.last['device_challenges'][0]['challenge']['allowCredentials'] == [] and held.who() is None, 'nobody signed in at the ERP: the old login is over as soon as the page opens')
-    check(held.on(key=bens).who() == ben.username and held.code and held.state == '4', f'and the next person signs in with one scan {held.told()}')
+    check(held.last['device_challenges'][0]['challenge']['allowCredentials'] == [] and held.who() == ann.username, 'nobody signed in at the ERP: anybody\'s key is asked for, and the old login stays for now')
+    was = session_of(held)
+    AccessToken.objects.create(provider=provider, user=ann, session=was, token='made-up', _scope='openid', auth_time=timezone.now(), expires=timezone.now() + timedelta(hours=1), _id_token='{}')
+    OAuth2Provider.objects.filter(pk=provider.pk).update(logout_uri='https://x.example.com/ended', logout_method='backchannel')
+    with mock.patch('authentik.providers.oauth2.signals.backchannel_logout_notification_dispatch') as told:
+        held.on(key=bens)
+    check(held.who() == ben.username and held.code and held.state == '4', f'the next person signs in with one scan {held.told()}')
+    check(not AuthenticatedSession.objects.filter(pk=was.pk).exists() and not AccessToken.objects.filter(token='made-up').exists() and told.method_calls,
+          f'nothing of the old login is left: its session, its token; the application is told {told.method_calls}')
+    OAuth2Provider.objects.filter(pk=provider.pk).update(logout_uri='')
+    now_his = session_of(held)
+    check(now_his.user == ben and now_his.session.expires > timezone.now() + timedelta(minutes=30), f'the new session is his, with the end the login step gives {now_his.session.expires}')
     held.go(held.address)
     check(held.who() == ben.username, 'the same address once more does not end the new login')
     old_tab = Tab().open(state='tab', anybody=1)
@@ -470,6 +500,30 @@ def everything():
         check(tab.who() == ann.username and 'evil' not in getattr(tab, 'landed', '') and 'alert' not in getattr(tab, 'landed', ''), f'{to!r} leads nowhere {getattr(tab, "landed", "")!r}')
 
     # ---------- a change of the old flow ----------
+    early = DenyStage.objects.create(name='page-early', deny_message='refused before the name')
+    for order in (5, 10, 20):
+        step = FlowStageBinding.objects.create(target=old, stage=early, order=order, evaluate_on_plan=False, re_evaluate_policies=True)
+        module['switch_off'](profile)
+        try:
+            module['switch_on'](profile)
+            stopped = ''
+        except RuntimeError as error:
+            stopped = str(error)
+        check('the new flow would lack them' in stopped and not module['on'](profile), f'a refusal at {order}, before or beside the name or the passkey: no switching on ({stopped[:120]})')
+        step.delete()
+        module['switch_on'](profile)
+    dated = PolicyBinding.objects.get(target__in=FlowStageBinding.objects.filter(target=old), policy__name='page-approved')
+    PolicyBinding.objects.filter(pk=dated.pk).update(expiring=True, expires=timezone.now() + timedelta(days=1))
+    check(any('has an end date' in line for line in module['check'](profile)), 'an end date on the passkey step is told')
+    PolicyBinding.objects.filter(pk=dated.pk).update(expiring=False, expires=None)
+    dated = PolicyBinding.objects.filter(target__in=FlowStageBinding.objects.filter(target=old), policy__name='page-blocked')
+    dated.update(expiring=True, expires=timezone.now() + timedelta(days=1))
+    check(module['check'](profile) != [], 'an end date on another rule: told')
+    module['apply'](profile, receipt)
+    copy = PolicyBinding.objects.get(target__in=FlowStageBinding.objects.filter(target__slug=NEW), policy__name='page-blocked')
+    check(module['check'](profile) == [] and copy.expiring and copy.expires == dated.get().expires, 'and taken over with its date')
+    dated.update(expiring=False, expires=None)
+    module['apply'](profile, receipt)
     late = DenyStage.objects.create(name='page-late', deny_message='refused by the late rule')
     step = FlowStageBinding.objects.create(target=old, stage=late, order=27, evaluate_on_plan=False, re_evaluate_policies=True)
     rule('page-late', 'return True\n', step, False, True)

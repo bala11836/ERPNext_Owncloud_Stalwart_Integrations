@@ -1221,8 +1221,8 @@ def after_request(response, request):
 
 
 def signin_way():
-    """What the sign-in page is told in the address (integrations/authentik/signin-page): `anybody`: nobody is signed in here, so a login
-    still held there is not asked again but ended; `way`: an outside reader's browser goes straight to the page that asks for the name.
+    """What the sign-in page is told in the address (integrations/authentik/signin-page): `anybody`: nobody is signed in here, so
+    anybody's key is taken, also while a login is still held there; `way`: an outside reader's browser goes straight to the page that asks for the name.
     Neither lets anybody in: both ways have the same guards."""
     way = {}
     if frappe.session.user == "Guest":

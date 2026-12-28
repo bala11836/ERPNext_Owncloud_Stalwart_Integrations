@@ -22,21 +22,21 @@ class Gone(Exception):
     pass
 
 
-def rule(source, query='', agent='Mozilla/5.0', site='same-origin', method='GET', user=False, session=None, plan=None):
+def rule(source, query='', agent='Mozilla/5.0', site='same-origin', method='GET', user=None, session=None, plan=None, proven=None):
     """One of the rules, run as authentik runs it, with stand-ins for its modules."""
     keys = ns(SESSION_KEY_GET='get', SESSION_KEY_HISTORY='history', SESSION_KEY_PLAN='plan')
     session = {} if session is None else session
     session['get'] = {'next': query}
     http = ns(META={k: v for k, v in (('HTTP_USER_AGENT', agent), ('HTTP_SEC_FETCH_SITE', site)) if v is not None}, session=session, method=method,
-              user=ns(is_authenticated=user))
+              user=ns(is_authenticated=bool(user), pk=user))
 
     def logout(request):
         request.session.clear()
         request.user = ns(is_authenticated=False)
-    request = ns(http_request=http, context={'flow_plan': ns(context={} if plan is None else plan)})
+    request = ns(http_request=http, context={'flow_plan': ns(context={} if plan is None else plan), **({'pending_user': ns(pk=proven)} if proven else {})})
     scope = {'request': request}
     with mock.patch.dict('sys.modules', {'authentik': ns(), 'authentik.flows': ns(), 'authentik.flows.views': ns(), 'authentik.flows.views.executor': keys, 'django': ns(),
-                                         'django.contrib': ns(), 'django.contrib.auth': ns(logout=logout), 'authentik.providers': ns(), 'authentik.providers.oauth2': ns(),
+                                         'django.contrib': ns(), 'django.contrib.auth': ns(logout=logout), 'django.contrib.auth.models': ns(AnonymousUser=lambda: ns(is_authenticated=False, pk=None)), 'authentik.providers': ns(), 'authentik.providers.oauth2': ns(),
                                          'authentik.providers.oauth2.views': ns(), 'authentik.providers.oauth2.views.authorize': ns(SESSION_KEY_LAST_LOGIN_UID='last')}):
         exec('def handler(request):\n' + '\n'.join('    ' + line for line in source.splitlines()) + '\nresult = handler(request)', scope)
     return scope['result'], http, request
@@ -53,19 +53,23 @@ class Rules(unittest.TestCase):
         self.assertTrue(rule(page.WAY, '/application/o/authorize/?a=1&way=email')[0])
         self.assertFalse(rule(page.WAY, 'https://evil.example/?way=email')[0])
 
-    def test_a_held_login_ends_only_when_nobody_is_meant(self):
-        for query, ends in (('/a?anybody=1', True), ('/a?prompt=login', True), ('/a?max_age=600', False), ('/a', False), ('//evil/?anybody=1', False)):
-            session = {'plan': 'mine', 'kept': 1}
-            done, http, _ = rule(page.BEGIN, query, user=True, session=session)
-            self.assertTrue(done)
-            self.assertEqual(http.user.is_authenticated, not ends, query)
-            self.assertEqual('kept' in session, not ends)
+    def test_opening_the_page_ends_no_login(self):
+        for query, anybody in (('/a?anybody=1', True), ('/a?prompt=login', True), ('/a?max_age=600', False), ('/a', False), ('//evil/?anybody=1', False)):
+            for method in ('GET', 'POST'):
+                session = {'plan': 'mine', 'kept': 1}
+                done, http, _ = rule(page.BEGIN, query, user='ann', session=session, method=method)
+                self.assertTrue(done)
+                self.assertEqual(http.user.is_authenticated, not anybody, query)
+                self.assertEqual((session['plan'], session['kept'], 'last' in session), ('mine', 1, False), 'the login itself is untouched')
 
-    def test_the_same_sign_in_ends_a_login_once(self):
-        session = {}
-        rule(page.BEGIN, '/a?anybody=1&state=1', session=session)
-        self.assertTrue(rule(page.BEGIN, '/a?anybody=1&state=1', user=True, session=session)[1].user.is_authenticated, 'a second tab after the first signed in')
-        self.assertFalse(rule(page.BEGIN, '/a?anybody=1&state=2', user=True, session=session)[1].user.is_authenticated, 'the next sign-in')
+    def test_only_another_persons_proven_key_ends_it(self):
+        for user, proven, ends in (('ann', 'ben', True), ('ann', 'ann', False), ('ann', None, False), (None, 'ben', False)):
+            session = {'kept': 1, 'last': 'x'}
+            said, _, request = rule(page.ROOM, '/a', user=user, proven=proven, session=session)
+            self.assertFalse(said, 'the refusal it stands on is never reached')
+            self.assertEqual('kept' not in session, ends)
+            if ends:
+                self.assertEqual(session, {'get': {'next': '/a'}, 'last': 'x', 'plan': request.context['flow_plan']}, 'only where the person was going is kept')
 
     def test_an_answer_to_a_forgotten_page_is_a_new_question(self):
         kept = {'goauthentik.io/stages/authenticator_validate/device_challenges': [1]}

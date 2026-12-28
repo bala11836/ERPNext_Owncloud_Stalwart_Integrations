@@ -19,9 +19,11 @@ on 28 December 2026 ("A it is"), and took two lines off every page of the sign-i
   flows and names every difference; `guards` lists them side by side.
 - **Who gets the new page:** only a browser that shows itself as one (`Sec-Fetch-Site`). The phone app, an old browser and anything unknown get the
   old flow by one redirect, also when the rule breaks.
-- **Somebody else's login still held in the browser:** the business system says `anybody=1` when nobody is signed in there, and the page ends the held login as it
-  opens. Asked again on purpose (`max_age` alone), only the same person's keys count. `prompt=login` ends it too, and asks once.
-- **Outside readers:** their keys are not taken here. The business system marks their browser at the first sign-in (`way=email`), and "sign in" opens the page with the name.
+- **A login still held in the browser:** opening the page ends nothing, whatever its address says. When nobody is signed in at the business system (`anybody=1`), or with
+  `prompt=login`, anybody's key is asked for. Another person's proven key ends the held login, with its sessions in the applications, and starts a new one; the same
+  person's goes on. Closed or refused: all stays as it was. Asked again on purpose (`max_age` alone), only the same person's keys count.
+- **Outside readers:** the business system marks their browser at the first sign-in (`way=email`), and "sign in" there opens the page with the name. In a browser without the mark
+  they see the QR; the rules behind it are the same as behind the name.
 - **A page that stood open:** authentik keeps it for a day. After that the first scan brings a new question, the second one signs in. The business system
   starts a sign-in once more by itself when its own ten minutes are over.
 
@@ -63,6 +65,8 @@ apply(profile, '/path/receipt.json') # nobody is sent there yet; the two lines g
 **The way back:** `switch_off(profile)` puts the old page back at once. `rollback('/path/receipt.json')` does that and removes everything made here.
 
 After every change of the old flow or its policies: `check(profile)`, and `apply` again when it names a difference. Until then the new flow has the guards of before.
+`switch_on` refuses when the old flow has a step before or beside the name or the passkey, or an end date on a rule of the passkey step: the new flow could not have the same.
+Whoever has the page open during `apply` may have to start again.
 
 ## Tests
 
@@ -74,6 +78,8 @@ After every change of the old flow or its policies: `check(profile)`, and `apply
 - The two texts are put in place by the style sheet, in English only. A screen reader may read authentik's words ("Retry authentication") too.
 - After a refused key authentik asks again by itself, as it does today behind the name. No setting changes that.
 - Whether a browser shows the QR at once or first its own choice of keys is the browser's decision. Older Windows shows its own choice first.
+- Two sign-ins open at once in one browser: "Use email instead" can lead back to where the later one was going.
+- The link "Use email instead" stands in the footer of the whole service: another brand without our style sheet shows it on its pages too. It leads to the page with the name.
 - Not tried by a test: a real phone, and the QR itself.
 
 authentik is MIT licensed (https://github.com/goauthentik/authentik); it stays named in "About" and in `docs/open-source.md`.

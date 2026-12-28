@@ -35,7 +35,7 @@ from urllib.parse import parse_qs, urlsplit
 
 from authentik.flows.views.executor import SESSION_KEY_GET, SESSION_KEY_HISTORY, SESSION_KEY_PLAN
 
-KEPT, SEEN = "unformat/signin_next", "unformat/signin_seen"
+KEPT = "unformat/signin_next"
 http = request.http_request
 
 
@@ -60,26 +60,18 @@ return not page or going()[1].get("way") == ["email"]
 '''
 
 BEGIN = COMMON + '''
-import hashlib
-
-from django.contrib.auth import logout
+from django.contrib.auth.models import AnonymousUser
 
 from authentik.providers.oauth2.views.authorize import SESSION_KEY_LAST_LOGIN_UID
 
 to, asked = going()
 again = "login" in " ".join(asked.get("prompt", [])).split()
-mark, seen = hashlib.sha256(to.encode()).hexdigest()[:16], list(http.session.get(SEEN) or [])
-if mark not in seen:
-    # Once for each sign-in that was started: a second tab that loads itself again must not end the login just made in the first.
-    if (again or asked.get("anybody") == ["1"]) and http.user.is_authenticated:
-        # Somebody else's login is still held in this browser. With it the page would take that person's keys only.
-        keep = {key: http.session[key] for key in (SESSION_KEY_GET, SESSION_KEY_HISTORY, SESSION_KEY_LAST_LOGIN_UID) if key in http.session}
-        logout(http)
-        for key, value in keep.items():
-            http.session[key] = value
-        http.session[SESSION_KEY_PLAN] = request.context["flow_plan"]
-    http.session[SEEN] = [*seen, mark][-20:]
-if again and SESSION_KEY_LAST_LOGIN_UID not in http.session:
+if http.user.is_authenticated:
+    if again or asked.get("anybody") == ["1"]:
+        # Somebody's login is still held in this browser. This one question is put as if nobody were here: any person's key answers it. The
+        # login itself stays; only a proven key of another person ends it (ROOM). So no link from elsewhere signs anybody out.
+        http.user = AnonymousUser()
+elif again and SESSION_KEY_LAST_LOGIN_UID not in http.session:
     http.session[SESSION_KEY_LAST_LOGIN_UID] = ""          # else authentik (2026.8.7) asks for the passkey a second time
 http.session[KEPT] = to
 if http.method == "POST" and not request.context["flow_plan"].context.get("goauthentik.io/stages/authenticator_validate/device_challenges"):
@@ -87,6 +79,23 @@ if http.method == "POST" and not request.context["flow_plan"].context.get("goaut
     # where nothing works any more: this answer of the key counts for nothing, and the page gets a new question.
     getattr(http, "_request", http).method = "GET"
 return True
+'''
+
+# Just before the login, behind every rule: a key of another person than the one still signed in here was proven. Their login ends now, with all
+# that hangs on it, and the new one starts in a session of its own. Says "no" always: the refusal it stands on is for an error only.
+ROOM = COMMON + '''
+from django.contrib.auth import logout
+
+from authentik.providers.oauth2.views.authorize import SESSION_KEY_LAST_LOGIN_UID
+
+person = request.context.get("pending_user")
+if http.user.is_authenticated and person and person.pk and person.pk != http.user.pk:
+    keep = {key: http.session[key] for key in (SESSION_KEY_GET, SESSION_KEY_HISTORY, SESSION_KEY_LAST_LOGIN_UID) if key in http.session}
+    logout(http)
+    for key, value in keep.items():
+        http.session[key] = value
+    http.session[SESSION_KEY_PLAN] = request.context["flow_plan"]
+return False
 '''
 
 BACK = COMMON + '''
@@ -100,7 +109,7 @@ return True
 def names(p):
     n = p['name']
     return {'page': n, 'email': f'{n}-email', 'key': f'{n}-passkey', 'lead': f'{n}-by-name',
-            'way': f'{n}-way', 'begin': f'{n}-begin', 'back': f'{n}-back'}
+            'way': f'{n}-way', 'begin': f'{n}-begin', 'back': f'{n}-back', 'room': f'{n}-room'}
 
 
 def checked(profile):
@@ -161,7 +170,7 @@ def _rules(target):
     """What stands on a flow or a step, as authentik asks it."""
     from authentik.policies.models import PolicyBinding
     return [{'policy': b.policy_id, 'group': b.group_id, 'user': b.user_id, 'negate': b.negate, 'enabled': b.enabled, 'failure_result': b.failure_result,
-             'timeout': b.timeout, 'order': b.order} for b in PolicyBinding.objects.filter(target=target).order_by('order', 'pk')]
+             'timeout': b.timeout, 'expiring': b.expiring, 'expires': b.expires, 'order': b.order} for b in PolicyBinding.objects.filter(target=target).order_by('order', 'pk')]
 
 
 def _step(row):
@@ -192,6 +201,9 @@ def _read(p):
             or sum(r.stage_id in logins for r in rows) != 1:
         return problems + ['the old flow is not: one name, one passkey, and one login at the end'], [], None, flow
     ask, use = asks[first[0].stage_id], keys[second[0].stage_id]
+    lost = [r.order for r in rows if r is not first[0] and r is not second[0] and (r.order <= first[0].order or r.order == second[0].order)]
+    if lost:
+        problems.append(f'steps of {flow.slug} before or beside the name or the passkey (order {", ".join(map(str, lost))}): the new flow would lack them')
     if ask.password_stage_id or ask.captcha_stage_id:
         problems.append('the step that asks for the name also asks for a password or a captcha: the passkey page would leave that out')
     if [r for r in _rules(first[0]) if r['enabled']]:
@@ -202,6 +214,8 @@ def _read(p):
     asked = [r for r in _rules(second[0]) if r['enabled']]
     if len(asked) > 1 and second[0].policy_engine_mode != 'all':
         problems.append('the passkey step lets pass when one of several rules says yes: this cannot be taken over one by one')
+    if [r for r in asked if r['expiring']]:
+        problems.append('a rule on the passkey step has an end date: turned round it would let in after that day')
     behind = [_step(r) for r in rows if first[0].order < r.order < second[0].order]
     for rule in asked:
         # The same question, turned round: "no" there skipped the key and so led to a refusal; here "no" is the refusal itself, and so is an error.
@@ -212,7 +226,8 @@ def _read(p):
 
 
 def _own_rule(policy):
-    return [{'policy': policy.pk, 'group': None, 'user': None, 'negate': False, 'enabled': True, 'failure_result': True, 'timeout': 30, 'order': 0}]
+    return [{'policy': policy.pk, 'group': None, 'user': None, 'negate': False, 'enabled': True, 'failure_result': True, 'timeout': 30, 'expiring': False,
+             'expires': None, 'order': 0}]
 
 
 def _own_step(stage, policy):
@@ -220,6 +235,15 @@ def _own_step(stage, policy):
             'rules': _own_rule(policy)}
 
 
+def _wanted(kind, key, lead, rules, behind, p):
+    from authentik.stages.deny.models import DenyStage
+    if kind == 'email':
+        return [_own_step(lead, rules['back'])]
+    room = _own_step(DenyStage.objects.get(name=p['refusal']), rules['room'])
+    return [_own_step(lead, rules['way']), _own_step(key, rules['begin']), *behind[:-1], room, behind[-1]]
+
+
+RULES = {'way': WAY, 'begin': BEGIN, 'room': ROOM, 'back': BACK}
 KEPT_OF_FLOW = ('title', 'background', 'policy_engine_mode', 'compatibility_mode', 'layout', 'denied_action', 'authentication')
 KEPT_OF_KEY = ('not_configured_action', 'device_classes', 'last_auth_threshold', 'webauthn_user_verification')
 
@@ -232,7 +256,7 @@ def _have(p):
     from authentik.stages.redirect.models import RedirectStage
     n = names(p)
     return {**{k: Flow.objects.filter(slug=n[k]).first() for k in ('page', 'email')}, 'key': AuthenticatorValidateStage.objects.filter(name=n['key']).first(),
-            'lead': RedirectStage.objects.filter(name=n['lead']).first(), **{k: ExpressionPolicy.objects.filter(name=n[k]).first() for k in ('way', 'begin', 'back')}}
+            'lead': RedirectStage.objects.filter(name=n['lead']).first(), **{k: ExpressionPolicy.objects.filter(name=n[k]).first() for k in RULES}}
 
 
 def _steps(flow):
@@ -276,7 +300,7 @@ def _look(p):
         problems.append('no brand ' + p['brand_domain'])
     if problems:
         return problems, changes
-    for kind, source in (('way', WAY), ('begin', BEGIN), ('back', BACK)):
+    for kind, source in RULES.items():
         if have[kind] is None or have[kind].expression != HEAD + source:
             changes.append('policy ' + n[kind])
     key, lead = have['key'], have['lead']
@@ -285,10 +309,10 @@ def _look(p):
         changes.append('stage ' + n['key'])
     if lead is None or (lead.mode, lead.keep_context, lead.target_flow_id) != ('flow', True, old.pk):
         changes.append('stage ' + n['lead'])
-    ready = all(have[k] is not None for k in ('key', 'lead', 'way', 'begin', 'back'))
+    ready = all(have[k] is not None for k in ('key', 'lead', *RULES))
     for kind in ('page', 'email'):
         flow = have[kind]
-        wanted = [] if not ready else [_own_step(lead, have['way']), _own_step(key, have['begin']), *behind] if kind == 'page' else [_own_step(lead, have['back'])]
+        wanted = [] if not ready else _wanted(kind, key, lead, have, behind, p)
         if flow is None or flow.designation != 'authentication' or any(getattr(flow, f) != getattr(old, f) for f in KEPT_OF_FLOW):
             changes.append('flow ' + n[kind])
         elif not ready or not _same(_steps(flow), wanted):
@@ -351,7 +375,7 @@ def guards(profile):
             rules = []
             for r in step['rules']:
                 who = Policy.objects.filter(pk=r['policy']).first() or Group.objects.filter(pk=r['group']).first() or User.objects.filter(pk=r['user']).first()
-                rules.append(f"{'not ' if r['negate'] else ''}{getattr(who, 'name', None)}{'' if r['enabled'] else ' (off)'}, error={r['failure_result']}")
+                rules.append(f"{'not ' if r['negate'] else ''}{getattr(who, 'name', None)}{'' if r['enabled'] else ' (off)'}{' until ' + str(r['expires']) if r['expiring'] else ''}, error={r['failure_result']}")
             lines.append((f'{type(stage).__name__} {stage.name}' if stage else 'the flow itself', f"{step['policy_engine_mode']}: {'; '.join(rules)}" if rules else ''))
         return lines
     return {slug: told(Flow.objects.get(slug=slug)) for slug in (p['signin_flow'], names(p)['page'])}
@@ -371,7 +395,7 @@ def _put(target, rules):
     PolicyBinding.objects.filter(target=target).delete()
     for order, r in enumerate(rules):
         PolicyBinding.objects.create(target=target, policy_id=r['policy'], group_id=r['group'], user_id=r['user'],
-                                     **{k: r[k] for k in ('negate', 'enabled', 'failure_result', 'timeout')}, order=order)
+                                     **{k: r[k] for k in ('negate', 'enabled', 'failure_result', 'timeout', 'expiring', 'expires')}, order=order)
 
 
 def _put_steps(flow, steps):
@@ -409,16 +433,16 @@ def apply(profile, receipt_path):
     with transaction.atomic():
         _, behind, use, old = _read(p)
         rules = {k: ExpressionPolicy.objects.update_or_create(name=n[k], defaults={'expression': HEAD + source, 'execution_logging': False})[0]
-                 for k, source in (('way', WAY), ('begin', BEGIN), ('back', BACK))}
+                 for k, source in RULES.items()}
         key, _ = AuthenticatorValidateStage.objects.update_or_create(name=n['key'], defaults={
             **{f: getattr(use, f) for f in KEPT_OF_KEY}, 'webauthn_hints': ['hybrid']})
         key.webauthn_allowed_device_types.set(use.webauthn_allowed_device_types.all())
         lead, _ = RedirectStage.objects.update_or_create(name=n['lead'], defaults={'mode': 'flow', 'keep_context': True, 'target_flow': old})
-        for kind, steps in (('page', [_own_step(lead, rules['way']), _own_step(key, rules['begin']), *behind]), ('email', [_own_step(lead, rules['back'])])):
+        for kind in ('page', 'email'):
             flow, _ = Flow.objects.update_or_create(slug=n[kind], defaults={
                 'name': n[kind], 'designation': 'authentication', **{f: getattr(old, f) for f in KEPT_OF_FLOW}})
             _put(flow, _rules(old))
-            _put_steps(flow, steps)
+            _put_steps(flow, _wanted(kind, key, lead, rules, behind, p))
         brand = _brand(p)
         brand.branding_custom_css = css_with_block(brand.branding_custom_css, css(p))
         brand.save(update_fields=['branding_custom_css'])
@@ -478,7 +502,7 @@ def rollback(receipt_path):
     with transaction.atomic():
         moved = switch_off(p)
         have = _have(p)
-        for kind in ('page', 'email', 'key', 'lead', 'way', 'begin', 'back'):      # a flow takes its steps and their rules with it
+        for kind in ('page', 'email', 'key', 'lead', *RULES):      # a flow takes its steps and their rules with it
             if have[kind] is not None:
                 have[kind].delete()
         brand = _brand(p)

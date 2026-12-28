@@ -414,7 +414,7 @@ sign-ins of 30 days, how many had no key, of how many people, how many are signe
 | No name before the passkey; "Use email instead" stays | Owner, 28 December 2026: "we've to type email address and its annoying" |
 | No "Powered by authentik" and no language choice; the language follows the browser | Owner, 28 December 2026 |
 | The same guards as with a name | Agent design; `check` of the tool compares both flows |
-| Nobody signed in at the business system: a login still held in the browser is ended as the page opens | Agent design, with the coordinator, 28 December 2026: a shared PC. Asked again on purpose, only the same person counts |
+| Opening the page ends nobody's login. Nobody signed in at the business system: anybody's key is taken, and only another person's proven key ends a login still held in the browser | Agent design, with the coordinator, 28 December 2026: a shared PC, and no link from elsewhere may sign anybody out. Asked again on purpose, only the same person counts |
 
 In code: `integrations/authentik/signin-page/`; `portal/sso.py`: `signin_way`, `with_way`, the cookies `cloud_signin_by_name` (90 days, names nobody) and `cloud_signin_again` (one minute).
 

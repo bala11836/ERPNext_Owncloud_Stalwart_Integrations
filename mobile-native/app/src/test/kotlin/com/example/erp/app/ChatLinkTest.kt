@@ -66,6 +66,8 @@ class ChatLinkTest {
         /** The library telling that something changed. */
         override val changes = kotlinx.coroutines.flow.MutableStateFlow(0L)
 
+        @Volatile override var syncing = false
+
         override fun spaces() = if (empty) emptyList() else listOf(
             Space("site-a", "Site A", listOf(Room("r1", "Engineers", RoomKind.DEPARTMENT, member = true, mayPost = true, listOf(ChatThread("t1", listOf(Message("m1", "Engineer", false, "Concrete at 11:00", now.minusMinutes(5)))))))),
         )
@@ -1174,6 +1176,48 @@ class ChatLinkTest {
         assertFalse(shows("Site A"))
     }
 
+    /** P406: "No connection" at once with no network at all, whatever the sync says; on one the phone does not call good only when the sync does not run. */
+    @Test
+    fun p406ChatThatRunsNeverSaysNoConnection() {
+        val chat = link()
+        assertTrue(signIn(chat))
+        Recover.reset()
+        try {
+            showChat(chat)
+            compose.waitUntil(5_000) { shows("Site A") }
+            val notice = "No connection. You can read the last 7 days and write; your messages are sent when you are back online."
+            fun check(what: String, connected: Boolean) {
+                compose.waitForIdle()
+                assertEquals(what, connected, chat.online(Recover.online, Recover.anyNetwork))
+                assertEquals("shown: $what", !connected, shows(notice))
+            }
+            fun sync(runs: Boolean) = compose.runOnIdle {
+                made.single().syncing = runs
+                made.single().changes.value++
+            }
+            check("not known yet", true)
+            sync(true)
+            // Only the network changes from here: the open page follows it without a word from the library.
+            compose.runOnIdle { Recover.known(false) }
+            check("no network, the sync says it runs", false)
+            compose.runOnIdle { Recover.network(false, any = true) }
+            check("a network not called good, the sync runs", true)
+            compose.runOnIdle { Recover.network(false) }
+            check("the network went", false)
+            compose.runOnIdle { Recover.network(false, any = true) }
+            sync(false)
+            check("a network not called good, no sync", false)
+            compose.runOnIdle { Recover.network(true) }
+            check("a good network, no sync", true)
+            sync(true)
+            check("a good network, the sync runs", true)
+        } finally {
+            Recover.reset()
+        }
+        chat.stop()
+        assertFalse("chat closed", chat.online(false, any = true))
+    }
+
     /** Review SF2: a renewal the safe could not keep pauses chat, and the place says so at once. */
     @Test
     fun sf2APauseRedrawsAtOnce() {
@@ -1366,5 +1410,33 @@ class ChatLinkTest {
         val actions = chat.actions { _, _ -> }!!
         compose.setContent { ChatScreen(chat.spaces(), now, online = true, manager = false, people = emptyMap(), actions = actions) }
         compose.onNodeWithText("Site A").assertExists()
+    }
+
+    /** What a chat's library says counts only for the chat it was opened for. */
+    @Test
+    fun theLibrarysWordIsMatchedToItsChat() {
+        val chat = link()
+        assertTrue(signIn(chat))
+        assertEquals(ChatGate.RUN, start(chat))
+        val earlier = made.single().with
+        ChatStore.forget(app)
+        val second = session.copy(access = "access-2", refresh = "refresh-2")
+        assertTrue(signIn(chat, second))
+        assertEquals(ChatGate.RUN, start(chat))
+        assertFalse(earlier.renewed(session.copy(access = "access-3")))
+        assertEquals(second, ChatSession.parse(Safe(app).get(ChatStore.SESSION)))
+        earlier.ended()
+        assertEquals(second, ChatSession.parse(Safe(app).get(ChatStore.SESSION)))
+        assertEquals(ChatGate.RUN, chat.gate)
+        assertFalse(made.last().closed)
+        // The safe takes nothing now: the open chat is not paused.
+        Session.lock()
+        assertFalse(earlier.renewed(session.copy(access = "access-3")))
+        assertEquals(ChatGate.RUN, chat.gate)
+        // The open chat's own ending is obeyed, also after that lock.
+        unlock()
+        made.last().with.ended()
+        assertEquals(ChatGate.ENDED, chat.gate)
+        assertNull(Safe(app).get(ChatStore.SESSION))
     }
 }

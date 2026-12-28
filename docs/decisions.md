@@ -198,15 +198,19 @@ The owner tried the Windows client on the test site and decided, for the Windows
 - **About** has three parts and "More"; a click anywhere closes it. "Commands" is no longer in the menu; "Shortcuts" is, one list for all programs, and a test fails when a key has no line there.
 - **The name on the screen** is fainter and stands less often (strength 1 where nobody had chosen a value); at least one whole name is visible in a small window too.
 
-Rules in code: `www/place_holder.html`, `portal/shortcuts.json`, `portal/patches/name_strength.py`, `integrations/desktop-client/app/src/`; the words between them: `integrations/desktop-client/CONTRACT.md` sections 9 and 16.
+- **Where:** guides `docs/guides/desk-portal.md` and `docs/guides/desktop-client.md`; code `www/place_holder.html`, `portal/shortcuts.json`, `portal/patches/name_strength.py`, `integrations/desktop-client/app/src/`; the words between them: `integrations/desktop-client/CONTRACT.md` sections 9 and 16.
 
 ### How a PC learns when a new owner's phone counts (28 December 2026, P198)
 
 A PC whose store knows the phones without the time learns it by going back through the list to the step that brought this owner. A held step that was signed too early is dropped, and a step that is dated far ahead or changes no phones teaches nothing. *Why:* the review by the phone app's side found that such a step could become final, or that a good list could be refused. Two cases stay as known limits (CONTRACT section 11). 133 cases in the shared test file bind every reader.
 
+- **Where:** guide `docs/guides/desktop-client.md` and `integrations/desktop-client/CONTRACT.md` section 11; code `integrations/desktop-client/update/internal/wcu/approval.go`; no manual step: every reader does it by itself.
+
 ### Full rights for a short time, on the computer (28 December 2026, P28, P398)
 
 An administrator asks, and the owner answers, at `/full-rights` in Admin. The yes is signed on the key phone; refusing and ending need no signature, because they only take away. An owner who is no administrator may answer. For one personal record, asking, listing and reading need the person's own computer signed in with the key phone; ending does not. A record that is open already is not asked for twice, and a try with an unknown number is written down.
+
+- **Where:** guide `docs/guides/owner-and-administrators.md`; page `/full-rights`; code `custom_hr/full_rights.py`, `custom_hr/personal_api.py`.
 
 ### The Windows client keeps from when the owner's new phone counts (28 December 2026, P198)
 

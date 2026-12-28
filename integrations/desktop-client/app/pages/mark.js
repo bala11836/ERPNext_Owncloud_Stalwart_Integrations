@@ -23,20 +23,26 @@ function nameTile(text,strength,width,scale=1){const two=text.includes('\n'),[w,
  return'<svg xmlns="http://www.w3.org/2000/svg" width="'+w+'" height="'+h+'"><g opacity="'+({1:.07,2:.13,3:.22}[strength]||.07)+'" font-family="system-ui,sans-serif" font-size="'+px(16)+'" font-weight="600" text-anchor="middle" fill="#000" stroke="#fff" stroke-width="'+px(2.5)+'" stroke-linejoin="round" paint-order="stroke">'+out+'</g></svg>';}
 /* NAME-ON-SCREEN-END */
   const pen = document.createElement('canvas').getContext('2d');
-  let last = '', now = null;
+  let last = '', now = null, layer = el;
   async function show(state) {
     const {name = '', strength = 1} = state || {};
     now = state;
     pen.font = '600 16px system-ui,sans-serif';
     const long = (t) => pen.measureText(t).width, both = nameHalves(name), fit = nameFit(long(name), Math.max(...both.split('\n').map(long)), innerWidth, innerHeight);
-    last = name + strength + JSON.stringify(fit);
-    if (!name) { el.style.backgroundImage = ''; return; }
-    const img = new Image(), mine = last;
+    const mine = name && name + strength + JSON.stringify(fit);
+    if (mine === last) return;      // the same picture: it stays as it is
+    last = mine;
+    if (!name) { layer.style.backgroundImage = ''; return; }
+    const img = new Image();
     img.src = 'data:image/svg+xml,' + encodeURIComponent(nameTile(fit.two ? both : name, strength, fit.width, fit.scale));
-    try { await img.decode(); } catch { return; }      // the one before stays; without one the websites stay covered
+    try { await img.decode(); } catch { if (mine === last) last = null; return; }      // the one before stays; without one the websites stay covered
     if (mine !== last) return;
-    el.style.backgroundImage = `url("${img.src}")`;
-    el.style.backgroundPosition = `${fit.x}px ${fit.y}px`;
+    // The new picture is on the screen before the old one goes: there is no moment without a name.
+    const old = layer.style.backgroundImage ? layer : null;
+    if (old) { layer = document.createElement('div'); layer.id = 'mark'; layer.setAttribute('aria-hidden', 'true'); }
+    layer.style.backgroundImage = `url("${img.src}")`;
+    layer.style.backgroundPosition = `${fit.x}px ${fit.y}px`;
+    if (old) { old.before(layer); requestAnimationFrame(() => requestAnimationFrame(() => old.remove())); }
     wc.act('drawn');
   }
   // Another size of the window: only when the picture is another one then.

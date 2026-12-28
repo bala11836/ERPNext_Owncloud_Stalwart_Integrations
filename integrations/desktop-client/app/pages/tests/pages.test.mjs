@@ -402,6 +402,14 @@ test('the name is drawn anew for another size of the window', async () => {
   await p.s('Emulation.setDeviceMetricsOverride', {width: 360, height: 640, deviceScaleFactor: 1, mobile: false});
   for (let i = 0; i < 50 && (await p.run('said')).length < 2; i++) await new Promise((d) => setTimeout(d, 50));
   assert.notDeepEqual(await now(), wide);
+  // The same picture again: nothing is drawn and nothing said.
+  await p.run(`window.seen = 0; new MutationObserver((l) => { seen += l.length; }).observe(document.body, {childList: true, subtree: true, attributes: true}); dispatchEvent(new Event('resize')); 0`);
+  await new Promise((d) => setTimeout(d, 300));
+  assert.deepEqual(await p.run('[seen, said.length, document.querySelectorAll("#mark").length]'), [0, 2, 1]);
+  // Another one: the old goes only when the new one is there.
+  await p.run(`window.least = 9; new MutationObserver(() => { least = Math.min(least, [...document.querySelectorAll('#mark')].filter((e) => e.style.backgroundImage).length); }).observe(document.body, {childList: true, subtree: true, attributes: true}); tell({name: 'B. Person', strength: 1}); 0`);
+  for (let i = 0; i < 50 && !(await p.run('seen > 1 && document.querySelectorAll("#mark").length === 1')); i++) await new Promise((d) => setTimeout(d, 50));
+  assert.deepEqual(await p.run(`[least, said.length, document.querySelectorAll('#mark').length, decodeURIComponent(document.getElementById('mark').style.backgroundImage).includes('B. Person')]`), [1, 3, 1, true]);
   if (process.env.PICTURES) await p.picture(join(process.env.PICTURES, 'mark-narrow.png'));
   await p.close();
 });

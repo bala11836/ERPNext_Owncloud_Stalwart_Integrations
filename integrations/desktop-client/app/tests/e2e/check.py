@@ -836,6 +836,16 @@ def leaves_nothing(wc):
         sites.opened.clear()
         nothing, got = next_one(f"after{after}")
         check(f"a late answer to the one who left, {when}: the next one is not in as them", nothing and his and not any(his in c for c in sites.opened), (got, sites.opened))
+    # Somebody else is in by then: the page has gone on, and the answer comes only now.
+    until(lambda: main.run(SETTLED) is True, 20)
+    his = value("sid")
+    desk(late_answer % (20, "token", his))
+    began = time.monotonic()
+    signs_out("location.href = '/login'")
+    nothing, got = next_one("quick")
+    soon = time.monotonic() - began
+    time.sleep(max(0, 23 - soon))
+    check("a late answer to the one who left, when the next one is in already: it sets nothing", soon < 19 and nothing and value("token") != his, (round(soon, 1), got, value("token") == his))
     # An app's frame is a process of its own and goes a moment later than the Desk: what it still asks for then is no newcomer's.
     until(lambda: main.run(SETTLED) is True, 20)
     sites.run("frame", late_answer % (0, "own", "while-here"))

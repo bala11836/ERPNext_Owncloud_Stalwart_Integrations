@@ -429,6 +429,39 @@ test('a new window with a command of the server is loaded nowhere, whether the D
   }
 });
 
+test('a late answer to the one who left sets no cookie, whatever page came since', async () => {
+  const { App } = require('../../src/app.js'), erp = 'https://erp.example.com', any = () => new Proxy(function () {}, { get: (t, k) => k === 'then' ? undefined : t[k] || (t[k] = any()), apply: () => undefined });
+  const on = {}, web = new Proxy({}, { get: (t, k) => (...a) => { on[k] = a.at(-1); } }), desk = { webRequest: web, on: nothing, cookies: { on: nothing } }, rest = any();
+  const was = engine.session.fromPartition;
+  engine.session.fromPartition = name => name === 'wc-pages' ? rest : new Proxy(desk, { get: (t, k) => t[k] || nothing });
+  const it = Object.assign(Object.create(App.prototype), { config: { sites: [erp], deskOrigin: erp, desk: erp + '/app', hostNames: ['erp.example.com'] }, configured: true, began: new Map(), leftAt: 0, wipedTo: 0, past: new Set(), cookieAt: new Map(), requests: any(), log: nothing, state: {}, clicks: new Map(),
+    useProxy: async () => {}, nameUs: async () => {}, person: async () => ({}), deskRuns: () => false, slots: {}, drop: '.' });
+  try { await it.sessions().catch(e => { if (!on.onHeadersReceived) throw e; }); } finally { engine.session.fromPartition = was; }
+  const asks = id => on.onBeforeRequest({ id, resourceType: 'xhr', url: erp + '/late' }, nothing), answer = id => { let got; on.onHeadersReceived({ id, responseHeaders: { 'Set-Cookie': ['sid=x'], other: ['1'] } }, a => { got = a; }); return got.responseHeaders ? Object.keys(got.responseHeaders) : 'as it is'; };
+  const goes = () => it.goes({ getURL: () => erp + '/login' }, { isMainFrame: true, url: erp + '/app', preventDefault: nothing }, false);
+  asks(1);
+  await wait(50);      // the clock ticks in steps
+  it.leftAt = require('../../src/win.js').up();      // A has left
+  assert.deepEqual(answer(1), ['other']);
+  goes();
+  assert.deepEqual(answer(1), ['other'], 'also when the main page has gone on');
+  await wait(50);      // the clock ticks in steps
+  asks(2);
+  assert.equal(answer(2), 'as it is', 'the next person signs in');
+});
+
+test('one answer about unsaved work is for one way out, and a sign-out is none', async () => {
+  const { App } = require('../../src/app.js'), { up } = require('../../src/win.js');
+  let asked = 0, says = true;
+  const it = Object.assign(Object.create(App.prototype), { yesAt: -Infinity, leftAt: up(), config: { sites: [], deskOrigin: 'https://erp.example.com' }, deskRuns: () => false, log: nothing, clicks: new Map(), askLeave: () => { asked++; return says; } });
+  const may = () => [it.mayLeave(), asked];
+  assert.deepEqual(may(), [true, 1], 'just after a sign-out it is asked');
+  assert.deepEqual(may(), [true, 1], 'the app in the Desk goes with it');
+  it.goes({ getURL: () => '' }, { isMainFrame: true, url: 'https://erp.example.com/app', preventDefault: nothing }, false);
+  says = false;
+  assert.deepEqual([may(), may()], [[false, 2], [false, 3]], 'a no is asked again');
+});
+
 test('back, forward and reload: grey where there is nothing, and a form is never sent again', async t => {
   const { o, opens } = await make(t), { webContents: wc } = await opens(), ways = () => { const { back, forward, loading, reload } = o.state.tabs[0]; return [back, forward, loading, reload]; };
   const all = () => { wc.did.length = 0; for (const what of ['back', 'forward', 'reload', 'constructor']) o.turn('bank', what); return wc.did.join(); };

@@ -39,7 +39,7 @@ class App {
     this.escapes = new core.EscapeTwice();
     this.over = null;      // while the Desk lies above an outside website: {asked: when its page was asked whether it still answers}
     this.later = [];      // words for the Desk that wait until it has the keyboard, in their order
-    this.callAt = this.leftAt = -Infinity;
+    this.callAt = this.yesAt = -Infinity;      // when a page last said a call runs; when the person last said that unsaved work may go
     this.requests = new core.FileRequests();
     this.question = new core.SupportQuestion();
     this.notices = new core.Notices();
@@ -168,7 +168,7 @@ class App {
   deskGround() {
     if (!lives(this.desk)) return;
     const colour = this.over || (this.outside && this.outside.shown && this.onDesk()) ? '#00000000' : !this.desk.webContents.getURL() || this.onDesk() ? this.shades.canvas : '#ffffff';
-    if (this.desk.ground === colour) return;
+    if (this.desk.ground === colour) return;      // forgotten with each page: the next one's process has to hear it anew
     this.desk.ground = colour;
     this.desk.setBackgroundColor(colour);
   }
@@ -1053,8 +1053,9 @@ class App {
     const stays = () => { this.watch.stays(); this.coverAgain(); };
     wc.on('did-stop-loading', () => { this.settle(); if (!wc.isLoadingMainFrame()) stays(); });
     wc.on('input-event', (e, input) => { if (/^(?:rawKeyDown|keyDown|mouseDown|touchStart|pointerDown)$/.test(input.type)) this.touched = true; if (/^(?:mouseDown|mouseWheel|touchStart|pointerDown)$/.test(input.type)) this.escapes.clear(); });
-    wc.on('did-navigate', (e, address, status) => { this.touched = false; this.passkeys = 0; s.deskReady = false; this.started(); if (!core.isDeskPage(config, address)) this.dress(null); this.deskGround(); this.moved(address); this.committed(status, address); this.pageGone(); this.watch.stays(); this.status = status; });
+    wc.on('did-navigate', (e, address, status) => { this.touched = false; this.passkeys = 0; this.yesAt = -Infinity; view.ground = null; s.deskReady = false; this.started(); if (!core.isDeskPage(config, address)) this.dress(null); this.deskGround(); this.moved(address); this.committed(status, address); this.pageGone(); this.watch.stays(); this.status = status; });
     wc.on('did-frame-navigate', (e, address, code, text, main, process, frame) => {
+      if (!main) this.yesAt = -Infinity;
       const f = !main && address === 'about:blank' && this.emptying.size ? webFrameMain.fromId(process, frame) : null;
       if (f) this.emptying.delete(f.frameTreeNodeId);
     });
@@ -1063,7 +1064,7 @@ class App {
     wc.on('did-fail-load', (e, code, text, address, main) => { if (main) { if (code === -3) { stays(); this.stayed(); } else { this.pageGone(); this.watch.stays(); this.loadFailed(code, address); } } });
     wc.on('page-title-updated', (e, title) => this.window.setTitle(title));
     wc.on('will-prevent-unload', e => { if (this.leaving || this.empties || this.mayLeave()) e.preventDefault(); });
-    wc.on('render-process-gone', () => { this.pageGone(); if (this.empties) return; this.log('page: its process ended by itself'); this.loadFailed(0, ''); });
+    wc.on('render-process-gone', () => { view.ground = null; this.pageGone(); if (this.empties) return; this.log('page: its process ended by itself'); this.loadFailed(0, ''); });
     wc.on('unresponsive', () => { this.lower(); this.watch.slow(); this.coverAgain(); this.log('page: slow to answer'); });
     wc.on('context-menu', (e, p) => this.menu(wc, p));
     wc.on('zoom-changed', (e, way) => this.zoom(wc, way === 'in' ? 1 : -1));
@@ -1074,11 +1075,11 @@ class App {
     wc.on('destroyed', () => { if (this.desk !== view || s.ending) return; this.desk = null; this.pageGone(); Object.assign(s, { deskLoaded: false, deskTrying: false, deskReady: false, retryAt: up() + 1000 }); this.refresh(); });
   }
 
-  // The engine asks once for the Desk's page and once more for the apps' frames in it; the person answers once for one way out.
+  // The engine asks once for the Desk's page and once more for the apps' frames in it; the person answers once for one way out. The answer ends when a page or a frame has gone.
   mayLeave() {
-    if (up() - this.leftAt < 3000) return true;
+    if (up() - this.yesAt < 3000) return true;
     const yes = this.askLeave();
-    this.leftAt = yes ? up() : -Infinity;
+    this.yesAt = yes ? up() : -Infinity;
     return yes;
   }
   // The question the engine would ask when a page wants to stay; its answer is needed at once, so it is Windows' own box.
@@ -1131,7 +1132,7 @@ class App {
   recentClick(wc) { const c = this.clicks.get(wc); return !!c && up() - c.at <= CLICK; }
 
   goes(wc, e, redirect) {
-    if (e.isMainFrame) this.leftAt = -Infinity;      // the answer was for this one
+    if (e.isMainFrame) this.yesAt = -Infinity;      // the answer was for this one
     const { config } = this, to = e.url, main = e.isMainFrame, now = main ? wc.getURL() : (e.frame && e.frame.url) || '';
     if (!redirect && this.deskRuns() && !this.leaving && to !== now && this.recentClick(wc) && this.linkTaken(e, to, now, main)) {
       e.preventDefault();

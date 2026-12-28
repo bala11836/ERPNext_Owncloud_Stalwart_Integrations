@@ -66,7 +66,7 @@ class Site(unittest.TestCase):
         frappe.get_list = self.get_list
         frappe.get_all = lambda doctype, **k: self.get_list(doctype, limit_page_length=0, **k)
         frappe.get_doc = lambda doctype, name: next(r for r in self.tables[doctype] if r['name'] == name)
-        frappe.cache = types.SimpleNamespace(hgetall=lambda key: self.cache)
+        frappe.cache = types.SimpleNamespace(hgetall=lambda key: {k.encode(): v for k, v in self.cache.items()})   # Redis answers bytes
         frappe.db = types.SimpleNamespace(
             get_singles_dict=self.get_singles_dict, count=lambda doctype: len(self.read(doctype)),
             get_value=lambda *a, **k: None, exists=lambda *a, **k: None, get_default=lambda *a: None)

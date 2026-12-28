@@ -374,7 +374,8 @@ class FakeCache:
         self.data = {}
 
     def hgetall(self, name):
-        return dict(self.data.get(name, {}))
+        # As Frappe's own cache: Redis answers the keys as bytes, whatever they were written as
+        return {key.encode(): value for key, value in self.data.get(name, {}).items()}
 
     def hset(self, name, key, value):
         self.data.setdefault(name, {})[key] = json.loads(json.dumps(value))

@@ -5499,7 +5499,7 @@ still run, so every proof is recorded. A failed proof always means today's appro
   code, the machine key and the name, signed by the attestation key, together with its start log and command line.
   The ERP checks, in this order, and refuses with the first code that fails (table below): the challenge, the secret,
   the quote and its signer, the quoted value, the PCRs, the start log against the quote, Secure Boot on, and the start.
-  A challenge lasts two minutes and is used once.
+  A challenge lasts two minutes and is used once, also when two proofs of it arrive at the same moment.
 - **What counts as our start (condition c).** Allowed without approval: a change of PCR 7 (a Secure Boot key or
   block-list update), any released version's programs, and the firmware's own start programs seen at the first
   approval. Not allowed: a shim, boot loader or kernel (the last three start programs in PCR 4), start-up files or a

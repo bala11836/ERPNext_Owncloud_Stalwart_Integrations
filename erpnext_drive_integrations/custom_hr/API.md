@@ -4266,6 +4266,18 @@ owner only, 5, 2 to 10); one nobody confirmed is deleted after `computer_change_
 A try from another person's phone, or with other values, is written in the Activity Log once an hour for the same person
 and change.
 
+#### Full rights in the sign-in service, on a computer (P28)
+
+The page `/full-rights`; [guide](../../docs/guides/full-rights.md). `texts`: the page's agreed words.
+
+| Call (`custom_hr.full_rights_api.`) | Who | Answer |
+|:--|:--|:--|
+| `mine` (GET) | administrator | `cases` (newest first; `state`, `reason`, `line`: the sentence for it or null, `left_s`: seconds left once it is in use), `address`: where an approved one is opened, `texts` |
+| `ask` (POST: `reason`) | administrator | `case` |
+| `waiting` (GET) | owner | `waiting` (with `question`), `open` (with `line`, `left_s`), each with `own`: whether it is their own; `ended`, `minutes`, `texts` |
+| `question` (POST: `case`) | owner, on the own computer signed in with the key phone | the QR code, as the other changes from a computer; `computer_change_status` and `computer_change_cancel` follow it |
+| `finish` (POST: `case`) | that administrator or the owner | `state`: `Ended`, or `Refused` when the owner ended somebody else's question |
+
 #### Site setup: `save_site`, `create_shifts` (POST) and `setup_options` (GET)
 
 From the admin's key phone, `save_site` (`payload` as before) and `create_shifts` also take `reason` and `request_id`

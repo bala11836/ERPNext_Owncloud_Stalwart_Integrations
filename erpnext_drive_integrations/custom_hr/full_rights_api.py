@@ -38,7 +38,7 @@ def question(case):
 
 @frappe.whitelist(methods=['POST'])
 def finish(case):
-    """The administrator, or the owner, ends it. No signature: it only takes away. Refusals: case_unknown, signin_unavailable."""
+    """The administrator, or the owner, ends it; the owner refuses a question so. No signature: it only takes away. Refusals: case_unknown, signin_unavailable."""
     return full_rights.finish(case)
 
 

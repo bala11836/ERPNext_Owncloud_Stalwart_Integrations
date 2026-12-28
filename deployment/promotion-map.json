@@ -225,7 +225,7 @@
       "paths": ["integrations/authentik/full-rights/**", "erpnext_drive_integrations/custom_hr/full_rights.py"],
       "stacks": [],
       "live": ["in the order of docs/guides/full-rights.md, 'Setting it up from scratch': public_key on the ERP, full-rights/full_rights.py in ak shell with the private profile (plan, apply with a receipt, check), one window each way, ready, move with a receipt of its own; keep a server session open until one more window was used", "the invitation scripts again with erp-invitations.json beside them before the move"],
-      "not_covered": "Run on a throwaway authentik of the pinned version only (.github/workflows/full-rights-real.yml). Until move ran, today's administrators keep their rights. No screen shows it until the owner has agreed the texts."
+      "not_covered": "Run on a throwaway authentik of the pinned version only (.github/workflows/full-rights-real.yml). Until move ran, today's administrators keep their rights. The page /full-rights shows it to administrators and the owner; until the sign-in service is set up for it, the owner's yes there ends with the agreed sentence that nothing was opened."
     },
     {
       "name": "Sign-in text and the deployment's name (operator tool, P206)",

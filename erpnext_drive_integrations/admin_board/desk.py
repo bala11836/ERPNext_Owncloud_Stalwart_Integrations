@@ -59,6 +59,15 @@ def _data_window():
         return None
 
 
+def _full_rights():
+    """P28 (owner, 27 December 2026): an administrator asks the owner for full rights in the sign-in service; the owner answers."""
+    try:
+        from erpnext_drive_integrations.www import full_rights
+        return full_rights.TITLE if full_rights.shown_for() else None
+    except Exception:  # noqa: BLE001 - never stops the Desk
+        return None
+
+
 def tabs():
     """The Admin tabs this person may open: [{id, name, url}], in the agreed order."""
     from erpnext_drive_integrations.admin_board import api
@@ -75,6 +84,9 @@ def tabs():
     title = _data_window()
     if title:
         out.append({'id': 'data-window', 'name': title, 'url': '/data-window'})
+    title = _full_rights()
+    if title:
+        out.append({'id': 'full-rights', 'name': title, 'url': '/full-rights'})
     return out
 
 

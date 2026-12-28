@@ -568,7 +568,7 @@ class AnHrHead(Computer):
         self.assertEqual(answered, [('CASE-1', self.HEAD)])
 
     def test_nothing_else_is_shown_or_confirmed(self):
-        for page in (PAGE, 'desktop_updates'):   # started while they were an administrator
+        for page in (PAGE, 'desktop_updates', *(() if self.owner else ('full_rights',))):   # started while they were an administrator
             self.computer(self.HEAD)
             change = self.begun(page)
             self.phone(self.HEAD)
@@ -583,6 +583,15 @@ class AnOwnerWhoIsNoAdministrator(AnHrHead):
     def setUp(self):
         super().setUp()
         self.owner = True
+
+    def test_the_yes_to_full_rights_is_the_owners(self):
+        from erpnext_drive_integrations.custom_hr import full_rights
+        with mock.patch.object(full_rights, 'about', lambda row: ('Full Rights Window', '', None)), \
+                mock.patch.object(full_rights, 'approve', lambda row, user, note: {'code': 'done'}):
+            change = self.begun('full_rights')
+            self.phone(self.HEAD)
+            self.assertEqual(self.request(api.computer_change, change)['page'], 'full_rights')
+            self.confirm(change, page='full_rights', key='CASE-1', value='Anna: SLIP-1', before='')
 
     def test_without_being_the_owner_nothing_starts(self):
         self.owner = False

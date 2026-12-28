@@ -225,7 +225,7 @@ unless a line says otherwise.
 | Ctrl + the key above Tab, by its place (Shift: back) | the applications in rotation; the person's menu, "User", is one of the stops |
 | Ctrl+Tab (Shift: back) | the tabs of the application in front |
 | Alt+Space | the command box, for commands only, only while the window is in front. Ctrl+Shift+Space is on record only, not built |
-| Alt+Home | the Desk's Home |
+| Alt + the key above Tab, by its place; Alt+Home still works | the Desk's Home (owner, 28 December 2026: "operating everything with left hand") |
 | Ctrl+PageUp / PageDown | the editor's own: previous / next sheet |
 | Alt+PageUp / PageDown | no job from us; the editor's own stays |
 | Alt+F4, F5, Ctrl+R, Ctrl+F5, Ctrl+Shift+R, Ctrl+N | nothing, in every frame and in the print window |

@@ -227,7 +227,7 @@ function keyOf(input) {
 function deskWord(k) {
   if (k.ctrl === k.alt) return '';
   if (k.ctrl) return k.code === 'Backquote' ? (k.shift ? 'app-previous' : 'app-next') : k.key === 'Tab' ? (k.shift ? 'tab-previous' : 'tab-next') : '';
-  return k.shift ? '' : k.key === ' ' ? 'commands' : k.key === 'Home' ? 'home' : '';
+  return k.shift ? '' : k.key === ' ' ? 'commands' : k.key === 'Home' || k.code === 'Backquote' ? 'home' : '';
 }
 
 // 'desk': the Desk gets its word, whichever frame has the keyboard. 'nothing': nobody gets it. 'print', 'find', 'zoom-in',

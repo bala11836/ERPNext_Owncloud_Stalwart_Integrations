@@ -252,7 +252,7 @@ def strip(wc):
 
 
 DESK_KEYS = {"ctrl+tab": "tab-next", "ctrl+shift+tab": "tab-previous", "ctrl+grave": "app-next", "ctrl+shift+grave": "app-previous", "ctrl+place": "app-next",
-             "alt+space": "commands", "alt+home": "home"}
+             "alt+space": "commands", "alt+home": "home", "alt+grave": "home", "alt+place": "home"}
 NOTHING = ("alt+f4", "f5", "ctrl+r", "ctrl+f5", "shift+f5", "ctrl+shift+r", "ctrl+n")
 
 
@@ -293,8 +293,6 @@ def keys(wc):
             check(f"{where}: {combo} does nothing", got == ([], [], []) and not wc.away(), (got, wc.away()))
         time.sleep(1)
         check(f"{where}: nothing loaded again, no window more, none away", loads() == before and len(win.windows(wc.process.pid)) == 1 and not wc.away(), (before, loads()))
-        got = typed("alt+grave")      # does Windows leave it to the window?
-        check(f"{where}: Alt and the key above Tab is heard, by that page only", (got[1] if where == "the Desk" else got[2]) == ["alt+`"] and not got[0], got)
         for combo in ("ctrl+pagedown", "ctrl+pageup", "alt+pagedown", "alt+pageup", "ctrl+t", "ctrl+w", "ctrl+s", "ctrl+c", "a"):
             got = typed(combo)
             mine, other = (got[1], got[2]) if where == "the Desk" else (got[2], got[1])
@@ -2115,6 +2113,14 @@ def popups(wc):
     main.run("(() => { it.window.minimize() })()")
     check("the window goes while Ctrl is held: cancel", until(lambda: words()[-1:] == ["cancel"], 5), words())
     win.hold("ctrl", False)
+    back()
+
+    win.click(700, tab + 300)
+    time.sleep(0.4)
+    clear()
+    bank_js("keys.length = 0; 0")
+    win.press("alt+grave")
+    check("Alt and the key above Tab, in a website: Home, and the website sees no key", until(lambda: words() == ["home"], 5) and bare(bank_js("keys")) == [], (words(), bank_js("keys")))
     back()
 
     over = lambda: main.run("!!it.over")

@@ -10,6 +10,7 @@ discussion that led to a decision is not repeated here.
   When it is not known whether a page used it, it counts as used (design). The menu's line and the taskbar do the same.
 - **The Desk's popups stand over a website, which stays visible** (owner: picture B). The Desk's view is laid above it with a clear ground, gets every key and click, and goes back by itself when it does not answer. Alternative: a picture of the website below the popup; dropped, because no picture of it is to be made.
 - **Ctrl's release, the arrows and Enter come to the Desk as words of the client**, so that it need not guess by time. Ctrl+Esc closes the popup, but opens Windows' Start menu too: Windows gives that key to no program (tried, 28 December 2026), and there is no keyboard hook.
+- **Alt and the key above Tab opens Home** (owner: "it makes more convenient like operating everything with left hand"); Alt+Home goes on working beside it.
 - **The browser** (owner's name for it) **has back, forward and reload in each tab.** Reload is off on the answer to a form (design): the engine has no question of its own before it sends a form again.
 - **Where:** guide `docs/guides/desktop-client.md`; `integrations/desktop-client/app/README.md`; code `src/core.js` (`Switching`, `EscapeTwice`), `src/app.js` (`lift`, `escapeWaits`), `src/outside.js` (`turn`).
 

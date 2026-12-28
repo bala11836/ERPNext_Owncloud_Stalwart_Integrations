@@ -22,9 +22,10 @@ test('keys: the Desk\'s own, each with its word', () => {
   // The key above Tab by its place, whatever is printed on it: English, German, French, Swedish, Japanese.
   for (const sign of ['`', '^', '²', '§', 'Dead', '半角']) {
     same([word(sign, 'c', 'Backquote'), word(sign, 'cs', 'Backquote')], ['app-next', 'app-previous']);
-    for (const held of ['', 's', 'a', 'as', 'ca', 'cas']) assert.equal(word(sign, held, 'Backquote'), '');
+    assert.equal(word(sign, 'a', 'Backquote'), 'home');
+    for (const held of ['', 's', 'as', 'ca', 'cas']) assert.equal(word(sign, held, 'Backquote'), '');
   }
-  assert.equal(word('`', 'c', 'Quote'), '');      // that sign elsewhere
+  same([word('`', 'c', 'Quote'), word('`', 'a', 'Quote')], ['', '']);      // that sign elsewhere
   for (const held of ['', 's', 'a', 'as', 'ca', 'cas']) assert.equal(word('Tab', held), '');
   for (const held of ['', 's', 'c', 'as', 'ca']) same([word(' ', held), word('Home', held)], ['', '']);
 });

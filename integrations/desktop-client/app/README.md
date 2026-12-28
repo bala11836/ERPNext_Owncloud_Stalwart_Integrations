@@ -91,7 +91,7 @@ even a site's name (only "desk", "own site 2", "outside"), a password, a key, a 
   | the window loses the keyboard in that time, also by Ctrl+Esc, which opens Windows' Start menu (Windows gives that key to no program) | the Desk: `cancel` |
   | Ctrl let go after such a key | the Desk: `ctrl-up`, once, from whatever page had the keyboard |
   | Alt+Space | the Desk: `commands`; Windows' menu of the window never opens |
-  | Alt+Home | the Desk: `home`; from another page, the Desk's address is loaded |
+  | Alt and the key above Tab (by its place), Alt+Home | the Desk: `home`; from another page, the Desk's address is loaded |
   | Alt+F4, F5, Ctrl+R, Ctrl+F5, Shift+F5, Ctrl+Shift+R, Ctrl+N, a keyboard's own reload key | nobody |
   | Ctrl+P, Ctrl+F, Ctrl and + - 0 | the page; when it leaves them alone, Windows' print window, our find bar, the size |
   | every other key | the page only |

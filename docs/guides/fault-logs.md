@@ -126,6 +126,7 @@ The switch is `cloud_features.fault_logs` in the site configuration (on unless i
   list with made-up numbers in them. A signed-in person with a ticket can do the same, without the sentences, in the name of an approved thin client.
 - **A page behind an open box** (a message, print, a file picker) cannot answer. That is no hang. `box_waits` is sent when a box has been open for 5 minutes and somebody then
   clicks in the window behind it, as with a box that is out of sight. Keys go to the box itself and are not counted.
+- **An editor or another app in the page that crashes** while it is hidden, while the window is minimised, or within its first 5 seconds is not reported.
 - **A page that is not in front** is not asked whether it answers. A page that hangs is not reported when the person leaves it within 15 to 20 seconds; it is once it stays in front
   for that long.
 - **Two boxes right after each other** count as one, so the five minutes run on from the first.

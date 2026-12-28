@@ -10,7 +10,7 @@ owner approves on the key phone, and the rights end by themselves after 30 minut
 - **Owner:** approves or refuses; reads afterwards what was done.
 - **Whoever runs the server:** opens a window with a command in an emergency, sets it up and moves today's administrators over.
 
-**State:** the rules and calls are built, no screen yet. The owner agreed every sentence (27 December 2026; `full_rights_texts.TEXTS`, `SCREEN`,
+**State:** the rules, the calls and the page for a computer are built; the phone app has no screen of its own yet. The owner agreed every sentence (27 December 2026; `full_rights_texts.TEXTS`, `SCREEN`,
 `AGREED`), so notices go out and the move is no longer held back by the texts. A new sentence is agreed first.
 
 ## Setting it up from scratch
@@ -32,11 +32,12 @@ Do it with a second person who keeps a server session open. The invitation servi
 
 ## The workflow
 
-1. The administrator asks with a reason. The page says first that a lost passkey needs a new key and no full rights. Nothing opens. A question nobody answers ends after 24 hours.
-2. The owner answers on the key phone, signed: at the computer with "Confirm a change from the computer", or in the app once it has a
-   screen for it.
+1. The administrator asks with a reason: in the Desk under Admin, tab "Full rights for a short time" (`/full-rights`). The page says first that a lost passkey needs a new key and no full rights. Nothing opens. A question nobody answers ends after 24 hours.
+2. The owner finds the question on the same page. Approve shows a QR code; the key phone reads it with "Confirm a change from the computer" and
+   signs. Refuse needs no phone, because it opens nothing. The app shows "Confirm a change from the computer" to administrators only: an owner who
+   is none needs the app's own screen first; the server lets them already.
 3. Within 30 minutes the administrator opens the page `/if/flow/full-rights/` of the sign-in service in the browser in which they are
-   signed in as themselves, and uses their own passkey. That browser is then the full-rights account.
+   signed in as themselves, and uses their own passkey; the page has a button for it, "Open full rights". That browser is then the full-rights account.
    The other administrators are told of every window that is open, also when the owner answered their own question. The owner gets no such message.
 4. The rights end at a fixed time after that sign-in. The administrator or the owner can end them earlier. More time means a new question.
 5. At the end the sign-in service deletes the account's sessions and tokens, switches the account off and takes back what would keep the
@@ -139,6 +140,25 @@ When ending fails, the page says that the end could not be checked, not "Nothing
   a person's own account it gives an ordinary session without full rights.
 - A secret that was read during a window stays known: change it when the report lists one.
 
+## The page on the computer
+
+`/full-rights` (`www/full_rights.py`, `public/custom_hr/full-rights.js`), an entry of Admin for administrators who are not paused and for the owner;
+everybody else reads "Only the admin can do this." The server asks again at every call, and the words come from `full_rights_texts.SCREEN`.
+
+| Situation | Administrator | Owner |
+|:--|:--|:--|
+| Nothing asked | "Ask the owner": the sentence about a lost passkey, the reason, "Ask the owner" or "Cancel" | nothing stands there |
+| A question waits | "The owner was asked...", "Take it back" | the question with its reason, "Approve", "Refuse" |
+| Approved, not used yet | the message with the 30 minutes, "Open full rights", "End full rights now" | who has them, "End full rights now" |
+| In use | the time left, "End full rights now" | the same |
+| Refused or over, for a day | the agreed sentence, and "Ask the owner" again | nothing |
+
+- It looks again every ten seconds. That a window is in use, and its time left, comes with the five-minute look at the sign-in service, so up to five minutes
+  late; the end itself is kept by the sign-in service.
+- After an answer that was lost the page reads what stands on the server. It never says "nothing was changed" then.
+- In a browser "Open full rights" opens a new window. In our own window and on a thin client it takes the Desk's place, as signing in does.
+- **No words yet, so not shown:** what was done with the rights (`ended` in `waiting()`); a question nobody answered or that was taken back.
+
 ## In the code
 
 Business system: `custom_hr/full_rights.py`, its calls in `full_rights_api.py`, the record `Full Rights Window`, the job
@@ -151,7 +171,7 @@ Business system: `custom_hr/full_rights.py`, its calls in `full_rights_api.py`, 
 | `waiting()`, `owner_full_rights_list()` | owner | `owner_only`, `phone_only` |
 | `question(case)` | owner at a computer | `computer_only`, `sign_in_again`, `not_allowed`, `owner_only`, `case_unknown`, `case_closed`, `administrator_unknown`, `signature_needed` |
 | `owner_full_rights_decide(case, approve)` | owner, signed | `phone_only`, `owner_only`, `case_unknown`, `case_closed`, `administrator_unknown`, `window_open_already`, `others_have_full_rights`, `signin_unavailable` |
-| `finish(case)`, `owner_full_rights_end(case)` | that administrator or the owner | `case_unknown`, `signin_unavailable`, `phone_only` |
+| `finish(case)`, `owner_full_rights_end(case)` | that administrator or the owner; an owner who ends somebody else's question has refused it | `case_unknown`, `signin_unavailable`, `phone_only` |
 
 Notices: `notice_full_rights_asked`, `notice_full_rights_opened`, `notice_full_rights_refused`,
 `notice_full_rights_found`, `notice_full_rights_link`, `notice_full_rights_open_others`, `notice_full_rights_others`, `notice_full_rights_server`, `notice_full_rights_unknown`, `notice_full_rights_not_checked`.

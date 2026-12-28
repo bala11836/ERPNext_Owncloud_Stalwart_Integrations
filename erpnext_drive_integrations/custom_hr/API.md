@@ -3641,6 +3641,28 @@ approval. `message_decide`: `phone_only`, `signature_*`, `owner_only`, `case_unk
 `record_not_found`, `administrator_unknown`, `reason_needed`, `signin_service_error`, `server_only`, and those of every approval (`no_check_in`,
 `away_today`). `owner_data_end`: `phone_only`, `case_unknown`. `hr_head_only`, `own_request` and `no_hr_head` have their agreed text; the message of the others here can be only the code.
 
+**On the computer.** The calls of an administrator for one record. `ask`, `mine` and `read` answer only on the administrator's own computer, signed in there with
+the key phone (`computer_only`, `sign_in_again`); `finish` answers from anywhere, because it only takes away. No page uses them yet.
+
+| Call | Takes | Answers |
+|:--|:--|:--|
+| `ask` (POST, 20 an hour) | `record_type`, `record_name` (the record's own ID), `reason` (5 to 1,000 characters) | `code`, `case`. A try with an ID that does not exist is written in the record of what administrators do |
+| `mine` (GET) | | `cases`, newest first: the administrator's own questions and windows, with the fields above but `whose`, `person_is` and `may_end`, and those below |
+| `read` (POST, 120 an hour) | `case` | `code`, `case`, `record_type`, `record_name`, `whose` (the person's name; null for several people or somebody unknown), `until`, `left_s`, `fields`: each `label` with `value`, or with `rows` for a table. No files, pictures or passwords. Every read is written down, and the first one tells the person |
+| `finish` (POST) | `case` | `code`, `case`, `state`. The question is taken back, or the record closes |
+| `waiting` (GET) | | as `owner_data_list` without `code`, for the owner or an HR Head |
+| `question` (POST, 30 an hour) | `case` | the yes of who answers it as a QR code, as `computer_change_start`; `computer_only`, `sign_in_again` |
+
+| Field of `mine` | What it is |
+|:--|:--|
+| `state` | `Waiting`, `Open`, `Refused` or `Ended` |
+| `until`, `left_s` | of what is open now: the end with its time zone, and the seconds left (count with these: the computer's clock may be wrong); else null |
+| `closed_by`, `closed_by_name` | `you`; `other`, with the name of who refused or ended it; `system`: nobody answered for 7 days, the time was over, or the record became the owner's to answer for. Null while it waits or is open |
+
+Refusals: `ask`: `administrator_unknown`, `computer_only`, `sign_in_again`, `answers_not_ready` (the phone app cannot answer yet), `reason_needed`, `record_type_not_personal`,
+`record_not_found`, `case_waits_already` (this record waits for an answer, or is open for this person already), `no_hr_head`, `no_owner`, `own_request`, `signin_service_error`,
+`server_only`, `limit_reached`. `mine`: `administrator_unknown`, `computer_only`, `sign_in_again`. `read`: those of `mine`, `record_not_found`, `case_closed`, `limit_reached`. `finish`: `case_unknown`.
+
 ### Refusals
 
 Each has its agreed text as the message, beside the `code` (`owner_rules.TEXTS`; the texts and their groups are in the guide "The owner and
@@ -4244,6 +4266,18 @@ The QR code holds `ERP-CHANGE:1:<change>`. A change can be confirmed for `comput
 owner only, 5, 2 to 10); one nobody confirmed is deleted after `computer_change_keep_days` (30, 7 to 90).
 A try from another person's phone, or with other values, is written in the Activity Log once an hour for the same person
 and change.
+
+#### Full rights in the sign-in service, on a computer (P28)
+
+The page `/full-rights`; [guide](../../docs/guides/full-rights.md). `texts`: the page's agreed words.
+
+| Call (`custom_hr.full_rights_api.`) | Who | Answer |
+|:--|:--|:--|
+| `mine` (GET) | administrator | `cases` (newest first; `state`, `reason`, `line`: the sentence for it or null, `left_s`: seconds left once it is in use), `address`: where an approved one is opened, `texts` |
+| `ask` (POST: `reason`) | administrator | `case` |
+| `waiting` (GET) | owner | `waiting` (with `question`), `open` (with `line`, `left_s`), each with `own`: whether it is their own; `ended`, `minutes`, `texts` |
+| `question` (POST: `case`) | owner, on the own computer signed in with the key phone | the QR code, as the other changes from a computer; `computer_change_status` and `computer_change_cancel` follow it |
+| `finish` (POST: `case`) | that administrator or the owner | `state`: `Ended`, or `Refused` when the owner ended somebody else's question |
 
 #### Site setup: `save_site`, `create_shifts` (POST) and `setup_options` (GET)
 

@@ -214,6 +214,21 @@ class Page(unittest.TestCase):
             spec.loader.exec_module(module)
         return module
 
+    def test_full_rights_have_an_entry_for_who_may_use_the_page(self):
+        from unittest import mock
+        import importlib
+        self.run_site()
+        desk = importlib.import_module('erpnext_drive_integrations.admin_board.desk')
+        www = importlib.import_module('erpnext_drive_integrations.www')
+
+        def broken():
+            raise RuntimeError('the sealed record cannot be read')
+        for answer, shown in ((lambda: 'administrator', True), (lambda: 'owner', True), (lambda: '', False), (broken, False)):
+            page = types.SimpleNamespace(TITLE='Full rights for a short time', shown_for=answer)
+            with mock.patch.object(desk, 'sections', lambda: []), mock.patch.object(www, 'full_rights', page, create=True), \
+                    mock.patch.dict(sys.modules, {'erpnext_drive_integrations.www.full_rights': page}):
+                self.assertEqual({'id': 'full-rights', 'name': 'Full rights for a short time', 'url': '/full-rights'} in desk.entries()[0]['tabs'], shown)
+
     def test_the_weekly_report_is_the_owners_alone(self):
         from unittest import mock
         import importlib

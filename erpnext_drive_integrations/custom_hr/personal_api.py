@@ -11,23 +11,23 @@ from erpnext_drive_integrations.custom_hr.computer_changes import limited
 @frappe.whitelist(methods=['POST'])
 @limited(20, 'POST')
 def ask(record_type, record_name, reason):
-    """An administrator asks for one record. Refusals: administrator_unknown,
+    """An administrator asks for one record, on their own computer. Refusals: administrator_unknown, computer_only, sign_in_again,
     answers_not_ready (the phone app has no page yet on which an HR Head answers), reason_needed, record_type_not_personal,
-    record_not_found, case_waits_already, no_hr_head, no_owner, own_request (the owner asks for what only the owner answers),
+    record_not_found, case_waits_already (also while it is open), no_hr_head, no_owner, own_request (the owner asks for what only the owner answers),
     signin_service_error, server_only."""
     return personal_window.ask(record_type, record_name, reason)
 
 
 @frappe.whitelist(methods=['GET'])
 def mine():
-    """The administrator's own cases and windows. Refusal: administrator_unknown."""
+    """The administrator's own cases and windows, on their own computer. Refusals: administrator_unknown, computer_only, sign_in_again."""
     return personal_window.mine()
 
 
 @frappe.whitelist(methods=['POST'])
 @limited(120, 'POST')
 def read(case):
-    """The one record of an open case. POST: every read is written down. Refusals: administrator_unknown,
+    """The one record of an open case. POST: every read is written down. Only on the own computer. Refusals: administrator_unknown, computer_only, sign_in_again,
     record_not_found, case_closed (also when the record is now one that only the owner answers for, and an HR Head said yes)."""
     return personal_window.read(case)
 

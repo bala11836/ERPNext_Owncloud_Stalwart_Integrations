@@ -28,9 +28,9 @@ Until P28 is built there is no second approval in the system. Today:
 In use after the move ([guide](../guides/full-rights.md)). Until then the steps above hold.
 
 **The administrator**
-1. Ask with a reason that says what for, for example "connect the new mail program". A lost passkey is no reason: that person asks for a
+1. In the Desk: Admin, "Full rights for a short time", "Ask the owner". Give a reason that says what for, for example "connect the new mail program". A lost passkey is no reason: that person asks for a
    new key on their own phone, or shows their ID in person.
-2. After the owner's yes, within 30 minutes: open the page for full rights in the browser you are signed in with, and use your passkey.
+2. After the owner's yes, within 30 minutes: press "Open full rights" on the same page, in the browser you are signed in with, and use your passkey.
 3. A program needs access: make its account in the window, then have its access made on the server **after** the end, with
    `program_token(account, name, file)` ([README](../../integrations/authentik/full-rights/README.md)). One made in the window is deleted at
    its end. Bring the file to where the program reads it, then delete it.

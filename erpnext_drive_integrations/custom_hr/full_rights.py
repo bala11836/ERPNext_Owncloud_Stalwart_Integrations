@@ -257,8 +257,48 @@ def ask(reason):
 
 
 def mine():
+    """An administrator's own questions and windows, newest first. `line`: what the page says of one; `address`: where an approved one is opened."""
     from erpnext_drive_integrations.custom_hr import personal_window
-    return {'cases': [_public(row) for row in _rows({'administrator': personal_window._administrator(frappe.session.user)})], 'texts': dict(texts.SCREEN)}
+    return {'cases': [_public(row) | _left(row) | {'line': _mine_line(row)} for row in _rows({'administrator': personal_window._administrator(frappe.session.user)})],
+            'texts': dict(texts.SCREEN), 'address': _address()}
+
+
+def may_open(user):
+    """The page /full-rights and its entry in the Desk: an administrator who is not paused, and the owner. Every call asks again."""
+    from erpnext_drive_integrations.custom_hr import access
+    return {'administrator': _counts(user), 'owner': access.is_owner(user) is True}
+
+
+def _address():
+    """The page of the sign-in service where the administrator uses their passkey; None while its address is not set."""
+    from erpnext_drive_integrations.portal import sso
+    try:
+        parts = urllib.parse.urlsplit(sso.issuer())
+    except frappe.AuthenticationError:
+        return None
+    return f'{parts.scheme}://{parts.netloc}/if/flow/{ACCOUNT}/'
+
+
+def _left(row):
+    """The seconds left of a window that is used, so that a wrong clock on a computer counts right. The first look after its beginning may be five
+    minutes late (`tick`); until then None."""
+    end = _of_the_site(row.ends_at) if row.state == OPEN and row.used_at and row.ends_at else None
+    return {'left_s': max(0, int((end - ownership.now()).total_seconds())) if end else None}
+
+
+def _of_the_site(value):
+    return frappe.utils.get_datetime(str(value)).replace(tzinfo=ownership.zone())
+
+
+def _mine_line(row):
+    """None where nothing is agreed: taken back, or nobody answered. An end stays on the page for a day."""
+    if row.state == WAITING:
+        return texts.SCREEN['asked']
+    if row.state == OPEN:
+        return None if row.used_at else texts.line('notice_full_rights_opened', minutes=row.minutes)
+    if not row.closed_at or ownership.now() - _of_the_site(row.closed_at) > datetime.timedelta(hours=WAITS_HOURS):
+        return None
+    return texts.text('notice_full_rights_refused') if row.state == REFUSED else texts.SCREEN['over'] if row.opened_at else None
 
 
 # ---------- the owner ----------
@@ -268,8 +308,14 @@ def waiting():
     from erpnext_drive_integrations.custom_hr import access
     if not access.is_owner():
         ownership.refuse('owner_only')
-    return {'waiting': [_public(r) | {'question': _question(r)} for r in _rows({'state': WAITING})], 'open': [_public(r) for r in _rows({'state': OPEN})],
-            'ended': [_public(r) for r in _rows({'state': ENDED})[:20]], 'minutes': minutes()}
+    own = lambda r: {'own': bool(r.administrator) and owner_rules.one_account(r.administrator, frappe.session.user)}
+    return {'waiting': [_public(r) | {'question': _question(r)} | own(r) for r in _rows({'state': WAITING})],
+            'open': [_public(r) | _left(r) | own(r) | {'line': texts.line('notice_full_rights_open_others', name=_name(r), minutes=r.minutes)} for r in _rows({'state': OPEN})],
+            'ended': [_public(r) for r in _rows({'state': ENDED})[:20]], 'minutes': minutes(), 'texts': dict(texts.SCREEN)}
+
+
+def _name(row):
+    return row.server_name if row.on_server else ownership.full_name(row.administrator)
 
 
 def minutes():
@@ -341,12 +387,16 @@ def _tell_the_others(user, name, lasts):
 
 
 def finish(case):
-    """The owner, or the administrator it is for, ends it or takes the question back. It only takes away: no signature."""
+    """The owner, or the administrator it is for, ends it or takes the question back. It only takes away: no signature. An owner who ends the
+    question of somebody else has refused it, and that person is told."""
     from erpnext_drive_integrations.custom_hr import access
     row = _locked(case)
-    if not access.is_owner() and not owner_rules.one_account(row.administrator, frappe.session.user):
+    own = owner_rules.one_account(row.administrator, frappe.session.user)
+    if not access.is_owner() and not own:
         refuse('case_unknown')
-    if row.state == WAITING:
+    if row.state == WAITING and not own:
+        _decide(row.name, False)
+    elif row.state == WAITING:
         _set(row.name, state=ENDED, closed_because='withdrawn', closed_at=frappe.utils.now_datetime())
     elif row.state == OPEN:
         try:
@@ -361,7 +411,7 @@ def finish(case):
 
 def question(case):
     from erpnext_drive_integrations.custom_hr import access, computer_changes, personal_window
-    owner, record = computer_changes.require_admin_computer()
+    owner, record = computer_changes.require_admin_computer(owner=True)
     if not access.is_owner(owner):
         ownership.refuse('owner_only')
     row = _locked(case)

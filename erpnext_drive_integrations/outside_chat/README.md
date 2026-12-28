@@ -98,7 +98,8 @@ How a message travels:
    as one try. After two rooms, or two people on Telegram, in a row without any answer the rest of that service is not
    asked for the rest of the minute; the next run begins after those two. Waiting unasked counts as a try, but no message
    fails before its own room or person was asked: with more than about ten of them waiting it takes longer. What the
-   members could not be told in a run is told later, as for "Room told". After `delivery_tries` tries a message is
+   members could not be told in a run is told later, as for "Room told": one such word is tried in every minute, whatever other rooms do, and after a day it
+   is given up with an alert. After `delivery_tries` tries a message is
    marked "Not delivered", the thread is told (a message to an outsider) or the admin inbox (a message from an
    outsider that reached no room).
 5. Every hour, and right after the admin changes a room or its list, `rooms.sync` makes the rooms match the

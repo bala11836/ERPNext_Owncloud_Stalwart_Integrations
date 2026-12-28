@@ -455,6 +455,9 @@ def invite(doc):
             frappe.db.commit()
         except Exception:  # noqa: BLE001 - asked again in a minute; the link itself is written nowhere
             frappe.db.rollback()
+            # The mail queue may have committed the mark on its way: taken off by name, or nobody would send the link again.
+            frappe.db.set_value(rules.PERSON, row.name, 'invited', 0, update_modified=False)
+            frappe.db.commit()
             frappe.log_error(title='P409: a link for an outside reader was not sent', message='The next minute tries again.')
 
 

@@ -1186,7 +1186,11 @@ class Ending(Base):
     def test_a_mail_that_was_not_sent_is_sent_later(self):
         DB.set_value('Outside Access Person', DB.get_value('Outside Access Person', {'parent': self.name}), 'invited', 0)
         DB.commit()
-        with mock.patch.object(FRAPPE, 'sendmail', side_effect=RuntimeError('no mail server')):
+        def fails(**_):
+            DB.commit()                             # as a mail queue does that sends at once
+            raise RuntimeError('no mail server')
+
+        with mock.patch.object(FRAPPE, 'sendmail', side_effect=fails):
             self.service.invite(FRAPPE.get_doc('Outside Access', self.name))
         self.assertFalse(DB.get_value('Outside Access Person', {'parent': self.name}, 'invited'))
         self.service.invite(FRAPPE.get_doc('Outside Access', self.name))

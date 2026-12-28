@@ -268,6 +268,14 @@ Repairs inside what the owner had already decided ("24 hour wait", "the old phon
 - **Where:** `custom_hr/owner_recovery.py`, `custom_hr/ownership.py`, `custom_hr/signin_service.py`, `custom_hr/API.md`; guide
   `docs/guides/owner-and-administrators.md`. AI-assisted by Claude Code.
 
+### An administrator lets a blocked person in again from the key phone (owner, 28 December 2026, P411)
+
+An administrator, never the person themselves, lets a blocked person in again from the key phone, with a reason and only with signal. Only the blocks
+that were shown end; a newer one stays. HR's suspension stays. When the sign-in service does not answer, the block stands. While a block stands, a job
+every five minutes keeps the key suspended. The command on the server stays as the last way.
+
+**Replaces:** letting somebody in again only by a command on the server. Guide: `docs/guides/device-and-presence.md`; steps: `docs/sop/block-a-person-now.md`.
+
 ### Tabs for ERP pages, chat projects and rooms, and mailboxes (owner, 22 and 28 December 2026, P369 steps 3 to 5)
 
 - **Owner, 22 December 2026:** "i need multiple mail boxes to add as tabs under mail / & multiple chat rooms as tabs under chat"; "let different modules open in different tabs under the same app". **28 December 2026:** "better we start with tabs as projects / with a suggestion to the user (who you think is stuck with one project) to spread rooms over tabs"; "the changes should survive multiple logins across TC and WC"; "head office people are typically requried to deal with multiple projects, unless they're restricted to one project"; "build the tabs".

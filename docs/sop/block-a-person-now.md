@@ -76,8 +76,8 @@ the Desk (System Alert).
   4. When it was not finished, do it again. Until then the person stays blocked. When the person was blocked again in the meantime, look at
      the new block first.
 
-  An alert "Unblock not finished. Do it again." names nobody: the Activity Log entry `unblock-person: ... not finished` or `... closed again` of
-  that moment says who it is. The person stays blocked. Unblock the person again, or, if they must stay out, block them again. Either one closes the alert.
+  An alert "Unblock not finished. Do it again." names nobody: the Activity Log entry `unblock-person: ... not finished` or `... closed again`:
+  the newest one since the block says who it is. The person stays blocked. Unblock the person again, or, if they must stay out, block them again. Either one closes the alert.
 - **Without the button** (an older app, or no administrator has a working key phone), the person who runs the server does it, on the decision of
   an administrator other than the blocked person, who is named with the reason:
 

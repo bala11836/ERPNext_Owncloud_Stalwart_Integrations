@@ -2069,6 +2069,17 @@ def popups(wc):
         want = [word, "left", "right", "up", "down", "enter", "ctrl-up"]
         check(f"{word}: arrows, Enter and Ctrl's release are the Desk's", until(lambda: words() == want, 5), words())
         check(f"{word}: and no page hears one", bare(bank_js("keys")) == [] and bare(desk("keys")) == [], (bank_js("keys"), desk("keys")))
+    for key, word in (("enter", "enter"), ("escape", "cancel")):
+        held()
+        for _ in range(3):
+            win.hold(key, True)
+        win.hold("ctrl", False)
+        time.sleep(0.5)
+        for _ in range(5):      # still held down, and the website has the keyboard again
+            win.hold(key, True)
+        win.hold(key, False)
+        time.sleep(0.4)
+        check(f"{word}, held down: once for the Desk, and its repeats reach no page", words() == ["app-next", word, "ctrl-up"] and not [k for k in bare(bank_js("keys")) + bare(desk("keys")) if not k.startswith("up ")], (words(), bank_js("keys"), desk("keys")))
     time.sleep(1.7)
     win.press("b")
     check("the website has the keyboard again", until(lambda: "b" in bank_js("keys"), 5), bank_js("keys"))

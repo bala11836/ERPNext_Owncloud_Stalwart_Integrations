@@ -1228,8 +1228,8 @@ class App {
       if (word !== 'enter' || !input.isAutoRepeat) this.say(word);
       return;
     }
-    // Enter still held down after Ctrl was let go is no Enter for a page.
-    if (input.isAutoRepeat && this.taken.has(input.code) && Object.hasOwn(core.Switching.WORDS, input.key)) { e.preventDefault(); return; }
+    // Enter, an arrow or Esc still held down is none for a page, whoever has the keyboard by then: until it is let go.
+    if (input.isAutoRepeat && this.taken.has(input.code) && (input.key === 'Escape' || Object.hasOwn(core.Switching.WORDS, input.key))) { e.preventDefault(); return; }
     const holds = from === 'desk' && this.hold.holds(now), what = core.route(k);
     // While the Desk lies above a website, no key is the website's.
     if (this.over && from === 'web' && what !== 'desk') { e.preventDefault(); this.taken.add(input.code); this.focus(); return; }
@@ -1265,7 +1265,7 @@ class App {
   takeEsc(on) {
     try {
       if (!on) globalShortcut.unregister('Control+Escape');
-      else if (this.window.isFocused() && !globalShortcut.register('Control+Escape', () => { if (this.switching.cancels()) this.say('cancel'); })) this.log('keys: Ctrl+Esc stays with Windows');
+      else if (this.window.isFocused() && !globalShortcut.register('Control+Escape', () => { this.taken.add('Escape'); if (this.switching.cancels()) this.say('cancel'); })) this.log('keys: Ctrl+Esc stays with Windows');
     } catch { this.log('keys: Ctrl+Esc stays with Windows'); }
   }
   // The popup's time is over: word is what the Desk hears.

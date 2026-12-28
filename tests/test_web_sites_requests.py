@@ -734,7 +734,7 @@ class Page(Site):
 
     def test_the_alert_inbox_says_open_the_list(self):
         page = (ROOT / APP / 'www/admin_alerts.html').read_text(encoding='utf-8')
-        self.assertIn("{{ 'Open the list' if a.link == '/thin-client-web-sites#ws-sites' else 'Where to act' }}", page)
+        self.assertIn("{{ 'Open the list' if a.link == '/thin-client-web-sites#ws-sites' else 'Show log' if a.link.startswith('/pc-faults?') else 'Where to act' }}", page)
         self.assertIn('id="ws-sites"', (ROOT / APP / 'www/thin-client-web-sites.html').read_text(encoding='utf-8'))
 
     def test_the_person_who_asks_gets_the_answers_the_desk_knows(self):

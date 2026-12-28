@@ -686,3 +686,93 @@ func TestTheMarkOfAPhone(t *testing.T) {
 		code(t, "user "+user, w.read(w.phone.SignBody(w.body(nil), document(map[string]any{"user": user}))), want)
 	}
 }
+
+// The new phone's own list counts from the end of the phones' 24 hours on, also on a PC that reads both only when all is over: a list
+// that it signed on Monday is not taken on Wednesday. The administrator stays on it, so nothing else is wrong with it.
+func TestTheNewPhonesListSignedTooEarly(t *testing.T) {
+	w := newLost(t)
+	h := time.Hour
+	monday, wednesday := w.at, w.at.Add(50*h) // Monday 10:00, both have signed; Tuesday 10:00 the new phone begins to count
+	signed := func(before Phones, at time.Time) (Phones, Link) {
+		p := before.Next(max(at.Unix(), before.Serial+1), w.fresh, w.admin, NewPhone())
+		return p, NewLink(p, w.fresh.ApprovePhones(p, at))
+	}
+	_, hasty := signed(w.new, monday.Add(h))
+	proper, good := signed(w.new, monday.Add(waits))
+	known, err := w.once(Trust{Phones: w.first}, w.admin, monday, w.step(nil))
+	code(t, "read on Monday", err, "ok")
+	known = known.passed(wednesday, known.Wait.Boot+50*h)
+	final, err := w.once(known, w.fresh, wednesday, w.step(nil))
+	code(t, "final on Wednesday", err, "ok")
+
+	// What lies on the disk: as this updater writes it, and as one before it did, without the time.
+	stored := func(what string, change func(map[string]any)) Trust {
+		s := &Store{Root: t.TempDir()}
+		if err := s.keepPhones(w.c, final); err != nil {
+			t.Fatal(err)
+		}
+		var m map[string]any
+		if !s.readJSON(phonesIn, &m) {
+			t.Fatal("no phones.json")
+		}
+		change(m)
+		if err := s.writeJSON(phonesIn, m); err != nil {
+			t.Fatal(err)
+		}
+		got := s.trust(w.c)
+		if got.Phones.Sum() != w.new.Sum() {
+			t.Fatalf("%s: other phones are read", what)
+		}
+		return got
+	}
+	for what, pc := range map[string]Trust{
+		"all in one file":         known,
+		"the step was final":      final,
+		"after a restart":         stored("after a restart", func(map[string]any) {}),
+		"from an older updater":   stored("from an older updater", func(m map[string]any) { delete(m, "since") }),
+		"from the package itself": {Phones: w.new},
+	} {
+		got, err := w.once(pc, w.fresh, wednesday, w.step(nil), hasty)
+		code(t, what+": signed on Monday at 11:00", err, "chain_broken")
+		if got.now(w.c, wednesday).Sum() != w.new.Sum() {
+			t.Errorf("%s: the early list counts", what)
+		}
+		got, err = w.once(pc, w.fresh, wednesday, w.step(nil), good)
+		code(t, what+": signed on Tuesday at 10:00", err, "ok")
+		if got.Phones.Sum() != proper.Sum() {
+			t.Errorf("%s: the proper list does not count", what)
+		}
+		// Not behind a proper list either: it is the same phone.
+		_, behind := signed(proper, monday.Add(waits-h))
+		_, err = w.once(got, w.fresh, wednesday, w.step(nil), good, behind)
+		code(t, what+": an early one behind a proper one", err, "chain_broken")
+	}
+
+	// While another new phone waits on top of it, and when that one is stopped, the time still holds.
+	third := w.new.Next(monday.Add(30*h).Unix(), NewPhone(), w.admin, w.helper)
+	again := func(stop *Approval) Link {
+		at := monday.Add(30 * h)
+		return NewOwner(third, w.admin.ApproveNewOwner(third, at), w.helper.ApproveNewOwner(third, at), stop)
+	}
+	for what, pc := range map[string]Trust{"all in one file": known, "the step was final": final} {
+		got, err := w.once(pc, w.admin, wednesday, w.step(nil), again(nil))
+		code(t, what+": another new phone", err, "ok")
+		got, err = w.once(got, w.fresh, wednesday, w.step(nil), again(ptr(w.fresh.StopNewOwner(third, monday.Add(31*h)))))
+		code(t, what+": and its stop", err, "ok")
+		_, err = w.once(got, w.fresh, wednesday, w.step(nil), hasty)
+		code(t, what+": and the early list", err, "chain_broken")
+	}
+
+	// An older state learns the time from the next file and keeps it.
+	s := &Store{Root: t.TempDir()}
+	if err := s.writeJSON(phonesIn, Trust{Phones: w.new}); err != nil {
+		t.Fatal(err)
+	}
+	learned, err := w.once(s.trust(w.c), w.fresh, wednesday, w.step(nil))
+	code(t, "the next file", err, "ok")
+	if err := s.keepPhones(w.c, learned); err != nil {
+		t.Fatal(err)
+	}
+	_, err = w.once(s.trust(w.c), w.fresh, wednesday, hasty) // the server leaves the step out
+	code(t, "learned, then without the step", err, "chain_broken")
+}

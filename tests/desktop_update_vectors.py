@@ -215,6 +215,8 @@ def made():
     case("the new phone's own list, before it counts here", 'list_not_yet', file(phone=FRESH, chain=[*start, new, follows]), phones=ALL)
     case("the same, approved by the administrator of before", 'ok', file(phone=B, chain=[*start, new, follows]), phones=ALL)
     case("the new phone's own list, once it counts here", 'ok', file(phone=FRESH, chain=[*start, new, follows]), phones=gone_on, waited=day_s, **known)
+    hasty = link(gone_on, FRESH, at=NOW - DAY)      # two minutes after the two signed, a day before it counts
+    case("the new phone's own list, signed before it counted and read after", 'chain_broken', file(phone=FRESH, chain=[*start, new, hasty]), phones=NEW, waited=day_s, **known)
     alone = dict(rules.phones_list('stand-in', SERIAL - 1800, A.spki), prev=rules.digest(rules.written(BOTH)))     # the server makes none
     alone = {name: alone[name] for name in ('v', 'product', 'channel', 'serial', 'prev', 'owner')}
     case('a list without an administrator after one with', 'chain_broken', file(chain=[link(BOTH, A), link(alone, A)]), phones=BOTH)

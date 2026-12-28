@@ -87,9 +87,10 @@ type Link struct {
 // that time takes it back. When both waits are over and the file read then has no stop, it becomes the list that counts, for good:
 // no stop counts after that, whatever time it names.
 type Trust struct {
-	Phones   Phones `json:"phones"`
-	Recovery *Link  `json:"recovery,omitempty"`
-	Wait     Wait   `json:"wait"` // of Recovery
+	Phones   Phones    `json:"phones"`
+	Since    time.Time `json:"since,omitzero"` // from when the owner of Phones counts, if that phone came in as Recovery; none in an older file
+	Recovery *Link     `json:"recovery,omitempty"`
+	Wait     Wait      `json:"wait"` // of Recovery
 }
 
 // Wait is what this PC itself knows about the 24 hours. The phones' own times are not enough: two clocks set back, or a server in
@@ -365,6 +366,7 @@ func follow(t Trust, chain []Link, c Config, now time.Time, fresh bool) (Trust, 
 			return t, err
 		}
 		if next.Serial <= t.Phones.Serial { // older than what this PC knows, or the same
+			t.Since = t.since(link, next)
 			continue
 		}
 		if !next.valid(c) {
@@ -387,15 +389,31 @@ func follow(t Trust, chain []Link, c Config, now time.Time, fresh bool) (Trust, 
 		if err != nil {
 			return t, err
 		}
-		if when.late.Before(since) { // signed by the new phone before it counted
+		if when.late.Before(since) { // signed by the new phone before it counted, also when this PC reads it much later
 			return t, Error("chain_broken")
 		}
 		if err := inTime(when.at, next.Serial, now, fresh); err != nil {
 			return t, err
 		}
 		t = Trust{Phones: next}
+		if next.Owner == before.Owner {
+			t.Since = since
+		}
 	}
 	return t, nil
+}
+
+// since gives Since. Where it is missing (kept by an older updater, or the phones came with a setup file) the step that brought exactly
+// these phones still says it: the two who signed it stand in them too.
+func (t Trust) since(link Link, next Phones) time.Time {
+	if !t.Since.IsZero() || link.Second == nil || next.Sum() != t.Phones.Sum() {
+		return t.Since
+	}
+	one, two, err := link.signedBy(next)
+	if err != nil {
+		return t.Since
+	}
+	return countsFrom(one, two)
 }
 
 // ancestor says whether this list is one that this PC's own list comes from, or is that one. Each list names the SHA-256 of the one
@@ -443,9 +461,9 @@ func (t Trust) before(next Phones, c Config, now time.Time) (Phones, time.Time, 
 		return p, from, nil
 	}
 	if next.Prev != t.Phones.Sum() {
-		return t.Phones, time.Time{}, Error("chain_broken")
+		return t.Phones, t.Since, Error("chain_broken")
 	}
-	return t.Phones, time.Time{}, nil
+	return t.Phones, t.Since, nil
 }
 
 // waited: 24 hours after the phones signed, and 24 hours after this PC read it.
@@ -465,7 +483,7 @@ func (t Trust) replaceOwner(link Link, next Phones, c Config, now time.Time, fre
 			// This PC's own hours are over and it reads no stop: the change is final here, and this step is never read again. The time
 			// in a stop is its signer's word, so later nothing could tell one of today from one of then.
 			if _, from, stands := t.newOwner(c); stands && t.waited(from, now) {
-				return Trust{Phones: next}, nil
+				return Trust{Phones: next, Since: from}, nil
 			}
 			return t, nil // and a file that leaves a known stop out takes none back
 		case link.List == known.List:
@@ -489,7 +507,7 @@ func (t Trust) replaceOwner(link Link, next Phones, c Config, now time.Time, fre
 			if err != nil {
 				return t, err
 			}
-			after := Trust{Phones: before}
+			after := Trust{Phones: before, Since: since}
 			from, _, err := after.verify(link, next, now, fresh)
 			if err != nil {
 				return t, err
@@ -516,11 +534,7 @@ func (t Trust) verify(link Link, next Phones, now time.Time, fresh bool) (from, 
 		next.Prev != p.Sum() || link.Second == nil {
 		return from, stopped, Error("chain_broken")
 	}
-	one, err := link.Approval.check([]string{p.Admin}, keyRecovery, next.shownRecovery())
-	if err != nil {
-		return from, stopped, err
-	}
-	two, err := link.Second.check([]string{p.Helper}, keyRecovery, next.shownRecovery())
+	one, two, err := link.signedBy(next) // next has the same two as p
 	if err != nil {
 		return from, stopped, err
 	}
@@ -529,10 +543,6 @@ func (t Trust) verify(link Link, next Phones, now time.Time, fresh bool) (from, 
 			return from, stopped, err
 		}
 	}
-	from = one.late
-	if two.late.After(from) {
-		from = two.late
-	}
 	if link.Stop != nil {
 		stop, err := link.Stop.check([]string{p.Owner, p.Admin, p.Helper}, keyStop, next.shownStop())
 		if err != nil {
@@ -540,7 +550,24 @@ func (t Trust) verify(link Link, next Phones, now time.Time, fresh bool) (from, 
 		}
 		stopped = stop.early
 	}
-	return from.Add(recoveryWait), stopped, nil
+	return countsFrom(one, two), stopped, nil
+}
+
+// signedBy: when the administrator and the second one signed the owner's new phone.
+func (l Link) signedBy(next Phones) (one, two signedAt, err error) {
+	if one, err = l.Approval.check([]string{next.Admin}, keyRecovery, next.shownRecovery()); err != nil {
+		return one, two, err
+	}
+	two, err = l.Second.check([]string{next.Helper}, keyRecovery, next.shownRecovery())
+	return one, two, err
+}
+
+// countsFrom: 24 hours after the later of the two.
+func countsFrom(one, two signedAt) time.Time {
+	if two.late.After(one.late) {
+		one = two
+	}
+	return one.late.Add(recoveryWait)
 }
 
 // newOwner gives the list with the owner's new phone and the time it counts from; false when there is none, or it was stopped.
@@ -575,7 +602,15 @@ func (t Trust) newer(o Trust, c Config) bool {
 	}
 	a, b, stopped := rank(t)
 	x, y, was := rank(o)
-	return a > x || (a == x && (b > y || (b == y && ((stopped && !was) || (stopped == was && t.Wait.Waited > o.Wait.Waited)))))
+	switch {
+	case a != x:
+		return a > x
+	case b != y:
+		return b > y
+	case stopped != was:
+		return stopped
+	}
+	return t.Wait.Waited > o.Wait.Waited || (t.Wait.Waited == o.Wait.Waited && o.Since.IsZero() && !t.Since.IsZero())
 }
 
 // inTime: nothing from the future, neither by the phone's clock nor by the serial.

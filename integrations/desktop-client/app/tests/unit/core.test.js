@@ -131,10 +131,7 @@ test('no key hook, no debugging port, no weaker sandbox in the sources', () => {
   yes(files.length >= 1);
   for (const f of files) {
     const text = fs.readFileSync(path.join(folder, f), 'utf8');
-    // One key by name, and only while a popup of the Desk's is open: Esc with Ctrl held.
-    const asked = text.match(/globalShortcut\.\w+\([^,)]*/g) || [];
-    same(asked, f === 'app.js' ? ["globalShortcut.unregister('Control+Escape'", "globalShortcut.register('Control+Escape'"] : []);
-    for (const word of ['uiohook', 'SetWindowsHook', 'no-sandbox', 'nodeIntegration: true', 'contextIsolation: false', 'sandbox: false', 'webSecurity: false', 'ignore-certificate-errors',
+    for (const word of ['globalShortcut', 'uiohook', 'SetWindowsHook', 'no-sandbox', 'nodeIntegration: true', 'contextIsolation: false', 'sandbox: false', 'webSecurity: false', 'ignore-certificate-errors',
       'allowRunningInsecureContent: true', '@electron/remote', 'webviewTag: true', 'openDevTools', 'shell.openPath', 'showItemInFolder']) not(text.includes(word), `${f}: ${word}`);
   }
 });
@@ -541,8 +538,9 @@ test('a popup of the Desk: arrows and Enter are words until Ctrl is let go', () 
   for (const word of ['app-next', 'app-previous', 'tab-next', 'tab-previous']) {
     s.begins(word);
     same(['ArrowLeft', 'ArrowRight', 'ArrowUp', 'ArrowDown', 'Enter', 'a', 'Escape', 'Tab', 'constructor'].map(k => s.word(k)), ['left', 'right', 'up', 'down', 'enter', '', '', '', '']);
-    same([s.word('ArrowLeft'), s.on, s.begins(word), s.word('ArrowLeft')], ['', true, false, 'left'], 'Enter was the last one, until the next such key');
-    same([s.cancels(), s.cancels(), s.word('ArrowLeft'), s.on], [true, false, '', true]);
+    same([s.word('ArrowLeft'), s.on], ['', true], 'Enter was the last one, until the next such key');
+    s.begins(word);
+    assert.equal(s.word('ArrowLeft'), 'left');
     same([s.ends(), s.ends(), s.word('ArrowLeft')], [true, false, '']);
   }
 });

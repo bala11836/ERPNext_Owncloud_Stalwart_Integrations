@@ -227,6 +227,23 @@ def click(x, y, button=2):
     _send(Input(0, Either(mouse=Mouse(0, 0, 0, button * 2, 0, None))))
 
 
+def mouse(down):
+    """The left button at the place where the pointer is, held or let go."""
+    _send(Input(0, Either(mouse=Mouse(0, 0, 0, 2 if down else 4, 0, None))))
+    kernel32.Sleep(40)
+
+
+def pixel(x, y):
+    """What the screen shows at one place, as (r, g, b)."""
+    gdi = ctypes.windll.gdi32
+    user32.GetDC.argtypes, user32.GetDC.restype, user32.ReleaseDC.argtypes = [c_void_p], c_void_p, [c_void_p, c_void_p]
+    gdi.GetPixel.argtypes, gdi.GetPixel.restype = [c_void_p, ctypes.c_int, ctypes.c_int], w.DWORD
+    dc = user32.GetDC(None)
+    colour = gdi.GetPixel(dc, x, y)
+    user32.ReleaseDC(None, dc)
+    return colour & 255, colour >> 8 & 255, colour >> 16 & 255
+
+
 def wheel(x, y, by):
     user32.SetCursorPos(int(x), int(y))
     kernel32.Sleep(80)

@@ -81,14 +81,14 @@ even a site's name (only "desk", "own site 2", "outside"), a password, a key, a 
 - **Esc twice** (`EscapeTwice`, `escapeWaits`). Both within 2 seconds, not held down, with no other key or click between. Neither counts when anything used it: the page with the keyboard says so after each press (it refused the key,
   stopped it, changed something, or a dialog, a menu or a full screen was open: `src/preload-common.js`), the Desk says it for its own (`escaped`). While one of them has not answered, the press counts as used. Never while
   a call runs (also while an outside page has got the microphone or camera, until that page is left), a support view or a question of ours is there, the find bar is open or a page fills the screen. On our pages in the Desk's place (`COVERS`) it works too. The taskbar, the icon, a notification or a second start bring it back. It ends by Quit, by an update or with Windows.
-- **Keys** (`route`). The window sees a key only when Windows gives it to our window: no keyboard hook, and a test looks for one. One key is asked of Windows by name (`takeEsc`): Ctrl+Esc, from a key of the Desk's popups until Ctrl is let go, and only while our window is in front.
+- **Keys** (`route`). The window sees a key only when Windows gives it to our window: no keyboard hook, no global shortcut, and a test looks for one.
 
   | Key | Goes to |
   |:--|:--|
   | Ctrl and the key above Tab, with Shift too (by its place, whatever is printed on it) | the Desk, event `key`: `app-next`, `app-previous` |
   | Ctrl+Tab, Ctrl+Shift+Tab | the Desk: `tab-next`, `tab-previous`, also while outside websites are in front: it has their tabs from the event `tabs` and asks for one with `web.tab(id)` |
   | the arrows and Enter, from such a key until Ctrl is let go | the Desk: `left`, `right`, `up`, `down`, `enter`; after `enter` or `cancel` no more until the next such key |
-  | Ctrl+Esc in that time, or the window loses the keyboard | the Desk: `cancel` |
+  | the window loses the keyboard in that time, also by Ctrl+Esc, which opens Windows' Start menu (Windows gives that key to no program) | the Desk: `cancel` |
   | Ctrl let go after such a key | the Desk: `ctrl-up`, once, from whatever page had the keyboard |
   | Alt+Space | the Desk: `commands`; Windows' menu of the window never opens |
   | Alt+Home | the Desk: `home`; from another page, the Desk's address is loaded |

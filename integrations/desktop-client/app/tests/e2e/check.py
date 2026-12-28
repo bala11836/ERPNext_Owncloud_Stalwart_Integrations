@@ -456,9 +456,15 @@ def one_window(wc):
             opened = lambda: [g[1] for g in desk("got") if g[0] == "open-link"]
             check("a script that leaves the Desk after a click: the question comes, and its first answer keeps the work", opened() == [] and safe(), opened())
             win.click(*places[who])
-            time.sleep(1.5)
+            question = lambda: [h for h in win.windows(wc.process.pid) if win.class_of(h) == "#32770" and h == win.user32.GetForegroundWindow()]
+            check("the question once more", until(question, 10), [(win.class_of(h), win.text_of(h)) for h in win.windows(wc.process.pid)])
+            time.sleep(1)
             win.press("tab")
+            time.sleep(0.3)
+            picture("4-question-other")
             win.press("enter")
+            if not until(lambda: not question(), 5):
+                win.press("escape")      # a box that stays would stop the whole program
             check("the other answer opens the page in the running Desk, and the work stays too", until(lambda: opened() == [page], 5) and safe(), opened())
         got = link(who, "https://desk.example.com/app?x=1", "_top")
         check(f"{who}: a link to the Desk itself does nothing", got == [] and safe(), (got, before, loads()))
@@ -1325,7 +1331,7 @@ def support(wc):
     last = lambda: (node.said("support_cover") or [{"all": None}])[-1]
     until(lambda: last()["all"] is False, 5)
     got = node.said("support_cover")
-    check("a box goes to the node, moved to where the Desk stands in the window", last()["all"] is False and last()["boxes"] == [[10, 20 + strip(wc), 100, 50]] and strip(wc) == round(66 * scale), (got, strip(wc)))
+    check("a box goes to the node, moved to where the Desk stands in the window", last()["all"] is False and last()["boxes"] == [[10, 20 + strip(wc), 100, 50]] and strip(wc) == round(44 * scale), (got, strip(wc)))
     check("the Desk waits for the node's ok", desk("window.ok1") == "waits")
     node.say(t="support_cover_ok", seq=last()["seq"])
     check("and gets it", until(lambda: desk("window.ok1") is True, 5), desk("window.ok1"))
@@ -1474,11 +1480,11 @@ def outside(wc):
     click = lambda js: (bank_js(f"document.getElementById('do').onclick = (e) => {{ {js} }}; 0"), win.click(300, tab + 40), time.sleep(1.5))
     click("location.href = 'https://other.example.com/x?secret=1'")
     page = lambda: main.run("(({n, ...p}) => p)(it.outside.state.page || {})")
-    check("a clicked link to an address that is not listed: our question in that tab, and nothing is sent", page() == {"kind": "ask", "url": "https://other.example.com/x?secret=1", "state": "form", "back": True} and not events() and bank_js("1") == 1, (page(), events()))
+    check("a clicked link to an address that is not listed: our question in that tab, and nothing is sent", page() == {"kind": "ask", "url": "https://other.example.com/x?secret=1", "state": "form", "back": True} and not [e for e in events() if e["type"] != "tabs"] and bank_js("1") == 1, (page(), events()))
     main.run("it.outside.askCancel()")
     clear()
     click("location.href = 'https://never.example.com/x'")
-    check("one that is never allowed, though it is listed: no question to ask", page().get("state") == "never" and not events(), (page(), events()))
+    check("one that is never allowed, though it is listed: no question to ask", page().get("state") == "never" and not [e for e in events() if e["type"] != "tabs"], (page(), events()))
     main.run("it.outside.askCancel()")
     time.sleep(5.5)
     bank_js("setTimeout(() => { location.href = 'https://other.example.com/script' }, 0); 0")
@@ -2049,7 +2055,6 @@ def popups(wc):
     bank_js = lambda js, seconds=20: sites.run("bank", js, seconds)
     bank_js("document.body.style.background = 'rgb(0,200,0)'; window.hits = 0; document.getElementById('do').onclick = () => { window.hits++ }; 0")
     tab = strip(wc) + round((main.run("it.state.bar") + 44) * main.run("electron.screen.getPrimaryDisplay().scaleFactor"))
-    asked = lambda: main.run("electron.globalShortcut.isRegistered('Control+Escape')")
     mine = lambda: win.user32.GetForegroundWindow() == wc.window
 
     def held(*keys, first="grave"):
@@ -2069,7 +2074,7 @@ def popups(wc):
         want = [word, "left", "right", "up", "down", "enter", "ctrl-up"]
         check(f"{word}: arrows, Enter and Ctrl's release are the Desk's", until(lambda: words() == want, 5), words())
         check(f"{word}: and no page hears one", bare(bank_js("keys")) == [] and bare(desk("keys")) == [], (bank_js("keys"), desk("keys")))
-    for key, word in (("enter", "enter"), ("escape", "cancel")):
+    for key, word in (("enter", "enter"),):
         held()
         for _ in range(3):
             win.hold(key, True)
@@ -2093,17 +2098,20 @@ def popups(wc):
     win.press("ctrl+left")
     check("a release nobody heard: the next Ctrl ends it, and its arrow is the website's", until(lambda: words() == ["ctrl-up"], 5) and "ctrl+arrowleft" in bank_js("keys"), (words(), bank_js("keys")))
 
-    check("Ctrl+Esc is not asked of Windows before", asked() is False)
     held()
-    check("only while such a key's Ctrl is held", asked() is True, log()[-200:])
     win.press("escape")
     time.sleep(0.7)
-    check("Ctrl+Esc cancels, and Windows' Start menu stays away", words() == ["app-next", "cancel"] and mine(), (words(), mine(), win.text_of(win.user32.GetForegroundWindow())))
     win.hold("ctrl", False)
-    check("then Ctrl's release, and Windows has its key back", until(lambda: words() == ["app-next", "cancel", "ctrl-up"], 5) and asked() is False, (words(), asked()))
+    check("Ctrl+Esc cancels; Windows opens its Start menu too", until(lambda: words() == ["app-next", "cancel"], 5), words())
+    print("measured: after Ctrl+Esc our window is in front:", mine(), "| in front:", win.text_of(win.user32.GetForegroundWindow()))
+    if not mine():
+        win.press("escape")      # closes the Start menu
+        time.sleep(1)
+        back()
+    check("our window is in front again", until(mine, 10), win.text_of(win.user32.GetForegroundWindow()))
     held()
     main.run("(() => { it.window.minimize() })()")
-    check("the window goes while Ctrl is held: cancel, and the key is Windows' at once", until(lambda: asked() is False and words()[-1:] == ["cancel"], 5), (words(), asked()))
+    check("the window goes while Ctrl is held: cancel", until(lambda: words()[-1:] == ["cancel"], 5), words())
     win.hold("ctrl", False)
     back()
 
@@ -2222,6 +2230,124 @@ def esc_twice(wc):
     twice("on the support question", None, False)
     node.say(t="support_ended", id="e1", reason="cancelled")
     time.sleep(1)
+
+
+def real_desk(wc):
+    """The Desk's own page from this repository, with stand-ins for the server's answers: its popups over a website."""
+    sys.path.insert(0, str(pathlib.Path(__file__).resolve().parents[5]))
+    from tests import test_desk_windows_client as page
+    ours = lambda text: text.replace("https://erp.example.com", "https://desk.example.com")
+    apps = [page.APPS[0], {**page.APPS[1], "url": "https://app.example.com/files"}]
+    two = {**POST, "name": "Example Post"}
+    sites.real = {"page": ours(page.render(apps)), "app": ours(page.APP_PAGE), "inbox": page.INBOX,
+                  "says": {"web_sites_api.sites": {"sites": [BANK, two]}, "inbox.home": page.HOME, "desk.counts": {"approvals": 0, "tasks": 0, "overdue": 0}}}
+    try:
+        desk_again()
+        sites.jobs.pop("bank", None)
+        time.sleep(3)
+        desk("document.getElementById('ph-web').click(); 0")
+        tile = until(lambda: [f for f in win.named(wc.window, "Example Bank") if f[0] == "Button"], 20)
+        if not check("the real Desk: its browser with the tiles", tile, desk("document.body.className + ' ' + document.getElementById('ph-web').hidden")):
+            picture("23-real-desk")
+            return
+        win.click(*tile[-1][1:])
+        if not check("a website in front", until(lambda: "bank" in sites.jobs and main.run("it.webCovered") is False, 30), log()[-300:]):
+            return
+        bank_js = lambda js, seconds=20: sites.run("bank", js, seconds)
+        bank_js("document.body.style.background = 'rgb(0,200,0)'; window.hits = 0; window.ups = 0; document.getElementById('do').onclick = () => { hits++ }; addEventListener('mouseup', () => { ups++ }, true); 0")
+        width, height = win.user32.GetSystemMetrics(0), win.user32.GetSystemMetrics(1)
+        tab = strip(wc) + round((main.run("it.state.bar") + 44) * main.run("electron.screen.getPrimaryDisplay().scaleFactor"))
+        over, free = (lambda: main.run("!!it.over")), (lambda on: main.run(f"(() => {{ it.window.setContentProtection({'false' if on else 'it.blocked'}) }})()"))
+
+        def watched(what):
+            """The colours seen at one place of the website while something happens, away from any box."""
+            free(True)
+            time.sleep(0.5)
+            got, go = [], [True]
+
+            def look():
+                while go[0]:
+                    got.append(win.pixel(30, height - 60))
+            t = threading.Thread(target=look)
+            t.start()
+            try:
+                what()
+                time.sleep(0.5)
+            finally:
+                go[0] = False
+                t.join()
+                free(False)
+            return got, sorted(set(got))
+        green = lambda all_: all(g > r + 40 and g > b + 40 for r, g, b in all_)
+
+        def box():
+            win.press("alt+space")
+            until(over, 5)
+            time.sleep(0.5)
+            win.press("escape")
+            until(lambda: not over(), 5)
+        win.click(700, tab + 300)
+        got, seen = watched(lambda: (box(), box(), box()))
+        print("measured: the website's colours while the command box opened and closed three times:", len(got), "looks,", seen)
+        check("the command box: the website never flickers", len(got) > 30 and green(seen), seen)
+        win.press("alt+space")
+        check("the command box lies above the website", until(over, 5) and desk("document.getElementById('ph-commands').open || !document.getElementById('ph-commands').hidden"))
+        time.sleep(0.7)
+        picture("23-real-commands")
+        win.press("q")
+        time.sleep(0.4)
+        check("its letters are not the website's", "q" not in bank_js("keys"), bank_js("keys"))
+        bank_js("hits = ups = 0; 0")
+        win.user32.SetCursorPos(300, tab + 40)
+        win.mouse(True)
+        time.sleep(0.6)
+        print("measured: with the button held down outside the box, the Desk is still above:", over())
+        win.mouse(False)
+        time.sleep(0.8)
+        print("measured: the release of that button reached the website", bank_js("ups"), "times")
+        check("a click outside closes the box, and the website gets no click of it", until(lambda: over() is False, 5) and bank_js("hits") == 0, (over(), bank_js("hits")))
+        win.click(300, tab + 40)
+        check("the next click is the website's", until(lambda: bank_js("hits") == 1, 5), bank_js("hits"))
+        win.hold("ctrl", True)
+        win.press("grave")
+        check("the switcher lies above the website", until(over, 5))
+        time.sleep(0.5)
+        picture("23-real-switcher")
+        for key in ("right", "left"):
+            win.press(key)
+        time.sleep(0.4)
+        win.hold("ctrl", False)
+        check("Ctrl let go: it closes", until(lambda: over() is False, 5))
+        time.sleep(1.5)
+        print("measured: then the browser is in front:", main.run("it.outside.shown"))
+        desk("document.getElementById('ph-web').click(); 0")
+        until(lambda: main.run("it.outside.shown && it.webCovered === false") is True, 10)
+        desk("desktopClient.web.open('post'); 0")
+        check("a second tab", until(lambda: main.run("it.outside.state.active") == "post", 15))
+        time.sleep(1.5)
+        win.click(700, tab + 300)
+        win.press("ctrl+tab")
+        check("a quick Ctrl+Tab: the tab before", until(lambda: main.run("it.outside.state.active") == "bank", 5) and not over(), main.run("it.outside.state.active"))
+        win.hold("ctrl", True)
+        win.press("tab")
+        check("held: the browser's tabs above the website", until(over, 5))
+        time.sleep(0.5)
+        picture("23-real-tabs")
+        win.press("enter")
+        time.sleep(0.3)
+        win.hold("ctrl", False)
+        check("Enter shows the chosen one", until(lambda: main.run("it.outside.state.active") == "post", 5) and until(lambda: over() is False, 5), main.run("it.outside.state.active"))
+        # A quick swap to the application before, and back.
+        time.sleep(1)
+        win.press("ctrl+grave")
+        check("a quick swap leaves the website", until(lambda: main.run("it.outside.shown") is False, 5))
+        time.sleep(1)
+        win.press("ctrl+grave")
+        check("and another comes back to it", until(lambda: main.run("it.outside.shown") is True, 5))
+    finally:
+        win.hold("ctrl", False)
+        sites.real = None
+        desk_again()
 
 
 def colours(wc):
@@ -3043,7 +3169,7 @@ def shield(wc):
 
 
 PARTS = {"window": (bridge, keys, held_keys, find_and_zoom, sites_rule, elsewhere, sign_in_failed, print_closes, printing, away_and_back, update_ready, outside_link, quit_it),
-         "links": (esc_twice, one_window, ends_in_print), "files": (files, pdf, files_and_sign_out, node_ends, support, support_leaves, lock_windows, leaves_nothing, wipe_unfinished), "web": (outside, typed_address, name_over, popups, colours), "shield": (shield,), "calls": (calls, sign_outs, processes), "paused": (), "fix": (), "wait": (), "node": ()}
+         "links": (esc_twice, one_window, ends_in_print), "files": (files, pdf, files_and_sign_out, node_ends, support, support_leaves, lock_windows, leaves_nothing, wipe_unfinished), "web": (outside, typed_address, name_over, popups, colours, real_desk), "shield": (shield,), "calls": (calls, sign_outs, processes), "paused": (), "fix": (), "wait": (), "node": ()}
 parts = sys.argv[5:] or list(PARTS)
 work.mkdir(parents=True, exist_ok=True)
 watch = threading.Timer(1500 * len(parts) if len(parts) < 3 else 2400, too_long)

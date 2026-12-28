@@ -4,7 +4,7 @@
 const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
-const { webFrameMain, app, BaseWindow, WebContentsView, Menu, Tray, clipboard, desktopCapturer, dialog, globalShortcut, ipcMain, nativeTheme, powerMonitor, screen, session, shell } = require('electron');
+const { webFrameMain, app, BaseWindow, WebContentsView, Menu, Tray, clipboard, desktopCapturer, dialog, ipcMain, nativeTheme, powerMonitor, screen, session, shell } = require('electron');
 const core = require('./core.js');
 const colours = require('./colours.js');
 const { isFileAnswer } = require('./web.js');
@@ -115,6 +115,8 @@ class App {
     w.on('focus', () => { if (this.nameMark) this.layout(); this.focus(); this.questionShown(); });
     // Ctrl may be let go where we hear nothing of it.
     w.on('blur', () => { this.question.hidden(); this.escapes.clear(); this.switched('cancel'); });
+    // After a key that no page got, the engine keeps every release to itself until the next press: Ctrl's comes from the window's own messages (WM_KEYUP, WM_SYSKEYUP).
+    for (const m of [0x101, 0x105]) w.hookWindowMessage(m, key => { if (key.readUInt32LE(0) === 0x11 && this.switched('ctrl-up')) this.regain(200); });
     w.on('resize', () => this.layout());
     w.on('move', () => { if (this.nameMark) this.layout(); });
     // The engine is gone the moment 'session-end' is answered; what has to be on the disk is asked for here.
@@ -1214,7 +1216,6 @@ class App {
     if (k.alt && k.key === 'F4') this.altF4 = now;
     if (input.key !== ' ' && input.key !== 'Alt') this.altSpace = -Infinity;
     if (input.type === 'keyUp') {
-      if (input.key === 'Control' && this.switched('ctrl-up')) this.regain(200);
       if (this.taken.delete(input.code) || (this.over && from === 'web')) e.preventDefault();
       return;
     }
@@ -1228,8 +1229,8 @@ class App {
       if (word !== 'enter' || !input.isAutoRepeat) this.say(word);
       return;
     }
-    // Enter, an arrow or Esc still held down is none for a page, whoever has the keyboard by then: until it is let go.
-    if (input.isAutoRepeat && this.taken.has(input.code) && (input.key === 'Escape' || Object.hasOwn(core.Switching.WORDS, input.key))) { e.preventDefault(); return; }
+    // Enter or an arrow still held down is none for a page, whoever has the keyboard by then: until it is let go.
+    if (input.isAutoRepeat && this.taken.has(input.code) && Object.hasOwn(core.Switching.WORDS, input.key)) { e.preventDefault(); return; }
     const holds = from === 'desk' && this.hold.holds(now), what = core.route(k);
     // While the Desk lies above a website, no key is the website's.
     if (this.over && from === 'web' && what !== 'desk') { e.preventDefault(); this.taken.add(input.code); this.focus(); return; }
@@ -1252,7 +1253,7 @@ class App {
     if (!this.deskInFront()) return;
     if (!this.deskRuns()) { if (word === 'home') this.loadDesk(); return; }
     // From an outside website the Desk takes the keyboard first; what is in front, the Desk decides.
-    if (this.switching.begins(word)) this.takeEsc(true);
+    this.switching.begins(word);
     const web = from !== 'desk' || this.outside.shown, tell = () => {
       const number = this.hold.start(word, up());
       if (number) this.tellDesk('hold', { n: String(number), box: this.hold.box, key: word }); else this.tellDesk('key', word);
@@ -1260,18 +1261,9 @@ class App {
     if (web) { this.desk.webContents.focus(); this.regain(core.KeyHold.LONGEST); }
     this.inTurn(tell, web);
   }
-  // Ctrl and Esc open the Start menu, and no page ever gets them. Windows gives them to us instead between such a key and Ctrl's release, only while our window
-  // has the keyboard: it is a key asked for by name, not a look at anybody's keys, and Windows takes it back itself when this program ends.
-  takeEsc(on) {
-    try {
-      if (!on) globalShortcut.unregister('Control+Escape');
-      else if (this.window.isFocused() && !globalShortcut.register('Control+Escape', () => { this.taken.add('Escape'); if (this.switching.cancels()) this.say('cancel'); })) this.log('keys: Ctrl+Esc stays with Windows');
-    } catch { this.log('keys: Ctrl+Esc stays with Windows'); }
-  }
-  // The popup's time is over: word is what the Desk hears.
+  // The popup's time is over: word is what the Desk hears. Ctrl+Esc opens Windows' Start menu, and Windows gives that key to nobody: our window loses the keyboard then.
   switched(word) {
     if (!this.switching.ends()) return false;
-    this.takeEsc(false);
     if (word) this.say(word);
     return true;
   }

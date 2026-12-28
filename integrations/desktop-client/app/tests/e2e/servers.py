@@ -100,6 +100,7 @@ class Sites:
         self.opened = []      # the Cookie header of each time the Desk's page was asked for
         self.user = "one"      # who is signed in, as the ERP's own cookie says
         self.slow = False      # the Desk has a frame that takes 15 seconds, so its page does not finish before
+        self.real = None      # the Desk's own page, its applications' page and the server's answers, in place of the small one
         self.signs_in = False      # the Desk's address leads to the sign-in
         sites = self
 
@@ -117,6 +118,22 @@ class Sites:
                 self.end_headers()
                 self.wfile.write(body)
 
+            def real(self, url):
+                host = self.headers.get("Host", "").split(":")[0]
+                if host not in ("desk.example.com", "app.example.com") or url.path.endswith("desktop_client_api.settings"):
+                    return False
+                if url.path == "/app":
+                    self.give(200, sites.real["page"].replace("<head>", "<head>" + AGENT % "desk", 1).encode(), Set_Cookie=[f"user_id={sites.user}; Path=/", f"sid={sites.sid(self.headers.get('Cookie') or '')}; Path=/; Max-Age=9999; HttpOnly"])
+                elif url.path.startswith("/api/"):
+                    self.give(200, json.dumps({"message": next((v for k, v in sites.real["says"].items() if url.path.endswith(k)), {"items": []})}).encode(), "application/json")
+                elif url.path.endswith("inbox.js"):
+                    self.give(200, sites.real["inbox"].encode(), "text/javascript; charset=utf-8")
+                elif url.path.startswith("/assets/") or url.path.endswith(".svg"):
+                    self.give(404)
+                else:
+                    self.give(200, sites.real["app"].encode())
+                return True
+
             def do_GET(self):
                 sites.cookies.setdefault(self.headers.get("Host", "").split(":")[0], set()).add(self.headers.get("Cookie") or "")
                 url = urllib.parse.urlsplit(self.path)
@@ -133,6 +150,8 @@ class Sites:
                         self.give(204)
                 elif url.path == "/app" and sites.signs_in:
                     self.give(302, Location="/login")
+                elif sites.real and self.real(url):
+                    pass
                 elif url.path == "/received-file":      # a file somebody sent: here, in the archive, or ended
                     if ask["id"].startswith("archived"):
                         self.give(200, b"<!doctype html><title>r</title><p>In the archive")
@@ -192,6 +211,8 @@ class Sites:
                 if self.path == "/html/":
                     sites.posted.append(body)
                     self.give(200, ("<!doctype html>" + AGENT % "html/" + PAGES["html/"]).encode())
+                    return
+                if self.path != "/said" and sites.real and self.real(urllib.parse.urlsplit(self.path)):
                     return
                 if self.path != "/said":
                     sites.posted.append(body)

@@ -9,7 +9,7 @@ discussion that led to a decision is not repeated here.
 - **No row with Close; Esc twice within 2 seconds puts the window away** (owner: "'x' button on app bar on top is wasting screen space"; replaces "only a Close button" of 24 December 2026). Only when nothing used either Esc, and never during a call or a support view.
   When it is not known whether a page used it, it counts as used (design). The menu's line and the taskbar do the same.
 - **The Desk's popups stand over a website, which stays visible** (owner: picture B). The Desk's view is laid above it with a clear ground, gets every key and click, and goes back by itself when it does not answer. Alternative: a picture of the website below the popup; dropped, because no picture of it is to be made.
-- **Ctrl's release, the arrows and Enter come to the Desk as words of the client**, so that it need not guess by time; Ctrl+Esc cancels. For that one key Windows is asked by name, only until Ctrl is let go: no keyboard hook.
+- **Ctrl's release, the arrows and Enter come to the Desk as words of the client**, so that it need not guess by time. Ctrl+Esc closes the popup, but opens Windows' Start menu too: Windows gives that key to no program (tried, 28 December 2026), and there is no keyboard hook.
 - **The browser** (owner's name for it) **has back, forward and reload in each tab.** Reload is off on the answer to a form (design): the engine has no question of its own before it sends a form again.
 - **Where:** guide `docs/guides/desktop-client.md`; `integrations/desktop-client/app/README.md`; code `src/core.js` (`Switching`, `EscapeTwice`), `src/app.js` (`lift`, `escapeWaits`), `src/outside.js` (`turn`).
 

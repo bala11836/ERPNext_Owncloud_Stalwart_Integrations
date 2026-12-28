@@ -284,18 +284,16 @@ class KeyHold {
 }
 
 // From a key of the Desk's popups (applications, tabs) until Ctrl is let go. The arrow keys and Enter are words for the Desk in that time, and no page sees them,
-// wherever the keyboard is; then the Desk hears once that Ctrl was let go. Enter, or a cancel, is the last of them, until the next such key.
+// wherever the keyboard is; then the Desk hears once that Ctrl was let go. Enter is the last of them, until the next such key.
 class Switching {
   static WORDS = { ArrowLeft: 'left', ArrowRight: 'right', ArrowUp: 'up', ArrowDown: 'down', Enter: 'enter' };
   on = false; open = false;
-  // true: Ctrl was not held for one before.
-  begins(word) { if (!/^(?:app|tab)-/.test(word)) return false; const first = !this.on; this.on = this.open = true; return first; }
+  begins(word) { if (/^(?:app|tab)-/.test(word)) this.on = this.open = true; }
   word(key) {
     const word = this.open && Object.hasOwn(Switching.WORDS, key) ? Switching.WORDS[key] : '';
     if (word === 'enter') this.open = false;
     return word;
   }
-  cancels() { const was = this.open; this.open = false; return was; }
   ends() { const was = this.on; this.on = this.open = false; return was; }      // true once for each
 }
 

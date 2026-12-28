@@ -100,7 +100,8 @@ of the reporting itself is never reported. 120 calls a minute for each address.
 - `www/pc_faults.*`: the page behind "Show log", `/pc-faults?problem=THIN-5`, for administrators.
 - Windows client: `integrations/desktop-client/app/src/faults.js`; its node signs (`renewal.go`, `fault`): only the text of section 3, only for its own site, only
   when its own app asks. The main process asks each page in front every 5 seconds whether it answers; 15 seconds without an answer is a hang
-  (`Hangs`). It also sees when the process of a frame, such as the editor's, has ended. Drive, Mail and Documents are named "The Desk" there: their frames have no mark of their own. The engine's own notice does not come for these pages, because its developer interface is attached to them (`files.js`). A new line in the client's log needs a row in `CODES` to be told apart; until then it is "something else".
+  (`Hangs`). It also sees when the process of a frame, such as the editor's, has ended. Drive, Mail and Documents are named "The Desk" there: their frames have no mark of their own.
+  While an editor is open, a hang of another app in the same process is named as the editor: they cannot be told apart. The engine's own notice does not come for these pages, because its developer interface is attached to them (`files.js`). A new line in the client's log needs a row in `CODES` to be told apart; until then it is "something else".
 
 | Setting (Phone App Settings) | Default | Range |
 |:--|:--|:--|

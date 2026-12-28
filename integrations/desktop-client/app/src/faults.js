@@ -226,26 +226,27 @@ class Faults {
   }
 }
 
-// The frames of a page by their process: [{id, pid, main (the page's own frame is in it), part, frame (the one to ask), nodes (their numbers)}]. Several frames can share one;
+// The frames of a page by their process: [{id, pid, main (the page's own frame is in it), part, frames (the first is the one to ask)}]. Several frames can share one;
 // the most telling gives the name: the editor, else Chat, else the page itself. An address is only looked at. A frame that goes while we look is left out.
 function processes(frames, { part, chat, alive }) {
   const found = new Map(), RANK = { editor: 2, chat: 1 };
   frames.forEach((f, at) => {
     try {
-      const id = f.processId, pid = f.osProcessId, node = f.frameTreeNodeId;
+      const id = f.processId, pid = f.osProcessId;
       if ((at && f.visibilityState === 'hidden') || !alive(pid)) return;
       const own = !at || part !== 'desk' ? part : /\/web-apps\/apps\//.test(f.url) ? 'editor' : chat && f.origin === chat ? 'chat' : part;
-      const p = found.get(id) || { id, pid, main: false, part: own, frame: f, nodes: [] };
+      const p = found.get(id) || { id, pid, main: false, part: own, frames: [] };
       if ((RANK[own] || 0) > (RANK[p.part] || 0)) p.part = own;
       p.main ||= !at;
-      p.nodes.push(node);
+      p.frames.push(f);
       found.set(id, p);
     } catch { /* it has just gone */ }
   });
   return [...found.values()];
 }
-// Whether one of these frames still stands in the page without a process that runs. A frame that went elsewhere has another one, one that was closed is not there.
-const stands = (frames, nodes, alive) => frames.some(f => { try { return nodes.includes(f.frameTreeNodeId) && !alive(f.osProcessId); } catch { return false; } });
+// Whether one of `ours`, whose process has ended, still stands in the page like that. Electron goes on listing such a frame, as the same object, and throws at every
+// question to it. A frame that went elsewhere has a process that runs, one that was closed is not listed.
+const stands = (frames, ours, alive) => frames.some(f => { if (!ours.includes(f)) return false; try { return !alive(f.osProcessId); } catch { return true; } });
 
 // Whether the pages in front still answer. The engine says it of no page that its developer interface is attached to (files.js: the Desk, the websites, full
 // rights), so the main process asks itself: every 5 seconds the smallest question, one for each process of a page in front. Nothing that is hidden is asked.

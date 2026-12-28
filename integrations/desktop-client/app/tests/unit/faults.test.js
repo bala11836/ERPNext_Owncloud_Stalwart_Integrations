@@ -237,7 +237,7 @@ test('after a sleep, and behind a box, a page is not told as hung', async () => 
 });
 
 test('the most telling frame names a process, and one that has just gone stops nothing', () => {
-  const frame = (processId, url, more) => ({ processId, osProcessId: processId * 10, frameTreeNodeId: url.length, url, origin: new URL(url).origin, visibilityState: 'visible', ...more });
+  const frame = (processId, url, more) => ({ processId, osProcessId: processId * 10, url, origin: new URL(url).origin, visibilityState: 'visible', ...more });
   const gone = { get processId() { throw new Error('disposed'); } }, chat = 'https://chat.example.com', ask = { part: 'desk', chat, alive: () => true };
   const desk = frame(1, 'https://desk.example.com/app'), drive = frame(2, 'https://drive.example.com/files'), wrap = frame(2, 'https://office.example.com/hosting/wopi/word'), editor = frame(2, 'https://office.example.com/web-apps/apps/documenteditor/main/');
   const parts = (frames, more) => processes(frames, { ...ask, ...more }).map(p => `${p.id} ${p.part}${p.main ? ' main' : ''}`);
@@ -246,10 +246,12 @@ test('the most telling frame names a process, and one that has just gone stops n
   assert.deepEqual(parts([desk, { ...editor, visibilityState: 'hidden' }]), ['1 desk main']);
   assert.deepEqual(parts([desk, editor], { alive: pid => pid !== 20 }), ['1 desk main']);
   assert.deepEqual(parts([desk, editor], { part: 'browser' }), ['1 browser main', '2 browser']);      // a website cannot name itself the editor
-  const dead = pid => pid !== 20, nodes = [editor.frameTreeNodeId];
-  assert.equal(stands([desk, gone, editor], nodes, dead), true);
-  assert.equal(stands([desk, { ...editor, osProcessId: 70 }], nodes, dead), false);      // it went elsewhere
-  assert.equal(stands([desk], nodes, dead), false);                                       // it was closed
+  const dead = pid => pid !== 20, crashed = { get osProcessId() { throw new Error('disposed'); } };
+  assert.equal(stands([desk, gone, editor], [drive, editor], dead), true);
+  assert.equal(stands([desk, crashed], [crashed], dead), true);                     // what Electron does (GitHub, 28 December 2026)
+  assert.equal(stands([desk, gone], [editor], dead), false);                        // another one has just gone
+  assert.equal(stands([desk, editor], [editor], () => true), false);                // the same frame with a process that runs: it went elsewhere
+  assert.equal(stands([desk], [editor], dead), false);                              // it was closed
 });
 
 test('a frame whose process ended is told once', async () => {

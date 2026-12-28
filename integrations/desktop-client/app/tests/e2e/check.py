@@ -1148,14 +1148,32 @@ def support_leaves(wc):
     desk(f"const f = document.createElement('iframe'); f.src = 'https://app.example.com/{editor}'; f.style = 'position:fixed;left:450px;top:200px;width:300px;height:200px'; document.body.append(f); 0")
     check("the editor's page is there", until(lambda: sites.run(editor, "1 + 1", 5) == 2, 30))
     frames = lambda: main.run("""it.desk.webContents.mainFrame.framesInSubtree.map(f => { try { return [f.url, f.processId, f.osProcessId, f.frameTreeNodeId, f.visibilityState]; } catch (e) { return String(e); } })""")
+    shared = [f for f in frames() if isinstance(f, list) and "app.example.com" in f[0]]
+    check("another frame of the same process stands before it", len(shared) > 1 and editor not in shared[0][0] and len({f[1] for f in shared}) == 1, frames())
     time.sleep(7)
     sites.run(editor, "setTimeout(() => { const end = Date.now() + 32000; while (Date.now() < end); }, 100); 0")
     check("an editor that hangs is told as the editor", until(lambda: "page_hung editor" in kinds(), 35), (kinds(), frames()))
     check("it answers again", until(lambda: sites.run(editor, "1 + 1", 5) == 2, 40))
     time.sleep(7)
-    main.run("(() => { process.kill(it.desk.webContents.mainFrame.framesInSubtree.find(f => f.url.includes('/web-apps/')).osProcessId) })()")
-    check("an editor whose process ended is told too", until(lambda: "page_crashed editor" in kinds(), 20), (kinds(), frames(), log()[-300:]))
+    main.run("(() => { it.killed = it.desk.webContents.mainFrame.framesInSubtree.find(f => f.url.includes('/web-apps/')); process.kill(it.killed.osProcessId) })()")
+    check("an editor whose process ended is told too", until(lambda: "page_crashed editor" in kinds(), 20),
+          (kinds(), frames(), "the same object:", main.run("it.desk.webContents.mainFrame.framesInSubtree.includes(it.killed)"), log()[-300:]))
+    main.run("(() => { delete it.killed })()")
     desk_again()
+
+    # What is no crash: an app that is closed, and one that goes to another website, so to another process. The chat has a process of its own.
+    ends = lambda: log().count("page: ended by itself, one of its frames")
+    ended = ends()
+    for name, leave in (("closed", "f.remove()"), ("elsewhere", "f.src = 'https://app.example.com/page'")):
+        desk("window.f = document.createElement('iframe'); f.src = 'https://chat.example.com/page'; f.style = 'position:fixed;left:450px;top:200px;width:300px;height:200px'; document.body.append(f); 0")
+        own = lambda: [f for f in frames() if isinstance(f, list) and "chat.example.com" in f[0] and f[1] != frames()[0][1]]
+        check(f"an app that is to be {name} has a process of its own", until(own, 20), frames())
+        time.sleep(7)
+        desk(leave + "; 0")
+        check(f"{name}: it has left", until(lambda: not own(), 20), frames())
+        time.sleep(9)
+        check(f"an app that is {name} is told as no crash", ends() == ended, (kinds(), frames(), log()[-300:]))
+        desk("f.remove(); 0")
 
     # A print window stops the page that asked for it.
     slow = log().count("page: slow to answer")

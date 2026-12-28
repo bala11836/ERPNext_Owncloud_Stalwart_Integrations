@@ -112,9 +112,9 @@ class App {
       const wc = view.webContents, part = this.partOf(wc), frames = () => { try { return wc.mainFrame.framesInSubtree; } catch { return []; } };      // the page itself may go meanwhile
       if (!part) continue;
       for (const p of processes(frames(), { part, chat: this.config.chat_site, alive: win.alive })) {
-        all.push({ key: `${wc.id} ${p.id}`, part: p.part, ask: () => p.frame.executeJavaScript('0'),
+        all.push({ key: `${wc.id} ${p.id}`, part: p.part, ask: () => p.frames[0].executeJavaScript('0'),
           // The engine tells us of the end of a page's own process only (render-process-gone), not of a frame's.
-          ended: () => !p.main && !win.alive(p.pid) && lives(view) && !wc.isCrashed() && stands(frames(), p.nodes, win.alive) });
+          ended: () => !p.main && !win.alive(p.pid) && lives(view) && !wc.isCrashed() && stands(frames(), p.frames, win.alive) });
       }
     }
     return all;

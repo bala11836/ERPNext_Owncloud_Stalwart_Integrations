@@ -1205,7 +1205,7 @@ const tcUnproven=again=>notices.put({key:'tc-proof',bad:true,stay:'act',text:'Th
    browser, then this page signs out without the usual notices (nothing of the person's work is open yet). */
 const tcPersonal=async st=>{try{const k=await tcTicket('personal',st);await tcCall('/session/begin',{session_id:st.next_id,ticket:k.ticket,profile:'personal',user:T.user});
 personalStarting=true;tcNote('Guest is starting.');setTimeout(finish,1500);}
-catch(e){if(e.code==='tc_not_proven'){tcUnproven(async()=>{let now=null;try{now=await tcStatus();}catch(_){}if(now)void tcPersonal(now);else tcUnproven(()=>void tcPersonal(st));});return;}tcNote((PLAIN[e.code]||('Guest could not start: '+e.message)),{label:'Continue to Work',run:()=>{tcWork(null);}},true);}};
+catch(e){if(e.code==='tc_not_proven'){tcUnproven(async()=>{let now=null;try{now=await tcStatus();}catch(_){}if(now)void tcPersonal(now);else tcUnproven(()=>void tcPersonal(st));});return;}tcNote((PLAIN[e.code]||(/^Guest is /.test(e.message)?e.message:'Guest could not start: '+e.message)),{label:'Continue to Work',run:()=>{tcWork(null);}},true);}};
 /* The thin client's browser extension hands this page the helper's token a moment after it loads (event thinclient-web-token); the first call waits for it, at most five seconds, or the helper would refuse it. */
 const tcTokenReady=()=>window.thinclientWebToken?Promise.resolve():new Promise(r=>{addEventListener('thinclient-web-token',r,{once:true});setTimeout(r,5000);});
 (async()=>{await tcTokenReady();let st;try{st=await tcStatus();}catch(_){return;}if(!st||typeof T.user!=='string'||!T.user)return;const cur=st.current;

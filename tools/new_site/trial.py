@@ -38,6 +38,7 @@ LOOK = '''
 import json, frappe
 frappe.init(site=%r); frappe.connect()
 from erpnext_drive_integrations.custom_hr import administrators, app_settings, ownership
+from frappe.email.email_body import get_footer
 stored = frappe.db.get_singles_dict("Phone App Settings")
 newest = app_settings.newest_record() or {}
 app_settings.check_settings()
@@ -51,6 +52,7 @@ print("LOOK" + json.dumps({
   "complete": frappe.is_setup_complete(), "holders": administrators.holders(),
   "admins": state.get("admins") if isinstance(state, dict) else str(state),
   "roles": {u: frappe.get_all("Has Role", filters={"parent": u, "parenttype": "User"}, pluck="role") for u in frappe.get_all("User", pluck="name")},
+  "footer": get_footer(None), "advertised": frappe.get_hooks("default_mail_footer"),
   "errors": frappe.get_all("Error Log", fields=["name", "method", "error"], order_by="creation asc", limit=0),
 }, default=str))
 frappe.db.commit()
@@ -85,6 +87,8 @@ def nothing_only_logged(when, now, expected=()):
 
 
 def settings_are_well(when, now, stamp=None):
+    check(f'{when}: ERPNext still has its line for the end of a mail', 'ERPNext' in str(now['advertised']), now['advertised'])
+    check(f'{when}: no mail of ours ends with it', 'ERPNext' not in now['footer'] and 'Sent via' not in now['footer'], now['footer'])
     check(f'{when}: the time stamp is in the settings version', now['stamp'] and now['stamp'] == now['official'], (now['stamp'], now['official']))
     check(f'{when}: no security setting counts as written around the page', now['held'] == [], now['held'])
     alarms = [a for a in now['alerts'] or [] if 'outside its page' in json.dumps(a) and str(a.get('status', '')).lower() == 'open']

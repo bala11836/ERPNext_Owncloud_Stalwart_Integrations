@@ -1117,6 +1117,19 @@ class Rooms(Site):
         rooms.pull()
         return event
 
+    def test_a_chat_server_that_does_not_answer_is_asked_once_in_a_run_a_room_it_refuses_stops_no_other(self):
+        from erpnext_drive_integrations.chat_rooms.matrix import ChatError
+        for status, all_asked in ((None, False), (403, True)):
+            asked = []
+
+            def no(chat, room, values, done):
+                asked.append(room['name'])
+                raise ChatError('no', status)
+
+            with mock.patch.object(rooms, '_pull_room', no):
+                self.assertEqual(rooms.pull()['failed'], len(asked))
+            self.assertEqual(len(asked) > 1, all_asked, asked)
+
     def test_each_room_is_made_for_its_listed_members_and_says_what_it_is(self):
         self.assertEqual(self.members('PUR'), ['@asha.d:' + SERVER])
         self.assertEqual(self.members('ACC'), ['@ben.k:' + SERVER])

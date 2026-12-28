@@ -225,6 +225,9 @@ def pull():
             frappe.db.rollback()
             done['failed'] += 1
             frappe.log_error(title='Outside room not read', message='%s: %s' % (room['name'], error))
+            if error.status is None:    # no answer at all: every other room would wait as long, and hold the worker each minute
+                frappe.db.commit()
+                break
         frappe.db.commit()
     done['sent'] = service.flush()
     return done

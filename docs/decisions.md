@@ -268,6 +268,17 @@ Repairs inside what the owner had already decided ("24 hour wait", "the old phon
 - **Where:** `custom_hr/owner_recovery.py`, `custom_hr/ownership.py`, `custom_hr/signin_service.py`, `custom_hr/API.md`; guide
   `docs/guides/owner-and-administrators.md`. AI-assisted by Claude Code.
 
+### Tabs for ERP pages, chat projects and rooms, and mailboxes (owner, 22 and 28 December 2026, P369 steps 3 to 5)
+
+- **Owner, 22 December 2026:** "i need multiple mail boxes to add as tabs under mail / & multiple chat rooms as tabs under chat"; "let different modules open in different tabs under the same app". **28 December 2026:** "better we start with tabs as projects / with a suggestion to the user (who you think is stuck with one project) to spread rooms over tabs"; "the changes should survive multiple logins across TC and WC"; "head office people are typically requried to deal with multiple projects, unless they're restricted to one project"; "build the tabs".
+- *Replaces* "all is in single tab in the beginning for everyone" (28 December 2026, earlier the same day).
+- **Chat** starts with a tab for each project; the office is a tab of its own. Only somebody with exactly one project is asked, once, "Show your rooms as tabs?". The choice, the picked rooms, their order and the answer are kept for the person on the server, never in the browser.
+- **Mail** has a tab for each mailbox; with one mailbox there is no row.
+- **ERP:** a right-click on a link offers "Open in a new tab"; those tabs close at sign-out or a reload. The limit (8 at once, 2 to 12, a setting) is our default, not the owner's choice.
+- One chat page and one mail page run, whatever the number of tabs. The same on the thin client, the Windows client and in a browser. An outside reader has none of it.
+- **Known limits:** the ERP's links are found by Frappe's own class names (in the register of our changes, for every upgrade); a site's room that somebody put by hand into another space is taken off that space by the next run; a change of the tabs is lost if the page closes before the server has taken it.
+- **Not tested yet:** a real thin client, a real chat server and a real ERP together.
+
 ### Jobs every minute, no advertisement in our mails, the webmail's source readable (28 December 2026, P198, P398)
 
 - **Decided** (design; found in the trial on the test site): the ERP stack sets `scheduler_tick_interval` to 60, and the

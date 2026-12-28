@@ -317,6 +317,12 @@ def refuse_application(request, message):
     except Exception:
         pass
     message(text(code))
+    try:
+        # authentik's authorization page (2026.8.7) leaves out what a flow's policy says: so also as the page's own notice.
+        from django.contrib import messages
+        messages.error(http, text(code))
+    except Exception:
+        pass
     note(http, user, result="refused", where="application", code=code)
     if whole:
         try:
@@ -464,10 +470,10 @@ def tidy(call=None, caller=None):
                               if name != ATTRIBUTE and not name.startswith("goauthentik.io/user/can-change-")}
             row.save(update_fields=["attributes"])
             row.groups.remove(group)
-            note(None, row, result="accepted", where="tidy", code="staff", person=row.pk)
+            note(None, row, result="accepted", where="tidy", code="staff", account=row.pk)
         elif not outside(row):
             row.groups.remove(group)           # put in by hand: this group is only for accounts the ERP's call made
-            note(None, row, result="refused", where="tidy", code="no_period", person=row.pk)
+            note(None, row, result="refused", where="tidy", code="no_period", account=row.pk)
         elif state_of(mark, now_()) == "ended":
             if row.is_active or mark.get("key") or mark.get("link"):
                 shut(row, mark)

@@ -130,6 +130,14 @@ def check(email, claims, way):
     from erpnext_drive_integrations.outside_access import readers
 
     from . import browser_block, sso
+    if MARK not in (claims or {}) and sso.is_approved(claims):
+        # The sign-in service vouches for one of the staff, and it never does so for an outside reader. A record that cannot be read must not
+        # keep the whole company out; one that says "outside reader" still does (below).
+        try:
+            readers.reader(email)
+        except readers.NotKnown:
+            frappe.log_error(title='Outside readers: the record could not be read at a sign-in')
+            return
     readers.check_signin(email, claims)
     if MARK not in (claims or {}):
         return

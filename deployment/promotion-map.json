@@ -207,6 +207,13 @@
       "not_covered": "Not run on any authentik yet. Without it the ERP works as before and renews no Windows client's approval (not_by_passkey)."
     },
     {
+      "name": "Outside readers at the sign-in service (operator tool, P409)",
+      "paths": ["integrations/authentik/outside-reader/**"],
+      "stacks": [],
+      "live": ["after the owner agreed its texts: run outside-reader/outside_reader.py in ak shell with the deployment's private profile (plan, apply with a receipt, check); then both flows into the app-keys rule's exempt_flows and outside_readers into the browser block's profile, and apply both again; then step 6 of its README"],
+      "not_covered": "Not run on any site of ours, with no real Windows Hello or Mac. Until it is applied, nobody from outside gets in."
+    },
+    {
       "name": "Browser block at the sign-in service (operator tool, P198)",
       "paths": ["integrations/authentik/browser-block/**"],
       "stacks": [],

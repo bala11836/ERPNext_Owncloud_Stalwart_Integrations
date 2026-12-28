@@ -314,6 +314,10 @@ def session_of(tab):
     return AuthenticatedSession.objects.get(session__session_key=SessionMiddleware.decode_session_key(tab.web.cookies[settings.SESSION_COOKIE_NAME].value))
 
 
+def steps_of(slug):
+    return FlowStageBinding.objects.filter(target__slug=slug).values('policybindingmodel_ptr')
+
+
 def everything():
     if Flow.objects.filter(slug=OLD).exists():                      # test_page.py's round, after the rules
         staff, old, provider = Group.objects.get(name='Workspace Users'), Flow.objects.get(slug=OLD), OAuth2Provider.objects.get(name='page-erp')
@@ -512,15 +516,15 @@ def everything():
         check('the new flow would lack them' in stopped and not module['on'](profile), f'a refusal at {order}, before or beside the name or the passkey: no switching on ({stopped[:120]})')
         step.delete()
         module['switch_on'](profile)
-    dated = PolicyBinding.objects.get(target__in=FlowStageBinding.objects.filter(target=old), policy__name='page-approved')
+    dated = PolicyBinding.objects.get(target__in=steps_of(OLD), policy__name='page-approved')
     PolicyBinding.objects.filter(pk=dated.pk).update(expiring=True, expires=timezone.now() + timedelta(days=1))
     check(any('has an end date' in line for line in module['check'](profile)), 'an end date on the passkey step is told')
     PolicyBinding.objects.filter(pk=dated.pk).update(expiring=False, expires=None)
-    dated = PolicyBinding.objects.filter(target__in=FlowStageBinding.objects.filter(target=old), policy__name='page-blocked')
+    dated = PolicyBinding.objects.filter(target__in=steps_of(OLD), policy__name='page-blocked')
     dated.update(expiring=True, expires=timezone.now() + timedelta(days=1))
     check(module['check'](profile) != [], 'an end date on another rule: told')
     module['apply'](profile, receipt)
-    copy = PolicyBinding.objects.get(target__in=FlowStageBinding.objects.filter(target__slug=NEW), policy__name='page-blocked')
+    copy = PolicyBinding.objects.get(target__in=steps_of(NEW), policy__name='page-blocked')
     check(module['check'](profile) == [] and copy.expiring and copy.expires == dated.get().expires, 'and taken over with its date')
     dated.update(expiring=False, expires=None)
     module['apply'](profile, receipt)

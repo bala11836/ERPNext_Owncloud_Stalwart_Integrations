@@ -4921,7 +4921,8 @@ read from the trial server that day).
   expiration, aclTags}` answering `{preAuthKey.key}`; an API key as `Authorization: Bearer`. Phones joining (P241,
   built ahead and merged off; the owner decides the switch-on date) also rely on `node.preAuthKey.id` on every node (the person
   behind a phone node); their keys are made by the narrow key service next to Headscale (`preAuthKey.id` in its
-  answer, `POST /api/v1/preauthkey/expire`), never by the ERP.
+  answer, `POST /api/v1/preauthkey/expire`), never by the ERP. Before the first call `GET /version`, open to anyone, must answer `version` and `commit`: without them
+  no key is sent and the page says that the server could not be reached (**loud**).
 - **How:** `erpnext_drive_integrations/private_network/headscale.py` (calls), `rules.py` (the auth id from a stick's
   code: `hskey-authreq-` plus the code without spaces), `api.py`.
 - **Upgrade:** **re-check** at every Headscale upgrade on the test site: list, approve a waiting request, tag, expire,

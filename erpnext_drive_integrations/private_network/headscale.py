@@ -2,20 +2,48 @@
 
 Every call sends the API key as a bearer token; the key is never put in an error, a log line or an answer. Errors
 carry the HTTP status only (P241: never the control server's message, which may repeat what was sent).
+
+Before the first call the server says who it is (`/version`, asked without the key): a container's address can belong to
+another program after a restart, which would then be handed the key. A redirect is not followed, for the same reason.
 """
 import datetime
+import ipaddress
 import json
+import re
+import socket
 import urllib.error
 import urllib.parse
 import urllib.request
 
 TIMEOUT = 15
+INSIDE = [ipaddress.ip_network(net) for net in ('10.0.0.0/8', '172.16.0.0/12', '192.168.0.0/16', 'fc00::/7')]
 
 
 class HeadscaleError(RuntimeError):
-    def __init__(self, message, status=None):
+    """code: `another_server` when something else, or nothing that says it is the control server, answers there."""
+    def __init__(self, message, status=None, code=''):
         super().__init__(message)
-        self.status = status
+        self.status, self.code = status, code
+
+
+class _NoRedirect(urllib.request.HTTPRedirectHandler):
+    def redirect_request(self, *_args, **_kwargs):
+        return None
+
+
+def _open(request, timeout):
+    return urllib.request.build_opener(_NoRedirect).open(request, timeout=timeout)
+
+
+def _inside(host):
+    """A bare name (`rules.base_url`) must lead to a private address: our own container network."""
+    try:
+        ipaddress.ip_address(host)
+        return True                     # `rules.base_url` has looked at it
+    except ValueError:
+        pass
+    found = {ipaddress.ip_address(row[4][0].partition('%')[0]) for row in socket.getaddrinfo(host, None, type=socket.SOCK_STREAM)}
+    return bool(found) and all(any(a in net for net in INSIDE) for a in found)
 
 
 class Headscale:
@@ -23,9 +51,28 @@ class Headscale:
         self.base = config['base_url'].rstrip('/')
         self._key = config['api_key']
         self.user = config['service_user']
-        self._open = opener or urllib.request.urlopen
+        self._open = opener or _open
+        self._proved = False
+
+    def _prove(self):
+        """The server's own word that it is Headscale, asked without the key. Not a proof against a forger: against a mix-up."""
+        if self._proved:
+            return
+        parts = urllib.parse.urlsplit(self.base)
+        try:
+            if parts.scheme == 'http' and not _inside(parts.hostname):
+                raise ValueError
+            with self._open(urllib.request.Request(self.base + '/version', headers={'Accept': 'application/json'}), timeout=TIMEOUT) as answer:
+                said = json.loads(answer.read(4096).decode('utf-8', 'replace'))
+            if not (isinstance(said, dict) and re.fullmatch(r'v?\d+\.\d+\.\d+\S*', str(said.get('version'))) and said.get('commit')):
+                raise ValueError
+        except (urllib.error.URLError, OSError, ValueError) as error:
+            silent = isinstance(error, OSError) and not isinstance(error, urllib.error.HTTPError)
+            raise HeadscaleError('The control server could not be reached.', code='' if silent else 'another_server') from None
+        self._proved = True
 
     def _call(self, method, path, body=None, query=None):
+        self._prove()
         url = self.base + '/api/v1/' + path + ('?' + urllib.parse.urlencode(query) if query else '')
         data = json.dumps(body).encode() if body is not None else None
         request = urllib.request.Request(url, data=data, method=method, headers={

@@ -263,7 +263,7 @@ class Popups(shared.Browser):
         page.keyboard.down('Control')
         page.keyboard.press('Backquote')
         # The page tells the Desk of the key by a message; the Desk has the keyboard once it has read it, on a busy computer a few
-        # milliseconds later. Until then a key still goes to the page.
+        # milliseconds later. A key pressed before that is held for the Desk by the page (the test after this one).
         for _ in range(200):
             if page.evaluate("document.activeElement.id") == 'ph-keys':
                 break

@@ -6,6 +6,7 @@ hides that application's sign-out item inside the Desk, and turns it into the wa
 the application is opened on its own. These tests pin both halves of that agreement, so a change to one
 side that the other no longer understands fails here.
 """
+import hashlib
 import json
 import re
 import unittest
@@ -104,7 +105,22 @@ class ApplicationSide(unittest.TestCase):
         self.assertEqual(DMS.count("if(window.self!==window.top)void leave(true);else location.assign('https://erp.example.com/');"), 2)
         self.assertIn("pngx-document-detail form.ng-dirty", DMS)
         middleware = (ROOT / "integrations/dms/cloud_session/middleware.py").read_text(encoding="utf-8")
-        self.assertIn("/cloud-session.js?v=20261227-colours", middleware)
+        self.assertIn("/cloud-session.js?v=20261228-keys", middleware)
+
+    def test_a_changed_script_gets_a_new_version_mark(self):
+        # Browsers keep these scripts by their address: a changed script under the old mark reaches nobody who was here before.
+        # Failed? Give the script a new mark (all places), then write its new mark and fingerprint here.
+        for path, mark, fingerprint, places in (
+            ("erpnext_drive_integrations/public/session.js", "20261228-keys", "41b896aea7edeb6c",
+             {"erpnext_drive_integrations/portal/hooks.py": 2, "erpnext_drive_integrations/portal/sso.py": 1}),
+            ("integrations/dms/cloud_session/session.js", "20261228-keys", "5ca33efe054ab5c1",
+             {"integrations/dms/cloud_session/middleware.py": 1}),
+        ):
+            with self.subTest(path):
+                content = (ROOT / path).read_bytes().replace(b"\r\n", b"\n")
+                self.assertEqual(hashlib.sha256(content).hexdigest()[:16], fingerprint)
+                for place, count in places.items():
+                    self.assertEqual((ROOT / place).read_text(encoding="utf-8").count("session.js?v=" + mark), count, place)
 
     def test_mail_hides_its_controls_inside_the_desk_and_keeps_the_timeout_button(self):
         self.assertIn("/^(sign out( of .+)?|log ?out)$/i", MAIL)

@@ -385,6 +385,14 @@ Made against: v16.60.2 (`2df0425`).
   for it. Opened on its own, the business system keeps it. **Upgrade: re-check** a narrow window in each Desk
   application, inside the Desk and outside it; **silent** if the element, the class or the variable is renamed
   (the bar would show again, or a blank strip would stay).
+- **"Open in a new tab" in the Desk (P369, owner, 28 December 2026; made against Frappe 16.63.1):** the Desk page
+  (`www/place_holder.html`, block "P369 step 3") reads Frappe's own elements on a right-click: `.body-sidebar a.item-anchor`
+  with `.sidebar-item-label`, `.desktop-container a` with `.desktop-icon .icon-title`, and our own module list, whose entries
+  take their address from `Sidebar.module_landing_route`. Whether a tab holds unsaved work is asked with a `beforeunload` event
+  that nobody else sees: Frappe's form prevents it while it is dirty (`form.js`, `beforeUnloadListener`), next to `session.js`.
+  **Upgrade: re-check** a right-click on a left-pane link, a module and a start-page icon, and the × of a tab with a changed
+  form; **silent** if a name changes (the browser's own menu shows, or a tab closes without the question). Tests:
+  `tests/test_desk_page_tabs.py` (stand-in page).
 - **The Desk's search** (29 November 2026) **was withdrawn on 30 November 2026** (owner: each application's own
   search, with its own filters, is better): the business system's own search screen and Ctrl+K work as Frappe made
   them; nothing of ours is involved.
@@ -1902,6 +1910,9 @@ clean upload 200, the EICAR test file 400).
   Ctrl+K shortcut for its search window, the settings `baseFontSizeV2`, `theme` and
   `use_system_theme`, and the translation keys `composer|placeholder`, `composer|placeholder_reply`,
   `composer|placeholder_thread`.
+- **The Desk's tabs (P369):** the module shows one project or one room and tells the Desk the projects, rooms and unread counts. It goes to a room by Element's own
+  address (`#/room/…`) and leaves drafts and a running call to Element. Element folds the left pane while a call is open and unfolds it afterwards. **Upgrade: re-check** with
+  `integrations/chat/tabs-test/trial.py` (passed on 1.12.36 and 1.12.38 on 28 December 2026, with a stand-in chat server).
 - **The Desk's colour theme (P198):** the module sets the variables `--cpd-color-*` of Element's design tokens (11.3.0 read) on `body`, with
   `!important`; critical, success and info colours stay. **Upgrade: re-check** the room list, a room and a dialog in light and dark. **Silent** if a variable is renamed: that part then keeps upstream's
   colour. Test: `tests/test_desk_colours.py` (values and names; no upstream page).
@@ -4001,6 +4012,19 @@ Made against: commit `c843a4a` (1.22.1, re-applied 2 December 2026, P163), `inte
   `getAccountOwners` when the folder list is loaded, and use the name when it ends with " (left)". Everything else looks as before; if the names cannot be read, the address stands there.
 - **Upgrade:** **re-apply**; the build stops when a snippet changed. **Re-check** on the test site, also in the menu for moving a mail.
 - **Tests:** `tests/test_mailbox_left.py` (the added method runs in Node.js).
+
+### WEBMAIL-8 Each mailbox is a tab of the Desk's row (P369; made against 1.22.1)
+
+- **What and why:** the Desk shows the mailboxes a person reaches as tabs. On its word the webmail shows one of them alone, without a reload, and it tells the Desk the list, the names and
+  the unread number of each inbox. Upstream lists them all in one pane, reads the accounts at sign-in only, and lets a new mail change its sender when another mailbox is opened.
+- **How:** our files `components/cloud-mailbox-tabs.tsx`, `lib/cloud-mailbox-tabs.ts`, `stores/cloud-shown-store.ts`, and replacements in `source-patches.json`:
+  - `lib/jmap/client.ts`: the session is read again when an answer names another `sessionState`, and once a minute; upstream's `readLeftNames` (WEBMAIL-7) also keeps each account's kind and name.
+  - `components/layout/sidebar.tsx`: the pane shows the mailbox of the open tab. `components/mail/mail-app.tsx`: a mail being written keeps its sender; a new folder is made in the mailbox shown.
+  - `stores/email-store.ts`: "mark all read" marks the mailbox shown. `app/(main)/[locale]/layout.tsx`: the component is mounted.
+- **Outside the Desk** nothing changes but the sender of a mail being written.
+- **Relies on:** `openMailLink` for folder links, `confirmLeave`, `usePinnedPerSession`, `refreshSession`, `startSecondaryAccountPoll`, `buildMailboxTree`; on Stalwart naming a group as a `group` principal.
+- **Upgrade:** **re-apply**; the build stops when a snippet changed. **Re-check** on the test site: switch, a half-written mail, a mailbox given and taken away, one open for an emergency (no tab).
+- **Tests:** `tests/test_webmail_mailbox_tabs.py` (the rules and the added method run in Node.js).
 
 ## Paperless-ngx (documents)
 

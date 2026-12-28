@@ -658,6 +658,15 @@ class Door(Base):
                 with self.assertRaises(Denied, msg=name):
                     self.door('/api/method/' + name, way)
 
+    def test_the_desk_and_its_tabs_are_closed(self):
+        """P369: an outside reader has no Desk, no chat and no mail, so what a person keeps for the tabs under Chat is neither read nor written."""
+        call = f'/api/method/{APP}.chat_rooms.desk_tabs.'
+        self.refused('outside_closed', self.door, call + 'get', 'GET')
+        for name in ('get', 'save_chat'):
+            self.refused('outside_read_only', self.door, call + name, 'POST')
+            self.door(call + name, 'GET' if name == 'get' else 'POST', HEAD)
+        self.refused('outside_closed', self.door, '/place_holder', 'GET')
+
     def test_every_kind_of_record_is_refused_for_reading_and_writing(self):
         found = kinds()
         self.assertGreater(len(found), 60)

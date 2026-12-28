@@ -198,9 +198,11 @@ panes by one: each space is a heading with a drop-down of its rooms, one-to-one 
 no "+", no settings screen and no prompt; the sign-in and sign-out page is plain (white in light mode) instead of Element's photo (P129). Element's own search stays (owner, 30 November 2026): a "Search" button
 at the top of the pane opens Element's search window, as Ctrl+K does, and a room's message search is shown. Inside
 the Desk it answers the Desk's messages: `ready` (on load, and with `signedIn: true` after sign-in), `look` (mode
-and font size, as Element's own settings), `unsaved?` and `signout`. It
-answers only the Desk's address (`https://erp.example.com`, filled in at render). A new Element image is pinned
-only after the module was checked against it (`web-module-base.json`).
+and font size, as Element's own settings), `unsaved?` and `signout`.
+For the Desk's tabs (P369) it answers `tabs?` with `tabs` (its projects, rooms, unread counts and what is open; again at each change, at most once
+a second) and shows what `tab` names: one project, one room or everything. The page is never loaded again, a half-typed message stays, and a call
+goes on. It answers only the Desk's address (`https://erp.example.com`, filled in at render). A new Element image is pinned
+only after the module was checked against it (`web-module-base.json`). `tabs-test/trial.py` tries the tabs in the real Element on one computer.
 
 **No consent page for our own clients** (register CHAT-10): MAS 1.30 asks for consent at every sign-in and cannot
 skip it, so `mas-templates/` (MAS's own page templates from the pinned image) is mounted as MAS's templates, with

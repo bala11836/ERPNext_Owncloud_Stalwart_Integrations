@@ -330,7 +330,7 @@ class SmallWindow(ThinClient):
     @staticmethod
     def last(small, key='', up='', click=''):
         """What ends the window, done a moment later: Playwright waits for ever for a press in a window that closes under it."""
-        small.evaluate("""([key,up,click])=>{const c=new MessageChannel();c.port1.onmessage=()=>{const at=click?[...document.querySelectorAll('button')].find(b=>b.id===click||b.innerText.trim()===click):document.activeElement||document.body,o={bubbles:true,cancelable:true};
+        small.evaluate("""([key,up,click])=>{const c=new MessageChannel();c.port1.onmessage=()=>{const at=click?[...document.querySelectorAll('button,[role=option]')].find(b=>b.id===click||b.innerText.trim()===click):document.activeElement||document.body,o={bubbles:true,cancelable:true};
 if(click){for(const e of[new PointerEvent('pointerdown',o),new MouseEvent('click',o)])at.dispatchEvent(e);}else at.dispatchEvent(new KeyboardEvent(up?'keyup':'keydown',{key:key||up,...o}));};c.port2.postMessage(0);}""", [key, up, click])
         with contextlib.suppress(Exception):
             small.wait_for_event('close', timeout=3000)
@@ -339,9 +339,12 @@ if(click){for(const e of[new PointerEvent('pointerdown',o),new MouseEvent('click
         """The Desk closed the window and told it."""
         asked = self.to_thin(page)
         for _ in range(100):
-            if len(page.context.pages) == 1:
+            if len(page.context.pages) == 1 and asked:
                 break
+            with contextlib.suppress(Exception):        # the window may close under it: the clock is that of both
+                page.clock.run_for(20)
             page.wait_for_timeout(20)
+            asked += page.evaluate('ASKED.splice(0)')
         return len(page.context.pages) == 1 and [a['on'] for a in asked] == [False]
 
     def test_the_hello_names_it(self):
@@ -389,11 +392,15 @@ if(click){for(const e of[new PointerEvent('pointerdown',o),new MouseEvent('click
     HAS = "(()=>{const a=document.activeElement;return a.tagName==='IFRAME'?a.name:a.id})()"
     LET_GO = "k=>document.activeElement.dispatchEvent(new KeyboardEvent('keyup',{key:k,bubbles:true,cancelable:true}))"
 
+    @staticmethod
+    def stop_clock(page):
+        """From here on the page's clock goes only with run_for: a busy computer does not use up the page's own limits."""
+        page.clock.pause_at(page.evaluate('Date.now()') / 1000 + 30)
+
     def closed_by(self, key):
         """The popup's small window, closed by this key at the press; the release is not seen here."""
         page = self.outside()
-        # From here on the page's clock goes only with run_for: a busy computer does not use up the 1.2 seconds
-        page.clock.pause_at(page.evaluate('Date.now()') / 1000 + 30)
+        self.stop_clock(page)
         small = self.over(page, 'app-next')
         if key == 'Enter':
             small.keyboard.down('Control')
@@ -451,6 +458,27 @@ if(click){for(const e of[new PointerEvent('pointerdown',o),new MouseEvent('click
         page.keyboard.up('Enter')
         page.clock.run_for(20)
         self.assertEqual(page.evaluate(self.HAS), 'place-holder-drive')
+
+    ALT_SPACE = "document.dispatchEvent(new KeyboardEvent('keydown',{code:'Space',key:' ',altKey:true,bubbles:true,cancelable:true}))"
+
+    def test_a_new_press_counts_while_the_old_key_may_still_be_held(self):
+        for first, second in (('Enter', 'Enter'), ('Escape', 'Enter'), ('Escape', 'Escape')):
+            page = self.closed_by(first)                # no release, and the 1.2 seconds are not over
+            page.evaluate("document.dispatchEvent(new KeyboardEvent('keyup',{key:'Control',bubbles:true}))")
+            if first == 'Enter':                        # Drive is in front: the box stands in the page
+                page.evaluate(self.ALT_SPACE)
+                page.keyboard.type('ERP')
+                page.keyboard.press(second)
+            else:                                       # the Browser is in front: again a small window
+                small = self.over(page, 'commands')
+                small.keyboard.type('ERP')
+                page.evaluate(self.TYPED, '')
+                page.wait_for_timeout(40)
+                self.last(small, second)
+            self.assertFalse(page.locator('#ph-commands').is_visible(), (first, second))
+            self.run_on(page, 3000)
+            if second == 'Enter':
+                self.assertEqual((page.evaluate(self.FRONT)[1], page.evaluate(self.HAS)), (['erpnext'], 'place-holder-erpnext'), (first, second))
 
     def test_a_quick_swap_opens_no_window(self):
         page = self.outside()
@@ -601,6 +629,7 @@ if(click){for(const e of[new PointerEvent('pointerdown',o),new MouseEvent('click
     def waiting(self, direct='', page=None):
         """The command box in the small window, its text still on the way."""
         page = page or self.outside(can=('keys-1225', 'keys-1228', 'over-1228', 'switch-off'))
+        self.stop_clock(page)
         page.evaluate("window.OFF=0;addEventListener('message',e=>{if(e.source===window&&e.data?.type==='thinclient-switch-off-ask')OFF++;})")
         small = self.over(page, 'commands')
         if direct:
@@ -636,7 +665,7 @@ if(click){for(const e of[new PointerEvent('pointerdown',o),new MouseEvent('click
         self.assertEqual(self.ran(page), ([], True))
         page.evaluate(self.TYPED, 'switch o')
         self.assertEqual(self.ran(page), ([], True), 'the old Enter is gone')
-        small.keyboard.press('Enter')
+        self.last(small, 'Enter')
         self.assertEqual(self.ran(page), (['Switch off'], False), 'a new one counts at once')
 
     def test_without_a_text_only_the_first_enter_is_lost(self):
@@ -646,7 +675,7 @@ if(click){for(const e of[new PointerEvent('pointerdown',o),new MouseEvent('click
         small.keyboard.press('Enter')
         self.assertEqual(self.ran(page), ([], True), 'still the same wait')
         page.clock.run_for(300)
-        small.keyboard.down('Enter')
+        self.last(small, 'Enter')
         self.assertEqual(self.ran(page), (['drive'], False), 'no text came: 500 ms after the first Enter it counts')
 
     def test_a_held_enter_is_one_enter(self):
@@ -714,12 +743,12 @@ if(click){for(const e of[new PointerEvent('pointerdown',o),new MouseEvent('click
         small.keyboard.press('Enter')
         self.assertEqual(self.ran(page), ([], True))
         page.clock.run_for(300)
-        small.keyboard.press('Enter')
+        self.last(small, 'Enter')
         self.assertEqual(self.ran(page), (['Switch off'], False), '500 ms later it counts')
         for early in ('ArrowDown', ' '):
             page, small = moved()
             small.keyboard.press(early)
-            small.keyboard.press('Enter')
+            self.last(small, 'Enter')
             self.assertEqual(self.ran(page), (['Switch off'], False), early)
 
     def test_a_second_text_and_a_click(self):
@@ -729,7 +758,7 @@ if(click){for(const e of[new PointerEvent('pointerdown',o),new MouseEvent('click
         page.wait_for_timeout(40)
         self.assertEqual(page.input_value('#ph-cmd-find'), 'dri')
         page, small = self.waiting('drive')
-        small.locator('[role=option]').first.click()
+        self.last(small, click='Drive')
         self.assertEqual(self.ran(page), (['drive'], False), 'a click does not wait')
 
     def test_a_box_not_opened_by_the_thin_client_waits_for_nothing(self):
@@ -811,9 +840,8 @@ if(click){for(const e of[new PointerEvent('pointerdown',o),new MouseEvent('click
         self.assertEqual([a['on'] for a in self.to_thin(page)], [True])
         self.mine = dict(self.mine, state='allowed')
         page.evaluate("postMessage({source:'thinclient',type:'support-state',state:'allowed',helper:'Ravi'},location.origin)")
-        page.wait_for_timeout(40)
-        self.run_on(page, 1000)
         self.assertTrue(self.ended(page))
+        self.run_on(page, 1000)
         self.assertEqual((page.evaluate('WEBNOW.said'), page.locator('#ph-commands').is_visible()), (['hide'], True), 'the box stands in the page then')
 
     # the counting of the older thin client does not apply here

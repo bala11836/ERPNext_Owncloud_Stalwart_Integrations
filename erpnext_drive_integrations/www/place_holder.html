@@ -933,6 +933,8 @@ webForSwitch.cameBack=n=>{if(kind||asks())return;cameAt=Date.now();early=-n;swit
 document.addEventListener('pointermove',e=>{if(kind&&!e.ctrlKey&&idle)finishSwitch();},true);
 document.addEventListener('pointerdown',e=>{if(kind&&!boxNow().contains(e.target)){cancelSwitch();focusFront();}},true);
 document.addEventListener('keydown',e=>{const k=deskKey(e);if(k){e.preventDefault();e.stopPropagation();deskKeys.press(k,'page');return;}
+ /* a new press, not a repeat, in a box or menu of the Desk: the old key was let go unseen, and this one counts */
+ if(hold&&e.key===hold&&!e.repeat&&e.target!==body&&e.target!==keeper&&e.target.closest?.('dialog,.ph-pop'))endHold();
  if(hold&&e.key===hold){e.preventDefault();e.stopPropagation();holdOn();if(!e.isTrusted)holdSoon();return;}
  if(!kind)return;clearTimeout(idle);if(!Object.values(IN_POPUP).includes(e.key))return;e.preventDefault();e.stopPropagation();inPopup(e.key);if(hold&&!e.isTrusted)holdSoon();},true);
 document.addEventListener('keyup',e=>{if(e.key==='Control')upAt=Date.now();if(hold&&(e.key===hold||(holdTold&&e.key==='Control'))){e.preventDefault();endHold();return;}if(kind&&(e.key==='Control'||!e.ctrlKey)){e.preventDefault();finishSwitch();}},true);

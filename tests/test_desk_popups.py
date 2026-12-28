@@ -224,9 +224,36 @@ class Popups(shared.Browser):
             f.evaluate("clearInterval(GRAB)")
         page.keyboard.up('Enter')
         page.keyboard.up('Control')
-        self.run_on(page, 300)
+        self.run_on(page, 3000)                         # the release may have gone to the page: then 1.2 seconds end it
         page.keyboard.press('a')
         self.assertEqual(set(self.got(frames)), {'a'})     # this page writes each key down twice
+
+    def test_a_release_that_only_the_page_sees(self):
+        page, frames = self.enter_held(own=self.GRABS)
+        page.wait_for_timeout(100)
+        front = next(f for f in frames if f.evaluate("document.visibilityState==='visible'&&innerWidth>0"))
+        front.evaluate("window.focus();document.getElementById('g').focus()")
+        page.keyboard.up('Enter')
+        page.keyboard.up('Control')
+        self.run_on(page, 3000)
+        self.assertEqual(page.evaluate("[document.activeElement.tagName,document.getElementById('ph-keys')===document.activeElement]"), ['IFRAME', False])
+        page.keyboard.press('a')
+        self.assertEqual(set(self.got(frames)), {'a'})
+
+    def test_a_new_press_counts_while_the_old_key_is_still_held_for_the_desk(self):
+        page, frames = self.enter_held()
+        page.keyboard.up('Control')
+        # The release is lost on the way; the next press is a new one, not a repeat
+        page.evaluate("window.LOSE=e=>{if(e.key==='Enter'){e.stopImmediatePropagation();removeEventListener('keyup',LOSE,true);}};addEventListener('keyup',LOSE,true)")
+        page.keyboard.up('Enter')
+        page.keyboard.press('Alt+Space')
+        page.keyboard.type('ERP')
+        page.keyboard.press('Enter')
+        self.assertEqual((page.locator('#ph-commands').is_visible(), self.at(page)), (False, '#erpnext'))
+        self.assertEqual(self.got(frames), [])
+        self.run_on(page, 300)
+        page.keyboard.press('a')
+        self.assertEqual(self.got(frames), ['a'])
 
     def test_a_held_key_told_by_the_program_or_let_go_in_another_window(self):
         page = self.desk(own=shared.ERP_PAGE, apps=[dict(a, url='/desk/' + a['id']) for a in wc.APPS])

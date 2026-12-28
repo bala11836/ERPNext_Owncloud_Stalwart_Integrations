@@ -427,9 +427,9 @@ class ServerFaceRegisterTest {
         }
     }
 
-    /** A worker's open "Register" row without the agreement: nothing said while it is read, the card alone after a failure; never a tick or a photo. */
+    /** A worker's open "Register" row without the agreement: nothing said while it is read; after a failure the row says it too, the reason stands once, in the card. Never a tick or a photo. */
     @Test
-    fun anOpenRegisterRowWithoutTheAgreementSaysNothingItself() {
+    fun anOpenRegisterRowSaysThatTheAgreementFailedButNotWhileItIsRead() {
         val hang = java.util.concurrent.CountDownLatch(1)
         agreementHang = hang
         agreementRead = com.example.erp.core.Reply.Answer(403, fields = mapOf("code" to "not_allowed"))
@@ -448,7 +448,8 @@ class ServerFaceRegisterTest {
                 hang.countDown()
                 waitFor("${FaceRegistration.NO_AGREEMENT} ${Why.NOT_ALLOWED.sentence}")
                 nothingToTake()
-                assertEquals("the card alone", 1, times(FaceRegistration.NO_AGREEMENT))
+                assertEquals("the card and the row", 2, times(FaceRegistration.NO_AGREEMENT))
+                assertEquals("the reason once, in the card", 1, times(Why.NOT_ALLOWED.sentence))
                 assertTrue(written.isEmpty())
             }
         } finally {

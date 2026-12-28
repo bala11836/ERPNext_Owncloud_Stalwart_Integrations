@@ -3493,7 +3493,7 @@ not away). The owner's own calls do not hang on them, so nobody can lock the own
 | The owner adds or removes one | `administrator_add`, `administrator_remove` | `user` | `code`, `user`; remove also `owner_is_administrator` |
 | Step down | `administrator_leave` (approval) | | `code`, `owner_is_administrator` |
 | Emergency pause | `administrator_pause` (approval) | `user`, `reason` (5 to 1,000 characters) | as `person_block`, with `paused` |
-| The owner lifts it | `administrator_lift` | `user` | `code`, `user` |
+| The owner lifts it | `administrator_lift` | `user` | `code`, `user`. After `signin_service_error` the owner's decision is stored all the same: the person stays paused for now, and the lift finishes by itself once the sign-in service answers. An app must not say "nothing was changed" for this answer |
 
 ### Getting ownership back
 

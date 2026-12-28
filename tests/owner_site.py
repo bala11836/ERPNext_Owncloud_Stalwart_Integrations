@@ -197,6 +197,8 @@ class World:
     def sql(self, query, values=None, **_):
         if 'tabSessions' in query:
             return [[sid] for sid, user in self.sessions.items() if user == values[0]]
+        if 'tabPresence Incident' in query:
+            return [[row['state']] for row in self.rows('Presence Incident').values() if row['user'] == values[0]]
         assert 'tabOwner Record' in query, query
         if 'FOR UPDATE' in query and not self.tx().holds:
             self.at_lock()
@@ -349,6 +351,7 @@ class OwnerSite(gates.Site):
                     fake.session.user)),
                 mock.patch.object(mobile, 'token_binding_now', side_effect=lambda: getattr(fake.local, 'app', None)),
                 mock.patch.object(signin_service, 'phone_public_key', side_effect=self.key),
+                mock.patch.object(signin_service, 'suspension', side_effect=self.key_locked),
                 mock.patch.object(signin_service, 'end_other_sessions', side_effect=lambda u, r: self.calls.append(('end_other', u))),
                 mock.patch.object(phone_signout, 'end_everything', return_value=True),
                 mock.patch.object(admin_tools, '_send_token_left', return_value=False),
@@ -375,6 +378,11 @@ class OwnerSite(gates.Site):
         if self.there is None:
             raise signin_service.Unavailable('no answer')
         return self.there, {}, False
+
+    def key_locked(self, user):
+        """What the sign-in service records on the person: the last of the locks and unlocks it was asked for."""
+        last = next((what for what, who, *_ in reversed([c for c in self.calls if len(c) > 1]) if who == user and what in ('suspend', 'lift')), None)
+        return {'since': 'x'} if last == 'suspend' else None
 
     def key(self, user):
         if user not in self.enrolled:

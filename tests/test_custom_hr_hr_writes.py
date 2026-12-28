@@ -441,7 +441,8 @@ class Calls(unittest.TestCase):
             'erpnext_drive_integrations.custom_hr': types.SimpleNamespace(
                 app_settings=types.SimpleNamespace(EVERYONE_ROLES=frozenset({'All', 'Guest', 'Desk User', 'Employee'})),
                 presence=presence, service=types.SimpleNamespace(stop=stop, lock_employee=lambda e: site.locks.append(e)),
-                request_log=types.SimpleNamespace(native=lambda: self.native, _busy=lambda: (Clash,)),
+                request_log=types.SimpleNamespace(native=lambda: self.native, _busy=lambda: (Clash,),
+                                                  undone=lambda error: type(error).__name__ == 'QueryDeadlockError'),
                 work_from_home=types.SimpleNamespace(same_human=same_human, field_set_by=lambda e, f, creator=False: (
                     next((v['owner'] for v in reversed(site.rows('Version')) if v.get('docname') == e), None)
                     or (site.find('Employee', e) or {}).get('owner')), approvers_on_record=lambda e: self.on_record.get(e, ['boss@x']),
@@ -1807,6 +1808,11 @@ class Calls(unittest.TestCase):
         self.site.frappe.sendmail = lambda **mail: (_ for _ in ()).throw(OSError('no mail queue'))
         self.w.tell_contact_changed(changed())  # no exception: the save goes on
         self.assertEqual(errors[0]['title'], 'hr-phone: contact change notice not queued')
+        self.site.frappe.QueryDeadlockError = type('QueryDeadlockError', (Exception,), {})
+        self.site.frappe.sendmail = lambda **mail: (_ for _ in ()).throw(self.site.frappe.QueryDeadlockError())
+        with self.assertRaises(self.site.frappe.QueryDeadlockError):   # the save was undone: it does not go on
+            self.w.tell_contact_changed(changed())
+        self.assertEqual(len(errors), 1)
 
     def test_a_mail_of_an_unlinked_sign_in_is_refused_with_its_own_sentence(self):
         self.site.put(doctype='User', name='other@co.in', email='other@co.in')

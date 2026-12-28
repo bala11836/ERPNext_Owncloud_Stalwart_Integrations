@@ -173,11 +173,29 @@ class MailboxesTest {
         // The words on the pages before it.
         assertEquals("Let Meena open accounts@example.com next to their own mailbox?", Mailboxes.question(group, who).plain())
         assertEquals("Let Meena read Priya's mailbox?", Mailboxes.question(gone, who))
-        assertEquals("Let Meena read Priya's mailbox? Reason: Open orders", Mailboxes.signs(Mailboxes.question(gone, who), "Open orders"))
-        assertEquals("Let Meena open accounts@example.com next to their own mailbox?", Mailboxes.signs(Mailboxes.question(group, who)))
         assertEquals("Priya has left. Why does Meena need this mailbox?", Mailboxes.why(gone, who))
         assertEquals("Why is it an emergency? Ravi will read this reason.", Mailboxes.why(here, who))
         assertEquals("Meena takes over from Priya. People who write to Priya are told Meena's address.", Mailboxes.takesOver(gone, who))
+    }
+
+    @Test
+    fun ma7_whatIsSignedIsReadAtTheFingerprint() {
+        val (group, gone, here) = read()!!.boxes
+        assertEquals(
+            "Let Meena read Priya's mailbox? Meena takes over from Priya. People who write to Priya are told Meena's address. Reason: Open orders",
+            Mailboxes.openSigns(gone, who, "Open orders", true),
+        )
+        assertEquals("Let Meena read Priya's mailbox? Reason: Open orders", Mailboxes.openSigns(gone, who, "Open orders", false))
+        // A tick left from before counts only for a leaver's mailbox.
+        assertEquals("Let Meena read Ravi's mailbox? Reason: Open orders", Mailboxes.openSigns(here, who, "Open orders", true))
+        assertEquals("Let Meena open accounts@example.com next to their own mailbox?", Mailboxes.openSigns(group, who, "typed before", true))
+        for (box in listOf(group, gone, here)) for (tick in listOf(true, false)) {
+            assertEquals("$box $tick", Mailboxes.openArgs(box, who, "Open orders", tick)["successor"] == "1", "takes over" in Mailboxes.openSigns(box, who, "Open orders", tick))
+        }
+        assertEquals("Priya's mailbox. Why does Meena still need this mailbox? Reason: Still open orders", Mailboxes.extendSigns(row(left), "Still open orders"))
+        // Without a person's name: the server's address in its place, or the mailbox's own.
+        assertEquals("priya@example.com's mailbox. Why does Meena still need this mailbox? Reason: Still open orders", Mailboxes.extendSigns(row(left + ("whose" to "priya@example.com")), "Still open orders"))
+        assertEquals("Mailbox: priya@example.com. Why does Meena still need this mailbox? Reason: Still open orders", Mailboxes.extendSigns(row(left).copy(whose = null), "Still open orders"))
     }
 
     @Test

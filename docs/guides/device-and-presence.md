@@ -212,9 +212,8 @@ when no owner could be told, a critical alert says so and the Activity Log row r
 **Key Mark**: who, when, why), written in the key's step before the sign-in service is asked and kept also when that one fails. HR's Lift of an
 incident looks for it under the same lock as for other incidents. While one stands, the Lift closes the incident, sends nothing to the sign-in
 service and answers `key_kept_by_admin`; the phone says "Lifted. An admin's block stays." An administrator lets
-the person in again; until the app has a button for it, with a command on the server ([SOP](../sop/block-a-person-now.md), "Lifting the block"). No mark
-is set by guessing: a list from the Activity Log of the blocks without one goes to an administrator, who blocks again whoever is to stay
-blocked. A face phone and a tablet are lifted as before. The lists are for the admin
+the person in again; until the app has a button for it, with a command on the server ([SOP](../sop/block-a-person-now.md), "Lifting the block"). The owner's
+lift of an administrator's pause leaves the key as it is too while such a mark stands. A face phone and a tablet are lifted as before. The lists are for the admin
 only (the face phones list also for the HR Head, who already removes and lifts a face phone; NP-14, 10 December
 2026) and from the key phone only (an Apple sign-in never counts), capped at 500, no names in any push. A tablet list
 that cannot be read is a refusal (`signin_service_error`), never an empty list. No operational setting: who may do

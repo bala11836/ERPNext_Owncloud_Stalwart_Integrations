@@ -43,6 +43,7 @@ service.with_names = _with_names
 service.sole_site = lambda user, cache=None: None
 service.role_word = lambda user, site=None, cache=None: WORDS.get(user)  # the request trace's person (S9)
 from erpnext_drive_integrations.portal import phone_signout  # noqa: E402
+from erpnext_drive_integrations.custom_hr import presence  # noqa: E402
 from erpnext_drive_integrations.custom_hr import (access, admin_tools, app_settings, request_log, send_token,  # noqa: E402
                                                        signin_service)
 
@@ -316,7 +317,6 @@ class AdminTools(gates.Site):
 
     # ---------- the mark of a block (owner, 28 December 2026) ----------
     def lift(self, name='INC-1', user=ADMIN):
-        from erpnext_drive_integrations.custom_hr import presence
         self.sign_in('phone', user=user, sid=f'lift-{len(self.calls)}-{name}')
         fake.local.response = {}
         with mock.patch.object(presence, 'may_decide_incident', return_value=True), \
@@ -366,6 +366,35 @@ class AdminTools(gates.Site):
                          {'outcome': 'failed', 'code': 'signin_service_error'})
         self.assertTrue(self.lift()['key_kept_by_admin'])
         self.assertEqual(self.of_the_key(), [])
+
+    def test_a_lift_that_met_a_lock_error_is_sent_again(self):
+        """The database's own error on either look: `in_progress`, nothing is sent and the incident stays as it was."""
+        incident = self.incident()
+        for look in ('held_by_incident', 'held_by_mark'):
+            for error in ('QueryDeadlockError', 'QueryTimeoutError'):
+                kind = type(error, (Exception,), {})
+                with mock.patch.object(fake, error, kind, create=True), mock.patch.object(fake, 'DuplicateEntryError', Exception, create=True), \
+                        mock.patch.object(presence, look, side_effect=kind('lock')):
+                    self.assertEqual((self.code(self.lift), incident.state, self.of_the_key()), ('in_progress', 'Suspended', []), (look, error))
+
+    def test_an_undone_pause_of_an_administrator_leaves_no_mark(self):
+        from erpnext_drive_integrations.custom_hr import administrators, ownership
+        for owners, marks in ((['o@x'], 0), ([], 1)):       # without an owner an administrator is blocked as everyone
+            with mock.patch.object(administrators, 'is_admin', return_value=True), mock.patch.object(ownership, 'users', return_value=owners), \
+                    mock.patch.object(admin_tools, '_unfinished') as told:
+                admin_tools.tell_unfinished(ADMIN2)
+            self.assertEqual((len(fake.db.marks), told.call_count), (marks, 1))
+
+    def test_the_owners_lift_of_a_pause_keeps_an_earlier_block(self):
+        from erpnext_drive_integrations.custom_hr import administrators
+        for marks, asked in (({'M-1': gates.Bag(user=ADMIN2, ended_at=None)}, ['locked']), ({}, ['lift'])):
+            fake.db.marks.clear()
+            fake.db.marks.update(marks)
+            said = []
+            with mock.patch.object(signin_service, 'lift_suspension', side_effect=lambda *a: said.append('lift')), \
+                    mock.patch.object(administrators, '_surely_locked', side_effect=lambda *a: said.append('locked') or True):
+                administrators._open_key(ADMIN2)
+            self.assertEqual(said, asked)
 
     def test_a_person_without_a_block_is_let_in_by_the_lift(self):
         self.incident()
@@ -553,16 +582,16 @@ class AdminTools(gates.Site):
                 self.assertEqual([m.user for m in fake.db.marks.values()], [target], 'the mark is there, as the key is suspended')
                 self.assertEqual(self.open_alerts(), [('critical', UNFINISHED, '')], 'one alert stays, after the refusal')
                 self.assertNotIn(target.split('@')[0], str(self.inbox), 'no name, in the key neither')
-                self.assertEqual([c[0] for c in self.calls], ['suspend', 'end_other'],
-                                 'what lies outside the database is done at the first try, whichever step met the error')
+                self.assertEqual([c[0] for c in self.calls], ['suspend', 'end_other', 'suspend'],
+                                 'what lies outside the database is done at the first try, whichever step met the error; the key once more, behind its new mark')
                 self.assertIn(target, gates.CLEARED)
                 again = send()
                 self.assertEqual((again['code'], again['steps']['face_phones']['phones']), ('done', ['FP-1', 'FP-3']))
-                self.assertEqual([c[0] for c in self.calls], ['suspend', 'end_other'] * 2, 'asked again, without harm')
+                self.assertEqual([c[0] for c in self.calls], ['suspend', 'end_other', 'suspend', 'suspend', 'end_other'], 'asked again, without harm')
                 self.the_block_holds(target)
                 self.assertEqual([json.loads(r.outcome)['code'] for r in self.log.rows.values()], ['done'])
                 self.assertTrue(send()['repeated'], 'a third time gets the kept answer')
-                self.assertEqual(len(self.calls), 4)
+                self.assertEqual(len(self.calls), 5)
 
     def test_a_block_undone_twice_is_one_alert_and_another_request_closes_it(self):
         # The admin never sends the first request again: the alert stays until the person is blocked, by whatever request.

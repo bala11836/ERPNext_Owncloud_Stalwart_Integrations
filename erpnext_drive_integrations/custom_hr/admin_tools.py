@@ -303,11 +303,14 @@ def tell_unfinished(user):
     """The database undid a block (`request_log.once`, `undone`): the key is suspended and the sign-ins are ended, but
     the face phones are registered and the send-only token is live again, and the Activity Log row and the block's own
     alert are gone. One critical admin alert, without a name, so it is not forgotten when nobody sends the block again.
-    The mark goes with the key, so it is written once more; before the alert, so that a lock error here loses only the mark."""
+    The mark goes with the key, so the key's step is done once more, mark first: a Lift that got in between is over by then. It comes before
+    the alert, so that a lock error here loses only the mark. Not for an
+    administrator whose block is the emergency pause: that one keeps its own record and only the owner ends it."""
+    from erpnext_drive_integrations.custom_hr import administrators, ownership
     try:
         person = frappe.db.get_value('User', {'name': str(user or '').strip()}, 'name')
-        if person:
-            _keep_mark(person, frappe.session.user, 'The database undid this block after its key step; its reason was not kept.')
+        if person and not (administrators.is_admin(person) and ownership.users()):
+            _mark_and_suspend(person, frappe.session.user, 'The database undid this block after its key step; its reason was not kept.')
     except Exception:  # noqa: BLE001 - the alert goes out all the same
         frappe.log_error(title=f'{RECORD}: the mark was not kept')
     _unfinished(user, 'open')
@@ -370,8 +373,8 @@ def record(admin, user, steps, reason, failed, owners_told=True):
 
 def let_in_again(user, administrator, reason):
     """`bench execute` only. An administrator decided that a blocked person may come in again: the marks end and the key is opened at the
-    sign-in service, unless HR's suspension for an incident stands (HR's Lift opens it then). When the sign-in service does not do it,
-    the marks stay. A face phone is lifted apart (`face_phone_lift`)."""
+    sign-in service, unless HR's suspension for an incident stands (HR's Lift opens it then). When the sign-in service does not say that it
+    did it, the marks stay: run it again. A face phone is lifted apart (`face_phone_lift`)."""
     from erpnext_drive_integrations.custom_hr import access, administrators, ownership, signin_service
     person = frappe.db.get_value('User', {'name': str(user or '').strip()}, 'name')
     admin = frappe.db.get_value('User', {'name': str(administrator or '').strip()}, 'name')
@@ -407,10 +410,10 @@ def let_in_again(user, administrator, reason):
 
 
 def earlier_blocks():
-    """`bench execute` only, and it changes nothing: each person whose latest row in the Activity Log is a block, and who has no mark,
+    """`bench execute` only, and it changes nothing: each person whose latest row in the Activity Log is a block, without a mark,
     newest first, with what an administrator needs to decide: who, when, why, and how the key stands now (`suspended`, `open` or
-    `not_known`). `pause`: an administrator's emergency pause, which has a record of its own. An administrator who wants a block to stay
-    blocks the person again. The log keeps its rows as long as Log Settings says; a block without a row is not here."""
+    `not_known`). `pause`: an administrator's emergency pause, which has a record of its own. The log keeps its rows as long as Log Settings
+    says; a block without a row is not here."""
     from erpnext_drive_integrations.custom_hr import signin_service
     rows = frappe.get_all('Activity Log', filters={'subject': ['like', f'{RECORD}: %']}, order_by='creation desc',
                           fields=['creation', 'user', 'subject', 'content'], limit=0)

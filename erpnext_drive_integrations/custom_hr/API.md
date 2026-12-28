@@ -4375,7 +4375,7 @@ It answers `name`, `state` and `version`, and at a `Lift` also `key_still_suspen
 this incident is lifted, the key stays locked until that one is lifted too (28 December 2026).
 A `Lift` also answers `key_kept_by_admin: true` when an administrator's block of the person stands (its `Key Mark` has not ended): this incident is lifted,
 nothing is sent to the sign-in service and the key stays as it is. Without such a block the field is not there. Both fields may be there; the app then says
-this one. The app's line, word for word (owner, 28 December 2026): "Lifted. An admin's block stays."
+this one. When an administrator decides at the same moment, a `Lift` may be answered `in_progress`: the app sends it again. The app's line, word for word (owner, 28 December 2026): "Lifted. An admin's block stays."
 Refusals: `decision_invalid`, `reason_needed`, `not_found`, `not_allowed`, `changed`, `decided`,
 `signin_service_error`, and the refusals above.
 

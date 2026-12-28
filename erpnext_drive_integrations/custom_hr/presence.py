@@ -1276,7 +1276,7 @@ def decide_incident(name, decision, reason, version=None):
     if doc.state not in sources:
         refuse(_('This incident is already decided.'), 'decided', frappe.ValidationError)
     guard(rules.APPROVE, INCIDENT, name)
-    from erpnext_drive_integrations.custom_hr import administrators, ownership, signin_service
+    from erpnext_drive_integrations.custom_hr import administrators, ownership, request_log, signin_service
     if decision == 'Suspend' and ownership.is_owner_account(doc.user):
         ownership.refuse('owner_only')      # P398: nobody suspends the owner
     if decision == 'Lift' and administrators.paused(doc.user):
@@ -1287,7 +1287,10 @@ def decide_incident(name, decision, reason, version=None):
             signin_service.suspend_key(doc.user, f'{doc.why} on {doc.day}: {INCIDENT} {doc.name}: {reason}')
             result = 'suspend_key: done'
         elif decision == 'Lift':
-            still, marked = held_by_incident(doc.user, but=doc.name), held_by_mark(doc.user)   # both under the locks of this decision
+            try:
+                still, marked = held_by_incident(doc.user, but=doc.name), held_by_mark(doc.user)   # both under the locks of this decision
+            except request_log._busy():
+                request_log.in_progress()   # someone else decided at this moment: nothing is sent, and the app sends this again
         if marked:
             result = "lift_suspension: not sent, an administrator's block stays"
         elif still:

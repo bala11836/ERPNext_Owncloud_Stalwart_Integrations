@@ -77,23 +77,10 @@ the Desk (System Alert).
   ```
 
   It ends every mark of the person, opens the key at the sign-in service and writes the Activity Log entry "let in again". The answer `key` says `open`, or
-  `suspended_for_an_incident`: HR's suspension stands, and HR's "Lift" then opens the key. When the sign-in service does not answer, nothing is changed: do it
-  again later. A paused administrator is refused (`admin_paused`): only the owner lifts that. Do not lift the key at the sign-in service by hand: the mark
+  `suspended_for_an_incident`: HR's suspension stands, and HR's "Lift" then opens the key. When the command says that the sign-in service could
+  not do it, the marks stand and how the key stands is not known: run it again. A paused administrator is refused (`admin_paused`): only the owner lifts that. Do not lift the key at the sign-in service by hand: the mark
   would stay, and HR's next "Lift" would leave the key as it is.
 - Tablet: "Allow tablet" (`tablet_allow`).
-
-## The list of blocks without a mark
-
-No mark is set by guessing. When the mark is introduced, the person who runs the server makes this list once for an administrator:
-
-```
-bench --site <site> execute erpnext_drive_integrations.custom_hr.admin_tools.earlier_blocks
-```
-
-It changes nothing. Each row says who was blocked, when, by whom, what was written, and whether the key is `suspended` or `open` now (`not_known` when the
-sign-in service did not say). `pause` marks an administrator's emergency pause: nothing to do. The administrator goes through the rows and blocks again, on the
-phone, whoever is to stay blocked; that writes the mark. The list goes back only as far as the
-Activity Log is kept (Log Settings), and a block that the database undid is not on it. It holds names: hand it to the administrator only, and delete it afterwards.
 
 ## When it goes wrong
 

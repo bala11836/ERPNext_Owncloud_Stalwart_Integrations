@@ -1107,7 +1107,9 @@ class Run:
                 for left in (1, 0):
                     try:
                         return answers.append(presence.decide_incident(name, 'Lift', REASON))
-                    except frappe.QueryDeadlockError:   # the mark is newer than what this request had read: the app sends it again
+                    except Exception as error:  # noqa: BLE001 - the mark is newer than what this request had read: the app sends it again
+                        if str(error) != request_log.IN_PROGRESS:
+                            raise
                         frappe.db.rollback()
                         if not left:
                             raise

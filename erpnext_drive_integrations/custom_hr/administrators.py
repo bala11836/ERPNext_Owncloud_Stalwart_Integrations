@@ -331,13 +331,21 @@ def _unlock(person):
                    name=ownership.full_name(person))
 
 
+def _held(person):
+    """Whether the key stays locked without the pause: for an incident, or for an administrator's block from before the person was one."""
+    from erpnext_drive_integrations.custom_hr import presence
+    incident, mark = presence.held_by_incident(person), presence.held_by_mark(person)
+    return incident or mark
+
+
 def _open_key(person):
-    """The key of a person who is not paused any more. While HR's suspension for an incident stands, it stays locked, and HR's own lift opens it.
+    """The key of a person who is not paused any more. While HR's suspension for an incident stands, it stays locked, and HR's own lift opens it; so with
+    the mark of a block (`Key Mark`), which an administrator ends.
     HR may suspend while the key is being unlocked, so that is asked once more after it. Refused while it is not known how the key stands.
     It ends with a commit, so the lock on the record is the first thing the next transaction does."""
     from erpnext_drive_integrations.custom_hr import presence, signin_service
     frappe.db.commit()
-    held = presence.held_by_incident(person)
+    held = _held(person)
     frappe.db.commit()   # nothing is locked while the sign-in service is asked
     problem = None
     if not held:
@@ -346,10 +354,10 @@ def _open_key(person):
         except signin_service.Unavailable as error:
             problem = None if _known_unlocked(person) else error
         frappe.db.commit()   # so that the question is not asked of an old snapshot
-        held = presence.held_by_incident(person)
+        held = _held(person)
         frappe.db.commit()
     if held:
-        problem = None if _surely_locked(person, 'an incident stands') else 'the key is not known to be locked'
+        problem = None if _surely_locked(person, 'an incident or a block stands') else 'the key is not known to be locked'
         frappe.db.commit()
     if problem:
         presence.refuse(f'The sign-in service could not be used: {problem}', 'signin_service_error', frappe.ValidationError)

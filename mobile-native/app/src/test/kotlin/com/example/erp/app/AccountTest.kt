@@ -8223,7 +8223,7 @@ class AccountTest {
         val before = server.requests.size
         account.accessAlert()
         account.transport.call(ping, emptyMap(), callId)
-        assertEquals("a locked app sends nothing", before, server.requests.size)
+        assertEquals("a locked app sends nothing", emptyList<String>(), server.asked.drop(before)) // names what came late
         server.boot = bootWith(8, hr = true)
         Session.open(ByteArray(32) { 7 })
         assertTrue(account.opened())

@@ -270,6 +270,24 @@ class TheExampleFile(unittest.TestCase):
                 self.assertEqual(check_update_list.main([str(file) + '.missing']), 2)
             self.assertNotRegex(said.getvalue(), r'MFkw|@|[0-9a-f]{32}')
 
+    def test_the_server_judges_an_approval_as_the_pcs_do(self):
+        """Every example that is about the approval of an update, without a chain: what the PCs refuse, `check` refuses."""
+        cases, seen = json.loads((ROOT / 'integrations/desktop-client/update/internal/wcu/testdata/list-roles.json').read_text('utf-8'))['cases'], []
+        for each in cases:
+            if each['want'] != 'ok' and not each['want'].startswith('approval_') or 'known_recovery' in each:
+                continue
+            _head, line, data = base64.b64decode(each['file']).split(b'\n')
+            line, data = json.loads(line), json.loads(data)
+            if line['chain']:
+                continue
+            said = line['approval']
+            answer = refused(rules.check, said['signed'], said['signature'], base64.b64decode(said['body']), rules.signers(each['known_phones']), rules.RELEASE,
+                             rules.shown_release(data))
+            self.assertEqual(answer is None, each['want'] == 'ok', each['name'])
+            seen.append(each['want'])
+        self.assertEqual(set(seen), {'ok', 'approval_unknown', 'approval_other', 'approval_damaged', 'approval_clock'})
+        self.assertGreater(len(seen), 30)
+
     def test_the_committed_file_is_what_the_rules_write(self):
         """`python tests/desktop_update_vectors.py` writes it anew after a change of the rules."""
         with mock.patch.object(sys, 'path', [str(Path(__file__).resolve().parent), *sys.path]):

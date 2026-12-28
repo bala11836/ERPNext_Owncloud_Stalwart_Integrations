@@ -1112,6 +1112,15 @@ class TheOwnersPhoneIsLost(Site):
             started = self.request(updates.start_phones, 'windows', WHY, remove=self.code(self.THIRD))
         self.too_early(started)
 
+    def test_an_update_whose_serial_is_more_than_a_day_after_the_approval(self):
+        made = service._serial
+        self.request(updates.add_release, 'windows', build('1.0.0', self.out()[1]))
+        self.computer(ADMIN)
+        for more, end in ((86520, self.too_early), (86280, self.approve)):
+            with mock.patch.object(service, '_serial', lambda *rows, more=more: made(*rows) + more):
+                started = self.request(updates.start_release, 'windows', '1.0.0', WHY)
+            end(started)
+
     def test_a_late_signature_is_refused_before_whatever_the_hours_are(self):
         self.computer(ADMIN)
         started = self.request(updates.start_phones, 'windows', WHY, remove=self.code(self.THIRD))

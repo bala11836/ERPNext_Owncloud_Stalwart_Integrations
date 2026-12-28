@@ -1495,6 +1495,7 @@ class TheReport(Site):
         codes |= {'line_pass', 'line_late', 'line_full_rights_ended'} | {f'line_installed_{act}_{role}' for act in ('on', 'off') for role in ('administrator', 'hr_head', 'department_head')}
         codes |= {f'line_area_{act}_{kind}' for act in ('in', 'off', 'no', 'over', 'own', 'not') for kind in ('department', 'project', 'group')}
         codes |= {'line_area_' + one for one in ('switch_on', 'switch_off', 'own_manager', 'not_manager', 'own_level', 'not_level', 'room', 'changed', 'changed_more', 'afresh')}   # team_tasks/areas.py
+        codes |= {'line_outside_in', 'line_outside_out'}   # outside_access/service.py
         self.assertEqual(codes, set(rules.SAID))
 
     def test_the_sentences_of_departments_projects_and_groups_are_drawn_as_agreed(self):

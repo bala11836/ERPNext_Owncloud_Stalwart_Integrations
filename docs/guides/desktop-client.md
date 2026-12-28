@@ -63,7 +63,7 @@ For each PC:
    section A2).
 
 Check at the end: the Desk opens after the phone sign-in; a page prints; a download arrives in Drive; the keys of section 4 work, F5 and Alt+F4 do nothing;
-Lock locks Windows; the window comes back from the taskbar after Close; Alt+Tab, the Win key, Ctrl+Alt+Del and Win+L still
+Lock locks Windows; the window comes back from the taskbar after Esc twice; Alt+Tab, the Win key, Ctrl+Alt+Del and Win+L still
 belong to Windows.
 
 ## 3. The workflow
@@ -77,11 +77,11 @@ belong to Windows.
    days, or ended by an administrator: the code comes again.
 3. **Sign-in** by phone only. No password and no passkey is kept on the PC. A newer sign-in on another computer ends
    this one, with the Desk's own message (P172).
-4. **Work.** The Desk full screen, with Close as the only window button. Files a page downloads go to Drive, Personal, Downloads, as on a thin client (owner, 26 December 2026); nothing is saved on the PC.
+4. **Work.** The Desk full screen, without a window button. Files a page downloads go to Drive, Personal, Downloads, as on a thin client (owner, 26 December 2026); nothing is saved on the PC.
    **Calls in Chat** have camera, microphone and screen sharing, there and nowhere else. For screen sharing the person picks
    each time what to share; our own window is not in that list: to show it, choose "Entire screen". A call goes on while the window is put away and ends at the sign-out or a pause. It uses the
    microphone, loudspeaker and camera that are chosen as default **in Windows' settings** (section 5, limits).
-5. **Close** puts the window away, and only Close: it stays on the taskbar, in Alt+Tab and as an icon beside the clock ("Open", "Quit").
+5. **Esc twice** within 2 seconds puts the window away, when nothing had a use for either; so does the line in the person's menu and the taskbar's own menu. Not while a call or a support view runs. It stays on the taskbar, in Alt+Tab and as an icon beside the clock ("Open", "Quit").
    The person stays signed in. Notifications come only now. **Lock**, in the person's menu just above Sign out and in the command box, locks Windows.
 6. **With Windows** it starts put away, ready on the taskbar.
 7. **No connection.** It says so and tries again by itself. The Inbox and tasks read last can still be read.
@@ -143,7 +143,7 @@ unless a line says otherwise.
 | Rule | Why |
 |:--|:--|
 | Same experience as the thin client: tabs, Admin's tabs, the Ctrl+Tab strip, the session message and the update notice are the Desk's own, shared. **Every change of a thin-client screen also names what happens in the Windows client** | Owner: "i want experience to be simiar on both platforms" |
-| Full screen, only a Close button. Close puts the window away, ~~and Alt+F4~~ (Alt+F4 does nothing since 25 December 2026); it stays on the taskbar and in Alt+Tab | Owner: "it starts on full screen with only close button, no minimize", "its always available on alt+tab". A window that is only beside the clock would leave Alt+Tab, so it is minimised too |
+| Full screen, ~~only a Close button. Close puts the window away~~ no window button: Esc twice puts it away (replaced 28 December 2026: the row took room of the screen), ~~and Alt+F4~~ (Alt+F4 does nothing since 25 December 2026); it stays on the taskbar and in Alt+Tab | Owner: "it starts on full screen with only close button, no minimize", "its always available on alt+tab". A window that is only beside the clock would leave Alt+Tab, so it is minimised too |
 | Installs and starts with Windows without asking | Owner. Pinning to the taskbar cannot be done without Windows asking the person, so starting with Windows takes its place |
 | Notifications on by default, only while the window is put away, no names and no amounts | Owner: "so the user knows if something is waiting for him"; other people can see the screen |
 | Sign-in by phone only | As on thin clients; no secret on the PC |
@@ -198,7 +198,7 @@ unless a line says otherwise.
 | Windows 11 only | The company has no Windows 10 PCs |
 | ~~Every update is checked against our own key, kept by the operator with a spare~~ | Replaced 25 December 2026: "i dont want any other keys apart from the one stored on the user phone" |
 | ~~`support_admins` in the program's settings~~ | Replaced 25 December 2026 by the list in the business system |
-| ~~Close and Alt+F4 put the window away~~ | Replaced 25 December 2026: only Close |
+| ~~Close and Alt+F4 put the window away~~ | Replaced 25 December 2026: only Close; 28 December 2026: Esc twice, the menu's line and the taskbar |
 | ~~Ctrl+Tab switches apps, Ctrl+PageDown / PageUp tabs~~ (24 December 2026) | Replaced 25 December 2026 by the keys below |
 | ~~Files, Mail and the editor may open windows of their own~~ | Replaced 25 December 2026: one window |
 | ~~"Use the ERP in your browser for now." during a pause~~ | Replaced 25 December 2026 by "Use your phone for now." |
@@ -225,7 +225,7 @@ unless a line says otherwise.
 | Ctrl + the key above Tab, by its place (Shift: back) | the applications in rotation; the person's menu, "User", is one of the stops |
 | Ctrl+Tab (Shift: back) | the tabs of the application in front |
 | Alt+Space | the command box, for commands only, only while the window is in front. Ctrl+Shift+Space is on record only, not built |
-| Alt+Home | the Desk's Home |
+| Alt + the key above Tab, by its place; Alt+Home still works | the Desk's Home (owner, 28 December 2026: "operating everything with left hand") |
 | Ctrl+PageUp / PageDown | the editor's own: previous / next sheet |
 | Alt+PageUp / PageDown | no job from us; the editor's own stays |
 | Alt+F4, F5, Ctrl+R, Ctrl+F5, Ctrl+Shift+R, Ctrl+N | nothing, in every frame and in the print window |

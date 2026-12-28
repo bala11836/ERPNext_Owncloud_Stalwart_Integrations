@@ -36,6 +36,23 @@ contextBridge.executeInMainWorld({
 });
 // The engine reports no click in a frame of another site to src/app.js. A page can never open anything by it, only have the Desk ask.
 for (const name of ['pointerdown', 'keydown']) addEventListener(name, (e) => { if (e.isTrusted) ipcRenderer.send('wc-click'); }, true);
+// Whether a page had a use for Esc: it says no to the engine, stops the key, closes something, or something is open. src/app.js counts two that nobody used.
+let through = false;
+const above = () => { const all = []; for (let w = window; ; w = w.parent) { try { all.push(w.document); } catch { /* another site's */ } if (w === w.parent) return all; } };
+const open = () => above().some((d) => d.fullscreenElement || d.querySelector('dialog[open],:popover-open:not([inert])'));
+addEventListener('keydown', (e) => {
+  if (!e.isTrusted || e.key !== 'Escape' || e.repeat) return;
+  const at = document.activeElement, was = open() || e.isComposing || (!!at && at.type === 'search' && at.value !== '');
+  through = false;
+  const look = new MutationObserver(() => {});
+  look.observe(document, { subtree: true, childList: true, attributes: true, attributeOldValue: true });
+  setTimeout(() => {
+    const changed = look.takeRecords().some((r) => r.type === 'childList' || r.oldValue !== r.target.getAttribute(r.attributeName));
+    look.disconnect();
+    ipcRenderer.send('wc-escape', was || e.defaultPrevented || !through || document.activeElement !== at, changed, performance.now() - e.timeStamp);
+  });
+}, true);
+addEventListener('keydown', (e) => { if (e.key === 'Escape') through = true; });
 addEventListener('keydown', (e) => {
   if (!e.isTrusted || !e.ctrlKey || e.altKey || !/^[pf0+=_-]$/i.test(e.key)) return;
   const { key, code, shiftKey: shift } = e;

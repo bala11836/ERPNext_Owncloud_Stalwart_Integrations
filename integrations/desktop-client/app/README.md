@@ -76,16 +76,22 @@ even a site's name (only "desk", "own site 2", "outside"), a password, a key, a 
 
 ## How it works
 
-- **Window.** Full screen on the monitor with the pointer; a row with Close only. Close puts it away: minimised, with an icon
-  beside the clock (Open, Quit). The taskbar, the icon, a notification or a second start bring it back. It ends by Quit, by an update or with Windows.
+- **Window.** Full screen on the monitor with the pointer; no row and no button of its own. Put away (minimised, with an icon beside the clock: Open, Quit) it is by the Desk's menu (`putAway`), by Esc twice and by
+  Windows' own ways (the taskbar's menu).
+- **Esc twice** (`EscapeTwice`, `escapeWaits`). Both within 2 seconds, not held down, with no other key or click between. Neither counts when anything used it: the page with the keyboard says so after each press (it refused the key,
+  stopped it, changed something, or a dialog, a menu or a full screen was open: `src/preload-common.js`), the Desk says it for its own (`escaped`). While one of them has not answered, the press counts as used. Never while
+  a call runs (also while an outside page has got the microphone or camera, until that page is left), a support view or a question of ours is there, the find bar is open or a page fills the screen. On our pages in the Desk's place (`COVERS`) it works too. The taskbar, the icon, a notification or a second start bring it back. It ends by Quit, by an update or with Windows.
 - **Keys** (`route`). The window sees a key only when Windows gives it to our window: no keyboard hook, no global shortcut, and a test looks for one.
 
   | Key | Goes to |
   |:--|:--|
   | Ctrl and the key above Tab, with Shift too (by its place, whatever is printed on it) | the Desk, event `key`: `app-next`, `app-previous` |
-  | Ctrl+Tab, Ctrl+Shift+Tab | the Desk: `tab-next`, `tab-previous`; while outside websites are in front, their tabs |
+  | Ctrl+Tab, Ctrl+Shift+Tab | the Desk: `tab-next`, `tab-previous`, also while outside websites are in front: it has their tabs from the event `tabs` and asks for one with `web.tab(id)` |
+  | the arrows and Enter, from such a key until Ctrl is let go | the Desk: `left`, `right`, `up`, `down`, `enter`; after `enter` or `cancel` no more until the next such key |
+  | the window loses the keyboard in that time, also by Ctrl+Esc, which opens Windows' Start menu (Windows gives that key to no program) | the Desk: `cancel` |
+  | Ctrl let go after such a key | the Desk: `ctrl-up`, once, from whatever page had the keyboard |
   | Alt+Space | the Desk: `commands`; Windows' menu of the window never opens |
-  | Alt+Home | the Desk: `home`; from another page, the Desk's address is loaded |
+  | Alt and the key above Tab (by its place), Alt+Home | the Desk: `home`; from another page, the Desk's address is loaded |
   | Alt+F4, F5, Ctrl+R, Ctrl+F5, Shift+F5, Ctrl+Shift+R, Ctrl+N, a keyboard's own reload key | nobody |
   | Ctrl+P, Ctrl+F, Ctrl and + - 0 | the page; when it leaves them alone, Windows' print window, our find bar, the size |
   | every other key | the page only |
@@ -124,10 +130,13 @@ even a site's name (only "desk", "own site 2", "outside"), a password, a key, a 
 - **The name and the time over the outside websites** (`placeMark` and `markNow` in `src/app.js`, `pages/mark.html`; CONTRACT.md 16). A see-through window of its own, owned by ours: only a window can let clicks through, a view cannot. It takes no
   mouse and no keyboard, covers what is below the Desk's bar while a website or our page for them is in front, and has the same protection against copies. It is made again when it ends. It appears only while our window has the keyboard: Windows
   may put a new window above another program that is in front. A website is covered until the Desk has said the name (or that there is none) and it stands there (`core.NameCover`); after 10 seconds it is shown all the same, with one line in the log. Help's picture is taken of our main window, so this line is not in it.
-- **Colours** (`dress`, `paint` in `src/app.js`; `src/colours.js` and `pages/colours.css`, both written by `tools/desk_colours.py`). The Desk says a name and light or dark (`look`); a name that is not on the list is the default. The window,
-  its row above the Desk and our pages follow, from their first picture on. Nothing is kept: before the sign-in, and from the sign-out on, the default counts, in the PC's light or dark.
+- **The Desk above a website** (`lift`, `lower`; `web.over`, CONTRACT.md 16). For its popups the Desk's view goes above the website with a clear ground; the website stays drawn below and gets no key and no click. It ends by itself, with the event `web`
+  `{type: "over", on: false}`, at a question of ours, a support view, a page of ours, when the window is put away, at an Esc nothing used, and when the Desk's page goes or does not answer: it is asked each second and has 2.
+- **Colours** (`dress`, `paint` in `src/app.js`; `src/colours.js` and `pages/colours.css`, both written by `tools/desk_colours.py`). The Desk says a name and light or dark (`look`); a name that is not on the list is the default. The window
+  and our pages follow, from their first picture on. Nothing is kept: before the sign-in, and from the sign-out on, the default counts, in the PC's light or dark.
 - **Outside websites** (`src/outside.js`, `src/web.js`; CONTRACT.md 16). In the same window below the Desk's bar, one tab for each site, in our own row. A tab is the site of the page in front (`#follow`), and a page that is no
-  longer on the list goes (`#listed`). They have a session of their own in memory, and after a
+  longer on the list goes (`#listed`). Each tab has back, forward and reload (`turn`); on narrow tabs only the one in front. While a page loads, reload stops that. Grey: nowhere to go, or only to a page that is not on the list; reload also on the answer to a form, because it
+  would send the form again and this engine asks nobody. The Desk hears what stands on a tab, never what the website calls itself. They have a session of their own in memory, and after a
   sign-out or a pause a new one that nobody had (`Outside.wipe`); the old one is cleared too, and that counts in the wipe of "What stays on the disk". It has no bridge and none of our sites. Their only way out is a filter in this program: it takes https to listed hosts only, looks the name up itself and refuses every
   address on this PC or a private network. The list comes from the Desk; `web_never.json` in the package wins over it, and without that file nothing opens.
   Not ticked: no download (the server's file is answered away before the engine sees it, and the page loses the right to save), no upload (the window to

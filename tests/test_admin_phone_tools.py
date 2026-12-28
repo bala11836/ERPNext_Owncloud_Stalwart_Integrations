@@ -185,7 +185,9 @@ class AdminTools(gates.Site):
         fake.local.response = {}
 
     def code(self, call, *args):
-        fake.local.response = {}
+        # The real request log, where a test has one, writes a refusal's code into the answer it was started with.
+        fake.local.response = self.log.response if getattr(self, 'log', None) else {}
+        fake.local.response.clear()
         with self.assertRaises(Exception):
             call(*args)
         return fake.local.response.get('code')
@@ -441,8 +443,8 @@ class AdminTools(gates.Site):
         self.paused = {PERSON}
         self.assertEqual(self.code(self.let_in, PERSON, ADMIN, 'the phone was found'), 'admin_paused')
         self.paused = ()
-        self.assertEqual(self.code(lambda: self.let_in(PERSON, ADMIN, 'the phone was found', error=True)), 'signin_service_error')
         self.assertEqual((self.calls, self.records), ([], []))
+        self.assertEqual(self.code(lambda: self.let_in(PERSON, ADMIN, 'the phone was found', error=True)), 'key_not_known')
 
     def test_the_list_of_earlier_blocks_for_an_administrator(self):
         def row(day, subject, content='face_phones: done, phone_key: done, sessions: done. left', user=ADMIN):
@@ -467,6 +469,295 @@ class AdminTools(gates.Site):
                          [(PERSON, ADMIN, False, 'suspended'), ('boss@x', 'owner@x', True, 'not_known'), ('open@x', ADMIN, False, 'open')])
         self.assertEqual((answer['count'], set(asked)), (3, {'Activity Log', admin_tools.MARK}))
         self.assertEqual((fake.db.marks, self.records, self.calls), ({}, [], []), 'nothing is set')
+
+    # ---------- an administrator lets a blocked person in again (P411) ----------
+    def unblocks(self, incidents=()):
+        """The unblock as the app sends it: through the real request log, on rows a transaction holds, with a sign-in service that has a
+        state of its own (`self.open`: what it knows of the key). Answers `send(block, request_id, reason)`: a refusal comes back as its
+        code, after the rollback Frappe does then. `self.silent`: how the service fails; `self.undo`: the database undoes the call."""
+        self.as_admin()
+        for name in incidents:
+            self.incident(name)
+        self.open, self.silent, self.undo, self.told = False, None, False, []
+        log = self.log = request_log_site.RealLog(fake).start()
+        self.addCleanup(log.stop)
+        tables = (self.records, self.alerts, log.rows, fake.db.marks)
+        kept, after = [copy.deepcopy(tables)], []
+
+        def restore():
+            for table, before in zip(tables, copy.deepcopy(kept[0])):
+                table.clear()
+                (table.extend if isinstance(table, list) else table.update)(before)
+
+        def rollback():
+            restore()
+            while after:
+                after.pop(0)()
+
+        def commit():
+            after.clear()
+            kept[0] = copy.deepcopy(tables)
+
+        def lift(user, reason):
+            self.told.append('lift')
+            if self.silent == 'no account':
+                raise signin_service.NoAccount('none')
+            if self.silent == 'before':
+                raise signin_service.Unavailable('down')
+            self.open = True
+            if self.silent == 'after':
+                raise signin_service.Unavailable('no answer')
+            if self.undo:
+                restore()
+
+        def suspend(user, reason):
+            self.told.append('suspend')
+            if self.suspend_error:
+                raise signin_service.Unavailable('down')
+            self.open = False
+        from erpnext_drive_integrations.custom_hr import administrators
+        for patch in (mock.patch.object(signin_service, 'lift_suspension', side_effect=lift),
+                      mock.patch.object(signin_service, 'suspend_key', side_effect=suspend),
+                      mock.patch.object(administrators, 'paused', side_effect=lambda user: user in getattr(self, 'paused', ())),
+                      mock.patch.object(fake.db, 'after_rollback', types.SimpleNamespace(add=after.append), create=True),
+                      mock.patch.object(fake.db, 'rollback', side_effect=rollback),
+                      mock.patch.object(fake.db, 'commit', side_effect=commit),
+                      mock.patch.object(fake, 'get_all', side_effect=self.with_marks)):
+            patch.start()
+            self.addCleanup(patch.stop)
+        log.on_rollback, log.on_commit, self.keep = rollback, commit, commit
+
+        def send(block, request_id='u' * 20, reason='the phone was found', user=PERSON):
+            log.response.clear()
+            try:
+                answer = request_log.once('person_unblock', request_id, lambda: admin_tools.unblock_person(user, block, reason), user,
+                                          content=dict(user=user, block=block, reason=reason))
+            except Exception:  # noqa: BLE001 - each refusal has its code
+                rollback()
+                self.assertTrue(log.response.get('code'), 'a refusal without a code')
+                return log.response['code']
+            commit()
+            return answer
+        return send
+
+    def with_marks(self, doctype, filters=None, fields=None, **kw):
+        if doctype == admin_tools.MARK:
+            rows = [dict(name=name, **{f: row.get(f) for f in fields if f != 'name'}) for name, row in fake.db.marks.items()
+                    if row['user'] == filters['user'] and not row.get('ended_at')]
+            return sorted(rows, key=lambda r: str(r['made_at']), reverse=True)
+        return self.get_all(doctype, filters, fields, **kw)
+
+    def blocked_now(self, name='M-1', at='2026-12-28 09:00:00', by=ADMIN2, reason='phone lost', user=PERSON):
+        fake.db.marks[name] = gates.Bag(user=user, made_by=by, made_at=at, reason=reason, ended_at=None)
+        self.open = False
+        self.keep()
+
+    def standing(self):
+        return sorted(name for name, row in fake.db.marks.items() if not row.get('ended_at'))
+
+    def test_an_unblock_ends_the_marks_and_opens_the_key(self):
+        send = self.unblocks()
+        self.blocked_now()
+        self.blocked_now('M-2')
+        state = admin_tools.block_state('PM@X')
+        self.assertEqual(send(state['block']), {'code': 'done', 'user': PERSON, 'request_id': 'u' * 20})
+        self.assertEqual((self.standing(), self.open, self.told), ([], True, ['lift']))
+        self.assertEqual({(m.ended_by, m.end_reason) for m in fake.db.marks.values()}, {(ADMIN, 'the phone was found')})
+        self.assertEqual([(r['subject'], r['user']) for r in self.records], [('block-person: pm@x let in again', ADMIN)])
+        self.assertEqual((self.revoked, admin_tools.block_state(PERSON)), ([], {'user': PERSON, 'blocked': False}))
+
+    def test_the_refusals_of_an_unblock_change_nothing(self):
+        send = self.unblocks()
+        self.blocked_now()
+        block = admin_tools.block_state(PERSON)['block']
+        for asked, code in ((dict(user=ADMIN), 'own_request'), (dict(user='HR@X'), 'own_request'), (dict(user='ghost@x'), 'not_found'),
+                            (dict(reason='no'), 'reason_needed'), (dict(reason='x' * 1001), 'reason_needed')):
+            self.assertEqual(send(block, **asked), code)
+        for other in ('', None, 'x' * 32, 'M-1'):
+            self.assertEqual(send(other), 'newer_block')
+        self.paused = {PERSON}         # blocked first, made an administrator and paused later
+        self.assertEqual(send(block), 'admin_paused')
+        self.assertFalse(admin_tools.block_state(PERSON)['may_unblock'])
+        self.paused = ()
+        self.admins.discard(ADMIN)
+        self.assertEqual(send(block), 'not_allowed')
+        self.admins.add(ADMIN)
+        with mock.patch.object(presence, 'guard', side_effect=lambda action: presence.refuse('x', 'no_check_in')) as guard:
+            self.assertEqual(send(block), 'no_check_in')
+        guard.assert_called_once_with('approve')
+        for claim in ('qr', 'tablet', 'apple'):
+            self.as_admin(claim)
+            self.assertIn(send(block), ('phone_only', 'signature_needed'), claim)
+        self.assertEqual((self.standing(), self.open, self.told, self.records, self.log.rows), (['M-1'], False, [], [], {}))
+
+    def test_the_not_yet_agreed_texts_stand_in_one_place(self):
+        self.assertEqual(set(admin_tools.UNBLOCK_TEXTS), {'nothing_to_do', 'newer_block', 'own_request', 'admin_paused', 'signin_service_error'})
+        source = Path(admin_tools.__file__).read_text(encoding='utf-8')
+        for text in admin_tools.UNBLOCK_TEXTS.values():
+            self.assertEqual(source.count(text), 1, text)
+
+    def test_nothing_is_sent_when_the_person_is_already_unblocked(self):
+        send = self.unblocks()
+        self.assertEqual(send('x' * 32), {'code': 'nothing_to_do', 'user': PERSON, 'request_id': 'u' * 20})
+        self.assertEqual((self.told, self.records), ([], []))
+
+    def test_a_block_that_came_in_between_stays(self):
+        send = self.unblocks()
+        self.blocked_now()
+        block = admin_tools.block_state(PERSON)['block']
+        for at in ('2026-12-28 10:00:00', '2026-12-28 08:00:00'):     # begun later; begun earlier, but stored later
+            self.blocked_now('M-2', at=at)
+            self.assertEqual((send(block), self.standing(), self.told), ('newer_block', ['M-1', 'M-2'], []))
+        self.assertEqual(send(admin_tools.block_state(PERSON)['block'])['code'], 'done')
+
+    def test_the_same_number_acts_once_also_after_a_new_block(self):
+        send = self.unblocks()
+        self.blocked_now()
+        block = admin_tools.block_state(PERSON)['block']
+        first = send(block)
+        self.assertEqual(send(block), {**first, 'repeated': True})
+        self.blocked_now('M-2')
+        self.assertEqual(send(block), {**first, 'repeated': True})
+        self.assertEqual((self.standing(), self.told, self.open), (['M-2'], ['lift'], False))
+        self.assertEqual(send(block, request_id='v' * 20), 'newer_block', 'a new number with the old block')
+        self.assertEqual(send(admin_tools.block_state(PERSON)['block']), 'request_id_mismatch')
+
+    def test_a_silent_service_then_a_new_block_then_the_same_number(self):
+        """The condition of 28 December 2026: the second try carries the same number and the same `block`; the new block stays."""
+        for silent in ('before', 'after'):
+            with self.subTest(silent):
+                self.doCleanups()
+                self.tearDown()
+                self.setUp()
+                send = self.unblocks()
+                self.blocked_now()
+                block = admin_tools.block_state(PERSON)['block']
+                self.silent = silent
+                self.assertEqual(send(block), 'signin_service_error')
+                self.assertEqual((self.standing(), self.open, self.told), (['M-1'], False, ['lift', 'suspend']), 'closed again')
+                self.assertEqual((self.log.rows, self.records, self.alerts), ({}, [], []))
+                self.silent = None
+                self.blocked_now('M-2')
+                self.assertEqual(send(block), 'newer_block')
+                self.assertEqual((self.standing(), self.open, self.told), (['M-1', 'M-2'], False, ['lift', 'suspend']))
+
+    def test_a_silent_service_and_the_same_number_again_finishes_it(self):
+        send = self.unblocks()
+        self.blocked_now()
+        block = admin_tools.block_state(PERSON)['block']
+        self.silent = 'after'
+        self.assertEqual(send(block), 'signin_service_error')
+        self.silent = None
+        self.assertEqual((send(block)['code'], self.standing(), self.open), ('done', [], True))
+
+    def test_a_key_that_could_not_be_closed_again_is_told_once_without_a_name(self):
+        send = self.unblocks()
+        self.blocked_now()
+        block = admin_tools.block_state(PERSON)['block']
+        self.silent, self.suspend_error = 'after', True
+        self.assertEqual(send(block), 'signin_service_error')
+        (key, severity, said), = self.alerts
+        self.assertEqual((severity, said.strip()), ('critical', 'Unblock not finished. Do it again.'))
+        self.assertNotIn(PERSON, key + said)
+        self.assertEqual([(r['subject'], r['status']) for r in self.records], [('unblock-person: pm@x not finished', 'Failed')])
+        self.assertEqual(self.standing(), ['M-1'])
+
+    def test_the_database_undoes_the_call_after_the_key_was_opened(self):
+        send = self.unblocks()
+        self.blocked_now()
+        block = admin_tools.block_state(PERSON)['block']
+        self.undo = True
+        self.assertEqual(send(block), 'in_progress')
+        self.assertEqual((self.standing(), self.open, self.told), (['M-1'], False, ['lift', 'suspend']))
+        self.undo = False
+        self.assertEqual((send(block)['code'], self.standing(), self.open), ('done', [], True))
+
+    def test_the_key_stays_closed_when_the_database_undid_the_call_before_it(self):
+        send = self.unblocks()
+        self.blocked_now()
+        block = admin_tools.block_state(PERSON)['block']
+
+        def undone(person):
+            for row in fake.db.marks.values():
+                row['ended_at'] = None
+        with mock.patch.object(admin_tools, '_all_finished', side_effect=undone):
+            self.assertEqual(send(block), 'in_progress')
+        self.assertEqual((self.standing(), self.open, self.told), (['M-1'], False, []))
+
+    def test_a_key_that_another_administrator_opened_meanwhile_is_not_closed(self):
+        self.unblocks()
+        admin_tools._close_again(PERSON, ADMIN)
+        self.assertEqual((self.told, self.alerts), ([], []))
+
+    def test_an_unblock_leaves_hrs_suspension_and_its_lift_opens_the_key(self):
+        send = self.unblocks(incidents=['INC-1'])
+        self.blocked_now()
+        answer = send(admin_tools.block_state(PERSON)['block'])
+        self.assertEqual(answer, {'code': 'done', 'user': PERSON, 'key_still_suspended': True, 'request_id': 'u' * 20})
+        self.assertEqual((self.told, self.standing()), ([], []))
+        self.assertNotIn('key_kept_by_admin', self.lift())
+
+    def test_a_person_without_an_account_at_the_sign_in_service_is_unblocked(self):
+        send = self.unblocks()
+        self.blocked_now()
+        self.silent = 'no account'
+        self.assertEqual((send(admin_tools.block_state(PERSON)['block'])['code'], self.standing()), ('done', []))
+
+    def test_a_lock_error_of_an_unblock_is_sent_again(self):
+        send = self.unblocks()
+        self.blocked_now()
+        block = admin_tools.block_state(PERSON)['block']
+        kind = request_log.frappe.QueryDeadlockError
+        with mock.patch.object(presence, 'held_by_incident', side_effect=kind('lock')):
+            self.assertEqual(send(block), 'in_progress')
+        self.assertEqual((self.standing(), self.told), (['M-1'], []))
+        self.assertEqual(send(block)['code'], 'done')
+
+    def test_what_the_question_answers(self):
+        self.unblocks(incidents=['INC-1'])
+        self.assertEqual(admin_tools.block_state(PERSON), {'user': PERSON, 'blocked': False}, "HR's suspension is not named")
+        self.blocked_now('M-1', by=ADMIN2, reason='the newest', at='2026-12-28 09:00:00')
+        self.blocked_now('M-2', by=ADMIN, reason='an older one', at='2026-12-27 09:00:00')
+        answer = admin_tools.block_state(PERSON)
+        self.assertEqual(set(answer), {'user', 'blocked', 'blocked_by', 'blocked_at', 'reason', 'block', 'may_unblock'})
+        self.assertEqual((answer['blocked'], answer['blocked_at'], answer['reason'], answer['may_unblock']),
+                         (True, '2026-12-28 09:00:00', 'the newest', True))
+        self.assertNotIn('M-1', answer['block'])
+        self.blocked_now('M-3', reason='', at='2026-12-28 11:00:00')
+        self.assertIsNone(admin_tools.block_state(PERSON)['reason'], 'not known: the page leaves it out')
+        self.blocked_now('M-4', user=ADMIN)
+        self.assertFalse(admin_tools.block_state(ADMIN)['may_unblock'], 'never oneself')
+        self.assertEqual(self.code(admin_tools.block_state, 'ghost@x'), 'not_found')
+        self.assertEqual(self.code(admin_tools.block_state, ''), 'not_found')
+        for claim in ('qr', 'tablet', 'apple'):
+            self.as_admin(claim)
+            self.assertEqual(self.code(admin_tools.block_state, PERSON), 'phone_only')
+        self.admins.discard(ADMIN)
+        self.as_admin()
+        self.assertEqual(self.code(admin_tools.block_state, PERSON), 'not_allowed')
+
+    def test_an_undone_block_leaves_no_sentence_as_its_reason(self):
+        self.as_admin()
+        with mock.patch.object(admin_tools, '_unfinished'):
+            admin_tools.tell_unfinished(PERSON)
+        self.assertEqual([m.reason for m in fake.db.marks.values()], [''])
+
+    def test_the_command_on_the_server_closes_the_key_again_too(self):
+        self.unblocks()
+        self.blocked_now()
+        self.silent = 'after'
+        self.assertEqual(self.code(admin_tools.let_in_again, PERSON, ADMIN2, 'the phone was found'), 'key_not_known')
+        self.assertEqual((self.standing(), self.open, self.told), (['M-1'], False, ['lift', 'suspend']))
+        self.silent = None
+        self.assertEqual(admin_tools.let_in_again(PERSON, ADMIN2, 'the phone was found'), {'user': PERSON, 'marks_ended': 1, 'key': 'open'})
+        self.assertEqual(admin_tools.let_in_again(PERSON, ADMIN2, 'the phone was found')['marks_ended'], 0, 'also a key without a mark')
+        self.assertEqual(self.told[-2:], ['lift', 'lift'])
+
+    def test_the_unblock_call_signs_what_it_decides(self):
+        api = (Path(admin_tools.__file__).parent / 'api.py').read_text(encoding='utf-8')
+        call = api.split('def person_unblock(')[1].split('\n\n\n')[0]
+        self.assertIn("once('person_unblock', request_id, lambda: admin_tools.unblock_person(user, block, reason), user,", call)
+        self.assertIn('content=dict(user=user, block=block, reason=reason)', call)
 
     # ---------- a lock error half way through the block ----------
     def database(self, where, undoes=True, target=PERSON):

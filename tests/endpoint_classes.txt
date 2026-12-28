@@ -39,6 +39,8 @@ custom_hr.api.face_queue_mine
 custom_hr.api.face_withdraw
 custom_hr.api.fence_day
 custom_hr.api.move
+custom_hr.api.person_block_state
+custom_hr.api.person_unblock
 custom_hr.api.phone_request_cancel
 custom_hr.api.phone_request_resend
 custom_hr.api.phone_request_status

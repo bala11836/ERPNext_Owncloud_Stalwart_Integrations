@@ -3807,7 +3807,7 @@ names another document or field than the table says.
 
 No late resend (`decision_too_old`; these name no document; a test finds them in the code and compares this list, and
 the phone's own list with it): `custom_hr.api.admin_role_set`, `custom_hr.api.admin_setting_set`,
-`custom_hr.api.admin_user_enable`, `custom_hr.api.create_shifts`, `custom_hr.api.person_block`,
+`custom_hr.api.admin_user_enable`, `custom_hr.api.create_shifts`, `custom_hr.api.person_block`, `custom_hr.api.person_unblock`,
 `custom_hr.api.pn_join`, `custom_hr.api.review_many`, `custom_hr.api.save_site`, `custom_hr.api.tablet_allow`,
 `custom_hr.content_guard.content_change_decide`,
 `custom_hr.full_rights_api.owner_full_rights_decide`,
@@ -4054,7 +4054,7 @@ Log (subject `kill-switch`).
 
 ### The admin's phone: block a person now and the lists (owner, 6 December 2026)
 
-All four are for the admin (System Manager or Administrator) on their key phone (`phone_only` otherwise; an Apple
+All are for the admin (System Manager or Administrator) on their key phone (`phone_only` otherwise; an Apple
 sign-in never counts; others `not_allowed`). Lists are capped at 500. No names go into any push.
 
 #### `person_block` (POST)
@@ -4072,7 +4072,7 @@ within `decision_signature_seconds` of the first fingerprint does the whole bloc
 with a new request ID. One critical admin alert without a name
 ("A block of a person was not finished. ...") stays open until a block of that person is `done`. Recorded in the
 Activity Log (subject `block-person`); a critical alert when a step failed. Lifting: `face_phone_lift`,
-`tablet_allow`, and for the key a command on the server until the app has a call for it (`admin_tools.let_in_again`, [SOP](../../docs/sop/block-a-person-now.md)). `user` is matched as the database stores it, in any case (`HR@X` is
+`tablet_allow`, and for the key `person_unblock` below ([SOP](../../docs/sop/block-a-person-now.md)). `user` is matched as the database stores it, in any case (`HR@X` is
 `hr@x`), and every check and step uses the stored name. **Since P398 (owner, 25 December 2026):** the owner is never
 blocked (`owner_only`; it replaces P242 of 14 December), and a block of another administrator is the emergency pause
 (`administrator_pause` below: the answer also has `paused: true` and the step `api_key`), which only the owner lifts.
@@ -4080,6 +4080,39 @@ While a site has no owner at all, an administrator is blocked as before. Refusal
 `already_paused`. Refusals: `not_allowed`, `own_request`, `reason_needed`, `not_found`,
 `last_admin` (the person is an admin and no other admin with an enrolled phone key is left), `signin_service_error`
 (the sign-in service could not be read for that check), `phone_only`, `no_check_in`, `away_today`, `key_suspended`.
+
+#### `person_block_state` (GET) and `person_unblock` (POST): let a blocked person in again (P411, owner and MD, 28 December 2026)
+
+Both for the admin on their key phone, as the other calls here.
+
+`person_block_state` takes `user`, changes nothing and answers `user` and `blocked`. When `blocked` is true also `blocked_by` (the
+administrator's name), `blocked_at`, `reason` (null when it is not known: the page leaves it out), `block` (text, what `person_unblock`
+takes; it stands for all blocks that count now) and `may_unblock` (false for one's own account and while an administrator is paused). With
+several blocks it shows the newest. It reads the marks of blocks only (`Key Mark`), and it never says that HR suspended the person: an
+administrator does not read incidents. Refusals: `not_allowed`, `phone_only`, `not_found`.
+
+`person_unblock` takes `user`, `block`, `reason` (5 to 1,000 characters) and `request_id`. It is an approval (the day's check-in, the
+signature) and counts **only with signal**: later than `decision_signature_seconds` it is refused, with no setting. Send a second try with
+the same `request_id` **and the same `block`**.
+
+| Situation | Answer |
+|---|---|
+| The person is let in again | `code: done`, `user` |
+| ... and HR's suspension for an incident stays | the same, with `key_still_suspended: true`; HR's Lift then opens the key |
+| No block stands | `code: nothing_to_do`; nothing is done |
+| The same `request_id` after an answer | that answer with `repeated: true`; nothing is done, also when the person was blocked again |
+| A block came in since `block` was read | refused, `newer_block`; that block stays |
+| One's own account | refused, `own_request` |
+| An administrator is paused | refused, `admin_paused`: only the owner lifts that |
+| The sign-in service did not answer | refused, `signin_service_error`: the block stands; send the same again |
+| Someone decides about this person at the same moment, or the database undid it | refused, `in_progress`: the block stands; send the same again |
+
+Refusals also: `not_allowed`, `phone_only`, `reason_needed`, `not_found`, `no_check_in`, `away_today`, `key_suspended`, the codes of the
+signature and `request_id_mismatch` (the same `request_id` with other content). A refusal changes nothing and keeps nothing. When the key may have been opened although
+the block stands, the server suspends it once more; when that is not confirmed either, the admins get one critical alert without a name, and
+the Activity Log says who it is (subject `unblock-person: ... not finished`). `person_unblock` lets neither a face phone nor a tablet in again
+and does not enable a disabled account. Recorded in the Activity Log (`block-person: ... let in again`).
+The sentences of `newer_block`, `own_request`, `admin_paused` and `signin_service_error` are not agreed yet: go by the code.
 
 #### `admin_face_phones` (GET)
 

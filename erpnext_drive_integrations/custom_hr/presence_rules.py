@@ -588,6 +588,7 @@ METHOD_KINDS = {
     'outside_access.api.release': SIGNAL_ONLY,
     'custom_hr.api.hr_employee_relink': SIGNAL_ONLY,  # who a staff record belongs to: only with signal, no setting
     'custom_hr.api.person_block': OTHER,
+    'custom_hr.api.person_unblock': SIGNAL_ONLY,   # it lets somebody in: only with signal, no setting (P411)
     'custom_hr.api.pn_join': OTHER,
     'custom_hr.api.presence_incident_decide': OTHER,
     'custom_hr.api.tablet_allow': OTHER,

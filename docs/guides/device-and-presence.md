@@ -212,25 +212,39 @@ when no owner could be told, a critical alert says so and the Activity Log row r
 **Key Mark**: who, when, why), written in the key's step before the sign-in service is asked and kept also when that one fails. HR's Lift of an
 incident looks for it under the same lock as for other incidents. While one stands, the Lift closes the incident, sends nothing to the sign-in
 service and answers `key_kept_by_admin`; the phone says "Lifted. An admin's block stays." An administrator lets
-the person in again; until the app has a button for it, with a command on the server ([SOP](../sop/block-a-person-now.md), "Lifting the block"). The owner's
+the person in again (P411, below). The owner's
 lift of an administrator's pause leaves the key as it is too while such a mark stands. A face phone and a tablet are lifted as before. The lists are for the admin
 only (the face phones list also for the HR Head, who already removes and lifts a face phone; NP-14, 10 December
 2026) and from the key phone only (an Apple sign-in never counts), capped at 500, no names in any push. A tablet list
 that cannot be read is a refusal (`signin_service_error`), never an empty list. No operational setting: who may do
 it and the three steps are the product's rule.
 
-**Code.** `custom_hr/admin_tools.py` (`block_person`, `face_phone_list`, `blocked_tablets`, `request_trace`; on the server only `let_in_again` and
-`earlier_blocks`), `custom_hr/presence.py` (`held_by_mark`, `decide_incident`), the record type `Key Mark`,
+**An administrator lets a blocked person in again** (P411; owner and MD, 28 December 2026). On the key phone after the day's check-in, with a
+reason, never for oneself. The phone first asks who blocked the person, when and why. The rules:
+- **The blocks that were shown end, and no other one.** The phone sends back `block`, which stands for all blocks that counted when it asked. A block that
+  came in since then stays (`newer_block`); so does one after a second try with the same number.
+- **Only with signal.** A saved decision that arrives later could let in somebody who was blocked again meanwhile. No setting changes that.
+- **It fails closed.** The key is opened last. When the sign-in service does not answer, or the database undoes the call, the block stands and
+  the key is suspended once more; when that is not confirmed, one critical alert without a name goes to the admins.
+- **HR's suspension stays.** The answer says so (`key_still_suspended`), and HR's Lift then opens the key. The question before it does not
+  say it: an administrator does not read incidents (owner, 27 December 2026).
+- **Only the key.** A removed face phone, a blocked tablet and a disabled account stay as they are. An administrator's pause is lifted by the
+  owner only (`admin_paused`).
+- The command on the server (`let_in_again`) stays for when no administrator has a working key phone, and for a suspended key without a
+  mark. It does the same by the same code; `key_not_known` says that the sign-in service did not answer.
+
+**Code.** `custom_hr/admin_tools.py` (`block_person`, `face_phone_list`, `blocked_tablets`, `request_trace`, `block_state`, `unblock_person`; on the server only `let_in_again` and
+`earlier_blocks`; `UNBLOCK_TEXTS` holds the sentences that are not agreed yet), `custom_hr/presence.py` (`held_by_mark`, `decide_incident`), the record type `Key Mark`,
 `custom_hr/signin_service.py` (`blocked_tablets`, reading `attributes.app_keys_tablet_blocked`: `since`, `reason`),
 `phone_app/number_check.py` (`receiver_listing`, `receiver_add`, `receiver_remove`), `phone_app/signup.py`
 (`number_verified` on each `pending` item).
-Calls: `person_block`, `number_check_receiver_add`, `number_check_receiver_remove` (POST), `admin_face_phones`,
+Calls: `person_block`, `person_unblock`, `number_check_receiver_add`, `number_check_receiver_remove` (POST), `person_block_state`, `admin_face_phones`,
 `admin_blocked_tablets`, `admin_number_check_receivers`, `admin_request_trace` (GET; TR-1, P216: one person's newest app request outcomes, or that person's phone sign-ins, `portal/trace.py`, also
 the Desk report "App Request Trace"; each row also keeps the server's own time in ms, `server_ms` (P336), which neither shows; the person shown carries their name and role word, S4's `service.role_word` without
 a site: Admin, HR Head or none, none for a disabled account);
 what each takes and answers: [API.md](../../erpnext_drive_integrations/custom_hr/API.md). Refusal codes:
 `phone_only`, `not_allowed`, `own_request`, `reason_needed`, `not_found`, `last_admin`, `signin_service_error`, and
-those of every approval (`no_check_in`, `away_today`, `key_suspended`); for the trace also `person_needed`,
+those of every approval (`no_check_in`, `away_today`, `key_suspended`); for letting in again also `newer_block`, `admin_paused`, `in_progress`, and on the server `key_not_known`; for the trace also `person_needed`,
 `phone_mismatch`, `device_invalid`, `limit_invalid`. Tests: `tests/test_admin_phone_tools.py`, `tests/portal/test_request_trace.py`,
 `tests/test_number_check.py` (`TheAdminsPhone`).
 

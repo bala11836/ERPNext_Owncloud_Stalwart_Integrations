@@ -2041,13 +2041,120 @@ class Windows(OwnerSite):
             self.assertEqual(self.done(A, administrators.pause, B, 'seen again by somebody')['code'], 'partly')
         pause = self.state()['paused'][B]
         self.assertEqual((pause['by'], pause.get('lifted')), (A, None))
-        self.later(minutes=6)
+        self.calls.append(('lift', B))   # the unlocking whose answer was lost is carried out only now
+        tries = []
+
+        def suspends(user, why):
+            tries.append(user)
+            if len(tries) == 1:
+                raise signin_service.Unavailable('away')
+            self.calls.append(('suspend', user))
         with self.on_server(), mock.patch.object(signin_service, 'lift_suspension') as lifts, \
-                mock.patch.object(signin_service, 'suspend_key', side_effect=[signin_service.Unavailable('away'), True]) as locks:
+                mock.patch.object(signin_service, 'suspend_key', side_effect=suspends) as locks:
             for _ in range(3):
                 administrators.finish_lifts()
         self.assertEqual((lifts.call_count, locks.call_count), (0, 2), 'until it is known, and not after')
         self.assertEqual(set(self.state()['paused'][B]), {'by', 'at', 'reason'})
+
+    def incident(self, state, user=B):
+        self.world.committed.setdefault('Presence Incident', {})['INC-1'] = {'user': user, 'state': state}
+
+    def keys(self, user=B):
+        """The locks and unlocks of this person's key, oldest first."""
+        return [what for what, who, *_ in [c for c in self.calls if len(c) > 1] if who == user and what in ('suspend', 'lift')]
+
+    def test_a_lift_leaves_the_key_locked_while_hrs_incident_stands(self):
+        self.done(C, administrators.pause, B, 'taken over by somebody')
+        self.incident('Suspended')
+        self.assertEqual(self.done(OWNER, administrators.lift, B)['code'], 'done')
+        self.assertEqual((self.state()['paused'], self.keys()), ({}, ['suspend']), 'the pause goes, the key stays locked')
+
+    def test_an_incident_that_is_over_or_of_another_person_holds_no_key(self):
+        for state, user in (('Lifted', B), ('Cleared', B), ('Open', B), ('Suspended', C)):
+            with self.subTest(state=state, user=user):
+                self.done(C if user == B else A, administrators.pause, B, 'taken over by somebody')
+                self.incident(state, user)
+                self.done(OWNER, administrators.lift, B)
+                self.assertEqual((self.state()['paused'], self.keys()[-1]), ({}, 'lift'))
+
+    def test_a_key_that_hr_suspends_while_it_is_unlocked_is_locked_again(self):
+        from erpnext_drive_integrations.custom_hr import signin_service
+        self.done(C, administrators.pause, B, 'taken over by somebody')
+
+        def lifted(user, why):
+            self.calls.append(('lift', user))
+            self.incident('Suspended')
+        with mock.patch.object(signin_service, 'lift_suspension', lifted):
+            self.assertEqual(self.done(OWNER, administrators.lift, B)['code'], 'done')
+        self.assertEqual((self.state()['paused'], self.keys()), ({}, ['suspend', 'lift', 'suspend']))
+
+    def test_the_pause_stays_until_the_key_of_an_incident_is_known_to_be_locked(self):
+        from erpnext_drive_integrations.custom_hr import signin_service
+        away = signin_service.Unavailable('away')
+        with mock.patch.object(signin_service, 'suspend_key', side_effect=away):
+            self.done(C, administrators.pause, B, 'taken over by somebody')
+            self.incident('Suspended')
+            self.act(OWNER)
+            administrators.lift(B)
+            self.world.commit()
+            self.assertEqual(self.code(request_log.then), 'signin_service_error')
+        self.assertIn('lifted', self.state()['paused'][B])
+        self.later(minutes=6)
+        with self.on_server():
+            administrators.finish_lifts()
+        self.assertEqual((self.state()['paused'], self.keys()), ({}, ['suspend']))
+
+    def test_the_job_locks_the_key_of_every_standing_pause_that_is_not_locked(self):
+        from erpnext_drive_integrations.custom_hr import signin_service
+        with mock.patch.object(signin_service, 'suspend_key', side_effect=signin_service.Unavailable('away')):
+            self.assertEqual(self.done(C, administrators.pause, B, 'taken over by somebody')['code'], 'partly')
+            with self.on_server():
+                administrators.finish_lifts()
+        self.assertEqual(self.keys(), [])
+        with self.on_server():
+            administrators.finish_lifts()
+            administrators.finish_lifts()
+        self.assertEqual((self.keys(), list(self.state()['paused'])), (['suspend'], [B]), 'once, and the pause stands')
+
+    def test_a_person_without_an_account_there_is_not_reported_for_ever(self):
+        from erpnext_drive_integrations.custom_hr import signin_service
+        self.done(C, administrators.pause, B, 'taken over by somebody')
+        logged = []
+        with mock.patch.object(fake, 'log_error', lambda title=None, **_: logged.append(title)), self.on_server():
+            for says, lines in (('The sign-in service does not know this person.', 0), ('away', 1)):
+                with mock.patch.object(signin_service, 'suspension', side_effect=signin_service.Unavailable(says)):
+                    administrators.finish_lifts()
+                self.assertEqual(len(logged), lines, says)
+
+    def test_a_key_locked_by_the_job_while_the_pause_was_lifted_is_unlocked_again(self):
+        from erpnext_drive_integrations.custom_hr import signin_service
+        for incident, last in (('Lifted', 'lift'), ('Suspended', 'suspend')):
+            with self.subTest(incident=incident):
+                with mock.patch.object(signin_service, 'suspend_key', side_effect=signin_service.Unavailable('away')):
+                    self.done(C, administrators.pause, B, 'taken over by somebody')
+
+                def locks(user, why):
+                    self.calls.append(('suspend', user))
+                    if self.state()['paused']:   # the owner's lift is carried out in the middle of it
+                        self.incident(incident)
+                        with ownership.change() as state:
+                            state['paused'].pop(B)
+                        self.world.commit()
+                with mock.patch.object(signin_service, 'suspend_key', locks), self.on_server():
+                    administrators.finish_lifts()
+                self.assertEqual((self.state()['paused'], self.keys()[-1]), ({}, last))
+
+    def test_a_person_whose_lift_waits_may_be_paused_in_the_list_too(self):
+        def may():
+            self.act(A)
+            return next(each['may_pause'] for each in administrators.people()['items'] if each['user'] == B)
+        self.assertIs(may(), True)
+        self.done(C, administrators.pause, B, 'taken over by somebody')
+        self.assertIs(may(), False)
+        self.act(OWNER)
+        administrators.lift(B)
+        self.world.commit()
+        self.assertIs(may(), True)
 
     def test_a_step_that_failed_after_the_commit_lets_the_same_signature_pass_again(self):
         rid = '4f1c1a52-6f0e-4a63-9d5c-0c3b7f4f2a15'

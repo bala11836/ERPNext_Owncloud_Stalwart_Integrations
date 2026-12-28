@@ -534,7 +534,7 @@ def hide_secrets(response=None, request=None):
         return
     asked = CALLS if request is None else f"{getattr(request, 'path', '')} {form.get('cmd')}"
     headers = getattr(getattr(frappe.local, '_recorder', None), 'headers', None)
-    if (CALLS in asked or form.get('master_password')) and isinstance(headers, dict):
+    if (CALLS in asked or PHONE_CALLS in asked or form.get('master_password')) and isinstance(headers, dict):
         for name in headers:
             if str(name).lower() == DECISION_HEADER.lower():
                 headers[name] = '********'

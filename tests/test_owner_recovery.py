@@ -585,7 +585,7 @@ class NothingSecretInALog(Site):
                 return fake.local._recorder.headers
             finally:
                 del fake.local._recorder
-        for path, form in ((ownership.CALLS + 'owner_password_set', {}), ('/api/method/other', {'master_password': PASSWORD})):
+        for path, form in ((ownership.CALLS + 'owner_password_set', {}), ('/api/method/erpnext_drive_integrations.phone_app.mobile_signup.rekey_start', {}), ('/api/method/other', {'master_password': PASSWORD})):
             self.assertEqual(after(path, **form), {'X-Signed-Decision': '********', 'Accept': 'x'})
         self.assertEqual(after('/api/method/other')['X-Signed-Decision'], 'body.signature')
 

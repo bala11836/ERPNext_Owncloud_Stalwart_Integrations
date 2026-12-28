@@ -23,7 +23,7 @@ from erpnext_drive_integrations.notifications import service as notifications  #
 from erpnext_drive_integrations.custom_hr import (access, permissions, personal_data, personal_hooks,  # noqa: E402
                                                    personal_insights, personal_roles, personal_rules, presence)
 from erpnext_drive_integrations.custom_hr import personal_rules as rules  # noqa: E402
-from erpnext_drive_integrations.custom_hr import personal_told, presence, request_log  # noqa: E402
+from erpnext_drive_integrations.custom_hr import computer_changes, personal_told, presence, request_log  # noqa: E402
 from erpnext_drive_integrations.custom_hr import personal_window as window  # noqa: E402
 from erpnext_drive_integrations.admin_record import rules as record_rules  # noqa: E402
 from owner_site import gates  # noqa: E402
@@ -33,6 +33,9 @@ HR = 'hema@x'
 
 
 ASKED = 'Anna asks to read one personal record. Open the request to see which one and why.'
+
+
+REAL_CHECK = computer_changes.require_admin_computer     # the tests of one record put another in its place
 
 
 class Roles(OwnerSite):
@@ -834,6 +837,7 @@ class Windows(OwnerSite):
         self.pushed = []
         for patch in (mock.patch.object(presence, 'setting', side_effect=lambda key: self.numbers[key] if key in self.numbers else before(key)),
                       mock.patch.object(window, '_note', side_effect=lambda *a, **k: self.pushed.append((a, k))),
+                      mock.patch.object(computer_changes, 'require_admin_computer', lambda **_: (fake.session.user, {})),
                       mock.patch.object(fake, 'get_meta', self.meta, create=True), *self.phones()):
             patch.start()
             self.addCleanup(patch.stop)
@@ -887,8 +891,10 @@ class Windows(OwnerSite):
                   Row(fieldname='secret', label='Secret', fieldtype='Password')]
         return types.SimpleNamespace(fields=fields, has_field=lambda name: name in {f.fieldname for f in fields})
 
-    def asked(self, by=A):
-        return self.done(by, window.ask, 'Salary Slip', 'SLIP-1', self.WHY)['case']
+    def asked(self, by=A, kind='Salary Slip', name='SLIP-1'):
+        # Some tests open several cases of one record at a time, in place of several records: what is open refuses no question here.
+        with mock.patch.object(window, '_entries', lambda *a, **k: {}):
+            return self.done(by, window.ask, kind, name, self.WHY)['case']
 
     def later(self, **time):
         patch = mock.patch.object(gates, 'NOW', [gates.NOW[0] + datetime.timedelta(**time)])
@@ -1088,7 +1094,7 @@ class Windows(OwnerSite):
     def slip(self, employee=f'EMP-{PERSON}', by=HR, hold_back=None, kind='Salary Slip', **values):
         """An approved case about this employee: its ID. What was told before is forgotten."""
         self.world.committed.setdefault(kind, {})['TOLD'] = {'employee': employee, **values}
-        case = self.done(A, window.ask, kind, 'TOLD', self.WHY)['case']
+        case = self.asked(kind=kind, name='TOLD')
         self.done(by, window.decide, case, True, hold_back)
         self.world.notices.clear()
         return case
@@ -2267,7 +2273,7 @@ class Windows(OwnerSite):
         self.slip(hold_back='An investigation')
         for employee in (f'EMP-{A}', None):
             self.world.committed['Salary Slip']['TOLD'] = {'employee': employee}
-            case = self.done(A, window.ask, 'Salary Slip', 'TOLD', self.WHY)['case']
+            case = self.asked(name='TOLD')
             self.world.notices.clear()
             self.done(HR, window.decide, case, True, 'An investigation')
             self.assertEqual(self.notes('asks not to tell'), [], employee)
@@ -2536,6 +2542,111 @@ class Windows(OwnerSite):
         self.asked()
         self.act(A)
         self.assertEqual(self.code(window.ask, 'Salary Slip', 'SLIP-1', self.WHY), 'case_waits_already')
+
+    def test_a_record_that_is_open_already_is_not_asked_for_again(self):
+        case = self.asked()
+        self.done(HR, window.decide, case, True)
+        rang = len(self.rang)
+        self.act(A)
+        self.assertEqual(self.code(window.ask, 'Salary Slip', 'SLIP-1', self.WHY), 'case_waits_already')
+        self.assertEqual(len(self.rang), rang, 'nobody is asked twice')
+        self.done(A, window.ask, 'Salary Slip', 'SLIP-2', self.WHY)      # another record
+        self.done(B, window.ask, 'Salary Slip', 'SLIP-1', self.WHY)      # another administrator
+        self.done(A, window.finish, case)
+        again = self.done(A, window.ask, 'Salary Slip', 'SLIP-1', self.WHY)['case']      # over: asked anew
+        self.done(HR, window.decide, again, True)
+        self.later(minutes=61)
+        self.done(A, window.ask, 'Salary Slip', 'SLIP-1', self.WHY)
+
+    def test_a_try_with_a_number_that_does_not_exist_is_written_down(self):
+        self.act(A)
+        self.pushed.clear()
+        self.assertEqual(self.code(window.ask, 'Salary Slip', 'SLIP-77', self.WHY), 'record_not_found')
+        self.assertEqual(self.pushed, [(('refused', 'Salary Slip', 'SLIP-77', None), {'code': 'record_not_found'})])
+
+    def test_asking_and_reading_need_the_own_computer_signed_in_with_the_key_phone(self):
+        case = self.asked()
+        self.done(HR, window.decide, case, True)
+        calls = ((window.ask, 'Salary Slip', 'SLIP-2', self.WHY), (window.mine,), (window.read, case))
+
+        def refused(code):
+            def check(**_):
+                fake.local.response['code'] = code
+                raise fake.PermissionError(code)
+            return mock.patch.object(computer_changes, 'require_admin_computer', check)
+        read = len(self.pushed)
+        for code in ('computer_only', 'sign_in_again'):
+            with refused(code):
+                for call in calls:
+                    self.act(A)
+                    self.assertEqual(self.code(*call), code, call[0].__name__)
+                self.act(PERSON)
+                self.assertEqual(self.code(window.mine), 'administrator_unknown', 'who is no administrator reads that')
+        self.assertEqual(len(self.pushed), read, 'nothing was opened and nobody asked')
+        with refused('computer_only'):
+            self.done(A, window.finish, case)     # it only takes away: from anywhere
+        self.assertEqual(self.world.committed['Personal Data Case'][case]['state'], 'Ended')
+
+    def test_the_real_check_of_the_computer_stands_behind_it(self):
+        from erpnext_drive_integrations.portal import mobile, sso
+        case = self.asked()
+        self.done(HR, window.decide, case, True)
+        real = REAL_CHECK
+        day = {'device': 'qr', 'created': 1}
+        for name, token, record, late, code in (('the app', object(), day, False, 'computer_only'), ('no sign-in with the key phone', None, None, False, 'computer_only'),
+                                                ("a phone's browser", None, {'device': 'phone'}, False, 'computer_only'), ('too long ago', None, day, True, 'sign_in_again'),
+                                                ('the own computer', None, day, False, None)):
+            with self.subTest(name), mock.patch.object(computer_changes, 'require_admin_computer', real), mock.patch.object(mobile, 'token_binding_now', lambda: token), \
+                    mock.patch.object(fake, 'get_request_header', lambda *a: None, create=True), mock.patch.object(sso, 'session_subject', lambda: record and 'sub'), \
+                    mock.patch.object(sso, 'current_record', lambda: record), mock.patch.object(computer_changes, '_too_long_ago', lambda row: late):
+                self.act(A, 'qr')
+                if code:
+                    self.assertEqual(self.code(window.read, case), code)
+                else:
+                    self.assertEqual(window.read(case)['record_name'], 'SLIP-1')
+
+    def test_the_end_has_its_zone_and_the_seconds_left_and_the_record_its_person(self):
+        self.world.committed['Employee']['EMP-1'] = {'employee_name': 'Some One'}
+        case = self.asked()
+        self.done(HR, window.decide, case, True)
+        self.later(minutes=20)
+        self.act(A)
+        found, (row,) = window.read(case), window.mine()['cases']
+        end = ownership.when(ownership.readable()['open'][case]['until'])
+        for each in (found, row):
+            until = datetime.datetime.fromisoformat(each['until'])
+            self.assertIsNotNone(until.tzinfo)
+            self.assertEqual((until, each['left_s']), (end.replace(microsecond=0), 40 * 60))
+        self.assertEqual(found['whose'], 'Some One')
+        self.world.committed['Salary Slip']['SLIP-9'] = {'employees': [Row(doctype='Payroll Employee Detail', employee=e) for e in ('EMP-1', 'EMP-2')]}
+        several = self.done(A, window.ask, 'Salary Slip', 'SLIP-9', self.WHY)['case']
+        self.done(HR, window.decide, several, True)
+        self.act(A)
+        self.assertIsNone(window.read(several)['whose'], 'about several people')
+        self.assertNotIn('whose', str(window.mine()), 'the list names nobody')
+
+    def test_the_list_says_who_closed_it(self):
+        def said(case):
+            self.act(A)
+            row = next(row for row in window.mine()['cases'] if row['name'] == case)
+            return row['state'], row['closed_by'], row['closed_by_name'], row['until'], row['left_s']
+        head = ownership.full_name(HR)
+        case = self.asked()
+        self.assertEqual(said(case), ('Waiting', None, None, None, None))
+        self.done(A, window.finish, case)
+        self.assertEqual(said(case), ('Ended', 'you', None, None, None))
+        case = self.asked()
+        self.done(HR, window.decide, case, False)
+        self.assertEqual(said(case), ('Refused', 'other', head, None, None))
+        case = self.asked()
+        self.done(HR, window.decide, case, True)
+        self.done(HR, window.finish, case)
+        self.assertEqual(said(case), ('Ended', 'other', head, None, None))
+        case = self.asked()
+        self.done(HR, window.decide, case, True)
+        self.later(minutes=61)
+        self.done(A, window._end_what_is_over, A)     # their own request came upon it: not their act
+        self.assertEqual(said(case), ('Ended', 'system', None, None, None))
 
     def test_a_changed_row_opens_nothing(self):
         case = self.asked()

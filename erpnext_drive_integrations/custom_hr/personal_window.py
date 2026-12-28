@@ -119,6 +119,15 @@ def _administrator(user):
     return found
 
 
+def _at_the_computer():
+    """An administrator on their own computer, signed in there with the key phone, as for `question`: never an app token, an API key, a session
+    without that sign-in or a phone's browser. A session that somebody else got hold of asks for and reads nothing."""
+    from erpnext_drive_integrations.custom_hr import computer_changes
+    user = _administrator(frappe.session.user)   # first: who is none reads that, whatever they sit at
+    computer_changes.require_admin_computer()
+    return user
+
+
 def _reason(reason):
     from erpnext_drive_integrations.custom_hr import computer_changes
     if not str(reason or '').strip():
@@ -129,7 +138,7 @@ def _reason(reason):
 def ask(record_type, record_name, reason):
     """An administrator asks to read one record. Nothing opens; who can answer is told."""
     from erpnext_drive_integrations.custom_hr import access, personal_who
-    user = _administrator(frappe.session.user)
+    user = _at_the_computer()
     if not frappe.conf.get(ANSWERED):
         refuse('answers_not_ready')   # nobody could answer: no question that waits, and nobody is told
     reason = _reason(reason)
@@ -137,7 +146,10 @@ def ask(record_type, record_name, reason):
     if record_type != 'Employee' and record_type not in rules.KIND_OF:
         refuse('record_type_not_personal', frappe.ValidationError)
     if not frappe.db.exists(record_type, record_name):
+        _note('refused', record_type, record_name, None, code='record_not_found')   # whoever tries numbers learns which records there are
         refuse('record_not_found', frappe.ValidationError)
+    if any(entry['kind'] == RECORD and (entry['type'], entry['name']) == (record_type, record_name) for entry in _entries(user).values()):
+        refuse('case_waits_already', frappe.ValidationError)   # it is open for them already: nobody is asked twice
     if frappe.get_all(DOCTYPE, filters={'administrator': user, 'state': WAITING, 'record_type': record_type,
                                         'record_name': record_name}, pluck='name'):
         refuse('case_waits_already', frappe.ValidationError)
@@ -192,7 +204,7 @@ def _ring_who_answers(row):
 def read(case):
     """The one record of an open case, as values: no files, pictures or passwords. Every read is written down, and at the first one the person is told."""
     from erpnext_drive_integrations.custom_hr import personal_told, personal_who
-    user = _administrator(frappe.session.user)
+    user = _at_the_computer()
     entry = _entries(user).get(str(case or ''))
     if not entry or entry['kind'] != RECORD:
         _note('refused', None, None, case, code='case_closed')
@@ -206,10 +218,17 @@ def read(case):
         _note('refused', entry['type'], entry['name'], case, code='case_closed')
         frappe.db.commit()   # the refusal undoes the request, and nothing else was written in it
         refuse('case_closed')
-    _note('open', entry['type'], entry['name'], case, whose=personal_who.whose(doc), by=ownership.full_name(entry['approver']))
+    whose = personal_who.whose(doc)
+    _note('open', entry['type'], entry['name'], case, whose=whose, by=ownership.full_name(entry['approver']))
     personal_told.first_read(case, _row(case), doc)
-    return {'code': 'done', 'case': case, 'record_type': entry['type'], 'record_name': entry['name'],
-            'until': ownership.shown(entry['until']), 'fields': _values(doc)}
+    return {'code': 'done', 'case': case, 'record_type': entry['type'], 'record_name': entry['name'], 'whose': whose,
+            **_ends(ownership.when(entry['until'])), 'fields': _values(doc)}
+
+
+def _ends(until):
+    """When it ends, for a computer: the moment with its zone, and the seconds left, so that a wrong clock there counts right."""
+    return {'until': until.astimezone(ownership.zone()).isoformat(timespec='seconds'),
+            'left_s': max(0, int((until - ownership.now()).total_seconds()))}
 
 
 def _values(doc, inside=True):
@@ -227,9 +246,25 @@ def _values(doc, inside=True):
 
 
 def mine():
-    """An administrator's own questions and windows, newest first."""
-    user = _administrator(frappe.session.user)
-    return {'cases': [_public(row) for row in _rows({'administrator': user})]}
+    """An administrator's own questions and windows, newest first. `until` and `left_s` for what is open now, else null; `closed_by`: `you`,
+    `other` (with `closed_by_name`: who refused or ended it) or `system` (its time was over, or it became the owner's to answer)."""
+    user = _at_the_computer()
+    entries, found = _entries(user), []
+    for row in _rows({'administrator': user}, [*FIELDS, 'closed_by']):
+        ends = _ends(ownership.when(entries[row.name]['until'])) if row.name in entries else {'until': None, 'left_s': None}
+        found.append(_public(row) | ends | _closed_by(row, user))
+    return {'cases': found}
+
+
+def _closed_by(row, user):
+    if row.state not in (REFUSED, ENDED):
+        return {'closed_by': None, 'closed_by_name': None}
+    if row.closed_because not in ('refused', 'withdrawn', 'finished') or not row.closed_by or row.closed_by in ownership.SERVER:
+        # Whose request or job came upon it first is written there: nobody's act.
+        return {'closed_by': 'system', 'closed_by_name': None}
+    if owner_rules.one_account(row.closed_by, user):
+        return {'closed_by': 'you', 'closed_by_name': None}
+    return {'closed_by': 'other', 'closed_by_name': ownership.full_name(row.closed_by)}
 
 
 # ---------- who answers for one record ----------
@@ -884,8 +919,8 @@ def _locked(case):
     return row
 
 
-def _rows(filters):
-    return frappe.get_all(DOCTYPE, filters=filters, fields=FIELDS, order_by='creation desc', limit=100)
+def _rows(filters, fields=None):
+    return frappe.get_all(DOCTYPE, filters=filters, fields=fields or FIELDS, order_by='creation desc', limit=100)
 
 
 def _public(row):

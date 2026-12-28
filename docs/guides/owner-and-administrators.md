@@ -319,6 +319,10 @@ It replaces decisions 13 and 26 of 1 December 2026 ("the HR Head and the admin")
   - No HR Head who can sign in and is no administrator: the question is refused at once (`no_hr_head`), and one that waits stays closed. The owner and the
     administrators do not step in; the owner gives somebody the role HR Head.
   - Who may answer is looked at anew when the question is asked, started on a computer and signed.
+  - **Asking and reading work only on the administrator's own computer,** signed in there with the key phone (`computer_only`, `sign_in_again`), as the answer at a
+    computer does: a session that somebody else got hold of, an app or a key reads nothing. Ending works from anywhere: it only takes away. A record that is open for
+    this administrator already is not asked for again (`case_waits_already`). A try with a record number that does not exist is written in the record of what
+    administrators do, because the answer tells which numbers there are.
   - The owner gets no message; each case that was read is a line in the Monday report, under "Normal": what was read, whose record it was, when, and who
     approved it. The read is written with `whose` and `by` (names) for that sentence.
   - **The person is told at once** (owner, 27 December 2026: "tell her at once"; `personal_told.py`), once for each approved case, at the first reading:

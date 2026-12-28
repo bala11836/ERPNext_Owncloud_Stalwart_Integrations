@@ -163,6 +163,9 @@ colleague signs the app and we exchange the keys after the development", 1 Decem
   running, chat alerts stop until the person opens Chat again. The build needs two private values, the alert
   gateway's address as the chat server calls it (`erpChatAlertsUrl`) and the app's ID there (`erpChatAlertsApp`, the
   stack's `ALERTS_APP_ID`); without them there are no chat alerts and nothing else changes.
+- **Chat after a time without a signal** (owner, 27 December 2026; P406): the app reads the older messages of each room again by
+  itself. A room that shows nothing yet says "Reading." or "The conversations could not be read yet. The app tries again by
+  itself."; "No conversations yet." means that there are none. An open conversation stays open and keeps the typed text.
 - **A new role shows while the app is open** (owner and MD, 25 December 2026; P396): when a person's role, place in a site's
   team or account changed, their phone is told, and the open app reads the start answer again. New pages appear at once and
   one line says "Your access has changed. The app is up to date."; what is typed on the open page stays. A page they may no longer

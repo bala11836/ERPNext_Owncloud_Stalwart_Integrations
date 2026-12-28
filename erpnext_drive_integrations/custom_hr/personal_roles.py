@@ -307,6 +307,7 @@ def take(state, user, roles):
     from erpnext_drive_integrations.custom_hr import administrators
     doc = frappe.get_doc('User', user)
     doc.set('roles', _without(doc.get('roles'), set(roles)))
+    doc.flags.ignore_links = True   # an old link of the account that leads nowhere (a removed app's role) must not keep these roles on it
     with administrators._authority():
         doc.save(ignore_permissions=True)
     for role in roles:

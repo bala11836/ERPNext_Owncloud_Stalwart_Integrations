@@ -36,11 +36,10 @@ def bot():
 def install():
     """The person's chat name on their User record: set by an administrator until the sign-up service does it
     (P82). It is made once (`firstname.initial`) and not changed afterwards."""
-    from frappe.custom.doctype.custom_field.custom_field import create_custom_fields
-    create_custom_fields({'User': [dict(
+    from erpnext_drive_integrations.migrate_steps import own_fields
+    own_fields({'User': [dict(
         fieldname=CHAT_NAME_FIELD, label='Chat name', fieldtype='Data', insert_after='username', unique=1,
-        no_copy=1, description='firstname.initial, as held by the sign-in service. Never changed once used.')]},
-        update=True)
+        no_copy=1, description='firstname.initial, as held by the sign-in service. Never changed once used.')]})
 
 
 def validate_user(doc, method=None):

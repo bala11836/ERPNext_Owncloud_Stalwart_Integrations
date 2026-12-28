@@ -51,7 +51,7 @@ print("LOOK" + json.dumps({
   "complete": frappe.is_setup_complete(), "holders": administrators.holders(),
   "admins": state.get("admins") if isinstance(state, dict) else str(state),
   "roles": {u: frappe.get_all("Has Role", filters={"parent": u, "parenttype": "User"}, pluck="role") for u in frappe.get_all("User", pluck="name")},
-  "errors": frappe.get_all("Error Log", fields=["method", "error"], order_by="creation asc"),
+  "errors": frappe.get_all("Error Log", fields=["name", "method", "error"], order_by="creation asc", limit=0),
 }, default=str))
 frappe.db.commit()
 '''
@@ -68,6 +68,20 @@ def in_the_site(code):
     if not line:
         sys.exit(f'STOPPED: the site cannot be read\n{done.stderr[-4000:]}')
     return json.loads(line[4:])
+
+
+KNOWN = set()   # the error log's rows that were looked at
+
+
+def nothing_only_logged(when, now, expected=()):
+    """A step that failed, was logged and passed over looks like a good update from outside: it is a failure here. `expected`: the beginnings of
+    the titles this turn must write."""
+    new = [row for row in now['errors'] if row['name'] not in KNOWN]
+    KNOWN.update(row['name'] for row in now['errors'])
+    wrong = [row for row in new if not str(row['method']).startswith(tuple(expected))]
+    check(f'{when}: no step only wrote an error into the log', not wrong, '\n'.join(f"{row['method']}\n{str(row['error'])[-1500:]}" for row in wrong))
+    for each in expected:
+        check(f'{when}: the log names "{each}"', any(str(row['method']).startswith(each) for row in new), [row['method'] for row in new])
 
 
 def settings_are_well(when, now, stamp=None):
@@ -127,10 +141,13 @@ def main():
     check('the formats of India are set although no language is chosen', now['number_format'] == '#,##,###.##' and not now['language'],
           (now['number_format'], now['language']))
     settings_are_well('after the install', now)
+    nothing_only_logged('after the install', now)
     stamp = now['stamp']
     print('The first migrate')
     frappe_command('--site', SITE, 'migrate', '--skip-search-index')
-    settings_are_well('after the first migrate', look(), stamp)
+    now = look()
+    settings_are_well('after the first migrate', now, stamp)
+    nothing_only_logged('after the first migrate', now)
 
     print('The setup wizard, over the web')
     web = open('/bench/logs/web.txt', 'w')
@@ -233,13 +250,19 @@ def over_the_web(stamp):
         check(f'a company in {country}', answer.status_code == 200, (answer.status_code, answer.text[-1500:]))
 
     records.ticked_before(check, in_the_site)
+    import old_rows
+    old_rows.put(check, in_the_site)
+    KNOWN.update(row['name'] for row in look()['errors'])   # of the work over the web until here
     print('Two more migrates')
     for turn in ('second', 'third'):
         frappe_command('--site', SITE, 'migrate', '--skip-search-index')
         now = look()
         settings_are_well(f'after the {turn} migrate', now, stamp)
+        nothing_only_logged(f'after the {turn} migrate', now, old_rows.LOGGED if turn == 'second' else ())
         check(f'after the {turn} migrate: the same administrator', now['holders'] == [FIRST] == now['admins'], (now['holders'], now['admins']))
         records.gone_after(check, in_the_site)
+        if turn == 'second':
+            old_rows.seen(check, in_the_site)
     print('The error log of the site:')
     for row in now['errors']:
         print('   ', row['method'], '|', str(row['error']).strip().splitlines()[-1][:300] if row['error'] else '')

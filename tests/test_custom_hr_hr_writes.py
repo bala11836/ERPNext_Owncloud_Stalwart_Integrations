@@ -1195,10 +1195,10 @@ class Calls(unittest.TestCase):
                                                                              self.settings.__setitem__(key, value))
         self.site.frappe.utils = types.SimpleNamespace(now=lambda: '2026-12-18 09:00:00.123456', nowdate=lambda: '2026-12-18')
         self.site.put(doctype='DocType', name='Leave Allocation')
-        fields = types.ModuleType('frappe.custom.doctype.custom_field.custom_field')
-        fields.create_custom_fields = lambda spec, update=False: None
+        fields = types.ModuleType('erpnext_drive_integrations.migrate_steps')
+        fields.own_fields = lambda spec: None
         from erpnext_drive_integrations.custom_hr import app_settings
-        with mock.patch.dict(sys.modules, {'frappe.custom.doctype.custom_field.custom_field': fields}), \
+        with mock.patch.dict(sys.modules, {fields.__name__: fields}), \
                 mock.patch.object(app_settings, 'record_version', create=True) as recorded:
             self.w.install()
             self.site.frappe.utils = types.SimpleNamespace(now=lambda: '2027-01-05 10:00:00', nowdate=lambda: '2027-01-05')

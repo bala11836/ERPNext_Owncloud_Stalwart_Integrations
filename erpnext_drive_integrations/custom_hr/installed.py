@@ -657,6 +657,7 @@ def _role(user, role, give):
         doc.append('roles', {'role': role})
     else:
         doc.set('roles', [row for row in doc.get('roles') or [] if row.get('role') != role])
+        doc.flags.ignore_links = True   # as in personal_roles.take
     with administrators._authority():
         admin_phone._save_account(doc)
     if give != (role in {row.get('role') for row in doc.get('roles') or []}):

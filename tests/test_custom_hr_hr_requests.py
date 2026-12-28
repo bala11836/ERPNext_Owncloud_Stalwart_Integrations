@@ -1034,9 +1034,9 @@ class Calls(unittest.TestCase):
         name = self.made(SHIFT)['name']
         self.assertNotIn(self.r.MARK, self.site.docs[(SHIFT, name)])
         self.site.put(doctype='DocType', name=SHIFT)
-        made = types.ModuleType('frappe.custom.doctype.custom_field.custom_field')
-        made.create_custom_fields = lambda fields, update=False: self.flags.setdefault('fields', fields)
-        with mock.patch.dict(sys.modules, {'frappe.custom.doctype.custom_field.custom_field': made}):
+        made = types.ModuleType('erpnext_drive_integrations.migrate_steps')
+        made.own_fields = lambda fields: self.flags.setdefault('fields', fields)
+        with mock.patch.dict(sys.modules, {made.__name__: made}):
             self.r.install()
         self.assertEqual(self.flags['fields'], {SHIFT: [self.r.MARK_FIELD]})
         self.assertEqual((self.site.docs[(SHIFT, name)][self.r.MARK], self.site.docs[(SHIFT, name)]['modified']),

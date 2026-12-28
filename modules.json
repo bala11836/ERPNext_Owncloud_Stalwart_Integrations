@@ -182,6 +182,7 @@
         "erpnext_drive_integrations/hooks.py",
         "erpnext_drive_integrations/bootstrap.py",
         "erpnext_drive_integrations/settings_fill.py",
+        "erpnext_drive_integrations/migrate_steps.py",
         "erpnext_drive_integrations/migration.py",
         "erpnext_drive_integrations/modules.txt",
         "erpnext_drive_integrations/patches.txt",
@@ -193,6 +194,7 @@
         "erpnext_drive_integrations/public/plain-background.svg",
         "tests/test_hook_composition.py",
         "tests/test_settings_fill.py",
+        "tests/test_migrate_steps.py",
         "tests/test_hook_asset_paths.py",
         "tests/test_js_call_methods.py",
         "tests/test_frappe_mcp_off.py"
@@ -201,6 +203,7 @@
       "tests": [
         "tests/test_hook_composition.py",
         "tests/test_settings_fill.py",
+        "tests/test_migrate_steps.py",
         "tests/test_hook_asset_paths.py",
         "tests/test_js_call_methods.py",
         "tests/test_frappe_mcp_off.py"

@@ -802,8 +802,8 @@ def install():
     the time would count as written around the page (P403): not used, reported, and set again by every migrate."""
     if not frappe.db.exists('DocType', ALLOCATION):
         return
-    from frappe.custom.doctype.custom_field.custom_field import create_custom_fields
-    create_custom_fields({ALLOCATION: ALLOCATION_FIELDS, EMPLOYEE: LINK_FIELDS}, update=True)
+    from erpnext_drive_integrations.migrate_steps import own_fields
+    own_fields({ALLOCATION: ALLOCATION_FIELDS, EMPLOYEE: LINK_FIELDS})
     from erpnext_drive_integrations.custom_hr import app_settings, presence
     if not presence.setting(STAMP_SINCE):
         since = str(frappe.utils.now())[:19]

@@ -22,8 +22,15 @@ else:
 for form in ("Supplier", "Department"):
     put("Custom Field", name=form + "-custom_old_note", dt=form, fieldname="custom_old_note", label="Old note", fieldtype="HTML", link_filters=json.dumps({"not": "a list"}))
 frappe.db.set_value("Custom Field", "Supplier-hov_cin", "label", "Old label")
-# a row of rights without any right, on a record type where we give two roles theirs
-put("Custom DocPerm", parent="Task", parenttype="DocType", parentfield="permissions", role="Sales User", permlevel=0, if_owner=0, read=0, write=0, create=0)
+# a row without any right among the rows the record type itself has (Frappe checks these, not the site's own), and one of our rights taken away
+put("DocPerm", parent="Task", parenttype="DocType", parentfield="permissions", role="Sales User", permlevel=0, if_owner=0, read=0, write=0, create=0)
+frappe.db.set_value("Custom DocPerm", {"parent": "Task", "role": "Project Coordinator", "permlevel": 0}, "write", 0)
+from frappe.core.doctype.doctype.doctype import validate_permissions_for_doctype
+try:
+    validate_permissions_for_doctype("Task")
+    refused = False
+except frappe.ValidationError:
+    refused = True
 # an open assignment of a pay slip that was deleted, and an account that holds the owner's role and a role that is gone
 put("ToDo", status="Open", description="Old", reference_type="Salary Slip", reference_name="GONE-1", allocated_to=THIRD, assigned_by="Administrator")
 for role in ("Owner Records", "Old App User"):
@@ -33,7 +40,7 @@ for page, box in EMPTIED.items():
     frappe.db.delete("Singles", {"doctype": page, "field": box})
     frappe.db.sql("INSERT INTO `tabSingles` (doctype, field, value) VALUES (%s, %s, '')", (page, box))
 frappe.db.commit(); frappe.clear_cache()
-print("LOOK" + json.dumps(frappe.db.count("Logs To Clear", {"ref_doctype": ["like", "Old %"]})))
+print("LOOK" + json.dumps([frappe.db.count("Logs To Clear", {"ref_doctype": ["like", "Old %"]}), refused]))
 '''
 
 SEEN = START + '''
@@ -50,7 +57,7 @@ print("LOOK" + json.dumps({
   "label": frappe.db.get_value("Custom Field", "Supplier-hov_cin", "label"),
   "tracked": frappe.get_meta("Department").track_changes,
   "rights": len(frappe.get_all("Custom DocPerm", filters={"parent": "Task", "role": ["in", ["Projects Manager", "Project Coordinator"]], "write": 1})),
-  "old_right": len(frappe.get_all("Custom DocPerm", filters={"parent": "Task", "role": "Sales User", "permlevel": 0, "read": 0})),
+  "old_right": frappe.db.count("DocPerm", {"parent": "Task", "role": "Sales User", "permlevel": 0, "read": 0}),
   "assigned": pick("ToDo", "status", reference_name="GONE-1"),
   "roles": pick("Has Role", "role", parent=THIRD, parenttype="User"),
 }))
@@ -58,7 +65,7 @@ print("LOOK" + json.dumps({
 
 AWAY = START + '''
 frappe.db.delete("Custom Field", {"fieldname": "custom_old_note"})
-frappe.db.delete("Custom DocPerm", {"parent": "Task", "role": "Sales User", "permlevel": 0, "read": 0})
+frappe.db.delete("DocPerm", {"parent": "Task", "role": "Sales User", "permlevel": 0, "read": 0})
 frappe.db.delete("Has Role", {"parent": THIRD, "role": "Old App User"})
 frappe.db.delete("ToDo", {"reference_name": "GONE-1"})
 frappe.db.commit(); frappe.clear_cache(); print("LOOK1")
@@ -66,7 +73,9 @@ frappe.db.commit(); frappe.clear_cache(); print("LOOK1")
 
 
 def put(check, in_the_site):
-    check('the trial itself: two rows of record types that are gone', in_the_site(PUT) == 2)
+    gone, refused = in_the_site(PUT)
+    check('the trial itself: two rows of record types that are gone', gone == 2, gone)
+    check('the trial itself: Frappe refuses the rights of Task as they are now', refused)
 
 
 def seen(check, in_the_site):
@@ -80,7 +89,7 @@ def seen(check, in_the_site):
     check('and no settings page has an empty box', now['empty'] == {}, now['empty'])
     check('our field is put back beside an old one that does not pass, which stays', now['label'] == 'CIN' and now['old_fields'] == 2, (now['label'], now['old_fields']))
     check('the history of departments is on', now['tracked'], now['tracked'])
-    check('both project roles have their right, and the odd row stays', now['rights'] >= 2 and now['old_right'] == 1, (now['rights'], now['old_right']))
+    check('the right that was taken from a project role is back, and the odd row stays', now['rights'] == 2 and now['old_right'] == 1, (now['rights'], now['old_right']))
     check('the assignment of a pay slip that is gone is closed', now['assigned'] == ['Cancelled'], now['assigned'])
     check("the owner's role is off the account, though it holds a role that is gone", 'Owner Records' not in now['roles'] and 'Old App User' in now['roles'], now['roles'])
     in_the_site(AWAY)

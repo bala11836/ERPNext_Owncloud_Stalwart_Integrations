@@ -32,6 +32,7 @@ class Steps(unittest.TestCase):
         frappe.db.get_value = lambda doctype, where, field: self.kept.get((where['dt'], where['fieldname']))
         frappe.get_meta = lambda doctype: types.SimpleNamespace(has_field=lambda name: name in self.of_the_form)
         frappe.get_traceback = lambda: 'the trace'
+        frappe._ = lambda text: {'Our label': 'Unser Feld'}.get(text, text)
         frappe.log_error = lambda title=None, message=None: self.events.append(f'log {title}')
         self.field = types.ModuleType('custom_field')
         self.field.create_custom_fields = self.create
@@ -52,7 +53,7 @@ class Steps(unittest.TestCase):
         if answer:
             raise answer
 
-    FIELDS = {'Supplier': [{'fieldname': 'ours', 'fieldtype': 'Data'}]}
+    FIELDS = {'Supplier': [{'fieldname': 'ours', 'label': 'Our label', 'fieldtype': 'Data'}, {'fieldname': 'rows', 'fieldtype': 'Table', 'options': 'Our Row'}]}
 
     def test_a_step_that_works(self):
         self.assertEqual(self.steps.go_on(lambda a: a + 1, 1), 2)
@@ -83,16 +84,25 @@ class Steps(unittest.TestCase):
         self.assertEqual(self.events, ['point own_fields', 'create False True'])
 
     def test_our_fields_beside_an_old_one_that_does_not_pass(self):
-        for kept in ({}, {('Supplier', 'ours'): 'Data'}):
-            self.events, self.kept, self.answers = [], kept, [Refused('another field')]
-            self.of_the_form = set(['ours'] if kept else [])
-            self.steps.own_fields(self.FIELDS)
+        for kept in ({}, {('Supplier', 'ours'): 'Data', ('Supplier', 'rows'): 'Table'}):
+            self.events, self.kept, self.answers = [], kept, [Refused('Invalid Filters for field <strong>Colours</strong>')]
+            self.of_the_form = set(['ours', 'rows'] if kept else [])
+            with mock.patch('builtins.print') as printed:
+                self.steps.own_fields(self.FIELDS)
+            printed.assert_called_once_with('Fields made although an older one does not pass: Supplier')
             self.assertEqual(self.events, ['point own_fields', 'create False True', 'back own_fields', 'create True True',
                                            'log Fields made although an older one does not pass: Supplier'])
 
+    def test_a_message_that_names_one_of_ours_stops_the_update(self):
+        for said in ('Fieldname <b>ours</b> is no good', 'Supplier: Our label cannot be unique', 'Unser Feld: falsch', 'DocType Our Row not found'):
+            self.events, self.answers = [], [Refused(said)]
+            with self.assertRaises(Refused):
+                self.steps.own_fields(self.FIELDS)
+            self.assertEqual(self.events, ['point own_fields', 'create False True', 'back own_fields'], said)
+
     def test_what_is_wrong_with_ours_stops_the_update(self):
         for kept, form in (({('Supplier', 'ours'): 'Link'}, {'ours'}), ({}, {'ours'})):   # another type; the app has that name now
-            self.events, self.kept, self.of_the_form, self.answers = [], kept, form, [Refused('ours')]
+            self.events, self.kept, self.of_the_form, self.answers = [], kept, form, [Refused('another')]
             with self.assertRaises(Refused):
                 self.steps.own_fields(self.FIELDS)
             self.assertNotIn('create True True', self.events)

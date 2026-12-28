@@ -26,7 +26,7 @@ def coordinator_permissions():
         if not frappe.db.exists("Custom DocPerm", {"parent": doctype, "role": role, "permlevel": 0}):
             add_permission(doctype, role, 0)  # copies the standard rules first, then adds this role
         for right in rights:
-            update_permission_property(doctype, role, 0, right, 1, validate=False)   # an old row of somebody else would refuse ours
+            update_permission_property(doctype, role, 0, right, 1, validate=False)   # else Frappe checks every row the record type itself has
 
 
 def baseline_fields():

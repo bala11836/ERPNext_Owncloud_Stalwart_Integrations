@@ -181,6 +181,7 @@ were removed long ago; and a second step failed without anybody seeing it.
 
 - **Rows of removed record types leave Frappe's "Log Settings"**, with one line in the error log; other people's log days stay.
 - **Our own fields and rights are put back** also beside an old one that Frappe refuses today; what was found is in the error log.
+  When Frappe's message names one of our own fields, the update stops.
 - **Steps of comfort** (menu links) are undone, reported and passed over. **Steps that keep something closed stop the update.**
 - **Empty settings boxes are filled again** with the value that already applies (Frappe changed the values we handed it).
 - **The "New site" check** holds such old rows, and fails on a failure that was only logged.

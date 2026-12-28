@@ -717,6 +717,9 @@ class Notify(Second):
             for tries in range(2, 6):
                 self.assertEqual(MAILS, [], 'mailed before the tries were used up')
                 self.assertEqual(TABLES[rules.MESSAGE][answer['message']]['delivery'], rules.WAITING)
+                minute()
+                minute()    # both jobs, and again in the same minute: one try
+                base.next_minute()
                 service.heal()
             row = TABLES[rules.MESSAGE][answer['message']]
             self.assertEqual((row['delivery'], row['failure'], row['tries'], row['fallback']),
@@ -735,11 +738,86 @@ class Notify(Second):
         service.heal()
         self.assertEqual((TABLES[rules.MESSAGE][answer['message']]['delivery'], MAILS), (rules.DELIVERED, []))
 
+    def waiting(self, *people):
+        """One message to each of these people waits, and none was tried."""
+        names = []
+        for who in people:
+            contact = fake.get_doc(rules.CONTACT, contact_of(who)['name'])
+            names.append(service.send_text(contact, f'Purchase: for {who}', room='PUR', kind=rules.KIND_ALERT).name)
+        base.JOBS.clear()
+        TG[0].calls.clear()
+        return names
+
+    def people(self):
+        who = (5001, 5010, 5011, 5012)
+        self.supplier()
+        for each in who[1:]:
+            hook(message(each, '/start'))
+        return who
+
+    def test_one_person_telegram_is_silent_about_keeps_nobody_back(self):
+        who = self.people()
+        names = self.waiting(who[0], *who)
+        TG[0].silent = {who[0]}
+        service.flush()
+        rows = [TABLES[rules.MESSAGE][name] for name in names]
+        self.assertEqual([r['delivery'] for r in rows], [rules.WAITING] * 2 + [rules.DELIVERED] * 3)
+        self.assertEqual([r['tries'] for r in rows], [1] * 5)
+        self.assertEqual(len(TG[0].sent(who[0])), 1, 'the silence was waited for once')
+
+    def test_a_silent_telegram_is_asked_twice_a_run_and_every_message_keeps_its_minutes(self):
+        names = self.waiting(*self.people())
+        TG[0].fail = 'silent'
+        for minutes in range(1, 6):
+            TG[0].calls.clear()
+            service.heal()
+            service.heal()
+            self.assertEqual(len(TG[0].calls), 2 if minutes == 5 else 4)      # at the end nothing waits for the second job
+            rows = [TABLES[rules.MESSAGE][name] for name in names]
+            self.assertEqual([r['tries'] for r in rows], [minutes] * 4, 'one behind the silent ones waits longer than the guide says')
+            self.assertEqual({r['delivery'] for r in rows}, {rules.FAILED if minutes == 5 else rules.WAITING})
+            base.next_minute()
+
+    def test_a_silent_chat_server_is_waited_for_twice_at_most_whatever_there_is_to_say(self):
+        """Messages into rooms, the bot's words about failed ones, and the copies for the rooms, in one run."""
+        self.supplier()
+        self.stranger()
+        CHAT[0].silent = {'all'}
+        for number in range(3):
+            hook(message(5001, f'Question {number}'))
+            hook(message(5010, f'Another {number}'))
+        self.waiting(5001, 5001, 5010)
+        TG[0].fail = 'blocked'
+        base.next_minute()
+        for _ in range(3):
+            CHAT[0].waits.clear()
+            service.flush()
+            self.assertLessEqual(len(CHAT[0].waits), service.SILENT_AFTER)
+            self.assertTrue(CHAT[0].waits)
+            base.next_minute()
+        CHAT[0].silent = set()
+        service.flush()
+        self.assertEqual({r['delivery'] for r in log(direction='In')} & {rules.WAITING, rules.FAILED}, set())
+
+    def test_a_run_that_took_too_long_stops_and_no_message_pays_for_it(self):
+        names = self.waiting(*self.people())
+        TG[0].fail = 'late'
+        LOGGED.clear()
+        with self.assertRaises(base.TooLong):
+            service.flush()
+        self.assertEqual(len(TG[0].calls), 1)
+        self.assertEqual([(TABLES[rules.MESSAGE][n]['delivery'], int(TABLES[rules.MESSAGE][n].get('tries') or 0)) for n in names], [(rules.WAITING, 0)] * 4)
+        self.assertEqual(LOGGED, [])
+        TG[0].fail = None
+        service.flush()
+        self.assertEqual({TABLES[rules.MESSAGE][n]['delivery'] for n in names}, {rules.DELIVERED})
+
     def test_a_bot_that_is_not_set_up_and_a_mail_that_fails_lose_nothing_and_log_no_text(self):
         self.supplier()
         fake.conf['cloud_outside_chat'] = {'webhook_secret': SECRET}      # no token: the bot is not set up
         answer = self.notify()
         for _ in range(5):
+            base.next_minute()
             service.heal()
         row = TABLES[rules.MESSAGE][answer['message']]
         self.assertEqual((row['delivery'], row['failure'], row['fallback']), (rules.FAILED, 'not_configured', rules.MAIL_SENT))

@@ -32,6 +32,7 @@ from erpnext_drive_integrations.outside_chat import rules, service
 LEVELS = dict(chat_rules.MEMBER_LEVELS, events={})
 REMOVED_REASON = 'Not on the outside room\'s list'
 PAGE = 100
+PULL_AFTER = 'outside-chat:pull-after'   # the room that gave no answer; the next run begins after it
 
 
 def bot():
@@ -193,14 +194,18 @@ def tell(room, text, key, thread=None):
 
 
 def notice(room, text, key, thread=None, chat=None):
-    """The bot's own word to the members, in a thread or in the room. Never important enough to fail anything."""
+    """The bot's own word to the members, in a thread or in the room. Never important enough to fail anything. False only
+    when the chat server gave no answer at all."""
     try:
         chat = chat or bot()
         root = thread and frappe.db.get_value(rules.THREAD, thread, 'root_event')
         content = rules.thread_content(text, root) if root else {'body': text}
         chat.send(_room_id(room), key, dict(content, msgtype='m.notice'))
-    except (ChatError, rules.OutsideChatError, AttributeError):
+    except ChatError as error:
+        return error.status is not None
+    except (rules.OutsideChatError, AttributeError):
         pass
+    return True
 
 
 # ---------- what members wrote ----------
@@ -208,7 +213,9 @@ def notice(room, text, key, thread=None, chat=None):
 def pull():
     """Every minute: read what was written in each outside room since the last run, save a member's message to an
     outsider in the log, then send what waits. A room's place is saved with its messages, so nothing is read twice;
-    a message already in the log (by the chat server's ID) is never taken again."""
+    a message already in the log (by the chat server's ID) is never taken again. At a room without any answer the
+    reading stops, so a silent chat server holds the worker for one wait only; the next run begins after that room, so a
+    room that is silent by itself keeps no other back."""
     if not service.feature_on():
         return None
     chat = bot()
@@ -216,17 +223,20 @@ def pull():
         return None
     values = service.settings()
     done = {'taken': 0, 'refused': 0, 'failed': 0, 'changed': 0, 'moved': 0}
-    for room in service.rooms_list():
-        if not (room['enabled'] and room.get('matrix_room_id') and room.get('pull_position')):
-            continue
+    listed = [room for room in service.rooms_list()
+              if room['enabled'] and room.get('matrix_room_id') and room.get('pull_position')]
+    silent = service.marked(PULL_AFTER)
+    start = next((at + 1 for at, room in enumerate(listed) if room['name'] == silent), 0)
+    for room in listed[start:] + listed[:start]:
         try:
             _pull_room(chat, room, values, done)
         except ChatError as error:
             frappe.db.rollback()
             done['failed'] += 1
             frappe.log_error(title='Outside room not read', message='%s: %s' % (room['name'], error))
-            if error.status is None:    # no answer at all: every other room would wait as long, and hold the worker each minute
+            if error.status is None:
                 frappe.db.commit()
+                service.mark(PULL_AFTER, room['name'], 86400)
                 break
         frappe.db.commit()
     done['sent'] = service.flush()

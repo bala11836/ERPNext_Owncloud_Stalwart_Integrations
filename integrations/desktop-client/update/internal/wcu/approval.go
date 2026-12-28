@@ -519,8 +519,12 @@ func (t Trust) replaceOwner(link Link, next Phones, c Config, now time.Time, fre
 			return after, nil
 		}
 	}
-	if _, _, err := t.verify(link, next, now, fresh); err != nil {
+	from, _, err := t.verify(link, next, now, fresh)
+	if err != nil {
 		return t, err
+	}
+	if from.Add(-recoveryWait).Before(t.Since) { // as above, once the one before it is final here
+		return t, Error("chain_broken")
 	}
 	t.Recovery, t.Wait = &link, begins
 	return t, nil
@@ -562,12 +566,12 @@ func (l Link) signedBy(next Phones) (one, two signedAt, err error) {
 	return one, two, err
 }
 
-// countsFrom: 24 hours after the later of the two.
+// countsFrom: 24 hours after the later of the two; in UTC, whatever zone the phones name, because it is kept.
 func countsFrom(one, two signedAt) time.Time {
 	if two.late.After(one.late) {
 		one = two
 	}
-	return one.late.Add(recoveryWait)
+	return one.late.UTC().Add(recoveryWait)
 }
 
 // newOwner gives the list with the owner's new phone and the time it counts from; false when there is none, or it was stopped.

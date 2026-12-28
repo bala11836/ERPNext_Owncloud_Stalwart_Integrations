@@ -120,11 +120,13 @@ class Site(changes.Computer):
             found.sort(key=lambda row: row[order_by.split()[0]], reverse=order_by.endswith('desc'))
         return [row[pluck] for row in found] if pluck else [gates.Bag({f: row.get(f) for f in fields}) for row in found]
 
+    slow = datetime.timedelta()     # so far is the phone's clock behind, and the phone does not know it
+
     def sign(self, body, request_id, **more):
         """As the app: the time with its zone, which the PCs need."""
         real = gates.signed
-        with mock.patch.object(gates, 'signed', lambda key, kind, document: real(
-                key, kind, dict(document, signed_at=document['signed_at'] + '+00:00'))):
+        with mock.patch.object(gates, 'signed', lambda key, kind, document: real(key, kind, dict(document, signed_at=(
+                datetime.datetime.fromisoformat(document['signed_at']) - self.slow).isoformat() + '+00:00'))):
             return super().sign(body, request_id, **more)
 
     # ---------- the steps ----------
@@ -1042,6 +1044,98 @@ class TheOwnersPhoneIsLost(Site):
         self.later(minutes=3)
         self.refused('recovery_over', started)
         self.assertEqual(self.out()[1]['owner'], key(PERSON))
+
+    AGAIN = 'The fingerprint for this was given too long ago. Do it again.'
+
+    def new_phone_counts(self, **more):
+        """The two put in the new one, and it counts since one minute."""
+        self.lose()
+        self.put_in(ADMIN2)
+        self.put_in(self.THIRD)
+        self.later(hours=24, minutes=1)
+
+    def too_early(self, started, user=ADMIN):
+        before, rows = service.published('windows'), copy.deepcopy(self.tables[service.LISTS])
+        with self.assertRaises(Exception) as caught:
+            self.approve(started, user)
+        self.assertEqual((fake.local.response.get('code'), str(caught.exception)), ('signature_expired', self.AGAIN))
+        self.assertEqual((service.published('windows'), self.tables[service.LISTS]), (before, rows), 'nothing was stored')
+
+    def test_a_slow_phone_right_after_the_new_one_counts(self):
+        """The server's clock says that the new phone counts, the phone's own not yet: every PC would refuse that list and each later one."""
+        self.new_phone_counts()
+        self.computer(ADMIN)
+        started = self.request(updates.start_phones, 'windows', WHY, remove=self.code(self.THIRD))
+        self.slow = datetime.timedelta(seconds=90)
+        self.too_early(started)
+        self.later(minutes=1)
+        self.approve(started)       # the same clock, a minute later, and the same request on the computer
+        self.assertEqual(rules.phones_of(self.out()[1]), {'owner': key(ADMIN), 'admin': key(ADMIN2)})
+        self.assertFalse(service.chain_early(products.WINDOWS))
+
+    def test_a_slow_phone_behind_a_proper_list(self):
+        """The moment stays while the owner's phone is the same, not only for the first list after it."""
+        self.new_phone_counts()
+        self.phones(remove=self.code(self.THIRD))
+        self.computer(ADMIN)
+        started = self.request(updates.start_phones, 'windows', WHY, helper=self.THIRD)
+        self.slow = datetime.timedelta(seconds=119)
+        gates.NOW[0] -= datetime.timedelta(seconds=30)
+        self.too_early(started)
+        self.slow = datetime.timedelta()
+        self.approve(started)
+        self.assertEqual(self.out()[1]['helper'], key(self.THIRD))
+
+    def second_new_phone(self, slow_one, slow_other, good):
+        """The two put in yet another phone in the minute in which the first one begins to count; the later of the two decides."""
+        self.new_phone_counts()
+        gates.NOW[0] -= datetime.timedelta(minutes=1)
+        self.lose()
+        for user, slow in ((ADMIN2, slow_one), (self.THIRD, slow_other)):
+            self.computer(user)
+            self.slow = datetime.timedelta(seconds=slow)
+            started = self.request(updates.start_owner_phone, 'windows', WHY)
+            if user == self.THIRD and not good:
+                self.too_early(started, user)
+                self.later(minutes=2)
+            self.approve(started, user)
+        self.slow = datetime.timedelta()
+        self.assertFalse(service.chain_early(products.WINDOWS))
+        self.assertEqual(self.seen()['new_owner_phone']['state'], 'waits')
+
+    def test_a_second_new_phone_and_one_slow_clock(self):
+        self.second_new_phone(0, 100, True)
+
+    def test_a_second_new_phone_and_the_other_slow_clock(self):
+        self.second_new_phone(100, 0, True)
+
+    def test_a_second_new_phone_and_two_slow_clocks(self):
+        self.second_new_phone(100, 100, False)
+
+    def test_a_chain_that_the_pcs_would_refuse_is_never_put_out(self):
+        """The second look: such a step lies in the records all the same. What is out stays out, and the administrators are told."""
+        self.new_phone_counts()
+        with tempfile.TemporaryDirectory() as folder, mock.patch.dict(fake.conf, {service.FOLDER: folder}):
+            place = Path(folder, 'windows', 'updates.list')
+            self.assertEqual(service.write_published()['windows'], 'written')
+            before = place.read_bytes()
+            self.assertEqual(self.alerts, [])
+            self.computer(ADMIN)
+            started = self.request(updates.start_phones, 'windows', WHY, remove=self.code(self.THIRD))
+            self.slow = datetime.timedelta(seconds=90)
+            with mock.patch.object(service, '_not_too_early'):
+                self.approve(started)
+            self.assertTrue(service.chain_early(products.WINDOWS))
+            self.assertIsNone(service.published('windows'))
+            self.assertEqual(service.write_published()['windows'], 'kept, a step was signed too early')
+            self.assertEqual(place.read_bytes(), before)
+            self.assertEqual([a[:3] for a, _k in self.alerts], [(pcs.CHAIN_KEY + 'windows', pcs.TITLE, '')])
+            # When it is good again, the alert closes.
+            self.alerts.clear()
+            self.tables['System Alert']['one'] = {'name': 'one', 'alert_key': 'custom_hr:' + pcs.CHAIN_KEY + 'windows', 'status': 'Open'}
+            with mock.patch.object(service, 'chain_early', return_value=False):
+                service.write_published()
+            self.assertEqual([k.get('state') for _a, k in self.alerts], ['resolved'])
 
     def test_the_owner_has_another_phone_meanwhile(self):
         self.lose()

@@ -551,14 +551,18 @@ func TestTwoReplacementsAtOnce(t *testing.T) {
 	trust, err := w.reads(start, w.admin, now, w.step(nil), replace(w.all, w.at.Add(time.Hour)))
 	code(t, "two for the same list", err, "chain_broken")
 	w.want("two for the same list", trust, now, w.fresh)
-	// Signed before the first one counted: it waits till that one is final, and then its own hours.
+	// Signed before the first one counted: refused for good, on every PC alike once the first one counts there.
 	tooSoon := []Link{w.step(nil), replace(w.new, w.at.Add(time.Hour))}
 	trust, err = w.once(start, w.admin, now, tooSoon...)
 	code(t, "on top of one that does not count yet", err, "ok")
 	w.want("on top of one that does not count yet", trust, now, w.owner)
 	trust, err = w.once(waited(trust, now), w.admin, now, tooSoon...)
-	code(t, "on top of one that has just become final", err, "ok")
+	code(t, "on top of one that has just become final", err, "chain_broken")
 	w.want("on top of one that has just become final", trust, now, w.fresh)
+	_, err = w.once(trust, w.admin, now, tooSoon...)
+	code(t, "on top of one that was final before", err, "chain_broken")
+	_, err = w.once(Trust{Phones: w.new}, w.admin, now, tooSoon...)
+	code(t, "on top of one that came with a setup file", err, "chain_broken")
 	trust, err = w.reads(start, w.admin, now, w.step(nil), replace(w.new, w.at.Add(2*waits)))
 	code(t, "on top of one that counts", err, "ok")
 	w.want("on top of one that counts", trust, now, second)
@@ -775,4 +779,24 @@ func TestTheNewPhonesListSignedTooEarly(t *testing.T) {
 	}
 	_, err = w.once(s.trust(w.c), w.fresh, wednesday, hasty) // the server leaves the step out
 	code(t, "learned, then without the step", err, "chain_broken")
+}
+
+// The phones may name any zone; what this PC keeps is UTC, and the same moment.
+func TestTheTimeIsKeptInUTC(t *testing.T) {
+	w := newLost(t)
+	want := w.at.Add(waits)
+	for _, zone := range []int{0, 5*3600 + 30*60, -(9*3600 + 30*60), 5*3600 + 45*60, 23*3600 + 59*60, -(23*3600 + 59*60)} {
+		at := w.at.In(time.FixedZone("", zone))
+		step := NewOwner(w.new, w.admin.ApproveNewOwner(w.new, at.Add(-time.Hour)), w.helper.ApproveNewOwner(w.new, at), nil)
+		got, err := w.reads(Trust{Phones: w.first}, w.fresh, w.at.Add(2*waits), step)
+		code(t, at.Format("Z07:00"), err, "ok")
+		s := &Store{Root: t.TempDir()}
+		if err := s.keepPhones(w.c, got); err != nil {
+			t.Fatal(err)
+		}
+		var m map[string]any
+		if !s.readJSON(phonesIn, &m) || m["since"] != want.UTC().Format(time.RFC3339) || !s.trust(w.c).Since.Equal(want) {
+			t.Errorf("%s: kept as %v", at.Format("Z07:00"), m["since"])
+		}
+	}
 }

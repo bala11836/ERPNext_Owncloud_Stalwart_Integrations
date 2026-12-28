@@ -61,7 +61,9 @@ Desk and every application behind it (the business system, Drive, the DMS, mail,
    Keep the ERP gateway's access token validity as the blueprint sets it (`minutes=5`); the test site uses the same.
    Check: open `https://<erp host>/outpost.goauthentik.io/callback?X-authentik-auth-callback=true&state=x&code=x` in a
    private window; "Signing you in" shows and the sign-in page follows.
-11. **Check it in a browser:** sign in once with a passkey in a fresh session, sign out, and see that you land on
+11. **Let the sign-in page ask for the passkey at once** (P198) with `integrations/authentik/signin-page/signin_page.py`: its
+   [README](../../integrations/authentik/signin-page/README.md) has the steps, the switch and the way back.
+12. **Check it in a browser:** sign in once with a passkey in a fresh session, sign out, and see that you land on
    the company website. Do this after **every** business-system or sign-in deployment, because the unit tests
    cannot see the live mapping (SOP A8).
 
@@ -399,6 +401,22 @@ sign-ins of 30 days, how many had no key, of how many people, how many are signe
   administrators' alert inbox, at most once a day for each person and code, with a code (`other_account`, `old_session`) and no page (`on` writes it too). Only the owner sets it below `on`; the owner by mail and in the
   Desk, and the administrators in the alert inbox, are told (`signin_person_check_lowered`), and the alert stands until it is on again. At most 5 people an hour and 10 in 24 hours are signed out this way, each counted once (at the ten the check only reports, and the owner is told at once: `signin_person_check_day_limit`); then the administrators read `limit_reached` and the rest is only reported. `old_session` (signed in before this release) is never ended.
   `not_comparable` (other mark, same sign-in name) means the two providers name accounts differently: one line for everybody, nobody is ended; correct `sub_mode` first.
+
+### The passkey at once (P198)
+
+1. The person chooses "sign in". The page starts the passkey by itself and the browser shows its QR code. Scan, confirm, done.
+2. Closed or too late: "Not signed in." and "Show QR", as often as needed, also after a long break.
+3. "Use email instead" leads to the page with the name, then the passkey, as before.
+4. The phone app keeps its own way and notices nothing. An outside reader's browser goes to the page with the name once they signed in there.
+
+| Rule | Who decided, why |
+| --- | --- |
+| No name before the passkey; "Use email instead" stays | Owner, 28 December 2026: "we've to type email address and its annoying" |
+| No "Powered by authentik" and no language choice; the language follows the browser | Owner, 28 December 2026 |
+| The same guards as with a name | Agent design; `check` of the tool compares both flows |
+| Nobody signed in at the business system: a login still held in the browser is ended as the page opens | Agent design, with the coordinator, 28 December 2026: a shared PC. Asked again on purpose, only the same person counts |
+
+In code: `integrations/authentik/signin-page/`; `portal/sso.py`: `signin_way`, `with_way`, the cookies `cloud_signin_by_name` (90 days, names nobody) and `cloud_signin_again` (one minute).
 
 <a id="outside-readers"></a>
 

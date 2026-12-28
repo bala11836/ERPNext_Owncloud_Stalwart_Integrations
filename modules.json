@@ -1309,7 +1309,8 @@
         "tests/test_mailbox_access.py",
         "tests/test_mailbox_left.py",
         "tests/test_archive_reader_signin.py",
-        "tests/test_signin_text.py"
+        "tests/test_signin_text.py",
+        "tests/test_signin_page.py"
       ],
       "depends_on": [],
       "tests": [
@@ -1329,7 +1330,9 @@
         "tests/test_login_claim.py",
         "tests/test_signin_settings.py",
         "tests/test_archive_reader_signin.py",
-        "tests/test_signin_text.py"
+        "tests/test_signin_text.py",
+        "tests/test_signin_page.py",
+        "integrations/authentik/signin-page/test_native.py"
       ],
       "upstream": [
         {

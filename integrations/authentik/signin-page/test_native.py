@@ -45,6 +45,7 @@ if os.environ.get('SIGNIN_PAGE_THROWAWAY') != 'yes':
 HERE, RECOVERY = Path('/signin-page'), Path('/invite-recovery/native_recovery.py')
 BROWSER = bool(globals().get('FOR_BROWSER'))
 HOST = 'localhost' if BROWSER else 'testserver'
+BRAND = 'localhost:9000' if BROWSER else HOST          # authentik compares the brand with the host and its port
 BASE = 'https://sso.example.com'
 os.environ['AUTHENTIK_WEB__BASE_URL'] = BASE
 CONFIG.set('cache.timeout_policies', 0)
@@ -282,7 +283,7 @@ def build():
     provider = OAuth2Provider.objects.create(name='page-erp', client_id='page-erp', grant_types=['authorization_code'], authorization_flow=to_app, authentication_flow=flow,
                                              redirect_uris=[RedirectURI(RedirectURIMatchingMode.STRICT, BACK)])
     Application.objects.create(slug='page-erp', name='page-erp', provider=provider)
-    brand, _ = Brand.objects.get_or_create(domain=HOST)
+    brand, _ = Brand.objects.get_or_create(domain=BRAND)
     brand.flow_authentication, brand.branding_title, brand.branding_custom_css = flow, 'Example', '.ours { color: red; }'
     brand.save()
     return staff, flow, provider, brand
@@ -310,11 +311,11 @@ def meant(slug):
 def everything():
     if Flow.objects.filter(slug=OLD).exists():                      # test_page.py's round, after the rules
         staff, old, provider = Group.objects.get(name='Workspace Users'), Flow.objects.get(slug=OLD), OAuth2Provider.objects.get(name='page-erp')
-        brand, _ = Brand.objects.update_or_create(domain=HOST, defaults={'flow_authentication': old, 'branding_title': 'Example'})
+        brand, _ = Brand.objects.update_or_create(domain=BRAND, defaults={'flow_authentication': old, 'branding_title': 'Example'})
     else:
         staff, old, provider, brand = build()
     before = {'css': brand.branding_custom_css, 'links': list(get_current_tenant().footer_links or [])}
-    profile = {'expect_base_url': BASE, 'brand_domain': HOST, 'signin_flow': OLD}
+    profile = {'expect_base_url': BASE, 'brand_domain': BRAND, 'signin_flow': OLD}
     receipt = Path(tempfile.mkdtemp()) / 'receipt.json'
     said = module['plan'](profile)
     check(said['problems'] == [] and said['after'] == [], f'the plan has no problem {said["problems"] or said["after"] or ""}')
@@ -377,8 +378,8 @@ def everything():
           and ask['userVerification'] == 'required' and ask['hints'] == ['hybrid'], f'the page asks for any passkey at once, the QR first, the person checked {ask.get("hints")}')
     tab.on(key=key)
     check(tab.who() == ann.username and tab.code and tab.state == 's' and tab.keys == 1, f'signed in without a name, back at the application {tab.told()}')
-    event = Event.objects.filter(action='login').order_by('-created').first()
-    check(event.context.get('auth_method') == 'auth_webauthn_pwl' and event.context['http_request']['path'].endswith(f'/{NEW}/'), f'the login event says: by passkey, in this flow {event.context.get("auth_method")} {event.context.get("http_request")}')
+    events = [(e.context.get('auth_method'), e.context.get('http_request', {}).get('path')) for e in Event.objects.filter(action='login', created__gte=START)]
+    check(('auth_webauthn_pwl', f'/api/v3/flows/executor/{NEW}/') in events, f'the login event says: by passkey, in this flow {events}')
     tab = Tab().open(state='mine').email()
     check(tab.last['component'] in ('xak-flow-redirect', 'ak-stage-identification'), '"Use email instead" opens the old flow')
     tab.on(ben.username, bens)
@@ -448,10 +449,10 @@ def everything():
             before_it = App(ann.username, key, first)
             was = before_it.signin(**more)
             module['switch_on'](profile)
-            steps = [s for s in app.log if s != NEW]
+            wanted = [step for old_step in before_it.log for step in ([NEW, 'xak-flow-redirect', OLD] if old_step == OLD else [old_step])]
+            rounds = before_it.log.count(OLD)               # prompt=login asks the phone app twice, today as well
             print('  app', case, more, was, '->', said, 'steps', before_it.most, '->', app.most, app.log, flush=True)
-            check(said == was and (first or said == 'back') and app.log[0] == NEW and OLD in app.log and app.most <= before_it.most + 2 and app.most <= App.MOST - 3
-                  and steps[0] == 'xak-flow-redirect' and steps[1:] == before_it.log, f'{case}, {more}: the same steps after one redirect more, and the same end: {said}')
+            check(said == was and (first or said == 'back') and app.log == wanted and app.most <= before_it.most + 2 and app.most <= App.MOST - 3 and rounds in (1, 2), f'{case}, {more}: the same steps, with one redirect before them, and the same end: {said}')
     others = {'curl': ('curl/8.5', None), 'no name': (None, None), 'okhttp': ('okhttp/4.12', None), 'a name like a browser\'s only': (PAGE, None),
               'a page of another site': (PAGE, 'cross-site'), 'a browser that opens the address itself': (PAGE, 'none'), 'the mark only': ('okhttp/4.12', 'same-origin')}
     for case, (agent, site) in others.items():

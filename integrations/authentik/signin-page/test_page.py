@@ -38,8 +38,17 @@ def check(condition, name):
 def fresh(browser, shut, locale='en-US'):
     page = browser.new_context(locale=locale, viewport={'width': 1280, 'height': 800}).new_page()
     page.add_init_script(STUB % shut)
-    page.route('https://x.example.com/**', lambda route: route.fulfill(status=200, content_type='text/html', body='back at the application'))
+    page.back = []                      # the application is not there: what counts is that the browser is sent to it
+    page.on('request', lambda request: page.back.append(request.url) if request.url.startswith('https://x.example.com/') else None)
     return page
+
+
+def came_back(page, seconds=60):
+    for _ in range(seconds * 5):
+        if page.back:
+            return page.back[0]
+        page.wait_for_timeout(200)
+    return ''
 
 
 def key_for(page, key):
@@ -109,8 +118,8 @@ with sync_playwright() as play:
             page = fresh(browser, 0)
             key_for(page, KEY)
             page.goto(START)
-            page.wait_for_url('https://x.example.com/**', timeout=60000)
-            check('code=' in page.url and 'state=s' in page.url, 'chromium: with a passkey the page signs in without any click')
+            address = came_back(page)
+            check('code=' in address and 'state=s' in address, 'chromium: with a passkey the page signs in without any click')
 
             page = fresh(browser, 2)
             key_for(page, {**KEY})
@@ -120,12 +129,8 @@ with sync_playwright() as play:
             page.wait_for_function('window.asked.length === 2')
             page.wait_for_timeout(1000)
             page.locator('button.pf-m-primary').click()
-            page.wait_for_url('https://x.example.com/**', timeout=60000)
-            check('code=' in page.url, 'chromium: shut twice, then signed in with "Show QR"')
+            check('code=' in came_back(page), 'chromium: shut twice, then signed in with "Show QR"')
 
-            page = fresh(browser, 0)
-            page.goto(START)
-            page.wait_for_function('window.asked.length > 0')
             unknown = fresh(browser, 0)
             key_for(unknown, {**KEY, 'id': 'dW5rbm93bi1rZXktMTIzNA=='})
             unknown.goto(START)

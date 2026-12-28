@@ -2846,6 +2846,17 @@ every authentik upgrade.**
 - **Workaround to retire:** the notice on the page of a refused application, when authentik shows a flow policy's text there (`handle_no_permission_authenticated()` without the result).
 - **Tests:** `tests/test_outside_reader_signin.py`, `tests/test_outside_signin.py`, `integrations/authentik/outside-reader/test_native.py`.
 
+### AUTHENTIK-27 The passkey at once, without a name; two lines less on every page of the sign-in
+
+- **What and why:** the owner (28 December 2026) did away with typing a mail address before the passkey, and with the lines "Powered by authentik" and the language choice. `integrations/authentik/signin-page/signin_page.py`
+  makes two flows, a passkey stage, a redirect stage and three policies, one link in the footer (tenant `footer_links`) and one marked block in the brand's style sheet. Live objects, with a receipt, `switch_off` and `rollback`.
+- **Relies on (2026.8.7):** a validate stage without a person asking for any passkey and setting `pending_user`, `auth_method_args.device` and `mfa_devices`; a held login narrowing it to that person; a policy changing `flow_plan.context["redirect"]`
+  and the session; the plan's `.../device_challenges`; the executor choosing its method after the policies ran (a forgotten page); `last_login_uid` in the session of the authorization page (`prompt=login` asked twice without it); the redirect stage's mode `flow`.
+  On the page: `ak-brand-links` with the line as its last `li`, `[part="locale-select"]` in `ak-flow-executor`, its `slug` attribute, and in `ak-stage-authenticator-validate-webauthn` the parts `ak-form-static`, `ak-empty-state` and `button.pf-m-primary`.
+- **Upgrade:** **re-check:** "Real authentik" (`.github/workflows/full-rights-real.yml`) passes with the new version: `test_page.py` fails when one of the lines or authentik's own words come back. Then `check(profile)` is `[]`.
+- **Workaround to retire:** the style sheet's words, when authentik lets a stage carry its own; the note for `prompt=login`, when authentik asks once.
+- **Tests:** `tests/test_signin_page.py`, `integrations/authentik/signin-page/test_native.py`, `test_page.py`.
+
 ## ownCloud oCIS and ownCloud Web (Drive)
 
 Made against: oCIS 8.2.3, ownCloud Web 12.5.0. Being moved to 9.0 (P126): checked from the source of

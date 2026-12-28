@@ -439,7 +439,7 @@ if(click){for(const e of[new PointerEvent('pointerdown',o),new MouseEvent('click
             page.evaluate('a=>{TC=a;}', answer)
             self.tell(page, 'commands')
             page.wait_for_timeout(40)
-            self.run_on(page, 2000)
+            self.run_on(page, 3000)
             self.assertTrue(page.locator('#ph-commands').is_visible())
             self.assertEqual((page.evaluate('WEBNOW.said'), len(page.context.pages)), (['hide'], 1))
             page.keyboard.press('Escape')
@@ -459,6 +459,37 @@ if(click){for(const e of[new PointerEvent('pointerdown',o),new MouseEvent('click
                     break
                 page.wait_for_timeout(20)
             self.assertEqual((len(page.context.pages), page.evaluate('WEBNOW.said'), page.locator('#ph-commands').is_visible()), (1, ['hide'], True), what)
+
+    def test_an_answer_after_two_seconds_still_counts(self):
+        page = self.outside()
+        page.evaluate('TC=null')
+        self.tell(page, 'commands')
+        page.wait_for_timeout(40)
+        asked = self.to_thin(page)
+        page.clock.run_for(2300)
+        self.assertEqual(page.evaluate('WEBNOW.said'), [], 'still waiting')
+        with page.expect_popup() as found:
+            page.evaluate("id=>postMessage({type:'thinclient-over',id,ok:true},location.origin)", asked[0]['id'])
+        found.value.wait_for_timeout(40)
+        self.run_on(page, 2000)
+        self.assertEqual((page.evaluate('WEBNOW.said'), len(page.context.pages)), ([], 2))
+
+    def test_all_is_decided_before_the_thin_client_gives_the_keys_back(self):
+        """3 seconds after its key; with no answer at all, and with a late one whose window gets no keyboard."""
+        for late in (False, True):
+            page = self.outside()
+            page.evaluate("()=>{const open=window.open;window.open=(...a)=>{const w=open(...a);w.document.hasFocus=()=>false;return w;};TC=null;}")
+            self.tell(page, 'app-next')
+            page.clock.run_for(200)
+            page.wait_for_timeout(40)
+            asked = self.to_thin(page)
+            page.clock.run_for(2200)
+            if late:
+                page.evaluate("id=>postMessage({type:'thinclient-over',id,ok:true},location.origin)", asked[0]['id'])
+                page.wait_for_timeout(200)
+            page.clock.run_for(500)
+            page.wait_for_timeout(60)
+            self.assertEqual((page.evaluate('WEBNOW.said'), page.locator('#ph-switcher').is_visible()), (['hide'], True), late)
 
     def test_a_window_that_has_the_keyboard_stays(self):
         page = self.outside()

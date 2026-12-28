@@ -24,6 +24,11 @@ MAIN = ['ownCloud Infinite Scale', 'ONLYOFFICE Docs', 'Stalwart', 'Paperless-ngx
 SOURCES = {'erpnext_drive_integrations/www/place_holder.html': ('desk', ('Desk', 'Calculator')),
            'integrations/desktop-client/app/src/core.js': ('windows', ('Desk', 'Apps and Browser')),
            'erpnext_drive_integrations/public/admin_console/core.js': ('admin', ('Admin pages',))}
+# The thin client's, read as soon as they are in the tree.
+THIN = 'integrations/thinclient/rootfs/usr/share/thinclient/'
+THIN_SOURCES = {THIN + name: ('thin', ('Desk',)) for name in (
+    'web-extension/keys.js', 'web-extension/files.js', 'web-extension/blocked.js', 'consent-extension/ctrl-words.js', 'consent-extension/no-reload.js',
+    'pages/lock.html', 'sway/config')}
 # A key's name as a browser tells it; other texts the sources compare with (an error's code, a sign of the calculator) are none.
 NAME = re.compile(r'^(?:[^\s]| |F\d{1,2}|Key[A-Z]|Arrow(?:Left|Right|Up|Down)|Page(?:Up|Down)|Backquote|Semicolon|Space|Tab|Enter|Escape|Home|End|Insert|'
                   r'Delete|Backspace|Control|Shift|Alt|Meta|ContextMenu|PrintScreen|BrowserRefresh)$')
@@ -35,6 +40,22 @@ NAMES = ('ArrowLeft ArrowRight ArrowUp ArrowDown PageUp PageDown Backquote Semic
 ONLY_KEY = re.compile(r'^(?:F\d{1,2}|Key[A-Z]|Arrow\w+|Page(?:Up|Down)|Backquote|Semicolon|Escape|Insert|Delete|Backspace|ContextMenu|PrintScreen|BrowserRefresh)$')
 
 
+def sources():
+    return {**SOURCES, **{name: own for name, own in THIN_SOURCES.items() if (ROOT / name).exists()}}
+
+
+def bound(text):
+    """The keys of sway's settings: the last part of what follows bindsym, "Ctrl+Shift+w"."""
+    other = {'Return': 'Enter', 'KP_Enter': 'Enter', 'space': 'Space', 'grave': 'Backquote', 'Left': 'ArrowLeft', 'Right': 'ArrowRight', 'Up': 'ArrowUp',
+             'Down': 'ArrowDown', 'Prior': 'PageUp', 'Next': 'PageDown', 'BackSpace': 'Backspace', 'Print': 'PrintScreen'}
+    keys = [b.split('+')[-1] for b in re.findall(r'^\s*bindsym\s+(?:--\S+\s+)*(\S+)', text, re.M)]
+    return {other.get(k, k) for k in keys}
+
+
+def keys_in(name, text):
+    return bound(text) if name.endswith('sway/config') else handled(text)
+
+
 def handled(text):
     """The keys a source compares with or looks up."""
     found = [m[-1] for m in re.findall(KEY + r'\s*[!=]==?\s*' + TEXT, text)] + [m[1] for m in re.findall(TEXT + r'\s*[!=]==?\s*(?:\w+\.)*' + KEY, text)]
@@ -43,6 +64,9 @@ def handled(text):
     found += [m[1] for m in re.findall(r'\bcase\s+' + TEXT + r'\s*:', text)]
     for part in re.findall(r'\{([^{}]*)\}\s*\[\s*(?:\w+\.)*' + KEY, text):
         found += [a or b for a, b in ENTRY.findall(part)]
+    for name in set(re.findall(r'(\w+)\[\s*(?:\w+\.)*' + KEY + r'\s*\]', text)):
+        for part in re.findall(r'\b' + re.escape(name) + r'\s*=\s*\{([^{}]*)\}', text):
+            found += [a or b for a, b in ENTRY.findall('{' + part)]
     # a table with a name, used somewhere else: only names that can be nothing but a key
     found += [k for k in (a or b for a, b in ENTRY.findall(text)) if ONLY_KEY.match(k)]
     # a list, a Set or a Map with a name, asked with the key
@@ -58,8 +82,8 @@ def handled(text):
 
 
 def words(text, program):
-    """What the Desk and the Windows client make of a key; elsewhere such a word is something else."""
-    return set(WORDS.findall(text)) if program in ('desk', 'windows') else set()
+    """What the Desk and the two programs around it make of a key; elsewhere such a word is something else."""
+    return set(WORDS.findall(text)) if program in ('desk', 'windows', 'thin') else set()
 
 
 def listed(program, parts):
@@ -76,9 +100,9 @@ def for_desk():
 
 class Listed(unittest.TestCase):
     def test_every_key_the_code_handles_is_in_the_list(self):
-        for name, own in SOURCES.items():
+        for name, own in sources().items():
             text = (ROOT / name).read_text(encoding='utf-8')
-            keys = handled(text) | words(text, own[0])
+            keys = keys_in(name, text) | words(text, own[0])
             self.assertTrue(keys, name)
             self.assertEqual(sorted(keys - listed(*own)), [], name + ': add the key to portal/shortcuts.json')
 
@@ -88,14 +112,21 @@ class Listed(unittest.TestCase):
     PLANTED = ("if(e.key==='%s')x();", "if(e.key!=='%s')return;", 'if(e.code == "%s")x();', "if('%s'===k)x();", "if(['Escape','%s'].includes(e.key))x();",
                'if(new Set(["%s"]).has(input.key))x();', "switch(e.key){case '%s':x();}", 'switch(k){case "%s": x();}', "const go={%s:x}[e.key];",
                "const go={ArrowDown:1,'%s':2}[e.key];", 'const TABLE = {\n  "%s": x,\n};',
-               "const K=['%s'];if(K.includes(e.key))x();", "const SOME=new Set(['Escape', '%s']);if(SOME.has(e.key))x();",
+               "const K=['%s'];if(K.includes(e.key))x();", "const T={Escape: 1, '%s': 2};if(T[e.code])x();", "const SOME=new Set(['Escape', '%s']);if(SOME.has(e.key))x();",
                'const DO = new Map([["%s", x]]);\nDO.get(event.key)?.();', "if(/^(Escape|%s)$/.test(e.key))x();")
 
     def test_a_planted_key_fails_in_each_form_and_each_source(self):
-        for name, own in SOURCES.items():
+        for name, own in sources().items():
+            if name.endswith('sway/config'):
+                continue
             text = (ROOT / name).read_text(encoding='utf-8')
             for form in self.PLANTED + ("if(e.key.toLowerCase()==='%s')x();",):
                 self.assertEqual(handled(text + '\n' + form % ('f7' if 'toLowerCase' in form else 'F7')) - listed(*own), {'F7'}, (name, form))
+
+    def test_the_keys_of_sway(self):
+        text = "bindsym --to-code Mod1+F4 nop\nmode \"x\" {\n  bindsym --to-code Ctrl+Shift+w nop\n  bindsym Return exec y\n}\n# bindsym F9 nop\n"
+        self.assertEqual(bound(text), {'F4', 'w', 'Enter'})
+        self.assertEqual(bound(text + 'bindsym Mod4+F7 exec z') - listed('thin', ('Desk',)), {'F7'})
 
     def test_a_key_of_another_program_is_no_excuse(self):
         client = 'integrations/desktop-client/app/src/core.js'
@@ -109,7 +140,7 @@ class Listed(unittest.TestCase):
                 self.assertLessEqual(set(line), {'keys', 'does', 'on', 'code', 'needs'})
                 self.assertTrue(line['keys'] and line['does'] and line['code'] and line['on'])
                 self.assertLessEqual(set(line['on']), {'windows', 'thin', 'browser'})
-        self.assertTrue(all(u['code'] and u['why'] and u['in'] and set(u['in']) <= {own[0] for own in SOURCES.values()} for u in LIST['unlisted']))
+        self.assertTrue(all(u['code'] and u['why'] and u['in'] and set(u['in']) <= {own[0] for own in {**SOURCES, **THIN_SOURCES}.values()} for u in LIST['unlisted']))
         self.assertLessEqual({part for own in SOURCES.values() for part in own[1]}, {app['name'] for app in LIST['apps']})
 
     def test_the_page_gets_no_names_of_the_source_and_opens_without_the_list(self):

@@ -1183,15 +1183,16 @@ try{await within(wcWeb.over(false));}catch(_){}if(my===layTurn)body.classList.re
 /* The thin client ("over-1228"): its Browser is a window of its own, so the open box is drawn again in one small window, which the thin
    client puts above the Browser, at the place asked for, and gives the keyboard. It holds a picture of the box and no script: what is
    pressed or clicked there is done to the box in this page, and the picture follows the box. Anything else than a yes within
-   1.5 seconds: the Browser goes away meanwhile, as before. The thin client closes the window when something else is chosen: cancel. */
+   2.5 seconds: the Browser goes away meanwhile, as before. The thin client keeps the keys from the website for 3 seconds after the
+   Desk's key; so it is decided 2.6 seconds after asking at the latest, the keyboard's second included. The thin client closes the window when something else is chosen: cancel. */
 let small=null,smallNo=0;
-function askOver(id,on,box){return new Promise(done=>{const end=ok=>{clearTimeout(timer);removeEventListener('message',hear);done(ok);},timer=setTimeout(()=>end(false),1500),
+function askOver(id,on,box){return new Promise(done=>{const end=ok=>{clearTimeout(timer);removeEventListener('message',hear);done(ok);},timer=setTimeout(()=>end(false),2500),
  hear=e=>{const d=e.data;if(e.source===window&&e.origin===location.origin&&d?.type==='thinclient-over'&&d.id===id)end(d.ok===true);};
  if(on)addEventListener('message',hear);else end(true);window.postMessage(Object.assign({type:'thinclient-over-ask',id,on},on?{box}:{}),location.origin);});}
 function smallEnd(byThem){const s=small;if(!s)return;small=null;clearInterval(s.watch);s.follow?.disconnect();document.removeEventListener('focusin',s.draw);removeEventListener('pagehide',s.gone);
  if(!byThem){try{s.win?.close();}catch(_){}void askOver(s.id,false);}}
 async function layThin(on){const el=on?openNow()[0]:null;if(on?small?.el===el:!small)return;smallEnd();laid=on;if(!on)return;
- const r=el.getBoundingClientRect(),box={x:Math.round(r.left),y:Math.round(r.top),width:Math.ceil(r.width),height:Math.ceil(r.height)},s=small={id:'o'+(++smallNo),el};
+ const r=el.getBoundingClientRect(),box={x:Math.round(r.left),y:Math.round(r.top),width:Math.ceil(r.width),height:Math.ceil(r.height)},s=small={id:'o'+(++smallNo),el,asked:Date.now()};
  const ok=await askOver(s.id,true,box);if(small!==s)return;
  if(ok)try{s.win=window.open('','ph-over-'+s.id,'popup,width='+box.width+',height='+box.height);}catch(_){}
  if(!s.win){smallNot();return;}
@@ -1229,7 +1230,7 @@ function smallDraw(s){const w=s.win,d=w.document,el=s.el,style=d.createElement('
  s.follow=new MutationObserver(s.draw);s.follow.observe(el,{subtree:true,childList:true,characterData:true,attributes:true});s.follow.observe(root,{attributes:true});document.addEventListener('focusin',s.draw);
  /* A window that came too late for the thin client stands behind the Browser: it never has the keyboard. */
  let had=false;const since=Date.now();s.gone=()=>smallEnd();addEventListener('pagehide',s.gone);
- s.watch=setInterval(()=>{if(small!==s)return;if(w.closed){smallEnd(true);layEnded();return;}if(helpCover.on()){place();return;}had=had||d.hasFocus();if(!had&&Date.now()-since>=1000)smallNot();},150);
+ s.watch=setInterval(()=>{if(small!==s)return;if(w.closed){smallEnd(true);layEnded();return;}if(helpCover.on()){place();return;}had=had||d.hasFocus();if(!had&&Date.now()>=Math.min(since+1000,s.asked+2600))smallNot();},100);
  (field||w).focus();}
 /* The client ended it by itself: the box closes. */
 function layEnded(){if(!laid)return;laid=false;layTurn++;body.classList.remove('ph-over');deskKeys.cancel?.();closePops();for(const e of openNow())if(LAID.has(e.id)&&e.open)e.close();}

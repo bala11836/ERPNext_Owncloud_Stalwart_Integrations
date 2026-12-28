@@ -96,6 +96,8 @@ class Rules(unittest.TestCase):
             session = {'kept': 1}
             said, _, _ = rule(page.ROOM, '/a', user='ann', proven=proven, session=session, steps=steps)
             self.assertEqual((said, 'kept' in session, 'said' in session), (refused, True, text), steps)
+        self.assertFalse(rule(page.ROOM, '/a', proven='ben', steps=(('block', True), ('login', True)))[0], 'nobody is signed in: the step in between speaks for itself')
+        self.assertTrue(rule(page.ROOM, '/a', proven='ben', steps=(('login', False),))[0], 'the no of the login step refuses always')
         for old in ((False,), (True, False), ()):
             session = {'kept': 1}
             self.assertTrue(rule(page.ROOM, '/a', user='ann', proven='ben', session=session, old=old)[0], 'the old flow says no, or lets nobody in any more')

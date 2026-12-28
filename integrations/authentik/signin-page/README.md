@@ -84,10 +84,10 @@ old flow such a "no" only leaves the login out, and the person is back at the st
 The tool takes over groups, persons and expression policies.
 
 A program cannot show that a text means the same here, so a person reads each expression policy first and puts its name and sha256 into `login_rules`; `plan` says the
-sum. Another text, or a changed one, stops `plan` and `apply`, and `check` names it. The changed rule itself holds in both flows at once, for both ask the same policy. When
+sum. For another text, or a changed one, `plan` and `check` name it, and `apply` and `switch_on` refuse; after reading, `apply` goes on with the same receipt. The changed rule itself holds in both flows at once, for both ask the same policy. When
 reading, make sure that:
 
-- it decides by the person and the proven key. `auth_method_args` has the key in `mfa_devices` in both flows; `device` is there only in the new one, so a
+- it decides by the person and the proven key. `check` sees a change of its text only, not of what it looks up (groups, attributes, tables) or code it imports. `auth_method_args` has the key in `mfa_devices` in both flows; `device` is there only in the new one (as long as the name step asks for no passkey of its own), so a
   rule that looks at `device` alone is not the same;
 - it only reads. It is asked three times in one sign-in, twice just before a held login ends (here and on the old flow's step) and once at the login step: one that counts, uses up a token or asks another service could say yes and then
   no, and the held login would be gone;
@@ -99,7 +99,7 @@ A rule put on the old login step later holds here at once: our step asks that st
 **So on production `check(profile)` runs on a schedule, at least daily, and once more after any tool has changed the flow; when it names a difference, `apply` again.** Nothing here
 sets that schedule up. Without a login step in the old flow nobody gets in here either.
 
-While another tool's step stands between ours and the login step and would come, the page refuses and ends nobody's login; `apply` puts the order right.
+While another tool's step stands between ours and the login step and would come, the page refuses where somebody's login would have ended; `apply` puts the order right.
 
 **A flow only for who is not signed in** (`require_unauthenticated`): the new flow is open to everybody, for authentik would send a browser with a held login straight back.
 "Use email instead" leads into the old flow, which still does that while a login is held.

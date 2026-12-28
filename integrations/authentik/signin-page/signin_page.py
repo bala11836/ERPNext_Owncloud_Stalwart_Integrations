@@ -113,6 +113,7 @@ def says(step):
 old = list(FlowStageBinding.objects.filter(target__slug="OLD-FLOW", stage__in=UserLoginStage.objects.values("pk")))
 if not old or not all([says(step) for step in old]):
     return True
+ends = http.user.is_authenticated and (person.pk != http.user.pk or SESSION_KEY_IMPERSONATE_USER in http.session)
 for step, marker in zip(plan.bindings[1:], plan.markers[1:]):
     passing = says(step)
     if UserLoginStage.objects.filter(pk=step.stage_id).exists():
@@ -120,10 +121,10 @@ for step, marker in zip(plan.bindings[1:], plan.markers[1:]):
             return True
         break
     if passing or not isinstance(marker, ReevaluateMarker):
-        return True             # a step another tool put in between, and it comes: what it does is not known here, so nothing ends
+        return ends             # a step another tool put in between, and it comes: what it does is not known here, so nobody's login ends
 else:
     return True
-if http.user.is_authenticated and (person.pk != http.user.pk or SESSION_KEY_IMPERSONATE_USER in http.session):
+if ends:
     keep = {key: http.session[key] for key in (SESSION_KEY_GET, SESSION_KEY_HISTORY, SESSION_KEY_LAST_LOGIN_UID) if key in http.session}
     logout(http)
     for key, value in keep.items():
@@ -516,15 +517,16 @@ def apply(profile, receipt_path):
     if problems:
         raise RuntimeError('nothing was changed: ' + '; '.join(problems))
     receipt, n = Path(receipt_path), names(p)
+    mine = {k: v for k, v in p.items() if k != 'login_rules'}          # which texts were read changes with the rules; the way back does not need it
     if receipt.exists():
-        if json.loads(receipt.read_text(encoding='utf-8'))['profile'] != p:
+        if {k: v for k, v in json.loads(receipt.read_text(encoding='utf-8'))['profile'].items() if k != 'login_rules'} != mine:
             raise RuntimeError('nothing was changed: the receipt was written for another profile')
     else:
         there = [n[k] for k, row in _have(p).items() if row is not None]
         if there:
             raise RuntimeError('nothing was changed: already there, and this receipt does not know it: ' + ', '.join(there))
         receipt.touch(mode=0o600)
-        receipt.write_text(json.dumps({'profile': p}, indent=2) + '\n', encoding='utf-8')
+        receipt.write_text(json.dumps({'profile': mine}, indent=2) + '\n', encoding='utf-8')
     with transaction.atomic():
         _, behind, use, old = _read(p)
         rules = {k: ExpressionPolicy.objects.update_or_create(name=n[k], defaults={'expression': source, 'execution_logging': False})[0]

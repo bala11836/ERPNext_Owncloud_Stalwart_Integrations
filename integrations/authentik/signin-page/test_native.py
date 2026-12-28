@@ -643,7 +643,13 @@ def everything():
     ExpressionPolicy.objects.filter(pk=eligible.pk).update(expression=changed)
     now = {**profile, 'login_rules': {'page-eligible': read(changed)}}
     module['apply'](now, receipt)
-    check(module['check'](now) == [], 'the changed text, once read, is taken over')
+    check(module['check'](now) == [], 'the changed text, once read, is taken over with the same receipt')
+    try:
+        module['apply']({**profile, 'refusal': early.name}, receipt)
+        stopped = ''
+    except RuntimeError as error:
+        stopped = str(error)
+    check('another profile' in stopped, f'another profile is still refused ({stopped[:120]})')
     ExpressionPolicy.objects.filter(pk=eligible.pk).update(expression=ELIGIBLE)
     module['apply'](profile, receipt)
     bound = PolicyBinding.objects.filter(target=login, policy=eligible)
@@ -704,6 +710,9 @@ def everything():
         module['_forget_plans']()
         held.open(state='shared', later=3600, max_age=600, anybody=1).on(key=bens)
         check(held.who() == who.username and bool(held.code) == (who is ben), f'a step in between, asked again {again}, says {says}: {held.told()}')
+    ExpressionPolicy.objects.filter(pk=speaks.pk).update(expression='return True\n')
+    alone = Tab().open().on(key=key)
+    check(alone.last.get('error_message') == 'refused before the name', f'nobody signed in: that step speaks for itself {alone.told()}')
     between.delete()
     speaks.delete()
     module['_forget_plans']()

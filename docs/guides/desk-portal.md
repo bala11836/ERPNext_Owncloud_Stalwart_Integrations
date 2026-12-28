@@ -555,7 +555,7 @@ the limit, default 4 (owner, 16 December 2026), for 4 GB thin clients.
 | Setting | Default | Range | Meaning |
 |---|---|---|---|
 | Files open at once (at most) (`files_open_max`) | 8 (owner, 20 December 2026; was 4) | 2 to 12, refused on save | How many files a person can have open at once in the Desk. One more is refused: the tab row says "Close a file first: up to <n> files can be open at once." and the file does not open. Why 4: every open file keeps its own Drive page and editor in the browser, and a 4 GB thin client is the tight case (owner, 16 December 2026) |
-| ERP tabs open at once (at most) (`erp_tabs_max`) | 8 (owner, 28 December 2026) | 2 to 12, refused on save | How many tabs opened with "Open in a new tab" a person can have at once, all applications of the business system together; an application's own page does not count. At the limit the menu row is grey. Each tab is a whole page with its own connection |
+| ERP tabs open at once (at most) (`erp_tabs_max`) | 8 (as for files) | 2 to 12, refused on save | How many tabs opened with "Open in a new tab" a person can have at once, all applications of the business system together; an application's own page does not count. At the limit the menu row is grey. Each tab is a whole page with its own connection |
 
 - Tests: `tests/test_desk_file_tabs.py` (the model in node, Drive's half in node with a stand-in router, the rest as
   text).

@@ -23,7 +23,7 @@
       "fieldtype": "Int",
       "label": "ERP tabs open at once (at most)",
       "default": "8",
-      "description": "2 to 12. Default 8 (owner, 28 December 2026). Tabs opened with \"Open in a new tab\", all applications together; an application's own page does not count."
+      "description": "2 to 12. Default 8, as for files. Tabs opened with \"Open in a new tab\", all applications together; an application's own page does not count."
     }
   ],
   "permissions": [

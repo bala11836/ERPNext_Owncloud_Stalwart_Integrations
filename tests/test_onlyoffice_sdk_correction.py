@@ -159,7 +159,7 @@ console.log(JSON.stringify(out));
 
 
 def cell(row, text, col=1, merged=True, **more):
-    return {'row': row, 'col': col, 'text': text, 'wrap': True, 'merged': [col, row, col + 5, row] if merged else None, **more}
+    return {'row': row, 'col': col, 'text': text, 'wrap': True, 'merged': [col, row, col + 5, row] if merged is True else merged or None, **more}
 
 
 class MergedRowHeight(unittest.TestCase):

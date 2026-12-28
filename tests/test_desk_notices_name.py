@@ -152,10 +152,23 @@ items:[{id:'f1',name:'Plan.pdf',folder:false,size:2048,space:'s',path:'Plan.pdf'
 
     def test_the_text_of_the_name(self):
         model = part('NAME-ON-SCREEN')
-        out = wc.node(model + "console.log(JSON.stringify([nameText('Ravi Kumar',new Date(2026,11,27,14,5).getTime()),nameTile('a<b>&\"c',1,100)]));")
+        out = wc.node(model + "console.log(JSON.stringify([nameText('Ravi Kumar',new Date(2026,11,27,14,5).getTime()),nameTile('a<b>&\"c',1,100),...[nameTile('x',2,270.2),nameTile('x',0,800)].map(s=>s.match(/^.*?>/)[0]+s.match(/opacity=\"[^\"]+/)[0])]));")
         self.assertEqual(out[0], 'Ravi Kumar · 27 Dec 2026 · 14:05')
         self.assertIn('a&#60;b&#62;&#38;&#34;c', out[1])
         self.assertIn('opacity="0.07"', out[1])
+        self.assertEqual(out[2:], ['<svg xmlns="http://www.w3.org/2000/svg" width="531" height="360">opacity="0.13',
+                                   '<svg xmlns="http://www.w3.org/2000/svg" width="1060" height="444">opacity="0.07'], 'picture B')
+
+    def test_long_names_never_touch(self):
+        page = self.base(client=False)
+        for width in (100, 270, 480, 800):
+            tile = part('NAME-ON-SCREEN') + "const d=new DOMParser().parseFromString(nameTile('x',1,%d),'image/svg+xml');" % width
+            points = page.evaluate("(()=>{" + tile + "return[...d.querySelectorAll('text')].map(t=>[+t.getAttribute('x'),+t.getAttribute('y')]);})()")
+            sin, cos = 0.34202, 0.93969                 # each line lies at 20 degrees, `width` long and about 20 high
+            for i, (x, y) in enumerate(points):
+                for x2, y2 in points[:i]:
+                    along, across = abs((x2 - x) * cos - (y2 - y) * sin), abs((x2 - x) * sin + (y2 - y) * cos)
+                    self.assertTrue(along > width + 20 or across > 24, (width, (x, y), (x2, y2)))
 
     def test_a_computer_with_a_wrong_clock_shows_the_servers_time(self):
         page = self.base(client=False, name=dict(self.NAME, now=1798378500))

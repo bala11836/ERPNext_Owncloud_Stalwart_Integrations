@@ -1998,10 +1998,10 @@ wcCall('on','update',()=>notice());}
    menu, a video or a file on the whole screen too; never on paper. A picture without text for the page, so it is not read out, not
    found and not selected; it takes no click and no key. It stands beside the body, where nothing watches for changes. */
 function nameText(name,ms){const d=new Date(ms),two=n=>String(n).padStart(2,'0');return name+' · '+d.getDate()+' '+['Jan','Feb','Mar','Apr','May','Jun','Jul','Aug','Sep','Oct','Nov','Dec'][d.getMonth()]+' '+d.getFullYear()+' · '+two(d.getHours())+':'+two(d.getMinutes());}
-/* One tile, twice the text, repeated without a seam. Dark letters with a light edge: they show on light and on dark. */
-function nameTile(text,strength,width){const w=Math.ceil(width)+60,h=210,safe=text.replace(/[&<>"']/g,c=>'&#'+c.charCodeAt(0)+';').replace(/\p{Cc}/gu,' ');let out='';
+/* One tile, twice the text, repeated without a seam; so far apart that a long name never meets its neighbour (owner, 28 December 2026). Dark letters with a light edge: they show on light and on dark. */
+function nameTile(text,strength,width){const w=Math.ceil(width)+260,h=Math.max(360,Math.ceil(width*.342)+170),safe=text.replace(/[&<>"']/g,c=>'&#'+c.charCodeAt(0)+';').replace(/\p{Cc}/gu,' ');let out='';
  for(const x of[-w,0,w])for(const y of[-h,0,h])for(const[a,b]of[[w/4,h/4],[w*3/4,h*3/4]])out+='<text x="'+(x+a)+'" y="'+(y+b)+'" transform="rotate(-20 '+(x+a)+' '+(y+b)+')">'+safe+'</text>';
- return'<svg xmlns="http://www.w3.org/2000/svg" width="'+w+'" height="'+h+'"><g opacity="'+({1:.07,2:.13,3:.22}[strength]||.13)+'" font-family="system-ui,sans-serif" font-size="16" font-weight="600" text-anchor="middle" fill="#000" stroke="#fff" stroke-width="2.5" stroke-linejoin="round" paint-order="stroke">'+out+'</g></svg>';}
+ return'<svg xmlns="http://www.w3.org/2000/svg" width="'+w+'" height="'+h+'"><g opacity="'+({1:.07,2:.13,3:.22}[strength]||.07)+'" font-family="system-ui,sans-serif" font-size="16" font-weight="600" text-anchor="middle" fill="#000" stroke="#fff" stroke-width="2.5" stroke-linejoin="round" paint-order="stroke">'+out+'</g></svg>';}
 /* NAME-ON-SCREEN-END */
 {let N={};try{N=JSON.parse($('ph-name-data').textContent)||{};}catch(_){}const on=typeof N.name==='string'&&!!N.name;
 /* The outside window lies above the Desk: the Windows client draws the same line over it, from these values and its own count of the time. */

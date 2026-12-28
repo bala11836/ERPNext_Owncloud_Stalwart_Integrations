@@ -174,6 +174,23 @@ AI-assisted by Claude Code.
 - **Known limit:** whoever has full rights can run their own rules inside the sign-in service and so, in theory, use its key. New and changed rules are listed for the owner; that is told, not prevented.
 - **Where:** guide [full rights](guides/full-rights.md); `custom_hr/full_rights.py`, `full_rights_api.py`.
 
+### Jobs every minute, no advertisement in our mails, the webmail's source readable (28 December 2026, P198, P398)
+
+- **Decided** (design; found in the trial on the test site): the ERP stack sets `scheduler_tick_interval` to 60, and the
+  scheduler is restarted for it. Frappe wakes its scheduler every 240 seconds unless told otherwise, so jobs meant for every
+  minute ran every four, and the watch for phone alerts (3 minutes) could take that for a standstill.
+- **Outside chat with jobs every minute:** the reading of the rooms stops at a room without an answer, and the next run begins
+  after it. All tries of one minute to pass a message on count as one, so `delivery_tries` is about that many minutes. After two
+  rooms, or two people on Telegram, in a row without an answer, the rest of that service is not asked in that run and counts as
+  tried. A job that ran too long stops and is no message's error. Alternative: only one of the two jobs passes messages on;
+  dropped, because the other one stops early when chat is not set up.
+- **ERPNext's line "Sent via ERPNext"** is off for every mail of the site, with Frappe's own switch, after every install and
+  migrate: no agreed text has it.
+- **The source archive the webmail offers under its licence** gets its file mode after it is written; before, only root could read
+  it and the link failed.
+- **Where:** guides `docs/guides/operations-build-and-deploy.md` and `docs/guides/outside-communication.md`. AI-assisted by Claude
+  Code.
+
 ### An old record of somebody else does not end an update half done (28 December 2026, P398, P371, P403)
 
 Found on the test site: the update stopped in the middle, because a list that our step saves again still named record types that

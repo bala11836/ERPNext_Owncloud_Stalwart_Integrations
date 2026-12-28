@@ -4,6 +4,43 @@ What we decided and why, for anyone building a similar setup from scratch.
 Newest first. Each entry: **decision**, **why**, and where it lives. The
 discussion that led to a decision is not repeated here.
 
+### Phone app: a chat room is read back after a gap — P406 (27 December 2026)
+
+- **Decided:** agreed: the owner, 27 December 2026 (#225, comment 8119398639, from his agent: "go"), with the table of texts of
+  comment 8119159129. When the chat library restarts a room's list of messages (`Clear` or `Reset`, as its source does after a
+  gap in the signal), the app asks for the older messages again. An opened conversation is read back the same way.
+- **Why:** the library then keeps only the newest messages in the list and the app never asked for the others. The room
+  lacked messages, or said "No conversations yet.", until the app was started again; an open conversation closed and typed text was lost.
+- **What a room that shows nothing says**, on its page and in the room list:
+  "Reading." while it is read; "No conversations yet." only once it was read to its start; "The conversations could not be read
+  yet. The app tries again by itself." after a failed read or four pages of only answers. A room that shows something says
+  nothing more. Without a signal the notice "No connection. You can read the last ..." stands above, and the second or third text.
+  "Without a signal" is: the phone has no network at all (said at once), or it has one it does not call good and the chat library's sync does not run.
+  On a network the phone never calls good chat works, so nothing says "No connection" there. The library notices that such a network carries nothing
+  only when a request failed (three tries), so there the notice may come some minutes late.
+- **It tries again by itself:** when the room is opened, when Chat comes to the front, and at the passes of the app's one automatic recovery (the
+  signal back, the app in front again, then after about 5, 15 and 60 seconds and every 5 minutes) while Chat is open. No timer
+  of its own; out of sight nothing is tried again. A room whose timeline could not even be opened is also tried every 30 to 60 seconds, as before.
+- **How much:** pages of 50 until the start is reached or 50 messages show, at most 4 pages at a time, one room after the other.
+  If they held only answers, the next pass goes on where they stopped. The first read of a room or conversation follows the same rule. Where
+  something shows, older messages wait until the room is opened again.
+- **Also without a `Clear`:** beside a message not sent yet the library may take the older messages out one by one. So a message
+  of the server that leaves the list counts as a restart too. A single deleted message costs at most one such read.
+- **No tight loop:** a room restarted during its read, or within 30 to 60 seconds after it, waits for the next pass.
+- **Nothing is held up:** the reads have a job of their own; one without an answer stops neither a send, nor the other rooms'
+  new messages, nor the closing of chat, and after 60 seconds the next room is read. That holds for the first page too: rooms
+  and conversations are there at once with what the phone has, and without a signal an answer is taken in one not opened before.
+- **An open conversation stays open and keeps the typed text** while the restarted list lacks it. It closes, and the text goes, when the server
+  deleted it, when neither the room, read to its start, nor its own messages have it, when the room is left, and at the lock, the sign-out and every wipe. The text is
+  in memory only, as before. A conversation that closed so is forgotten: when the list restarts again its old copy does not come back; it opens when it is tapped.
+- **Known limits:** a conversation deleted during a gap stays open until the room is read to its start, or longer if the library still holds its first message. The library may
+  answer a page before its messages are in the list; the app waits until the list was quiet for half a second, at most 3 seconds. Both to be looked at on the phone run.
+  A person removed from a room and added again while the app was out of sight, but not yet locked, can see the old copy until the room is read to its start. On a good network with the chat
+  server itself down there is no "No connection" line.
+- **Where:** no manual step: the app does it by itself. `mobile-native` `MatrixChat.kt` (`readBack`, `read`, `page`, `readOn`),
+  `ChatScreen.kt` (`nothingShown`, `stillOpen`), `ServerChatScreen.kt`, `ChatLink.kt` (`online`), `AutoRecover.kt` (`anyNetwork`), core `Chat.kt` (`RoomRead`); guide `docs/guides/phone-app.md`;
+  tests `p406*` in `MatrixChatTest`, `ChatScreensTest`, `ChatLinkTest` and `AutoRecoverTest`. AI-assisted by Claude Code.
+
 ### Proposal: the rules both phones share get a folder of their own, and the iPhone app an empty module (26 December 2026)
 
 - **Not decided yet.** This is our proposal on a branch of a fork. It waits for the owner's word: whether the rules' files move on
@@ -34,6 +71,37 @@ discussion that led to a decision is not repeated here.
 - **Where:** `shared-rules`, `ios-app`, `modules.json`, `mobile-native/settings.gradle.kts`, `.github/workflows/ios.yml`,
   `tests/test_phone_modules.py`, `docs/open-source.json`. No manual step: every build finds the folder by itself. AI-assisted by
   Claude Code.
+
+### The contract fingerprint covers everything the phone app calls — P390, the wider contract (24 December 2026)
+
+- **Decided:** ordered by the MD in writing, 24 December 2026; registered as P390 by the owner the same day (#225, "go",
+  comment 8037114588). A small change of its own, after #541, #542, #564, #569 and #565, so the value is renewed once
+  (agreed on #225, 25 December 2026, comment 8061413649).
+- **Before:** the fingerprint covered the calls of 12 modules, the shape of a phone alert and the fields of three records.
+- **Now also:** the app's calls in `file_links/api.py` and `custom_hr/pay_privacy.py`; what the admin's calls answer and take
+  (`admin_phone.py`); the settings part of the start answer (`app_settings.py`); the lists of checks that run before the app's
+  requests; and 12 more records whose own fields the app reads: Field Site with its members and assets, Field Site Zone,
+  Field Attendance Exception, Field Face Enrolment, Field Team Request, Presence Incident, Phone Sign-up Request, Number Check
+  Receiver, Team Task with its steps.
+- **Left out, with the reason:** `phone_app/vendor_check.py` (only the open web page `/verify-my-number` calls it); the whole
+  list of settings (it is changed often, and an app leaves a setting it does not know aside); Phone Number Check (the app knows
+  its name, and `number_check.py` turns every field into an answer of its own); Phone App Module Rule and Phone Send Token (no
+  field of theirs reaches the app).
+- **Kept so by a test:** it reads the app's source, and fails when the app names a call of ours, or a record, that is not covered,
+  and when a module's list of checks before a request is not. A record whose rows a call gives on without the app naming it is
+  added by hand.
+- **No call, field or answer changed.** The value is new (`0782269b987a`, on `2e05b45a4edb`), the new app knows it, no minimum app
+  version is raised.
+- **What an installed app does with a value it does not know:** it works on. This phone says: "The company system is newer
+  than this app. If something looks wrong, ask for the new version of the app." Until the new app is installed **and opened**
+  it records no site entry and exit times (and offers no missed check-in with them), offers no corner way in a walk, and does
+  not go on with a walk by itself after a lost answer. So this change goes to a server only together with, or after, the app
+  that knows the value.
+- **How often it will be renewed:** counted on 25 December 2026 over the last 30 days of the main branch, 53 merges instead of
+  49 would have renewed it.
+- **Where:** `custom_hr/contract.py`, `custom_hr/API.md`, `custom_hr/README.md`; guide `docs/guides/phone-app.md`; the known
+  values in `mobile-native` core (`SignIn.KNOWN_CONTRACTS` and the sets of each part); tests `tests/test_mobile_contract.py`,
+  `AppHomeContractTest`, `ApprovedDaysTest`. AI-assisted by Claude Code.
 
 ### The sign-up survives a second tap and a late answer — P395 (25 December 2026)
 
@@ -97,7 +165,7 @@ discussion that led to a decision is not repeated here.
   active Employee record, no HR or admin role) meets this at the same moment. *What to do:* let the team send first (no phone
   says "Saved on this phone, ... waiting to send." any more), then switch the site off.
 - **3. A lost alert is found.** The start answer carries one number for what the person may do (`access_number`: their roles,
-  their places in the teams, the teams they lead, their Employee record; it names nothing). When the app comes to the front, and at most
+  their places in the teams, the teams they lead, their Employee record, and since P392 their chat name; it names nothing). When the app comes to the front, and at most
   every 5 minutes, one call it makes anyway asks for the number in the header `X-Unformat-Access`; another number: the start answer is
   read again. No call is added. *So an open app that nobody touches may make no call and compare nothing:* there the alert does it, else
   the next call. (On the key phone the heartbeats of the same-network rule, where it is on, ask for the number too.)
@@ -111,8 +179,8 @@ discussion that led to a decision is not repeated here.
   on or off; an account switched on again, if it has a phone; an engineer whom a supervisor is given to or taken from.
 - **Not told by an alert, but found by the number:** the role Request Approver, which the system gives and takes by itself
   (P291), and any other role row written directly, without a save of the User; an engineer's first own team; the person's Employee record
-  (linked, unlinked, no longer Active); their own worker assignment; a Field Site that is deleted. A module or a setting switched for everybody is not a person's access.
-- **For the owner's yes:** the sentence of a page that closes, "You can no longer use this page, so it was closed. If you typed
+  (linked, unlinked, no longer Active); their chat name (P392); their own worker assignment; a Field Site that is deleted. A module or a setting switched for everybody is not a person's access.
+- **Agreed by the owner, 25 December 2026:** the sentence of a page that closes, "You can no longer use this page, so it was closed. If you typed
   something or took a photo and did not send it, it was not sent."
 - **Where:** `mobile_push/events.py`, `mobile_push/sender.py` (`last_alert`), `custom_hr/access_number.py`; the app's core
   `AccessWatch.kt`, `Account.kt`, `MainActivity.kt`, `AppFrame.kt`; tests `test_access_changed`, `AccessWatchTest`, `AccountTest`,
@@ -248,6 +316,63 @@ discussion that led to a decision is not repeated here.
 - **Where:** `www/admin-computer.html`, `www/admin_computer.py`, `public/custom_hr/admin-computer.js` and `.css`; tests
   `tests/test_admin_computer_page.py`; guide [device and presence](guides/device-and-presence.md); SOP
   [admin work on a computer](sop/admin-on-a-computer.md). AI-assisted by Claude Code.
+
+### Phone app: the app updates itself (P384, 24 December 2026)
+
+- **Decided:** agreed: owner, 24 December 2026 (#225, 8032500598 and 8033295542). The first is the yes to the piece and its
+  order; the second is the table of every situation and its sentence (comment 8032969484): "Yes, as written". The texts
+  changed since then are agreed: owner, 25 December 2026 (#572).
+- **What it does:** when the server names a newer release and its SHA-256, the app offers it on a card. After "Update now" it
+  downloads the file from our own download page, checks it and hands it to Android, which asks the person. An app below
+  `mobile_minimum_app_version` offers the same on the page "Update the app".
+- **Three checks, each refusing:** the SHA-256 the owner entered, the same signing certificate as the running app, a higher
+  versionCode (and the same package). A refused file is deleted. Without a SHA-256 the app installs nothing and shows the
+  line with the page's address, as before.
+- **One new permission:** `REQUEST_INSTALL_PACKAGES`, which lets the app hand a file to Android's installer. The person must
+  also switch it on once in the phone's settings. `UPDATE_PACKAGES_WITHOUT_USER_ACTION` is not used (the owner's answer to
+  question 2: A), so Android asks at every update.
+- **Nothing is erased:** the sign-in, the key and unsent work stay. Unsent work is sent first, or the person is told how much
+  waits and decides. A locked app sends nothing, so there the question comes at once.
+- **What counts as unsent:** what waits in the outbox, each by itself, and what is kept outside it, as in the sign-out
+  question (P370): a kept site walk (signed or not finished), a leave request kept as a draft, site entry and exit times,
+  number-check messages and chat messages, each kind once, and each signed fence drawn on the map by itself. What of this
+  cannot be read counts too. One of them may stand for several, so the question says "at least". Not counted: what the company
+  system refused, chat messages whose number is not known, an outbox that cannot be read, and a page's own save that is still
+  on its way. While the app is locked most of it cannot be read: then the last count seen is used, or what is known without
+  the key if that is more.
+- **Two sentences changed** (agreed: owner, 25 December 2026, #572):
+  - *Unsent work:* "At least 3 things on this phone are not sent yet. They stay on this phone after the update."; for one, "At
+    least 1 thing on this phone is not sent yet. It stays on this phone after the update." The older sentence said that all of
+    it is sent after the update; a kept site walk goes on only when the person opens the walk page.
+  - *The connection is not safe:* "The new version was not downloaded, because the connection is not safe. Try again later, or
+    tell your admin.", with "Try again". Only the update says this; everywhere else "This app cannot connect safely. Update the
+    app." stays.
+- **Three points from the review by the owner's agent** (#225, 25 December 2026, 8066173693):
+  - *The release was replaced on the server:* when a file was not the one the owner entered, "Try again" asks for the start
+    answer first and loads the release it names; without an answer nothing is loaded.
+  - *A release this phone refused for good* (not our app, another key, not newer, unreadable, or it does not work on the
+    phone) is remembered by its SHA-256, with the reason and the phone's Android version. It is not loaded again; its
+    sentence stays on "This phone" and on "Update the app". A release with another SHA-256 is offered as ever. A *required*
+    release that was unreadable or did not work on the phone is offered again after OK, and loaded only after a tap: a passing
+    problem of the phone may be behind it, and "Update the app" has no other way on (security review, 25 December 2026). Once
+    the release passes every check after all, the refusal is forgotten.
+  - *"Later"* is not offered for a required update.
+- **Sign-out and every other wipe** delete the update folder and the few entries about it, and stop a download. One more step
+  of the wipe; agreed: the MD, 25 December 2026. The other steps are unchanged.
+- **A test build and a release** never offer each other, and no phone goes back to an older release.
+- **The private network** (`private_network` on with `private_network_fallback` "no"): the app holds the calls of a signed-in
+  phone that has not joined. **Exempt from the hold: exactly GET `/app-download/app.apk`** (agreed: owner, 25 December 2026,
+  8073148533; the MD, 26 December 2026, 8085244528; both on #225). The address is compared as it is sent: no other method, no
+  query, nothing below or beside it. No sign-in token goes with it, every check of the file is unchanged, and a test checks
+  the near misses (other methods, and addresses beside, below or spelled another way), which all stay held. So an optional update loads as well, and the proposed sentence for a phone that has not
+  joined is not needed. A *required* update was never held: on the page "Update the app" nobody counts as signed in. While a
+  phone is joined, the file comes through the private network like every call; after the app's lock, or before the join
+  is done, it comes over the public address like on a phone that has not joined, with the same checks of the file. No server or gateway change: the gateway
+  already let exactly this file pass without a sign-in (P143).
+- **Why not a store or a library:** the release is on our own page already (P143) and Android's own installer does the rest.
+- **Where:** `mobile-native` `core` `SelfUpdate.kt` and `PrivateNetwork.kt` (`publicFile`), `app` `AppUpdate.kt`,
+  `UpdateCard.kt` and `HttpTransport.kt`; no server change;
+  guide `docs/guides/phone-app.md`; SOPs `docs/sop/app-release.md` and `docs/sop/field-phones.md`.
 
 ### Phone app: Chat and Mail open again by themselves when the signal is back (24 December 2026)
 
@@ -16190,7 +16315,7 @@ check themselves in keep their existing workflows.
     again when one was sent or removed. An app stopped in between leaves it too high, never too low, and chat's next opening
     puts it right. A chat that closes (the app locks) while a message is handed over counts that message too: the library may
     have stored it. Only a message the library refused is taken off the number. With 0 nothing is said. The question says "could not be counted" only when the number is missing (Chat not
-    opened since this update or since its sign-in) or cannot be read or written. The number goes with the folder, so with
+    opened since this update; a sign-in on a new store notes 0, P392) or cannot be read or written. The number goes with the folder, so with
     every wipe and every ending that erases chat; no step of the wipe was added. Not taken: asking the library at the question.
     It needs its whole client opened on the store, starts the sending of what waits, and may not run past the offline hours.
 - **A single damaged row** among the receiver's messages stays and is said as a damaged list is, until the person removes
@@ -16236,7 +16361,7 @@ check themselves in keep their existing workflows.
   private values would else have opened production's chat or mail in an app called TEST.
 - **Chat and Mail are shown in it** (found on 24 December 2026, before any such app was made): both were places of debug
   builds only, so this release would have asked for their settings and then shown neither. Now it shows the real Chat and
-  the real Mail while someone is signed in, each with its own sign-in, and never made-up ones: it has none. A production
+  the real Mail while someone is signed in, both opened by the ERP's own fingerprint (P392), and never made-up ones: it has none. A production
   release and a release without a number show neither, as before. The check of the finished file fails when one of the two
   pages is missing from the phone test's release or is inside another release.
 - **Signing:** the build still signs no release. The phone test's file gets the test certificate afterwards; a production
@@ -16245,12 +16370,52 @@ check themselves in keep their existing workflows.
 - **Known limit:** a release build refuses invitation links (they are for test sign-ups in debug builds), so a phone signs up
   first and gets this build as an update. It has no "Sign in in the browser" either: each phone must have its own sign-in key
   before the update. An approval that rings offers "Open" and "Stop", not "Remind me later", as in every release build. A
-  person without a chat name reads "Your chat name is not set yet. Ask the admin."; a debug build lets them go on.
+  person without a chat name reads "Your chat name is not set yet. Ask the admin.", since P392 in a debug build too.
 - **For its release:** once the phones have the app without the SMS permission (P377), the admin switches every number-check
   receiver off at the server; else it still gives out a receiver's number (the owner's side, #225, 8034594315).
 - **Where:** `mobile-native/app/build.gradle.kts` (`testRelease`, `testBuildProblem`, `CHAT_AND_MAIL`, `checkReleaseContents`,
   `checkSignedApk`), `MainActivity.kt` and `AppFrame.kt` (`shownIn`), `mobile-native/app/src/testRelease/res`; guide `docs/guides/phone-app.md`; `mobile-native/README.md`
   "Release build"; `tests/test_mobile_native.py`. AI-assisted by Claude Code.
+
+### One fingerprint opens the ERP, Chat and Mail, and no browser opens for them (P392, 24 December 2026)
+
+- **Decided:** the owner's yes, 24 December 2026, on #225, to the developer's proposal there, with the MD's yes.
+- **Before:** Chat and Mail each opened the phone's browser with a sign-in of its own, and a finger was asked for again.
+- **Now:** the person signs in to the app with one fingerprint. When the ERP's start answer has come and its tokens are kept,
+  the app signs in to Mail and then to Chat by itself, once, in the same session with the sign-in service. Later, "Sign in to
+  mail" and "Sign in to chat" do the same for one service with one fingerprint, and the question names it.
+- **Three sign-ins, not one token:** each has its own code, its own proof (PKCE S256) and its own client. The ERP's tokens go to
+  neither service, and neither service's tokens go to the ERP. No password and no registration call.
+- **The session's cookies** stay in memory only. They go when both rounds are done, after 60 seconds in any case, and at once
+  at the lock, a sign-out, a wipe and every ending of the ERP's sign-in; at most 10 minutes while the start answer is waited
+  for. A sign-in that a new invitation replaces while it waits at the fingerprint loses its cookies at that moment (joined
+  with P395). A tapped sign-in has fresh ones of its own. A page of the chat service that asks for consent is answered once, only
+  when it shows this person's own chat name.
+- **A failed Chat or Mail sign-in changes nothing else:** the person stays signed in, the sign-in key and the ERP's tokens
+  stay, whatever the service answered and whatever became of the fingerprint question. New sentences: "Chat could not be
+  opened. Tap Sign in to chat to try again." and "Mail could not be opened. Tap Sign in to mail to try again."
+- **Taken away:** a chat name the server sends empty takes chat, and only chat, off the phone. A server without that field now
+  leaves it out, and that, no answer or a failure takes nothing. When the start answer lists no mailbox and mail is kept, the
+  mail server is asked, and only its clear answer takes mail off the phone. When the server ends the sign-in, Chat and Mail end
+  with it (see P389), the mail sign-in is revoked, best effort, and the unsent work stays as before.
+- **Phones already signed in** notice nothing: no question, no wipe, Chat and Mail as they were.
+- **No link into the app for Chat and Mail:** their returns are read inside the app, so their two verified links left the
+  manifest; the ERP's return and the invitation's stay. The check of the finished release now allows exactly these two.
+- **Not changed:** the certificate rules, the sign-in key, the lock and its times, the fingerprint questions of the ERP. A
+  production release still has neither Chat nor Mail.
+- **Known limits:** a chat or mail sign-in that needs a page the app does not know stops with the sentence above. A person
+  whose phone has no sign-in key of the app's own signs in to the ERP as before and reads that sentence for Chat and Mail.
+  When the chat service fails at a person's first chat sign-in, the app does not try again by itself: the same sentence.
+- **Unsent chat messages before Chat is opened once** (agreed: owner, 25 December 2026): a chat sign-in that made a new,
+  empty store notes 0 unsent messages. So the sign-out question no longer says that they could not be counted, and the
+  sentence after "account disabled" or "no access" names how many things went. A store that was there already keeps its
+  number, and one without a number stays "not known". Before, the number of P370 was missing until Chat was opened once.
+- **The server first, then the app.** A server without this change also sends an empty chat name (null) on a site without the
+  chat-name field, and this app reads that as taken away: it would take chat off the phone, with messages not sent yet. A
+  person who has a chat name on a site with the field is not touched by an older server. No migration, no setting.
+- **Where:** `mobile-native` `OneSignIn.kt`, `KeyFlow.kt`, `HttpTransport.kt`, `ChatLink.kt`, `MailLink.kt`, `Account.kt`,
+  `SignUp.kt`, `MainActivity.kt`, `core` `AuthFlow`; `custom_hr/app_start.py`; guide `docs/guides/phone-app.md`; tests
+  `OneSignInTest`, `RoundWalkTest`, `AccountTest`, `ChatLinkTest`, `MailLinkTest`. AI-assisted by Claude Code.
 
 ### Chat and Mail look at the offline limit again when the app comes back to the front (24 December 2026)
 

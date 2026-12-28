@@ -1,9 +1,10 @@
 """Our native phone app's sign-in on this site (P134): its OAuth client and its Android App Link file.
 
-The app signs in in the phone's browser with Frappe's own OAuth (`frappe.integrations.oauth2.authorize`,
-`get_token`, `revoke_token`; PKCE S256, a public client without a secret) and comes back through an https App Link,
-`https://<this site's host><link_path>`. Android opens that link in the app only when this host serves
-`/.well-known/assetlinks.json` naming the app and its signing certificate, without a sign-in.
+The app signs in with Frappe's own OAuth (`frappe.integrations.oauth2.authorize`, `get_token`, `revoke_token`; PKCE
+S256, a public client without a secret). It walks that sign-in itself with the phone's own sign-in key and reads the
+return, `https://<this site's host><link_path>`, inside the app; no browser opens. Invitations, and in debug builds the
+return of a sign-in in the phone's browser, open the app as an https App Link: Android does that only when this host
+serves `/.well-known/assetlinks.json` naming the app and its signing certificate, without a sign-in.
 
 Everything comes from the private deployment profile, as the site config key `cloud_native_app`:
 

@@ -147,7 +147,9 @@ data class Tokens(val access: String, val refresh: String?, val expiresAt: Long)
 
 /** The return link, checked. */
 sealed interface Returned {
-    data class Code(val code: String) : Returned
+    data class Code(val code: String) : Returned {
+        override fun toString(): String = "Code(…)" // P392: never a code in a log
+    }
 
     data class Refused(val why: SignInFailure) : Returned
 }
@@ -529,6 +531,8 @@ object SignIn {
         "dae1d1feaab7",
         // 24 Dec 2026 (additive): 2e05b45a4edb, P24 (5d0e217dae26) merged with one fingerprint for a new zone and its approval (dae1d1feaab7); both sides kept.
         "2e05b45a4edb",
+        // 25 Dec 2026 (additive): 0782269b987a, P390: the fingerprint covers more modules, hooks and records, on 2e05b45a4edb; no call changed.
+        "0782269b987a",
     )
 
     /** 32 random bytes as 43 letters: the PKCE verifier, and the `state`. [random] comes from the phone's secure source. */
@@ -687,9 +691,18 @@ object SignIn {
      * as text for the person to open in the phone's browser; the app never opens it by itself. An address that is not
      * https is not shown.
      */
-    fun updateNotice(appVersion: String, person: SignedIn, server: String): String? {
-        val latest = person.latestAppVersion?.trim()?.takeIf { it.length <= 40 } ?: return null
+    fun updateNotice(appVersion: String, person: SignedIn, server: String): String? = updateNotice(appVersion, person.latestAppVersion, person.appDownloadUrl, server)
+
+    /** The same from the start answer's own fields, for a person whose app is too old to go on (P384). */
+    fun updateNotice(appVersion: String, latestVersion: String?, url: String?, server: String): String? {
+        val latest = latestVersion?.trim()?.takeIf { it.length <= 40 } ?: return null
         if (!newerRelease(appVersion, latest)) return null
+        return "A newer version of the app is ready ($latest)." +
+            (downloadAddress(url, server)?.let { " Download it in the phone's browser from $it" } ?: " Ask your admin where to download it.")
+    }
+
+    /** The download page's address as it may be shown, or null. */
+    fun downloadAddress(url: String?, server: String): String? {
         // Only an https address on the app's own server (second review of 04187cb), never another host.
         fun authority(address: String): String? = try {
             URI(address).takeIf { it.scheme == "https" && it.rawUserInfo == null }?.rawAuthority
@@ -697,9 +710,7 @@ object SignIn {
             null
         }
         val own = authority(server)
-        val address = person.appDownloadUrl?.trim()?.takeIf { url -> own != null && url.length <= 300 && url.none { c -> c <= ' ' } && authority(url) == own }
-        return "A newer version of the app is ready ($latest)." +
-            (address?.let { " Download it in the phone's browser from $it" } ?: " Ask your admin where to download it.")
+        return url?.trim()?.takeIf { own != null && it.length <= 300 && it.none { c -> c <= ' ' } && authority(it) == own }
     }
 
     /** S34: the same start of the phone (the same known boot count, the time since boot not smaller). */

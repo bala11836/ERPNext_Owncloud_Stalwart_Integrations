@@ -30,7 +30,9 @@ enrolment bundle. Section 8 and the SOP "Enrolling a company's thin clients" hav
 
 1. **Private profile:** copy `integrations/thinclient/profile.example.json` into the operations repository's
    deployment profiles and fill in:
-   - `desk_url` (the Desk's https address) and, if sign-in, mail, Drive or chat are on another domain, `allowed_hosts`;
+   - `desk_url` (the Desk's own page: https address with `/place_holder`) and, if sign-in, mail, Drive or chat are on another domain, `allowed_hosts`;
+     with only the front of the site, signing still works, but the signing tool warns and the business system writes
+     `desk_url_front_page` to its Error Log: a static front page can lose the thin client's mark, and the Desk then shows no Browser;
    - `printers` (name, address, model, place for each; give each printer a DHCP reservation first) and
      `default_printer`;
    - `settings.url` and `settings.keyring_b64` (the signed settings file and the public key that signs it), the

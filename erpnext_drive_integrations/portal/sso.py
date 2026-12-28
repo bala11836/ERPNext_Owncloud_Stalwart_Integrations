@@ -678,13 +678,22 @@ def note_signed_out_elsewhere():
     frappe.flags.cloud_signed_out_elsewhere = True
 
 
-def signin_page():
-    """P172: the sign-in page an ended computer shows: the business system's own (`/login`), which comes back to
-    the Desk after the sign-in; a thin client keeps its mark through it."""
+def desk_page():
+    """The Desk, where a sign-in comes back to; a thin client keeps its mark, or the Desk takes it for an ordinary PC.
+    `thinclient=0` in the address wins over the cookie and goes on to the Desk, which takes the mark off: so it can be asked for while nobody is
+    signed in."""
+    if frappe.form_dict.get("thinclient") == "0":
+        return "/place_holder?thinclient=0"
     request = getattr(frappe, "request", None)
     cookies = getattr(request, "cookies", None) or {}
     thin = cookies.get(THINCLIENT_COOKIE) == "1" or frappe.form_dict.get("thinclient") == "1"
-    return "/login?" + urlencode({"redirect-to": "/place_holder?thinclient=1" if thin else "/place_holder"})
+    return "/place_holder?thinclient=1" if thin else "/place_holder"
+
+
+def signin_page():
+    """P172: the sign-in page an ended computer shows: the business system's own (`/login`), which comes back to
+    the Desk after the sign-in; a thin client keeps its mark through it."""
+    return "/login?" + urlencode({"redirect-to": desk_page()})
 
 
 ELSEWHERE_HTML = ('<div id="cloud-signed-out-elsewhere" role="status" style="box-sizing:border-box;max-width:440px;'
@@ -1205,7 +1214,7 @@ def start_signin():
     prompt=login with max_age=0 made authentik ask for the passkey twice (a login
     that took a second was already "too old"); max_age=FRESH_WINDOW asks once.
     """
-    url = get_oauth2_authorize_url("authentik", "/place_holder")
+    url = get_oauth2_authorize_url("authentik", desk_page())
     parts = urlsplit(url)
     query = dict(parse_qsl(parts.query))
     query.pop("prompt", None)

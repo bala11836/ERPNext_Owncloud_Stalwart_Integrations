@@ -233,8 +233,7 @@ class TheMark(unittest.TestCase):
         self.assertLess(SCRIPT.index('const thinClient='), SCRIPT.index("link=deskLink({path:'/'+location.search"))
 
     def test_the_mark_survives_the_sign_in(self):
-        self.assertIn("back = '/place_holder?thinclient=1' if frappe.form_dict.get('thinclient') == '1' else '/place_holder'", CODE)
-        self.assertIn("get_oauth2_authorize_url('authentik', back)", CODE)
+        self.assertIn("get_oauth2_authorize_url('authentik', sso.desk_page())", CODE)
 
     def test_nothing_calls_the_helper_without_the_mark(self):
         self.assertIn('webGiven=Number.isInteger(W.downloads_check_seconds)', BLOCK)

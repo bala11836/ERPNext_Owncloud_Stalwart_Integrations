@@ -74,7 +74,7 @@ a second app key (one adapter, `presence.heartbeat_authentic`).
 **A day away:** a person absent or on leave (without approved work from home) who acts that day: every session ends
 at once, the day's documents are listed on a **Presence Incident**, and the project manager and HR are told (Inbox,
 phone). HR reviews it with the person and decides with a reason: **Suspend** (the key is suspended now; the person is
-refused everywhere until HR **Lifts** it) or **Clear** (it was legitimate; the rest of the day passes). HR is the HR Head, or the HR Exec of the person's site; never for oneself. **No administrator** reads or decides an incident,
+refused everywhere until HR **Lifts** it; when an administrator blocked the person too, the Lift closes the incident and the key stays as it is, see "Block a person now") or **Clear** (it was legitimate; the rest of the day passes). HR is the HR Head, or the HR Exec of the person's site; never for oneself. **No administrator** reads or decides an incident,
 nor reads a request to register a face again, except the owner while an administrator (owner, 27 December 2026: "admin takes care of technical aspects. he doesn't have any business to look at personal records"). ~~HR or the admin~~
 (until then). Whoever sets the system up alone and holds both roles does it until the handover. An administrator's phone still has the place "Away-day incidents"; it says that there is none for them.
 The owner while an administrator decides them on the phone; in the Desk the list opens for HR only (System Manager has no right on the record type). An administrator who is also a project manager is told, as every project manager of that site,
@@ -208,13 +208,20 @@ oneself. Another admin is blocked only while a second admin with an enrolled pho
 sign-in service that cannot be read refuses rather than guess. **The owner cannot be blocked, and an administrator is paused instead**
 (owner, 25 December 2026, P398; from its release on, once an owner is set up: [the owner and the administrators](owner-and-administrators.md)). ~~An admin may block one of the owner's accounts; every
 owner is then told at once in their ERP notifications (a push, no names) and by mail (P242, owner, 14 December 2026);
-when no owner could be told, a critical alert says so and the Activity Log row reads "owners not told".~~ *Replaced.* Lifting stays as before. The lists are for the admin
+when no owner could be told, a critical alert says so and the Activity Log row reads "owners not told".~~ *Replaced.* ~~Lifting stays as before.~~ *Replaced* (owner, 28 December 2026): **a block leaves a mark of its own** on the person's key (the record
+**Key Mark**: who, when, why), written in the key's step before the sign-in service is asked and kept also when that one fails. HR's Lift of an
+incident looks for it under the same lock as for other incidents. While one stands, the Lift closes the incident, sends nothing to the sign-in
+service and answers `key_kept_by_admin`; the phone says "Lifted. An admin's block stays." An administrator lets
+the person in again; until the app has a button for it, with a command on the server ([SOP](../sop/block-a-person-now.md), "Lifting the block"). No mark
+is set by guessing: a list from the Activity Log of the blocks without one goes to an administrator, who blocks again whoever is to stay
+blocked. A face phone and a tablet are lifted as before. The lists are for the admin
 only (the face phones list also for the HR Head, who already removes and lifts a face phone; NP-14, 10 December
 2026) and from the key phone only (an Apple sign-in never counts), capped at 500, no names in any push. A tablet list
 that cannot be read is a refusal (`signin_service_error`), never an empty list. No operational setting: who may do
 it and the three steps are the product's rule.
 
-**Code.** `custom_hr/admin_tools.py` (`block_person`, `face_phone_list`, `blocked_tablets`, `request_trace`),
+**Code.** `custom_hr/admin_tools.py` (`block_person`, `face_phone_list`, `blocked_tablets`, `request_trace`; on the server only `let_in_again` and
+`earlier_blocks`), `custom_hr/presence.py` (`held_by_mark`, `decide_incident`), the record type `Key Mark`,
 `custom_hr/signin_service.py` (`blocked_tablets`, reading `attributes.app_keys_tablet_blocked`: `since`, `reason`),
 `phone_app/number_check.py` (`receiver_listing`, `receiver_add`, `receiver_remove`), `phone_app/signup.py`
 (`number_verified` on each `pending` item).

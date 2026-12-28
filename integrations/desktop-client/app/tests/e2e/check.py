@@ -1179,8 +1179,14 @@ def print_closes(wc):
             return
         time.sleep(2)
         picture("5-print")
+        # Esc goes to the window in front: only once that is the print window.
+        front = lambda: win.user32.GetForegroundWindow()
+        if not check(f"{name}: it has the keyboard", until(lambda: front() in print_window(), 15), lambda: (win.class_of(front()), win.text_of(front()))):
+            picture("5-print-behind")
+            return
         win.press("escape")
-        if not check(f"{name}: it closes", until(lambda: not print_window(), 10)):
+        if not check(f"{name}: it closes", until(lambda: not print_window(), 10), lambda: (win.class_of(front()), win.text_of(front()))):
+            picture("5-print-stays")
             return
         time.sleep(1)
         check(f"{name}: nothing loaded again, the work is there, the window too", loads() == before and [sites.run(w, "window.work") for w in ("desk", "frame")] == ["not saved"] * 2

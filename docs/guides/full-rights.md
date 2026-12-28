@@ -55,7 +55,7 @@ Do it with a second person who keeps a server session open. The invitation servi
 | The administrator is removed or paused | The window ends within five minutes |
 | In the Windows client the person signs out of the Desk | The space and its sign-in are gone at once, and a job ends the rights at the sign-in service |
 | The same, but the sign-in service cannot be reached | The sign-out goes on. "To be ended" stays on the record and is tried every five minutes; the fixed time ends them in any case |
-| Another person signs in, the sign-in ended elsewhere, the program or the PC stops, or the PC sleeps | The space is gone, or cannot say anything. The business system hears nothing for five minutes and ends the rights at its next look: about ten minutes after the last word at most |
+| Another person signs in, the sign-in ended elsewhere, the program or the PC stops, or the PC sleeps | The space is gone, or cannot say anything. The business system hears nothing for five minutes and ends the rights at its next look: about ten minutes after the last word at most, while that look runs every five minutes. When every look comes more than eight minutes after the one before, silence ends nothing and the fixed time does |
 | The network stands still for up to three minutes (another Wi-Fi) | Nothing ends: the Desk is asked again every ten seconds until an answer comes |
 | The owner cannot be reached, or the business system is down | [Emergency on the server](../sop/super-admin-dual-approval.md): `open_on_server(username, reason, minutes)`. The owner is told, with the reason |
 | A window nobody recorded, or the account is on without one | It is ended and the owner is told |

@@ -868,7 +868,16 @@ class Windows(OwnerSite):
         with mock.patch.object(fake, 'enqueue', side_effect=RuntimeError('no queue'), create=True):
             self.signs_out()
         self.tick()
-        self.assertEqual(self.row(case)['state'], 'Ended', 'the look does it when no job can')
+        self.later(minutes=5)
+        self.tick()
+        self.assertEqual(self.row(case)['state'], 'Ended', 'no job could: the silence does it')
+
+    def test_a_sign_out_waits_for_no_row(self):
+        case = self.opened()
+        self.says(case)
+        with mock.patch.object(full_rights, '_set', side_effect=AssertionError('the row may be held')), mock.patch.object(full_rights, '_locked', side_effect=AssertionError('the row may be held')):
+            self.signs_out()
+        self.assertEqual(self.queued, [full_rights.JOB])
 
     def test_a_desk_that_says_nothing_any_more_ends_them(self):
         case = self.opened()

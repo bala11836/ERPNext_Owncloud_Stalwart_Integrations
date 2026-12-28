@@ -500,14 +500,13 @@ def space(case):
 
 def signed_out(login_manager=None):
     """The hook on_logout: the window this Desk sign-in has open ends with it. A sign-out never waits for the sign-in service and never fails here:
-    a job asks for the end at once, and `tick` when that fails."""
+    a job asks for the end at once. Without a job queue the Desk's silence ends it. Nothing is written here: `space` may hold the row while it asks
+    the sign-in service."""
     try:
         # Somebody else is signed out from here (an account that is switched off): not this sign-in's end.
         here = '' if getattr(login_manager, 'user', None) not in (None, frappe.session.user) else _this_signin()
         rows = _rows({'state': OPEN, 'space_in': here}) if here else []
         for row in rows:
-            _set(row.name, end_wanted=1)
-            # The sign-out may come by GET, which Frappe does not commit: so the job keeps it too.
             frappe.enqueue(JOB, queue='short', enqueue_after_commit=False, case=row.name)
     except Exception:  # noqa: BLE001 - the person is signed out in any case; the silent Desk ends the window then
         frappe.log_error(title='Full rights: the end at a sign-out could not be asked for')

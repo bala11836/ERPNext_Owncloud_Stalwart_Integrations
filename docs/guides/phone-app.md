@@ -246,6 +246,10 @@ colleague signs the app and we exchange the keys after the development", 1 Decem
   carries nothing else, at normal priority (it shows nothing), at most one every 10 seconds; a change inside that
   window gets one more message at the next minute's run, so the last change always reaches the phone. Notices
   marked read on the Desk (the business system's own bell) are at most 60 seconds old in the app.
+- **An answer counts for the call it belongs to** (P410, 28 December 2026): the app acts on it for the person, the
+  sign-in and the kept work the call began with. "Not signed in" (a 401 or a redirect) holds only the document it is about
+  until the outbox's next run (the developer's proposal with P410); after a second one in the same run only the person's own check-ins and check-outs and saves
+  made online are still tried, each document once.
 - **The sign-out names the unsent work it erases, and damaged work is said or asked about** (owner, 23 December 2026;
   P370): the question before the sign-out names what waits: the outbox, how many chat messages, a kept site
   walk, signed fences drawn on the map, a leave request kept as a draft, site entry and exit times, number-check

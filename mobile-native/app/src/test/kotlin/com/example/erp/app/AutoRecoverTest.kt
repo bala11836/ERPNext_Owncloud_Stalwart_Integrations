@@ -393,7 +393,7 @@ class AutoRecoverTest {
                 } else Reply.Answer(404)
             }
         }
-        val server = ServerAttendance(reader, Transport { _, _, _ -> Reply.NoConnection("test") }, com.example.erp.core.Tracer(), withdrawFace = { withdrawn.incrementAndGet() })
+        val server = ServerAttendance(reader, Transport { _, _, _ -> Reply.NoConnection("test") }, com.example.erp.core.Tracer(), withdrawFace = { { withdrawn.incrementAndGet() } })
         val faces = TeamFaces(face = { com.example.erp.core.WorkerFace.REGISTERED })
         compose.setContent { ErpTheme(Palettes.LIGHT) { ServerTeamScreen(server, { _, done -> done(true, null) }, onLeave = {}, faces = faces) } }
         // The withdrawal follows the refused answer on the reading thread: waited for, never assumed done with the read.

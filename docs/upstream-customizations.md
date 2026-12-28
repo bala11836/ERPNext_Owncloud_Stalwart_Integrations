@@ -293,7 +293,8 @@ Made against: v16.60.2 (`2df0425`).
   (`preferred_username`) into the person's `User Social Login` row (provider `authentik`, same `userid`); relies on
   Frappe keeping that row with `userid` = the subject and leaving `username` empty for this provider. The callback is a
   GET, which Frappe does not commit (`frappe.app.sync_database`), so the write is committed at once. **Re-check** on
-  an upgrade: a phone sign-in on test, then `bootstrap`'s `signin_user`.
+  an upgrade: a phone sign-in on test, then `bootstrap`'s `signin_user`. Since 28 December 2026 `custom_hr/signin_service.account` compares that
+  row's `userid` with `uid` of authentik's list of users (the subject of `sub_mode` `hashed_user_id`): **re-check** both at an authentik upgrade.
 - **Tests:** `tests/test_logout_and_signin.py`, `tests/test_signin_settings.py`, `tests/test_app_signin_return.py`
   (fake Frappe, not real Frappe).
 

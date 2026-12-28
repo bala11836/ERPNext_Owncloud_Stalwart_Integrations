@@ -1384,17 +1384,46 @@ class SigninService(unittest.TestCase):
         def rows(*names):
             answer = json.dumps({'results': [{'pk': n, 'username': name} for n, name in enumerate(names)]}).encode()
             return signup_authentik.Client('https://x', 't', send=lambda *a: (200, answer))
-        logged = []
-        with mock.patch.object(fake, 'log_error', lambda title=None, **_: logged.append(title)):
+        logged, after = [], []
+        with mock.patch.object(fake, 'log_error', lambda title=None, **_: logged.append(title)), \
+                mock.patch.object(fake.db, 'after_commit', Bag(add=after.append), create=True):
             with mock.patch.object(signin_service, 'client', return_value=rows('other@x')):
                 self.assertRaises(signin_service.NoAccount, signin_service.person_pk, 'pm@x')
             self.assertEqual(logged, [])
             with mock.patch.object(signin_service, 'client', return_value=rows('pm@x', 'PM@x')):
-                for _ in range(2):
+                for lines in (1, 2, 2):
                     with self.assertRaises(signin_service.Unavailable) as caught:
                         signin_service.person_pk('pm@x')
                     self.assertNotIsInstance(caught.exception, signin_service.NoAccount)
-        self.assertEqual(len(logged), 1, 'once an hour')
+                    self.assertEqual(len(logged), lines, 'the first is rolled back and written again; the second is stored')
+                    if lines == 2:
+                        [mark() for mark in after]
+                    after.clear()
+
+    def test_an_account_of_another_name_is_found_by_the_last_sign_in_only_when_it_is_theirs(self):
+        there = {'pk': 7, 'username': 'chief', 'uid': 'subject-7', 'email': 'Pm@x'}
+        kept = {'username': 'chief', 'userid': 'subject-7'}
+        asked = []
+
+        def look(accounts, row):
+            client = Bag(user=lambda name: accounts.get(name), pages=lambda path: asked.append(path) or [
+                {'uuid': 'mine', 'user': 7}, {'uuid': 'another', 'user': 8}])
+            with mock.patch.object(signin_service, 'client', return_value=client), mock.patch.object(fake.db, 'get_value', lambda *a, **k: row):
+                try:
+                    return signin_service.person_pk('pm@x'), signin_service.session_names('pm@x')
+                except signin_service.Unavailable as error:
+                    return type(error).__name__
+        self.assertEqual(look({'chief': there}, kept), (7, ['mine']))
+        self.assertIn('user__username=chief', asked[-1], 'their sessions too are asked for by the name they have there')
+        self.assertEqual(look({'chief': there, 'pm@x': {'pk': 1, 'username': 'pm@x'}}, dict(kept, username='pm@x'))[0], 1, 'the address first')
+        self.assertEqual(look({}, None), 'NoAccount')
+        self.assertEqual(look({}, dict(kept, username='PM@x')), 'NoAccount')
+        # Another name is kept: then nobody says that there is no account, and nobody else's is taken for it.
+        for name, accounts, row in (('gone or renamed', {}, kept), ('another subject', {'chief': dict(there, uid='subject-9')}, kept),
+                                    ('no subject kept', {'chief': dict(there, uid='')}, dict(kept, userid=None)),
+                                    ('another address', {'chief': dict(there, email='other@x')}, kept)):
+            with self.subTest(name):
+                self.assertEqual(look(accounts, row), 'Unavailable')
 
     def test_a_kept_key_is_asked_about_at_every_use(self):
         asked, cached = self.held(False), signin_service._key_cache('pm@x')

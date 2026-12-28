@@ -244,6 +244,12 @@ def over_the_web(stamp):
     for row in now['errors']:
         print('   ', row['method'], '|', str(row['error']).strip().splitlines()[-1][:300] if row['error'] else '')
 
+    print('A failed call with the master password in it: where the password lies afterwards')
+    for name in ('monitor', 'enable_frappe_logger'):
+        frappe_command('--site', SITE, 'set-config', '-p', name, '1')
+    import secrets_in_logs
+    secrets_in_logs.tried(check, FIRST, password)
+
     print('The owner record, with real connections at the same moment')
     import owner_record
     owner_record.tried(check)

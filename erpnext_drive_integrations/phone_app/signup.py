@@ -203,6 +203,10 @@ PERSON_MAIL = {
     'rekey_asked': ('A new phone key was asked for on your account',
                     'Someone asked for a new ERP Mobile key on your account. It needs a live check of your face and '
                     'your project manager\'s confirmation. If this was not you, tell HR at once.'),
+    # The owner's (P398): nobody confirms it.
+    'rekey_asked_owner': ('A new phone key was asked for on your account',
+                          'Someone asked for a new ERP Mobile key on your account. It needs a live check of your face. '
+                          'If this was not you, tell HR at once.'),
     'rekey_locked': ('The face check for a new phone key stopped for today',
                      'The face check for a new ERP Mobile key on your account failed more often today than allowed. '
                      'Your project manager and HR register your face again in person. If this was not you, tell HR at '
@@ -1769,7 +1773,8 @@ def make_rekey(person, signup_id, install_digest, mail, number, why, version, ho
             'rekey_reason': rules.REKEY_REASONS[why], **(extra or {})})
         doc.flags.signup_service = True
         doc.insert(ignore_permissions=True)
-        tell_person(doc, 'rekey_asked')
+        from erpnext_drive_integrations.custom_hr import owner_recovery
+        tell_person(doc, 'rekey_asked_owner' if owner_recovery.handles(user) else 'rekey_asked')
         return doc
     except Exception:  # noqa: BLE001
         log('Phone re-key: a request could not be made')
@@ -1794,13 +1799,19 @@ def _rekey_id(signup_id, install_id, limit_key, passed_ok=False):
     install_digest = rules.install_hash(install)
     limited(limit_key, install_digest, 3600, values['status_per_install_hour'])
     expires_epoch = rules.read_signup_id(secret(), signup_id, install_digest)
-    if expires_epoch is None or not rules.is_rekey_id(signup_id) or time.time() > expires_epoch:
+    if expires_epoch is None or not rules.is_rekey_id(signup_id):
         refuse('This re-key was not found. Ask for a new key again.', 'not_found', frappe.DoesNotExistError)
     digest = rules.signup_hash(signup_id)
     name = frappe.db.get_value(DOCTYPE, {'signup_hash': digest}, 'name')
     doc = lock(name) if name else None
     if doc is not None and not secrets.compare_digest(str(doc.install_hash or ''), install_digest):
         doc = None
+    if time.time() > expires_epoch:
+        # P398: only the owner's own request may outlive the time written in its ID, while its 24 hours run
+        # (`owner_recovery._in_a_day`).
+        from erpnext_drive_integrations.custom_hr import owner_recovery
+        if doc is None or now_datetime() > get_datetime(doc.expires_at) or not owner_recovery.handles(doc.get('account')):
+            refuse('This re-key was not found. Ask for a new key again.', 'not_found', frappe.DoesNotExistError)
     if doc is not None:
         refresh(doc)
         if doc.state != rules.FACE_NEEDED:
@@ -2070,6 +2081,23 @@ def _signin_administrator(existing, account):
     return bool(existing.get('is_superuser') or named or full_rights.administers(account))
 
 
+SIGNIN_ADMIN = "An administrator's phone key is issued by a sign-in administrator, not here."
+
+
+def signin_administrator(account):
+    """The same question long before an approval: True, False, or None when the sign-in service cannot be asked."""
+    from erpnext_drive_integrations.custom_hr import full_rights, signin_service
+    if full_rights.administers(account):
+        return True
+    try:
+        return bool(_signin_administrator(signin_service.account(account), account))
+    except signin_service.NoAccount:
+        return False
+    except (signin_service.Unavailable, authentik.SigninServiceError, frappe.ValidationError):
+        quiet()
+        return None
+
+
 def _approve_rekey(doc, user, role):
     """The checks and the approval of a re-key whose face matched, for the confirmer's `confirm_rekey` and for the
     server's own accept of a new phone (P217, S10: `user` None, `role` auto). Nothing on the request changes until
@@ -2099,8 +2127,7 @@ def _approve_rekey(doc, user, role):
             refuse('This person has no active account in the sign-in service. Ask the admin to check it.',
                    'no_signin_account')
         if _signin_administrator(existing, doc.account):
-            refuse("An administrator's phone key is issued by a sign-in administrator, not here.",
-                   'signin_admin_account', frappe.PermissionError)
+            refuse(SIGNIN_ADMIN, 'signin_admin_account', frappe.PermissionError)
         before = rules.mobile_keys(service.keys(existing['pk']), cfg['aaguid'])
     except authentik.SigninServiceError as error:
         refuse(f'The sign-in service could not be used: {error}', 'signin_service_error')

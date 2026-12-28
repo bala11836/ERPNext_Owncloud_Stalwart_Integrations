@@ -491,6 +491,32 @@ def signed_owner():
     return user
 
 
+CALLS = 'erpnext_drive_integrations.custom_hr.owner_api.'
+
+
+def hide_secrets(response=None, request=None):
+    """The master password, a code and the recovery address go out of what Frappe keeps of the request (`frappe.local.form_dict`) as soon as a
+    call has taken them, and after every request (`owner_hooks.after_request`), also one refused before its call began. Frappe's logs hide
+    a field by its name only, and its Recorder keeps every field as it came. It also keeps a copy of the headers: the signature of the phone
+    holds a plain mark (SHA-256) of the whole body, at which a password can be guessed. Never fails."""
+    from erpnext_drive_integrations.custom_hr.presence_rules import DECISION_HEADER
+    form = getattr(frappe.local, 'form_dict', None)
+    if not isinstance(form, dict):
+        return
+    ours = request is None or CALLS in str(getattr(request, 'path', '')) or CALLS in str(form.get('cmd'))
+    headers = getattr(getattr(frappe.local, '_recorder', None), 'headers', None)
+    if (ours or form.get('master_password')) and isinstance(headers, dict):
+        for name in headers:
+            if str(name).lower() == DECISION_HEADER.lower():
+                headers[name] = '********'
+    if ours:
+        for field in rules.SECRET_FIELDS:
+            if form.get(field):
+                form[field] = '********'
+    elif form.get('master_password'):
+        form['master_password'] = '********'
+
+
 # ---------- telling people ----------
 
 def record(text, reason=''):
@@ -611,9 +637,14 @@ def name_owner(user):
     return {'code': 'done', 'user': person}
 
 
+def person_sent():
+    """The field `user` of the request, which the phone signed with the rest of its body."""
+    return str((getattr(frappe.local, 'form_dict', None) or {}).get('user') or '')
+
+
 def withdraw_name():
-    """The naming is taken back: by any administrator while there is no owner, by the owner when passing on, or by the
-    person named."""
+    """The naming of the person sent is taken back: by any administrator while there is no owner, by the owner when passing on, or by the
+    person named. Another naming that came in the meantime is not touched; without a person nothing is."""
     from erpnext_drive_integrations.custom_hr import access, administrators
     user = signed()
     with change() as state:
@@ -623,6 +654,8 @@ def withdraw_name():
             access.is_owner(user) if state['owner'] else administrators.is_admin(user, state))
         if not allowed:
             refuse('not_allowed')
+        if not rules.one_account(state['next']['user'], person_sent()):
+            refuse('request_too_old', frappe.ValidationError)
         person, state['next'] = state['next']['user'], None
     record(f'the naming of {person} was taken back')
     return {'code': 'done'}
@@ -657,10 +690,10 @@ def names_of(user):
 def new_password(user, master_password):
     if not master_password:
         refuse('password_needed', frappe.ValidationError)
-    problem = rules.password_problem(master_password, names_of(user))
+    problem = rules.quietly(rules.password_problem, master_password, names_of(user))
     if problem:
         refuse(problem, frappe.ValidationError)
-    return rules.password_hash(master_password)
+    return rules.quietly(rules.password_hash, master_password)
 
 
 def confirm(master_password):
@@ -689,7 +722,7 @@ def confirm(master_password):
             refuse('admin_paused')
         owner_recovery.cancel(state)
         state.update(owner={'user': user, 'sub': sub, 'employee': None, 'since': now().isoformat()}, next=None,
-                     private={'password': kept})
+                     private={'password': kept, 'password_at': now().isoformat()})
         owner_recovery.keep_face(state)
         from erpnext_drive_integrations.custom_hr import installed
         installed.handover(state, before)
@@ -701,7 +734,7 @@ def confirm(master_password):
          'notice_owner_changed', name=full_name(user))
     if before:
         tell([before['user']], 'notice_owner_was')
-    return dict({'code': 'done'}, **view())
+    return dict({'code': 'done'}, **view(ask=False))
 
 
 def _owner_records():
@@ -710,9 +743,9 @@ def _owner_records():
     personal_data.sync_owner()
 
 
-def view():
+def view(ask=True):
     """What the phone shows its own person: whether they are the owner, were named, and what is still to be set up. The
-    master password and the recovery email are told to the owner alone."""
+    master password and the recovery email are told to the owner alone. `ask=False`: without asking the sign-in service."""
     from erpnext_drive_integrations.custom_hr import access, administrators, owner_recovery
     user, state = frappe.session.user, current()
     owner_now = access.is_owner(user)
@@ -725,9 +758,12 @@ def view():
     if owner_now:
         private = state['private'] if state and state['owner'] else {}
         answer.update(to_confirm=not (state and state['owner']), master_password=bool(private.get('password')),
+                      master_password_at=shown(private.get('password_at')),   # None: not kept before 28 December 2026
                       recovery_mail=private.get('mail'), face_ready=owner_recovery.face_ready(state))
         from erpnext_drive_integrations.custom_hr import installed
         answer['list_to_confirm'] = bool(installed.waiting(state))
+    if owner_now or answer['named']:
+        answer['signin_administrator'] = owner_recovery.signin_administrator(user, ask)
     if state and not confirmed(state) and (owner_now or answer['named']):
         from erpnext_drive_integrations.custom_hr import personal_roles
         answer.update(personal_roles.before_confirming(user, state))

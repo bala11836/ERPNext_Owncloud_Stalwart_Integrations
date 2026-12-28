@@ -12,9 +12,12 @@ from erpnext_drive_integrations.custom_hr import administrators, owner_recovery,
 
 def _once(method, request_id, action, **content):
     """Once per request ID. A secret in the content is kept only as a keyed mark, so the log holds nothing to guess at."""
-    for key in ('master_password', 'code', 'address'):
+    ownership.hide_secrets()
+    for key in owner_rules.SECRET_FIELDS:
         if content.get(key):
             content[key] = owner_rules.digest(ownership.secret('request'), key, content[key])
+    if method == 'owner_name_withdraw':     # its field `user` (28 December 2026). A comment: the call keeps its shape, and the apps the contract they know.
+        content['user'] = ownership.person_sent()
     if method == 'owner_recovery_stop':
         owner_recovery.hold_for_stop()
     answer = request_log.once(method, request_id, action, content=content)

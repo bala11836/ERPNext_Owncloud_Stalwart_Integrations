@@ -45,7 +45,8 @@ administrators holds exactly the people you expect.
 ## 3. The workflow
 
 1. **Naming the owner, once.** An administrator names a person. Within 7 days that person confirms on their own key phone with the
-   fingerprint and makes a master password. Without the password ownership is not completed. The naming can be taken back until then.
+   fingerprint and makes a master password. Without the password ownership is not completed. The naming can be taken back until then:
+   the call names the person, so another naming made in the meantime stays (28 December 2026).
 2. **Passing on.** Only the owner starts it; the next owner confirms in the same way.
 3. **Administrators.** Only the owner adds or removes one, on the phone. Administrators are equal: each may undo what another did, none may change or
    remove another administrator or the owner.
@@ -224,7 +225,13 @@ larger number of administrators, of the start and of now, so removing people doe
 
 **After the security review of 25 December 2026** (design):
 - Nobody else refuses or undoes the owner's new phone, no administrator, project manager or HR, and nobody uses up the owner's tries of the day: the daily numbers per person do not hold for it; those per phone and
-  network address do. Every re-key waits at least 48 hours, whatever `request_expiry_hours` says.
+  network address do. Every re-key waits at least 48 hours, whatever `request_expiry_hours` says. Once the 24 hours of one of the owner's ways begin, the request lives until a day after
+  their end (28 December 2026), also when the last vote came late: the owner has that day for the face check. Nobody can vote for a request that has ended.
+- An owner who also administers the sign-in service gets no new phone key by these ways (`signin_admin_account`). That is said at the first step of every way, not after the 24 hours,
+  and `owner_state` says it at any time (`signin_administrator`: true, false, or null when that service was not reached). While it does not answer, a way begins all the same and it is asked again at the end.
+- The master password, a code and the recovery address are taken out of what Frappe keeps of the request as soon as the call has them, and after every request: its Recorder keeps
+  every field as it was sent, and its logs hide a field by its name only. A check of the password that breaks says only the kind of the error. The check "New site" makes such calls fail
+  and then searches the database, Redis, the log files and the console for the password (`tools/new_site/secrets_in_logs.py`).
 - Who stopped a request is always shown, so nobody stops the owner unseen.
 - The server itself means a command on the server. A request or a background job never counts as that.
 - Frappe's setup wizard runs on a new site only.

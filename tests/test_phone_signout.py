@@ -420,7 +420,7 @@ class AtTheSignInService(Case):
             self.asked.append(query['sessions'])
             return {'passing': answer}
         for patch in (mock.patch.dict(sys.modules, {module.__name__: module}), mock.patch.object(package, 'signup_authentik', module, create=True),
-                      mock.patch.object(signin_service, 'person_pk', return_value=5), mock.patch.object(phone_signout.time, 'sleep'),
+                      mock.patch.object(signin_service, 'account', return_value={'pk': 5, 'username': 'pm@x'}), mock.patch.object(phone_signout.time, 'sleep'),
                       mock.patch.object(fake, 'log_error', side_effect=lambda title=None, message=None: self.logged.append(title), create=True),
                       mock.patch.object(signin_service, 'client', return_value=types.SimpleNamespace(call=call, pages=lambda path: self.rows))):
             patch.start()

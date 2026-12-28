@@ -4,8 +4,8 @@
     SIGNIN_PAGE_THROWAWAY=yes ak shell -c "FOR_BROWSER = True; exec(open('/signin-page/test_native.py').read())"   # leaves it standing for test_page.py
 
 It goes through authentik's own authorization page, flow executor, check of a passkey (made here in software) and sessions.
-`.github/workflows/full-rights-real.yml` runs it with the pinned image. The browser block and the app-keys rule are stood in for by one
-rule of the same place and form. Written with AI assistance (Claude).
+`.github/workflows/full-rights-real.yml` runs it with the pinned image. The browser block and the app-keys rules are stood in for by
+rules of the same places and forms: on the answer of the key, after the key (it writes into the login), before the login, after the login. Written with AI assistance (Claude).
 """
 import base64
 import hashlib
@@ -74,7 +74,7 @@ def b64(raw):
 class Passkey:
     """A passkey in software: authentik checks its real signature."""
     def __init__(self, aaguid=GOOGLE, seen=True):
-        self.aaguid, self.seen, self.key, self.id, self.count = aaguid, seen, ec.generate_private_key(ec.SECP256R1()), os.urandom(16), 0
+        self.aaguid, self.seen, self.key, self.id, self.count, self.handle = aaguid, seen, ec.generate_private_key(ec.SECP256R1()), os.urandom(16), 0, None
         point = self.key.public_key().public_numbers()
         self.cose = bytes.fromhex('a5010203262001215820') + point.x.to_bytes(32, 'big') + bytes.fromhex('225820') + point.y.to_bytes(32, 'big')
 
@@ -84,7 +84,7 @@ class Passkey:
         data = hashlib.sha256(HOST.encode()).digest() + (b'\x05' if self.seen else b'\x01') + struct.pack('>I', self.count)
         signature = self.key.sign(data + hashlib.sha256(client).digest(), ec.ECDSA(hashes.SHA256()))
         return {'id': b64(self.id), 'rawId': b64(self.id), 'type': 'public-key', 'clientExtensionResults': {},
-                'response': {'authenticatorData': b64(data), 'clientDataJSON': b64(client), 'signature': b64(signature), 'userHandle': None}}
+                'response': {'authenticatorData': b64(data), 'clientDataJSON': b64(client), 'signature': b64(signature), 'userHandle': self.handle}}
 
     def kept_for(self, user, typed=True):
         WebAuthnDevice.objects.create(user=user, name='test', confirmed=True, credential_id=b64(self.id), public_key=b64(self.cose), rp_id=HOST, aaguid=self.aaguid,
@@ -154,12 +154,15 @@ class Tab:
                 break
         return self
 
-    def who(self):
+    def me(self):
         copy = Client()
         for name, morsel in self.web.cookies.items():
             copy.cookies[name] = morsel.value
         answer = copy.get('/api/v3/core/users/me/')
-        return answer.json()['user']['username'] if answer.status_code == 200 else None
+        return answer.json() if answer.status_code == 200 else {}
+
+    def who(self):
+        return self.me().get('user', {}).get('username')
 
     def told(self):
         return {k: self.last.get(k) for k in ('component', 'error_message', 'response_errors') if self.last.get(k)} | {'flows': self.flows, 'who': self.who(), 'keys': self.keys}
@@ -271,13 +274,20 @@ def build():
     use.webauthn_allowed_device_types.set(WebAuthnDeviceType.objects.filter(aaguid=GOOGLE))
     refusal, _ = DenyStage.objects.get_or_create(name='cloud-recovery-deny', defaults={'deny_message': 'refused by the gate'})
     block = DenyStage.objects.create(name='page-block', deny_message='refused by the block')
+    device, after = (DenyStage.objects.create(name=f'page-{k}', deny_message=f'refused {t}') for k, t in (('device', 'by the device'), ('after', 'after the login')))
     at = {}
-    for order, stage in ((10, ask), (20, use), (28, block), (29, refusal), (30, UserLoginStage.objects.create(name='page-login'))):
+    for order, stage in ((10, ask), (20, use), (21, device), (28, block), (29, refusal), (30, UserLoginStage.objects.create(name='page-login')), (31, after)):
         at[order] = FlowStageBinding.objects.create(target=flow, stage=stage, order=order, evaluate_on_plan=False, re_evaluate_policies=True, policy_engine_mode='all')
     graph = json.loads(Path('/configuration.json').read_text())['entries']
     approved = next(e for e in graph if e['identifiers'].get('name') == 'cloud-passkey-approved-account')['attrs']['expression']
     rule('page-approved', approved, at[20], False, False)
     rule('page-blocked', 'user = request.context.get("pending_user")\nreturn bool(user and user.username.startswith("blocked"))\n', at[28], False, False)
+    rule('page-handle', 'http = request.http_request\nif http is None or http.method != "POST":\n    return True\nanswer = getattr(http, "data", {}).get("webauthn") or {}\n'
+         'return (answer.get("response") or {}).get("userHandle") in (None, "")\n', at[20], False, False)
+    rule('page-kind', 'context = request.context["flow_plan"].context\nargs = context.get("auth_method_args") or {}\nif not (args.get("mfa_devices") or args.get("device")):\n    return False\n'
+         'context["auth_method_args"]["page_device"] = "qr"\nreturn True\n', at[21], True, True)
+    rule('page-session', 'from django.contrib.auth import logout\nhttp, user = request.http_request, request.context.get("pending_user")\n'
+         'if http.user.is_authenticated and user and http.user.pk == user.pk and not user.username.startswith("late"):\n    return True\nlogout(http)\nreturn False\n', at[31], True, True)
     source = RECOVERY.read_text()
     rule('page-gate', source + "\ntry:\n    plan = request.context.get('flow_plan')\n    ctx = plan.context if plan else request.context\n    return allowed_signin(ctx)\nexcept Exception:\n    return False\n",
          at[29], True, True)
@@ -325,7 +335,7 @@ def everything():
     else:
         staff, old, provider, brand = build()
     before = {'css': brand.branding_custom_css, 'links': list(get_current_tenant().footer_links or [])}
-    profile = {'expect_base_url': BASE, 'brand_domain': BRAND, 'signin_flow': OLD}
+    profile = {'expect_base_url': BASE, 'brand_domain': BRAND, 'signin_flow': OLD, 'answer_rules': ['page-handle']}
     receipt = Path(tempfile.mkdtemp()) / 'receipt.json'
     said = module['plan'](profile)
     check(said['problems'] == [] and said['after'] == [], f'the plan has no problem {said["problems"] or said["after"] or ""}')
@@ -356,16 +366,18 @@ def everything():
     a, b = meant(OLD), meant(NEW)
     for line in sorted(a | b, key=str):
         print('  guard', line, 'old:', line in a, 'new:', line in b, flush=True)
-    check(a == b and len(a) == 3, 'every rule of the old flow stands in the new one, turned the same way, also on an error, and no other')
+    check(a == b and len(a) == 6, 'every rule of the old flow stands in the new one, turned the same way, also on an error, and no other')
 
     others = {'switched off': person('off@staff.example', staff, active=False), 'not of the workspace': person('stranger@staff.example'),
-              'blocked': person('blocked@staff.example', staff)}
+              'blocked': person('blocked@staff.example', staff), 'refused after the login': person('late@staff.example', staff)}
     rows = {who: (user, Passkey().kept_for(user), None) for who, user in others.items()}
     rows['a key of a provider that is not allowed'] = (ann, Passkey(FOREIGN).kept_for(ann), None)
     rows['the same, without a kind on record'] = (ann, Passkey(FOREIGN).kept_for(ann, typed=False), None)
     rows['a key nobody has'] = (ann, Passkey(), None)
     unseen = Passkey(seen=False).kept_for(ann)
     rows['a key without the person checked'] = (ann, unseen, None)
+    rows['an answer the rule on the answer refuses'] = (ann, Passkey().kept_for(ann), None)
+    rows['an answer the rule on the answer refuses'][1].handle = 'd3Jvbmc'
     liar = Passkey().kept_for(ann)
     liar.key = ec.generate_private_key(ec.SECP256R1())
     rows['a wrong signature'] = (ann, liar, None)
@@ -389,6 +401,8 @@ def everything():
     tab.on(key=key)
     check(tab.who() == ann.username and tab.code and tab.state == 's' and tab.keys == 1, f'signed in without a name, back at the application {tab.told()}')
     events = [(e.context.get('auth_method'), e.context.get('http_request', {}).get('path')) for e in Event.objects.filter(action='login', created__gte=START)]
+    kinds = [e.context.get('auth_method_args', {}).get('page_device') for e in Event.objects.filter(action='login', created__gte=START)]
+    check(kinds and set(kinds) == {'qr'}, f'what a rule writes into the login stands in the login event {kinds}')
     check(('auth_webauthn_pwl', f'/api/v3/flows/executor/{NEW}/') in events, f'the login event says: by passkey, in this flow {events}')
     tab = Tab().open(state='mine').email()
     check(tab.last['component'] in ('xak-flow-redirect', 'ak-stage-identification'), '"Use email instead" opens the old flow')
@@ -431,6 +445,14 @@ def everything():
         check(row <= {s.pk for s in AuthenticatedSession.objects.filter(user=ann)}, f'{case}: none of her sessions ended')
         mine.open(state='mine', later=3600, max_age=600, anybody=1)
         check(mine.on(key=key).code and mine.who() == ann.username, f'{case}: her own key goes on')
+    chief = person('chief@staff.example', staff)
+    chief.groups.add(Group.objects.create(name='page-chiefs', is_superuser=True))
+    chiefs = Passkey().kept_for(chief)
+    acting = Tab().open().on(key=chiefs)
+    said = acting.web.post(f'/api/v3/core/users/{ann.pk}/impersonate/', json.dumps({'reason': 'test'}), content_type='application/json')
+    check(acting.who() == ann.username and 'original' in acting.me(), f'an administrator acts as her ({said.status_code})')
+    acting.open(state='acts', later=3600, max_age=600, anybody=1)
+    check('original' in acting.me() and acting.on(key=key).who() == ann.username and 'original' not in acting.me(), f'her own key then: her own login, no mark of the administrator {acting.told()}')
     held.open(state='4', later=3600, max_age=600, anybody=1)
     check(held.last['device_challenges'][0]['challenge']['allowCredentials'] == [] and held.who() == ann.username, 'nobody signed in at the ERP: anybody\'s key is asked for, and the old login stays for now')
     was = session_of(held)
@@ -505,7 +527,7 @@ def everything():
 
     # ---------- a change of the old flow ----------
     early = DenyStage.objects.create(name='page-early', deny_message='refused before the name')
-    for order in (5, 10, 20):
+    for order in (5, 10, 20, 30):
         step = FlowStageBinding.objects.create(target=old, stage=early, order=order, evaluate_on_plan=False, re_evaluate_policies=True)
         module['switch_off'](profile)
         try:
@@ -513,9 +535,20 @@ def everything():
             stopped = ''
         except RuntimeError as error:
             stopped = str(error)
-        check('the new flow would lack them' in stopped and not module['on'](profile), f'a refusal at {order}, before or beside the name or the passkey: no switching on ({stopped[:120]})')
+        check('the new flow would lack them' in stopped and not module['on'](profile), f'a refusal at {order}, before the name or beside the name, the passkey or the login: no switching on ({stopped[:120]})')
         step.delete()
         module['switch_on'](profile)
+    login = FlowStageBinding.objects.get(target=old, order=30)
+    rule('page-on-login', 'return True\n', login, False, False)
+    check(any('the login step has rules' in line for line in module['check'](profile)), 'a rule on the login step itself is told')
+    ExpressionPolicy.objects.get(name='page-on-login').delete()
+    check(any('page-handle on the passkey step reads the request' in line for line in module['check']({**profile, 'answer_rules': []})), 'a rule that reads the answer and is not named is told')
+    ours = FlowStageBinding.objects.get(target__slug=NEW, stage__name=NEW + '-passkey')
+    PolicyBinding.objects.filter(target=ours).update(order=0)
+    check(module['check'](profile) == [], 'another tool numbers the rules of the passkey step its own way: no difference')
+    PolicyBinding.objects.filter(target=ours, policy__name='page-handle').delete()
+    check(module['check'](profile) != [], 'without the rule on the answer: told')
+    module['apply'](profile, receipt)
     dated = PolicyBinding.objects.get(target__in=steps_of(OLD), policy__name='page-approved')
     PolicyBinding.objects.filter(pk=dated.pk).update(expiring=True, expires=timezone.now() + timedelta(days=1))
     check(any('has an end date' in line for line in module['check'](profile)), 'an end date on the passkey step is told')

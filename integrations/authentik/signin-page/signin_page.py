@@ -81,15 +81,17 @@ if http.method == "POST" and not request.context["flow_plan"].context.get("goaut
 return True
 '''
 
-# Just before the login, behind every rule: a key of another person than the one still signed in here was proven. Their login ends now, with all
-# that hangs on it, and the new one starts in a session of its own. Says "no" always: the refusal it stands on is for an error only.
+# Just before the login, behind every rule there: a key of another person than the one still signed in here was proven. Their login ends now, with
+# all that hangs on it, and the new one starts in a session of its own. So does an administrator's who acts as somebody, whoever's key it is.
+# Says "no" always: the refusal it stands on is for an error only.
 ROOM = COMMON + '''
 from django.contrib.auth import logout
 
+from authentik.core.middleware import SESSION_KEY_IMPERSONATE_USER
 from authentik.providers.oauth2.views.authorize import SESSION_KEY_LAST_LOGIN_UID
 
 person = request.context.get("pending_user")
-if http.user.is_authenticated and person and person.pk and person.pk != http.user.pk:
+if http.user.is_authenticated and person and person.pk and (person.pk != http.user.pk or SESSION_KEY_IMPERSONATE_USER in http.session):
     keep = {key: http.session[key] for key in (SESSION_KEY_GET, SESSION_KEY_HISTORY, SESSION_KEY_LAST_LOGIN_UID) if key in http.session}
     logout(http)
     for key, value in keep.items():
@@ -114,8 +116,8 @@ def names(p):
 
 def checked(profile):
     """The profile with its defaults, or ValueError naming every problem."""
-    p, problems = {'name': 'cloud-signin', 'refusal': 'cloud-recovery-deny', **profile}, []
-    known = {'expect_base_url', 'brand_domain', 'signin_flow', 'name', 'refusal'}
+    p, problems = {'name': 'cloud-signin', 'refusal': 'cloud-recovery-deny', 'answer_rules': ['app-keys-handle'], **profile}, []
+    known = {'expect_base_url', 'brand_domain', 'signin_flow', 'name', 'refusal', 'answer_rules'}
     if set(p) - known:
         problems.append('not known: ' + ', '.join(sorted(set(p) - known)))
     if not str(p.get('expect_base_url', '')).startswith('https://'):
@@ -126,6 +128,8 @@ def checked(profile):
     for key in ('signin_flow', 'name'):
         if not isinstance(p.get(key), str) or not SLUG.fullmatch(p[key]):
             problems.append(f'{key}: small letters, digits, - and _')
+    if not isinstance(p['answer_rules'], list) or not all(isinstance(name, str) and name for name in p['answer_rules']):
+        problems.append('answer_rules: a list of names')
     if not problems and p['signin_flow'] in (p['name'], p['name'] + '-email'):
         problems.append('name: not the name of the flow that exists')
     if problems:
@@ -179,8 +183,10 @@ def _step(row):
 
 
 def _read(p):
-    """(problems, the steps of the old flow behind the passkey as the new one must have them, its passkey stage, the flow)"""
+    """(problems, {'key': the rules that stay on the passkey step, 'before': the steps up to the login, 'login': the login and what follows it}, the
+    old passkey stage, the old flow)"""
     from authentik.flows.models import Flow, FlowStageBinding
+    from authentik.policies.expression.models import ExpressionPolicy
     from authentik.stages.authenticator_validate.models import AuthenticatorValidateStage
     from authentik.stages.deny.models import DenyStage
     from authentik.stages.identification.models import IdentificationStage
@@ -188,7 +194,7 @@ def _read(p):
     problems = []
     flow = Flow.objects.filter(slug=p['signin_flow'], designation='authentication').first()
     if flow is None:
-        return ['no sign-in flow ' + p['signin_flow']], [], None, None
+        return ['no sign-in flow ' + p['signin_flow']], {}, None, None
     refusal = DenyStage.objects.filter(name=p['refusal']).first()
     if refusal is None:
         problems.append('no deny stage ' + p['refusal'])
@@ -197,32 +203,42 @@ def _read(p):
     logins = set(UserLoginStage.objects.values_list('pk', flat=True))
     rows = list(FlowStageBinding.objects.filter(target=flow).order_by('order'))
     first, second = [r for r in rows if r.stage_id in asks], [r for r in rows if r.stage_id in keys]
-    if len(first) != 1 or len(second) != 1 or first[0].order > second[0].order or not rows or rows[-1].stage_id not in logins \
-            or sum(r.stage_id in logins for r in rows) != 1:
-        return problems + ['the old flow is not: one name, one passkey, and one login at the end'], [], None, flow
+    login = [r for r in rows if r.stage_id in logins]
+    if [len(first), len(second), len(login)] != [1, 1, 1] or not first[0].order < second[0].order < login[0].order:
+        return problems + ['the old flow is not: one name, then one passkey, then one login'], {}, None, flow
     ask, use = asks[first[0].stage_id], keys[second[0].stage_id]
-    lost = [r.order for r in rows if r is not first[0] and r is not second[0] and (r.order <= first[0].order or r.order == second[0].order)]
+    lost = [r.order for r in rows if r is not first[0] and r is not second[0] and r is not login[0]
+            and (r.order <= first[0].order or r.order in (second[0].order, login[0].order))]
     if lost:
-        problems.append(f'steps of {flow.slug} before or beside the name or the passkey (order {", ".join(map(str, lost))}): the new flow would lack them')
+        problems.append(f'steps of {flow.slug} before the name, or beside it, the passkey or the login (order {", ".join(map(str, lost))}): the new flow would lack them')
     if ask.password_stage_id or ask.captcha_stage_id:
         problems.append('the step that asks for the name also asks for a password or a captcha: the passkey page would leave that out')
     if [r for r in _rules(first[0]) if r['enabled']]:
         problems.append('the step that asks for the name has rules of its own')
+    if [r for r in _rules(login[0]) if r['enabled']]:
+        problems.append('the login step has rules of its own: another person\'s login would have ended before they refuse')
     if list(use.device_classes) != ['webauthn'] or use.webauthn_user_verification != 'required' or use.not_configured_action != 'deny' \
             or not use.webauthn_allowed_device_types.exists() or use.last_auth_threshold not in ('seconds=0', 'minutes=0', 'hours=0'):
         problems.append('the passkey step does not ask for a passkey of an allowed kind, with the person checked, every time')
     asked = [r for r in _rules(second[0]) if r['enabled']]
     if len(asked) > 1 and second[0].policy_engine_mode != 'all':
         problems.append('the passkey step lets pass when one of several rules says yes: this cannot be taken over one by one')
+    # A rule that reads the key's answer can only be asked in the request that brings it: it stays on the passkey step, as it is.
+    text = {q.pk: q for q in ExpressionPolicy.objects.filter(pk__in=[r['policy'] for r in asked if r['policy']])}
+    stay = [r for r in asked if r['policy'] in text and text[r['policy']].name in p['answer_rules']]
+    asked = [r for r in asked if r not in stay]
+    for r in asked:
+        if r['policy'] in text and 'http_request' in text[r['policy']].expression:
+            problems.append(f"{text[r['policy']].name} on the passkey step reads the request: name it in answer_rules when it reads the key's answer")
     if [r for r in asked if r['expiring']]:
         problems.append('a rule on the passkey step has an end date: turned round it would let in after that day')
-    behind = [_step(r) for r in rows if first[0].order < r.order < second[0].order]
+    before = [_step(r) for r in rows if second[0].order < r.order < login[0].order]
+    before += [_step(r) for r in rows if first[0].order < r.order < second[0].order]
     for rule in asked:
         # The same question, turned round: "no" there skipped the key and so led to a refusal; here "no" is the refusal itself, and so is an error.
-        behind.append({'stage': refusal and refusal.pk, 'evaluate_on_plan': False, 're_evaluate_policies': True, 'policy_engine_mode': 'all',
+        before.append({'stage': refusal and refusal.pk, 'evaluate_on_plan': False, 're_evaluate_policies': True, 'policy_engine_mode': 'all',
                        'invalid_response_action': 'retry', 'rules': [{**rule, 'negate': not rule['negate'], 'failure_result': True, 'order': 0}]})
-    behind += [_step(r) for r in rows if r.order > second[0].order]
-    return problems, behind, use, flow
+    return problems, {'key': stay, 'before': before, 'login': [_step(r) for r in rows if r.order >= login[0].order]}, use, flow
 
 
 def _own_rule(policy):
@@ -240,7 +256,8 @@ def _wanted(kind, key, lead, rules, behind, p):
     if kind == 'email':
         return [_own_step(lead, rules['back'])]
     room = _own_step(DenyStage.objects.get(name=p['refusal']), rules['room'])
-    return [_own_step(lead, rules['way']), _own_step(key, rules['begin']), *behind[:-1], room, behind[-1]]
+    ask = _own_step(key, rules['begin'])
+    return [_own_step(lead, rules['way']), {**ask, 'rules': ask['rules'] + behind['key']}, *behind['before'], room, *behind['login']]
 
 
 RULES = {'way': WAY, 'begin': BEGIN, 'room': ROOM, 'back': BACK}
@@ -265,8 +282,8 @@ def _steps(flow):
 
 
 def _plain(rules):
-    """Rules without their place: only the order among them counts."""
-    return [{k: v for k, v in r.items() if k != 'order'} for r in rules]
+    """Rules without their place: all of them are asked, and other tools number them their own way."""
+    return sorted(({k: v for k, v in r.items() if k != 'order'} for r in rules), key=str)
 
 
 def _same(a, b):

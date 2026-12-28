@@ -15,8 +15,8 @@ on 28 December 2026 ("A it is"), and took two lines off every page of the sign-i
 
 - **The old flow is not changed.** It stays the way with a name.
 - **The new flow** (`cloud-signin`) asks for a passkey with nobody known; authentik finds the person by the key. Behind it stand all steps of the old
-  flow, with the same stages and policies. What the old flow asks at its passkey step stands right after the key, as a refusal. `check` compares both
-  flows and names every difference; `guards` lists them side by side.
+  flow, with the same stages and policies, also what follows the login. What the old flow asks about the person at its passkey step stands before the login,
+  as a refusal; a rule that reads the key's answer (`answer_rules`) stays on the passkey step. `check` compares both flows and names every difference; `guards` lists them side by side.
 - **Who gets the new page:** only a browser that shows itself as one (`Sec-Fetch-Site`). The phone app, an old browser and anything unknown get the
   old flow by one redirect, also when the rule breaks.
 - **A login still held in the browser:** opening the page ends nothing, whatever its address says. When nobody is signed in at the business system (`anybody=1`), or with
@@ -40,6 +40,7 @@ on 28 December 2026 ("A it is"), and took two lines off every page of the sign-i
 | `signin_flow` | none | the slug of today's sign-in flow |
 | `name` | `cloud-signin` | small letters, digits, `-`, `_` |
 | `refusal` | `cloud-recovery-deny` | the deny stage that refuses in today's flow |
+| `answer_rules` | `["app-keys-handle"]` | names of the rules on the old passkey step that read the key's answer; one that reads the request and is not named here stops the tool |
 
 Only an operator with a shell on the sign-in service changes them.
 
@@ -65,7 +66,8 @@ apply(profile, '/path/receipt.json') # nobody is sent there yet; the two lines g
 **The way back:** `switch_off(profile)` puts the old page back at once. `rollback('/path/receipt.json')` does that and removes everything made here.
 
 After every change of the old flow or its policies: `check(profile)`, and `apply` again when it names a difference. Until then the new flow has the guards of before.
-`switch_on` refuses when the old flow has a step before or beside the name or the passkey, or an end date on a rule of the passkey step: the new flow could not have the same.
+The tool refuses when the old flow has a step before the name, or beside the name, the passkey or the login; a rule on the name or the login step itself; or an end date
+on a rule of the passkey step: the new flow could not have the same.
 Whoever has the page open during `apply` may have to start again.
 
 ## Tests
@@ -80,6 +82,8 @@ Whoever has the page open during `apply` may have to start again.
 - Whether a browser shows the QR at once or first its own choice of keys is the browser's decision. Older Windows shows its own choice first.
 - Two sign-ins open at once in one browser: "Use email instead" can lead back to where the later one was going.
 - The link "Use email instead" stands in the footer of the whole service: another brand without our style sheet shows it on its pages too. It leads to the page with the name.
+- An administrator who acts as somebody: any proven key ends that login too.
+- The rules for the phones' keys (`app-keys`) are stood in for by rules of the same places and forms in the test; the first real check is `plan` and that tool's own `check` on the test site.
 - Not tried by a test: a real phone, and the QR itself.
 
 authentik is MIT licensed (https://github.com/goauthentik/authentik); it stays named in "About" and in `docs/open-source.md`.

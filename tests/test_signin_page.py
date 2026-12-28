@@ -35,7 +35,7 @@ def rule(source, query='', agent='Mozilla/5.0', site='same-origin', method='GET'
         request.user = ns(is_authenticated=False)
     request = ns(http_request=http, context={'flow_plan': ns(context={} if plan is None else plan), **({'pending_user': ns(pk=proven)} if proven else {})})
     scope = {'request': request}
-    with mock.patch.dict('sys.modules', {'authentik': ns(), 'authentik.flows': ns(), 'authentik.flows.views': ns(), 'authentik.flows.views.executor': keys, 'django': ns(),
+    with mock.patch.dict('sys.modules', {'authentik': ns(), 'authentik.core': ns(), 'authentik.core.middleware': ns(SESSION_KEY_IMPERSONATE_USER='acts'), 'authentik.flows': ns(), 'authentik.flows.views': ns(), 'authentik.flows.views.executor': keys, 'django': ns(),
                                          'django.contrib': ns(), 'django.contrib.auth': ns(logout=logout), 'django.contrib.auth.models': ns(AnonymousUser=lambda: ns(is_authenticated=False, pk=None)), 'authentik.providers': ns(), 'authentik.providers.oauth2': ns(),
                                          'authentik.providers.oauth2.views': ns(), 'authentik.providers.oauth2.views.authorize': ns(SESSION_KEY_LAST_LOGIN_UID='last')}):
         exec('def handler(request):\n' + '\n'.join('    ' + line for line in source.splitlines()) + '\nresult = handler(request)', scope)
@@ -70,6 +70,9 @@ class Rules(unittest.TestCase):
             self.assertEqual('kept' not in session, ends)
             if ends:
                 self.assertEqual(session, {'get': {'next': '/a'}, 'last': 'x', 'plan': request.context['flow_plan']}, 'only where the person was going is kept')
+        session = {'acts': 'ann'}
+        rule(page.ROOM, '/a', user='ann', proven='ann', session=session)
+        self.assertNotIn('acts', session, 'an administrator who acted as her')
 
     def test_an_answer_to_a_forgotten_page_is_a_new_question(self):
         kept = {'goauthentik.io/stages/authenticator_validate/device_challenges': [1]}
@@ -101,7 +104,7 @@ class Words(unittest.TestCase):
         self.assertEqual(page.css_with_block(None, ''), '')
 
     def test_a_bad_profile_is_refused(self):
-        for bad in ({'expect_base_url': 'http://x'}, {'brand_domain': ''}, {'signin_flow': 'Bad Slug'}, {'name': 'acme-login'}, {'name': 'x"'}, {'other': 1}, {'signin_flow': 'cloud-signin-email'}):
+        for bad in ({'expect_base_url': 'http://x'}, {'brand_domain': ''}, {'signin_flow': 'Bad Slug'}, {'name': 'acme-login'}, {'name': 'x"'}, {'other': 1}, {'answer_rules': 'x'}, {'answer_rules': ['']}, {'signin_flow': 'cloud-signin-email'}):
             with self.assertRaises(ValueError, msg=bad):
                 page.checked(PROFILE | bad)
 

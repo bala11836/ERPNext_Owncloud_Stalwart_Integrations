@@ -68,7 +68,9 @@ internal object Recover {
         if (validated && online == false) returnedAt = clock()
     }
 
-    fun known(validated: Boolean) {
+    /** [any]: the phone has a network at all, validated or not ([anyNetwork]). */
+    fun known(validated: Boolean, any: Boolean = validated) {
+        anyNetwork = any
         seen(validated)
         rule.known(validated)
         online = rule.isOnline
@@ -78,7 +80,15 @@ internal object Recover {
     var online by mutableStateOf<Boolean?>(null)
         private set
 
-    fun network(validated: Boolean) {
+    /**
+     * P406: whether the phone has a network at all, as last told; it may be one the phone does not call good. Only chat's
+     * "No connection" asks it ([ChatLink.online]); the recovery's own rules do not. Compose state, as [online].
+     */
+    var anyNetwork by mutableStateOf(false)
+        private set
+
+    fun network(validated: Boolean, any: Boolean = validated) {
+        anyNetwork = any
         seen(validated)
         rule.network(validated, clock())
         slow = rule.slow
@@ -116,6 +126,7 @@ internal object Recover {
     internal fun reset() {
         rule = Recovery()
         online = null
+        anyNetwork = false
         returnedAt = null
         failing.clear()
         listeners.clear()
@@ -171,7 +182,7 @@ internal class ConnectionWatch(context: Context, private val open: () -> Boolean
     private val callback = object : ConnectivityManager.NetworkCallback() {
         override fun onCapabilitiesChanged(network: Network, capabilities: NetworkCapabilities) {
             val validated = capabilities.hasCapability(NetworkCapabilities.NET_CAPABILITY_VALIDATED)
-            main.post { Recover.network(validated) }
+            main.post { Recover.network(validated, any = true) }
         }
 
         override fun onLost(network: Network) {
@@ -184,7 +195,7 @@ internal class ConnectionWatch(context: Context, private val open: () -> Boolean
         watching = true
         val now = manager?.let { it.getNetworkCapabilities(it.activeNetwork) }
 
-        Recover.known(now?.hasCapability(NetworkCapabilities.NET_CAPABILITY_VALIDATED) == true)
+        Recover.known(now?.hasCapability(NetworkCapabilities.NET_CAPABILITY_VALIDATED) == true, any = now != null)
         manager?.registerDefaultNetworkCallback(callback)
         main.post(tick)
     }

@@ -1075,7 +1075,9 @@ requried", "only admin", then "go, add it to this build".
 with the number of decisions; **Tasks**, only "My work" (Mine | Team), with the number of open tasks, or in red the overdue
 ones. It is one page: a tab hides the other parts (`homeTabs` in `www/place_holder.html`, `data-tab` in
 `public/team_tasks/inbox.css`). The same in a phone's browser, on the thin client and in the Windows client, whose notices
-about an approval or a task open the tab. The logo comes back to the tab that was left. Test: `tests/test_desk_home_tabs.py`.
+about an approval or a task open the tab. The logo comes back to the tab that was left. The numbers are read every
+minute, when the page under the logo comes to the front, with its list, and after a document was saved or decided in the Desk
+(at most every 5 seconds); without an answer in 15 seconds they go. Test: `tests/test_desk_home_tabs.py`.
 
 No number means not known yet (Mail or Chat not signed in) or nothing waiting. Counts refresh every minute
 (`portal.desk.counts` for approvals and tasks). Inside the Desk on a computer the Frappe left pane stays on every

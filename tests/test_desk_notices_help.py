@@ -54,6 +54,20 @@ class InABrowser(shared.Browser):
         self.assertTrue(page.evaluate("document.documentElement.classList.contains('ph-view-hold')&&getComputedStyle(document.getElementById('ph-frames')).opacity==='0'"))
         self.assertTrue(covers()[0]['all'])
 
+    def test_the_tabs_under_the_logo_stay_covered(self):
+        page = self.person(own=ERP)
+        self.viewed(page)
+        whole = [[0, 44, 1280, 756], [0, 44, 1280, 34]]
+        self.assertEqual(self.covers(page, want=whole), whole)
+        # in the same turn as the click, so before the browser can paint the other tab
+        safe = """i=>{document.querySelectorAll('#ph-filetabs [role=tab]')[i].click();return new Promise(r=>queueMicrotask(()=>{const c=COVERS[COVERS.length-1];
+r([document.getElementById('ph-homeview').dataset.tab,document.documentElement.classList.contains('ph-view-hold')||c.all||c.boxes.some(b=>b[1]<=44&&b[3]>=756&&b[2]>=1280)]);}));}"""
+        for i, tab in ((1, 'approvals'), (2, 'tasks'), (0, 'home'), (2, 'tasks')):
+            self.assertEqual(page.evaluate(safe, i), [tab, True])
+            self.assertEqual(self.covers(page, want=whole), whole, tab)
+        self.assertEqual([c for c in page.evaluate('COVERS') if not c['all'] and c['boxes'] != whole], [], 'never less')
+        self.assertEqual(self.called('may_show'), [])
+
     def test_a_page_the_helper_may_not_see_a_menu_and_a_message(self):
         page = self.person(own=ERP)
         self.viewed(page)

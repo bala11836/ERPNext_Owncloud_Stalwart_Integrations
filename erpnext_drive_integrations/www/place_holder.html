@@ -491,7 +491,16 @@ function paint(key,n,calm){const b=statusButton(key),mark=b.querySelector('b'),n
 function appReady(id,signedIn){if(!id)return;if(id==='mail'){mailIn.value=signedIn===true;if(!mailIn.value)paint('mail',null);}if(id==='mail'||id==='chat'){const f=frames.get(id);for(const ms of[2000,8000])setTimeout(()=>tell(f,'notifications?'),ms);}}
 function appCount(id,data){if(id==='chat'&&Number.isInteger(data.unread)){quietly.delete('chat');paint('chat',data.unread);}if(id==='mail'&&mailIn.value){const first=Array.isArray(data.items)&&data.items[0],found=first&&/^(\d+) unread/.exec(String(first.title));quietly.delete('mail');paint('mail',found?Number(found[1]):0);}}
 function wake(id){if(id==='mail'&&mailAsked){const asked=mailAsked;mailAsked=null;quietly.delete(id);setTimeout(()=>signInMail(asked),0);return;}if(!quietly.delete(id))return;const f=frames.get(id),app=manifest.get(id);if(f&&app&&counted[id]==null&&!(pendingOpen&&pendingOpen.id===id))f.src=app.url;}
-async function ownCounts(){try{const d=await call('erpnext_drive_integrations.portal.desk.counts');homeTabs?.counts(d);}catch(_){homeTabs?.counts(null);}}
+/* Without an answer in 15 seconds nobody knows the number: it goes, it does not stay as it was. An answer that comes after a
+   newer one counts for nothing. */
+let countAsked=0,countShown=0,countAt=0,countLater=0;
+async function ownCounts(){const turn=++countAsked;countAt=Date.now();let d=null,timer=0;try{d=await Promise.race([call('erpnext_drive_integrations.portal.desk.counts'),new Promise(done=>{timer=setTimeout(()=>done(null),15000);})]);}catch(_){}clearTimeout(timer);if(turn>countShown){countShown=turn;homeTabs?.counts(d);}}
+/* Read again after a decision: Frappe says "form-refresh" once a document was saved, submitted or moved on in its workflow (and when
+   one opens), in a page of the business system inside the Desk; at most every 5 seconds. */
+function countsSoon(){if(countLater)return;countLater=setTimeout(()=>{countLater=0;void ownCounts();},Math.max(1000,5000-(Date.now()-countAt)));}
+if(!ownWindow){container.addEventListener('load',e=>{try{const w=e.target.contentWindow;w.jQuery(w.document).on('form-refresh',countsSoon);}catch(_){}},true);
+ /* and with the list of the page under the logo: when it comes to the front, and when the list was read again there */
+ appShown.push(id=>{if(!manifest.has(id)&&Date.now()-countAt>1000)void ownCounts();});document.addEventListener('ph:inbox-read',countsSoon);}
 for(const[key,go]of[['mail',()=>show('mail')],['chat',()=>show('chat')]])statusButton(key).addEventListener('click',go);
 if(!ownWindow){setInterval(()=>{if(!document.hidden)void ownCounts();},60000);void ownCounts();}
 if(!ownWindow&&matchMedia('(min-width:768px)').matches)setTimeout(()=>{for(const id of['mail','chat'])if(manifest.has(id)&&!frames.has(id)){frameFor(id);quietly.add(id);}},4000);

@@ -71,6 +71,47 @@ class HomeTabs(Browser):
             self.settle(page, 61000)
             self.assertEqual((page.evaluate(LOGO), self.tabs(page)[2][1]), (logo, tasks))
 
+    ERP = ("<!doctype html><title>erp</title><script>const on={};window.jQuery=d=>({on:(n,f)=>{(on[n]=on[n]||[]).push(f);}});"
+           "window.decided=()=>(on['form-refresh']||[]).forEach(f=>f({type:'form-refresh'}));</script>")
+
+    def test_the_number_is_read_again_after_a_decision_and_with_the_page_under_the_logo(self):
+        page = self.open(own=self.ERP)
+        logo = lambda: page.evaluate(LOGO)[0]
+        asked = lambda: sum('desk.counts' in a[1] for a in self.asked)
+        page.evaluate("document.querySelector('[data-app-id=erpnext]').click()")
+        self.settle(page)
+        erp = self.frame(page, '/desk/')
+        erp.wait_for_function('document.readyState==="complete"')
+        self.erp['desk.counts'] = {'approvals': 1, 'tasks': 5, 'overdue': 1}
+        before = asked()
+        erp.evaluate('decided();decided();decided()')
+        self.settle(page, 6000)
+        self.assertEqual((logo(), asked() - before), ('6', 1), 'while the document is still in front, asked once')
+        self.erp['desk.counts'] = {'approvals': 0, 'tasks': 5, 'overdue': 1}
+        page.click('#ph-home')
+        self.settle(page)
+        self.assertEqual(logo(), '5')
+
+    def test_a_server_that_hangs_takes_the_number_away(self):
+        page = self.open()
+        self.assertEqual(page.evaluate(LOGO)[0], '7')
+        held = []
+
+        def hang(route):
+            page.waiting.discard(route.request)
+            held.append(route)
+        page.route(lambda url: 'desk.counts' in url, hang)
+        page.click('#ph-home')
+        self.settle(page, 14000)
+        self.assertTrue(held)
+        self.assertEqual(page.evaluate(LOGO)[0], '7')
+        self.settle(page, 2000)
+        self.assertEqual((page.evaluate(LOGO), [t[1] for t in self.tabs(page)]), (['', True, 'Home'], ['', '', '']))
+        # the late answer of the call that was given up counts for nothing
+        held[0].fulfill(status=200, content_type='application/json', body='{"message":{"approvals":9,"tasks":9,"overdue":9}}')
+        self.settle(page)
+        self.assertEqual(page.evaluate(LOGO)[0], '')
+
     def test_a_notice_of_the_windows_client_opens_the_tab(self):
         page = self.open()
         for kind, tab in (('approval', 'Approvals'), ('task', 'Tasks')):

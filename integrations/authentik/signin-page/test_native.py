@@ -59,7 +59,8 @@ CONFIG.set('cache.timeout_policies', 0)
 process.CACHE_TIMEOUT = 0
 module = {'__name__': 'signin_page'}
 exec(compile((HERE / 'signin_page.py').read_text(), 'signin_page.py', 'exec'), module)
-GOOGLE, FOREIGN, OTHER_KIND = 'ea9b8d66-4d01-1d21-3ce4-b6b48cb575d4', '08987058-cadc-4b81-b6e1-30de50dcbe96', 'bada5566-a7aa-401f-bd96-45619a55120d'
+GOOGLE, FOREIGN, OTHER_KIND = 'ea9b8d66-4d01-1d21-3ce4-b6b48cb575d4', '08987058-cadc-4b81-b6e1-30de50dcbe96', 'd548826e-79b4-db40-a3d8-11116f7e8349'
+# GOOGLE and OTHER_KIND are both approved (passkey-providers.json): the gate before the login step lets both through, so only the login rule tells them apart.
 # A rule on the login step itself, in the form such rules have: the person, then the kind of the key that was proven, read from the database.
 ELIGIBLE = '''
 from authentik.stages.authenticator_webauthn.models import WebAuthnDevice
@@ -423,6 +424,8 @@ def everything():
         one, two = Tab().open().on(key=its), Tab().open().email().on(user.username, its)
         check(one.who() is None and one.code is None and one.keys == 1, f'{case}: refused on the passkey page {one.told()}')
         check(two.who() is None and two.code is None, f'{case}: refused with the name {two.told()}')
+        if case.startswith('the login rule'):       # the login step is left out, and only the step after it speaks: no gate before it refused
+            check(two.last.get('error_message') == 'refused after the login', f'{case}: it is the login step that refuses')
     off = Tab().open().on(key=rows['switched off'][1])
     told = json.dumps(off.last)
     check('ann@' not in told and 'ben@' not in told, f'the refusal of a proven key names nobody else {told[:600]}')
@@ -645,7 +648,7 @@ def everything():
     module['apply'](now, receipt)
     check(module['check'](now) == [], 'the changed text, once read, is taken over with the same receipt')
     try:
-        module['apply']({**profile, 'refusal': early.name}, receipt)
+        module['apply']({**now, 'refusal': early.name}, receipt)
         stopped = ''
     except RuntimeError as error:
         stopped = str(error)
@@ -674,6 +677,8 @@ def everything():
         """Who gets in, on the passkey page and with the name."""
         people = ((ann, key), (unlisted[0], unlisted[1]), (chief, chiefs), (chief, chiefs_other))
         return [bool(Tab().open().on(key=its).code) for _, its in people], [bool(Tab().open().email().on(who.username, its).code) for who, its in people]
+    # Worked out from the rules. The rule itself says yes to ann with GOOGLE and to the administrator with either kind, no to the unlisted person;
+    # the group has the administrator only. Any: yes, no, yes, yes. All: no, no, yes, yes. Turned round, without the group: no, yes, no, no.
     new, was = let_in()
     check(module['check'](profile) == [] and new == was == [True, False, True, True], f'two rules, any of them: the same people get in both ways {new} {was}')
     FlowStageBinding.objects.filter(pk=login.pk).update(policy_engine_mode='all')

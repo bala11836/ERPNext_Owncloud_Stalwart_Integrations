@@ -56,11 +56,11 @@ def require_admin():
 
 
 def full_name(user):
-    """The person's full name: their Employee record's, else the User's; None when unknown."""
+    """The person's full name: their Employee record's, else the account's mail address (P409); None when unknown."""
     if not user:
         return None
     employee = frappe.db.get_value('Employee', {'user_id': user}, 'employee_name')
-    return employee or frappe.db.get_value('User', user, 'full_name') or None
+    return employee or frappe.db.get_value('User', user, 'name') or None
 
 
 def face_phone_list():

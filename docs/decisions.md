@@ -25,7 +25,8 @@ discussion that led to a decision is not repeated here.
 
 - **Decided (owner):** "hr will record the legal name in the records and it doesn't change even by the employee himself"; "for non-employee users, email is the only details we need and we dont allow him to name himself or change the same".
 - Replaces: the name with the sign-in name beside it, "Ravi Kumar (ravi@...)" (27 December 2026).
-- **How:** the ERP writes the staff record's name into the account whenever it is saved or HR corrects it, and the mail address for everybody else; once after the update for all accounts.
+- **How:** the rule holds where a name is shown (our lists and messages, the name on the screen) and for new accounts. The stored name of an account that exists is never written over by an update or a save (design, after the review of
+  28 December: service accounts, administrators and people whose staff record is not linked would have lost theirs, and only a database restore brings a name back). HR's correction in the staff record, or linking it, still reaches the account.
 - **Not reached yet:** the name in the sign-in service, which chat takes over, and the name a person gives themselves in webmail.
 - **Where:** `custom_hr/account_names.py`, `portal/web_app.py`; guide `docs/guides/outside-access.md`, section 2.
 

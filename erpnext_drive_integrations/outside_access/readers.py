@@ -78,7 +78,7 @@ def _roles(user):
 
 def is_outside(user):
     """For a guard. When the record cannot be read, a fault here must not stop the whole company: an account of the company goes on, and
-    whatever else signs in is taken for an outside reader. Such an account can never be a `System User` (guards.account)."""
+    whoever cannot be told apart is taken for an outside reader (door.may_be_outside)."""
     try:
         return reader(user) is not None
     except NotKnown:
@@ -96,10 +96,9 @@ def let_on(user):
 
 
 def of_the_company(user):
-    try:
-        return frappe.db.get_value('User', user, 'user_type') == 'System User' and rules.ROLE not in _roles(user)
-    except Exception:  # noqa: BLE001
-        return False
+    """Told without this file's list: an account with a Desk, or another one (a supplier, a customer) whose address stands in no access."""
+    from erpnext_drive_integrations.outside_access import door
+    return not door.may_be_outside(user)
 
 
 def setting(key):

@@ -7,7 +7,9 @@ Nothing here asks Frappe's rights: such an account has none. The limit stands in
 * `_ledger_where` for the ledger.
 
 Only fields named in rules.py are read. Drafts are not shown; cancelled records are, with their state. Where a record also has lines of other
-projects, those lines, the sums over all lines, the project of the record and the attachments are left out, and `whole` is False.
+projects, those lines, the sums over all lines, the project of the record and the attachments are left out, and `whole` is False. A record is
+whole only when nothing of it belongs elsewhere: not its own project, not a line, not a row of any other table in it, and for a payment not one
+of the records it pays (`_paid`), whatever kind they are.
 """
 import frappe
 
@@ -99,27 +101,45 @@ def record(doctype, name, projects, kinds):
             params, as_dict=True)]
         every = frappe.db.sql(f'SELECT COUNT(*) {table}', {'name': head['name'], 'doctype': doctype})[0][0]
         whole = int(every) == len(lines)
+    if doctype == 'Payment Entry':
+        lines, all_seen = _paid(head['name'], projects, kinds)
+        whole = whole and all_seen
+    whole = whole and not _elsewhere(doctype, head['name'], spec, projects)
     if head['project'] not in projects:
+        whole = whole and not head['project']
         head['project'] = None
     if not whole:
         for field in spec['whole']:
             head.pop(field)
-    if doctype == 'Payment Entry':
-        lines = _paid(head['name'], projects, kinds)
     return {'doctype': doctype, 'head': head, 'lines': lines, 'whole': whole}
 
 
+def _elsewhere(doctype, name, spec, projects):
+    """Whether a row of another table of this record (taxes, deductions, packed items, hours) names a project that is not of the access."""
+    for field in frappe.get_meta(doctype).get_table_fields():
+        if field.options == spec['rows'] or not frappe.get_meta(field.options).has_field('project'):
+            continue
+        params = {'name': name, 'doctype': doctype}
+        marks = _marks('project', projects, params)
+        if frappe.db.sql(f"SELECT 1 FROM `tab{field.options}` r WHERE r.`parent`=%(name)s AND r.`parenttype`=%(doctype)s"
+                         f" AND COALESCE(r.`project`, '') NOT IN ('', {marks}) LIMIT 1", params):
+            return True
+    return False
+
+
 def _paid(name, projects, kinds):
-    """The records a payment is for, only those that may be opened too."""
-    found = []
+    """(the records a payment is for, only those that may be opened too; whether these are all of them and each is seen as a whole)."""
+    found, whole = [], True
     for row in frappe.db.sql('SELECT `reference_doctype`, `reference_name`, `allocated_amount` FROM `tabPayment Entry Reference`'
                              " WHERE `parent`=%(name)s AND `parenttype`='Payment Entry' ORDER BY `idx`", {'name': name}, as_dict=True):
         try:
-            record(row['reference_doctype'], row['reference_name'], projects, kinds)
+            seen = record(row['reference_doctype'], row['reference_name'], projects, kinds)
         except rules.Refused:
+            whole = False
             continue
+        whole = whole and seen['whole']
         found.append(dict(row))
-    return found
+    return found, whole
 
 
 # ---------- the ledger ----------

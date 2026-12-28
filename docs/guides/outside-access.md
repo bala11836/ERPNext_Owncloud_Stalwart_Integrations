@@ -21,7 +21,10 @@ Accounts confirms, an administrator approves once for both. Each gets a link of 
 4. **Each person** gets a link by mail that works once, makes a passkey on their own laptop, and signs in with the browser.
 5. **Reading.** Lists, one record, the ledger of the project, attachments as pictures; printing and exporting up to a limit.
 6. **Three days before the end** the head hears of it. Longer needs a new request; it may begin the day after, and the first one is not cut short.
-7. **The end** comes by itself. The head or any administrator can stop an access at once.
+   When the new days join the old ones, the passkey stays. After a gap, each person gets a new link by itself when the first access has ended.
+7. **The end** comes by itself. The head or any administrator can stop an access at once. After a stop the old passkey never works again, also
+   not in a later access that is approved already: that one begins at the sign-in service only when the old passkey is gone, and a new link goes out by itself.
+   Stopping an access that has not begun leaves the running one alone.
 8. **On Monday** the owner's report names who was let in, by whom, until when, and how much was opened when an access has ended.
 
 ## 2. Logic
@@ -38,6 +41,13 @@ Accounts confirms, an administrator approves once for both. Each gets a link of 
 | An employee's name is the one in the staff record, and only HR writes it. "hr will record the legal name in the records and it doesn't change even by the employee himself" | owner, 28 December 2026 | A person could change the name of their own account |
 | Never: pay, people's bank details, personal papers, mail, chat, tasks, Drive, documents (DMS), other people's profiles, records of other projects, records without a project | plan of 28 December 2026 | nothing |
 
+**Names, exactly.** *Shown* (our lists and messages, the name on the screen): the name in the staff record, else the mail address. *Stored in the account:* a new
+account gets that same name; an account that exists keeps what it has, whatever saves it, so service accounts, administrators, the owner and people whose
+staff record is not linked lose nothing, and there is nothing to put back when the version is taken back. Only two acts of HR write a stored name: a corrected
+name in the staff record, and linking an account to it. Any other name is refused (`name_fixed`), from an administrator too. The call `accounts` tells an
+administrator how many accounts have no staff record, by kind and without names; `link_missing` counts those whose address stands in a staff record that
+does not name the account. It has no screen yet.
+
 **How it is closed.** Nothing is forbidden by a list. What is open is a list: six calls, seven kinds of records, and named fields of them. Everything
 else is refused, also what a later app brings.
 
@@ -51,11 +61,19 @@ else is refused, also what a later app brings.
 - **An outside account stays one after its end.** It cannot be given a role, a key or a staff record, be renamed or deleted. Only when the person is
   hired, and nothing of theirs is open, does an administrator release it; then it is an ordinary account, switched off and without any role.
   If HR links the staff record earlier, that is refused (`release_first`) and the administrators are asked, once a day.
-- **A fault in this record** stops nobody of the company, and is written in the error log. Whoever could be an outside reader is refused until it can be read.
+- **A fault** stops nobody who has a Desk. When the record cannot be read, or our own code has an error or does not load, that is written in the error log (an
+  error in the code also stands in the alert inbox, once an hour), and only these are refused: accounts known as outside readers, and accounts that
+  cannot be told apart from them. An ordinary account without a Desk (a supplier, a customer) goes on as long as the list of people from outside can still
+  be read directly. If that fails too, such an account can do nothing after its sign-in until it can be read: not its orders, not its invoices, not
+  its own pages. Guests see the public pages as always.
 
 **The project limit.** A line of a record counts with its own project, and with the project of the record when it has none. A record is seen when at
 least one of its lines is. If it also has lines of other projects, those lines, the sums, the project of the record and its attachments are left
-out. Drafts are not shown; cancelled records are, with their state.
+out. Drafts are not shown; cancelled records are, with their state. The same holds when the record itself names another project, or when a row of
+another table in it does (taxes, deductions).
+
+**A payment** can pay records of several projects. Its amounts and its attachments are shown only when every record it pays may be seen, and seen whole. A
+payment for a journal entry, a draft or an expense claim therefore shows neither. Lists show no amounts of payments, as they show no sums of invoices.
 
 **The ledger.** Shown: posting date, account, customer or supplier, debit, credit, voucher and project, of sales and purchase invoices,
 receipts, delivery notes, stock entries, and payments to or from customers and suppliers.
@@ -77,10 +95,10 @@ address lies faint over every page of an attachment.
 |:--|:--|
 | What is open: kinds, fields, vouchers | `outside_access/rules.py` |
 | Who is an outside reader, and until when: `reader(user)`; the check at the sign-in: `check_signin` | `outside_access/readers.py` |
-| The door and what stands behind it; the account | `outside_access/guards.py`, loaded always (`hooks.py`) |
+| The door and what stands behind it; the account | `outside_access/guards.py`, loaded always (`hooks.py`), asked through `outside_access/door.py`, which keeps a fault there from stopping the company |
 | Lists, one record, the ledger, attachments | `outside_access/reading.py`; pictures of pages: `outside_access/pages.py` |
 | Asking, approving, stopping, the jobs, Monday's lines | `outside_access/service.py` |
-| The calls | `outside_access/api.py`. For the outside person: `mine`, `records`, `record`, `ledger`, `attachment`, `take_out`. For the company: `ask`, `question` (the code for the key phone), `withdraw`, `stop` (also a no), `invite_again`, `release`, `cases` |
+| The calls | `outside_access/api.py`. For the outside person: `mine`, `records`, `record`, `ledger`, `attachment`, `take_out`. For the company: `ask`, `question` (the code for the key phone), `withdraw`, `stop` (also a no), `invite_again`, `release`, `cases`, `accounts` |
 | The yes on the key phone | `custom_hr/computer_changes.py`; a head of a department can use it for this one question only |
 | Where the door is called | `custom_hr/administrators.py`, `check_request`: the last check of who is calling. It changes nothing for the phone app, so the app's contract number does not count it |
 | Names of accounts | `custom_hr/account_names.py`; the name on the screen: `portal/web_app.py` |

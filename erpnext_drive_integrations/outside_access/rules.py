@@ -28,8 +28,8 @@ TYPES = {
                           whole=(*_SUMS, 'outstanding_amount'), line=_LINE),
     'Purchase Invoice': dict(kind='invoices', rows='Purchase Invoice Item', day='posting_date', head=(*_BUY, 'company', 'due_date', 'bill_no', 'bill_date', 'is_return', 'currency', 'status'),
                              whole=(*_SUMS, 'outstanding_amount'), line=_LINE),
-    'Payment Entry': dict(kind='payments', rows=None, day='posting_date', head=('payment_type', 'party_type', 'party', 'party_name', 'company', 'mode_of_payment', 'paid_amount',
-                          'received_amount', 'paid_from_account_currency', 'paid_to_account_currency', 'reference_no', 'reference_date', 'status'), whole=(), line=(), party=('Customer', 'Supplier')),
+    'Payment Entry': dict(kind='payments', rows=None, day='posting_date', head=('payment_type', 'party_type', 'party', 'party_name', 'company', 'mode_of_payment',
+                          'paid_from_account_currency', 'paid_to_account_currency', 'reference_no', 'reference_date', 'status'), whole=('paid_amount', 'received_amount'), line=(), party=('Customer', 'Supplier')),
     'Purchase Receipt': dict(kind='receipts', rows='Purchase Receipt Item', day='posting_date', head=(*_BUY, 'company', 'supplier_delivery_note', 'is_return', 'currency', 'status'), whole=_SUMS, line=_LINE),
     'Delivery Note': dict(kind='receipts', rows='Delivery Note Item', day='posting_date', head=(*_SELL, 'company', 'po_no', 'is_return', 'currency', 'status'), whole=_SUMS, line=_LINE),
 }

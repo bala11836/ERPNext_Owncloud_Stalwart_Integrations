@@ -326,7 +326,7 @@ class OwnerSite(gates.Site):
                             (PERSON, ['Employee'])):
             w.committed['User'][user] = {'enabled': 1, 'user_type': 'System User', 'email': user, 'roles': roles,
                                          'role_profiles': [], 'full_name': user.split('@')[0].title()}
-            w.committed['Employee'][f'EMP-{user}'] = {'user_id': user, 'status': 'Active', 'employee_name': 'x'}
+            w.committed['Employee'][f'EMP-{user}'] = {'user_id': user, 'status': 'Active', 'employee_name': user.split('@')[0].title()}
         self.enrolled = {A, B, C, OWNER, PERSON}
         self.signatures, self.mails, self.there = [], w.mails, {}
         db = Connection(
@@ -438,7 +438,7 @@ class OwnerSite(gates.Site):
         """A person with the role HR Head, their employee record and key phone."""
         self.world.committed['User'][user] = {'enabled': 1, 'user_type': 'System User', 'email': user, 'roles': ['HR Manager', *more],
                                               'role_profiles': [], 'full_name': user.split('@')[0].title()}
-        self.world.committed['Employee'][f'EMP-{user}'] = {'user_id': user, 'status': 'Active', 'employee_name': 'x'}
+        self.world.committed['Employee'][f'EMP-{user}'] = {'user_id': user, 'status': 'Active', 'employee_name': user.split('@')[0].title()}
         self.enrolled.add(user)
         return user
 

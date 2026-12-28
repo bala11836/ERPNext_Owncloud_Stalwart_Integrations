@@ -755,7 +755,7 @@ def question(case=None, user=None, kinds=None, days=None, reason=None):
 
 def _asked(row):
     """What the phone shows as the new value, and what the signature then covers."""
-    who = f'{ownership.full_name(row.administrator)} ({row.administrator})'
+    who = ownership.with_address(row.administrator)
     if row.kind == RECORD:
         person = None
         if frappe.get_meta(row.record_type).has_field('employee_name'):

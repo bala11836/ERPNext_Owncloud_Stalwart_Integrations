@@ -1139,8 +1139,8 @@ Made against: v16.60.2 (`2df0425`).
 
 - **What:** the last check of who is calling (`custom_hr/administrators.py`, `check_request`, in `auth_hooks`) refuses every address but ours for an outside reader; `has_permission` and `permission_query_conditions` for
   `*` give such an account no record and no row; `doc_events` for `*` and `before_job` refuse saving and jobs. `User.validate` sets the one role and
-  `Website User` after Frappe chose the kind of account, and writes the name of every account; `Employee.on_update` writes HR's name into the account.
-- **How:** `outside_access/hooks.py`, `outside_access/guards.py`, `custom_hr/account_names.py`, root `hooks.py`.
+  `Website User` after Frappe chose the kind of account, and refuses a typed name (a new account gets HR's name or its address); `Employee.on_update` writes HR's corrected name into the account.
+- **How:** `outside_access/hooks.py`, `outside_access/door.py`, `outside_access/guards.py`, `custom_hr/account_names.py`, root `hooks.py`.
 - **Relies on:** `auth_hooks` running on every request after keys and tokens; hooks named `*` being asked for every kind of record; `on_trash`,
   `before_rename` and `before_change` (also for `db_set`) running for `*`. Read in Frappe 16.63.1.
 - **Upgrade:** **re-check** (silent). Run `outside_access.check.every_kind` on the test site, and `tests/test_outside_access.py` with `OUTSIDE_APPS`

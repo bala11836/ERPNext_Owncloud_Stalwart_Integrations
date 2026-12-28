@@ -199,6 +199,14 @@ def release(person=None):
 
 
 @frappe.whitelist(methods=['GET'])
+def accounts():
+    """For an administrator: how many accounts have no staff record, by kind; no name and no address (account_names.without_record)."""
+    from erpnext_drive_integrations.custom_hr import account_names
+    service._administrator()
+    return account_names.without_record(readers.everybody())
+
+
+@frappe.whitelist(methods=['GET'])
 def cases():
     """What this person asked for, what waits for their yes, and what runs in their department; for an administrator what runs anywhere."""
     from erpnext_drive_integrations.custom_hr import administrators

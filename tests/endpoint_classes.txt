@@ -236,6 +236,7 @@ onboarding.vendor.save
 onboarding.vendor.send
 onboarding.vendor.submit
 onboarding.vendor.upload
+outside_access.api.accounts
 outside_access.api.ask
 outside_access.api.attachment
 outside_access.api.cases

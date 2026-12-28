@@ -257,7 +257,7 @@ def everything():
     from authentik.stages.password import BACKEND_INBUILT
     from authentik.stages.password.models import PasswordStage
     from authentik.stages.user_login.models import UserLoginStage
-    ordinary = Flow.objects.create(slug='ordinary', name='ordinary', title='x', designation='authentication')
+    ordinary = Flow.objects.create(slug='ordinary-rights', name='ordinary-rights', title='x', designation='authentication')
     for order, stage in enumerate((IdentificationStage.objects.create(name='who', user_fields=[UserFields.USERNAME]), PasswordStage.objects.create(name='word', backends=[BACKEND_INBUILT]), UserLoginStage.objects.create(name='in'))):
         FlowStageBinding.objects.create(target=ordinary, stage=stage, order=order)
     Brand.objects.filter(domain='testserver').update(flow_authentication=ordinary)

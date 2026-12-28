@@ -221,7 +221,8 @@ def thin_clients():
     if settings and network.allowed(settings):
         try:
             devices, state = network_rules.devices(headscale.Headscale(settings).nodes()), 'ok'
-        except headscale.HeadscaleError:
+        except headscale.HeadscaleError as error:
+            headscale.log_another_server(error)
             state = 'failed'
     keys = None
     if any(rules.DESKTOP_TAG in (d.get('tags') or []) for d in devices):

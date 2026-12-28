@@ -177,6 +177,16 @@ class Page(unittest.TestCase):
         self.assertEqual(data['counts']['warning'], 1)
         self.assertIn('could not be reached', data['devices']['error'])
 
+    def test_another_server_at_its_address_is_in_the_error_log(self):
+        from erpnext_drive_integrations.private_network import headscale
+        site, (api, frappe) = self.run_site(network=NETWORK, nodes=headscale.HeadscaleError('down', code='another_server'))
+        rows, marks = [], set()
+        frappe.cache = types.SimpleNamespace(make_key=str, set=lambda key, *a, **k: None if key in marks else marks.add(key) or True)
+        frappe.log_error = lambda **more: rows.append(more['defer_insert'])
+        for _ in range(3):
+            self.assertIn('could not be reached', api.collect()['devices']['error'])
+        self.assertEqual(rows, [True], 'once, not at every look')
+
     def test_the_gear_shows_for_administrators_only(self):
         site, _ = self.run_site()
         import importlib
